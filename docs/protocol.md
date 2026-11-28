@@ -1,5 +1,8 @@
 # Protokół gateway ↔ worker
 
+Status (2026-11-28). Gateway przyjmuje zmianę sesji Codexa po użyciu sekretu lub loginu projektu.
+Worker korzysta z istniejącego zdarzenia `thread_ready`.
+
 Status (2026-11-28). Item `ContextCompaction` może zawierać niezależne pomiary
 `pre_tokens` i `post_tokens`. Gateway zapisuje własny item `ModelChange` przy
 wysłaniu tury ze zmienionym modelem lub poziomem rozumowania. [Transkrypt](transcript.md)
@@ -933,7 +936,7 @@ Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files
 - Ponowione `StartTurn` dla tury zapisanej w dzienniku jako rozpoczęta lub przerwana dostaje pomyślny ACK bez uruchamiania zasobów, również po restarcie workera i dla nadal zamkniętego wątku.
 - `StartTurn` czeka per wątek za jego działającą turą; do rzeczywistego startu pozostaje bez ACK w trwałym outboxie gatewaya. Odmowa `TURN_ALREADY_RUNNING` oraz dokładny komunikat starszego workera `THREAD_ERROR: a turn of this thread is already running` powodują wewnętrzne ponowienie z nowym `command_id` i tym samym `turn_id`, bez nieudanej tury w UI. Nie zmienia to proto ani `WORKER_LINK_PROTOCOL`.
 - `InterruptTurn` dla tury, której worker nie prowadzi (np. zginęła z poprzednim procesem): `TURN_NOT_RUNNING`; gateway kończy turę jako `interrupted` („the turn was no longer running on the worker”) i uruchamia kolejną z kolejki.
-- `thread_ready.replaces_provider_thread_id`: worker zaczął nowy wątek dostawcy zamiast wznowienia (Codex: wątek bez żadnej tury nie ma rolloutu). Gateway podmienia `provider_thread_id` tylko wtedy, gdy zapisany jest ten zastępowany i żadna tura wątku jeszcze nie wystartowała (trigger `threads_before_update`).
+- `thread_ready.replaces_provider_thread_id` wskazuje sesję, którą worker zastąpił. Gateway porównuje ten identyfikator z bieżącym. Codex może zacząć od nowa po utracie pustego rolloutu. Może też otworzyć czystą sesję po zakończonej turze z wydanym sekretem lub loginem projektu. Gateway sprawdza przydział dla poprzedniej sesji i oba identyfikatory w zapisywanym zdarzeniu workera. Następna tura przy starcie dostaje nowy identyfikator sesji. W turze zaczętej poleceniem `!` przypisanie następuje przy pierwszym natywnym `provider_turn_ref` Codexa. Wcześniejsze tury zachowują swój identyfikator sesji.
 - Gateway czeka na `CommandResult` z timeoutem (np. 10 s). Brak odpowiedzi to błąd w UI, nie cicha porażka.
 - Komendy są trwałe: outbox w PostgreSQL z `expires_at` zależnym od typu. Po `Welcome` gateway dosyła niepotwierdzone komendy, worker deduplikuje po `command_id` (pamięta wyniki). Przeterminowana komenda kończy się błędem w UI. Szczegóły: [durability.md](durability.md#42-outbox-komend).
 - `WORKER_DRAINING`: worker w trakcie zatrzymania nie przyjmuje nowych tur. Komenda zostaje w outboxie i trafi do workera po restarcie.

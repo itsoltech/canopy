@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { AgentToolResult } from "@canopy/contracts";
-import { ItemStatus, Provider } from "@canopy/contracts";
+import { ItemStatus, Provider, TurnOrigin } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { PROJECT_SECRET_LEASES } from "@canopy/domain";
+import { PROJECT_SECRET_LEASES, SHELL_INPUT_CAPABILITY } from "@canopy/domain";
 import { Code } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -27,7 +27,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
 
   function workerOptions(path: string): ScriptedWorker["options"] {
     return {
-      hello: { capabilities: [PROJECT_SECRET_LEASES, "running_turns"] },
+      hello: { capabilities: [PROJECT_SECRET_LEASES, SHELL_INPUT_CAPABILITY, "running_turns"] },
       onSecretDelivery: ({ requestId, threadId, turnId, revision, remove, value, cwd }) => {
         events.push({ requestId, threadId, turnId, revision, remove, digest: Bun.hash(value), cwd });
 
@@ -352,6 +352,117 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     expect((await request(second, { worker })).isError).toBe(true);
     worker.finish(second.threadId, second.turnId);
   }, 20_000);
+
+  test("replaces a used Codex session only when that session had a project secret lease", async () => {
+    await gw.api.putProjectSecret({ projectId, name: secretName, value: value() });
+    const first = await start();
+    const { threadId } = first;
+
+    async function useSecretAndFinish(turnId: string) {
+      const lease = leaseResult(await request({ threadId, turnId }));
+      expect(lease.status).toBe("saved");
+      expect(lease.file).toBe("/private/initial");
+      gw.worker.finish(threadId, turnId);
+      expect(await removed(lease.request_id)).toEqual([{ status: "expired" }]);
+    }
+
+    const completed = () =>
+      query<{ id: string; provider_session_id: string }>(
+        "SELECT id, provider_session_id FROM turns WHERE thread_id=$1::uuid AND status='completed' ORDER BY ordinal",
+        threadId,
+      );
+
+    await useSecretAndFinish(first.turnId);
+    const original = (await completed())[0]!.provider_session_id;
+    expect(original).toBeTruthy();
+    const fresh = Bun.randomUUIDv7();
+    const shellSession = Bun.randomUUIDv7();
+
+    async function continueWithReplacement(
+      previous: string,
+      replacement: string,
+      { shell = false, rejected = false } = {},
+    ) {
+      const turn = (await gw.api.sendMessage({ threadId, text: shell ? "!pwd" : "Continue" })).turn!;
+
+      const command = await eventually(
+        async () => gw.worker.commands.find((c) => c.case === "startTurn" && c.value.turnId === turn.id),
+        Boolean,
+      );
+
+      expect(
+        command?.case === "startTurn" &&
+          (command.value.profiledThread?.thread ?? command.value.thread)?.providerThreadId,
+      ).toBe(previous);
+
+      // A composer shell command starts the platform turn before Codex chooses its session.
+      if (shell) {
+        expect(command?.case === "startTurn" && command.value.input?.shellCommand).toBe("pwd");
+        gw.worker.emit(threadId, turn.id, { case: "turnStarted", value: {} });
+      }
+
+      const ready = gw.worker.emit(threadId, "", {
+        case: "threadReady",
+        value: { providerThreadId: replacement, replacesProviderThreadId: previous },
+      });
+
+      const providerTurnRef = `ct-${turn.id.slice(-4)}`;
+
+      const native = gw.worker.emit(threadId, turn.id, {
+        case: "turnStarted",
+        value: { origin: TurnOrigin.COMMAND, providerTurnRef },
+      });
+
+      const rows = await eventually(
+        () =>
+          query(
+            `SELECT e.kind, q.sqlstate, t.provider_thread_id, u.provider_session_id, u.provider_turn_ref,
+                    u.first_seq < e.seq AS started_before_ready
+               FROM thread_events e LEFT JOIN worker_event_quarantine q USING (event_id)
+               JOIN thread_events n ON n.thread_id=e.thread_id AND n.seq>e.seq AND n.kind='turn_started'
+               JOIN threads t ON t.id=e.thread_id JOIN turns u ON u.thread_id=t.id AND u.id=n.turn_id
+              WHERE e.event_id=$1::uuid AND n.event_id=$2::uuid AND u.status='running'`,
+            ready.eventId,
+            native.eventId,
+          ),
+        (rows) => rows.length === 1,
+      );
+
+      const session = rejected ? previous : replacement;
+      expect(rows).toEqual([
+        {
+          kind: rejected ? "notice" : "thread_ready",
+          sqlstate: rejected ? "23514" : null,
+          provider_thread_id: session,
+          provider_session_id: session,
+          provider_turn_ref: providerTurnRef,
+          started_before_ready: shell,
+        },
+      ]);
+
+      return turn.id;
+    }
+
+    gw.worker.handlers.set("startTurn", (_command, reply) => reply(true));
+
+    try {
+      const normal = await continueWithReplacement(original, fresh);
+      await useSecretAndFinish(normal);
+      const shell = await continueWithReplacement(fresh, shellSession, { shell: true });
+      gw.worker.finish(threadId, shell);
+      // The shell turn never received a lease for its new Codex session.
+      const denied = await continueWithReplacement(shellSession, Bun.randomUUIDv7(), { rejected: true });
+      gw.worker.finish(threadId, denied);
+      expect(await eventually(completed, (turns) => turns.length === 4)).toEqual([
+        { id: first.turnId, provider_session_id: original },
+        { id: normal, provider_session_id: fresh },
+        { id: shell, provider_session_id: shellSession },
+        { id: denied, provider_session_id: shellSession },
+      ]);
+    } finally {
+      gw.worker.handlers.delete("startTurn");
+    }
+  }, 15_000);
 
   test("fails before delivery on an older worker and stops waiting on an exact terminal rejection", async () => {
     await gw.api.putProjectSecret({ projectId, name: secretName, value: value() });

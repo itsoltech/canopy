@@ -13,6 +13,7 @@ import githubAgentAccess from "./0233_github_agent_access.sql" with { type: "tex
 import botSkills from "./0232_bot_skills.sql" with { type: "text" };
 import { mobilePushDismissalMigrations } from "./mobile-push.ts";
 import threadArtifacts from "./0234_thread_artifacts.sql" with { type: "text" };
+import codexSecretSessionRotation from "./0235_codex_secret_session_rotation.sql" with { type: "text" };
 import { sqlFile } from "./run.ts";
 
 /** Applied after 0219, in migration order; kept apart so the main map stays within its size limit. */
@@ -32,4 +33,5 @@ export const recentMigrations = {
   "0232_bot_skills": sqlFile(botSkills),
   "0233_github_agent_access": sqlFile(githubAgentAccess),
   "0234_thread_artifacts": sqlFile(threadArtifacts),
+  "0235_codex_secret_session_rotation": sqlFile(codexSecretSessionRotation),
 };
