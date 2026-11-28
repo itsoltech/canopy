@@ -211,7 +211,7 @@ export const applySideEffects = (
 
     switch (body.case) {
       case "threadReady":
-        // A new provider thread may replace the one stored (Codex: a thread without turns has no rollout to resume).
+        // Codex names the session it replaced after an empty rollout or a turn with a project credential.
         yield* sql`
           UPDATE threads SET provider_thread_id = ${body.value.providerThreadId},
                              status = CASE WHEN status = 'creating' THEN 'idle' ELSE status END
@@ -234,7 +234,8 @@ export const applySideEffects = (
         yield* supersede(sql, threadId, event.turnId);
         yield* sql`
           UPDATE turns SET status = 'running', started_at = coalesce(started_at, now()),
-                           provider_turn_ref = ${body.value.providerTurnRef || null}, first_seq = coalesce(first_seq, ${seq})
+                           provider_turn_ref = coalesce(${body.value.providerTurnRef || null}, provider_turn_ref),
+                           first_seq = coalesce(first_seq, ${seq})
            WHERE id = ${event.turnId}::uuid AND thread_id = ${threadId}::uuid
         `;
         yield* sql`UPDATE threads SET status = 'running' WHERE id = ${threadId}::uuid AND status <> 'archived'`;

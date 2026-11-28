@@ -229,4 +229,5 @@ export const expectedSchemaMigrations = [
   "232_bot_skills",
   "233_github_agent_access",
   "234_thread_artifacts",
+  "235_codex_secret_session_rotation",
 ];

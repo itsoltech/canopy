@@ -1,5 +1,12 @@
 # Model danych (PostgreSQL)
 
+Status (2026-11-28). Migracja `0235_codex_secret_session_rotation` pozwala zmienić
+`threads.provider_thread_id` między turami Codexa po wydaniu sekretu lub loginu projektu.
+Gateway zapisuje `project_secret_leases.value_released` przy wydaniu wartości na łącze.
+Dla przydziałów sprzed migracji możliwe wydanie rozpoznaje po zapisanej próbie dostawy.
+Trigger wiąże przydział zakończonej tury z poprzednią sesją i sprawdza oba identyfikatory
+w zdarzeniu `thread_ready` od przypisanego workera. [Protokół workera](protocol.md)
+
 Status (2026-11-25): migracja `0217_show_video` dopuszcza zapis potwierdzeń
 `show_video` w `agent_bus_calls`. Nagrania korzystają z istniejącego storage
 załączników i rezerwacji tabeli `thread_image_publications`.

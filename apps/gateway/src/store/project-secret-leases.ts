@@ -243,7 +243,7 @@ function deliveryValue(
           AND l.owner_user_id=${owner}::uuid AND l.worker_id=${worker.workerId}::uuid AND l.worker_epoch=${worker.epoch}
           AND l.revision=${delivery.revision} AND l.status='saved' AND l.expires_at>clock_timestamp()
           AND l.last_delivery_revision=l.revision AND l.last_delivery_epoch=${worker.epoch}
-        FOR SHARE OF l`;
+        FOR UPDATE OF l`;
 
       if (!secret) return;
 
@@ -255,9 +255,15 @@ function deliveryValue(
         return;
       }
 
-      return secret.login === null
-        ? decryptSecret(key, secret.ciphertext)
-        : loginValue(key, secret.name, loginMetadata(secret.login), secret.ciphertext);
+      const value =
+        secret.login === null
+          ? decryptSecret(key, secret.ciphertext)
+          : loginValue(key, secret.name, loginMetadata(secret.login), secret.ciphertext);
+
+      yield* sql`UPDATE project_secret_leases SET value_released=true
+        WHERE id=${delivery.requestId}::uuid AND value_released IS DISTINCT FROM true`;
+
+      return value;
     }),
   );
 }
