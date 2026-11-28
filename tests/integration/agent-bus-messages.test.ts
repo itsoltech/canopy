@@ -322,6 +322,16 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     expect(await steers(sent.id)).toHaveLength(0);
     const queued = (await turns(pair.parentId))[1]!;
     expect(queued.input.text).toContain("queued while your previous turn was running");
+    await query(
+      `INSERT INTO thread_provider_switches(id,thread_id,command_id,source_provider,source_session_id,target_provider,target_session_id,state,through_seq)
+      SELECT $1,id,$3,'claude','previous','codex','current','completed',last_seq FROM threads WHERE id=$2`,
+      pair.parentTurn,
+      pair.parentId,
+      Bun.randomUUIDv7(),
+    );
+    const history = json(await call(pair.parentId, pair.parentTurn, "read_provider_history", { query: "delegate" }));
+    expect(history.entries).toMatchObject([{ role: "user", text: "delegate" }]);
+    expect(await consumed(sent.id)).toBeNull();
     const result = json(await call(pair.parentId, pair.parentTurn, "get_thread", { thread_id: pair.childId }));
     expect(result.messages).toMatchObject([{ call_id: sent.id, text: "Queued update" }]);
     expect(await consumed(sent.id)).toBe("consumed_by_read");

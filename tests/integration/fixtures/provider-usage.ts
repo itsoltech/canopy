@@ -1,6 +1,40 @@
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
 import type { JsonObject } from "@canopy/domain";
 
 export const usageReset = 2_000_000_000;
+
+/** The filesystem and the provider's command output independently witness the action that preceded a limit. */
+export function completeLedgerCommand(
+  cwd: string,
+  threadId: string,
+  turnId: string,
+  notify: (method: string, params: JsonObject) => void,
+) {
+  const receipt = `receipt-${crypto.randomUUID()}`;
+
+  const item = {
+    id: `append-${turnId}`,
+    type: "commandExecution",
+    cwd,
+    command: "append-receipt ledger.txt",
+    source: "agent",
+    processId: null,
+    commandActions: [],
+    status: "inProgress",
+    aggregatedOutput: "",
+    exitCode: null,
+    durationMs: null,
+  };
+
+  notify("item/started", { threadId, turnId, item });
+  appendFileSync(join(cwd, "ledger.txt"), receipt + "\n");
+  notify("item/completed", {
+    threadId,
+    turnId,
+    item: { ...item, status: "completed", aggregatedOutput: receipt, exitCode: 0, durationMs: 1 },
+  });
+}
 
 export function usageProbe(text: string): string {
   const current = text.split("\n\nCurrent input:\n").at(-1) ?? text;

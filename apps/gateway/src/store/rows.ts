@@ -21,6 +21,15 @@ export interface ThreadRow {
   auto_archive_on_merge?: boolean | null;
   permission_mode_selected: boolean;
   last_user_turn_choices?: ComposerChoiceColumns | null;
+  provider_binding_id?: string | null;
+  can_switch_provider?: boolean;
+  pending_provider_selection?: {
+    provider: string;
+    profileId: string;
+    model: string;
+    effort: string;
+    serviceTier: string;
+  } | null;
   rewind_pending_id?: string | null;
   /** Frozen while the thread moves to another worker (docs/thread-transfers.md). */
   transfer_pending_id?: string | null;
@@ -147,8 +156,11 @@ export interface ThreadWorktreeColumns {
 }
 
 export interface TurnRow {
+  provider_switch?: import("./provider-switch-intent.ts").ProviderSwitchIntent | null;
   resumes_turn_id?: string | null;
   rewind_id?: string | null;
+  provider?: string | null;
+  provider_profile_id?: string | null;
   provider_session_id?: string | null;
   id: string;
   /** The bot that started or sent the turn (trigger bot), when the query joins it. */
@@ -169,6 +181,7 @@ export interface TurnRow {
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    providerSelection?: { provider: string; profileId: string; bindingId: string };
     /** Highest mode granted to the agent that queued its own continuation. */
     permissionCeiling?: SpawnPermissionMode;
     shellCommand?: string;

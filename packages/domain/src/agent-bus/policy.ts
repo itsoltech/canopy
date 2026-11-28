@@ -166,6 +166,7 @@ export function authorizeBusCall(
       if (caller.archived) return deny("this thread is archived");
 
       return hopsDecision(facts, limits, false);
+    case "read_provider_history":
     case "get_answers":
       return allow;
     case "list_agents":

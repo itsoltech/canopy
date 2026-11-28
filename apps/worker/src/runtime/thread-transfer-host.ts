@@ -1,6 +1,14 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { Command, ThreadTransferOperation, ThreadTransferSession } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import {
+  Provider,
+  ThreadSpecSchema,
+  type Command,
+  type ThreadTransferOperation,
+  type ThreadTransferSession,
+} from "@canopy/contracts";
+import { requireCurrentProvider } from "./provider-switch.ts";
 import { Effect } from "effect";
 import { durableImportHomes } from "../import/session-homes.ts";
 import { Journal } from "../journal/index.ts";
@@ -41,6 +49,13 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
 
   return {
     dataDir: state.options.dataDir,
+    purged: (threadId) => state.options.runtime.runSync(Journal.use((j) => j.hasStorageCleanup(threadId))),
+    bindings: {
+      stage: (token, cwd, sessions) => journal((j) => j.stageTransferBindings(token, cwd, sessions)),
+      verify: (token, adopted) => journal((j) => j.verifyTransferBindings(token, adopted)),
+      committed: (token) => journal((j) => j.committedTransferBinding(token)),
+      cancel: (token) => journal((j) => j.cancelTransferBindings(token)),
+    },
     locate: {
       claudeHomes: async (session) => {
         const bound = await journal((j) => j.claudeSessionHome(session.threadId, session.providerThreadId));
@@ -70,9 +85,25 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
       set: (threadId, sessionId, present) => journal((j) => j.setCodexSessionHistory(threadId, sessionId, present)),
     },
     adoptionHome: async (session) => {
+      if (await journal((j) => j.hasProjectSecretHistory(session.threadId, session.providerThreadId)))
+        throw transferError("This worker holds protected history for that session.");
+
       if (session.provider === "claude") {
         profileOf(session, "claude");
         const bound = await journal((j) => j.claudeSessionHome(session.threadId, session.providerThreadId));
+
+        if (session.providerBindingId) {
+          const target = state.claudeHome(session.profileId);
+          mkdirSync(target, { recursive: true, mode: 0o700 });
+          const home = realpathSync(target);
+          const known = await journal((j) => j.hasClaudeSessionHistory(session.threadId, session.providerThreadId));
+
+          return {
+            home,
+            manifest: state.imports.copyManifest("claude", session.profileId, session.providerThreadId),
+            owned: Boolean(known && bound && existsSync(bound) && realpathSync(bound) === home),
+          };
+        }
 
         const home =
           bound ??
@@ -155,6 +186,21 @@ export async function fileTransferOutput(
     const path = transferPath(command.kind.value);
 
     if (path !== undefined) ctx.ops.checkCwd(path);
+    const action = command.kind.value.action;
+
+    if (action.case === "inspect" || action.case === "export")
+      for (const session of action.value.sessions)
+        requireCurrentProvider(
+          ctx,
+          create(ThreadSpecSchema, {
+            threadId: session.threadId,
+            provider: session.provider === "claude" ? Provider.CLAUDE : Provider.CODEX,
+            providerThreadId: session.providerThreadId,
+            providerProfileId: session.profileId,
+            providerBindingId: session.providerBindingId,
+            cwd: action.value.cwd,
+          }),
+        );
 
     return { threadTransfer: await transfers.execute(command.kind.value) };
   }

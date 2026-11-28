@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { computerLink as link } from "@canopy/contracts";
+import { computerLink as link, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
@@ -20,6 +20,7 @@ describe.skipIf(!dockerAvailable)("files of a linked-computer move on the target
   let computers: LinkedComputers;
   let store: ComputerStore;
   let workspaceId = "";
+  let projectId = "";
 
   beforeAll(async () => {
     gw = await startTestGateway({ role: "desktop" });
@@ -33,6 +34,7 @@ describe.skipIf(!dockerAvailable)("files of a linked-computer move on the target
     );
     const project = (await gw.api.createProject({ name: "Moved" })).project!;
 
+    projectId = project.id;
     workspaceId = (
       await gw.api.createWorkspace({ projectId: project.id, workerId: office.workerId, rootPath: "/repo/moved" })
     ).workspace!.id;
@@ -83,6 +85,41 @@ describe.skipIf(!dockerAvailable)("files of a linked-computer move on the target
     expect(await failure(serve("node-b", { moveId, ...apply }))).toContain("The step belongs to another move.");
     await serve("node-b", { moveId, discard: true });
     expect(await reservation(moveId)).toEqual({ peer_node_id: "node-a", state: "receiving" });
+
+    // A valid reservation for a new session still cannot replace an existing local thread's worker binding.
+    const local = (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!;
+    await store.query("UPDATE computer_move_files SET worktree_path=$2 WHERE move_id=$1::uuid", [
+      moveId,
+      "/repo/moved",
+    ]);
+
+    const collision = await failure(
+      serve("node-a", {
+        moveId,
+        operation: {
+          action: {
+            case: "apply",
+            value: {
+              token: moveId,
+              cwd: "/repo/moved",
+              sessions: [
+                {
+                  threadId: local.id,
+                  provider: "codex",
+                  providerThreadId: crypto.randomUUID(),
+                  providerBindingId: moveId,
+                },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    expect(collision).toContain("This computer already has a thread or session from this move.");
+    expect(
+      await store.query("SELECT 1 FROM computer_move_file_sessions WHERE move_id=$1::uuid", [moveId]),
+    ).toHaveLength(0);
 
     // Once the move is staged here, its files take no more steps, not even from A.
     await store.query(

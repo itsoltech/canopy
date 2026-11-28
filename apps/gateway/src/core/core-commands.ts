@@ -1,9 +1,14 @@
+import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
 import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
 import { coreNameBranchAfterTurn } from "../worktrees/branch-naming.ts";
 import { SHELL_INPUT_CAPABILITY, SHELL_INPUT_TIMEOUT_MS } from "@canopy/domain";
-import { STEER_ATTACHMENTS_CAPABILITY, THREAD_REWIND_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  STEER_ATTACHMENTS_CAPABILITY,
+  THREAD_REWIND_CAPABILITY,
+  THREAD_PROVIDER_SWITCH_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, SteerStore } from "../store/index.ts";
 import { BotStore } from "../bots/store.ts";
@@ -21,8 +26,17 @@ import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core
 import { coreBroadcastGoal, coreGoalAnswered, coreGoals } from "./core-goals.ts";
 import { sendWithHabitContext, type OutboundKind } from "../memory/habit-context-dispatch.ts";
 
-const MODULE_COMMANDS = new Set(["createThread", "startTurn", "steerTurn", "setGoal", "rewindThread", "runBotTurn"]);
-const NEW_THREAD_WORK = new Set(["createThread", "startTurn", "setGoal", "rewindThread"]);
+const MODULE_COMMANDS = new Set([
+  "prepareThreadProvider",
+  "createThread",
+  "startTurn",
+  "steerTurn",
+  "setGoal",
+  "rewindThread",
+  "runBotTurn",
+]);
+
+const NEW_THREAD_WORK = new Set(["prepareThreadProvider", "createThread", "startTurn", "setGoal", "rewindThread"]);
 const replaying = new WeakSet<WorkerConnection>();
 const replayingCleanup = new WeakSet<WorkerConnection>();
 
@@ -200,6 +214,17 @@ async function botTurnDispatchable(hostContext: GatewayCore, command: Command) {
   return options.runtime.runPromise(BotStore.use((s) => s.triggerDispatchable(command.commandId, now)));
 }
 
+// A previous connection may already have applied the rewind. Wait for a worker that can return its binding receipt.
+function awaitingRewindWorker(command: Command, connection: WorkerConnection) {
+  const kind = command.kind;
+
+  return (
+    kind.case === "rewindThread" &&
+    Boolean(kind.value.expectedProviderBindingId) &&
+    !connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
+  );
+}
+
 async function deliverCommand(
   hostContext: GatewayCore,
   workerId: string,
@@ -211,6 +236,8 @@ async function deliverCommand(
   const relocation = hostContext[coreState].options.relocation;
 
   if (!connection?.isOpen || !kind.case) return;
+
+  if (awaitingRewindWorker(command, connection)) return;
 
   if (hostContext.updates.draining && NEW_THREAD_WORK.has(kind.case)) return;
 
@@ -329,6 +356,8 @@ async function deliverCommand(
     return retry;
   }
 
+  if (command.kind.case === "prepareThreadProvider") return recordPrepared(hostContext, connection, command, result);
+
   if (command.kind.case === "rewindThread") {
     const completed = await coreRun(hostContext, (s) => s.completeRewind(command.commandId, result));
 
@@ -353,7 +382,7 @@ async function deliverCommand(
   }
 
   if (command.kind.case === "setGoal") {
-    await coreGoalAnswered(hostContext, command.kind.value.threadId, command.kind.value.goalId, result);
+    await coreGoalAnswered(hostContext, command.kind.value, result);
 
     return;
   }
@@ -376,7 +405,11 @@ function capabilityRefusal(capabilities: readonly string[], command: Command): C
       errorMessage: "Update this thread's worker to use Edit from here.",
     });
 
-  return fullAccessRefusal(capabilities, command) ?? serviceTierRefusal(capabilities, command);
+  return (
+    switchCapabilityRefusal(capabilities, command) ??
+    fullAccessRefusal(capabilities, command) ??
+    serviceTierRefusal(capabilities, command)
+  );
 }
 
 function botCommandSupported(command: Command, capabilities: readonly string[]): boolean {
@@ -395,7 +428,9 @@ function botCommandSupported(command: Command, capabilities: readonly string[]):
 }
 
 function lifecycleCommand(command: Command): boolean {
-  return ["createThread", "startTurn", "steerTurn", "setGoal", "unloadThread"].includes(command.kind.case ?? "");
+  return ["prepareThreadProvider", "createThread", "startTurn", "steerTurn", "setGoal", "unloadThread"].includes(
+    command.kind.case ?? "",
+  );
 }
 
 async function resumeAfterUnload(core: GatewayCore, threadId: string): Promise<void> {

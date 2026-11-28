@@ -5,7 +5,13 @@ przechodzi razem z natywną sesją harnessu (Claude, Codex) i stanem plików. **
 połączonymi komputerami kontynuuje tę samą sesję, gdy obie strony to potrafią (sekcja
 [Połączone komputery](#połączone-komputery)); w przeciwnym razie zostaje notatka przekazania
 ([linked-computers.md](linked-computers.md#konkretny-protokół-etapu-8)). Dostępność w kanałach
-wynika z [promocji wydań](release.md).
+wynika z [promocji wydań](release.md). Po zatwierdzonej zmianie dostawcy albo profilu można
+przenieść aktywną sesję Claude lub Codexa. Worker docelowy potwierdza przyjęcie
+każdej sesji rodziny wraz z jej identyfikatorem, dostawcą, profilem i nową generacją,
+również przy powrocie na worker, na którym wątek już działał. Natywne punkty innych
+sesji pozostają na poprzednim workerze. Po ponownej zmianie dostawcy gateway odtwarza
+ich kontekst z historii Canopy.
+Przygotowywana zmiana oraz oczekujące przekazanie historii wstrzymują ruch.
 
 ## Cel
 
@@ -18,7 +24,8 @@ workerze wątek już nie działa.
 ## Co przechodzi
 
 - **Historia Canopy** zostaje w PostgreSQL gatewaya; zmienia się tylko miejsce wątku: `worker_id`, `workspace_id`,
-  `cwd`, `worktree_id` i instancja dostawcy (`provider_profile_id`).
+  `cwd`, `worktree_id`, instancja dostawcy (`provider_profile_id`) oraz
+  generacja przypisania (`provider_binding_id`), gdy obie strony obsługują `thread_provider_switch_v1`.
 - **Sesja harnessu** (`provider_thread_id` zostaje ten sam):
   - Claude: transkrypt `<dom>/projects/<katalog projektu>/<sesja>.jsonl` i katalog `<sesja>/` (subagenci,
     wyniki narzędzi). Katalog projektu zachowuje nazwę od starego folderu: Claude wznawia sesję po id w dowolnym
@@ -55,6 +62,7 @@ przekazania.
 Podgląd i start odmawiają z powodem, gdy:
 
 - worker źródła lub celu jest offline albo nie ma capability `thread_transfer_v1` („Update Office to move threads.”),
+- po zmianie przypisania źródło lub cel nie obsługuje `thread_provider_switch_v1`,
 - poprzedni, cofnięty ruch tego wątku jeszcze sprząta na workerach (`cleanup_pending`),
 - cel nie ma workspace'u projektu („Add this project on Office first…”) albo worktree,
 - wątek nie ma projektu (No project), nie ma jeszcze sesji, ma profil Sandbox, jest wątkiem bocznym (przechodzi
@@ -131,7 +139,10 @@ Canopy.” Pliki są publikowane strumieniowo kopią
    odkładany obok i wraca przy anulowaniu. Dla sesji Codexa adopcja zapisuje też w dzienniku celu dowód historii
    (`codex_session_history`), jeśli go tam nie było: gdy pierwsze wznowienie na celu dostanie „no rollout found”,
    worker zgłasza błąd zamiast zaczynać nową sesję i podmieniać jej identyfikator. Anulowanie usuwa tylko wpis
-   dodany przez tę adopcję.
+   dodany przez tę adopcję. Dla sesji z nową generacją dziennik celu wiąże przyjętą sesję
+   z identyfikatorem ruchu i folderem nowego worktree. Gateway sprawdza odpowiedź `apply`
+   dla każdego wątku rodziny. Brak sesji albo niezgodna generacja powodują wycofanie
+   całego ruchu jeszcze przed aktualizacją miejsca wątku.
 8. **Sprawdzenie źródła.** `verify` liczy odcisk checkoutu źródła ponownie; inny (zapis edytora lub terminala po
    eksporcie) przerywa ruch: „The thread's files changed while moving. Nothing was moved; try again.”
 9. **Decyzja (gateway, jedna transakcja) — punkt przełączenia.** `canopy.thread_transfer` = id ruchu pozwala
@@ -187,6 +198,15 @@ wątku (niewypchnięte commity, edycje, nowe pliki), a zostają nowe pliki z sek
 i wynik builda. W przeciwnym razie podgląd zapowiada notatkę przekazania. Klient przekazuje potwierdzony tryb
 (`StartMoveRequest.native_files`), a źródło zapisuje go w ruchu: wątek spoza listy (także od starszego klienta)
 przechodzi z notatką, a wątek z listy, który nie może już przejść natywnie, kończy ruch prośbą o nowy podgląd.
+
+W wątku po zmianie dostawcy eksport sprawdza generację przypisaną na źródle.
+Przy aktywnym udostępnianiu konfiguracji nazwy lokalne profilu w obu domach mogą
+się różnić. Cel rozwiązuje globalny identyfikator profilu we własnej konfiguracji
+i sprawdza wspólny zegar pola `kind`. Dzięki temu dwie niezależne instancje o tym
+samym identyfikatorze lokalnym nie mogą zostać pomylone w trakcie synchronizacji.
+Instaluje lokalną generację z potwierdzenia swojego workera. Historia na celu
+zawiera poprzednie zmiany profili i ich widoczne wiadomości. Przy kolejnej zmianie
+dostawcy wcześniejsze sesje z drugiego domu można odtworzyć z tego zapisu.
 
 1. Rodzina jest już zamrożona przez ruch; zanim gateway źródła odczyta historię do `PrepareMove`, opróżnia worker
    (jak wyżej; potwierdzony tryb natywny wymaga udanego opróżnienia, inaczej ruch kończy się prośbą o nowy podgląd),
@@ -245,10 +265,12 @@ i osobnym potwierdzeniem plików z sekretami, lista „To do again on …”, po
   wykonywalny, `.env`, niewybrany nowy `deploy.pem`, rodzina dwóch sesji Claude; zapis po eksporcie odrzuca
   `verify`; anulowanie przywraca starsze kopie obu sesji celu i usuwa ref; paczka nazywająca inny plik domu jest
   odrzucana przed zmianą domu; eksport odmawia przy innym HEAD.
-- `tests/integration/thread-transfer.test.ts`: gateway z PostgreSQL i dwa prawdziwe workery z fixture Codexa —
-  odmowa bez potwierdzenia sekretu, ruch do folderu bez repozytorium cofnięty po zamrożeniu (wątek dalej działa na
-  starym workerze), potem udany ruch: miejsce, wszystkie rodzaje zmian, adopcja rolloutu, wznowienie tej samej
-  sesji Codexa w nowym folderze na drugim workerze i komunikat osi czasu.
+- `tests/integration/thread-transfer.test.ts`: gateway z PostgreSQL i dwa workery z adapterami Claude i Codexa.
+  Test sprawdza potwierdzenie sekretu, wycofanie ruchu po błędzie repozytorium lub po odpowiedzi celu
+  z nieaktualną generacją oraz ponowienie po sprzątnięciu. Po zmianie Claude na Codexa aktywna sesja
+  i zmiany plików przechodzą na drugi worker. Następna zmiana na Claude odtwarza kontekst z historii
+  Canopy. Ruch powrotny instaluje sesję Claude na pierwszym workerze i kolejna tura ją wznawia.
+  Oddzielny przypadek sprawdza powrót sesji Codexa na worker bez obsługi zmiany dostawcy.
 - `packages/db/test/thread-transfers.test.ts`: zamrożony wątek odrzuca turę, przywrócenie tury, wątek boczny,
   zmianę harmonogramu i archiwizację; miejsce zmienia tylko zatwierdzający ruch.
 - `tests/integration/computer-move-files.test.ts`: rezerwacja celu — inny partner nie kontynuuje ani nie odrzuca

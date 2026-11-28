@@ -46,6 +46,14 @@ export class WorkerStorageCleanup {
 
         if (kind.value.thread?.threadId) ids.push(kind.value.thread.threadId);
         break;
+      case "threadTransfer": {
+        const action = kind.value.action;
+
+        if (action.case === "inspect" || action.case === "apply" || action.case === "export")
+          ids.push(...action.value.sessions.map((session) => session.threadId));
+        break;
+      }
+
       case "prepareThreadProvider":
         if (kind.value.source?.threadId) ids.push(kind.value.source.threadId);
 
@@ -101,13 +109,16 @@ export class WorkerStorageCleanup {
 
         await this.ctx.state.options.runtime.runPromise(
           Journal.use((j) =>
-            j.grantStorageCleanup({
-              threadId: scope.threadId,
-              provider: scope.provider,
-              providerProfileId: scope.providerProfileId || "native",
-              providerThreadIds: scope.providerThreadIds,
-              homePath: home,
-            }),
+            j.grantStorageCleanup(
+              {
+                threadId: scope.threadId,
+                provider: scope.provider,
+                providerProfileId: scope.providerProfileId || "native",
+                providerThreadIds: scope.providerThreadIds,
+                homePath: home,
+              },
+              true,
+            ),
           ),
         );
         this.ctx.state.closedThreads.add(scope.threadId);
@@ -262,7 +273,7 @@ export class WorkerStorageCleanup {
       );
 
       removeThreadStorage(state.options.dataDir, grant, home, protectedSessionIds);
-      await state.options.runtime.runPromise(Journal.use((j) => j.completeStorageCleanup(grant)));
+      await state.options.runtime.runPromise(Journal.use((j) => j.completeStorageCleanup(grant, Boolean(home))));
 
       for (const request of this.#requests.values()) {
         if (request.remaining.delete(scopeKey(grant))) request.completed.add(grant.threadId);

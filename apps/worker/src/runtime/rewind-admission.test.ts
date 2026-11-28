@@ -87,7 +87,7 @@ for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
     );
 
     state.claude.set("native", { key: "test", scope, context: claude });
-    state.codex.set("native", { key: "test", scope, context: codex });
+    state.codex.set(ctx.ops.codexGroupOf("native"), { key: "test", scope, context: codex });
     let pause: (() => Promise<void>) | undefined;
 
     const acquired = async () => {
@@ -149,10 +149,12 @@ for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
       const waiting = ctx.ops.startTurn({ case: "startTurn", value: queued }, Bun.randomUUIDv7());
       let completed = false;
 
+      const generation = Bun.randomUUIDv7();
+
       const rewinding = ctx.ops
         .rewindThread(
           create(RewindThreadSchema, {
-            thread: spec,
+            thread: { ...spec, providerBindingId: generation },
             empty: true,
             cancelledTurnIds: [pending.turnId, queued.turnId],
           }),
@@ -169,6 +171,11 @@ for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
       release();
       await Promise.all([admitting, waiting]);
       const result = await rewinding;
+      expect(result.rewind?.providerBindingId).toBe(generation);
+      const receipt = await runtime.runPromise(Journal.use((j) => j.commandResult(generation)));
+      expect(receipt?.rewind?.providerBindingId).toBe(generation);
+      expect(receipt?.rewind?.providerThreadId).toBe(result.rewind?.providerThreadId);
+      spec.providerBindingId = generation;
       spec.providerThreadId = result.rewind?.providerThreadId ?? "";
       expect(spec.providerThreadId).not.toBe(original);
       await ctx.ops.startTurn({ case: "startTurn", value: pending }, Bun.randomUUIDv7());

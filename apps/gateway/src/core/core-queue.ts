@@ -11,7 +11,7 @@ import { attachmentsInput } from "./core-attachments.ts";
 import { coreComposeInput, coreMessageMentions } from "./core-mentions.ts";
 import { mentionsFromJson } from "./mentions.ts";
 import { coreSendSteer, coreSteers } from "./core-messages.ts";
-import { coreRun } from "./core-broadcast.ts";
+import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreShellInput } from "./core-shell.ts";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { sandboxGoalText, SANDBOX_GOAL_UNAVAILABLE, SANDBOX_SHELL_UNAVAILABLE } from "./thread-sandbox.ts";
@@ -23,6 +23,8 @@ export async function corePublishQueued(hostContext: GatewayCore, row: TurnRow):
     row.thread_id,
     create(ui.ThreadUpdateSchema, { change: { case: "turn", value: turn } }),
   );
+
+  if (row.provider_switch) await coreBroadcastThread(hostContext, row.thread_id);
 
   return turn;
 }
@@ -120,7 +122,14 @@ export const coreQueueMethods: CoreQueueMethods = {
 
     const composed =
       coreShellInput(text, Boolean(attachments.length || quotes.length || request.mentions.length)) ??
-      coreComposeInput(this, thread.provider, text, mentions, base, quotes) ??
+      coreComposeInput(
+        this,
+        current.provider_switch?.provider ?? current.input.providerSelection?.provider ?? thread.provider,
+        text,
+        mentions,
+        base,
+        quotes,
+      ) ??
       base;
 
     const input =

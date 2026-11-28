@@ -80,6 +80,42 @@ describe.skipIf(!dockerAvailable)("thread transfers on PostgreSQL 17", () => {
     );
   });
 
+  test("a prepared transfer pins the source binding and grants only its named target profile and generation", async () => {
+    const w = await world();
+    const thread = await mainThread(w);
+    const session = id();
+    await query("UPDATE threads SET provider_thread_id=$2 WHERE id=$1", [thread, session]);
+    const { transfer, workspace } = await prepared(w, thread);
+
+    const plan = {
+      threadId: thread,
+      provider: "claude",
+      providerThreadId: session,
+      sourceProfileId: "",
+      targetProfileId: "other",
+      sourceBindingId: "",
+      bindOnTarget: true,
+    };
+
+    const setPlan = (sourceBindingId: string) =>
+      query("UPDATE thread_transfers SET sessions=$2::jsonb WHERE id=$1", [
+        transfer,
+        JSON.stringify([{ ...plan, sourceBindingId }]),
+      ]);
+
+    const move = MOVE.replace("worker_id=$2", "provider_binding_id=$6,provider_profile_id=$7,worker_id=$2");
+    const args = [thread, w.otherWorker, workspace, "/b", transfer];
+    await setPlan(id());
+    expect(await failure(move, [...args, transfer, "other"])).toContain("immutable");
+    await setPlan("");
+    expect(await failure(move, [...args, id(), "other"])).toContain("immutable");
+    expect(await failure(move, [...args, transfer, "wrong"])).toContain("immutable");
+    await query(move, [...args, transfer, "other"]);
+    expect(await query("SELECT provider_thread_id,provider_binding_id FROM threads WHERE id=$1", [thread])).toEqual([
+      { provider_thread_id: session, provider_binding_id: transfer },
+    ]);
+  });
+
   test("placement moves only with the committing transfer, to its prepared target", async () => {
     const w = await world();
     const thread = await mainThread(w);

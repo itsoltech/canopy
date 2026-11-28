@@ -1,3 +1,4 @@
+import { moveProfiles, wireProfile } from "./move-profiles.ts";
 import { create } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -34,7 +35,7 @@ export async function movesInspect(
   target: string,
   refs: readonly { kind: string; id: string }[],
 ) {
-  const instances = new Set<string>();
+  const instances = new Map<string, string>();
   const projects = new Set<string>();
 
   const store = hostContext[movesState].store;
@@ -49,32 +50,44 @@ export async function movesInspect(
     : [];
 
   for (const bot of bots)
-    if (bot.provider_instance !== "native") instances.add(`${bot.provider}:${bot.provider_instance}`);
+    if (bot.provider_instance !== "native")
+      instances.set(`${bot.provider}:${bot.provider_instance}`, `${bot.provider}:${bot.provider_instance}`);
 
   const rows = threadIds.length
     ? await store.query<{
         provider: string;
         provider_profile_id: string | null;
+        provider_binding_id: string | null;
         project_id: string;
       }>(
-        `SELECT provider, provider_profile_id, project_id FROM threads
+        `SELECT provider, provider_profile_id, provider_binding_id, project_id FROM threads
           WHERE owner_user_id=$2::uuid AND (id=ANY($1::uuid[]) OR parent_thread_id=ANY($1::uuid[])) AND deleted_at IS NULL`,
         [threadIds, store.owner],
       )
     : [];
 
+  const ids = rows.some((r) => r.provider_binding_id) ? await moveProfiles(hostContext, target) : undefined;
+
   for (const r of rows) {
-    if (r.provider_profile_id) instances.add(`${r.provider}:${r.provider_profile_id}`);
+    if (r.provider_profile_id) {
+      const wire = wireProfile(r.provider_binding_id ? ids : undefined, r.provider, r.provider_profile_id);
+      instances.set(`${r.provider}:${wire}`, `${r.provider}:${r.provider_profile_id}`);
+    }
+
     projects.add(r.project_id);
   }
 
-  return movesUnary<link.MoveInspection>(
+  const reply = await movesUnary<link.MoveInspection>(
     hostContext,
     target,
     link.ComputerMoveService.method.inspectMove,
-    create(link.MoveInspectSchema, { providerInstances: [...instances], projectIds: [...projects] }),
+    create(link.MoveInspectSchema, { providerInstances: [...instances.keys()], projectIds: [...projects] }),
     DECIDE_TIMEOUT_MS,
   );
+
+  reply.providerInstances = reply.providerInstances.flatMap((i) => instances.get(i) ?? []);
+
+  return reply;
 }
 
 export async function movesPreviewThread(

@@ -1,3 +1,4 @@
+import { existingProfile, moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { dropMoveFiles, keepMoveFiles, moveKey, reservation, serialized } from "./move-native-files.ts";
 import { restoreArchived } from "./move-state.ts";
 import { nativePlacement, serveMoveFiles } from "./move-native-target.ts";
@@ -36,11 +37,22 @@ import { movesChanged } from "./moves-source.ts";
 import type { ComputerMoves } from "./moves.ts";
 import { movedAttachment, movedVisual, validateMoveContent } from "./move-validation.ts";
 
-export async function movesInspection(hostContext: ComputerMoves, request: link.MoveInspect) {
+export async function movesInspection(hostContext: ComputerMoves, request: link.MoveInspect, peer?: string) {
+  const ids = peer ? await moveProfiles(hostContext, peer) : undefined;
+
+  const keys = request.providerInstances.slice(0, 200).map((key) => {
+    const colon = key.indexOf(":");
+    const harness = key.slice(0, colon);
+
+    const profile = existingProfile(ids, harness, key.slice(colon + 1));
+
+    return { key, local: profile === undefined ? "" : `${harness}:${profile}` };
+  });
+
   const instances = await hostContext[movesState].store.query<{ key: string }>(
     `SELECT harness || ':' || id AS key FROM provider_instances WHERE harness || ':' || id = ANY($1::text[])
      AND (created_by IS NULL OR created_by=$2::uuid)`,
-    [request.providerInstances.slice(0, 200), hostContext[movesState].store.owner],
+    [keys.map((k) => k.local), hostContext[movesState].store.owner],
   );
 
   const projects = await hostContext[movesState].store.query<{ id: string }>(
@@ -49,7 +61,7 @@ export async function movesInspection(hostContext: ComputerMoves, request: link.
   );
 
   return create(link.MoveInspectionSchema, {
-    providerInstances: instances.map((i) => i.key),
+    providerInstances: keys.filter((k) => instances.some((i) => i.key === k.local)).map((k) => k.key),
     projectIds: projects.map((p) => p.id),
   });
 }
@@ -107,6 +119,7 @@ export async function movesPrepare(hostContext: ComputerMoves, peer: string, pre
   const redo: string[] = [];
 
   try {
+    if (prepare.thread) moveThreadProfiles(prepare.thread, await moveProfiles(hostContext, peer), true);
     validateMoveContent(prepare);
   } catch (error) {
     return reply(error instanceof MoveRefused ? error.message : "The move contains invalid records.");
@@ -258,6 +271,7 @@ export async function movesApplyThread(
 
   if (!workspace) throw new Error("the chosen workspace was removed");
   const from = prepare.sourceName || "the other computer";
+  const filesReceipt = native && (await reservation(hostContext, move.id));
 
   for (const thread of threads) {
     const row = threadRowJson(thread.rowJson);
@@ -283,6 +297,10 @@ export async function movesApplyThread(
     });
 
     const session = native?.sessions[row.id];
+    const bindingId = filesReceipt?.sessions[row.id]?.providerBindingId ?? "";
+
+    if (session && row.provider_binding_id && (!bindingId || bindingId !== filesReceipt?.token))
+      throw new MoveRefused("The worker did not confirm the moved provider session.");
 
     const notice = create(ThreadEventSchema, {
       eventId: crypto.randomUUID(),
@@ -327,7 +345,7 @@ export async function movesApplyThread(
             }),
         }),
       row.kind === "main" ? legacyAudience : undefined,
-      Boolean(session),
+      session ? { bindingId } : undefined,
     );
   }
 
@@ -394,7 +412,8 @@ export const movesTargetMethods: MovesTargetMethods = {
     if (method.name === "MoveOutcome")
       return movesOutcome(this, peer, linkedMessage(link.MoveDecisionSchema, request).moveId);
 
-    if (method.name === "InspectMove") return movesInspection(this, linkedMessage(link.MoveInspectSchema, request));
+    if (method.name === "InspectMove")
+      return movesInspection(this, linkedMessage(link.MoveInspectSchema, request), peer);
 
     if (method.name === "TransferMoveFiles")
       return serveMoveFiles(this, peer, linkedMessage(link.MoveFilesSchema, request));

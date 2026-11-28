@@ -4,6 +4,7 @@
  * goal_state and background_task events -> ingest -> UI (Thread, snapshot, live updates).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { SqlClient } from "effect/sql";
 import type { Client } from "@connectrpc/connect";
 import {
   BackgroundTaskKind,
@@ -37,7 +38,7 @@ describe.skipIf(!dockerAvailable)("harness goals and background work (gateway)",
   let claudeWorker: ScriptedWorker;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ worker: { claude: true, hello: { capabilities: ["thread_provider_switch_v1"] } } });
     api = gw.api;
     const studio = await gw.addWorker("studio", ["/studio"]);
     claudeWorker = await gw.connect(studio.workerId, studio.credential, undefined, { claude: true });
@@ -307,6 +308,449 @@ describe.skipIf(!dockerAvailable)("harness goals and background work (gateway)",
       (s) => s.goal?.status === "achieved",
     );
     expect(state.goal).toMatchObject({ status: "achieved", iterations: 2, lastReason: "bun test: 0 fail" });
+  }, 30_000);
+
+  async function goalWithTokens(threadId: string, tokens: bigint) {
+    const { goal } = await eventually(
+      () => goalOf(threadId),
+      (result) => result.goal?.tokensUsed === tokens,
+    );
+
+    expect(goal?.tokensUsed).toBe(tokens);
+
+    return goal!;
+  }
+
+  const bindingOf = async (threadId: string) => (await api.getThread({ threadId })).thread!;
+
+  const select = (from: ui.Thread, provider: Provider, text: string) =>
+    api.switchThreadProvider({
+      expectedProvider: from.provider,
+      expectedProviderProfileId: from.providerProfileId,
+      expectedProviderThreadId: from.providerThreadId,
+      expectedProviderBindingId: from.providerBindingId,
+      message: { threadId: from.id, text, clientRequestId: crypto.randomUUID() },
+      provider,
+      providerProfileId: "native",
+    });
+
+  const origin = (thread: ui.Thread) => ({
+    providerThreadId: thread.providerThreadId,
+    providerBindingId: thread.providerBindingId,
+  });
+
+  function prepareVisits(source: ui.Thread, objective: string) {
+    const acknowledgments = new Map<string, bigint>();
+    gw.worker.handlers.set("prepareThreadProvider", (command, reply) => {
+      if (command.$typeName !== "canopy.worker.v1.PrepareThreadProvider") throw new Error("Expected prepare");
+      const target = command.target!;
+      const claude = target.provider === Provider.CLAUDE;
+      let sourceJournalSeq = acknowledgments.get(command.operationId);
+
+      if (sourceJournalSeq === undefined) {
+        sourceJournalSeq = claude
+          ? gw.worker.emit(source.id, "", {
+              case: "goalState",
+              value: {
+                ...origin(source),
+                nativeStatus: "paused",
+                objective,
+              },
+            }).journalSeq
+          : 0n;
+        acknowledgments.set(command.operationId, sourceJournalSeq);
+      }
+
+      reply(true, {
+        preparedThreadProvider: {
+          providerThreadId: claude ? `claude-${source.id}` : source.providerThreadId,
+          resumed: !claude,
+          sourceJournalSeq,
+        },
+      });
+    });
+  }
+
+  const starts = (threadId: string) =>
+    gw.worker.commands.flatMap((c) =>
+      c.case === "startTurn" && (c.value.profiledThread?.thread ?? c.value.thread)?.threadId === threadId
+        ? [c.value]
+        : [],
+    );
+
+  test("a goal changes evaluator only after the target accepts history; historical verdicts add only unseen usage", async () => {
+    const threadId = await newThread(Provider.CODEX);
+    const source = await bindingOf(threadId);
+    const objective = "Verify the copper ledger.";
+    const receipt = "The receipt is number 719.";
+    const set = await api.setGoal({ threadId, action: "set", objective });
+    const sourceTurn = (await api.sendMessage({ threadId, text: receipt, clientRequestId: "goal-receipt" })).turn!;
+    gw.worker.emit(threadId, sourceTurn.id, {
+      case: "goalState",
+      value: { ...origin(source), objective, nativeStatus: "active", tokensUsed: 120n, timeUsedSeconds: 2n },
+    });
+    expect((await goalWithTokens(threadId, 120n))?.id).toBe(set.goal!.id);
+    prepareVisits(source, objective);
+    gw.worker.handlers.set("startTurn", (command, reply) => {
+      if (command.$typeName !== "canopy.worker.v1.StartTurn") throw new Error("Expected start");
+      reply(false, { errorCode: "HARNESS_ERROR", errorMessage: "Target login expired" });
+    });
+
+    try {
+      const switched = await select(source, Provider.CLAUDE, "Check the receipt.");
+
+      const failed = await eventually(
+        () => goalOf(threadId),
+        (s) => s.turns.some((t) => t.id === switched.turn?.id && t.status === "failed"),
+      );
+
+      expect(failed.turns.find((t) => t.id === switched.turn?.id)).toMatchObject({ errorCode: "HARNESS_ERROR" });
+      expect(failed.goal).toMatchObject({ id: set.goal!.id, status: "active", objective, nativeStatus: "" });
+      expect(starts(threadId).map((c) => c.input?.text)).toEqual([receipt, "Check the receipt."]);
+      const claude = await bindingOf(threadId);
+
+      // Replayed source journal records with new transport IDs still share one cumulative counter.
+      for (const turn of [sourceTurn.id, ""])
+        gw.worker.emit(threadId, turn, {
+          case: "goalState",
+          value: { ...origin(source), objective, nativeStatus: "complete", tokensUsed: 140n, timeUsedSeconds: 3n },
+        });
+      expect(await goalWithTokens(threadId, 140n)).toMatchObject({
+        tokensUsed: 140n,
+        timeUsedSeconds: 3n,
+        status: "active",
+        nativeStatus: "",
+      });
+
+      gw.worker.handlers.delete("startTurn");
+      gw.worker.holdTurns = true;
+
+      const admitted = (
+        await api.sendMessage({ threadId, text: "The account is ready.", clientRequestId: "goal-retry" })
+      ).turn!;
+
+      const admission = await eventually(async () => starts(threadId).find((c) => c.turnId === admitted.id), Boolean);
+      expect(admission?.priorContext).toContain(receipt);
+      expect(starts(threadId).filter((c) => c.input?.text?.startsWith("/goal"))).toHaveLength(0);
+      gw.worker.finish(threadId, admitted.id);
+
+      const failedEvaluator = await eventually(
+        async () => starts(threadId).find((c) => c.input?.text === `/goal ${objective}`),
+        Boolean,
+      );
+
+      const evaluatorError = "Claude evaluator unavailable";
+      gw.worker.emit(threadId, failedEvaluator!.turnId, {
+        case: "turnFinished",
+        value: { outcome: TurnOutcome.FAILED, reason: evaluatorError },
+      });
+
+      const blocked = await eventually(
+        () => goalOf(threadId),
+        (s) => s.goal?.status === "blocked",
+      );
+
+      expect(blocked.goal).toMatchObject({ id: set.goal!.id, objective, error: evaluatorError });
+      await api.setGoal({ threadId, action: "resume" });
+
+      const evaluator = await eventually(
+        async () =>
+          starts(threadId).find((c) => c.input?.text === `/goal ${objective}` && c.turnId !== failedEvaluator?.turnId),
+        Boolean,
+      );
+
+      expect(evaluator?.input?.text).toBe(`/goal ${objective}`);
+      gw.worker.emit(threadId, evaluator!.turnId, {
+        case: "goalState",
+        value: { ...origin(claude), objective, nativeStatus: "active", iterations: 2 },
+      });
+      gw.worker.finish(threadId, evaluator!.turnId);
+      expect(
+        (
+          await eventually(
+            () => goalOf(threadId),
+            (s) => s.goal?.iterations === 2,
+          )
+        ).goal,
+      ).toMatchObject({
+        id: set.goal!.id,
+        status: "active",
+        iterations: 2,
+        tokensUsed: 140n,
+      });
+      gw.worker.holdTurns = false;
+      const back = await select(claude, Provider.CODEX, "Finish the audit.");
+
+      const reset = await eventually(
+        async () => goalCommands(gw.worker).find((c) => c.goalId === set.goal!.id && c.resetForProviderSwitch),
+        Boolean,
+      );
+
+      expect(reset).toMatchObject({
+        directive: GoalDirective.RUN,
+        objective,
+        thread: { providerThreadId: source.providerThreadId, providerBindingId: back.turn!.id },
+      });
+      await Promise.all([gw.core.pump(threadId), gw.core.pump(threadId)]);
+      expect(goalCommands(gw.worker).filter((c) => c.goalId === set.goal!.id && c.resetForProviderSwitch)).toHaveLength(
+        1,
+      );
+      const codex = await bindingOf(threadId);
+      gw.worker.emit(threadId, evaluator!.turnId, {
+        case: "goalState",
+        value: { ...origin(claude), objective, nativeStatus: "met", iterations: 3 },
+      });
+      gw.worker.emit(threadId, "", {
+        case: "goalState",
+        value: { ...origin(source), objective, nativeStatus: "complete", tokensUsed: 148n },
+      });
+      gw.worker.emit(threadId, "", {
+        case: "goalState",
+        value: { ...origin(codex), objective, nativeStatus: "active", tokensUsed: 20n, timeUsedSeconds: 1n },
+      });
+      expect(await goalWithTokens(threadId, 168n)).toMatchObject({
+        id: set.goal!.id,
+        status: "active",
+        iterations: 3,
+        tokensUsed: 168n,
+        timeUsedSeconds: 4n,
+      });
+    } finally {
+      gw.worker.holdTurns = false;
+      gw.worker.handlers.delete("startTurn");
+      gw.worker.handlers.delete("prepareThreadProvider");
+    }
+  }, 30_000);
+
+  test("a budgeted goal stays paused on Claude and resumes with the remaining tokens on the returning Codex binding", async () => {
+    const threadId = await newThread(Provider.CODEX);
+    const source = await bindingOf(threadId);
+    const objective = "Finish within eight hundred tokens.";
+    const set = await api.setGoal({ threadId, action: "set", objective, tokenBudget: 800n });
+    gw.worker.emit(threadId, "", {
+      case: "goalState",
+      value: { ...origin(source), objective, nativeStatus: "active", tokensUsed: 210n, tokenBudget: 800n },
+    });
+    expect((await goalWithTokens(threadId, 210n))?.status).toBe("active");
+    prepareVisits(source, objective);
+
+    try {
+      const away = await select(source, Provider.CLAUDE, "Inspect the saved work.");
+      expect(
+        (
+          await eventually(
+            () => goalOf(threadId),
+            (s) => s.turns.some((t) => t.id === away.turn?.id && t.status === "completed"),
+          )
+        ).goal,
+      ).toMatchObject({
+        id: set.goal!.id,
+        objective,
+        status: "paused",
+        tokenBudget: 800n,
+        tokensUsed: 210n,
+        lastReason: expect.stringContaining("token budget"),
+      });
+      expect(await failure(api.setGoal({ threadId, action: "resume" }))).toContain("no token budget");
+      const back = await select(await bindingOf(threadId), Provider.CODEX, "Use the saved report.");
+
+      const returned = await eventually(
+        () => goalOf(threadId),
+        (s) => s.turns.some((t) => t.id === back.turn?.id && t.status === "completed"),
+      );
+
+      expect(returned.goal?.status).toBe("paused");
+      expect(starts(threadId).map((c) => c.input?.text)).toEqual(["Inspect the saved work.", "Use the saved report."]);
+      expect(goalCommands(gw.worker).filter((c) => c.goalId === set.goal!.id)).toHaveLength(1);
+
+      gw.worker.emit(threadId, "", {
+        case: "goalState",
+        value: { ...origin(source), objective, nativeStatus: "complete", tokensUsed: 230n },
+      });
+      expect((await goalWithTokens(threadId, 230n))?.status).toBe("paused");
+      await api.setGoal({ threadId, action: "resume" });
+
+      const reset = await eventually(
+        async () => goalCommands(gw.worker).find((c) => c.goalId === set.goal!.id && c.resetForProviderSwitch),
+        Boolean,
+      );
+
+      expect(reset).toMatchObject({
+        directive: GoalDirective.RUN,
+        objective,
+        nativeTokenBudget: 570n,
+        thread: { providerBindingId: back.turn!.id },
+      });
+      const codex = await bindingOf(threadId);
+      gw.worker.emit(threadId, "", {
+        case: "goalState",
+        value: { ...origin(codex), objective, nativeStatus: "active", tokensUsed: 10n, tokenBudget: 570n },
+      });
+
+      for (let replay = 0; replay < 2; replay++)
+        gw.worker.emit(threadId, "", {
+          case: "goalState",
+          value: { ...origin(source), objective, nativeStatus: "paused", tokensUsed: 280n },
+        });
+
+      const corrected = await eventually(
+        async () =>
+          goalCommands(gw.worker).filter(
+            (c) => c.goalId === set.goal!.id && c.directive === GoalDirective.ADJUST_BUDGET,
+          ),
+        (cs) => cs.length > 0,
+      );
+
+      expect(corrected).toHaveLength(1);
+      expect(corrected[0]).toMatchObject({
+        nativeTokenBudget: 520n,
+        objective,
+        thread: { providerBindingId: back.turn!.id },
+      });
+      gw.worker.handlers.set("setGoal", (command, reply) => {
+        if (command.$typeName !== "canopy.worker.v1.SetGoal") throw new Error("Expected goal");
+
+        if (command.directive === GoalDirective.ADJUST_BUDGET)
+          reply(false, { errorCode: "HARNESS_ERROR", errorMessage: "Cannot adjust a detached evaluator" });
+        else reply(true);
+      });
+      gw.worker.emit(threadId, "", {
+        case: "goalState",
+        value: { ...origin(source), objective, nativeStatus: "complete", tokensUsed: 281n },
+      });
+
+      const stopped = await eventually(
+        async () =>
+          goalCommands(gw.worker)
+            .filter((c) => c.goalId === set.goal!.id)
+            .at(-1),
+        (c) => c?.directive === GoalDirective.PAUSE,
+      );
+
+      expect(stopped?.directive).toBe(GoalDirective.PAUSE);
+      expect((await goalOf(threadId)).goal).toMatchObject({
+        status: "paused",
+        lastReason: expect.stringContaining("token budget"),
+      });
+      gw.worker.emit(threadId, "", {
+        case: "goalState",
+        value: { ...origin(codex), objective, nativeStatus: "paused", tokensUsed: 10n },
+      });
+      await api.setGoal({ threadId, action: "resume" });
+
+      const resume = await eventually(
+        async () =>
+          goalCommands(gw.worker)
+            .filter((c) => c.goalId === set.goal!.id)
+            .at(-1),
+        (c) => c?.directive === GoalDirective.RUN && c.nativeTokenBudget === 519n,
+      );
+
+      expect(resume).toMatchObject({ directive: GoalDirective.RUN, nativeTokenBudget: 519n, objective: "" });
+      gw.worker.emit(threadId, "", {
+        case: "goalState",
+        value: { ...origin(codex), objective, nativeStatus: "budgetLimited", tokensUsed: 519n, tokenBudget: 519n },
+      });
+      expect(
+        (
+          await eventually(
+            () => goalOf(threadId),
+            (s) => s.goal?.status === "budget_limited",
+          )
+        ).goal,
+      ).toMatchObject({
+        id: set.goal!.id,
+        tokenBudget: 800n,
+        tokensUsed: 800n,
+        status: "budget_limited",
+      });
+      expect(await failure(api.setGoal({ threadId, action: "resume" }))).toContain("used its token budget");
+    } finally {
+      gw.worker.handlers.delete("setGoal");
+      gw.worker.handlers.delete("prepareThreadProvider");
+    }
+  }, 30_000);
+
+  test("expiry of an unconfirmed evaluator pauses native work and permits a deliberate retry on the same binding", async () => {
+    const worker = gw.worker;
+
+    const made = (
+      await api.createThread({
+        projectId,
+        workspaceId: codexWorkspace,
+        title: "Goal recovery",
+        provider: Provider.CLAUDE,
+      })
+    ).thread!;
+
+    const source = await eventually(
+      () => bindingOf(made.id),
+      (t) => Boolean(t.providerThreadId),
+    );
+
+    expect(source.providerThreadId).toBeTruthy();
+    const objective = "Check the green record.";
+    const set = await api.setGoal({ threadId: source.id, action: "set", objective });
+    const targetId = Bun.randomUUIDv7();
+    worker.handlers.set("prepareThreadProvider", (_command, reply) =>
+      reply(true, { preparedThreadProvider: { providerThreadId: targetId } }),
+    );
+    const pending = Promise.withResolvers<{ id: string; ack: () => void }>();
+    worker.handlers.set("setGoal", (command, reply, id) => {
+      if (command.$typeName === "canopy.worker.v1.SetGoal" && command.resetForProviderSwitch && id)
+        pending.resolve({ id, ack: () => reply(true) });
+      else reply(true);
+    });
+
+    try {
+      const switched = await select(source, Provider.CODEX, "Read the previous check.");
+      const held = await pending.promise;
+      const target = await bindingOf(source.id);
+      worker.emit(source.id, "", {
+        case: "goalState",
+        value: { ...origin(target), objective, nativeStatus: "active", tokensUsed: 15n },
+      });
+      expect((await goalWithTokens(source.id, 15n))?.status).toBe("active");
+      await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`UPDATE worker_commands SET expires_at=now()-interval '1 second'
+        WHERE id=${held.id}::uuid`,
+        ),
+      );
+      await gw.core.pump(source.id);
+      expect((await goalOf(source.id)).goal).toMatchObject({
+        id: set.goal!.id,
+        objective,
+        status: "blocked",
+        error: expect.stringContaining("confirm"),
+      });
+      held.ack();
+
+      const paused = await eventually(
+        async () => goalCommands(worker).find((c) => c.goalId === set.goal!.id && c.directive === GoalDirective.PAUSE),
+        Boolean,
+      );
+
+      expect(paused?.thread?.providerBindingId).toBe(switched.turn!.id);
+      worker.emit(source.id, "", {
+        case: "goalState",
+        value: { ...origin(target), objective, nativeStatus: "paused", tokensUsed: 18n },
+      });
+      expect(await goalWithTokens(source.id, 18n)).toMatchObject({ status: "blocked", tokensUsed: 18n });
+      worker.handlers.delete("setGoal");
+      await api.setGoal({ threadId: source.id, action: "resume" });
+
+      const installations = await eventually(
+        async () => goalCommands(worker).filter((c) => c.goalId === set.goal!.id && c.resetForProviderSwitch),
+        (cs) => cs.length === 2,
+      );
+
+      expect(installations).toHaveLength(2);
+      expect(installations[1]).toMatchObject({ objective, thread: { providerThreadId: targetId } });
+    } finally {
+      worker.handlers.delete("setGoal");
+      worker.handlers.delete("prepareThreadProvider");
+    }
   }, 30_000);
 
   test("background process: outlives its turn, streams output, no phantom turns, stopped from the UI", async () => {

@@ -1,3 +1,4 @@
+import { queuedProviderSwitch, switchTarget } from "../store/provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "../store/errors.ts";
 import { ANTIGRAVITY_PERMISSION_GUIDANCE, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { messageServiceTier } from "./message-service-tier.ts";
@@ -27,7 +28,7 @@ import { coreShellInput } from "./core-shell.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
 import { coreSendSteer, coreSteers, type LinkedMessageInput } from "./core-messages.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
-import type { AdmissionState, MessageResponse } from "./message-receipt.ts";
+import { checkRequestDigest, type AdmissionState, type MessageResponse } from "./message-receipt.ts";
 import { checkReplySuggestion } from "./reply-suggestions.ts";
 
 /** A validated message, admitted later under the thread lock. `thread` is the row it was validated against. */
@@ -38,6 +39,8 @@ export type PreparedMessage =
       replay?: undefined;
       thread: ThreadRow;
       goal?: undefined;
+      pendingSwitchId?: string;
+      checkedState: AdmissionState;
       input: ReturnType<typeof coreComposeInput>;
       permissionMode: string;
       title: Parameters<typeof titleContext>[0];
@@ -51,9 +54,11 @@ export async function prepareMessage(
   core: GatewayCore,
   request: ui.SendMessageRequest,
   linked: LinkedMessageInput | undefined,
+  selectedThread?: ThreadRow,
+  requestDigest?: string,
 ): Promise<PreparedMessage> {
   const { threadId, clientRequestId } = request;
-  const thread = await coreRun(core, (s) => s.thread(threadId));
+  let thread = selectedThread ?? (await coreRun(core, (s) => s.thread(threadId)));
 
   if (thread.owner_user_id !== core[coreState].options.userId) throw new InvalidError("thread not found");
 
@@ -72,9 +77,21 @@ export async function prepareMessage(
   // The import still writes it or adopts its session (the database refuses such a turn from any path, too).
   if (thread.imported && (await core.imports.importing(threadId)))
     throw new InvalidError("This thread is still being imported. Try again when it's done.");
-  const existing = await nativeReplay(core, threadId, clientRequestId);
+  const existing = await nativeReplay(core, threadId, clientRequestId, requestDigest);
 
   if (existing) return { replay: existing };
+
+  const checkedState = admissionState(thread);
+  const pending = selectedThread ? undefined : await core[coreState].actions.run(queuedProviderSwitch(threadId));
+
+  if (pending?.provider_switch)
+    thread = switchTarget(
+      thread,
+      pending.provider_switch,
+      pending.model ?? "",
+      pending.effort ?? "",
+      pending.service_tier ?? "",
+    );
 
   const files =
     request.attachmentIds.length > 0
@@ -119,6 +136,8 @@ export async function prepareMessage(
   }
 
   if (goal !== undefined) {
+    if (pending) throw new InvalidError("Wait for the provider change before setting a goal.");
+
     // The platform's /goal: the rest of the message is the objective (docs/goals.md).
     if (files || quotes.length > 0) throw new InvalidError("a /goal message cannot carry attachments or quotes");
 
@@ -156,6 +175,8 @@ export async function prepareMessage(
     thread,
     input,
     permissionMode,
+    checkedState,
+    ...(pending && { pendingSwitchId: pending.id }),
     title: { text: request.text, mentions, quotes, attachments: input?.attachments },
   };
 }
@@ -177,7 +198,12 @@ export async function admitMessage(
 
   // Archived, rewinding, reconfigured, a pull request (un)linked or an import started since the checks: validate
   // again, now under the lock.
-  if (!prepared.replay && admissionKey(state) !== admissionKey(admissionState(prepared.thread)))
+  if (
+    !prepared.replay &&
+    (admissionKey(state) !==
+      admissionKey(prepared.goal === undefined ? prepared.checkedState : admissionState(prepared.thread)) ||
+      (prepared.goal === undefined ? prepared.pendingSwitchId : undefined) !== (state.pending_switch_id ?? undefined))
+  )
     prepared = await prepareMessage(core, request, linked);
   else if (!prepared.replay) {
     const existing = await nativeReplay(core, threadId, clientRequestId);
@@ -205,7 +231,13 @@ export async function admitMessage(
   const userId = core[coreState].options.userId;
   const running = await coreRun(core, (s) => s.steerTarget(threadId));
 
-  if (request.delivery === ui.MessageDelivery.STEER && running && thread.worker_id && !threadSandbox(thread)) {
+  if (
+    !prepared.pendingSwitchId &&
+    request.delivery === ui.MessageDelivery.STEER &&
+    running &&
+    thread.worker_id &&
+    !threadSandbox(thread)
+  ) {
     const created = await coreSteers(core, (s) =>
       s.create({
         threadId,
@@ -244,7 +276,19 @@ export async function admitMessage(
     serviceTier: request.serviceTier ?? "",
     permissionMode,
     ...(linked && { linked }),
-    ...(input && { input }),
+    ...(prepared.pendingSwitchId
+      ? {
+          input: {
+            ...input,
+            text: input?.text ?? request.text,
+            providerSelection: {
+              bindingId: prepared.pendingSwitchId,
+              provider: thread.provider,
+              profileId: thread.provider_profile_id || "native",
+            },
+          },
+        }
+      : input && { input }),
   });
 
   await core.pump(threadId);
@@ -265,11 +309,19 @@ async function nativeReplay(
   core: GatewayCore,
   threadId: string,
   clientRequestId: string,
+  requestDigest?: string,
 ): Promise<MessageResponse | undefined> {
   const steer = await coreSteers(core, (s) => s.byClientRequest(threadId, clientRequestId));
 
-  if (steer) return { steer: toUiSteer(steer) };
+  if (steer) {
+    checkRequestDigest(undefined, requestDigest);
+
+    return { steer: toUiSteer(steer) };
+  }
+
   const turn = await coreRun(core, (s) => s.turnByClientRequest(threadId, clientRequestId));
+
+  if (turn) checkRequestDigest(turn.provider_switch?.requestDigest, requestDigest);
 
   return turn && { turn: toUiTurn(turn) };
 }
@@ -281,6 +333,7 @@ function admissionState(thread: ThreadRow): AdmissionState {
     cwd: thread.cwd,
     provider: thread.provider,
     provider_profile_id: thread.provider_profile_id,
+    provider_binding_id: thread.provider_binding_id ?? null,
     model: thread.settings.model ?? "",
     sandbox_digest: threadSandbox(thread)?.digest ?? "",
     archived: Boolean(thread.archived_at),
@@ -300,6 +353,7 @@ function admissionKey(state: AdmissionState): string {
     state.cwd,
     state.provider,
     state.provider_profile_id,
+    state.provider_binding_id,
     state.model,
     state.sandbox_digest,
     state.archived,

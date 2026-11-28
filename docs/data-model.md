@@ -1,5 +1,9 @@
 # Model danych (PostgreSQL)
 
+Status (2026-11-28). Migracja `0236_thread_provider_switches` zapisuje wykonawcę przy starcie tury. Tabela
+`thread_provider_switches` wiąże zmianę z turą, komendą workera i granicą
+widocznej historii. `threads.provider_binding_id` identyfikuje generację po zmianie dostawcy, rewindzie i Undo. [Zmiana dostawcy](thread-provider-switching.md)
+
 Status (2026-11-28). Migracja `0235_codex_secret_session_rotation` pozwala zmienić
 `threads.provider_thread_id` między turami Codexa po wydaniu sekretu lub loginu projektu.
 Gateway zapisuje `project_secret_leases.value_released` przy wydaniu wartości na łącze.
@@ -733,12 +737,15 @@ W SQL (CHECK, FK, indeksy częściowe):
 
 W triggerach:
 
-- `threads_before_insert`: wątek boczny dzieli projekt, właściciela, drzewo, worker i workspace z rodzicem, a `depth = rodzic + 1`; od `0068_worktree_automation` katalog/worktree jest domyślnie dziedziczony, ale jawnie może wskazać checkout albo inny worktree tego workspace'u. `threads_worktree_placement` wymaga zgodnego właściciela/projektu/workspace'u/workera i ścieżki rekordu worktree albo poprawnego checkoutu/dziedziczenia. Źródło forka wątku bocznego jest w tym samym drzewie, a forkowanego wątku głównego w tym samym projekcie, u tego samego właściciela i na tym samym workerze; źródło ma tego samego dostawcę; punkt forka to zakończona tura (`completed`, `failed`, `interrupted`); brak punktu ⇒ przypięcie do ostatniej tury `completed`,
-- `threads_before_update`: worker, workspace, dostawca i pochodzenie są niezmienne. Zmiana cwd i worktree po utworzeniu wymaga zweryfikowanego przełączenia w aktywnej turze. `provider_thread_id`
-  można podmienić przed pierwszą widoczną turą bieżącej sesji (Codex bez rolloutu po
-  restarcie workera) albo przy zatwierdzaniu trwałego rewindu lub Undo (`0136`).
-  Ta druga ścieżka wymaga zgodnego właściciela oraz dokładnej pary sesji zapisanej
-  w oczekującej operacji. Sesji nie można wyczyścić.
+- `threads_before_insert`: wątek boczny dzieli projekt, właściciela, drzewo, worker i workspace z rodzicem, a `depth = rodzic + 1`; od `0068_worktree_automation` katalog/worktree jest domyślnie dziedziczony, ale jawnie może wskazać checkout albo inny worktree tego workspace'u. `threads_worktree_placement` wymaga zgodnego właściciela/projektu/workspace'u/workera i ścieżki rekordu worktree albo poprawnego checkoutu/dziedziczenia. Źródło forka wątku bocznego jest w tym samym drzewie, a forkowanego wątku głównego w tym samym projekcie, u tego samego właściciela i na tym samym workerze; dostawca forka wynika z wybranej tury źródłowej, a po zmianie wykonawcy sprawdzany jest też jej profil; punkt forka to zakończona tura (`completed`, `failed`, `interrupted`); brak punktu ⇒ przypięcie do ostatniej tury `completed`,
+- `threads_before_update` chroni miejsce pracy, pochodzenie i bieżącą sesję.
+  Zmiana dostawcy lub profilu wymaga dopasowanego wpisu operacji z potwierdzonym
+  przygotowaniem sesji. Transfer workera i zmiana worktree mają własne warunki.
+  Poza tymi operacjami `provider_thread_id`
+  można podmienić przed pierwszą widoczną turą bieżącej sesji, po potwierdzonej
+  rotacji sesji Codexa związanej z sekretem projektu albo przy zatwierdzaniu rewindu
+  lub Undo. Rewind i Undo wymagają zgodnego właściciela oraz dokładnej pary sesji
+  zapisanej w operacji.
 
 - zdarzenie itemu ma `item_id`, inne nie; `event_id` unikalny w wątku (deduplikacja ponowień).
 

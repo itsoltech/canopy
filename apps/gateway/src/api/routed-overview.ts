@@ -3,6 +3,7 @@ import { bots, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_BOTS, THREAD_MIRROR } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError, createHandlerContext, type HandlerContext } from "@connectrpc/connect";
+import { enrichMirroredWorker, pickerProfile } from "../computers/mirror-projection.ts";
 import { linkedMessage, methodNamed } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { linkedFeeds } from "./routed-feeds.ts";
@@ -61,13 +62,23 @@ export async function gather<A extends Message>(
 
   const results = await Promise.allSettled(
     ordered.map(async (nodeId) => {
+      const read = async (background: AbortSignal, live = false) => {
+        const message = await single<A>(forward(core, nodeId, method, request, background, false, live));
+
+        if (name === "GetOverview")
+          for (const worker of linkedMessage(ui.GetOverviewResponseSchema, message).workers)
+            worker.profiles = worker.profiles.map(pickerProfile);
+
+        return message;
+      };
+
       // Serve a successful live list from the bounded cache; read the mirror only while unavailable/loading.
       if (name === "ListThreads" && computers.capabilities(nodeId).includes(THREAD_MIRROR)) {
         const cached = computers.reads.read<A>(
           nodeId,
           method,
           request,
-          (background) => single(forward(core, nodeId, method, request, background, false, true)),
+          (background) => read(background, true),
           unaryTimeout(method),
           reachable.has(nodeId),
         );
@@ -82,49 +93,25 @@ export async function gather<A extends Message>(
       if (name === "GetOverview" && computers.capabilities(nodeId).includes(THREAD_MIRROR)) {
         const projection = await single<A>(forward(core, nodeId, method, request, signal));
 
-        if (name === "GetOverview") {
-          // Older mirror publishers omit picker capabilities. Enrich those fields asynchronously.
-          const cached = computers.reads.read<ui.GetOverviewResponse>(
-            nodeId,
-            method,
-            request,
-            (background) => single(forward(core, nodeId, method, request, background, false, true)),
-            unaryTimeout(method),
-            reachable.has(nodeId),
-          );
+        // Older mirror publishers omit picker capabilities. Enrich those fields asynchronously.
+        const cached = computers.reads.read<A>(
+          nodeId,
+          method,
+          request,
+          (background) => read(background, true),
+          unaryTimeout(method),
+          reachable.has(nodeId),
+        );
 
-          const overview = linkedMessage(ui.GetOverviewResponseSchema, projection);
+        const overview = linkedMessage(ui.GetOverviewResponseSchema, projection);
 
-          for (const worker of overview.workers) {
-            const known = cached?.workers.find((item) => item.id === worker.id);
+        const knownWorkers = cached && linkedMessage(ui.GetOverviewResponseSchema, cached).workers;
+        const live = reachable.has(nodeId) && computers.reads.state(nodeId, method, request) === "fresh";
 
-            if (known) {
-              worker.providers = known.providers;
-              worker.providerInstances = known.providerInstances;
-            }
+        for (const worker of overview.workers) {
+          const known = knownWorkers?.find((item) => item.id === worker.id);
 
-            if (known && reachable.has(nodeId) && computers.reads.state(nodeId, method, request) === "fresh") {
-              if (!worker.agentTools.length) worker.agentTools = known.agentTools;
-              else
-                for (const item of worker.agentTools) {
-                  const live = known.agentTools.find((candidate) => candidate.tool?.tool === item.tool?.tool);
-
-                  if (item.tool?.install?.installId && item.tool.install.installId === live?.tool?.install?.installId)
-                    item.log = live.log;
-                }
-            }
-
-            // Older mirrors omit public update metadata, including the revision required by edits.
-            if (known && known.configVersion > worker.configVersion) {
-              worker.configVersion = known.configVersion;
-              worker.appliedVersion = known.appliedVersion;
-              worker.cliUpdateCheckMinutes = known.cliUpdateCheckMinutes;
-              worker.effectiveCliUpdateCheckMinutes = known.effectiveCliUpdateCheckMinutes;
-              worker.cliUpdatesCheckedAt = known.cliUpdatesCheckedAt;
-              worker.cliUpdatesNextCheckAt = known.cliUpdatesNextCheckAt;
-              worker.cliTools = known.cliTools;
-            }
-          }
+          if (known) enrichMirroredWorker(worker, known, live);
         }
 
         return projection;
@@ -135,7 +122,7 @@ export async function gather<A extends Message>(
           nodeId,
           method,
           request,
-          (background) => single<A>(forward(core, nodeId, method, request, background, false, true)),
+          (background) => read(background, true),
           unaryTimeout(method),
           reachable.has(nodeId),
         );
@@ -152,14 +139,7 @@ export async function gather<A extends Message>(
         return projection;
       }
 
-      return computers.reads.read(
-        nodeId,
-        method,
-        request,
-        (background) => single<A>(forward(core, nodeId, method, request, background)),
-        unaryTimeout(method),
-        reachable.has(nodeId),
-      );
+      return computers.reads.read(nodeId, method, request, read, unaryTimeout(method), reachable.has(nodeId));
     }),
   );
 
@@ -242,6 +222,8 @@ export function remoteUpdates(update: ui.OverviewUpdate, nodeId: string): ui.Ove
     case "gatewayDeparture":
       return [one({ case: "gatewayDeparture", value: { ...change.value, nodeId } })];
     case "mobileSnapshot":
+      for (const worker of change.value.overview?.workers ?? []) worker.profiles = worker.profiles.map(pickerProfile);
+
       return [
         one({
           case: "computerSnapshot",
@@ -260,8 +242,11 @@ export function remoteUpdates(update: ui.OverviewUpdate, nodeId: string): ui.Ove
       return [one({ case: "workerRemoved", value: qualifyId(change.value, nodeId) })];
     case "botRemoved":
       return [one({ case: "botRemoved", value: qualifyId(change.value, nodeId) })];
-    case "bot":
     case "worker":
+      change.value.profiles = change.value.profiles.map(pickerProfile);
+
+      return [update];
+    case "bot":
     case "thread":
     case "project":
     case "models":

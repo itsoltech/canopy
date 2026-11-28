@@ -6,6 +6,8 @@ import {
   MentionKind,
   Provider,
   RewindThreadSchema,
+  UsageScope,
+  TurnOutcome,
   ui,
   type RewindThread,
 } from "@canopy/contracts";
@@ -30,6 +32,7 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
       reply(true, {
         rewind: {
           providerThreadId: value.restoreProviderThreadId || Bun.randomUUIDv7(),
+          providerBindingId: value.thread?.providerBindingId ?? "",
           filesAvailable: value.thread?.provider === Provider.CLAUDE,
           files: ["src/app.ts"],
         },
@@ -79,7 +82,14 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
     gw = await startTestGateway({
       worker: {
         claude: true,
-        hello: { capabilities: ["thread_rewind_v1", "thread_worktree_switch_v1", "git_worktree_discovery"] },
+        hello: {
+          capabilities: [
+            "thread_rewind_v1",
+            "thread_worktree_switch_v1",
+            "git_worktree_discovery",
+            "thread_provider_switch_v1",
+          ],
+        },
       },
     });
     installRewind();
@@ -471,6 +481,8 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE worker_commands SET expires_at=now()-interval '1 second'
           WHERE id=${started.operation.command_id}::uuid`;
+        // A pending rewind created before per-provider receipts still completes and can be undone after upgrade.
+        yield* sql`UPDATE thread_rewinds SET source_binding=NULL,replacement_binding=NULL WHERE id=${started.operation.id}::uuid`;
       }),
     );
 
@@ -482,7 +494,10 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
     };
 
     await gw.close(true);
-    gw = await startTestGateway({ storage, worker: { claude: true, hello: { capabilities: ["thread_rewind_v1"] } } });
+    gw = await startTestGateway({
+      storage,
+      worker: { claude: true, hello: { capabilities: ["thread_rewind_v1", "thread_provider_switch_v1"] } },
+    });
     installRewind();
 
     // Reconnect can have delivered the saved intent before the fixture handler was installed; explicitly redeliver it.
@@ -505,6 +520,12 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
 
     expect(replay).toBeUndefined();
     expect((await history(thread.id)).lastSeq).toBe(after.lastSeq);
+    expect(after.thread.provider_binding_id).toBeNull();
+    const undo = await gw.api.restoreThreadRewind({ threadId: thread.id, rewindId: started.operation.id });
+    expect(undo.status).toBe("restored");
+    const restored = await history(thread.id);
+    expect(restored.thread.provider_thread_id).toBe(before.thread.provider_thread_id);
+    expect(restored.thread.provider_binding_id).toBeTruthy();
   });
 
   test("Grok refuses preview and rewind through gRPC without creating a pending operation", async () => {
@@ -667,6 +688,160 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
       gw.worker.holdTurns = false;
     }
   });
+
+  test.each([
+    { initial: Provider.CODEX, next: Provider.CLAUDE, source: "codex", target: "claude" },
+    { initial: Provider.CLAUDE, next: Provider.CODEX, source: "claude", target: "codex" },
+  ])(
+    "fork, edit and Undo preserve historical $source and active $target bindings",
+    async ({ initial, next, source, target }) => {
+      const thread = await createThread(initial);
+      const original = await history(thread.id);
+      const old = original.turns[1]!;
+      const providerThreadId = Bun.randomUUIDv7();
+      gw.worker.handlers.set("prepareThreadProvider", (_value, reply) =>
+        reply(true, { preparedThreadProvider: { providerThreadId, resumed: false } }),
+      );
+
+      const switched = await gw.api.switchThreadProvider({
+        expectedProvider: initial,
+        expectedProviderThreadId: original.thread.provider_thread_id!,
+        provider: next,
+        message: { threadId: thread.id, text: "Continue here", clientRequestId: "switch-for-rewind" },
+      });
+
+      await waitTurn(thread.id, 4);
+      const current = await gw.api.getThread({ threadId: thread.id });
+      expect(current.thread).toMatchObject({ provider: next, providerThreadId, canSwitchProvider: true });
+      const state = await history(thread.id);
+      expect(state.turns.map((row) => [row.provider, row.provider_profile_id])).toEqual([
+        [source, "native"],
+        [source, "native"],
+        [source, "native"],
+        [target, "native"],
+      ]);
+
+      const changes = await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`SELECT content->'modelChange' AS change FROM thread_items
+      WHERE thread_id=${thread.id}::uuid AND turn_id=${switched.turn!.id}::uuid AND type='model_change'`,
+        ),
+      );
+
+      expect(changes).toMatchObject([
+        {
+          change: {
+            previousProvider: `PROVIDER_${source.toUpperCase()}`,
+            provider: `PROVIDER_${target.toUpperCase()}`,
+            previousProfileId: "native",
+            profileId: "native",
+          },
+        },
+      ]);
+      const preview = await gw.api.prepareThreadRewind({ threadId: thread.id, turnId: old.id });
+      expect(preview.filesAvailable).toBe(initial === Provider.CLAUDE);
+      const boundary = await gw.api.prepareThreadRewind({ threadId: thread.id, turnId: switched.turn!.id });
+      expect(boundary.filesAvailable).toBe(false);
+      expect(boundary.filesDetail).toContain("different provider profiles");
+
+      const fork = await gw.api.createThread({
+        forkThreadId: thread.id,
+        forkAtTurnId: old.id,
+        clientRequestId: `fork-historical-${source}`,
+      });
+
+      expect(fork.thread?.provider).toBe(initial);
+
+      const command = await eventually(
+        async () =>
+          gw.worker.commands.find(
+            (cmd) => cmd.case === "createThread" && cmd.value.thread?.threadId === fork.thread?.id,
+          ),
+        (value) => value !== undefined,
+      );
+
+      expect(command?.case === "createThread" && command.value.fork?.sourceProviderThreadId).toBe(
+        original.thread.provider_thread_id!,
+      );
+
+      // A replayed end with a fresh event id still belongs to the historical turn. Moving its last_seq
+      // past the existing fork's cutoff would silently remove this message from the fork's native prefix.
+      gw.worker.emit(
+        thread.id,
+        old.id,
+        {
+          case: "turnFinished",
+          value: { outcome: TurnOutcome.FAILED, reason: "late old end" },
+        },
+        "",
+      );
+      gw.worker.emit(thread.id, old.id, {
+        case: "usageUpdated",
+        value: {
+          usage: { scope: UsageScope.TURN, model: "old-observation", inputTokens: 123n },
+          contextUsage: { usedTokens: 88123n },
+        },
+      });
+
+      const counters = await eventually(
+        () =>
+          gw.runtime.runPromise(
+            SqlClient.SqlClient.use(
+              (sql) =>
+                sql<{
+                  provider: string;
+                }>`SELECT provider FROM usage_counters WHERE thread_turn_id=${old.id}::uuid AND model='old-observation'`,
+            ),
+          ),
+        (rows) => rows.length === 1,
+      );
+
+      expect(counters).toEqual([{ provider: source }]);
+
+      const evidence = await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`SELECT kind FROM thread_events
+        WHERE thread_id=${thread.id}::uuid AND turn_id=${old.id}::uuid AND raw#>>'{turnFinished,reason}'='late old end'`,
+        ),
+      );
+
+      expect(evidence).toEqual([{ kind: "provider_raw" }]);
+      expect((await history(thread.id)).turns.find((t) => t.id === old.id)).toMatchObject({
+        status: "completed",
+      });
+      expect((await history(fork.thread!.id)).turns.map((t) => t.id)).toContain(old.id);
+      expect((await gw.api.getThread({ threadId: thread.id })).thread?.contextUsage?.usedTokens).not.toBe(88123n);
+
+      const rewind = await gw.api.rewindThread({
+        threadId: thread.id,
+        turnId: old.id,
+        clientRequestId: "historical-rewind",
+        restoreFiles: initial === Provider.CLAUDE,
+      });
+
+      const [cmd] = commands.slice(-1);
+      expect(cmd).toMatchObject({
+        thread: { provider: initial, providerThreadId: original.thread.provider_thread_id! },
+        expectedProviderBindingId: current.thread!.providerBindingId,
+        restoreFiles: initial === Provider.CLAUDE,
+        checkpointSessionId: old.provider_session_id!,
+        sourceProviderThreadId: original.thread.provider_thread_id!,
+        afterProviderTurnRef: original.turns[0]!.provider_turn_ref!,
+      });
+      const rewound = await gw.api.getThread({ threadId: thread.id });
+      expect(rewound.thread?.provider).toBe(initial);
+      expect(rewound.thread?.providerBindingId).not.toBe(current.thread?.providerBindingId);
+      await gw.api.restoreThreadRewind({ threadId: thread.id, rewindId: rewind.rewindId });
+      expect(commands.at(-1)).toMatchObject({
+        thread: { provider: next },
+        expectedProviderBindingId: rewound.thread!.providerBindingId,
+        restoreProviderThreadId: providerThreadId,
+      });
+      const restored = await gw.api.getThread({ threadId: thread.id });
+      expect(restored.thread).toMatchObject({ provider: next, providerThreadId });
+      expect(restored.thread?.providerBindingId).not.toBe(current.thread?.providerBindingId);
+    },
+  );
 
   test("existing forks retain their prefix and new forks omit messages rewound before their boundary", async () => {
     const thread = await createThread();

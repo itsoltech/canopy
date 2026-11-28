@@ -220,7 +220,7 @@ export function threadGoals(ctx: CodexThreadContext, ensureLoaded: ReturnType<ty
       directive: GoalDirective,
       objective: string,
       tokenBudget: bigint,
-      restoreGoalId?: string,
+      restore?: { goalId: string; commandId: string },
     ) {
       if (spec.sandboxProfile)
         return yield* new CodexThreadError({
@@ -230,7 +230,7 @@ export function threadGoals(ctx: CodexThreadContext, ensureLoaded: ReturnType<ty
         });
       const entry = yield* ensureLoaded(spec);
 
-      if (restoreGoalId) return yield* restoreCodexGoal(ctx, entry, spec, restoreGoalId, objective, tokenBudget);
+      if (restore) return yield* restoreCodexGoal(ctx, entry, spec, restore, objective, tokenBudget);
 
       // origin "user": the platform acts for the user who set the goal in the UI.
       const set = (params: Omit<v2.ThreadGoalSetParams, "threadId" | "origin">) =>
@@ -242,7 +242,7 @@ export function threadGoals(ctx: CodexThreadContext, ensureLoaded: ReturnType<ty
             // With an objective: a new goal (replaces the current one); without: resume.
             return objective
               ? set({ objective, status: "active", tokenBudget: tokenBudget > 0n ? Number(tokenBudget) : null })
-              : set({ status: "active" });
+              : set({ status: "active", ...(tokenBudget > 0n && { tokenBudget: Number(tokenBudget) }) });
           case GoalDirective.ADJUST_BUDGET:
             return adjustCodexGoalBudget(ctx, entry.codexId, objective, tokenBudget);
           case GoalDirective.PAUSE:

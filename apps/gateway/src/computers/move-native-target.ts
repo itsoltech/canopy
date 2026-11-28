@@ -1,3 +1,4 @@
+import { moveProfiles, localProfile } from "./move-profiles.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, type computerLink as link, type ThreadTransferOperation } from "@canopy/contracts";
 import { THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -7,7 +8,7 @@ import { SqlClient } from "effect/sql";
 import { z } from "zod";
 import { coreRun } from "../core/core-broadcast.ts";
 import { newWorktree } from "../thread-transfers/runner.ts";
-import { transferOperation } from "../thread-transfers/worker-io.ts";
+import { adoptedSessions, transferOperation } from "../thread-transfers/worker-io.ts";
 import {
   dropMoveFiles,
   moveKey,
@@ -186,6 +187,16 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
 
   if (action.case === "apply") {
     if (!row.worktree_path || action.value.cwd !== row.worktree_path) throw refuse("The step names another folder.");
+    const profiles = await moveProfiles(hostContext, peer);
+
+    for (const s of action.value.sessions) {
+      if (!s.providerBindingId) continue;
+
+      if (s.providerBindingId !== row.move_id) throw refuse("The session belongs to another move.");
+      s.providerBindingId = row.token;
+      s.profileId = localProfile(profiles, s.provider, s.profileId);
+    }
+
     await claimSessions(hostContext, row.move_id, action.value.sessions);
   }
 
@@ -193,10 +204,18 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
 
   // The worker's adoption receipt is the only list of sessions PrepareMove may claim.
   if (action.case === "apply") {
+    if (!adoptedSessions(action.value.sessions, result.adopted))
+      throw refuse("The worker did not confirm the moved sessions.");
+
     const receipt = Object.fromEntries(
       result.adopted.map((s) => [
         s.threadId,
-        { provider: s.provider, profileId: s.profileId, providerThreadId: s.providerThreadId },
+        {
+          provider: s.provider,
+          profileId: s.profileId,
+          providerThreadId: s.providerThreadId,
+          providerBindingId: s.providerBindingId,
+        },
       ]),
     );
 
@@ -205,6 +224,8 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
       WHERE move_id = $1::uuid AND state = 'receiving'`,
       [row.move_id, JSON.stringify(receipt)],
     );
+
+    for (const s of result.adopted) if (s.providerBindingId) s.providerBindingId = row.move_id;
   }
 
   return create(computerLink.MoveFilesReplySchema, { result });
@@ -218,7 +239,7 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
 async function claimSessions(
   hostContext: ComputerMoves,
   moveId: string,
-  moved: readonly { providerThreadId: string }[],
+  moved: readonly { providerThreadId: string; threadId: string }[],
 ) {
   const store = hostContext[movesState].store;
   const sessions = moved.map((s) => s.providerThreadId.toLowerCase());
@@ -253,12 +274,13 @@ async function claimSessions(
       return yield* Effect.fail(new SessionTaken("Another move is bringing this session here."));
 
     const owned = yield* sql.unsafe(
-      `SELECT 1 FROM threads WHERE owner_user_id = $1::uuid AND lower(provider_thread_id) = ANY($2::text[]) LIMIT 1`,
-      [store.owner, sessions],
+      `SELECT 1 FROM threads WHERE owner_user_id = $1::uuid
+        AND (lower(provider_thread_id) = ANY($2::text[]) OR id=ANY($3::uuid[])) LIMIT 1`,
+      [store.owner, sessions, moved.map((s) => s.threadId)],
     );
 
     if (owned.length)
-      return yield* Effect.fail(new SessionTaken("A thread on this computer already continues this session."));
+      return yield* Effect.fail(new SessionTaken("This computer already has a thread or session from this move."));
   });
 
   // A refusal rolls the claims back.
@@ -287,7 +309,12 @@ export async function nativePlacement(
   hostContext: ComputerMoves,
   peer: string,
   prepare: link.MovePrepare,
-  threads: readonly { id: string; provider: string; provider_profile_id: string | null }[],
+  threads: readonly {
+    id: string;
+    provider: string;
+    provider_profile_id: string | null;
+    provider_binding_id?: string | null;
+  }[],
 ) {
   const native = prepare.native;
   const row = native && (await reservation(hostContext, prepare.moveId));
@@ -307,6 +334,7 @@ export async function nativePlacement(
       return (
         adopted !== undefined &&
         adopted.providerThreadId === native.sessions[t.id] &&
+        (adopted.providerBindingId || "") === (t.provider_binding_id ? row.token : "") &&
         adopted.provider === t.provider &&
         adopted.profileId === (t.provider_profile_id ?? "")
       );

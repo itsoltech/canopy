@@ -106,7 +106,8 @@ export function redactCredentials(text: string): string {
   return text
     .replace(/\bBearer\s+[^\s,"'}]+/gi, "Bearer [redacted]")
     .replace(
-      /((?:[\w-]*(?:api[_-]?key|token|password|secret|credential)[\w-]*)["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi,
+      // Test an identifier once. Transcript output can contain multi-megabyte opaque words.
+      /(?<![\w-])(?=[\w-]*(?:api[_-]?key|token|password|secret|credential))([\w-]+["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi,
       "$1[redacted]",
     )
     .replace(/\b(?:xai-|sk-)[\w-]+/g, "[redacted]");

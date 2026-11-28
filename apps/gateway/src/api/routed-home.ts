@@ -12,7 +12,11 @@ import {
   THREAD_MIRROR,
 } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
-import { AGENT_PREVIEW_FOLLOW_CAPABILITY, WORKSPACE_COPY_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  THREAD_PROVIDER_SWITCH_CAPABILITY,
+  AGENT_PREVIEW_FOLLOW_CAPABILITY,
+  WORKSPACE_COPY_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Match } from "effect";
 import { linkedMessage, mapIds, methodNamed, movedItems, qualify, unqualify } from "../computers/remote.ts";
@@ -84,7 +88,7 @@ export async function* forward(
       // A reply lost after write admission is not an offline rejection. Preserve
       // uncertainty before presence decoration can turn it into FailedPrecondition.
       if (
-        ["SendMessage", "CreateThread", "CreateThreadWithProgress"].includes(method.name) &&
+        ["SendMessage", "SwitchThreadProvider", "CreateThread", "CreateThreadWithProgress"].includes(method.name) &&
         (error.code === Code.DeadlineExceeded || error.metadata.get("canopy-link-closed") === "true")
       )
         throw new ConnectError("Send not confirmed. Retry with the same request.", Code.DeadlineExceeded);
@@ -299,6 +303,11 @@ async function* send(
   request: Message,
   signal: AbortSignal,
 ): AsyncGenerator<Message> {
+  if (
+    method.name === "SwitchThreadProvider" &&
+    !computers.capabilities(nodeId).includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
+  )
+    throw new ConnectError("Update Canopy on the linked computer to switch agents.", Code.Unimplemented);
   requireLinkedSandboxProfiles(computers.capabilities(nodeId), method, request);
   const outbound = clone(method.input, request);
   await restrictLinkedApproval(core.linkedAgents, outbound, nodeId);
@@ -414,6 +423,14 @@ export async function carryAttachments(
   request: Message,
   signal: AbortSignal,
 ) {
+  if (method.name === "SwitchThreadProvider") {
+    const nested = linkedMessage(ui.SwitchThreadProviderRequestSchema, request).message;
+
+    if (nested) await carryAttachments(core, nodeId, ui.GatewayService.method.sendMessage, nested, signal);
+
+    return;
+  }
+
   const field = Match.value(method.name).pipe(
     Match.when("SendMessage", () => ({ ids: "attachmentIds", mentions: "mentions" }) as const),
     Match.when("SendBotMessage", () => ({ ids: "attachmentIds", mentions: "mentions" }) as const),

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { Provider, ThreadSpecSchema, ItemDeltaField, ItemStatus, TurnOutcome } from "@canopy/contracts";
+import {
+  Provider,
+  ThreadTransferSessionSchema,
+  ThreadSpecSchema,
+  ItemDeltaField,
+  ItemStatus,
+  TurnOutcome,
+} from "@canopy/contracts";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { Journal, type ThreadEventInit } from "./journal.ts";
@@ -112,6 +119,63 @@ describe("Journal", () => {
         expect(yield* j.providerMatches(current)).toBe(false);
         expect(yield* j.providerMatches({ ...current, providerThreadId: "clean" })).toBe(true);
         expect((yield* j.providerSwitchResult(current, current.providerBindingId))?.providerThreadId).toBe("shared");
+      }),
+    );
+  });
+
+  test("an interrupted return transfer fences both bindings until its verified checkout is used", async () => {
+    const path = freshPath();
+
+    const old = create(ThreadSpecSchema, {
+      threadId: "moved",
+      provider: Provider.CODEX,
+      providerProfileId: "account",
+      providerThreadId: "native",
+      providerBindingId: "previous",
+      cwd: "first",
+    });
+
+    const next = { ...old, provider: Provider.CLAUDE, providerBindingId: "move", cwd: "second" };
+
+    const moved = create(ThreadTransferSessionSchema, {
+      threadId: old.threadId,
+      provider: "claude",
+      profileId: old.providerProfileId,
+      providerThreadId: old.providerThreadId,
+      providerBindingId: "move",
+    });
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.providerMatches(next)).toBe(false);
+        yield* j.rememberPreparedProvider(old, old.providerBindingId, old.providerThreadId, true, 0n);
+        expect(yield* j.providerMatches(old)).toBe(true);
+        yield* j.stageTransferBindings("move", next.cwd, [moved]);
+      }),
+    );
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.providerMatches(old)).toBe(false);
+        expect(yield* j.providerMatches(next)).toBe(false);
+        yield* j.cancelTransferBindings("move");
+        expect(yield* j.providerMatches(old)).toBe(true);
+        yield* j.stageTransferBindings("move", next.cwd, [moved]);
+        yield* j.verifyTransferBindings("move", [
+          { thread: moved.threadId, session: moved.providerThreadId, home: "target-home" },
+        ]);
+      }),
+    );
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.providerMatches({ ...next, cwd: old.cwd })).toBe(false);
+        expect(yield* j.providerMatches({ ...next, providerThreadId: "other-native" })).toBe(false);
+        expect(yield* j.providerMatches(next)).toBe(true);
+        expect(yield* j.claudeSessionHome(next.threadId, next.providerThreadId)).toBe("target-home");
+        expect(yield* j.hasClaudeSessionHistory(next.threadId, next.providerThreadId)).toBe(true);
+        expect(yield* j.committedTransferBinding("move")).toBe(true);
+        expect(yield* j.providerMatches(old)).toBe(false);
       }),
     );
   });

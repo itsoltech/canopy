@@ -2,12 +2,13 @@
 
 Aktualizacja (2026-11-28). Przy zmianie instancji worker porównuje ścieżkę rolloutu,
 id sesji i ostatnią zakończoną turę z dziennikiem workera. We wspólnym domu i przy
-zgodnym `model_provider` wznawia zapis. Do prywatnego domu celu może skopiować
+zgodnym `model_provider` sprawdza stan celu przez `thread/goal/get`. Tylko sesję bez celu
+lub z celem wstrzymanym bądź zakończonym może wznowić w miejscu. Do prywatnego domu celu może skopiować
 zweryfikowany rollout pod nowym id, dostosowując pola sesji i providera. Po
 `thread/resume` sprawdza id, ścieżkę, providera i sandbox. Oznaczenie sekretu
 projektu, nieobsługiwany zapis lub brak potwierdzonej tury powoduje otwarcie nowej
 sesji. Testy rzeczywistego app-servera sprawdzają treść żądania w docelowym API,
-zimne wznowienie i ochronę historii we wspólnym domu.
+zimne wznowienie i ochronę historii we wspólnym domu. [Zmiana dostawcy](thread-provider-switching.md)
 
 Aktualizacja (2026-11-26): migracja loginów rozpoznaje stare twarde dowiązania
 po urządzeniu, inodzie i ścieżkach katalogów. Na macOS odczyt ścieżki całego

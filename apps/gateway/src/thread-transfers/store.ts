@@ -17,6 +17,8 @@ export interface SessionPlan {
   provider: string;
   providerThreadId: string;
   sourceProfileId: string;
+  sourceBindingId?: string;
+  bindOnTarget?: boolean;
   targetProfileId: string;
 }
 
@@ -62,9 +64,10 @@ export function familyOf(sql: Sql, owner: string, threadId: string) {
       provider: string;
       provider_profile_id: string | null;
       provider_thread_id: string | null;
+      provider_binding_id: string | null;
     }>(
       `SELECT t.id, t.kind, t.cwd, t.worktree_id, t.root_thread_id, t.worker_id, t.workspace_id, t.provider,
-        t.provider_profile_id, t.provider_thread_id
+        t.provider_profile_id, t.provider_thread_id,t.provider_binding_id
       FROM threads t JOIN threads main ON main.id = $1::uuid AND t.root_thread_id = main.root_thread_id
       WHERE main.owner_user_id = $2::uuid AND t.owner_user_id = $2::uuid AND t.deleted_at IS NULL
       ORDER BY t.depth, t.id`,
@@ -181,8 +184,9 @@ function samePlan(
       provider: string;
       provider_profile_id: string | null;
       provider_thread_id: string | null;
+      provider_binding_id: string | null;
     }>(
-      `SELECT id, worker_id, cwd, worktree_id, provider, provider_profile_id, provider_thread_id FROM threads
+      `SELECT id, worker_id, cwd, worktree_id, provider, provider_profile_id, provider_thread_id,provider_binding_id FROM threads
       WHERE root_thread_id = $1::uuid AND owner_user_id = $2::uuid AND deleted_at IS NULL`,
       [input.thread_id, input.owner_user_id],
     );
@@ -200,6 +204,7 @@ function samePlan(
           r.worktree_id === input.source_worktree_id &&
           r.provider === plan.provider &&
           r.provider_thread_id === plan.providerThreadId &&
+          (r.provider_binding_id ?? "") === (plan.sourceBindingId ?? "") &&
           (r.provider_profile_id ?? "") === plan.sourceProfileId
         );
       })
@@ -353,13 +358,13 @@ export function commitTransfer(row: TransferRow, names: { from: string; to: stri
         yield* sql.unsafe(`SELECT set_config('canopy.thread_transfer', $1, true)`, [row.id]);
         const note = `[canopy] This thread moved from ${names.from} (${row.source_cwd}) to ${names.to} (${row.target_cwd}). Paths in earlier messages refer to the old folder; use the new one.`;
 
-        for (const plan of row.sessions)
-          yield* sql.unsafe(
+        for (const plan of row.sessions) {
+          const changed = yield* sql.unsafe(
             `UPDATE threads SET worker_id = $2::uuid, workspace_id = $3::uuid, cwd = $4, worktree_id = $5::uuid,
-              provider_profile_id = nullif($6, ''), transfer_pending_id = NULL, last_seq = last_seq + 1,
+              provider_profile_id = nullif($6, ''), provider_binding_id=CASE WHEN $9 THEN $8::uuid ELSE provider_binding_id END, transfer_pending_id = NULL, last_seq = last_seq + 1,
               pull_request_revision = pull_request_revision + 1,
               settings = jsonb_set(settings, '{branchNote}', to_jsonb($7::text))
-            WHERE id = $1::uuid AND transfer_pending_id = $8::uuid`,
+            WHERE id = $1::uuid AND transfer_pending_id = $8::uuid RETURNING id`,
             [
               plan.threadId,
               row.target_worker_id,
@@ -369,8 +374,12 @@ export function commitTransfer(row: TransferRow, names: { from: string; to: stri
               plan.targetProfileId,
               note,
               row.id,
+              plan.bindOnTarget ?? false,
             ],
           );
+
+          if (!changed.length) return yield* Effect.fail(new Invalid("The thread changed. Review the move again."));
+        }
 
         yield* restoreSchedules(sql, row);
         // Thread secrets are files on the old worker: the agent asks for them again there.

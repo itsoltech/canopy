@@ -9,6 +9,7 @@ import { coreState } from "../core/core-context.ts";
 import { readRangeContent } from "../computers/range-content-read.ts";
 import { watchSequenceThread } from "../core/sequence-thread-watch.ts";
 import { watchThreadRequests } from "../core/thread-request-watch.ts";
+import { switchThreadProvider } from "../core/core-switch-provider.ts";
 import { rewindHandlers } from "./ui-rewinds.ts";
 
 const threadResponse = (load: () => Promise<ui.Thread>) =>
@@ -17,6 +18,11 @@ const threadResponse = (load: () => Promise<ui.Thread>) =>
 const sendMessage = (core: GatewayCore, request: ui.SendMessageRequest, protocol: string) =>
   guard(async () =>
     create(ui.SendMessageResponseSchema, await core.sendMessage(request, undefined, protocol !== "canopy.link")),
+  );
+
+const sendSwitch = (core: GatewayCore, request: ui.SwitchThreadProviderRequest, protocol: string) =>
+  guard(async () =>
+    create(ui.SendMessageResponseSchema, await switchThreadProvider(core, request, protocol !== "canopy.link")),
   );
 
 export function threadsHandlers(
@@ -28,6 +34,7 @@ export function threadsHandlers(
   | "getThread"
   | "reorderThread"
   | "createThread"
+  | "switchThreadProvider"
   | "sendMessage"
   | "interruptThread"
   | "answerInteraction"
@@ -69,6 +76,7 @@ export function threadsHandlers(
         create(ui.CreateThreadResponseSchema, { thread: await core.createThread(request, undefined, true) }),
       ),
 
+    switchThreadProvider: (request, context) => sendSwitch(core, request, context.protocolName),
     sendMessage: (request, context) => sendMessage(core, request, context.protocolName),
 
     interruptThread: (request) =>

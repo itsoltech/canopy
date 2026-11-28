@@ -265,6 +265,18 @@ describe("Claude event mapping on recorded turns", () => {
     // Same answer when the full message arrives after its stop reason.
     const full = turn.find((m) => m.type === "assistant")!;
     expect(phases([...turn.filter((m) => m !== full), full])).toEqual(["final_answer"]);
+
+    const synthetic = turn.map((message) =>
+      message.type === "assistant"
+        ? {
+            ...message,
+            error: "authentication_failed" as const,
+            message: { ...message.message, model: "<synthetic>" },
+          }
+        : message,
+    );
+
+    expect(phases(synthetic)).toEqual(["harness_error"]);
     // Text before tool use (stop_reason tool_use) stays unmarked; a subagent's end_turn marks nothing.
 
     const textFirst = (m: SDKMessage): SDKMessage =>

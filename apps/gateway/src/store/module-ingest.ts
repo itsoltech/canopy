@@ -25,29 +25,62 @@ export function ingestEventFence(
         AND c.kind = 'unloadThread' AND c.status IN ('pending','delivered'))`
     : sql`FALSE`;
 
-  const ids = lifecycle.flatMap((event) => (event.turnId ? [event.turnId] : []));
+  const ids = events.flatMap((e) =>
+    (changesExecution(e) || e.body.case === "usageUpdated" || e.body.case === "threadReady") && e.turnId
+      ? [e.turnId]
+      : [],
+  );
 
-  const stopped = ids.length
-    ? sql`OR (u.interrupt_reason = ${THREADS_DISABLED_REASON} AND u.id::text = ANY(${ids}::text[]))`
-    : sql``;
+  const historical = ids.length
+    ? sql`EXISTS (
+    SELECT FROM thread_provider_switches s WHERE s.thread_id=u.thread_id AND s.state='completed'
+      AND (u.first_seq<=s.through_seq OR (u.first_seq IS NULL AND EXISTS (SELECT FROM worker_commands c
+        WHERE c.turn_id=u.id AND c.kind='startTurn' AND c.created_at<s.created_at))))`
+    : sql`FALSE`;
 
-  return sql<{ enabled: boolean; closing: boolean; id: string | null; rewound: boolean }>`
-    SELECT gate.enabled, gate.closing, u.id, u.rewind_id IS NOT NULL AS rewound FROM (SELECT ${enabled} AS enabled, ${closing} AS closing) gate
-    LEFT JOIN turns u ON u.thread_id = ${threadId}::uuid AND (u.rewind_id IS NOT NULL ${stopped})`.pipe(
+  return sql<{
+    enabled: boolean;
+    closing: boolean;
+    id: string | null;
+    rewound: boolean;
+    stopped: boolean;
+    historical: boolean;
+  }>`
+    SELECT gate.enabled, gate.closing, u.id, u.rewind_id IS NOT NULL AS rewound,
+      u.interrupt_reason=${THREADS_DISABLED_REASON} AS stopped, ${historical} AS historical
+    FROM (SELECT ${enabled} AS enabled, ${closing} AS closing) gate
+    LEFT JOIN turns u ON u.thread_id = ${threadId}::uuid AND (u.rewind_id IS NOT NULL OR u.id::text=ANY(${ids}::text[]))`.pipe(
     Effect.map((rows) => {
       const superseded = new Set<string>();
       const interrupted = new Set<string>();
+      const historicalTurns = new Set<string>();
 
       for (const row of rows) {
-        if (row.id) (row.rewound ? superseded : interrupted).add(row.id);
+        if (!row.id) continue;
+
+        if (row.rewound) superseded.add(row.id);
+
+        if (row.stopped) interrupted.add(row.id);
+
+        if (row.historical) historicalTurns.add(row.id);
       }
 
       const gate = rows[0]!;
 
-      return (event: ThreadEvent) =>
-        superseded.has(event.turnId) ||
-        (changesExecution(event) &&
-          (!gate.enabled || interrupted.has(event.turnId) || (gate.closing && event.body.case !== "turnFinished")));
+      const historical = (event: ThreadEvent) =>
+        historicalTurns.has(event.turnId) &&
+        (event.body.case === "usageUpdated" ||
+          event.body.case === "threadReady" ||
+          (changesExecution(event) && event.body.case !== "goalState"));
+
+      return {
+        historical,
+        suppressed: (event: ThreadEvent) =>
+          superseded.has(event.turnId) ||
+          historical(event) ||
+          (changesExecution(event) &&
+            (!gate.enabled || interrupted.has(event.turnId) || (gate.closing && event.body.case !== "turnFinished"))),
+      };
     }),
   );
 }

@@ -1,3 +1,4 @@
+import { pendingHandoffMove } from "../store/provider-context-binding.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid, TRANSFER_BUSY } from "../store/errors.ts";
@@ -45,7 +46,7 @@ export function familyBlocker(sql: Sql, owner: string, family: readonly string[]
       [family, owner],
     );
 
-    return row?.reason ?? "";
+    return row?.reason || (yield* pendingHandoffMove(sql, owner, family));
   });
 }
 

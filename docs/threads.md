@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-11-28). W trakcie rozmowy można zmienić profil albo dostawcę na tym
+samym workerze. Wysłanie wiadomości zatwierdza wybór. Po wyczerpaniu limitu
+**Continue with…** wiąże kontynuację z przerwaną turą. [Zmiana dostawcy](thread-provider-switching.md)
+
 Status (2026-11-28): w web i desktopie menu wątku głównego ma **Move to another worker…**, które
 przenosi wątek z sesją dostawcy i plikami na inny worker gatewaya ([thread-transfers.md](thread-transfers.md)).
 
@@ -600,7 +604,7 @@ flowchart TB
 | **Projekt** | Logiczna jednostka pracy użytkownika (np. repozytorium). Grupuje wątki. |
 | **Workspace** | Fizyczne miejsce projektu: katalog na konkretnym workerze. Ten sam projekt może mieć kopie na kilku maszynach. |
 | **Agent** | Szablon: dostawca, model, instrukcje, tryb uprawnień. Globalny (dla wszystkich) albo prywatny. **Nie ma miejsca uruchomienia.** |
-| **Wątek** | Jedna trwała rozmowa. Na całe życie przypięta do: jednego dostawcy (Claude albo Codex), jednego wątku u dostawcy, jednego workera i jednego katalogu. |
+| **Wątek** | Jedna trwała rozmowa Canopy z własnym ID, miejscem pracy i historią. Kolejne tury mogą należeć do różnych profili i sesji dostawców. |
 | **Wątek boczny** | Wątek pod wątkiem głównym (albo innym bocznym), w workspace rodzica na tym samym workerze. Domyślnie ten sam katalog/worktree; jawnie można wybrać checkout albo własny worktree. Może dziedziczyć historię rodzica (fork). |
 | **Tura** | Jedno wejście (użytkownika albo agenta) i praca dostawcy do zakończenia. Jednostka kolejkowania, przerwania i forka. |
 | **Zdarzenie** | Element transkryptu: `(thread_id, seq)`, tylko dopisywane. |
@@ -611,9 +615,11 @@ Zmiana względem wcześniejszego szkicu: `agents.worker_id` i `agents.cwd` znika
 
 Historia dostawcy pozostaje na urządzeniu workera. Przy wznowieniu Claude i Codexa worker oddzielnie rozstrzyga tożsamość sesji i katalog roboczy nowej tury.
 
-- worker, workspace i dostawca zmieniają się tylko przez [przeniesienie wątku](thread-transfers.md). Zmiana cwd i worktree wymaga sprawdzenia aktywnej tury i docelowego checkoutu,
-- `provider_thread_id` ustawia zdarzenie `thread_ready`; rewind i Undo mogą przełączyć
-  sesję dostawcy, zachowując identyfikator oraz miejsce wątku Canopy,
+- worker i workspace mogą się zmienić przy przeniesieniu wątku. Wybór innego
+  dostawcy albo profilu w kompozytorze zachowuje dotychczasowe miejsce pracy. [Przeniesienie wątku](thread-transfers.md)
+- `provider_thread_id` wskazuje bieżącą sesję. Zdarzenie `thread_ready`, zatwierdzona
+  zmiana dostawcy, rewind i Undo aktualizują powiązanie. Tura przechowuje własny
+  zapis dostawcy, profilu, sesji oraz punktu wykonania,
 - wątek boczny ma **ten sam** worker i workspace co rodzic; domyślnie dziedziczy katalog/worktree,
   a jawny wybór checkoutu lub własnego worktree podlega triggerom miejsca i właściciela (migracja `0067`),
 - jeśli worker zostanie wycofany, jego wątki stają się tylko do odczytu. Transkrypt w PostgreSQL zostaje.
@@ -717,7 +723,7 @@ Rewind ma trwały zamiar, komendę w outboxie i wynik w journalu workera. Komend
 pozostaje dostarczalna do potwierdzenia, także po TTL zwykłego outboxu. Dłuższe
 rozłączenie nie pozostawia wątku trwale zablokowanego. Do rozstrzygnięcia gateway
 blokuje nowe wejścia. Commit wyniku przełącza wyłącznie
-sesję dostawcy i oznacza suffix tur jako zastąpiony; nie usuwa zdarzeń, itemów ani
+powiązanie z sesją, profilem i dostawcą oraz oznacza suffix tur jako zastąpiony; nie usuwa zdarzeń, itemów ani
 załączników. Trwałe zdarzenie rewindu i upserty tur docierają przez rosnący seq,
 również do luster i klientów po reconnect. Nie wymagają pełnego snapshotu.
 Domyślna oś czasu ukrywa suffix pod „N messages rewound · Show”. Odczyty dla modelu
@@ -728,6 +734,16 @@ Cofnięcie rewindu jest możliwe przed rozpoczęciem kolejnej tury; przywraca se
 i widoczność historii, pozostawiając pliki w aktualnym stanie.
 Obowiązują te same granice automatyzacji i aktywnych dzieci: dodanie celu lub
 harmonogramu po rewindzie blokuje Undo, także zanim powstanie następna tura.
+
+Po zmianie dostawcy worker otwiera zachowaną sesję Claude lub Codexa w profilu
+zarejestrowanym dla ostatniej tury prefiksu. Przy pustym prefiksie używa profilu
+edytowanej wiadomości. Przywracanie plików wymaga checkpointu Claude w profilu
+prefiksu i zgodnego katalogu roboczego. Gdy checkpoint leży po drugiej stronie zmiany
+dostawcy, można cofnąć samą rozmowę. Undo wraca do sesji i profilu sprzed operacji.
+Worker obsługujący zmianę dostawcy zapisuje generację rewindu lub Undo w trwałym
+potwierdzeniu wyniku. Gateway przyjmuje tę generację również przy powtórzeniu ACK po
+restarcie. Worker z samym `thread_rewind_v1` może cofnąć początkową sesję. Oczekujące
+Undo wymagające nowszej generacji wznawia się po połączeniu zgodnego workera.
 
 Lista tur operacji i seq jej wykonania/cofnięcia są trwałe (`thread_rewind_turns`,
 `completed_seq`, `restored_seq`). Fork widzi historię źródła z chwili swojego

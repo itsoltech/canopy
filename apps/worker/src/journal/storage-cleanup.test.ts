@@ -28,17 +28,31 @@ const withJournal = <A, E>(path: string, use: (journal: Journal["Service"]) => E
 describe("durable storage cleanup grants", () => {
   test("grants for two profiles of one thread retain separate homes and completion receipts", async () => {
     const path = fresh();
-    const other = { ...grant, providerProfileId: "second", homePath: "/worker-data/second" };
+
+    const other = {
+      ...grant,
+      providerThreadIds: ["session-2"],
+      providerProfileId: "second",
+      homePath: "/worker-data/second",
+    };
+
     await withJournal(path, (journal) =>
       Effect.gen(function* () {
+        yield* journal.bindClaudeNativeHome(grant.threadId, "session-1", grant.homePath);
+        yield* journal.bindClaudeNativeHome(grant.threadId, "session-2", other.homePath);
         yield* journal.grantStorageCleanup(grant);
         yield* journal.grantStorageCleanup(other);
-        yield* journal.completeStorageCleanup(grant);
+        yield* journal.completeStorageCleanup(grant, true);
       }),
     );
     await withJournal(path, (journal) =>
       Effect.gen(function* () {
         expect(yield* journal.pendingStorageCleanup()).toEqual([other]);
+        expect(yield* journal.claudeSessionHome(grant.threadId, "session-1")).toBeUndefined();
+        expect(yield* journal.claudeSessionHome(grant.threadId, "session-2")).toBe(other.homePath);
+        expect(
+          yield* journal.pinnedCleanupHome(grant.threadId, grant.provider, grant.providerProfileId, "session-1"),
+        ).toBe(grant.homePath);
       }),
     );
   });

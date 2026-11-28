@@ -1,6 +1,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
+import { PENDING_PROVIDER_SWITCH } from "../store/turn-select.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { SqlClient } from "effect/sql";
 import { coreState, InvalidError } from "./core-context.ts";
@@ -16,10 +17,12 @@ export interface MessageResponse {
 
 /** Everything a message's checks read that a writer changes under this thread's lock, read after the lock. */
 export interface AdmissionState {
+  pending_switch_id?: string | null;
   worker_id: string | null;
   cwd: string | null;
   provider: string;
   provider_profile_id: string | null;
+  provider_binding_id: string | null;
   model: string;
   sandbox_digest: string;
   archived: boolean;
@@ -39,7 +42,11 @@ export interface AdmissionState {
 export async function messageReceipt<P extends { replay?: MessageResponse | undefined }>(
   core: GatewayCore,
   request: ui.SendMessageRequest,
-  send: { prepare: () => Promise<P>; admit: (prepared: P, state: AdmissionState) => Promise<MessageResponse> },
+  send: {
+    requestDigest?: string;
+    prepare: () => Promise<P>;
+    admit: (prepared: P, state: AdmissionState) => Promise<MessageResponse>;
+  },
 ): Promise<MessageResponse> {
   const { actions } = core[coreState];
   let prepared: P;
@@ -48,7 +55,7 @@ export async function messageReceipt<P extends { replay?: MessageResponse | unde
     prepared = await send.prepare();
   } catch (error) {
     // A retry of an admitted message (e.g. to a thread archived since) replays it; another owner gets NotFound.
-    const { replay } = await receipt(core, request, false);
+    const { replay } = await receipt(core, request, false, send.requestDigest);
 
     if (replay) return replay;
     throw error;
@@ -57,7 +64,7 @@ export async function messageReceipt<P extends { replay?: MessageResponse | unde
   if (prepared.replay) return prepared.replay;
 
   return actions.transaction(async () => {
-    const { replay, state } = await receipt(core, request, true);
+    const { replay, state } = await receipt(core, request, true, send.requestDigest);
 
     if (replay) return replay;
     const response = await send.admit(prepared, state);
@@ -80,6 +87,7 @@ async function receipt(
   core: GatewayCore,
   request: ui.SendMessageRequest,
   lock: boolean,
+  requestDigest?: string,
 ): Promise<{ replay?: MessageResponse; state: AdmissionState }> {
   const { actions, options } = core[coreState];
 
@@ -100,7 +108,8 @@ async function receipt(
       // Separate from the lock: this snapshot follows it, so it sees what committed while the lock waited
       // (a receipt, an unlinked pull request, an import), not only the thread row itself.
       const rows = yield* sql<AdmissionState & { response: Uint8Array | null }>`SELECT r.response,t.worker_id,t.cwd,
-        t.provider,t.provider_profile_id,coalesce(t.settings->>'model','') AS model,
+        (SELECT u.id FROM turns u WHERE u.thread_id=t.id AND ${sql.literal(PENDING_PROVIDER_SWITCH)} ORDER BY u.ordinal DESC LIMIT 1) AS pending_switch_id,
+        t.provider,t.provider_profile_id,t.provider_binding_id,coalesce(t.settings->>'model','') AS model,
         coalesce(t.settings#>>'{sandboxProfile,digest}','') AS sandbox_digest,t.archived_at IS NOT NULL AS archived,
         t.deleted_at IS NOT NULL AS deleted,t.rewind_pending_id,t.pull_request_revision::text AS pull_request_revision,
         (SELECT ti.mode FROM thread_imports ti WHERE ti.thread_id=t.id) AS import_mode,
@@ -116,6 +125,8 @@ async function receipt(
   );
 
   if (!response) return { state };
+  const turn = await coreRun(core, (s) => s.turnByClientRequest(request.threadId, request.clientRequestId));
+  checkRequestDigest(turn?.provider_switch?.requestDigest, requestDigest);
 
   return { state, replay: await replay(core, request, fromBinary(ui.SendMessageResponseSchema, response)) };
 }
@@ -145,4 +156,8 @@ async function replay(
     ...(result.steer && { steer: result.steer }),
     ...(result.goal && { goal: result.goal }),
   };
+}
+
+export function checkRequestDigest(stored: string | undefined, sent: string | undefined) {
+  if (stored !== sent) throw new InvalidError("This request ID was already used for a different message or agent.");
 }

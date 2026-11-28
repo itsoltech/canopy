@@ -28,10 +28,14 @@ export const retryTurnStart = (sql: SqlClient.SqlClient, commandId: string, resu
         RETURNING worker_id, turn_id, payload, expires_at, sandbox_digest`)[0];
 
       if (!rejected || thread.closed) return undefined;
-      const queued = yield* sql`SELECT id FROM turns WHERE id = ${rejected.turn_id}::uuid AND status = 'queued'`;
+
+      const queued = yield* sql<{
+        switched: boolean;
+      }>`SELECT provider_switch IS NOT NULL AS switched FROM turns WHERE id = ${rejected.turn_id}::uuid AND status = 'queued'`;
 
       if (!queued[0]) return undefined;
 
+      if (queued[0].switched) yield* sql`SELECT set_config('canopy.provider_switch_start',${rejected.turn_id},true)`;
       const command: Command = fromBinary(CommandSchema, rejected.payload);
       command.commandId = Bun.randomUUIDv7();
       yield* sql`

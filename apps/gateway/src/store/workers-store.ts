@@ -8,6 +8,7 @@ import {
   CLONE_PROGRESS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
+  THREAD_PROVIDER_SWITCH_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
   workerLinkCompatible,
 } from "@canopy/domain/release/protocol";
@@ -178,6 +179,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
           workerDiagnosticsV1: hello.capabilities.includes("worker_diagnostics_v1"),
           // The desktop app's own local-mode worker: it updates with the app (docs/updates.md).
           desktopBundled: hello.capabilities.includes("desktop_bundled"),
+          threadProviderSwitch: hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY),
           fileReveal: hello.capabilities.includes(THREAD_FILE_REVEAL_CAPABILITY),
           fullAccess: hello.capabilities.includes("full_access"),
           claudeLivePermissions: hello.capabilities.includes(CLAUDE_LIVE_PERMISSIONS_CAPABILITY),

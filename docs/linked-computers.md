@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Status (2026-11-28). Zmianę dostawcy lub profilu zatwierdza gateway komputera, na którym działa wątek. Sprawdza bieżącą sesję dostawcy i identyfikator jej przypisania. Ponowienie wysyłki zwraca potwierdzenie tej samej tury.
+
 Aktualizacja (2026-11-28): na bezpośrednim łączu z `github_agent_access_v1` użytkownik może odczytać i zastąpić granty projektów i botów dla repozytorium na komputerze konta GitHub. Rewizję i identyfikatory sprawdza dom konta. Poświadczenia GitHub App i granty tego repozytorium pozostają poza synchronizacją konfiguracji.
 
 Aktualizacja (2026-11-28). Źródła biblioteki z kontem GitHub zapisują tożsamość konta i repozytorium. Każdy komputer sprawdza własny dostęp do plików upstream.
@@ -3120,6 +3122,8 @@ połączenia, czas sprawdzenia i zgodność konfiguracji). Dom buduje go z `Conf
 po zastosowaniu jego nadpisań; odbiorca nie odtwarza go ze swojej definicji instancji. Rekord `worker`
 pozostaje informacją o konfiguracji, bez raportu dostępności. Partner starszy albo bez aktualnego
 raportu daje „Status from … unavailable”; brak danych nie oznacza logowania urządzenia.
+
+Na bezpośrednim łączu ze wspólną konfiguracją lustro przelicza identyfikatory instancji na lokalne przy odczycie. Dotyczy to bieżącego dostawcy wątku, zmiany oczekującej w kolejce, wpisów historii i profili workera. Dom dołącza do metadanych lustra pary lokalnego i globalnego identyfikatora, gdy różnią się na tym komputerze. Identyfikatory natywnej sesji i jej przypisania zachowują wartość nadaną w domu.
 
 Trwałe lustro zachowuje publiczne `Worker.providers` (rodzaj, dostępność, wersję i powód) oraz
 metadane pickera `provider_instances`, bez konfiguracji dostępu i danych kont. Pickery web i mobile

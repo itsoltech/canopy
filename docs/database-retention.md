@@ -1,9 +1,10 @@
 # Retencja danych bazy
 
-Status (2026-11-24): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
+Status (2026-11-28): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
 usuwanie historii zarchiwizowanych wątków i 31-dniowe okno odtworzenia ręcznie
 usuniętych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
 replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych uploadów.
+Migracja `0235` pozwala sprzątać osobno sesje każdego dostawcy i profilu użytego w wątku.
 Replikacja notice obejmuje wyłącznie
 zdarzenia tego rodzaju. Purge czeka na potwierdzenie zamknięcia zasobów workera,
 również gdy termin polecenia sprzątania już minął. Migracja `0180` dodaje czasowy bufor podglądów, retencję kwarantanny i ochronę bajtów wcześniejszej historii. Migracja `0184` zachowuje uprawnienia do obrazów dostępnych w tej historii.
@@ -178,10 +179,21 @@ pozostają dostępne po usunięciu wiersza kwarantanny.
 
 ## Pliki workera po purge
 
-Gateway może zlecić sprzątanie dopiero po `purge_completed_at`, wyłącznie workerowi
-przypisanemu do wątku i w zakresie tego samego właściciela. Zlecenie wymienia
+Gateway może zlecić sprzątanie dopiero po `purge_completed_at`, wyłącznie workerowi, na którym
+zapisano daną sesję wątku, w zakresie tego samego właściciela. Zlecenie wymienia
 identyfikatory wątku, providera i sesji; nie dostarcza ścieżek do usunięcia.
-Nie obejmuje sesji nadal wskazywanych przez zachowany wątek lub rewind.
+Każda para dostawca–profil dostaje osobne zlecenie i potwierdzenie. Gateway uwzględnia
+sesje bieżącego powiązania, wykonanych tur, rewindów i zakończonych zmian dostawcy.
+Po przeniesieniu workera potwierdzenie transferu wskazuje, która sesja trafiła
+na nowy worker i do którego profilu. Starsze sesje sprząta ich pierwotny worker.
+Przed usunięciem wyklucza identyfikatory sesji nadal wskazywane przez dowolne
+powiązanie żywego wątku na tym workerze, również w innym profilu korzystającym ze
+wspólnego katalogu CLI. Starszy worker bez `thread_provider_switch_v1` sprząta
+wyłącznie wątki, które korzystały z jednego powiązania.
+
+Worker usuwa lokalne potwierdzenia zmiany dostawcy oraz dane wznowienia wraz z zakończeniem zlecenia.
+Powiązanie katalogu sesji Claude zastępuje utrwalonym katalogiem dla zatwierdzonych identyfikatorów sesji.
+Pozostałe powiązania katalogów nadal służą do sprawdzania kolejnych zleceń.
 
 Worker utrwala autoryzację lokalnie i odracza usuwanie podczas pracy, otwartych
 interakcji oraz oczekiwania na ACK journalu. Przyjęcie nowej komendy i konfiguracji

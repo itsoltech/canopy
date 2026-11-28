@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
+  Provider,
   ThreadTransferOperationSchema,
   ThreadTransferSessionSchema,
   WorkspaceCopyReadSchema,
@@ -11,6 +12,8 @@ import {
 import { COPY_FRAME_BYTES } from "@canopy/domain/workspace-copy";
 import { tempDir } from "@canopy/testing";
 import { createHash } from "node:crypto";
+import { ManagedRuntime } from "effect";
+import { Journal } from "../journal/index.ts";
 import { ThreadTransfers, type ThreadTransferHost } from "./index.ts";
 
 /**
@@ -45,6 +48,7 @@ const SIDE_THREAD = "3e1b7f0b-4a5d-4c6e-8f8a-9b0c1d2e3f4a";
 function host(name: string, claudeHome: string, owned = true, secret = false): ThreadTransferHost {
   return {
     dataDir: join(dir, name, "data"),
+    purged: () => false,
     locate: { claudeHomes: async () => [claudeHome], codexHomes: async () => [], secretHistory: async () => secret },
     adoptionHome: async (session) => ({
       home: claudeHome,
@@ -340,6 +344,59 @@ describe("thread transfer between two workers", () => {
     await source.execute(op({ case: "release", value: token }));
 
     expect(readFileSync(transcript, "utf8")).toBe('{"type":"user"}\n{"type":"later"}\n');
+  });
+
+  test("a purge fences a staged transfer and late cancellation cannot restore the removed session", async () => {
+    const runtime = ManagedRuntime.make(Journal.layer(join(dir, "purge.db")));
+    const purgedHost = host("b", homeB);
+    purgedHost.purged = (id) => runtime.runSync(Journal.use((j) => j.hasStorageCleanup(id)));
+    const target = new ThreadTransfers(purgedHost);
+    const source = new ThreadTransfers({ ...host("a", homeA), purged: purgedHost.purged });
+    const rel = `${project}/${SESSION}.jsonl`;
+    const first = forgedPackage("purge-first", { [rel]: "adopted" });
+    const later = forgedPackage("purge-replay", { [rel]: "stale" });
+    const path = join(homeB, rel);
+    const token = crypto.randomUUID();
+
+    try {
+      await source.execute(op({ case: "export", value: { token, cwd: repoA, sessions: first.sessions } }));
+      await target.execute(
+        op({ case: "apply", value: { token: first.token, cwd: first.worktree, sessions: first.sessions } }),
+      );
+      expect(readFileSync(path, "utf8")).toBe("adopted");
+
+      const grant = {
+        threadId: THREAD,
+        provider: Provider.CLAUDE,
+        providerProfileId: "native",
+        providerThreadIds: [SESSION],
+        homePath: homeB,
+      };
+
+      await runtime.runPromise(Journal.use((j) => j.grantStorageCleanup(grant)));
+      rmSync(path);
+      await runtime.runPromise(Journal.use((j) => j.completeStorageCleanup(grant)));
+
+      await expect(
+        source.execute(op({ case: "readBatch", value: { token, reads: [{ path: "transfer.json", maxBytes: 100 }] } })),
+      ).rejects.toThrow("permanently purged");
+      await expect(
+        source.execute(
+          op({ case: "export", value: { token: crypto.randomUUID(), cwd: repoA, sessions: first.sessions } }),
+        ),
+      ).rejects.toThrow("permanently purged");
+      await expect(
+        target.execute(
+          op({ case: "apply", value: { token: later.token, cwd: later.worktree, sessions: later.sessions } }),
+        ),
+      ).rejects.toThrow("permanently purged");
+      await target.execute(op({ case: "cancel", value: first.token }));
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      await source.execute(op({ case: "release", value: token }));
+      await target.execute(op({ case: "cancel", value: later.token }));
+      await runtime.dispose();
+    }
   });
 
   test("a session whose history holds a project secret never leaves its worker", async () => {

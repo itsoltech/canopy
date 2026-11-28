@@ -48,6 +48,35 @@ export function withDraftDelivery(core: GatewayCore, handlers: UiHandlers): UiHa
               },
             ),
           ),
+    switchThreadProvider: (request, context) => {
+      const message = request.message;
+
+      if (!message?.draftId) return handlers.switchThreadProvider(request, context);
+
+      return draftGuard(() =>
+        deliverDraft(
+          core,
+          message.draftId,
+          () =>
+            prepareDraftDelivery(
+              core,
+              message.draftId,
+              message.draftRevision,
+              message.threadId,
+              "send",
+              toBinary(ui.SwitchThreadProviderRequestSchema, request),
+              message.clientRequestId,
+            ),
+          async () => {
+            const outgoing = clone(ui.SwitchThreadProviderRequestSchema, request);
+            outgoing.message!.draftId = "";
+            outgoing.message!.draftRevision = 0n;
+
+            return create(ui.SendMessageResponseSchema, await handlers.switchThreadProvider(outgoing, context));
+          },
+        ),
+      );
+    },
     createThreadWithProgress: (request, context) => draftCreationProgress(core, handlers, request, context),
     createThread: (request, context) =>
       !request.draftId

@@ -42,7 +42,12 @@ const creationAccess = (
  * the provider. A turn without one (it ended before the provider started it) cannot be forked at: the
  * adapters would copy the whole history instead.
  */
-const forkPoint = (sql: SqlClient.SqlClient, ownerUserId: string, request: ui.CreateThreadRequest) =>
+export const forkPoint = (
+  sql: SqlClient.SqlClient,
+  ownerUserId: string,
+  request: ui.CreateThreadRequest,
+  validateProfile = false,
+) =>
   Effect.gen(function* () {
     const from = request.forkThreadId || request.parentThreadId;
 
@@ -51,8 +56,13 @@ const forkPoint = (sql: SqlClient.SqlClient, ownerUserId: string, request: ui.Cr
     if (request.parentThreadId && !request.fork)
       return yield* Effect.fail(new Invalid("fork_at_turn_id with a parent needs fork"));
 
-    const rows = yield* sql<TurnRow & Pick<ThreadRow, "provider" | "provider_thread_id" | "settings">>`
-              SELECT u.*, s.provider, s.provider_thread_id, s.settings FROM turns u
+    const rows = yield* sql<
+      TurnRow &
+        Pick<ThreadRow, "provider" | "provider_thread_id" | "settings"> & { switched: boolean; fork_profile: string }
+    >`
+              SELECT u.*, coalesce(u.provider,s.provider) AS provider, coalesce(u.provider_session_id,s.provider_thread_id) AS provider_thread_id, s.settings,
+                EXISTS(SELECT 1 FROM thread_provider_switches x WHERE x.thread_id IN (s.id,f.id) AND x.state='completed') AS switched,
+                thread_turn_local_profile(u,f.worker_id) AS fork_profile FROM turns u
                 JOIN thread_fork_chain(${from}::uuid) c ON c.thread_id = u.thread_id
                 JOIN threads s ON s.id = u.thread_id
                 JOIN threads f ON f.id = ${from}::uuid
@@ -76,13 +86,21 @@ const forkPoint = (sql: SqlClient.SqlClient, ownerUserId: string, request: ui.Cr
       );
     }
 
-    if (!point.provider_turn_ref || !point.provider_thread_id) {
+    if (!point.provider_turn_ref || !point.provider_thread_id || (point.switched && !point.provider_session_id)) {
       return yield* Effect.fail(
         new Invalid(
           `turn ${point.ordinal} never reached ${point.provider === "claude" ? "Claude" : "Codex"}, so there is no point to fork at; fork from an earlier turn`,
         ),
       );
     }
+
+    if (!point.fork_profile)
+      return yield* Effect.fail(
+        new Invalid("This worker does not have the recorded session and profile for this turn."),
+      );
+
+    if (validateProfile && point.switched && point.fork_profile !== (request.providerProfileId || "native"))
+      return yield* Effect.fail(new Invalid("Choose the provider profile used for this turn."));
 
     return point;
   });
@@ -189,7 +207,7 @@ export function threadCreation(
     createThread: (
       ownerUserId,
       request,
-      movedId,
+      moved,
       automated,
       handoff,
       preparationFingerprint,
@@ -205,7 +223,7 @@ export function threadCreation(
           const provider = harnessOf(request.provider);
 
           if (!provider) return yield* Effect.fail(new Invalid("unknown provider"));
-          const id = movedId ?? Bun.randomUUIDv7();
+          const id = moved?.id ?? Bun.randomUUIDv7();
           const forkPlacement = yield* lockCreationSources(sql, ownerUserId, request);
 
           if (request.sandboxProfileDigest && request.sandboxProfileDigest !== sandboxProfile?.digest)
@@ -219,7 +237,7 @@ export function threadCreation(
           if (parent && parent.owner_user_id !== ownerUserId)
             return yield* Effect.fail(new Invalid("parent thread not found"));
 
-          const forkProblem = parent && request.fork && sessionForkProblem(parent.provider);
+          const forkProblem = parent && request.fork && !request.forkAtTurnId && sessionForkProblem(parent.provider);
 
           if (forkProblem) return yield* Effect.fail(new Invalid(forkProblem));
 
@@ -229,7 +247,7 @@ export function threadCreation(
             return yield* Effect.fail(new Invalid("a side thread runs in its parent's workspace"));
           }
 
-          if (parent && request.fork && parent.provider !== provider) {
+          if (parent && request.fork && !request.forkAtTurnId && parent.provider !== provider) {
             return yield* Effect.fail(new Invalid(`a fork keeps its parent's provider (${parent.provider})`));
           }
 
@@ -238,7 +256,7 @@ export function threadCreation(
           let forkAfterTurn: string | null = null;
 
           if (request.forkAtTurnId) {
-            const point = yield* forkPoint(sql, ownerUserId, request);
+            const point = yield* forkPoint(sql, ownerUserId, request, true);
 
             if (point.provider !== provider)
               return yield* Effect.fail(new Invalid(`a fork keeps its source's provider (${point.provider})`));
@@ -319,12 +337,12 @@ export function threadCreation(
           yield* sql`
                   INSERT INTO threads (id, project_id, owner_user_id, kind, parent_thread_id, root_thread_id, depth, runtime, provider,
                                        provider_profile_id, worker_id, workspace_id, cwd, fork_source_thread_id, fork_after_turn_id, settings, status, title, title_source,
-                                       worktree_id, creation_request_id, preparation_fingerprint, memory_audience)
+                                       worktree_id, creation_request_id, preparation_fingerprint, memory_audience, provider_binding_id)
                   VALUES (${id}::uuid, ${workspace.project_id}::uuid, ${ownerUserId}::uuid, ${parent ? "side" : "main"},
                           ${parent?.id ?? null}::uuid, ${parent?.root_thread_id ?? id}::uuid, ${parent ? parent.depth + 1 : 0}, 'worker', ${provider},
                           ${request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null}, ${workspace.worker_id}::uuid, ${workspace.id}::uuid, ${preparationFingerprint ? null : cwd},
                           ${forkSource}::uuid, ${forkAfterTurn}::uuid, ${settings}::jsonb, 'creating', ${request.title.trim() || request.initialMessage.trim().split("\n")[0]?.slice(0, 60) || "New thread"}, ${request.title.trim() ? "user" : "provisional"},
-                          ${worktreeId}::uuid, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience})`;
+                          ${worktreeId}::uuid, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience}, ${moved?.providerBindingId || null}::uuid)`;
 
           if (automated?.startedByBot)
             yield* sql`INSERT INTO bot_started_threads(thread_id, bot_id) VALUES (${id}::uuid, ${automated.startedByBot}::uuid)`;

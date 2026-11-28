@@ -1,12 +1,14 @@
 import { create, fromJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 import { RewindThreadSchema, ui, type Command } from "@canopy/contracts";
+import { providerOf } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
 import type { ThreadStore } from "./threads-store.ts";
 import type { OutboxStore } from "./outbox.ts";
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
-import { rewindTarget, type RewindTarget } from "./rewind-target.ts";
+import type { ThreadRow } from "./rows.ts";
+import { currentRewindBinding, rewindTarget, type RewindTarget } from "./rewind-target.ts";
 import { rewindDraft } from "./rewind-draft.ts";
 import { completeRewind } from "./rewind-result.ts";
 import { rewindBoundaries } from "./rewind-boundaries.ts";
@@ -18,6 +20,8 @@ export interface RewindRow {
   status: string;
   source_provider_thread_id: string;
   replacement_provider_thread_id: string | null;
+  source_binding: RewindTarget["sourceBinding"] | null;
+  replacement_binding: RewindTarget["replacementBinding"] | null;
   command_id: string;
   draft: JsonValue | null;
   error: string | null;
@@ -31,16 +35,40 @@ export const rewindResponse = (row: RewindRow) =>
     draft: row.status === "completed" && row.draft ? fromJson(ui.TurnSchema, row.draft) : undefined,
   });
 
-export function rewindCommand(point: RewindTarget, spec: ReturnType<ThreadStore["threadSpec"]>) {
+export function rewindCommand(
+  point: RewindTarget,
+  spec: ReturnType<ThreadStore["threadSpec"]>,
+  generation = spec.providerBindingId,
+) {
   return create(RewindThreadSchema, {
-    thread: spec,
-    sourceProviderThreadId: point.previous?.provider_session_id ?? point.thread.provider_thread_id ?? "",
+    thread: applyRewindBinding(spec, point.replacementBinding, point.prefixSessionId, generation),
+    expectedProviderBindingId: point.sourceBinding.generation,
+    sourceProviderThreadId: point.prefixSessionId,
     afterProviderTurnRef: point.previous?.provider_turn_ref ?? "",
     empty: !point.previous,
     checkpointId: point.target.id,
     checkpointSessionId: point.target.provider_session_id ?? point.thread.provider_thread_id ?? "",
     cancelledTurnIds: point.suffix.map((turn) => turn.id),
   });
+}
+
+function applyRewindBinding(
+  spec: ReturnType<ThreadStore["threadSpec"]>,
+  binding: RewindRow["source_binding"],
+  sessionId: string,
+  generation = spec.providerBindingId,
+) {
+  return binding
+    ? {
+        ...spec,
+        provider: providerOf(binding.provider),
+        providerProfileId: binding.profileId === "native" ? "" : binding.profileId,
+        providerThreadId: sessionId,
+        providerBindingId: generation,
+        model: binding.model,
+        serviceTier: binding.serviceTier,
+      }
+    : spec;
 }
 
 /** Intent and outbox share the admission transaction; worker ACK and supersession share the result transaction. */
@@ -110,9 +138,9 @@ export function rewindStore(sql: SqlClient.SqlClient, store: () => ThreadStore &
           const draft = yield* rewindDraft(sql, owner, point.target);
 
           const operation = (yield* sql<RewindRow>`INSERT INTO thread_rewinds
-          (id,thread_id,owner_user_id,turn_id,client_request_id,source_provider_thread_id,command_id,restore_files,draft)
+          (id,thread_id,owner_user_id,turn_id,client_request_id,source_provider_thread_id,source_binding,replacement_binding,command_id,restore_files,draft)
           VALUES(${id}::uuid,${request.threadId}::uuid,${owner}::uuid,${request.turnId}::uuid,${request.clientRequestId},
-            ${point.thread.provider_thread_id},${commandId}::uuid,${request.restoreFiles},${JSON.stringify(draft)}::jsonb) RETURNING *`)[0];
+            ${point.thread.provider_thread_id},${JSON.stringify(point.sourceBinding)}::jsonb,${JSON.stringify({ ...point.replacementBinding, generation: commandId })}::jsonb,${commandId}::uuid,${request.restoreFiles},${JSON.stringify(draft)}::jsonb) RETURNING *`)[0];
 
           if (!operation) return yield* Effect.fail(new Invalid("Could not save the rewind."));
           yield* sql`INSERT INTO thread_rewind_turns(rewind_id,turn_id)
@@ -121,7 +149,7 @@ export function rewindStore(sql: SqlClient.SqlClient, store: () => ThreadStore &
           yield* sql`UPDATE threads SET rewind_pending_id=${id}::uuid WHERE id=${request.threadId}::uuid`;
 
           const command = yield* enqueue(point.thread.worker_id ?? "", request.threadId, commandId, {
-            ...rewindCommand(point, store().threadSpec(yield* store().thread(request.threadId))),
+            ...rewindCommand(point, store().threadSpec(yield* store().thread(request.threadId)), commandId),
             restoreFiles: request.restoreFiles,
           });
 
@@ -131,47 +159,40 @@ export function rewindStore(sql: SqlClient.SqlClient, store: () => ThreadStore &
     beginRestoreRewind: (owner: string, thread: string, id: string): Fx<{ command?: Command; worker: string }> =>
       sql.withTransaction(
         Effect.gen(function* () {
-          const current = (yield* sql<{
-            worker_id: string;
-            rewind_pending_id: string | null;
-          }>`SELECT worker_id,rewind_pending_id
+          const current = (yield* sql<ThreadRow>`SELECT *
           FROM threads WHERE id=${thread}::uuid AND owner_user_id=${owner}::uuid AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE`)[0];
 
-          if (!current) return yield* Effect.fail(new NotFound("thread not found"));
+          if (!current?.worker_id) return yield* Effect.fail(new NotFound("thread not found"));
+
+          if (threadSandbox(current)) return yield* Effect.fail(new Invalid(SANDBOX_DERIVATION_UNAVAILABLE));
           const row = yield* owned(owner, thread, id);
 
           if (row.status === "restored" || row.status === "restoring") return { worker: current.worker_id };
 
-          if (row.status !== "completed" || current.rewind_pending_id)
+          if (
+            row.status !== "completed" ||
+            current.rewind_pending_id ||
+            row.replacement_provider_thread_id !== current.provider_thread_id ||
+            (row.replacement_binding?.generation ?? "") !== (current.provider_binding_id ?? "")
+          )
             return yield* Effect.fail(new Invalid("This rewind cannot be undone now."));
 
-          const target = yield* one(
-            yield* sql<{
-              queued_at: Date;
-              ordinal: number;
-            }>`SELECT queued_at,ordinal FROM turns WHERE id=${row.turn_id}::uuid`,
-            "turn",
-          );
-
-          yield* rewindBoundaries(sql, thread, target.queued_at, target.ordinal);
-
-          const later = yield* sql`SELECT id FROM turns WHERE thread_id=${thread}::uuid AND rewind_id IS NULL
-          AND ordinal>=(SELECT ordinal FROM turns WHERE id=${row.turn_id}::uuid)`;
-
-          const newer = yield* sql`SELECT id FROM thread_rewinds WHERE thread_id=${thread}::uuid AND status='completed'
-          AND created_at>(SELECT created_at FROM thread_rewinds WHERE id=${id}::uuid)`;
-
-          if (later.length || newer.length)
-            return yield* Effect.fail(new Invalid("Undo is available before another turn or rewind starts."));
+          yield* restoreBoundaries(sql, thread, id, row.turn_id);
           const commandId = Bun.randomUUIDv7();
-          yield* sql`UPDATE thread_rewinds SET status='restoring',command_id=${commandId}::uuid WHERE id=${id}::uuid`;
+          // Older rewind receipts predate per-provider sessions. The active session and generation match,
+          // and no later transfer moved it, so both sides of that receipt belong to the same local profile.
+          const source = row.source_binding ?? currentRewindBinding(current);
+          yield* sql`UPDATE thread_rewinds SET status='restoring',command_id=${commandId}::uuid,
+            source_binding=coalesce(source_binding,${JSON.stringify(source)}::jsonb),
+            replacement_binding=coalesce(replacement_binding,${JSON.stringify(source)}::jsonb) WHERE id=${id}::uuid`;
           yield* sql`UPDATE threads SET rewind_pending_id=${id}::uuid WHERE id=${thread}::uuid`;
           const spec = store().threadSpec(yield* store().thread(thread));
 
           return {
             worker: current.worker_id,
             command: yield* enqueue(current.worker_id, thread, commandId, {
-              thread: spec,
+              thread: applyRewindBinding(spec, source, row.source_provider_thread_id, commandId),
+              expectedProviderBindingId: current.provider_binding_id ?? "",
               restoreProviderThreadId: row.source_provider_thread_id,
             }),
           };
@@ -181,6 +202,34 @@ export function rewindStore(sql: SqlClient.SqlClient, store: () => ThreadStore &
       completeRewind(sql, commandId, result),
   };
 }
+
+const restoreBoundaries = (sql: SqlClient.SqlClient, thread: string, id: string, turn: string) =>
+  Effect.gen(function* () {
+    const target = yield* one(
+      yield* sql<{
+        queued_at: Date;
+        ordinal: number;
+      }>`SELECT queued_at,ordinal FROM turns WHERE id=${turn}::uuid`,
+      "turn",
+    );
+
+    yield* rewindBoundaries(sql, thread, target.queued_at, target.ordinal);
+
+    const later = yield* sql`SELECT id FROM turns WHERE thread_id=${thread}::uuid AND rewind_id IS NULL
+          AND ordinal>=(SELECT ordinal FROM turns WHERE id=${turn}::uuid)`;
+
+    const newer = yield* sql`SELECT id FROM thread_rewinds WHERE thread_id=${thread}::uuid AND status='completed'
+          AND created_at>(SELECT created_at FROM thread_rewinds WHERE id=${id}::uuid)`;
+
+    if (later.length || newer.length)
+      return yield* Effect.fail(new Invalid("Undo is available before another turn or rewind starts."));
+
+    const moved = yield* sql`SELECT FROM thread_transfers m JOIN thread_rewinds r ON r.id=${id}::uuid
+            WHERE r.thread_id=ANY(m.family) AND m.created_at>r.created_at AND m.state IN ('committed','done')`;
+
+    if (moved.length)
+      return yield* Effect.fail(new Invalid("The original rewind session stayed on the previous worker."));
+  });
 
 const cancelRewindWork = (sql: SqlClient.SqlClient, thread: string) =>
   Effect.gen(function* () {

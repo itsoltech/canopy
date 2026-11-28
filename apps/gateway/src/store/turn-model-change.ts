@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ItemStatus, ThreadEventSchema, type ProfileModels, type ThreadEvent } from "@canopy/contracts";
+import { providerOf } from "@canopy/domain/harnesses";
 import { eventItemId } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -30,21 +31,58 @@ export function recordTurnModelChange(threadId: string, turnId: string, selectio
     const sql = yield* SqlClient.SqlClient;
 
     // Follow the visible fork prefix. Within each thread use execution order, including restored queue entries.
-    const [previous] = yield* sql<Selection>`SELECT p.model,p.effort FROM thread_fork_chain(${threadId}::uuid) c
-      CROSS JOIN LATERAL (
-        SELECT u.model,u.effort FROM worker_commands cmd JOIN turns u ON u.id=cmd.turn_id
+    const [current] = yield* sql<{
+      provider: string;
+      profile: string;
+      name: string;
+      source_provider: string | null;
+      source_profile: string | null;
+      source_name: string;
+      native: boolean;
+      through_seq: string;
+    }>`SELECT u.provider,u.provider_profile_id AS profile,coalesce(target.label,'') AS name,
+        s.source_provider,coalesce(nullif(s.source_profile_id,''),'native') AS source_profile,
+        coalesce(source.label,'') AS source_name,s.native,s.through_seq
+      FROM turns u JOIN threads t ON t.id=u.thread_id
+      LEFT JOIN thread_provider_switches s ON s.id=u.id AND s.state='completed'
+      LEFT JOIN provider_instances target ON target.harness=u.provider AND target.id=u.provider_profile_id
+        AND (target.created_by IS NULL OR target.created_by=t.owner_user_id)
+      LEFT JOIN provider_instances source ON source.harness=s.source_provider
+        AND source.id=coalesce(nullif(s.source_profile_id,''),'native') AND (source.created_by IS NULL OR source.created_by=t.owner_user_id)
+      WHERE u.id=${turnId}::uuid AND u.thread_id=${threadId}::uuid`;
+
+    if (!current) return;
+
+    const [previous] = yield* sql<Selection & { provider: string; profile: string; name: string }>`
+      SELECT p.* FROM thread_fork_chain(${threadId}::uuid) c CROSS JOIN LATERAL (
+        SELECT u.model,u.effort,u.provider,u.provider_profile_id AS profile,coalesce(i.label,'') AS name
+        FROM worker_commands cmd JOIN turns u ON u.id=cmd.turn_id JOIN threads t ON t.id=u.thread_id
+        LEFT JOIN provider_instances i ON i.harness=u.provider AND i.id=u.provider_profile_id
+          AND (i.created_by IS NULL OR i.created_by=t.owner_user_id)
         WHERE cmd.thread_id=c.thread_id AND cmd.kind='startTurn' AND u.id<>${turnId}::uuid
           AND u.withdrawn IS NULL AND (CASE WHEN c.level=0 THEN u.rewind_id IS NULL
             ELSE u.last_seq<=c.upto_seq AND thread_turn_visible_at(u.id,c.upto_seq) END)
-        ORDER BY cmd.created_at DESC,cmd.id DESC
-        LIMIT 1
+        ORDER BY cmd.created_at DESC,cmd.id DESC LIMIT 1
       ) p ORDER BY c.level LIMIT 1`;
 
-    if (!previous || (previous.model === selection.model && previous.effort === selection.effort)) return;
-    const before = catalog && previous.model ? findModel(catalog, previous.model) : undefined;
-    const after = catalog && selection.model ? findModel(catalog, selection.model) : undefined;
+    if (!previous && !current.source_provider) return;
+    const previousProvider = current.source_provider ?? previous?.provider ?? current.provider;
+    const previousProfile = (current.source_provider ? current.source_profile : previous?.profile) ?? "";
+    const sameProfile = previousProvider === current.provider && previousProfile === current.profile;
+    const previousModel = previous?.model ?? "";
+    const previousEffort = previous?.effort ?? "";
 
-    if (before && after && before.id === after.id && previous.effort === selection.effort) return;
+    if (sameProfile && previousModel === selection.model && previousEffort === selection.effort) return;
+
+    const scopedCatalog =
+      catalog?.provider === providerOf(current.provider) && (catalog.profileId || "native") === current.profile
+        ? catalog
+        : undefined;
+
+    const before = scopedCatalog && sameProfile && previousModel ? findModel(scopedCatalog, previousModel) : undefined;
+    const after = scopedCatalog && selection.model ? findModel(scopedCatalog, selection.model) : undefined;
+
+    if (before && after && before.id === after.id && previousEffort === selection.effort) return;
     const itemId = `${ITEM_PREFIX}${turnId}`;
 
     const event = create(ThreadEventSchema, {
@@ -61,8 +99,21 @@ export function recordTurnModelChange(threadId: string, turnId: string, selectio
             content: {
               case: "modelChange",
               value: {
-                previousModel: previous.model,
-                previousEffort: previous.effort,
+                previousModel,
+                previousEffort,
+                previousProvider: providerOf(previousProvider),
+                provider: providerOf(current.provider),
+                previousProfileId: previousProfile,
+                profileId: current.profile,
+                previousProfileName: current.source_provider ? current.source_name : (previous?.name ?? ""),
+                profileName: current.name,
+                contextDetails: current.source_provider
+                  ? current.native
+                    ? previousProvider === current.provider
+                      ? "Resumed the existing session with the selected profile."
+                      : `Resumed an earlier session and included subsequent conversation history through event ${current.through_seq}.`
+                    : `Started a new session with conversation history through event ${current.through_seq}.`
+                  : "",
                 ...selection,
                 previousModelName: before?.displayName ?? "",
                 modelName: after?.displayName ?? "",

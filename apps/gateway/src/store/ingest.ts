@@ -1,3 +1,4 @@
+import { confirmProviderContext, receivedProviderContext } from "./provider-context-delivery.ts";
 import { ingestEventFence } from "./module-ingest.ts";
 import { lockUsageOwner } from "../usage/storage.ts";
 import { accountThreadUsage, eventUsage } from "../usage/accounting.ts";
@@ -16,6 +17,8 @@ import { queryFamily, queryMethods } from "../diagnostics/query-context.ts";
 import {
   acknowledgeDeleted,
   acknowledgeEvents,
+  visibleUsageEvent,
+  historicalEvent,
   archivedEventAllowed,
   type IngestFallback,
   type IngestOutcome,
@@ -64,6 +67,18 @@ export interface SettleResult {
   readonly threadChanged: boolean;
 }
 
+function lockIngestThread(sql: SqlClient.SqlClient, threadId: string) {
+  return sql<{
+    last_seq: string;
+    owner_user_id: string;
+    archived_at: Date | null;
+    deleted_at: Date | null;
+    worker_id: string | null;
+    rewind_pending_id: string | null;
+    provider_binding_id: string | null;
+  }>`SELECT last_seq, owner_user_id, archived_at, deleted_at, worker_id,rewind_pending_id,provider_binding_id FROM threads WHERE id = ${threadId}::uuid FOR UPDATE`;
+}
+
 export const ingestThread = (
   sql: SqlClient.SqlClient,
   workerId: string,
@@ -75,16 +90,7 @@ export const ingestThread = (
 ) =>
   sql.withTransaction(
     Effect.gen(function* () {
-      const locked = yield* sql<{
-        last_seq: string;
-        owner_user_id: string;
-        archived_at: Date | null;
-        deleted_at: Date | null;
-        worker_id: string | null;
-        rewind_pending_id: string | null;
-      }>`SELECT last_seq, owner_user_id, archived_at, deleted_at, worker_id,rewind_pending_id FROM threads WHERE id = ${threadId}::uuid FOR UPDATE`;
-
-      const thread = locked[0];
+      const [thread] = yield* lockIngestThread(sql, threadId);
 
       if (!thread || thread.worker_id !== workerId) return undefined;
 
@@ -105,6 +111,8 @@ export const ingestThread = (
       );
 
       const stored: StoredEvent[] = [];
+      const received = new Set<string>();
+      const handoff = origin === "worker" && thread.provider_binding_id;
 
       let deltaRun:
         | { itemId: string; field: number; turnId: string; lastSeq: bigint; events: ThreadEvent[] }
@@ -139,7 +147,7 @@ export const ingestThread = (
               : fallback;
 
         const suppressed =
-          fenced(incoming) ||
+          fenced.suppressed(incoming) ||
           Boolean(
             thread.rewind_pending_id &&
             (incoming.body.case === "turnStarted" ||
@@ -147,11 +155,17 @@ export const ingestThread = (
               incoming.body.case === "goalState"),
           );
 
-        const event = rejection
+        const sourceEvent = rejection
           ? yield* quarantineEvent(sql, workerId, journalId, incoming, rejection.code, rejection.reason)
           : yield* resolveTurn(sql, threadId, storageEvent(incoming), !suppressed);
 
-        if (origin === "worker" && !rejection) yield* accountThreadUsage(sql, threadId, event);
+        if (origin === "worker" && !rejection) yield* accountThreadUsage(sql, threadId, sourceEvent);
+
+        const event =
+          !rejection && fenced.historical(sourceEvent)
+            ? historicalEvent(sourceEvent)
+            : visibleUsageEvent(sourceEvent, suppressed);
+
         yield* insertEvent(sql, threadId, seq, event, rejection ? "gateway" : origin);
 
         const delta = !suppressed && event.body.case === "itemDelta" ? event.body.value : undefined;
@@ -193,6 +207,8 @@ export const ingestThread = (
 
         if (!suppressed && event.body.case === "shellInputPrepared")
           yield* applyShellInput(sql, threadId, event.body.value);
+
+        if (handoff && !rejection && !suppressed && receivedProviderContext(event)) received.add(event.turnId);
         stored.push({ threadId, seq, event });
 
         if (rejection) outcomes.push({ threadId, kind: "quarantined", reason: rejection.reason, count: 1 });
@@ -200,6 +216,7 @@ export const ingestThread = (
 
       yield* flushDeltaRun;
 
+      if (handoff && received.size) yield* confirmProviderContext(sql, threadId, received);
       yield* sql`UPDATE threads SET last_seq = ${last} WHERE id = ${threadId}::uuid`;
       const ack = yield* acknowledgeEvents(sql, workerId, journalId, threadId, events);
 

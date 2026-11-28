@@ -24,6 +24,7 @@ import { CANOPY_VERSION } from "@canopy/domain/release/version";
 
 import {
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
+  THREAD_PROVIDER_SWITCH_CAPABILITY,
   COMPUTER_LINK_PROTOCOL,
   MIN_COMPUTER_LINK_PROTOCOL,
   PROVIDER_SETTINGS_CAPABILITY,
@@ -170,6 +171,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
               ISSUE_SEARCH,
               GITHUB_AGENT_ACCESS,
               LINKED_SANDBOX_PROFILES,
+              THREAD_PROVIDER_SWITCH_CAPABILITY,
               LINKED_DRAFT_SANDBOX_SNAPSHOT,
               LINKED_SCHEDULE_SANDBOX_PROFILES,
             ]

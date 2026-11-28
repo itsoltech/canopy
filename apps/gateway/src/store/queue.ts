@@ -3,7 +3,7 @@ import { SqlClient, type SqlError } from "effect/sql";
 import type { SteerRow } from "./steers.ts";
 import { Invalid, NotFound, type TurnRow } from "./store.ts";
 import { lockedOwnerModule } from "./module-access.ts";
-import { DISPATCHED } from "./turn-select.ts";
+import { DISPATCHED, PREPARED_SWITCH } from "./turn-select.ts";
 import { queryFamily, queryMethods } from "../diagnostics/query-context.ts";
 
 /**
@@ -67,7 +67,7 @@ const lockTurn = (sql: SqlClient.SqlClient, turnId: string, ownerUserId: string)
     yield* lockThread(sql, owner[0].thread_id, ownerUserId);
 
     const rows = yield* sql.unsafe<LockedTurn>(
-      `SELECT u.*, ${DISPATCHED} AS started FROM turns u WHERE u.id = $1::uuid FOR UPDATE`,
+      `SELECT u.*, (${DISPATCHED} OR ${PREPARED_SWITCH}) AS started FROM turns u WHERE u.id = $1::uuid FOR UPDATE`,
       [turnId],
     );
 
@@ -103,6 +103,9 @@ const steerQueuedMessage = (sql: SqlClient.SqlClient, turnId: string, ownerUserI
   sql.withTransaction(
     Effect.gen(function* () {
       const turn = yield* lockUserMessage(sql, turnId, ownerUserId);
+
+      if (turn.provider_switch || turn.input.providerSelection)
+        return yield* Effect.fail(new QueueConflict("A provider change starts in its own turn."));
 
       const running = yield* sql<{ id: string; worker_id: string | null; sandbox: boolean }>`
         SELECT u.id, t.worker_id, (t.settings->>'sandboxProfile' IS NOT NULL) AS sandbox FROM turns u JOIN threads t ON t.id = u.thread_id
@@ -184,7 +187,7 @@ export class QueueStore extends Context.Service<
               const ids = `{${turnIds.join(",")}}`;
 
               const rows = yield* sql.unsafe<LockedTurn>(
-                `SELECT u.*, ${DISPATCHED} AS started FROM turns u WHERE u.thread_id = $1::uuid AND u.id = ANY($2::uuid[]) FOR UPDATE`,
+                `SELECT u.*, (${DISPATCHED} OR ${PREPARED_SWITCH}) AS started FROM turns u WHERE u.thread_id = $1::uuid AND u.id = ANY($2::uuid[]) FOR UPDATE`,
                 [threadId, ids],
               );
 
@@ -238,7 +241,13 @@ export class QueueStore extends Context.Service<
 
               if (!(input.message ?? input.text ?? "").trim() && !carries)
                 return yield* Effect.fail(new Invalid("message is empty"));
-              const next = { ...input, ...(attachments.length > 0 ? { attachments } : { attachments: undefined }) };
+
+              const next = {
+                ...input,
+                ...(turn.input.providerSelection && { providerSelection: turn.input.providerSelection }),
+                ...(attachments.length > 0 ? { attachments } : { attachments: undefined }),
+              };
+
               yield* sql`UPDATE turns SET input = ${JSON.stringify(next)}::jsonb, revision = revision + 1 WHERE id = ${turnId}::uuid`;
 
               return yield* readOne(sql, turnId);
@@ -285,11 +294,14 @@ export class QueueStore extends Context.Service<
               const head = yield* sql.unsafe<{ id: string }>(
                 `SELECT u.id FROM turns u
                   WHERE u.id = $1::uuid AND u.status = 'queued' AND u.revision = $2 AND NOT ${DISPATCHED}
-                    AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.id=u.thread_id AND t.rewind_pending_id IS NOT NULL)
+                    AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.id=u.thread_id AND (t.rewind_pending_id IS NOT NULL OR t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.transfer_pending_id IS NOT NULL))
                     AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = u.thread_id
                       AND c.kind = 'unloadThread' AND c.status IN ('pending', 'delivered'))
                     AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = u.thread_id AND r.status = 'running')
-                    AND NOT EXISTS (SELECT 1 FROM turns q WHERE q.thread_id = u.thread_id AND q.status = 'queued' AND q.ordinal < u.ordinal)`,
+                    AND NOT EXISTS (SELECT 1 FROM turns other WHERE other.thread_id=u.thread_id AND other.id<>u.id
+                      AND other.status='queued' AND EXISTS (SELECT 1 FROM worker_commands c WHERE c.turn_id=other.id
+                        AND (c.status IN ('pending','delivered') OR c.status='completed')))
+                    AND (${PREPARED_SWITCH} OR NOT EXISTS (SELECT 1 FROM turns q WHERE q.thread_id = u.thread_id AND q.status = 'queued' AND q.ordinal < u.ordinal AND q.rewind_id IS NULL))`,
                 [turnId, revision],
               );
 

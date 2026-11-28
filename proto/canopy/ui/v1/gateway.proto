@@ -301,6 +301,8 @@ service GatewayService {
   rpc StartThreadTransfer(StartThreadTransferRequest) returns (ThreadTransfer);
   rpc GetThreadTransfer(ThreadTransferRequest) returns (ThreadTransfer);
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+  // Selects the executor of this and subsequent turns, with durable message admission.
+  rpc SwitchThreadProvider(SwitchThreadProviderRequest) returns (SendMessageResponse);
   rpc InterruptThread(InterruptThreadRequest) returns (InterruptThreadResponse);
   rpc PrepareThreadRewind(ThreadRewindRequest) returns (ThreadRewindPreview);
   rpc RewindThread(ThreadRewindRequest) returns (ThreadRewindResponse);

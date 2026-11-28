@@ -1,8 +1,11 @@
+import { GOAL_BUDGET_USED, goalProviderLimit } from "../store/goal-provider-switch.ts";
+import { failGoalControl } from "../store/goal-provider-control.ts";
+import { queuedProviderSwitch } from "../store/provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "../store/errors.ts";
 import { providerOf, supportsNativeGoals } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import { create } from "@bufbuild/protobuf";
-import { GoalDirective, ItemStatus, ui, type CommandResult } from "@canopy/contracts";
+import { GoalDirective, ItemStatus, ui, type CommandResult, type SetGoal } from "@canopy/contracts";
 import { SqlClient } from "effect/sql";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { SANDBOX_GOAL_UNAVAILABLE } from "./thread-sandbox.ts";
@@ -23,6 +26,8 @@ export async function coreGoalToHarness(
   directive: GoalDirective,
   objective = "",
   tokenBudget = 0n,
+  resetForProviderSwitch = false,
+  controlId?: string,
 ): Promise<void> {
   if (threadSandbox(thread)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
 
@@ -33,7 +38,11 @@ export async function coreGoalToHarness(
     // The evaluator keeps a goal turn running: stopping the goal stops the turn.
     if (directive !== GoalDirective.RUN) await hostContext.interrupt(thread.id);
     const text = claudeGoalCommand(directive === GoalDirective.RUN ? goal.objective : undefined);
-    const turn = await coreGoals(hostContext, (s) => s.enqueueGoalTurn({ threadId: thread.id, goalId: goal.id, text }));
+
+    const turn = await coreGoals(hostContext, (s) =>
+      s.enqueueGoalTurn({ threadId: thread.id, goalId: goal.id, text, ...(controlId && { turnId: controlId }) }),
+    );
+
     hostContext.hub.publishThread(
       thread.id,
       create(ui.ThreadUpdateSchema, { change: { case: "turn", value: toUiTurn(turn) } }),
@@ -48,6 +57,7 @@ export async function coreGoalToHarness(
     hostContext,
     thread.worker_id ?? "",
     {
+      ...(controlId && { commandId: controlId }),
       kind: {
         case: "setGoal",
         value: {
@@ -56,6 +66,7 @@ export async function coreGoalToHarness(
           objective,
           directive,
           nativeTokenBudget: tokenBudget,
+          resetForProviderSwitch,
           thread: spec,
         },
       },
@@ -65,9 +76,23 @@ export async function coreGoalToHarness(
 }
 
 /** Resume a native goal in place to preserve its budget and usage; re-send a goal the worker never confirmed. */
-export function resumeHarnessGoal(core: GatewayCore, thread: ThreadRow, goal: GoalRow) {
-  if (goal.native_status && goal.native_status !== "cleared")
-    return coreGoalToHarness(core, thread, goal, GoalDirective.RUN);
+export async function resumeHarnessGoal(core: GatewayCore, thread: ThreadRow, goal: GoalRow) {
+  if (goal.provider_resume_switch_id) return core.pump(thread.id);
+
+  if (goal.native_status && goal.native_status !== "cleared") {
+    const [bucket] =
+      thread.provider_binding_id && goal.token_budget !== null
+        ? await core[coreState].actions.run(
+            SqlClient.SqlClient.use(
+              (sql) => sql<{ cap: bigint }>`SELECT greatest(0,g.token_budget-g.tokens_used+b.tokens_used) AS cap
+        FROM goal_provider_usage b JOIN goals g ON g.id=b.goal_id WHERE b.goal_id=${goal.id}::uuid AND b.binding_id=${thread.provider_binding_id}
+        AND b.native_budget IS NOT NULL`,
+            ),
+          )
+        : [];
+
+    return coreGoalToHarness(core, thread, goal, GoalDirective.RUN, "", BigInt(bucket?.cap ?? 0));
+  }
 
   return coreGoalToHarness(core, thread, goal, GoalDirective.RUN, goal.objective, BigInt(goal.token_budget ?? 0));
 }
@@ -89,28 +114,60 @@ export async function coreStopTask(hostContext: GatewayCore, threadId: string, i
 }
 
 /** SetGoal answered: a failure is shown on the goal (and its status goes back), a success clears it. */
-export async function coreGoalAnswered(
-  hostContext: GatewayCore,
-  threadId: string,
-  goalId: string,
-  result: CommandResult,
-): Promise<void> {
+export async function coreGoalAnswered(core: GatewayCore, command: SetGoal, result: CommandResult): Promise<void> {
+  const { threadId, goalId } = command;
+
   if (!goalId) return;
+  const { actions } = core[coreState];
+  await actions.transaction(async () => {
+    const binding = command.thread?.providerBindingId ?? "";
 
-  if (result.ok) {
-    if (await coreGoals(hostContext, (s) => s.commandSucceeded(goalId))) await coreBroadcastGoal(hostContext, threadId);
+    const [current] = await actions.run(
+      SqlClient.SqlClient.use(
+        (sql) => sql`SELECT id FROM threads WHERE id=${threadId}::uuid
+      AND coalesce(provider_binding_id::text,'')=${binding} FOR UPDATE`,
+      ),
+    );
 
-    return;
-  }
+    if (!current) return;
 
-  const error = result.errorMessage ? `${result.errorCode}: ${result.errorMessage}` : result.errorCode;
-  coreLog(hostContext, `goal command for thread ${threadId} failed: ${error}`);
-  const goal = await coreGoals(hostContext, (s) => s.commandFailed(goalId, error));
-  hostContext.hub.publishThread(
-    threadId,
-    create(ui.ThreadUpdateSchema, { change: { case: "goal", value: toUiGoal(goal) } }),
-  );
-  await coreBroadcastThread(hostContext, threadId);
+    if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
+      const [receipt] = await actions.run(
+        SqlClient.SqlClient.use(
+          (sql) => sql`UPDATE goal_provider_usage SET control_id=NULL
+        WHERE goal_id=${goalId}::uuid AND binding_id=${binding} AND control_id=${result.commandId || null}::uuid RETURNING goal_id`,
+        ),
+      );
+
+      if (!receipt) return;
+    }
+
+    if (result.ok) {
+      if (await coreGoals(core, (s) => s.commandSucceeded(goalId)))
+        actions.defer(() => coreBroadcastGoal(core, threadId));
+
+      if (binding && command.directive === GoalDirective.PAUSE) actions.defer(() => core.pump(threadId));
+
+      return;
+    }
+
+    const error = result.errorMessage ? `${result.errorCode}: ${result.errorMessage}` : result.errorCode;
+    coreLog(core, `goal command for thread ${threadId} failed: ${error}`);
+
+    if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
+      const [paused] = await actions.run(
+        SqlClient.SqlClient.use((sql) => failGoalControl(sql, goalId, binding, command.resetForProviderSwitch, error)),
+      );
+
+      if (paused)
+        await coreGoalToHarness(core, await coreRun(core, (s) => s.thread(threadId)), paused, GoalDirective.PAUSE);
+    } else await coreGoals(core, (s) => s.commandFailed(goalId, error));
+
+    actions.defer(async () => {
+      await coreBroadcastGoal(core, threadId);
+      await coreBroadcastThread(core, threadId);
+    });
+  });
 }
 
 export async function coreBroadcastGoal(hostContext: GatewayCore, threadId: string): Promise<void> {
@@ -166,8 +223,11 @@ async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Pro
 
   if (threadSandbox(thread)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
 
-  if (!supportsNativeGoals(providerOf(thread.provider)))
-    throw new InvalidError("This provider does not support native goals.");
+  if (
+    (request.action === "set" || request.action === "resume") &&
+    (await this[coreState].actions.run(queuedProviderSwitch(thread.id)))
+  )
+    throw new InvalidError("Wait for the provider change before starting a goal.");
   const claude = thread.provider === "claude";
   const current = await coreGoals(this, (s) => s.latest(thread.id));
   const open = current && !isFinished(current.status) ? current : undefined;
@@ -182,9 +242,12 @@ async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Pro
       if (objective.length > MAX_OBJECTIVE)
         throw new InvalidError(`objective is limited to ${MAX_OBJECTIVE} characters`);
 
+      if (!supportsNativeGoals(providerOf(thread.provider)))
+        throw new InvalidError("This provider does not support native goals.");
+
       if (claude && request.tokenBudget > 0n) throw new InvalidError("Claude goals have no token budget");
 
-      if (claude && open?.status === "active") await this.interrupt(thread.id);
+      if (claude && open?.status === "active" && !open.provider_resume_switch_id) await this.interrupt(thread.id);
       goal = await coreGoals(this, (s) =>
         s.create({
           threadId: thread.id,
@@ -193,25 +256,37 @@ async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Pro
           userId: this[coreState].options.userId,
         }),
       );
-      await coreGoalToHarness(this, thread, goal, GoalDirective.RUN, objective, request.tokenBudget);
+
+      if (goal.provider_resume_switch_id) await this.pump(thread.id);
+      else await coreGoalToHarness(this, thread, goal, GoalDirective.RUN, objective, request.tokenBudget);
       break;
     }
 
     case "pause":
       if (open?.status !== "active") throw new InvalidError("no active goal to pause");
       goal = await coreGoals(this, (s) => s.setStatus(open.id, "paused"));
-      await coreGoalToHarness(this, thread, goal, GoalDirective.PAUSE);
+
+      if (!open.provider_resume_switch_id) await coreGoalToHarness(this, thread, goal, GoalDirective.PAUSE);
       break;
-    case "resume":
+    case "resume": {
       if (!open || open.status === "active") throw new InvalidError("no paused goal to resume");
+      const limit = goalProviderLimit(thread.provider, open.token_budget);
+
+      if (limit) throw new InvalidError(limit);
+
+      if (open.token_budget !== null && BigInt(open.token_budget) <= BigInt(open.tokens_used))
+        throw new InvalidError(GOAL_BUDGET_USED);
       goal = await coreGoals(this, (s) => s.setStatus(open.id, "active"));
 
       await resumeHarnessGoal(this, thread, goal);
       break;
+    }
+
     case "clear":
       if (!open) throw new InvalidError("no open goal to clear");
       goal = await coreGoals(this, (s) => s.setStatus(open.id, "cancelled"));
-      await coreGoalToHarness(this, thread, goal, GoalDirective.CLEAR);
+
+      if (!open.provider_resume_switch_id) await coreGoalToHarness(this, thread, goal, GoalDirective.CLEAR);
       break;
     default:
       throw new InvalidError("action is set, pause, resume or clear");

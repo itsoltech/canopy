@@ -1,3 +1,4 @@
+import { moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { create } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -110,6 +111,8 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
           self.name,
         );
       else prepare.bot = await exportBot(hostContext[movesState].store, move.item_id, self.name, self.nodeId);
+
+      if (prepare.thread) moveThreadProfiles(prepare.thread, await moveProfiles(hostContext, target), false);
       validateMoveContent(prepare);
 
       // The thread's own session and files go first when both sides can (the preview said which).

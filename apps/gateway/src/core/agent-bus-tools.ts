@@ -17,6 +17,8 @@ import { Predicate, type Effect } from "effect";
 import { AgentBusStore, GatewayStore, type CallSource, type ThreadRow } from "../store/index.ts";
 import { BusRefusal, busState, scheduleIdOf, type BusHost } from "./agent-bus-context.ts";
 import { busWait } from "./agent-bus-waiting.ts";
+import { SqlClient } from "effect/sql";
+import { readProviderHistory } from "../store/provider-history.ts";
 import { busRead } from "./agent-bus-reads.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { QUESTION_TIMEOUT_MS } from "../store/questions.ts";
@@ -105,6 +107,11 @@ export async function busExecute(
 
     case "wait_threads":
       return busWait(hostContext, source, call.args);
+
+    case "read_provider_history":
+      return hostContext[busState].host.run(
+        SqlClient.SqlClient.use((sql) => readProviderHistory(sql, caller.owner_user_id, source.threadId, call.args)),
+      );
 
     case "get_thread":
     case "read_thread":

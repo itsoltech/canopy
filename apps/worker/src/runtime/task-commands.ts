@@ -8,7 +8,7 @@ import type { HostContext } from "./host-context.ts";
 
 export class TaskCommands {
   constructor(readonly ctx: HostContext) {}
-  async setGoal(kind: Extract<Command["kind"], { case: "setGoal" }>): Promise<CommandOutput> {
+  async setGoal(kind: Extract<Command["kind"], { case: "setGoal" }>, commandId: string): Promise<CommandOutput> {
     const { thread: spec, directive, objective, nativeTokenBudget, resetForProviderSwitch, goalId } = kind.value;
 
     if (!spec) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
@@ -35,7 +35,7 @@ export class TaskCommands {
                 directive,
                 objective,
                 nativeTokenBudget,
-                resetForProviderSwitch ? goalId : undefined,
+                resetForProviderSwitch ? { goalId, commandId } : undefined,
               )
             : Effect.void,
         this.ctx.ops.codexGroupOf(spec.providerProfileId),

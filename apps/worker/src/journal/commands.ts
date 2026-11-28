@@ -15,20 +15,31 @@ export function commandTracking(
   const purge = db.query("DELETE FROM processed_commands WHERE processed_at < $before");
 
   db.exec(`CREATE TABLE IF NOT EXISTS native_goal_resets (
-    thread_id TEXT PRIMARY KEY, binding_id TEXT NOT NULL, goal_id TEXT NOT NULL)`);
+    thread_id TEXT PRIMARY KEY, binding_id TEXT NOT NULL, goal_id TEXT NOT NULL, command_ids TEXT)`);
+
+  const columns = db.query<{ name: string }, []>("PRAGMA table_info(native_goal_resets)").all();
+
+  if (!columns.some((column) => column.name === "command_ids"))
+    db.exec("ALTER TABLE native_goal_resets ADD COLUMN command_ids TEXT");
 
   return {
-    goalResetPrepared: (threadId: string, bindingId: string, goalId: string) =>
-      attempt("goalResetPrepared", () =>
-        Boolean(
-          db
-            .query("SELECT 1 FROM native_goal_resets WHERE thread_id=? AND binding_id=? AND goal_id=?")
-            .get(threadId, bindingId, goalId),
-        ),
+    goalResetCommand: (threadId: string, bindingId: string, goalId: string, commandId: string) =>
+      attempt("goalResetCommand", () =>
+        db
+          .query<{ seen: number | null }, [string, string, string, string]>(
+            `SELECT CASE WHEN command_ids IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(command_ids) WHERE value=?) END AS seen
+             FROM native_goal_resets WHERE thread_id=? AND binding_id=? AND goal_id=?`,
+          )
+          .get(commandId, threadId, bindingId, goalId),
       ),
-    prepareGoalReset: (threadId: string, bindingId: string, goalId: string) =>
+    prepareGoalReset: (threadId: string, bindingId: string, goalId: string, commandId: string) =>
       attempt("prepareGoalReset", () => {
-        db.query("INSERT OR REPLACE INTO native_goal_resets VALUES(?,?,?)").run(threadId, bindingId, goalId);
+        db.query(
+          `INSERT INTO native_goal_resets (thread_id,binding_id,goal_id,command_ids) VALUES(?,?,?,json_array(?))
+           ON CONFLICT(thread_id) DO UPDATE SET binding_id=excluded.binding_id,goal_id=excluded.goal_id,
+             command_ids=CASE WHEN binding_id=excluded.binding_id AND goal_id=excluded.goal_id
+               THEN json_insert(coalesce(command_ids,'[]'),'$[#]',json_extract(excluded.command_ids,'$[0]')) ELSE excluded.command_ids END`,
+        ).run(threadId, bindingId, goalId, commandId);
       }),
     rememberCommand: Effect.fn("Journal.rememberCommand")((result: MessageInitShape<typeof CommandResultSchema>) =>
       attempt("rememberCommand", () => {

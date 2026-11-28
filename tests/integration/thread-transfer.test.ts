@@ -1,19 +1,21 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PermissionMode, Provider, ui } from "@canopy/contracts";
+import { fromBinary } from "@bufbuild/protobuf";
+import { CommandSchema, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { inputRecords, probeRecords } from "./fixtures/instance-probe.ts";
 import { startWorker } from "./support/transfer-worker.ts";
 import { commit, git } from "./support/worktrees.ts";
 
 /**
  * Moving a thread to another worker of the same gateway (docs/thread-transfers.md): two real workers with real Git
- * and a Codex wire fixture. The move carries the conversation's session, unpushed commits, staged, unstaged and new
+ * and Claude/Codex wire fixtures. The move carries the conversation's session, unpushed commits, staged, unstaged and new
  * files and a chosen .env; the next turn resumes the same Codex thread in the new worktree on the other worker. A
  * move that fails after the freeze rolls back and leaves the thread working where it was.
  */
@@ -51,8 +53,8 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
     git(dir, "clone", "-q", origin, repoB);
     mkdirSync(plain);
     gw = await startTestGateway();
-    a = await startWorker(gw, join(dir, "a"), "Laptop");
-    b = await startWorker(gw, join(dir, "b"), "Office");
+    a = await startWorker(gw, join(dir, "a"), "Laptop", true);
+    b = await startWorker(gw, join(dir, "b"), "Office", true);
     project = (await gw.api.createProject({ name: "Transfer" })).project!;
     workspaceA = (await gw.api.createWorkspace({ projectId: project.id, workerId: a.workerId, rootPath: repoA }))
       .workspace!;
@@ -95,6 +97,34 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
     return JSON.parse(await settledTurn(threadId, turn.id)) as { cwd: string };
   };
 
+  async function changeAgent(threadId: string, provider: Provider, text: string) {
+    const source = (await gw.api.getThread({ threadId })).thread!;
+
+    const { turn } = await gw.api.switchThreadProvider({
+      message: { threadId, text, clientRequestId: Bun.randomUUIDv7() },
+      expectedProvider: source.provider,
+      expectedProviderProfileId: source.providerProfileId,
+      expectedProviderThreadId: source.providerThreadId,
+      expectedProviderBindingId: source.providerBindingId,
+      provider,
+      providerProfileId: "native",
+    });
+
+    return { id: turn!.id, answer: await settledTurn(threadId, turn!.id) };
+  }
+
+  function writeRollout(worker: Awaited<ReturnType<typeof startWorker>>, session: string, cwd: string) {
+    // A real rollout next to the fixture's own session record, as Codex writes it.
+    const codexHome = [worker.home, join(worker.data, "codex-home")].find((h) =>
+      existsSync(join(h, "sessions", `${session}.json`)),
+    )!;
+
+    const day = join(codexHome, "sessions", "2026", "11", "28");
+    mkdirSync(day, { recursive: true });
+    const rollout = `${JSON.stringify({ type: "session_meta", payload: { id: session, cwd, model_provider: "openai" } })}\n`;
+    writeFileSync(join(day, `rollout-2026-11-28T10-00-00-${session}.jsonl`), rollout);
+  }
+
   const finished = (id: string) =>
     eventually(
       () => gw.api.getThreadTransfer({ id }),
@@ -102,32 +132,84 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
       60_000,
     );
 
+  async function waitForCleanup(id: string) {
+    const [row] = await eventually(
+      () =>
+        sql((q) => q<{ cleanup_pending: boolean }>`SELECT cleanup_pending FROM thread_transfers WHERE id=${id}::uuid`),
+      ([move]) => move?.cleanup_pending === false,
+      20_000,
+    );
+
+    expect(row?.cleanup_pending).toBe(false);
+  }
+
+  async function rejectStaleReceipt(threadId: string, expectedHead: string, sourceBinding: string) {
+    const connection = gw.core.link.connections.get(b.workerId)!;
+    const send = connection.sendCommand.bind(connection);
+
+    const delivery = spyOn(connection, "sendCommand").mockImplementation(async (...args) => {
+      const reply = await send(...args);
+      const [command] = args;
+
+      if (command.case === "threadTransfer" && command.value.action?.case === "apply" && reply.threadTransfer)
+        for (const session of reply.threadTransfer.adopted) session.providerBindingId = sourceBinding;
+
+      return reply;
+    });
+
+    try {
+      const move = await gw.api.startThreadTransfer({
+        threadId,
+        workerId: b.workerId,
+        workspaceId: workspaceB.id,
+        expectedHead,
+      });
+
+      expect(await finished(move.id)).toMatchObject({
+        state: "aborted",
+        error: "The target worker did not confirm each provider session. Update it and retry the move.",
+      });
+      expect(await thread(threadId)).toMatchObject({
+        worker_id: a.workerId,
+        provider_binding_id: sourceBinding,
+        transfer_pending_id: null,
+      });
+      await waitForCleanup(move.id);
+    } finally {
+      delivery.mockRestore();
+    }
+  }
+
   test("moves the session and every kind of change, and a failed move rolls back", async () => {
     const created = (
       await gw.api.createThread({
         projectId: project.id,
         workspaceId: workspaceA.id,
-        provider: Provider.CODEX,
+        provider: Provider.CLAUDE,
         workspaceMode: ui.WorkspaceMode.NEW_WORKTREE,
         permissionMode: PermissionMode.FULL_AUTO,
         baseRef: "main",
       })
     ).thread!;
 
-    const first = await ask(created.id);
+    const decision = "Keep the lunar archive in the west wing.";
+
+    const { turn } = await gw.api.sendMessage({
+      threadId: created.id,
+      text: decision,
+      clientRequestId: Bun.randomUUIDv7(),
+    });
+
+    await settledTurn(created.id, turn!.id);
+    const firstClaude = (await thread(created.id)).provider_thread_id;
+    const switched = await changeAgent(created.id, Provider.CODEX, "REPORT_THREAD_CWD");
+    const first = JSON.parse(switched.answer) as { cwd: string };
     const source = await thread(created.id);
     expect(first.cwd).toBe(source.cwd!);
+    expect(source.provider_binding_id).toBe(switched.id);
     const session = source.provider_thread_id!;
 
-    // A real rollout next to the fixture's own session record, as Codex writes it.
-    const codexHome = [a.home, join(a.data, "codex-home")].find((h) =>
-      existsSync(join(h, "sessions", `${session}.json`)),
-    )!;
-
-    const day = join(codexHome, "sessions", "2026", "11", "28");
-    mkdirSync(day, { recursive: true });
-    const rollout = `${JSON.stringify({ type: "session_meta", payload: { id: session, cwd: source.cwd, model_provider: "openai" } })}\n`;
-    writeFileSync(join(day, `rollout-2026-11-28T10-00-00-${session}.jsonl`), rollout);
+    writeRollout(a, session, first.cwd);
 
     const cwd = source.cwd!;
     const unpushed = commit(cwd, "local.txt", "not pushed\n");
@@ -167,8 +249,16 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
 
     const rolledBack = await finished(failed.id);
     expect(rolledBack).toMatchObject({ state: "aborted", error: "The target workspace is not a Git repository." });
-    expect(await thread(created.id)).toMatchObject({ worker_id: a.workerId, cwd, transfer_pending_id: null });
+    expect(await thread(created.id)).toMatchObject({
+      worker_id: a.workerId,
+      cwd,
+      provider_binding_id: switched.id,
+      transfer_pending_id: null,
+    });
     expect((await ask(created.id)).cwd).toBe(cwd);
+
+    await waitForCleanup(failed.id);
+    await rejectStaleReceipt(created.id, preview.head, switched.id);
 
     const started = await gw.api.startThreadTransfer({
       threadId: created.id,
@@ -183,7 +273,12 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
     expect(moved).toMatchObject({ state: "done", error: "" });
 
     const after = await thread(created.id);
-    expect(after).toMatchObject({ worker_id: b.workerId, workspace_id: workspaceB.id, provider_thread_id: session });
+    expect(after).toMatchObject({
+      worker_id: b.workerId,
+      workspace_id: workspaceB.id,
+      provider_thread_id: session,
+      provider_binding_id: moved.id,
+    });
     const target = after.cwd!;
     expect(target).not.toBe(cwd);
     expect(git(target, "rev-parse", "HEAD")).toBe(unpushed);
@@ -208,5 +303,104 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
     expect(notices.map((n) => n.message)).toEqual(["Moved from Laptop to Office"]);
     // The source keeps its checkout as it was.
     expect(readFileSync(join(cwd, ".env"), "utf8")).toBe("TOKEN=local\n");
+
+    // Only the active Codex session moved. The dormant Claude session cannot resume on this worker.
+    const claude = await changeAgent(created.id, Provider.CLAUDE, "Continue the archive plan.");
+
+    const commands = await sql(
+      (q) =>
+        q<{
+          payload: Uint8Array;
+        }>`SELECT payload FROM worker_commands WHERE turn_id=${claude.id}::uuid AND kind='prepareThreadProvider'`,
+    );
+
+    const { kind } = fromBinary(CommandSchema, commands[0]!.payload);
+    expect(kind).toMatchObject({ case: "prepareThreadProvider", value: { reusableProviderThreadId: "" } });
+    const freshSession = (await thread(created.id)).provider_thread_id;
+    expect(freshSession).toBeTruthy();
+    expect(freshSession).not.toBe(firstClaude);
+    expect(
+      inputRecords(join(dir, "trace.jsonl"))
+        .findLast((i) => i.harness === "claude")
+        ?.parts.map((p) => p.text)
+        .join("\n"),
+    ).toContain(decision);
+
+    // Revisit the first worker, whose previous provider generation still exists in its journal.
+    const back = await gw.api.startThreadTransfer({
+      threadId: created.id,
+      workerId: a.workerId,
+      workspaceId: workspaceA.id,
+      expectedHead: unpushed,
+    });
+
+    expect(await finished(back.id)).toMatchObject({ state: "done", error: "" });
+    const returned = await thread(created.id);
+    expect(returned).toMatchObject({
+      worker_id: a.workerId,
+      provider_thread_id: freshSession,
+      provider_binding_id: back.id,
+    });
+
+    const last = await gw.api.sendMessage({
+      threadId: created.id,
+      text: "Check the archive after the move.",
+      clientRequestId: Bun.randomUUIDv7(),
+    });
+
+    await settledTurn(created.id, last.turn!.id);
+    const trace = join(dir, "trace.jsonl");
+    expect(inputRecords(trace).findLast((i) => i.harness === "claude")?.cwd).toBe(returned.cwd!);
+    expect(probeRecords(trace).findLast((i) => i.harness === "claude" && i.event === "finish")?.session).toBe(
+      freshSession!,
+    );
   }, 180_000);
+
+  test("a mixed-version move can return an unswitched native session to its original worker", async () => {
+    const legacy = await startWorker(gw, join(dir, "legacy"), "Legacy");
+
+    try {
+      const repo = join(dir, "repo-legacy");
+      git(dir, "clone", "-q", join(dir, "origin.git"), repo);
+
+      const workspace = (
+        await gw.api.createWorkspace({ projectId: project.id, workerId: legacy.workerId, rootPath: repo })
+      ).workspace!;
+
+      const { thread: created } = await gw.api.createThread({
+        projectId: project.id,
+        workspaceId: workspace.id,
+        provider: Provider.CODEX,
+        workspaceMode: ui.WorkspaceMode.NEW_WORKTREE,
+        permissionMode: PermissionMode.FULL_AUTO,
+        baseRef: "main",
+      });
+
+      const threadId = created!.id;
+      const { cwd } = await ask(threadId);
+      const session = (await thread(threadId)).provider_thread_id!;
+      writeRollout(legacy, session, cwd);
+      const expectedHead = git(cwd, "rev-parse", "HEAD");
+
+      for (const target of [workspaceB, workspace]) {
+        const move = await gw.api.startThreadTransfer({
+          threadId,
+          workerId: target.workerId,
+          workspaceId: target.id,
+          expectedHead,
+        });
+
+        expect(await finished(move.id)).toMatchObject({ state: "done", error: "" });
+        const moved = await thread(threadId);
+        expect(moved).toMatchObject({
+          worker_id: target.workerId,
+          provider_thread_id: session,
+          provider_binding_id: null,
+        });
+        expect((await ask(threadId)).cwd).toBe(moved.cwd!);
+      }
+    } finally {
+      await legacy.close();
+    }
+  }, 120_000);
 });

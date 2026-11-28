@@ -1,9 +1,14 @@
 /** Dispatch is visible before the worker starts, while real waiting messages stay manageable. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { clone, createFileRegistry, toJson } from "@bufbuild/protobuf";
+import { clone, createFileRegistry, isMessage, toJson } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 import { createGrpcTransport } from "@connectrpc/connect-node";
-import { Provider, ui } from "@canopy/contracts";
+import { Provider, RewindThreadSchema, ui } from "@canopy/contracts";
+import { familyBlocker } from "../../apps/gateway/src/thread-transfers/fences.ts";
+import { threadBlocker } from "../../apps/gateway/src/computers/move-source.ts";
+import { coreState } from "../../apps/gateway/src/core/core-context.ts";
+import { SqlClient } from "effect/sql";
+import { Effect } from "effect";
 import { dockerAvailable } from "@canopy/db/testing";
 import {
   eventually,
@@ -34,6 +39,36 @@ async function snapshot(threadId: string) {
   if (update?.change.case !== "snapshot") throw new Error("missing thread snapshot");
 
   return update.change.value;
+}
+
+async function switchFixture(title: string) {
+  const added = await gw.addWorker(title, ["/repo"]);
+
+  const worker = await gw.connect(added.workerId, added.credential, "linux", {
+    claude: true,
+    hello: { capabilities: ["thread_provider_switch_v1", "thread_rewind_v1"] },
+  });
+
+  const workspace = (await gw.api.createWorkspace({ projectId, workerId: added.workerId, rootPath: "/repo/selected" }))
+    .workspace!;
+
+  const id = (
+    await gw.api.createThread({
+      projectId,
+      workspaceId: workspace.id,
+      provider: Provider.CODEX,
+      title,
+    })
+  ).thread!.id;
+
+  const source = (
+    await eventually(
+      () => gw.api.getThread({ threadId: id }),
+      (r) => Boolean(r.thread?.providerThreadId),
+    )
+  ).thread!;
+
+  return { id, worker, source };
 }
 
 /** The same service as a client generated before dispatch fields existed. */
@@ -179,6 +214,144 @@ describe.skipIf(!dockerAvailable)("queue dispatch visibility (gateway + scripted
       for (const reply of replies) reply();
       gw.worker.handlers.delete("startTurn");
     }
+  });
+
+  test("an expired provider preparation releases its queue without changing the active session", async () => {
+    const { id, worker, source } = await switchFixture("Expired switch");
+    const pending = Promise.withResolvers<() => void>();
+    worker.handlers.set("prepareThreadProvider", (_input, reply) => {
+      pending.resolve(() => reply(true, { preparedThreadProvider: { providerThreadId: "late-session" } }));
+    });
+
+    const operation = {
+      message: { threadId: id, text: "Use the other account.", clientRequestId: crypto.randomUUID() },
+      provider: Provider.CLAUDE,
+      expectedProvider: Provider.CODEX,
+      expectedProviderThreadId: source.providerThreadId,
+    };
+
+    const first = (await gw.api.switchThreadProvider(operation)).turn!;
+    const late = await pending.promise;
+
+    const later = (
+      await gw.api.sendMessage({ threadId: id, text: "Use the same target.", clientRequestId: crypto.randomUUID() })
+    ).turn!;
+
+    try {
+      await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`UPDATE worker_commands SET expires_at=now()-interval '1 second'
+        WHERE turn_id=${first.id}::uuid AND kind='prepareThreadProvider'`,
+        ),
+      );
+      await gw.core.sweep();
+    } finally {
+      late();
+      worker.handlers.delete("prepareThreadProvider");
+    }
+
+    expect(
+      await eventually(
+        async () => gw.core[coreState].commandDeliveries,
+        (n) => n === 0,
+      ),
+    ).toBe(0);
+    const turns = (await snapshot(id)).turns;
+    expect(turns.find((t) => t.id === first.id)).toMatchObject({
+      status: "failed",
+      errorCode: "PROVIDER_SWITCH_EXPIRED",
+    });
+    expect(turns.find((t) => t.id === later.id)).toMatchObject({
+      status: "failed",
+      errorCode: "PROVIDER_SWITCH_FAILED",
+    });
+    expect(worker.commands.filter((c) => c.case === "startTurn")).toHaveLength(0);
+    expect((await gw.api.getThread({ threadId: id })).thread).toMatchObject({
+      provider: Provider.CODEX,
+      providerThreadId: source.providerThreadId,
+    });
+    expect((await gw.api.switchThreadProvider(operation)).turn?.id).toBe(first.id);
+  });
+
+  test("an authentication failure on the first target turn preserves the handoff through rewind and Undo", async () => {
+    const { id, worker, source } = await switchFixture("Retry handoff");
+
+    const send = async (text: string) =>
+      (await gw.api.sendMessage({ threadId: id, text, clientRequestId: crypto.randomUUID() })).turn!;
+
+    const finished = async (turnId: string, status: string) => {
+      const state = await eventually(
+        () => snapshot(id),
+        (s) => s.turns.some((t) => t.id === turnId && t.status === status),
+      );
+
+      expect(state.turns.find((t) => t.id === turnId)?.status).toBe(status);
+    };
+
+    const sourceFact = "The original pressure gauge reads 17 kPa.";
+    const original = await send(sourceFact);
+    await finished(original.id, "completed");
+    worker.handlers.set("prepareThreadProvider", (_input, reply) =>
+      reply(true, { preparedThreadProvider: { providerThreadId: "fresh-target" } }),
+    );
+    worker.handlers.set("startTurn", (_input, reply) =>
+      reply(false, { errorCode: "HARNESS_ERROR", errorMessage: "Target account credential expired." }),
+    );
+
+    const first = (
+      await gw.api.switchThreadProvider({
+        message: { threadId: id, clientRequestId: crypto.randomUUID(), text: "Review the reading." },
+        expectedProvider: Provider.CODEX,
+        expectedProviderThreadId: source.providerThreadId,
+        provider: Provider.CLAUDE,
+      })
+    ).turn!;
+
+    await finished(first.id, "failed");
+    worker.handlers.delete("startTurn");
+    worker.handlers.set("rewindThread", (value, reply) => {
+      if (!isMessage(value, RewindThreadSchema)) throw new Error("expected a rewind");
+      reply(true, { rewind: { providerThreadId: value.restoreProviderThreadId || crypto.randomUUID() } });
+    });
+
+    // The second Undo restores the first Undo's generation, not the original switch ID.
+    let generation = first.id;
+
+    for (let undo = 0; undo < 2; undo++) {
+      const rewind = await gw.api.rewindThread({
+        threadId: id,
+        turnId: original.id,
+        clientRequestId: crypto.randomUUID(),
+      });
+
+      expect((await gw.api.getThread({ threadId: id })).thread?.provider).toBe(Provider.CODEX);
+      await gw.api.restoreThreadRewind({ threadId: id, rewindId: rewind.rewindId });
+      const restored = (await gw.api.getThread({ threadId: id })).thread!;
+      expect(restored.provider).toBe(Provider.CLAUDE);
+      expect(restored.providerBindingId).not.toBe(generation);
+      generation = restored.providerBindingId;
+    }
+
+    const moveChecks = () =>
+      gw.runtime.runPromise(
+        SqlClient.SqlClient.use((sql) =>
+          Effect.all([familyBlocker(sql, gw.userId, [id]), threadBlocker(sql, gw.userId, [id])]),
+        ),
+      );
+
+    expect(await moveChecks()).toEqual([
+      expect.stringContaining("history before moving"),
+      expect.stringContaining("history before moving"),
+    ]);
+    const retry = await send("The login is fixed. Review the reading.");
+    await finished(retry.id, "completed");
+    expect(await moveChecks()).toEqual(["", ""]);
+    const later = await send("Write the conclusion.");
+    await finished(later.id, "completed");
+    const starts = worker.commands.flatMap((c) => (c.case === "startTurn" ? [c.value] : []));
+    expect(starts.find((c) => c.turnId === first.id)?.priorContext).toContain(sourceFact);
+    expect(starts.find((c) => c.turnId === retry.id)?.priorContext).toContain(sourceFact);
+    expect(starts.find((c) => c.turnId === later.id)?.priorContext).toBe("");
   });
 
   test("a running turn holds a real queue; dispatch removes its head before turn_started, including steer fallback", async () => {

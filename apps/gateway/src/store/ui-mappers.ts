@@ -98,6 +98,18 @@ export function toUiThread(row: ThreadRow): ui.Thread {
     titleSource: row.title_source,
     provider: providerOf(row.provider),
     providerProfileId: row.provider_profile_id ?? "",
+    providerThreadId: row.provider_thread_id ?? "",
+    providerBindingId: row.provider_binding_id ?? "",
+    canSwitchProvider: row.can_switch_provider === true,
+    pendingProviderSelection: row.pending_provider_selection
+      ? {
+          provider: providerOf(row.pending_provider_selection.provider),
+          providerProfileId: row.pending_provider_selection.profileId,
+          model: row.pending_provider_selection.model,
+          effort: row.pending_provider_selection.effort,
+          serviceTier: row.pending_provider_selection.serviceTier,
+        }
+      : undefined,
     model: row.settings.model ?? "",
     effort: row.settings.effort ?? "",
     serviceTier: row.settings.serviceTier ?? "",

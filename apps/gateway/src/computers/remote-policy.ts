@@ -167,6 +167,7 @@ export const SERVED = new Set([
   "CreateThreadWithProgress",
   "ContinueThreadInWorktree",
   "SendMessage",
+  "SwitchThreadProvider",
   "PrepareThreadRewind",
   "RewindThread",
   "RestoreThreadRewind",

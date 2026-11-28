@@ -105,9 +105,11 @@ async function listThreads(server: JsonObject | undefined) {
 }
 
 async function prompt(id: number, params: JsonObject) {
-  const text = objectsOf(params["prompt"])
-    .map((c) => str(c["text"]))
-    .join("\n");
+  const blocks = objectsOf(params["prompt"]).map((c) => str(c["text"]));
+  const capture = process.env["TEST_AGY_PROMPT_FILE"];
+
+  if (capture) await Bun.write(capture, JSON.stringify(blocks));
+  const text = blocks.find((block) => block.startsWith("Canopy thread instructions:")) ?? blocks.join("\n");
 
   if (text.includes("Review with approval")) {
     const busCall = {

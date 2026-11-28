@@ -27,7 +27,7 @@ export interface ThreadStore {
   createThread(
     ownerUserId: string,
     request: ui.CreateThreadRequest,
-    id?: string,
+    moved?: { id: string; providerBindingId: string },
     automated?: AutomatedAccess,
     handoff?: string,
     preparationFingerprint?: string,
@@ -164,6 +164,7 @@ function threadSpec(row: ThreadRow) {
       !threadSandbox(row),
     hasDelegatingBot: hasDelegatingBot(row),
     providerThreadId: row.provider_thread_id ?? "",
+    providerBindingId: row.provider_binding_id ?? "",
     depth: row.remote_parent_ref ? 1 : row.depth,
   });
 }

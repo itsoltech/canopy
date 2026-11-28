@@ -1,3 +1,4 @@
+import { pendingHandoffMove } from "../store/provider-context-binding.ts";
 import { create, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 
 import { computerLink as link, ui } from "@canopy/contracts";
@@ -48,7 +49,7 @@ export function threadBlocker(sql: Sql, owner: string, family: string[]) {
       [family, owner],
     );
 
-    return busy[0]?.reason ?? "";
+    return busy[0]?.reason || (yield* pendingHandoffMove(sql, owner, family));
   });
 }
 
@@ -215,7 +216,7 @@ export async function exportThread(
     const row = (
       await store.query<{ row: ThreadRowJson }>(
         `SELECT json_build_object('id',id,'kind',kind,'parent_thread_id',parent_thread_id,'title',title,'title_source',title_source,
-      'provider',provider,'provider_profile_id',provider_profile_id,'settings',settings,'cwd',cwd,'created_at',created_at,'archived_at',archived_at,'auto_archive_on_merge',auto_archive_on_merge,'runtime',runtime,
+      'provider',provider,'provider_profile_id',provider_profile_id,'provider_binding_id',provider_binding_id,'settings',settings,'cwd',cwd,'created_at',created_at,'archived_at',archived_at,'auto_archive_on_merge',auto_archive_on_merge,'runtime',runtime,
       'snoozed',snoozed,'snoozed_until',snoozed_until,
       'project_id',project_id,'memory_audience',memory_audience,'remote_parent_ref',remote_parent_ref,'remote_parent_kind',remote_parent_kind,'last_seq',last_seq) AS row
       FROM threads WHERE id = $1::uuid AND owner_user_id = $2::uuid`,

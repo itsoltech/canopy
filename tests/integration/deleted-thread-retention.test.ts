@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { purgedWorkerStorage } from "../../apps/gateway/src/core/worker-storage.ts";
 import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
@@ -72,6 +73,61 @@ describe.skipIf(!dockerAvailable)("deleted thread recovery window", () => {
     ).workspace!.id;
   }, 60_000);
   afterAll(async () => gateway?.close());
+
+  test("purge splits grants by executor and protects a session still bound in another thread's history", async () => {
+    const expired = await createThread("expired");
+    const live = await createThread("keep this thread");
+    const shared = Bun.randomUUIDv7();
+    const sourceWorker = Bun.randomUUIDv7();
+    const sourceWorkspace = Bun.randomUUIDv7();
+    await query("INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES ($1,$2,'source','unused')", [
+      sourceWorker,
+      gateway.userId,
+    ]);
+    await query("INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1,$2,$3,'/old')", [
+      sourceWorkspace,
+      projectId,
+      sourceWorker,
+    ]);
+
+    for (const thread of [expired, live]) {
+      await query(
+        `INSERT INTO thread_provider_switches(id,thread_id,command_id,source_provider,source_profile_id,
+        source_session_id,target_provider,target_profile_id,target_session_id,state,through_seq)
+        SELECT u.id,t.id,$2,'claude','acct',$3,'codex','native',t.provider_thread_id,'completed',0
+        FROM threads t JOIN turns u ON u.thread_id=t.id WHERE t.id=$1`,
+        [thread, Bun.randomUUIDv7(), shared],
+      );
+      await query(
+        `INSERT INTO thread_transfers(id,owner_user_id,thread_id,family,source_worker_id,target_worker_id,
+        source_workspace_id,target_workspace_id,source_cwd,state,sessions) SELECT $2,$3,t.id,ARRAY[t.id],
+        $4,$5,$6,$7,'/old','done',jsonb_build_array(jsonb_build_object('threadId',t.id,'provider','codex',
+          'providerThreadId',t.provider_thread_id,'sourceProfileId','','targetProfileId','')) FROM threads t WHERE t.id=$1`,
+        [thread, Bun.randomUUIDv7(), gateway.userId, sourceWorker, gateway.workerId, sourceWorkspace, workspaceId],
+      );
+    }
+
+    const session = (await gateway.api.getThread({ threadId: expired })).thread!.providerThreadId;
+    await gateway.api.deleteThread({ threadId: expired });
+    await ageDeletion(expired, 32);
+    await purge(expired);
+
+    const scopes = (worker: string, completed: string[]) =>
+      gateway.runtime.runPromise(purgedWorkerStorage(gateway.userId, worker, completed));
+
+    expect((await scopes(sourceWorker, [])).find((g) => g.threadId === expired)).toEqual({
+      threadId: expired,
+      provider: Provider.CLAUDE,
+      providerProfileId: "acct",
+      providerThreadIds: [],
+    });
+    expect((await scopes(gateway.workerId, [])).find((g) => g.threadId === expired)).toEqual({
+      threadId: expired,
+      provider: Provider.CODEX,
+      providerProfileId: "native",
+      providerThreadIds: [session],
+    });
+  });
 
   test("purges after 31 days with archive retention disabled and keeps recent deletions restorable", async () => {
     const expired = await createThread("expired history");

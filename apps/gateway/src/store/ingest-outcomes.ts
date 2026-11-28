@@ -1,8 +1,24 @@
-import type { ThreadEvent } from "@canopy/contracts";
+import { toJsonString } from "@bufbuild/protobuf";
+import { ThreadEventSchema, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { accountThreadUsage } from "../usage/accounting.ts";
 import { storageEvent } from "./event-text.ts";
+
+/** A delayed usage correction can count toward its turn without replacing the current session's context meter on replay. */
+export function visibleUsageEvent(event: ThreadEvent, suppressed: boolean): ThreadEvent {
+  const body = event.body;
+
+  return suppressed && body.case === "usageUpdated" && body.value.contextUsage
+    ? { ...event, body: { case: "usageUpdated", value: { ...body.value, contextUsage: undefined } } }
+    : event;
+}
+
+/** Keep the provider evidence and cursor. Replaying a previous binding must not finish a newer turn
+ * in the gateway or replace the live usage meter in a client that reads the event journal. */
+export function historicalEvent(event: ThreadEvent): ThreadEvent {
+  return { ...event, rawJson: event.rawJson || toJsonString(ThreadEventSchema, event), body: { case: undefined } };
+}
 
 export interface IngestOutcome {
   threadId: string;

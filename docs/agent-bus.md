@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-11-28). Po zatwierdzeniu zmiany dostawcy model może doczytać historię własnego wątku przez `read_provider_history`. [Przenoszenie historii](thread-provider-switching.md)
+
 Status (2026-11-28): pierwsza wiadomość wątku od bota lub innego agenta ma ten sam zwarty podgląd z osobnym odnośnikiem do nadawcy co wiadomość dołączona przez steer. [Skala web/desktop](ui-scale.md) · [Mobile](mobile.md).
 
 Status (2026-11-26): `update_tasks` zapisuje listę zadań wątku dla każdego harnessu.
@@ -218,6 +220,7 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | `send_message` | ✓ | ✓ | wiadomość do wątku z drzewa albo dowolnego wątku właściciela: `delivery` `queue`/`steer`, `notify?` |
 | `message_delegating_bot` | tylko w wątku bota | tylko w wątku bota | Wiadomość do bota, który uruchomił wątek, z opcjonalnymi `attachment_paths` w tej samej instancji gatewaya. Automatyczny wynik obserwowanej tury przesyła tekst. |
 | `wait_threads` | ✓ | ✓ | czekanie na wątki (`any`/`all`, ≤ 300 s, ponawialne); zwraca status i wynik ostatniej tury każdego, wcześniej także pytania lub skierowane do wywołującego wiadomości (`messages`) |
+| `read_provider_history` | ✓ | ✓ | Własny wątek do punktu przełączenia. Filtry `query`, `turn_id`, `item_id`, limit tekstu `max_text_bytes` i stronicowanie przez `next_cursor`. Wyszukiwanie przegląda ograniczoną liczbę wpisów na stronę. Pusta strona z kursorem oznacza, że wyszukiwanie można kontynuować. Każdy odczyt ponownie sprawdza widoczność po cofnięciu. Oczekujące raporty i wiadomości pozostają w kolejce. |
 | `get_thread` / `read_thread` / `list_threads` | ✓ | ✓ | status (z dostawcą, modelem, wysiłkiem, uprawnieniami, `last_turn`, projektem i workerem), transkrypt, lista (`children`, `tree`, `all` z `query` i `limit`) |
 | `interrupt_thread` / `close_thread` | ✓ | | sterowanie potomkami |
 | `list_interactions` / `answer_interaction` | ✓ | | pytania i prośby o zgodę od wątków bocznych |

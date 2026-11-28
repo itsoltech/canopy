@@ -8,47 +8,84 @@ export function restoreCodexGoal(
   ctx: CodexThreadContext,
   entry: Entry,
   spec: ThreadSpec,
-  goalId: string,
+  restore: { goalId: string; commandId: string },
   objective: string,
   budget: bigint,
 ) {
   return Effect.gen(function* () {
+    const { goalId, commandId } = restore;
     const reason = fail(spec.threadId, "restore goal");
 
     if (!goalId || !spec.providerBindingId || !objective || entry.codexId !== spec.providerThreadId)
       return yield* reason({ message: "The prepared Codex goal session changed." });
 
     const prepared = yield* ctx.journal
-      .goalResetPrepared(spec.threadId, spec.providerBindingId, goalId)
+      .goalResetCommand(spec.threadId, spec.providerBindingId, goalId, commandId)
       .pipe(Effect.mapError(reason));
+
+    const remember = () =>
+      ctx.journal
+        .prepareGoalReset(spec.threadId, spec.providerBindingId, goalId, commandId)
+        .pipe(Effect.mapError(reason));
+
+    // Older journals marked the installation without a command ID. Its first replay may only reconcile.
+    if (prepared?.seen === null) yield* remember();
 
     const { goal } = yield* ctx.codex
       .request("thread/goal/get", { threadId: entry.codexId })
       .pipe(Effect.mapError(reason));
 
     if (prepared && goal) {
+      if (prepared.seen === 0) yield* remember();
+
       if (goal.objective !== objective)
         return yield* reason({ message: "The native goal changed after it was installed." });
+
+      let snapshot = goal;
+
+      if (goal.status === "paused" && prepared.seen === 0 && (budget === 0n || budget > BigInt(goal.tokensUsed))) {
+        const resumed = yield* ctx.codex
+          .request("thread/goal/set", {
+            threadId: entry.codexId,
+            origin: "user",
+            status: "active",
+            tokenBudget: budget > 0n ? Number(budget) : null,
+          })
+          .pipe(Effect.mapError(reason));
+
+        snapshot = resumed.goal;
+      }
+
       yield* threadEvents(ctx).record(entry, {
         method: "thread/goal/updated",
-        params: { threadId: entry.codexId, turnId: null, goal },
+        params: { threadId: entry.codexId, turnId: null, goal: snapshot },
       });
+
+      if (
+        budget > 0n &&
+        snapshot.status === "active" &&
+        (snapshot.tokenBudget === null || BigInt(snapshot.tokenBudget) > budget)
+      )
+        yield* adjustCodexGoalBudget(ctx, entry.codexId, objective, budget).pipe(Effect.mapError(reason));
 
       return;
     }
 
-    if (!prepared) {
-      if (goal) {
-        entry.mapper.resettingGoal = true;
-        yield* ctx.codex
-          .request("thread/goal/clear", { threadId: entry.codexId, origin: "user" })
-          .pipe(Effect.mapError(reason));
-      }
+    if (prepared && prepared.seen !== 0)
+      return yield* reason({
+        message: "Codex did not retain the last goal installation. Check the saved work, then resume the goal.",
+      });
 
-      // If the worker dies before recording the clear, the next get sees null. After this write, a matching native
-      // goal proves that set ran, including one that finished before its command ACK reached the gateway.
-      yield* ctx.journal.prepareGoalReset(spec.threadId, spec.providerBindingId, goalId).pipe(Effect.mapError(reason));
+    if (goal) {
+      entry.mapper.resettingGoal = true;
+      yield* ctx.codex
+        .request("thread/goal/clear", { threadId: entry.codexId, origin: "user" })
+        .pipe(Effect.mapError(reason));
     }
+
+    // If the worker dies before recording the clear, the next get sees null. After this write, a matching native
+    // goal proves that set ran, including one that finished before its command ACK reached the gateway.
+    yield* remember();
 
     yield* ctx.codex
       .request("thread/goal/set", {

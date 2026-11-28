@@ -43,6 +43,7 @@ const MAX_RECEIVING = 4;
 const MAX_HELD_BYTES = 2n * BigInt(COPY_MAX_BYTES);
 
 interface SourcePackage {
+  check(): void;
   dir: string;
   files: Map<string, { entry: WorkspaceCopyEntry; file: ScannedFile }>;
   reading: Map<string, { offset: number; hash: Hash }>;
@@ -101,11 +102,17 @@ export function checkEntries(entries: readonly WorkspaceCopyEntry[]): bigint {
 export class PackageSources {
   readonly #packages = new Map<string, SourcePackage>();
 
-  open(token: string, dir: string, files: readonly ScannedFile[], entries: readonly WorkspaceCopyEntry[]) {
+  open(
+    token: string,
+    dir: string,
+    files: readonly ScannedFile[],
+    entries: readonly WorkspaceCopyEntry[],
+    check: () => void,
+  ) {
     const byPath = new Map<string, { entry: WorkspaceCopyEntry; file: ScannedFile }>();
 
     for (const [i, file] of files.entries()) byPath.set(file.path, { entry: entries[i]!, file });
-    this.#packages.set(token, { dir, files: byPath, reading: new Map(), expires: Date.now() + COPY_IDLE_MS });
+    this.#packages.set(token, { check, dir, files: byPath, reading: new Map(), expires: Date.now() + COPY_IDLE_MS });
   }
 
   /** Forgets the package and deletes its directory. */
@@ -118,6 +125,7 @@ export class PackageSources {
     const pkg = this.#packages.get(request.token);
 
     if (!pkg || pkg.expires < Date.now()) throw transferError("The transfer expired. Start the move again.");
+    pkg.check();
     pkg.expires = Date.now() + COPY_IDLE_MS;
 
     if (
@@ -128,6 +136,8 @@ export class PackageSources {
       throw transferError("The transfer frame is too large.");
 
     const chunks = await mapLimit(request.reads, READ_CONCURRENCY, (read) => this.#read(pkg, read));
+
+    pkg.check();
 
     return create(WorkspaceCopyBatchSchema, { token: request.token, chunks });
   }

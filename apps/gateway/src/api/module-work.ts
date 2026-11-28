@@ -17,6 +17,7 @@ const threadWork = new Set<string>([
   "previewThreadTransfer",
   "startThreadTransfer",
   "sendMessage",
+  "switchThreadProvider",
   "regenerateTitle",
   "rewindThread",
   "restoreThreadRewind",

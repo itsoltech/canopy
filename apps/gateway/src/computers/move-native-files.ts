@@ -17,6 +17,7 @@ export interface MoveSession {
   provider: string;
   profileId: string;
   providerThreadId: string;
+  providerBindingId?: string;
 }
 
 export interface Reservation {

@@ -149,8 +149,18 @@ export class Journal extends Context.Service<
     pending(persisted: ReadonlyMap<string, bigint>): Effect.Effect<ReadonlyArray<ThreadEvent>, JournalError>;
     /** Check durable references and prune synchronously so an append cannot race deletion. */
     prunePreviews(prune: (pending: ReadonlySet<string>) => void): Effect.Effect<void, JournalError>;
-    goalResetPrepared(threadId: string, bindingId: string, goalId: string): Effect.Effect<boolean, JournalError>;
-    prepareGoalReset(threadId: string, bindingId: string, goalId: string): Effect.Effect<void, JournalError>;
+    goalResetCommand(
+      threadId: string,
+      bindingId: string,
+      goalId: string,
+      commandId: string,
+    ): Effect.Effect<{ seen: number | null } | null, JournalError>;
+    prepareGoalReset(
+      threadId: string,
+      bindingId: string,
+      goalId: string,
+      commandId: string,
+    ): Effect.Effect<void, JournalError>;
     rememberCommand(result: MessageInitShape<typeof CommandResultSchema>): Effect.Effect<void, JournalError>;
     commandResult(commandId: string): Effect.Effect<CommandResult | undefined, JournalError>;
     /** Forget command results older than maxAgeMs (redelivery happens within minutes, not days). */
@@ -172,10 +182,11 @@ export class Journal extends Context.Service<
     noteHarness(threadId: string, turnId: string, harness: TurnHarness): Effect.Effect<void, JournalError>;
     /** The platform asked to interrupt the turn (kept until its end). */
     noteInterrupt(threadId: string, turnId: string): Effect.Effect<void, JournalError>;
-    grantStorageCleanup(grant: StorageCleanupGrant): Effect.Effect<void, JournalError>;
+    grantStorageCleanup(grant: StorageCleanupGrant, verifiedHome?: boolean): Effect.Effect<void, JournalError>;
+    pinnedCleanupHome: ReturnType<typeof storageCleanup>["pinnedCleanupHome"];
     hasStorageCleanup(threadId: string): Effect.Effect<boolean, JournalError>;
     pendingStorageCleanup(): Effect.Effect<ReadonlyArray<StorageCleanupGrant>, JournalError>;
-    completeStorageCleanup(grant: StorageCleanupGrant): Effect.Effect<void, JournalError>;
+    completeStorageCleanup(grant: StorageCleanupGrant, verifiedHome?: boolean): Effect.Effect<void, JournalError>;
   }
 >()("canopy/worker/Journal") {
   /** Journal backed by a SQLite file (created if missing). Closed when the scope ends. */
