@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test, describe } from "bun:test";
 import { dockerAvailable } from "../src/testing.ts";
-import { id, mainThread, query, runMigrations, startSchemaDb, stopSchemaDb, world } from "./support/schema.ts";
+import { id, mainThread, query, runMigrations, startSchemaDbThrough, stopSchemaDb, world } from "./support/schema.ts";
 
 describe.skipIf(!dockerAvailable)("upgrade to per-turn provider bindings", () => {
-  beforeAll(() => startSchemaDb(235), 60_000);
+  beforeAll(() => startSchemaDbThrough(235), 60_000);
   afterAll(stopSchemaDb);
 
   test("restores the source profile for turns admitted before a worker transfer and leaves the queue unbound", async () => {

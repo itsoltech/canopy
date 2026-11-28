@@ -29,7 +29,6 @@ export function instanceCodexGoals(
   notify: (method: string, params: JsonObject) => void,
 ) {
   const dir = join(home, "goals");
-  mkdirSync(dir, { recursive: true });
   const path = (threadId: string) => join(dir, threadId);
 
   const read = (threadId: string) =>
@@ -38,6 +37,7 @@ export function instanceCodexGoals(
       : null;
 
   const report = (goal: typeof Goal.Type, turnId: string | null) => {
+    mkdirSync(dir, { recursive: true });
     writeFileSync(path(goal.threadId), JSON.stringify(goal));
     notify("thread/goal/updated", { threadId: goal.threadId, turnId, goal });
   };

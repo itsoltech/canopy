@@ -121,7 +121,7 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
   };
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ worker: { claude: true, hello: { capabilities: ["thread_provider_switch_v1"] } } });
     projectId = (await gw.api.createProject({ name: "Bus messages" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/bus-messages" }))
       .workspace!.id;
@@ -317,18 +317,43 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
   });
 
   test("explicit queue stays queued while busy, carries timing context, and is consumed by get_thread", async () => {
-    const pair = await start();
+    const previous = await start();
+    const source = (await gw.api.getThread({ threadId: previous.parentId })).thread!;
+    gw.worker.handlers.set("prepareThreadProvider", (_value, reply) =>
+      reply(true, {
+        preparedThreadProvider: { providerThreadId: `claude-${source.id}` },
+      }),
+    );
+    let pair: Pair;
+
+    try {
+      const switchTurn = (
+        await gw.api.switchThreadProvider({
+          message: { threadId: source.id, text: "Follow up", clientRequestId: Bun.randomUUIDv7() },
+          expectedProvider: source.provider,
+          expectedProviderThreadId: source.providerThreadId,
+          provider: Provider.CLAUDE,
+        })
+      ).turn!;
+
+      gw.worker.finish(previous.parentId, previous.parentTurn);
+
+      const running = await eventually(
+        () => turns(source.id),
+        (rows) => rows.some((row) => row.id === switchTurn.id && row.status === "running"),
+      );
+
+      expect(running.find((row) => row.id === switchTurn.id)?.status).toBe("running");
+      pair = { ...previous, parentTurn: switchTurn.id };
+    } finally {
+      gw.worker.handlers.delete("prepareThreadProvider");
+    }
+
     const sent = await send(pair, "Queued update", "queue");
     expect(await steers(sent.id)).toHaveLength(0);
-    const queued = (await turns(pair.parentId))[1]!;
+    const queued = (await turns(pair.parentId)).find((row) => row.id === sent.result.turn_id)!;
+    expect(queued.status).toBe("queued");
     expect(queued.input.text).toContain("queued while your previous turn was running");
-    await query(
-      `INSERT INTO thread_provider_switches(id,thread_id,command_id,source_provider,source_session_id,target_provider,target_session_id,state,through_seq)
-      SELECT $1,id,$3,'claude','previous','codex','current','completed',last_seq FROM threads WHERE id=$2`,
-      pair.parentTurn,
-      pair.parentId,
-      Bun.randomUUIDv7(),
-    );
     const history = json(await call(pair.parentId, pair.parentTurn, "read_provider_history", { query: "delegate" }));
     expect(history.entries).toMatchObject([{ role: "user", text: "delegate" }]);
     expect(await consumed(sent.id)).toBeNull();

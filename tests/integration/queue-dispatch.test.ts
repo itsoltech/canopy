@@ -1,9 +1,9 @@
 /** Dispatch is visible before the worker starts, while real waiting messages stay manageable. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { clone, createFileRegistry, isMessage, toJson } from "@bufbuild/protobuf";
+import { clone, createFileRegistry, toJson } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 import { createGrpcTransport } from "@connectrpc/connect-node";
-import { Provider, RewindThreadSchema, ui } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
 import { familyBlocker } from "../../apps/gateway/src/thread-transfers/fences.ts";
 import { threadBlocker } from "../../apps/gateway/src/computers/move-source.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
@@ -309,10 +309,6 @@ describe.skipIf(!dockerAvailable)("queue dispatch visibility (gateway + scripted
 
     await finished(first.id, "failed");
     worker.handlers.delete("startTurn");
-    worker.handlers.set("rewindThread", (value, reply) => {
-      if (!isMessage(value, RewindThreadSchema)) throw new Error("expected a rewind");
-      reply(true, { rewind: { providerThreadId: value.restoreProviderThreadId || crypto.randomUUID() } });
-    });
 
     // The second Undo restores the first Undo's generation, not the original switch ID.
     let generation = first.id;

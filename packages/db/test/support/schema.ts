@@ -10,7 +10,11 @@ let pg: TestPostgres | undefined;
 let runtime: ManagedRuntime.ManagedRuntime<SqlClient.SqlClient, unknown> | undefined;
 
 /** Starts a throwaway PostgreSQL 17 and applies every migration; returns the applied ones. */
-export async function startSchemaDb(through?: number): Promise<ReadonlyArray<readonly [number, string]>> {
+export function startSchemaDb(): Promise<ReadonlyArray<readonly [number, string]>> {
+  return startSchemaDbThrough();
+}
+
+export async function startSchemaDbThrough(through?: number): Promise<ReadonlyArray<readonly [number, string]>> {
   pg = await startPostgres();
   runtime = ManagedRuntime.make(pg.layer);
 
