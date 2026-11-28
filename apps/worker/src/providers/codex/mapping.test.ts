@@ -112,14 +112,14 @@ test("Codex delivers structured async questions on item completion and preserves
 
   const question = {
     text,
-    phase: "final_answer",
+    phase: "commentary",
     asyncQuestions: [
       { title: "Which format?", options: ["PNG", "JPEG"] },
       { title: "Any other requirements?", options: [] },
     ],
   };
 
-  expect(messages).toMatchObject([plain, question, plain, question]);
+  expect(messages).toMatchObject([{ ...question, asyncQuestions: [] }, question, plain, question]);
 });
 
 describe("Codex event mapping on a recorded turn with tools", () => {

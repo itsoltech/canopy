@@ -137,7 +137,8 @@ function agentMessage(item: Extract<CodexItem, { type: "agentMessage" }>, comple
 
   return {
     text: item.text,
-    phase: item.phase ?? "",
+    // Codex marks its async question as final_answer while the same turn keeps working.
+    phase: item.questions?.length ? "commentary" : (item.phase ?? ""),
     asyncQuestions: questions?.map(({ title, options }) => ({ title, options: options ?? [] })) ?? [],
   };
 }
