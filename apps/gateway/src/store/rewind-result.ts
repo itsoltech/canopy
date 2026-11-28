@@ -16,14 +16,25 @@ export const completeRewind = (sql: SqlClient.SqlClient, commandId: string, resu
 
       const thread = (yield* sql<{
         last_seq: bigint;
-      }>`SELECT last_seq FROM threads WHERE id=${found.thread_id}::uuid FOR UPDATE`)[0];
+        provider_binding_id: string | null;
+      }>`SELECT last_seq,provider_binding_id FROM threads WHERE id=${found.thread_id}::uuid FOR UPDATE`)[0];
 
       const row = (yield* sql<RewindRow>`SELECT * FROM thread_rewinds WHERE id=${found.id}::uuid FOR UPDATE`)[0];
 
       if (!thread || !row || !["pending", "restoring"].includes(row.status)) return undefined;
       const restore = row.status === "restoring";
       const native = result.rewind?.providerThreadId;
-      const ok = result.ok && Boolean(native) && (!restore || native === row.source_provider_thread_id);
+      const proof = result.rewind?.providerBindingId ?? "";
+
+      const changedProfile =
+        row.source_binding?.provider !== row.replacement_binding?.provider ||
+        row.source_binding?.profileId !== row.replacement_binding?.profileId;
+
+      const generation = proof === commandId ? proof : null;
+      // A downlevel worker can rewind its initial session. Only a journaled binding receipt advances
+      // the generation, including when an ACK is replayed by a different worker version.
+      const confirmed = generation !== null || (!proof && !thread.provider_binding_id && !changedProfile);
+      const ok = result.ok && Boolean(native) && confirmed && (!restore || native === row.source_provider_thread_id);
       const error = ok ? "" : result.errorMessage || "The agent could not rewind this thread. Try again.";
       const seq = BigInt(thread.last_seq) + 1n;
 
@@ -42,6 +53,7 @@ export const completeRewind = (sql: SqlClient.SqlClient, commandId: string, resu
 
       const status = ok ? (restore ? "restored" : "completed") : restore ? "completed" : "failed";
       yield* sql`UPDATE thread_rewinds SET status=${status},error=${error || null},completed_at=now(),
+      replacement_binding=CASE WHEN ${ok && !restore && !generation} THEN jsonb_set(replacement_binding,'{generation}','""') ELSE replacement_binding END,
       completed_seq=CASE WHEN ${ok && !restore} THEN ${seq} ELSE completed_seq END,
       restored_seq=CASE WHEN ${ok && restore} THEN ${seq} ELSE restored_seq END,
       replacement_provider_thread_id=CASE WHEN ${ok && !restore} THEN ${native ?? null} ELSE replacement_provider_thread_id END
@@ -67,14 +79,24 @@ export const completeRewind = (sql: SqlClient.SqlClient, commandId: string, resu
       });
 
       yield* insertEvent(sql, row.thread_id, seq, event, "gateway");
+      yield* sql`UPDATE worker_commands SET status=${ok ? "completed" : "failed"},
+      result=${JSON.stringify(toJson(CommandResultSchema, result))}::jsonb,completed_at=now() WHERE id=${commandId}::uuid`;
+      const binding = restore ? row.source_binding : row.replacement_binding;
+
+      if (ok && binding && generation) yield* sql`SELECT set_config('canopy.thread_rewind_binding',${row.id},true)`;
       yield* sql`UPDATE threads SET context_usage=CASE WHEN ${ok} THEN NULL ELSE context_usage END,
+        ${ok && binding && generation ? sql`provider_binding_id=${generation}::uuid,` : sql``}
+        ${
+          ok && changedProfile && binding
+            ? sql`provider=${binding.provider},provider_profile_id=nullif(${binding.profileId},'native'),
+          settings=settings || ${JSON.stringify({ model: binding.model, effort: binding.effort, serviceTier: binding.serviceTier })}::jsonb,`
+            : sql``
+        }
         provider_thread_id=CASE WHEN ${ok} THEN ${native ?? null} ELSE provider_thread_id END,
       title_context=CASE WHEN ${ok && !restore} THEN '' ELSE title_context END,
       title_revision=title_revision+CASE WHEN ${ok && !restore} THEN 1 ELSE 0 END,
       rewind_pending_id=NULL,last_seq=${seq},status=CASE WHEN ${ok} THEN 'idle' ELSE status END
       WHERE id=${row.thread_id}::uuid`;
-      yield* sql`UPDATE worker_commands SET status=${ok ? "completed" : "failed"},
-      result=${JSON.stringify(toJson(CommandResultSchema, result))}::jsonb,completed_at=now() WHERE id=${commandId}::uuid`;
 
       return { threadId: row.thread_id, turns: turns.map((turn) => turn.id), event, seq };
     }),

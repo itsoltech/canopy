@@ -141,14 +141,17 @@ test("a goal waiting for runtime acquisition is fenced across archive and reopen
     ),
   );
 
-  const pending = f.ctx.ops.setGoal({
-    case: "setGoal",
-    value: create(SetGoalSchema, {
-      thread: spec,
-      directive: GoalDirective.RUN,
-      objective: "Do not restart archived work",
-    }),
-  });
+  const pending = f.ctx.ops.setGoal(
+    {
+      case: "setGoal",
+      value: create(SetGoalSchema, {
+        thread: spec,
+        directive: GoalDirective.RUN,
+        objective: "Do not restart archived work",
+      }),
+    },
+    crypto.randomUUID(),
+  );
 
   try {
     await entered.promise;

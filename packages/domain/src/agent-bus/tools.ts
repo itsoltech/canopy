@@ -10,6 +10,7 @@ import { DELEGATING_BOT_MESSAGE_GUIDANCE, SUBAGENT_REPORTING_RULES } from "./com
 import { RENDER_VISUAL_MAX_ARGUMENTS, renderVisualProblem, renderHtmlProblem, VISUAL_TOOLS } from "./visuals.ts";
 import { HTML_DOCUMENT_BYTES, htmlBytes } from "../visuals/html-source.ts";
 import { SETTINGS_GUIDE_TOOL, settingsGuide } from "./settings-guide.ts";
+import { readProviderHistory } from "./provider-history.ts";
 import { switchWorktree } from "./worktree.ts";
 import { ListAgents, Notify, Prompt, SpawnThread, StartThread } from "./thread-creation.ts";
 
@@ -180,6 +181,7 @@ export const AGENT_BUS_TOOLS = {
   ...VISUAL_TOOLS,
   [SETTINGS_GUIDE_TOOL]: settingsGuide,
   switch_worktree: switchWorktree,
+  read_provider_history: readProviderHistory,
   ...SECRET_TOOLS,
   // The thread's task list, pinned above the composer: tasks.ts.
   ...TASK_TOOLS,

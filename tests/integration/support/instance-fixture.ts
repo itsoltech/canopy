@@ -94,6 +94,7 @@ export async function startInstanceFixture(
 
   const capabilities = [
     "thread_lifecycle_v1",
+    "thread_provider_switch_v1",
     "full_access",
     CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
     AGENT_TOOL_ATTACHMENTS_CAPABILITY,
@@ -255,6 +256,9 @@ export async function startInstanceFixture(
     get host() {
       return host;
     },
+    get workerLink() {
+      return link;
+    },
     dir,
     dataDir,
     trace,
@@ -307,13 +311,13 @@ export async function startInstanceFixture(
       await gw.close(true);
       gw = await startTestGateway({ ...gatewayOptions, storage });
     },
-    reconnect: async (baseUrl = gw.grpcUrl) => {
+    reconnect: async (baseUrl = gw.grpcUrl, advertisedCapabilities = capabilities) => {
       const next = await openGatewayLink({
         baseUrl,
         credential: added.credential,
         hello: {
           workerId: added.workerId,
-          capabilities,
+          capabilities: advertisedCapabilities,
           attachmentsRoot: host.attachmentsRoot,
           environmentKind: "desktop",
           runningTurns: host.runningTurns(),

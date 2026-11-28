@@ -448,6 +448,7 @@ describe.skipIf(!dockerAvailable)("schema on PostgreSQL 17", () => {
         "error",
         "error_at",
         "resume_after_module_enable",
+        "provider_resume_switch_id",
       ]);
     });
 

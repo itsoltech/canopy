@@ -1,0 +1,116 @@
+import { classifyFailure } from "@canopy/domain/failures";
+import type { Harness } from "@canopy/domain/harnesses";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { Invalid } from "./errors.ts";
+import type { ThreadRow, TurnRow } from "./rows.ts";
+import { DISPATCHED, PENDING_PROVIDER_SWITCH, PREPARED_SWITCH } from "./turn-select.ts";
+
+export interface ProviderSwitchIntent {
+  requestDigest: string;
+  provider: Harness;
+  profileId: string;
+  sourceProvider: Harness;
+  sourceProfileId: string;
+  sourceBindingId: string;
+  sourceSessionId: string;
+  continueTurnId: string;
+}
+
+export const sameSource = (thread: ThreadRow, intent: ProviderSwitchIntent) =>
+  thread.provider === intent.sourceProvider &&
+  (thread.provider_profile_id || "native") === intent.sourceProfileId &&
+  (thread.provider_binding_id ?? "") === intent.sourceBindingId &&
+  thread.provider_thread_id === intent.sourceSessionId;
+
+export function switchTarget(
+  thread: ThreadRow,
+  intent: ProviderSwitchIntent,
+  model: string,
+  effort: string,
+  tier: string,
+) {
+  return {
+    ...thread,
+    provider: intent.provider,
+    provider_profile_id: intent.profileId,
+    provider_thread_id: null,
+    settings: { ...thread.settings, model, effort, serviceTier: tier },
+  };
+}
+
+export function matchesQueuedProvider(current: ThreadRow, selection: TurnRow["input"]["providerSelection"]) {
+  return (
+    !selection ||
+    (selection.bindingId === current.provider_binding_id &&
+      selection.provider === current.provider &&
+      selection.profileId === (current.provider_profile_id || "native"))
+  );
+}
+
+export function queuedProviderSwitch(threadId: string) {
+  return SqlClient.SqlClient.use((sql) =>
+    sql<
+      Pick<TurnRow, "id" | "provider_switch" | "model" | "effort" | "service_tier">
+    >`SELECT id,provider_switch,model,effort,service_tier FROM turns u WHERE u.thread_id=${threadId}::uuid AND ${sql.literal(PENDING_PROVIDER_SWITCH)} ORDER BY ordinal DESC LIMIT 1`.pipe(
+      Effect.map((rows) => rows[0]),
+    ),
+  );
+}
+
+/** A continuation can reuse only an input already delivered in this owner's current, visible thread. */
+export function limitContinuation(threadId: string, turnId: string) {
+  return SqlClient.SqlClient.use((sql) =>
+    Effect.gen(function* () {
+      const [source] = yield* sql<TurnRow>`SELECT u.* FROM turns u JOIN threads t ON t.id=u.thread_id
+        WHERE u.thread_id=${threadId}::uuid AND u.id=${turnId}::uuid AND u.status='failed'
+        AND u.rewind_id IS NULL AND u.withdrawn IS NULL
+        AND u.provider_session_id IS NOT DISTINCT FROM t.provider_thread_id
+        AND NOT EXISTS (SELECT 1 FROM turns later WHERE later.thread_id=t.id AND later.ordinal>u.ordinal
+          AND later.rewind_id IS NULL AND (later.started_at IS NOT NULL OR later.status='running'
+            OR EXISTS (SELECT 1 FROM worker_commands c WHERE c.turn_id=later.id AND c.kind='startTurn'
+              AND c.status IN ('pending','delivered','completed'))))`;
+
+      if (!source || classifyFailure(source.error ?? "", source.error_code ?? "") !== "usage_limit")
+        return yield* Effect.fail(new Invalid("Choose the latest turn that reached its usage limit."));
+
+      const [progress] = yield* sql`SELECT 1 FROM thread_items WHERE thread_id=${threadId}::uuid
+        AND turn_id=${turnId}::uuid AND type NOT IN ('user_message','model_change','reasoning') LIMIT 1`;
+
+      const text = "Continue the interrupted task. Check the outcome of any unfinished action before repeating it.";
+
+      const input: TurnRow["input"] =
+        progress || source.trigger !== "user" || source.input.shellCommand !== undefined || !source.input.text
+          ? { text, ...(source.input.attachments && { attachments: source.input.attachments }) }
+          : { ...source.input, humanAuthored: false };
+
+      delete input.providerSelection;
+
+      return input;
+    }),
+  );
+}
+
+/** Move ahead of unsent messages, retaining every other turn's relative order. The thread is locked. */
+export function prioritizeContinuation(
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  turnId: string,
+  intent: ProviderSwitchIntent,
+) {
+  return Effect.gen(function* () {
+    const rows = yield* sql.unsafe<{ id: string; ordinal: number }>(
+      `SELECT u.id,u.ordinal FROM turns u WHERE u.thread_id=$1::uuid AND u.status='queued'
+        AND u.rewind_id IS NULL AND NOT ${DISPATCHED} AND NOT ${PREPARED_SWITCH} ORDER BY u.ordinal`,
+      [threadId],
+    );
+
+    if (rows.length < 2) return;
+    const ids = [turnId, ...rows.filter((row) => row.id !== turnId).map((row) => row.id)];
+    yield* sql`UPDATE turns SET ordinal=-ordinal WHERE id=ANY(${ids}::uuid[])`;
+    const binding = JSON.stringify({ provider: intent.provider, profileId: intent.profileId, bindingId: turnId });
+    yield* sql`UPDATE turns u SET ordinal=o.ordinal, input=CASE WHEN u.id=${turnId}::uuid THEN u.input
+      ELSE jsonb_set(u.input,'{providerSelection}',${binding}::jsonb) END FROM unnest(${ids}::uuid[],${rows.map((row) => row.ordinal)}::int[])
+      AS o(id,ordinal) WHERE u.id=o.id`;
+  });
+}

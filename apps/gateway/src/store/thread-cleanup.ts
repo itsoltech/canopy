@@ -49,6 +49,13 @@ export const stopThreadWorkerResources = <E>(
         WHERE thread_id = ANY(${ids}::uuid[]) AND status IN ('pending', 'delivered')
           AND kind IN ('createThread', 'startTurn', 'steerTurn', 'setGoal')`;
 
+    if (!moduleDisabled) {
+      yield* sql`UPDATE thread_provider_switches SET state='failed',error='Thread closed'
+        WHERE thread_id=ANY(${ids}::uuid[]) AND state='preparing'`;
+      yield* sql`UPDATE worker_commands SET status='expired',completed_at=now()
+        WHERE thread_id=ANY(${ids}::uuid[]) AND kind='prepareThreadProvider' AND status IN ('pending','delivered')`;
+    }
+
     const threads = yield* sql<{ id: string; worker_id: string }>`SELECT id, worker_id FROM threads
         WHERE id = ANY(${ids}::uuid[]) AND worker_id IS NOT NULL ORDER BY id`;
 

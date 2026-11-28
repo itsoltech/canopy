@@ -1,6 +1,9 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { GoalRow, ThreadRow } from "../store/index.ts";
+import { finishedGoalControl } from "../store/goal-provider-control.ts";
+import { providerBudgetAdjustment, providerGoalReady } from "../store/goal-provider-switch.ts";
+import { expiredSwitch } from "../store/provider-switch-expiry.ts";
 import { lockedOwnerModule, moduleDisabledMessage, ownerModule } from "../store/module-access.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import { coreBroadcastGoal, resumeHarnessGoal } from "./core-goals.ts";
@@ -24,8 +27,8 @@ export function queueAdmissionState(core: GatewayCore, threadId: string) {
 
   return actions.run(
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      sql<{ provider_thread_id: string | null; resume_goal: boolean }>`
-      SELECT t.provider_thread_id, EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id
+      sql<{ provider_thread_id: string | null; resume_goal: boolean; provider_goal: boolean; expired_switch: boolean }>`
+      SELECT t.provider_thread_id, (EXISTS (${finishedGoalControl(sql)}) OR EXISTS (${providerGoalReady(sql)}) OR EXISTS (${providerBudgetAdjustment(sql)})) AS provider_goal, EXISTS (${expiredSwitch(sql, threadId)}) AS expired_switch, EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id
         AND g.status = 'paused' AND g.resume_after_module_enable) AS resume_goal
       FROM threads t WHERE t.id = ${threadId}::uuid AND t.owner_user_id = ${options.userId}::uuid
         AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
@@ -83,11 +86,11 @@ export async function pumpResumedThreads(core: GatewayCore) {
     SELECT t.id FROM threads t WHERE t.owner_user_id = ${options.userId}::uuid
       AND ${ownerModule(sql, options.userId, "threads")}
       AND t.deleted_at IS NULL AND t.archived_at IS NULL AND t.rewind_pending_id IS NULL
-      AND (EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id AND g.status = 'paused' AND g.resume_after_module_enable)
+      AND (EXISTS (${finishedGoalControl(sql)}) OR EXISTS (${providerBudgetAdjustment(sql)}) OR ((EXISTS (${providerGoalReady(sql)}) OR EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id AND g.status = 'paused' AND g.resume_after_module_enable)
         OR EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued')
         OR (t.status = 'creating' AND t.provider_thread_id IS NULL AND EXISTS (SELECT 1 FROM worker_commands c
           WHERE c.thread_id = t.id AND c.kind = 'createThread' AND c.status = 'expired' AND c.result->>'errorCode' = 'MODULE_DISABLED')))
-      AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'running')`,
+      AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'running')))`,
     ),
   );
 

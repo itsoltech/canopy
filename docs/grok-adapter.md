@@ -6,7 +6,7 @@ i skrót końcówki pliku historii. Przy zmianie instancji sprawdza ten zapis,
 wyłącznie `chat_history.jsonl` i `summary.json`, a CLI otwiera sesję przez
 `session/load`. Istniejący katalog kolidującej sesji lub brak zgodnego zapisu
 powoduje użycie `session/new`. Test na rzeczywistym CLI sprawdza żądanie do
-modelu i zapis następnej tury także po restarcie.
+modelu i zapis następnej tury także po restarcie. [Zmiana dostawcy](thread-provider-switching.md)
 
 Aktualizacja (2026-11-24): Grok i [Antigravity](antigravity-adapter.md) używają wspólnego klienta ACP stdio.
 

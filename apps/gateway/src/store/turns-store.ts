@@ -1,3 +1,4 @@
+import { prioritizeContinuation, type ProviderSwitchIntent } from "./provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "./errors.ts";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -39,6 +40,7 @@ export interface TurnStore {
     serviceTier?: string;
     permissionMode?: string;
     input?: TurnRow["input"];
+    providerSwitch?: ProviderSwitchIntent;
     linked?: { callId: string; hops: number };
   }): Fx<TurnRow>;
   /** A user turn with this client request id, if any (SendMessage idempotency across queue and steer). */
@@ -95,6 +97,7 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
       permissionMode = "",
       input,
       linked,
+      providerSwitch,
     }) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -114,9 +117,9 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
           const id = Bun.randomUUIDv7();
 
           const rows = yield* sql<TurnRow>`
-                  INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input, model, effort, service_tier, permission_mode, linked_call_id, hops)
+                  INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input, model, effort, service_tier, permission_mode, linked_call_id, hops, provider_switch)
                   SELECT ${id}::uuid, ${threadId}::uuid, coalesce(max(ordinal), 0) + 1, ${linked ? "linked_agent" : "user"}, ${linked ? null : userId}::uuid,
-                         ${clientRequestId || null}, ${JSON.stringify(input ?? { text })}::jsonb, ${model}, ${effort}, ${serviceTier}, ${permissionMode}, ${linked?.callId ?? null}::uuid, ${linked?.hops ?? 0}
+                         ${clientRequestId || null}, ${JSON.stringify(input ?? { text })}::jsonb, ${model}, ${effort}, ${serviceTier}, ${permissionMode}, ${linked?.callId ?? null}::uuid, ${linked?.hops ?? 0}, ${providerSwitch ? JSON.stringify(providerSwitch) : null}::jsonb
                     FROM turns WHERE thread_id = ${threadId}::uuid
                   ON CONFLICT (thread_id, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
                   RETURNING *`;
@@ -128,7 +131,9 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
             );
           }
 
-          if (attachments.length > 0) {
+          if (providerSwitch?.continueTurnId) yield* prioritizeContinuation(sql, threadId, id, providerSwitch);
+
+          if (attachments.length > 0 && !providerSwitch?.continueTurnId) {
             // Each attachment goes with one message: a concurrent send of the same file fails here and rolls back.
             const bound = yield* sql`
                     UPDATE attachments SET thread_id = ${threadId}::uuid, turn_id = ${id}::uuid

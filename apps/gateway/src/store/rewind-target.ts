@@ -4,6 +4,17 @@ import { Invalid, NotFound } from "./errors.ts";
 import type { ThreadRow, TurnRow } from "./rows.ts";
 import { rewindBoundaries } from "./rewind-boundaries.ts";
 
+export const currentRewindBinding = (
+  thread: Pick<ThreadRow, "provider_binding_id" | "provider" | "provider_profile_id" | "settings">,
+) => ({
+  generation: thread.provider_binding_id ?? "",
+  provider: thread.provider,
+  profileId: thread.provider_profile_id || "native",
+  model: thread.settings.model ?? "",
+  effort: thread.settings.effort ?? "",
+  serviceTier: thread.settings.serviceTier ?? "",
+});
+
 /** Called under the thread admission lock, also for previews. Inherited turns belong to another thread. */
 export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: string, turnId: string) =>
   Effect.gen(function* () {
@@ -15,19 +26,25 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
     if (thread.runtime !== "worker" || thread.origin === "agent" || thread.remote_parent_ref || thread.schedule_id)
       return yield* Effect.fail(new Invalid("Edit from here is not available for automated threads."));
 
-    if (thread.provider !== "codex" && thread.provider !== "claude")
-      return yield* Effect.fail(new Invalid("Edit from here is not available for this agent."));
-
-    if (!thread.provider_thread_id || !thread.worker_id)
-      return yield* Effect.fail(new Invalid("Wait for the agent to finish creating this thread."));
-
     // A checkpoint belongs to the turn being edited, even when its conversation prefix comes from a fork.
     // Compare actual starts, not queue slots. A conversation rewind can hide the switch without undoing it.
     const [target] = yield* sql<TurnRow & { before_worktree_switch: boolean }>`
-      SELECT u.*, ${thread.provider === "claude"} AND EXISTS (
+      SELECT u.*, u.provider='claude' AND EXISTS (
         SELECT 1 FROM turns s WHERE s.thread_id=u.thread_id AND s.worktree_switch_source_cwd IS NOT NULL
           AND (s.first_seq IS NULL OR u.first_seq IS NULL OR s.first_seq>=u.first_seq)
       ) AS before_worktree_switch FROM turns u WHERE u.id=${turnId}::uuid AND u.thread_id=${threadId}::uuid`;
+
+    if (thread.provider !== "codex" && thread.provider !== "claude") {
+      if (target?.provider === "codex" || target?.provider === "claude")
+        return yield* Effect.fail(
+          new Invalid("Undo cannot reopen the active provider session. Fork from this message instead."),
+        );
+
+      return yield* Effect.fail(new Invalid("Edit from here is not available for this agent."));
+    }
+
+    if (!thread.provider_thread_id || !thread.worker_id)
+      return yield* Effect.fail(new Invalid("Wait for the agent to finish creating this thread."));
 
     if (!target || target.trigger !== "user" || target.rewind_id || target.withdrawn || !target.started_at)
       return yield* Effect.fail(new Invalid("Choose a sent message of your own in this thread."));
@@ -46,6 +63,38 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
     if (!previous && thread.fork_after_turn_id)
       previous = (yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${thread.fork_after_turn_id}::uuid`)[0];
 
+    const prefix = previous ?? target;
+
+    const [profiles] = yield* sql<{ prefix: string | null; checkpoint: string | null }>`SELECT
+      thread_turn_local_profile(p,${thread.worker_id}::uuid) AS prefix,
+      thread_turn_local_profile(c,${thread.worker_id}::uuid) AS checkpoint
+      FROM turns p, turns c WHERE p.id=${prefix.id}::uuid AND c.id=${target.id}::uuid`;
+
+    const profileId = profiles?.prefix;
+    const provider = prefix.provider;
+
+    if (!provider || !profileId || !prefix.provider_session_id)
+      return yield* Effect.fail(new Invalid("The agent did not record the session for this rewind point."));
+
+    if (provider !== "codex" && provider !== "claude")
+      return yield* Effect.fail(new Invalid("The provider of the previous message cannot fork this session."));
+
+    const sourceBinding = currentRewindBinding(thread);
+
+    const replacementBinding =
+      provider === sourceBinding.provider && profileId === sourceBinding.profileId
+        ? sourceBinding
+        : {
+            generation: "",
+            provider,
+            profileId,
+            model: prefix.model ?? "",
+            effort: prefix.effort ?? "",
+            serviceTier: prefix.service_tier ?? "",
+          };
+
+    const matchingCheckpoint = target.provider === provider && profiles?.checkpoint === profileId;
+
     if (previous && !previous.provider_turn_ref)
       return yield* Effect.fail(new Invalid("The agent did not record this rewind point. Choose an earlier message."));
 
@@ -57,10 +106,14 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
       thread,
       target,
       previous,
+      sourceBinding,
+      replacementBinding,
+      prefixSessionId: prefix.provider_session_id,
       suffix,
       tasks,
-      filesUnavailable:
-        thread.provider !== "claude"
+      filesUnavailable: !matchingCheckpoint
+        ? "The file checkpoint and conversation prefix belong to different provider profiles."
+        : provider !== "claude"
           ? "Files stay as they are."
           : target.before_worktree_switch
             ? "The thread switched worktrees after this message started."

@@ -25,14 +25,7 @@ import {
 } from "@canopy/contracts";
 import { checkedParent, readHandle } from "../workspace-copy/safety.ts";
 import { CommandError } from "../runtime/host-types.ts";
-import {
-  adoptionRecord,
-  performAdoption,
-  planAdoption,
-  settleAdoption,
-  undoAdoption,
-  type AdoptionHome,
-} from "./adopt.ts";
+import { adoptionRecord, performAdoption, planAdoption, settleAdoption, undoAdoption } from "./adopt.ts";
 import {
   applyCheckout,
   dropTransferRef,
@@ -46,7 +39,14 @@ import {
 } from "./checkout.ts";
 import { transferError } from "./errors.ts";
 import { packageEntries, PackageSources, PackageTargets, stagedPath } from "./package.ts";
-import { checkSessionLayout, exportSessions, regularFiles, sessionFilesIn, type SessionLocator } from "./sessions.ts";
+import {
+  checkSessionLayout,
+  exportSessions,
+  regularFiles,
+  requireTransferable,
+  sessionFilesIn,
+  type ThreadTransferHost,
+} from "./sessions.ts";
 
 /**
  * Worker side of moving a thread to another worker (docs/thread-transfers.md): the source inspects and exports the
@@ -90,20 +90,7 @@ const targetState = z.object({
   adoptions: z.array(adoptionRecord),
 });
 
-export interface ThreadTransferHost {
-  dataDir: string;
-  locate: SessionLocator;
-  /** The home and manifest a session of `profileId` is resumed from on this worker; refuses unsupported ones. */
-  adoptionHome(session: ThreadTransferSession): Promise<AdoptionHome>;
-  /** Binds a Codex session to a shared CLI home in the journal, and undoes exactly that binding. */
-  bindCliHome(sessionId: string, home: string): Promise<void>;
-  unbindCliHome(sessionId: string, home: string): Promise<void>;
-  /** The journal's proof that a Codex session has history, so a missing rollout is never replaced by a new one. */
-  codexHistory: {
-    has(threadId: string, sessionId: string): Promise<boolean>;
-    set(threadId: string, sessionId: string, present: boolean): Promise<void>;
-  };
-}
+export type { ThreadTransferHost } from "./sessions.ts";
 
 export class ThreadTransfers {
   readonly #sources = new PackageSources();
@@ -149,6 +136,9 @@ export class ThreadTransfers {
     const action = operation.action;
 
     try {
+      if (action.case === "inspect" || action.case === "export" || action.case === "apply")
+        requireTransferable(this.host, action.value.sessions);
+
       switch (action.case) {
         case "inspect": {
           const summary = await inspectCheckout(action.value.cwd);
@@ -188,12 +178,13 @@ export class ThreadTransfers {
         case "cancel":
           await this.#cancel(action.value);
           break;
-        case "verify":
-          await verifyCheckout(
-            action.value.cwd,
-            (await readDescription(join(this.#out(action.value.token), "transfer.json"))).checkout,
-          );
+        case "verify": {
+          const description = await readDescription(join(this.#out(action.value.token), "transfer.json"));
+          await verifyCheckout(action.value.cwd, description.checkout);
+          requireTransferable(this.host, description.sessions);
           break;
+        }
+
         default:
           throw transferError("Choose a transfer operation.");
       }
@@ -238,7 +229,9 @@ export class ThreadTransfers {
       const text: Description = { version: 1, checkout, sessions: sessions.exported };
       await writePrivate(join(dir, "transfer.json"), JSON.stringify(text));
       const { entries, files } = await packageEntries(dir);
-      this.#sources.open(request.token, dir, files, entries);
+      const check = () => requireTransferable(this.host, request.sessions);
+      check();
+      this.#sources.open(request.token, dir, files, entries, check);
       const bytes = entries.reduce((sum, e) => sum + e.size, 0n);
 
       return create(ThreadTransferPackageSchema, {
@@ -266,8 +259,11 @@ export class ThreadTransfers {
   async #stage(request: { token: string; sha256: string; repoPath: string }) {
     const stage = await this.#targets.complete(request.token, request.sha256);
     const parsed = await readDescription(stagedPath(stage, "transfer.json"));
+    requireTransferable(this.host, parsed.sessions);
     await this.#saveState(request.token, { repo: request.repoPath, phase: "staged", adoptions: [] });
     await fetchCommits(request.repoPath, stage, request.token, parsed.checkout.head, parsed.checkout.bundle);
+
+    requireTransferable(this.host, parsed.sessions);
 
     return { head: parsed.checkout.head, branch: parsed.checkout.branch };
   }
@@ -300,6 +296,8 @@ export class ThreadTransfers {
       new Set(sessions.map((s) => `${s.provider}:${s.providerThreadId}`)).size !== sessions.length
     )
       throw transferError("The moved sessions do not match the threads.");
+    requireTransferable(this.host, sessions);
+    await this.host.bindings?.stage(token, cwd, sessions);
     state.phase = "applying";
     await this.#saveState(token, state);
     await applyCheckout(cwd, stage, parsed.checkout satisfies CheckoutExport, placeFile);
@@ -319,10 +317,14 @@ export class ThreadTransfers {
       if (record.binding) await this.host.bindCliHome(record.session, record.binding);
 
       if (record.history) await this.host.codexHistory.set(exported.threadId, record.session, true);
+      requireTransferable(this.host, sessions);
       performAdoption(stage, exported, record);
       // Which manifest it wrote, so a late cancel never removes a newer move's.
       await this.#saveState(token, state);
     }
+
+    requireTransferable(this.host, sessions);
+    await this.host.bindings?.verify(token, state.adoptions);
 
     return pairs.map(({ session }) => create(ThreadTransferSessionSchema, session));
   }
@@ -345,9 +347,12 @@ export class ThreadTransfers {
   async #cancel(token: string) {
     const state = await this.#state(token);
 
+    if (state && (await this.host.bindings?.committed(token)))
+      throw transferError("This move has already been committed.");
+
     if (state) {
       for (const record of state.adoptions.toReversed()) {
-        undoAdoption(record);
+        undoAdoption(record, !this.host.purged(record.thread));
 
         if (record.binding) await this.host.unbindCliHome(record.session, record.binding);
 
@@ -357,6 +362,7 @@ export class ThreadTransfers {
       await dropTransferRef(state.repo, token);
     }
 
+    await this.host.bindings?.cancel(token);
     this.#targets.forget(token);
     await rm(this.#in(token), { recursive: true, force: true });
   }

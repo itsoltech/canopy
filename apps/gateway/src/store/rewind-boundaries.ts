@@ -5,6 +5,19 @@ import { Invalid } from "./errors.ts";
 /** Rewind and Undo share the admission lock and must not cross newly started automation. */
 export const rewindBoundaries = (sql: SqlClient.SqlClient, threadId: string, queuedAt: Date, ordinal: number) =>
   Effect.gen(function* () {
+    const switches =
+      yield* sql`SELECT 1 FROM thread_provider_switches WHERE thread_id=${threadId}::uuid AND state='preparing' LIMIT 1`;
+
+    if (switches.length)
+      return yield* Effect.fail(new Invalid("Wait for the provider switch to finish before editing."));
+
+    const unsupported = yield* sql`SELECT FROM threads t JOIN workers w ON w.id=t.worker_id
+      WHERE t.id=${threadId}::uuid AND NOT (w.capabilities @> '{"threadProviderSwitch":true}'::jsonb)
+        AND (t.provider_binding_id IS NOT NULL OR EXISTS (SELECT FROM thread_provider_switches s WHERE s.thread_id=t.id AND s.state='completed'))`;
+
+    if (unsupported.length)
+      return yield* Effect.fail(new Invalid("Update this thread's worker to edit its historical provider sessions."));
+
     const unsafe = yield* sql`SELECT id FROM turns WHERE thread_id=${threadId}::uuid AND ordinal>=${ordinal}
         AND rewind_id IS NULL AND (goal_id IS NOT NULL OR schedule_id IS NOT NULL)
       UNION ALL SELECT id FROM goals WHERE thread_id=${threadId}::uuid

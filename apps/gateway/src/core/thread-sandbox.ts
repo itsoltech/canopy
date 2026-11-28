@@ -6,7 +6,7 @@ import {
   type Provider,
   type SandboxProfileBinding,
 } from "@canopy/contracts";
-import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+import { THREAD_PROVIDER_SWITCH_CAPABILITY, THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SANDBOX_PROFILES_CAPABILITY, sandboxBinding, sandboxSupportProblem } from "@canopy/domain/sandbox-profiles";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -133,11 +133,18 @@ export async function threadCommandCheck(core: GatewayCore, connection: WorkerCo
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       sql<
         Pick<ThreadRow, "settings" | "owner_user_id" | "worker_id" | "provider" | "provider_profile_id" | "cwd"> & {
+          provider_switched: boolean;
           switched: boolean;
           startedInSource: boolean;
         }
       >`
         SELECT settings,owner_user_id,worker_id,provider,provider_profile_id,cwd,
+          ${
+            connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
+              ? sql`false`
+              : sql`(threads.provider_binding_id IS NOT NULL OR EXISTS (SELECT 1 FROM thread_provider_switches s
+                    WHERE s.thread_id=${threadId}::uuid AND s.state='completed'))`
+          } AS provider_switched,
           CASE WHEN ${!compatible} OR cwd IS DISTINCT FROM coalesce(${placement?.cwd ?? null}::text,cwd)
             THEN EXISTS (SELECT 1 FROM turns WHERE thread_id=${threadId}::uuid AND worktree_switch_source_cwd IS NOT NULL)
             ELSE false END AS switched,
@@ -158,6 +165,9 @@ export async function threadCommandCheck(core: GatewayCore, connection: WorkerCo
 
   const refusal = (message: string, errorCode = "SANDBOX_PROFILE_UNAVAILABLE") =>
     create(CommandResultSchema, { commandId: command.commandId, errorCode, errorMessage: message });
+
+  if (row.provider_switched)
+    return refusal("Update this thread's worker to resume the selected agent.", "PROVIDER_SWITCH_UNSUPPORTED");
 
   if (row.switched && placement && placement.cwd !== row.cwd) {
     // A switch proves creation and the original StartTurn already ran, even if their ACK got lost.

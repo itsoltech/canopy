@@ -285,7 +285,7 @@ export class CommandHandlers {
       case "searchFiles":
         return this.ctx.ops.searchFiles(kind);
       case "setGoal":
-        return this.ctx.ops.setGoal(kind);
+        return this.ctx.ops.setGoal(kind, commandId);
       case "stopTask":
         return this.ctx.ops.stopTask(kind);
       default:

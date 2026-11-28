@@ -4,7 +4,13 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { computerLink as link, ThreadEventSchema, ui } from "@canopy/contracts";
+import {
+  computerLink as link,
+  type ProviderProfile,
+  ProviderProfileSchema,
+  ThreadEventSchema,
+  ui,
+} from "@canopy/contracts";
 
 import { linkedMessage } from "./remote.ts";
 
@@ -86,10 +92,28 @@ export function* deltaFrames(delta: ui.ThreadSnapshotDelta, previousCursor: stri
   yield create(link.MirrorUpdateSchema, { previousCursor, deltaEnd: true });
 }
 
+/** A remote picker needs the instance identity and its reported sandbox limits. */
+export function pickerProfile(profile: ProviderProfile): ProviderProfile {
+  const support = profile.sandboxSupport;
+
+  return create(ProviderProfileSchema, {
+    id: profile.id,
+    providers: profile.providers,
+    available: profile.available,
+    sandboxSupport: support && {
+      offline: support.offline,
+      domains: support.domains,
+      offlineReason: support.offlineReason,
+      domainsReason: support.domainsReason,
+    },
+  });
+}
+
 export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewResponse {
   // Explicit allowlist: public picker/update metadata only; provider config and credentials never enter mirrors.
   return create(ui.GetOverviewResponseSchema, {
     lastUsedAgent: value.lastUsedAgent,
+    mirrorInstanceIds: value.mirrorInstanceIds,
     workers: value.workers.map((w) => ({
       id: w.id,
       name: w.name,
@@ -104,6 +128,7 @@ export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewRespo
         version: provider.version,
         detail: provider.detail,
       })),
+      profiles: w.profiles.map(pickerProfile),
       lastSeenAt: w.lastSeenAt,
       revokedAt: w.revokedAt,
       arch: w.arch,
@@ -144,6 +169,44 @@ export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewRespo
     })),
     projects: value.projects,
   });
+}
+
+/** Fill public fields omitted by an older publisher from the last successful read of the same home. */
+export function enrichMirroredWorker(worker: ui.Worker, known: ui.Worker, live: boolean): void {
+  worker.providers = known.providers;
+  worker.providerInstances = known.providerInstances;
+  const newerConfig = known.configVersion > worker.configVersion;
+  const sameConfig = known.configVersion === worker.configVersion;
+
+  if (
+    newerConfig ||
+    (sameConfig &&
+      known.appliedVersion >= worker.appliedVersion &&
+      (live || !worker.profiles.length || known.appliedVersion > worker.appliedVersion))
+  ) {
+    worker.profiles = known.profiles;
+    worker.appliedVersion = known.appliedVersion;
+  }
+
+  if (newerConfig) {
+    worker.configVersion = known.configVersion;
+    worker.cliUpdateCheckMinutes = known.cliUpdateCheckMinutes;
+    worker.effectiveCliUpdateCheckMinutes = known.effectiveCliUpdateCheckMinutes;
+    worker.cliUpdatesCheckedAt = known.cliUpdatesCheckedAt;
+    worker.cliUpdatesNextCheckAt = known.cliUpdatesNextCheckAt;
+    worker.cliTools = known.cliTools;
+  }
+
+  if (!live) return;
+
+  if (!worker.agentTools.length) worker.agentTools = known.agentTools;
+  else
+    for (const item of worker.agentTools) {
+      const current = known.agentTools.find((candidate) => candidate.tool?.tool === item.tool?.tool);
+
+      if (item.tool?.install?.installId && item.tool.install.installId === current?.tool?.install?.installId)
+        item.log = current.log;
+    }
 }
 
 export async function mirrorThreadSnapshot(

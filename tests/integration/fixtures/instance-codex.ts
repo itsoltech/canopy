@@ -5,13 +5,14 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { isAgentBusTool, type JsonObject } from "@canopy/domain";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
-import { recordInput, recordProbe, releaseProbe } from "./instance-probe.ts";
+import { recordInput, recordProbe, releaseProbe, type InputRecord } from "./instance-probe.ts";
 import { botFailure, botTool, codexBotConfig } from "./bot-probe.ts";
 import { decodeJsonObject, jsonObject } from "../../../apps/worker/src/providers/json.ts";
 import { HttpMcp, httpTools } from "./instance-mcp.ts";
 import { Schema } from "effect";
 import { turnError } from "../../../apps/worker/src/providers/codex/fixtures/provider-errors.ts";
-import { codexLimits, usageProbe } from "./provider-usage.ts";
+import { codexLimits, completeLedgerCommand, usageProbe } from "./provider-usage.ts";
+import { instanceCodexGoals } from "./instance-codex-goals.ts";
 import { instanceCodexLogin } from "./instance-codex-login.ts";
 
 let usagePercent = 20;
@@ -61,6 +62,7 @@ const interrupted = new Set<string>();
 const send = (message: JsonObject) => process.stdout.write(JSON.stringify(message) + "\n");
 const notify = (method: string, params: JsonObject) => send({ method, params });
 const login = instanceCodexLogin(home, send);
+const goals = instanceCodexGoals(home, send, notify);
 
 async function turn(
   id: number,
@@ -70,11 +72,13 @@ async function turn(
     approvalPolicy?: string;
     sandboxPolicy?: { type: string };
     input: { type: string; text?: string; path?: string }[];
+    additionalContext?: InputRecord["additionalContext"];
   },
 ): Promise<void> {
   recordInput(
     "codex",
     params.input.map((i) => ({ type: i.type, text: i.text, image: i.path?.split("/").pop() })),
+    { cwd: params.cwd ?? workspaces.get(params.threadId)?.cwd, additionalContext: params.additionalContext },
   );
   const turnId = crypto.randomUUID();
   const threadId = params.threadId;
@@ -101,15 +105,19 @@ async function turn(
   send({ id, result: { turn: { id: turnId, status: "inProgress", items: [], error: null } } });
   notify("turn/started", { threadId, turn: { id: turnId, status: "inProgress", items: [], error: null } });
 
-  const limitText = usageProbe(text);
+  goals.charge(threadId, turnId, text);
+  const limitText = existsSync(join(home, "quota-exhausted")) ? "LIMIT:reached" : usageProbe(text);
 
   if (limitText) {
-    usagePercent = limitText === "LIMIT:reached" ? 100 : 92;
+    const reached = limitText === "LIMIT:reached" || limitText === "LIMIT:after-ledger";
+    usagePercent = reached ? 100 : 92;
 
     if (limitText === "LIMIT:read") usagePercent = 75;
     else notify("account/rateLimits/updated", { rateLimits: codexLimits(usagePercent) });
 
-    if (limitText === "LIMIT:reached") {
+    if (reached) {
+      if (limitText === "LIMIT:after-ledger")
+        completeLedgerCommand(params.cwd ?? workspaces.get(threadId)!.cwd, threadId, turnId, notify);
       notify("turn/completed", {
         threadId,
         turn: {
@@ -276,6 +284,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   if (login?.handle(id, request.method, request.result ?? params ?? {})) continue;
 
+  if (goals.handle(id, request.method, params)) continue;
+
   if (request.method === "initialize") send({ id, result: { userAgent: "instance-fixture" } });
   else if (request.method === "account/read" && quotaFixture)
     send({ id, result: { account: { type: "chatgpt", email: "codex@example.test", planType: "plus" } } });
@@ -317,6 +327,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (["thread/start", "thread/resume", "thread/fork"].includes(request.method)) {
     const session = request.method === "thread/resume" ? params.threadId : crypto.randomUUID();
     const file = join(home, "sessions", `${session}.json`);
+
+    if (request.method === "thread/start" && existsSync(join(home, "reject-new-session"))) {
+      send({ id, error: { code: -32000, message: "Target account login expired" } });
+      continue;
+    }
 
     // A real rollout (sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl, e.g. an imported one) resumes too.
     const rollout = readdirSync(join(home, "sessions"), { recursive: true })

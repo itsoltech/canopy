@@ -230,4 +230,5 @@ export const expectedSchemaMigrations = [
   "233_github_agent_access",
   "234_thread_artifacts",
   "235_codex_secret_session_rotation",
+  "236_thread_provider_switches",
 ];

@@ -1,4 +1,10 @@
-import { ActiveGoal, ClaudeGoalVerdicts, goalAnswer, isTaskNotificationAck, type GoalVerdict } from "./goal-mapping.ts";
+import {
+  activeGoalState,
+  ClaudeGoalVerdicts,
+  goalAnswer,
+  isTaskNotificationAck,
+  type GoalVerdict,
+} from "./goal-mapping.ts";
 import { claudeLimitError } from "../usage-limits.ts";
 
 export { isTaskNotificationAck, startsTurn, type GoalVerdict } from "./goal-mapping.ts";
@@ -7,7 +13,15 @@ import { ClaudeConsumedUsage } from "./consumed-usage.ts";
 import { claudeCompactionItem } from "./compaction.ts";
 import { ClaudeContextUsage } from "./context-usage.ts";
 import { backgroundResultRunId, ClaudeBackgroundMapper } from "./background-mapping.ts";
-import { StreamEvent, emptyContent, textContent, toolContent, withOutput, resultText } from "./content-mapping.ts";
+import {
+  atLeastOne,
+  StreamEvent,
+  emptyContent,
+  textContent,
+  toolContent,
+  withOutput,
+  resultText,
+} from "./content-mapping.ts";
 
 export { toolContent, withOutput, resultText } from "./content-mapping.ts";
 
@@ -267,27 +281,8 @@ export class ClaudeEventMapper {
             return [event(undefined)];
         }
 
-      default: {
-        const active = Schema.decodeUnknownSync(ActiveGoal)(message);
-
-        // active_goal (when Claude Code forwards it): not-met verdicts with iterations; null is left to the transcript verdicts.
-        if (active.type === "active_goal" && active.value) {
-          return [
-            event({
-              case: "goalState",
-              value: {
-                nativeStatus: "active",
-                objective: active.value.condition ?? "",
-                condition: active.value.condition ?? "",
-                iterations: active.value.iterations ?? 0,
-                lastReason: active.value.last_reason ?? "",
-              },
-            }),
-          ];
-        }
-
-        return [event(undefined)];
-      }
+      default:
+        return [event(activeGoalState(message))];
     }
   }
 
@@ -363,10 +358,7 @@ export class ClaudeEventMapper {
 
           if (top && !harnessError) this.#lastText = { messageId, itemId, text };
 
-          const content =
-            harnessError && block["type"] === "text"
-              ? { case: "agentMessage" as const, value: { text, phase: "harness_error" } }
-              : textContent(block["type"], text, top && messageId === this.#finalMessage);
+          const content = textContent(block["type"], text, top && messageId === this.#finalMessage, harnessError);
 
           return [
             { case: "itemCompleted", value: { item: { itemId, parentItemId, status: ItemStatus.COMPLETED, content } } },
@@ -489,12 +481,4 @@ export class ClaudeEventMapper {
 
     return block;
   }
-}
-
-/** Full messages are never dropped: without mapped content they are kept as raw_json only. */
-function atLeastOne(
-  bodies: NonNullable<ThreadEventInit["body"]>[],
-  event: (body: ThreadEventInit["body"] | undefined) => ThreadEventInit,
-): ThreadEventInit[] {
-  return bodies.length > 0 ? bodies.map((body) => event(body)) : [event(undefined)];
 }

@@ -2,6 +2,7 @@ import { create, toBinary, type Message } from "@bufbuild/protobuf";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { ThreadSyncGap } from "@canopy/domain/thread-sync";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { safeOverview } from "./mirror-projection.ts";
 import { linkedMessage } from "./remote.ts";
 import type { LinkedComputers } from "./runtime.ts";
 import { sanitizedRangeReason } from "./range-failure.ts";
@@ -57,7 +58,7 @@ export async function consumeThreadRanges(
     if (update.overview)
       await host.store.query(
         "UPDATE computer_mirror_state SET overview=$3 WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND subscription_id=$4::uuid",
-        [host.store.owner, node, toBinary(ui.GetOverviewResponseSchema, update.overview), subscription],
+        [host.store.owner, node, toBinary(ui.GetOverviewResponseSchema, safeOverview(update.overview)), subscription],
       );
 
     if (update.removedThreadId) {

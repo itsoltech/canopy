@@ -45,7 +45,7 @@ export function prepareClaudeProvider(
         const reusable = await (async () => {
           if (!bound) return;
           const root = realpathSync(bound);
-          const path = transcriptPath(root, candidate);
+          const path = transcriptPath(root, candidate, true);
 
           if (!path) return;
           const file = { root, path };

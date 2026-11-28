@@ -2,7 +2,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { THREAD_TRANSFER_CAPABILITY, THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  THREAD_PROVIDER_SWITCH_CAPABILITY,
+  THREAD_TRANSFER_CAPABILITY,
+  THREAD_WORKTREE_SWITCH_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
@@ -17,6 +21,8 @@ import { eventually, type TestGateway } from "./gateway.ts";
 
 const codex = fileURLToPath(new URL("../fixtures/instance-codex.ts", import.meta.url));
 
+const claude = fileURLToPath(new URL("../fixtures/instance-claude.ts", import.meta.url));
+
 const CAPABILITIES = [
   "worktrees",
   "worktree_lifecycle",
@@ -28,18 +34,27 @@ const CAPABILITIES = [
   THREAD_TRANSFER_CAPABILITY,
 ];
 
-export async function startWorker(gw: TestGateway, dir: string, name: string) {
+export async function startWorker(gw: TestGateway, dir: string, name: string, providerSwitching = false) {
   const data = join(dir, "data");
   const home = join(dir, "codex-home");
   mkdirSync(data, { recursive: true });
   mkdirSync(join(home, "sessions"), { recursive: true });
   writeFileSync(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "fixture" } }));
+
+  if (providerSwitching) {
+    mkdirSync(join(dir, "claude"), { recursive: true });
+    writeFileSync(join(dir, "claude", ".credentials.json"), "{}");
+  }
+
   const added = await gw.addWorker(name);
   await gw.runtime.runPromise(
     GatewayStore.use((s) =>
       s.setWorkerConfig(
         added.workerId,
-        { codex: { enabled: true, executablePath: codex }, claude: { enabled: false } },
+        {
+          codex: { enabled: true, executablePath: codex },
+          claude: { enabled: providerSwitching, executablePath: claude },
+        },
         gw.userId,
       ),
     ),
@@ -60,7 +75,7 @@ export async function startWorker(gw: TestGateway, dir: string, name: string) {
       workerId: added.workerId,
       host: { os: process.platform },
       homeDirectory: homedir(),
-      capabilities: CAPABILITIES,
+      capabilities: providerSwitching ? [...CAPABILITIES, THREAD_PROVIDER_SWITCH_CAPABILITY] : CAPABILITIES,
       worktreesRoot: host.worktreesRoot,
       attachmentsRoot: host.attachmentsRoot,
       ...(await runtime.runPromise(journalHello())),

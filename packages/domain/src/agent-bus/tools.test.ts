@@ -85,6 +85,7 @@ describe("tool sets per level", () => {
       "list_project_secrets",
       "list_schedules",
       "list_threads",
+      "read_provider_history",
       "read_thread",
       "render_html",
       "render_visual",

@@ -85,6 +85,106 @@ describe.skipIf(!dockerAvailable)("schema on PostgreSQL 17: threads, turns and t
       ).toContain("foreign key");
     });
 
+    test("only the acknowledged provider switch turn can change the matching binding", async () => {
+      const w = await world();
+      const thread = await mainThread(w);
+      const turn = id();
+      const command = id();
+      const source = id();
+      const target = id();
+      await query("UPDATE threads SET provider_thread_id=$2 WHERE id=$1", [thread, source]);
+      const first = await completedTurn(w, thread, ["initial"]);
+
+      const intent = {
+        sourceBindingId: "",
+        sourceProvider: "claude",
+        sourceProfileId: "native",
+        sourceSessionId: source,
+        provider: "codex",
+        profileId: "target",
+      };
+
+      await query(
+        `INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,provider_switch)
+        VALUES($1,$2,2,'user',$3,'{}',$4::jsonb)`,
+        [turn, thread, w.user, JSON.stringify(intent)],
+      );
+      await query(
+        `INSERT INTO worker_commands(id,worker_id,thread_id,turn_id,kind,payload,expires_at)
+        VALUES($1,$2,$3,$4,'prepareThreadProvider','','infinity')`,
+        [command, w.worker, thread, turn],
+      );
+      await query(
+        `INSERT INTO thread_provider_switches(id,thread_id,command_id,source_provider,source_session_id,target_provider,
+        target_profile_id,target_session_id,through_seq) VALUES($1,$2,$3,'claude',$4,'codex','target',$5,1)`,
+        [turn, thread, command, source, target],
+      );
+
+      const change = `WITH named AS (SELECT set_config('canopy.thread_provider_switch',$2,true))
+        UPDATE threads SET provider='codex',provider_profile_id=$3,provider_thread_id=$4,provider_binding_id=$2::uuid FROM named WHERE id=$1`;
+
+      const args = [thread, turn, "target", target];
+      expect(await failure(change, args)).toContain("immutable");
+      await query("UPDATE thread_provider_switches SET state='completed' WHERE id=$1", [turn]);
+      expect(await failure(change, args)).toContain("immutable");
+      await query(
+        `UPDATE worker_commands SET status='completed',completed_at=now(),
+        result=jsonb_build_object('ok',true,'preparedThreadProvider',jsonb_build_object('providerThreadId',$2::text)) WHERE id=$1`,
+        [command, source],
+      );
+      expect(await failure(change, args)).toContain("immutable");
+      await query(
+        `UPDATE worker_commands SET result=jsonb_set(result,'{preparedThreadProvider,providerThreadId}',to_jsonb($2::text)) WHERE id=$1`,
+        [command, target],
+      );
+      expect(await failure(change, [thread, id(), "target", target])).toContain("immutable");
+      expect(await failure(change, [thread, turn, "wrong", target])).toContain("immutable");
+      expect(await failure(change, [thread, turn, "target", source])).toContain("immutable");
+
+      const start = `INSERT INTO worker_commands(id,worker_id,thread_id,turn_id,kind,payload,expires_at)
+        VALUES($1,$2,$3,$4,'startTurn','','infinity')`;
+
+      expect(await failure(start, [id(), w.worker, thread, turn])).toContain("prepared provider session");
+      expect(await failure(change.replace("provider_binding_id=$2::uuid", "provider_binding_id=NULL"), args)).toContain(
+        "immutable",
+      );
+      await query(
+        "UPDATE turns SET provider_switch=jsonb_set(provider_switch,'{sourceBindingId}',to_jsonb($2::text)) WHERE id=$1",
+        [turn, id()],
+      );
+      expect(await failure(change, args)).toContain("immutable");
+      await query(
+        "UPDATE turns SET provider_switch=jsonb_set(provider_switch,'{sourceBindingId}','\"\"') WHERE id=$1",
+        [turn],
+      );
+      await query(change, args);
+      expect(await failure(start, [id(), w.worker, thread, turn])).toContain("prepared provider session");
+      expect(
+        await query("SELECT provider,provider_profile_id,provider_session_id FROM turns WHERE id=$1", [first]),
+      ).toEqual([{ provider: "claude", provider_profile_id: "native", provider_session_id: source }]);
+
+      const historyFork = insertSide(w, {
+        parent: thread,
+        root: thread,
+        provider: "claude",
+        forkSource: thread,
+        forkAfterTurn: first,
+      });
+
+      await query(historyFork.sql, historyFork.params);
+
+      const wrongFork = insertSide(w, {
+        parent: thread,
+        root: thread,
+        provider: "codex",
+        forkSource: thread,
+        forkAfterTurn: first,
+      });
+
+      expect(await failure(wrongFork.sql, wrongFork.params)).toContain("keep the provider");
+      expect(await failure("UPDATE threads SET moved_to='peer' WHERE id=$1", [thread])).toContain("history handoff");
+    });
+
     test("placement stays immutable; replacing a started session requires a completed rewind", async () => {
       const w = await world();
       const thread = await mainThread(w);

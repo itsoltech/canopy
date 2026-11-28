@@ -3,7 +3,16 @@ import { Effect } from "effect";
 import type { TurnRow } from "./rows.ts";
 
 /** A live worker command owns the turn before the worker reports it running. */
-export const DISPATCHED = `EXISTS (SELECT 1 FROM worker_commands c WHERE c.turn_id = u.id AND c.status IN ('pending', 'delivered', 'completed'))`;
+export const DISPATCHED = `EXISTS (SELECT 1 FROM worker_commands c WHERE c.turn_id = u.id AND (c.status IN ('pending', 'delivered') OR (c.status='completed' AND c.kind<>'prepareThreadProvider')))`;
+
+/** An explicit target waiting to become the active binding. */
+export const PENDING_PROVIDER_SWITCH = `u.status='queued' AND u.rewind_id IS NULL AND u.withdrawn IS NULL
+  AND u.provider_switch IS NOT NULL AND NOT EXISTS (SELECT 1 FROM thread_provider_switches s
+    WHERE s.id=u.id AND s.state IN ('completed','failed'))`;
+
+/** Once the worker has prepared a session its switch owns the head through the matching StartTurn. */
+export const PREPARED_SWITCH = `(u.provider_switch IS NOT NULL AND EXISTS
+  (SELECT 1 FROM thread_provider_switches p WHERE p.id=u.id AND p.state='completed'))`;
 
 /** Only changed turns for mirror deltas; ordinary snapshots keep the complete visible turn list. */
 export const turnsOf = (sql: SqlClient.SqlClient, threadId: string, ids?: readonly string[]) =>
@@ -21,7 +30,7 @@ export const steerTarget = (sql: SqlClient.SqlClient, threadId: string) =>
   sql
     .unsafe<TurnRow>(
       `SELECT u.* FROM turns u WHERE u.thread_id = $1::uuid
-         AND (u.status = 'running' OR (u.status = 'queued' AND ${DISPATCHED}))
+         AND (u.status = 'running' OR (u.status = 'queued' AND EXISTS (SELECT 1 FROM worker_commands cmd WHERE cmd.turn_id=u.id AND cmd.kind='startTurn' AND cmd.status IN ('pending','delivered','completed'))))
        ORDER BY u.ordinal LIMIT 1`,
       [threadId],
     )
@@ -40,7 +49,7 @@ export const nextTurn = (sql: SqlClient.SqlClient, threadId: string) =>
          AND c.kind = 'unloadThread' AND c.status IN ('pending', 'delivered'))
        AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = u.thread_id AND r.status = 'running')
        AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued' AND ${DISPATCHED})
-     ORDER BY u.ordinal LIMIT 1`,
+     ORDER BY ${PREPARED_SWITCH} DESC,u.ordinal LIMIT 1`,
       [threadId],
     )
     .pipe(Effect.map((rows) => rows[0]));

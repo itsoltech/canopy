@@ -1,3 +1,4 @@
+import type { ThreadEventInit } from "../../journal/index.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ItemSchema } from "@canopy/contracts";
 import { isAgentBusTool, isPlatformServer, VIEW_IMAGE_TOOL, type JsonValue } from "@canopy/domain";
@@ -18,9 +19,11 @@ export function emptyContent(kind: "text" | "thinking"): Content {
 }
 
 /** `final_answer` marks text of a message that ended its turn (stop reason `end_turn`, no tool use). */
-export function textContent(kind: "text" | "thinking", text: string, final = false): Content {
+export function textContent(kind: "text" | "thinking", text: string, final = false, harnessError = false): Content {
+  const phase = harnessError ? "harness_error" : final ? "final_answer" : "";
+
   return kind === "text"
-    ? { case: "agentMessage", value: { text, ...(final && { phase: "final_answer" }) } }
+    ? { case: "agentMessage", value: { text, ...(phase && { phase }) } }
     : { case: "reasoning", value: { text } };
 }
 
@@ -162,3 +165,11 @@ export const StreamEvent = Schema.Struct({
 });
 
 export type StreamEvent = typeof StreamEvent.Type;
+
+/** Full messages are never dropped: without mapped content they are kept as raw_json only. */
+export function atLeastOne(
+  bodies: NonNullable<ThreadEventInit["body"]>[],
+  event: (body: ThreadEventInit["body"] | undefined) => ThreadEventInit,
+): ThreadEventInit[] {
+  return bodies.length > 0 ? bodies.map((body) => event(body)) : [event(undefined)];
+}

@@ -69,7 +69,7 @@ export const ensureTurn = (
     yield* sql`
       INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, started_at, goal_id)
       SELECT ${turnId}::uuid, ${threadId}::uuid, coalesce(max(ordinal), 0) + 1, 'running', ${trigger}, '{}'::jsonb, now(),
-             (SELECT g.id FROM goals g WHERE g.thread_id = ${threadId}::uuid AND g.status = 'active')
+             (SELECT g.id FROM goals g WHERE g.thread_id = ${threadId}::uuid AND g.status = 'active' AND g.provider_resume_switch_id IS NULL)
         FROM turns WHERE thread_id = ${threadId}::uuid
       ON CONFLICT (id) DO NOTHING
     `;

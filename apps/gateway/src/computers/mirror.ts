@@ -11,6 +11,7 @@ import type { ComputerStore } from "./store.ts";
 import { MirrorFrames } from "./mirror-frames.ts";
 import { PEER_WATCH_HEARTBEAT_MS } from "./timing.ts";
 import { readMirrorSnapshot } from "./mirror-snapshot.ts";
+import { readMirrorInstances } from "./mirror-instance-ids.ts";
 import { readRangeMirror } from "./range-read.ts";
 import type { ThreadHistoryQuery } from "../store/thread-window.ts";
 import type { MirrorDiagnostics } from "../diagnostics/sync.ts";
@@ -51,6 +52,7 @@ export class ThreadMirror {
 
     if (!rows[0]) return undefined;
     const value = fromBinary(ui.ThreadSchema, rows[0].metadata);
+    await readMirrorInstances(this.store, node, ui.ThreadSchema, [value]);
     qualify(ui.ThreadSchema, value, node);
 
     return value;
@@ -75,7 +77,10 @@ export class ThreadMirror {
 
     const saved = await this.store.runtime.runPromise(readMirrorSnapshot(this.store.owner, node, thread));
 
-    if (saved) qualify(ui.ThreadSnapshotSchema, saved.snapshot, node);
+    if (saved) {
+      await readMirrorInstances(this.store, node, ui.ThreadSnapshotSchema, [saved.snapshot]);
+      qualify(ui.ThreadSnapshotSchema, saved.snapshot, node);
+    }
 
     return saved;
   }
@@ -89,6 +94,7 @@ export class ThreadMirror {
     );
 
     const threads = rows.map((r) => fromBinary(ui.ThreadSchema, r.metadata));
+    await readMirrorInstances(this.store, node, ui.ThreadSchema, threads);
     const activeParents = new Set(threads.filter((t) => t.status !== "archived").map((t) => t.id));
 
     if (performance.now() - started >= 250)
@@ -122,6 +128,9 @@ export class ThreadMirror {
     const value = state?.overview
       ? fromBinary(ui.GetOverviewResponseSchema, state.overview)
       : create(ui.GetOverviewResponseSchema);
+
+    await readMirrorInstances(this.store, node, ui.GetOverviewResponseSchema, [value]);
+    value.mirrorInstanceIds = {};
 
     if (!reachable) for (const worker of value.workers) worker.online = false;
     qualify(ui.GetOverviewResponseSchema, value, node);

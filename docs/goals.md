@@ -1,8 +1,8 @@
 # Cele (goals)
 
-Grok ACP nie ma w tym adapterze mapowania natywnych goals. Gateway odrzuca operacje celów dla Groka, UI ukrywa kontrolki. Zwykłe tury, kolejka i platformowe harmonogramy pozostają dostępne. [Szczegóły](grok-adapter.md).
+Grok i Antigravity nie obsługują natywnego ewaluatora celów. Ustawienie lub wznowienie celu wymaga zgodnego dostawcy. Cel wstrzymany po zmianie dostawcy można usunąć na aktualnym koncie. [Adapter Groka](grok-adapter.md).
 
-Status: **zaimplementowane** (2026-11-21). Web, desktop i mobile pamiętają ukrycie osiągniętego celu po ponownym otwarciu wątku. Wyłączenie Threads wstrzymuje aktywne cele właściciela. Po włączeniu gateway wznawia je po zakończeniu sprzątania poprzedniej sesji. Cele wstrzymane ręcznie, zablokowane i zakończone zachowują swój stan. Obsługa obejmuje również błąd celu przy odmowie
+Status: **zaimplementowane** (2026-11-28). Zmiana dostawcy zachowuje cel i rozlicza każdą sesję według reguł z §7. Web, desktop i mobile pamiętają ukrycie osiągniętego celu po ponownym otwarciu wątku. Wyłączenie Threads wstrzymuje aktywne cele właściciela. Po włączeniu gateway wznawia je po zakończeniu sprzątania poprzedniej sesji. Cele wstrzymane ręcznie, zablokowane i zakończone zachowują swój stan. Obsługa obejmuje również błąd celu przy odmowie
 prędkości wykonania przed wysłaniem tury oraz pauza przy archiwizacji bez
 automatycznego wznowienia po przywróceniu wątku:
 
@@ -113,7 +113,19 @@ sequenceDiagram
 - Wątek Codexa bez żadnej tury nie ma rolloutu: `SetGoal` po restarcie workera zaczyna dla niego nowy wątek Codexa (zamiast błędu `thread/resume: no rollout found`), [codex-adapter.md](codex-adapter.md#runtime-wątków).
 - Tury `/goal` Claude są zwykłymi turami w kolejce, więc przeżywają restart gateway i workera jak każda tura.
 
-## 7. Otwarte
+## 7. Zmiana profilu lub dostawcy wątku
+
+Cel zachowuje identyfikator, treść, stan i pierwotny budżet po zmianie konta. Gateway czeka na zakończenie bieżącej tury i zapis raportów źródła. Worker zwalnia poprzednią sesję. Techniczna pauza Codexa podczas zwalniania sesji zachowuje decyzję użytkownika o kontynuacji celu.
+
+- Aktywny cel wraca do pracy po pierwszej zakończonej turze, w której docelowa sesja dostała historię. Po odmowie przed uruchomieniem modelu następna zwykła wiadomość nadal przenosi historię. Gateway zapisuje wznowienie i komendę w jednej transakcji. Ręczna pauza, blokada i zakończenie celu zachowują swój stan.
+- Codex dostaje pozostały budżet. Worker usuwa ewaluator z wcześniejszej wizyty na tym samym koncie, zanim odtworzy cel. Po utracie potwierdzenia sprawdza natywny stan. Jeśli Codex utracił również zapis celu, Canopy wstrzymuje wznowienie do chwili, gdy użytkownik sprawdzi wynik i ponowi polecenie. Claude przyjmuje cel bez budżetu jako jedną turę `/goal` po przekazaniu kontekstu.
+- Gdy komenda odtworzenia celu Codexa wygaśnie, gateway zapisuje powód i wysyła pauzę do docelowej sesji. Błąd lub przerwanie tury odtwarzającej cel Claude również zachowuje cel do ręcznego wznowienia.
+- Cel z budżetem przechodzi na Claude w stan `paused`. Grok i Antigravity wstrzymują każdy aktywny cel. Po powrocie do zgodnego dostawcy użytkownik może wznowić zachowany cel. Wyczerpanie pierwotnego budżetu daje stan `budget_limited`.
+- Raport ewaluatora wskazuje sesję i generację przypisania. Każda generacja ma osobne liczniki tokenów, czasu i iteracji. Opóźniony raport z poprzedniej sesji dodaje tylko przyrost ponad jej zapisane liczniki. O statusie i werdykcie decyduje aktualny ewaluator. Jeśli korekta podnosi wykorzystanie po wznowieniu, gateway obniża limit bieżącego celu w Codexie. Odmowa zmiany limitu wstrzymuje dalsze iteracje. Tokeny zużyte przez trwające już zapytanie są rozliczane według raportu dostawcy.
+
+[Zmiana dostawcy wątku](thread-provider-switching.md)
+
+## 8. Otwarte
 
 1. Czy cel Codexa przetrwa restart app-servera i czy wznowiona sesja Claude odtwarza `/goal` z transkryptu.
 2. Odczyt transkryptu Claude to wewnętrzny format Claude Code; zmiana formatu wyłączy werdykty (status zostanie `active` do końca tury).

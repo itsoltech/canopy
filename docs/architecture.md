@@ -7,6 +7,7 @@ interaktywny i automatyczny mini podgląd automatyzacji w wątku oraz aplikacja 
 z ręcznym Preview Browser/Desktop/Device oraz kanały botów Slack przez Socket Mode
 z trwałym buforem wiadomości, aktualizacjami aktywnej tury i konfiguracją
 nasłuchiwania przez prywatną rozmowę z botem.
+Aktualizacja (2026-11-28): wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania.
 Aktualizacja (2026-11-24): wątki Antigravity i Groka współdzielą klienta ACP na workerze.
 Aktualizacja (2026-11-26): szyna agentów uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach.
 Aktualizacja (2026-11-24): wątki projektowe Codexa i Claude mogą zmieniać worktree przez szynę agentów.
@@ -44,6 +45,7 @@ Powiązane dokumenty:
 - [mobile.md](mobile.md) — Canopy iOS/Android, Connect przez przypięty TLS, parowanie i automatyczne trasy
 - [tailscale.md](tailscale.md) — wykrywanie Tailscale, nazwa MagicDNS jako pierwszy adres i opcjonalne HTTPS over Tailscale dla serwerowego web UI
 - [threads.md](threads.md) — projekty, wątki, wątki boczne i forki
+- [thread-provider-switching.md](thread-provider-switching.md) — zmiana profilu lub dostawcy, kontynuacja po limicie i zakres przekazywanej historii
 - [notifications.md](notifications.md) — alerty systemowe wątków i botów: teksty, podglądy, fokus, dźwięk i brak duplikatów
 - [worktrees.md](worktrees.md) — git worktrees: ustawienia w zakresach, tworzenie, status, bezpieczne sprzątanie i zarządzanie
 - [transcript.md](transcript.md) — zapis wszystkich zdarzeń, itemy, oś czasu dla frontendu
@@ -66,7 +68,7 @@ Platforma do zarządzania agentami AI dla wielu użytkowników:
 - uruchamianie agentów kodujących (Claude Agent SDK, Codex app-server, Grok i Antigravity przez ACP) na wielu maszynach i w wielu katalogach, opcjonalnie przez CLIProxyAPI,
 - boty czatowe z ukrytymi, izolowanymi sesjami harnessów na workerach i trwałą kolejką w gatewayu,
 - agenci globalni (dla wszystkich) i prywatni (dla właściciela),
-- projekty z wątkami przypiętymi do dostawcy, workera i katalogu; wątki boczne w tym samym katalogu z opcjonalnym forkiem historii,
+- projekty z wątkami pracującymi w katalogu na workerze, możliwość zmiany dostawcy w rozmowie oraz wątki boczne z opcjonalnym forkiem historii,
 - rozmowy agent ↔ agent jako wątki boczne (szyna agentów: tworzenie, follow-upy, statusy), które użytkownik może podejrzeć i kontrolować; natywni subagenci dostawców domyślnie wyłączeni.
 
 ## 2. Komponenty

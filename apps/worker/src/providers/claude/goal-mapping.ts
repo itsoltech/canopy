@@ -1,3 +1,4 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Match, Schema } from "effect";
 import type { JsonObject } from "@canopy/domain";
 import type { ThreadEventInit } from "../../journal/index.ts";
@@ -14,7 +15,7 @@ export interface GoalVerdict {
   readonly iterations?: number;
 }
 
-export const ActiveGoal = Schema.Struct({
+const ActiveGoal = Schema.Struct({
   type: Schema.String,
   value: Schema.optionalKey(
     Schema.NullOr(
@@ -72,6 +73,24 @@ export function goalAnswer(blocks: readonly Block[]): NonNullable<ThreadEventIni
     };
 
   return undefined;
+}
+
+/** Only a concrete active_goal carries a verdict. A null value leaves the recorded transcript authoritative. */
+export function activeGoalState(message: SDKMessage): ThreadEventInit["body"] {
+  const active = Schema.decodeUnknownSync(ActiveGoal)(message);
+
+  if (active.type !== "active_goal" || !active.value) return undefined;
+
+  return {
+    case: "goalState",
+    value: {
+      nativeStatus: "active",
+      objective: active.value.condition ?? "",
+      condition: active.value.condition ?? "",
+      iterations: active.value.iterations ?? 0,
+      lastReason: active.value.last_reason ?? "",
+    },
+  };
 }
 
 /** Accumulates evaluator iterations for the current native goal in this session. */

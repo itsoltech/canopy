@@ -18,7 +18,7 @@ import {
   type SessionPlan,
   type TransferRow,
 } from "./store.ts";
-import { transferOperation, workerIo } from "./worker-io.ts";
+import { adoptedSessions, transferOperation, workerIo } from "./worker-io.ts";
 
 /**
  * Preparing a transfer (docs/thread-transfers.md): the source worker lets go of the family, exports the package,
@@ -43,6 +43,7 @@ export async function prepareTransfer(
   const run = actions.run.bind(actions);
   const progress = (update: Parameters<typeof transferProgress>[1]) => run(transferProgress(row.id, update));
   const workspace = await targetWorkspace(core, row);
+
   await drainSource(core, row.source_worker_id, row.family, signal);
 
   await progress({ phase: "exporting" });
@@ -60,7 +61,7 @@ export async function prepareTransfer(
         value: {
           token: row.id,
           cwd: row.source_cwd,
-          sessions: row.sessions.map((s) => session(s, s.sourceProfileId)),
+          sessions: row.sessions.map((s) => session(s, s.sourceProfileId, s.sourceBindingId ?? "")),
           localFiles: row.local_files,
           knownCommits: tips.tips,
           expectedHead: row.expected_head,
@@ -119,18 +120,23 @@ export async function prepareTransfer(
 
   await run(recordTargetWorktree(row.id, worktree.path, worktree.id));
   await progress({ phase: "applying" });
-  await transferOperation(
+  const sessions = row.sessions.map((s) => session(s, s.targetProfileId, s.bindOnTarget ? row.id : ""));
+
+  const applied = await transferOperation(
     core,
     row.target_worker_id,
     {
       action: {
         case: "apply",
-        value: { token: row.id, cwd: worktree.path, sessions: row.sessions.map((s) => session(s, s.targetProfileId)) },
+        value: { token: row.id, cwd: worktree.path, sessions },
       },
     },
     EXPORT_TIMEOUT_MS,
     signal,
   );
+
+  if (!adoptedSessions(sessions, applied.adopted))
+    throw new InvalidError("The target worker did not confirm each provider session. Update it and retry the move.");
   // Nothing wrote to the source checkout since the export (an editor, a terminal): otherwise the move would drop it.
   await transferOperation(
     core,
@@ -144,7 +150,8 @@ export async function prepareTransfer(
   return { cwd: worktree.path, worktreeId: worktree.id };
 }
 
-const session = (plan: SessionPlan, profileId: string) => ({
+const session = (plan: SessionPlan, profileId: string, providerBindingId: string) => ({
+  providerBindingId,
   threadId: plan.threadId,
   provider: plan.provider,
   profileId,
@@ -326,7 +333,9 @@ export async function removeTargetWorktree(core: GatewayCore, worktreeId: string
 
   if (entry.removed) return true;
 
-  if (!entry.status || entry.detail) throw new InvalidError(entry.detail || "The worktree can't be removed yet.");
+  // The transfer created this worktree. A successful scan can describe its staged or unpushed files in entry.detail.
+  if (!entry.status || entry.status.detail)
+    throw new InvalidError(entry.detail || "The worktree can't be removed yet.");
   await removeEntry(core, worktree, entry.status, settings, true, entry.status.headCommit);
 
   return true;

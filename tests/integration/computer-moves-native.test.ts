@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PermissionMode, Provider, ui } from "@canopy/contracts";
+import { PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { dockerAvailable } from "@canopy/db/testing";
-import { remoteServe, uiHandlers } from "@canopy/gateway/api";
+import { remoteServe, sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
@@ -12,6 +12,7 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { startWorker } from "./support/transfer-worker.ts";
+import { inputRecords } from "./fixtures/instance-probe.ts";
 import { commit, git } from "./support/worktrees.ts";
 
 /**
@@ -31,6 +32,7 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
   let wc: Awaited<ReturnType<typeof startWorker>>;
   let repoA = "";
   let repoC = "";
+  let models: ReturnType<typeof Bun.serve>;
 
   const runtime = (gw: TestGateway) =>
     linkedComputers({
@@ -39,6 +41,7 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
       heartbeatMs: 150,
       serve: remoteServe(uiHandlers(gw.core), gw.core),
       core: gw.core,
+      shared: sharedHost(gw.core, uiHandlers(gw.core)),
     });
 
   beforeAll(async () => {
@@ -56,8 +59,8 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
 
     a = await startTestGateway({ role: "desktop" });
     c = await startTestGateway({ role: "desktop" });
-    wa = await startWorker(a, join(dir, "a"), "Laptop");
-    wc = await startWorker(c, join(dir, "c"), "Office");
+    wa = await startWorker(a, join(dir, "a"), "Laptop", true);
+    wc = await startWorker(c, join(dir, "c"), "Office", true);
     la = runtime(a);
     lc = runtime(c);
 
@@ -70,16 +73,64 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
       await l.start();
     }
 
-    await c.api.linkComputer({ address: la.addresses[0]!, code: (await a.api.createComputerPairing({})).code });
+    models = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ data: [{ id: "fixture-model" }] }),
+    });
+
+    for (const [gw, worker, profile] of [
+      [a, wa, "archive-laptop"],
+      [c, wc, "archive-office"],
+    ] as const) {
+      await gw.api.saveProviderInstance({
+        harness: Provider.CODEX,
+        id: profile,
+        label: "Archive account",
+        create: true,
+        kind: ProviderProfileKind.CLIPROXYAPI,
+        baseUrl: models.url.href,
+        apiKey: "fixture-archive",
+        workerIds: [worker.workerId],
+      });
+    }
+
+    await c.api.linkComputer({
+      address: la.addresses[0]!,
+      code: (await a.api.createComputerPairing({ shareConfig: true })).code,
+      shareConfig: true,
+    });
     await eventually(
       async () => la.reachable().includes(lc.hello().nodeId) && lc.reachable().includes(la.hello().nodeId),
       Boolean,
     );
+
+    const profile = async (l: LinkedComputers, id: string) =>
+      (
+        await l.store.query<{ global_id: string; clock: string }>(
+          "SELECT global_id, fields#>>'{kind,hlc}' AS clock FROM config_items WHERE kind='instance' AND global_id LIKE 'codex:%' AND local_id=$1",
+          [id],
+        )
+      )[0];
+
+    const synced = await eventually(
+      async () => {
+        const source = await profile(la, "archive-laptop");
+        const dest = await profile(lc, "archive-office");
+
+        return !!source && source.global_id === dest?.global_id && source.clock === dest.clock;
+      },
+      Boolean,
+      20_000,
+    );
+
+    expect(synced).toBe(true);
   }, 180_000);
 
   afterAll(async () => {
     try {
       await Promise.allSettled([la?.close(), lc?.close()]);
+      await models?.stop(true);
       await wa?.close();
       await wc?.close();
       await Promise.allSettled([a?.close(), c?.close()]);
@@ -93,6 +144,7 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
     event: string;
     home: string;
     session: string;
+    provider: string;
   }
 
   /** What the Codex fixture recorded on the given computer's worker. */
@@ -127,18 +179,44 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
     };
   }
 
+  async function completed(gw: TestGateway, threadId: string, id: string) {
+    const turns = await eventually(
+      () => gw.runtime.runPromise(GatewayStore.use((s) => s.turnsOf(threadId))),
+      (rows) => rows.some((t) => t.id === id && ["completed", "failed"].includes(t.status)),
+      20_000,
+    );
+
+    expect(turns.find((t) => t.id === id)?.status).toBe("completed");
+  }
+
+  async function changeAgent(gw: TestGateway, threadId: string, provider: Provider, text: string, profile = "native") {
+    const source = (await gw.api.getThread({ threadId })).thread!;
+
+    const { turn } = await gw.api.switchThreadProvider({
+      message: { threadId, text, clientRequestId: crypto.randomUUID() },
+      provider,
+      providerProfileId: profile,
+      expectedProvider: source.provider,
+      expectedProviderProfileId: source.providerProfileId,
+      expectedProviderThreadId: source.providerThreadId,
+      expectedProviderBindingId: source.providerBindingId,
+    });
+
+    await completed(gw, threadId, turn!.id);
+  }
+
   /**
    * A Codex thread on the laptop with a rollout, an unpushed commit and a new file, moved with them to the office
    * computer's workspace.
    */
-  async function moveThread(title: string) {
+  async function moveThread(title: string, switched = false) {
     const cNode = lc.hello().nodeId;
     const project = (await a.api.createProject({ name: title })).project!.id;
 
     const workspace = (await a.api.createWorkspace({ projectId: project, workerId: wa.workerId, rootPath: repoA }))
       .workspace!.id;
 
-    const cProject = (await c.api.createProject({ name: title })).project!.id;
+    const cProject = (await c.api.createProject({ name: `Target ${title}` })).project!.id;
 
     const cWorkspace = (await c.api.createWorkspace({ projectId: cProject, workerId: wc.workerId, rootPath: repoC }))
       .workspace!.id;
@@ -147,26 +225,36 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
       await a.api.createThread({
         projectId: project,
         workspaceId: workspace,
-        provider: Provider.CODEX,
+        provider: switched ? Provider.CLAUDE : Provider.CODEX,
         workspaceMode: ui.WorkspaceMode.NEW_WORKTREE,
         permissionMode: PermissionMode.FULL_AUTO,
         baseRef: "main",
       })
     ).thread!.id;
 
+    if (switched) {
+      const { turn } = await a.api.sendMessage({
+        threadId,
+        text: "Keep the coastal archive in Bristol.",
+        clientRequestId: crypto.randomUUID(),
+      });
+
+      await completed(a, threadId, turn!.id);
+      await changeAgent(a, threadId, Provider.CODEX, "Continue the filing plan.", "archive-laptop");
+    }
+
     const oldCwd = (await ask(a, threadId)).cwd;
     const source = await a.runtime.runPromise(GatewayStore.use((s) => s.thread(threadId)));
     const session = source.provider_thread_id!;
 
     // A rollout next to the fixture's own session record, as Codex writes it.
-    const home = [wa.home, join(wa.data, "codex-home")].find((h) =>
-      existsSync(join(h, "sessions", `${session}.json`)),
-    )!;
+    const sourceRun = probes(join(dir, "a")).findLast((p) => p.event === "turn" && p.session === session)!;
+    const home = sourceRun.home;
 
     const day = join(home, "sessions", "2026", "11", "28");
     mkdirSync(day, { recursive: true });
     const rollout = `rollout-2026-11-28T10-00-00-${session}.jsonl`;
-    const meta = { type: "session_meta", payload: { id: session, cwd: oldCwd, model_provider: "openai" } };
+    const meta = { type: "session_meta", payload: { id: session, cwd: oldCwd, model_provider: sourceRun.provider } };
     writeFileSync(join(day, rollout), `${JSON.stringify(meta)}\n`);
     const unpushed = commit(oldCwd, "local.txt", `${title}: not pushed\n`);
     writeFileSync(join(oldCwd, "notes.md"), "new file\n");
@@ -194,25 +282,40 @@ describe.skipIf(!dockerAvailable)("moving a thread with its session to a linked 
     const moved = await c.runtime.runPromise(GatewayStore.use((s) => s.thread(threadId)));
     expect(moved).toMatchObject({ worker_id: wc.workerId, workspace_id: cWorkspace, provider_thread_id: session });
 
+    if (switched) {
+      expect(moved.provider_profile_id).toBe("archive-office");
+      expect(moved.provider_binding_id).toBeTruthy();
+      expect(moved.provider_binding_id).not.toBe(source.provider_binding_id);
+    }
+
     return { threadId, session, rollout, unpushed, moved };
   }
 
   test("the session, an unpushed commit and new files continue in a new worktree on the other computer", async () => {
-    const { threadId, session, rollout, unpushed, moved } = await moveThread("Native");
+    const { threadId, session, rollout, unpushed, moved } = await moveThread("Native", true);
     expect(moved.worktree_id).toBeTruthy();
     expect(git(moved.cwd!, "rev-parse", "HEAD")).toBe(unpushed);
     expect(readFileSync(join(moved.cwd!, "notes.md"), "utf8")).toBe("new file\n");
 
-    const adopted = [wc.home, join(wc.data, "codex-home")].some((h) =>
-      existsSync(join(h, "sessions", "2026", "11", "28", rollout)),
-    );
-
-    expect(adopted).toBe(true);
     // The next turn on the other computer resumes the same session (not a new one) in the new worktree.
     const before = probes(join(dir, "c")).length;
     expect(await ask(c, threadId)).toEqual({ status: "completed", cwd: moved.cwd! });
 
-    expect(probes(join(dir, "c")).slice(before)).toContainEqual(expect.objectContaining({ event: "turn", session }));
+    const resumed = probes(join(dir, "c"))
+      .slice(before)
+      .find((p) => p.event === "turn" && p.session === session);
+
+    expect(resumed).toBeDefined();
+    expect(existsSync(join(resumed!.home, "sessions", "2026", "11", "28", rollout))).toBe(true);
+    const old = await c.core.movedHistory(threadId);
+    expect(
+      old?.items.some(
+        ({ item }) => item?.content.case === "modelChange" && item.content.value.profileId === "archive-office",
+      ),
+    ).toBe(true);
+    await changeAgent(c, threadId, Provider.CLAUDE, "Where is the archive?");
+    const input = inputRecords(join(dir, "trace.jsonl")).findLast((i) => i.harness === "claude");
+    expect(input?.parts.map((p) => p.text).join("\n")).toContain("Keep the coastal archive in Bristol.");
   }, 180_000);
 
   test("a session Codex can't find on the other computer is never replaced by a new one", async () => {

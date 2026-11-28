@@ -66,24 +66,9 @@ export const busRequestsMethods: BusRequestsMethods = {
     if (stored && stored.source_thread_id !== calling.id) return failure(request.callId, "Call not found");
 
     if (stored && stored.tool !== request.toolName) return failure(request.callId, "Call not found");
-    const storedTurnId = stored?.source_turn_id;
+    const replay = await previousCallResult(this[busState].host, calling.id, request.callId, stored);
 
-    if (storedTurnId) {
-      const [turn] = await this[busState].host.run(GatewayStore.use((s) => s.turnsOf(calling.id, [storedTurnId])));
-
-      if (turn?.rewind_id) return failure(request.callId, "This message has been rewound.");
-    }
-
-    // A synchronous ask is persisted before waiting; reconnecting attaches to that same question set.
-    if (
-      stored &&
-      stored.status !== "requested" &&
-      !(["ask_user", "request_secret"].includes(stored.tool) && stored.status === "completed")
-    ) {
-      return stored.status === "completed"
-        ? ok(request.callId, stored.result ?? {})
-        : failure(request.callId, stored.error ?? "failed");
-    }
+    if (replay) return replay;
 
     if (request.toolName === "switch_worktree" && !supplied.turnId)
       return failure(request.callId, "Switch worktrees from the active turn.");
@@ -166,7 +151,7 @@ export const busRequestsMethods: BusRequestsMethods = {
         result = await this[busState].host.extend(call, caller, result);
 
       if (!STORES_ITS_CALL.has(call.tool)) {
-        const recorded = projectLease ? {} : result;
+        const recorded = projectLease || call.tool === "read_provider_history" ? {} : result;
         await this[busState].host.run(
           AgentBusStore.use((s) =>
             s.recordCall({ source, tool: call.tool, args: call.args, ok: true, result: recorded }),
@@ -182,7 +167,12 @@ export const busRequestsMethods: BusRequestsMethods = {
       // A concurrent duplicate of a spawn/send may have stored it first.
       const again = await this[busState].host.run(AgentBusStore.use((s) => s.storedCall(request.callId)));
 
-      if (!projectLease && again?.status === "completed" && again.source_thread_id === calling.id)
+      if (
+        !projectLease &&
+        call.tool !== "read_provider_history" &&
+        again?.status === "completed" &&
+        again.source_thread_id === calling.id
+      )
         return ok(request.callId, again.result ?? {});
 
       const reason =
@@ -196,6 +186,24 @@ export const busRequestsMethods: BusRequestsMethods = {
     }
   },
 };
+
+async function previousCallResult(host: BusHost, threadId: string, callId: string, stored?: BusCallRow) {
+  if (!stored) return;
+
+  const storedTurn = stored.source_turn_id;
+
+  if (storedTurn) {
+    const [turn] = await host.run(GatewayStore.use((s) => s.turnsOf(threadId, [storedTurn])));
+
+    if (turn?.rewind_id) return failure(callId, "This message has been rewound.");
+  }
+
+  if (stored.status === "requested" || stored.tool === "read_provider_history") return;
+
+  if (stored.status === "completed" && ["ask_user", "request_secret"].includes(stored.tool)) return;
+
+  return stored.status === "completed" ? ok(callId, stored.result ?? {}) : failure(callId, stored.error ?? "failed");
+}
 
 async function recordRefusal(
   host: BusHost,

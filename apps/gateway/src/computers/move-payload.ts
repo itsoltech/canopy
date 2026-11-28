@@ -33,6 +33,7 @@ export const ThreadRowSchema = Schema.Struct({
   title_source: Schema.String,
   provider: Schema.String,
   provider_profile_id: Schema.NullOr(Schema.String),
+  provider_binding_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   settings: Schema.Struct({
     model: Schema.optionalKey(Schema.String),
     effort: Schema.optionalKey(Schema.String),

@@ -898,6 +898,8 @@ message ThreadRewindResult {
   bool files_available = 2;
   repeated string files = 3;
   string files_detail = 4;
+  // Generacja trwale przyjęta przez workera podczas cofnięcia lub Undo.
+  string provider_binding_id = 5;
 }
 
 message CommandResult {

@@ -22,8 +22,17 @@ export async function cleanupHome(ctx: HostContext, scope: CleanupScope): Promis
           const homes = new Set<string>();
 
           for (const id of scope.providerThreadIds) {
-            const bound = yield* journal.claudeSessionHome(scope.threadId, id);
+            const pinned = yield* journal.pinnedCleanupHome(
+              scope.threadId,
+              scope.provider,
+              scope.providerProfileId,
+              id,
+            );
+
+            const bound = pinned ?? (yield* journal.claudeSessionHome(scope.threadId, id));
             const imported = yield* journal.claudeImportedSessionHome(scope.providerProfileId, id);
+
+            if (!bound && !imported) return "";
 
             for (const home of [bound, imported]) {
               if (!home) continue;
@@ -34,7 +43,14 @@ export async function cleanupHome(ctx: HostContext, scope: CleanupScope): Promis
           }
 
           if (!scope.providerThreadIds.length) {
-            const bound = yield* journal.claudeSessionHome(scope.threadId);
+            const pinned = yield* journal.pinnedCleanupHome(
+              scope.threadId,
+              scope.provider,
+              scope.providerProfileId,
+              "",
+            );
+
+            const bound = pinned ?? (yield* journal.claudeSessionHome(scope.threadId));
 
             if (bound && isAbsolute(bound)) return resolve(bound);
           }

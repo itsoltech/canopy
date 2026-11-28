@@ -23,17 +23,33 @@ export const InputPart = Schema.Struct({
   image: Schema.optional(Schema.String),
 });
 
-export const InputRecord = Schema.Struct({ harness: Schema.String, parts: Schema.Array(InputPart) });
+export const InputRecord = Schema.Struct({
+  harness: Schema.String,
+  parts: Schema.Array(InputPart),
+  profile: Schema.String,
+  cwd: Schema.optional(Schema.String),
+  additionalContext: Schema.optional(
+    Schema.Record(Schema.String, Schema.Struct({ kind: Schema.String, value: Schema.String })),
+  ),
+});
 
 export type InputRecord = typeof InputRecord.Type;
 
 const inputsOf = (trace: string) => join(dirname(trace), "inputs.jsonl");
 
 /** What a harness got as the user's content, in order: texts and images (an image by its type or file name). */
-export function recordInput(harness: string, parts: readonly (typeof InputPart.Type)[]): void {
+export function recordInput(
+  harness: string,
+  parts: readonly (typeof InputPart.Type)[],
+  options?: Pick<InputRecord, "cwd" | "additionalContext">,
+): void {
   const trace = process.env["INSTANCE_TRACE"];
 
-  if (trace) appendFileSync(inputsOf(trace), JSON.stringify({ harness, parts }) + "\n");
+  if (trace)
+    appendFileSync(
+      inputsOf(trace),
+      JSON.stringify({ harness, parts, profile: process.env["PROFILE_PROBE"] ?? "", ...options }) + "\n",
+    );
 }
 
 export function inputRecords(trace: string): InputRecord[] {

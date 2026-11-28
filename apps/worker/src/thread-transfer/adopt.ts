@@ -195,7 +195,7 @@ function realParents(home: string, rel: string) {
  * Removes what an adoption published and puts back what it replaced, including the earlier manifest. Repeatable. A
  * path holding other content than the adoption published (written since) is left as it is, with its backup kept.
  */
-export function undoAdoption(record: AdoptionRecord) {
+export function undoAdoption(record: AdoptionRecord, restoreBackups = true) {
   let kept = false;
   const published = new Map(record.files.map((f) => [f.rel, f.sha256]));
 
@@ -214,7 +214,7 @@ export function undoAdoption(record: AdoptionRecord) {
     // Without its backup a displaced path holds the original (never moved, or already restored).
     if ((backup === undefined || restore) && ours) unlinkSync(path);
 
-    if (!restore) continue;
+    if (!restore || !restoreBackups) continue;
 
     if (exists(path)) {
       kept = true;
@@ -227,14 +227,15 @@ export function undoAdoption(record: AdoptionRecord) {
 
   // The manifest is this adoption's only while it is the one it wrote (a later move may own it now).
   if (manifestOurs(record)) {
-    if (!record.manifestBackup) rmSync(record.manifest, { force: true });
+    if (!record.manifestBackup || !restoreBackups) rmSync(record.manifest, { force: true });
     else if (exists(record.manifestBackup)) {
       rmSync(record.manifest, { force: true });
       renameSync(record.manifestBackup, record.manifest);
     }
   }
 
-  if (!kept) rmSync(record.backups, { recursive: true, force: true });
+  if (!restoreBackups) settleAdoption(record);
+  else if (!kept) rmSync(record.backups, { recursive: true, force: true });
 }
 
 /** Absent, or the content this adoption wrote (before that was saved: a manifest of this transfer's session copy). */

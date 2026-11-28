@@ -9,6 +9,8 @@ harnessów, niezależne szacunki według stawek API modeli, wybór kosztu per li
 API `GetUsageStats`, synchronizacja źródeł połączonych komputerów oraz modal
 Usage z jedną kwotą kosztu i podziałem według workera, aktywności oraz poszczególnych botów,
 a także podsumowanie w stopce sidebara z miejscem na liczniki i informację o pokryciu rezerwowanym przy otwarciu.
+Po zmianie dostawcy gateway przypisuje raport do dostawcy zapisanego przy przyjęciu tury,
+również gdy korekta licznika dotrze po rozpoczęciu pracy w następnej sesji.
 W web i desktopie modal zachowuje widoczny raport podczas zmiany zakresu lub filtra.
 Stopka sidebara w web i desktopie pokazuje sumę tokenów wejściowych i wyjściowych
 oraz koszt w USD za ostatnie 30 dni kalendarzowych UTC. Z podsumowania można otworzyć pełny raport.

@@ -271,6 +271,13 @@ export const importTables: readonly ImportTable[] = [
   },
   { name: "thread_reads", filter: `s.user_id=$1::uuid AND ${thread()}` },
   { name: "thread_visuals", filter: `${owned} AND ${thread()}` },
+  {
+    name: "goal_provider_usage",
+    filter: `EXISTS(SELECT FROM public.goals g JOIN public.threads t ON t.id=g.thread_id
+    WHERE g.id=s.goal_id AND t.owner_user_id=$1::uuid AND t.moved_to IS NULL)`,
+    sinceMigration: 236,
+  },
+  { name: "thread_provider_switches", filter: thread(), sinceMigration: 236 },
   { name: "thread_rewinds", filter: `${owned} AND ${thread()}` },
   {
     name: "thread_rewind_turns",

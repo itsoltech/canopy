@@ -91,7 +91,7 @@ export class WorkerConnection {
   readonly storageCleaned = new Set<string>();
   /** Scopes the worker deferred (unresolved config/import root); excluded for one offer round to avoid LIMIT starvation. */
   readonly storageCleanupDeferred = new Set<string>();
-  storageCleanupPending: { requestId: string; ids: string[]; sentAt: number } | undefined;
+  storageCleanupPending: { requestId: string; keys: Map<string, string>; sentAt: number } | undefined;
   networkRouteStatus: NetworkRouteStatus | undefined;
   sandboxConfigReport: ConfigApplied | undefined;
   /** Worker messages after the handshake. CommandResults matched by sendCommand() are not repeated here. */

@@ -1,7 +1,7 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
 Status (2026-11-28). Historia wątku pokazuje zgłoszone liczby tokenów przed i po
-kompaktowaniu oraz zmiany modelu i poziomu rozumowania między turami.
+kompaktowaniu oraz zmiany dostawcy, profilu, modelu i poziomu rozumowania między turami.
 
 Aktualizacja (2026-11-24). Grok i Antigravity używają wspólnego mapowania
 zdarzeń ACP. Fragmenty odpowiedzi i rozumowania, wywołania narzędzi oraz
@@ -70,18 +70,24 @@ Worker nie wyłącza słuchania dostawcy po zakończeniu tury. Wątek z pracą w
 | `agent_bus_call` | wywołanie narzędzia szyny (`spawn_thread`, `send_message`, `wait_threads`, ...): argumenty, wynik, link do uruchomionego wątku i tury |
 | `image` | blob, ścieżka, prompt |
 | `context_compaction` | podsumowanie i opcjonalne liczby tokenów przed i po kompaktowaniu |
-| `model_change` | poprzedni i nowy model, ich nazwy z katalogu oraz poziomy rozumowania |
+| `model_change` | poprzedni i nowy dostawca, profil, model i poziom rozumowania oraz sposób wznowienia sesji |
 | `interaction_prompt` | zgoda, pytanie albo formularz MCP: żądanie, odpowiedź, adresat (`human` / `parent`), kto odpowiedział (użytkownik albo agent rodzica) i kiedy |
 | `provider_item` | typ dostawcy bez dedykowanego mapowania, pełny JSON |
 
 Strumieniowanie: `item_started` → `item_delta` (`text`, `summary`, `output`) → `item_completed` z pełnym, końcowym stanem.
 
-Gateway porównuje model i poziom rozumowania ustalone przy wysyłaniu `StartTurn`
-z wyborem poprzedniej wysłanej tury. Gdy zmienia się któreś z tych ustawień,
-zapisuje jeden ukończony item `model_change` razem z komendą dla workera.
+Gateway porównuje profil, model i poziom rozumowania ustalone przy wysyłaniu `StartTurn`
+z wyborem poprzedniej wysłanej tury. Przy zmianie zapisuje jeden ukończony item
+`model_change` razem z komendą dla workera. Zmiana konta jest widoczna również
+wtedy, gdy oba profile udostępniają model o identycznej nazwie.
 Pierwsza tura nowej rozmowy ustala punkt odniesienia. Zmiany szkicu i edycje
 kolejki trafiają do tego porównania dopiero przy wysyłaniu. Klienci wyświetlają
 wpis nad wiadomością użytkownika, także po ponownym otwarciu wątku.
+
+Przekazany kontekst pochodzi z widocznych wpisów wątku, z uwzględnieniem
+granic forka i cofniętych tur. Kolejne przełączenie korzysta z tych samych
+źródeł. Model może sięgnąć po pominięty fragment przez `read_provider_history`.
+[Zakres i stronicowanie historii](thread-provider-switching.md)
 
 ## 4. Mapowanie dostawców
 

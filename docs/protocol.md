@@ -6,6 +6,9 @@ powrocie do wcześniejszego dostawcy. Katalog modeli podaje limit wejścia w tok
 w `ModelInfo.context_window_tokens`, gdy raportuje go dany profil. Zero oznacza
 brak danych o limicie.
 
+Status (2026-11-28). Capability `thread_provider_switch_v1` włącza przygotowanie
+innej sesji przed startem tury. [Zmiana dostawcy w wątku](thread-provider-switching.md)
+
 Status (2026-11-28). Gateway przyjmuje zmianę sesji Codexa po użyciu sekretu lub loginu projektu.
 Worker korzysta z istniejącego zdarzenia `thread_ready`.
 
@@ -923,7 +926,11 @@ Zasady:
 Komenda niesie dokładną sesję i granicę zachowanego prefiksu albo jawny pusty
 prefiks. `cancelled_turn_ids` zapisuje trwałe zakazy ponownego StartTurn przed
 zatrzymaniem i po zatrzymaniu bieżącej pracy. Wynik `CommandResult.rewind`
-podaje nową sesję. Podgląd checkpointu (`preview`) nie wysyła promptu do modelu.
+podaje nową sesję. Worker obsługujący zmianę dostawcy sprawdza
+`expected_provider_binding_id` przed zmianą plików lub sesji. W potwierdzeniu
+cofnięcia lub Undo zwraca `provider_binding_id` zapisany w dzienniku. Gateway
+odczytuje tę generację z wyniku komendy także po ponownym połączeniu.
+Podgląd checkpointu (`preview`) nie wysyła promptu do modelu.
 Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files`.
 
 | Komenda | Efekt na workerze | Wynik |
@@ -1118,6 +1125,18 @@ jawnej komendy właściciela i niezaufanego outputu, komendę i cwd zapisane jak
 status, kod wyjścia oraz oddzieloną treść stdout/stderr. Surowy prefiks `!` nie trafia do harnessu.
 
 ## Profile dostawców
+
+`PrepareThreadProvider` wskazuje źródłowy i docelowy `ThreadSpec`, ID operacji
+oraz kandydata do natywnego wznowienia. Worker zwalnia poprzednią sesję,
+czeka na przyjęcie jej dziennika i utrwala wynik przygotowania. Przy ponownej
+dostawie odsyła zapisany wynik. `PreparedThreadProvider` zwraca docelowe ID
+sesji, informację o wznowieniu oraz `source_journal_seq`. Gateway zatwierdza
+powiązanie po utrwaleniu wskazanego kursora. Przyjęcie nowej wiadomości
+otrzymuje własną komendę `StartTurn`.
+
+`StartTurn.prior_context` przenosi cytowaną historię obok bieżącego polecenia.
+Szczegóły dotyczące budżetu i doczytywania historii
+podaje [opis zmiany dostawcy](thread-provider-switching.md).
 
 - Profile są w zdalnej konfiguracji (`WorkerConfig.profiles`): to efektywne **globalne instancje dostawców** włączone na tym workerze, jedna na parę (dostawca, id), z nazwą, zmiennymi, flagą `disabled` i środowiskiem uruchomienia (`executable_path`, `home_path`, `shadow_home_path`, `launch_args`, `own_login`); gateway je wylicza z definicji i nadpisań ([worker-config.md](worker-config.md#9-globalne-instancje-dostawców)). Worker raportuje w `ConfigApplied` dostępność, nazwę, wersję CLI i sposób uwierzytelnienia każdej instancji (`version`, `auth`, `authenticated`; bez kluczy i wartości zmiennych).
 - `ProbeProviders` (capability `probe_providers`): ponowne sprawdzenie bieżącej konfiguracji, nowy `ConfigApplied` z tą samą wersją. `StartLogin` (capability `codex_device_login`): logowanie ChatGPT kodem urządzenia dla instancji Codexa z `own_login`, wynik `CommandResult.login` (`verification_url`, `user_code`), zakończenie przez kolejny `ConfigApplied`.

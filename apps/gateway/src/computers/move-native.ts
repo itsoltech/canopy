@@ -1,7 +1,8 @@
+import { moveProfiles, wireProfile } from "./move-profiles.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
 import { MOVE_NATIVE_SESSIONS } from "@canopy/domain/computers";
-import { THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
+import { THREAD_PROVIDER_SWITCH_CAPABILITY, THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
 import { ConnectError } from "@connectrpc/connect";
 import type { GatewayCore } from "../core/core.ts";
 import { InvalidError } from "../core/core-context.ts";
@@ -35,6 +36,7 @@ interface NativeFamily {
   provider: string;
   provider_profile_id: string | null;
   provider_thread_id: string | null;
+  provider_binding_id: string | null;
   worker_id: string | null;
   cwd: string | null;
 }
@@ -43,11 +45,12 @@ interface NativeFamily {
 export async function nativeFamily(hostContext: ComputerMoves, family: readonly string[], target: string) {
   const core = hostContext[movesState].host.core;
 
-  if (!(await hostContext[movesState].store.peer(target))?.capabilities.includes(MOVE_NATIVE_SESSIONS))
-    return undefined;
+  const peer = await hostContext[movesState].store.peer(target);
+
+  if (!peer?.capabilities.includes(MOVE_NATIVE_SESSIONS)) return undefined;
 
   const rows = await hostContext[movesState].store.query<NativeFamily>(
-    `SELECT id, provider, provider_profile_id, provider_thread_id, worker_id, cwd FROM threads
+    `SELECT id, provider, provider_profile_id, provider_thread_id, provider_binding_id, worker_id, cwd FROM threads
     WHERE id = ANY($1::uuid[]) AND owner_user_id = $2::uuid ORDER BY depth, id`,
     [family, hostContext[movesState].store.owner],
   );
@@ -65,6 +68,9 @@ export async function nativeFamily(hostContext: ComputerMoves, family: readonly 
         t.cwd !== main.cwd ||
         t.worker_id !== main.worker_id,
     ) ||
+    (rows.some((t) => t.provider_binding_id) &&
+      (!peer.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY) ||
+        !core.link.connections.get(main.worker_id)?.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY))) ||
     !core.link.connections.get(main.worker_id)?.hello.capabilities.includes(THREAD_TRANSFER_CAPABILITY)
   )
     return undefined;
@@ -139,6 +145,7 @@ export async function moveNative(
       provider: t.provider,
       profileId: t.provider_profile_id ?? "",
       providerThreadId: t.provider_thread_id ?? "",
+      providerBindingId: t.provider_binding_id ?? "",
     }));
 
     // drainNative let go of the frozen family before its history was read; nothing has run since.
@@ -182,7 +189,19 @@ export async function moveNative(
       checkoutBranch: staged?.branch ?? pkg.branch,
     });
 
-    await step({ case: "apply", value: { token: move.id, cwd: checkout.worktreePath, sessions } });
+    const profiles = await moveProfiles(hostContext, target);
+    await step({
+      case: "apply",
+      value: {
+        token: move.id,
+        cwd: checkout.worktreePath,
+        sessions: sessions.map((s) => ({
+          ...s,
+          profileId: s.providerBindingId ? wireProfile(profiles, s.provider, s.profileId) : s.profileId,
+          providerBindingId: s.providerBindingId ? move.id : "",
+        })),
+      },
+    });
     // Kept until the move is decided: verified again right before the commit, then released.
     undecided.set(move.id, { core, worker, cwd });
 

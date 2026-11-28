@@ -36,7 +36,7 @@ export function codexThreadCommands(
       ),
     unload: (threadId) => lifecycle.unload(threadId, unloadCodexThread(ctx, threadId)),
     ...goals,
-    setGoal: (spec, directive, objective, tokenBudget, restoreGoalId) =>
-      lifecycle.run(spec.threadId, () => goals.setGoal(spec, directive, objective, tokenBudget, restoreGoalId)),
+    setGoal: (spec, directive, objective, tokenBudget, restore) =>
+      lifecycle.run(spec.threadId, () => goals.setGoal(spec, directive, objective, tokenBudget, restore)),
   };
 }

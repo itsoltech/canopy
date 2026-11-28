@@ -473,7 +473,14 @@ export class ScriptedWorker {
 
       switch (kind.case) {
         case "rewindThread":
-          reply(true, { rewind: { providerThreadId: kind.value.restoreProviderThreadId || Bun.randomUUIDv7() } });
+          reply(true, {
+            rewind: {
+              providerThreadId: kind.value.restoreProviderThreadId || Bun.randomUUIDv7(),
+              providerBindingId: this.options.hello?.capabilities?.includes("thread_provider_switch_v1")
+                ? (kind.value.thread?.providerBindingId ?? "")
+                : "",
+            },
+          });
           break;
         case "listDirectory":
           if (kind.value.path.includes("missing"))

@@ -18,7 +18,7 @@ export class RewindCommands {
 
     if (
       !this.ctx.state.options.runtime.runSync(
-        Journal.use((j) => j.generationMatches(spec.threadId, request.expectedProviderBindingId)),
+        Journal.use((j) => j.generationMatches(spec.threadId, request.expectedProviderBindingId, spec.cwd)),
       )
     )
       throw new CommandError("THREAD_PROVIDER_CHANGED", "This edit belongs to a previous provider binding.", true);
@@ -98,6 +98,9 @@ export class RewindCommands {
             this.ctx.ops.codexGroupOf(spec.providerProfileId),
             true,
           );
+
+    if (!request.preview && rewind.providerThreadId && spec.providerBindingId)
+      return { rewind: { ...rewind, providerBindingId: spec.providerBindingId } };
 
     return { rewind };
   }

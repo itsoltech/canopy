@@ -8,6 +8,7 @@ import { openSource } from "../import/read.ts";
 import { nativeRollout } from "../providers/codex/recovery-rollout.ts";
 import { transcriptPath } from "../providers/claude/transcript.ts";
 import { copySafePath } from "@canopy/domain/workspace-copy";
+import type { AdoptionHome } from "./adopt.ts";
 import { transferError } from "./errors.ts";
 
 /**
@@ -248,4 +249,32 @@ export async function sessionFilesIn(home: string, provider: string, id: string)
   }
 
   return found;
+}
+
+export interface ThreadTransferHost {
+  dataDir: string;
+  purged(threadId: string): boolean;
+  locate: SessionLocator;
+  bindings?: {
+    stage(token: string, cwd: string, sessions: readonly ThreadTransferSession[]): Promise<void>;
+    verify(token: string, adopted: readonly { thread: string; session: string; home: string }[]): Promise<void>;
+    cancel(token: string): Promise<void>;
+    committed(token: string): Promise<boolean>;
+  };
+  /** The home and manifest a session of `profileId` is resumed from on this worker; refuses unsupported ones. */
+  adoptionHome(session: ThreadTransferSession): Promise<AdoptionHome>;
+  /** Binds a Codex session to a shared CLI home in the journal, and undoes exactly that binding. */
+  bindCliHome(sessionId: string, home: string): Promise<void>;
+  unbindCliHome(sessionId: string, home: string): Promise<void>;
+  /** The journal's proof that a Codex session has history, so a missing rollout is never replaced by a new one. */
+  codexHistory: {
+    has(threadId: string, sessionId: string): Promise<boolean>;
+    set(threadId: string, sessionId: string, present: boolean): Promise<void>;
+  };
+}
+
+/** A durable purge grant fences staged packages even after their previous provider binding was erased. */
+export function requireTransferable(host: ThreadTransferHost, sessions: readonly { threadId: string }[]) {
+  if (sessions.some(({ threadId }) => host.purged(threadId)))
+    throw transferError("A thread in this move was permanently purged.");
 }

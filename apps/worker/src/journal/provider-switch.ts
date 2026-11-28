@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { MessageInitShape } from "@bufbuild/protobuf";
+import { transferBindings } from "./transfer-bindings.ts";
 import { writeCommandReceipt } from "./commands.ts";
 import type { ThreadEvent, ThreadRewindResultSchema, ThreadSpec } from "@canopy/contracts";
 import type { Effect } from "effect";
@@ -8,13 +9,7 @@ import type { JournalError } from "./journal.ts";
 type Attempt = <A>(op: string, fn: () => A) => Effect.Effect<A, JournalError>;
 
 export function providerSwitchJournal(db: Database, attempt: Attempt) {
-  db.exec(`CREATE TABLE IF NOT EXISTS prepared_thread_providers(
-    thread_id TEXT NOT NULL, operation_id TEXT NOT NULL, provider INTEGER NOT NULL,
-    profile_id TEXT NOT NULL, session_id TEXT NOT NULL, resumed INTEGER NOT NULL, source_seq INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
-    source_binding TEXT NOT NULL, current_session TEXT NOT NULL, PRIMARY KEY(thread_id,operation_id))`);
-
-  db.exec(`CREATE TRIGGER IF NOT EXISTS confirm_prepared_thread_provider AFTER UPDATE OF confirmed ON prepared_thread_providers
-    WHEN new.confirmed=1 AND old.confirmed=0 BEGIN DELETE FROM retry_requests WHERE thread_id=new.thread_id; END`);
+  installProviderBindings(db);
 
   const prepared = db.query<
     { session_id: string; resumed: number; source_seq: number; provider: number; profile_id: string },
@@ -37,15 +32,20 @@ export function providerSwitchJournal(db: Database, attempt: Attempt) {
   const originalMatches = (threadId: string, generation: string) => {
     const row = first.get(threadId);
 
-    return !row || row.source_binding === generation;
+    return (row?.source_binding ?? "") === generation;
   };
+
+  const pendingTransfer = db.query(
+    "SELECT 1 FROM prepared_thread_providers WHERE thread_id=? AND transfer_cwd<>'' AND confirmed<1",
+  );
 
   const cursor = db.query<{ last_seq: number }, [string]>("SELECT last_seq FROM thread_seq WHERE thread_id=?");
   const pending = db.query("SELECT 1 FROM events WHERE thread_id=? AND journal_seq<=? LIMIT 1");
-  const put = db.query("INSERT INTO prepared_thread_providers VALUES (?,?,?,?,?,?,?,0,?,?)");
+  const put = db.query("INSERT INTO prepared_thread_providers VALUES (?,?,?,?,?,?,?,0,?,?,'','')");
 
   return {
     ...nativeCheckpoints(db, attempt),
+    ...transferBindings(db, attempt),
     providerSwitchResult: (spec: ThreadSpec, operationId: string) =>
       attempt("providerSwitchResult", () => {
         const row = prepared.get(spec.threadId, operationId);
@@ -63,14 +63,17 @@ export function providerSwitchJournal(db: Database, attempt: Attempt) {
       }),
     providerMatches: (spec: ThreadSpec) =>
       attempt("providerMatches", () => {
-        db.query(`UPDATE prepared_thread_providers SET confirmed=1 WHERE confirmed=0 AND operation_id=? AND provider=? AND profile_id=? AND session_id=? AND rowid=(
+        db.query(`UPDATE prepared_thread_providers SET confirmed=1 WHERE confirmed=0 AND operation_id=? AND provider=? AND profile_id=? AND session_id=? AND (transfer_cwd='' OR transfer_cwd=?) AND rowid=(
         SELECT max(rowid) FROM prepared_thread_providers WHERE thread_id=?)`).run(
           spec.providerBindingId,
           spec.provider,
           spec.providerProfileId || "native",
           spec.providerThreadId,
+          spec.cwd,
           spec.threadId,
         );
+
+        if (pendingTransfer.get(spec.threadId)) return false;
         const row = latest.get(spec.threadId);
 
         return !row
@@ -80,10 +83,12 @@ export function providerSwitchJournal(db: Database, attempt: Attempt) {
               row.current_session === spec.providerThreadId &&
               row.profile_id === (spec.providerProfileId || "native");
       }),
-    generationMatches: (threadId: string, generation: string) =>
+    generationMatches: (threadId: string, generation: string, cwd: string) =>
       attempt("generationMatches", () => {
-        db.query(`UPDATE prepared_thread_providers SET confirmed=1 WHERE confirmed=0 AND operation_id=? AND rowid=(
-          SELECT max(rowid) FROM prepared_thread_providers WHERE thread_id=?)`).run(generation, threadId);
+        db.query(`UPDATE prepared_thread_providers SET confirmed=1 WHERE confirmed=0 AND operation_id=? AND (transfer_cwd='' OR transfer_cwd=?) AND rowid=(
+          SELECT max(rowid) FROM prepared_thread_providers WHERE thread_id=?)`).run(generation, cwd, threadId);
+
+        if (pendingTransfer.get(threadId)) return false;
         const row = latest.get(threadId);
 
         return row ? row.operation_id === generation : originalMatches(threadId, generation);
@@ -186,4 +191,14 @@ export function recordSessionReplacement(db: Database, threadId: string, body: T
     previous,
     threadId,
   );
+}
+
+function installProviderBindings(db: Database) {
+  db.exec(`CREATE TABLE IF NOT EXISTS prepared_thread_providers(
+    thread_id TEXT NOT NULL, operation_id TEXT NOT NULL, provider INTEGER NOT NULL,
+    profile_id TEXT NOT NULL, session_id TEXT NOT NULL, resumed INTEGER NOT NULL, source_seq INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
+    source_binding TEXT NOT NULL, current_session TEXT NOT NULL, transfer_cwd TEXT NOT NULL DEFAULT '', transfer_home TEXT NOT NULL DEFAULT '', PRIMARY KEY(thread_id,operation_id))`);
+
+  db.exec(`CREATE TRIGGER IF NOT EXISTS confirm_prepared_thread_provider AFTER UPDATE OF confirmed ON prepared_thread_providers
+    WHEN new.confirmed=1 AND old.confirmed=0 BEGIN DELETE FROM retry_requests WHERE thread_id=new.thread_id; END`);
 }

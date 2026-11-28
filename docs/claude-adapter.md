@@ -6,7 +6,9 @@ wiadomości i oznaczenie sekretu projektu. Zgodny zapis w tym samym domu można
 wznowić w miejscu. Między oddzielnymi domami pojedynczy transkrypt trafia do
 prywatnego katalogu tymczasowego, gdzie `forkSession` nadaje mu nowe id. Worker
 wiąże ten id z prywatnym domem celu na kolejne tury i restarty. Konflikt plików,
-transkrypt z dodatkowymi plikami albo brak pewnego powiązania wymaga nowej sesji.
+dodatkowe pliki sesji, niejednoznaczny zapis albo ślad natywnego celu wymagają nowej sesji.
+SDK nie potwierdza stanu ewaluatora przed wznowieniem.
+[Zmiana dostawcy](thread-provider-switching.md)
 
 Aktualizacja (2026-11-24): adapter maskuje znane wartości sekretów w synchronicznych
 wynikach narzędzi przed wysłaniem ich do modelu. Gotowość do wydania sekretu projektu

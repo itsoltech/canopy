@@ -23,7 +23,7 @@ export interface CoreWatchMethods {
     id: string,
     prepare: () => Promise<void>,
     memoryAudience?: string,
-    native?: boolean,
+    native?: { bindingId: string },
   ): Promise<void>;
   watchThread(
     threadId: string,
@@ -67,7 +67,7 @@ export const coreWatchMethods: CoreWatchMethods = {
     prepare: () => Promise<void>,
     memoryAudience?: string,
     /** The thread continues a harness session already on its worker: no CreateThread (docs/thread-transfers.md). */
-    native = false,
+    native?: { bindingId: string },
   ): Promise<void> {
     const existing = await coreRun(this, (s) => s.thread(id)).catch(() => undefined);
 
@@ -103,7 +103,7 @@ export const coreWatchMethods: CoreWatchMethods = {
       s.createThread(
         this[coreState].options.userId,
         { ...chosen, effort },
-        id,
+        { id, providerBindingId: native?.bindingId ?? "" },
         memoryAudience ? { memoryAudience } : undefined,
       ),
     );

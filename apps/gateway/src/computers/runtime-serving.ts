@@ -27,6 +27,7 @@ import { computersState, type Connection } from "./runtime-context.ts";
 import { computersRelayChannel } from "./runtime-remote.ts";
 import type { LinkedComputers } from "./runtime.ts";
 import { serveConfigBlob } from "./runtime-blobs.ts";
+import { publishMirrorInstances } from "./mirror-instance-ids.ts";
 import { serveConfig } from "./runtime-config.ts";
 import { publishThreadWatch } from "./thread-watch-publish.ts";
 import { ui } from "@canopy/contracts";
@@ -247,10 +248,13 @@ export async function* computersServeHome(
       throw new ConnectError("Thread mirrors need an update on both computers", Code.Unimplemented);
     const input = linkedMessage(link.MirrorRequestSchema, request);
 
+    const withInstances = (stream: AsyncIterable<link.MirrorUpdate>) =>
+      publishMirrorInstances(hostContext, nodeId, stream);
+
     if (input.ranges) {
       if (!hostContext.hello().capabilities.includes(THREAD_RANGES) || !connection.capabilities.has(THREAD_RANGES))
         throw new ConnectError("Thread ranges require support on both computers", Code.Unimplemented);
-      yield* hostContext.rangePublisher.publish(nodeId, input, signal, hostContext.options.serve);
+      yield* withInstances(hostContext.rangePublisher.publish(nodeId, input, signal, hostContext.options.serve));
 
       return;
     }
@@ -264,7 +268,9 @@ export async function* computersServeHome(
     console.debug("Linked thread mirror subscribed", { peer: nodeId, side: "home" });
 
     try {
-      yield* hostContext.mirror.publish(input, hostContext.options.serve, signal, watchTiming(hostContext).heartbeatMs);
+      yield* withInstances(
+        hostContext.mirror.publish(input, hostContext.options.serve, signal, watchTiming(hostContext).heartbeatMs),
+      );
     } catch (error) {
       if (!signal.aborted)
         console.warn("Linked thread mirror failed", {

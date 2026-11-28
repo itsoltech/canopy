@@ -121,13 +121,27 @@ async function turn(text: string): Promise<void> {
 
   await permissions.turn(text);
   await releaseProbe(text);
-  const failure = process.env["BOT_TRACE"] ? botFailure(text) : undefined;
+
+  const user = {
+    type: "user",
+    uuid: crypto.randomUUID(),
+    sessionId: session,
+    cwd: process.cwd(),
+    timestamp: new Date().toISOString(),
+    parentUuid: null,
+    isSidechain: false,
+    message: { role: "user", content: text },
+  };
+
+  const failure = process.env["BOT_TRACE"]
+    ? botFailure(text)
+    : text.endsWith("FAIL:auth") && { message: "Not signed in" };
 
   if (failure) {
     if (text.includes("FAIL:exit")) process.exit(7);
 
-    if (text.includes("FAIL:auth"))
-      send({
+    if (text.includes("FAIL:auth")) {
+      const apiError = {
         type: "assistant",
         session_id: session,
         uuid: crypto.randomUUID(),
@@ -136,9 +150,18 @@ async function turn(text: string): Promise<void> {
         message: {
           id: crypto.randomUUID(),
           role: "assistant",
+          model: "<synthetic>",
           content: [{ type: "text", text: failure.message }],
         },
-      });
+      };
+
+      if (!process.env["BOT_TRACE"]) {
+        const entry = { ...user, ...apiError, parentUuid: user.uuid, isApiErrorMessage: true };
+        appendFileSync(transcript, JSON.stringify(user) + "\n" + JSON.stringify(entry) + "\n");
+      }
+
+      send(apiError);
+    }
 
     send({
       type: "result",
@@ -153,17 +176,6 @@ async function turn(text: string): Promise<void> {
   }
 
   const answer = await botTool(text, botMcp, instructions);
-
-  const user = {
-    type: "user",
-    uuid: crypto.randomUUID(),
-    sessionId: session,
-    cwd: process.cwd(),
-    timestamp: new Date().toISOString(),
-    parentUuid: null,
-    isSidechain: false,
-    message: { role: "user", content: text },
-  };
 
   const assistant = {
     type: "assistant",
@@ -302,7 +314,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       ? [{ type: "text", text: content }]
       : content.map((part) => ({ type: part.type, text: part.text, image: part.source?.media_type }));
 
-    recordInput("claude", parts);
+    recordInput("claude", parts, { cwd: process.cwd() });
     const text = parts.map((part) => part.text ?? "").join("\n");
 
     if (message.uuid && text.endsWith("FIXTURE_UNCONFIRMED_BOT_STEER")) continue;

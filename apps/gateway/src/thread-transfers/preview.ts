@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { HARNESS_NAMES, isHarness, providerOf } from "@canopy/domain/harnesses";
-import { THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
+import { THREAD_TRANSFER_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "../core/core.ts";
@@ -74,6 +74,14 @@ export async function planTransfer(core: GatewayCore, threadId: string, workerId
       return block(`Update ${worker.name} to move threads.`);
   }
 
+  const bindingSupport = (id: string) =>
+    core.link.connections.get(id)?.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY) === true;
+
+  const bindOnTarget = bindingSupport(source.id) && bindingSupport(target.id);
+
+  if (family.some((t) => t.provider_binding_id) && !bindOnTarget)
+    return block("Update both workers to move this provider session.");
+
   const projects = await coreRun(core, (s) => s.listProjects(owner));
   const project = projects.find((p) => p.workspaces.some((w) => w.id === main.workspace_id));
 
@@ -109,6 +117,8 @@ export async function planTransfer(core: GatewayCore, threadId: string, workerId
       provider: thread.provider,
       providerThreadId: thread.provider_thread_id ?? "",
       sourceProfileId: thread.provider_profile_id ?? "",
+      sourceBindingId: thread.provider_binding_id ?? "",
+      bindOnTarget,
       targetProfileId: instance.id === "native" ? "" : instance.id,
     });
   }
@@ -122,6 +132,7 @@ export async function planTransfer(core: GatewayCore, threadId: string, workerId
           threadId: s.threadId,
           provider: s.provider,
           profileId: s.sourceProfileId,
+          providerBindingId: s.sourceBindingId ?? "",
           providerThreadId: s.providerThreadId,
         })),
       },

@@ -1,6 +1,8 @@
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { splitId, THREAD_MIRROR, THREAD_MIRROR_DELTA, THREAD_RANGES } from "@canopy/domain/computers";
+import { THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ConfigIds } from "./routed-config.ts";
 import { applyThreadDelta } from "@canopy/domain/thread-mirror";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -40,6 +42,19 @@ export async function* warmMirrorFirst(
   return true;
 }
 
+/** Older publishers omit the home's slug-to-global mapping. A live read translates the named instance at its home. */
+async function needsHomeProfile(computers: LinkedComputers, node: string, thread: ui.Thread) {
+  const core = computers.options.core;
+
+  return Boolean(
+    core &&
+    thread.providerProfileId &&
+    thread.providerProfileId !== "native" &&
+    !computers.capabilities(node).includes(THREAD_PROVIDER_SWITCH_CAPABILITY) &&
+    (await ConfigIds.carries(core, node)),
+  );
+}
+
 /** Seed online reads locally; actions always continue to the owner-scoped home handlers. */
 export async function* mirrorFirst(
   computers: LinkedComputers,
@@ -71,7 +86,12 @@ export async function* mirrorFirst(
     const thread = await computers.mirror.thread(nodeId, threadId);
 
     // A preparation entry may already have acquired its worktree at the home.
-    if (!thread || (thread.preparationRequestId && thread.status === "creating")) return false;
+    if (
+      !thread ||
+      (thread.preparationRequestId && thread.status === "creating") ||
+      (await needsHomeProfile(computers, nodeId, thread))
+    )
+      return false;
     yield create(ui.GetThreadResponseSchema, { thread });
 
     return true;
@@ -86,7 +106,7 @@ export async function* mirrorFirst(
   const held = await computers.mirror.read(nodeId, threadId, input.sequence ? { ...input, bounded: true } : undefined);
   const snapshot = held?.snapshot;
 
-  if (!held || !snapshot?.thread) return false;
+  if (!held || !snapshot?.thread || (await needsHomeProfile(computers, nodeId, snapshot.thread))) return false;
 
   // Phone history windows must be readable before a live-looking dead socket times out.
   // The home then sends a fresh window; its cursor cannot be resumed from the mirror's local seed.

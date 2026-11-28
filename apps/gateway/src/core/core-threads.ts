@@ -17,6 +17,8 @@ import { coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
 import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
+import { forkPoint } from "../store/thread-create.ts";
+import { providerOf } from "../store/instance-config.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 
 /**
@@ -94,6 +96,11 @@ export async function coreForkRequest(
 
   if (threadSandbox(from)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
   const source = coreUiThread(hostContext, from);
+
+  const point = await hostContext[coreState].actions.run(
+    SqlClient.SqlClient.use((sql) => forkPoint(sql, from.owner_user_id, request)),
+  );
+
   const permissionMode = automated ? request.permissionMode : source.permissionMode;
 
   // The source workspace can be archived and absent from the provider check's project list.
@@ -104,11 +111,11 @@ export async function coreForkRequest(
     projectId: from.project_id,
     workspaceId: from.workspace_id,
     cwd: from.cwd ?? "",
-    provider: source.provider,
-    providerProfileId: source.providerProfileId,
-    model: source.model,
-    effort: source.effort,
-    serviceTier: source.serviceTier,
+    provider: point.switched ? providerOf(point.provider) : source.provider,
+    providerProfileId: point.switched ? point.fork_profile : source.providerProfileId,
+    model: point.switched ? (point.model ?? "") : source.model,
+    effort: point.switched ? (point.effort ?? "") : source.effort,
+    serviceTier: point.switched ? (point.service_tier ?? "") : source.serviceTier,
     permissionMode,
     instructions: from.settings.instructions ?? "",
     fork: false,

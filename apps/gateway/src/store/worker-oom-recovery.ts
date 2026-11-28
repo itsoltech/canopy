@@ -11,6 +11,7 @@ function recoverableSource(sql: SqlClient.SqlClient, threadId: string, turnId: s
     WHERE u.thread_id = ${threadId}::uuid AND u.id = ${turnId}::uuid
       AND u.trigger = 'user' AND u.status = 'interrupted' AND u.interrupt_source = 'system'
       AND u.rewind_id IS NULL AND NOT (u.input ? 'shellCommand')
+      AND u.provider=t.provider AND u.provider_profile_id=coalesce(nullif(t.provider_profile_id,''),'native')
       AND u.provider_session_id = t.provider_thread_id AND t.provider_thread_id <> ''
       AND t.runtime = 'worker' AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
       AND t.rewind_pending_id IS NULL AND t.preparation_fingerprint IS NULL

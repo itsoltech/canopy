@@ -101,10 +101,10 @@ export function accountThreadUsage(sql: SqlClient.SqlClient, threadId: string, e
     const row = (yield* sql<
       UsageWorker & { owner_user_id: string; provider: string; model: string; service_tier: string }
     >`
-      SELECT t.owner_user_id,t.provider,u.model,u.service_tier,coalesce(w.id::text,'') AS id,coalesce(w.name,'') AS name
+      SELECT t.owner_user_id,u.provider,u.model,u.service_tier,coalesce(w.id::text,'') AS id,coalesce(w.name,'') AS name
       FROM threads t JOIN turns u ON u.thread_id=t.id
       LEFT JOIN workers w ON w.id=t.worker_id AND (w.owner_user_id=t.owner_user_id OR w.owner_user_id IS NULL)
-      WHERE t.id=${threadId}::uuid AND u.id=${event.turnId}::uuid`)[0];
+      WHERE t.id=${threadId}::uuid AND u.id=${event.turnId}::uuid AND u.provider IS NOT NULL`)[0];
 
     if (!row) return;
     yield* recordUsage(

@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { ThreadHistoryQuery } from "../store/thread-window.ts";
 import type { ComputerStore } from "./store.ts";
+import { localizeMirrorInstances } from "./mirror-instance-ids.ts";
 import { qualify } from "./remote.ts";
 import { appendClientWindow } from "./range-window-records.ts";
 
@@ -128,6 +129,7 @@ export function readRangeWindow(
     snapshot.historyBeforeTurnId ||= before;
     snapshot.historyBeforeItemId ||= beforeItem;
     snapshot.lastSeq = snapshot.thread?.lastSeq ?? 0n;
+    yield* localizeMirrorInstances(sql, owner, node, ui.ThreadSnapshotSchema, [snapshot]);
     qualify(ui.ThreadSnapshotSchema, snapshot, node);
 
     return { snapshot, cursor: snapshot.cursor };

@@ -1,7 +1,7 @@
 /** Shared schema fixtures: one isolated database per file, real migrations, plus row builders. */
 import { Effect, ManagedRuntime } from "effect";
-import { SqlClient, type SqlConnection } from "effect/sql";
-import { migrate } from "../../src/index.ts";
+import { Migrator, SqlClient, type SqlConnection } from "effect/sql";
+import { migrate, migrations } from "../../src/index.ts";
 import { startPostgres, type TestPostgres } from "../../src/testing.ts";
 
 export const id = () => Bun.randomUUIDv7();
@@ -10,11 +10,22 @@ let pg: TestPostgres | undefined;
 let runtime: ManagedRuntime.ManagedRuntime<SqlClient.SqlClient, unknown> | undefined;
 
 /** Starts a throwaway PostgreSQL 17 and applies every migration; returns the applied ones. */
-export async function startSchemaDb(): Promise<ReadonlyArray<readonly [number, string]>> {
+export function startSchemaDb(): Promise<ReadonlyArray<readonly [number, string]>> {
+  return startSchemaDbThrough();
+}
+
+export async function startSchemaDbThrough(through?: number): Promise<ReadonlyArray<readonly [number, string]>> {
   pg = await startPostgres();
   runtime = ManagedRuntime.make(pg.layer);
 
-  return runMigrations();
+  if (through === undefined) return runMigrations();
+
+  return started().runPromise(
+    Migrator.make({})({
+      loader: migrations.pipe(Effect.map((all) => all.filter(([id]) => id <= through))),
+      table: "schema_migrations",
+    }),
+  );
 }
 
 export async function stopSchemaDb(): Promise<void> {

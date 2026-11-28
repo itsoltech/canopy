@@ -177,16 +177,25 @@ export async function readClaudeTurn(
 const STOPPED: ReadonlySet<string> = new Set(["end_turn", "stop_sequence", "max_tokens", "refusal"]);
 
 /** Session transcript of Claude Code: <config dir>/projects/<project dir>/<session id>.jsonl. */
-export function transcriptPath(home: string, sessionId: string): string | undefined {
+export function transcriptPath(home: string, sessionId: string, singleFile = false): string | undefined {
   const projects = join(home, "projects");
 
   if (!existsSync(projects)) return undefined;
 
+  let found: string | undefined;
+
   for (const dir of readdirSync(projects)) {
     const path = join(projects, dir, `${sessionId}.jsonl`);
 
-    if (existsSync(path)) return path;
+    if (singleFile && existsSync(join(projects, dir, sessionId))) return undefined;
+
+    if (!existsSync(path)) continue;
+
+    if (!singleFile) return path;
+
+    if (found) return undefined;
+    found = path;
   }
 
-  return undefined;
+  return found;
 }

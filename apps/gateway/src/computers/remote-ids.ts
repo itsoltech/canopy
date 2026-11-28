@@ -17,6 +17,9 @@ export const idField = (name: string) =>
 
 /** Catalog profiles and installation attempts keep their original IDs across linked calls. */
 const opaqueId = (desc: DescMessage, message: Message, name: string) =>
+  (["provider_thread_id", "provider_binding_id"].includes(name) && desc.typeName === "canopy.ui.v1.Thread") ||
+  (["expected_provider_thread_id", "expected_provider_binding_id"].includes(name) &&
+    desc.typeName === "canopy.ui.v1.SwitchThreadProviderRequest") ||
   (name === "id" && desc.typeName === "canopy.worker.v1.SandboxProfile") ||
   (name === "install_id" &&
     [

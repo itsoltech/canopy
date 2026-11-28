@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { readRangeWindow } from "./range-read.ts";
+import { localizeMirrorInstances } from "./mirror-instance-ids.ts";
 import { qualify } from "./remote.ts";
 import type { ComputerStore } from "./store.ts";
 
@@ -67,6 +68,7 @@ export function warmRangeMirror(store: ComputerStore, node: string, input: ui.Wa
             return record;
           });
 
+          yield* localizeMirrorInstances(sql, store.owner, node, ui.ThreadSyncRecordSchema, records);
           const updates: ui.ThreadUpdate[] = [];
           let offset = 0;
 

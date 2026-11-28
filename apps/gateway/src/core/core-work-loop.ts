@@ -1,23 +1,24 @@
 import { closeGatewayStep, closeGatewaySteps } from "../shutdown.ts";
 import { create } from "@bufbuild/protobuf";
 import { CommandSchema, ui, type Command } from "@canopy/contracts";
+import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
-import { joinNotes, SPAWN_PERMISSION_MODES } from "@canopy/domain";
+import { joinNotes } from "@canopy/domain";
 import { mentionsFromJson, mentionsToJson } from "./mentions.ts";
 import {
   GatewayStore,
   GoalStore,
   Ingest,
-  permissionModeName,
   permissionModeOf,
   QueueStore,
-  turnEffort,
-  serviceTierProblem,
-  inheritedServiceTier,
   type ThreadRow,
   type TurnRow,
 } from "../store/index.ts";
-import { busPermissionMode } from "../store/agent-bus-types.ts";
+import { queuedTurnSettings, turnStartContext } from "./turn-start-settings.ts";
+import { expireProviderSwitch } from "../store/provider-switch-expiry.ts";
+import { matchesQueuedProvider } from "../store/provider-switch-intent.ts";
+import { resumeProviderGoal } from "./provider-goal.ts";
+import { advanceProviderSwitch } from "./provider-switch-dispatch.ts";
 import { coreBroadcastGoal } from "./core-goals.ts";
 import { coreDeliver } from "./core-commands.ts";
 import {
@@ -30,12 +31,6 @@ import {
   TTL,
   violates,
 } from "./core-context.ts";
-import {
-  sandboxGoalText,
-  SANDBOX_GOAL_UNAVAILABLE,
-  SANDBOX_MODE_REQUIRED,
-  SANDBOX_SHELL_UNAVAILABLE,
-} from "./thread-sandbox.ts";
 import type { GatewayCore } from "./core.ts";
 import { corePublishInteraction } from "./core-interactions.ts";
 import { corePublishSteer, coreQueueSteer, coreSteers } from "./core-messages.ts";
@@ -144,7 +139,20 @@ export async function corePumpQueued(hostContext: GatewayCore, threadId: string)
 
   if (!state) return;
 
+  if (state.expired_switch) {
+    const { actions, options } = hostContext[coreState];
+    const expired = await actions.run(expireProviderSwitch(threadId, options.userId));
+
+    if (expired) {
+      await coreBroadcastGoal(hostContext, threadId);
+      await coreBroadcastTurn(hostContext, threadId, expired, "finished");
+      await coreBroadcastThread(hostContext, threadId);
+    }
+  }
+
   if (state.resume_goal) await resumeModuleGoal(hostContext, await coreRun(hostContext, (s) => s.thread(threadId)));
+
+  if (state.provider_goal) await resumeProviderGoal(hostContext, threadId);
 
   if (!state.provider_thread_id) {
     await recoverThreadCreation(hostContext, threadId);
@@ -192,16 +200,6 @@ function queuedTurnInput(turn: TurnRow, userId: string) {
   };
 }
 
-function sandboxTurnProblem(threadMode: string, turnMode: string, turn: TurnRow) {
-  if (threadMode !== "FULL_AUTO" || turnMode !== "FULL_AUTO") return SANDBOX_MODE_REQUIRED;
-
-  if (turn.input.shellCommand !== undefined) return SANDBOX_SHELL_UNAVAILABLE;
-
-  if (turn.trigger === "goal" || sandboxGoalText(turn.input.text ?? "")) return SANDBOX_GOAL_UNAVAILABLE;
-
-  return undefined;
-}
-
 function applyBranchNote(threadId: string, turn: TurnRow, command: Command, note: string | undefined) {
   if (!note || command.kind.case !== "startTurn" || !command.kind.value.input) return Effect.void;
   const input = command.kind.value.input;
@@ -227,6 +225,9 @@ function applyBranchNote(threadId: string, turn: TurnRow, command: Command, note
 export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: TurnRow): Promise<boolean> {
   const threadId = thread.id;
   const workerId = thread.worker_id ?? "";
+  const waiting = await advanceProviderSwitch(hostContext, thread, turn);
+
+  if (waiting !== undefined) return waiting;
   const models = (await coreProfileModels(hostContext, { thread })).models;
 
   let stored: { command: Command; change: Effect.Success<ReturnType<typeof recordTurnModelChange>> } | undefined;
@@ -242,7 +243,27 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
             Effect.gen(function* () {
               // Read context under the admission lock: a branch switch may have completed while this turn queued.
               const current = yield* s.thread(threadId);
+
+              if (
+                thread.provider_binding_id !== current.provider_binding_id ||
+                thread.provider !== current.provider ||
+                thread.provider_profile_id !== current.provider_profile_id
+              )
+                return;
               const spec = s.threadSpec(current);
+
+              if (!matchesQueuedProvider(current, turn.input.providerSelection)) {
+                yield* s.failTurn(
+                  turn.id,
+                  "The queued provider change did not take effect. Resend this message on the selected agent.",
+                  "platform",
+                  "PROVIDER_SWITCH_FAILED",
+                );
+                rejected = true;
+
+                return;
+              }
+
               const recovery = turn.trigger === "recovery";
 
               if (recovery && turn.resumes_turn_id) {
@@ -253,42 +274,10 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
                 spec.serviceTier = turn.service_tier ?? "";
               }
 
-              const model = turn.model || spec.model;
-
-              const effort = recovery
-                ? (turn.effort ?? "")
-                : turnEffort(models, model, turn.effort || current.settings.effort || "");
-
-              const serviceTier =
-                recovery || turn.thread_permission_mode
-                  ? (turn.service_tier ?? "")
-                  : turn.service_tier ||
-                    inheritedServiceTier(
-                      models,
-                      model,
-                      current.settings.model ?? "",
-                      current.settings.serviceTier ?? "",
-                    );
-
-              const threadPermissionMode = permissionModeName(spec.permissionMode) || "ASK";
-              const requestedMode = turn.permission_mode || threadPermissionMode;
-              const ceiling = turn.input.permissionCeiling;
-
-              const permissionMode =
-                ceiling &&
-                SPAWN_PERMISSION_MODES.indexOf(ceiling) <
-                  SPAWN_PERMISSION_MODES.indexOf(busPermissionMode(requestedMode))
-                  ? ceiling.toUpperCase()
-                  : requestedMode;
-
-              const sandboxProblem = spec.sandboxProfile
-                ? sandboxTurnProblem(threadPermissionMode, permissionMode, turn)
-                : undefined;
-
-              const problem = sandboxProblem ?? serviceTierProblem(models, model, serviceTier);
+              const { model, effort, serviceTier, threadPermissionMode, permissionMode, problem, code } =
+                queuedTurnSettings(current, spec, turn, models);
 
               if (problem) {
-                const code = sandboxProblem ? "SANDBOX_PROFILE_UNAVAILABLE" : "SERVICE_TIER_UNAVAILABLE";
                 yield* s.failTurn(turn.id, problem, "platform", code);
                 rejectedGoal = Boolean(
                   yield* GoalStore.use((goals) => goals.turnFailed(turn.id, `${code}: ${problem}`)),
@@ -304,6 +293,7 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
                   value: {
                     ...sandboxCommandThread(spec),
                     turnId: turn.id,
+                    priorContext: current.provider_binding_id ? yield* turnStartContext(turn, models, model) : "",
                     input: queuedTurnInput(turn, hostContext[coreState].options.userId),
                     model,
                     effort,
@@ -324,6 +314,11 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
               ) {
                 yield* s.setTurnSettings(turn.id, { model, effort, serviceTier, permissionMode, threadPermissionMode });
               }
+
+              if (turn.provider_switch)
+                yield* SqlClient.SqlClient.use(
+                  (sql) => sql`SELECT set_config('canopy.provider_switch_start',${turn.id},true)`,
+                );
 
               const start = yield* s.enqueueCommand({
                 workerId,

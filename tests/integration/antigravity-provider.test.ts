@@ -2,13 +2,13 @@ import { expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
 import { serveLink, WorkerHost } from "@canopy/worker/runtime";
-import { ManagedRuntime } from "effect";
+import { ManagedRuntime, Schema } from "effect";
 import {
   cacheAntigravityPricing,
   carbonPriceFixture,
@@ -50,7 +50,7 @@ async function withWorker<T>(
       credential: registration.credential,
       hello: {
         workerId: registration.workerId,
-        capabilities: [ANTIGRAVITY_ACP_CAPABILITY, "provider_account_status"],
+        capabilities: [ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY, "provider_account_status"],
         ...(await runtime.runPromise(journalHello())),
       },
     });
@@ -97,6 +97,37 @@ const replies = (state: ui.ThreadSnapshot, turnId: string) =>
     owner === turnId && item?.content.case === "agentMessage" ? [item.content.value.text] : [],
   );
 
+async function switchProfile(gateway: TestGateway, threadId: string, promptFile: string, previousReply: string) {
+  const { thread } = await gateway.api.getThread({ threadId });
+
+  if (!thread?.canSwitchProvider) throw new Error("Missing the source binding");
+  const text = "Continue the previous review on the other account.";
+
+  const { turn } = await gateway.api.switchThreadProvider({
+    provider: Provider.ANTIGRAVITY,
+    providerProfileId: "other",
+    expectedProvider: thread.provider,
+    expectedProviderProfileId: thread.providerProfileId,
+    expectedProviderThreadId: thread.providerThreadId,
+    expectedProviderBindingId: thread.providerBindingId,
+    message: { threadId, text, model: "gemini-4-carbon", clientRequestId: crypto.randomUUID() },
+  });
+
+  if (!turn) throw new Error("Missing the switch turn");
+
+  const completed = await stateWhen(gateway, threadId, (s) =>
+    s.turns.some((t) => t.id === turn.id && t.status === "completed"),
+  );
+
+  expect(completed.thread?.providerProfileId).toBe("other");
+  expect(completed.thread?.providerThreadId).not.toBe(thread.providerThreadId);
+  const blocks = Schema.decodeUnknownSync(Schema.Array(Schema.String))(await Bun.file(promptFile).json());
+  expect(blocks[0]).toContain(previousReply);
+  expect(blocks[0]).toContain("Review with approval");
+  expect(blocks[0]).not.toContain(text);
+  expect(blocks[1]).toContain(text);
+}
+
 async function signIn(gateway: TestGateway, workerId: string, accountStateFile: string) {
   const account = async () =>
     (await gateway.api.listProviderInstances({})).instances
@@ -137,7 +168,7 @@ async function signIn(gateway: TestGateway, workerId: string, accountStateFile: 
 }
 
 test.skipIf(!dockerAvailable)(
-  "native Antigravity recovers its catalog after device sign-in, runs scoped MCP, forwards approval, resumes and interrupts",
+  "native Antigravity recovers after sign-in, handles approval and interruption, and continues on another profile",
   async () => {
     const gateway = await startTestGateway();
 
@@ -166,6 +197,16 @@ test.skipIf(!dockerAvailable)(
         id: "native",
         kind: ProviderProfileKind.NATIVE,
         env: [{ name: "TEST_AGY_ACCOUNT_STATE", value: accountStateFile }],
+      });
+      const promptFile = join(dataDir, "other-account-prompt");
+      await gateway.api.saveProviderInstance({
+        harness: Provider.ANTIGRAVITY,
+        id: "other",
+        create: true,
+        label: "Other account",
+        kind: ProviderProfileKind.NATIVE,
+        workerIds: [workerId],
+        env: [{ name: "TEST_AGY_PROMPT_FILE", value: promptFile }],
       });
       const model = "gemini-4-carbon";
       const answer = model + ", high, deny";
@@ -296,6 +337,7 @@ test.skipIf(!dockerAvailable)(
         await stateWhen(gateway, threadId, (s) =>
           s.turns.some((t) => t.id === interrupted && t.status === "interrupted"),
         );
+        await switchProfile(gateway, threadId, promptFile, answer);
       });
     } finally {
       await gateway.close();

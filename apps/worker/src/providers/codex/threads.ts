@@ -86,7 +86,7 @@ export class CodexThreads extends Context.Service<
       directive: GoalDirective,
       objective: string,
       tokenBudget: bigint,
-      restoreGoalId?: string,
+      restore?: { goalId: string; commandId: string },
     ): Effect.Effect<void, CodexThreadError>;
     /** Releases this thread's native work and MCP resources, retaining its durable history. */
     unload(threadId: string): Effect.Effect<void, CodexThreadError>;
