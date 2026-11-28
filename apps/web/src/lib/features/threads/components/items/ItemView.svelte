@@ -7,6 +7,7 @@
   import ChecklistView from "./ChecklistView.svelte";
   import CommandView from "./CommandView.svelte";
   import { modelChangeLabel } from "@canopy/domain/model-name";
+  import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import TimelineDivider from "./TimelineDivider.svelte";
   import CompactionView from "./CompactionView.svelte";
   import FileChangeView from "./FileChangeView.svelte";
@@ -96,7 +97,20 @@
 {:else if content.case === "contextCompaction"}
   <CompactionView compaction={content.value} />
 {:else if content.case === "modelChange"}
-  <TimelineDivider>{modelChangeLabel(content.value)}</TimelineDivider>
+  {#if content.value.contextDetails}
+    {@const change = content.value}
+    <Disclosure
+      remember="model-change"
+      align="center"
+      class="mx-auto max-w-full min-w-0 py-1 text-sm/5 text-muted sm:text-xs/5"
+      summaryClass="mx-auto min-h-8 w-fit max-w-full items-center px-2 text-center wrap-anywhere pointer-coarse:min-h-11"
+    >
+      {#snippet summary()}{modelChangeLabel(change)}{/snippet}
+      <p class="mt-1 px-2 wrap-anywhere whitespace-pre-wrap">{change.contextDetails}</p>
+    </Disclosure>
+  {:else}
+    <TimelineDivider>{modelChangeLabel(content.value)}</TimelineDivider>
+  {/if}
 {:else if content.case === "interactionPrompt"}
   <InteractionPromptView prompt={content.value} status={item.status} />
 {:else if content.case === "visual"}

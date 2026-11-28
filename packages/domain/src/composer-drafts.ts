@@ -37,15 +37,21 @@ export function mergeComposerContent(local: ui.ComposerDraftContent, incoming: u
   const offset = local.text.length + separator.length;
   const ids = new Set(local.attachments.map((a) => a.id));
 
+  const sameInstance =
+    !local.provider ||
+    !incoming.provider ||
+    (local.provider === incoming.provider &&
+      (local.providerProfileId || "native") === (incoming.providerProfileId || "native"));
+
   return create(ui.ComposerDraftContentSchema, {
     ...incoming,
     ...local,
-    model: local.model ?? incoming.model,
-    effort: local.effort ?? incoming.effort,
-    serviceTier: local.serviceTier ?? incoming.serviceTier,
+    model: local.model ?? (sameInstance ? incoming.model : undefined),
+    effort: local.effort ?? (sameInstance ? incoming.effort : undefined),
+    serviceTier: local.serviceTier ?? (sameInstance ? incoming.serviceTier : undefined),
     permissionMode: local.permissionMode ?? incoming.permissionMode,
     provider: local.provider || incoming.provider,
-    providerProfileId: local.providerProfileId || incoming.providerProfileId,
+    providerProfileId: local.provider ? local.providerProfileId : incoming.providerProfileId,
     clientRequestId: incoming.clientRequestId,
     text: local.text + separator + incoming.text,
     mentions: [
@@ -226,6 +232,7 @@ export class ComposerLocalStore {
     if (
       !hasComposerContent(entry.draft?.content, entry.files.length) &&
       !entry.pendingSend.length &&
+      !entry.pendingSwitch.length &&
       !entry.pendingCreate.length &&
       !entry.pendingForm
     ) {

@@ -1,9 +1,13 @@
+import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+import { sandboxProfileProblem } from "#lib/features/threads/sandbox-profiles.ts";
+import { fullAutoAvailable, isPermissionModeAvailable, permissionKey } from "#lib/features/threads/labels.ts";
 import { getContext, setContext } from "svelte";
 import { ui } from "@canopy/contracts";
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
 import { requestJson } from "#lib/shared/http.ts";
 import { decode } from "#lib/shared/wire.ts";
-import { threadModelOptions, type ModelOption } from "./catalog.ts";
+import { instanceValue, providerKeyOf, profileIdValue } from "#lib/features/threads/providers.ts";
+import { modelOptions, profileCatalog, threadModelOptions, type ModelOption } from "./catalog.ts";
 
 /**
  * The model catalog of every worker (`ListModels`): per provider and profile the models it offers, as the
@@ -85,26 +89,58 @@ export const provideModelCatalog = (state: ModelCatalogState) => setContext(KEY,
 export const useModelCatalog = () => getContext<ModelCatalogState>(KEY);
 
 /**
- * A thread's model options (its provider and profile) and its default model as an option, kept current
- * with the catalog and the thread. Call during component setup.
+ * Keep the active profile's models and any eligible switch targets current with the worker catalog.
  */
 export interface ThreadModels {
   readonly options: ModelOption[];
   readonly current: ModelOption | undefined;
 }
 
-export function useThreadModels(source: () => { thread: ui.Thread; worker: ui.Worker | undefined }): ThreadModels {
+export function useThreadModels(
+  source: () => { thread: ui.Thread; worker: ui.Worker | undefined; allowSwitch?: boolean },
+): ThreadModels {
   const overview = useOverview();
   const catalog = useModelCatalog();
+  const gateway = useGatewayCapabilities();
 
   const offer = $derived.by(() => {
-    const { thread, worker } = source();
+    const { thread, worker, allowSwitch } = source();
 
-    return threadModelOptions(thread, {
+    const sources = {
       worker,
       catalog: catalog.of(thread.workerId),
-      threads: overview.threads.values(),
+      threads: [...overview.threads.values()],
+    };
+
+    const own = threadModelOptions(thread, sources);
+
+    if (!allowSwitch || !thread.canSwitchProvider || !worker?.online) return own;
+
+    // A linked home and the gateway forwarding this RPC can run different versions.
+    if (thread.nodeId && !gateway?.methods?.includes("SwitchThreadProvider")) return own;
+
+    const alternatives = modelOptions({
+      ...sources,
+      includeInstance: (instance) => {
+        const provider = instance.harness;
+        const profileId = instanceValue(instance);
+
+        if (provider === thread.provider && profileId === profileIdValue(thread.providerProfileId)) return false;
+        const mode = permissionKey(thread.permissionMode);
+
+        if (!isPermissionModeAvailable(mode, fullAutoAvailable(provider, worker.os), provider)) return false;
+        const binding = thread.sandboxProfile;
+
+        if (binding && (!binding.profile || sandboxProfileProblem({ worker, provider, profileId }, binding.profile)))
+          return false;
+        const key = providerKeyOf(provider);
+        const list = key && profileCatalog(sources.catalog, key, profileId);
+
+        return !list?.models.length || list.models.some((model) => !model.hidden);
+      },
     });
+
+    return { ...own, options: [...own.options, ...alternatives] };
   });
 
   return {

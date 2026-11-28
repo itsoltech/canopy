@@ -8,21 +8,20 @@
   import type { ClassValue } from "svelte/elements";
   import { trimValue } from "#lib/features/mentions/editor.ts";
   import { toWire, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
-  import { draftOf } from "#lib/features/quotes/quote.ts";
   import { HttpError } from "#lib/shared/http.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
-  import { modelOption, type ModelOption } from "#lib/features/models/catalog.ts";
-  import { composerChoices } from "@canopy/domain/composer-choices";
-  import { providerKeyOf } from "../providers.ts";
+  import { type ModelOption } from "#lib/features/models/catalog.ts";
+  import { composerModelThread, switchTarget, threadModelChoice } from "#lib/features/models/thread-model-choice.ts";
   import { type PermissionMode, Provider } from "@canopy/contracts";
-  import { useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
+  import { useModelCatalog, useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
   import WorkerHoverCard from "#lib/features/overview/WorkerHoverCard.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import PillText from "#lib/shared/ui/PillText.svelte";
-  import { interruptThread, sendMessage, type Delivery } from "../api.ts";
-  import { permissionKey, providerLabel } from "../labels.ts";
+  import { interruptThread, type Delivery } from "../api.ts";
+  import { sendComposerMessage } from "../send-composer-message.ts";
+  import { providerLabel } from "../labels.ts";
   import ComposerBox from "./ComposerBox.svelte";
   import { contextDraft } from "#lib/features/github/context-draft.svelte.ts";
   import { tick, untrack, type Snippet } from "svelte";
@@ -49,8 +48,7 @@
    * twice. While a turn runs, a typed message is steered into it (Enter) or queued for the next turn
    * (Mod+Enter or the send button's menu), and the empty box offers Stop. Between turns it offers
    * Continue. `onsent` gets the queued turn or the steer so the page shows it before the stream does.
-   * Pills: the model and reasoning effort for the next messages (same provider and profile as the
-   * thread), restored from the last user turn and sent with each message as an override for its turn.
+   * The model picker edits the draft. A send to another profile queues its turn at the session boundary.
    * Under the box: where the thread runs (hover for the worker) and its permission control.
    * Attachments (paperclip, drop, paste): badges in the text, uploaded as they are added, sent with the message at
    * their places. Files reach the worker before the message enters a turn, including when steered.
@@ -98,30 +96,16 @@
     class?: ClassValue;
   } = $props();
 
-  // The thread's provider and profile stay; only models on them are offered. `current` = the thread's default.
-  const offer = useThreadModels(() => ({ thread, worker }));
+  const forMessage = $derived(composerModelThread(thread));
+  const offer = useThreadModels(() => ({ thread: forMessage, worker, allowSwitch: true }));
+  const catalogs = useModelCatalog();
 
   const settings = useSettings();
   const directory = useThreadDirectory();
 
   const mine = $derived(saved.choices);
 
-  const models = $derived(
-    (mine.model !== undefined && !offer.options.some((o) => o.model === mine.model)
-      ? [
-          ...offer.options,
-          modelOption(providerKeyOf(thread.provider) ?? "CODEX", thread.providerProfileId, "", mine.model, undefined),
-        ]
-      : offer.options
-    ).map((option) => ({
-      ...option,
-      efforts: option.efforts.map((e) => e.id),
-      serviceTiers: option.serviceTiers.map((tier) => tier.id),
-      option,
-    })),
-  );
-
-  const selected = $derived(composerChoices(thread, models, mine));
+  const selected = $derived(threadModelChoice(forMessage, offer.options, mine, worker, catalogs.of(thread.workerId)));
   const option = $derived(selected.option?.option);
   const effort = $derived(selected.effort || undefined);
 
@@ -134,7 +118,14 @@
 
   function pickModel(next: ModelOption | undefined) {
     if (!next) return;
-    saved.choices = { ...mine, model: next.model, effort: selected.effort, serviceTier: selected.serviceTier };
+    saved.choices = {
+      ...mine,
+      provider: Provider[next.provider],
+      providerProfileId: next.profileId,
+      model: next.model,
+      effort: selected.effort,
+      serviceTier: selected.serviceTier,
+    };
   }
 
   function pickEffort(next: string | undefined) {
@@ -167,7 +158,15 @@
 
   const draft = $derived(saved.files);
   const sandboxBound = $derived(Boolean(thread.sandboxProfile));
-  const sandboxRefusal = $derived(threadSandboxRefusal(thread, worker));
+  const sandboxRefusal = $derived(selected.switching ? undefined : threadSandboxRefusal(forMessage, worker));
+
+  const targetProblem = $derived(
+    selected.unavailable ? "The selected profile is unavailable. Choose another model." : undefined,
+  );
+
+  const queueOnly = $derived(sandboxBound || selected.switching || Boolean(thread.pendingProviderSelection));
+  const targetProvider = $derived(mine.provider || forMessage.provider);
+  const targetProfileId = $derived((mine.provider ? mine.providerProfileId : forMessage.providerProfileId) || "native");
   const shellUnavailable = $derived(sandboxBound ? sandboxShellUnavailable : undefined);
 
   const quoteDrafts = useQuoteDrafts();
@@ -230,7 +229,7 @@
   // One key per message: a retry after a network error reuses it, a new message gets a new one.
 
   // While a turn runs Enter steers, or queues when queueing is on (Settings, the queue panel's menu).
-  const primary = $derived(sandboxBound ? "queue" : (settings?.runningDelivery ?? "steer"));
+  const primary = $derived(queueOnly ? "queue" : (settings?.runningDelivery ?? "steer"));
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -251,7 +250,7 @@
       directory.replySuggestions?.sending ||
       composer.preparing ||
       savingPermissions ||
-      sandboxRefusal ||
+      (!composer.pendingSend && (targetProblem || sandboxRefusal)) ||
       (sandboxBound && (delivery === "steer" || (composer.pendingSend?.text ?? text).startsWith("!"))) ||
       disabled ||
       !composerAvailable
@@ -266,6 +265,7 @@
 
     const attachmentIds = draft.ids;
     const sentOverride = { ...override };
+    const target = selected.switching && option ? switchTarget(thread, option) : undefined;
     const threadId = thread.id;
     const sentQuotes = trimmed.quotes ?? [];
     const attempt = new AbortController();
@@ -296,33 +296,17 @@
           draftId: published?.id ?? "",
           draftRevision: published?.revision ?? 0n,
         });
-        await composer.beginSend(request);
+        await composer.beginSend(
+          request,
+          target && create(ui.SwitchThreadProviderRequestSchema, { ...target, message: request }),
+        );
       }
 
       outgoingRequestId = request.clientRequestId;
 
-      const response = await sendMessage(
-        request.threadId,
-        request.text,
-        request.clientRequestId,
-        {
-          model: request.model,
-          effort: request.effort,
-          serviceTier: request.serviceTier,
-          permissionMode: request.permissionMode ? permissionKey(request.permissionMode) : undefined,
-        },
-        request.delivery === ui.MessageDelivery.STEER ? "steer" : "queue",
-        request.attachmentIds,
-        request.mentions,
-        request.quotes.map((q) => toWire(draftOf(q))),
-        () => {
-          waiting = true;
-        },
-        {
-          signal,
-        },
-        request.draftId ? { draftId: request.draftId, draftRevision: request.draftRevision.toString() } : undefined,
-      );
+      const response = await sendComposerMessage(request, composer.pending?.target, signal, () => {
+        waiting = true;
+      });
 
       if (composer.requestId === outgoingRequestId) composer.clear();
 
@@ -402,14 +386,15 @@
     </div>
   {/if}
   {#if error}<Alert tone="error">{error}</Alert>{/if}
+  {#if !disabled && !saved.pendingSend && targetProblem}<Alert tone="warning">{targetProblem}</Alert>{/if}
   {#if !disabled && sandboxRefusal}<Alert tone="warning" title="Saved sandbox profile unavailable">
       {sandboxRefusal}
     </Alert>{/if}
   <UsageWarning
     usage={worker?.providerInstances.find(
-      (instance) => instance.harness === thread.provider && instance.id === (thread.providerProfileId || "native"),
+      (instance) => instance.harness === targetProvider && instance.id === targetProfileId,
     )?.usage}
-    href={`/settings/providers?instance=${Provider[thread.provider]}:${encodeURIComponent(thread.providerProfileId || "native")}&worker=${encodeURIComponent(thread.workerId)}`}
+    href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
   />
   <ComposerBox
     bind:this={box}
@@ -422,24 +407,30 @@
     bind:mentions={saved.mentions}
     {sources}
     placeholder={running
-      ? sandboxBound
+      ? queueOnly
         ? "Queue a message for the next turn…"
         : "Steer the agent, or queue for the next turn…"
       : "Ask anything…"}
     disabled={disabled || sending || !composerAvailable || directory.replySuggestions?.sending}
     readonly={saved.locked}
     stopDisabled={disabled}
-    canSend={!savingPermissions && !sandboxRefusal}
+    canSend={!savingPermissions && (Boolean(saved.pendingSend) || (!sandboxRefusal && !targetProblem))}
     {sending}
     {stopping}
     onstop={running ? interrupt : undefined}
     oncontinue={() => void send("queue", true)}
-    queueNext={running && sandboxBound}
-    onqueue={running && !sandboxBound ? () => void send("queue") : undefined}
+    queueNext={running && queueOnly}
+    onqueue={running && !queueOnly ? () => void send("queue") : undefined}
     {primary}
-    onalternate={running && !sandboxBound ? () => void send("steer") : undefined}
+    onalternate={running && !queueOnly ? () => void send("steer") : undefined}
     {draft}
-    blockedReason={disabled ? note : savingPermissions ? "Changing permissions…" : sandboxRefusal}
+    blockedReason={disabled
+      ? note
+      : savingPermissions
+        ? "Changing permissions…"
+        : saved.pendingSend
+          ? undefined
+          : (targetProblem ?? sandboxRefusal)}
     deliveryNotice={outcome}
     elementCount={quotes.length}
     quoteKey={thread.id}
@@ -451,8 +442,8 @@
         disabled={disabled || saved.locked || Boolean(rewind?.().busy)}
       />{/snippet}
     {#snippet controls()}
-      <fieldset disabled={disabled || sending} class="contents">
-        {#if option}
+      <fieldset disabled={disabled || saved.locked} class="contents">
+        {#if option || offer.options.length}
           <ModelControls
             adaptive
             options={offer.options}
@@ -461,9 +452,9 @@
             bind:serviceTier={
               () => selected.serviceTier, (next) => (saved.choices = { ...mine, serviceTier: next ?? "" })
             }
-            inheritedServiceTier={thread.serviceTier}
+            inheritedServiceTier={selected.switching ? undefined : forMessage.serviceTier}
             showSpeed
-            inherited={thread.effort || undefined}
+            inherited={selected.switching ? undefined : forMessage.effort || undefined}
             workerId={thread.workerId}
             class="flex-1 justify-end"
           />

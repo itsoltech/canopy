@@ -13,6 +13,7 @@ import { useMinimumTouchTarget, useSettingsDensity } from "./density";
 export interface PickerOption<T> {
   value: T;
   label: string;
+  accessibilityLabel?: string;
   /** Muted disambiguation shown only in the open picker. */
   suffix?: string;
   online?: boolean;
@@ -65,6 +66,7 @@ export function PickerSheet<T>({
   header,
   footer,
   onQueryChange,
+  closeOnSelect = true,
 }: {
   title: string;
   visible: boolean;
@@ -83,6 +85,7 @@ export function PickerSheet<T>({
   footer?: ReactNode;
   /** Observe search text when the caller needs to expand the search scope. */
   onQueryChange?: (query: string) => void;
+  closeOnSelect?: boolean;
 }) {
   const c = useColors();
   const [query, setQuery] = useState("");
@@ -151,7 +154,7 @@ export function PickerSheet<T>({
                 selected={selected ? selected.includes(option.value) : value !== undefined && option.value === value}
                 checkable={selected ? "checkbox" : value !== undefined ? "radio" : false}
                 onPress={() => {
-                  if (!selected) close();
+                  if (!selected && closeOnSelect) close();
                   onSelect(option.value);
                 }}
               />
@@ -194,7 +197,9 @@ function PickerRow<T>({
       <Pressable
         accessibilityRole={checkable || "menuitem"}
         accessibilityState={{ selected, checked: checkable ? selected : undefined, disabled: option.disabled }}
-        accessibilityLabel={[option.label, option.suffix, option.badge, option.description].filter(Boolean).join(", ")}
+        accessibilityLabel={[option.accessibilityLabel ?? option.label, option.suffix, option.badge, option.description]
+          .filter(Boolean)
+          .join(", ")}
         disabled={option.disabled}
         onPress={onPress}
         style={({ pressed }) => ({

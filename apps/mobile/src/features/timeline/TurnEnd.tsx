@@ -7,6 +7,7 @@ import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "../../ui/Icon";
 import { font, styles, useColors } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
+import { ContinueWith } from "../threads/ContinueWith";
 import { FailureNotice } from "./FailureNotice";
 import { CopyAction } from "../viewers/copy-action";
 import { ForkAction } from "./ForkAction";
@@ -68,6 +69,7 @@ export function TurnEnd({
         classification={turn.errorClass}
         source={turn.errorSource}
         historical={historical}
+        usageAction={!historical && !turn.inherited && !turn.rewindId && <ContinueWith turnId={turn.id} />}
         proxy={proxy}
         authHint={
           (loginCommand && `Run ${loginCommand} on the worker, then retry.`) ||

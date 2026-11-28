@@ -1,4 +1,4 @@
-import { create, clone, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, clone } from "@bufbuild/protobuf";
 import { PermissionMode, SandboxProfileSchema, ui, type Mention, type SandboxProfile } from "@canopy/contracts";
 import type { AttachmentLimits } from "@canopy/domain";
 import {
@@ -14,6 +14,7 @@ import { saveDraft, deleteDraft, continueDraft, listDrafts } from "./api.ts";
 import { trimValue } from "#lib/features/mentions/editor.ts";
 import { toWire } from "#lib/features/quotes/quote.ts";
 import { HttpError } from "#lib/shared/http.ts";
+import { restorePending, persistPending, type PendingMessage } from "./pending-message.ts";
 import { recoverDraft } from "./recovery.ts";
 import { restoreLocalFiles } from "./local-files.ts";
 import {
@@ -34,7 +35,8 @@ export class WebComposerDraft {
   choices = $state<DraftChoices>(draftChoices(undefined));
   error = $state("");
   moved = $state("");
-  pendingSend = $state<ui.SendMessageRequest>();
+  pending = $state.raw<PendingMessage>();
+  pendingSend = $derived(this.pending?.message);
   pendingForm = $state("");
   preparing = $state(false);
   reconciling = $state(false);
@@ -58,9 +60,7 @@ export class WebComposerDraft {
     this.#entry = entry;
     this.#mutation = entry.mutationId || crypto.randomUUID();
     this.#published = entry.publishedContent;
-    this.pendingSend = entry.pendingSend.length
-      ? fromBinary(ui.SendMessageRequestSchema, entry.pendingSend)
-      : undefined;
+    this.pending = restorePending(entry);
     this.pendingForm = entry.pendingForm;
     this.quoteKey = entry.draft?.target?.threadId || `composer:${entry.draft?.id ?? crypto.randomUUID()}`;
     this.files = new AttachmentDraft(limits, { onUploaded: () => this.persist() });
@@ -191,7 +191,7 @@ export class WebComposerDraft {
     this.#entry = create(ui.LocalComposerDraftSchema, {
       mutationId: this.#mutation,
       publishedContent: this.#published,
-      pendingSend: this.pendingSend ? toBinary(ui.SendMessageRequestSchema, this.pendingSend) : new Uint8Array(),
+      ...persistPending(this.pending),
       pendingForm: this.pendingForm,
       clearSandboxProfile: this.#clearSandboxProfile,
       draft: { ...draft, content: this.content() },
@@ -342,10 +342,10 @@ export class WebComposerDraft {
 
     return this.#entry.draft;
   }
-  async beginSend(request: ui.SendMessageRequest) {
+  async beginSend(request: ui.SendMessageRequest, target?: ui.SwitchThreadProviderRequest) {
     this.moved = "";
     this.deliveryChecked = false;
-    this.pendingSend = request;
+    this.pending = { message: request, target };
     this.persist();
     await this.local.checkpoint();
   }
@@ -362,7 +362,7 @@ export class WebComposerDraft {
 
     if (discardPending && (this.pendingSend || this.pendingForm) && draft)
       void deleteDraft(draft, draft.deviceId).catch(() => {});
-    this.pendingSend = undefined;
+    this.pending = undefined;
     this.pendingForm = "";
 
     if (fork) this.fork();
@@ -438,7 +438,7 @@ export class WebComposerDraft {
   }
   clear() {
     this.moved = "";
-    this.pendingSend = undefined;
+    this.pending = undefined;
     this.pendingForm = "";
     const target = this.#entry.draft?.target;
 

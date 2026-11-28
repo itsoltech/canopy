@@ -13,7 +13,7 @@
 
   /**
    * The thread's default model and reasoning effort (UpdateThread): what turns run with when the
-   * composer sends no choice of its own. The thread keeps its provider and profile, so only their models
+   * composer sends no choice of its own. This dialog edits the active profile, so only its models
    * are offered. Saving sends only what changed; the new defaults arrive through the thread's stream.
    */
   let {

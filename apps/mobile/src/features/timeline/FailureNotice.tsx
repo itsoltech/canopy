@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { safeFailureDetail } from "@canopy/domain/failures";
 import { failurePresentation } from "@canopy/domain/failure-presentation";
@@ -10,7 +10,7 @@ import { CopyAction } from "../viewers/copy-action";
 
 /**
  * A failed turn or bot reply (web: FailureNotice): a heading, what it means in words, a hint for a login and the
- * technical details behind "Show details". Retrying and changing the model happen on the web.
+ * technical details behind "Show details".
  */
 export function FailureNotice({
   message,
@@ -20,6 +20,7 @@ export function FailureNotice({
   authHint = "",
   heading = "Could not finish this turn",
   historical = false,
+  usageAction,
   proxy = false,
 }: {
   message: string;
@@ -29,6 +30,7 @@ export function FailureNotice({
   authHint?: string;
   heading?: string;
   historical?: boolean;
+  usageAction?: ReactNode;
   /** Through a proxy, a limit belongs to an upstream account, not the user's plan. */
   proxy?: boolean;
 }) {
@@ -51,6 +53,7 @@ export function FailureNotice({
       {!historical && failure.kind === "auth_required" && authHint ? (
         <Text style={[styles.body, { color: c.muted }]}>{authHint}</Text>
       ) : null}
+      {failure.kind === "usage_limit" && usageAction}
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}

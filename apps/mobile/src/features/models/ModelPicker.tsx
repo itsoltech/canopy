@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PickerSheet } from "../../ui/Picker";
 import { Segmented } from "../../ui/Segmented";
 import { ProviderIcon } from "../../ui/ProviderIcon";
@@ -17,6 +17,8 @@ export function ModelPickerSheet<T extends PickerModel>({
   onSelect,
   preferFavorites = false,
   showProfile = false,
+  title = "Model",
+  footer,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -26,6 +28,8 @@ export function ModelPickerSheet<T extends PickerModel>({
   onSelect: (choice: T) => void;
   preferFavorites?: boolean;
   showProfile?: boolean;
+  title?: string;
+  footer?: ReactNode;
 }) {
   const choices = sections.flatMap((s) => s.choices);
   const hasFavorites = choices.some((choice) => choice.favorite);
@@ -42,7 +46,9 @@ export function ModelPickerSheet<T extends PickerModel>({
 
   return (
     <PickerSheet
-      title="Model"
+      title={title}
+      closeOnSelect={!footer}
+      footer={footer}
       visible={visible}
       onClose={onClose}
       search={choices.length > 6 ? "Search models" : undefined}
@@ -76,7 +82,8 @@ export function ModelPickerSheet<T extends PickerModel>({
           value: c.key,
           label: c.name,
           wrapLabel: showProfile,
-          badge: c.isDefault ? "Default" : undefined,
+          accessibilityLabel: showProfile ? `${c.name}, ${section.title}` : undefined,
+          badge: c.isDefault && c.model ? "Default" : undefined,
           leading: <ProviderIcon provider={c.provider} size={18} />,
           keywords: `${c.model} ${section.title}`,
         })),

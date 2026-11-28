@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { ItemStatus } from "@canopy/contracts";
-import { modelChangeLabel } from "@canopy/domain/model-name";
 import { taskListOf } from "@canopy/domain/task-list";
 import { ItemContent, useLazyItem } from "./item-content";
 import { LazyItemContent } from "./LazyItemContent";
@@ -16,7 +15,7 @@ import { CommandView } from "./items/CommandView";
 import { FileChangeView } from "./items/FileChangeView";
 import { InteractionPromptView } from "./items/InteractionPromptView";
 import { ReasoningView } from "./items/ReasoningView";
-import { CompactionView, ImageView, ProviderItemView, TimelineDivider } from "./items/RecordViews";
+import { CompactionView, ImageView, ModelChangeView, ProviderItemView } from "./items/RecordViews";
 import { SubagentView } from "./items/SubagentView";
 import { ToolCallView } from "./items/ToolCallView";
 import { WebSearchView } from "./items/WebSearchView";
@@ -127,7 +126,7 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       view = <CompactionView compaction={content.value} />;
       break;
     case "modelChange":
-      view = <TimelineDivider label={modelChangeLabel(content.value)} />;
+      view = <ModelChangeView change={content.value} />;
       break;
     case "interactionPrompt":
       view = <InteractionPromptView prompt={content.value} status={item.status} />;

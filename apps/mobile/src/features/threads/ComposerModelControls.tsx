@@ -16,18 +16,30 @@ export function ComposerControls({
 }) {
   const { setPicker, current, effort, serviceTier } = state;
   const effortLabel = useEffortLabel();
+  const section = state.section;
+
+  const showProfile =
+    state.queueOnly ||
+    state.sections.some((other) => other.provider === section?.provider && other.key !== section.key);
 
   return (
     <>
       <ComposerPill
         icon="cpu-chip"
-        leading={thread ? <ProviderIcon provider={thread.provider} /> : undefined}
-        title={current?.name || "Model"}
+        leading={thread ? <ProviderIcon provider={section?.provider ?? thread.provider} /> : undefined}
+        title={
+          showProfile && section && current
+            ? `${section.profileName} · ${current.name}`
+            : current?.name || "Choose model"
+        }
+        accessibilityLabel={current && section ? `${current.name}, ${section.title}` : "Choose model"}
         loadingWidth={128}
-        loading={!thread || (!current && !state.section?.choices.length)}
+        loading={
+          !thread || (!state.unavailable && !current && !state.sections.some((section) => section.choices.length))
+        }
         onPress={() => setPicker("model")}
       />
-      {!current || current.efforts.length ? (
+      {(!current && !state.unavailable) || current?.efforts.length ? (
         <ComposerPill
           icon="light-bulb"
           title={effortLabel(effort)}
@@ -64,16 +76,10 @@ export function ComposerPickers({
       <ModelPickerSheet
         visible={picker === "model"}
         onClose={close}
-        sections={section ? [section] : []}
+        sections={state.sections}
+        showProfile={state.sections.length > 1}
         value={current?.key}
-        onSelect={(choice) =>
-          update({
-            model: choice.model,
-            // Keep the effort only when the new model takes it.
-            effort: choice.efforts.includes(effort) ? effort : choice.defaultEffort,
-            serviceTier: serviceTier === "default" || choice.serviceTiers.includes(serviceTier) ? serviceTier : "",
-          })
-        }
+        onSelect={state.pickModel}
       />
       <EffortPickerSheet
         visible={picker === "effort"}

@@ -77,7 +77,9 @@ export interface ModelSources {
   readonly threads: Iterable<ui.Thread>;
   /** Thread defaults (their model per provider is offered first without a catalog). */
   readonly defaults?: ui.ThreadDefaults | undefined;
-  /** Only this provider and profile (a running thread keeps both). */
+  /** Eligible instances for a switch on an existing thread. */
+  readonly includeInstance?: (instance: ui.WorkerInstance) => boolean;
+  /** Only this provider and profile. */
   readonly only?: { readonly provider: ProviderKey; readonly profileId: string } | undefined;
 }
 
@@ -313,7 +315,9 @@ export function modelOptions(sources: ModelSources): ModelOption[] {
       );
     }
 
-    return instances.flatMap((instance) => profileModels(provider, instanceValue(instance), meta(instance), sources));
+    return instances
+      .filter((instance) => !sources.includeInstance || sources.includeInstance(instance))
+      .flatMap((instance) => profileModels(provider, instanceValue(instance), meta(instance), sources));
   });
 }
 
@@ -343,8 +347,7 @@ export interface ThreadModelOptions {
 }
 
 /**
- * What a thread can switch to: models of its provider and profile (it keeps both for life), and its
- * default model as an option (`current`, listed or not; undefined for an unknown provider).
+ * Models on the active provider and profile, and the thread default as an option (`current`, listed or not; undefined for an unknown provider).
  */
 export function threadModelOptions(
   thread: ui.Thread,

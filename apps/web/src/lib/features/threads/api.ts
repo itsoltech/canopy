@@ -30,6 +30,16 @@ export async function sendMessage(
     serviceTier?: string;
     permissionMode?: PermissionModeKey;
     replySuggestionItemId?: string;
+    providerSwitch?: Pick<
+      ui.SwitchThreadProviderRequest,
+      | "provider"
+      | "providerProfileId"
+      | "expectedProvider"
+      | "expectedProviderProfileId"
+      | "expectedProviderThreadId"
+      | "expectedProviderBindingId"
+      | "continueTurnId"
+    >;
   } = {},
   delivery: Delivery = "queue",
   attachmentIds: readonly string[] = [],

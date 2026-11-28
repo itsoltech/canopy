@@ -1,6 +1,6 @@
 import { error, json } from "@sveltejs/kit";
 import { Schema } from "effect";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { Provider, PermissionMode, ui } from "@canopy/contracts";
 import { mentionsFromWire } from "#lib/features/mentions/wire.ts";
 import { readBody } from "#lib/server/body.ts";
 import { gateway, failWith } from "#lib/server/gateway.ts";
@@ -9,7 +9,21 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { encode } from "#lib/shared/wire.ts";
 import type { RequestHandler } from "./$types";
 
+const provider = Schema.Literals([Provider.CLAUDE, Provider.CODEX, Provider.GROK, Provider.ANTIGRAVITY]);
+const profileId = Schema.String.check(Schema.isMaxLength(200));
+
 const Body = Schema.Struct({
+  providerSwitch: Schema.optionalKey(
+    Schema.Struct({
+      provider,
+      providerProfileId: profileId,
+      expectedProvider: provider,
+      expectedProviderProfileId: profileId,
+      expectedProviderThreadId: Schema.String.check(Schema.isMaxLength(4096)),
+      expectedProviderBindingId: Schema.String.check(Schema.isMaxLength(200)),
+      continueTurnId: Schema.String.check(Schema.isMaxLength(200)),
+    }),
+  ),
   draftId: Schema.optionalKey(Schema.String.check(Schema.isUUID())),
   draftRevision: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d+$/))),
   // Empty only with attachments (the gateway checks).
@@ -64,6 +78,7 @@ const Body = Schema.Struct({
 export const POST: RequestHandler = async ({ request, params }) => {
   const {
     delivery,
+    providerSwitch,
     permissionMode,
     attachmentIds,
     mentions: rawMentions,
@@ -80,19 +95,22 @@ export const POST: RequestHandler = async ({ request, params }) => {
   }
 
   try {
-    const response = await gateway().sendMessage(
-      {
-        threadId: params.threadId,
-        ...body,
-        draftRevision: BigInt(body.draftRevision ?? "0"),
-        attachmentIds: [...(attachmentIds ?? [])],
-        mentions,
-        quotes: (quotes ?? []).map((quote) => ({ ...quote })),
-        ...(permissionMode && { permissionMode: PermissionMode[permissionMode] }),
-        delivery: delivery === "steer" ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
-      },
-      { timeoutMs: 10_000 },
-    );
+    const message = {
+      threadId: params.threadId,
+      ...body,
+      draftRevision: BigInt(body.draftRevision ?? "0"),
+      attachmentIds: [...(attachmentIds ?? [])],
+      mentions,
+      quotes: (quotes ?? []).map((quote) => ({ ...quote })),
+      ...(permissionMode && { permissionMode: PermissionMode[permissionMode] }),
+      delivery: delivery === "steer" ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
+    };
+
+    const options = { timeoutMs: 10_000 };
+
+    const response = providerSwitch
+      ? await gateway().switchThreadProvider({ message, ...providerSwitch }, options)
+      : await gateway().sendMessage(message, options);
 
     return json(encode(ui.SendMessageResponseSchema, response));
   } catch (cause) {

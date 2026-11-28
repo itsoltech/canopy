@@ -1,5 +1,5 @@
 import { ScrollView, Text, View } from "react-native";
-import { ui, type SandboxProfileBinding } from "@canopy/contracts";
+import { Provider, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import type { ComposerPick } from "@canopy/domain/composer-choices";
 import { ComposerBox, ComposerPill } from "./ComposerBox";
 import { styles, useColors } from "../../ui/theme";
@@ -12,7 +12,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
 import { composerGeometry } from "../composer/geometry";
 import type { useQuoteDraft } from "../quotes/useQuoteDraft";
-import { useComposerSettings } from "./useComposerSettings";
+import type { useComposerSettings } from "./useComposerSettings";
 import { composerPending } from "@canopy/domain/composer-pending";
 import { DraftActions } from "../drafts/DraftActions";
 import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
@@ -20,12 +20,14 @@ import { PendingDraft } from "../drafts/PendingDraft";
 import { ThreadContextUsage } from "./ThreadContextUsage";
 import { UsageWarning } from "./UsageWarning";
 import { ComposerControls, ComposerPickers } from "./ComposerModelControls";
+import { Button, Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { sandboxProfileLabel, sandboxShellUnavailable } from "./sandbox";
 
 export function MessageComposer({
   thread,
   worker,
+  state,
   message,
   quotes,
   send,
@@ -39,6 +41,7 @@ export function MessageComposer({
 }: {
   thread?: ui.Thread;
   worker?: ui.Worker;
+  state: ReturnType<typeof useComposerSettings>;
   message: MessageDraft;
   quotes: ReturnType<typeof useQuoteDraft>;
   send: (delivery: ui.MessageDelivery, choices: ComposerPick) => void;
@@ -52,24 +55,17 @@ export function MessageComposer({
 }) {
   const { user } = useAppearance();
   const { focused } = useComposerMotion();
-  const state = useComposerSettings(thread, worker, message.persistent);
   const sandbox = thread?.sandboxProfile;
 
   const primary =
-    sandbox || user?.composer?.runningDelivery === ui.MessageDelivery.QUEUE
+    state.queueOnly || sandbox || user?.composer?.runningDelivery === ui.MessageDelivery.QUEUE
       ? ui.MessageDelivery.QUEUE
       : ui.MessageDelivery.STEER;
 
   return (
     <>
-      <UsageWarning
-        usage={
-          worker?.providerInstances.find(
-            (instance) =>
-              instance.harness === thread?.provider && instance.id === (thread.providerProfileId || "native"),
-          )?.usage
-        }
-      />
+      {state.unavailable && !message.persistent?.pendingSend && <UnavailableModel state={state} />}
+      <UsageWarning usage={state.usage} />
       <PasteTarget draft={message.files}>
         <ComposerBox
           drafts={message.persistent && <DraftActions draft={message.persistent} disabled={disabled || busy} />}
@@ -83,7 +79,7 @@ export function MessageComposer({
           shellUnavailable={sandbox ? sandboxShellUnavailable : undefined}
           onSend={() => send(thread?.status === "running" ? primary : ui.MessageDelivery.QUEUE, state.override)}
           onAlternate={
-            sandbox
+            sandbox || state.queueOnly
               ? undefined
               : () =>
                   send(
@@ -95,6 +91,7 @@ export function MessageComposer({
           onStop={stop}
           stopDisabled={stopDisabled}
           running={thread?.status === "running"}
+          canSend={!state.unavailable || Boolean(message.persistent?.pendingSend)}
           disabled={disabled || Boolean(message.files.blocker)}
           busy={busy}
           readonly={Boolean(message.persistent?.pendingSend)}
@@ -137,6 +134,28 @@ export function MessageComposer({
       {message.persistent && <PendingDraft draft={message.persistent} />}
       <ComposerPickers state={state} allowPermission={!sandbox} />
     </>
+  );
+}
+
+function UnavailableModel({ state }: { state: ReturnType<typeof useComposerSettings> }) {
+  return (
+    <View style={{ alignItems: "flex-start" }}>
+      <Notice>This draft’s model is unavailable.</Notice>
+      <Button
+        size="sm"
+        variant="ghost"
+        title="Use thread model"
+        onPress={() =>
+          state.update({
+            provider: Provider.UNSPECIFIED,
+            providerProfileId: "",
+            model: undefined,
+            effort: undefined,
+            serviceTier: undefined,
+          })
+        }
+      />
+    </View>
   );
 }
 
