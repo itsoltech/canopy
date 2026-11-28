@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
   AgentToolResultSchema,
+  InteractionKind,
   InteractionResponseSchema,
   PermissionMode,
   Provider,
   ThreadSpecSchema,
   TurnOrigin,
   UserInputSchema,
+  type InteractionRequest,
   type ThreadEvent,
 } from "@canopy/contracts";
 import { PROCESS_LIMITS, processGovernor } from "@canopy/process-governor";
@@ -20,7 +22,11 @@ import { CodexThreads, type CodexThreadsOptions } from "./threads.ts";
 
 const temp = tempDirs();
 
-function fixture(events: ThreadEvent[], logs: string[], recordEvent?: CodexThreadsOptions["recordEvent"]) {
+function fixture(
+  events: ThreadEvent[],
+  logs: string[],
+  options: Partial<Pick<CodexThreadsOptions, "recordEvent" | "interact">> = {},
+) {
   const root = temp("canopy-codex-turn-boundaries-");
   const profile = resolveProfiles([{ id: "native", kind: "native", providers: ["codex"] }])[0]!.resolved!;
 
@@ -33,9 +39,9 @@ function fixture(events: ThreadEvent[], logs: string[], recordEvent?: CodexThrea
     profile: () => profile,
     publish: (event) => events.push(event),
     log: (message) => logs.push(message),
-    ...(recordEvent && { recordEvent }),
     interact: async () => create(InteractionResponseSchema, { allow: false }),
     callTool: async () => create(AgentToolResultSchema, { isError: true }),
+    ...options,
   }).pipe(Layer.provideMerge(Journal.layer(join(root, "journal.db"))));
 }
 
@@ -53,6 +59,64 @@ function finished(events: ThreadEvent[], turnId: string) {
     while (!events.some((e) => e.turnId === turnId && e.body.case === "turnFinished")) yield* Effect.sleep("5 millis");
   }).pipe(Effect.timeout("5 seconds"));
 }
+
+test("Codex's native blocking request sends its full question to the interaction broker and receives the answer", async () => {
+  const events: ThreadEvent[] = [];
+  const requests: InteractionRequest[] = [];
+  const thread = spec();
+  const turnId = Bun.randomUUIDv7();
+  const answers = { format: { answers: ["PNG"] } };
+
+  const layer = fixture(events, [], {
+    interact: async (request) => {
+      requests.push(request);
+
+      return create(InteractionResponseSchema, { requestId: request.requestId, answerJson: JSON.stringify(answers) });
+    },
+  });
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      yield* threads.create(thread);
+      yield* threads.startTurn(thread, turnId, create(UserInputSchema, { text: "Ask for a format" }));
+      yield* finished(events, turnId);
+    }).pipe(Effect.provide(layer), Effect.scoped),
+  );
+
+  expect(requests).toMatchObject([
+    {
+      threadId: thread.threadId,
+      kind: InteractionKind.QUESTION,
+      itemId: "format-call",
+      toolName: "request_user_input",
+    },
+  ]);
+  expect(JSON.parse(requests[0]!.requestJson)).toMatchObject({
+    isBlocking: true,
+    questions: [
+      {
+        id: "format",
+        header: "Format",
+        question: "Which output format?",
+        isOther: true,
+        isSecret: false,
+        options: [
+          { label: "PNG", description: "Lossless image" },
+          { label: "JPEG", description: "Smaller file" },
+        ],
+      },
+    ],
+  });
+
+  const replies = events.flatMap(({ body }) => {
+    const content = body.case === "itemCompleted" && body.value.item?.content;
+
+    return content && content.case === "agentMessage" ? [JSON.parse(content.value.text)] : [];
+  });
+
+  expect(replies).toEqual([{ answers }]);
+});
 
 test("a completed Codex turn rejects late Stop and steer locally without interrupting the provider", async () => {
   const events: ThreadEvent[] = [];
@@ -178,10 +242,12 @@ test("Codex binds a prompt to its RPC response across native wake-ups and late e
       expect(activeWhileJournaling.every(Boolean)).toBe(true);
     }).pipe(
       Effect.provide(
-        fixture(events, logs, (journal, threadId, init) => {
-          if (init.body?.case === "turnFinished") activeWhileJournaling.push(active());
+        fixture(events, logs, {
+          recordEvent: (journal, threadId, init) => {
+            if (init.body?.case === "turnFinished") activeWhileJournaling.push(active());
 
-          return journal.append(threadId, init);
+            return journal.append(threadId, init);
+          },
         }),
       ),
       Effect.scoped,

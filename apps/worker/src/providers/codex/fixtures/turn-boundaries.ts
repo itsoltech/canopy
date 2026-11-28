@@ -8,6 +8,7 @@ const notify = (method: string, params: JsonObject) => send({ method, params });
 let ordinal = 0;
 let previous = "";
 let instructions = "";
+const nativeAnswer = Promise.withResolvers<JsonObject>();
 
 function turn(id: string, status = "inProgress"): JsonObject {
   return { id, status, items: [], error: null };
@@ -66,7 +67,37 @@ async function start(id: JsonObject[string], params: JsonObject) {
       content: [{ type: "text", text, text_elements: [] }],
     },
   });
-  message(threadId, turnId, text === "Continue" && instructions ? `Context: ${instructions}` : `Echo: ${text}`);
+  let reply = text === "Continue" && instructions ? `Context: ${instructions}` : `Echo: ${text}`;
+
+  if (text === "Ask for a format") {
+    send({
+      id: "question-request",
+      method: "item/tool/requestUserInput",
+      params: {
+        threadId,
+        turnId,
+        itemId: "format-call",
+        isBlocking: true,
+        autoResolutionMs: null,
+        questions: [
+          {
+            id: "format",
+            header: "Format",
+            question: "Which output format?",
+            isOther: true,
+            isSecret: false,
+            options: [
+              { label: "PNG", description: "Lossless image" },
+              { label: "JPEG", description: "Smaller file" },
+            ],
+          },
+        ],
+      },
+    });
+    reply = JSON.stringify(await nativeAnswer.promise);
+  }
+
+  message(threadId, turnId, reply);
 
   if (!previous)
     notify("item/started", {
@@ -103,6 +134,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   const id = request["id"];
 
   if (id === undefined) continue;
+
+  if (id === "question-request") {
+    nativeAnswer.resolve(jsonObject(request["result"]) ?? {});
+    continue;
+  }
+
   const params = jsonObject(request["params"]) ?? {};
 
   switch (request["method"]) {

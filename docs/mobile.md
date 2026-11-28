@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-11-28). Arkusz **Answer questions** przyjmuje również odpowiedzi
+na natywne pytania asynchroniczne Codexa. Wybór opcji lub własny tekst trafia
+do wątku po zatwierdzeniu formularza.
+
 Status (2026-11-28). W wątku z obsługą zmiany dostawcy selektor modeli
 pozwala wybrać inną instancję na tym samym workerze. Po limicie użycia
 akcja **Continue with…** pozwala kontynuować przerwaną turę na innym koncie.
@@ -2338,7 +2342,7 @@ lub tury odsłania również ostatnią linię bez znaku nowej linii. Wyjście za
 podlega tej regule do zakończenia samego zadania, również gdy przeżyje ono turę.
 
 Wiersze osi czasu wyglądają jak w web (`src/features/timeline`): każdy rodzaj itemu ma widok jak `components/items` w web (komendy z kodem wyjścia, narzędzia z tytułem z rejestru, zmiany plików z diffem, rozumowanie, wyszukiwanie, plan/to do, obraz, kompakcja, zdarzenie dostawcy, zapis zgody lub pytania, subagent z zagnieżdżoną pracą, zadanie w tle ze Stop i ogonem wyjścia, wywołania magistrali agentów na fioletowo z kartą subagenta i dostarczenia). Wejście tury pokazuje jego pochodzenie (zadanie, wiadomość, raport od agenta z nadawcą i modelem, pytanie wątku bocznego, harmonogram, bot, notatka o zakończonych zadaniach w tle), steery mają notę, komunikaty dostawcy są wierszami, a nieudana tura pokazuje wyjaśnienie błędu ze szczegółami. Fold „Working for …” / „Worked for …” ma czas, liczniki albo bieżącą czynność, „N still running” i grupy narzędzi („Read 1 file and ran 5 commands”). Etykiety, liczniki i opisy narzędzi pochodzą ze wspólnych modułów `@canopy/domain` (`tools`, `work-summary`, `turn-origin`, `status-look`, `humanize`, `format`, `questions`, `failure-presentation`, `first-line`), tak jak w web. Czat bota używa tego samego układu co web (`@canopy/domain/bot-chat`: `botEntries`, `layoutChat`): linie dat, serie dymków z ciaśniejszymi rogami, linie wymian bot ⇄ bot, zdarzenia, błędy odpowiedzi i karty w kolejności czasu oraz wiersz statusu bota. Ręczne przełączanie foldu trzyma nagłówek w miejscu (timeline-folding.md, „Pozycja przy ręcznym przełączaniu”).
-Pytania Claude `AskUserQuestion`, Codex `request_user_input` i platformy `ask_user`
+Pytania Claude `AskUserQuestion`, Codex `request_user_input` i `request_user_input_async` oraz platformy `ask_user`
 obsługuje wiersz „Answer questions” / „Review request” w zasobniku, najbliżej pola, z liczbą
 oczekujących i licznikiem „Expires in m:ss” pierwszej prośby; dotknięcie otwiera arkusz.
 Bez próśb wiersza nie ma. Wszystkie zestawy

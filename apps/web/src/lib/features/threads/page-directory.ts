@@ -46,7 +46,8 @@ export function providePageDirectory(
       )?.id;
     },
     thread: lookup,
-    awaiting: (id) => source().view.pending.some((interaction) => interaction.itemId === id),
+    awaiting: (id) =>
+      source().view.pending.some((interaction) => interaction.itemId === id && !interaction.asynchronous),
     goal: (id) => (source().view.goal?.id === id ? source().view.goal : undefined),
     turnEnded: (id) => {
       const turn = source().view.turns.find((entry) => entry.id === id);

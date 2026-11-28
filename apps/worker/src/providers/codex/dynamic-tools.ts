@@ -166,7 +166,7 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
       }
 
       case "item/tool/requestUserInput": {
-        const answer = await interact(InteractionKind.QUESTION, "request_user_input");
+        const answer = await interact(InteractionKind.QUESTION, "request_user_input", request.params);
 
         return { answers: answer.cancelled || !answer.answerJson ? {} : JSON.parse(answer.answerJson) };
       }

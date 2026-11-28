@@ -5,6 +5,9 @@ pokazują status i jednoliniową, ucinaną nazwę otwierającą pełny output. A
 łańcuchy mają wspólny limit 256 kroków; notatki zadań w tle zachowują pełny
 licznik przy kontynuacji. Dostępność kanałów według [release.md](release.md). Tury, interakcje, steer, widoczna granica `context_compaction` i **praca w tle** (sekcja 4: procesy Codexa, background Bash Claude, zatrzymanie z UI, notatki dla agenta o każdym końcu zadania, narzędzia agenta) działają. Archiwizacja zamyka zasoby wątku, a przywrócenie nie wznawia zatrzymanej pracy. Subagenci pierwszoplanowi, `BackgroundItem` (Ctrl+B) i limity zasobów (sekcja 7) jeszcze nie.
 
+Aktualizacja (2026-11-28). Web, desktop i mobile obsługują w formularzu również
+natywne pytania asynchroniczne Codexa. Agent może pracować do chwili nadejścia odpowiedzi.
+
 Powiązane: [threads.md](threads.md), [transcript.md](transcript.md), [durability.md](durability.md).
 
 Grok korzysta ze wspólnego cyklu tur i interakcji przez [SDK ACP](grok-adapter.md). `session/cancel` przerywa turę; steer bez mid-turn input wraca do kolejki gatewaya. `session/load` wznawia trwałą sesję po restarcie workera. Natywne cele, forki i lifecycle zadań w tle nie mają jeszcze mapowania ACP; delegowanie oraz harmonogramy platformy są dostępne przez MCP.
@@ -186,8 +189,9 @@ Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów
 - Zerwanie sieci nie kończy oczekującej interakcji, gdy tura nadal działa w tym samym procesie workera, także podczas długiej przerwy i po sweep/settle gateway. Worker przechowuje prośbę w pamięci i ponawia ją po `Welcome` z tym samym `request_id`. Gateway deduplikuje prośbę i item osi czasu; zapisaną odpowiedź odsyła ponownie, a worker stosuje ją raz. Dotyczy to także odpowiedzi udzielonej podczas rozłączenia i utraconej przed doręczeniem.
 - Po restarcie workera oczekujące **natywne** interakcje zabitego procesu dostają `expired`. Jeśli dostawca wznowi turę (`recovery`), zapyta ponownie. Pytania platformy pozostają `pending`; odpowiedź trafia do wznowionego wywołania albo nowej tury `agent_bus`, także po długim wyłączeniu workera.
 - `ask_user` przyjmuje 1–4 pytania z chipem tematu, tekstem, rodzajem (jedna/wiele opcji lub tekst), opisami opcji i opcjonalną rekomendacją. Odpowiedź na każde pytanie to wybrane etykiety, własny tekst albo jawne pominięcie. Odrzucenie całego zestawu synchronicznego daje `dismissed`.
-- **Sync (`wait: true`):** model czeka do odpowiedzi; pojedynczy wait ma 120 s i przy `pending` wymaga ponowienia `get_answers` bez dalszej pracy. Nie jest to limit życia pytania ani techniczna blokada innych narzędzi po upływie wait. Claude MCP ma twardy timeout, więc natywne `AskUserQuestion` i Codex `request_user_input` pozostają dostępne. Uzasadnienie, przypięte wersje SDK i dowody live: [agent-bus.md](agent-bus.md#pytania-platformy-ask_user-i-get_answers).
+- **Sync (`wait: true`)** czeka na odpowiedź. Nieodpowiedziany zestaw wygasa po 120 s, anulowaniu wywołania lub zakończeniu pytającej tury. Natywne `AskUserQuestion` i Codex `request_user_input` również są dostępne. [Limity oczekiwania](agent-bus.md#pytania-platformy-ask_user-i-get_answers).
 - **Async (`wait: false`):** model dostaje od razu id zestawu i pracuje dalej. Odpowiedź jest steerem do trwającej tury lub nową turą, gdy poprzednia się skończyła; `hops` tury pytającej + 1. Trwały outbox i fallback steera chronią odpowiedź przed restartem. `get_answers` pozwala sprawdzić stan we własnym wątku.
+- Ten sam formularz obsługuje `request_user_input_async` Codexa. Użytkownik może wybrać sugerowaną odpowiedź, wpisać własną lub pominąć pytanie. W aplikacji mobilnej otwiera formularz przez **Answer questions** nad polem wiadomości. Gateway wiąże go z identyfikatorem wiadomości i tury, a odpowiedź dostarcza tak samo jak dla `ask_user(wait: false)`.
 - UI ma wspólny panel pytań nad kompozytorem (także dla pytań natywnych). Sync włącza „Needs input”, async wyświetla informację o dalszej pracy i przełącznik między odpowiedzią a zwykłą wiadomością. Oś czasu zachowuje pytania, odpowiedzi i ich autora.
 
 ## 7. Limity i zasoby

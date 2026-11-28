@@ -5,6 +5,7 @@ import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { RequestExpired } from "../store/errors.ts";
+import type { StoredEvent } from "../store/ingest.ts";
 
 /** Stores the answer (user or parent agent), announces it and passes it to the waiting worker. */
 export async function coreAnswer(
@@ -37,12 +38,16 @@ export async function coreAnswer(
   return interaction;
 }
 
-export async function corePublishInteraction(hostContext: GatewayCore, interaction: ui.Interaction): Promise<void> {
+export async function corePublishInteraction(
+  hostContext: GatewayCore,
+  interaction: ui.Interaction,
+  record?: Pick<StoredEvent, "seq" | "event">,
+): Promise<void> {
   hostContext.hub.publishThread(
     interaction.threadId,
     create(ui.ThreadUpdateSchema, { change: { case: "interaction", value: interaction } }),
   );
-  const stored = await coreRun(hostContext, (s) => s.interactionEvent(interaction.requestId));
+  const stored = record ?? (await coreRun(hostContext, (s) => s.interactionEvent(interaction.requestId)));
 
   if (stored)
     hostContext.hub.publishThread(

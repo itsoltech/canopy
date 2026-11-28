@@ -30,6 +30,9 @@ Aktualizacja (2026-11-28). W aplikacji mobilnej nagłówek grupy narzędzi, np.
 są wyśrodkowane w pionie. Przy domyślnej skali zwinięta karta ma 40 dp wysokości,
 a dotyk działa na całej wysokości 44 dp.
 
+Aktualizacja (2026-11-28). Przy otwartym pytaniu asynchronicznym nagłówki nadal
+pokazują bieżącą pracę agenta. Licznik trwających czynności pomija takie pytania.
+
 Wejście tury zawsze poprzedza jej pracę. Gateway zapisuje tekst i wiąże załączniki
 przy przyjęciu wiadomości, przed wysłaniem `StartTurn`. Echo `user_message` od
 dostawcy zastępuje placeholder w tym samym miejscu, tuż po początku tury, nawet

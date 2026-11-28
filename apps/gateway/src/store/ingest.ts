@@ -1,8 +1,9 @@
 import { confirmProviderContext, receivedProviderContext } from "./provider-context-delivery.ts";
 import { ingestEventFence } from "./module-ingest.ts";
+import { recordMessageQuestions } from "./message-questions.ts";
 import { lockUsageOwner } from "../usage/storage.ts";
 import { accountThreadUsage, eventUsage } from "../usage/accounting.ts";
-import { UsageScope, type ThreadEvent } from "@canopy/contracts";
+import { UsageScope, type ThreadEvent, type ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { ENDED, applyItemDeltaRun, applySideEffects, applySteer, insertEvent, resolveTurn } from "./ingest-events.ts";
@@ -46,6 +47,7 @@ export interface StoredEvent {
   readonly threadId: string;
   readonly seq: bigint;
   readonly event: ThreadEvent;
+  readonly interaction?: ui.Interaction;
 }
 
 export interface IngestResult {
@@ -79,6 +81,15 @@ function lockIngestThread(sql: SqlClient.SqlClient, threadId: string) {
   }>`SELECT last_seq, owner_user_id, archived_at, deleted_at, worker_id,rewind_pending_id,provider_binding_id FROM threads WHERE id = ${threadId}::uuid FOR UPDATE`;
 }
 
+function storedEventIds(sql: SqlClient.SqlClient, threadId: string, events: readonly ThreadEvent[]) {
+  const ids = events.map((event) => event.eventId);
+
+  return sql<{ event_id: string }>`SELECT event_id FROM thread_events
+    WHERE thread_id = ${threadId}::uuid AND event_id = ANY(${ids}::uuid[])`.pipe(
+    Effect.map((rows) => new Set(rows.map((row) => row.event_id))),
+  );
+}
+
 export const ingestThread = (
   sql: SqlClient.SqlClient,
   workerId: string,
@@ -100,16 +111,7 @@ export const ingestThread = (
       if (thread.deleted_at) return yield* acknowledgeDeleted(sql, workerId, journalId, threadId, events, origin);
       const outcomes: IngestOutcome[] = [];
       let last = BigInt(thread.last_seq);
-      const ids = events.map((e) => e.eventId);
-
-      const known = new Set(
-        (yield* sql<{
-          event_id: string;
-        }>`SELECT event_id FROM thread_events WHERE thread_id = ${threadId}::uuid AND event_id = ANY(${ids}::uuid[])`).map(
-          (r) => r.event_id,
-        ),
-      );
-
+      const known = yield* storedEventIds(sql, threadId, events);
       const stored: StoredEvent[] = [];
       const received = new Set<string>();
       const handoff = origin === "worker" && thread.provider_binding_id;
@@ -210,6 +212,15 @@ export const ingestThread = (
 
         if (handoff && !rejection && !suppressed && receivedProviderContext(event)) received.add(event.turnId);
         stored.push({ threadId, seq, event });
+
+        if (!suppressed && origin === "worker" && event.body.case === "itemCompleted") {
+          const prompt = yield* recordMessageQuestions(sql, event, last + 1n);
+
+          if (prompt) {
+            last = prompt.seq;
+            stored.push(prompt);
+          }
+        }
 
         if (rejection) outcomes.push({ threadId, kind: "quarantined", reason: rejection.reason, count: 1 });
       }
