@@ -1,5 +1,4 @@
-import type { FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
-import type { ReaderScroll } from "#lib/shared/ui/virtual/scroll.ts";
+import type { NearbyRows } from "#lib/shared/ui/virtual/viewport.ts";
 import { hasWorkHistoryGap } from "./work-history.ts";
 import type { FeedRow } from "./feed.ts";
 import { untrack } from "svelte";
@@ -32,8 +31,14 @@ export function syncWorkFolds(
   });
 }
 
-/** Scroll reads one page at a time. A gap button reads up to the selected turn, including a multi-page fold. */
-export function workHistoryReader(view: () => ThreadState, rows: () => readonly FeedRow[]) {
+const HISTORY_MARGIN_PX = 240;
+
+/** Prefetch while a gap or the start is nearby. A click explicitly reads up to the selected turn. */
+export function workHistoryReader(
+  view: () => ThreadState,
+  rows: () => readonly FeedRow[],
+  nearbyRows: (margin: number) => NearbyRows | undefined,
+) {
   let generation = 0;
 
   $effect.pre(() => {
@@ -44,13 +49,24 @@ export function workHistoryReader(view: () => ThreadState, rows: () => readonly 
     };
   });
 
-  function scroll({ up }: ReaderScroll, { start, end, height }: FeedViewport) {
-    const { history } = view();
+  const historyToPrefetch = $derived.by(() => {
+    const { hasMore, history } = view();
 
-    if (up <= 0 || height <= 0 || history.loading || history.error) return;
+    if (!hasMore || history.loading || history.error) return;
+    const range = nearbyRows(HISTORY_MARGIN_PX);
 
-    if (start < 4 || hasWorkHistoryGap(rows(), start, end)) void history.load();
-  }
+    if (range && (range.includesListStart || hasWorkHistoryGap(rows(), range.start, range.end))) return history;
+  });
+
+  $effect(() => {
+    const history = historyToPrefetch;
+
+    if (!history) return;
+    // Let the feed restore its reading anchor after a prepend before requesting another page.
+    const frame = requestAnimationFrame(() => void history.load());
+
+    return () => cancelAnimationFrame(frame);
+  });
 
   async function show(key: string) {
     const opened = generation;
@@ -71,5 +87,5 @@ export function workHistoryReader(view: () => ThreadState, rows: () => readonly 
     }
   }
 
-  return { scroll, show };
+  return { show };
 }

@@ -28,8 +28,8 @@ export interface VirtualFeedProps<T> {
   inserted?: (row: T) => "unfold" | "reveal" | undefined;
   /** Out: the reader follows the end (the latest rows are on screen). */
   atEnd?: boolean;
-  /** Reader movement and its destination, before the next frame publishes the viewport. */
-  onreaderscroll?: (scroll: ReaderScroll, viewport: FeedViewport) => void;
+  /** Reader movement, before the next frame publishes the viewport. */
+  onreaderscroll?: (scroll: ReaderScroll) => void;
   /** A reader's scroll came to rest (after inertia). */
   onreaderscrollend?: () => void;
   onlatest?: () => void;

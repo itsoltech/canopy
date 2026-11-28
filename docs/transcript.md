@@ -264,7 +264,8 @@ nie jest dostarczany agentowi. Limity i restart opisuje [protocol.md](protocol.m
 W web/desktop podczas oczekiwania na pierwszy snapshot widać szkielet rozmowy
 lub ekran przygotowania wątku. Dwusekundowy limit odtwarzania pozycji zaczyna
 bieg po udostępnieniu danych i zakończeniu przygotowania. Obejmuje pomiar
-wierszy i doczytanie brakującej pracy w widocznym oknie. Watch porównuje
+wierszy. Po ustawieniu pozycji klient może już pokazać historię i doczytać
+brakującą pracę w pobliżu widoku. Watch porównuje
 status z overview z turami widoku dopiero po otrzymaniu snapshotu.
 Doczytanie zwykłej strony niepełnego okna trafia do miernika `Timeline recoveries`.
 Awaryjne odtworzenie wierszy, przekroczenie limitu pozycjonowania i naprawa

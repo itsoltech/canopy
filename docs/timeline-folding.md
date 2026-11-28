@@ -6,6 +6,7 @@ tury, np. „Astra High → Sol Medium”. Oba wpisy są widoczne przy zwinięte
 Jeśli dostawca przekazał podsumowanie, w web/desktop i na telefonie cały
 zaokrąglony nagłówek z licznikiem i strzałką po prawej rozwija tekst poniżej.
 Bez podsumowania licznik pozostaje zwykłym separatorem.
+Web i desktop doczytują brakującą pracę, gdy jej wiersz zbliży się do widocznego obszaru.
 
 Status: opis zaimplementowanego kodu web/desktop/mobile (2026-11-24), w tym
 doczytywania brakującej pracy podczas przewijania lub na żądanie w web/desktop,
@@ -183,7 +184,9 @@ Watch `sequence` ma niezależne okna tur i itemów. Rekord zakończonej tury bez
 jej itemów nie oznacza pustej pracy. Web/desktop pokazuje w tym miejscu zwarty
 wiersz „Show earlier work”. Pierwsza tura z okna itemów również może być niepełna.
 Zachowuje już odczytane segmenty, steery oraz odpowiedź, z tym samym wierszem nad
-pracą. Przewijanie w górę przy widocznej luce pobiera stronę. Przycisk doczytuje
+pracą. Gdy luka jest widoczna lub znajdzie się do 240 px nad albo pod widokiem,
+klient pobiera starszą stronę. Po jej wstawieniu ponownie sprawdza pozycję luki.
+Działa to także po zatrzymaniu przewijania. Przycisk doczytuje
 wybraną turę nawet wtedy, gdy jej praca zajmuje kilka stron. Podczas odczytu
 pokazuje „Loading earlier work…”, a po błędzie udostępnia Retry. Stan ten
 wynika z granicy itemów, także po odczycie starego cache, a nie z preferencji
@@ -202,6 +205,8 @@ Kotwicą web jest treść wiadomości, z pominięciem wierszy początku i końca
 dołożenie wcześniejszej tury z tego samego dnia przenosi etykietę daty i nie może
 przesunąć czytanego tekstu. Wyszukiwanie oraz cytat mogą doładować starsze strony;
 po ich odczycie kotwica nadal wskazuje tę samą wiadomość.
+Gdy po doładowaniu maleje szacowana wysokość osi, widok najpierw odtwarza
+położenie czytanej wiadomości, a dopiero potem sprawdza, czy dotarł do końca.
 
 Rozwinięcie albo zwinięcie foldu, grupy narzędzi czy itemu ręcznie trzyma kliknięty nagłówek w tym samym miejscu ekranu: rośnie i maleje to, co jest pod nim, a treść nad nim się nie przesuwa. Dotyczy to także ostatniej tury przy czytelniku na końcu. Granicą jest dostępny zakres przewijania, np. zwinięcie całej treści poniżej wysokości viewportu. „Jump to latest” ponownie włącza śledzenie końca.
 

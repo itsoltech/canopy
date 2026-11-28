@@ -2,6 +2,7 @@
   import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
   import { FeedHandoff } from "./feed-handoff.ts";
   import type { VirtualFeedProps } from "./feed-props.ts";
+  import type { NearbyRows } from "./viewport.ts";
   import { tick, untrack } from "svelte";
   import { on } from "svelte/events";
   import { whenIdle } from "../../idle.ts";
@@ -302,14 +303,18 @@
       }
     }
 
-    if (!extent.follows(scroller, stuck)) {
+    // A shorter height estimate can clamp the scroller to the end while its reading row is still far above it.
+    // Restore that row before deciding whether a shrinking fold actually brought the reader to the end.
+    if (!stuck) {
       if (anchor) anchor.key = scrollMemory?.key?.(anchor.identity ?? anchor.key) ?? anchor.key;
 
-      if (!settleAnchor(anchor, elements, scroller, setTop) && (!anchor || !positions.has(anchor.key))) capture();
-
-      return;
+      if (!settleAnchor(anchor, elements, scroller, setTop)) {
+        if (anchor && positions.has(anchor.key)) return;
+        capture();
+      }
     }
 
+    if (!extent.follows(scroller, stuck)) return;
     stuck = true;
 
     footerReserve.follow(footerFit.margin);
@@ -328,13 +333,6 @@
     if (anchor) anchor.identity = scrollMemory?.identity?.(anchor.key) ?? anchor.key;
   }
 
-  function reportReaderScroll(distance: number, up: number, top: number) {
-    if (!onreaderscroll) return;
-    const height = Math.max(0, viewport - footerHeight);
-    const [start, end] = index.range(top - listTop, top - listTop + height);
-    onreaderscroll({ distance, up }, { start, end, height });
-  }
-
   /** Without `event`, a scroll taken in before its event: rows on screen may still show uncorrected layout. */
   function onscroll(event?: Event) {
     if (!scroller) return;
@@ -350,7 +348,7 @@
 
       stuck = followingAfterScroll(stuck, origin, distance, lastTop - top, Boolean(rowTarget));
 
-      reportReaderScroll(distance, lastTop - top, top);
+      onreaderscroll?.({ distance, up: lastTop - top });
     }
 
     // A smooth scroll moves ahead of its events. Taken in by `settle`, after rows above were re-estimated, the
@@ -441,6 +439,18 @@
 
   export const showsLatest = () =>
     !loading && ready && opening.positioned && viewport > 0 && extent.endVisible && (stuck || !extent.overflows);
+
+  /** Read the positioned window above the visible footer, including the same margin on both sides. */
+  export function nearbyRows(margin: number): NearbyRows | undefined {
+    const height = viewport - footerEdge;
+
+    if (loading || !ready || !opening.positioned || height <= 0) return;
+    void layout;
+    const top = scrollTop - listTop;
+    const [start, end] = index.range(top - margin, top + height + margin);
+
+    return { start, end, includesListStart: top <= margin };
+  }
 
   /** Read-only estimated/measured row offset, relative to the start of the list. */
   export const rowOffset = (at: number): number => (void layout, index.offset(at));
@@ -609,7 +619,8 @@
           anchor = undefined;
           setTop(0);
 
-          if (previous > 0) reportReaderScroll(Math.max(0, scroller.scrollHeight - scroller.clientHeight), previous, 0);
+          if (previous > 0)
+            onreaderscroll?.({ distance: Math.max(0, scroller.scrollHeight - scroller.clientHeight), up: previous });
         }
 
         opening.schedule(() => ({ following: stuck, anchor }));

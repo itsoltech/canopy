@@ -1,11 +1,7 @@
 <script lang="ts">
   import { canGenerateTitle } from "#lib/features/threads/title-actions.ts";
   import { supportsSessionFork } from "@canopy/domain/harnesses";
-  import {
-    threadCreationHandoff,
-    finishCreationHandoff,
-    type CreationFeedReader,
-  } from "#lib/features/threads/thread-creation.svelte.ts";
+  import { threadCreationHandoff, finishCreationHandoff } from "#lib/features/threads/thread-creation.svelte.ts";
   import ThreadStartingScene from "#lib/features/threads/components/ThreadStartingScene.svelte";
   import { rememberThreadPlacement } from "#lib/features/threads/thread-placement.svelte.ts";
   import { applicationName } from "#lib/application-name.ts";
@@ -56,7 +52,6 @@
   import { openThreadMemory, threadViews } from "#lib/features/threads/thread-views.ts";
   import { retainTree, treeOf } from "#lib/features/threads/thread-tree.ts";
   import { createItemReveal } from "#lib/features/threads/item-reveal.svelte.ts";
-  import type { FoldReader } from "#lib/features/threads/work-folds.svelte.ts";
   import { syncWorkFolds, workHistoryReader } from "#lib/features/threads/thread-feed-effects.svelte.ts";
   import { threadScrollMemory } from "#lib/features/threads/thread-scroll-memory.svelte.ts";
   import { feedEstimate, feedGroup, feedInserted, type FeedRow } from "#lib/features/threads/feed.ts";
@@ -301,10 +296,12 @@
 
   const turnsOnRail = $derived(railTurns(rows));
   let feedViewport = $state<FeedViewport>({ start: 0, end: 0, height: 0 });
+  let feed = $state<ReturnType<typeof VirtualFeed<FeedRow>>>();
 
   const workHistory = workHistoryReader(
     () => view,
     () => rows,
+    (margin) => feed?.nearbyRows(margin),
   );
 
   // Queued messages above the composer (reorder, edit, delete, steer now); confirmed changes go into the
@@ -412,16 +409,6 @@
   );
 
   const openOutput = provideThreadOutput(workspaceState, () => allBackgroundTasks);
-
-  let feed = $state<
-    FoldReader &
-      CreationFeedReader & {
-        showsLatest: () => boolean;
-        reveal: (key: string) => Promise<boolean>;
-        keep: (key: string) => void;
-        scrollToRow: (index: number, options: { align: "start"; smooth?: boolean }) => Promise<boolean>;
-      }
-  >();
 
   /**
    * A manual toggle always keeps its header on screen, including the latest turn while following the end.
@@ -679,10 +666,7 @@
                   label="Timeline"
                   onready={() => finishCreationHandoff(handoff, feed, view.ownTurns.length > 0)}
                   busy={working}
-                  onreaderscroll={(scroll, viewport) => {
-                    composer.scroll(scroll);
-                    workHistory.scroll(scroll, viewport);
-                  }}
+                  onreaderscroll={(scroll) => composer.scroll(scroll)}
                   onreaderscrollend={() => composer.rest()}
                   onlatest={() => composer.expand()}
                   onviewport={(viewport) => {
