@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-28). Web i desktop automatycznie doczytują historię wątku z wyprzedzeniem przy przewijaniu w obu kierunkach oraz po odtworzeniu pozycji czytania.
+
 Status (2026-11-28). W web i desktopie wybór innego profilu w kompozytorze zapisuje się w szkicu. Wysłanie wiadomości zatwierdza zmianę. Po błędzie limitu akcja **Continue with…** pozwala kontynuować przerwaną turę na innym profilu bez nadpisania szkicu.
 
 Status (2026-11-28). W historii wątku widać zmianę modelu i poziomu rozumowania
@@ -949,8 +951,10 @@ Diagnostyka zawiera postęp, klasę błędu i rozmiary, bez treści, hostów ani
 
 Renderer web/desktop nie wyprowadza pustej pracy z samego rekordu tury:
 niezależne okno itemów może jeszcze nie obejmować jej treści. Wiersz
-„Show earlier work” zajmuje minimum 44 px. Przewijanie w górę przy widocznej
-luce lub początku historii pobiera starszą stronę. Naciśnięcie przycisku
+„Show earlier work” zajmuje minimum 44 px. Po ustawieniu pozycji czytania
+klient sprawdza obszar nad kompozytorem z marginesem 240 px u góry i u dołu.
+Jeśli obejmuje on lukę lub początek załadowanej historii, klient pobiera
+starszą stronę i po jej dołączeniu sprawdza obszar ponownie. Naciśnięcie przycisku
 doczytuje pracę do wybranej tury z istniejącymi kursorami tur i itemów,
 jednym odczytem naraz i kotwiczeniem feedu. Brak postępu granic zatrzymuje
 odczyty i pokazuje istniejący błąd z Retry. Cache i wznowienie po seq nie

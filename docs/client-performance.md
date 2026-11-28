@@ -1,6 +1,6 @@
 # Pomiar wydajności klientów
 
-Status (2026-11-27): web/desktop doczytuje starszą pracę podczas czytania historii
+Status (2026-11-28). Web/desktop doczytuje starszą pracę w pobliżu widocznego obszaru
 i ogranicza pamięć podręczną rozwiniętych treści osi czasu. Klienci ponownie
 wykorzystują znany rozmiar historii przy opuszczaniu wątku.
 Web/desktop ma współdzielony model odczytu w pamięci BFF,
@@ -157,10 +157,11 @@ Web/desktop zachowuje wtedy wiersze osi czasu oraz lokalne zmiany oczekujące
 na potwierdzenie. Partia zawierająca również zmianę lub usunięcie wpisu przechodzi
 zwykłe scalanie okna.
 
-Web/desktop pobiera jedną starszą stronę, gdy czytelnik przewija w górę przy początku
-załadowanej historii lub widocznej niepełnej turze. „Show earlier work” pozwala
-doczytać wybraną turę, również gdy cała oś mieści się na ekranie. Przy otwarciu
-wątku dostępne wiadomości pojawiają się od razu po odtworzeniu pozycji.
+Web/desktop pokazuje dostępne wiadomości od razu po odtworzeniu pozycji czytania.
+Jeśli początek załadowanej historii lub wiersz brakującej pracy znajdzie się
+w widoku albo do 240 px od jego krawędzi, klient pobiera jedną starszą stronę.
+Po dołączeniu strony sprawdza aktualny zakres. Kolejne odczyty ustają, gdy obszar
+jest już pełny lub odczyt się nie powiedzie. „Show earlier work” doczytuje wybraną turę.
 Miernik `Earlier work rendered` obejmuje żądanie starszej strony, scalenie,
 aktualizację Svelte i pierwszy rAF po niej; to proxy gotowości
 renderera, nie potwierdzenie klatki kompozytora. `Timeline recoveries` zlicza
@@ -172,7 +173,7 @@ potem przeładowanie okna jak po odświeżeniu strony. Odstęp rośnie od 30 s d
 naprawy nie ustają, dopóki rozbieżność trwa.
 Log zawiera wyłącznie stały powód, liczbę, czas opóźnienia i numer próby,
 bez treści, identyfikatorów i kotwic. Przy otwarciu dużego wątku sprawdź liczbę
-żądań starszych stron przed pierwszym gestem i po przewinięciu w górę.
+żądań starszych stron z dala od luki, po zbliżeniu się z obu stron i po zatrzymaniu przy luce.
 Podczas dołączania strony tekst już czytany ma zachować pozycję. Pozycjonowanie web ma limit 2 s;
 po nim odsłania aktualną treść nawet bez kompletu pomiarów.
 
