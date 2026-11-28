@@ -119,5 +119,6 @@ message LocalComposerDraft {
   bytes pending_create = 7;
   string pending_form = 8;
   bool clear_sandbox_profile = 9;
+  bytes pending_switch = 10;
 }
 message LocalComposerDrafts { repeated LocalComposerDraft entries = 1; }

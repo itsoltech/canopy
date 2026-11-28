@@ -1,5 +1,11 @@
 # Protokół gateway ↔ worker
 
+Status (2026-11-28). Kontrakt `PrepareThreadProvider` opisuje źródłową i docelową
+sesję wątku. Pole `provider_binding_id` identyfikuje przypisanie sesji, także po
+powrocie do wcześniejszego dostawcy. Katalog modeli podaje limit wejścia w tokenach
+w `ModelInfo.context_window_tokens`, gdy raportuje go dany profil. Zero oznacza
+brak danych o limicie.
+
 Status (2026-11-28). Gateway przyjmuje zmianę sesji Codexa po użyciu sekretu lub loginu projektu.
 Worker korzysta z istniejącego zdarzenia `thread_ready`.
 

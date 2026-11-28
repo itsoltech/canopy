@@ -778,6 +778,12 @@ enum ThreadKind {
 }
 
 message Thread {
+  bool can_switch_provider = 1103;
+  string provider_thread_id = 1102;
+  // The executor inherited by new queued messages after an admitted switch.
+  ThreadProviderSelection pending_provider_selection = 1104;
+  // Opaque generation of the current assignment. Empty for the initial assignment.
+  string provider_binding_id = 1105;
   bool rewind_pending = 823;
   string id = 1;
   string project_id = 2;
@@ -1192,6 +1198,8 @@ message GetOverviewResponse {
   // Latest own user choice, including archived threads/projects, excluding deleted
   // threads. Metadata only; combine with live threads by the choice creation time.
   Thread last_used_agent = 4;
+  // Internal to a linked home's mirror. Maps harness:home-local profile to its global profile ID.
+  map<string, string> mirror_instance_ids = 801;
   // Połączone komputery: nazwy i obecność dla znaczków maszyny i zdalnych wątków.
   repeated LinkedComputer computers = 800;
 }
@@ -1621,6 +1629,26 @@ message SendMessageRequest {
   optional string reply_suggestion_item_id = 930;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   optional string service_tier = 43;
+}
+
+message ThreadProviderSelection {
+  canopy.worker.v1.Provider provider = 1;
+  string provider_profile_id = 2;
+  string model = 3;
+  string effort = 4;
+  string service_tier = 5;
+}
+
+message SwitchThreadProviderRequest {
+  SendMessageRequest message = 1;
+  canopy.worker.v1.Provider provider = 2;
+  string provider_profile_id = 3;
+  canopy.worker.v1.Provider expected_provider = 4;
+  string expected_provider_profile_id = 5;
+  string expected_provider_thread_id = 6;
+  // Continue this failed turn on the selected instance.
+  string continue_turn_id = 7;
+  string expected_provider_binding_id = 8;
 }
 
 message SendMessageResponse {
