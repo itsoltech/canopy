@@ -3,7 +3,7 @@ import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sd
 import type { v2 } from "@canopy/codex-protocol";
 import type { ModelInfoSchema } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
-import { decodeJsonObject, isString, jsonObject } from "./json.ts";
+import { decodeJsonObject, isNumber, isString, jsonObject } from "./json.ts";
 import { pickDefaultEffort } from "./default-effort.ts";
 import type { ResolvedProfile } from "./profiles.ts";
 import { claudeModelName, concreteModelName } from "./model-metadata.ts";
@@ -62,13 +62,16 @@ export function codexModel(model: CatalogModel, configuredEffort?: string): Mode
   };
 }
 
+type ClaudeCatalogModel = ClaudeModelInfo & { contextWindowTokens?: number };
+
 /** `configuredEffort`: the device owner's default for this model (Claude Code reports no default of its own). */
-export function claudeModel(model: ClaudeModelInfo, configuredEffort?: string, fastAvailable = false): ModelInit {
+export function claudeModel(model: ClaudeCatalogModel, configuredEffort?: string, fastAvailable = false): ModelInit {
   const efforts = model.supportsEffort === false ? [] : [...(model.supportedEffortLevels ?? [])];
   const defaultEffort = pickDefaultEffort(efforts, configuredEffort);
 
   return {
     id: model.value,
+    ...(model.contextWindowTokens && { contextWindowTokens: model.contextWindowTokens }),
     ...(model.resolvedModel && model.resolvedModel !== model.value && { resolvedModel: model.resolvedModel }),
     displayName: claudeModelName(model),
     description: model.description,
@@ -85,6 +88,7 @@ export function claudeModel(model: ClaudeModelInfo, configuredEffort?: string, f
 
 /** What a model produces, as a source reports it (absent = not reported). */
 export interface ModelCapabilities {
+  readonly contextWindowTokens?: number;
   /** e.g. ["text"], ["text", "image"], ["video"]. */
   readonly outputModalities?: readonly string[];
   /** Gemini-style methods, e.g. ["generateContent"], ["embedContent"]. */
@@ -206,10 +210,15 @@ export async function proxyCapabilities(
     if (!id) return [];
     const outputModalities = strings(m["supportedOutputModalities"]);
     const generationMethods = strings(m["supportedGenerationMethods"]);
+    const limit = m["inputTokenLimit"];
 
     return [
       {
         id,
+        ...(isNumber(limit) &&
+          Number.isInteger(limit) &&
+          limit > 0 &&
+          limit <= 0xffff_ffff && { contextWindowTokens: limit }),
         ...(isString(m["displayName"]) && m["displayName"] && { displayName: m["displayName"] }),
         ...(outputModalities && { outputModalities }),
         ...(generationMethods && { generationMethods }),
@@ -252,9 +261,23 @@ function strings(value: JsonValue | undefined): string[] | undefined {
  * the harness; explicit proxy protocol metadata also applies to models known by the catalog.
  */
 export function codexProxyModels(catalog: readonly ModelInit[], proxy: readonly ProxyModel[]): ModelInit[] {
-  const served = new Set(proxy.flatMap((m) => (proxyModelFits("codex", m) ? [m.id] : [])));
+  const served = new Map(proxy.flatMap((m) => (proxyModelFits("codex", m) ? [[m.id, m] as const] : [])));
+
   // Native account entitlements do not establish proxy support.
-  const known = catalog.flatMap((m) => (served.has(m.id ?? "") ? [{ ...m, serviceTiers: [] }] : []));
+  const known = catalog.flatMap((m) => {
+    const entry = served.get(m.id ?? "");
+
+    return entry
+      ? [
+          {
+            ...m,
+            serviceTiers: [],
+            ...(entry.contextWindowTokens && { contextWindowTokens: entry.contextWindowTokens }),
+          },
+        ]
+      : [];
+  });
+
   const knownIds = new Set(known.map((m) => m.id));
 
   const extra = proxy
@@ -264,6 +287,7 @@ export function codexProxyModels(catalog: readonly ModelInit[], proxy: readonly 
             {
               id: m.id,
               displayName: m.displayName || concreteModelName(m.id),
+              ...(m.contextWindowTokens && { contextWindowTokens: m.contextWindowTokens }),
               efforts: [],
             },
           ]
@@ -283,7 +307,7 @@ export function codexProxyModels(catalog: readonly ModelInit[], proxy: readonly 
 export function claudeAgentModels(
   models: readonly ClaudeModelInfo[],
   capabilities: readonly ProxyModel[] = [],
-): ClaudeModelInfo[] {
+): ClaudeCatalogModel[] {
   const byName = new Map<string, ProxyModel>();
 
   for (const c of capabilities) {
@@ -292,16 +316,22 @@ export function claudeAgentModels(
     if (c.displayName) byName.set(c.displayName.toLowerCase(), c);
   }
 
-  return models.filter((m) => {
+  return models.flatMap((m): ClaudeCatalogModel[] => {
     const names = [m.value, m.resolvedModel ?? "", m.displayName];
     const known = names.map((n) => byName.get(n.toLowerCase())).find((c) => c !== undefined);
 
-    if (known) return proxyModelFits("claude", known);
+    if (known) {
+      if (!proxyModelFits("claude", known)) return [];
+
+      return [known.contextWindowTokens ? { ...m, contextWindowTokens: known.contextWindowTokens } : m];
+    }
 
     // Discovery wrappers can start with "claude-" even for another model family.
-    if (/^claude-fable-\d+-dd-/i.test(m.value)) return false;
+    if (/^claude-fable-\d+-dd-/i.test(m.value)) return [];
 
-    return isAgentModel(names) && !names.some((name) => /^(?:gpt|o\d|codex|grok|gemini)(?:[-\s.]|$)/i.test(name));
+    return isAgentModel(names) && !names.some((name) => /^(?:gpt|o\d|codex|grok|gemini)(?:[-\s.]|$)/i.test(name))
+      ? [m]
+      : [];
   });
 }
 

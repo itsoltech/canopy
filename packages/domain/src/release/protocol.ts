@@ -69,6 +69,9 @@ export const WORKSPACE_COPY_CAPABILITY = "workspace_copy_batch_v3";
 /** Moving a thread with its harness session and working tree changes to another worker (docs/thread-transfers.md). */
 export const THREAD_TRANSFER_CAPABILITY = "thread_transfer_v1";
 
+/** Change an individual thread's executor on the same worker, between turns. */
+export const THREAD_PROVIDER_SWITCH_CAPABILITY = "thread_provider_switch_v1";
+
 /** The single-chunk transfer that older gateways still drive; workers keep announcing it. */
 export const WORKSPACE_COPY_LEGACY_CAPABILITY = "workspace_copy_scope_v2";
 

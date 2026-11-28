@@ -545,6 +545,7 @@ describe("model catalogs", () => {
             {
               name: "models/gpt-6.1-sol",
               displayName: "GPT 6.1 Sol",
+              inputTokenLimit: 128000,
               supportedGenerationMethods: ["generateContent"],
               supportedInputModalities: ["text", "image"],
               supportedOutputModalities: ["text"],
@@ -564,6 +565,7 @@ describe("model catalogs", () => {
         id: "gpt-6.1-sol",
         ownedBy: "openai",
         displayName: "GPT 6.1 Sol",
+        contextWindowTokens: 128000,
         outputModalities: ["text"],
         generationMethods: ["generateContent"],
       },

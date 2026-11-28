@@ -91,15 +91,15 @@ export class GrokThreads extends AcpThreads<Options> {
       const models = (await proxyModels(profile)).filter((m) => proxyModelFits("grok", m));
 
       return {
-        models: models.map(
-          (m) =>
-            known.find((k) => k.id === m.id) ?? {
-              id: m.id,
-              displayName: m.displayName || concreteModelName(m.id),
-              efforts: [],
-              isDefault: false,
-            },
-        ),
+        models: models.map((m) => ({
+          ...(known.find((k) => k.id === m.id) ?? {
+            id: m.id,
+            displayName: m.displayName || concreteModelName(m.id),
+            efforts: [],
+            isDefault: false,
+          }),
+          ...(m.contextWindowTokens && { contextWindowTokens: m.contextWindowTokens }),
+        })),
       };
     } finally {
       await closeAcpResources([() => client.dispose(), launch.cleanup]);

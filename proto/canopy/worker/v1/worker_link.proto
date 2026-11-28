@@ -486,6 +486,7 @@ message Command {
     RewindThread rewind_thread = 19;
     // Transient, capability claude_live_permissions_v1; exact running turn only.
     UpdateTurnPermissions update_turn_permissions = 20;
+    PrepareThreadProvider prepare_thread_provider = 21;
     // Modele, effort i steer (sekcja na końcu pliku).
     ListModels list_models = 40;
     // Globalne instancje dostawców (sekcja na końcu pliku).
@@ -613,6 +614,8 @@ message ThreadSpec {
   // ProviderProfile.id z Hello. Pusty oznacza profil natywny.
   string provider_profile_id = 3;
   string cwd = 4;
+  // Confirmed assignment on this Canopy thread, including returns to a previous native session.
+  string provider_binding_id = 45;
   string model = 5;
   string instructions = 6;
   PermissionMode permission_mode = 7;
@@ -717,6 +720,8 @@ message StartTurn {
   string habit_context = 44;
   // Wyklucza thread. Starszy worker odmówi startu z brakującym thread.
   ProfiledThread profiled_thread = 45;
+  // Historical material for the receiving session. Kept separate from owner-authored input.
+  string prior_context = 46;
 }
 
 message UserInput {
@@ -838,6 +843,7 @@ message SetGoal {
   uint64 native_token_budget = 6;
   // Do wznowienia wątku, którego proces dostawcy jeszcze nie załadował (np. po restarcie workera).
   ThreadSpec thread = 7;
+  bool reset_for_provider_switch = 8;
 }
 
 // Przenosi pracę pierwszoplanową do tła (Claude backgroundTasks(toolUseId), odpowiednik Ctrl+B).
@@ -868,6 +874,22 @@ message RewindThread {
   string restore_provider_thread_id = 8;
   string checkpoint_session_id = 9;
   repeated string cancelled_turn_ids = 10;
+  // Generation before applying this rewind or restoring the previous assignment.
+  string expected_provider_binding_id = 11;
+}
+
+message PrepareThreadProvider {
+  ThreadSpec source = 1;
+  ThreadSpec target = 2;
+  string operation_id = 3;
+  string reusable_provider_thread_id = 4;
+  bool allow_native = 5;
+}
+
+message PreparedThreadProvider {
+  string provider_thread_id = 1;
+  bool resumed = 2;
+  uint64 source_journal_seq = 3;
 }
 
 message ThreadRewindResult {
@@ -883,6 +905,7 @@ message CommandResult {
   string error_code = 3;
   string error_message = 4;
   ThreadRewindResult rewind = 19;
+  PreparedThreadProvider prepared_thread_provider = 21;
   // Wynik ListDirectory i podobnych komend zapytań.
   repeated DirectoryEntry entries = 5;
   // Rzeczywista ścieżka listowanego katalogu (także dla pustego ListDirectory.path).
@@ -1400,6 +1423,8 @@ message GoalState {
   string last_reason = 9;       // Claude: werdykt ewaluatora (dlaczego spełniony albo jeszcze nie)
   bool cleared = 10;
   uint64 token_budget = 11;     // Codex tokenBudget; 0 = bez limitu
+  string provider_binding_id = 12;
+  string provider_thread_id = 13;
 }
 
 // Zdarzenie informacyjne bez własnego itemu: limit zapytań, ponowienie API, hook,
@@ -1873,6 +1898,8 @@ message ModelInfo {
   repeated string aliases = 10;
   // Dostępne tryby wykonania dla modelu i konta; puste = brak wyboru.
   repeated ServiceTier service_tiers = 11;
+  // A limit reported for this model by the selected profile. Zero when unknown.
+  uint32 context_window_tokens = 12;
 }
 
 // Modele jednej pary dostawca + profil na workerze.
@@ -2561,4 +2588,11 @@ message ModelChange {
   string effort = 4;
   string previous_model_name = 5;
   string model_name = 6;
+  Provider previous_provider = 7;
+  Provider provider = 8;
+  string previous_profile_id = 9;
+  string profile_id = 10;
+  string previous_profile_name = 11;
+  string profile_name = 12;
+  string context_details = 13;
 }
