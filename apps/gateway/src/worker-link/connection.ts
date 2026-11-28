@@ -1,12 +1,10 @@
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, supportsThreadPermission } from "@canopy/domain/harnesses";
-import { ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   CommandSchema,
+  DeviceLogin,
   CommandResultSchema,
   Provider,
-  PermissionMode,
   ItemDeltaField,
   type ThreadEvent,
   WorkerConfigSchema,
@@ -26,6 +24,7 @@ import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
 import { TraceWorkerClient } from "../diagnostics/trace-worker.ts";
+import { harnessCommandProblem } from "./harness-commands.ts";
 import { WorkerConfigurationCompatibility } from "./configuration-compatibility.ts";
 
 const MAX_BATCH_EVENTS = 32;
@@ -44,38 +43,6 @@ interface PendingCommand {
   progress?: (progress: CloneProgress) => void;
   queryProgress?: (progress: QueryProgress) => void;
   observation: RpcObservation | undefined;
-}
-
-function commandProvider(kind: CommandInit): Provider | undefined {
-  if (kind.case === "createThread" || kind.case === "startTurn")
-    return (kind.value.profiledThread?.thread ?? kind.value.thread)?.provider;
-
-  if (kind.case === "setGoal" || kind.case === "rewindThread") return kind.value.thread?.provider;
-
-  return "provider" in kind.value ? kind.value.provider : undefined;
-}
-
-/** A retry may reach a downgraded worker or run with a lower permission ceiling than at admission. */
-function antigravityCommandProblem(kind: CommandInit, capabilities: readonly string[]): string | undefined {
-  if (commandProvider(kind) !== Provider.ANTIGRAVITY) return undefined;
-
-  if (!capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY)) return "Update this worker to run Antigravity threads.";
-
-  if (kind.case === "listModels" || kind.case === "listMentionCatalog" || kind.case === "getProviderAccounts")
-    return undefined;
-
-  if (kind.case !== "createThread" && kind.case !== "startTurn") return "Antigravity does not support this operation.";
-
-  if (kind.case === "createThread" && kind.value.fork) return "Antigravity does not support session forks.";
-
-  if (kind.value.profiledThread) return "Antigravity does not support sandbox profiles.";
-
-  const mode =
-    (kind.case === "startTurn" && kind.value.permissionMode) ||
-    kind.value.thread?.permissionMode ||
-    PermissionMode.UNSPECIFIED;
-
-  return supportsThreadPermission(Provider.ANTIGRAVITY, mode) ? undefined : ANTIGRAVITY_PERMISSION_GUIDANCE;
 }
 
 /** One live WorkerLinkService.Connect stream, seen from the gateway. */
@@ -108,6 +75,7 @@ export class WorkerConnection {
   readonly #inbound = new AsyncChannel<WorkerMessage>();
   readonly #pending = new Map<string, PendingCommand>();
   readonly #unpersisted = new Map<string, bigint>();
+  readonly #acpProfiles = new Map<string, boolean>();
   readonly #configuration: WorkerConfigurationCompatibility;
   #markClosed!: () => void;
 
@@ -158,7 +126,19 @@ export class WorkerConnection {
     }
   }
 
-  sendConfig(config: MessageInitShape<typeof WorkerConfigSchema>): void {
+  sendConfig(config: MessageInitShape<typeof WorkerConfigSchema>, deliver = true): void {
+    // Even a reconnect that already applied this version needs its owner-scoped command admission state.
+    this.#acpProfiles.clear();
+
+    for (const profile of config.profiles ?? []) {
+      if (profile.id && profile.providers?.length === 1 && profile.providers[0] === Provider.ACP)
+        this.#acpProfiles.set(
+          profile.id,
+          !!config.acp?.enabled && config.acp.deviceLogin !== DeviceLogin.NONE && !profile.disabled,
+        );
+    }
+
+    if (!deliver) return;
     this.sandboxConfigReport = undefined;
     this.send({ case: "config", value: this.#configuration.prepare(config) });
   }
@@ -173,7 +153,7 @@ export class WorkerConnection {
     signal?: AbortSignal,
   ): Promise<CommandResult> {
     if (signal?.aborted) return Promise.reject(signal.reason);
-    const problem = antigravityCommandProblem(command, this.hello.capabilities);
+    const problem = harnessCommandProblem(command, this.hello.capabilities, this.#acpProfiles);
 
     if (problem)
       return Promise.resolve(

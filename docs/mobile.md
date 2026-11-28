@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-11-28). W **Settings → Providers** akcja **Add** umożliwia dodanie profilu **ACP agent**. Wybór OpenCode lub innego gotowego polecenia wypełnia program i argumenty. Każdy argument ma osobne pole. Własny program można przypisać do wybranych własnych workerów, a wersję z rejestru zainstalować na konkretnym workerze. W wątku tego profilu dostępne są **Ask first** i **Full access**. [Profile ACP](configured-acp.md)
+
 Status (2026-11-28). Arkusz **Answer questions** przyjmuje również odpowiedzi
 na natywne pytania asynchroniczne Codexa. Wybór opcji lub własny tekst trafia
 do wątku po zatwierdzeniu formularza.

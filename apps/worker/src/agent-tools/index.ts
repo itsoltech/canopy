@@ -128,6 +128,7 @@ export class AgentTools {
     tools: readonly AgentTool[],
     threadId?: string,
     defaults?: AgentToolSessionDefaults,
+    allowSecrets = true,
   ): LocalAgentToolMcpServer[] {
     if (threadId && this.#lifecycle.isClosed(threadId)) return [];
     const env = toolEnvironment(this.#probeOptions().env ?? process.env);
@@ -189,6 +190,7 @@ export class AgentTools {
                         session,
                         readSecret && ((id) => readSecret(threadId, id)),
                         logins,
+                        allowSecrets,
                       ),
                     }),
                   }),

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
+import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
 import { useOverview } from "../../state/overview";
 import { useAppearance } from "../../state/appearance";
 import { Button } from "../../ui/components";
@@ -21,6 +22,10 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
   const [permission, setPermission] = useState(false);
   const row = resource.data?.projects.find((p) => p.projectId === project.id);
   const value = create(ui.ThreadDefaultsSchema, row?.threadDefaults);
+  const inherited = settings.user?.threadDefaults;
+  const defaults = effectiveThreadDefaults(inherited, value);
+  const permissionProvider = defaults.useLastAgent ? undefined : defaults.provider;
+  const modeLabel = permissionLabel(availablePermission(permissionProvider, defaults.permissionMode));
 
   const save = async (patch: Partial<ui.ThreadDefaults>) =>
     !!(await resource.run((api) =>
@@ -80,6 +85,7 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
               { value: Provider.CODEX, label: "Codex" },
               { value: Provider.GROK, label: "Grok" },
               { value: Provider.ANTIGRAVITY, label: "Antigravity" },
+              { value: Provider.ACP, label: "ACP agent" },
             ]}
           />
           {value.useLastAgent !== true && !!value.provider && (
@@ -89,19 +95,15 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
             title="Permissions"
             description="New threads of this project use this approval policy."
             disabled={resource.busy}
-            value={
-              value.permissionMode
-                ? permissionLabel(value.permissionMode)
-                : `Use my default (${permissionLabel(settings.user?.threadDefaults?.permissionMode)})`
-            }
+            value={value.permissionMode ? modeLabel : `Use my default (${modeLabel})`}
             expanded={permission}
             onPress={() => setPermission(true)}
           />
           <PermissionPickerSheet
-            provider={value.useLastAgent ? undefined : value.provider}
+            provider={permissionProvider}
             visible={permission}
             onClose={() => setPermission(false)}
-            value={value.permissionMode}
+            value={availablePermission(permissionProvider, value.permissionMode)}
             onSelect={(permissionMode) => save({ permissionMode })}
           />
           <Button
@@ -124,7 +126,7 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
       </DefaultResets>
       <PullRequestSettings
         value={value}
-        inherited={settings.user?.threadDefaults ?? create(ui.ThreadDefaultsSchema)}
+        inherited={inherited ?? create(ui.ThreadDefaultsSchema)}
         disabled={resource.busy}
         onChange={save}
       />

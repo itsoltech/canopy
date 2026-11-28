@@ -3,7 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { resolveSpawnTarget, type AgentBusArgs, type SpawnTarget } from "@canopy/domain";
 import { splitId } from "@canopy/domain/computers";
-import { providerOf } from "@canopy/domain/harnesses";
+import { isHarness, providerOf } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { localAgentSender } from "../computers/agents-senders.ts";
@@ -20,6 +20,13 @@ import { coreState, InvalidError } from "./core-context.ts";
 import { coreSpawnInstances } from "./core-models.ts";
 import type { GatewayCore } from "./core.ts";
 import { START_INDEPENDENT_THREAD } from "../computers/agents-context.ts";
+import {
+  delegatedInstanceId,
+  delegatedSelector,
+  destinationInstance,
+  explicitLinkedProvider,
+  linkedProvider,
+} from "../computers/agents-provider.ts";
 import { createThreadWithAgentTurn } from "./create-thread.ts";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import { withTurnPermissionMutation } from "./turn-permission-state.ts";
@@ -35,10 +42,21 @@ export async function agentStartRequest(
   preferred: SpawnTarget,
   permissionMode: ui.CreateThreadRequest["permissionMode"],
   callId: string,
-  sameWorker = false,
+  origin: "same-worker" | "other-worker" | "linked" = "other-worker",
 ) {
   const instances = await coreSpawnInstances(core, placement.worker.id);
-  const available = instances?.filter((instance) => instance.available);
+  let provider = args.provider;
+
+  if (origin === "linked") {
+    provider = provider?.trim().toLowerCase();
+    explicitLinkedProvider(provider, preferred.harness);
+
+    if (provider && !/[/:]/.test(provider) && !isHarness(provider))
+      provider = destinationInstance(provider, instances ?? []);
+  }
+
+  // Only an explicit selector can choose a machine-local command on another computer.
+  const available = instances?.filter((i) => i.available && (origin !== "linked" || i.harness !== "acp"));
 
   const own = available?.find(
     (instance) => instance.harness === preferred.harness && instance.id === preferred.instance,
@@ -50,7 +68,7 @@ export async function agentStartRequest(
     available?.[0];
 
   const defaults =
-    sameWorker && (!chosen || own)
+    origin === "same-worker" && (!chosen || own)
       ? preferred
       : {
           harness: chosen?.harness ?? preferred.harness,
@@ -59,7 +77,7 @@ export async function agentStartRequest(
           effort: "",
         };
 
-  const resolved = resolveSpawnTarget(args, defaults, instances);
+  const resolved = resolveSpawnTarget({ ...args, provider }, defaults, instances);
 
   if (!resolved.ok) throw new BusRefusal(resolved.reason);
 
@@ -143,7 +161,7 @@ export async function startAgentThread(
           preferred,
           permissionModeOf(permission.permissionMode),
           source.callId,
-          placement.worker.id === caller.worker_id,
+          placement.worker.id === caller.worker_id ? "same-worker" : "other-worker",
         );
 
         await createThreadWithAgentTurn(core, request, permission, async (row) => {
@@ -222,12 +240,22 @@ async function startLinkedAgentThread(
 
   if (!computers.capabilities(node).includes(AGENT_START_THREAD))
     throw new BusRefusal(`${await host.machine(node)} needs an update to start an independent thread.`);
+  const selected = await linkedProvider(host, node, placement.workspace.id, caller.provider, args.provider);
+  const provider = await delegatedSelector(host, node, selected, "toGlobal");
   const actor = { id: caller.id, kind: "thread" as const, hops, name: caller.title };
   const sender = await localAgentSender(host, actor);
+  sender.providerProfileId = await delegatedInstanceId(
+    host,
+    node,
+    sender.provider,
+    sender.providerProfileId,
+    "toGlobal",
+  );
   const { project: _project, ...options } = args;
 
   const result = await host.send(node, START_INDEPENDENT_THREAD, { ...actor, sender }, source.callId, {
     ...options,
+    ...(provider && { provider }),
     workspace: splitId(placement.workspace.id).id,
     worker: splitId(placement.worker.id).id,
     permission_mode: busPermissionMode(permissionMode),

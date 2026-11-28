@@ -1,5 +1,6 @@
-import { HARNESS_NAMES } from "@canopy/domain/harnesses";
-import { ProviderProfileKind } from "@canopy/contracts";
+import { protectAcpCommand } from "./acp-command-bindings.ts";
+import { HARNESS_NAMES, type Harness } from "@canopy/domain/harnesses";
+import { ProviderProfileKind, type ui } from "@canopy/contracts";
 import { storedUserConfiguration } from "./instance-user-configuration.ts";
 import { settingsFrom } from "./instance-settings.ts";
 import { configTransaction } from "../config-sync/provider-records.ts";
@@ -91,8 +92,11 @@ export function instanceSave(
             return yield* Effect.fail(new Invalid("choose how the instance connects"));
           const kind = kindValue === ProviderProfileKind.NATIVE ? "native" : "endpoint";
 
-          if (harness === "antigravity" && (kind !== "native" || request.proxyId || request.baseUrl || request.apiKey))
-            return yield* Effect.fail(new Invalid("Antigravity requires a native connection."));
+          if (
+            (harness === "antigravity" || harness === "acp") &&
+            (kind !== "native" || request.proxyId || request.baseUrl || request.apiKey)
+          )
+            return yield* Effect.fail(new Invalid(`${HARNESS_NAMES[harness]} requires a native connection.`));
 
           let baseUrl = "";
 
@@ -119,6 +123,9 @@ export function instanceSave(
           const runtime = request.runtime
             ? yield* runtimeFrom(harness, request.runtime, existing?.runtime.settingsText)
             : { ...existing?.runtime };
+
+          if (harness === "acp" && !runtime.binaryPath)
+            return yield* Effect.fail(new Invalid("Enter an executable on PATH or an absolute executable path."));
 
           // Clients predating Codex home selection omit this field even when editing other runtime settings.
           if (harness === "codex" && request.runtime && !request.runtime.userConfiguration) {
@@ -149,6 +156,7 @@ export function instanceSave(
           };
 
           if (existing) {
+            yield* protectAcpCommand(sql, secretsKey, existing, { runtime, env });
             yield* sql`
                     UPDATE provider_instances
                        SET label = ${values.label}, kind = ${values.kind}, base_url = ${values.baseUrl}, api_key = ${values.apiKey}::jsonb, env = ${values.env}::jsonb,
@@ -159,7 +167,7 @@ export function instanceSave(
             yield* sql`
                     INSERT INTO provider_instances (harness, id, label, kind, base_url, api_key, env, runtime, accent_color, created_by, proxy_id)
                     VALUES (${harness}, ${id}, ${values.label}, ${values.kind}, ${values.baseUrl}, ${values.apiKey}::jsonb, ${values.env}::jsonb, ${values.runtime}::jsonb, ${values.accent}, ${userId}::uuid, ${proxy?.id ?? null}::uuid)`;
-            yield* assign(harness, id, request.allWorkers, request.workerIds);
+            yield* assign(userId, harness, id, request.allWorkers, request.workerIds);
           }
 
           if (existing && existing.kind !== kind) {
@@ -174,13 +182,33 @@ export function instanceSave(
   };
 }
 
+function workerRuntimeOverrides(harness: Harness, input: ui.InstanceOverridesInput, settings: string | undefined) {
+  return Effect.gen(function* () {
+    const next: StoredOverrides = yield* settingsFrom(harness, input.settingsText, settings);
+
+    if (input.binaryPath !== undefined) next.binaryPath = input.binaryPath.trim();
+
+    if (harness !== "acp" && input.homePath !== undefined) next.homePath = input.homePath.trim();
+
+    if (harness !== "acp" && input.shadowHomePath !== undefined) next.shadowHomePath = input.shadowHomePath.trim();
+
+    if (input.launchArgsSet) next.launchArgs = [...input.launchArgs];
+
+    const policy = storedUserConfiguration(harness, input.userConfiguration);
+
+    if (policy) next.userConfiguration = policy;
+
+    return next;
+  });
+}
+
 /** Deleting an instance and enabling it on workers. */
 export function instanceMutations(
   sql: SqlClient.SqlClient,
   core: InstanceCore,
   secretsKey: Buffer,
 ): Pick<InstanceApi, "remove" | "setWorkers" | "setWorker"> {
-  const { workers, threadUse, lockInstance, putSecret, envFrom, assign, sync } = core;
+  const { threadUse, lockInstance, putSecret, envFrom, assign, sync } = core;
 
   return {
     remove: ({ userId, request }) =>
@@ -199,6 +227,8 @@ export function instanceMutations(
           if (request.expectedRevision !== 0n && request.expectedRevision !== BigInt(row.revision)) {
             return yield* Effect.fail(new InstanceConflict("the instance changed meanwhile; reload and try again"));
           }
+
+          yield* protectAcpCommand(sql, secretsKey, row);
 
           const used = (yield* threadUse())
             .filter((u) => u.harness === harness && u.id === row.id)
@@ -233,7 +263,7 @@ export function instanceMutations(
           const harness = yield* harnessOrFail(request.harness);
           yield* lockInstance(harness, request.id);
           yield* core.get(harness, request.id, userId);
-          yield* assign(harness, request.id, request.allWorkers, request.workerIds);
+          yield* assign(userId, harness, request.id, request.allWorkers, request.workerIds);
 
           return yield* sync(userId);
         }),
@@ -244,9 +274,9 @@ export function instanceMutations(
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
           const row = yield* lockInstance(harness, request.id);
-          yield* core.get(harness, row.id, userId);
+          const instance = yield* core.get(harness, row.id, userId);
 
-          if (!(yield* workers(userId)).some((w) => w.id === request.workerId))
+          if (!instance.workers.some((worker) => worker.workerId === request.workerId))
             return yield* Effect.fail(new NotFound(`worker ${request.workerId} not found`));
 
           const current = (yield* sql<AssignmentRow>`
@@ -257,8 +287,8 @@ export function instanceMutations(
           const input = request.overrides;
 
           if (input) {
-            if (harness === "antigravity" && (input.proxyId || input.baseUrl || input.apiKey))
-              return yield* Effect.fail(new Invalid("Antigravity requires a native connection."));
+            if ((harness === "antigravity" || harness === "acp") && (input.proxyId || input.baseUrl || input.apiKey))
+              return yield* Effect.fail(new Invalid(`${HARNESS_NAMES[harness]} requires a native connection.`));
 
             if (input.proxyId === undefined && (input.baseUrl !== undefined || input.apiKey !== undefined) && proxyId) {
               const previous = yield* proxyRecords(sql, secretsKey).get(userId, proxyId);
@@ -286,19 +316,7 @@ export function instanceMutations(
 
             if (problem) return yield* Effect.fail(new Invalid(problem));
             const env = yield* envFrom(userId, row.kind, input.env, overrides.env ?? []);
-            const next: StoredOverrides = yield* settingsFrom(harness, input.settingsText, overrides.settingsText);
-
-            if (input.binaryPath !== undefined) next.binaryPath = input.binaryPath.trim();
-
-            if (input.homePath !== undefined) next.homePath = input.homePath.trim();
-
-            if (input.shadowHomePath !== undefined) next.shadowHomePath = input.shadowHomePath.trim();
-
-            if (input.launchArgsSet) next.launchArgs = [...input.launchArgs];
-
-            const policy = storedUserConfiguration(harness, input.userConfiguration);
-
-            if (policy) next.userConfiguration = policy;
+            const next = yield* workerRuntimeOverrides(harness, input, overrides.settingsText);
 
             if (env.length > 0) next.env = env;
 
@@ -310,6 +328,11 @@ export function instanceMutations(
               else if (input.apiKey) next.apiKey = yield* putSecret(userId, input.apiKey);
             }
 
+            yield* protectAcpCommand(sql, secretsKey, row, row, {
+              id: request.workerId,
+              before: overrides,
+              after: next,
+            });
             overrides = next;
           }
 

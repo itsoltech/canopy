@@ -8,6 +8,7 @@ import { coreRun } from "./core-broadcast.ts";
 import { coreState, describeError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { loginAuthorized } from "./automation-permissions.ts";
+import { ACP_SECRETS_UNAVAILABLE } from "../store/errors.ts";
 
 /** Worker-internal: Agent Browser asks for a login lease. Harnesses cannot call this tool name. */
 export const LEASE_PROJECT_LOGIN = "lease_project_login";
@@ -44,6 +45,7 @@ export async function leaseProjectLogin(
     if (thread.owner_user_id !== core[coreState].options.userId || thread.worker_id !== connection.workerId)
       return failure(call.callId, "Thread not found");
 
+    if (thread.provider === "acp") return failure(call.callId, ACP_SECRETS_UNAVAILABLE);
     const authorized = () => loginAuthorized(core, connection, call, args.value.authorization, args.value.name);
 
     if (!authorized())

@@ -1,5 +1,7 @@
 # Przenoszenie wątku na inny worker
 
+Status (2026-11-28). Wątek z aktywnym konfigurowalnym profilem ACP wymaga workera, na którym działa program i znajduje się jego rozmowa. Podgląd przeniesienia wskazuje tę zależność również wtedy, gdy profilu używa jeden z wątków bocznych. [Profile ACP](configured-acp.md)
+
 Status (2026-11-28): zaimplementowane w web i desktopie dla workerów jednego gatewaya: wątek
 przechodzi razem z natywną sesją harnessu (Claude, Codex) i stanem plików. **Move to…** między
 połączonymi komputerami kontynuuje tę samą sesję, gdy obie strony to potrafią (sekcja
@@ -70,6 +72,7 @@ Podgląd i start odmawiają z powodem, gdy:
 - wątek jest zajęty: tura w toku lub w kolejce, pytanie, steer, zadanie w tle, aktywny cel, praca szyny agentów
   albo niedokończone komendy workera — odmowa, nie czekanie,
 - harness to Grok albo Antigravity: nie potrafią wznowić sesji w innym folderze (jak przy `switch_worktree`),
+- konfigurowalny agent ACP prowadzi jedną z przenoszonych sesji,
 - historia sesji zawiera sekret projektu (znacznik w dzienniku workera, jak przy wznowieniu): sesja nie opuszcza
   workera; podgląd i eksport odmawiają,
 - folder wątku nie jest szczytem checkoutu Git z commitem, repozytorium ma submoduły albo śledzone pliki z filtrem

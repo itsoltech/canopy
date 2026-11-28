@@ -4,6 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 
 import { computerLink as link, ui } from "@canopy/contracts";
 import { pairingRequiredReason } from "@canopy/domain/computer-presence";
+import { ACP_THREADS_CAPABILITY } from "@canopy/domain/release/protocol";
 
 import {
   AGENT_BUS,
@@ -15,7 +16,7 @@ import {
   THREAD_MIRROR,
 } from "@canopy/domain/computers";
 
-import { botFeature, linkedMessage } from "./remote-policy.ts";
+import { ACP_REGISTRY_METHODS, botFeature, linkedMessage } from "./remote-policy.ts";
 
 import { RELAY_METHODS, relayCallback } from "./relay.ts";
 import { fileHighlightDraft } from "./remote-policy.ts";
@@ -242,13 +243,18 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
       return;
     }
 
-    if (method.parent.typeName === link.ConfigSyncService.typeName) {
+    const registry = ACP_REGISTRY_METHODS.has(method.name);
+
+    if (method.parent.typeName === link.ConfigSyncService.typeName || registry) {
       const connections = this[computersState].active.get(nodeId);
       const connection = [...(connections ?? [])].find((c) => configAllowed(this, nodeId, c));
       const grant = connection?.configAccess?.signal;
 
       if (!connection?.remote || !grant)
         throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
+
+      if (registry && !connection.capabilities?.has(ACP_THREADS_CAPABILITY))
+        throw new ConnectError("Update the linked computer to use the ACP registry.", Code.FailedPrecondition);
       const admitted = AbortSignal.any([signal, grant]);
 
       for await (const response of connection.remote.call(method, request, admitted)) {

@@ -17,7 +17,12 @@ import {
 import { join, resolve } from "node:path";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { create } from "@bufbuild/protobuf";
-import { ThreadSecretReceiptSchema, type ThreadSecretDelivery, type ThreadSecretReceipt } from "@canopy/contracts";
+import {
+  Provider,
+  ThreadSecretReceiptSchema,
+  type ThreadSecretDelivery,
+  type ThreadSecretReceipt,
+} from "@canopy/contracts";
 
 import { projectSecretGuard, projectSecretValues, redactSecretText, secretPatterns } from "./project-secret-guard.ts";
 import { ProjectSecretTurns } from "./project-secret-turns.ts";
@@ -77,6 +82,7 @@ export class ThreadSecretFiles {
   // A process can still emit a value after its file expires or its thread closes.
   readonly #redactions = new Map<string, Set<string>>();
   readonly #closed = new Set<string>();
+  readonly #withoutSecrets = new Set<string>();
   readonly #entries = new Map<string, SecretFile>();
   readonly #browser = new Map<string, BrowserValues>();
   readonly #turns = new ProjectSecretTurns((threadId, turnId) => this.#removeProjectFiles(threadId, turnId));
@@ -153,7 +159,11 @@ export class ThreadSecretFiles {
       )
         return receipt;
 
-      if (this.#closed.has(delivery.threadId) && !delivery.remove && expires > Date.now()) return receipt;
+      if (
+        !delivery.remove &&
+        (this.#withoutSecrets.has(delivery.threadId) || (this.#closed.has(delivery.threadId) && expires > Date.now()))
+      )
+        return receipt;
       const directory = join(this.root, delivery.threadId);
 
       if (existsSync(directory)) this.threadDir(delivery.threadId);
@@ -324,7 +334,14 @@ export class ThreadSecretFiles {
   }
 
   beginProjectTurn(threadId: string, turnId: string): void {
-    if (this.#projectTurnsDisabled || !UUID.test(threadId) || !turnId || this.#closed.has(threadId)) return;
+    if (
+      this.#projectTurnsDisabled ||
+      !UUID.test(threadId) ||
+      !turnId ||
+      this.#closed.has(threadId) ||
+      this.#withoutSecrets.has(threadId)
+    )
+      return;
     this.#projectThreads.add(threadId);
     this.#turns.begin(threadId, turnId);
   }
@@ -425,10 +442,21 @@ export class ThreadSecretFiles {
     }
   }
 
-  closeThread(threadId: string): void {
+  /** A provider switch can leave manual files, or their gateway redeliveries, on the same thread. */
+  setProvider(threadId: string, provider: Provider): void {
+    if (provider !== Provider.ACP) {
+      this.#withoutSecrets.delete(threadId);
+
+      return;
+    }
+
+    if (this.#withoutSecrets.has(threadId)) return;
+
     if (!UUID.test(threadId)) throw new Error("invalid thread secret owner");
-    this.#closed.add(threadId);
-    this.forgetBrowserValues(threadId);
+    this.#removeThreadFiles(threadId);
+    this.#withoutSecrets.add(threadId);
+  }
+  #removeThreadFiles(threadId: string): void {
     projectSecretGuard(threadId).reset();
     this.#turns.finishThread(threadId);
     this.#projectThreads.delete(threadId);
@@ -444,6 +472,12 @@ export class ThreadSecretFiles {
     }
 
     rmSync(join(this.root, threadId), { recursive: true, force: true });
+  }
+  closeThread(threadId: string): void {
+    if (!UUID.test(threadId)) throw new Error("invalid thread secret owner");
+    this.#closed.add(threadId);
+    this.forgetBrowserValues(threadId);
+    this.#removeThreadFiles(threadId);
   }
   openThread(threadId: string): void {
     if (!UUID.test(threadId)) throw new Error("invalid thread secret owner");
@@ -463,6 +497,7 @@ export class ThreadSecretFiles {
     for (const known of this.#browser.values()) for (const closing of known.closing) clearTimeout(closing.timer);
     this.#browser.clear();
     this.#closed.clear();
+    this.#withoutSecrets.clear();
 
     for (const name of readdirSync(this.root)) rmSync(join(this.root, name), { recursive: true, force: true });
   }

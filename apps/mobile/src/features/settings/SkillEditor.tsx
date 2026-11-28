@@ -1,4 +1,4 @@
-import { HARNESSES } from "@canopy/domain/harnesses";
+import { SKILL_HARNESSES } from "@canopy/domain/harnesses";
 import { useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui, type SkillArtifact, type SkillFile } from "@canopy/contracts";
@@ -40,7 +40,7 @@ export function SkillEditor({
       skill ?? {
         name: collected?.name,
         platformHome: true,
-        harnesses: [...HARNESSES],
+        harnesses: [...SKILL_HARNESSES],
         selector: installerWorkerId ? { workerIds: [installerWorkerId] } : { everyone: true },
       },
     ),

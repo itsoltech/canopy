@@ -22,6 +22,7 @@ import { mapSettingsInstances, settingsValues } from "./settings.ts";
 import type { SettingsRow } from "./settings-apply.ts";
 import { recordWorkers } from "./worker-records.ts";
 import { editedField } from "./intent.ts";
+import { publishAgentDefaults } from "./agent-defaults.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 
 export class ConfigSync {
@@ -67,7 +68,9 @@ export class ConfigSync {
           peers.map((p) => p.node_id),
         );
 
-        for (const [name, value] of Object.entries(mapSettingsInstances(values, ids.toGlobal))) {
+        const shared = publishAgentDefaults(mapSettingsInstances(values, ids.toGlobal), row.fields);
+
+        for (const [name, value] of Object.entries(shared)) {
           if (row.deleted.value === true) break;
 
           if (row.fields[name]) continue;

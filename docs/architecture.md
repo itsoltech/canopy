@@ -8,7 +8,7 @@ z ręcznym Preview Browser/Desktop/Device oraz kanały botów Slack przez Socket
 z trwałym buforem wiadomości, aktualizacjami aktywnej tury i konfiguracją
 nasłuchiwania przez prywatną rozmowę z botem.
 Aktualizacja (2026-11-28): wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania.
-Aktualizacja (2026-11-24): wątki Antigravity i Groka współdzielą klienta ACP na workerze.
+Aktualizacja (2026-11-28). OpenCode, GitHub Copilot CLI i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Grok i Antigravity używają dedykowanych adapterów v1.
 Aktualizacja (2026-11-26): szyna agentów uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach.
 Aktualizacja (2026-11-24): wątki projektowe Codexa i Claude mogą zmieniać worktree przez szynę agentów.
 Aktualizacja (2026-11-22): dostęp wątków do konektorów wynika z grantów projektów.
@@ -40,6 +40,8 @@ Powiązane dokumenty:
 - [codex-adapter.md](codex-adapter.md) — adapter Codex app-server: protokół, testy na żywo, izolacja `CODEX_HOME`
 - [grok-adapter.md](grok-adapter.md) — Grok CLI przez ACP, native/CLIProxyAPI i MCP narzędzi platformy
 - [antigravity-adapter.md](antigravity-adapter.md) — Antigravity CLI przez ACP, izolacja wątków i skille
+- [configured-acp.md](configured-acp.md) — konfiguracja OpenCode i innych agentów ACP, uprawnienia oraz wznawianie sesji
+- [acp-registry.md](acp-registry.md) — wyszukiwanie i instalacja agenta na wybranym workerze
 - [ui-api.md](ui-api.md) — API dla UI, SvelteKit jako BFF (HTTP/1.1 + SSE do przeglądarki, gRPC do gateway)
 - [diagnostics.md](diagnostics.md) — Settings → Diagnostics: wspólny widok wydajności komputerów, metryki RPC i łączy, zalecenia, tracing i zbieranie zredagowanych logów
 - [mobile.md](mobile.md) — Canopy iOS/Android, Connect przez przypięty TLS, parowanie i automatyczne trasy
@@ -65,7 +67,7 @@ Powiązane dokumenty:
 
 Platforma do zarządzania agentami AI dla wielu użytkowników:
 
-- uruchamianie agentów kodujących (Claude Agent SDK, Codex app-server, Grok i Antigravity przez ACP) na wielu maszynach i w wielu katalogach, opcjonalnie przez CLIProxyAPI,
+- uruchamianie agentów kodujących (Claude Agent SDK, Codex app-server, Grok, Antigravity i konfigurowalne CLI przez ACP) na wielu maszynach i w wielu katalogach, z CLIProxyAPI dla obsługiwanych dostawców,
 - boty czatowe z ukrytymi, izolowanymi sesjami harnessów na workerach i trwałą kolejką w gatewayu,
 - agenci globalni (dla wszystkich) i prywatni (dla właściciela),
 - projekty z wątkami pracującymi w katalogu na workerze, możliwość zmiany dostawcy w rozmowie oraz wątki boczne z opcjonalnym forkiem historii,
@@ -93,7 +95,7 @@ Tylko gateway łączy się z bazą. Worker nie ma dostępu do bazy i nie przyjmu
 
 Lokalne narzędzia automatyzacji są wykonywane wyłącznie przez worker. Gateway
 wykrywa gotowość, przechowuje grant per worker i właściciel oraz autoryzuje
-wywołania bieżącej tury; nie uruchamia binarek. Wątki Claude, Codexa, Groka i Antigravity dostają
+wywołania bieżącej tury; nie uruchamia binarek. Wątki dostają
 prywatny workerowy bridge MCP na loopbackie. Osobny, nietrwały podgląd wątku
 przenosi obraz i bezpośrednie sterowanie użytkownika przez WorkerLink, gateway
 i BFF (SSE). Browser używa natywnego strumienia WebSocket `agent-browser` dla
@@ -173,7 +175,7 @@ flowchart LR
 
     subgraph Edge["Workery"]
         W["Worker"]
-        H["Claude Agent SDK · Codex app-server · Grok i Antigravity przez ACP"]
+        H["Claude Agent SDK · Codex app-server · Grok, Antigravity i inne CLI przez ACP"]
     end
 
     LLM["Anthropic / OpenAI / xAI / Google<br/>albo CLIProxyAPI"]
@@ -294,7 +296,7 @@ Edge device zwykle stoi za NAT-em, ma dynamiczne IP lub jest laptopem. Gateway n
 | Cecha | Wątek (projekt, wątek główny lub boczny) | Bot |
 |---|---|---|
 | Runtime | Worker na edge device | Ukryta sesja harnessu na workerze z ustawienia Runs on; kolejka tur, rozmowa i narzędzia w gatewayu |
-| Silnik | Claude Agent SDK, Codex app-server, Grok i Antigravity przez ACP | Claude, Codex lub Grok z narzędziami platformy przez Canopy MCP |
+| Silnik | Claude Agent SDK, Codex app-server, Grok, Antigravity i konfigurowalne CLI przez ACP | Claude, Codex lub Grok z narzędziami platformy przez Canopy MCP |
 | Pliki i shell | Tak, w `cwd` wątku (w dozwolonych katalogach workera) | Brak dostępu do projektów i plików użytkownika workera. Przełącznik Files ogranicza narzędzia plikowe do prywatnego scratch rozmowy (200 MiB) i daje `download_file` oraz wysyłanie plików jako załączników; Web access włącza natywne narzędzia sieciowe harnessu ([bots.md](bots.md#dostęp-do-sieci-i-izolowane-pliki)) |
 | Miejsce uruchomienia | wątek przypisany do workera i workspace’u, z możliwością zmiany worktree | Runs on + izolowany home i scratch per rozmowa; zmiana Runs on nie przenosi scratch |
 | Poświadczenia | Login CLI na workerze albo klucz proxy z `WorkerConfig` | Login instancji lub proxy obsługiwane przez harness; brak credentiali w kontekście bota |
@@ -470,7 +472,7 @@ Delegowanie i harmonogramy w wątkach udostępnia **szyna agentów** platformy: 
 - `start_thread` wybiera workspace po nazwie albo ID projektu i workera. Wątek
   główny pojawia się w wybranym projekcie, a pierwsza tura może odesłać raport źródłu.
 - Domena komunikacji to drzewo wątków; sterowanie tylko nad potomkami; limity liczby wątków, harmonogramów i przeskoków (`hops`) bez udziału człowieka.
-- Narzędzia trafiają do Claude jako serwer MCP w procesie workera, do Codexa jako `dynamicTools`, a do Groka i Antigravity przez serwer MCP sesji ACP. Wykonuje je gateway.
+- Narzędzia trafiają do Claude jako serwer MCP w procesie workera, do Codexa jako `dynamicTools`, a do agentów ACP przez serwer MCP przypisany do sesji. Wykonuje je gateway.
 
 Szczegóły, diagram przepływu i reguły: [agent-bus.md](agent-bus.md).
 
@@ -571,7 +573,7 @@ canopy/
 │   ├── db/               # migracje SQL i dostęp przez @effect/sql-pg
 │   ├── domain/           # typy domenowe i reguły wspólne dla aplikacji
 │   ├── codex-protocol/   # typy app-server generowane z przypiętej wersji Codexa
-│   ├── acp/              # wspólny klient ACP stdio dla Groka i Antigravity
+│   ├── acp/              # klient ACP v1 i v2 Preview przez stdio
 │   ├── updater/          # katalog wydań, weryfikacja i mirror binarek
 │   ├── logs/             # zapis, redakcja i eksport logów
 │   ├── process-governor/ # wspólne limity procesów potomnych

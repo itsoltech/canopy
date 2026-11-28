@@ -161,7 +161,11 @@ export class ProviderAccounts {
     provider = Provider.UNSPECIFIED,
     id = "",
   ): Promise<boolean> {
-    if (!connection.isOpen || !connection.hello.capabilities.includes("provider_account_status"))
+    if (
+      provider === Provider.ACP ||
+      !connection.isOpen ||
+      !connection.hello.capabilities.includes("provider_account_status")
+    )
       return Promise.resolve(false);
     let flights = this.#flights.get(connection);
 
@@ -243,6 +247,7 @@ export class ProviderAccounts {
     for (const entry of report.entries.slice(0, 256)) {
       if (
         !entry.account ||
+        entry.provider === Provider.ACP ||
         !harnessOf(entry.provider) ||
         (entry.provider === Provider.ANTIGRAVITY &&
           !connection.hello.capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY)) ||

@@ -81,15 +81,18 @@ export function prepareProviderSwitch(thread: ThreadRow, turn: TurnRow, intent: 
       return { error } as const;
     }
 
-    const previous = intent.provider === thread.provider ? undefined : yield* reusableTarget(sql, thread.id, intent);
+    // Different ACP profiles can run unrelated programs with independent session ID namespaces.
+    const currentSession = intent.provider === thread.provider && intent.provider !== "acp";
+
+    const previous =
+      currentSession || intent.provider === "acp" ? undefined : yield* reusableTarget(sql, thread.id, intent);
+
     const source = store.threadSpec(thread);
 
     // A same-provider switch prefers the current full session, including work done since the earlier profile was left.
     const reusable =
       previous?.source_session_id ??
-      (intent.provider === thread.provider && !(yield* sourceContextPending(sql, thread.id))
-        ? source.providerThreadId
-        : "");
+      (currentSession && !(yield* sourceContextPending(sql, thread.id)) ? source.providerThreadId : "");
 
     const target = store.threadSpec(
       switchTarget(thread, intent, turn.model ?? "", turn.effort ?? "", turn.service_tier ?? ""),

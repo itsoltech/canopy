@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { composerChoices, composerMessagePermission } from "@canopy/domain/composer-choices";
+import { availablePermission } from "./permissions";
 import { findChoice, useModelCatalog, type ModelChoice } from "../models/catalog";
 import type { ComposerChoices } from "../composer/draft-snapshot";
 import type { MobileComposerState } from "../drafts/store";
@@ -46,7 +47,12 @@ export function useComposerSettings(
   const section = instance && sections.find((s) => sameInstance(s, instance));
   const selected = composerChoices(switching ? undefined : defaults, section?.choices ?? [], pick);
   const unavailable = switching && (!section || !findChoice(section, pick.model ?? ""));
-  const permissionOverride = composerMessagePermission(thread, pick.permissionMode);
+
+  const permissionOverride = availablePermission(
+    section?.provider,
+    composerMessagePermission(thread, pick.permissionMode),
+  );
+
   const permissionMode = permissionOverride || thread?.permissionMode || selected.permissionMode;
 
   function update(patch: Partial<ComposerChoices>) {

@@ -8,7 +8,7 @@ import {
 } from "@canopy/contracts";
 import { ENVIRONMENT_CONTENT_BYTES, environmentDigest } from "@canopy/domain/agent-environment";
 import { canPreviewSkillConflict } from "@canopy/domain/environment-library";
-import { isHarness } from "@canopy/domain/harnesses";
+import { isSkillHarness } from "@canopy/domain/harnesses";
 import { InstructionLedger } from "./ledger.ts";
 import { instructionTargets, type EnvironmentHomes } from "./targets.ts";
 import { reconcileInstruction } from "./reconcile.ts";
@@ -76,7 +76,7 @@ export class WorkerAgentEnvironment {
           !skill.id ||
           !skill.version ||
           !skill.harnesses.length ||
-          skill.harnesses.some((h) => !isHarness(h))
+          skill.harnesses.some((h) => !isSkillHarness(h))
         )
           return;
         const validated = validateSkillFiles(skill.artifact.files);

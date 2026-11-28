@@ -65,7 +65,11 @@
           <p class="flex items-baseline gap-1.5 text-sm/5 text-zinc-600 dark:text-zinc-400" role="status">
             {#if status === "ready"}<StatusDot tone="emerald" />{/if}
             <span class="min-w-0 break-words">
-              {statuses[status]}{manualSignIn
+              {harness === Provider.ACP && status === "turned_off"
+                ? "Off on this worker"
+                : harness === Provider.ACP && status === "unavailable"
+                  ? "No model available"
+                  : statuses[status]}{manualSignIn
                 ? `. Run ${providerLoginCommand("antigravity", instance?.account, worker.os)} on the worker.`
                 : ""}{status === "ready" && instanceName ? ` · ${instanceName}` : ""}
             </span>

@@ -1,22 +1,30 @@
 import { randomUUID } from "node:crypto";
 import { ScalarType, type DescMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { reflect } from "@bufbuild/protobuf/reflect";
-import { ui } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
 import { PROVIDER_SETTINGS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
+import { ACP_REGISTRY_METHODS } from "../computers/remote-policy.ts";
 import { linkedMessage, WORKER_SETTINGS } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { ConfigIds } from "./routed-config.ts";
 import { PLAIN, single, unaryTimeout } from "./routed-context.ts";
 import { forward, peerOf } from "./routed-home.ts";
+import { requireRegistryOwner } from "./ui-acp-registry.ts";
 
 /**
  * Worker settings edited from another computer (docs/linked-computers.md, "Rekordy workerów i edycja zdalna").
  * The worker's home applies the edit with its own handlers over a link that carries configuration; nothing is
  * queued for an unreachable home. Both computers audit the edit, without values.
  */
-const READ_ONLY = new Set(["GetWorktreeSettings", "GetInstanceWorker", "GetWorkerEnvironment", "PreviewWorkerSkill"]);
+const READ_ONLY = new Set([
+  "GetWorktreeSettings",
+  "GetInstanceWorker",
+  "GetWorkerEnvironment",
+  "PreviewWorkerSkill",
+  "ListAcpRegistryAgents",
+]);
 
 /** The worker ids a request names at its top level (`worker_id`, `worker_ids`). */
 export function workerIdsOf(desc: DescMessage, message: Message): string[] {
@@ -43,6 +51,16 @@ export async function refuseWithoutConfig(core: GatewayCore, node: string) {
     `Turn on Share configuration with “${name}” to change its workers' settings.`,
     Code.FailedPrecondition,
   );
+}
+
+function requireSharedWorkerSetting(method: DescMethod, request: Message) {
+  if (
+    (method.name === "SetInstanceWorker" &&
+      linkedMessage(ui.SetInstanceWorkerRequestSchema, request).harness === Provider.ACP) ||
+    (method.name === "GetInstanceWorker" &&
+      linkedMessage(ui.GetInstanceWorkerRequestSchema, request).harness === Provider.ACP)
+  )
+    throw new ConnectError("Open this ACP agent’s settings on its home computer.", Code.PermissionDenied);
 }
 
 export async function auditWorkerEdit(
@@ -86,10 +104,13 @@ export async function sendWorkerSetting(
   method: DescMethod,
   request: Message,
   ref: string,
-  signal: AbortSignal,
+  context: HandlerContext,
 ): Promise<Message> {
+  if (ACP_REGISTRY_METHODS.has(method.name)) requireRegistryOwner(core, context);
+  const { signal } = context;
   const node = await peerOf(core, ref, method, request);
   await refuseWithoutConfig(core, node);
+  requireSharedWorkerSetting(method, request);
 
   if (
     method.name === "SetInstanceWorker" &&
@@ -128,6 +149,7 @@ export async function receiveWorkerSetting(
 
   if (!computers || !(await ConfigIds.carries(core, peer)))
     throw new ConnectError("Configuration sharing is off for this link", Code.FailedPrecondition);
+  requireSharedWorkerSetting(method, request);
   const ids = workerIdsOf(method.input, request);
 
   if (!ids.length) throw new ConnectError("Choose a worker on this computer", Code.InvalidArgument);

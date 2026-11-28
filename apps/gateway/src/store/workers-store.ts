@@ -4,6 +4,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ConfigAppliedSchema, Provider, ui, type Hello } from "@canopy/contracts";
 import { Effect } from "effect";
 import {
+  ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   CLONE_PROGRESS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
@@ -34,6 +35,7 @@ export interface WorkerStore {
 
 interface WorkerListRow {
   id: string;
+  owned: boolean;
   name: string;
   os: string;
   version: string;
@@ -52,6 +54,7 @@ interface WorkerListRow {
     desktopBundled?: boolean;
     fileReveal?: boolean;
     fullAccess?: boolean;
+    acpAgents?: boolean;
     claudeLivePermissions?: boolean;
   };
   last_seen_at: Date | null;
@@ -72,6 +75,7 @@ function listedWorker(r: WorkerListRow, online: ReadonlySet<string>) {
 
   return create(ui.WorkerSchema, {
     id: r.id,
+    owned: r.owned,
     name: r.name,
     online: !r.revoked_at && online.has(r.id),
     ...(r.revoked_at && { revokedAt: timestampFromDate(new Date(r.revoked_at)) }),
@@ -94,6 +98,7 @@ function listedWorker(r: WorkerListRow, online: ReadonlySet<string>) {
     desktopBundled: r.capabilities?.desktopBundled === true,
     fileReveal: r.capabilities?.fileReveal === true,
     fullAccess: r.capabilities?.fullAccess === true,
+    acpAgents: r.capabilities?.acpAgents === true,
     claudeLivePermissions: r.capabilities?.claudeLivePermissions === true,
     configVersion: r.config_version ? BigInt(r.config_version) : 0n,
     appliedVersion: r.applied_version ? BigInt(r.applied_version) : 0n,
@@ -182,6 +187,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
           threadProviderSwitch: hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY),
           fileReveal: hello.capabilities.includes(THREAD_FILE_REVEAL_CAPABILITY),
           fullAccess: hello.capabilities.includes("full_access"),
+          acpAgents: hello.capabilities.includes(ACP_THREADS_CAPABILITY),
           claudeLivePermissions: hello.capabilities.includes(CLAUDE_LIVE_PERMISSIONS_CAPABILITY),
         });
 
@@ -228,7 +234,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
     listWorkers: (online, ownerUserId) =>
       Effect.gen(function* () {
         const rows = yield* sql<WorkerListRow>`
-                SELECT w.id, w.name, w.os, w.version,
+                SELECT w.id, w.name, w.os, w.version, COALESCE(w.owner_user_id = ${ownerUserId ?? null}::uuid, false) AS owned,
                        jsonb_build_object('hostname',w.capabilities->'hostname','homeDirectory',w.capabilities->'homeDirectory',
                          'worktreesRoot',w.capabilities->'worktreesRoot','projectSources',w.capabilities->'projectSources',
                          'workspaceCopy',w.capabilities->'workspaceCopy',
@@ -239,6 +245,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
                          'desktopBundled',w.capabilities->'desktopBundled',
                          'fileReveal',w.capabilities->'fileReveal',
                          'fullAccess',w.capabilities->'fullAccess',
+                         'acpAgents',w.capabilities->'acpAgents',
                          'claudeLivePermissions',w.capabilities->'claudeLivePermissions') AS capabilities, w.last_seen_at, w.revoked_at,
                        coalesce(c.profile_names,'{}'::jsonb) AS profile_names,
                        c.version AS config_version, c.applied_version, c.apply_report

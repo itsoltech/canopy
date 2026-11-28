@@ -407,7 +407,9 @@ export class ScriptedWorker {
             version: payload.value.version,
             applied: true,
             providers: [
-              ...(applied.report.providers ?? []).filter((p) => p.provider === Provider.ANTIGRAVITY),
+              ...(applied.report.providers ?? []).filter(
+                (p) => p.provider === Provider.ANTIGRAVITY || p.provider === Provider.ACP,
+              ),
               { provider: Provider.CODEX, available: true, version: "0.164.0" },
               this.options.claude
                 ? { provider: Provider.CLAUDE, available: true, version: "2.1.316" }

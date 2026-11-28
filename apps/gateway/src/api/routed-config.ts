@@ -44,16 +44,23 @@ export class ConfigIds {
     if (!store) return;
 
     if (mapInstanceIds(desc, message, (_harness, id) => id)) {
-      this.#ids ??= store.runtime.runPromise(
-        Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)),
-      );
-      const ids = await this.#ids;
+      const ids = await this.instances(store);
       mapInstanceIds(desc, message, ids[direction]);
     }
 
     const projects = await this.projects();
     mapProjectIds(desc, message, (id) => (projects.known.has(id.split("~")[0]!) ? projects[direction](id) : id));
     mapProxyIds(desc, message, await this.proxies(), direction, request);
+  }
+
+  private instances(store: ComputerStore) {
+    this.#ids ??= store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
+
+    return this.#ids;
+  }
+
+  async instance(harness: string, id: string, direction: keyof InstanceIds) {
+    return this.store ? (await this.instances(this.store))[direction](harness, id) : id;
   }
 
   async proxies() {

@@ -1,8 +1,8 @@
-import { create, type DescMessage, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { envListProblems, type ProfileKind } from "@canopy/domain";
 import { providerKeyOf, type ProviderKey } from "#lib/features/threads/providers.ts";
-import { requestJson } from "#lib/shared/http.ts";
+import { argumentRows, type ArgumentRow } from "@canopy/ui/acp-agent";
 import { harnessName } from "@canopy/domain/provider-instances";
 import { configurationDraftOf, configurationInput, type UserConfigurationDraft } from "./user-configuration.ts";
 
@@ -16,7 +16,7 @@ export {
   type InstanceStatus,
 } from "@canopy/domain/provider-instances";
 
-import { decode, encode } from "#lib/shared/wire.ts";
+export { listInstances, providerCall } from "./provider-calls.ts";
 
 /**
  * Global provider instances in the settings (docs/worker-config.md, section 9): an instance is a harness (Claude
@@ -168,6 +168,7 @@ export interface InstanceDraft {
   homePath: string;
   shadowHomePath: string;
   launchArgs: string;
+  acpArgs: ArgumentRow[];
   ownLogin: boolean;
   settingsText: string;
   userConfiguration: UserConfigurationDraft;
@@ -184,16 +185,20 @@ export function newDraft(harness: Provider, workerIds: string[]): InstanceDraft 
     idEdited: false,
     label: "",
     accentColor: "",
-    kind: harness === Provider.ANTIGRAVITY ? ProviderProfileKind.NATIVE : ProviderProfileKind.CLIPROXYAPI,
+    kind:
+      harness === Provider.ANTIGRAVITY || harness === Provider.ACP
+        ? ProviderProfileKind.NATIVE
+        : ProviderProfileKind.CLIPROXYAPI,
     env: [],
     binaryPath: "",
     homePath: "",
     shadowHomePath: "",
     launchArgs: "",
+    acpArgs: [],
     ownLogin: false,
     settingsText: "",
     userConfiguration: configurationDraftOf(undefined, harness),
-    allWorkers: workerIds.length === 0,
+    allWorkers: harness !== Provider.ACP && workerIds.length === 0,
     workerIds,
   };
 }
@@ -212,6 +217,7 @@ export function draftOf(instance: ui.ProviderInstance): InstanceDraft {
     homePath: instance.runtime?.homePath ?? "",
     shadowHomePath: instance.runtime?.shadowHomePath ?? "",
     launchArgs: joinArgs(instance.runtime?.launchArgs ?? []),
+    acpArgs: argumentRows(instance.runtime?.launchArgs ?? []),
     ownLogin: instance.runtime?.ownLogin ?? false,
     settingsText: instance.runtime?.settingsText ?? "",
     userConfiguration: configurationDraftOf(instance.runtime?.userConfiguration, instance.harness),
@@ -237,6 +243,7 @@ export interface DraftProblems {
   id?: string;
   proxyId?: string;
   workers?: string;
+  command?: string;
   env: EnvProblems;
 }
 
@@ -246,17 +253,23 @@ export function draftProblems(
 ): DraftProblems {
   const problems: DraftProblems = { env: envProblems(draft.kind, draft.env) };
 
+  if (draft.harness === Provider.ACP && !draft.binaryPath.trim())
+    problems.command = "Enter the executable name or path.";
+
   if (!options.builtIn && !draft.label.trim()) problems.label = "Give the instance a label.";
 
   if (options.creating) {
     const id = draft.id.trim();
 
     if (!INSTANCE_ID.test(id)) problems.id = "Use lowercase letters, digits, - and _ (start with a letter or digit).";
-    else if (id === "native") problems.id = "“native” is the built-in device login.";
+    else if (id === "native") problems.id = "Choose another instance ID. “native” is reserved.";
     else if (options.takenIds.has(id)) problems.id = `${harnessName(draft.harness)} already has an instance “${id}”.`;
 
-    if (!draft.allWorkers && draft.workerIds.length === 0)
-      problems.workers = "Choose at least one worker, or all workers.";
+    if ((!draft.allWorkers && draft.workerIds.length === 0) || (draft.harness === Provider.ACP && draft.allWorkers))
+      problems.workers =
+        draft.harness === Provider.ACP
+          ? "Choose at least one of your workers."
+          : "Choose at least one worker, or all workers.";
   }
 
   if (draft.kind === ProviderProfileKind.CLIPROXYAPI) {
@@ -268,35 +281,44 @@ export function draftProblems(
 
 export const hasProblems = (problems: DraftProblems): boolean =>
   Boolean(
-    problems.label || problems.id || problems.proxyId || problems.workers || Object.keys(problems.env).length > 0,
+    problems.label ||
+    problems.id ||
+    problems.proxyId ||
+    problems.command ||
+    problems.workers ||
+    Object.keys(problems.env).length > 0,
   );
 
 export function saveRequest(
   draft: InstanceDraft,
   options: { creating: boolean; expectedRevision: bigint },
 ): ui.SaveProviderInstanceRequest {
-  const endpoint = draft.kind === ProviderProfileKind.CLIPROXYAPI;
+  const acp = draft.harness === Provider.ACP;
+  const allWorkers = !acp && draft.allWorkers;
+  const endpoint = !acp && draft.kind === ProviderProfileKind.CLIPROXYAPI;
 
   return create(ui.SaveProviderInstanceRequestSchema, {
     harness: draft.harness,
     id: draft.id.trim(),
     create: options.creating,
     label: draft.label.trim(),
-    kind: draft.kind,
+    kind: acp ? ProviderProfileKind.NATIVE : draft.kind,
     proxyId: endpoint ? draft.proxyId : "",
     env: envInput(draft.env),
-    runtime: {
-      binaryPath: draft.binaryPath.trim(),
-      homePath: draft.homePath.trim(),
-      shadowHomePath: draft.shadowHomePath.trim(),
-      launchArgs: splitArgs(draft.launchArgs),
-      ownLogin: draft.ownLogin,
-      settingsText: draft.settingsText,
-      userConfiguration: configurationInput(draft.harness, draft.userConfiguration),
-    },
+    runtime: acp
+      ? { binaryPath: draft.binaryPath, launchArgs: draft.acpArgs.map((row) => row.value) }
+      : {
+          binaryPath: draft.binaryPath.trim(),
+          homePath: draft.homePath.trim(),
+          shadowHomePath: draft.shadowHomePath.trim(),
+          launchArgs: splitArgs(draft.launchArgs),
+          ownLogin: draft.ownLogin,
+          settingsText: draft.settingsText,
+          userConfiguration: configurationInput(draft.harness, draft.userConfiguration),
+        },
     accentColor: draft.accentColor,
     expectedRevision: options.expectedRevision,
-    ...(options.creating && { allWorkers: draft.allWorkers, workerIds: draft.allWorkers ? [] : draft.workerIds }),
+    ...(options.creating && { allWorkers, workerIds: allWorkers ? [] : draft.workerIds }),
   });
 }
 
@@ -311,6 +333,8 @@ export interface OverrideDraft {
   homePath: string | undefined;
   shadowHomePath: string | undefined;
   launchArgs: string | undefined;
+  acpArgs: ArgumentRow[];
+  acpArgsSet: boolean;
   env: EnvVarDraft[];
 }
 
@@ -324,6 +348,8 @@ export function overrideDraftOf(on: ui.InstanceOnWorker | undefined): OverrideDr
     binaryPath: o?.binaryPath,
     homePath: o?.homePath,
     shadowHomePath: o?.shadowHomePath,
+    acpArgs: argumentRows(o?.launchArgs ?? []),
+    acpArgsSet: o?.launchArgsSet ?? false,
     launchArgs: o?.launchArgsSet ? joinArgs(o.launchArgs) : undefined,
     env: envDrafts(o?.env ?? []),
   };
@@ -343,17 +369,25 @@ export function overrideRequest(
     harness: instance.harness,
     id: instance.id,
     workerId,
-    overrides: {
-      settingsText,
-      userConfiguration: configurationInput(instance.harness, draft.userConfiguration),
-      ...(draft.binaryPath !== undefined && { binaryPath: draft.binaryPath }),
-      ...(draft.homePath !== undefined && { homePath: draft.homePath }),
-      ...(draft.shadowHomePath !== undefined && { shadowHomePath: draft.shadowHomePath }),
-      launchArgsSet: draft.launchArgs !== undefined,
-      launchArgs: draft.launchArgs !== undefined ? splitArgs(draft.launchArgs) : [],
-      env: envInput(draft.env),
-      ...(endpoint && { proxyId: draft.proxyId }),
-    },
+    overrides:
+      instance.harness === Provider.ACP
+        ? {
+            binaryPath: draft.binaryPath,
+            launchArgsSet: draft.acpArgsSet,
+            launchArgs: draft.acpArgsSet ? draft.acpArgs.map((row) => row.value) : [],
+            env: envInput(draft.env),
+          }
+        : {
+            settingsText,
+            userConfiguration: configurationInput(instance.harness, draft.userConfiguration),
+            ...(draft.binaryPath !== undefined && { binaryPath: draft.binaryPath }),
+            ...(draft.homePath !== undefined && { homePath: draft.homePath }),
+            ...(draft.shadowHomePath !== undefined && { shadowHomePath: draft.shadowHomePath }),
+            launchArgsSet: draft.launchArgs !== undefined,
+            launchArgs: draft.launchArgs !== undefined ? splitArgs(draft.launchArgs) : [],
+            env: envInput(draft.env),
+            ...(endpoint && { proxyId: draft.proxyId }),
+          },
   });
 }
 
@@ -365,45 +399,4 @@ export function overrideProblems(instance: ui.ProviderInstance, draft: OverrideD
   return {
     env: envProblems(instance.kind, draft.env),
   };
-}
-
-// ------------------------------------------------------------------ BFF calls
-
-/** POST /api/providers/<action>: request and response messages of each action. */
-const actions = {
-  save: [ui.SaveProviderInstanceRequestSchema, ui.SaveProviderInstanceResponseSchema],
-  delete: [ui.DeleteProviderInstanceRequestSchema, ui.DeleteProviderInstanceResponseSchema],
-  workers: [ui.SetInstanceWorkersRequestSchema, ui.SetInstanceWorkersResponseSchema],
-  worker: [ui.SetInstanceWorkerRequestSchema, ui.SetInstanceWorkerResponseSchema],
-  models: [ui.SetInstanceModelsRequestSchema, ui.SetInstanceModelsResponseSchema],
-  refresh: [ui.RefreshProvidersRequestSchema, ui.RefreshProvidersResponseSchema],
-  login: [ui.StartProviderLoginRequestSchema, ui.StartProviderLoginResponseSchema],
-  complete: [ui.CompleteProviderLoginRequestSchema, ui.CompleteProviderLoginResponseSchema],
-  logout: [ui.LogoutProviderRequestSchema, ui.LogoutProviderResponseSchema],
-  move: [ui.MoveInstanceToProxyRequestSchema, ui.SaveProviderInstanceResponseSchema],
-} as const satisfies Record<string, readonly [DescMessage, DescMessage]>;
-
-export type ProviderAction = keyof typeof actions;
-
-export const providerActions = actions;
-
-type RequestOf<A extends ProviderAction> = (typeof actions)[A][0];
-
-type ResponseOf<A extends ProviderAction> = (typeof actions)[A][1];
-
-export async function providerCall<A extends ProviderAction>(
-  action: A,
-  request: MessageInitShape<RequestOf<A>>,
-  timeoutMs = 30_000,
-): Promise<import("@bufbuild/protobuf").MessageShape<ResponseOf<A>>> {
-  const requestSchema: RequestOf<A> = actions[action][0];
-  const responseSchema: ResponseOf<A> = actions[action][1];
-  const message = create(requestSchema, request);
-  const json = await requestJson("POST", `/api/providers/${action}`, encode(requestSchema, message), timeoutMs);
-
-  return decode(responseSchema, json);
-}
-
-export async function listInstances(): Promise<ui.ProviderInstance[]> {
-  return decode(ui.ListProviderInstancesResponseSchema, await requestJson("GET", "/api/providers")).instances;
 }

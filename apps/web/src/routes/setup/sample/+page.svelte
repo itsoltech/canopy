@@ -14,6 +14,7 @@
   import { setupAgentModels, setupAgentRows } from "#lib/features/onboarding/setup-agent.ts";
   import { chooseSetupWorker, setupThreadHref } from "#lib/features/onboarding/setup-state.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { supportsThreadPermission } from "@canopy/domain/harnesses";
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -41,7 +42,11 @@
   const project = $derived(overview.projectChoices.find((project) => project.kind === "scratch"));
   const workspace = $derived(project?.workspaces.find((workspace) => workspace.workerId === worker?.id));
   const workerCatalog = $derived(worker && catalog.of(worker.id));
-  const options = $derived(setupAgentModels(worker, workerCatalog));
+  const available = $derived(setupAgentModels(worker, workerCatalog));
+
+  const options = $derived(
+    available.filter((m) => supportsThreadPermission(Provider[m.provider], PermissionMode.READ_ONLY)),
+  );
 
   const defaults = $derived(
     effectiveDefaults(settings.threadDefaults, project ? settings.projectDefaults(project.id) : undefined),
@@ -66,6 +71,14 @@
   function agentBlocker(worker: ui.Worker) {
     const rows = setupAgentRows(worker, workerCatalog);
     const providerHref = `/settings/providers?worker=${encodeURIComponent(worker.id)}`;
+
+    if (available.length && !options.length)
+      return {
+        text: "The sample needs Read only access. Choose a worker with an agent that supports it.",
+        label: "Open provider settings",
+        href: providerHref,
+      };
+
     const login = rows.find((row) => row.status === "signed_out" || row.status === "expired");
 
     if (login?.instance) {

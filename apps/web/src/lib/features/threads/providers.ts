@@ -11,7 +11,11 @@ export const providerKeyOf = (provider: Provider): ProviderKey | undefined =>
 
 /** Providers whose CLI the worker reports as available (installed, logged in). */
 function availableProviders(worker: ui.Worker | undefined): ProviderKey[] {
-  return providerKeys.filter((key) => worker?.providers.some((p) => p.provider === Provider[key] && p.available));
+  return providerKeys.filter(
+    (key) =>
+      worker?.providers.some((p) => p.provider === Provider[key] && p.available) ||
+      instancesFor(worker, key).length > 0,
+  );
 }
 
 /**
@@ -64,9 +68,14 @@ export function agentChoices(worker: ui.Worker | undefined): { provider: Provide
 }
 
 /** Models already used with a provider in your threads, newest first (suggestions for the model field). */
-export function knownModels(threads: Iterable<ui.Thread>, key: ProviderKey): string[] {
+export function knownModels(threads: Iterable<ui.Thread>, key: ProviderKey, profileId?: string): string[] {
   const sorted = [...threads]
-    .filter((t) => t.provider === Provider[key] && t.model)
+    .filter(
+      (t) =>
+        t.provider === Provider[key] &&
+        t.model &&
+        (profileId === undefined || profileIdValue(t.providerProfileId) === profileId),
+    )
     .sort((a, b) => Number((b.createdAt?.seconds ?? 0n) - (a.createdAt?.seconds ?? 0n)));
 
   return [...new Set(sorted.map((t) => t.model))].slice(0, 8);

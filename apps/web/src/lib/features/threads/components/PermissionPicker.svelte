@@ -136,7 +136,7 @@
         : savedFullAuto
           ? savedFullAutoDescription
           : selected && tone !== "neutral"
-            ? permissionDescription(selected, fullAuto)
+            ? permissionDescription(selected, fullAuto, provider)
             : `Permissions: ${permissionLabel(value)}`}
     >
       <Icon name={look.icon} class={["size-3.5 shrink-0", tone !== "neutral" && look.iconClass]} />
@@ -159,8 +159,8 @@
         keepOpen={Boolean(sandboxProfiles && option.value === "FULL_AUTO")}
         onselect={() => pick(option.value)}
       >
-        <PermissionModeTitle mode={option.value} {fullAuto} />
-        <span class="sr-only">. {permissionDescription(option, fullAuto)}</span>
+        <PermissionModeTitle mode={option.value} {fullAuto} {provider} />
+        <span class="sr-only">. {permissionDescription(option, fullAuto, provider)}</span>
       </MenuCheckItem>
     {/each}
   {/if}
@@ -174,11 +174,15 @@
         {#each modes as option (option.value)}
           <div>
             <dt class="font-medium text-ink">{option.label}</dt>
-            <dd>{permissionDescription(option, fullAuto)}</dd>
+            <dd>{permissionDescription(option, fullAuto, provider)}</dd>
           </div>
         {/each}
       </dl>
     {/if}
   {/if}
 </DropdownMenu>
-{#if !onconfirmfullaccess}<FullAccessConfirm bind:pending={confirming} description={fullAccessDescription} />{/if}
+{#if !onconfirmfullaccess}<FullAccessConfirm
+    {provider}
+    bind:pending={confirming}
+    description={fullAccessDescription}
+  />{/if}

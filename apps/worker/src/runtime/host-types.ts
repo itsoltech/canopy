@@ -32,6 +32,8 @@ export type ProfileModelsInit = MessageInitShape<typeof ProfileModelsSchema>;
 
 export interface CommandOutput {
   readonly dataJson?: string;
+  readonly acpRegistryAgents?: CommandResultInit["acpRegistryAgents"];
+  readonly installedAcpAgent?: CommandResultInit["installedAcpAgent"];
   readonly preparedThreadProvider?: CommandResultInit["preparedThreadProvider"];
   readonly rewind?: MessageInitShape<typeof CommandResultSchema>["rewind"];
   readonly threadImageExport?: MessageInitShape<typeof CommandResultSchema>["threadImageExport"];
@@ -87,6 +89,8 @@ export function successResult(commandId: string, output: CommandOutput): Command
     ...(output.entries && { entries: output.entries }),
     ...(output.directoryPath && { directoryPath: output.directoryPath }),
     ...(output.models && { models: output.models }),
+    ...(output.acpRegistryAgents && { acpRegistryAgents: output.acpRegistryAgents }),
+    ...(output.installedAcpAgent && { installedAcpAgent: output.installedAcpAgent }),
     ...(output.preparedThreadProvider && { preparedThreadProvider: output.preparedThreadProvider }),
     ...(output.rewind && { rewind: output.rewind }),
     ...(output.login && { login: output.login }),
@@ -193,10 +197,12 @@ export function taskOf(item: Item): string | undefined {
   return item.content.case === "backgroundTask" ? item.content.value.taskId : undefined;
 }
 
-export type AcpHarness = "grok" | "antigravity";
+export type AcpHarness = "grok" | "antigravity" | "acp";
 
 /** ACP runtimes use one registry keyed by harness and instance. */
 export function acpHarness(provider: Provider): AcpHarness | undefined {
+  if (provider === Provider.ACP) return "acp";
+
   if (provider === Provider.GROK) return "grok";
 
   if (provider === Provider.ANTIGRAVITY) return "antigravity";

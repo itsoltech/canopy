@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
@@ -55,7 +55,7 @@ export function coreInstances<A, E>(
 export async function coreWorkers(hostContext: GatewayCore): Promise<ui.Worker[]> {
   const [workers, instances, usage] = await Promise.all([
     coreRun(hostContext, (s) => s.listWorkers(hostContext.online, hostContext[coreState].options.userId)),
-    coreInstances(hostContext, (s) => s.workerInstances()),
+    coreInstances(hostContext, (s) => s.workerInstances(hostContext[coreState].options.userId)),
     hostContext.usage.read(),
   ]);
 
@@ -70,6 +70,16 @@ export async function coreWorkers(hostContext: GatewayCore): Promise<ui.Worker[]
       for (const instance of worker.providerInstances)
         if (instance.harness === Provider.ANTIGRAVITY) instance.available = false;
     }
+
+    if (connection?.isOpen) worker.acpAgents = connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY);
+
+    if (!worker.owned || !worker.acpAgents) {
+      worker.providerInstances = worker.providerInstances.filter((i) => i.harness !== Provider.ACP);
+      worker.providers = worker.providers.filter((p) => p.provider !== Provider.ACP);
+    }
+
+    const acpIds = new Set(worker.providerInstances.filter((i) => i.harness === Provider.ACP).map((i) => i.id));
+    worker.profiles = worker.profiles.filter((p) => !p.providers.includes(Provider.ACP) || acpIds.has(p.id));
 
     const live = connection?.sandboxConfigReport;
 
@@ -139,7 +149,7 @@ export const coreProvidersMethods: CoreProvidersMethods = {
 
     await coreConfigsChanged(this, changed);
 
-    return coreInstances(this, (s) => s.get(harness, id));
+    return coreInstances(this, (s) => s.get(harness, id, this[coreState].options.userId));
   },
 
   async deleteProviderInstance(this: GatewayCore, request: ui.DeleteProviderInstanceRequest): Promise<void> {
@@ -173,7 +183,7 @@ export const coreProvidersMethods: CoreProvidersMethods = {
   /** Favorites, visibility and custom models: pickers change at once, the workers' configurations do not. */
   async setInstanceModels(this: GatewayCore, request: ui.SetInstanceModelsRequest): Promise<ui.ProviderInstance> {
     await coreInstance(this, request.harness, request.id);
-    await coreInstances(this, (s) => s.setModels(request));
+    await coreInstances(this, (s) => s.setModels(this[coreState].options.userId, request));
     await corePublishModels(this, await coreModelCatalogs(this));
     await coreBroadcastWorkers(this);
     coreProvidersChanged(this);

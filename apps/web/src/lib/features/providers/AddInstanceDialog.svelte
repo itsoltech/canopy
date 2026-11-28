@@ -1,5 +1,12 @@
 <script lang="ts">
   import { Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
+  import { untrack } from "svelte";
+  import { ACP_AGENT_PRESETS } from "@canopy/domain/acp-agents";
+  import { argumentRows, canAssignAcp, type AcpCommand } from "@canopy/ui/acp-agent";
+  import Select from "#lib/shared/ui/Select.svelte";
+  import AcpCommandFields from "./AcpCommandFields.svelte";
+  import AcpRegistry from "./AcpRegistry.svelte";
+  import EnvVarEditor from "./EnvVarEditor.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import ChoiceCard from "#lib/shared/ui/ChoiceCard.svelte";
@@ -13,6 +20,8 @@
   import InstanceMark from "./InstanceMark.svelte";
   import {
     draftProblems,
+    envRow,
+    hasProblems,
     harnessName,
     idFromLabel,
     newDraft,
@@ -22,7 +31,6 @@
   } from "./instances.ts";
   import RuntimeFields from "./RuntimeFields.svelte";
   import UserConfigurationFields from "./UserConfigurationFields.svelte";
-  import { configurationDraftOf } from "./user-configuration.ts";
   import WorkersField from "./WorkersField.svelte";
 
   /**
@@ -57,6 +65,10 @@
   let tried = $state<number>(-1);
   let busy = $state(false);
   let failure = $state<string>();
+  let source = $state("custom");
+  let installedWorker = $state("");
+  const acp = $derived(draft.harness === Provider.ACP);
+  const ownWorkers = $derived(workers.filter(canAssignAcp));
 
   $effect.pre(() => {
     if (!open) return;
@@ -72,6 +84,11 @@
       initial.accentColor = prefill.accentColor;
     }
 
+    source = "custom";
+    installedWorker = "";
+
+    if (initial.harness === Provider.ACP)
+      initial.workerIds = initial.workerIds.filter((id) => untrack(() => ownWorkers.some((w) => w.id === id)));
     draft = initial;
     tried = -1;
     failure = undefined;
@@ -92,7 +109,11 @@
   );
 
   const stepBlocked = (s: number) =>
-    s === 1 ? Boolean(problems.label || problems.id) : s === 2 ? Boolean(problems.proxyId || problems.workers) : false;
+    s === 1
+      ? Boolean(problems.label || problems.id)
+      : s === 2
+        ? hasProblems(problems)
+        : acp && source === "registry" && !installedWorker;
 
   function go(to: number) {
     step = to;
@@ -109,6 +130,43 @@
     draft.label = label;
 
     if (!draft.idEdited) draft.id = idFromLabel(label);
+  }
+
+  function chooseHarness(harness: Provider) {
+    if (draft.harness === harness) return;
+
+    if (harness === Provider.ACP || acp) {
+      const ids = scope && (harness !== Provider.ACP || ownWorkers.some((w) => w.id === scope)) ? [scope] : [];
+      draft = newDraft(harness, ids);
+      source = "custom";
+      installedWorker = "";
+    } else {
+      draft.harness = harness;
+      draft.userConfiguration = newDraft(harness, []).userConfiguration;
+      draft.ownLogin = false;
+
+      if (harness === Provider.ANTIGRAVITY) {
+        draft.kind = ProviderProfileKind.NATIVE;
+        draft.proxyId = "";
+        draft.homePath = "";
+        draft.launchArgs = "";
+      }
+    }
+  }
+
+  function fillCommand(command?: AcpCommand) {
+    installedWorker = command?.workerId ?? "";
+    draft = newDraft(
+      Provider.ACP,
+      installedWorker ? [installedWorker] : scope && ownWorkers.some((w) => w.id === scope) ? [scope] : [],
+    );
+    setLabel(command?.name ?? "");
+    draft.binaryPath = command?.command ?? "";
+    draft.acpArgs = argumentRows(command?.args ?? []);
+    draft.env = (command?.env ?? []).map((row) => envRow({ name: row.name, value: row.value }));
+    tried = -1;
+
+    if (installedWorker) go(1);
   }
 
   async function add(event: SubmitEvent) {
@@ -139,6 +197,7 @@
     { value: Provider.CLAUDE, description: "Anthropic's Claude Code (Agent SDK)." },
     { value: Provider.GROK, description: "xAI's Grok CLI (Agent Client Protocol)." },
     { value: Provider.ANTIGRAVITY, description: "Google’s Antigravity CLI (agy)." },
+    { value: Provider.ACP, description: "Run an agent that supports the Agent Client Protocol." },
   ];
 </script>
 
@@ -172,25 +231,13 @@
           {#if step === 0}
             <fieldset class="grid gap-2">
               <legend class="sr-only">Provider</legend>
-              {#each harnesses.filter((h) => !setupProxy || h.value !== Provider.ANTIGRAVITY) as h (h.value)}
+              {#each harnesses.filter((h) => !setupProxy || (h.value !== Provider.ANTIGRAVITY && h.value !== Provider.ACP)) as h (h.value)}
                 <ChoiceCard
                   name="harness"
                   checked={draft.harness === h.value}
                   title={harnessName(h.value)}
                   description={h.description}
-                  onchange={() => {
-                    if (draft.harness !== h.value) {
-                      if (h.value === Provider.ANTIGRAVITY) {
-                        draft.kind = ProviderProfileKind.NATIVE;
-                        draft.proxyId = "";
-                        draft.homePath = "";
-                        draft.launchArgs = "";
-                      }
-                      draft.harness = h.value;
-                      draft.userConfiguration = configurationDraftOf(undefined, h.value);
-                      draft.ownLogin = false;
-                    }
-                  }}
+                  onchange={() => chooseHarness(h.value)}
                 >
                   {#snippet leading()}<InstanceMark
                       instance={{ harness: h.value, accentColor: "" }}
@@ -199,13 +246,32 @@
                 </ChoiceCard>
               {/each}
             </fieldset>
+            {#if acp}
+              <Field label="Agent command" description="Choose an installed agent or install one from the registry.">
+                <Select
+                  value={source}
+                  options={[
+                    { value: "custom", label: "Custom command" },
+                    ...ACP_AGENT_PRESETS.map((p) => ({ value: p.id, label: p.name })),
+                    { value: "registry", label: "Install from registry…" },
+                  ]}
+                  onchange={(id) => {
+                    if (id !== source) {
+                      source = id;
+                      fillCommand(ACP_AGENT_PRESETS.find((p) => p.id === id));
+                    }
+                  }}
+                />
+              </Field>
+              {#if source === "registry"}<AcpRegistry {workers} {scope} oninstalled={fillCommand} />{/if}
+            {/if}
           {:else if step === 1}
             <div class="grid gap-4 sm:grid-cols-2">
               <Field label="Label" error={shown.label}>
                 <Input
                   name="label"
                   bind:value={() => draft.label, setLabel}
-                  placeholder={draft.harness === Provider.ANTIGRAVITY ? "Team agent" : "Team proxy"}
+                  placeholder={draft.kind === ProviderProfileKind.NATIVE ? "Team agent" : "Team proxy"}
                   autocomplete="off"
                   data-autofocus
                 />
@@ -218,7 +284,7 @@
                 <Input
                   name="id"
                   bind:value={() => draft.id, (id: string) => ((draft.id = id.toLowerCase()), (draft.idEdited = true))}
-                  placeholder={draft.harness === Provider.ANTIGRAVITY ? "team-agent" : "team-proxy"}
+                  placeholder={draft.kind === ProviderProfileKind.NATIVE ? "team-agent" : "team-proxy"}
                   autocomplete="off"
                   spellcheck="false"
                   class="font-mono"
@@ -227,14 +293,22 @@
             </div>
             <AccentPicker name="new-accent" bind:value={draft.accentColor} />
           {:else}
-            <ConnectionFields
-              harness={draft.harness}
-              bind:kind={draft.kind}
-              bind:proxyId={draft.proxyId}
-              bind:ownLogin={draft.ownLogin}
-              errors={shown}
-              prefix="new"
-            />
+            {#if acp}
+              <AcpCommandFields bind:binaryPath={draft.binaryPath} bind:args={draft.acpArgs} error={shown.command} />
+              <div class="grid min-w-0 gap-2">
+                <h3 class="text-base/6 font-medium sm:text-sm/6">Environment</h3>
+                <EnvVarEditor bind:rows={draft.env} kind={draft.kind} problems={shown.env} />
+              </div>
+            {:else}
+              <ConnectionFields
+                harness={draft.harness}
+                bind:kind={draft.kind}
+                bind:proxyId={draft.proxyId}
+                bind:ownLogin={draft.ownLogin}
+                errors={shown}
+                prefix="new"
+              />
+            {/if}
             {#if draft.harness === Provider.CODEX && draft.kind === ProviderProfileKind.NATIVE && !draft.ownLogin}
               <UserConfigurationFields codexId={draft.id} bind:value={draft.userConfiguration} prefix="new" />
             {/if}
@@ -244,7 +318,9 @@
               </p>
             {/if}
             <WorkersField
-              {workers}
+              workers={acp ? ownWorkers : workers}
+              allowAll={!acp}
+              disabled={!!installedWorker}
               allWorkers={draft.allWorkers}
               workerIds={draft.workerIds}
               error={shown.workers}
@@ -253,21 +329,21 @@
             {#if draft.harness === Provider.CLAUDE}
               <UserConfigurationFields bind:value={draft.userConfiguration} prefix="new" />
             {/if}
-            <Disclosure summaryClass="text-base/6 font-medium sm:text-sm/6">
-              {#snippet summary()}{draft.harness === Provider.ANTIGRAVITY
-                  ? "Runtime"
-                  : "Runtime and launch arguments"}{/snippet}
-              <div class="pt-3">
-                <RuntimeFields
-                  harness={draft.harness}
-                  bind:binaryPath={draft.binaryPath}
-                  bind:homePath={draft.homePath}
-                  bind:shadowHomePath={draft.shadowHomePath}
-                  bind:launchArgs={draft.launchArgs}
-                  prefix="new"
-                />
-              </div>
-            </Disclosure>
+            {#if !acp}<Disclosure summaryClass="text-base/6 font-medium sm:text-sm/6">
+                {#snippet summary()}{draft.harness === Provider.ANTIGRAVITY
+                    ? "Runtime"
+                    : "Runtime and launch arguments"}{/snippet}
+                <div class="pt-3">
+                  <RuntimeFields
+                    harness={draft.harness}
+                    bind:binaryPath={draft.binaryPath}
+                    bind:homePath={draft.homePath}
+                    bind:shadowHomePath={draft.shadowHomePath}
+                    bind:launchArgs={draft.launchArgs}
+                    prefix="new"
+                  />
+                </div>
+              </Disclosure>{/if}
           {/if}
         </div>
       {/key}
@@ -279,7 +355,11 @@
           variant="ghost"
           onclick={() => (open = false)}>Cancel</Button
         >{/if}
-      <Button type="submit" variant="primary" loading={busy}>{step < 2 ? "Continue" : "Add instance"}</Button>
+      {#if step !== 0 || !acp || source !== "registry" || installedWorker}<Button
+          type="submit"
+          variant="primary"
+          loading={busy}>{step < 2 ? "Continue" : "Add instance"}</Button
+        >{/if}
     </DialogActions>
   </form>
 </Dialog>

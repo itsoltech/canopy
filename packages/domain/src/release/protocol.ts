@@ -4,6 +4,9 @@ export const WORKER_LINK_PROTOCOL = 1;
 /** Native Antigravity ACP threads and skill destinations. */
 export const ANTIGRAVITY_ACP_CAPABILITY = "antigravity_acp_v1";
 
+/** Per-instance ACP commands and owner-operated registry installation. */
+export const ACP_THREADS_CAPABILITY = "generic_acp_v1";
+
 /** Read the files of a selected device skill for library review. */
 export const AGENT_LOCAL_SKILL_IMPORT_CAPABILITY = "agent_local_skill_import_v1";
 

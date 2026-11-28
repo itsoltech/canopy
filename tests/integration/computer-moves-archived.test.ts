@@ -115,6 +115,40 @@ describe.skipIf(!dockerAvailable)("moving an archived thread between linked comp
     expect(reopened.get(closed)).toBeTruthy();
   }, 60_000);
 
+  test("a family with a configured ACP side thread stays on its home worker", async () => {
+    const project = (await a.api.createProject({ name: "ACP family" })).project!.id;
+
+    const workspace = (
+      await a.api.createWorkspace({ projectId: project, workerId: a.workerId, rootPath: "/acp-family" })
+    ).workspace!.id;
+
+    const parent = await thread(a, project, workspace, "Parent on Codex", "");
+    const child = crypto.randomUUID();
+    // Seed the retained side session on the source. The target has no such executable or binding.
+    await la.store.query(
+      `INSERT INTO threads(id,kind,parent_thread_id,root_thread_id,depth,project_id,owner_user_id,
+        runtime,provider,provider_profile_id,provider_thread_id,worker_id,workspace_id,cwd,title,status)
+      SELECT $1::uuid,'side',id,root_thread_id,depth+1,project_id,owner_user_id,runtime,'acp','private-agent',
+        'private-session',worker_id,workspace_id,cwd,'Private agent','idle' FROM threads WHERE id=$2::uuid`,
+      [child, parent],
+    );
+    const request = { nodeId: lc.hello().nodeId, items: [{ kind: "thread", id: parent }] };
+    expect((await a.api.previewMove(request)).items[0]?.blocked).toContain("configured ACP agent");
+    const targetProject = (await c.api.createProject({ name: "Target" })).project!.id;
+
+    const target = (
+      await c.api.createWorkspace({ projectId: targetProject, workerId: c.workerId, rootPath: "/acp-target" })
+    ).workspace!.id;
+
+    const move = await a.api.startMove({
+      ...request,
+      placements: [{ projectId: project, workspaceId: qualifyId(target, request.nodeId) }],
+    });
+
+    expect(move.moves[0]).toMatchObject({ state: "aborted", error: expect.stringContaining("configured ACP agent") });
+    expect(await lc.store.query("SELECT id FROM threads WHERE id=ANY($1::uuid[])", [[parent, child]])).toEqual([]);
+  }, 30_000);
+
   test("an archive reason the target doesn't know arrives as the owner's", async () => {
     const project = (await c.api.createProject({ name: "Unknown reason" })).project!.id;
 

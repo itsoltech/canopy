@@ -1,4 +1,5 @@
 import { PermissionMode, Provider, type ui } from "@canopy/contracts";
+import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { codexMessagePermission, composerMessagePermission } from "@canopy/domain/composer-choices";
 import type { WebComposerDraft } from "#lib/features/drafts/state.svelte.ts";
 import { HttpError } from "#lib/shared/http.ts";
@@ -70,10 +71,12 @@ export class ComposerPermissionsState {
 
     if (this.sandboxProfile) return PermissionMode.UNSPECIFIED;
 
-    if (thread.provider === Provider.CODEX)
-      return saved.pendingSend?.permissionMode ?? codexMessagePermission(thread, saved.choices.permissionMode);
+    const mode =
+      thread.provider === Provider.CODEX
+        ? (saved.pendingSend?.permissionMode ?? codexMessagePermission(thread, saved.choices.permissionMode))
+        : composerMessagePermission(thread, saved.choices.permissionMode);
 
-    return composerMessagePermission(thread, saved.choices.permissionMode);
+    return supportsThreadPermission(this.provider, mode) ? mode : PermissionMode.ASK;
   }
   get value(): PermissionModeKey {
     const { runningTurn } = this.context();
@@ -141,12 +144,13 @@ export class ComposerPermissionsState {
       : undefined;
   }
   get provider() {
-    return this.#thread.provider;
+    const thread = this.#thread;
+    const target = this.context().saved.choices.provider || thread.pendingProviderSelection?.provider;
+
+    return target === Provider.ACP ? target : thread.provider;
   }
   get fullAuto() {
-    const { thread, worker } = this.context();
-
-    return fullAutoAvailable(thread.provider, worker?.os);
+    return fullAutoAvailable(this.provider, this.context().worker?.os);
   }
   async #saveDefault(next: PermissionModeKey) {
     const { thread, saved } = this.context();

@@ -371,6 +371,8 @@ service GatewayService {
   rpc LogoutProvider(LogoutProviderRequest) returns (LogoutProviderResponse);
   // CLI dostawców na workerach (docs/provider-cli.md): instalacja/aktualizacja na kliknięcie i najnowsze wersje.
   rpc InstallCli(InstallCliRequest) returns (InstallCliResponse);
+  rpc ListAcpRegistryAgents(ListAcpRegistryAgentsRequest) returns (ListAcpRegistryAgentsResponse);
+  rpc InstallAcpRegistryAgent(InstallAcpRegistryAgentRequest) returns (canopy.worker.v1.InstalledAcpAgent);
   rpc CheckCliUpdates(CheckCliUpdatesRequest) returns (CheckCliUpdatesResponse);
   rpc SetWorkerCliUpdateSettings(SetWorkerCliUpdateSettingsRequest) returns (WorkerOperationResponse);
   rpc InstallAgentTool(InstallAgentToolRequest) returns (InstallAgentToolResponse);
@@ -728,6 +730,10 @@ message Worker {
   bool file_reveal = 873;
   // Ostatni uwierzytelniony raport workera zawiera capability full_access.
   bool full_access = 874;
+  // This account owns the worker. Shared workers report false.
+  bool owned = 875;
+  // The worker accepts configured ACP instances and explicit registry installations.
+  bool acp_agents = 876;
   optional uint32 cli_update_check_minutes = 900; // nadpisanie; brak = konto
   uint32 effective_cli_update_check_minutes = 901;
   google.protobuf.Timestamp cli_updates_checked_at = 902;
@@ -2944,6 +2950,19 @@ message WorkerCliTool {
   uint32 running_turns = 7;
   // Ostatnie zredagowane linie trwającej albo ostatniej instalacji (od startu gatewaya).
   repeated string log = 8;
+}
+
+message ListAcpRegistryAgentsRequest {
+  string worker_id = 1;
+  string query = 2;
+}
+message ListAcpRegistryAgentsResponse {
+  repeated canopy.worker.v1.AcpRegistryAgent agents = 1;
+}
+message InstallAcpRegistryAgentRequest {
+  string worker_id = 1;
+  string agent_id = 2;
+  string version = 3;
 }
 
 message InstallCliRequest {

@@ -30,6 +30,7 @@ import { threadNotice } from "../bots/thread-notice.ts";
 import { receiveDelegatingBotMessage } from "./delegating-bot.ts";
 import { botDeliveryOrigin } from "./bot-delivery-origin.ts";
 import { receiveAgentThreadStart } from "./agents-receive-start.ts";
+import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.ts";
 
 export async function agentsDeliverAtHome(
   hostContext: LinkedAgents,
@@ -282,6 +283,14 @@ async function spawnReceivedThread(
   args: Arguments,
 ): Promise<{ target: string; turn: string }> {
   const request = fromJsonString(ui.CreateThreadRequestSchema, JSON.stringify(args["request"] ?? null));
+  await requireLinkedAcpSupport(hostContext, node, request.provider);
+  request.providerProfileId = await delegatedInstanceId(
+    hostContext,
+    node,
+    request.provider,
+    request.providerProfileId,
+    "toLocal",
+  );
 
   if (
     request.parentThreadId ||

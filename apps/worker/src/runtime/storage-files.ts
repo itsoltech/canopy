@@ -1,7 +1,9 @@
 import { closeSync, existsSync, lstatSync, openSync, readSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { Provider } from "@canopy/contracts";
+import { harnessOf } from "@canopy/domain/harnesses";
 import { antigravitySessionRoot } from "../providers/antigravity/home.ts";
+import { acpSessionRoot } from "../config/homes.ts";
 import { Schema } from "effect";
 import type { StorageCleanupGrant } from "../journal/index.ts";
 
@@ -26,12 +28,10 @@ export function removeThreadStorage(
 
   if (!isManagedStorageHome(dataDir, home, grant.provider)) return;
 
-  if (grant.provider === Provider.ANTIGRAVITY) {
-    // Antigravity conversations and artifacts live in a store dedicated to one Canopy thread.
-    if (
-      ID.test(grant.providerProfileId) &&
-      resolve(home) === resolve(antigravitySessionRoot(dataDir, grant.providerProfileId))
-    )
+  if (grant.provider === Provider.ANTIGRAVITY || grant.provider === Provider.ACP) {
+    const sessionRoot = grant.provider === Provider.ACP ? acpSessionRoot : antigravitySessionRoot;
+
+    if (ID.test(grant.providerProfileId) && resolve(home) === resolve(sessionRoot(dataDir, grant.providerProfileId)))
       removeConfined(dataDir, join(home, grant.threadId));
 
     return;
@@ -63,12 +63,10 @@ export function removeThreadStorage(
 export function isManagedStorageHome(dataDir: string, home: string, provider: number): boolean {
   const parts = relative(resolve(dataDir), resolve(home)).split(sep);
 
-  if (provider === Provider.GROK || provider === Provider.ANTIGRAVITY) {
-    const harness = provider === Provider.GROK ? "grok" : "antigravity";
-
+  if (provider === Provider.GROK || provider === Provider.ANTIGRAVITY || provider === Provider.ACP) {
     return (
       parts.length === 3 &&
-      parts[0] === harness &&
+      parts[0] === harnessOf(provider) &&
       ID.test(parts[1] ?? "") &&
       parts[2] === "sessions" &&
       confined(dataDir, home)

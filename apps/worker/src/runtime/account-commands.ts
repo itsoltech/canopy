@@ -20,11 +20,16 @@ import { codexProfileGroup, CommandError } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
 import type { AccountQuery } from "../providers/account-status.ts";
 import { accountText } from "@canopy/domain/provider-accounts";
-import { providerOf, type Harness } from "@canopy/domain/harnesses";
+import { providerOf } from "@canopy/domain/harnesses";
 import { grokAuthPath } from "../providers/grok/home.ts";
 
 /** Use the same shadow home and login-link policies as the instance's harness runtime. */
-function environment(ctx: HostContext, config: AppliedConfig, resolved: ResolvedProfile, harness: Harness) {
+function environment(
+  ctx: HostContext,
+  config: AppliedConfig,
+  resolved: ResolvedProfile,
+  harness: AccountQuery["harness"],
+) {
   const runtime = resolved.runtime;
 
   let configDir =
@@ -93,7 +98,7 @@ async function readEntry(
   ctx: HostContext,
   config: AppliedConfig,
   status: ProfileStatus,
-  harness: Harness,
+  harness: AccountQuery["harness"],
   refresh: boolean,
 ) {
   const provider = providerOf(harness);
@@ -285,6 +290,7 @@ export async function providerAccounts(ctx: HostContext, request: GetProviderAcc
     config.profiles.flatMap((status) =>
       providersOf(status.config).flatMap((harness) => {
         if (
+          harness === "acp" ||
           status.config.disabled ||
           (request.provider && request.provider !== providerOf(harness)) ||
           (request.profileId && request.profileId !== status.config.id)

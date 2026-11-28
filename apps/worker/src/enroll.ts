@@ -106,7 +106,7 @@ export async function enrollWorker(options: EnrollmentOptions): Promise<LocalCon
 }
 
 /** How this worker is started again: the standalone binary itself (bun build --compile), else Bun with the source entry. */
-export function workerCommand(): readonly string[] {
+export function workerCommand(): readonly [string, ...string[]] {
   const compiled = import.meta.dir.includes("$bunfs") || import.meta.dir.includes("~BUN");
 
   return compiled ? [process.execPath] : [process.execPath, resolve(import.meta.dir, "main.ts")];

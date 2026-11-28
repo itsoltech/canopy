@@ -3,6 +3,7 @@
   import { providerKeyOf, providerName } from "#lib/features/threads/providers.ts";
   import { scheduleWorkerEligible } from "@canopy/domain";
   import { scheduledFullAccessDescription, scheduledFullAccessUnavailable } from "@canopy/domain/schedule-display";
+  import { acpScheduledFullAccessConfirmation } from "@canopy/ui/acp-agent";
   import { create } from "@bufbuild/protobuf";
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
@@ -143,7 +144,7 @@
 
   // Keep a named profile visible when a placement change makes it unavailable.
   const effectivePermission = $derived(
-    pickedSandboxId ? permission : availablePermissionMode(permission, fullAuto, provider),
+    pickedSandboxId && provider !== Provider.ACP ? permission : availablePermissionMode(permission, fullAuto, provider),
   );
 
   const activeSandboxId = $derived(effectivePermission === "FULL_AUTO" ? pickedSandboxId : "");
@@ -308,7 +309,9 @@
         {provider}
         value={effectivePermission}
         {fullAuto}
-        fullAccessDescription={scheduledFullAccessDescription}
+        fullAccessDescription={provider === Provider.ACP
+          ? acpScheduledFullAccessConfirmation
+          : scheduledFullAccessDescription}
         sandboxProfileName={activeSandboxId ? selectedSandboxOption?.label : undefined}
         onselect={pickPermission}
       >

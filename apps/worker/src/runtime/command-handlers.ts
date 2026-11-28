@@ -1,6 +1,8 @@
 import { prepareThreadProvider } from "./provider-switch.ts";
 import { homedir } from "node:os";
 import type { Command } from "@canopy/contracts";
+import { ACP_REGISTRY_INSTALL_TIMEOUT_MS, ACP_REGISTRY_LIST_TIMEOUT_MS } from "@canopy/domain/acp-agents";
+import { installAcpRegistryAgent, listAcpRegistryAgents } from "../acp-registry/index.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import { CliRefused } from "../cli-tools/index.ts";
 
@@ -30,6 +32,8 @@ export class CommandHandlers {
   readonly #highlights = new ThreadHighlights();
   readonly #filesWatcher = new ThreadFilesWatcher();
   readonly #skillInstallers: SkillInstallers;
+  readonly #registryRequests = new Map<string, AbortController>();
+  #registryClosed = false;
   constructor(readonly ctx: HostContext) {
     this.#logins = new ProviderLogins(ctx);
     this.#diffs = new ThreadDiffs(ctx.state.options.dataDir);
@@ -41,6 +45,9 @@ export class CommandHandlers {
   }
 
   closeDirectories(permanent = false) {
+    this.#registryClosed ||= permanent;
+
+    for (const controller of this.#registryRequests.values()) controller.abort();
     this.#filesWatcher.close();
     this.#highlights.close();
 
@@ -103,6 +110,50 @@ export class CommandHandlers {
     return { skillInstaller: await this.#skillInstallers.execute(kind.value) };
   }
 
+  async #registry(
+    kind: Extract<
+      Command["kind"],
+      { case: "listAcpRegistryAgents" | "installAcpRegistryAgent" | "cancelAcpRegistryRequest" }
+    >,
+    commandId: string,
+    link?: GatewayLink,
+  ): Promise<CommandOutput> {
+    const state = this.ctx.state;
+
+    if (!link || link !== state.link || state.shuttingDown || state.closing || this.#registryClosed)
+      throw new CommandError("ACP_REGISTRY_DISCONNECTED", "Reconnect the worker to use the ACP registry.", false);
+
+    if (kind.case === "cancelAcpRegistryRequest") {
+      this.#registryRequests.get(kind.value.commandId)?.abort();
+
+      return {};
+    }
+
+    const controller = new AbortController();
+    this.#registryRequests.set(commandId, controller);
+
+    const timeout =
+      kind.case === "listAcpRegistryAgents" ? ACP_REGISTRY_LIST_TIMEOUT_MS : ACP_REGISTRY_INSTALL_TIMEOUT_MS;
+
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]);
+
+    try {
+      if (kind.case === "listAcpRegistryAgents")
+        return { acpRegistryAgents: await listAcpRegistryAgents(kind.value.query, signal) };
+
+      return {
+        installedAcpAgent: await installAcpRegistryAgent(
+          state.options.dataDir,
+          kind.value.agentId,
+          kind.value.version,
+          signal,
+        ),
+      };
+    } finally {
+      this.#registryRequests.delete(commandId);
+    }
+  }
+
   async #exportThreadImage(kind: Extract<Command["kind"], { case: "exportThreadImage" }>): Promise<CommandOutput> {
     const { threadId, turnId } = kind.value;
 
@@ -118,6 +169,13 @@ export class CommandHandlers {
   async execute(command: Command, link?: GatewayLink): Promise<CommandOutput> {
     const kind = command.kind;
     this.#checkFileThread(kind);
+
+    if (
+      kind.case === "listAcpRegistryAgents" ||
+      kind.case === "installAcpRegistryAgent" ||
+      kind.case === "cancelAcpRegistryRequest"
+    )
+      return this.#registry(kind, command.commandId, link);
 
     if (kind.case === "skillInstaller") return this.#skillInstaller(kind, link);
 

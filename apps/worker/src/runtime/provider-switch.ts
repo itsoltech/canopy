@@ -1,4 +1,4 @@
-import { PermissionMode, Provider, type PrepareThreadProvider, type ThreadSpec } from "@canopy/contracts";
+import { Provider, type PrepareThreadProvider, type ThreadSpec } from "@canopy/contracts";
 import { Context, Effect } from "effect";
 import { adoptGrokHistory, grokCheckpoint } from "../providers/grok/provider-copy.ts";
 import { Journal } from "../journal/index.ts";
@@ -6,6 +6,8 @@ import { ClaudeThreads } from "../providers/claude/threads.ts";
 import { CodexThreads } from "../providers/codex/threads.ts";
 import { acpHarness, CommandError, type CommandOutput } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
+import { instanceKey } from "./instance-runtimes.ts";
+import { requireThreadPermission } from "./permission-commands.ts";
 
 export function requireCurrentProvider(ctx: HostContext, spec: ThreadSpec) {
   if (!ctx.state.options.runtime.runSync(Journal.use((j) => j.providerMatches(spec))))
@@ -96,9 +98,11 @@ async function prepareSession(ctx: HostContext, spec: ThreadSpec, candidate: str
     }
   }
 
-  const providerThreadId = await ctx.ops.runAcp(`${harness}/${spec.providerProfileId || "native"}`, (threads) =>
-    threads.prepareProvider(spec),
-  );
+  const providerThreadId = await ctx.ops.runAcp(instanceKey(harness, spec.providerProfileId), (threads) => {
+    ctx.state.secrets.setProvider(spec.threadId, spec.provider);
+
+    return threads.prepareProvider(spec);
+  });
 
   return { providerThreadId, resumed: false };
 }
@@ -112,8 +116,7 @@ export async function prepareThreadProvider(ctx: HostContext, request: PrepareTh
   if (target.providerBindingId !== operationId)
     throw new CommandError("INVALID_COMMAND", "The provider binding does not match its preparation.", true);
 
-  if (target.permissionMode === PermissionMode.FULL_ACCESS && ctx.state.options.fullAccess === false)
-    throw new CommandError("FULL_ACCESS_DISABLED", "Full access is turned off on this computer's worker", true);
+  requireThreadPermission(ctx, target);
   const id = target.threadId;
 
   const journal = <A>(use: (j: Journal["Service"]) => Effect.Effect<A, unknown>) =>

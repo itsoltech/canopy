@@ -1,3 +1,5 @@
+import { ACP_REGISTRY_INSTALL_TIMEOUT_MS, ACP_REGISTRY_LIST_TIMEOUT_MS } from "@canopy/domain/acp-agents";
+
 // An agent's aggregate catalog may include live, permission-scoped results received within this budget.
 export const PEER_CATALOG_BUDGET_MS = 200;
 export const PEER_READ_TIMEOUT_MS = 10_000;
@@ -22,6 +24,8 @@ export const PEER_WATCH_LEGACY_PROBE_MS = 30_000;
 
 /** Explicit operations can be slow without delaying any local list or page. */
 export const PEER_LONG_CALL_TIMEOUTS = new Map([
+  ["ListAcpRegistryAgents", ACP_REGISTRY_LIST_TIMEOUT_MS + 5_000],
+  ["InstallAcpRegistryAgent", ACP_REGISTRY_INSTALL_TIMEOUT_MS + 5_000],
   ["ListThreadDiff", 40_000],
   ["SearchIssues", 35_000],
   ["ReadThreadFile", 35_000],

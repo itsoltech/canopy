@@ -1,3 +1,4 @@
+import { HARNESS_NAMES } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { configTransaction } from "../config-sync/provider-records.ts";
 import type { SqlClient } from "effect/sql";
@@ -32,8 +33,8 @@ export function proxyEnvMove(
         if (request.expectedRevision !== 0n && request.expectedRevision !== BigInt(row.revision))
           return yield* Effect.fail(new InstanceConflict("The instance changed meanwhile; reload and try again"));
 
-        if (harness === "antigravity")
-          return yield* Effect.fail(new Invalid("Antigravity requires a native connection."));
+        if (harness === "antigravity" || harness === "acp")
+          return yield* Effect.fail(new Invalid(`${HARNESS_NAMES[harness]} requires a native connection.`));
         const source = row.env;
         const urlNames = harness === "claude" ? ["ANTHROPIC_BASE_URL"] : ["OPENAI_BASE_URL", "CODEX_BASE_URL"];
 

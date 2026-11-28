@@ -6,6 +6,7 @@ import { compareClock, nextClock } from "./clock.ts";
 import { instanceIds } from "./aliases.ts";
 import { mapSettingsInstances, settingsValues, type SettingsJson } from "./settings.ts";
 import { fieldAncestry } from "./ancestry.ts";
+import { publishAgentDefaults } from "./agent-defaults.ts";
 
 export type Field = { value: JsonValue; hlc: string; prev: string; edited?: boolean; seen?: string[] };
 
@@ -100,8 +101,15 @@ export function configSettingsChanged(
 
     const nodes = [...peers.map((p) => p.node_id), ...pins];
     const ids = yield* instanceIds(sql, owner);
-    const previous = mapSettingsInstances(settingsValues(before, node.node_id, nodes), ids.toGlobal);
-    const values = mapSettingsInstances(settingsValues(after, node.node_id, nodes), ids.toGlobal);
+
+    const shared = (settings: SettingsJson) =>
+      publishAgentDefaults(
+        mapSettingsInstances(settingsValues(settings, node.node_id, nodes), ids.toGlobal),
+        row.fields,
+      );
+
+    const previous = shared(before);
+    const values = shared(after);
     let last = clock.hlc;
     let changed = false;
 

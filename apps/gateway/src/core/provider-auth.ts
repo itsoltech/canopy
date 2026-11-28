@@ -18,6 +18,8 @@ export async function providerAuthTarget(
 
   if (request.harness === Provider.ANTIGRAVITY) throw new InvalidError("Sign in on the worker with agy acp --login.");
 
+  if (request.harness === Provider.ACP) throw new InvalidError("Sign in with the agent’s CLI on the worker.");
+
   const instance = await coreInstance(core, request.harness, request.id);
 
   if (!instance.workers.some((w) => w.workerId === request.workerId && w.enabled))

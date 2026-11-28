@@ -1,5 +1,5 @@
-import { ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
+import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import { coreCreateThread } from "./create-thread.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
@@ -36,19 +36,26 @@ export async function coreCheckProvider(
   if (!workspace) return; // the store reports the missing workspace
 
   if (!supportsThreadPermission(request.provider, request.permissionMode))
-    throw new InvalidError(ANTIGRAVITY_PERMISSION_GUIDANCE);
+    throw new InvalidError(permissionGuidance(request.provider));
 
   const connection = hostContext.link.connections.get(workspace.workerId);
 
-  if (
-    request.provider === Provider.ANTIGRAVITY &&
-    connection?.isOpen &&
-    !connection.hello.capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY)
-  )
-    throw new InvalidError("Update this worker to run Antigravity threads.");
+  const update = connection?.isOpen && harnessUpdateRequired(request.provider, connection.hello.capabilities);
+
+  if (update) throw new InvalidError(update);
 
   if (!automated) coreCheckFullAccess(hostContext, workspace.workerId, request.permissionMode);
   const worker = (await coreWorkers(hostContext)).find((w) => w.id === workspace.workerId);
+
+  if (request.provider === Provider.ACP) {
+    if (
+      !worker?.owned ||
+      !worker.providerInstances.some(
+        (i) => i.harness === Provider.ACP && i.id === request.providerProfileId && i.enabled,
+      )
+    )
+      throw new InvalidError("Choose an ACP agent enabled on a worker you own.");
+  }
 
   if (!worker || worker.appliedVersion === 0n) return;
 

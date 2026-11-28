@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HARNESSES, HARNESS_NAMES, isHarness } from "@canopy/domain/harnesses";
+  import { SKILL_HARNESSES, HARNESS_NAMES, isHarness } from "@canopy/domain/harnesses";
   import type { ClassValue } from "svelte/elements";
   import type { ui } from "@canopy/contracts";
   import Checkbox from "#lib/shared/ui/Checkbox.svelte";
@@ -8,7 +8,7 @@
   let {
     skill = $bindable(),
     workers,
-    harnesses = HARNESSES,
+    harnesses = SKILL_HARNESSES,
     plugin = false,
     class: className,
   }: {

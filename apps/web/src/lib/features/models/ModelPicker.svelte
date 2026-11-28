@@ -167,7 +167,7 @@
 
   // Favorites mix instances: their rows name the instance where its provider has several.
   const rowInstance = (o: ModelOption) => {
-    const instance = current === "favorites" && !searching ? instanceOf(o) : undefined;
+    const instance = o.provider === "ACP" || (current === "favorites" && !searching) ? instanceOf(o) : undefined;
 
     return instance?.shared ? instance : undefined;
   };

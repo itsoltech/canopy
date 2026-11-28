@@ -12,6 +12,7 @@ import { createWorktreeRefusal } from "../worktrees/automation.ts";
 import { ownWorkspace } from "../worktrees/core-worktrees.ts";
 import { fail, requireLinkedChainCapacity, uuid, type Arguments } from "./agents-context.ts";
 import { receivedAgentSender } from "./agents-senders.ts";
+import { delegatedInstanceId, delegatedSelector, requireLinkedAcpSupport } from "./agents-provider.ts";
 import type { LinkedAgents } from "./agents.ts";
 
 export async function receiveAgentThreadStart(
@@ -48,9 +49,18 @@ export async function receiveAgentThreadStart(
     const sender = await receivedAgentSender(host, node, call);
     const home = host.core.computers!.hello().nodeId;
 
+    const provider = await delegatedSelector(host, node, selection.provider, "toLocal");
+    sender.providerProfileId = await delegatedInstanceId(
+      host,
+      node,
+      sender.provider,
+      sender.providerProfileId,
+      "toLocal",
+    );
+
     const request = await agentStartRequest(
       host.core,
-      selection,
+      provider ? { ...selection, provider } : selection,
       placement,
       {
         harness: harnessOf(sender.provider) ?? "codex",
@@ -60,8 +70,10 @@ export async function receiveAgentThreadStart(
       },
       permissionModeOf(selection.permission_mode.toUpperCase()),
       call.callId,
+      "linked",
     );
 
+    await requireLinkedAcpSupport(host, node, request.provider);
     request.clientRequestId = `agent:${qualifyId(call.callId, node)}`;
     let turn = "";
 

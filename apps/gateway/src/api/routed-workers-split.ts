@@ -59,7 +59,7 @@ export async function setInstanceWorkers(
 ): Promise<ui.SetInstanceWorkersResponse> {
   const harness = harnessOf(request.harness);
 
-  if (!core.computers?.config || !harness)
+  if (!core.computers?.config || !harness || harness === "acp")
     return create(ui.SetInstanceWorkersResponseSchema, await local.setInstanceWorkers(request, context));
   const ids = await sharedInstances(core);
   const before = (await core.listProviderInstances()).find((i) => i.harness === request.harness && i.id === request.id);

@@ -1,4 +1,4 @@
-import { HARNESSES, HARNESS_NAMES, isHarness } from "@canopy/domain/harnesses";
+import { SKILL_HARNESSES, HARNESS_NAMES, isHarness } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { EnvironmentTags } from "./EnvironmentTags";
@@ -69,7 +69,7 @@ export function EnvironmentAssignment({
 }
 
 export function EnvironmentDestinations({
-  harnesses = HARNESSES,
+  harnesses = SKILL_HARNESSES,
   value,
   workers,
   onChange,

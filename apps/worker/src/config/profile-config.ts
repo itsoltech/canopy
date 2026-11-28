@@ -69,7 +69,15 @@ export function profileConfig(
   index: number,
   issue: (path: string, message: string, fatal?: boolean) => void,
 ): ProviderProfileConfig | undefined {
-  const { runtime: settings, problem: settingsProblem } = profileSettings(profile);
+  const { runtime: settings, problem } = profileSettings(profile);
+
+  const settingsProblem =
+    profile.kind === ProviderProfileKind.NATIVE &&
+    profile.providers.includes(Provider.ACP) &&
+    (profile.baseUrl || profile.apiKey || profile.proxyCodex)
+      ? "Remove proxy settings from the native ACP agent instance."
+      : problem;
+
   const providers: Harness[] = [];
 
   for (const provider of profile.providers) {

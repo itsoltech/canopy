@@ -1,4 +1,8 @@
-import { ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  ACP_THREADS_CAPABILITY,
+  ANTIGRAVITY_ACP_CAPABILITY,
+  THREAD_PROVIDER_SWITCH_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { harnessOf, providerOf } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -15,6 +19,7 @@ export const purgedWorkerStorage = (
   deferred: readonly string[] = [],
   supportsAntigravity = true,
   supportsSwitch = true,
+  supportsAcp = true,
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -48,6 +53,7 @@ export const purgedWorkerStorage = (
         SELECT * FROM known k WHERE k.owner_user_id=${owner}::uuid AND k.worker=${worker}::uuid
           AND k.purge_completed_at IS NOT NULL AND k.moved_to IS NULL AND k.profile IS NOT NULL
           AND (${supportsAntigravity} OR k.provider <> 'antigravity')
+          AND (k.provider <> 'acp' OR (${supportsAcp} AND EXISTS(SELECT FROM workers w WHERE w.id=k.worker AND w.owner_user_id=k.owner_user_id)))
           AND (${supportsSwitch} OR NOT EXISTS (SELECT FROM thread_provider_switches s WHERE s.thread_id=k.id AND s.state='completed'))
       ), batch AS (
         SELECT DISTINCT ON (id) id,provider,profile,purge_completed_at FROM disposed
@@ -90,6 +96,7 @@ export async function offerWorkerStorage(core: GatewayCore, connection: WorkerCo
       [...connection.storageCleanupDeferred],
       connection.hello.capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY),
       connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY),
+      connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY),
     ),
   );
 

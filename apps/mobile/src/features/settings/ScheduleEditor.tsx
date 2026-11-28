@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { PermissionMode, Provider, ui } from "@canopy/contracts";
 import { useOverview } from "../../state/overview";
 import { useAppearance } from "../../state/appearance";
 import { Button, Field, Notice } from "../../ui/components";
@@ -379,7 +379,12 @@ function ScheduleThread({
             providerProfileId: c.profileId,
             model: c.model,
             effort,
-            ...(!sandbox?.value && { permissionMode: availablePermission(c.provider, draft.permissionMode) }),
+            ...(c.provider === Provider.ACP
+              ? {
+                  permissionMode: availablePermission(c.provider, draft.permissionMode),
+                  sandboxProfileId: sandbox?.selectionId(""),
+                }
+              : !sandbox?.value && { permissionMode: availablePermission(c.provider, draft.permissionMode) }),
           })
         }
       />

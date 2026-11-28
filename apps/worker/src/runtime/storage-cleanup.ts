@@ -91,18 +91,18 @@ export class WorkerStorageCleanup {
       const ids = new Set<string>();
 
       for (const scope of request.scopes) {
-        if (
-          !UUID.test(scope.threadId) ||
-          scope.providerThreadIds.some((id) => !ID.test(id)) ||
-          !ID.test(scope.providerProfileId || "native")
-        )
-          continue;
+        const providerThreadIds = scope.provider === Provider.ACP ? [] : scope.providerThreadIds;
+
+        const profileId =
+          scope.provider === Provider.ACP ? scope.providerProfileId : scope.providerProfileId || "native";
+
+        if (!UUID.test(scope.threadId) || providerThreadIds.some((id) => !ID.test(id)) || !ID.test(profileId)) continue;
 
         if (!harnessOf(scope.provider)) continue;
 
         const home = await cleanupHome(this.ctx, {
           ...scope,
-          providerProfileId: scope.providerProfileId || "native",
+          providerProfileId: profileId,
         });
 
         if (!home) continue;
@@ -113,8 +113,8 @@ export class WorkerStorageCleanup {
               {
                 threadId: scope.threadId,
                 provider: scope.provider,
-                providerProfileId: scope.providerProfileId || "native",
-                providerThreadIds: scope.providerThreadIds,
+                providerProfileId: profileId,
+                providerThreadIds,
                 homePath: home,
               },
               true,
@@ -259,7 +259,7 @@ export class WorkerStorageCleanup {
       const home = await validatedCleanupHome(this.ctx, grant);
 
       const source =
-        provider !== "antigravity" &&
+        (provider === "claude" || provider === "codex" || provider === "grok") &&
         isManagedStorageHome(state.options.dataDir, home, grant.provider) &&
         state.imports.hasImportRootIntersection(provider, home);
 

@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { permissionGuidance, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui, type CommandResult } from "@canopy/contracts";
 import { Effect, Match } from "effect";
@@ -293,7 +293,7 @@ async function updateThreadDefaults(thisCore: GatewayCore, request: ui.UpdateThr
 
   if (request.permissionMode !== undefined) {
     if (!supportsThreadPermission(providerOf(thread.provider), request.permissionMode))
-      throw new InvalidError(ANTIGRAVITY_PERMISSION_GUIDANCE);
+      throw new InvalidError(permissionGuidance(providerOf(thread.provider)));
     coreCheckFullAccess(thisCore, thread.worker_id, request.permissionMode);
   }
 

@@ -93,6 +93,7 @@ const fallbackEfforts: Record<ProviderKey, { readonly efforts: readonly string[]
   CODEX: { efforts: ["low", "medium", "high", "xhigh"], default: "medium" },
   GROK: { efforts: [], default: "" },
   ANTIGRAVITY: { efforts: [], default: "" },
+  ACP: { efforts: [], default: "" },
 };
 
 /** Model aliases the provider's CLI resolves itself (always valid, whatever the current versions are). */
@@ -101,6 +102,7 @@ const aliases: Record<ProviderKey, readonly string[]> = {
   CODEX: [],
   GROK: [],
   ANTIGRAVITY: [],
+  ACP: [],
 };
 
 export const modelKey = (provider: ProviderKey, profileId: string, model: string): string =>
@@ -266,7 +268,10 @@ function profileModels(
     { model: "", origin: "default" },
     ...(fromDefaults ? [{ model: fromDefaults, origin: "default" as const }] : []),
     ...aliases[provider].map((model) => ({ model, origin: "alias" as const })),
-    ...knownModels(sources.threads, provider).map((model) => ({ model, origin: "recent" as const })),
+    ...knownModels(sources.threads, provider, provider === "ACP" ? profileId : undefined).map((model) => ({
+      model,
+      origin: "recent" as const,
+    })),
   ];
 
   const seen = new Set<string>();
@@ -301,7 +306,7 @@ export function modelOptions(sources: ModelSources): ModelOption[] {
       name: instanceLabel(i),
       accent: i.accentColor,
       favorites: i.favorites,
-      shared: instances.some((other) => other.id !== i.id),
+      shared: provider === "ACP" || instances.some((other) => other.id !== i.id),
     });
 
     if (sources.only) {
@@ -367,7 +372,14 @@ export function threadModelOptions(
 
   const current =
     findOption(options, provider, profileId, thread.model) ??
-    modelOption(provider, profileId, profileId || "native", thread.model, sources.catalog, "recent");
+    modelOption(
+      provider,
+      profileId,
+      instanceOf(sources.worker, provider, profileId)?.label || profileId || "native",
+      thread.model,
+      sources.catalog,
+      "recent",
+    );
 
   return { options, current };
 }

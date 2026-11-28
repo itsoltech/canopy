@@ -30,3 +30,6 @@ export const one = <A>(rows: ReadonlyArray<A>, what: string): Effect.Effect<A, N
 
 /** A thread frozen while it moves to another worker (docs/thread-transfers.md). */
 export const TRANSFER_BUSY = "This thread is moving to another worker. Try again in a moment.";
+
+export const ACP_MOVE_BLOCKED = "Threads using a configured ACP agent must stay on their worker.";
+export const ACP_SECRETS_UNAVAILABLE = "Configured ACP agents cannot use Canopy secrets or saved logins.";

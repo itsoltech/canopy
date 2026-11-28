@@ -11,6 +11,8 @@ import {
   InteractionResponseSchema,
   ItemDeltaField,
   ItemStatus,
+  Provider,
+  ThreadSpecSchema,
   ThreadEventSchema,
   ThreadSecretDeliverySchema,
   TurnOutcome,
@@ -61,6 +63,40 @@ function mockLink(send: GatewayLink["send"]): GatewayLink {
     send,
   };
 }
+
+test("binding a configured ACP agent revokes manual files and refuses secret redeliveries after reopening", async () => {
+  const { dataDir, delivery, threadId } = setup();
+  const runtime = ManagedRuntime.make(Journal.layer(join(dataDir, "journal.db")));
+  const state = new HostState({ runtime, dataDir, clientVersion: "test" });
+  state.heads = new HeadTracker(() => {});
+  const { ops } = new HostContext(state, { applyConfig: async () => ({}), sendPreviews: () => {} });
+  const link = mockLink(() => {});
+  state.link = link;
+  const manual = { ...delivery, turnId: "" };
+  const spec = create(ThreadSpecSchema, { threadId, cwd: delivery.cwd, provider: Provider.CLAUDE });
+
+  try {
+    ops.assignThreadWorkspace(spec);
+    const previous = applyLinkSecretDelivery(state, link, manual);
+    expect(previous.applied).toBe(true);
+    expect(existsSync(previous.file)).toBe(true);
+
+    ops.assignThreadWorkspace({ ...spec, provider: Provider.ACP, providerProfileId: "custom" });
+    state.secrets.openThread(threadId);
+    expect(existsSync(previous.file)).toBe(false);
+    expect(applyLinkSecretDelivery(state, link, manual).applied).toBe(false);
+    expect(existsSync(previous.file)).toBe(false);
+    expect(applyLinkSecretDelivery(state, link, { ...manual, remove: true, revision: 2 }).applied).toBe(true);
+
+    ops.assignThreadWorkspace(spec);
+    const next = { ...manual, requestId: crypto.randomUUID() };
+    expect(applyLinkSecretDelivery(state, link, next).applied).toBe(true);
+  } finally {
+    state.heads.close();
+    state.secrets.close();
+    await runtime.dispose();
+  }
+});
 
 test("leases require the live turn and session, and reset rejects stale receipts and deliveries", () => {
   const { dataDir, delivery, threadId, turnId, value } = setup();

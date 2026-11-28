@@ -168,6 +168,42 @@ describe.skipIf(!dockerAvailable)("identity merge, aliases and routed instance i
     expect(stored[0]?.provider_profile_id).toBe("office");
   }, 30_000);
 
+  test("linked agent delegation resolves shared profile aliases at the workspace's home", async () => {
+    const local = (await a.gateway.core.overview()).projects.find((p) => p.kind === "scratch")!;
+    const destination = `${workspace}~${nodeRef(b.node)}`;
+
+    const caller = (
+      await a.gateway.api.createThread({
+        workspaceId: local.workspaces.find((w) => w.workerId === a.gateway.workerId)!.id,
+        projectId: local.id,
+        provider: Provider.CODEX,
+        providerProfileId: "team",
+        permissionMode: PermissionMode.ASK,
+      })
+    ).thread!;
+
+    const tool = (name: string, args: Record<string, string | boolean>) =>
+      a.gateway.worker.callTool({ threadId: caller.id, tool: name, args });
+
+    await wait(async () =>
+      (await tool("list_agents", { worker: `${b.gateway.workerId}~${nodeRef(b.node)}` })).resultJson.includes(
+        destination,
+      ),
+    );
+
+    for (const [name, args, expected] of [
+      ["spawn_thread", { workspace_id: destination, provider: "team" }, "team-2"],
+      ["start_thread", { workspace: destination }, "team-2"],
+      ["start_thread", { workspace: destination, provider: "codex/work" }, "office"],
+    ] as const) {
+      const title = `Delegate ${name} to ${expected}`;
+      const response = await tool(name, { ...args, title, prompt: title, notify: false });
+      expect(response.isError, response.content).toBe(false);
+      const created = (await b.gateway.core.listThreads(project)).find((t) => t.title === title);
+      expect(created?.providerProfileId).toBe(expected);
+    }
+  }, 30_000);
+
   test("over a link without Share configuration nothing is translated and keys stay home", async () => {
     expect(configAllowed(c.links, b.node)).toBe(false);
     expect(await instanceOf(b, Provider.CODEX, "workonly")).toBeUndefined();

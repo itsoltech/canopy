@@ -1,3 +1,4 @@
+import { shareAcpOverview } from "../computers/mirror-projection.ts";
 import { moduleStreamSignal, requireModuleWork } from "./module-work.ts";
 import { clone, create, isMessage } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -36,6 +37,7 @@ import { coreConfigsChanged } from "../core/core-providers.ts";
 import { coreModelCatalogs, corePublishModels } from "../core/core-models.ts";
 import { receivedWorkerSetting, receiveWorkerSetting, sendWorkerSetting, settled } from "./routed-workers.ts";
 import { splitOverrides } from "./routed-workers-split.ts";
+import { linkedWorkerSetting } from "./ui-acp-registry.ts";
 import { auditHomeAction, receiveHomeAction } from "./routed-execution.ts";
 import { executionLists } from "./routed-execution-lists.ts";
 import { linkedManageUpdates } from "./routed-updates.ts";
@@ -100,7 +102,7 @@ export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
               return settled(core, method, unary(handler, request, context));
             }
 
-            if (WORKER_SETTINGS.has(method.name)) return sendWorkerSetting(core, method, request, node, context.signal);
+            if (WORKER_SETTINGS.has(method.name)) return sendWorkerSetting(core, method, request, node, context);
 
             const home = await peerOf(core, node, method, request);
             refuseRemoteBranchSwitch(method, core.computers?.capabilities(home) ?? [], request);
@@ -277,12 +279,17 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
     const setting = core && peerNodeId && WORKER_SETTINGS.has(method.name) ? peerNodeId : undefined;
 
     try {
-      if (setting) await receiveWorkerSetting(core!, method, request, setting);
+      if (setting) {
+        await receiveWorkerSetting(core!, method, request, setting);
+        context.values.set(linkedWorkerSetting, true);
+      }
 
       if (method.methodKind === "unary") {
         const response = await linkedWrite(method, request, peerNodeId ?? "", "home", async () =>
           create(method.output, await unary(own[method.localName]!, request, context)),
         );
+
+        if (peerNodeId) shareAcpOverview(response);
 
         if (core && peerNodeId) await auditHomeAction(core, "received", method, response, peerNodeId);
         await ids?.map(method.output, response, "toGlobal");
@@ -293,6 +300,8 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
         for await (const message of stream(own[method.localName]!, request, context)) {
           // Hub subscribers share messages; id mapping must only change this peer's copy.
           const response = clone(method.output, message);
+
+          if (peerNodeId) shareAcpOverview(response);
           await ids?.map(method.output, response, "toGlobal");
           yield response;
 

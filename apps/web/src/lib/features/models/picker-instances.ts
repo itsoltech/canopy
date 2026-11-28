@@ -28,7 +28,8 @@ export function pickerInstances(options: readonly ModelOption[]): PickerInstance
     profileId: o.profileId,
     name: o.profileName,
     accent: o.accent,
-    shared: o.sharedProvider || firsts.some((other) => other !== o && other.provider === o.provider),
+    shared:
+      o.provider === "ACP" || o.sharedProvider || firsts.some((other) => other !== o && other.provider === o.provider),
   }));
 }
 

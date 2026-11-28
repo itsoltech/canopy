@@ -69,6 +69,7 @@ export function providePageDirectory(
         !readOnly &&
         thread?.runtime === "worker" &&
         thread.provider !== Provider.ANTIGRAVITY &&
+        thread.provider !== Provider.ACP &&
         !thread.spawnedByAgent &&
         !thread.scheduleId &&
         thread.status !== "archived" &&

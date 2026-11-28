@@ -5,6 +5,7 @@ import { PROJECT_LOGINS, type ProjectLoginValue } from "@canopy/domain/project-l
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
 import type { WorkerConnection } from "../worker-link/index.ts";
+import { ACP_SECRETS_UNAVAILABLE } from "../store/errors.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -56,6 +57,12 @@ export async function resolvePreviewLogins(
   if (preview.tool !== AgentTool.BROWSER || !preview.worker.hello.capabilities.includes(PROJECT_LOGINS))
     throw new ConnectError("Update Canopy on this computer to enter project logins", Code.FailedPrecondition);
   const { userId } = core[coreState].options;
+  const thread = await coreRun(core, (store) => store.thread(preview.threadId));
+
+  if (thread.owner_user_id !== userId || thread.worker_id !== preview.worker.workerId)
+    throw new ConnectError("Thread not found", Code.NotFound);
+
+  if (thread.provider === "acp") throw new ConnectError(ACP_SECRETS_UNAVAILABLE, Code.FailedPrecondition);
 
   return Promise.all(
     inputs.map(async (input) => {

@@ -1,6 +1,7 @@
+import { acpAskDescription, acpFullAccessConfirmation, acpFullAccessDescription } from "@canopy/ui/acp-agent";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { Alert } from "react-native";
-import { PermissionMode, type Provider } from "@canopy/contracts";
+import { PermissionMode, Provider } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
 import { PickerSheet } from "../../ui/Picker";
 
@@ -35,8 +36,9 @@ export interface PermissionLook {
   badge?: string;
 }
 
-export function permissionLook(mode: PermissionMode | undefined): PermissionLook {
-  if (mode === PermissionMode.FULL_ACCESS) return { icon: "shield-off", tone: "danger", badge: "No sandbox" };
+export function permissionLook(mode: PermissionMode | undefined, provider?: Provider): PermissionLook {
+  if (mode === PermissionMode.FULL_ACCESS)
+    return { icon: "shield-off", tone: "danger", ...(provider !== Provider.ACP && { badge: "No sandbox" }) };
 
   if (mode === PermissionMode.FULL_AUTO) return { icon: "shield-exclamation", tone: "warning", badge: "No prompts" };
 
@@ -76,7 +78,12 @@ export function PermissionPickerSheet({
   const current = value === PermissionMode.UNSPECIFIED || value === undefined ? PermissionMode.ASK : value;
 
   function pick(mode: PermissionMode) {
-    pickPermission(mode, current, onSelect, fullAccessDescription);
+    pickPermission(
+      mode,
+      current,
+      onSelect,
+      fullAccessDescription ?? (provider === Provider.ACP ? acpFullAccessConfirmation : undefined),
+    );
   }
 
   return (
@@ -95,8 +102,13 @@ export function PermissionPickerSheet({
                   {
                     value: m.mode,
                     label: m.label,
-                    description: m.description,
-                    ...permissionLook(m.mode),
+                    description:
+                      provider === Provider.ACP
+                        ? m.mode === PermissionMode.FULL_ACCESS
+                          ? acpFullAccessDescription
+                          : acpAskDescription
+                        : m.description,
+                    ...permissionLook(m.mode, provider),
                   },
                 ],
           ),

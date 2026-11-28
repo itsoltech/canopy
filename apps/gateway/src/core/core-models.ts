@@ -22,8 +22,8 @@ export async function coreSaveModels(
   configVersion: bigint,
   profiles: ui.WorkerModels["profiles"],
 ): Promise<void> {
-  const models = await coreModels(hostContext, (s) => s.save({ workerId, configVersion, profiles }));
-  await corePublishModels(hostContext, [models]);
+  await coreModels(hostContext, (s) => s.save({ workerId, configVersion, profiles }));
+  await corePublishModels(hostContext, await coreModelCatalogs(hostContext, [workerId]));
 }
 
 /** Live catalogs are what pickers show: with the profiles' model selections applied. */
@@ -39,7 +39,7 @@ export async function coreForPickers(
   catalogs: ui.WorkerModels[],
 ): Promise<ui.WorkerModels[]> {
   if (catalogs.length === 0) return catalogs;
-  const rules = await coreInstances(hostContext, (s) => s.modelRules());
+  const rules = await coreInstances(hostContext, (s) => s.modelRules(hostContext[coreState].options.userId));
 
   return catalogs.map((catalog) => applyInstanceModels(catalog, rules));
 }
@@ -90,7 +90,7 @@ export async function coreProfileModels(
   // The instance's custom models are accepted like listed ones.
   const rule =
     listed &&
-    (await coreInstances(hostContext, (s) => s.modelRules())).find(
+    (await coreInstances(hostContext, (s) => s.modelRules(hostContext[coreState].options.userId))).find(
       (r) => r.harness === harnessOf(provider) && r.id === profile,
     );
 

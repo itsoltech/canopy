@@ -103,7 +103,7 @@
       />
     </span>
   {/if}
-  {#if showSpeed && option && (option.serviceTiers.length > 0 || serviceTier || inheritedServiceTier)}
+  {#if showSpeed && option && (option.serviceTiers.length > 0 || (option.provider !== "ACP" && (serviceTier || inheritedServiceTier)))}
     <span class="flex shrink-0 items-center">
       <SpeedPicker bind:value={serviceTier} {option} inherited={inheritedServiceTier} {adaptive} />
     </span>

@@ -5,7 +5,7 @@
   import ConfigNotices from "#lib/features/computers/ConfigNotices.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
-  import { harnessName } from "./instances.ts";
+  import { harnessOf } from "@canopy/domain/harnesses";
 
   /**
    * An instance is the same on every linked computer: no switch, only what needs attention. Changes made on two
@@ -15,7 +15,7 @@
   const overview = useOverview();
   const capabilities = useGatewayCapabilities();
   const linked = $derived(!!capabilities?.linkedComputers && overview.computers.size > 0);
-  const harness = $derived(harnessName(instance.harness).toLowerCase());
+  const harness = $derived(harnessOf(instance.harness));
 
   // Another computer has the CLI or the login; no worker of this one runs the instance (yet).
   const missing = $derived(

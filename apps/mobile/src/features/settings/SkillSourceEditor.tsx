@@ -1,4 +1,4 @@
-import { HARNESSES } from "@canopy/domain/harnesses";
+import { SKILL_HARNESSES } from "@canopy/domain/harnesses";
 import { Fragment, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -28,7 +28,7 @@ export function SkillSourceEditor({
   const [assignment, setAssignment] = useState(() =>
     create(
       ui.LibrarySkillSchema,
-      skill ?? { platformHome: true, harnesses: [...HARNESSES], selector: { everyone: true } },
+      skill ?? { platformHome: true, harnesses: [...SKILL_HARNESSES], selector: { everyone: true } },
     ),
   );
 

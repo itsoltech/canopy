@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
@@ -27,7 +27,7 @@ export async function coreCheckThreadDefaults(
     throw new InvalidError("Unknown permissions. Choose a supported mode.");
 
   if (!defaults.useLastAgent && !supportsThreadPermission(defaults.provider, defaults.permissionMode))
-    throw new InvalidError(ANTIGRAVITY_PERMISSION_GUIDANCE);
+    throw new InvalidError(permissionGuidance(defaults.provider));
 
   if (projectId && defaults.subagentPermissionMode !== PermissionMode.UNSPECIFIED)
     throw new InvalidError("Set subagent permissions in Settings → Threads.");

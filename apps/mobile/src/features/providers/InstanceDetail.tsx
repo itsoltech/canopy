@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import type { ui } from "@canopy/contracts";
+import { harnessOf } from "@canopy/domain/harnesses";
+import { canAssignAcp } from "@canopy/ui/acp-agent";
+import { Provider, type ui } from "@canopy/contracts";
 import { harnessName, instanceName, kindLabel } from "@canopy/domain/provider-instances";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/components";
@@ -21,6 +23,18 @@ import { InstanceStatus } from "./InstanceStatus";
  * worker's overrides; in "All workers" its status everywhere, where it runs, and the definition. Models and deletion
  * are global in both.
  */
+interface InstanceDetailProps {
+  instance: ui.ProviderInstance;
+  readOnly: string;
+  worker: ui.Worker | undefined;
+  workers: readonly ui.Worker[];
+  workerOptions: { id: string; name: string }[];
+  now: number;
+  busy: boolean;
+  run: Run;
+  onChanged: () => void;
+}
+
 export function InstanceDetail({
   instance,
   readOnly,
@@ -31,21 +45,11 @@ export function InstanceDetail({
   busy,
   run,
   onChanged,
-}: {
-  instance: ui.ProviderInstance;
-  readOnly: string;
-  worker: ui.Worker | undefined;
-  workers: readonly ui.Worker[];
-  workerOptions: { id: string; name: string }[];
-  now: number;
-  busy: boolean;
-  run: Run;
-  onChanged: () => void;
-}) {
+}: InstanceDetailProps) {
   const c = useColors();
   const [formKey, setFormKey] = useState(0);
   const on = worker ? instance.workers.find((w) => w.workerId === worker.id) : undefined;
-  const harness = harnessName(instance.harness).toLowerCase();
+  const harness = harnessOf(instance.harness);
 
   return (
     <View style={{ gap: 16 }}>
@@ -68,7 +72,12 @@ export function InstanceDetail({
                     <SettingAccess
                       title="Workers"
                       description="The instance runs only on the chosen workers."
-                      options={workerOptions}
+                      options={
+                        instance.harness === Provider.ACP
+                          ? workerOptions.filter((o) => workers.some((w) => w.id === o.id && canAssignAcp(w)))
+                          : workerOptions
+                      }
+                      allowAll={instance.harness !== Provider.ACP}
                       all={instance.allWorkers}
                       ids={instance.workers.filter((w) => w.enabled).map((w) => w.workerId)}
                       disabled={busy}
@@ -94,8 +103,10 @@ export function InstanceDetail({
             content: (
               <>
                 {worker ? (
-                  readOnly ? (
-                    <Text style={[styles.chrome, { color: c.muted }]}>{readOnly}</Text>
+                  readOnly || (instance.harness === Provider.ACP && !canAssignAcp(worker)) ? (
+                    <Text style={[styles.chrome, { color: c.muted }]}>
+                      {readOnly || "Choose one of your workers to configure this command."}
+                    </Text>
                   ) : on?.enabled ? (
                     <WorkerOverrides instance={instance} worker={worker} onSaved={onChanged} />
                   ) : (
@@ -151,7 +162,8 @@ function InstanceHeader({ instance }: { instance: ui.ProviderInstance }) {
           {name}
         </Text>
         <Text style={[styles.chrome, { color: c.muted }]}>
-          {harnessName(instance.harness)} · {instance.id} · {kindLabel(instance.kind)}
+          {harnessName(instance.harness)} · {instance.id}
+          {instance.harness !== Provider.ACP && ` · ${kindLabel(instance.kind)}`}
         </Text>
         {instance.builtIn || instance.threadCount > 0 ? (
           <View style={[styles.row, { flexWrap: "wrap" }]}>

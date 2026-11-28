@@ -7,7 +7,14 @@ const defaults = object({
   workspaceId: str,
   provider: {
     type: "string",
-    enum: ["PROVIDER_UNSPECIFIED", "PROVIDER_CLAUDE", "PROVIDER_CODEX", "PROVIDER_GROK", "PROVIDER_ANTIGRAVITY"],
+    enum: [
+      "PROVIDER_UNSPECIFIED",
+      "PROVIDER_CLAUDE",
+      "PROVIDER_CODEX",
+      "PROVIDER_GROK",
+      "PROVIDER_ANTIGRAVITY",
+      "PROVIDER_ACP",
+    ],
   },
   providerProfileId: str,
   // No PERMISSION_MODE_FULL_ACCESS: bots never choose it, the user picks it in the app.
@@ -28,7 +35,7 @@ const defaults = object({
       {
         provider: {
           type: "string",
-          enum: ["PROVIDER_CLAUDE", "PROVIDER_CODEX", "PROVIDER_GROK", "PROVIDER_ANTIGRAVITY"],
+          enum: ["PROVIDER_CLAUDE", "PROVIDER_CODEX", "PROVIDER_GROK", "PROVIDER_ANTIGRAVITY", "PROVIDER_ACP"],
         },
         model: str,
       },

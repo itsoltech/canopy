@@ -8,6 +8,7 @@ import type { GatewayCore } from "../core/core.ts";
 import { coreState, InvalidError } from "../core/core-context.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { coreWorkers } from "../core/core-providers.ts";
+import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
 import { familyBlocker } from "./fences.ts";
 import { familyOf, type SessionPlan } from "./store.ts";
 import { transferOperation } from "./worker-io.ts";
@@ -66,6 +67,8 @@ export async function planTransfer(core: GatewayCore, threadId: string, workerId
   };
 
   if (source.id === target.id) return block("The thread already runs on this worker.");
+
+  if (family.some((thread) => thread.provider === "acp")) return block(ACP_MOVE_BLOCKED);
 
   for (const worker of [source, target]) {
     if (!worker.online) return block(`${worker.name} is offline.`);

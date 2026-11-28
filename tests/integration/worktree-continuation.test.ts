@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { PermissionMode, Provider, ui } from "@canopy/contracts";
+import { PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
+import { ACP_THREADS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
-import { failure } from "./support/gateway.ts";
+import { eventually, failure } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
 /** Real PostgreSQL, Git and WorkerHost: a fresh provider session sees a seed before its creation. */
@@ -15,7 +16,10 @@ describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () =>
   const dir = tempDir("canopy-worktree-continuation-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   beforeAll(async () => {
-    f = await worktreeFixture(dir, { codexFixture: new URL("./fixtures/continuation-codex.ts", import.meta.url) });
+    f = await worktreeFixture(dir, {
+      codexFixture: new URL("./fixtures/continuation-codex.ts", import.meta.url),
+      capabilities: [ACP_THREADS_CAPABILITY, "full_access"],
+    });
   }, 60_000);
   afterAll(async () => {
     await f?.close();
@@ -122,6 +126,76 @@ describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () =>
       before.match(/^worktree /gm)!.length + 1,
     );
   });
+
+  test("a full-access ACP thread continues in Ask in a fresh conversation and the new checkout", async () => {
+    const profile = "worktree-agent";
+    const capture = "acp-worktree-prompt.json";
+    await f.gw.api.saveProviderInstance({
+      harness: Provider.ACP,
+      id: profile,
+      label: "Worktree agent",
+      kind: ProviderProfileKind.NATIVE,
+      create: true,
+      workerIds: [f.workerId],
+      runtime: {
+        binaryPath: process.execPath,
+        launchArgs: [
+          resolve(import.meta.dir, "../../apps/worker/src/providers/antigravity/fixtures/agent.ts"),
+          "acp",
+          "--gemini-dir",
+          join(dir, "acp-state"),
+        ],
+      },
+      env: [{ name: "TEST_AGY_PROMPT_FILE", value: capture }],
+    });
+
+    const applied = await eventually(
+      () => f.gw.api.getOverview({}),
+      ({ workers }) =>
+        workers.find((w) => w.id === f.workerId)?.providerInstances.some((i) => i.id === profile && i.available) ===
+        true,
+    );
+
+    expect(applied.workers.find((w) => w.id === f.workerId)?.providerInstances).toContainEqual(
+      expect.objectContaining({ id: profile, available: true }),
+    );
+
+    const source = (
+      await f.gw.api.createThread({
+        projectId: f.project.id,
+        workspaceId: f.workspace.id,
+        provider: Provider.ACP,
+        providerProfileId: profile,
+        permissionMode: PermissionMode.FULL_ACCESS,
+        workspaceMode: ui.WorkspaceMode.NEW_WORKTREE,
+        baseRef: "main",
+      })
+    ).thread!;
+
+    await f.settled(source);
+    const previousSession = (await f.gw.api.getThread({ threadId: source.id })).thread!.providerThreadId;
+    expect(previousSession).toBeTruthy();
+    await message(source, 1, "Preserve the worktree review");
+    expect((await f.remove(source.worktree!.id, true)).removed).toBe(true);
+
+    const continued = (await resume(source.id)).thread!;
+    expect(continued).toMatchObject({
+      provider: Provider.ACP,
+      providerProfileId: profile,
+      permissionMode: PermissionMode.ASK,
+    });
+    expect(continued.cwd).not.toBe(source.cwd);
+    await f.gw.api.sendMessage({
+      threadId: continued.id,
+      text: "Read the handoff",
+      clientRequestId: Bun.randomUUIDv7(),
+    });
+    await f.settled(continued);
+    const session = (await f.gw.api.getThread({ threadId: continued.id })).thread!.providerThreadId;
+    expect(session).toBeTruthy();
+    expect(session).not.toBe(previousSession);
+    expect(readFileSync(join(continued.cwd, capture), "utf8")).toContain("Preserve the worktree review");
+  }, 30_000);
 
   test("inherited history stops at the fork point and the continuation uses a fresh session", async () => {
     const ancestor = await f.tree();

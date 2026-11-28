@@ -1,3 +1,5 @@
+import { AcpCommandFields } from "./AcpCommandFields";
+import { argumentRows } from "@canopy/ui/acp-agent";
 import { useState } from "react";
 import { Text } from "react-native";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
@@ -87,12 +89,13 @@ interface OverrideFieldsProps {
   save: (overrides: Overrides) => Promise<boolean>;
 }
 
-function OverrideFields({ instance, worker, overrides, inherited, busy, error, save, discard }: OverrideFieldsProps) {
-  const c = useColors();
+function useOverrides({ instance, overrides, save }: Pick<OverrideFieldsProps, "instance" | "overrides" | "save">) {
   const [userConfiguration, setUserConfiguration] = useState(overrides?.userConfiguration);
   const [binaryPath, setBinary] = useState(overrides?.binaryPath ?? "");
   const [homePath, setHome] = useState(overrides?.homePath ?? "");
   const [shadowHomePath, setShadow] = useState(overrides?.shadowHomePath ?? "");
+  const acp = instance.harness === Provider.ACP;
+  const [acpArgs, setAcpArgs] = useState(() => argumentRows(overrides?.launchArgs ?? []));
   const [launchArgs, setArgs] = useState(overrides?.launchArgs.join("\n") ?? "");
   const [argsSet, setArgsSet] = useState(overrides?.launchArgsSet ?? false);
   const [proxyId, setProxy] = useState(overrides?.proxyId ?? "");
@@ -102,6 +105,17 @@ function OverrideFields({ instance, worker, overrides, inherited, busy, error, s
 
   async function saveOverrides() {
     if (!settings.canSave()) return;
+
+    if (acp) {
+      await save({
+        binaryPath: binaryPath || undefined,
+        launchArgsSet: argsSet,
+        launchArgs: argsSet ? acpArgs.map((row) => row.value) : [],
+        env: environmentInput(env),
+      });
+
+      return;
+    }
 
     await save({
       ...(binaryPath.trim() && { binaryPath: binaryPath.trim() }),
@@ -116,6 +130,36 @@ function OverrideFields({ instance, worker, overrides, inherited, busy, error, s
     });
   }
 
+  return {
+    userConfiguration,
+    setUserConfiguration,
+    binaryPath,
+    setBinary,
+    homePath,
+    setHome,
+    shadowHomePath,
+    setShadow,
+    acpArgs,
+    setAcpArgs,
+    launchArgs,
+    setArgs,
+    argsSet,
+    setArgsSet,
+    proxyId,
+    setProxy,
+    env,
+    setEnv,
+    acp,
+    problems,
+    settings,
+    saveOverrides,
+  };
+}
+
+function OverrideFields({ instance, worker, overrides, inherited, busy, error, save, discard }: OverrideFieldsProps) {
+  const c = useColors();
+  const draft = useOverrides({ instance, overrides, save });
+
   return (
     <>
       {instance.kind === ProviderProfileKind.CLIPROXYAPI && (
@@ -123,64 +167,77 @@ function OverrideFields({ instance, worker, overrides, inherited, busy, error, s
           title={`Connection on ${worker.name}`}
           description="Choose another saved proxy, or follow the instance's connection."
         >
-          <ProxyPicker harness={instance.harness} value={proxyId} onChange={setProxy} inherited />
+          <ProxyPicker harness={instance.harness} value={draft.proxyId} onChange={draft.setProxy} inherited />
         </SettingsSection>
       )}
-      <SettingsSection
-        title={`Runtime on ${worker.name}`}
-        description="Empty fields follow the definition (shown greyed out)."
-      >
-        {instance.harness === Provider.CODEX &&
-          instance.kind === ProviderProfileKind.NATIVE &&
-          !inherited?.ownLogin && (
-            <CodexHomeField
-              instanceId={instance.id}
-              value={userConfiguration}
-              inherited={inherited?.userConfiguration?.mode ?? ProviderConfigurationMode.UNSPECIFIED}
-              onChange={setUserConfiguration}
+      {draft.acp ? (
+        <AcpCommandFields
+          binaryPath={draft.binaryPath}
+          onBinary={draft.setBinary}
+          args={draft.acpArgs}
+          onArgs={draft.setAcpArgs}
+          inherited={{ binaryPath: inherited?.binaryPath ?? "", launchArgs: inherited?.launchArgs ?? [] }}
+          overrideArgs={draft.argsSet}
+          onOverride={draft.setArgsSet}
+        />
+      ) : (
+        <SettingsSection
+          title={`Runtime on ${worker.name}`}
+          description="Empty fields follow the definition (shown greyed out)."
+        >
+          {instance.harness === Provider.CODEX &&
+            instance.kind === ProviderProfileKind.NATIVE &&
+            !inherited?.ownLogin && (
+              <CodexHomeField
+                instanceId={instance.id}
+                value={draft.userConfiguration}
+                inherited={inherited?.userConfiguration?.mode ?? ProviderConfigurationMode.UNSPECIFIED}
+                onChange={draft.setUserConfiguration}
+              />
+            )}
+          {path("CLI path", draft.binaryPath, draft.setBinary, inherited?.binaryPath)}
+          {instance.harness !== Provider.ANTIGRAVITY &&
+            path("CLI home path", draft.homePath, draft.setHome, inherited?.homePath)}
+          {path(
+            instance.harness === Provider.ANTIGRAVITY
+              ? "Managed skills home"
+              : instance.harness === Provider.CODEX
+                ? "Private state directory"
+                : "Shadow home path",
+            draft.shadowHomePath,
+            draft.setShadow,
+            inherited?.shadowHomePath,
+          )}
+          {instance.harness !== Provider.ANTIGRAVITY && (
+            <SettingToggle title="Override launch arguments" value={draft.argsSet} onChange={draft.setArgsSet} />
+          )}
+          {instance.harness !== Provider.ANTIGRAVITY && draft.argsSet && (
+            <Field
+              label="Launch arguments · one per line"
+              value={draft.launchArgs}
+              onChangeText={draft.setArgs}
+              placeholder={inherited?.launchArgs.join("\n")}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
             />
           )}
-        {path("CLI path", binaryPath, setBinary, inherited?.binaryPath)}
-        {instance.harness !== Provider.ANTIGRAVITY && path("CLI home path", homePath, setHome, inherited?.homePath)}
-        {path(
-          instance.harness === Provider.ANTIGRAVITY
-            ? "Managed skills home"
-            : instance.harness === Provider.CODEX
-              ? "Private state directory"
-              : "Shadow home path",
-          shadowHomePath,
-          setShadow,
-          inherited?.shadowHomePath,
-        )}
-        {instance.harness !== Provider.ANTIGRAVITY && (
-          <SettingToggle title="Override launch arguments" value={argsSet} onChange={setArgsSet} />
-        )}
-        {instance.harness !== Provider.ANTIGRAVITY && argsSet && (
-          <Field
-            label="Launch arguments · one per line"
-            value={launchArgs}
-            onChangeText={setArgs}
-            placeholder={inherited?.launchArgs.join("\n")}
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-        )}
-      </SettingsSection>
+        </SettingsSection>
+      )}
       {instance.harness === Provider.CLAUDE && (
         <SettingsSection title={`Claude configuration on ${worker.name}`}>
           <ClaudeConfigurationFields
-            value={userConfiguration}
+            value={draft.userConfiguration}
             inherited={create(ProviderUserConfigurationSchema, inherited?.userConfiguration)}
-            onChange={setUserConfiguration}
+            onChange={draft.setUserConfiguration}
           />
         </SettingsSection>
       )}
       <ProviderSettingsEditor
         harness={instance.harness}
-        value={settings.value}
-        onChange={settings.change}
-        problem={settings.problem}
+        value={draft.settings.value}
+        onChange={draft.settings.change}
+        problem={draft.settings.problem}
         worker={{ name: worker.name, inherited: inherited?.settingsText }}
         busy={busy}
       />
@@ -193,7 +250,7 @@ function OverrideFields({ instance, worker, overrides, inherited, busy, error, s
             Definition: {instance.env.map((v) => (v.secret ? `${v.name}=••••` : `${v.name}=${v.value}`)).join("  ")}
           </Text>
         )}
-        <EnvironmentFields problems={problems} value={env} onChange={setEnv} />
+        <EnvironmentFields problems={draft.problems} value={draft.env} onChange={draft.setEnv} />
       </SettingsSection>
       {!!error && <Notice error>{error}</Notice>}
       <SettingsActions>
@@ -202,8 +259,8 @@ function OverrideFields({ instance, worker, overrides, inherited, busy, error, s
           variant="primary"
           title={`Save for ${worker.name}`}
           busy={busy}
-          disabled={settings.saveBlocked || !!problems.size}
-          onPress={() => void saveOverrides()}
+          disabled={draft.settings.saveBlocked || !!draft.problems.size}
+          onPress={() => void draft.saveOverrides()}
         />
       </SettingsActions>
     </>

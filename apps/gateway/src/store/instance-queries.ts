@@ -1,8 +1,10 @@
+import { acpProviderConfig } from "./acp-instances.ts";
 import { ui } from "@canopy/contracts";
 import { envListProblems } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
+  acceptsInstance,
   canonicalJson,
   effectiveProfiles,
   harnessOf,
@@ -43,7 +45,7 @@ export function instanceReads(sql: SqlClient.SqlClient) {
 
   const workers = (userId?: string) =>
     sql<WorkerRow>`
-            SELECT w.id, w.name, c.version, c.applied_version, c.applied_at, c.apply_report
+            SELECT w.id, w.name, w.owner_user_id, w.capabilities @> '{"acpAgents":true}'::jsonb AS acp_agents, c.version, c.applied_version, c.applied_at, c.apply_report
               FROM workers w LEFT JOIN worker_configs c ON c.worker_id = w.id
              WHERE w.archived_at IS NULL AND w.revoked_at IS NULL
                AND (${userId ?? null}::uuid IS NULL OR w.owner_user_id IS NULL OR w.owner_user_id=${userId ?? null}::uuid)
@@ -53,7 +55,7 @@ export function instanceReads(sql: SqlClient.SqlClient) {
   const threadUse = (userId?: string) =>
     sql<{ worker_id: string; harness: Harness; id: string; count: bigint | number }>`
             SELECT worker_id, provider AS harness, coalesce(nullif(provider_profile_id, ''), 'native') AS id, count(*) AS count
-              FROM threads WHERE archived_at IS NULL AND worker_id IS NOT NULL AND provider IN ('claude', 'codex', 'grok', 'antigravity')
+              FROM threads WHERE archived_at IS NULL AND worker_id IS NOT NULL AND provider IN ('claude', 'codex', 'grok', 'antigravity', 'acp')
                 AND (${userId ?? null}::uuid IS NULL OR owner_user_id=${userId ?? null}::uuid) GROUP BY 1, 2, 3`;
 
   const lockInstance = (harness: Harness, id: string) =>
@@ -77,7 +79,14 @@ export function instanceReads(sql: SqlClient.SqlClient) {
         yield* threadUse(userId),
       ];
 
-      return all.map((row) => toUi(row, rows, workerRows, used));
+      return all.map((row) =>
+        toUi(
+          row,
+          rows,
+          workerRows.filter((w) => acceptsInstance(row, w.owner_user_id)),
+          used,
+        ),
+      );
     });
 
   const get = (harness: Harness, id: string, userId?: string) =>
@@ -169,9 +178,12 @@ export function instanceWrites(sql: SqlClient.SqlClient, secretsKey: Buffer, rea
     });
 
   /** Replaces the worker's assignments of an instance: all workers, or exactly the listed ones. */
-  const assign = (harness: Harness, id: string, allWorkers: boolean, workerIds: readonly string[]) =>
+  const assign = (userId: string, harness: Harness, id: string, allWorkers: boolean, workerIds: readonly string[]) =>
     Effect.gen(function* () {
-      const known = new Set((yield* workers()).map((w) => w.id));
+      const known = new Set(
+        (yield* workers(userId)).filter((w) => harness !== "acp" || w.owner_user_id === userId).map((w) => w.id),
+      );
+
       const unknown = workerIds.find((w) => !known.has(w));
 
       if (unknown) return yield* Effect.fail(new NotFound(`worker ${unknown} not found`));
@@ -242,6 +254,7 @@ export function instanceSync(sql: SqlClient.SqlClient, reads: InstanceReads, sec
           const profiles = effectiveProfiles(
             all.filter(
               (i) =>
+                acceptsInstance(i, row.owner_user_id) &&
                 (!i.created_by || !row.owner_user_id || i.created_by === row.owner_user_id) &&
                 (!i.proxy_owner || !row.owner_user_id || i.proxy_owner === row.owner_user_id),
             ),
@@ -249,9 +262,16 @@ export function instanceSync(sql: SqlClient.SqlClient, reads: InstanceReads, sec
             usedHere,
           );
 
-          if (canonicalJson(row.config.profiles ?? []) === canonicalJson(profiles)) continue;
+          const enableAcp = profiles.some((p) => p.providers.includes("PROVIDER_ACP") && !p.disabled);
+          const acp = acpProviderConfig(row.config["acp"], enableAcp);
+
+          if (
+            canonicalJson(row.config.profiles ?? []) === canonicalJson(profiles) &&
+            canonicalJson(row.config["acp"] ?? null) === canonicalJson(acp ?? null)
+          )
+            continue;
           const next = BigInt(row.version) + 1n;
-          const config = { ...row.config, version: String(next), profiles };
+          const config = { ...row.config, version: String(next), profiles, acp };
           yield* sql`
                   UPDATE worker_configs SET version = ${next}, config = ${JSON.stringify(config)}::jsonb, updated_by = ${userId}::uuid, updated_at = now()
                    WHERE worker_id = ${row.worker_id}::uuid`;

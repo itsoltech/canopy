@@ -87,7 +87,7 @@ function homeValues(
     const instances = yield* sql<InstanceRow>`SELECT i.harness,i.instance_id,i.worker_id::text,i.enabled,i.overrides,
         COALESCE(p.worker_scoped AND p.secret_id IS NOT NULL,false) AS own_key
       FROM provider_instance_workers i JOIN workers w ON w.id=i.worker_id LEFT JOIN proxies p ON p.id=i.proxy_id
-      WHERE w.owner_user_id=${owner}::uuid`;
+      WHERE i.harness<>'acp' AND w.owner_user_id=${owner}::uuid`;
 
     const workspaces = yield* sql<{
       id: string;

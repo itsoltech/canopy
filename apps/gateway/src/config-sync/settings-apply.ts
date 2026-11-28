@@ -5,6 +5,7 @@ import { SettingsStore } from "../store/settings.ts";
 import { compareClock } from "./clock.ts";
 import type { ConfigRow } from "./persistence.ts";
 import { instanceIds } from "./aliases.ts";
+import { receiveAgentDefaults } from "./agent-defaults.ts";
 import {
   mapSettingsInstances,
   materializeSettings,
@@ -31,9 +32,12 @@ export function applySettings(sql: SqlClient.SqlClient, owner: string, row: Conf
           ids.toLocal,
         );
 
-    const parsed = yield* Effect.try(() =>
-      settingsRequest(materializeSettings(current?.settings ?? {}, values, self), BigInt(current?.version ?? 0)),
-    ).pipe(Effect.result);
+    const parsed = yield* Effect.try(() => {
+      const stored = current?.settings ?? {};
+      const patch = receiveAgentDefaults(values, stored);
+
+      return settingsRequest(materializeSettings(stored, patch, self), BigInt(current?.version ?? 0));
+    }).pipe(Effect.result);
 
     if (Result.isFailure(parsed)) {
       row.unsupported = "Not supported on this computer";

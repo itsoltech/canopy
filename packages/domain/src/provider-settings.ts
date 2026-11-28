@@ -55,6 +55,8 @@ export function parseProviderSettings(
 
   if (harness === "antigravity") throw new Error("Antigravity does not support custom CLI settings.");
 
+  if (harness === "acp") throw new Error("Configure the ACP agent using its command, arguments and environment.");
+
   let value: unknown;
 
   try {

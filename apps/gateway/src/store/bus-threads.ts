@@ -1,4 +1,5 @@
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { requireAcpInstance } from "./acp-instances.ts";
+import { permissionGuidance, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { permissionModeOf } from "./ui-mappers.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "./module-access.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
@@ -110,7 +111,10 @@ const spawn = (
       const access = yield* subagentPermission(sql, source, caller, args.permission_mode);
 
       if (!supportsThreadPermission(providerOf(target.harness), permissionModeOf(access.permissionMode)))
-        return yield* Effect.fail(new Invalid(ANTIGRAVITY_PERMISSION_GUIDANCE));
+        return yield* Effect.fail(new Invalid(permissionGuidance(providerOf(target.harness))));
+
+      if (target.harness === "acp")
+        yield* requireAcpInstance(sql, caller.owner_user_id, caller.worker_id, target.instance);
 
       const settings: ThreadRow["settings"] = {
         ...caller.settings,

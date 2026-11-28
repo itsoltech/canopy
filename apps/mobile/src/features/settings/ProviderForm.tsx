@@ -1,3 +1,4 @@
+import { AcpCommandFields } from "./AcpCommandFields";
 import { ClaudeConfigurationFields } from "./ClaudeConfigurationFields";
 import { Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { antigravityDeviceLogin } from "@canopy/ui/providers";
@@ -43,7 +44,7 @@ export function ProviderForm({
         <Button variant="ghost" title="Discard changes" disabled={draft.resource.busy} onPress={onDiscard} />
         <Button
           variant="primary"
-          title="Save for all workers"
+          title={harness === Provider.ACP ? "Save instance" : "Save for all workers"}
           busy={draft.resource.busy}
           disabled={!draft.ready}
           onPress={() => void draft.save()}
@@ -60,7 +61,9 @@ export function ProviderConfiguration({
   harness,
   instance,
   onSaved,
+  pinnedWorker = false,
 }: {
+  pinnedWorker?: boolean;
   draft: Draft;
   harness: Provider;
   instance?: ui.ProviderInstance;
@@ -72,41 +75,47 @@ export function ProviderConfiguration({
 
   return (
     <>
-      <SettingsGroup
-        title="Connection"
-        description={harness === Provider.ANTIGRAVITY ? undefined : "Connection changes apply from the next turn."}
-      >
-        {harness === Provider.ANTIGRAVITY ? (
-          <SettingsValue title="Device login" value={antigravityDeviceLogin} />
-        ) : (
-          <SettingChoice
-            title="Connection"
-            value={kind}
-            disabled={instance?.builtIn}
-            onChange={draft.setKind}
-            options={[
-              { value: ProviderProfileKind.CLIPROXYAPI, label: "Proxy", description: "A saved compatible connection." },
-              { value: ProviderProfileKind.NATIVE, label: "Device login", description: deviceLoginText(harness) },
-            ]}
-          />
-        )}
-        {harness === Provider.CODEX && kind === ProviderProfileKind.NATIVE && (
-          <SettingToggle
-            title="Own login"
-            description="Sign in with ChatGPT in a separate session home. Changing this home may start fresh sessions."
-            value={runtime.ownLogin}
-            onChange={(ownLogin) => draft.setRuntime({ ...runtime, ownLogin })}
-          />
-        )}
-        {harness === Provider.CODEX && kind === ProviderProfileKind.NATIVE && !runtime.ownLogin && (
-          <CodexHomeField
-            instanceId={id}
-            value={runtime.userConfiguration}
-            onChange={(userConfiguration) => draft.setRuntime({ ...runtime, userConfiguration })}
-          />
-        )}
-      </SettingsGroup>
-      {harness !== Provider.ANTIGRAVITY && kind === ProviderProfileKind.CLIPROXYAPI && (
+      {harness !== Provider.ACP && (
+        <SettingsGroup
+          title="Connection"
+          description={harness === Provider.ANTIGRAVITY ? undefined : "Connection changes apply from the next turn."}
+        >
+          {harness === Provider.ANTIGRAVITY ? (
+            <SettingsValue title="Device login" value={antigravityDeviceLogin} />
+          ) : (
+            <SettingChoice
+              title="Connection"
+              value={kind}
+              disabled={instance?.builtIn}
+              onChange={draft.setKind}
+              options={[
+                {
+                  value: ProviderProfileKind.CLIPROXYAPI,
+                  label: "Proxy",
+                  description: "A saved compatible connection.",
+                },
+                { value: ProviderProfileKind.NATIVE, label: "Device login", description: deviceLoginText(harness) },
+              ]}
+            />
+          )}
+          {harness === Provider.CODEX && kind === ProviderProfileKind.NATIVE && (
+            <SettingToggle
+              title="Own login"
+              description="Sign in with ChatGPT in a separate session home. Changing this home may start fresh sessions."
+              value={runtime.ownLogin}
+              onChange={(ownLogin) => draft.setRuntime({ ...runtime, ownLogin })}
+            />
+          )}
+          {harness === Provider.CODEX && kind === ProviderProfileKind.NATIVE && !runtime.ownLogin && (
+            <CodexHomeField
+              instanceId={id}
+              value={runtime.userConfiguration}
+              onChange={(userConfiguration) => draft.setRuntime({ ...runtime, userConfiguration })}
+            />
+          )}
+        </SettingsGroup>
+      )}
+      {harness !== Provider.ACP && harness !== Provider.ANTIGRAVITY && kind === ProviderProfileKind.CLIPROXYAPI && (
         <ProxyPicker harness={harness} value={proxyId} onChange={draft.setProxy} />
       )}
       {harness === Provider.CLAUDE && (
@@ -117,7 +126,14 @@ export function ProviderConfiguration({
           />
         </SettingsGroup>
       )}
-      {instance ? (
+      {harness === Provider.ACP ? (
+        <AcpCommandFields
+          binaryPath={runtime.binaryPath}
+          onBinary={(binaryPath) => draft.setRuntime({ ...runtime, binaryPath })}
+          args={draft.acpArgs}
+          onArgs={draft.setAcpArgs}
+        />
+      ) : instance ? (
         runtimeFields
       ) : (
         <SettingsDisclosure title={harness === Provider.ANTIGRAVITY ? "Runtime" : "Runtime and launch arguments"}>
@@ -135,7 +151,7 @@ export function ProviderConfiguration({
         title="Environment"
         description="Variables of the harness process. A secret is stored encrypted and never shown again."
       >
-        {instance ? <MoveEnvironment instance={instance} onSaved={onSaved} /> : null}
+        {instance && harness !== Provider.ACP ? <MoveEnvironment instance={instance} onSaved={onSaved} /> : null}
         <EnvironmentFields problems={draft.problems} value={env} onChange={draft.setEnv} />
       </SettingsGroup>
       {!instance && (
@@ -143,7 +159,11 @@ export function ProviderConfiguration({
           <SettingAccess
             title="Workers"
             description="The instance runs only on the chosen workers."
-            options={workerOptions.map((option) => ({ id: option.value, name: option.label }))}
+            allowAll={harness !== Provider.ACP}
+            disabled={pinnedWorker}
+            options={workerOptions
+              .filter((option) => harness !== Provider.ACP || draft.ownedWorkers.some((w) => w.id === option.value))
+              .map((option) => ({ id: option.value, name: option.label }))}
             all={allWorkers}
             ids={workerIds}
             onChange={(next) => {

@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-11-28). Capability `generic_acp_v1` obejmuje `Provider.ACP`, konfigurację `WorkerConfig.acp` oraz polecenia wyszukiwania i instalacji z ACP Registry. Gateway wysyła profile i ich poświadczenia dopiero po rozpoznaniu capability. Numer protokołu WorkerLink pozostaje 1. Wersję ACP worker negocjuje z każdym uruchamianym CLI. [Konfiguracja agentów](configured-acp.md) · [Protokół ACP](acp-protocol.md)
+
 Status (2026-11-28). Ukończony item wiadomości agenta może nieść
 `AgentMessage.async_questions` (pole 5). Każde pytanie ma treść i listę sugerowanych
 odpowiedzi. Gateway zapisuje formularz i wiadomość w jednej transakcji przed

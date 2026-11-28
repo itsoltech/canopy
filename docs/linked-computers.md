@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Status (2026-11-28). Polecenia konfigurowalnych agentów ACP należą do ich gatewaya i wskazanych workerów właściciela. Domyślny profil ACP konta lub projektu obowiązuje tylko na komputerze, na którym go wybrano. Gdy wątek ACP deleguje pracę na drugi komputer, jawnie wskazuje agenta z katalogu docelowego workera. Ten sam identyfikator profilu może tam oznaczać inne CLI. [Profile ACP](configured-acp.md)
+
 Status (2026-11-28). Zmianę dostawcy lub profilu zatwierdza gateway komputera, na którym działa wątek. Sprawdza bieżącą sesję dostawcy i identyfikator jej przypisania. Ponowienie wysyłki zwraca potwierdzenie tej samej tury.
 
 Aktualizacja (2026-11-28): na bezpośrednim łączu z `github_agent_access_v1` użytkownik może odczytać i zastąpić granty projektów i botów dla repozytorium na komputerze konta GitHub. Rewizję i identyfikatory sprawdza dom konta. Poświadczenia GitHub App i granty tego repozytorium pozostają poza synchronizacją konfiguracji.
@@ -1693,7 +1695,7 @@ same na każdym komputerze:
 | `instance:<harness>:<id>` | nazwa, rodzaj, endpoint, kolor, klucz API, zmienne (także sekretne) | ścieżki CLI, katalogi, argumenty, własne logowanie, workery i ich nadpisania, stan instalacji CLI |
 | `models:<harness>:<id>` | ulubione, ukryte, pokazane i własne modele instancji | — |
 | `settings:appearance` | dawne wartości domyślne schematu, palet i szerokości czatu, dla starszych klientów i pierwszego importu | bieżący wygląd klienta, układ paneli i paska bocznego |
-| `settings:thread_defaults` | dostawca, instancja, uprawnienia, modele | domyślny workspace |
+| `settings:thread_defaults` | dostawca, instancja, uprawnienia, modele | domyślny workspace, wybór konfigurowalnego agenta ACP i jego model |
 | `settings:timezone` | strefa IANA | — |
 | `settings:text_generation` | instancja, model, wysiłek, instrukcje tytułów | — |
 | `project:<uuid>` | tożsamość (to samo id) i nazwa | workspace'y, ustawienia projektu |
@@ -2621,7 +2623,7 @@ Stos PR-ów: `feat/linked-shared-config-N` ([etapy](#etapy-wspólnej-konfiguracj
 | szerokość i zwinięcie sidebara, filtr, grupowanie, kolejność projektów, sekcja Working, tryb sortowania wątków, zwinięty panel wątku, rozwinięcie archiwum wątków/botów | preferencje urządzenia (web/desktop: profil przeglądarki, mobile: SecureStore) | urządzenie | stan konkretnego widoku; stare pola konta służą tylko jednorazowej inicjalizacji |
 | kolejność włączonych modułów Threads i Bots | `user_settings.settings.modules.enabled` | wspólne | jedna lista wersjonowana w całości |
 | ogólne (potwierdzenia), kompozytor (Enter w trakcie tury) | `user_settings.general`, `.composer` | wspólne | nawyki użytkownika |
-| domyślne ustawienia wątku | `user_settings.thread_defaults` | wspólne bez `workspace_id` | workspace jest katalogiem jednej maszyny |
+| domyślne ustawienia wątku | `user_settings.thread_defaults` | wspólne poza `workspace_id`, wyborem konfigurowalnego agenta ACP i jego modelem | lokalny workspace i agent ACP należą do konkretnego komputera |
 | generowanie tekstu, strefa czasowa | `user_settings.text_generation`, `.timezone` | wspólne | jedno konto, jedna osoba |
 | sidebar: przypięte wątki i boty | `user_settings.sidebar` | wspólne | id jako globalne odwołania |
 | ręczna kolejność wątków | `threads.sidebar_order_key` | właściciel, dom wątku | jeden klucz na wątek; przyrostowe metadane dla innych urządzeń, edycja w domu |
@@ -2635,7 +2637,7 @@ Stos PR-ów: `feat/linked-shared-config-N` ([etapy](#etapy-wspólnej-konfiguracj
 | instancja na workerze: włączenie, nadpisania (także klucz) | `provider_instance_workers` | worker | ustawienie maszyny; klucz workera nie opuszcza domu |
 | proxy: nazwa, rodzaj, adres, opcje Codexa, sekret | `proxies` → `secrets` | wspólne, sekret | wskazywane przez instancje |
 | projekt: nazwa, kolor, rodzaj, archiwizacja, tożsamość origin | `projects`, `project_workspaces.git_origin` | wspólne | jeden projekt na wszystkich komputerach |
-| ustawienia projektu | `project_settings` | wspólne bez `workspace_id` | jak domyślne ustawienia wątku |
+| ustawienia projektu | `project_settings` | taki sam zakres jak domyślne ustawienia wątku | workspace i wybór ACP pozostają lokalne |
 | workspace, worktree, katalogi | `project_workspaces`, `worktrees` | worker | katalog na jednej maszynie |
 | polityka worktree konta i projektu | `worktree_settings` bez workera | wspólne bez `location` | lokalizacja jest ścieżką komputera |
 | ustawienia worktree workera | `worktree_settings` z workerem | worker | ustawienie maszyny |
@@ -3097,6 +3099,8 @@ Edycja ustawień workera z innego komputera to wywołanie do domu przez trasę e
 `RefreshProviders`, `InstallCli`, `CheckCliUpdates`, `StartProviderLogin` i `ListDirectory`.
 `GetInstanceWorker` odczytuje bez sekretów nadpisania instancji i odziedziczony runtime domu;
 `GetWorkerEnvironment` i `SetWorkerEnvironmentOverride` obsługują podgląd i wyjątki środowiska.
+Polecenie konfigurowalnego agenta ACP oraz jego nadpisania można odczytać i zmienić wyłącznie
+w domu workera. Zdalne `GetInstanceWorker` i `SetInstanceWorker` odrzucają taki profil.
 `ArchiveWorkerSkill` i `PreviewWorkerSkill` dotyczą pojedynczej kopii skilla na wskazanym workerze.
 Dom wykonuje je własnymi handlerami jako właściciel tego gatewaya. Każde id workera i workspace'u musi
 należeć do domu. Żądanie mieszające komputery jest odrzucane.

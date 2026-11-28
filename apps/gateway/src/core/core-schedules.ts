@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
@@ -89,7 +89,7 @@ async function coreScheduleConfiguration(
     const permissionMode = limited ? PermissionMode.FULL_AUTO : spec.permissionMode || PermissionMode.ASK;
 
     if (!supportsThreadPermission(spec.provider, permissionMode))
-      throw new InvalidError(ANTIGRAVITY_PERMISSION_GUIDANCE);
+      throw new InvalidError(permissionGuidance(spec.provider));
     const sandboxProfile = await scheduleSandboxSelection(hostContext, spec, previous, author === "owner");
 
     const project = (await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId))).find(
@@ -103,7 +103,7 @@ async function coreScheduleConfiguration(
       throw new InvalidError("choose a workspace of the project only for specific placement");
 
     const instance = await coreInstances(hostContext, (s) =>
-      s.get(harnessOf(spec.provider)!, spec.providerProfileId || "native"),
+      s.get(harnessOf(spec.provider)!, spec.providerProfileId || "native", hostContext[coreState].options.userId),
     );
 
     if (!instance) throw new InvalidError("provider instance not found");

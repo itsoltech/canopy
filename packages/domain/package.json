@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./acp-agents": "./src/acp-agents.ts",
     "./agent-tool-settings": "./src/agent-tool-settings.ts",
     "./memory-tools": "./src/memory-tools.ts",
     "./project-logins": "./src/project-logins.ts",

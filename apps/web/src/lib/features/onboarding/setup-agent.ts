@@ -21,7 +21,9 @@ export function setupAgentModels(worker: ui.Worker | undefined, catalog: ui.Work
   if (worker.configVersion !== worker.appliedVersion || catalog.configVersion !== worker.configVersion) return [];
 
   return modelOptions({ worker, catalog, threads: [] }).filter(
-    (model) => model.origin === "catalog" && !loginProblem(instanceOf(worker, model.provider, model.profileId)),
+    (model) =>
+      (model.origin === "catalog" || (model.provider === "ACP" && model.origin === "default")) &&
+      !loginProblem(instanceOf(worker, model.provider, model.profileId)),
   );
 }
 
@@ -59,6 +61,17 @@ function setupAgentRow(
 
   if (model) return { provider, status: "ready", instance: instanceOf(worker, provider, model.profileId) };
   const instances = worker.providerInstances.filter((instance) => instance.harness === harness);
+
+  if (harness === Provider.ACP) {
+    const instance = instances.find((i) => i.enabled) ?? instances[0];
+
+    return {
+      provider,
+      status: instance?.enabled ? "unavailable" : "turned_off",
+      instance,
+    };
+  }
+
   const tool = worker.cliTools.find((item) => item.tool?.provider === harness)?.tool;
   const report = worker.providers.find((entry) => entry.provider === harness);
   const runnable = report?.version || report?.available || instances.some((i) => i.available || i.status?.version);
@@ -104,14 +117,17 @@ export function setupAgentRows(worker: ui.Worker, catalog: ui.WorkerModels | und
   const models = setupAgentModels(worker, catalog);
 
   return providerKeys
-    .filter(
-      (key) =>
+    .filter((key) => {
+      if (key === "ACP") return worker.providerInstances.some((instance) => instance.harness === Provider.ACP);
+
+      return (
         key !== "ANTIGRAVITY" ||
         worker.cliTools.some((item) => item.tool?.provider === Provider[key]) ||
         worker.providers.some((report) => report.provider === Provider[key]) ||
         worker.providerInstances.some(
           (instance) => instance.harness === Provider[key] && (instance.available || instance.status?.version),
-        ),
-    )
+        )
+      );
+    })
     .map((provider) => setupAgentRow(worker, models, catalog, provider));
 }

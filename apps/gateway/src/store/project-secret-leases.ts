@@ -101,7 +101,7 @@ function openLease(
         JOIN projects p ON p.id=t.project_id JOIN project_secrets s ON s.project_id=p.id AND s.name=${name}
         WHERE t.id=${source.threadId}::uuid AND t.worker_id=${worker.workerId}::uuid
           AND t.owner_user_id=${owner}::uuid AND p.owner_user_id=t.owner_user_id AND p.kind='project'
-          AND t.runtime='worker' AND t.deleted_at IS NULL AND t.archived_at IS NULL
+          AND t.runtime='worker' AND t.provider<>'acp' AND t.deleted_at IS NULL AND t.archived_at IS NULL
           AND p.archived_at IS NULL AND t.moved_to IS NULL AND t.rewind_pending_id IS NULL
           AND u.status='running' AND u.rewind_id IS NULL FOR SHARE OF t,u,p,s`;
 
@@ -236,7 +236,7 @@ function deliveryValue(
         name: string;
         admission: string | null;
       }>`SELECT coalesce(g.ciphertext,s.ciphertext) AS ciphertext,g.login,l.name,l.admission
-        FROM project_secret_leases l
+        FROM project_secret_leases l JOIN threads t ON t.id=l.thread_id AND t.provider<>'acp'
         LEFT JOIN project_secrets s ON NOT l.login AND s.project_id=l.project_id AND s.name=l.name
         LEFT JOIN project_logins g ON l.login AND g.project_id=l.project_id AND g.name=l.name
         WHERE (s.name IS NOT NULL OR g.name IS NOT NULL) AND l.id=${delivery.requestId}::uuid AND l.thread_id=${delivery.threadId}::uuid AND l.turn_id=${delivery.turnId}::uuid

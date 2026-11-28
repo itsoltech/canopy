@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { HARNESSES, isHarness } from "./harnesses.ts";
+import { SKILL_HARNESSES, isSkillHarness } from "./harnesses.ts";
 import { checkSkillPath } from "./skill-path.ts";
 
 function sourceInvalid(message: string): never {
@@ -122,7 +122,7 @@ export function parseSourceCommand(command: string) {
     else sourceInvalid("Unsupported flag. Use --skill, --agent, --global, --copy, --yes or --full-depth.");
   }
 
-  if (harnesses.some((h) => h !== "claude-code" && h !== "*" && !isHarness(h)))
+  if (harnesses.some((h) => h !== "claude-code" && h !== "*" && !isSkillHarness(h)))
     sourceInvalid("Choose a supported agent for the skill.");
   const parsed = sourceReference(input);
 
@@ -135,7 +135,7 @@ export function parseSourceCommand(command: string) {
     deviceHome,
     harnesses:
       !harnesses.length || harnesses.includes("*")
-        ? [...HARNESSES]
+        ? [...SKILL_HARNESSES]
         : [...new Set(harnesses.map((h) => (h === "claude-code" ? "claude" : h)))],
     notices,
   };

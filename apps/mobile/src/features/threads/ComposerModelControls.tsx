@@ -1,4 +1,4 @@
-import type { ui } from "@canopy/contracts";
+import { Provider, type ui } from "@canopy/contracts";
 import { ComposerPill } from "./ComposerBox";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { useEffortLabel } from "../settings/display";
@@ -19,6 +19,7 @@ export function ComposerControls({
   const section = state.section;
 
   const showProfile =
+    section?.provider === Provider.ACP ||
     state.queueOnly ||
     state.sections.some((other) => other.provider === section?.provider && other.key !== section.key);
 
@@ -48,7 +49,7 @@ export function ComposerControls({
           onPress={() => setPicker("effort")}
         />
       ) : null}
-      {current?.serviceTiers.length || state.hasConfiguredSpeed ? (
+      {current?.serviceTiers.length || (section?.provider !== Provider.ACP && state.hasConfiguredSpeed) ? (
         <ComposerPill
           icon="bolt"
           leading={<SpeedIcon value={effectiveSpeed(current, serviceTier, state.inheritedServiceTier)} />}

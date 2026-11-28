@@ -5,7 +5,13 @@ import { Effect, Option, Predicate, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, one, type Fx } from "./errors.ts";
 import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
-import { storedWorkerConfig, type StoredProfile, type StoredWorkerConfig } from "./worker-config-json.ts";
+import { acpAssignments } from "./acp-instances.ts";
+import {
+  scopedWorkerConfig,
+  storedWorkerConfig,
+  type StoredProfile,
+  type StoredWorkerConfig,
+} from "./worker-config-json.ts";
 
 export interface WorkerConfigStore {
   /**
@@ -39,6 +45,9 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
           );
 
           for (const profile of document.profiles ?? []) {
+            if (profile.providers?.includes("PROVIDER_ACP"))
+              return yield* Effect.fail(new Invalid("Define ACP executables in the owner's provider instances."));
+
             if (profile.apiKey)
               return yield* Effect.fail(new Invalid(`profile ${profile.id}: pass API keys as secret references`));
 
@@ -91,15 +100,17 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
           config: JsonValue | null;
           version: bigint;
           check_minutes: number;
+          acp_assignments: Record<string, boolean>;
         }>`
-                SELECT c.config, c.version, COALESCE((c.config->>'cliUpdateCheckMinutes')::int,
+                SELECT c.config, c.version, ${acpAssignments(sql)} AS acp_assignments, COALESCE((c.config->>'cliUpdateCheckMinutes')::int,
                   (s.settings#>>'{cliUpdates,intervalMinutes}')::int, 360) AS check_minutes
                 FROM worker_configs c JOIN workers w ON w.id = c.worker_id
                 LEFT JOIN user_settings s ON s.user_id = w.owner_user_id WHERE c.worker_id = ${workerId}::uuid`;
 
-        const config = rows[0]?.config ? Option.getOrThrow(storedWorkerConfig(rows[0].config)) : undefined;
+        const [row] = rows;
 
-        if (!config) return undefined;
+        if (!row?.config) return undefined;
+        const config = scopedWorkerConfig(Option.getOrThrow(storedWorkerConfig(row.config)), row.acp_assignments);
 
         // Resolve {"secretRef": id} placeholders right before sending; plaintext never touches the table.
         const reference = (value: Schema.Json) =>
@@ -158,8 +169,8 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
           JSON.stringify(config.profiles ? Object.assign({}, config, { profiles }) : config),
         );
 
-        resolved.cliUpdateCheckMinutes = rows[0]!.check_minutes;
-        resolved.version = BigInt(rows[0]!.version);
+        resolved.cliUpdateCheckMinutes = row.check_minutes;
+        resolved.version = BigInt(row.version);
 
         return resolved;
       }),

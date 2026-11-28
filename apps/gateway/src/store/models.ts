@@ -1,7 +1,8 @@
+import { acpAssignments } from "./acp-instances.ts";
 import { harnessName } from "@canopy/domain/harnesses";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { ProfileModelsSchema, type Provider, ui, type ModelInfo, type ProfileModels } from "@canopy/contracts";
+import { ProfileModelsSchema, Provider, ui, type ModelInfo, type ProfileModels } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
@@ -14,6 +15,7 @@ import { queryMethods } from "../diagnostics/query-context.ts";
 interface Row {
   worker_id: string;
   config_version: bigint | number;
+  acp_assignments?: Record<string, boolean>;
   /** jsonb written by `save`: an array of ProfileModels in protobuf JSON form. */
   profiles: JsonValue[];
   updated_at: Date;
@@ -40,7 +42,11 @@ export class ModelStore extends Context.Service<
         create(ui.WorkerModelsSchema, {
           workerId: row.worker_id,
           configVersion: BigInt(row.config_version),
-          profiles: row.profiles.map((p) => fromJson(ProfileModelsSchema, p, { ignoreUnknownFields: true })),
+          profiles: row.profiles
+            .map((p) => fromJson(ProfileModelsSchema, p, { ignoreUnknownFields: true }))
+            .filter(
+              (p) => p.provider !== Provider.ACP || !row.acp_assignments || row.acp_assignments[p.profileId] === true,
+            ),
           updatedAt: timestampFromDate(new Date(row.updated_at)),
         });
 
@@ -56,7 +62,8 @@ export class ModelStore extends Context.Service<
           if (workerIds?.length === 0) return Effect.succeed([]);
 
           return sql<Row>`
-            SELECT m.* FROM worker_model_catalogs m JOIN workers w ON w.id = m.worker_id
+            SELECT m.*, CASE WHEN w.owner_user_id=${owner}::uuid AND w.capabilities->>'acpAgents'='true'
+              THEN ${acpAssignments(sql)} ELSE '{}'::jsonb END AS acp_assignments FROM worker_model_catalogs m JOIN workers w ON w.id = m.worker_id
             WHERE (w.owner_user_id = ${owner}::uuid OR w.owner_user_id IS NULL)
               AND w.archived_at IS NULL
               ${workerIds ? sql`AND m.worker_id = ANY(${workerIds}::uuid[])` : sql``}

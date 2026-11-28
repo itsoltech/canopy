@@ -35,9 +35,17 @@ const QUERIES: ReadonlySet<Command["kind"]["case"]> = new Set([
   "previewLocalSkill",
 ]);
 
+/** Registry requests are scoped to the requesting link, including cancellation of an in-flight install. */
+const ACP_REGISTRY_REQUESTS: ReadonlySet<Command["kind"]["case"]> = new Set([
+  "listAcpRegistryAgents",
+  "installAcpRegistryAgent",
+  "cancelAcpRegistryRequest",
+]);
+
 /** Never redelivered from an outbox (sent directly): not remembered either. */
 export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   ...QUERIES,
+  ...ACP_REGISTRY_REQUESTS,
   "updateTurnPermissions",
   "installCli",
   "installAgentTool",
@@ -98,7 +106,7 @@ export function rememberSuccess(command: Command): boolean {
 }
 
 export function recordedResult(command: Command, runtime: WorkerHostOptions["runtime"]) {
-  if (command.kind.case === "previewLocalSkill") return;
+  if (command.kind.case === "previewLocalSkill" || ACP_REGISTRY_REQUESTS.has(command.kind.case)) return;
 
   return runtime.runPromise(Journal.use((journal) => journal.commandResult(command.commandId)));
 }

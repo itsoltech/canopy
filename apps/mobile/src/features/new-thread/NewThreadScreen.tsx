@@ -1,3 +1,4 @@
+import { Provider } from "@canopy/contracts";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { Redirect } from "expo-router";
@@ -200,6 +201,13 @@ function NewThreadPickers({ state, picker, close }: { state: State; picker: Pick
 
 function NewThreadControls({ state, setPicker }: { state: State; setPicker: (picker: Picker) => void }) {
   const { selected, effort, serviceTier } = state;
+  const acp = selected?.provider === Provider.ACP;
+
+  const profileName =
+    acp &&
+    state.sections.find((section) => section.provider === Provider.ACP && section.profileId === selected.profileId)
+      ?.profileName;
+
   const effortLabel = useEffortLabel();
 
   return (
@@ -208,14 +216,14 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
         <ComposerPill
           icon="cpu-chip"
           leading={<ProviderIcon provider={selected.provider} />}
-          title={selected.name}
+          title={profileName ? `${profileName} · ${selected.name}` : selected.name}
           onPress={() => setPicker("model")}
         />
       )}
       {selected?.efforts.length ? (
         <ComposerPill icon="light-bulb" title={effortLabel(effort)} onPress={() => setPicker("effort")} />
       ) : null}
-      {selected?.serviceTiers.length || state.hasConfiguredSpeed ? (
+      {selected?.serviceTiers.length || (!acp && state.hasConfiguredSpeed) ? (
         <ComposerPill
           icon="bolt"
           leading={<SpeedIcon value={effectiveSpeed(selected, serviceTier)} />}

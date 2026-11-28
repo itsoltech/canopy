@@ -171,15 +171,18 @@
   );
 
   function pickModel(option: ModelOption | undefined) {
-    if (option)
-      saved.choices = {
-        ...saved.choices,
-        model: option.model,
-        provider: Provider[option.provider],
-        providerProfileId: option.profileId,
-        effort: effort && option.efforts.some((e) => e.id === effort) ? effort : "",
-        serviceTier: supportedServiceTier(option, serviceTier),
-      };
+    if (!option) return;
+
+    if (option.provider === "ACP" && saved.choices.sandboxProfile)
+      saved.selectSandboxPermissions(PermissionMode.ASK, undefined);
+    saved.choices = {
+      ...saved.choices,
+      model: option.model,
+      provider: Provider[option.provider],
+      providerProfileId: option.profileId,
+      effort: effort && option.efforts.some((e) => e.id === effort) ? effort : "",
+      serviceTier: supportedServiceTier(option, serviceTier),
+    };
   }
 
   const setupOptions = $derived(
@@ -210,7 +213,7 @@
   // Your pick stays with the new-thread draft (leave and come back); unset = the defaults (Settings → Threads).
   const selectedProvider = $derived(selected && Provider[selected.provider]);
   const fullAuto = $derived(fullAutoAvailable(selectedProvider, worker?.os));
-  const sandboxProfile = $derived(saved.choices.sandboxProfile);
+  const sandboxProfile = $derived(selectedProvider === Provider.ACP ? undefined : saved.choices.sandboxProfile);
   const sandboxProfileId = $derived(sandboxProfile?.id ?? "");
   const shellUnavailable = $derived(sandboxProfile ? sandboxShellUnavailable : undefined);
 
@@ -358,6 +361,10 @@
         use:enhance={({ cancel, formData }) => {
           cancel();
           if (blockedReason || busy || saved.preparing || (shellUnavailable && saved.text.startsWith("!"))) return;
+          if (selectedProvider === Provider.ACP && saved.choices.sandboxProfile) {
+            saved.selectSandboxPermissions(PermissionMode[permissionMode], undefined);
+            formData.set("composerContent", toJsonString(ui.ComposerDraftContentSchema, saved.outgoing()));
+          }
           busy = true;
           void threadCreations.start(saved, formData).catch(() => {
             busy = false;

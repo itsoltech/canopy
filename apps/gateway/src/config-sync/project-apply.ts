@@ -9,6 +9,7 @@ import { canonicalId, NOT_SUPPORTED, recordOf } from "./provider-apply.ts";
 import { instanceIds } from "./aliases.ts";
 import { mapSettingsInstances, type SettingsJson } from "./settings.ts";
 import { DEFAULT_FIELDS, knownProjectOrigin, patchLeaves, POLICY_FIELDS, UUID } from "./project-values.ts";
+import { receiveAgentDefaults } from "./agent-defaults.ts";
 import { valuesOf } from "./provider-values.ts";
 import { settingsProblem } from "../worktrees/settings.ts";
 import type { SharedHost } from "./host.ts";
@@ -116,7 +117,8 @@ function applyDefaults(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, 
     const ids = yield* instanceIds(sql, owner);
     const values = mapSettingsInstances(valuesOf(row.fields), ids.toLocal);
     const patch = alive(row) ? values : Object.fromEntries([...DEFAULT_FIELDS].map((f) => [f, null]));
-    const next = patchLeaves(current?.settings ?? {}, patch, DEFAULT_FIELDS);
+    const stored = current?.settings ?? {};
+    const next = patchLeaves(stored, receiveAgentDefaults(patch, stored), DEFAULT_FIELDS);
 
     if (current && equalValue(current.settings, next)) return;
 

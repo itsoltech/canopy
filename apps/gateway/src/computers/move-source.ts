@@ -1,4 +1,5 @@
 import { pendingHandoffMove } from "../store/provider-context-binding.ts";
+import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
 import { create, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 
 import { computerLink as link, ui } from "@canopy/contracts";
@@ -29,6 +30,8 @@ export function threadBlocker(sql: Sql, owner: string, family: string[]) {
   return Effect.gen(function* () {
     const busy = yield* sql.unsafe<{ reason: string }>(
       `SELECT CASE
+      WHEN EXISTS (SELECT FROM threads WHERE id=ANY($1::uuid[]) AND provider='acp')
+        THEN '${ACP_MOVE_BLOCKED}'
       WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[])
         AND settings->'sandboxProfile' IS NOT NULL AND settings->'sandboxProfile' <> 'null'::jsonb)
         THEN 'Threads with a sandbox profile must stay on their home computer.'

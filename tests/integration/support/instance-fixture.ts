@@ -4,6 +4,7 @@ import { Provider, ProviderProfileKind } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import {
+  ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
@@ -93,6 +94,7 @@ export async function startInstanceFixture(
   let host = createHost();
 
   const capabilities = [
+    ACP_THREADS_CAPABILITY,
     "thread_lifecycle_v1",
     "thread_provider_switch_v1",
     "full_access",

@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
+import { createClient, createRouterTransport } from "@connectrpc/connect";
 import { computerLink, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { nodeRef } from "@canopy/domain/computers";
-import { PROVIDER_SETTINGS_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ACP_THREADS_CAPABILITY, PROVIDER_SETTINGS_CAPABILITY } from "@canopy/domain/release/protocol";
+import { uiRoutes } from "@canopy/gateway/api";
+import { GatewayStore } from "@canopy/gateway/store";
 import { dockerAvailable } from "@canopy/db/testing";
 import { isBigInt } from "@canopy/testing";
 import { PROJECT_CONNECTOR_ACCESS } from "../../apps/gateway/src/computers/capabilities.ts";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
-import { methodNamed } from "../../apps/gateway/src/computers/remote.ts";
+import { linkedMessage, methodNamed } from "../../apps/gateway/src/computers/remote.ts";
 import { single } from "../../apps/gateway/src/api/routed-context.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
@@ -52,7 +55,8 @@ test.skipIf(!dockerAvailable)(
       const legacy = await configComputer(
         "Older computer",
         capabilities.filter(
-          (capability) => ![PROVIDER_SETTINGS_CAPABILITY, PROJECT_CONNECTOR_ACCESS].includes(capability),
+          (capability) =>
+            ![ACP_THREADS_CAPABILITY, PROVIDER_SETTINGS_CAPABILITY, PROJECT_CONNECTOR_ACCESS].includes(capability),
         ),
       );
 
@@ -60,6 +64,46 @@ test.skipIf(!dockerAvailable)(
       await pairConfig(caller, legacy);
       await wait(() => configAllowed(caller.links, legacy.node) && configAllowed(legacy.links, caller.node));
       expect(caller.links.capabilities(legacy.node)).not.toContain(PROVIDER_SETTINGS_CAPABILITY);
+
+      const local = (await caller.gateway.core.overview()).projects.find((p) => p.kind === "scratch")!;
+      const target = (await legacy.gateway.core.overview()).projects.find((p) => p.kind === "scratch")!;
+
+      const source = (
+        await caller.gateway.api.createThread({
+          projectId: local.id,
+          workspaceId: local.workspaces.find((w) => w.workerId === caller.gateway.workerId)!.id,
+          provider: Provider.CODEX,
+        })
+      ).thread!;
+
+      const workspace = target.workspaces.find((w) => w.workerId === legacy.gateway.workerId)!;
+
+      const spawn = (provider: string) =>
+        caller.gateway.worker.callTool({
+          threadId: source.id,
+          tool: "spawn_thread",
+          args: {
+            title: "Review",
+            prompt: "Review the folder",
+            provider,
+            workspace_id: `${workspace.id}~${nodeRef(legacy.node)}`,
+            notify: false,
+          },
+        });
+
+      const unsupported = await spawn("acp/remote-reviewer");
+      expect(unsupported.isError).toBe(true);
+      expect(unsupported.content).toContain("needs an update to run configured ACP agents");
+
+      await createInstance(legacy, {
+        harness: Provider.CODEX,
+        id: "old-review",
+        label: "Review",
+        kind: ProviderProfileKind.NATIVE,
+      });
+      const ambiguous = await spawn("old-review");
+      expect(ambiguous.isError).toBe(true);
+      expect(ambiguous.content).toContain("Use the full provider/instance ID");
 
       expect(
         await failure(
@@ -204,6 +248,147 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
     expect(received.map((r) => r.details.method).sort()).toEqual([...methods].sort());
     expect(sent.every((r) => r.details.node === b.node) && received.every((r) => r.details.node === a.node)).toBe(true);
   }, 45_000);
+
+  test("ACP launch settings can only be read or changed at their home", async () => {
+    const instance = { harness: Provider.ACP, id: "home-reviewer" };
+    await b.gateway.api.saveProviderInstance({
+      ...instance,
+      label: "Home reviewer",
+      kind: ProviderProfileKind.NATIVE,
+      create: true,
+      workerIds: [worker],
+      runtime: { binaryPath: process.execPath, launchArgs: ["local-review"] },
+    });
+    const change = { ...instance, enabled: false, overrides: { launchArgs: ["other-review"], launchArgsSet: true } };
+    const reason = "settings on its home computer";
+    expect(await failure(a.gateway.api.getInstanceWorker({ ...instance, workerId: q() }))).toContain(reason);
+    expect(await failure(a.gateway.api.setInstanceWorker({ ...change, workerId: q() }))).toContain(reason);
+    expect(
+      await failure(
+        single(
+          a.links.remote(
+            b.node,
+            ui.GatewayService.method.setInstanceWorker,
+            create(ui.SetInstanceWorkerRequestSchema, { ...change, workerId: worker }),
+            AbortSignal.timeout(5000),
+          ),
+        ),
+      ),
+    ).toContain(reason);
+    expect(
+      await failure(
+        single(
+          a.links.remote(
+            b.node,
+            ui.GatewayService.method.getInstanceWorker,
+            create(ui.GetInstanceWorkerRequestSchema, { ...instance, workerId: worker }),
+            AbortSignal.timeout(5000),
+          ),
+        ),
+      ),
+    ).toContain(reason);
+    const local = await b.gateway.api.getInstanceWorker({ ...instance, workerId: worker });
+    expect(local.worker?.enabled).toBe(true);
+    expect(local.inheritedRuntime?.launchArgs).toEqual(["local-review"]);
+  });
+
+  test("linked overviews publish ACP picker status while the executable, arguments and environment stay at home", async () => {
+    const { workerId, credential } = await b.gateway.addWorker("ACP overview host");
+    await b.gateway.connect(workerId, credential, undefined, { hello: { capabilities: [ACP_THREADS_CAPABILITY] } });
+
+    const definition = {
+      harness: Provider.ACP,
+      id: "linked-picker",
+      label: "Local reviewer",
+      kind: ProviderProfileKind.NATIVE,
+      runtime: { binaryPath: process.execPath, launchArgs: ["home-default-argument"] },
+    };
+
+    const local = { harness: definition.harness, id: definition.id, workerId };
+
+    const overrides = {
+      binaryPath: "private-review-executable",
+      launchArgsSet: true,
+      launchArgs: ["private-review-argument", ""],
+      env: [{ name: "REVIEW_LOCAL_SETTING", value: "private-review-value" }],
+    };
+
+    const check = (workers: ui.Worker[], label: string) => {
+      const instance = workers
+        .find((w) => w.id === workerId)
+        ?.providerInstances.find((i) => i.harness === Provider.ACP && i.id === definition.id);
+
+      expect(instance).toMatchObject({
+        label,
+        kind: ProviderProfileKind.NATIVE,
+        enabled: true,
+        status: { workerId, enabled: true, explicit: true },
+      });
+      expect(instance?.status?.overrides).toBeUndefined();
+      const wire = json(workers);
+
+      for (const field of [
+        overrides.binaryPath,
+        overrides.launchArgs[0]!,
+        overrides.env[0]!.name,
+        overrides.env[0]!.value,
+        definition.runtime.launchArgs[0]!,
+      ])
+        expect(wire).not.toContain(field);
+    };
+
+    const updated = "Updated local reviewer";
+
+    try {
+      await b.gateway.api.saveProviderInstance({ ...definition, create: true, workerIds: [workerId] });
+      await b.gateway.api.setInstanceWorker({ ...local, overrides });
+      const own = await b.gateway.api.getInstanceWorker(local);
+      expect(own.worker?.overrides).toMatchObject(overrides);
+      expect(own.inheritedRuntime?.launchArgs).toEqual(definition.runtime.launchArgs);
+
+      const overview = await single<ui.GetOverviewResponse>(
+        a.links.remote(
+          b.node,
+          ui.GatewayService.method.getOverview,
+          create(ui.GetOverviewRequestSchema),
+          AbortSignal.timeout(5000),
+        ),
+      );
+
+      check(overview.workers, definition.label);
+
+      let snapshot = false;
+      let delta = false;
+
+      for await (const message of a.links.remote(
+        b.node,
+        ui.GatewayService.method.watchOverview,
+        create(ui.WatchOverviewRequestSchema, { includeSnapshot: true }),
+        AbortSignal.timeout(10000),
+      )) {
+        const { change } = linkedMessage(ui.OverviewUpdateSchema, message);
+
+        if (change.case === "mobileSnapshot") {
+          check(change.value.overview?.workers ?? [], definition.label);
+          snapshot = true;
+          await b.gateway.api.saveProviderInstance({ ...definition, label: updated });
+        } else if (
+          change.case === "worker" &&
+          change.value.id === workerId &&
+          change.value.providerInstances.some((i) => i.id === definition.id && i.label === updated)
+        ) {
+          check([change.value], updated);
+          delta = true;
+          break;
+        }
+      }
+
+      expect([snapshot, delta]).toEqual([true, true]);
+      expect((await b.gateway.api.getInstanceWorker(local)).worker?.overrides).toMatchObject(overrides);
+    } finally {
+      await b.gateway.api.archiveWorker({ workerId });
+    }
+  }, 30_000);
 
   test("a worker's own key stays at its home; A sees only that it is set", async () => {
     await createInstance(a, {
@@ -406,6 +591,127 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
       (await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1::uuid", [worker]))[0]?.name,
     ).toBe("Studio");
   }, 60_000);
+
+  test("registry reads and installs require an authenticated owner, a private worker and current capability", async () => {
+    const { workerId, credential } = await b.gateway.addWorker("Registry access");
+
+    const other = await b.gateway.runtime.runPromise(
+      GatewayStore.use((store) => store.ensureUser("registry@localhost", "Other")),
+    );
+
+    const owner = (id: string | null) =>
+      b.store.query("UPDATE workers SET owner_user_id=$2::uuid WHERE id=$1::uuid", [workerId, id]);
+
+    const refuses = async (target: string, reason: string, api = b.gateway.api) => {
+      const headers = { "canopy-linked-peer": a.node };
+
+      const answers = await Promise.all([
+        failure(api.listAcpRegistryAgents({ workerId: target }, { headers })),
+        failure(api.installAcpRegistryAgent({ workerId: target, agentId: "opencode", version: "1.2.3" }, { headers })),
+      ]);
+
+      for (const answer of answers) expect(answer).toContain(reason);
+    };
+
+    try {
+      await refuses(workerId, "[unavailable]");
+      await refuses(b.gateway.workerId, "Update this worker");
+
+      const online = await b.gateway.connect(workerId, credential, undefined, {
+        hello: { capabilities: [ACP_THREADS_CAPABILITY] },
+      });
+
+      const anonymous = createClient(ui.GatewayService, createRouterTransport(uiRoutes(b.gateway.core)));
+      await refuses(workerId, "paired device or web session", anonymous);
+      await refuses(`${a.gateway.workerId}~${nodeRef(a.node)}`, "paired device or web session", anonymous);
+
+      for (const inaccessible of [null, other]) {
+        await owner(inaccessible);
+        await refuses(workerId, "[not_found]");
+      }
+
+      expect(
+        online.commands.filter((c) => c.case === "listAcpRegistryAgents" || c.case === "installAcpRegistryAgent"),
+      ).toHaveLength(0);
+    } finally {
+      await owner(b.gateway.userId);
+      await b.gateway.api.archiveWorker({ workerId });
+    }
+  }, 30_000);
+
+  test("linked registry calls preserve the selected version and cancel an outstanding install when sharing stops", async () => {
+    const agent = {
+      id: "facefeed-cafe-4bed-ba11-ba12beef0101",
+      name: "Example agent",
+      version: "1.2.3",
+      description: "An ACP agent",
+    };
+
+    const installed = {
+      executablePath: "/tools/example agent",
+      launchArgs: ["arg with spaces", ""],
+      env: [{ name: "LANG", value: "en_US" }],
+    };
+
+    const commandIds: string[] = [];
+
+    const machine = await b.gateway.connect(b.gateway.workerId, b.gateway.workerCredential, undefined, {
+      hello: { capabilities: [ACP_THREADS_CAPABILITY] },
+      onCommand: (c) => {
+        if (c.kind.case === "listAcpRegistryAgents" || c.kind.case === "installAcpRegistryAgent")
+          commandIds.push(c.commandId);
+      },
+    });
+
+    machine.handlers.set("listAcpRegistryAgents", (_, reply) => reply(true, { acpRegistryAgents: [agent] }));
+    machine.handlers.set("installAcpRegistryAgent", (_, reply) => reply(true, { installedAcpAgent: installed }));
+
+    const { agents } = await a.gateway.api.listAcpRegistryAgents({ workerId: q(), query: "example" });
+    expect(agents).toMatchObject([agent]);
+    const selection = { workerId: q(), agentId: agents[0]!.id, version: agents[0]!.version };
+    expect(await a.gateway.api.installAcpRegistryAgent(selection)).toMatchObject(installed);
+    expect(
+      machine.commands.filter((c) => c.case === "listAcpRegistryAgents" || c.case === "installAcpRegistryAgent"),
+    ).toMatchObject([
+      { case: "listAcpRegistryAgents", value: { query: "example" } },
+      { case: "installAcpRegistryAgent", value: { agentId: agent.id, version: agent.version } },
+    ]);
+
+    let activeId = "";
+    let finish: (() => void) | undefined;
+    machine.handlers.set("installAcpRegistryAgent", (_, reply, id) => {
+      activeId = id!;
+      finish = () => reply(false, { errorMessage: "cancelled" });
+    });
+    machine.handlers.set("cancelAcpRegistryRequest", (request, reply) => {
+      if ("commandId" in request && request.commandId === activeId) finish?.();
+      reply(true);
+    });
+    const controller = new AbortController();
+
+    const result = failure(
+      a.gateway.api.installAcpRegistryAgent(selection, { signal: controller.signal, timeoutMs: 15_000 }),
+    );
+
+    try {
+      await wait(() => Boolean(activeId), 5000);
+      await a.sharing(b.node, false);
+      expect(await result).toContain("Configuration sharing is off");
+      await wait(
+        () => machine.commands.some((c) => c.case === "cancelAcpRegistryRequest" && c.value.commandId === activeId),
+        5000,
+      );
+      expect(commandIds).toHaveLength(3);
+      expect(await b.store.query("SELECT id FROM worker_commands WHERE id=ANY($1::uuid[])", [commandIds])).toHaveLength(
+        0,
+      );
+    } finally {
+      controller.abort();
+      await result;
+      await a.sharing(b.node, true);
+      await wait(() => configAllowed(a.links, b.node) && configAllowed(b.links, a.node));
+    }
+  }, 45_000);
 
   test("without Share configuration there are no worker records and no remote edits", async () => {
     await a.sharing(b.node, false);

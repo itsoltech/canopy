@@ -31,7 +31,9 @@
   <dd><StatusLine {status} wrap /></dd>
   {#if on?.version}<dt class="text-muted">Version</dt>
     <dd class="font-mono wrap-anywhere">{on.version}</dd>{/if}
-  {#if on?.reported && on.account?.authMethod !== "Proxy"}<dt class="text-muted">Connection</dt>
+  {#if instance.harness !== Provider.ACP && on?.reported && on.account?.authMethod !== "Proxy"}<dt class="text-muted">
+      Connection
+    </dt>
     <dd>{kindLabel(on.kind)}</dd>{/if}
   {#if on?.reported && !on.available && on.detail && on.detail.toLowerCase() !== status.label.toLowerCase()}
     <dt class="text-muted">Detail</dt>

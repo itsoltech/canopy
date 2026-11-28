@@ -23,7 +23,7 @@ export function reflectionProfiles(sql: SqlClient.SqlClient, owner: string, ids?
     const workers = yield* reflectionWorkers(sql, owner, ids);
 
     if (!workers.length) return [];
-    const instances = yield* InstanceStore.use((store) => store.workerInstances());
+    const instances = yield* InstanceStore.use((store) => store.workerInstances(owner));
 
     const catalogs = yield* ModelStore.use((store) =>
       store.catalogs(
@@ -32,7 +32,7 @@ export function reflectionProfiles(sql: SqlClient.SqlClient, owner: string, ids?
       ),
     );
 
-    const rules = yield* InstanceStore.use((store) => store.modelRules());
+    const rules = yield* InstanceStore.use((store) => store.modelRules(owner));
     const byWorker = new Map(catalogs.map((catalog) => [catalog.workerId, catalog]));
 
     return workers.flatMap((row) => {

@@ -117,6 +117,7 @@ const storedProviders = {
   codex: "PROVIDER_CODEX",
   grok: "PROVIDER_GROK",
   antigravity: "PROVIDER_ANTIGRAVITY",
+  acp: "PROVIDER_ACP",
 } as const satisfies Record<Harness, StoredProvider>;
 
 export const storedProvider = (harness: Harness): StoredProvider => storedProviders[harness];
@@ -132,6 +133,11 @@ export function enabledOn(
   assignment: Pick<AssignmentRow, "enabled"> | undefined,
 ): boolean {
   return assignment?.enabled ?? instance.all_workers;
+}
+
+/** ACP profiles can execute an owner-supplied program. A shared worker has no owning user. */
+export function acceptsInstance(instance: InstanceRow, workerOwner: string | null): boolean {
+  return instance.harness !== "acp" || (workerOwner !== null && instance.created_by === workerOwner);
 }
 
 /** Variables of the definition with the worker's added or replaced by name (case-insensitive, like the rules). */

@@ -33,7 +33,7 @@ export function lockThreadWorktreeSource(source: WorktreeSwitchSource) {
         new Invalid("The turn has ended or its working directory changed. Switch from the next running turn."),
       );
 
-    if (thread.provider === "grok" || thread.provider === "antigravity")
+    if (thread.provider === "grok" || thread.provider === "antigravity" || thread.provider === "acp")
       return yield* Effect.fail(
         new Invalid(`${HARNESS_NAMES[thread.provider]} cannot resume a thread in a different working directory.`),
       );
