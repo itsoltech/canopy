@@ -29,6 +29,7 @@ export interface AcpThreadOptions extends AutomationMcpOptions {
   linkDeviceLogin: boolean;
   idleUnloadMs?: number;
   profile(id: string): ResolvedProfile | undefined;
+  sessionSettled?(spec: ThreadSpec, nativeId: string): Promise<void>;
   record(threadId: string, init: ThreadEventInit): Promise<ThreadEvent>;
   interact(request: InteractionRequest, signal?: AbortSignal): Promise<InteractionResponse>;
   viewImage?(threadId: string, cwd: string, path: string): Promise<ViewImageResult>;

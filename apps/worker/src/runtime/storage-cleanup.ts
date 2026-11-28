@@ -10,6 +10,9 @@ import { cleanupHome, validatedCleanupHome } from "./storage-cleanup-homes.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID = /^[a-z0-9][a-z0-9_-]{0,159}$/i;
 
+const scopeKey = (grant: Pick<StorageCleanupGrant, "threadId" | "provider" | "providerProfileId">) =>
+  `${grant.threadId}:${grant.provider}:${grant.providerProfileId || "native"}`;
+
 type CleanupRequest = { readonly remaining: Set<string>; readonly completed: Set<string> };
 
 /** Grants survive restart; no age, absence, archive, or soft-delete state is local authorization. */
@@ -42,6 +45,11 @@ export class WorkerStorageCleanup {
         if (kind.value.fork?.sourceThreadId) ids.push(kind.value.fork.sourceThreadId);
 
         if (kind.value.thread?.threadId) ids.push(kind.value.thread.threadId);
+        break;
+      case "prepareThreadProvider":
+        if (kind.value.source?.threadId) ids.push(kind.value.source.threadId);
+
+        if (kind.value.target?.threadId) ids.push(kind.value.target.threadId);
         break;
       case "startTurn":
       case "rewindThread":
@@ -103,7 +111,7 @@ export class WorkerStorageCleanup {
           ),
         );
         this.ctx.state.closedThreads.add(scope.threadId);
-        ids.add(scope.threadId);
+        ids.add(scopeKey(scope));
       }
 
       if (!ids.size) {
@@ -254,10 +262,10 @@ export class WorkerStorageCleanup {
       );
 
       removeThreadStorage(state.options.dataDir, grant, home, protectedSessionIds);
-      await state.options.runtime.runPromise(Journal.use((j) => j.completeStorageCleanup(grant.threadId)));
+      await state.options.runtime.runPromise(Journal.use((j) => j.completeStorageCleanup(grant)));
 
       for (const request of this.#requests.values()) {
-        if (request.remaining.delete(grant.threadId)) request.completed.add(grant.threadId);
+        if (request.remaining.delete(scopeKey(grant))) request.completed.add(grant.threadId);
       }
     }
 

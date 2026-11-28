@@ -76,7 +76,7 @@ export function claudeRuntime(ctx: ClaudeThreadContext) {
 
   const sessionRuntime = async (profile: ResolvedProfile, spec: ThreadSpec): Promise<ClaudeInstanceRuntime> => {
     const current = runtimeOf(profile, spec);
-    const existing = await homes.lookup(spec.threadId);
+    const existing = await homes.lookup(spec.threadId, spec.providerThreadId);
     const legacy = current.platformHome ?? options.home;
 
     const legacySession =

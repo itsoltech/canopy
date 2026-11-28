@@ -17,9 +17,9 @@ export async function submitClaudeTurn(
   canSubmit: () => boolean,
   turns: ReturnType<typeof sessionTurns>,
   record: ReturnType<typeof sessionOutput>["record"],
-  settings?: Pick<TurnSettings, "connectorNote" | "habitContext">,
+  settings?: Pick<TurnSettings, "connectorNote" | "habitContext" | "priorContext">,
 ): Promise<void> {
-  const { connectorNote, habitContext } = settings ?? {};
+  const { connectorNote, habitContext, priorContext } = settings ?? {};
   const content = await claudeContent(connectorNote ? { ...input, text: `${input.text}\n\n${connectorNote}` } : input);
   const current = () => ctx.sessions.get(session.threadId) === session && !session.closing && canSubmit();
 
@@ -40,10 +40,11 @@ export async function submitClaudeTurn(
 
   session.input.push(
     userMessage(
-      habitContext
+      habitContext || priorContext
         ? [
+            ...(priorContext ? [{ type: "text" as const, text: priorContext }] : []),
             ...(Array.isArray(content) ? content : [{ type: "text" as const, text: content }]),
-            { type: "text", text: habitContext },
+            ...(habitContext ? [{ type: "text" as const, text: habitContext }] : []),
           ]
         : content,
       {

@@ -3,6 +3,7 @@ import {
   PermissionMode,
   Provider,
   SandboxSupportSchema,
+  ProfiledThreadSchema,
   type Command,
   type ProfiledThread,
   type ThreadSpec,
@@ -38,6 +39,24 @@ function profiledSpec(envelope: ProfiledThread, legacy: ThreadSpec | undefined):
 
 function decodeSandboxCommand(command: Command): Command {
   const kind = command.kind;
+
+  if (kind.case === "prepareThreadProvider") {
+    const { source, target } = kind.value;
+
+    if (source?.sandboxProfile?.digest !== target?.sandboxProfile?.digest)
+      throw new CommandError("SANDBOX_PROFILE_INVALID", "The target must retain the thread's sandbox profile.", true);
+
+    if (target?.sandboxProfile)
+      profiledSpec(
+        create(ProfiledThreadSchema, {
+          thread: { ...target, sandboxProfile: undefined },
+          binding: target.sandboxProfile,
+        }),
+        undefined,
+      );
+
+    return command;
+  }
 
   if (kind.case !== "createThread" && kind.case !== "startTurn") return command;
 
@@ -83,8 +102,8 @@ export function normalizeSandboxCommand(command: Command): { command: Command } 
 export function requireSandboxSupport(command: Command, profiles: readonly ProfileStatus[] | undefined) {
   const kind = command.kind;
 
-  if (kind.case !== "createThread" && kind.case !== "startTurn") return;
-  const spec = kind.value.thread;
+  if (kind.case !== "prepareThreadProvider" && kind.case !== "createThread" && kind.case !== "startTurn") return;
+  const spec = kind.case === "prepareThreadProvider" ? kind.value.target : kind.value.thread;
 
   if (!spec?.sandboxProfile) return;
   const harness = spec.provider === Provider.CLAUDE ? "claude" : "codex";

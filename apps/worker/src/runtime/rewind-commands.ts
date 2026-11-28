@@ -15,6 +15,13 @@ export class RewindCommands {
     const spec = request.thread;
 
     if (!spec) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
+
+    if (
+      !this.ctx.state.options.runtime.runSync(
+        Journal.use((j) => j.generationMatches(spec.threadId, request.expectedProviderBindingId)),
+      )
+    )
+      throw new CommandError("THREAD_PROVIDER_CHANGED", "This edit belongs to a previous provider binding.", true);
     this.ctx.ops.checkCwd(spec.cwd);
 
     if (spec.provider !== Provider.CLAUDE && spec.provider !== Provider.CODEX)
@@ -44,7 +51,32 @@ export class RewindCommands {
           await this.ctx.state.options.runtime.runPromise(
             Journal.use((journal) => journal.noteInterrupt(spec.threadId, turnId)),
           );
+
+        if (spec.providerBindingId !== request.expectedProviderBindingId) {
+          const keep =
+            spec.provider === Provider.CODEX
+              ? `codex/${this.ctx.ops.codexGroupOf(spec.providerProfileId)}`
+              : `claude/${spec.providerProfileId || "native"}`;
+
+          const released = await Promise.allSettled(this.ctx.ops.unloadProviders(spec.threadId, keep));
+          const failed = released.find((r) => r.status === "rejected");
+
+          if (failed) throw failed.reason;
+        }
+
         const result = await this.#replace(request, spec);
+
+        const rewind = result.rewind;
+
+        if (
+          rewind?.providerThreadId &&
+          spec.providerBindingId &&
+          spec.providerBindingId !== request.expectedProviderBindingId
+        )
+          await this.ctx.state.options.runtime.runPromise(
+            Journal.use((j) => j.rememberRewindBinding(spec, request.expectedProviderBindingId, rewind)),
+          );
+
         await this.ctx.state.options.runtime.runPromise(Journal.use((journal) => journal.forgetRequest(spec.threadId)));
 
         return result;

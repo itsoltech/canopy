@@ -2,7 +2,7 @@ import { mapItem, providerToolCall, shellCommandItem, outputText } from "./item-
 
 export { mapItem } from "./item-mapping.ts";
 
-import { turnEndSource, turnOutcome, threadStatus, snake } from "./status-mapping.ts";
+import { goalState, turnEndSource, turnOutcome, threadStatus, snake } from "./status-mapping.ts";
 
 export { codexErrorCode } from "./status-mapping.ts";
 
@@ -49,6 +49,7 @@ const CODE_MODE_WAIT = "wait";
 const SHELL_TOOLS: ReadonlySet<string> = new Set(["exec_command", "shell_command", "shell"]);
 
 export interface MapperContext {
+  providerBindingId?: string;
   pricing?: OpenAiPricingCatalog | undefined;
   /** Platform turn id for a starting Codex turn: the StartTurn mapping, or a fresh id for provider-started turns. */
   startTurn(codexTurnId: string): string;
@@ -75,6 +76,7 @@ interface RunningCommand {
 }
 
 export class CodexEventMapper {
+  resettingGoal = false;
   readonly #ctx: MapperContext;
   readonly #usage: CodexConsumedUsage;
   readonly #compaction = new CodexCompaction();
@@ -335,25 +337,26 @@ export class CodexEventMapper {
         ];
       }
 
-      case "thread/goal/updated": {
-        const { goal, turnId } = notification.params;
+      case "thread/goal/updated":
+        this.resettingGoal = false;
 
         return [
-          event(turnId, {
+          event(notification.params.turnId, {
             case: "goalState",
-            value: {
-              nativeStatus: goal.status,
-              objective: goal.objective,
-              tokensUsed: BigInt(goal.tokensUsed),
-              timeUsedSeconds: BigInt(Math.round(goal.timeUsedSeconds)),
-              tokenBudget: BigInt(goal.tokenBudget ?? 0),
-            },
+            value: goalState(notification.params, this.#ctx.providerBindingId),
           }),
         ];
-      }
 
       case "thread/goal/cleared":
-        return [event(undefined, { case: "goalState", value: { cleared: true } })];
+        if (this.resettingGoal) {
+          this.resettingGoal = false;
+
+          return [event(undefined, undefined)];
+        }
+
+        return [
+          event(undefined, { case: "goalState", value: goalState(notification.params, this.#ctx.providerBindingId) }),
+        ];
 
       default:
         return this.#usage.events(notification, (turnId) => !!this.#ctx.turnId(turnId), event);

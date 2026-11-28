@@ -23,12 +23,25 @@ export function storageCleanup(db: Database, attempt: Attempt) {
   if (!columns.some((column) => column.name === "home_path"))
     db.exec("ALTER TABLE storage_cleanup ADD COLUMN home_path TEXT NOT NULL DEFAULT ''");
 
-  const upsert =
-    db.query(`INSERT INTO storage_cleanup(thread_id,provider,provider_profile_id,provider_thread_ids,home_path,granted_at)
-    VALUES(?,?,?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET provider=excluded.provider,
-    provider_profile_id=excluded.provider_profile_id,provider_thread_ids=excluded.provider_thread_ids,
-    home_path=CASE WHEN storage_cleanup.home_path<>'' THEN storage_cleanup.home_path ELSE excluded.home_path END,
-    granted_at=excluded.granted_at,completed_at=NULL`);
+  // Keep the original thread grant readable by older workers. Additional profiles of a permanently
+  // purged thread receive independent grants with their own pinned homes and completion times.
+  db.exec(`CREATE TABLE IF NOT EXISTS storage_cleanup_scopes (
+    thread_id TEXT NOT NULL REFERENCES storage_cleanup(thread_id), provider INTEGER NOT NULL, provider_profile_id TEXT NOT NULL,
+    provider_thread_ids TEXT NOT NULL, home_path TEXT NOT NULL, granted_at INTEGER NOT NULL, completed_at INTEGER,
+    PRIMARY KEY (thread_id,provider,provider_profile_id)
+  )`);
+
+  const additional = db.query(
+    "SELECT 1 FROM storage_cleanup WHERE thread_id=? AND (provider<>? OR provider_profile_id<>?)",
+  );
+
+  const grantTable = (table: "storage_cleanup" | "storage_cleanup_scopes") =>
+    db.query(`INSERT INTO ${table}(thread_id,provider,provider_profile_id,provider_thread_ids,home_path,granted_at)
+      VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET provider_thread_ids=excluded.provider_thread_ids,
+      home_path=CASE WHEN home_path<>'' THEN home_path ELSE excluded.home_path END,granted_at=excluded.granted_at,completed_at=NULL`);
+
+  const baseGrant = grantTable("storage_cleanup");
+  const extraGrant = grantTable("storage_cleanup_scopes");
 
   const rows = db.query<
     {
@@ -40,7 +53,11 @@ export function storageCleanup(db: Database, attempt: Attempt) {
     },
     []
   >(
-    "SELECT thread_id,provider,provider_profile_id,provider_thread_ids,home_path FROM storage_cleanup WHERE completed_at IS NULL ORDER BY granted_at LIMIT 128",
+    `SELECT thread_id,provider,provider_profile_id,provider_thread_ids,home_path FROM (
+      SELECT thread_id,provider,provider_profile_id,provider_thread_ids,home_path,granted_at FROM storage_cleanup WHERE completed_at IS NULL
+      UNION ALL
+      SELECT thread_id,provider,provider_profile_id,provider_thread_ids,home_path,granted_at FROM storage_cleanup_scopes WHERE completed_at IS NULL
+    ) ORDER BY granted_at LIMIT 128`,
   );
 
   return {
@@ -51,6 +68,7 @@ export function storageCleanup(db: Database, attempt: Attempt) {
       ),
     grantStorageCleanup: (grant: StorageCleanupGrant) =>
       attempt("grantStorageCleanup", () => {
+        const upsert = additional.get(grant.threadId, grant.provider, grant.providerProfileId) ? extraGrant : baseGrant;
         upsert.run(
           grant.threadId,
           grant.provider,
@@ -70,12 +88,13 @@ export function storageCleanup(db: Database, attempt: Attempt) {
           homePath: r.home_path,
         })),
       ),
-    completeStorageCleanup: (threadId: string) =>
+    completeStorageCleanup: ({ threadId, provider, providerProfileId }: StorageCleanupGrant) =>
       attempt("completeStorageCleanup", () => {
-        db.query("UPDATE storage_cleanup SET completed_at=? WHERE thread_id=? AND completed_at IS NULL").run(
-          Date.now(),
-          threadId,
-        );
+        for (const table of ["storage_cleanup", "storage_cleanup_scopes"])
+          db.query(
+            `UPDATE ${table} SET completed_at=? WHERE thread_id=? AND provider=? AND provider_profile_id=? AND completed_at IS NULL`,
+          ).run(Date.now(), threadId, provider, providerProfileId);
+        db.query("DELETE FROM native_goal_resets WHERE thread_id=?").run(threadId);
         db.query("DELETE FROM codex_session_history WHERE thread_id=?").run(threadId);
         db.query("DELETE FROM retry_requests WHERE thread_id=?").run(threadId);
       }),

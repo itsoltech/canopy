@@ -39,6 +39,13 @@ export abstract class AcpThreads<Options extends AcpThreadOptions = AcpThreadOpt
       this.#idle(spec.threadId, entry);
     }
   }
+  async prepareProvider(spec: ThreadSpec): Promise<string> {
+    const entry = await this.#open(spec);
+    this.#idle(spec.threadId, entry);
+
+    return entry.session.sessionId;
+  }
+
   #open(spec: ThreadSpec, settings?: TurnSettings): Promise<AcpThreadSession> {
     if (this.#closed) return Promise.reject(new Error(`${this.provider.name} runtime closed`));
 

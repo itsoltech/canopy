@@ -1,3 +1,4 @@
+import { adjustCodexGoalBudget, restoreCodexGoal } from "./goal-switch.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import { workerDiagnostics } from "../../diagnostics/worker.ts";
 import { GoalDirective, PermissionMode, type ThreadSpec, type UserInput } from "@canopy/contracts";
@@ -92,8 +93,15 @@ export function threadTurns(
               ? [{ type: "text" as const, text: settings.connectorNote, text_elements: [] }]
               : []),
           ],
-          ...(settings?.habitContext && {
-            additionalContext: { "canopy.projectHabits": { kind: "untrusted", value: settings.habitContext } },
+          ...((settings?.habitContext || settings?.priorContext) && {
+            additionalContext: {
+              ...(settings.habitContext && {
+                "canopy.projectHabits": { kind: "untrusted", value: settings.habitContext },
+              }),
+              ...(settings.priorContext && {
+                "canopy.priorConversation": { kind: "untrusted", value: settings.priorContext },
+              }),
+            },
           }),
           ...chosen,
         })
@@ -212,6 +220,7 @@ export function threadGoals(ctx: CodexThreadContext, ensureLoaded: ReturnType<ty
       directive: GoalDirective,
       objective: string,
       tokenBudget: bigint,
+      restoreGoalId?: string,
     ) {
       if (spec.sandboxProfile)
         return yield* new CodexThreadError({
@@ -220,6 +229,8 @@ export function threadGoals(ctx: CodexThreadContext, ensureLoaded: ReturnType<ty
           message: "Harness goals are unavailable with a custom Codex sandbox profile.",
         });
       const entry = yield* ensureLoaded(spec);
+
+      if (restoreGoalId) return yield* restoreCodexGoal(ctx, entry, spec, restoreGoalId, objective, tokenBudget);
 
       // origin "user": the platform acts for the user who set the goal in the UI.
       const set = (params: Omit<v2.ThreadGoalSetParams, "threadId" | "origin">) =>
@@ -232,6 +243,8 @@ export function threadGoals(ctx: CodexThreadContext, ensureLoaded: ReturnType<ty
             return objective
               ? set({ objective, status: "active", tokenBudget: tokenBudget > 0n ? Number(tokenBudget) : null })
               : set({ status: "active" });
+          case GoalDirective.ADJUST_BUDGET:
+            return adjustCodexGoalBudget(ctx, entry.codexId, objective, tokenBudget);
           case GoalDirective.PAUSE:
             return set({ status: "paused" });
           case GoalDirective.COMPLETE:

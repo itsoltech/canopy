@@ -6,6 +6,7 @@ import { SteerError, type TurnSettings } from "../turn-input.ts";
 import type { MentionEntryInit } from "../../mentions/catalog.ts";
 
 import { ClaudeThreadError, type ClaudeThreadsOptions, type ClaudeThreadContext } from "./thread-types.ts";
+import { prepareClaudeProvider } from "./provider-switch.ts";
 import { claudeRuntime } from "./session-runtime.ts";
 import { sessionOutput } from "./session-output.ts";
 import { sessionTurns } from "./session-turns.ts";
@@ -53,6 +54,10 @@ export class ClaudeThreads extends Context.Service<
     readUsage(): Effect.Effect<void>;
     /** Records thread_ready with the session id (forked session for a fork). Returns the session id. */
     create(spec: ThreadSpec, fork?: ForkSpec): Effect.Effect<string, ClaudeThreadError>;
+    prepareProvider(
+      spec: ThreadSpec,
+      candidate: string,
+    ): Effect.Effect<{ providerThreadId: string; resumed: boolean }, ClaudeThreadError>;
     rewind(request: RewindThread): Effect.Effect<MessageInitShape<typeof ThreadRewindResultSchema>, ClaudeThreadError>;
     /** Starts a turn and returns once it runs; the turn streams into the journal in the background. */
     startTurn(
@@ -160,6 +165,7 @@ const make = (options: ClaudeThreadsOptions) =>
 
     return ClaudeThreads.of({
       readUsage: () => Effect.promise(() => ctx.usage.read(ctx.sessions.values().next().value?.query)),
+      prepareProvider: (spec, candidate) => prepareClaudeProvider(ctx, runtime, spec, candidate),
       rewind: (request) => lifecycle.run(request.thread?.threadId ?? "", () => rewind(request)),
       create: (spec, fork) => lifecycle.run(spec.threadId, () => creation.create(spec, fork)),
       startTurn: (spec, turnId, input, settings) =>

@@ -8,6 +8,7 @@ import { Journal } from "../journal/index.ts";
 import type { AcpThreads } from "../providers/acp/threads.ts";
 import type { AcpThreadOptions } from "../providers/acp/thread-types.ts";
 import { AntigravityThreads } from "../providers/antigravity/threads.ts";
+import { grokCheckpoint } from "../providers/grok/provider-copy.ts";
 import { GrokThreads } from "../providers/grok/threads.ts";
 import { providersOf, type ResolvedProfile } from "../providers/profiles.ts";
 import type { AppliedConfig } from "../config/remote.ts";
@@ -47,6 +48,17 @@ export class ProviderRuntimes {
       linkDeviceLogin: provider.linkDeviceLogin,
       idleUnloadMs: config.limits.idleUnloadSeconds * 1000,
       profile: (id) => matchingProfile(profile, id),
+      ...(harness === "grok" && {
+        sessionSettled: (spec, id) =>
+          state.options.runtime.runPromise(
+            Journal.use((j) =>
+              Effect.try(() => grokCheckpoint(state.grokSessions(profile.id), spec.cwd, id)).pipe(
+                Effect.orElseSucceed(() => ""),
+                Effect.flatMap((checkpoint) => j.rememberGrokSession(spec, id, checkpoint)),
+              ),
+            ),
+          ),
+      }),
       record: async (threadId, init) => {
         const event = await state.options.runtime.runPromise(
           Journal.use((journal) => state.previews.record(init, (entry) => journal.append(threadId, entry))),

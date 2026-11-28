@@ -28,7 +28,7 @@ export interface HostHooks {
 }
 
 export type HostOperations = HostHooks &
-  Pick<ThreadResources, "releaseThread" | "prepareThread" | "assignThreadWorkspace"> &
+  Pick<ThreadResources, "unloadProviders" | "releaseThread" | "prepareThread" | "assignThreadWorkspace"> &
   Pick<RewindCommands, "rewindThread"> &
   Pick<BranchCommands, "switchThreadBranch" | "getThreadGitStatus" | "pullThreadOrigin"> &
   Pick<HostCatalog, "homes" | "probe" | "publishCatalog" | "listModels"> &
@@ -106,6 +106,7 @@ export class HostContext {
     const branches = new BranchCommands(this);
     const rewinds = new RewindCommands(this);
     this.ops = {
+      unloadProviders: resources.unloadProviders.bind(resources),
       assignThreadWorkspace: resources.assignThreadWorkspace.bind(resources),
       releaseThread: resources.releaseThread.bind(resources),
       prepareThread: resources.prepareThread.bind(resources),

@@ -41,7 +41,7 @@ import { AgentTools, AgentToolRefused } from "../agent-tools/index.ts";
 import { WorkerStorageCleanup } from "./storage-cleanup.ts";
 import { HostPreviews } from "./host-previews.ts";
 import { WorkerPreviewCleanup } from "./preview-cleanup.ts";
-import { NOT_REMEMBERED, recordedResult, rememberSuccess } from "./command-policy.ts";
+import { admittedThread, ADMISSIONS, NOT_REMEMBERED, recordedResult, rememberSuccess } from "./command-policy.ts";
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
 
@@ -342,13 +342,7 @@ export class WorkerHost {
       return { commandId: command.commandId, ok: true };
     }
 
-    const thread =
-      kind.case === "createThread" || kind.case === "setGoal" || kind.case === "startTurn"
-        ? kind.value.thread?.threadId
-        : kind.case === "steerTurn"
-          ? kind.value.threadId
-          : undefined;
-
+    const thread = admittedThread(command);
     const current = thread ? this.#ctx.state.turnAdmissions.current(thread) : undefined;
 
     const execute = () => this.storage.use(() => this.#handleCommand(command, link, current));
@@ -384,9 +378,7 @@ export class WorkerHost {
       };
 
     // Leave new work unacknowledged in the durable gateway outbox until the update completes/restarts.
-    const admission = ["startTurn", "createThread", "generateText", "setGoal", "runBotTurn", "rewindThread"].includes(
-      command.kind.case ?? "",
-    );
+    const admission = ADMISSIONS.has(command.kind.case);
 
     if (admission && this.#ctx.state.updateDraining) return undefined;
     const provider = admission ? commandProvider(command) : undefined;

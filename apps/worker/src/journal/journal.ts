@@ -16,6 +16,7 @@ import { shellTracking } from "./shell-inputs.ts";
 import { retryContext } from "./retry-context.ts";
 import { connectorCatalog } from "./connector-catalog.ts";
 import { heldDelivery } from "./held-delivery.ts";
+import { providerSwitchJournal, recordSessionReplacement } from "./provider-switch.ts";
 import { commandTracking } from "./commands.ts";
 import { claudeSessionTracking } from "./claude-session-homes.ts";
 import { codexSessions } from "./codex-sessions.ts";
@@ -96,8 +97,9 @@ export interface OpenTurn {
 
 export class Journal extends Context.Service<
   Journal,
-  {
+  ReturnType<typeof providerSwitchJournal> & {
     readonly journalId: string;
+    codexSessionPath: ReturnType<typeof codexSessions>["codexSessionPath"];
     hasCodexSessionHistory(threadId: string, sessionId: string): Effect.Effect<boolean, JournalError>;
     /** A thread transfer adopted this session's rollout here: it has history even before its first turn here. */
     setCodexSessionHistory(threadId: string, sessionId: string, present: boolean): Effect.Effect<void, JournalError>;
@@ -107,6 +109,7 @@ export class Journal extends Context.Service<
     forgetCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
     claudeSessionHome: ReturnType<typeof claudeSessionTracking>["claudeSessionHome"];
     isClaudeSessionHomeBound: ReturnType<typeof claudeSessionTracking>["isClaudeSessionHomeBound"];
+    bindClaudeNativeHome: ReturnType<typeof claudeSessionTracking>["bindClaudeNativeHome"];
     bindClaudeSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeSessionHome"];
     hasClaudeSessionHistory: ReturnType<typeof claudeSessionTracking>["hasClaudeSessionHistory"];
     hasStartedClaudeThread: ReturnType<typeof claudeSessionTracking>["hasStartedClaudeThread"];
@@ -146,6 +149,8 @@ export class Journal extends Context.Service<
     pending(persisted: ReadonlyMap<string, bigint>): Effect.Effect<ReadonlyArray<ThreadEvent>, JournalError>;
     /** Check durable references and prune synchronously so an append cannot race deletion. */
     prunePreviews(prune: (pending: ReadonlySet<string>) => void): Effect.Effect<void, JournalError>;
+    goalResetPrepared(threadId: string, bindingId: string, goalId: string): Effect.Effect<boolean, JournalError>;
+    prepareGoalReset(threadId: string, bindingId: string, goalId: string): Effect.Effect<void, JournalError>;
     rememberCommand(result: MessageInitShape<typeof CommandResultSchema>): Effect.Effect<void, JournalError>;
     commandResult(commandId: string): Effect.Effect<CommandResult | undefined, JournalError>;
     /** Forget command results older than maxAgeMs (redelivery happens within minutes, not days). */
@@ -170,7 +175,7 @@ export class Journal extends Context.Service<
     grantStorageCleanup(grant: StorageCleanupGrant): Effect.Effect<void, JournalError>;
     hasStorageCleanup(threadId: string): Effect.Effect<boolean, JournalError>;
     pendingStorageCleanup(): Effect.Effect<ReadonlyArray<StorageCleanupGrant>, JournalError>;
-    completeStorageCleanup(threadId: string): Effect.Effect<void, JournalError>;
+    completeStorageCleanup(grant: StorageCleanupGrant): Effect.Effect<void, JournalError>;
   }
 >()("canopy/worker/Journal") {
   /** Journal backed by a SQLite file (created if missing). Closed when the scope ends. */
@@ -340,6 +345,8 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     trackBackground(threadId, full.body);
     turns.trackTurn(threadId, full.turnId, full.body);
 
+    recordSessionReplacement(db, threadId, full.body);
+
     return full;
   });
 
@@ -373,6 +380,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
 
   return Journal.of({
     ...homes,
+    ...providerSwitchJournal(db, attempt),
     ...codexSessions(db, attempt),
     ...commandTracking(db, attempt),
     hasStartedTurn: turns.hasStartedTurn,

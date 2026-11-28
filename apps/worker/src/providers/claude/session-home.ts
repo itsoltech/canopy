@@ -19,19 +19,23 @@ export function requireClaudeSessionHome(home: string): void {
 
 /** Current policy selects a home only once; existing threads and imported copies retain their location. */
 export function claudeSessionHomes(journal: Journal["Service"]) {
-  const lookup = (threadId: string) => Effect.runPromise(journal.claudeSessionHome(threadId));
+  const lookup = (threadId: string, sessionId = "") =>
+    Effect.runPromise(journal.claudeSessionHome(threadId, sessionId));
 
   const bind = async (threadId: string, proposed: string, spec?: ThreadSpec): Promise<string> => {
-    const existing = await lookup(threadId);
+    const existing = await lookup(threadId, spec?.providerThreadId);
 
-    const imported =
-      !existing && spec?.providerThreadId
-        ? await Effect.runPromise(journal.claudeImportedSessionHome(spec.providerProfileId, spec.providerThreadId))
-        : undefined;
+    if (existing) {
+      requireClaudeSessionHome(existing);
 
-    const retained = existing ?? imported;
+      return existing;
+    }
 
-    if (retained) requireClaudeSessionHome(retained);
+    const imported = spec?.providerThreadId
+      ? await Effect.runPromise(journal.claudeImportedSessionHome(spec.providerProfileId, spec.providerThreadId))
+      : undefined;
+
+    if (imported) requireClaudeSessionHome(imported);
     else {
       const destination = resolve(proposed);
 

@@ -18,6 +18,8 @@ export interface TurnSettings {
   readonly connectorNote?: string;
   /** Approved project habits carried privately by StartTurn for this provider submission. */
   readonly habitContext?: string;
+  /** Historical messages supplied once by the gateway after a provider switch. */
+  readonly priorContext?: string;
   /** Synchronous fence checked after async preparation, immediately before provider submission. */
   readonly canSubmit?: () => boolean;
 }

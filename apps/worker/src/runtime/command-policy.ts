@@ -2,6 +2,31 @@ import type { Command } from "@canopy/contracts";
 import { Journal } from "../journal/index.ts";
 import type { WorkerHostOptions } from "./host-types.ts";
 
+export const ADMISSIONS: ReadonlySet<Command["kind"]["case"]> = new Set([
+  "prepareThreadProvider",
+  "startTurn",
+  "createThread",
+  "generateText",
+  "setGoal",
+  "runBotTurn",
+  "rewindThread",
+]);
+
+export function admittedThread({ kind }: Command) {
+  switch (kind.case) {
+    case "createThread":
+    case "setGoal":
+    case "startTurn":
+      return kind.value.thread?.threadId;
+    case "prepareThreadProvider":
+      return kind.value.target?.threadId;
+    case "steerTurn":
+      return kind.value.threadId;
+    default:
+      return undefined;
+  }
+}
+
 /** Read-only queries: answered again on redelivery instead of being remembered in the journal. */
 const QUERIES: ReadonlySet<Command["kind"]["case"]> = new Set([
   "listMentionCatalog",

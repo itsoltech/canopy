@@ -43,7 +43,7 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
     dataDir: state.options.dataDir,
     locate: {
       claudeHomes: async (session) => {
-        const bound = await journal((j) => j.claudeSessionHome(session.threadId));
+        const bound = await journal((j) => j.claudeSessionHome(session.threadId, session.providerThreadId));
 
         const imported = await journal((j) => j.claudeImportedSessionHome(session.profileId, session.providerThreadId));
 
@@ -72,7 +72,7 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
     adoptionHome: async (session) => {
       if (session.provider === "claude") {
         profileOf(session, "claude");
-        const bound = await journal((j) => j.claudeSessionHome(session.threadId));
+        const bound = await journal((j) => j.claudeSessionHome(session.threadId, session.providerThreadId));
 
         const home =
           bound ??

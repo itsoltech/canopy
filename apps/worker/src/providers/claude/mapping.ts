@@ -1,4 +1,4 @@
-import { ActiveGoal, goalAnswer, isTaskNotificationAck, type GoalVerdict } from "./goal-mapping.ts";
+import { ActiveGoal, ClaudeGoalVerdicts, goalAnswer, isTaskNotificationAck, type GoalVerdict } from "./goal-mapping.ts";
 import { claudeLimitError } from "../usage-limits.ts";
 
 export { isTaskNotificationAck, startsTurn, type GoalVerdict } from "./goal-mapping.ts";
@@ -84,9 +84,14 @@ export class ClaudeEventMapper {
   /** Fallback ids for text blocks that were not streamed. */
   #unstreamed = 0;
   /** Not-met evaluator verdicts of the current goal. */
-  #goalChecks = 0;
+  readonly #verdicts = new ClaudeGoalVerdicts();
 
-  constructor(turnId?: string, resumed = false, requestedServiceTier = "") {
+  constructor(
+    turnId?: string,
+    resumed = false,
+    requestedServiceTier = "",
+    readonly goalOrigin?: { providerThreadId: string; providerBindingId: string },
+  ) {
     this.#consumed = new ClaudeConsumedUsage(resumed, requestedServiceTier);
     this.#turnId = turnId;
   }
@@ -126,37 +131,7 @@ export class ClaudeEventMapper {
 
   /** Evaluator verdict of the goal (from the session transcript): goal_state. The sentinel marks a fresh goal. */
   goalVerdict(verdict: GoalVerdict): ThreadEventInit[] {
-    if (verdict.sentinel) {
-      this.#goalChecks = 0;
-
-      return [];
-    }
-
-    const nativeStatus = Match.value(verdict).pipe(
-      Match.when({ met: true }, () => "met"),
-      Match.when({ failed: true }, () => "failed"),
-      Match.orElse(() => "active"),
-    );
-
-    if (nativeStatus === "active") this.#goalChecks++;
-    const iterations = verdict.iterations ?? this.#goalChecks + (nativeStatus === "active" ? 0 : 1);
-
-    return [
-      {
-        ...(this.#turnId && { turnId: this.#turnId }),
-        rawJson: JSON.stringify({ type: "goal_status", ...verdict }),
-        body: {
-          case: "goalState",
-          value: {
-            nativeStatus,
-            objective: verdict.condition,
-            condition: verdict.condition,
-            iterations,
-            lastReason: verdict.reason ?? "",
-          },
-        },
-      },
-    ];
+    return this.#verdicts.event(verdict, this.#turnId, this.goalOrigin);
   }
 
   /** Last transcript entry of the turn: the fork point for a fork after this turn (resumeSessionAt / upToMessageId). */
@@ -188,7 +163,9 @@ export class ClaudeEventMapper {
 
     const event = (body: ThreadEventInit["body"] | undefined): ThreadEventInit => ({
       ...(this.#turnId && { turnId: this.#turnId }),
-      ...(body && { body }),
+      ...(body && {
+        body: body.case === "goalState" ? { ...body, value: { ...body.value, ...this.goalOrigin } } : body,
+      }),
       rawJson,
     });
 
@@ -203,10 +180,14 @@ export class ClaudeEventMapper {
         );
       case "assistant": {
         const blocks = decodeBlocks(message.message.content);
-        const goal = message.message.model === "<synthetic>" ? goalAnswer(blocks) : undefined;
+        const harnessError = message.message.model === "<synthetic>" && Boolean(message.error);
+        const goal = !harnessError && message.message.model === "<synthetic>" ? goalAnswer(blocks) : undefined;
 
         return atLeastOne(
-          [...this.#assistant(message.message.id, blocks, message.parent_tool_use_id), ...(goal ? [goal] : [])],
+          [
+            ...this.#assistant(message.message.id, blocks, message.parent_tool_use_id, harnessError),
+            ...(goal ? [goal] : []),
+          ],
           event,
         );
       }
@@ -365,6 +346,7 @@ export class ClaudeEventMapper {
     messageId: string,
     blocks: readonly Block[],
     parentToolUseId: string | null,
+    harnessError: boolean,
   ): NonNullable<ThreadEventInit["body"]>[] {
     const parentItemId = parentToolUseId ?? "";
 
@@ -379,8 +361,12 @@ export class ClaudeEventMapper {
           const itemId = open?.itemId ?? `${messageId}:${block["type"]}:${++this.#unstreamed}`;
           const top = block["type"] === "text" && !parentItemId;
 
-          if (top) this.#lastText = { messageId, itemId, text };
-          const content = textContent(block["type"], text, top && messageId === this.#finalMessage);
+          if (top && !harnessError) this.#lastText = { messageId, itemId, text };
+
+          const content =
+            harnessError && block["type"] === "text"
+              ? { case: "agentMessage" as const, value: { text, phase: "harness_error" } }
+              : textContent(block["type"], text, top && messageId === this.#finalMessage);
 
           return [
             { case: "itemCompleted", value: { item: { itemId, parentItemId, status: ItemStatus.COMPLETED, content } } },

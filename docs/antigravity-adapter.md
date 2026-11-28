@@ -1,5 +1,10 @@
 # Antigravity CLI przez ACP
 
+Aktualizacja (2026-11-28). Przy zmianie instancji lub dostawcy na Antigravity
+worker otwiera nową sesję przez `session/new` i wybiera ustawienia docelowego
+procesu ACP. Do pierwszej wiadomości dołącza widoczną historię wybraną przez
+gateway. Natywna baza rozmów i artefakty pozostają na profilu źródłowym.
+
 Status (2026-11-25). Worker obsługuje wątki Google Antigravity przez ACP v1
 i sprawdza logowanie urządzenia przez krótkotrwałą sesję ACP. Szacuje również
 koszt tokenów Antigravity według stawek API modeli Gemini i Claude.

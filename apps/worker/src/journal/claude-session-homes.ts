@@ -9,6 +9,9 @@ export function claudeSessionTracking(
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS claude_session_homes (thread_id TEXT PRIMARY KEY, home TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS claude_native_homes (
+      thread_id TEXT NOT NULL, session_id TEXT NOT NULL, home TEXT NOT NULL, PRIMARY KEY (thread_id, session_id)
+    );
     CREATE TABLE IF NOT EXISTS claude_session_history (
       thread_id TEXT NOT NULL, session_id TEXT NOT NULL, has_history INTEGER NOT NULL,
       PRIMARY KEY (thread_id, session_id)
@@ -23,6 +26,11 @@ export function claudeSessionTracking(
       SELECT thread_id, session_id, 1 FROM turn_harness WHERE harness = 'claude';
   `);
   const home = db.query<{ home: string }, [string]>("SELECT home FROM claude_session_homes WHERE thread_id = ?");
+
+  const nativeHome = db.query<{ home: string }, [string, string]>(
+    "SELECT home FROM claude_native_homes WHERE thread_id=? AND session_id=?",
+  );
+
   const bind = db.query("INSERT OR IGNORE INTO claude_session_homes VALUES (?, ?)");
 
   const history = db.query<{ has_history: number }, [string, string]>(
@@ -52,7 +60,7 @@ export function claudeSessionTracking(
 
   const boundHome = db.query(
     `SELECT 1 FROM claude_session_homes WHERE home = ?
-     UNION ALL SELECT 1 FROM claude_import_homes WHERE home = ? LIMIT 1`,
+     UNION ALL SELECT 1 FROM claude_import_homes WHERE home = ? UNION ALL SELECT 1 FROM claude_native_homes WHERE home = ? LIMIT 1`,
   );
 
   const bindTx = db.transaction((threadId: string, proposed: string) => {
@@ -68,9 +76,17 @@ export function claudeSessionTracking(
   });
 
   return {
-    claudeSessionHome: (threadId: string) => attempt("claudeSessionHome", () => home.get(threadId)?.home),
+    claudeSessionHome: (threadId: string, sessionId = "") =>
+      attempt("claudeSessionHome", () => nativeHome.get(threadId, sessionId)?.home ?? home.get(threadId)?.home),
+    bindClaudeNativeHome: (threadId: string, sessionId: string, home: string) =>
+      attempt("bindClaudeNativeHome", () => {
+        db.query("INSERT OR IGNORE INTO claude_native_homes VALUES (?,?,?)").run(threadId, sessionId, home);
+
+        if (nativeHome.get(threadId, sessionId)?.home !== home)
+          throw new Error("Claude session already has a different storage home.");
+      }),
     isClaudeSessionHomeBound: (path: string) =>
-      attempt("isClaudeSessionHomeBound", () => boundHome.get(path, path) !== null),
+      attempt("isClaudeSessionHomeBound", () => boundHome.get(path, path, path) !== null),
     bindClaudeSessionHome: (threadId: string, proposed: string) =>
       attempt("bindClaudeSessionHome", () => bindTx(threadId, proposed)),
     hasClaudeSessionHistory: (threadId: string, sessionId: string) =>

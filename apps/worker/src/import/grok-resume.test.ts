@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import {
 } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { GrokThreads } from "../providers/grok/threads.ts";
+import { adoptGrokHistory, grokCheckpoint } from "../providers/grok/provider-copy.ts";
 import { resolveProfiles } from "../providers/profiles.ts";
 import { adoptImportedSession } from "./adopt.ts";
 import { startFakeModel } from "./fixtures/fake-model.ts";
@@ -130,6 +132,80 @@ test.skipIf(!Bun.which("grok"))(
     expect(existsSync(join(sessions, encodeURIComponent(join(home, "project")), sessionId, "chat_history.jsonl"))).toBe(
       true,
     );
+  },
+  60_000,
+);
+
+test.skipIf(!Bun.which("grok"))(
+  "a second Grok profile loads only the chosen conversation and writes the next turn to its own session directory",
+  async () => {
+    const root = temp("canopy-grok-switch-");
+    const home = join(root, "home");
+    const dataDir = join(root, "worker");
+    installFixtureHome(home, ["grok"]);
+    const cwd = join(home, "project");
+    const original = join(home, ".grok", "sessions");
+    const target = join(dataDir, "grok", "other", "sessions");
+    const [id] = readdirSync(join(original, encodeURIComponent(cwd)));
+
+    if (!id) throw new Error("Fixture session missing");
+    const before = treeFingerprint(original);
+    expect(adoptGrokHistory(original, target, cwd, id)).toBe(true);
+    expect(adoptGrokHistory(original, target, cwd, id)).toBe(false);
+    const fake = startFakeModel();
+
+    const profile = resolveProfiles([
+      { kind: "cliproxyapi", id: "other", baseUrl: fake.url, apiKey: "fixture", providers: ["grok"] },
+    ]).find((p) => p.config.id === "other")!.resolved!;
+
+    const spec = create(ThreadSpecSchema, {
+      threadId: crypto.randomUUID(),
+      provider: Provider.GROK,
+      providerProfileId: profile.id,
+      providerThreadId: id,
+      cwd,
+      model: "fixture-grok",
+      permissionMode: PermissionMode.READ_ONLY,
+    });
+
+    try {
+      for (const marker of ["FIXTURE_SWITCH", "FIXTURE_RESTART"]) {
+        let checkpoint = "";
+
+        const threads = new GrokThreads({
+          sessionSettled: async (thread, nativeId) => {
+            checkpoint = grokCheckpoint(target, thread.cwd, nativeId);
+          },
+          profile: () => ({ ...profile, env: { HOME: home, PATH: process.env["PATH"] ?? "", GROK_FOLDER_TRUST: "0" } }),
+          dataDir,
+          executable: Bun.which("grok")!,
+          linkDeviceLogin: false,
+          record: async () => create(ThreadEventSchema),
+          interact: async () => create(InteractionResponseSchema, { allow: false }),
+          callTool: async () => create(AgentToolResultSchema, { isError: true }),
+        });
+
+        try {
+          expect(await threads.prepareProvider(spec)).toBe(id);
+          await threads.startTurn(spec, crypto.randomUUID(), create(UserInputSchema, { text: marker }));
+        } finally {
+          await threads.close();
+        }
+
+        const contents = readFileSync(join(target, encodeURIComponent(cwd), id, "chat_history.jsonl"));
+        expect(checkpoint.split("/").slice(2)).toEqual([
+          String(contents.length),
+          createHash("sha256").update(contents.subarray(-65536)).digest("hex"),
+        ]);
+      }
+
+      const request = fake.requests.find((r) => r.includes("FIXTURE_RESTART"));
+      expect(request).toContain("FIXTURE_ANSWER FIXTURE_THINK");
+      expect(request).toContain("FIXTURE_ANSWER FIXTURE_SWITCH");
+      expect(treeFingerprint(original)).toBe(before);
+    } finally {
+      await fake.stop();
+    }
   },
   60_000,
 );

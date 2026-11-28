@@ -129,7 +129,7 @@ export function claudeSessions(
       query: q,
       secretHooks,
       input,
-      mapper: new ClaudeEventMapper(undefined, resume),
+      mapper: sessionMapper(resume, sessionId, spec.providerBindingId),
       abort,
       busCalls,
       turn: undefined,
@@ -159,6 +159,10 @@ export function claudeSessions(
     switchSessionMode(session, mode, { invalidate: () => invalidateSessionPermissions(session) });
 
   return { open, switchMode };
+}
+
+function sessionMapper(resume: boolean, providerThreadId: string, providerBindingId: string) {
+  return new ClaudeEventMapper(undefined, resume, "", { providerThreadId, providerBindingId });
 }
 
 async function closeSessionResources(

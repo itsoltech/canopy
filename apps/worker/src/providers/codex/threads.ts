@@ -8,10 +8,11 @@ import { CodexAppServer, type ServerRequestHandler } from "./app-server.ts";
 import type { MentionEntryInit } from "../../mentions/catalog.ts";
 import { RpcError } from "./rpc.ts";
 
-import { CodexThreadError, type CodexThreadsOptions, type CodexThreadContext } from "./thread-types.ts";
+import { CodexThreadError, type CodexThreadsOptions, type CodexThreadContext, type Entry } from "./thread-types.ts";
 import { serverRequestHandler } from "./dynamic-tools.ts";
 import { threadEvents, threadExit } from "./thread-events.ts";
 import { threadCatalog, threadTurnSettings } from "./thread-catalog.ts";
+import { prepareCodexProvider } from "./provider-switch.ts";
 import { threadSessions } from "./thread-sessions.ts";
 import { codexConnectorMcp } from "./connector-mcp.ts";
 import { trackCodexUsage } from "./account-usage.ts";
@@ -51,6 +52,10 @@ export class CodexThreads extends Context.Service<
     botLogin(destination: CodexBotAuthRoute, scope?: CodexBotLoginScope): Effect.Effect<CodexBotLogin, Error>;
     /** Creates the Codex thread (new or fork) and records thread_ready. Returns the Codex thread id. */
     create(spec: ThreadSpec, fork?: ForkSpec): Effect.Effect<string, CodexThreadError>;
+    prepareProvider(
+      spec: ThreadSpec,
+      candidate: string,
+    ): Effect.Effect<{ providerThreadId: string; resumed: boolean }, CodexThreadError>;
     rewind(request: RewindThread): Effect.Effect<{ providerThreadId?: string }, CodexThreadError>;
     /** Starts a turn; resumes the Codex thread first when this process has not loaded it. */
     startTurn(
@@ -81,11 +86,13 @@ export class CodexThreads extends Context.Service<
       directive: GoalDirective,
       objective: string,
       tokenBudget: bigint,
+      restoreGoalId?: string,
     ): Effect.Effect<void, CodexThreadError>;
     /** Releases this thread's native work and MCP resources, retaining its durable history. */
     unload(threadId: string): Effect.Effect<void, CodexThreadError>;
     /** Terminates a background process (task id = Codex process id). */
     stopTask(threadId: string, taskId: string): Effect.Effect<void, CodexThreadError>;
+    running(threadId: string): boolean;
     /** Background processes still running, per platform thread. */
     backgroundTasks(): ReadonlyMap<string, readonly string[]>;
     /** Includes turns admitted before their first notification reaches the host. */
@@ -228,9 +235,11 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     return CodexThreads.of({
       readAccount: usage.readAccount,
       botLogin,
+      prepareProvider: (spec, candidate) => prepareCodexProvider(ctx, spec, candidate),
       ...codexThreadCommands(ctx, sessions, turnSettings),
       listModels: catalog.listModels,
       listMentionCatalog: catalog.listMentionCatalog,
+      running: (id) => runningTurn(ctx.byPlatform.get(id)),
       backgroundTasks: () =>
         new Map(
           [...ctx.byPlatform.values()].flatMap((entry) =>
@@ -239,13 +248,15 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
         ),
       hasActiveTurns: () =>
         processing > 0 ||
-        [...ctx.byPlatform.values()].some(
-          (entry) =>
-            entry.pendingTurns.length > 0 ||
-            entry.recordingNotifications ||
-            [...entry.codexToPlatform.keys()].some((turn) => !entry.finishedTurns.has(turn)),
-        ),
+        [...ctx.byPlatform.values()].some((entry) => entry.recordingNotifications || runningTurn(entry)),
       failure: () => ctx.failure,
       has: (threadId) => ctx.byPlatform.has(threadId),
     });
   });
+
+function runningTurn(entry: Entry | undefined) {
+  return (
+    !!entry &&
+    (entry.pendingTurns.length > 0 || [...entry.codexToPlatform.keys()].some((turn) => !entry.finishedTurns.has(turn)))
+  );
+}

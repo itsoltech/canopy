@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { ItemDeltaField, ItemStatus, TurnOutcome } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { Provider, ThreadSpecSchema, ItemDeltaField, ItemStatus, TurnOutcome } from "@canopy/contracts";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { Journal, type ThreadEventInit } from "./journal.ts";
@@ -47,6 +48,70 @@ describe("Journal", () => {
         expect(yield* j.openTurns()).toEqual([]);
         expect(yield* j.pending(new Map())).toEqual([]);
         expect(yield* j.commandResult("turn")).toBeUndefined();
+      }),
+    );
+  });
+
+  test("provider preparation survives ACK and reopening, then rejects an earlier visit to the same native session", async () => {
+    const path = freshPath();
+
+    const thread = create(ThreadSpecSchema, {
+      threadId: "switched",
+      provider: Provider.CODEX,
+      providerProfileId: "other",
+      providerThreadId: "shared",
+      providerBindingId: "first-visit",
+    });
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.sourceJournalSeq(thread.threadId)).toBe(0n);
+        expect(yield* j.sourceAcknowledged(thread.threadId, 0n)).toBe(true);
+        const event = yield* j.append(thread.threadId, delta("source"));
+        expect(yield* j.sourceAcknowledged(thread.threadId, event.journalSeq)).toBe(false);
+        yield* j.ack(thread.threadId, event.journalSeq);
+        expect(yield* j.sourceAcknowledged(thread.threadId, event.journalSeq)).toBe(true);
+        yield* j.rememberRequest(thread.threadId, "source request");
+        yield* j.rememberPreparedProvider(
+          thread,
+          thread.providerBindingId,
+          thread.providerThreadId,
+          true,
+          event.journalSeq,
+        );
+      }),
+    );
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.providerSwitchResult(thread, thread.providerBindingId)).toEqual({
+          providerThreadId: "shared",
+          resumed: true,
+          sourceJournalSeq: 1n,
+        });
+        expect(yield* j.recoveryInstructions(thread.threadId)).toContain("source request");
+        expect(yield* j.providerMatches(thread)).toBe(true);
+        expect(yield* j.recoveryInstructions(thread.threadId)).toBe("");
+        const second = { ...thread, providerBindingId: "second-visit" };
+        yield* j.rememberPreparedProvider(second, second.providerBindingId, second.providerThreadId, true, 1n);
+        expect(yield* j.providerMatches(second)).toBe(true);
+      }),
+    );
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.providerMatches(thread)).toBe(false);
+        const current = { ...thread, providerBindingId: "second-visit" };
+        expect(yield* j.providerMatches(current)).toBe(true);
+        yield* j.append(thread.threadId, {
+          body: {
+            case: "threadReady",
+            value: { providerThreadId: "clean", replacesProviderThreadId: current.providerThreadId },
+          },
+        });
+        expect(yield* j.providerMatches(current)).toBe(false);
+        expect(yield* j.providerMatches({ ...current, providerThreadId: "clean" })).toBe(true);
+        expect((yield* j.providerSwitchResult(current, current.providerBindingId))?.providerThreadId).toBe("shared");
       }),
     );
   });

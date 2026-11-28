@@ -18,6 +18,7 @@ import { tempDirs } from "@canopy/testing";
 import { Effect, Layer } from "effect";
 import { Journal } from "../../journal/index.ts";
 import { resolveProfiles } from "../profiles.ts";
+import { startFakeModel } from "../../import/fixtures/fake-model.ts";
 import { ClaudeThreads } from "./threads.ts";
 import { transcriptPath } from "./transcript.ts";
 import { claudeSessionHomes } from "./session-home.ts";
@@ -344,3 +345,147 @@ test("a legacy used session without a transcript fails, while explicit empty rew
     else process.env["CLAUDE_CONFIG_DIR"] = previous;
   }
 });
+
+test("a switched Claude profile owns a separate resumable transcript and refuses secret history in a shared home", async () => {
+  const root = temp("canopy-claude-switch-");
+  const source = join(root, "source");
+  const target = join(root, "target");
+  const thread = spec();
+  await withRuntime(
+    root,
+    source,
+    Effect.gen(function* () {
+      const j = yield* Journal;
+      const threads = yield* ClaudeThreads;
+      thread.providerThreadId = yield* threads.create(thread);
+      const { ref } = seed(source, thread.providerThreadId);
+      yield* j.append(thread.threadId, { turnId: "first", body: { case: "turnStarted", value: {} } });
+      yield* j.noteHarness(thread.threadId, "first", {
+        harness: "claude",
+        sessionId: thread.providerThreadId,
+        transcript: source,
+        offset: 0,
+        providerTurn: "",
+      });
+      yield* j.append(thread.threadId, {
+        turnId: "first",
+        body: { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED, providerTurnRef: ref } },
+      });
+    }),
+  );
+
+  const prepared = await withRuntime(
+    root,
+    target,
+    ClaudeThreads.use((t) => t.prepareProvider(thread, thread.providerThreadId)),
+  );
+
+  expect(prepared.resumed).toBe(true);
+  expect(prepared.providerThreadId).not.toBe(thread.providerThreadId);
+  const path = transcriptPath(target, prepared.providerThreadId);
+  expect(path && readFileSync(path, "utf8")).toContain("remembered answer");
+  await withRuntime(
+    root,
+    target,
+    Effect.gen(function* () {
+      const j = yield* Journal;
+      expect(yield* j.claudeSessionHome(thread.threadId, prepared.providerThreadId)).toBe(target);
+      expect(yield* j.claudeSessionHome(thread.threadId, thread.providerThreadId)).toBe(source);
+      yield* j.append(thread.threadId, { turnId: "protected", body: { case: "turnStarted", value: {} } });
+      yield* j.noteHarness(thread.threadId, "protected", {
+        harness: "claude",
+        sessionId: prepared.providerThreadId,
+        transcript: target,
+        offset: 0,
+        providerTurn: "",
+      });
+      expect(yield* j.markProjectSecretTurn(thread.threadId, "protected")).toBe(true);
+      const refused = yield* (yield* ClaudeThreads).prepareProvider(thread, prepared.providerThreadId);
+      expect(refused.resumed).toBe(false);
+      expect(refused.providerThreadId).not.toBe(prepared.providerThreadId);
+    }),
+  );
+});
+
+test.skipIf(!Bun.which("claude"))(
+  "a Claude switch and cold restart send the prior task to the target endpoint and append there",
+  async () => {
+    const root = temp("canopy-claude-switch-account-");
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+    const first = startFakeModel();
+    const second = startFakeModel();
+    const thread = { ...spec(), cwd: workspace, model: "claude-sonnet-4-5" };
+
+    const ask = async (id: string, url: string, message: string, prepare = false) => {
+      const home = join(root, id);
+      const env = { HOME: root, PATH: process.env["PATH"], TMPDIR: root };
+
+      const profile = resolveProfiles([
+        { id, kind: "cliproxyapi", baseUrl: url, apiKey: "fixture", providers: ["claude"] },
+      ]).find((p) => p.config.id === id)!.resolved!;
+
+      const ended = Promise.withResolvers<TurnOutcome>();
+
+      const program = Effect.gen(function* () {
+        const t = yield* ClaudeThreads;
+
+        if (prepare) {
+          const result = yield* t.prepareProvider(thread, thread.providerThreadId);
+          expect(result.resumed).toBe(true);
+          thread.providerThreadId = result.providerThreadId;
+        } else if (!thread.providerThreadId) thread.providerThreadId = yield* t.create(thread);
+        yield* t.startTurn(thread, crypto.randomUUID(), create(UserInputSchema, { text: message }), {
+          model: thread.model,
+          effort: "",
+          priorContext: prepare ? "FIXTURE_INTERVENING_REPLY" : "",
+        });
+        expect(yield* Effect.promise(() => ended.promise).pipe(Effect.timeout("20 seconds"))).toBe(
+          TurnOutcome.COMPLETED,
+        );
+        yield* t.unload(thread.threadId);
+      });
+
+      thread.providerProfileId = id;
+      await Effect.runPromise(
+        program.pipe(
+          Effect.provide(
+            ClaudeThreads.layer({
+              home,
+              profile: () => profile,
+              baseEnv: env,
+              executable: Bun.which("claude")!,
+              nativeTools: { nativeSubagents: false, nativeScheduling: false },
+              publish: (event) => {
+                if (event.body.case === "turnFinished") ended.resolve(event.body.value.outcome);
+              },
+              interact: async () => create(InteractionResponseSchema, { allow: false }),
+              callTool: async () => create(AgentToolResultSchema, { isError: true }),
+            }).pipe(Layer.provide(Journal.layer(join(root, "journal.db")))),
+          ),
+        ),
+      );
+    };
+
+    try {
+      await ask("source", first.url, "FIXTURE_ORIGINAL");
+      const sourceId = thread.providerThreadId;
+      const requests = first.requests.length;
+      await ask("target", second.url, "FIXTURE_TARGET", true);
+      await ask("target", second.url, "FIXTURE_RESTARTED");
+      const actual = second.requests.find((r) => r.includes("FIXTURE_RESTARTED"));
+      expect(actual).toContain("FIXTURE_ANSWER FIXTURE_ORIGINAL");
+      expect(actual).toContain("FIXTURE_ANSWER FIXTURE_TARGET");
+      expect(actual).toContain("FIXTURE_INTERVENING_REPLY");
+      expect(first.requests).toHaveLength(requests);
+      expect(readFileSync(transcriptPath(join(root, "source"), sourceId)!, "utf8")).not.toContain("FIXTURE_TARGET");
+      expect(readFileSync(transcriptPath(join(root, "target"), thread.providerThreadId)!, "utf8")).toContain(
+        "FIXTURE_RESTARTED",
+      );
+    } finally {
+      await first.stop();
+      await second.stop();
+    }
+  },
+  60_000,
+);
