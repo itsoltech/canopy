@@ -1,4 +1,4 @@
-/** ACP v1 wire types used by Canopy. Extensions remain available through _meta. */
+/** ACP data exposed to Canopy after version negotiation. */
 
 /** JSON-RPC payload as sent or received; received values are read field by field before use. */
 export type WireValue = string | number | boolean | null | readonly WireValue[] | WireObject;
@@ -8,6 +8,8 @@ export type WireObject = { readonly [key: string]: WireValue | undefined };
 export type Content =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string }
+  | { type: "audio"; data: string; mimeType: string }
+  | { type: "resource_link"; name: string; uri: string }
   | { type: "resource"; resource: { uri: string; text: string; mimeType?: string } };
 
 export type McpServer =
@@ -20,10 +22,10 @@ export interface InitializeResult {
   agentCapabilities?: {
     loadSession?: boolean;
     sessionCapabilities?: { resume?: WireObject };
-    promptCapabilities?: { image?: boolean; embeddedContext?: boolean };
-    mcpCapabilities?: { http?: boolean; sse?: boolean };
+    promptCapabilities?: { image?: boolean; audio?: boolean; embeddedContext?: boolean };
+    mcpCapabilities?: { stdio?: boolean; http?: boolean; sse?: boolean };
   };
-  authMethods?: { id: string; name: string }[];
+  authMethods?: { id: string; name: string; type?: string }[];
 }
 
 export interface SelectValue {
@@ -60,25 +62,45 @@ export interface SessionResult extends SessionConfig {
   models?: { currentModelId: string; availableModels: { modelId: string; name: string; description?: string }[] };
 }
 
+export type ReceivedContent = Content | { type: "unrecognized"; raw: WireObject };
+
+export type ToolCallContent =
+  | { type: "content"; content: ReceivedContent }
+  | { type: "unrecognized"; raw: WireObject }
+  | { type: "diff"; path: string; oldText?: string | null; newText: string }
+  | {
+      type: "diff";
+      changes: { operation: string; path: string; oldPath?: string }[];
+      patch?: { format: string; text: string } | null;
+    }
+  | { type: "terminal"; terminalId: string };
+
 export type ToolCall = {
   toolCallId: string;
   title?: string;
   kind?: "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
-  status?: "pending" | "in_progress" | "completed" | "failed";
+  status?: "pending" | "in_progress" | "paused" | "completed" | "failed" | "cancelled";
   rawInput?: unknown;
   rawOutput?: unknown;
-  content?: (
-    | { type: "content"; content: Content }
-    | { type: "diff"; path: string; oldText?: string | null; newText: string }
-    | { type: "terminal"; terminalId: string }
-  )[];
+  content?: ToolCallContent[];
   locations?: { path: string; line?: number }[];
 };
 
 export type SessionUpdate =
-  | { sessionUpdate: "agent_message_chunk" | "agent_thought_chunk" | "user_message_chunk"; content: Content }
+  | {
+      sessionUpdate: "agent_message_chunk" | "agent_thought_chunk" | "user_message_chunk";
+      messageId?: string;
+      content: ReceivedContent;
+    }
+  | {
+      sessionUpdate: "user_message" | "agent_message" | "agent_thought";
+      messageId: string;
+      content?: ReceivedContent[] | null;
+    }
+  | { sessionUpdate: "tool_call_content_chunk"; toolCallId: string; content: ToolCallContent }
   | ({ sessionUpdate: "tool_call" | "tool_call_update" } & ToolCall)
-  | { sessionUpdate: "plan"; entries: { content: string; status: string; priority?: string }[] }
+  | { sessionUpdate: "plan"; planId?: string; entries: { content: string; status: string; priority?: string }[] }
+  | { sessionUpdate: "unrecognized"; raw: WireObject }
   | { sessionUpdate: "current_mode_update"; currentModeId: string }
   | { sessionUpdate: "config_option_update"; configOptions: ConfigOption[] }
   | { sessionUpdate: "available_commands_update"; availableCommands: unknown[] }
@@ -86,6 +108,9 @@ export type SessionUpdate =
 
 export type PermissionRequest = {
   sessionId: string;
+  title?: string;
+  description?: string;
+  subject?: WireObject;
   toolCall: ToolCall;
   options: { optionId: string; name: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
 };
@@ -108,3 +133,24 @@ export interface ClientCallbacks {
 export type PromptEvent =
   | { type: "update"; update: SessionUpdate }
   | { type: "complete"; stopReason: string; usage?: unknown };
+
+export interface AcpOptions {
+  executable: string;
+  args: readonly string[];
+  /** Provider display name for errors from the CLI process. */
+  agentName?: string;
+  /** Offer ACP v2 Preview; legacy CLI adapters default to v1. */
+  preferV2?: boolean;
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  callbacks?: ClientCallbacks;
+  /** Observe a live tool call in wire order, before an independent MCP request can reach the client. */
+  onToolCall?(sessionId: string, call: ToolCall): void;
+  requestTimeoutMs?: number;
+  promptTimeoutMs?: number;
+  cancelTimeoutMs?: number;
+  /** Additional values to redact in stderr and remote errors (endpoint and credentials). */
+  secrets?: readonly string[];
+  maxFrameBytes?: number;
+  maxQueuedEvents?: number;
+}

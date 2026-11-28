@@ -1,12 +1,13 @@
 import type { ConsumedUsage } from "../token-usage.ts";
-import { clone, create } from "@bufbuild/protobuf";
-import { ItemDeltaField, ItemSchema, ItemStatus, type Item } from "@canopy/contracts";
-import type { PromptEvent, SessionUpdate, ToolCall } from "@canopy/acp";
+import { create } from "@bufbuild/protobuf";
+import { ItemSchema, ItemStatus, type Item } from "@canopy/contracts";
+import type { PromptEvent, SessionUpdate, ToolCall, ToolCallContent } from "@canopy/acp";
 import type { ThreadEventInit } from "../../journal/index.ts";
 import { Match, Option, Schema } from "effect";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { decodeJson, isString, isNumber } from "../json.ts";
 import { inlineImages } from "../../images/previews.ts";
+import { AcpMessages } from "./messages.ts";
 
 const text = (value: JsonValue | undefined): string =>
   isString(value) ? value : value == null ? "" : JSON.stringify(value);
@@ -17,15 +18,16 @@ const decodeObject = Schema.decodeUnknownOption(Schema.JsonObject);
 export class AcpEventMapper {
   readonly #items = new Map<string, Item>();
   readonly #tools = new Map<string, ToolCall>();
-  #message: Item | undefined;
-  #sequence = 0;
+  readonly #messages: AcpMessages;
   usage: ConsumedUsage[] = [];
 
   constructor(
     readonly turnId: string,
     readonly cwd: string,
     readonly provider: string,
-  ) {}
+  ) {
+    this.#messages = new AcpMessages(turnId, provider);
+  }
 
   async complete(event: Extract<PromptEvent, { type: "complete" }>): Promise<ThreadEventInit[]> {
     return [{ turnId: this.turnId, rawJson: JSON.stringify(event) }];
@@ -40,6 +42,9 @@ export class AcpEventMapper {
   }
 
   update(update: SessionUpdate): ThreadEventInit[] {
+    const messages = this.#messages.update(update);
+
+    if (messages) return messages;
     const out: ThreadEventInit[] = [];
     const rawJson = JSON.stringify(update);
 
@@ -49,38 +54,19 @@ export class AcpEventMapper {
       body,
     });
 
-    if (update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk") {
-      if (update.content.type !== "text") return [{ turnId: this.turnId, rawJson }];
-      const reasoning = update.sessionUpdate === "agent_thought_chunk";
-      const kind = reasoning ? "reasoning" : "agentMessage";
-
-      if (this.#message?.content.case !== kind) {
-        out.push(...this.#flush());
-        this.#message = create(ItemSchema, {
-          itemId: `${this.turnId}:${this.provider}:${++this.#sequence}`,
-          status: ItemStatus.IN_PROGRESS,
-          content: reasoning
-            ? { case: "reasoning", value: { text: "" } }
-            : { case: "agentMessage", value: { text: "" } },
-        });
-        this.#items.set(this.#message.itemId, this.#message);
-        out.push(event({ case: "itemStarted", value: { item: clone(ItemSchema, this.#message) } }));
-      }
-
-      const item = this.#message!;
-
-      if (item.content.case === "agentMessage" || item.content.case === "reasoning")
-        item.content.value.text += update.content.text;
-      out.push(
-        event({
-          case: "itemDelta",
-          value: { itemId: item.itemId, field: ItemDeltaField.TEXT, chunk: update.content.text },
-        }),
-      );
-    } else if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
-      out.push(...this.#flush());
+    if (
+      update.sessionUpdate === "tool_call" ||
+      update.sessionUpdate === "tool_call_update" ||
+      update.sessionUpdate === "tool_call_content_chunk"
+    ) {
+      out.push(...this.#messages.flush());
       const previous = this.#tools.get(update.toolCallId);
-      const tool = { ...previous, ...update };
+
+      const tool =
+        update.sessionUpdate === "tool_call_content_chunk"
+          ? { ...previous, toolCallId: update.toolCallId, content: [...(previous?.content ?? []), update.content] }
+          : { ...previous, ...update };
+
       this.#tools.set(tool.toolCallId, tool);
 
       if (this.platformTool(tool)) return [...out, { turnId: this.turnId, rawJson }];
@@ -135,7 +121,7 @@ export class AcpEventMapper {
     return out;
   }
   finish(status = ItemStatus.COMPLETED): ThreadEventInit[] {
-    const result = this.#flush();
+    const result = this.#messages.finish(status);
 
     for (const item of this.#items.values())
       if (item.status === ItemStatus.IN_PROGRESS) {
@@ -145,14 +131,36 @@ export class AcpEventMapper {
 
     return result;
   }
-  #flush(): ThreadEventInit[] {
-    if (!this.#message) return [];
-    const item = this.#message;
-    this.#message = undefined;
-    item.status = ItemStatus.COMPLETED;
+}
 
-    return [{ turnId: this.turnId, body: { case: "itemCompleted", value: { item } } }];
+function changes(diff: Extract<ToolCallContent, { type: "diff" }>) {
+  if ("changes" in diff) {
+    return diff.changes.map(({ operation, path, oldPath }) => ({
+      path: operation === "move" && oldPath ? oldPath : path,
+      kind: Match.value(operation).pipe(
+        Match.when("modify", () => "update"),
+        Match.when("copy", () => "add"),
+        Match.orElse((kind) => kind),
+      ),
+      ...(operation === "move" && oldPath && { movePath: path }),
+      // A single patch may cover several files. The raw update preserves the aggregate patch.
+      diff: diff.changes.length === 1 ? (diff.patch?.text ?? "") : "",
+    }));
   }
+
+  return [
+    {
+      path: diff.path,
+      kind: diff.oldText == null ? "add" : "update",
+      diff: `--- ${diff.path}\n+++ ${diff.path}\n${(diff.oldText ?? "")
+        .split("\n")
+        .map((l) => `-${l}`)
+        .join("\n")}\n${diff.newText
+        .split("\n")
+        .map((l) => `+${l}`)
+        .join("\n")}`,
+    },
+  ];
 }
 
 function toolItem(itemId: string, tool: ToolCall, cwd: string, command: boolean): Item {
@@ -167,6 +175,7 @@ function toolItem(itemId: string, tool: ToolCall, cwd: string, command: boolean)
   const status = Match.value(tool.status).pipe(
     Match.when("completed", () => ItemStatus.COMPLETED),
     Match.when("failed", () => ItemStatus.FAILED),
+    Match.when("cancelled", () => ItemStatus.INTERRUPTED),
     Match.orElse(() => ItemStatus.IN_PROGRESS),
   );
 
@@ -197,17 +206,7 @@ function toolItem(itemId: string, tool: ToolCall, cwd: string, command: boolean)
       content: {
         case: "fileChange",
         value: {
-          changes: diffs.map((d) => ({
-            path: d.path,
-            kind: d.oldText == null ? "add" : "update",
-            diff: `--- ${d.path}\n+++ ${d.path}\n${(d.oldText ?? "")
-              .split("\n")
-              .map((l) => `-${l}`)
-              .join("\n")}\n${d.newText
-              .split("\n")
-              .map((l) => `+${l}`)
-              .join("\n")}`,
-          })),
+          changes: diffs.flatMap(changes),
         },
       },
     });

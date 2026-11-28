@@ -41,6 +41,8 @@ export async function askAcpPermission(
   const { rawInput, content, locations } = request.toolCall;
 
   const details = {
+    ...(request.description && { description: request.description }),
+    ...(request.subject && { subject: decodeJson(request.subject) }),
     ...(rawInput !== undefined && { input: decodeJson(rawInput) }),
     ...(content && { content: decodeJson(content) }),
     ...(locations && { locations: decodeJson(locations) }),
@@ -53,7 +55,7 @@ export async function askAcpPermission(
       turnId: entry.turnId,
       itemId: `${entry.turnId}:${request.toolCall.toolCallId}`,
       kind: InteractionKind.PERMISSION,
-      toolName: redact(request.toolCall.title ?? choice.toolLabel),
+      toolName: redact(request.title ?? request.toolCall.title ?? choice.toolLabel),
       requestJson: JSON.stringify(redactToolOutput(details, redact)),
     }),
     signal,
