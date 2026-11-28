@@ -34,7 +34,7 @@ export function mapItem(
       return {
         ...base,
         status: lifecycle,
-        content: { case: "agentMessage", value: { text: item.text, phase: item.phase ?? "" } },
+        content: { case: "agentMessage", value: agentMessage(item, completed) },
       };
     case "reasoning":
       return {
@@ -130,6 +130,16 @@ export function mapItem(
         content: { case: "providerItem", value: { type: item.type, json: JSON.stringify(item) } },
       };
   }
+}
+
+function agentMessage(item: Extract<CodexItem, { type: "agentMessage" }>, completed: boolean) {
+  const questions = completed ? item.questions : null;
+
+  return {
+    text: item.text,
+    phase: item.phase ?? "",
+    asyncQuestions: questions?.map(({ title, options }) => ({ title, options: options ?? [] })) ?? [],
+  };
 }
 
 export function providerToolCall(

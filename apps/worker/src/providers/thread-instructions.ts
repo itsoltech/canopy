@@ -5,9 +5,11 @@ Put each suggestion in its own top-level Markdown paragraph at the very end of y
 
 const ORCHESTRATION = `Clarifications to a working subagent belong in its current turn: use send_message with delivery: "steer". Reserve delivery: "queue" for a separate task. Delegate a self-contained task with its known interfaces and ownership up front; do not ask subagents for routine progress or repeated checks while they work. Do not send acknowledgments or requests to finalize work already reported. When a report adds no new findings or actions beyond what you have already told the user, finish without another user-facing message.`;
 
+const QUESTIONS = `Use an interactive question for a choice or clarification from the user. If you have work you can do before the answer arrives, use the asynchronous question tool or ask_user with wait=false and continue that work. The form delivers the answer to your thread automatically.`;
+
 /** Worker-owned instructions apply to fresh and resumed provider sessions without changing their tool catalogs. */
 export function threadInstructions(instructions: string): string {
-  return [instructions, ORCHESTRATION, SUBAGENT_REPORTING_RULES, SETTINGS_REPLY_GUIDANCE, REPLY_SUGGESTIONS]
+  return [instructions, QUESTIONS, ORCHESTRATION, SUBAGENT_REPORTING_RULES, SETTINGS_REPLY_GUIDANCE, REPLY_SUGGESTIONS]
     .filter(Boolean)
     .join("\n\n");
 }

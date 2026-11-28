@@ -1,5 +1,12 @@
 # Adapter Codex (app-server)
 
+Status (2026-11-28). Natywne `request_user_input_async` dostarcza opcje w polu
+`questions` zakończonego itemu `agentMessage`. Worker przesyła tytuły i opcje
+przez `AgentMessage.async_questions`, razem z tekstem wiadomości. Gateway otwiera
+formularz, a odpowiedź może trafić do Codexa już w trakcie tej samej tury.
+Blokujące RPC `item/tool/requestUserInput` przekazuje do formularza pytania z ich
+identyfikatorami, opcjami i opisami. [Interakcje z użytkownikiem](execution.md#6-interakcje-z-użytkownikiem) · [Format zdarzenia Codexa](https://github.com/openai/codex/blob/rust-v0.164.0/codex-rs/core/src/tools/handlers/request_user_input_async.rs)
+
 Aktualizacja (2026-11-28). Przy zmianie instancji worker porównuje ścieżkę rolloutu,
 id sesji i ostatnią zakończoną turę z dziennikiem workera. We wspólnym domu i przy
 zgodnym `model_provider` sprawdza stan celu przez `thread/goal/get`. Tylko sesję bez celu

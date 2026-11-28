@@ -1,5 +1,8 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-11-28). Natywne pytania asynchroniczne Codexa korzystają z formularza
+i trwałej dostawy odpowiedzi `ask_user(wait: false)`. [Adapter Codexa](codex-adapter.md)
+
 Status (2026-11-28). Po zatwierdzeniu zmiany dostawcy model może doczytać historię własnego wątku przez `read_provider_history`. [Przenoszenie historii](thread-provider-switching.md)
 
 Status (2026-11-28): pierwsza wiadomość wątku od bota lub innego agenta ma ten sam zwarty podgląd z osobnym odnośnikiem do nadawcy co wiadomość dołączona przez steer. [Skala web/desktop](ui-scale.md) · [Mobile](mobile.md).
@@ -148,7 +151,7 @@ Subagenci i harmonogramy dostawców działają poza kontrolą platformy: są ulo
 - Agent może włączyć każdą kategorię z powrotem (`ThreadSpec.native_subagents`, `native_scheduling`). Dla Codexa przełącznik działa per proces app-server, bez gwarancji niezależnego przełączania per wątek.
 - **Cele zostają włączone celowo:** to cele harnessów (Codex `goals`, Claude `/goal`), które platforma śledzi i którymi użytkownik steruje z UI — [goals.md](goals.md).
 - Bez zmian zostają zadania w tle, które nie są agentami (background Bash, procesy Codexa) — [execution.md](execution.md#4-zadania-w-tle).
-- **Natywne pytania zostają włączone:** Claude `AskUserQuestion` i Codex `request_user_input`. Platformowe `ask_user` zapewnia wspólny kontrakt i trwałość, lecz synchroniczny wait MCP trzeba odnawiać. Nie ma więc równoważnej gwarancji jednego bezterminowo otwartego wywołania w obu harnessach. Wszystkie trzy źródła pytań korzystają z tego samego panelu nad kompozytorem; różnią się adapterem odpowiedzi i zachowaniem po restarcie (sekcja 3 poniżej i [execution.md §6](execution.md#6-interakcje-z-użytkownikiem)).
+- **Natywne pytania** Claude `AskUserQuestion` oraz Codexa `request_user_input` i `request_user_input_async` korzystają z tego samego panelu co platformowe `ask_user`. Odpowiedź na natywną prośbę blokującą wraca do wywołania dostawcy. W przypadku pytania asynchronicznego gateway dostarcza ją do trwającej lub nowej tury. [Interakcje z użytkownikiem](execution.md#6-interakcje-z-użytkownikiem)
 
 ## 2. Model: dwa poziomy
 

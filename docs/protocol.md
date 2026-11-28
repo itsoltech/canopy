@@ -1,5 +1,11 @@
 # Protokół gateway ↔ worker
 
+Status (2026-11-28). Ukończony item wiadomości agenta może nieść
+`AgentMessage.async_questions` (pole 5). Każde pytanie ma treść i listę sugerowanych
+odpowiedzi. Gateway zapisuje formularz i wiadomość w jednej transakcji przed
+`EventAck`. Powtórne ukończenie tego samego itemu w tej samej turze zachowuje
+pierwotny formularz i jego stan. Starszy gateway nadal otrzymuje tekst wiadomości.
+
 Status (2026-11-28). Kontrakt `PrepareThreadProvider` opisuje źródłową i docelową
 sesję wątku. Pole `provider_binding_id` identyfikuje przypisanie sesji, także po
 powrocie do wcześniejszego dostawcy. Katalog modeli podaje limit wejścia w tokenach

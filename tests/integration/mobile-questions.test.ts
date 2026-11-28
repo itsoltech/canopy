@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code } from "@connectrpc/connect";
-import { InteractionKind, Provider, ui } from "@canopy/contracts";
+import { InteractionKind, ItemStatus, Provider, ui, type AgentMessageSchema } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { parseObject, str } from "@canopy/domain/json";
-import { answerText } from "@canopy/domain/questions";
+import { answerText, currentAnswer } from "@canopy/domain/questions";
 import { SqlClient } from "effect/sql";
 import { answerQuestions, mobileQuestions } from "../../apps/mobile/src/api/questions.ts";
+import { summarize, turnBody } from "../../apps/mobile/src/features/timeline/turn-plan.ts";
 import {
   childRequestUpdates,
   hasChildRequests,
@@ -17,6 +18,7 @@ import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { SERVICE_TOKEN, eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { followThread } from "./support/thread-watch.ts";
 
 const questions = [
   {
@@ -37,6 +39,23 @@ const questions = [
   { id: "notes", header: "Notes", question: "Any notes?", kind: "text" },
   { id: "optional", header: "Optional", question: "Anything else?", kind: "text" },
 ];
+
+function mobileWork(state: ui.ThreadSnapshot, turnId: string) {
+  const turn = state.turns.find((t) => t.id === turnId)!;
+
+  const rows = turnBody(
+    turn,
+    state.items.filter((entry) => entry.turnId === turnId),
+    [],
+  );
+
+  return summarize(
+    rows,
+    { startMs: undefined, endMs: undefined, live: turn.status === "running" },
+    new Map(),
+    () => undefined,
+  );
+}
 
 describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", () => {
   let gw: TestGateway;
@@ -187,6 +206,9 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       const interaction = await ask(tool, source);
       const q = mobileQuestions(interaction);
 
+      if (tool === "request_user_input")
+        expect(mobileWork(await snapshot(source.threadId), source.turnId).hint).toBe("Waiting for your answer…");
+
       if (tool === "ask_user")
         await expect(
           answerQuestions(
@@ -242,6 +264,109 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       gw.worker.finish(source.threadId, source.turnId);
     }, 20_000);
   }
+
+  test("a phone answers questions from Codex messages while the turn runs and after reconnecting to a finished turn", async () => {
+    const { threadId, turnId } = await start();
+    const phone = client();
+
+    function open(base?: ui.ThreadSnapshot) {
+      const abort = new AbortController();
+
+      const updates = phone.watchThread(
+        { threadId, sequence: true, incremental: true, pageSize: 24, syncCursor: base?.syncCursor },
+        { signal: abort.signal },
+      );
+
+      return followThread(updates, abort, base);
+    }
+
+    function complete(itemId: string, message: MessageInitShape<typeof AgentMessageSchema>) {
+      gw.worker.emit(threadId, turnId, {
+        case: "itemCompleted",
+        value: {
+          item: {
+            itemId,
+            status: ItemStatus.COMPLETED,
+            content: { case: "agentMessage", value: { phase: "commentary", ...message } },
+          },
+        },
+      });
+    }
+
+    // Codex suggestions carry the full answer in the label, including text over ask_user's 120-character limit.
+    const jsonOption =
+      "JSON with one object per record, retaining the original field names and grouping related measurements so the mobile app can read them offline.";
+
+    const choice = { title: "Which export format?", options: ["CSV", jsonOption] };
+    const plain = "Should the export have a footer?\n\n- Yes\n- No";
+    const asking = { text: "I can prepare the templates while you choose.", asyncQuestions: [choice] };
+    let view = await open();
+
+    try {
+      complete("export-question", asking);
+      complete("export-question", asking);
+      complete("ordinary-message", { text: plain });
+      await view.until(
+        (s) => s.interactions.length > 0 && s.items.some((entry) => entry.item?.itemId === "ordinary-message"),
+      );
+      expect(view.state.items.find((entry) => entry.item?.itemId === "ordinary-message")?.item?.content).toMatchObject({
+        case: "agentMessage",
+        value: { text: plain },
+      });
+      expect(view.state.interactions).toHaveLength(1);
+      const request = view.state.interactions[0]!;
+      expect(request).toMatchObject({ threadId, turnId, toolName: "ask_user", asynchronous: true, status: "pending" });
+      expect(mobileWork(view.state, turnId)).toMatchObject({ hint: "Thinking…", running: 0 });
+      expect(request.expiresAt).toBeUndefined();
+      const form = mobileQuestions(request);
+      expect(form).toMatchObject([
+        { question: choice.title, kind: "single_choice", options: [{ label: "CSV" }, { label: jsonOption }] },
+      ]);
+      await answerQuestions(phone, request, [currentAnswer(form[0]!, [jsonOption], "")!]);
+      await view.until((s) => !s.interactions.length && s.steers.some((steer) => steer.status === "delivered"));
+      expect(view.state.turns).toMatchObject([{ id: turnId, status: "running" }]);
+      expect(view.state.steers).toMatchObject([{ turnId, status: "delivered" }]);
+      expect(gw.worker.steered.get(view.state.steers[0]!.id)).toContain(`${choice.title}\n${jsonOption}`);
+
+      const checkpoint = view.state;
+      expect(checkpoint.syncCursor).toBeDefined();
+      await view.close();
+      complete("export-question", asking);
+      const notes = "What should the export include?";
+      complete("notes-question", { text: notes, asyncQuestions: [{ title: notes, options: [] }] });
+      gw.worker.finish(threadId, turnId);
+
+      const finished = await eventually(
+        () => gw.api.getThread({ threadId }),
+        (result) => result.thread?.lastTurnStatus === "completed",
+      );
+
+      expect(finished.thread?.lastTurnStatus).toBe("completed");
+      view = await open(checkpoint);
+      await view.until(
+        (s) => s.turns.some((t) => t.id === turnId && t.status === "completed") && s.interactions.length > 0,
+      );
+      expect(view.state.interactions).toHaveLength(1);
+      const late = view.state.interactions[0]!;
+      expect(late).toMatchObject({ turnId, asynchronous: true, status: "pending" });
+      expect(mobileWork(view.state, turnId).running).toBe(0);
+      const lateForm = mobileQuestions(late);
+      expect(lateForm).toMatchObject([{ question: notes, kind: "text", other: true }]);
+      gw.worker.holdTurns = false;
+      const reply = "Include only the November records.";
+      await answerQuestions(phone, late, [currentAnswer(lateForm[0]!, [], reply)!]);
+      await view.until(
+        (s) => !s.interactions.length && s.turns.some((turn) => turn.id !== turnId && turn.status === "completed"),
+      );
+      expect(view.state.turns).toHaveLength(2);
+      const next = view.state.turns.find((turn) => turn.id !== turnId)!;
+      expect(next.sourceKind).toBe("answer");
+      expect(gw.worker.started.get(next.id)?.text).toContain(`${notes}\n${reply}`);
+      expect(view.state.steers).toHaveLength(1);
+    } finally {
+      await view.close();
+    }
+  }, 20_000);
 
   test("additional question tools and long question sets use the shared answer contract", async () => {
     const source = await start();

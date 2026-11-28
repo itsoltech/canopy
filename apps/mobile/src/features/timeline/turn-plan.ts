@@ -1,6 +1,6 @@
 import { ItemStatus, type Item, type ui } from "@canopy/contracts";
 import { turnProgress, workSegments, type WorkBoundary, type WorkSegment } from "@canopy/domain/work-fold";
-import { currentWorkHint, groupSummary, isToolItem, workCounts } from "@canopy/domain/work-summary";
+import { currentWorkHint, groupSummary, isToolItem, workCounts, workStatus } from "@canopy/domain/work-summary";
 import type { IconName } from "@canopy/ui/icons";
 import type { NoticeState } from "@canopy/domain/turn-notices";
 import { itemNodes, type ItemNode } from "./item-nodes";
@@ -150,7 +150,7 @@ export function workRows(work: readonly BodyRow[], threadTitle: ThreadTitle): Wo
         kind: "group",
         key,
         ...groupSummary(rows.flatMap(itemOf)),
-        running: rows.some((r) => r.kind === "item" && r.node.item.status === ItemStatus.IN_PROGRESS),
+        running: rows.some((r) => r.kind === "item" && workStatus(r.node.item) === ItemStatus.IN_PROGRESS),
         hint: currentWorkHint(rows.flatMap(itemOf), { threadTitle }),
         rows,
       });
@@ -168,7 +168,7 @@ export function summarize(
   threadTitle: ThreadTitle,
 ): WorkSummary {
   const items = work.flatMap(itemOf);
-  const status = (item: Item) => (tasks.get(item.itemId) ?? item).status;
+  const status = (item: Item) => workStatus(tasks.get(item.itemId) ?? item);
   const running = new Set<string>();
 
   const visit = (node: ItemNode) => {

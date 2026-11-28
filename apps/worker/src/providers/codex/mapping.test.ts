@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import type { ServerNotification } from "@canopy/codex-protocol";
+import type { ServerNotification, v2 } from "@canopy/codex-protocol";
 import {
   ItemStatus,
   NoticeLevel,
@@ -15,6 +15,7 @@ import {
 } from "@canopy/contracts";
 import { eventItemId, reduceItem } from "@canopy/domain";
 import { CodexEventMapper, mapItem } from "./mapping.ts";
+import { threadItem } from "./transcript.ts";
 
 /** Recorded live streams (Codex 0.164.0), scrubbed of local paths and moderation metadata. */
 function fixture(name: string): ServerNotification[] {
@@ -63,6 +64,63 @@ function replay(
 
 const background = (item: Item | undefined) =>
   item?.content.case === "backgroundTask" ? item.content.value : undefined;
+
+test("Codex delivers structured async questions on item completion and preserves them in recovery", () => {
+  const text = "Which format?\n- PNG\n- JPEG\n\nAny other requirements?";
+
+  const item = {
+    type: "agentMessage",
+    id: "question-call",
+    text,
+    phase: "final_answer",
+    memoryCitation: null,
+    delivery: "async",
+    questions: [
+      { title: "Which format?", options: ["PNG", "JPEG"] },
+      { title: "Any other requirements?", options: null },
+    ],
+  } satisfies v2.ThreadItem;
+
+  const params = { threadId: "t", turnId: "turn", item };
+
+  const recovered = threadItem({
+    type: "AgentMessage",
+    id: "recovered",
+    phase: "final_answer",
+    content: [{ type: "Text", text }],
+    delivery: "async",
+    questions: item.questions,
+  });
+
+  expect(recovered).toBeDefined();
+
+  const { events } = replay([
+    { method: "item/started", params: { ...params, startedAtMs: 1 } },
+    { method: "item/completed", params: { ...params, completedAtMs: 2 } },
+    {
+      method: "item/completed",
+      params: { ...params, item: { ...item, id: "message", questions: null }, completedAtMs: 3 },
+    },
+    { method: "item/completed", params: { ...params, item: recovered!, completedAtMs: 4 } },
+  ]);
+
+  const messages = events.flatMap(({ body }) =>
+    body.case === "itemStarted" || body.case === "itemCompleted" ? [body.value.item?.content.value] : [],
+  );
+
+  const plain = { text, phase: "final_answer", asyncQuestions: [] };
+
+  const question = {
+    text,
+    phase: "final_answer",
+    asyncQuestions: [
+      { title: "Which format?", options: ["PNG", "JPEG"] },
+      { title: "Any other requirements?", options: [] },
+    ],
+  };
+
+  expect(messages).toMatchObject([plain, question, plain, question]);
+});
 
 describe("Codex event mapping on a recorded turn with tools", () => {
   const notifications = fixture("tools-turn");

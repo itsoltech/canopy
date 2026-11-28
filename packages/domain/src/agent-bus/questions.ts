@@ -86,7 +86,8 @@ const Answer = Schema.Union([
   Schema.Struct({
     id: Text(64),
     kind: Schema.Literal("choice"),
-    labels: Schema.Array(Text(120)).check(Schema.isMinLength(1), Schema.isMaxLength(9)),
+    // Native suggestions can be longer than an ask_user label. Each must match a stored option below.
+    labels: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(9)),
   }),
   Schema.Struct({ id: Text(64), kind: Schema.Literal("text"), text: Text(20_000) }),
   Schema.Struct({ id: Text(64), kind: Schema.Literal("skipped") }),
@@ -142,7 +143,7 @@ export function decodeUserAnswers(
   return Result.succeed(questions.map((q) => answers.find((a) => a.id === q.id)!));
 }
 
-export function questionResult(id: string, status: string, response: { answerJson?: string } | null) {
+export function questionResult(id: string, status: string, response: { answerJson?: string } | null, wait = true) {
   return {
     question_set_id: id,
     status: Match.value(status).pipe(
@@ -158,7 +159,9 @@ export function questionResult(id: string, status: string, response: { answerJso
           )
         : [],
     ...(status === "pending" && {
-      next: "Still waiting. For synchronous questions call get_answers with wait=true; do not continue until answered or dismissed.",
+      next: wait
+        ? "Still waiting. Call get_answers with wait=true until answered or dismissed."
+        : "Continue working. The answer will arrive in your thread automatically.",
     }),
   };
 }
@@ -177,7 +180,7 @@ export function questionAnswerInput(
       ? "Questions dismissed."
       : result.answers
           .map((answer) => {
-            const header = questions.find((q) => q.id === answer.id)?.header ?? answer.id;
+            const question = questions.find((q) => q.id === answer.id);
 
             const value = Match.value(answer).pipe(
               Match.discriminatorsExhaustive("kind")({
@@ -187,7 +190,9 @@ export function questionAnswerInput(
               }),
             );
 
-            return `${header}: ${value}`;
+            return question && !question.header
+              ? `${question.question}\n${value}`
+              : `${question?.header ?? answer.id}: ${value}`;
           })
           .join("\n");
 

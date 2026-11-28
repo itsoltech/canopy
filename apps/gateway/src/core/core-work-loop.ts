@@ -115,7 +115,11 @@ export async function coreSettle(
   return changed;
 }
 
-function publishStoredEvent(core: GatewayCore, threadId: string, { seq, event }: Pick<StoredEvent, "seq" | "event">) {
+export function publishStoredEvent(
+  core: GatewayCore,
+  threadId: string,
+  { seq, event }: Pick<StoredEvent, "seq" | "event">,
+) {
   core.hub.publishThread(threadId, create(ui.ThreadUpdateSchema, { change: { case: "event", value: { seq, event } } }));
 }
 

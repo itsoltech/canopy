@@ -35,8 +35,33 @@ export interface QuestionStore {
 export function storedQuestions(request: Json): readonly UserQuestion[] {
   const questions = isJsonObject(request) ? request["questions"] : undefined;
 
-  // SAFETY: question rows store the AskUser-decoded arguments of ask_user, so their questions are UserQuestions.
+  // SAFETY: both writers of platform question rows provide a typed list of UserQuestions.
   return isJsonArray(questions) ? (questions as readonly UserQuestion[]) : [];
+}
+
+/** Called under the thread lock by ask_user and by ingestion of a provider's question set. */
+export function insertQuestionSet(
+  sql: SqlClient.SqlClient,
+  source: CallSource,
+  args: AgentBusArgs["ask_user"],
+  admission: { route: string; hops: number; expired?: boolean; expiresAt?: Date | null },
+) {
+  return Effect.gen(function* () {
+    const status = admission.expired ? "expired" : "pending";
+    const request = JSON.stringify(args);
+    yield* sql`
+      INSERT INTO agent_bus_calls(id, source_thread_id, source_turn_id, source_item_id, tool, arguments, status, result, completed_at, hops, target_thread_id)
+      VALUES (${source.callId}::uuid, ${source.threadId}::uuid, ${source.turnId}::uuid, ${source.itemId}, 'ask_user', ${request}::jsonb,
+              'completed', ${JSON.stringify(questionResult(source.callId, status, null, args.wait))}::jsonb, now(), ${admission.hops}, ${source.threadId}::uuid)`;
+
+    const [row] = yield* sql<InteractionRow>`
+      INSERT INTO interaction_requests(id, thread_id, turn_id, item_id, kind, tool_name, request, routed_to, question_call_id, question_wait, status, answered_at, expires_at)
+      VALUES (${source.callId}::uuid, ${source.threadId}::uuid, ${source.turnId}::uuid, ${source.itemId}, 'question', 'ask_user',
+              ${request}::jsonb, ${admission.route}, ${source.callId}::uuid, ${args.wait},
+              ${status}, CASE WHEN ${status === "expired"} THEN now() END, ${admission.expiresAt ?? null}) RETURNING *`;
+
+    return row!;
+  });
 }
 
 function askingTurn(sql: SqlClient.SqlClient, source: CallSource) {
@@ -87,20 +112,16 @@ function askUser(
         ? new Date(Math.min(Date.now() + QUESTION_TIMEOUT_MS, source.expiresAt?.getTime() ?? Infinity))
         : null;
 
-      yield* sql`
-        INSERT INTO agent_bus_calls(id, source_thread_id, source_turn_id, source_item_id, tool, arguments, status, result, completed_at, hops, target_thread_id)
-        VALUES (${source.callId}::uuid, ${source.threadId}::uuid, ${source.turnId}::uuid, ${source.itemId}, 'ask_user', ${JSON.stringify(args)}::jsonb,
-                'completed', ${JSON.stringify(questionResult(source.callId, expired ? "expired" : "pending", null))}::jsonb, now(), ${abandoned ? turn[0].hops + 1 : hops}, ${source.threadId}::uuid)`;
+      const row = yield* insertQuestionSet(sql, source, args, {
+        route: threads[0].interaction_route,
+        hops: abandoned ? turn[0].hops + 1 : hops,
+        expired,
+        expiresAt,
+      });
 
-      const rows = yield* sql<InteractionRow>`
-        INSERT INTO interaction_requests(id, thread_id, turn_id, item_id, kind, tool_name, request, routed_to, question_call_id, question_wait, status, answered_at, expires_at)
-        VALUES (${source.callId}::uuid, ${source.threadId}::uuid, ${source.turnId}::uuid, ${source.itemId}, 'question', 'ask_user',
-                ${JSON.stringify(args)}::jsonb, ${threads[0].interaction_route}, ${source.callId}::uuid, ${args.wait},
-                ${expired ? "expired" : "pending"}, CASE WHEN ${expired} THEN now() END, ${expiresAt}) RETURNING *`;
+      yield* writeInteractionTimeline(sql, row);
 
-      yield* writeInteractionTimeline(sql, rows[0]!);
-
-      return toInteraction(rows[0]!);
+      return toInteraction(row);
     }),
   );
 }
@@ -119,7 +140,7 @@ export function questionStore(sql: SqlClient.SqlClient): QuestionStore {
           const row = rows[0];
 
           if (!row) return yield* Effect.fail(new NotFound("question set not found in this thread"));
-          const result = questionResult(row.id, row.status, row.response);
+          const result = questionResult(row.id, row.status, row.response, row.question_wait === true);
 
           const alive =
             yield* sql`SELECT id FROM turns WHERE id = ${source.turnId || null}::uuid AND thread_id = ${source.threadId}::uuid AND status = 'running'`;

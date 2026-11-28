@@ -1583,6 +1583,8 @@ message AgentMessage {
   // Durable Markdown image manifest, only the gateway may populate it.
   repeated GalleryImage images = 3;
   string image_error = 4;
+  // A completed message can ask for input while its turn continues.
+  repeated AsyncUserQuestion async_questions = 5;
 }
 
 message Reasoning {
@@ -2598,4 +2600,9 @@ message ModelChange {
   string previous_profile_name = 11;
   string profile_name = 12;
   string context_details = 13;
+}
+
+message AsyncUserQuestion {
+  string title = 1;
+  repeated string options = 2;
 }

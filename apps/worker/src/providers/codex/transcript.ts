@@ -23,6 +23,12 @@ const TokenUsage = Schema.Struct({
 
 type TokenUsage = typeof TokenUsage.Type;
 
+const isAsyncQuestions = Schema.is(
+  Schema.Array(
+    Schema.Struct({ title: Schema.String, options: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))) }),
+  ),
+);
+
 /**
  * One turn as Codex recorded it in its rollout (docs/durability.md, "Rekoncyliacja z transkryptu harnessu").
  *
@@ -244,7 +250,12 @@ export function threadItem(raw: JsonValue | undefined): v2.ThreadItem | undefine
         clientId: str(item["client_id"]) || null,
       });
     case "AgentMessage":
-      return as({ type: "agentMessage", text: texts(item["content"]), phase: str(item["phase"]) || null });
+      return as({
+        type: "agentMessage",
+        text: texts(item["content"]),
+        phase: str(item["phase"]) || null,
+        questions: isAsyncQuestions(item["questions"]) ? item["questions"] : null,
+      });
     case "Reasoning":
       return as({ type: "reasoning", summary: strings(item["summary_text"]), content: strings(item["raw_content"]) });
     case "CommandExecution": {

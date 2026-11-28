@@ -11,7 +11,7 @@ import { Ingest } from "../store/index.ts";
 import { coreRedeliver } from "./core-commands.ts";
 import { coreState, describeError, SETTLE_TURN_ENDED, steerOf } from "./core-context.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
-import { coreEndLostTurns, coreSettle } from "./core-work-loop.ts";
+import { coreEndLostTurns, coreSettle, publishStoredEvent } from "./core-work-loop.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreReceiveBlob, coreSendBlob } from "./core-attachments.ts";
 import { corePublishInteraction, coreSendAnswer } from "./core-interactions.ts";
@@ -292,7 +292,7 @@ async function ingestReceived(
   );
 
   for (const [threadId, ackSeq] of result.acks) connection.send({ case: "eventAck", value: { threadId, ackSeq } });
-  observation?.ack(result.acks, result.stored.length);
+  observation?.ack(result.acks, result.stored.filter((stored) => !stored.interaction).length);
 
   if (result.unknownThreads.length) releaseUnknownEvents(hostContext, connection, threads, result.unknownThreads);
 
@@ -316,10 +316,13 @@ async function ingestReceived(
   const goals = new Set<string>();
 
   for (const stored of result.stored) {
-    hostContext.hub.publishThread(
-      stored.threadId,
-      create(ui.ThreadUpdateSchema, { change: { case: "event", value: { seq: stored.seq, event: stored.event } } }),
-    );
+    if (stored.interaction) {
+      await corePublishInteraction(hostContext, stored.interaction, stored);
+      await hostContext.bus.onInteraction(stored.interaction);
+      continue;
+    }
+
+    publishStoredEvent(hostContext, stored.threadId, stored);
     const body = stored.event.body;
 
     if (body.case === "turnPermissionsChanged") {

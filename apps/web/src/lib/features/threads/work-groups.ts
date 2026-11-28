@@ -3,7 +3,7 @@ import { ItemStatus } from "@canopy/contracts";
 import type { ui } from "@canopy/contracts";
 import type { TimelineEntry } from "./thread-types.ts";
 import type { ItemNode, TimelineRow } from "./timeline.ts";
-import { currentWorkHint, groupSummary, isToolItem, workCounts } from "@canopy/domain/work-summary";
+import { currentWorkHint, groupSummary, isToolItem, workCounts, workStatus } from "@canopy/domain/work-summary";
 import type { IconName } from "@canopy/ui/icons";
 import { blank } from "./work-segments.ts";
 import {
@@ -356,7 +356,7 @@ function workRows(
         turn,
         open,
         ...groupSummary(itemsOf(tools)),
-        running: tools.some((r) => r.kind === "item" && r.node.entry.item.status === ItemStatus.IN_PROGRESS),
+        running: tools.some((r) => r.kind === "item" && workStatus(r.node.entry.item) === ItemStatus.IN_PROGRESS),
         hint: currentWorkHint(itemsOf(tools), { threadTitle }),
         items: tools.map((r) => r.key),
       });
@@ -378,7 +378,7 @@ function summarize(
   const visit = (node: ItemNode) => {
     const entry = tasksBySource.get(node.entry.id) ?? node.entry;
 
-    if (entry.item.status === ItemStatus.IN_PROGRESS) running.add(entry.id);
+    if (workStatus(entry.item) === ItemStatus.IN_PROGRESS) running.add(entry.id);
     node.children.forEach(visit);
   };
 
@@ -393,7 +393,7 @@ function summarize(
     running: running.size,
     live,
     hint: currentWorkHint(itemsOf(work), {
-      running: (item) => (tasksBySource.get(item.itemId)?.item ?? item).status === ItemStatus.IN_PROGRESS,
+      running: (item) => workStatus(tasksBySource.get(item.itemId)?.item ?? item) === ItemStatus.IN_PROGRESS,
       threadTitle,
     }),
     size: work.length,

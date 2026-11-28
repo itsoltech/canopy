@@ -6,7 +6,7 @@ import type { SqlClient } from "effect/sql";
 import type { InteractionRow } from "./store.ts";
 
 /** Written in the interaction's transaction, under the same thread lock as worker events. */
-export function writeInteractionTimeline(sql: SqlClient.SqlClient, row: InteractionRow) {
+export function writeInteractionTimeline(sql: SqlClient.SqlClient, row: InteractionRow, nextSeq?: bigint) {
   return Effect.gen(function* () {
     const itemId = `interaction-${row.id}`;
     const pending = row.status === "pending";
@@ -41,11 +41,11 @@ export function writeInteractionTimeline(sql: SqlClient.SqlClient, row: Interact
       },
     });
 
-    const locked = yield* sql<{
+    const [thread] = yield* sql<{
       last_seq: string;
-    }>`SELECT last_seq FROM threads WHERE id = ${row.thread_id}::uuid FOR UPDATE`;
+    }>`UPDATE threads SET last_seq = ${nextSeq ?? sql`last_seq + 1`} WHERE id = ${row.thread_id}::uuid RETURNING last_seq`;
 
-    const seq = BigInt(locked[0]!.last_seq) + 1n;
+    const seq = BigInt(thread!.last_seq);
 
     const event = create(ThreadEventSchema, {
       eventId: Bun.randomUUIDv7(),
@@ -64,6 +64,7 @@ export function writeInteractionTimeline(sql: SqlClient.SqlClient, row: Interact
       VALUES (${row.thread_id}::uuid, ${itemId}, ${row.turn_id}::uuid, 'interaction_prompt', ${pending ? "in_progress" : "completed"},
               ${JSON.stringify(toJson(ItemSchema, item))}::jsonb, ${seq}, ${seq})
       ON CONFLICT(thread_id, item_id) DO UPDATE SET status = EXCLUDED.status, content = EXCLUDED.content, last_seq = EXCLUDED.last_seq`;
-    yield* sql`UPDATE threads SET last_seq = ${seq} WHERE id = ${row.thread_id}::uuid`;
+
+    return { threadId: row.thread_id, seq, event };
   });
 }

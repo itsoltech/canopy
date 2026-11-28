@@ -118,6 +118,18 @@ const STATUS_PRIORITY: readonly ItemStatus[] = [
   ItemStatus.COMPLETED,
 ];
 
+/** Asking an asynchronous question is finished work even while its answer form is open. */
+export function workStatus(item: Item): ItemStatus {
+  if (
+    item.status === ItemStatus.IN_PROGRESS &&
+    item.content.case === "interactionPrompt" &&
+    item.content.value.asynchronous
+  )
+    return ItemStatus.COMPLETED;
+
+  return item.status;
+}
+
 export interface WorkGroupSummary {
   label: string;
   icon: IconName;
@@ -137,7 +149,7 @@ export function groupSummary(items: readonly Item[]): WorkGroupSummary {
 
     if (!counts.size) first = kind;
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
-    const rank = STATUS_PRIORITY.indexOf(item.status);
+    const rank = STATUS_PRIORITY.indexOf(workStatus(item));
 
     if (rank >= 0 && rank <= priority) {
       statusCount = rank === priority ? statusCount + 1 : 1;
@@ -178,7 +190,7 @@ function ongoingHint(text: string): string {
 export function currentWorkHint(
   items: readonly Item[],
   {
-    running = (item) => item.status === ItemStatus.IN_PROGRESS,
+    running = (item) => workStatus(item) === ItemStatus.IN_PROGRESS,
     threadTitle,
   }: { running?: (item: Item) => boolean; threadTitle?: ((id: string) => string | undefined) | undefined } = {},
 ): string {
