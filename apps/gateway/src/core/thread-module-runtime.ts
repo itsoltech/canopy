@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { queryFamily } from "../diagnostics/query-context.ts";
 import type { GoalRow, ThreadRow } from "../store/index.ts";
 import { finishedGoalControl } from "../store/goal-provider-control.ts";
 import { providerBudgetAdjustment, providerGoalReady } from "../store/goal-provider-switch.ts";
@@ -32,7 +33,10 @@ export function queueAdmissionState(core: GatewayCore, threadId: string) {
         AND g.status = 'paused' AND g.resume_after_module_enable) AS resume_goal
       FROM threads t WHERE t.id = ${threadId}::uuid AND t.owner_user_id = ${options.userId}::uuid
         AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
-        AND ${ownerModule(sql, options.userId, "threads")}`.pipe(Effect.map((rows) => rows[0])),
+        AND ${ownerModule(sql, options.userId, "threads")}`.pipe(
+        queryFamily("queue.read"),
+        Effect.map((rows) => rows[0]),
+      ),
     ),
   );
 }

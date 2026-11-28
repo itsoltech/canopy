@@ -62,7 +62,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
     await gateway?.close();
   });
 
-  test("range reads, configuration aliases and overview revisions have stable background families", async () => {
+  test("queue admission, range reads, configuration aliases and overview revisions use stable families", async () => {
     const collector = gateway.core.diagnostics.collector;
 
     const events = (family: DatabaseFamily) => {
@@ -73,9 +73,12 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
     };
 
     const other = events("other");
+    const queue = events("queue.read");
     const range = events("mirrors.read");
     const config = events("config.sync");
     const feed = events("overview.feeds");
+    await gateway.core.pump(thread);
+    expect(events("queue.read")).toBeGreaterThan(queue);
     const store = new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey);
     await readThreadRange(store, create(ui.ThreadSyncCursorSchema, { threadId: thread }));
     await gateway.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, gateway.userId)));
@@ -92,6 +95,8 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
       expect(events("config.sync")).toBeGreaterThan(config);
       expect(events("overview.feeds")).toBeGreaterThan(feed);
       expect(events("other")).toBe(other);
+      await gateway.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql`SELECT 1`));
+      expect(events("other")).toBe(other + 1n);
     } finally {
       abort.abort();
       await watch.return?.();
