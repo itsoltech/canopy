@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
+import { argumentRows, canAssignAcp } from "@canopy/ui/acp-agent";
+import { useOverview } from "../../state/overview";
 import { useSettingsResource } from "./resource";
 import { providerSettingsError } from "./provider-settings-error";
 import { useProviderSettingsDraft } from "./useProviderSettingsDraft";
@@ -16,6 +18,9 @@ export function useProviderForm({
   initialWorkerId?: string;
   onSaved: (instance?: ui.ProviderInstance) => void;
 }) {
+  const acp = harness === Provider.ACP;
+  const ownedWorkers = useOverview().workers.filter(canAssignAcp);
+
   const resource = useSettingsResource(
     "ListWorkerRecords",
     (api) => api.listWorkerRecords({}),
@@ -51,6 +56,7 @@ export function useProviderForm({
     userConfiguration: instance?.runtime?.userConfiguration,
   });
 
+  const [acpArgs, setAcpArgs] = useState(() => argumentRows(instance?.runtime?.launchArgs ?? []));
   const [env, setEnv] = useState(environmentDrafts(instance?.env ?? []));
   const [allWorkers, setAll] = useState(instance?.allWorkers ?? !initialWorkerId);
 
@@ -62,12 +68,16 @@ export function useProviderForm({
 
   const problems = environmentProblems(kind, env);
 
+  const assignmentReady = acp
+    ? !allWorkers && workerIds.length > 0 && workerIds.every((id) => ownedWorkers.some((worker) => worker.id === id))
+    : allWorkers || workerIds.length > 0;
+
   const ready =
     !settings.saveBlocked &&
     !problems.size &&
     (!!label.trim() || instance?.builtIn) &&
-    (!!instance || (validId && (allWorkers || workerIds.length > 0))) &&
-    (kind !== ProviderProfileKind.CLIPROXYAPI || !!proxyId);
+    (!!instance || (validId && assignmentReady)) &&
+    (acp ? !!runtime.binaryPath.trim() : kind !== ProviderProfileKind.CLIPROXYAPI || !!proxyId);
 
   async function save() {
     if (!settings.canSave()) return;
@@ -79,14 +89,16 @@ export function useProviderForm({
         create: !instance,
         label,
         accentColor,
-        kind,
+        kind: acp ? ProviderProfileKind.NATIVE : kind,
         proxyId: kind === ProviderProfileKind.CLIPROXYAPI ? proxyId : "",
         env: environmentInput(env),
-        runtime: {
-          ...runtime,
-          launchArgs: runtime.launchArgs.split("\n").filter(Boolean),
-          settingsText: settings.settingsText,
-        },
+        runtime: acp
+          ? { binaryPath: runtime.binaryPath, launchArgs: acpArgs.map((row) => row.value) }
+          : {
+              ...runtime,
+              launchArgs: runtime.launchArgs.split("\n").filter(Boolean),
+              settingsText: settings.settingsText,
+            },
         expectedRevision: instance?.revision ?? 0n,
         // Editing: where it runs is chosen in the Status section and saved there.
         ...(!instance && { allWorkers, workerIds: allWorkers ? [] : workerIds }),
@@ -101,6 +113,9 @@ export function useProviderForm({
 
   return {
     resource,
+    ownedWorkers,
+    acpArgs,
+    setAcpArgs,
     id,
     setId,
     label,

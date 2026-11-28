@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Provider } from "@canopy/contracts";
 import { PickerSheet } from "../../ui/Picker";
 import { Segmented } from "../../ui/Segmented";
 import { ProviderIcon } from "../../ui/ProviderIcon";
@@ -76,7 +77,10 @@ export function ModelPickerSheet<T extends PickerModel>({
       note={choices.length ? undefined : "The worker has not listed its models yet."}
       sections={shown.map((section) => ({
         id: section.key,
-        title: showProfile || sections.length > 1 ? section.title : undefined,
+        title:
+          showProfile || section.choices[0]?.provider === Provider.ACP || sections.length > 1
+            ? section.title
+            : undefined,
         wrapTitle: showProfile,
         options: section.choices.map((c) => ({
           value: c.key,

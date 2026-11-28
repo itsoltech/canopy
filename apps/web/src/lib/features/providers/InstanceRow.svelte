@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
-  import type { ui } from "@canopy/contracts";
+  import { canAssignAcp } from "@canopy/ui/acp-agent";
+  import { Provider, type ui } from "@canopy/contracts";
   import Switch from "#lib/shared/ui/Switch.svelte";
   import InstanceMark from "./InstanceMark.svelte";
   import { instanceName, kindLabel, statusAcross, statusOn, versionsOf } from "./instances.ts";
@@ -34,6 +35,8 @@
     class?: ClassValue;
   } = $props();
 
+  const showKind = $derived(showConnection && instance.harness !== Provider.ACP);
+  const canToggle = $derived(instance.harness !== Provider.ACP || (worker && canAssignAcp(worker)));
   const connectionId = $props.id();
   const name = $derived(instanceName(instance));
   const connection = $derived(kindLabel(instance.kind));
@@ -58,26 +61,26 @@
       type="button"
       class="block w-full min-w-0 truncate text-left text-base/6 font-medium text-zinc-950 focus-ring after:absolute after:inset-0 sm:text-sm/6 dark:text-white"
       aria-current={selected || undefined}
-      aria-describedby={showConnection ? connectionId : undefined}
+      aria-describedby={showKind ? connectionId : undefined}
       title={version ? `${name} · ${version}` : name}
       onclick={onselect}
     >
       {name}
     </button>
-    {#if showConnection}
+    {#if showKind}
       <div id={connectionId} class="text-sm/5 text-muted">{connection}</div>
     {/if}
     <div class="flex min-w-0 items-center gap-2">
       <StatusLine {status} class="min-w-0 flex-1 text-sm/5 text-zinc-500 dark:text-zinc-400" />
     </div>
   </div>
-  <div class="relative shrink-0">
-    <Switch
-      name="instance-{instance.id}-on"
-      label="{name} on {worker?.name ?? 'all workers'}"
-      checked={enabled}
-      disabled={busy || disabled}
-      onchange={ontoggle}
-    />
-  </div>
+  {#if canToggle}<div class="relative shrink-0">
+      <Switch
+        name="instance-{instance.id}-on"
+        label="{name} on {worker?.name ?? 'all workers'}"
+        checked={enabled}
+        disabled={busy || disabled}
+        onchange={ontoggle}
+      />
+    </div>{/if}
 </div>

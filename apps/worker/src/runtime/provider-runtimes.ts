@@ -7,6 +7,7 @@ import { classifyFailure } from "@canopy/domain";
 import { Journal } from "../journal/index.ts";
 import type { AcpThreads } from "../providers/acp/threads.ts";
 import type { AcpThreadOptions } from "../providers/acp/thread-types.ts";
+import { ConfiguredAcpThreads } from "../providers/acp/configured.ts";
 import { AntigravityThreads } from "../providers/antigravity/threads.ts";
 import { grokCheckpoint } from "../providers/grok/provider-copy.ts";
 import { GrokThreads } from "../providers/grok/threads.ts";
@@ -37,7 +38,7 @@ export class ProviderRuntimes {
 
   async startAcp(harness: AcpHarness, profile: ResolvedProfile, key: string, config: AppliedConfig): Promise<void> {
     const provider = config[harness];
-    const executable = profile.runtime.executablePath || provider.executable;
+    const executable = profile.runtime.executablePath || (harness === "acp" ? undefined : provider.executable);
 
     if (!executable) return;
     const { state, ops } = this.ctx;
@@ -71,10 +72,12 @@ export class ProviderRuntimes {
       interact: (request, signal) => ops.interact(request, signal),
       callTool: ops.callTool,
       viewImage: (threadId, cwd, path) => ops.viewImage(threadId, cwd, path),
-      localMcpServers: (tools, threadId, defaults) => state.agentTools.localMcpServers(tools, threadId, defaults),
+      localMcpServers: (tools, threadId, defaults) =>
+        state.agentTools.localMcpServers(tools, threadId, defaults, harness !== "acp"),
     };
 
     const start = {
+      acp: () => new ConfiguredAcpThreads(options),
       grok: () => new GrokThreads({ ...options, pricing: state.xaiPricing }),
       antigravity: () =>
         new AntigravityThreads({

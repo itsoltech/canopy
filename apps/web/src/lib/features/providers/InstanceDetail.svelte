@@ -2,7 +2,8 @@
   import { sharedProxies } from "#lib/features/proxies/proxies.ts";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import type { ClassValue } from "svelte/elements";
-  import { ProviderProfileKind, type ui } from "@canopy/contracts";
+  import { canAssignAcp } from "@canopy/ui/acp-agent";
+  import { Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Badge from "#lib/shared/ui/Badge.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -134,7 +135,8 @@
       <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
         <span>{harnessName(instance.harness)}</span><span aria-hidden="true">·</span><span class="font-mono"
           >{instance.id}</span
-        ><span aria-hidden="true">·</span><span>{kindLabel(instance.kind)}</span>
+        >{#if instance.harness !== Provider.ACP}<span aria-hidden="true">·</span><span>{kindLabel(instance.kind)}</span
+          >{/if}
         {#if instance.builtIn}<Badge>Built-in</Badge>{/if}
         {#if instance.threadCount > 0}<Badge tone="sky"
             >{instance.threadCount} thread{instance.threadCount === 1 ? "" : "s"}</Badge
@@ -190,7 +192,8 @@
     {/if}
     {#if !worker}
       <WorkersField
-        {workers}
+        workers={instance.harness === Provider.ACP ? workers.filter(canAssignAcp) : workers}
+        allowAll={instance.harness !== Provider.ACP}
         {records}
         allWorkers={instance.allWorkers}
         workerIds={enabledWorkers.map((w) => w.workerId)}
@@ -211,7 +214,9 @@
 
 {#snippet configuration()}
   {#if worker}
-    {#if on?.enabled}
+    {#if instance.harness === Provider.ACP && !canAssignAcp(worker)}
+      <p class="text-base/6 text-muted sm:text-sm/6">Choose one of your workers to configure this command.</p>
+    {:else if on?.enabled}
       <OverrideForm
         {instance}
         {worker}

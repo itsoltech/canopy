@@ -50,9 +50,8 @@ const operations: Operation[] = [
       await r.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* instanceWrites(sql, Buffer.alloc(32, 1), instanceReads(sql)).assign("codex", "native", false, [
-            ids.worker,
-          ]);
+          const instances = instanceWrites(sql, Buffer.alloc(32, 1), instanceReads(sql));
+          yield* instances.assign(ids.owner, "codex", "native", false, [ids.worker]);
         }),
       );
     },

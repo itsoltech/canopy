@@ -1,6 +1,7 @@
 <script lang="ts">
   import { equals } from "@bufbuild/protobuf";
   import { Provider, SandboxProfileSchema, type ui } from "@canopy/contracts";
+  import { acpFullAccessConfirmation } from "@canopy/ui/acp-agent";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -192,16 +193,21 @@
             <PermissionModeTitle
               mode={option.value}
               {fullAuto}
+              provider={thread.provider}
               note={option.value === current ? "Current" : undefined}
               class="font-medium text-zinc-950 dark:text-white"
             />
           </span>
-          <span id="{id}-{option.value}" class="sr-only">{permissionDescription(option, fullAuto)}</span>
+          <span id="{id}-{option.value}" class="sr-only"
+            >{permissionDescription(option, fullAuto, thread.provider)}</span
+          >
         </label>
       {/each}
     </fieldset>
     {#if selectedMode && !confirmFullAccess}
-      <p class="min-h-5 text-sm/5 text-pretty text-muted">{permissionDescription(selectedMode, fullAuto)}</p>
+      <p class="min-h-5 text-sm/5 text-pretty text-muted">
+        {permissionDescription(selectedMode, fullAuto, thread.provider)}
+      </p>
     {/if}
     {#if mode === "FULL_AUTO" && (thread.runtime === "worker" || savedProfile)}
       <Field label="Sandbox profile">
@@ -238,10 +244,11 @@
       <Alert tone="warning" title="Selected sandbox profile unavailable">Choose another profile.</Alert>
     {/if}
     {#if confirmFullAccess}
-      <Alert tone="danger"
-        >Every turn without a mode of its own edits files and runs commands without asking. No sandbox keeps it in the
-        workspace.</Alert
-      >
+      <Alert tone="danger">
+        {thread.provider === Provider.ACP
+          ? acpFullAccessConfirmation
+          : "Every turn without a mode of its own edits files and runs commands without asking. No sandbox keeps it in the workspace."}
+      </Alert>
     {/if}
     {#if error}<Alert tone="error">{error}</Alert>{/if}
     <DialogActions>

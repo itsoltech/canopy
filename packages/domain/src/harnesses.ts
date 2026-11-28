@@ -1,6 +1,8 @@
 import { PermissionMode, Provider } from "@canopy/contracts";
 
-export const HARNESSES = ["claude", "codex", "grok", "antigravity"] as const;
+/** CLIs with known skill installation directories on the worker. */
+export const SKILL_HARNESSES = ["claude", "codex", "grok", "antigravity"] as const;
+export const HARNESSES = [...SKILL_HARNESSES, "acp"] as const;
 
 export type Harness = (typeof HARNESSES)[number];
 
@@ -9,6 +11,7 @@ const providers: Record<Harness, Provider> = {
   codex: Provider.CODEX,
   grok: Provider.GROK,
   antigravity: Provider.ANTIGRAVITY,
+  acp: Provider.ACP,
 };
 
 export const HARNESS_NAMES: Record<Harness, string> = {
@@ -16,11 +19,16 @@ export const HARNESS_NAMES: Record<Harness, string> = {
   codex: "Codex",
   grok: "Grok",
   antigravity: "Antigravity",
+  acp: "ACP agent",
 };
 
 const byProvider = new Map(HARNESSES.map((harness) => [providers[harness], harness]));
 
 export const isHarness = (name: string): name is Harness => Object.hasOwn(providers, name);
+
+export const isSkillHarness = (name: string): name is (typeof SKILL_HARNESSES)[number] =>
+  SKILL_HARNESSES.some((harness) => harness === name);
+
 export const harnessOf = (provider: Provider): Harness | undefined => byProvider.get(provider);
 
 export const providerOf = (name: string | null | undefined): Provider =>
@@ -46,8 +54,16 @@ const antigravityPermissions = new Set([
   PermissionMode.FULL_ACCESS,
 ]);
 
-export const supportsThreadPermission = (provider: Provider, mode: PermissionMode): boolean =>
-  provider !== Provider.ANTIGRAVITY || antigravityPermissions.has(mode);
+export function supportsThreadPermission(provider: Provider, mode: PermissionMode): boolean {
+  if (provider === Provider.ACP)
+    return mode === PermissionMode.UNSPECIFIED || mode === PermissionMode.ASK || mode === PermissionMode.FULL_ACCESS;
+
+  return provider !== Provider.ANTIGRAVITY || antigravityPermissions.has(mode);
+}
+
+export function permissionGuidance(provider: Provider): string {
+  return provider === Provider.ACP ? "Choose Ask or Full access for an ACP agent." : ANTIGRAVITY_PERMISSION_GUIDANCE;
+}
 
 export const supportsNativeGoals = (provider: Provider): boolean =>
   provider === Provider.CLAUDE || provider === Provider.CODEX;

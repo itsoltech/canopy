@@ -3,13 +3,26 @@
   import { create } from "@bufbuild/protobuf";
   import { PermissionMode, Provider, ui } from "@canopy/contracts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
-  import { permissionLabel, permissionModes, providerLabel } from "#lib/features/threads/labels.ts";
+  import {
+    availablePermissionMode,
+    permissionDescription,
+    permissionKey,
+    permissionLabel,
+    permissionModes,
+    providerLabel,
+  } from "#lib/features/threads/labels.ts";
   import FullAccessConfirm from "#lib/features/threads/components/FullAccessConfirm.svelte";
-  import { isProviderKey, instancesFor, providerKeyOf, providerKeys } from "#lib/features/threads/providers.ts";
+  import {
+    isProviderKey,
+    instanceLabel,
+    instancesFor,
+    providerKeyOf,
+    providerKeys,
+  } from "#lib/features/threads/providers.ts";
   import ModelIdField from "#lib/features/models/ModelIdField.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import PreferenceRow from "./PreferenceRow.svelte";
-  import { modelFor, withModel } from "./thread-defaults.ts";
+  import { effectiveDefaults, modelFor, withModel } from "./thread-defaults.ts";
   import { workerRecords } from "#lib/features/workers/worker-records.svelte.ts";
 
   /**
@@ -36,10 +49,25 @@
   const provider = $derived(providerKeyOf(value.provider));
   const useLastAgent = $derived(value.useLastAgent ?? (!inherited && !provider));
   const agentValue = $derived(useLastAgent ? "last" : (provider ?? (value.useLastAgent === false ? "any" : "")));
+  const defaults = $derived(effectiveDefaults(inherited ?? value, inherited && value));
+  const permissionProvider = $derived(defaults.useLastAgent ? undefined : defaults.provider);
+
+  const allowedMode = (mode: PermissionMode) =>
+    availablePermissionMode(permissionKey(mode), undefined, permissionProvider);
 
   // Profiles any worker offers for the provider (the thread's worker decides when it starts).
   const profiles = $derived(
-    provider ? [...new Set(overview.ownWorkers.flatMap((w) => instancesFor(w, provider).map((p) => p.id)))] : [],
+    provider
+      ? [
+          ...new Map(
+            overview.ownWorkers.flatMap((w) =>
+              instancesFor(w, provider).map(
+                (p) => [p.id, { value: p.id, label: provider === "ACP" ? instanceLabel(p) : p.id }] as const,
+              ),
+            ),
+          ).values(),
+        ]
+      : [],
   );
 
   const inheritedAgent = $derived(
@@ -136,7 +164,7 @@
         value={value.providerProfileId}
         onchange={(providerProfileId) => set({ providerProfileId })}
         class="w-56 sm:w-48"
-        options={[{ value: "", label: "First available" }, ...profiles.map((id) => ({ value: id, label: id }))]}
+        options={[{ value: "", label: "First available" }, ...profiles]}
       />
     {/snippet}
   </PreferenceRow>
@@ -172,7 +200,7 @@
         ? inherited
           ? ""
           : "ASK"
-        : PermissionMode[value.permissionMode]}
+        : allowedMode(value.permissionMode)}
       onchange={(key) => {
         const permissionMode =
           key in PermissionMode ? PermissionMode[key as keyof typeof PermissionMode] : PermissionMode.UNSPECIFIED;
@@ -183,12 +211,19 @@
       }}
       class="w-56 sm:w-48"
       options={[
-        ...(inherited ? [{ value: "", label: `Use my default (${permissionLabel(inherited.permissionMode)})` }] : []),
-        ...permissionModes.filter(
-          (mode) => useLastAgent || supportsThreadPermission(value.provider, PermissionMode[mode.value]),
-        ),
+        ...(inherited
+          ? [{ value: "", label: `Use my default (${permissionLabel(allowedMode(inherited.permissionMode))})` }]
+          : []),
+        ...permissionModes
+          .filter(
+            (mode) => !permissionProvider || supportsThreadPermission(permissionProvider, PermissionMode[mode.value]),
+          )
+          .map((mode) => ({
+            ...mode,
+            description: permissionDescription(mode, undefined, permissionProvider),
+          })),
       ]}
     />
   {/snippet}
 </PreferenceRow>
-<FullAccessConfirm bind:pending={confirming} />
+<FullAccessConfirm provider={permissionProvider} bind:pending={confirming} />

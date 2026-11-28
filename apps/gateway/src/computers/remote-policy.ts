@@ -4,6 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 
 import { bots, github, computerLink as link, ui } from "@canopy/contracts";
 import { REMOTE_BOTS, REMOTE_BOT_COMPOSER, REMOTE_THREAD_PANEL } from "@canopy/domain/computers";
+import { ACP_THREADS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH } from "./capabilities.ts";
 import {
   GITHUB_ACCOUNTS,
@@ -97,7 +98,11 @@ export const GITHUB_METHODS = new Set([
   "ListGitHubRepositories",
 ]);
 
+export const ACP_REGISTRY_METHODS = new Set(["ListAcpRegistryAgents", "InstallAcpRegistryAgent"]);
+
 export function botFeature(method: { name: string }, request: Message): string | undefined {
+  if (ACP_REGISTRY_METHODS.has(method.name)) return ACP_THREADS_CAPABILITY;
+
   if (method.name === "GetThreadPanel") return REMOTE_THREAD_PANEL;
 
   if (method.name === "SearchIssues") return ISSUE_SEARCH;
@@ -141,6 +146,7 @@ export function botFeature(method: { name: string }, request: Message): string |
 /** Explicit home operations, plus capability-gated internal services.
  * GitHub account DTOs contain no credentials; generic credential and connector administration stays local. */
 export const SERVED = new Set([
+  ...ACP_REGISTRY_METHODS,
   "RerunPullRequestChecks",
   "CancelPullRequestCheckRun",
   ...GITHUB_METADATA_METHODS,
@@ -309,6 +315,7 @@ export const UPDATE_METHODS = new Set(["GetComputerUpdates", "RequestComputerUpd
 // StartProviderLogin is deliberately absent here and from SERVED: a sign-in replaces the CLI login of that computer,
 // so only its own owner starts it on its own gateway, never a linked computer.
 export const WORKER_SETTINGS = new Set([
+  ...ACP_REGISTRY_METHODS,
   "GetInstanceWorker",
   "GetWorkerEnvironment",
   "ArchiveWorkerSkill",

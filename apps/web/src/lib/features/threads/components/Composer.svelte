@@ -211,7 +211,10 @@
     />
   </div>
   <!-- The editor is hidden and the tray can unmount while this dialog is open. -->
-  <FullAccessConfirm bind:pending={() => pendingFullAccess, () => (fullAccessTarget = undefined)} />
+  <FullAccessConfirm
+    provider={permissions.provider}
+    bind:pending={() => pendingFullAccess, () => (fullAccessTarget = undefined)}
+  />
 </div>
 
 <style>

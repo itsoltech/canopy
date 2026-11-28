@@ -1,5 +1,7 @@
 # CLI dostawców: wykrywanie, instalacja i aktualizacja
 
+Aktualizacja (2026-11-28). Dla OpenCode, GitHub Copilot CLI i innych programów ACP można zapisać lokalne polecenie w profilu lub zainstalować wybraną dystrybucję z oficjalnego rejestru na własnym workerze. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
+
 Aktualizacja (2026-11-24): worker wykrywa Google Antigravity CLI jako `agy`.
 Instalację i pierwsze logowanie opisuje [adapter Antigravity](antigravity-adapter.md).
 

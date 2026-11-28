@@ -46,7 +46,11 @@
   const proxy = $derived(instance?.kind === ProviderProfileKind.CLIPROXYAPI);
 
   // The gateway marks a login a turn's harness rejected; a retry would only fail the same way.
-  const needsSignIn = $derived(instance?.account?.state === "expired" && thread?.provider !== Provider.ANTIGRAVITY);
+  const needsSignIn = $derived(
+    instance?.account?.state === "expired" &&
+      thread?.provider !== Provider.ANTIGRAVITY &&
+      thread?.provider !== Provider.ACP,
+  );
 
   const canSignIn = $derived(
     worker?.online &&

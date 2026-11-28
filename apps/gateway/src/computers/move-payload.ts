@@ -12,6 +12,7 @@ import { skillName } from "@canopy/domain/skill-artifact";
 import { MAX_BOT_SKILLS, MAX_SKILL_DESCRIPTION, MAX_SKILL_INSTRUCTIONS, validSkillText } from "../bots/skills.ts";
 
 import { readMovePayload } from "./move-files.ts";
+import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
 
 import type { ComputerStore } from "./store.ts";
 
@@ -60,6 +61,8 @@ export type ThreadRowJson = typeof ThreadRowSchema.Type;
 
 export function threadRowJson(json: string): ThreadRowJson {
   const row = Schema.decodeUnknownSync(ThreadRowSchema)(JSON.parse(json));
+
+  if (row.provider === "acp") throw new MoveRefused(ACP_MOVE_BLOCKED);
 
   if (row.settings.sandboxProfile != null)
     throw new MoveRefused("Threads with a sandbox profile must stay on their home computer.");

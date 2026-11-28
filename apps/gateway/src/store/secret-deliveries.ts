@@ -48,6 +48,7 @@ const claim = (sql: SqlClient.SqlClient, worker: string, checkReplay: boolean) =
       SELECT s.id,t.cwd AS worker_cwd,coalesce(s.id<=p.last_id,false) AS wrapped
       FROM thread_secrets s JOIN threads t ON t.id=s.thread_id LEFT JOIN previous p ON true
       WHERE t.worker_id=${worker}::uuid AND s.revision>s.applied_revision AND NOT EXISTS(SELECT 1 FROM replay)
+        AND (s.status<>'saved' OR t.provider<>'acp')
       ORDER BY coalesce(s.id<=p.last_id,false),s.id LIMIT 64 FOR UPDATE OF s SKIP LOCKED
     ), advanced AS (
       INSERT INTO worker_secret_delivery_cursors(worker_id,last_id)

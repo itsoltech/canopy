@@ -27,7 +27,11 @@ function OnWorker({
   now: number;
 }) {
   const accountShown = !!on?.enabled && hasAccountStatus(on.account, instance.harness);
-  const appSignIn = instance.kind === ProviderProfileKind.NATIVE && instance.harness !== Provider.ANTIGRAVITY;
+
+  const appSignIn =
+    instance.kind === ProviderProfileKind.NATIVE &&
+    instance.harness !== Provider.ANTIGRAVITY &&
+    instance.harness !== Provider.ACP;
 
   return (
     <View style={{ gap: 10 }}>
@@ -44,7 +48,7 @@ function OnWorker({
           />
         )}
       {on?.version ? <SettingsValue title="Version" value={on.version} /> : null}
-      {on?.reported && on.account?.authMethod !== "Proxy" ? (
+      {instance.harness !== Provider.ACP && on?.reported && on.account?.authMethod !== "Proxy" ? (
         <SettingsValue title="Connection" value={kindLabel(on.kind)} />
       ) : null}
       {on?.reported && !on.available && on.detail ? <SettingsValue title="Detail" value={on.detail} /> : null}
@@ -157,7 +161,7 @@ function AcrossWorkers({
               ) : null}
             </View>
             <StatusLine status={statusOn(w, online)} />
-            {w.reported && w.account?.authMethod !== "Proxy" ? (
+            {instance.harness !== Provider.ACP && w.reported && w.account?.authMethod !== "Proxy" ? (
               <Text style={[styles.workMeta, { color: c.muted }]}>
                 {kindLabel(w.kind)}
                 {hasAccountStatus(w.account, instance.harness)

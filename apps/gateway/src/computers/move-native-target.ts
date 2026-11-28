@@ -1,4 +1,5 @@
 import { moveProfiles, localProfile } from "./move-profiles.ts";
+import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, type computerLink as link, type ThreadTransferOperation } from "@canopy/contracts";
 import { THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -190,6 +191,8 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
     const profiles = await moveProfiles(hostContext, peer);
 
     for (const s of action.value.sessions) {
+      if (s.provider === "acp") throw refuse(ACP_MOVE_BLOCKED);
+
       if (!s.providerBindingId) continue;
 
       if (s.providerBindingId !== row.move_id) throw refuse("The session belongs to another move.");

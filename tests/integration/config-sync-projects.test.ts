@@ -152,6 +152,113 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     expect(records).not.toContain(pa.workspace.id);
   }, 30_000);
 
+  test("local ACP choices keep account and project defaults independent while common fields converge", async () => {
+    const shared = async (
+      home: ConfigComputer,
+      projectId: string,
+      value: MessageInitShape<typeof ui.ThreadDefaultsSchema>,
+    ) => {
+      await home.update({ threadDefaults: value });
+      await saveDefaults(home, projectId, value);
+    };
+
+    const read = async (home: ConfigComputer, projectId: string) => {
+      const settings = await home.gateway.api.getSettings({});
+
+      return [settings.user?.threadDefaults, settings.projects.find((p) => p.projectId === projectId)?.threadDefaults];
+    };
+
+    const localAgent = { provider: Provider.ACP, providerProfileId: "workstation-agent", useLastAgent: false };
+    const sharedModel = { provider: Provider.CODEX, model: "shared-model" };
+    const localModel = { provider: Provider.ACP, model: "workstation-model" };
+    await shared(a, pa.project.id, { provider: Provider.CODEX, providerProfileId: "native", useLastAgent: true });
+    await wait(async () => (await read(b, pb.project.id)).every((d) => d?.useLastAgent === true));
+    await shared(a, pa.project.id, {
+      ...localAgent,
+      models: [localModel, sharedModel],
+      permissionMode: PermissionMode.ASK,
+      autoArchiveOnMerge: true,
+    });
+    await wait(async () => (await read(b, pb.project.id)).every((d) => d?.autoArchiveOnMerge === true));
+
+    for (const d of await read(b, pb.project.id))
+      expect(d).toMatchObject({
+        provider: Provider.CODEX,
+        providerProfileId: "native",
+        useLastAgent: true,
+        models: [sharedModel],
+      });
+    const fields = await a.store.query("SELECT fields FROM config_items WHERE kind IN ('settings','project_settings')");
+    expect(JSON.stringify(fields)).not.toContain("workstation-");
+
+    await shared(b, pb.project.id, {
+      provider: Provider.CLAUDE,
+      providerProfileId: "native",
+      models: [sharedModel],
+      permissionMode: PermissionMode.FULL_AUTO,
+      autoArchiveOnMerge: false,
+    });
+    await wait(async () => (await read(a, pa.project.id)).every((d) => d?.autoArchiveOnMerge === false));
+
+    for (const d of await read(a, pa.project.id)) {
+      expect(d).toMatchObject({ ...localAgent, permissionMode: PermissionMode.ASK });
+      expect(d?.models).toEqual(
+        expect.arrayContaining([expect.objectContaining(sharedModel), expect.objectContaining(localModel)]),
+      );
+    }
+
+    await shared(a, pa.project.id, {});
+    await wait(async () => (await read(b, pb.project.id)).every((d) => d?.provider === Provider.UNSPECIFIED));
+  }, 30_000);
+
+  test("a received settings snapshot with a home-local ACP selector applies its other fields", async () => {
+    const before = await b.gateway.api.getSettings({});
+    const projectBefore = before.projects.find((p) => p.projectId === pb.project.id)?.threadDefaults;
+
+    const rows = await b.store.query<ConfigRow>(
+      "SELECT * FROM config_items WHERE (kind='settings' AND global_id='account') OR (kind='project_settings' AND local_id=$1)",
+      [pb.project.id],
+    );
+
+    expect(rows).toHaveLength(2);
+
+    const items = rows.map((row) => {
+      const item = wireItem(row);
+
+      const values = {
+        "threadDefaults.provider": "PROVIDER_ACP",
+        "threadDefaults.providerProfileId": "remote-only-selector",
+        "threadDefaults.useLastAgent": false,
+        "threadDefaults.notifyOnLinkedPullRequests": false,
+      };
+
+      for (const [name, value] of Object.entries(values)) {
+        const prev = item.fields[name]?.hlc ?? "";
+        item.fields[name] = create(computerLink.ConfigFieldSchema, {
+          valueJson: JSON.stringify(value),
+          prev,
+          hlc: nextClock(prev, a.node),
+          edited: true,
+        });
+      }
+
+      return item;
+    });
+
+    await b.links.config!.receive(a.node, create(computerLink.ConfigUpdateSchema, { items }), () => true);
+    const after = await b.gateway.api.getSettings({});
+
+    for (const [initial, applied] of [
+      [before.user?.threadDefaults, after.user?.threadDefaults],
+      [projectBefore, after.projects.find((p) => p.projectId === pb.project.id)?.threadDefaults],
+    ]) {
+      expect(applied?.notifyOnLinkedPullRequests).toBe(false);
+      expect(applied?.provider).toBe(initial?.provider ?? Provider.UNSPECIFIED);
+      expect(applied?.providerProfileId).toBe(initial?.providerProfileId ?? "");
+      expect(applied?.useLastAgent).toBe(initial?.useLastAgent);
+    }
+  });
+
   test("setting a project color and resetting it propagate between projects with the same origin", async () => {
     const color = "#3e6ca5";
 

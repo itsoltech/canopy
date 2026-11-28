@@ -2,7 +2,14 @@ import { create } from "@bufbuild/protobuf";
 import { ProviderProfileKind, ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { enabledOn, modelsRule, providerOf, type InstanceRow, type StoredOverrides } from "./instance-config.ts";
+import {
+  acceptsInstance,
+  enabledOn,
+  modelsRule,
+  providerOf,
+  type InstanceRow,
+  type StoredOverrides,
+} from "./instance-config.ts";
 import { Invalid, NotFound } from "./store.ts";
 import { MAX_MODELS, checkBaseUrl, harnessOrFail, report, toUi, type InstanceApi } from "./instance-checks.ts";
 import type { InstanceCore } from "./instance-queries.ts";
@@ -16,7 +23,7 @@ export function instanceModels(
   const { instances, assignments, workers, sync } = core;
 
   return {
-    setModels: (request) =>
+    setModels: (userId, request) =>
       configTransaction(
         sql,
         Effect.gen(function* () {
@@ -36,7 +43,7 @@ export function instanceModels(
 
           if (request.favoritesOnly) {
             const updated =
-              yield* sql`UPDATE provider_instances SET favorites = ${favorites}::text[], updated_at = now() WHERE harness = ${harness} AND id = ${request.id} RETURNING id`;
+              yield* sql`UPDATE provider_instances SET favorites = ${favorites}::text[], updated_at = now() WHERE harness = ${harness} AND id = ${request.id} AND (created_by IS NULL OR created_by=${userId}::uuid) RETURNING id`;
 
             if (updated.length === 0)
               return yield* Effect.fail(new NotFound(`provider instance ${harness}/${request.id} not found`));
@@ -47,16 +54,16 @@ export function instanceModels(
           const rows = yield* sql`
                 UPDATE provider_instances
                    SET favorites = ${favorites}::text[], hidden_models = ${hidden}::text[], shown_models = ${shown}::text[], custom_models = ${custom}::text[], updated_at = now()
-                 WHERE harness = ${harness} AND id = ${request.id} RETURNING id`;
+                 WHERE harness = ${harness} AND id = ${request.id} AND (created_by IS NULL OR created_by=${userId}::uuid) RETURNING id`;
 
           if (rows.length === 0)
             return yield* Effect.fail(new NotFound(`provider instance ${harness}/${request.id} not found`));
         }).pipe(Effect.tap(() => recordProviders(sql))),
       ),
     sync: (userId, workerIds) => configTransaction(sql, sync(userId, workerIds)),
-    workerInstances: () =>
+    workerInstances: (userId) =>
       Effect.gen(function* () {
-        const [all, rows, workerRows] = [yield* instances(), yield* assignments(), yield* workers()];
+        const [all, rows, workerRows] = [yield* instances(userId), yield* assignments(userId), yield* workers(userId)];
 
         return new Map(
           workerRows.map((w) => {
@@ -64,36 +71,38 @@ export function instanceModels(
 
             return [
               w.id,
-              all.map((row) => {
-                const provider = providerOf(row.harness);
-                const reported = applied?.profiles.find((p) => p.id === row.id && p.providers.includes(provider));
+              all
+                .filter((row) => acceptsInstance(row, w.owner_user_id))
+                .map((row) => {
+                  const provider = providerOf(row.harness);
+                  const reported = applied?.profiles.find((p) => p.id === row.id && p.providers.includes(provider));
 
-                const assignment = rows.find(
-                  (a) => a.harness === row.harness && a.instance_id === row.id && a.worker_id === w.id,
-                );
+                  const assignment = rows.find(
+                    (a) => a.harness === row.harness && a.instance_id === row.id && a.worker_id === w.id,
+                  );
 
-                return create(ui.WorkerInstanceSchema, {
-                  harness: provider,
-                  id: row.id,
-                  label: row.label,
-                  accentColor: row.accent_color,
-                  ownLogin: row.runtime?.ownLogin === true,
-                  enabled: enabledOn(row, assignment),
-                  available: reported?.available ?? false,
-                  detail: reported ? reported.detail : "not reported by the worker yet",
-                  favorites: row.favorites,
-                  kind:
-                    assignment?.proxy_id || row.kind === "endpoint"
-                      ? ProviderProfileKind.CLIPROXYAPI
-                      : ProviderProfileKind.NATIVE,
-                  status: toUi(row, rows, [w], []).workers[0],
-                });
-              }),
+                  return create(ui.WorkerInstanceSchema, {
+                    harness: provider,
+                    id: row.id,
+                    label: row.label,
+                    accentColor: row.accent_color,
+                    ownLogin: row.runtime?.ownLogin === true,
+                    enabled: enabledOn(row, assignment),
+                    available: reported?.available ?? false,
+                    detail: reported ? reported.detail : "not reported by the worker yet",
+                    favorites: row.favorites,
+                    kind:
+                      assignment?.proxy_id || row.kind === "endpoint"
+                        ? ProviderProfileKind.CLIPROXYAPI
+                        : ProviderProfileKind.NATIVE,
+                    status: toUi(row, rows, [w], []).workers[0],
+                  });
+                }),
             ] as const;
           }),
         );
       }),
-    modelRules: () => instances().pipe(Effect.map((rows) => rows.map(modelsRule))),
+    modelRules: (userId) => instances(userId).pipe(Effect.map((rows) => rows.map(modelsRule))),
     registerEndpoint: ({ userId, workerId, baseUrl, apiKey }) =>
       configTransaction(
         sql,

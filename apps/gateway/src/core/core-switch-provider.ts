@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { MentionKind, ui } from "@canopy/contracts";
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, harnessOf, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { permissionGuidance, harnessOf, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { permissionModeOf } from "../store/index.ts";
 import {
   limitContinuation,
@@ -14,6 +14,9 @@ import { coreAttachments } from "./core-attachments.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
+import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
+import { requireAcpInstance } from "../store/acp-instances.ts";
+import { SqlClient } from "effect/sql";
 import { coreInstance } from "./core-providers.ts";
 import { prepareMessage } from "./core-send-message.ts";
 import type { GatewayCore } from "./core.ts";
@@ -21,6 +24,37 @@ import { messageReceipt, type MessageResponse } from "./message-receipt.ts";
 import { checkReplySuggestion } from "./reply-suggestions.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+
+async function checkSwitchWorker(
+  core: GatewayCore,
+  workerId: string | null,
+  request: ui.SwitchThreadProviderRequest,
+  profileId: string,
+) {
+  const connection = core.link.connections.get(workerId ?? "");
+
+  if (!connection?.isOpen || !connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY))
+    throw new InvalidError("Connect and update this thread's worker to switch agents.");
+
+  const update =
+    harnessUpdateRequired(request.provider, connection.hello.capabilities) ??
+    harnessUpdateRequired(request.expectedProvider, connection.hello.capabilities);
+
+  if (update) throw new InvalidError(update);
+
+  if (harnessOf(request.provider) === "acp")
+    await core[coreState].actions.run(
+      SqlClient.SqlClient.use((sql) => requireAcpInstance(sql, core[coreState].options.userId, workerId, profileId)),
+    );
+  const instance = await coreInstance(core, request.provider, profileId);
+  const placement = instance.workers.find((worker) => worker.workerId === workerId);
+
+  if (!placement?.enabled || !placement.available || !placement.synced)
+    throw new InvalidError(placement?.detail || "This provider instance is unavailable on this worker.");
+
+  if (!connection.sandboxConfigReport?.providers.some((p) => p.provider === request.provider && p.available))
+    throw new InvalidError("This harness is unavailable on this worker.");
+}
 
 export async function switchThreadProvider(
   core: GatewayCore,
@@ -90,6 +124,8 @@ export async function switchThreadProvider(
       const { actions, options } = core[coreState];
       const thread = await coreRun(core, (s) => s.thread(message.threadId));
 
+      if (thread.owner_user_id !== options.userId) throw new InvalidError("Thread not found.");
+
       if (!sameSource(thread, intent)) throw new InvalidError("The thread's agent changed. Refresh it and try again.");
 
       if (provider === sourceProvider && intent.profileId === intent.sourceProfileId)
@@ -97,24 +133,13 @@ export async function switchThreadProvider(
 
       if (await actions.run(queuedProviderSwitch(thread.id)))
         throw new InvalidError("A provider change is already queued for this thread.");
-      const connection = core.link.connections.get(thread.worker_id ?? "");
-
-      if (!connection?.isOpen || !connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY))
-        throw new InvalidError("Connect and update this thread's worker to switch agents.");
-
-      const instance = await coreInstance(core, request.provider, intent.profileId);
-      const placement = instance.workers.find((worker) => worker.workerId === thread.worker_id);
-
-      if (!placement?.enabled || !placement.available || !placement.synced)
-        throw new InvalidError(placement?.detail || "This provider instance is unavailable on this worker.");
-
-      if (!connection.sandboxConfigReport?.providers.some((p) => p.provider === request.provider && p.available))
-        throw new InvalidError("This harness is unavailable on this worker.");
+      await checkSwitchWorker(core, thread.worker_id, request, intent.profileId);
 
       const target = switchTarget(thread, intent, message.model, message.effort, message.serviceTier ?? "");
       const mode = permissionModeOf(thread.settings.permissionMode || "ASK");
 
-      if (!supportsThreadPermission(request.provider, mode)) throw new InvalidError(ANTIGRAVITY_PERMISSION_GUIDANCE);
+      if (!supportsThreadPermission(request.provider, mode))
+        throw new InvalidError(permissionGuidance(request.provider));
       coreCheckFullAccess(core, thread.worker_id, mode);
       const resumed = intent.continueTurnId && (await actions.run(limitContinuation(thread.id, intent.continueTurnId)));
 

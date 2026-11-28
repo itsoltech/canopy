@@ -10,6 +10,7 @@
   import ProxyPicker from "#lib/features/proxies/ProxyPicker.svelte";
   import EnvVarEditor from "./EnvVarEditor.svelte";
   import { joinArgs, overrideDraftOf, overrideProblems, overrideRequest, providerCall } from "./instances.ts";
+  import AcpCommandFields from "./AcpCommandFields.svelte";
   import RuntimeFields from "./RuntimeFields.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import UserConfigurationFields from "./UserConfigurationFields.svelte";
@@ -101,7 +102,7 @@
 
   const merged = $derived({
     ...draft,
-    binaryPath: text.binaryPath.trim() || undefined,
+    binaryPath: instance.harness === Provider.ACP ? text.binaryPath || undefined : text.binaryPath.trim() || undefined,
     homePath: text.homePath.trim() || undefined,
     shadowHomePath: text.shadowHomePath.trim() || undefined,
     launchArgs: text.launchArgs.trim() || undefined,
@@ -169,15 +170,24 @@
       {/if}
 
       <SettingsSection title="Runtime on {worker.name}" description="Empty fields use the instance settings.">
-        <RuntimeFields
-          harness={instance.harness}
-          bind:binaryPath={text.binaryPath}
-          bind:homePath={text.homePath}
-          bind:shadowHomePath={text.shadowHomePath}
-          bind:launchArgs={text.launchArgs}
-          {inherited}
-          prefix="ovr"
-        />
+        {#if instance.harness === Provider.ACP}
+          <AcpCommandFields
+            bind:binaryPath={text.binaryPath}
+            bind:args={draft.acpArgs}
+            bind:overrideArgs={draft.acpArgsSet}
+            inherited={{ binaryPath: inherited.binaryPath, launchArgs: inheritedRuntime?.launchArgs ?? [] }}
+          />
+        {:else}
+          <RuntimeFields
+            harness={instance.harness}
+            bind:binaryPath={text.binaryPath}
+            bind:homePath={text.homePath}
+            bind:shadowHomePath={text.shadowHomePath}
+            bind:launchArgs={text.launchArgs}
+            {inherited}
+            prefix="ovr"
+          />
+        {/if}
         {#if instance.harness === Provider.CODEX && instance.kind === ProviderProfileKind.NATIVE && !inheritedRuntime?.ownLogin}
           <UserConfigurationFields
             codexId={instance.id}

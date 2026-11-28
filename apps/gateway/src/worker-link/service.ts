@@ -13,6 +13,7 @@ import {
 } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import {
+  ACP_THREADS_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
   MIN_WORKER_LINK_PROTOCOL,
   WORKER_LINK_PROTOCOL,
@@ -72,10 +73,41 @@ export interface DrainOptions {
   readonly jitterMs?: number;
 }
 
+interface ProviderSupport {
+  antigravity: boolean;
+  acp: boolean;
+}
+
+function configureConnection(
+  connection: WorkerConnection,
+  config: MessageInitShape<typeof WorkerConfigSchema> | undefined,
+  previous: ProviderSupport | undefined,
+) {
+  const { hello } = connection;
+
+  const support = {
+    antigravity: hello.capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY),
+    acp: hello.capabilities.includes(ACP_THREADS_CAPABILITY),
+  };
+
+  if (config)
+    connection.sendConfig(
+      config,
+      needsConfigurationDelivery(
+        config,
+        hello.configVersion,
+        previous?.antigravity !== support.antigravity,
+        previous?.acp !== support.acp,
+      ),
+    );
+
+  return support;
+}
+
 export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
   const connections = new Map<string, WorkerConnection>();
   const sessions = new Set<Promise<void>>();
-  const antigravitySupport = new Map<string, boolean>();
+  const providerSupport = new Map<string, ProviderSupport>();
   let credentialEpoch = 0;
   let shuttingDown = false;
   const helloTimeoutMs = options.helloTimeoutMs ?? 10_000;
@@ -114,11 +146,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
     const connection = new WorkerConnection(workerId, hello, outbound, options.observeCommand);
     const config = await options.config?.(workerId);
 
-    const supportsAntigravity = hello.capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY);
-    const supportChanged = antigravitySupport.get(workerId) !== supportsAntigravity;
-
-    if (config && needsConfigurationDelivery(config, hello.configVersion, supportChanged))
-      connection.sendConfig(config);
+    const support = configureConnection(connection, config, providerSupport.get(workerId));
 
     // No await between this check and registration: a rotation/revoke cannot leave a stale handshake live.
     if (epoch !== credentialEpoch)
@@ -127,7 +155,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
     if (shuttingDown) throw new ConnectError("gateway shutting down", Code.Unavailable);
     connections.get(workerId)?.close();
     connections.set(workerId, connection);
-    antigravitySupport.set(workerId, supportsAntigravity);
+    providerSupport.set(workerId, support);
     void connection.closed.then(() => {
       if (connections.get(workerId) === connection) connections.delete(workerId);
     });
@@ -194,7 +222,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
     connections,
     disconnect: (workerId) => {
       credentialEpoch++;
-      antigravitySupport.delete(workerId);
+      providerSupport.delete(workerId);
       connections.get(workerId)?.close();
       connections.delete(workerId);
     },

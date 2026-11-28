@@ -6,10 +6,14 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toJson } from "@bufbuild/protobuf";
-import { PermissionMode, Provider, ProviderProfileKind, type WorkerConfig, ui } from "@canopy/contracts";
+import { DeviceLogin, PermissionMode, Provider, ProviderProfileKind, type WorkerConfig, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, InstanceStore } from "@canopy/gateway/store";
-import { ANTIGRAVITY_ACP_CAPABILITY, PROVIDER_SETTINGS_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  ACP_THREADS_CAPABILITY,
+  ANTIGRAVITY_ACP_CAPABILITY,
+  PROVIDER_SETTINGS_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
@@ -641,5 +645,137 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
       providerProfileId: "",
       permissionMode: PermissionMode.READ_ONLY,
     });
+  }, 30_000);
+  test("an ACP executable, literal arguments and secret environment are delivered only to the owner's capable workers", async () => {
+    const provider = Provider.ACP;
+    const otherOwner = crypto.randomUUID();
+    await query(
+      "INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')",
+      otherOwner,
+      `${otherOwner}@example.test`,
+    );
+    const connectOptions = { hello: { capabilities: [ACP_THREADS_CAPABILITY] } };
+    const owned = await gw.addWorker("ACP host");
+    await gw.runtime.runPromise(
+      GatewayStore.use((store) =>
+        store.setWorkerConfig(owned.workerId, { acp: { deviceLogin: DeviceLogin.NONE } }, gw.userId),
+      ),
+    );
+    const capable = await gw.connect(owned.workerId, owned.credential, undefined, connectOptions);
+
+    async function otherWorker(ownerUserId: string | null) {
+      const host = await gw.runtime.runPromise(
+        GatewayStore.use((s) => s.addWorker({ name: "Additional worker", ownerUserId: ownerUserId ?? gw.userId })),
+      );
+
+      if (ownerUserId === null) await query("UPDATE workers SET owner_user_id=NULL WHERE id=$1::uuid", host.workerId);
+      await gw.runtime.runPromise(
+        GatewayStore.use((s) =>
+          s.setWorkerConfig(host.workerId, { codex: { enabled: true } }, ownerUserId ?? gw.userId),
+        ),
+      );
+      const link = await gw.connect(host.workerId, host.credential, undefined, connectOptions);
+
+      return { host, link };
+    }
+
+    const shared = await otherWorker(null);
+    const foreign = await otherWorker(otherOwner);
+
+    const agent = {
+      harness: provider,
+      id: "owner-acp",
+      label: "Configured ACP",
+      kind: ProviderProfileKind.NATIVE,
+      create: true,
+    };
+
+    const runtime = { binaryPath: "configured-agent", launchArgs: ["serve", "two words", "", "$HOME"] };
+
+    expect(await failure(gw.api.saveProviderInstance(agent))).toContain("executable");
+    expect(await failure(gw.api.saveProviderInstance({ ...agent, runtime: { binaryPath: "./local" } }))).toContain(
+      "absolute",
+    );
+    expect(
+      await failure(gw.api.saveProviderInstance({ ...agent, runtime, workerIds: [shared.host.workerId] })),
+    ).toContain("not found");
+    expect(
+      await failure(gw.api.saveProviderInstance({ ...agent, runtime, workerIds: [foreign.host.workerId] })),
+    ).toContain("not found");
+
+    const response = await gw.api.saveProviderInstance({
+      ...agent,
+      allWorkers: true,
+      runtime,
+      env: [{ name: "ACP_TEST_KEY", value: TOKEN, secret: true }],
+    });
+
+    expect(response.instance?.workers.map((w) => w.workerId)).not.toContain(shared.host.workerId);
+    expect(response.instance?.workers.map((w) => w.workerId)).not.toContain(foreign.host.workerId);
+    expect(response.instance?.env).toMatchObject([{ name: "ACP_TEST_KEY", secret: true, value: "" }]);
+
+    const configured = await eventually(
+      async () => capable.configs.at(-1),
+      (config) => config?.acp?.enabled === true,
+    );
+
+    expect(configured?.acp?.deviceLogin).toBe(DeviceLogin.NONE);
+    expect(configured?.profiles.find((p) => p.id === agent.id)).toMatchObject({
+      providers: [provider],
+      executablePath: runtime.binaryPath,
+      launchArgs: runtime.launchArgs,
+      env: [{ name: "ACP_TEST_KEY", secret: true, value: TOKEN }],
+    });
+
+    for (const { host, link } of [shared, foreign]) {
+      const persisted = await gw.runtime.runPromise(GatewayStore.use((store) => store.workerConfig(host.workerId)));
+      expect(persisted?.acp).toBeUndefined();
+      expect(persisted?.profiles.some((p) => p.providers.includes(provider))).toBe(false);
+      expect(link.configs.flatMap((config) => config.profiles).some((p) => p.providers.includes(provider))).toBe(false);
+    }
+
+    expect((await workerOf(shared.host.workerId)).providerInstances.some((p) => p.harness === provider)).toBe(false);
+    // Even a shared worker that advertises ACP cannot publish an owner's profile in its catalog.
+    shared.link.link.send({
+      case: "modelCatalog",
+      value: {
+        configVersion: (await workerOf(shared.host.workerId)).appliedVersion,
+        profiles: [
+          { provider: Provider.CODEX, profileId: "native", models: [{ id: "shared-visible" }] },
+          { provider, profileId: agent.id, models: [{ id: "shared-claimed-acp" }] },
+        ],
+      },
+    });
+
+    const catalogs = await eventually(
+      async () =>
+        (await gw.api.listModels({ workerId: shared.host.workerId, unfiltered: true })).workers.flatMap(
+          (w) => w.profiles,
+        ),
+      (profiles) => profiles.some((p) => p.models.some((m) => m.id === "shared-visible")),
+    );
+
+    expect(catalogs.flatMap((p) => p.models.map((m) => m.id))).toContain("shared-visible");
+    expect(catalogs.some((p) => p.provider === provider)).toBe(false);
+
+    expect(gw.worker.configs.flatMap((config) => config.profiles).some((p) => p.providers.includes(provider))).toBe(
+      false,
+    );
+    expect(
+      await failure(
+        gw.api.setInstanceWorker({ harness: provider, id: agent.id, workerId: shared.host.workerId, enabled: true }),
+      ),
+    ).toContain("not found");
+
+    await gw.api.setInstanceWorkers({ harness: provider, id: agent.id });
+
+    const disabled = await eventually(
+      async () => capable.configs.at(-1),
+      (config) => !!config && !config.acp,
+    );
+
+    expect(disabled).toBeDefined();
+    expect(disabled?.acp).toBeUndefined();
+    expect(disabled?.profiles.some((p) => p.id === agent.id)).toBe(false);
   }, 30_000);
 });

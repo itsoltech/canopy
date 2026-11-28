@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
-  import { ui } from "@canopy/contracts";
+  import { canAssignAcp } from "@canopy/ui/acp-agent";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { Provider, ui } from "@canopy/contracts";
   import { onMount } from "svelte";
   import { decode } from "#lib/shared/wire.ts";
   import { requestJson } from "#lib/shared/http.ts";
@@ -18,6 +20,9 @@
   let instances = $state.raw<ui.ProviderInstance[]>([]);
   let error = $state("");
   let loaded = $state(false);
+  const overview = useOverview();
+  const worker = $derived(overview.worker(workerId));
+  const assignable = $derived(instances.filter((i) => i.harness !== Provider.ACP || (worker && canAssignAcp(worker))));
 
   onMount(() => {
     void load();
@@ -55,7 +60,7 @@
     Providers.
   </p>
   <div class="divide-y divide-zinc-950/5 dark:divide-white/10">
-    {#each instances as instance (`${instance.harness}:${instance.id}`)}
+    {#each assignable as instance (`${instance.harness}:${instance.id}`)}
       {@const on = instance.workers.find((w) => w.workerId === workerId)}
       <div class="flex items-center gap-3 py-3">
         <InstanceMark {instance} />

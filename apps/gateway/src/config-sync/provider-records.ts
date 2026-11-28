@@ -85,7 +85,7 @@ function recordOwner(sql: SqlClient.SqlClient, owner: string, node: string) {
 
     const instances =
       yield* sql<InstanceRow>`SELECT i.* FROM provider_instances i LEFT JOIN proxies p ON p.id=i.proxy_id
-      WHERE (i.created_by IS NULL OR i.created_by=${owner}::uuid) AND (p.id IS NULL OR p.owner_user_id=${owner}::uuid)
+      WHERE i.harness<>'acp' AND (i.created_by IS NULL OR i.created_by=${owner}::uuid) AND (p.id IS NULL OR p.owner_user_id=${owner}::uuid)
       ORDER BY i.harness,i.id`;
 
     // Local rows by kind and id: a record pointing at an existing row is never a deletion.

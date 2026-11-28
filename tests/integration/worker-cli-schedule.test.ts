@@ -43,6 +43,8 @@ test("real worker applies CLI interval changes, cancels old timers and Never, an
     dataDir: root,
     clientVersion: "test",
     cliCheckClock: clock,
+    // Config validation has its own device snapshot. Count discovery only when the timer requests a CLI report.
+    probe: { which: () => null, version: () => undefined, realDirectory: () => undefined },
     cliProbe: {
       platform: "linux",
       home: root,

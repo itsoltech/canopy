@@ -5,6 +5,7 @@ import { instanceIds } from "./aliases.ts";
 import { mapSettingsInstances, type SettingsJson } from "./settings.ts";
 import { ambiguousProjectOrigin, policyValues, projectSettingsValues } from "./project-values.ts";
 import { projectWriter } from "./project-writer.ts";
+import { publishAgentDefaults } from "./agent-defaults.ts";
 
 type ProjectRow = {
   id: string;
@@ -105,11 +106,9 @@ function recordOwner(sql: SqlClient.SqlClient, owner: string, node: string) {
 
     for (const s of settings) {
       if (!s.project_id) continue;
-      yield* update(
-        recordFor("project_settings", s.project_id, projectGlobal(s.project_id)),
-        mapSettingsInstances(projectSettingsValues(s.settings), ids.toGlobal),
-        s.updated_at,
-      );
+      const row = recordFor("project_settings", s.project_id, projectGlobal(s.project_id));
+      const values = mapSettingsInstances(projectSettingsValues(s.settings), ids.toGlobal);
+      yield* update(row, publishAgentDefaults(values, row.fields), s.updated_at);
     }
 
     for (const s of policies)

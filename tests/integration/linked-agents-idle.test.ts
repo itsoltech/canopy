@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { InteractionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { InteractionKind, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
+import { ACP_THREADS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
@@ -23,8 +24,9 @@ describe.skipIf(!dockerAvailable)("linked agent delivery without local bots", ()
   let workspace: string;
 
   beforeAll(async () => {
-    a = await startTestGateway({ role: "desktop" });
-    b = await startTestGateway({ role: "desktop" });
+    const worker = { hello: { capabilities: [ACP_THREADS_CAPABILITY] } };
+    a = await startTestGateway({ role: "desktop", worker });
+    b = await startTestGateway({ role: "desktop", worker });
 
     for (const gw of [a, b]) {
       const computers = linkedComputers({
@@ -199,4 +201,107 @@ describe.skipIf(!dockerAvailable)("linked agent delivery without local bots", ()
 
     expect(reported).toBe(true);
   });
+
+  test("linked delegation requires an explicit destination ACP instance for both side and independent threads", async () => {
+    const id = "linked-review";
+    const remoteWorkspace = qualifyId(workspace, lb.hello().nodeId);
+
+    for (const home of [a, b]) {
+      await home.api.saveProviderInstance({
+        harness: Provider.ACP,
+        id,
+        label: "Review agent",
+        create: true,
+        kind: ProviderProfileKind.NATIVE,
+        workerIds: [home.workerId],
+        runtime: { binaryPath: process.execPath, launchArgs: [home === a ? "local-review" : "remote-review"] },
+      });
+
+      const available = await eventually(
+        async () =>
+          (await home.core.overview()).workers
+            .find((w) => w.id === home.workerId)
+            ?.providerInstances.find((i) => i.harness === Provider.ACP && i.id === id),
+        (i) => i?.available === true,
+      );
+
+      expect(available?.available).toBe(true);
+    }
+
+    const local = (await a.api.getThread({ threadId: parent })).thread!;
+
+    const caller = (
+      await a.api.createThread({
+        projectId: local.projectId,
+        workspaceId: local.workspaceId,
+        provider: Provider.ACP,
+        providerProfileId: id,
+        permissionMode: PermissionMode.ASK,
+      })
+    ).thread!;
+
+    const discovered = await eventually(
+      () =>
+        a.worker.callTool({
+          threadId: caller.id,
+          tool: "list_agents",
+          args: { worker: qualifyId(b.workerId, lb.hello().nodeId) },
+        }),
+      (reply) => reply.resultJson.includes(`acp/${id}`),
+    );
+
+    expect(discovered.resultJson).toContain(`acp/${id}`);
+
+    b.worker.holdTurns = false;
+
+    const run = (tool: string, provider?: string) => {
+      const placement = tool === "spawn_thread" ? { workspace_id: remoteWorkspace } : { workspace: remoteWorkspace };
+
+      return a.worker.callTool({
+        threadId: caller.id,
+        tool,
+        args: {
+          ...placement,
+          title: "Remote review",
+          prompt: "Review the changes",
+          notify: false,
+          ...(provider && { provider }),
+        },
+      });
+    };
+
+    for (const tool of ["spawn_thread", "start_thread"]) {
+      const implicit = await run(tool);
+      expect(implicit.isError).toBe(true);
+      expect(implicit.content).toContain("destination worker");
+      const missing = await run(tool, "missing-review-agent");
+      expect(missing.isError).toBe(true);
+      expect(missing.content).toContain("No instance");
+      const explicit = await run(tool, id);
+      expect(explicit.isError, explicit.content).toBe(false);
+      const target = spawned(explicit.resultJson).thread_id.split("~")[0]!;
+      expect(await b.worker.createdThread(target)).toMatchObject({
+        cwd: "/repo",
+        provider: Provider.ACP,
+        providerProfileId: id,
+        depth: tool === "spawn_thread" ? 1 : 0,
+      });
+    }
+
+    await b.api.saveProviderInstance({
+      harness: Provider.CODEX,
+      id,
+      label: "Review endpoint",
+      create: true,
+      kind: ProviderProfileKind.CLIPROXYAPI,
+      baseUrl: "http://127.0.0.1:1",
+      workerIds: [b.workerId],
+    });
+
+    for (const tool of ["spawn_thread", "start_thread"]) {
+      const ambiguous = await run(tool, id);
+      expect(ambiguous.isError).toBe(true);
+      expect(ambiguous.content).toContain("matches several providers");
+    }
+  }, 30_000);
 });

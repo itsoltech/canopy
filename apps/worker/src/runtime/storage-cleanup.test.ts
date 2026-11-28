@@ -209,3 +209,22 @@ test("a current import source protects native files without blocking platform cl
     await f.runtime.dispose();
   }
 });
+
+test("ACP purge removes the thread’s private store after its agent was removed", async () => {
+  const f = fixture();
+  const sessions = join(f.dataDir, "acp", "selected", "sessions");
+  const granted = file(join(sessions, threadId, "opencode.db"));
+  const sibling = file(join(sessions, sessionId, "opencode.db"));
+  const otherAgent = file(join(f.dataDir, "acp", "other", "sessions", threadId, "opencode.db"));
+  file(join(f.dataDir, "attachments", threadId, "a.txt"));
+
+  try {
+    await request(f.storage, { ...scope, provider: Provider.ACP, providerThreadIds: ["vendor:opaque/session"] });
+    await completed(f);
+    expect(existsSync(granted)).toBe(false);
+    expect(existsSync(sibling)).toBe(true);
+    expect(existsSync(otherAgent)).toBe(true);
+  } finally {
+    await f.runtime.dispose();
+  }
+});

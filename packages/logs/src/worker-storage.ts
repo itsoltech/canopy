@@ -3,6 +3,8 @@ import type { StorageCategory, StorageRoot, StorageSamplerOptions } from "./stor
 
 /** Top-level worker data entries owned by Canopy. Unknown entries are never included by the worker sampler. */
 export const WORKER_MANAGED_ENTRIES = [
+  "acp",
+  "acp-registry",
   "agent-environment",
   "agent-tools",
   "antigravity",
@@ -62,7 +64,7 @@ export function workerStorageOptions(options: WorkerStorageOptions): StorageSamp
 
   for (const entry of ["journal.db", "journal.db-shm", "journal.db-wal"] as const) roots.push(root(entry, "database"));
 
-  for (const entry of ["agent-tools", "cli-install"] as const) roots.push(root(entry, "application"));
+  for (const entry of ["acp-registry", "agent-tools", "cli-install"] as const) roots.push(root(entry, "application"));
 
   for (const entry of ["diagnostics-log-spool", "previews"] as const) roots.push(root(entry, "cache"));
   roots.push(...(options.additionalRoots ?? []));

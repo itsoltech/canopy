@@ -1,6 +1,7 @@
 import { requireCurrentProvider } from "./provider-switch.ts";
 import { create } from "@bufbuild/protobuf";
-import { AgentToolResultSchema, InteractionResponseSchema, Provider, type ThreadSpec } from "@canopy/contracts";
+import { AgentToolResultSchema, InteractionResponseSchema, type ThreadSpec } from "@canopy/contracts";
+import { harnessOf } from "@canopy/domain/harnesses";
 import { Context, Effect } from "effect";
 import { instanceKey } from "./instance-runtimes.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
@@ -21,7 +22,11 @@ export class ThreadResources {
     if (next && next !== spec.cwd)
       throw new CommandError("WORKTREE_CHANGED", "This command belongs to the thread’s previous worktree.", true);
 
+    const harness = harnessOf(spec.provider);
+
+    if (!harness) throw new CommandError("PROVIDER_UNAVAILABLE", "The selected provider is unavailable.", true);
     ops.checkCwd(spec.cwd);
+    const instance = instanceKey(harness, spec.providerProfileId);
     const previous = state.cwds.get(id);
 
     if (previous && previous !== spec.cwd) {
@@ -40,12 +45,13 @@ export class ThreadResources {
         );
     }
 
+    state.secrets.setProvider(id, spec.provider);
     state.imageExports.assign(id, spec.cwd, state.files.threadDir(id));
     state.cwds.set(id, spec.cwd);
     state.nextWorkspaces.delete(id);
     void state.heads.track(id, spec.cwd);
     state.threadProviders.set(id, spec.provider);
-    state.threadInstances.set(id, instanceKey(Provider[spec.provider]!.toLowerCase(), spec.providerProfileId));
+    state.threadInstances.set(id, instance);
   }
 
   async prepareThread(threadId: string): Promise<void> {

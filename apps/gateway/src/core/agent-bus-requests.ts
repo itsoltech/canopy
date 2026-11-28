@@ -1,4 +1,5 @@
 import { THREADS_DISABLED_REASON } from "../store/module-worker-commands.ts";
+import { ACP_SECRETS_UNAVAILABLE } from "../store/errors.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -55,6 +56,12 @@ export const busRequestsMethods: BusRequestsMethods = {
       return failure(request.callId, "Thread not found");
 
     if (request.cancelled) return busCancel(this, request, supplied, workerId);
+
+    if (
+      calling.provider === "acp" &&
+      (request.toolName === "request_secret" || request.toolName === "list_project_secrets")
+    )
+      return failure(request.callId, ACP_SECRETS_UNAVAILABLE);
 
     if (!(await this[busState].host.run(ownerModuleEnabled(calling.owner_user_id, "threads"))))
       return failure(request.callId, moduleDisabledMessage("threads"));

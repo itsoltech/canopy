@@ -35,15 +35,20 @@ export class HostCatalog {
 
     if (!received) throw new CommandError("WORKER_NOT_CONFIGURED", "the worker has no configuration yet", false);
     const report = await this.ctx.ops.applyConfig(received);
+
+    if (this.ctx.state.received !== received) return;
     this.ctx.ops.send({ case: "configApplied", value: create(ConfigAppliedSchema, report) });
   }
 
   /** Lists every provider + profile of the current config and sends the catalog (the newest run wins). */
   async publishCatalog(configVersion: bigint): Promise<void> {
+    const config = this.ctx.state.config;
+
+    if (config?.version !== configVersion) return;
     const run = ++this.ctx.state.catalogRun;
     const profiles = await this.ctx.ops.listModels(Provider.UNSPECIFIED, "");
 
-    if (run !== this.ctx.state.catalogRun) return;
+    if (run !== this.ctx.state.catalogRun || config !== this.ctx.state.config) return;
     this.ctx.state.catalog = { configVersion, profiles };
     this.ctx.ops.send({ case: "modelCatalog", value: this.ctx.state.catalog });
     this.ctx.ops.log(

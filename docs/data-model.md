@@ -1,5 +1,7 @@
 # Model danych (PostgreSQL)
 
+Status (2026-11-28). Migracja `0237_acp_agents` dodaje harness `acp` z nazwanymi instancjami właściciela. Wątek zapisuje jawny `provider_profile_id`. Indeks `threads_acp_session` obejmuje worker, profil i natywny identyfikator sesji, dzięki czemu dwa różne programy mogą niezależnie nadać swoim rozmowom ten sam identyfikator. [Profile agentów ACP](configured-acp.md)
+
 Status (2026-11-28). Migracja `0236_thread_provider_switches` zapisuje wykonawcę przy starcie tury. Tabela
 `thread_provider_switches` wiąże zmianę z turą, komendą workera i granicą
 widocznej historii. `threads.provider_binding_id` identyfikuje generację po zmianie dostawcy, rewindzie i Undo. [Zmiana dostawcy](thread-provider-switching.md)

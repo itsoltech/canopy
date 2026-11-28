@@ -7,6 +7,7 @@
   import DialogActions from "#lib/shared/ui/DialogActions.svelte";
   import Field from "#lib/shared/ui/Field.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
+  import AcpCommandFields from "./AcpCommandFields.svelte";
   import AccentPicker from "./AccentPicker.svelte";
   import ConnectionFields from "./ConnectionFields.svelte";
   import EnvVarEditor from "./EnvVarEditor.svelte";
@@ -88,7 +89,12 @@
   <SettingsSection title="Identity">
     <div>
       <Field layout="row" label="Display name" description="Shown in lists and the model picker." error={shown.label}>
-        <Input name="label" bind:value={draft.label} placeholder={kindLabel(draft.kind)} autocomplete="off" />
+        <Input
+          name="label"
+          bind:value={draft.label}
+          placeholder={instance.harness === Provider.ACP ? "Team agent" : kindLabel(draft.kind)}
+          autocomplete="off"
+        />
       </Field>
       <Field layout="row" label="Instance ID" description="Fixed: threads store it.">
         <Input name="id" value={instance.id} readonly class="font-mono text-zinc-500" />
@@ -97,39 +103,51 @@
     <AccentPicker name="accent" bind:value={draft.accentColor} />
   </SettingsSection>
 
-  <SettingsSection
-    title={instance.harness === Provider.ANTIGRAVITY ? "Device login" : "Connection"}
-    description={instance.harness === Provider.ANTIGRAVITY ? undefined : "Connection changes apply from the next turn."}
-  >
-    <ConnectionFields
-      harness={instance.harness}
-      bind:kind={draft.kind}
-      bind:proxyId={draft.proxyId}
-      bind:ownLogin={draft.ownLogin}
-      errors={shown}
-      prefix="def"
-    />
-    {#if instance.harness === Provider.CODEX && draft.kind === ProviderProfileKind.NATIVE && !draft.ownLogin}
-      <UserConfigurationFields codexId={instance.id} bind:value={draft.userConfiguration} prefix="def" />
-    {/if}
-  </SettingsSection>
-
-  <SettingsSection
-    title="Runtime"
-    description={overview.computers.size > 0
-      ? "This computer: CLI paths and homes. Launch arguments apply on every linked computer."
-      : "For every worker; a worker can override paths for its system."}
-  >
-    <RuntimeFields
-      harness={instance.harness}
-      bind:binaryPath={draft.binaryPath}
-      bind:homePath={draft.homePath}
-      bind:shadowHomePath={draft.shadowHomePath}
-      bind:launchArgs={draft.launchArgs}
-      prefix="def"
-    />
-  </SettingsSection>
-
+  {#if instance.harness !== Provider.ACP}
+    <SettingsSection
+      title={instance.harness === Provider.ANTIGRAVITY ? "Device login" : "Connection"}
+      description={instance.harness === Provider.ANTIGRAVITY
+        ? undefined
+        : "Connection changes apply from the next turn."}
+    >
+      <ConnectionFields
+        harness={instance.harness}
+        bind:kind={draft.kind}
+        bind:proxyId={draft.proxyId}
+        bind:ownLogin={draft.ownLogin}
+        errors={shown}
+        prefix="def"
+      />
+      {#if instance.harness === Provider.CODEX && draft.kind === ProviderProfileKind.NATIVE && !draft.ownLogin}
+        <UserConfigurationFields codexId={instance.id} bind:value={draft.userConfiguration} prefix="def" />
+      {/if}
+    </SettingsSection>
+  {/if}
+  {#if instance.harness === Provider.ACP}
+    <SettingsSection title="Command"
+      ><AcpCommandFields
+        bind:binaryPath={draft.binaryPath}
+        bind:args={draft.acpArgs}
+        error={shown.command}
+      /></SettingsSection
+    >
+  {:else}
+    <SettingsSection
+      title="Runtime"
+      description={overview.computers.size > 0
+        ? "This computer: CLI paths and homes. Launch arguments apply on every linked computer."
+        : "For every worker; a worker can override paths for its system."}
+    >
+      <RuntimeFields
+        harness={instance.harness}
+        bind:binaryPath={draft.binaryPath}
+        bind:homePath={draft.homePath}
+        bind:shadowHomePath={draft.shadowHomePath}
+        bind:launchArgs={draft.launchArgs}
+        prefix="def"
+      />
+    </SettingsSection>
+  {/if}
   {#if instance.harness === Provider.CLAUDE}
     <SettingsSection title="Claude configuration">
       <UserConfigurationFields bind:value={draft.userConfiguration} prefix="def" />
@@ -147,13 +165,15 @@
     title="Environment"
     description="Variables of the harness process. A secret is stored encrypted and never shown again."
   >
-    <MoveEnvironment {instance} {onsaved} />
+    {#if instance.harness !== Provider.ACP}<MoveEnvironment {instance} {onsaved} />{/if}
     <EnvVarEditor bind:rows={draft.env} kind={draft.kind} problems={shown.env} />
   </SettingsSection>
 
   {#if failure}<Alert tone="error">{failure}</Alert>{/if}
   <DialogActions>
     <Button variant="ghost" onclick={() => ((draft = draftOf(instance)), (tried = false))}>Discard changes</Button>
-    <Button type="submit" variant="primary" loading={busy} disabled={cli.blocked}>Save for all workers</Button>
+    <Button type="submit" variant="primary" loading={busy} disabled={cli.blocked}
+      >{instance.harness === Provider.ACP ? "Save instance" : "Save for all workers"}</Button
+    >
   </DialogActions>
 </form>

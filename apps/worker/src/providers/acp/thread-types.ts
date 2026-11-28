@@ -44,7 +44,7 @@ export interface AcpSettings {
 export interface AcpThreadLaunch {
   options: AcpOptions;
   validate?(info: InitializeResult): void;
-  cleanup(): void | Promise<void>;
+  cleanup?(): void | Promise<void>;
   configure(client: AcpClient, session: SessionResult): Promise<void>;
   mapper(turnId: string): AcpEventMapper;
   permission(entry: AcpPermissionEntry, request: PermissionRequest, signal: AbortSignal): Promise<PermissionResult>;

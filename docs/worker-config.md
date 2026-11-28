@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Aktualizacja (2026-11-28). Właściciel może dodać nazwany profil OpenCode lub innego agenta ACP i włączyć go na wybranych własnych workerach. Profil zapisuje polecenie, listę argumentów oraz zmienne środowiskowe. Można wybrać zainstalowane CLI lub zlecić instalację wersji z oficjalnego rejestru. [Konfiguracja i uprawnienia](configured-acp.md) · [Instalacja z rejestru](acp-registry.md)
+
 Aktualizacja (2026-11-25): w przeglądarce i aplikacji desktopowej **Settings → Workers → Agent CLIs**
 grupuje aktualizacje CLI według dostawcy. Wersje Canopy na workerach sprawdza się
 w **Settings → App updates → Status**.
@@ -541,7 +543,7 @@ Status: **zaimplementowane** (migracja `0018_global_providers`; gateway `store/i
 
 ### 9.1. Model
 
-**Instancja** = harness (Claude Code, Codex, Grok lub Antigravity) + `id`, zdefiniowana **raz w gateway** i włączana na wybranych workerach. Klucz to para (harness, id), bo wątki zapisują dostawcę i profil osobno (`threads.provider`, `threads.provider_profile_id`): ten sam `id` może mieć instancja Claude i instancja Codexa (np. `native`, `cliproxyapi`).
+**Instancja** łączy harness (Claude Code, Codex, Grok, Antigravity lub ACP) z identyfikatorem `id`. Właściciel definiuje ją w gatewayu i włącza na wybranych workerach. Wątki zapisują tę parę w `threads.provider` i `threads.provider_profile_id`. Przykładowo Claude i Codex mogą mieć instancje o tym samym `id`, a każdy skonfigurowany program ACP dostaje własne `id` w ramach harnessu `acp`.
 
 | Globalnie (`provider_instances`) | Per worker (`provider_instance_workers`) |
 |---|---|

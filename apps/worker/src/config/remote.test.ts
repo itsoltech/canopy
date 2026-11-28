@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join, relative } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   DeviceLogin,
@@ -10,7 +10,7 @@ import {
   WorkerConfigSchema,
 } from "@canopy/contracts";
 import { tempDir, tempDirs } from "@canopy/testing";
-import { applyWorkerConfig, systemProbe, type DeviceProbe } from "./remote.ts";
+import { applyWorkerConfig, prepareSystemProbe, systemProbe, type DeviceProbe } from "./remote.ts";
 import { Predicate } from "effect";
 
 const base = tempDir("canopy-remote-config-");
@@ -193,6 +193,123 @@ describe("applyWorkerConfig", () => {
 });
 
 describe("applyWorkerConfig: custom profiles", () => {
+  test("ACP resolves each configured launcher without executing a version command or searching a relative PATH", async () => {
+    const root = profileDir("canopy-acp-executables-");
+    const trusted = join(root, "bin");
+    const relativeBin = join(root, "workspace-bin");
+    mkdirSync(trusted);
+    mkdirSync(relativeBin);
+    const program = process.platform === "win32" ? "agent.cmd" : "agent";
+    writeFileSync(join(relativeBin, program), "workspace program", { mode: 0o700 });
+    const selected = join(trusted, program);
+    writeFileSync(selected, "configured program", { mode: 0o700 });
+    const relativeEntry = relative(process.cwd(), relativeBin);
+    const untrusted = [".", "", isAbsolute(relativeEntry) ? "workspace-bin" : relativeEntry].join(delimiter);
+    const path = [untrusted, trusted].join(delimiter);
+    const homes = { dataDir: root, claude: root, codex: root, env: { PATH: path } };
+    const native = { providers: [Provider.ACP], kind: ProviderProfileKind.NATIVE };
+    const args = ["--stdio", "one argument", "", "$HOME; exit 1"];
+
+    const wire = config({
+      acp: { enabled: true },
+      profiles: [
+        {
+          ...native,
+          id: "first",
+          displayName: "First agent",
+          executablePath: "agent",
+          launchArgs: args,
+          env: [{ name: "TEST_AGENT_TOKEN", value: "fixture-only", secret: true }],
+        },
+        { ...native, id: "second", executablePath: process.execPath, launchArgs: ["agent.ts"] },
+        { ...native, id: "missing", executablePath: "uninstalled" },
+        { ...native, id: "relative", executablePath: "./agent" },
+        { ...native, id: "mixed", providers: [Provider.CLAUDE, Provider.ACP], executablePath: selected },
+      ],
+    });
+
+    const searched: string[] = [];
+
+    const prepared = await prepareSystemProbe(wire, {
+      platform: process.platform,
+      docker: false,
+      home: root,
+      locate: (command) => {
+        searched.push(command);
+
+        return [];
+      },
+      which: () => null,
+      realpath: () => undefined,
+      version: async () => {
+        throw new Error("Unexpected version probe");
+      },
+    });
+
+    const applied = applyWorkerConfig(wire, prepared, homes);
+
+    if (!applied.applied) throw new Error("Expected ACP profiles to apply");
+    expect(searched).not.toContain("acp");
+    expect(applied.config.acp.enabled).toBe(true);
+    const profiles = applied.config.profiles.filter((status) => status.config.providers?.includes("acp"));
+    expect(profiles.map((status) => status.config.id)).toEqual(["first", "second", "missing", "relative", "mixed"]);
+    expect(profiles[0]?.resolved).toMatchObject({
+      displayName: "First agent",
+      runtime: { executablePath: selected, launchArgs: args },
+      env: { TEST_AGENT_TOKEN: "fixture-only" },
+    });
+    expect(profiles[1]?.resolved?.runtime.executablePath).toBe(process.execPath);
+    expect(profiles[2]?.resolved).toBeUndefined();
+    expect(profiles[3]?.resolved).toBeUndefined();
+    expect(applied.report.profiles?.filter((p) => p.id === "mixed").map((p) => p.available)).toEqual([false, false]);
+    expect(JSON.stringify(applied.report.profiles)).not.toContain("fixture-only");
+
+    const refreshed = applyWorkerConfig(wire, prepared, {
+      ...homes,
+      env: { PATH: untrusted },
+    });
+
+    expect(refreshed.report.profiles?.find((entry) => entry.id === "first")?.available).toBe(false);
+    expect(refreshed.report.profiles?.find((entry) => entry.id === "second")?.available).toBe(true);
+  });
+
+  test("ACP refuses unsupported login, homes, settings and proxies while preserving the worker's older profiles", () => {
+    const native = { kind: ProviderProfileKind.NATIVE, providers: [Provider.ACP], executablePath: process.execPath };
+
+    const wire = config({
+      acp: { enabled: true },
+      profiles: [
+        { ...native, id: "configured" },
+        { ...native, id: "program", executablePath: "" },
+        { ...native, id: "args", launchArgs: ["bad\0argument"] },
+        { ...native, id: "login", ownLogin: true },
+        { ...native, id: "home", homePath: repo },
+        { ...native, id: "shadow", shadowHomePath: repo },
+        { ...native, id: "env", env: [{ name: "PATH", value: repo }] },
+        { ...native, id: "settings", settingsOverrideText: "{}" },
+        { ...native, id: "local", userConfiguration: { mode: ProviderConfigurationMode.LOCAL } },
+        { ...native, id: "source", userConfiguration: { sourcePath: repo } },
+        { ...native, id: "native-proxy", apiKey: "fixture-proxy" },
+        { ...native, id: "proxy", kind: ProviderProfileKind.CLIPROXYAPI, baseUrl: "invalid", apiKey: "fixture-proxy" },
+        { id: "legacy", kind: ProviderProfileKind.NATIVE },
+      ],
+    });
+
+    const profiles = applyWorkerConfig(wire, probe).report.profiles ?? [];
+    expect(profiles.filter((p) => p.providers?.includes(Provider.ACP) && p.available).map((p) => p.id)).toEqual([
+      "configured",
+    ]);
+    expect(profiles.filter((p) => p.id === "legacy" && p.available).map((p) => p.providers)).toEqual([
+      [Provider.CLAUDE],
+      [Provider.CODEX],
+    ]);
+    wire.acp!.deviceLogin = DeviceLogin.NONE;
+    const off = applyWorkerConfig(wire, probe);
+    expect(off.report.providers?.find((p) => p.provider === Provider.ACP)?.available).toBe(false);
+    expect(off.report.profiles?.find((p) => p.id === "configured")).toMatchObject({ available: false });
+    expect(off.applied && off.config.acp.linkDeviceLogin).toBe(false);
+  });
+
   test("Antigravity uses agy or an instance executable and requires an explicit key with device login off", () => {
     const root = profileDir("canopy-agy-availability-");
 

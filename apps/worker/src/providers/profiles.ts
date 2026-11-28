@@ -15,6 +15,7 @@ import type {
 } from "@canopy/domain/provider-settings";
 import { sandboxSupport } from "./sandbox-support.ts";
 import { userConfigurationProblem } from "./claude/configuration-homes.ts";
+import { acpProfileProblem } from "../config/acp-profile.ts";
 
 /**
  * Provider profiles come from the remote worker configuration (WorkerConfig.profiles, docs/worker-config.md).
@@ -86,6 +87,7 @@ export type Env = Readonly<Record<string, string | undefined>>;
 
 interface ResolvedBase {
   readonly id: string;
+  readonly displayName?: string;
   readonly providers: readonly Harness[];
   /** The profile's own variables, applied over the worker's environment (validated, may hold secrets). */
   readonly env: Readonly<Record<string, string>>;
@@ -120,6 +122,8 @@ export interface ProfileStatus {
   readonly problem?: string;
   /** What the device says about the instance (config/remote.ts): its CLI version and how it authenticates. */
   readonly version?: string;
+  /** File identity of a configured ACP command, for reloading replaced launchers without invoking --version. */
+  readonly executableRevision?: string;
   readonly auth?: string;
   readonly authenticated?: boolean;
   readonly loginHomePath?: string;
@@ -187,16 +191,23 @@ export function resolveProfiles(
   configs: readonly ProviderProfileConfig[],
   harnesses: readonly Harness[] = HARNESSES,
 ): ProfileStatus[] {
-  // The built-in native profile for every provider the configuration gives none (an instance per provider, or both).
+  // A generic ACP instance always names an actual program. Older harnesses keep their built-in native profile.
   const nativeFor = harnesses.filter(
-    (provider) => !configs.some((c) => c.id === NATIVE_PROFILE.id && providersOf(c).includes(provider)),
+    (provider) =>
+      provider !== "acp" && !configs.some((c) => c.id === NATIVE_PROFILE.id && providersOf(c).includes(provider)),
   );
 
   // An explicit multi-harness endpoint may serve its other providers even though agy requires a native profile.
   const all = configs.flatMap<ProviderProfileConfig>((config) => {
     const providers = providersOf(config);
 
-    if (providers.length === 1 || !providers.includes("antigravity")) return [config];
+    if (providers.length === 1) return [config];
+
+    // A configured command's argv and environment belong exclusively to that ACP agent.
+    if (providers.includes("acp"))
+      return [{ ...config, settingsProblem: "Use a separate instance for each ACP agent." }];
+
+    if (!providers.includes("antigravity")) return [config];
 
     return profilesByHarness({ config }).map((entry) => entry.config);
   });
@@ -218,7 +229,15 @@ export function resolveProfiles(
 
     if (config.settingsProblem) return { config, problem: config.settingsProblem };
 
-    if (providersOf(config).includes("antigravity")) {
+    const providers = providersOf(config);
+
+    if (providers.includes("acp")) {
+      const problem = acpProfileProblem(config);
+
+      if (problem) return { config, problem };
+    }
+
+    if (providers.includes("antigravity")) {
       const problem = antigravityProfileProblem(config);
 
       if (problem) return { config, problem };
@@ -253,7 +272,8 @@ export function resolveProfiles(
 
     const base = {
       id: config.id,
-      providers: providersOf(config),
+      providers,
+      ...(providers.includes("acp") && config.displayName && { displayName: config.displayName }),
       env: Object.fromEntries(vars.map((v) => [v.name, v.value])),
       runtime,
     };
@@ -308,7 +328,7 @@ export function selectProfile(
   profileId: string,
   provider: Harness,
 ): ResolvedProfile {
-  const id = profileId || NATIVE_PROFILE.id;
+  const id = provider === "acp" ? profileId : profileId || NATIVE_PROFILE.id;
   const ofId = statuses.filter((s) => s.config.id === id);
 
   if (ofId.length === 0) throw new ProfileError(`unknown provider profile "${id}"`);

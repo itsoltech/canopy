@@ -65,17 +65,6 @@ interface Watch {
   finished: Promise<Result>;
 }
 
-function explainAuthFailure(result: Result): Result {
-  const native = nativeFailure.safeParse(result?.structuredContent);
-
-  if (!native.success || !native.data.response.error.includes("net::ERR_INVALID_AUTH_CREDENTIALS")) return result;
-
-  return browserText(
-    `The page requires HTTP authentication. For Basic Auth, use ${browserBasicAuth} with a project login or a private secret from request_secret.`,
-    true,
-  );
-}
-
 export class BrowserMcp implements Managed {
   readonly tools;
   #active: Watch | undefined;
@@ -88,12 +77,13 @@ export class BrowserMcp implements Managed {
     private readonly session: string,
     private readonly readSecret?: (requestId: string) => string | undefined,
     logins?: BrowserLoginAccess,
+    private readonly allowSecrets = true,
   ) {
     this.#access = logins;
     this.#command = browserCommand(cli, env, session);
     this.tools = [
-      ...(readSecret || logins ? [basicAuthTool] : []),
-      ...(logins ? [fillLoginTool, fillOneTimeCodeTool] : []),
+      ...(allowSecrets && (readSecret || logins) ? [basicAuthTool] : []),
+      ...(allowSecrets && logins ? [fillLoginTool, fillOneTimeCodeTool] : []),
     ];
   }
 
@@ -154,8 +144,23 @@ export class BrowserMcp implements Managed {
     );
   }
 
+  #explainAuthFailure(result: Result): Result {
+    if (!this.allowSecrets) return result;
+    const native = nativeFailure.safeParse(result?.structuredContent);
+
+    if (!native.success || !native.data.response.error.includes("net::ERR_INVALID_AUTH_CREDENTIALS")) return result;
+
+    return browserText(
+      `The page requires HTTP authentication. For Basic Auth, use ${browserBasicAuth} with a project login or a private secret from request_secret.`,
+      true,
+    );
+  }
+
   async #call(call: AutomationCall, signal: AbortSignal, next: CallNext, context?: AutomationContext): Promise<Result> {
     signal.throwIfAborted();
+
+    if (!this.allowSecrets && [browserBasicAuth, browserFillLogin, browserFillOneTimeCode].includes(call.name))
+      return browserText("Stored credentials are unavailable for this agent.", true);
     const previous = this.#active;
 
     if (previous) {
@@ -187,12 +192,12 @@ export class BrowserMcp implements Managed {
       return logins.fill(call, signal, next, (pageSignal) => this.#attach(call, pageSignal, next), context);
 
     if (!watched.has(call.name) || (call.name === openTool && !call.arguments["url"]))
-      return explainAuthFailure(await next(call, signal));
+      return this.#explainAuthFailure(await next(call, signal));
 
     const cdp = await this.#attach(call, signal, next).catch(() => undefined);
     signal.throwIfAborted();
 
-    return cdp ? this.#watch(cdp, call, signal, next) : explainAuthFailure(await next(call, signal));
+    return cdp ? this.#watch(cdp, call, signal, next) : this.#explainAuthFailure(await next(call, signal));
   }
 
   async #basicAuthSecret(
@@ -320,14 +325,14 @@ export class BrowserMcp implements Managed {
 
       return auth
         ? browserText("Could not initialize Basic Auth in Chrome.", true)
-        : explainAuthFailure(await next(call, signal));
+        : this.#explainAuthFailure(await next(call, signal));
     }
 
     const finished = next(call, signal)
       .then((result) => {
         if (auth?.rejected) return browserText("The server rejected the Basic Auth credentials.", true);
 
-        return explainAuthFailure(result);
+        return this.#explainAuthFailure(result);
       })
       .finally(async () => {
         // Canceling beforeunload can finish the navigation before Chrome replies to the dialog command.

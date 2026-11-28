@@ -72,6 +72,7 @@ await runtime.runPromise(
         claude: { enabled: true, ...(secretId && { deviceLogin: DeviceLogin.NONE }) },
         grok: { enabled: true, ...(secretId && { deviceLogin: DeviceLogin.NONE }) },
         antigravity: { enabled: true, ...(secretId && { deviceLogin: DeviceLogin.NONE }) },
+        ...(secretId && { acp: { deviceLogin: DeviceLogin.NONE } }),
       },
       userId,
     ),

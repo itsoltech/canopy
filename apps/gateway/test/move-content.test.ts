@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
-import { computerLink as link } from "@canopy/contracts";
+import { computerLink as link, Provider, ui } from "@canopy/contracts";
 import { botRowsJson } from "../src/computers/move-payload.ts";
 import { movedBotRecords, validateMoveContent } from "../src/computers/move-validation.ts";
 
@@ -146,7 +146,7 @@ function threadMove() {
     },
   });
 
-  return { move, visual };
+  return { move, row, visual };
 }
 
 test("file bytes, thumbnails, transcript blobs and visual specifications use their own content hashes", () => {
@@ -164,4 +164,30 @@ test("file bytes, thumbnails, transcript blobs and visual specifications use the
     if (part === "visual") thread.threads[0]!.visualsJson = [JSON.stringify({ ...visual, spec: visual.spec + "\n" })];
     expect(() => validateMoveContent(move)).toThrow("content hash");
   }
+});
+
+test("the target rejects a configured ACP binding while retaining completed history after a switch to Codex", () => {
+  const { move, row } = threadMove();
+  const moved = move.thread!.threads[0]!;
+  const history = moved.history!;
+  const current = history.thread!;
+  current.provider = Provider.CODEX;
+  history.items.push(
+    create(ui.TimelineItemSchema, {
+      item: { content: { case: "modelChange", value: { previousProvider: Provider.ACP, provider: Provider.CODEX } } },
+    }),
+  );
+  validateMoveContent(move);
+
+  moved.rowJson = JSON.stringify({ ...row, provider: "acp", provider_profile_id: "private-agent" });
+  expect(() => validateMoveContent(move)).toThrow("configured ACP agent");
+  moved.rowJson = JSON.stringify(row);
+  current.provider = Provider.ACP;
+  expect(() => validateMoveContent(move)).toThrow("configured ACP agent");
+  current.provider = Provider.CODEX;
+  current.pendingProviderSelection = create(ui.ThreadProviderSelectionSchema, {
+    provider: Provider.ACP,
+    providerProfileId: "private-agent",
+  });
+  expect(() => validateMoveContent(move)).toThrow("configured ACP agent");
 });

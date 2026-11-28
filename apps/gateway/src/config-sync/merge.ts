@@ -9,6 +9,7 @@ import { versionKey, type Cipher } from "./secrets.ts";
 import { DEVICE_SETTINGS_FIELDS } from "./settings.ts";
 import { editedField } from "./intent.ts";
 import { sawVersion } from "./ancestry.ts";
+import { sharedAgentFields } from "./agent-defaults.ts";
 
 export const jsonValue = Schema.decodeUnknownSync(Schema.MutableJson);
 
@@ -36,7 +37,7 @@ export function wireItem(row: ConfigRow, secrets: ReadonlyMap<string, string> = 
     homeNodeId: row.home_node_id,
     identity: row.identity,
     fields: Object.fromEntries(
-      Object.entries(row.fields).flatMap(([k, v]) =>
+      Object.entries(sharedAgentFields(row.kind, row.fields)).flatMap(([k, v]) =>
         retiredField(row.kind, k) || (row.kind === "settings" && DEVICE_SETTINGS_FIELDS.has(k))
           ? []
           : [[k, field(v, k)]],
@@ -112,6 +113,8 @@ export function readItem(item: link.ConfigItem): ConfigRow {
     if (!row.fields[name]!.hlc || name === "deleted")
       throw new ConnectError("Invalid configuration field clock", Code.InvalidArgument);
   }
+
+  row.fields = sharedAgentFields(row.kind, row.fields);
 
   return row;
 }

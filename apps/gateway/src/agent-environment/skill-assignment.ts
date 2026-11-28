@@ -1,4 +1,4 @@
-import { HARNESSES, isHarness } from "@canopy/domain/harnesses";
+import { SKILL_HARNESSES, isSkillHarness } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import { EnvironmentSkillSchema, ui } from "@canopy/contracts";
 import { SKILL_TOTAL_BYTES } from "@canopy/domain/skill-artifact";
@@ -19,8 +19,8 @@ export function checkSkillAssignment(
 
   if (
     !skill.harnesses.length ||
-    skill.harnesses.length > HARNESSES.length ||
-    skill.harnesses.some((h) => !isHarness(h))
+    skill.harnesses.length > SKILL_HARNESSES.length ||
+    skill.harnesses.some((h) => !isSkillHarness(h))
   )
     invalid("Choose one or more supported agents.");
 

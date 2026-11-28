@@ -4,7 +4,7 @@ import { create, toJson, type JsonValue } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { Provider, ui, type AgentToolCall } from "@canopy/contracts";
+import { ui, type AgentToolCall } from "@canopy/contracts";
 
 import { agentBusToolsFor, authorizeBusCall, DEFAULT_BUS_LIMITS, type AgentBusCall } from "@canopy/domain";
 
@@ -33,6 +33,7 @@ import { refuseRemoteAutomation } from "../worktrees/remote.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { coreState } from "../core/core-context.ts";
 import { withTurnPermissionMutation } from "../core/turn-permission-state.ts";
+import { delegatedInstanceId, linkedProvider } from "./agents-provider.ts";
 
 export interface AgentsBusToolsMethods {
   extend(call: AgentBusCall, caller: ThreadRow, result: JsonValue): Promise<JsonValue>;
@@ -193,9 +194,11 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
       if (facts.callerChildren + active.filter(Boolean).length >= DEFAULT_BUS_LIMITS.maxChildrenPerThread)
         return fail("Side thread limit (8) reached; close finished threads first");
 
+      const selected = await linkedProvider(this, node, call.args.workspace_id!, caller.provider, call.args.provider);
+
       const [provider, instance = "native"] = (
-        call.args.provider ?? `${caller.provider}/${caller.provider_profile_id || "native"}`
-      ).split(/[/:]/);
+        selected ?? `${caller.provider}/${caller.provider_profile_id || "native"}`
+      ).split("/");
 
       return withTurnPermissionMutation(this.core[coreState].options.runtime, caller.id, async () => {
         const access = await linkedSpawnPermission(this, request, caller, call.args.permission_mode);
@@ -208,8 +211,8 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
               projectId,
               title: call.args.title,
               initialMessage: call.args.prompt,
-              provider: providerOf(provider) || Provider.CODEX,
-              providerProfileId: instance,
+              provider: providerOf(provider),
+              providerProfileId: await delegatedInstanceId(this, node, providerOf(provider), instance, "toGlobal"),
               model: call.args.model ?? "",
               effort: call.args.effort ?? "",
               serviceTier: remoteSpawnServiceTier(caller, call.args, provider, instance),
@@ -465,7 +468,8 @@ function remoteSpawnServiceTier(
 ) {
   if (args.service_tier !== undefined) return args.service_tier;
 
-  return provider === caller.provider &&
+  return provider !== "acp" &&
+    provider === caller.provider &&
     instance === (caller.provider_profile_id || "native") &&
     (args.model === undefined || args.model === (caller.settings.model ?? ""))
     ? (caller.settings.serviceTier ?? "")

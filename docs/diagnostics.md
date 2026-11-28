@@ -3,6 +3,7 @@
 Status (2026-11-19): **v1 wdrożone**: metryki RPC, procesu, DB, workerów i klientów,
 trwałe agregaty, findings, raport, zbieranie logów i czasowy tracing.
 Kolektor chroni pomiary procesu, kolejek i czasu do ACK pod obciążeniem. Raport podaje przyczyny strat w wybranym oknie i pomija statystyki bez pomiaru.
+Aktualizacja (2026-11-28). Sprawdzenie, czy kolejka może wznowić pracę po zgłoszeniu gotowości wątku, trafia do rodziny zapytań `queue.read`.
 Limit katalogu 640 deskryptorów obejmuje także RPC statystyk użycia i postępu przygotowania wątku.
 W przeglądarce, w aplikacji desktopowej i na telefonie **Settings → Diagnostics**
 w grupie **System** pokazuje lokalny komputer oraz znane połączone komputery, ich gatewaye, workery i łącza.

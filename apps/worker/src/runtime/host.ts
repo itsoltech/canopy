@@ -102,7 +102,7 @@ export class WorkerHost {
     const state = new HostState(options);
     this.#previewCleanup = new WorkerPreviewCleanup(state);
     this.#ctx = new HostContext(state, {
-      applyConfig: (message) => this.applyConfig(message),
+      applyConfig: (message) => this.storage.use(() => this.#applyConfig(message, true)),
       sendPreviews: (link, event) => this.sendPreviews(link, event),
       previewLocalSkill: (request) => this.environment.previewLocalSkill(request),
       stopThreadPreviews: (threadId) => this.previews.stopThread(threadId),
@@ -280,15 +280,17 @@ export class WorkerHost {
     return this.storage.use(() => this.#applyConfig(message));
   }
 
-  async #applyConfig(message: WorkerConfig): Promise<ConfigAppliedInit> {
+  async #applyConfig(message: WorkerConfig, refresh = false): Promise<ConfigAppliedInit> {
     const state = this.#ctx.state;
     const stopped = { version: message.version, applied: false };
 
-    if (state.shuttingDown || state.closing) return stopped;
-    const probe = state.options.probe ?? (await prepareSystemProbe(message));
+    // Checking the device can outlive a save. A refresh must never reinstall a removed instance or its environment.
+    const stale = () => state.shuttingDown || state.closing || (refresh && state.received !== message);
 
-    // A provider probe can finish after close() has stopped the CLI check timer.
-    if (state.shuttingDown || state.closing) return stopped;
+    if (stale()) return stopped;
+    const probe = state.options.probe ?? (await prepareSystemProbe(message, state.options.cliProbe));
+
+    if (stale()) return stopped;
     const result = applyWorkerConfig(message, probe, this.#ctx.ops.homes());
 
     if (result.applied) {

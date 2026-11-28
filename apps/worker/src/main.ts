@@ -18,7 +18,7 @@ import { workerServiceInvocation } from "./runtime/service-invocation.ts";
 import { serveLink, WorkerHost } from "./runtime/index.ts";
 import { workerCommand, workerServiceSnippet } from "./enroll.ts";
 import { enrollFromCli } from "./enrollment-cli.ts";
-import { desktopDrain, desktopStatus, workerOnline } from "./desktop-status.ts";
+import { desktopDrain, desktopStatus } from "./desktop-status.ts";
 import { installKind, superviseBinary, UPDATE_RESTART_EXIT_CODE } from "@canopy/updater";
 import { BinaryWorkerStartup } from "./startup-handover.ts";
 import { WorkerUpdates } from "./update-link.ts";
@@ -26,27 +26,14 @@ import { applyShellEnv } from "./cli-tools/shell-env.ts";
 import { endpointOptions, WorkerNetworkRoute } from "./network-route.ts";
 import { GATEWAY_TRANSPORT_MESSAGE, trustedGatewayOrigin } from "./config/gateway-origin.ts";
 import { workerDiagnostics } from "./diagnostics/worker.ts";
-import { imageExportSelfCheck } from "./images/self-check.ts";
+import { runWorkerUtility } from "./utility-cli.ts";
 import { LogExporter, LogPullSource, installLogWriter, registeredLogs, cleanLogSpool } from "@canopy/logs";
 import { desktopStorageOptions } from "@canopy/logs/desktop-storage";
 
 const cliArgs = Bun.argv.slice(2);
+const utilityExit = await runWorkerUtility(cliArgs);
 
-if (cliArgs.includes("--version")) {
-  console.info(CANOPY_VERSION);
-  process.exit(0);
-}
-
-// CI exercises native image export on each supported OS and architecture.
-if (cliArgs[0] === "self-check") {
-  const failure = await imageExportSelfCheck();
-
-  if (failure) console.error(failure);
-  process.exit(failure ? 1 : 0);
-}
-
-// Docker HEALTHCHECK: healthy while the link to the gateway is up (needs CANOPY_WORKER_STATUS_FILE, see desktop-status.ts).
-if (cliArgs[0] === "healthcheck") process.exit(workerOnline(Bun.env) ? 0 : 1);
+if (utilityExit !== undefined) process.exit(utilityExit);
 
 if (cliArgs[0] === "run") cliArgs.shift();
 

@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-28). Web i desktop dodają profile **ACP agent** przez **Settings → Providers → Add**. Właściciel wybiera gotowe polecenie, podaje własne CLI z osobnym polem dla każdego argumentu albo instaluje agenta z rejestru na wybranym workerze. Model i obsługiwane przez agenta poziomy rozumowania pochodzą z katalogu profilu. Wątki używają **Ask first** lub **Full access**. [Profile ACP](configured-acp.md)
+
 Status (2026-11-28). Web i desktop automatycznie doczytują historię wątku z wyprzedzeniem przy przewijaniu w obu kierunkach oraz po odtworzeniu pozycji czytania.
 
 Status (2026-11-28). W web i desktopie wybór innego profilu w kompozytorze zapisuje się w szkicu. Wysłanie wiadomości zatwierdza zmianę. Po błędzie limitu akcja **Continue with…** pozwala kontynuować przerwaną turę na innym profilu bez nadpisania szkicu.

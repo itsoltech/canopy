@@ -82,19 +82,26 @@ export function modelSections(
   only?: { provider: Provider; profileId: string },
   showProfile = false,
 ): ModelSection[] {
-  const listed = (provider: Provider, profileId: string) =>
-    catalog
-      .find((p) => p.provider === provider && profileValue(p.profileId) === profileId)
-      ?.models.filter((m) => !m.hidden)
-      .map((m) =>
+  function listed(provider: Provider, profileId: string) {
+    const profile = catalog.find((p) => p.provider === provider && profileValue(p.profileId) === profileId);
+    const instance = worker?.providerInstances.find((i) => i.harness === provider && profileValue(i.id) === profileId);
+
+    if (provider === Provider.ACP && instance?.enabled && instance.available && !profile?.models.length) {
+      return [
         choice(
           provider,
           profileId,
-          m,
-          worker?.providerInstances.find((i) => i.harness === provider && profileValue(i.id) === profileId)
-            ?.favorites ?? [],
+          create(ModelInfoSchema, { displayName: modelDisplayName(""), isDefault: true }),
+          [],
         ),
-      ) ?? [];
+      ];
+    }
+
+    return (
+      profile?.models.filter((m) => !m.hidden).map((m) => choice(provider, profileId, m, instance?.favorites ?? [])) ??
+      []
+    );
+  }
 
   if (only) {
     const own = worker?.providerInstances.find(
@@ -121,7 +128,7 @@ export function modelSections(
     return instances.map((instance) => ({
       key: `${provider}:${profileValue(instance.id)}`,
       title:
-        showProfile || instances.length > 1
+        provider === Provider.ACP || showProfile || instances.length > 1
           ? `${providerName(provider)} · ${instanceLabel(instance)}`
           : providerName(provider),
       provider,

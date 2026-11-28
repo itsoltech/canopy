@@ -37,6 +37,7 @@ export function providerLoginCommand(
     | undefined,
   os: string,
 ): string {
+  if (harness === "acp") return "";
   const windows = os === "win32";
 
   const quote = (value: string) =>

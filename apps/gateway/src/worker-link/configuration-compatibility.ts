@@ -9,6 +9,7 @@ import {
   type ProviderProfileConfig,
 } from "@canopy/contracts";
 import {
+  ACP_THREADS_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
   CLAUDE_USER_CONFIGURATION_CAPABILITY,
   CODEX_CLI_HOME_CAPABILITY,
@@ -46,12 +47,15 @@ export function needsConfigurationDelivery(
   config: MessageInitShape<typeof WorkerConfigSchema>,
   appliedVersion: bigint,
   antigravityChanged: boolean,
+  acpChanged: boolean,
 ): boolean {
   return (
     BigInt(config.version ?? 0) !== appliedVersion ||
+    (acpChanged && !!config.acp) ||
     (antigravityChanged && !!config.antigravity) ||
     (config.profiles ?? []).some(
       (profile) =>
+        (acpChanged && profile.providers?.includes(Provider.ACP)) ||
         (antigravityChanged && profile.providers?.includes(Provider.ANTIGRAVITY)) ||
         (!profile.disabled &&
           (hasClaudeUserConfiguration(profile) ||
@@ -69,9 +73,11 @@ export class WorkerConfigurationCompatibility {
   readonly #supportsCodexCliHome: boolean;
   readonly #supportsProviderSettings: boolean;
   readonly #supportsAntigravity: boolean;
+  readonly #supportsAcp: boolean;
   #blocked: { version: bigint; profiles: BlockedProfile[] } | undefined;
 
   constructor(capabilities: readonly string[]) {
+    this.#supportsAcp = capabilities.includes(ACP_THREADS_CAPABILITY);
     this.#supportsAntigravity = capabilities.includes(ANTIGRAVITY_ACP_CAPABILITY);
     this.#supportsClaudeUserConfiguration = capabilities.includes(CLAUDE_USER_CONFIGURATION_CAPABILITY);
     this.#supportsCodexCliHome = capabilities.includes(CODEX_CLI_HOME_CAPABILITY);
@@ -80,6 +86,12 @@ export class WorkerConfigurationCompatibility {
 
   prepare(input: MessageInitShape<typeof WorkerConfigSchema>) {
     const config = { ...create(WorkerConfigSchema, input) };
+
+    // Each ACP executable is private to its profile. Never reuse its argv or environment on a legacy harness.
+    if (!this.#supportsAcp) {
+      config.acp = undefined;
+      config.profiles = config.profiles.filter((p) => !p.providers.includes(Provider.ACP));
+    }
 
     if (!this.#supportsAntigravity) {
       config.antigravity = undefined;

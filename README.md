@@ -5,7 +5,7 @@
   </picture>
 </h1>
 <p align="center">
-  <strong>A self-hosted workspace for Claude Code, Codex, Grok, and Antigravity.</strong>
+  <strong>A self-hosted workspace for Claude Code, Codex, Grok, Antigravity, OpenCode, and other coding agents.</strong>
 </p>
 <p align="center">
   Run agents where your code lives. Send your bot a bug report in Slack, Telegram, or Discord. It can delegate the fix to a coding agent and reply with a pull request link or screenshot.
@@ -93,6 +93,8 @@ Use Compose files and images from the same channel. For beta, use `CANOPY_REF=ne
 ### Add a worker
 
 Choose an installation method in **Settings → Workers → Add worker**. Follow the steps to enroll the worker. Install the agent CLI there and set up model access. Enable **Network access** to connect a worker from another machine. [Worker setup](docs/worker-config.md#dodanie-maszyny-z-ui) · [Network access](docs/network-access.md)
+
+For OpenCode, GitHub Copilot CLI, or another Agent Client Protocol (ACP) agent, choose **Settings → Providers → Add → ACP agent**. Select an installed command or install a version from the ACP Registry on your worker. [ACP agents](docs/configured-acp.md)
 
 ### Mobile app
 

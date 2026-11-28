@@ -1,4 +1,4 @@
-import { isHarness } from "@canopy/domain/harnesses";
+import { isSkillHarness } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import {
   EnvironmentResolutionSchema,
@@ -50,7 +50,7 @@ export function validSkillInventory(files: readonly EnvironmentSkillStatus[]): b
       file.localName === ".." ||
       file.path.includes("\0") ||
       file.targetId !== environmentDigest(`skill:${file.path}`) ||
-      !isHarness(file.harness)
+      !isSkillHarness(file.harness)
     )
       return false;
 

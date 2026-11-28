@@ -32,6 +32,7 @@ import { diagnosticsHandlers } from "./ui-diagnostics.ts";
 import { diagnosticsLogHandlers } from "./ui-diagnostics-logs.ts";
 import { composerDraftHandlers } from "./ui-composer-drafts.ts";
 import { agentToolsHandlers } from "./ui-agent-tools.ts";
+import { acpRegistryHandlers } from "./ui-acp-registry.ts";
 import { withDraftDelivery } from "../drafts/delivery.ts";
 import { liveTurnPermissionHandlers } from "./ui-live-permissions.ts";
 import { memoryHandlers } from "../memory/ui.ts";
@@ -91,6 +92,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
     ...usageHandlers(core),
     ...composerDraftHandlers(core),
     ...agentToolsHandlers(core),
+    ...acpRegistryHandlers(core),
     ...diagnosticsHandlers(core),
     ...diagnosticsLogHandlers(core),
     ...agentEnvironmentHandlers(core),

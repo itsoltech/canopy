@@ -373,7 +373,7 @@ async function startThread(core: GatewayCore, turn: BotTurn, call: StoredCall, {
     const models = await botModels(core, workerId, provider, string("provider_instance"));
     model = (models.find((m) => m.isDefault) ?? models[0])?.id ?? "";
 
-    if (!model && provider !== Provider.ANTIGRAVITY)
+    if (!model && provider !== Provider.ANTIGRAVITY && provider !== Provider.ACP)
       throw new Invalid("this provider instance reports no models on that worker; use list_models or another instance");
   }
 

@@ -1,7 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { CliInstallMethod, Provider } from "@canopy/contracts";
-import type { Harness } from "@canopy/domain/harnesses";
 import { ProcessTimeoutError, processKey, runProcess } from "@canopy/process-governor";
 import { locate, type Location } from "./locations.ts";
 import { classify, readHead, type ClassifyContext } from "./managers.ts";
@@ -16,7 +15,7 @@ import { MISE_GROK_NPM_TOOL, miseSupportsToolOption, miseTool, singleGlobalMiseV
  * runs a package manager except mise's read-only queries.
  */
 
-export type CliName = Harness;
+export type CliName = "claude" | "codex" | "grok" | "antigravity";
 
 export const cliCommand = (name: CliName): string => (name === "antigravity" ? "agy" : name);
 

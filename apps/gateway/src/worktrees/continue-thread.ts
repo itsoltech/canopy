@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
+import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { coreRun } from "../core/core-broadcast.ts";
@@ -46,6 +47,10 @@ export async function continueThreadInWorktree(
     if (previous) return coreUiThread(core, previous);
     const original = coreUiThread(core, source);
 
+    const reduced = supportsThreadPermission(original.provider, PermissionMode.FULL_AUTO)
+      ? PermissionMode.FULL_AUTO
+      : PermissionMode.ASK;
+
     const request = create(ui.CreateThreadRequestSchema, {
       projectId: source.project_id,
       workspaceId: source.workspace_id ?? "",
@@ -55,8 +60,7 @@ export async function continueThreadInWorktree(
       effort: source.settings.effort ?? "",
       serviceTier: source.settings.serviceTier ?? "",
       instructions: source.settings.instructions ?? "",
-      permissionMode:
-        original.permissionMode === PermissionMode.FULL_ACCESS ? PermissionMode.FULL_AUTO : original.permissionMode,
+      permissionMode: original.permissionMode === PermissionMode.FULL_ACCESS ? reduced : original.permissionMode,
       title: `${source.title} (continued)`.slice(0, 200),
       workspaceMode: ui.WorkspaceMode.NEW_WORKTREE,
       baseRef: input.baseRef,

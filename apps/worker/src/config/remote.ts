@@ -20,7 +20,15 @@ import {
   type ProfileStatus,
 } from "../providers/profiles.ts";
 import type { NativeToolPolicy } from "../providers/native-tools.ts";
-import { CLIS, cliCommand, discoverCli, findCli, systemCliProbe, type CliProbe } from "../cli-tools/discovery.ts";
+import {
+  CLIS,
+  cliCommand,
+  discoverCli,
+  findCli,
+  systemCliProbe,
+  type CliName,
+  type CliProbe,
+} from "../cli-tools/discovery.ts";
 import { shellEnvReady } from "../cli-tools/shell-env.ts";
 import { grokAuthPath } from "../providers/grok/home.ts";
 import { instanceShadowHome } from "./homes.ts";
@@ -29,6 +37,7 @@ import { inspectProfilePaths } from "./profile-paths.ts";
 import { directCodexHome } from "../providers/codex/home.ts";
 import { antigravityAuth } from "../providers/antigravity/auth.ts";
 import { supportsAntigravityVersion } from "../providers/antigravity/launch.ts";
+import { acpRuntime, inspectAcpProfile } from "./acp-profile.ts";
 
 export { instanceHome, instanceShadowHome } from "./homes.ts";
 
@@ -54,7 +63,17 @@ export async function prepareSystemProbe(
     }),
   );
 
-  const own = config.profiles.map((p) => p.executablePath).filter((p) => p && !versions.has(p));
+  // ACP specifies the entire command. A version flag is not part of its contract and could start a session.
+  const own = config.profiles
+    .filter(
+      (p) =>
+        !p.disabled &&
+        !p.providers.includes(Provider.ACP) &&
+        (!p.providers.length || p.providers.some((provider) => CLIS.some((spec) => spec.provider === provider))),
+    )
+    .map((p) => p.executablePath)
+    .filter((p) => p && !versions.has(p));
+
   await Promise.all(
     [...new Set(own)].map(async (executable) => {
       const result = await cliProbe.version(executable);
@@ -64,6 +83,7 @@ export async function prepareSystemProbe(
 
   return {
     ...systemProbe,
+    ...(cliProbe.env && { executableSearchPath: cliProbe.env["PATH"] ?? cliProbe.env["Path"] ?? "" }),
     which: (command) => chosen.get(command) ?? null,
     version: (executable) => versions.get(executable),
   };
@@ -106,6 +126,8 @@ export const DEFAULT_LIMITS: AppliedConfig["limits"] = {
 
 /** Device probes, injectable for tests. */
 export interface DeviceProbe {
+  /** Worker PATH captured with this device's CLI discovery. Only absolute directories are used for ACP. */
+  readonly executableSearchPath?: string;
   which(command: string): string | null;
   /** First line of `<executable> --version`, or undefined when it cannot be run. */
   version(executable: string): string | undefined;
@@ -198,8 +220,12 @@ export function applyWorkerConfig(
   const codex = providerRuntime("codex", config.codex, probe, issue);
   const grok = providerRuntime("grok", config.grok, probe, issue);
   const antigravity = providerRuntime("antigravity", config.antigravity, probe, issue);
-  // Gateways predating agy never sent its config and cannot interpret its provider enum in availability reports.
-  const harnesses = HARNESSES.filter((name) => name !== "antigravity" || config.antigravity);
+  const acp = acpRuntime(config.acp);
+
+  // Older gateways cannot interpret these providers in availability reports.
+  const harnesses = HARNESSES.filter(
+    (name) => (name !== "antigravity" || config.antigravity) && (name !== "acp" || config.acp),
+  );
 
   let profiles: ProfileStatus[] = [];
 
@@ -220,7 +246,7 @@ export function applyWorkerConfig(
   // What the device says (CLI, version, login) is reported with each instance, not as a configuration issue.
   // An instance is one harness (provider, id): a profile serving both (a local or older configuration) is checked,
   // and may be unavailable, per harness, so Claude turned off does not take its Codex side down with it.
-  const runtimes = { claude, codex, grok, antigravity };
+  const runtimes = { claude, codex, grok, antigravity, acp };
   profiles = profiles
     .flatMap(profilesByHarness)
     .map((status) => inspectProfile(status, runtimes, probe, homes, config));
@@ -228,10 +254,11 @@ export function applyWorkerConfig(
   // A configured instance executable also works on a machine with no default CLI
   // on PATH. Instances without their own executable keep the missing-CLI status.
   for (const name of harnesses) {
-    if (
-      !runtimes[name].enabled &&
-      profiles.some((status) => status.resolved && providersOf(status.config).includes(name))
-    ) {
+    const available = profiles.some((status) => status.resolved?.providers.includes(name));
+
+    if (name === "acp" && acp.enabled && !available) {
+      runtimes.acp = { ...acp, enabled: false, problem: "No configured ACP agent is available on this worker." };
+    } else if (!runtimes[name].enabled && available) {
       runtimes[name] = { enabled: true, linkDeviceLogin: runtimes[name].linkDeviceLogin };
     }
   }
@@ -270,12 +297,12 @@ export function applyWorkerConfig(
   };
 }
 
-function missingCliProblem(name: Harness) {
+function missingCliProblem(name: CliName) {
   return name === "claude" ? "Claude Code is not installed on this computer" : `${cliCommand(name)} CLI not found`;
 }
 
 function providerRuntime(
-  name: Harness,
+  name: CliName,
   config: ProviderConfig | undefined,
   probe: DeviceProbe,
   issue: (path: string, message: string) => void,
@@ -342,7 +369,16 @@ function inspectProfile(
   const { config } = status;
 
   if (config.disabled) return status;
+
+  if (config.settingsProblem) return status;
   const harness = providersOf(config)[0]!;
+
+  if (harness === "acp") {
+    const env = homes?.env ?? process.env;
+
+    return inspectAcpProfile(status, runtimes.acp, probe.executableSearchPath ?? env["PATH"] ?? env["Path"]);
+  }
+
   let runtime = runtimes[harness];
   const own = config.runtime?.executablePath;
 

@@ -3,7 +3,7 @@ import { bots, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_BOTS, THREAD_MIRROR } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError, createHandlerContext, type HandlerContext } from "@connectrpc/connect";
-import { enrichMirroredWorker, pickerProfile } from "../computers/mirror-projection.ts";
+import { enrichMirroredWorker, pickerProfile, shareAcpOverview } from "../computers/mirror-projection.ts";
 import { linkedMessage, methodNamed } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { linkedFeeds } from "./routed-feeds.ts";
@@ -65,9 +65,12 @@ export async function gather<A extends Message>(
       const read = async (background: AbortSignal, live = false) => {
         const message = await single<A>(forward(core, nodeId, method, request, background, false, live));
 
-        if (name === "GetOverview")
+        if (name === "GetOverview") {
+          shareAcpOverview(message);
+
           for (const worker of linkedMessage(ui.GetOverviewResponseSchema, message).workers)
             worker.profiles = worker.profiles.map(pickerProfile);
+        }
 
         return message;
       };
@@ -215,6 +218,7 @@ export async function ownOverview(
 
 /** What another computer's overview stream adds here: its workers, projects, threads and models. */
 export function remoteUpdates(update: ui.OverviewUpdate, nodeId: string): ui.OverviewUpdate[] {
+  shareAcpOverview(update);
   const change = update.change;
   const one = (value: ui.OverviewUpdate["change"]) => create(ui.OverviewUpdateSchema, { change: value });
 

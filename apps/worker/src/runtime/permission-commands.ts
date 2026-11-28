@@ -1,10 +1,20 @@
-import { PermissionMode, Provider, type UpdateTurnPermissions } from "@canopy/contracts";
+import { PermissionMode, Provider, type ThreadSpec, type UpdateTurnPermissions } from "@canopy/contracts";
+import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
 import { validLivePermissionMode } from "../providers/claude/live-permissions.ts";
 import type { HostContext } from "./host-context.ts";
 import { CommandError, type CommandOutput } from "./host-types.ts";
+
+/** Validate the effective mode before starting a CLI, preparing files or running composer shell input. */
+export function requireThreadPermission(ctx: HostContext, spec: ThreadSpec, mode = spec.permissionMode): void {
+  if (!supportsThreadPermission(spec.provider, mode))
+    throw new CommandError("PERMISSION_MODE_UNSUPPORTED", permissionGuidance(spec.provider), true);
+
+  if (mode === PermissionMode.FULL_ACCESS && ctx.state.options.fullAccess === false)
+    throw new CommandError("FULL_ACCESS_DISABLED", "Full access is turned off on this computer's worker", true);
+}
 
 export async function updateTurnPermissions(ctx: HostContext, request: UpdateTurnPermissions): Promise<CommandOutput> {
   const { threadId, turnId, permissionMode } = request;

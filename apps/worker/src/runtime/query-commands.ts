@@ -31,7 +31,7 @@ export class QueryCommands {
   async listMentionCatalog(kind: Extract<Command["kind"], { case: "listMentionCatalog" }>): Promise<CommandOutput> {
     const { provider, refresh } = kind.value;
     const cwd = kind.value.cwd || homedir();
-    const profileId = kind.value.profileId || "native";
+    const profileId = provider === Provider.ACP ? kind.value.profileId : kind.value.profileId || "native";
     this.ctx.ops.checkCwd(cwd);
     const folder = realpathSync(cwd);
 

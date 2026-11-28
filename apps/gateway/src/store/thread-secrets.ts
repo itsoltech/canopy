@@ -56,7 +56,7 @@ const requestSecret = (sql: SqlClient.SqlClient, source: CallSource, args: Agent
   sql.withTransaction(
     Effect.gen(function* () {
       const threads = yield* sql`SELECT id FROM threads WHERE id = ${source.threadId}::uuid
-    AND worker_id IS NOT NULL AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE`;
+    AND worker_id IS NOT NULL AND provider <> 'acp' AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE`;
 
       if (!threads[0]) return yield* Effect.fail(new NotFound("active worker thread not found"));
 
@@ -212,7 +212,7 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
           if (row.status !== "pending") return row;
 
           const live =
-            yield* sql`SELECT id FROM threads WHERE id = ${row.thread_id}::uuid AND archived_at IS NULL AND deleted_at IS NULL`;
+            yield* sql`SELECT id FROM threads WHERE id = ${row.thread_id}::uuid AND provider <> 'acp' AND archived_at IS NULL AND deleted_at IS NULL`;
 
           if (!live[0]) return yield* Effect.fail(new Invalid("this thread is no longer active"));
           const ciphertext = decline ? null : encryptSecret(key, value);
@@ -243,7 +243,7 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
         SELECT s.id FROM thread_secrets s JOIN threads t ON t.id=s.thread_id
         WHERE t.owner_user_id=${ownerId}::uuid AND
         ((s.status = 'saved' AND s.expires_at <= now()) OR (s.status IN ('saved', 'pending')
-          AND (t.deleted_at IS NOT NULL OR t.archived_at IS NOT NULL)))
+          AND (t.deleted_at IS NOT NULL OR t.archived_at IS NOT NULL OR t.provider='acp')))
         ORDER BY s.id LIMIT 256 FOR UPDATE OF s SKIP LOCKED) RETURNING *`,
     secretDeliveries: (workerId, reset = false) => secretDeliveries(sql, key, workerId, reset),
     secretReceipt: (workerId, receipt) =>

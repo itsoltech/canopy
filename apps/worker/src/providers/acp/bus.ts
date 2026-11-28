@@ -1,6 +1,6 @@
 import { agentBusToolsFor, type JsonValue } from "@canopy/domain";
 import { isDeepStrictEqual } from "node:util";
-import type { ThreadSpec } from "@canopy/contracts";
+import { Provider, type ThreadSpec } from "@canopy/contracts";
 import type { McpToolsListed } from "../../agent-tools-mcp/index.ts";
 import { threadSecretOutputGuard } from "../../runtime/thread-secrets.ts";
 import { platformMcp } from "../mcp-bus.ts";
@@ -20,13 +20,18 @@ export function acpThreadBus(
   if (!spec.enableAgentBus && !spec.enableMemory && !spec.connectorTools.length && !options.viewImage) return undefined;
   const { redact } = threadSecretOutputGuard(spec.threadId);
   const viewImage = options.viewImage;
+  const tools = agentBusToolsFor(spec.depth, spec.hasDelegatingBot);
 
   return platformMcp({
     toolsListed,
     threadId: spec.threadId,
     depth: spec.depth,
     enableMemory: spec.enableMemory,
-    agentBus: spec.enableAgentBus ? agentBusToolsFor(spec.depth, spec.hasDelegatingBot) : false,
+    agentBus: !spec.enableAgentBus
+      ? false
+      : spec.provider === Provider.ACP
+        ? tools.filter((tool) => tool !== "list_project_secrets" && tool !== "request_secret")
+        : tools,
     turnId: () => current()?.turnId ?? "",
     callTool: async (call, signal) => {
       const result = await options.callTool(call, signal);

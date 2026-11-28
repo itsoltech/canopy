@@ -14,6 +14,7 @@ Worker próbuje wykorzystać historię natywną, gdy potrafi potwierdzić jej po
 | Claude | Worker rozdziela katalog sesji od loginu docelowego profilu. Prosty transkrypt może przenieść przez prywatny fork SDK. |
 | Grok | Worker sprawdza powiązanie sesji z profilem, katalog roboczy oraz pliki rozmowy. Po udanej adopcji używa wznowienia ACP. |
 | Antigravity | Worker otwiera świeżą sesję ACP i podaje jej widoczną historię Canopy. |
+| Konfigurowalny ACP | Każdy profil wskazuje osobne polecenie. Pierwsze przejście do innego profilu przekazuje widoczną historię do jego własnej sesji. [Profile ACP](configured-acp.md) |
 
 Brak sprawdzonej historii natywnej, konflikt plików lub oznaczenie historii z sekretem projektu kierują rozmowę do świeżej sesji z kontekstem Canopy. Błąd logowania na wybranym profilu jest widoczny w wątku. [Konfiguracja dostawców](worker-config.md) · [Sekrety](secrets.md)
 

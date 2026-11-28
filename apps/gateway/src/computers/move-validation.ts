@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { bots, type computerLink as link } from "@canopy/contracts";
+import { bots, Provider, type computerLink as link } from "@canopy/contracts";
+import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
 import { qualifyId } from "@canopy/domain/computers";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { Effect, Predicate, Schema } from "effect";
@@ -239,6 +240,12 @@ export function validateMoveContent(prepare: link.MovePrepare) {
 
   for (const [index, thread] of (prepare.thread?.threads ?? []).entries()) {
     const row = threadRowJson(thread.rowJson);
+
+    if (
+      thread.history?.thread?.provider === Provider.ACP ||
+      thread.history?.thread?.pendingProviderSelection?.provider === Provider.ACP
+    )
+      throw new MoveRefused(ACP_MOVE_BLOCKED);
 
     // Also check exports resumed after an upgrade, whose family was frozen before audience isolation.
     if (row.memory_audience)

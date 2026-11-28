@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
 import {
+  DeviceLogin,
   HelloSchema,
   ItemDeltaField,
   PermissionMode,
@@ -181,5 +182,94 @@ test("Antigravity settings and outbox commands stay off legacy workers across a 
     } finally {
       connection.close();
     }
+  }
+});
+
+test("configured ACP commands require the current worker capability and assigned executable, including both sides of a switch", async () => {
+  const acp = { threadId: "thread", provider: Provider.ACP, providerProfileId: "program" };
+  const codex = { threadId: "thread", provider: Provider.CODEX };
+
+  const config = create(WorkerConfigSchema, {
+    version: 8n,
+    acp: { enabled: true },
+    profiles: [
+      {
+        id: "program",
+        providers: [Provider.ACP],
+        executablePath: "program",
+        launchArgs: ["literal arg"],
+        env: [{ name: "PROGRAM_KEY", value: "test-key", secret: true }],
+      },
+      { id: "known", providers: [Provider.CODEX] },
+    ],
+  });
+
+  const outbound = new AsyncChannel<GatewayMessage>();
+  const legacyOutput = new AsyncChannel<GatewayMessage>();
+  const legacy = new WorkerConnection("worker", create(HelloSchema), legacyOutput);
+
+  const current = new WorkerConnection(
+    "worker",
+    create(HelloSchema, { capabilities: [ACP_THREADS_CAPABILITY] }),
+    outbound,
+  );
+
+  try {
+    legacy.sendConfig(config);
+    const frame = (await legacyOutput[Symbol.asyncIterator]().next()).value?.payload;
+
+    if (frame?.case !== "config") throw new Error("Expected a configuration frame");
+    expect(frame.value.acp).toBeUndefined();
+    expect(frame.value.profiles.map((p) => p.id)).toEqual(["known"]);
+
+    for (const [source, target] of [
+      [acp, codex],
+      [codex, acp],
+    ]) {
+      const result = await legacy.sendCommand({ case: "prepareThreadProvider", value: { source, target } });
+      expect(result).toMatchObject({
+        errorCode: "PROVIDER_UNSUPPORTED",
+        errorMessage: expect.stringContaining("Update this worker"),
+      });
+    }
+
+    const unassigned = await current.sendCommand({ case: "createThread", value: { thread: acp } });
+    expect(unassigned.errorMessage).toContain("on a worker you own");
+
+    // A worker retaining the applied version still needs scoped admission on a new stream.
+    current.sendConfig(config, false);
+
+    const denied = await current.sendCommand({
+      case: "startTurn",
+      value: { thread: acp, permissionMode: PermissionMode.READ_ONLY },
+    });
+
+    expect(denied.errorMessage).toContain("Ask or Full access");
+    expect(outbound.queuedItems).toBe(0);
+
+    const commandId = Bun.randomUUIDv7();
+
+    const accepted = current.sendCommand(
+      { case: "prepareThreadProvider", value: { source: codex, target: acp } },
+      1000,
+      commandId,
+    );
+
+    const command = (await outbound[Symbol.asyncIterator]().next()).value?.payload;
+    expect(command?.case === "command" && command.value.kind.case).toBe("prepareThreadProvider");
+    current.deliver(
+      create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
+    );
+    expect((await accepted).ok).toBe(true);
+
+    current.sendConfig({ ...config, acp: { ...config.acp!, deviceLogin: DeviceLogin.NONE } }, false);
+    expect((await current.sendCommand({ case: "createThread", value: { thread: acp } })).errorMessage).toContain(
+      "on a worker you own",
+    );
+    expect(legacyOutput.queuedItems).toBe(0);
+    expect(outbound.queuedItems).toBe(0);
+  } finally {
+    current.close();
+    legacy.close();
   }
 });

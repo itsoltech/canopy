@@ -50,7 +50,7 @@ export async function movesInspection(hostContext: ComputerMoves, request: link.
   });
 
   const instances = await hostContext[movesState].store.query<{ key: string }>(
-    `SELECT harness || ':' || id AS key FROM provider_instances WHERE harness || ':' || id = ANY($1::text[])
+    `SELECT harness || ':' || id AS key FROM provider_instances WHERE harness <> 'acp' AND harness || ':' || id = ANY($1::text[])
      AND (created_by IS NULL OR created_by=$2::uuid)`,
     [keys.map((k) => k.local), hostContext[movesState].store.owner],
   );

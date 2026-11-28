@@ -1,3 +1,4 @@
+import { posix, win32 } from "node:path";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ConfigAppliedSchema, Provider, ProviderProfileKind, ui, type ConfigApplied } from "@canopy/contracts";
@@ -37,6 +38,8 @@ export const MAX_ARGS = 64;
 export const ACCENT = /^#[0-9a-f]{6}$/;
 
 export interface WorkerRow {
+  acp_agents: boolean;
+  owner_user_id: string | null;
   id: string;
   name: string;
   version: bigint | number | null;
@@ -46,7 +49,7 @@ export interface WorkerRow {
 }
 
 export interface ConfigRow {
-  owner_user_id?: string | null;
+  owner_user_id: string | null;
   worker_id: string;
   /** jsonb: WorkerConfig in protobuf JSON form (see worker-config-json.ts). */
   config: { version?: string; profiles?: JsonValue[]; [key: string]: JsonValue | undefined };
@@ -97,6 +100,30 @@ export function checkRuntime(
   harness: Harness,
   runtime: ui.InstanceRuntime | ui.InstanceOverridesInput,
 ): string | undefined {
+  if (harness === "acp") {
+    const binary = runtime.binaryPath?.trim();
+
+    if (
+      runtime.homePath ||
+      runtime.shadowHomePath ||
+      runtime.userConfiguration ||
+      ("ownLogin" in runtime && runtime.ownLogin)
+    )
+      return "Configure the ACP agent using its executable, arguments and environment.";
+
+    if (
+      runtime.binaryPath !== undefined &&
+      (!binary ||
+        /[\0\r\n]/.test(binary) ||
+        binary === "." ||
+        binary === ".." ||
+        (!posix.isAbsolute(binary) &&
+          !(win32.isAbsolute(binary) && win32.parse(binary).root.length > 1) &&
+          /[\\/:]/.test(binary)))
+    )
+      return "Enter an executable on PATH or an absolute executable path.";
+  }
+
   if (
     harness === "antigravity" &&
     (runtime.homePath || runtime.launchArgs.length || ("ownLogin" in runtime && runtime.ownLogin))
@@ -166,7 +193,12 @@ export const toUi = (
         (a) => a.harness === row.harness && a.instance_id === row.id && a.worker_id === w.id,
       );
 
-      const reported = report(w)?.profiles.find((p) => p.id === row.id && p.providers.includes(provider));
+      const compatible = row.harness !== "acp" || w.acp_agents;
+
+      const reported = compatible
+        ? report(w)?.profiles.find((p) => p.id === row.id && p.providers.includes(provider))
+        : undefined;
+
       const o = assignment?.overrides ?? {};
 
       return create(ui.InstanceOnWorkerSchema, {
@@ -190,9 +222,11 @@ export const toUi = (
         available: reported?.available ?? false,
         detail: reported
           ? reported.detail
-          : w.version === null
-            ? "the worker is not configured yet"
-            : "not reported by the worker yet",
+          : !compatible
+            ? "Update this worker to run configured ACP agents."
+            : w.version === null
+              ? "the worker is not configured yet"
+              : "not reported by the worker yet",
         version: reported?.version ?? "",
         auth: reported?.auth ?? "",
         authenticated: reported?.authenticated ?? false,
@@ -222,7 +256,7 @@ export interface InstanceApi extends ProxyApi, ProxyManagementApi {
   remove(input: { userId: string; request: ui.DeleteProviderInstanceRequest }): Fx<string[]>;
   setWorkers(input: { userId: string; request: ui.SetInstanceWorkersRequest }): Fx<string[]>;
   setWorker(input: { userId: string; request: ui.SetInstanceWorkerRequest }): Fx<string[]>;
-  setModels(request: ui.SetInstanceModelsRequest): Fx<void>;
+  setModels(userId: string, request: ui.SetInstanceModelsRequest): Fx<void>;
   /**
    * Writes each worker's effective instances into its configuration when they differ (a new version, history
    * kept) and drops this store's secrets nothing references. All workers when `workerIds` is absent.
@@ -230,9 +264,9 @@ export interface InstanceApi extends ProxyApi, ProxyManagementApi {
    */
   sync(userId: string, workerIds?: readonly string[]): Fx<string[]>;
   /** Per worker, the instances with their state there (Worker.provider_instances, pickers). */
-  workerInstances(): Fx<ReadonlyMap<string, ui.WorkerInstance[]>>;
+  workerInstances(userId: string): Fx<ReadonlyMap<string, ui.WorkerInstance[]>>;
   /** Every instance's model choices (pickers' catalog, model checks). */
-  modelRules(): Fx<InstanceModelsRule[]>;
+  modelRules(userId: string): Fx<InstanceModelsRule[]>;
   /**
    * The CLI registers a worker with an endpoint (CLIProxyAPI): an "cliproxyapi" instance per harness, enabled on
    * the worker; when it already exists with another address or key, they become the worker's overrides.

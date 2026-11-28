@@ -1,5 +1,8 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-11-28). Kontynuacja po usunięciu worktree uruchamia skonfigurowanego
+agenta ACP w nowej sesji i nowym katalogu. [Kontynuacja po usunięciu worktree](#kontynuacja-po-usunięciu-worktree)
+
 Status (2026-11-28). W trakcie rozmowy można zmienić profil albo dostawcę na tym
 samym workerze. Wysłanie wiadomości zatwierdza wybór. Po wyczerpaniu limitu
 **Continue with…** wiąże kontynuację z przerwaną turą. [Zmiana dostawcy](thread-provider-switching.md)
@@ -452,8 +455,9 @@ następnie poprzednią bazę, gałąź domyślną, bieżącą lub pierwszy dost�
 Użytkownik może wybrać inną dostępną gałąź.
 Źródło zachowuje id, cwd, worktree i archiwizację; przywrócenie go nie jest wymagane.
 
-Nowa sesja dziedziczy instancję, model, wysiłek i instrukcje, a Full access zostaje ograniczony
-do Sandbox. Zapisany przed uruchomieniem sesji handoff
+Nowa sesja dziedziczy instancję, model, wysiłek i instrukcje. Po **Full access** kontynuacja
+korzysta z **Sandbox** (`FULL_AUTO`) u dostawców obsługujących ten tryb, a z **Ask** w Antigravity
+i na konfigurowalnych agentach ACP. Zapisany przed uruchomieniem sesji handoff
 przekazuje ograniczony fragment widocznej rozmowy (także odziedziczonej), id źródła i informację
 o zmianie katalogu. Jest to skrót kontekstu, nie natywny fork ani pełna historia dostawcy;
 działa także dla Groka i bez plików starej sesji. Kliknięcie nie uruchamia inferencji.

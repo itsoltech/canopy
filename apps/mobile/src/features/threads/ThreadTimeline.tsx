@@ -83,6 +83,7 @@ function useTimelineData(state: ThreadState) {
         !away &&
         thread?.runtime === "worker" &&
         thread.provider !== Provider.ANTIGRAVITY &&
+        thread.provider !== Provider.ACP &&
         !thread.spawnedByAgent &&
         !thread.scheduleId &&
         !thread.archivedAt &&

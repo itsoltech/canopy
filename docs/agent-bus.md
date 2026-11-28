@@ -1,5 +1,12 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-11-28). Przy wywołaniu `spawn_thread` lub `start_thread` na połączonym
+komputerze wątek ACP musi wskazać agenta docelowego. `list_agents` z parametrem
+`worker` podaje dostępne identyfikatory w postaci `acp/<id>`. Sam identyfikator
+instancji działa, gdy wskazuje dokładnie jednego dostawcę na danym workerze.
+Na starszym połączonym komputerze ze wspólną konfiguracją nazwany profil wymaga
+pełnego identyfikatora `dostawca/instancja` używanego na tym komputerze.
+
 Status (2026-11-28). Natywne pytania asynchroniczne Codexa korzystają z formularza
 i trwałej dostawy odpowiedzi `ask_user(wait: false)`. [Adapter Codexa](codex-adapter.md)
 

@@ -1,4 +1,4 @@
-import { AcpClient, type McpServer } from "@canopy/acp";
+import { AcpClient } from "@canopy/acp";
 import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
 import { automationMcp, automationMcpKey } from "../local-automation.ts";
 import type { TurnSettings } from "../turn-input.ts";
@@ -6,6 +6,7 @@ import type { ResolvedProfile } from "../profiles.ts";
 import type { McpToolsListed } from "../../agent-tools-mcp/index.ts";
 import { closeAcpResources } from "./cleanup.ts";
 import { acpThreadBus } from "./bus.ts";
+import { acpMcpServers } from "./mcp-servers.ts";
 import type { AcpProvider, AcpThreadSession, AcpThreadOptions, AcpSettings } from "./thread-types.ts";
 
 export function sessionSettings(spec: ThreadSpec, settings?: TurnSettings) {
@@ -97,18 +98,19 @@ export async function openAcpSession(
     const info = await client.initialize();
     launch.validate?.(info);
 
-    if ((bus || automation) && info.agentCapabilities?.mcpCapabilities?.http !== true)
-      throw new Error(`Installed ${provider.name} lacks HTTP MCP support`);
-
-    const servers: McpServer[] = [
-      ...(bus ? [bus.server] : []),
-      ...(automation?.servers.map((server) => ({
-        type: "http" as const,
-        name: server.name,
-        url: server.url,
-        headers: Object.entries(server.headers).map(([name, value]) => ({ name, value })),
-      })) ?? []),
-    ];
+    const servers = acpMcpServers(
+      info,
+      [
+        ...(bus ? [bus.server] : []),
+        ...(automation?.servers.map((server) => ({
+          type: "http" as const,
+          name: server.name,
+          url: server.url,
+          headers: Object.entries(server.headers).map(([name, value]) => ({ name, value })),
+        })) ?? []),
+      ],
+      provider,
+    );
 
     const session = sessionId
       ? await client.restoreSession(sessionId, spec.cwd, servers)

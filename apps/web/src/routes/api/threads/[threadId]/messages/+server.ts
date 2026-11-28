@@ -9,7 +9,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { encode } from "#lib/shared/wire.ts";
 import type { RequestHandler } from "./$types";
 
-const provider = Schema.Literals([Provider.CLAUDE, Provider.CODEX, Provider.GROK, Provider.ANTIGRAVITY]);
+const provider = Schema.Literals([Provider.CLAUDE, Provider.CODEX, Provider.GROK, Provider.ANTIGRAVITY, Provider.ACP]);
 const profileId = Schema.String.check(Schema.isMaxLength(200));
 
 const Body = Schema.Struct({

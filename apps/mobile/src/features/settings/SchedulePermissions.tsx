@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { PermissionMode, type ui } from "@canopy/contracts";
+import { PermissionMode, Provider, type ui } from "@canopy/contracts";
+import { acpScheduledFullAccessConfirmation } from "@canopy/ui/acp-agent";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { scheduledFullAccessDescription } from "@canopy/domain/schedule-display";
 import { Button } from "../../ui/components";
@@ -34,7 +35,9 @@ export function SchedulePermissions({
         onClose={() => setPermission(false)}
         value={draft.permissionMode}
         onSelect={pickPermission}
-        fullAccessDescription={scheduledFullAccessDescription}
+        fullAccessDescription={
+          draft.provider === Provider.ACP ? acpScheduledFullAccessConfirmation : scheduledFullAccessDescription
+        }
       />
       {sandbox && (sandbox.value || supportsThreadPermission(draft.provider, PermissionMode.FULL_AUTO)) ? (
         <SettingChoice

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { isAbsolute, resolve } from "node:path";
 import { Journal, type StorageCleanupGrant } from "../journal/index.ts";
 import { antigravitySessionRoot } from "../providers/antigravity/home.ts";
+import { acpSessionRoot } from "../config/homes.ts";
 import { providersOf } from "../providers/profiles.ts";
 import type { HostContext } from "./host-context.ts";
 
@@ -11,6 +12,8 @@ type CleanupScope = Omit<StorageCleanupGrant, "homePath">;
 /** A thread's pinned store is authoritative even after its profile changed or disappeared. */
 export async function cleanupHome(ctx: HostContext, scope: CleanupScope): Promise<string> {
   const state = ctx.state;
+
+  if (scope.provider === Provider.ACP) return acpSessionRoot(state.options.dataDir, scope.providerProfileId);
 
   if (scope.provider === Provider.ANTIGRAVITY)
     return antigravitySessionRoot(state.options.dataDir, scope.providerProfileId);
@@ -60,6 +63,7 @@ export async function cleanupHome(ctx: HostContext, scope: CleanupScope): Promis
       ),
     );
 
+  if (scope.provider !== Provider.CODEX && scope.provider !== Provider.GROK) return "";
   const name = scope.provider === Provider.CODEX ? "codex" : "grok";
 
   if (

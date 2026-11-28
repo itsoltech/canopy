@@ -324,6 +324,8 @@ message WorkerConfig {
   ProviderConfig grok = 640;
   // Native agy over ACP. Requires the antigravity_acp_v1 worker capability.
   ProviderConfig antigravity = 641;
+  // Owner-configured Agent Client Protocol commands. Each enabled profile supplies its executable.
+  ProviderConfig acp = 642;
   repeated ProviderProfileConfig profiles = 5;
   NativeToolsConfig native_tools = 6;
   WorkerLimits limits = 7;
@@ -555,6 +557,10 @@ message Command {
     ThreadTransferOperation thread_transfer = 240;
     // CLI dostawców (sekcja na końcu pliku). Nietrwała: nigdy z outboxa.
     InstallCli install_cli = 800;
+    // Transient owner actions against the public registry on this computer.
+    ListAcpRegistryAgents list_acp_registry_agents = 803;
+    InstallAcpRegistryAgent install_acp_registry_agent = 804;
+    CancelAcpRegistryRequest cancel_acp_registry_request = 805;
     // Local automation tools. These commands are transient and never enter the outbox.
     InstallAgentTool install_agent_tool = 870;
     ProbeAgentTools probe_agent_tools = 871;
@@ -587,6 +593,7 @@ enum Provider {
   PROVIDER_CODEX = 2;
   PROVIDER_GROK = 3;
   PROVIDER_ANTIGRAVITY = 4;
+  PROVIDER_ACP = 5;
 }
 
 enum PermissionMode {
@@ -953,6 +960,8 @@ message CommandResult {
   ThreadFileHighlight thread_file_highlight = 229;
   ThreadImageExport thread_image_export = 231;
   ProviderAccountsReport provider_accounts = 810;
+  repeated AcpRegistryAgent acp_registry_agents = 803;
+  InstalledAcpAgent installed_acp_agent = 804;
   // Wynik ScanImportSources (docs/import.md).
   ImportScan import_scan = 850;
   // Wynik ReadImportPage.
@@ -2177,6 +2186,25 @@ message CliToolsReport {
   string os = 2;   // linux | darwin | win32
   string arch = 3; // x64 | arm64
   google.protobuf.Timestamp checked_at = 4;
+}
+
+message AcpRegistryAgent {
+  string id = 1;
+  string name = 2;
+  string version = 3;
+  string description = 4;
+}
+message ListAcpRegistryAgents { string query = 1; }
+message CancelAcpRegistryRequest { string command_id = 1; }
+message InstallAcpRegistryAgent {
+  string agent_id = 1;
+  string version = 2;
+}
+message InstalledAcpAgent {
+  string executable_path = 1;
+  repeated string launch_args = 2;
+  // Public environment defaults supplied by the selected distribution.
+  repeated ProfileEnvVar env = 3;
 }
 
 // Instalacja albo aktualizacja jednego CLI (capability "cli_install"). CommandResult.ok = przyjęta i rozpoczęta;

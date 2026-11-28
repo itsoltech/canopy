@@ -1,10 +1,7 @@
-import {
-  ANTIGRAVITY_PERMISSION_GUIDANCE,
-  sessionForkProblem,
-  supportsThreadPermission,
-} from "@canopy/domain/harnesses";
+import { requireAcpInstance } from "./acp-instances.ts";
+import { permissionGuidance, sessionForkProblem, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { toJson } from "@bufbuild/protobuf";
-import { SandboxProfileBindingSchema, ui, type SandboxProfileBinding } from "@canopy/contracts";
+import { Provider, SandboxProfileBindingSchema, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, one } from "./errors.ts";
@@ -147,7 +144,14 @@ const creationWorkspace = (sql: SqlClient.SqlClient, ownerUserId: string, reques
              AND w.archived_at IS NULL AND w.revoked_at IS NULL
              AND (pw.archived_at IS NULL OR ${request.parentThreadId !== "" || request.forkAtTurnId !== ""}::boolean)
            FOR SHARE OF p`,
-    (rows) => one(rows, "workspace"),
+    (rows) =>
+      one(rows, "workspace").pipe(
+        Effect.tap((workspace) =>
+          request.provider === Provider.ACP
+            ? requireAcpInstance(sql, ownerUserId, workspace.worker_id, request.providerProfileId)
+            : Effect.void,
+        ),
+      ),
   );
 
 function replayCreation(
@@ -223,6 +227,7 @@ export function threadCreation(
           const provider = harnessOf(request.provider);
 
           if (!provider) return yield* Effect.fail(new Invalid("unknown provider"));
+
           const id = moved?.id ?? Bun.randomUUIDv7();
           const forkPlacement = yield* lockCreationSources(sql, ownerUserId, request);
 
@@ -325,7 +330,7 @@ export function threadCreation(
           const access = yield* creationAccess(sql, ownerUserId, workspace.worker_id, request, automated);
 
           if (!supportsThreadPermission(request.provider, permissionModeOf(access.permissionMode)))
-            return yield* Effect.fail(new Invalid(ANTIGRAVITY_PERMISSION_GUIDANCE));
+            return yield* Effect.fail(new Invalid(permissionGuidance(request.provider)));
 
           const audience = yield* creationAudience(sql, request.parentThreadId, forkSource, request, automated);
 

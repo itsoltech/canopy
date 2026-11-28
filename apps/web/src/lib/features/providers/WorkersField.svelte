@@ -12,6 +12,7 @@
   let {
     workers,
     records,
+    allowAll = true,
     allWorkers,
     workerIds,
     error,
@@ -22,6 +23,7 @@
   }: {
     workers: readonly ui.Worker[];
     records?: WorkerRecords;
+    allowAll?: boolean;
     allWorkers: boolean;
     workerIds: readonly string[];
     error?: string | undefined;
@@ -43,6 +45,7 @@
   description="The instance runs only on the chosen workers."
   icon="computer-desktop"
   {options}
+  {allowAll}
   all={allWorkers}
   ids={workerIds}
   {saving}

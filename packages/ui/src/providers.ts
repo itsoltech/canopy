@@ -1,4 +1,4 @@
-export const providerKeys = ["CLAUDE", "CODEX", "GROK", "ANTIGRAVITY"] as const;
+export const providerKeys = ["CLAUDE", "CODEX", "GROK", "ANTIGRAVITY", "ACP"] as const;
 
 export type ProviderKey = (typeof providerKeys)[number];
 
@@ -9,4 +9,4 @@ export const antigravityDeviceLogin =
 
 export const automaticTextGenerationDescription =
   "Claude, Codex and Grok use a small, fast model from the thread’s instance at low effort when available. " +
-  "They fall back to the thread’s model. For Antigravity threads, choose a text generation model.";
+  "They fall back to the thread’s model. For Antigravity and ACP threads, choose a text generation model.";

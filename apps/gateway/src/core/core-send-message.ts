@@ -1,6 +1,6 @@
 import { queuedProviderSwitch, switchTarget } from "../store/provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "../store/errors.ts";
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { messageServiceTier } from "./message-service-tier.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -154,7 +154,7 @@ export async function prepareMessage(
   );
 
   if (!supportsThreadPermission(providerOf(thread.provider), request.permissionMode))
-    throw new InvalidError(ANTIGRAVITY_PERMISSION_GUIDANCE);
+    throw new InvalidError(permissionGuidance(providerOf(thread.provider)));
 
   const permissionMode = checkedPermissionMode(request.permissionMode);
   coreCheckFullAccess(core, thread.worker_id, request.permissionMode);

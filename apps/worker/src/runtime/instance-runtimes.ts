@@ -1,8 +1,9 @@
 import { Context } from "effect";
+import type { Harness } from "@canopy/domain/harnesses";
 import { CodexThreads } from "../providers/codex/threads.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
 import type { ResolvedProfile } from "../providers/profiles.ts";
-import { codexProfileGroup } from "./host-types.ts";
+import { codexProfileGroup, CommandError } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
 
 export interface WantedRuntime {
@@ -34,6 +35,7 @@ export function wantedRuntimes(ctx: HostContext): Map<string, WantedRuntime> {
       const key = JSON.stringify({
         provider,
         profile,
+        executableRevision: status.executableRevision,
         nativeTools: config.nativeTools,
         login: ctx.state.loginGenerations.get(`${harness}/${profile.id}`) ?? 0,
       });
@@ -59,7 +61,10 @@ export function runtimeKeys(ctx: HostContext): Map<string, string> {
   ]);
 }
 
-export function instanceKey(harness: string, id: string): string {
+export function instanceKey(harness: Harness, id: string): string {
+  if (harness === "acp" && !id)
+    throw new CommandError("PROVIDER_UNAVAILABLE", "Choose a configured ACP agent instance.", true);
+
   return `${harness}/${harness === "codex" ? codexProfileGroup(id || "native") : id || "native"}`;
 }
 
@@ -105,5 +110,7 @@ export async function stopRuntime(ctx: HostContext, key: string): Promise<void> 
 }
 
 export function matchingProfile(profile: ResolvedProfile, id: string): ResolvedProfile | undefined {
-  return profile.id === (id || "native") ? profile : undefined;
+  const selected = profile.providers.includes("acp") ? id : id || "native";
+
+  return profile.id === selected ? profile : undefined;
 }

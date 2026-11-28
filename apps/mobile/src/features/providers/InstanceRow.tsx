@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from "react-native";
-import type { ui } from "@canopy/contracts";
+import { canAssignAcp } from "@canopy/ui/acp-agent";
+import { Provider, type ui } from "@canopy/contracts";
 import {
   instanceName,
   statusAcross,
@@ -74,6 +75,7 @@ export function InstanceRow({
   const version = versionsOf(instance, worker?.id);
   const enabled = worker ? (on?.enabled ?? false) : instance.allWorkers || instance.workers.some((w) => w.enabled);
   const name = instanceName(instance);
+  const canToggle = instance.harness !== Provider.ACP || (worker && canAssignAcp(worker));
 
   return (
     <View style={[styles.row, { minHeight: 52, gap: 10 }]}>
@@ -102,13 +104,15 @@ export function InstanceRow({
           <StatusLine status={status} />
         </View>
       </Pressable>
-      <Switch
-        size="sm"
-        label={`${name} on ${worker?.name ?? "all workers"}`}
-        value={enabled}
-        disabled={busy || disabled}
-        onChange={onToggle}
-      />
+      {canToggle && (
+        <Switch
+          size="sm"
+          label={`${name} on ${worker?.name ?? "all workers"}`}
+          value={enabled}
+          disabled={busy || disabled}
+          onChange={onToggle}
+        />
+      )}
     </View>
   );
 }

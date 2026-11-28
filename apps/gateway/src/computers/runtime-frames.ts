@@ -9,6 +9,7 @@ import { LinkOutput } from "./link-output.ts";
 import { LAN_ROUTES, MOVE_ITEMS, RELAY } from "@canopy/domain/computers";
 
 import { RemoteCalls } from "./remote.ts";
+import { ACP_REGISTRY_METHODS } from "./remote-policy.ts";
 
 import { certificateIdentity, linkAddress } from "./identity.ts";
 
@@ -315,7 +316,7 @@ async function receiveHandshake(
       name: () => hostContext[computersState].names.get(nodeId) ?? "The other computer",
       allowed: async () => Boolean(await hostContext.store.peer(nodeId)),
       responseSignal: (method) =>
-        method.parent.typeName === link.ConfigSyncService.typeName
+        method.parent.typeName === link.ConfigSyncService.typeName || ACP_REGISTRY_METHODS.has(method.name)
           ? (connection.configAccess?.signal ??
             AbortSignal.abort(new ConnectError("Configuration sharing is off", Code.FailedPrecondition)))
           : undefined,

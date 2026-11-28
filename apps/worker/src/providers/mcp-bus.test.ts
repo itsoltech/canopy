@@ -2,10 +2,12 @@ import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolResultSchema, ConnectorToolSchema, InputAttachmentSchema, ItemStatus } from "@canopy/contracts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CallToolResultSchema, type CallToolResult, type ImageContent } from "@modelcontextprotocol/sdk/types.js";
 import type { ThreadEventInit } from "../journal/index.ts";
 import { platformMcp, type PlatformMcpOptions } from "./mcp-bus.ts";
+import { acpMcpServers } from "./acp/mcp-servers.ts";
 
 const connector = create(ConnectorToolSchema, {
   accountId: "fixture-account",
@@ -26,6 +28,52 @@ const image: ImageContent = {
 
 const structuredContent = { references: [{ id: "synthetic-reference" }] };
 const resultJson = JSON.stringify({ content: [caption, image], structuredContent });
+
+test("a stdio-only ACP agent can call a thread tool and cancel another call through its private MCP server", async () => {
+  const started = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<void>();
+
+  const bridge = platformMcp({
+    threadId: "stdio-thread",
+    turnId: () => "active-turn",
+    depth: 0,
+    agentBus: ["list_threads", "wait_threads"],
+    async callTool(call, signal) {
+      if (call.toolName === "wait_threads" && signal) {
+        signal.addEventListener("abort", () => cancelled.resolve(), { once: true });
+        started.resolve();
+        await cancelled.promise;
+      }
+
+      return create(AgentToolResultSchema, { content: call.threadId });
+    },
+  });
+
+  const client = new Client({ name: "Stdio ACP agent", version: "1" });
+
+  try {
+    const [server] = acpMcpServers({ protocolVersion: 1 }, [bridge.server], { kind: "acp", name: "Agent" });
+
+    if (!server || !("command" in server)) throw new Error("Missing stdio MCP server for ACP v1");
+    await client.connect(
+      new StdioClientTransport({
+        command: server.command,
+        args: server.args,
+        env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
+      }),
+    );
+    expect((await client.listTools({})).tools.map((t) => t.name)).toContain("wait_threads");
+    const abort = new AbortController();
+    const waiting = client.callTool({ name: "wait_threads" }, undefined, { signal: abort.signal }).catch(() => {});
+    await started.promise;
+    const result = await client.callTool({ name: "list_threads" });
+    expect(result.content).toEqual([{ type: "text", text: "stdio-thread" }]);
+    abort.abort();
+    await Promise.all([waiting, cancelled.promise]);
+  } finally {
+    await client.close().finally(bridge.close);
+  }
+}, 15_000);
 
 async function withPlatformMcp(
   options: Pick<PlatformMcpOptions, "callTool" | "record" | "attachmentContent">,

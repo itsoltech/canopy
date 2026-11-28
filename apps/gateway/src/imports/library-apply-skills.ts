@@ -1,4 +1,4 @@
-import { isHarness } from "@canopy/domain/harnesses";
+import { isSkillHarness } from "@canopy/domain/harnesses";
 import { createHash } from "node:crypto";
 import { clone, create, fromJson, fromJsonString, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -108,7 +108,7 @@ export async function applySkill(core: GatewayCore, row: LibraryRow): Promise<vo
   }
 
   if (existing) throw new Error(`A skill named ${row.name} is in Agent environment. Scan again.`);
-  const harnesses = row.value.split(",").filter(isHarness);
+  const harnesses = row.value.split(",").filter(isSkillHarness);
 
   const skill = create(ui.LibrarySkillSchema, {
     name: row.name,

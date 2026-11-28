@@ -5,7 +5,7 @@ import { migrate, migrations } from "../src/index.ts";
 import { dockerAvailable, startPostgres } from "../src/testing.ts";
 
 test.skipIf(!dockerAvailable)(
-  "Antigravity enrollment preserves existing worker login policies and configuration history",
+  "ACP harness upgrades preserve existing worker login policies and configuration history",
   async () => {
     const pg = await startPostgres();
     const runtime = ManagedRuntime.make(pg.layer);
@@ -57,12 +57,26 @@ test.skipIf(!dockerAvailable)(
             expect(history).toEqual([
               { version: 7, config: { version: "7", ...original } },
               { version: 8, config: { version: "8", ...original, antigravity: fixture.expected } },
+              ...(fixture.name === "keys"
+                ? [
+                    {
+                      version: 9,
+                      config: {
+                        version: "9",
+                        ...original,
+                        antigravity: fixture.expected,
+                        acp: { deviceLogin: "DEVICE_LOGIN_NONE" },
+                      },
+                    },
+                  ]
+                : []),
             ]);
           }
 
           expect(
             yield* sql`SELECT id, kind, built_in, all_workers FROM provider_instances WHERE harness='antigravity'`,
           ).toEqual([{ id: "native", kind: "native", built_in: true, all_workers: true }]);
+          expect(yield* sql`SELECT id FROM provider_instances WHERE harness='acp'`).toEqual([]);
         }),
       );
     } finally {

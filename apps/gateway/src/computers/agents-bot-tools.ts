@@ -1,7 +1,7 @@
 import { providerOf } from "@canopy/domain/harnesses";
 import { create, toJson, type JsonValue } from "@bufbuild/protobuf";
 
-import { bots, Provider, ui } from "@canopy/contracts";
+import { bots, ui } from "@canopy/contracts";
 
 import { AGENT_BUS, REMOTE_BOTS, splitId } from "@canopy/domain/computers";
 
@@ -21,6 +21,7 @@ import {
   type Arguments,
 } from "./agents-context.ts";
 import { requireLinkedModules } from "./agents-module-access.ts";
+import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { gather } from "../api/routed-overview.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
@@ -95,7 +96,14 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
 
         return action(async () =>
           this.send(node, "spawn", actor, call.id, {
-            request: await botDefaultThreadRequest(this, { ...args, project_id: projectId }, call.id, ownBot, turn),
+            request: await botDefaultThreadRequest(
+              this,
+              node,
+              { ...args, project_id: projectId },
+              call.id,
+              ownBot,
+              turn,
+            ),
             instructions: "",
             interactions: "parent",
             notify: true,
@@ -199,11 +207,15 @@ async function sendLinkedBotMessage(
 }
 
 function botThreadRequest(args: Arguments, callId: string): ui.CreateThreadRequest {
+  const provider = providerOf(text(args, "provider"));
+
+  if (!provider) return fail("Choose a provider from the destination worker.");
+
   return create(ui.CreateThreadRequestSchema, {
     workspaceMode: ui.WorkspaceMode.CHECKOUT,
     projectId: text(args, "project_id"),
     workspaceId: splitId(text(args, "workspace_id")).id,
-    provider: providerOf(text(args, "provider")) || Provider.CODEX,
+    provider,
     providerProfileId: text(args, "provider_instance"),
     model: text(args, "model", true),
     effort: text(args, "effort", true),
@@ -215,12 +227,21 @@ function botThreadRequest(args: Arguments, callId: string): ui.CreateThreadReque
 
 async function botDefaultThreadRequest(
   host: LinkedAgents,
+  node: string,
   args: Arguments,
   callId: string,
   bot: bots.Bot,
   turn: BotTurn,
 ) {
   const request = botThreadRequest(args, callId);
+  await requireLinkedAcpSupport(host, node, request.provider);
+  request.providerProfileId = await delegatedInstanceId(
+    host,
+    node,
+    request.provider,
+    request.providerProfileId,
+    "toGlobal",
+  );
   request.initialMessage = delegationPrompt(turn, request.initialMessage);
 
   const defaults = await host.scope.run(SettingsStore.use((s) => s.user(host.owner)));

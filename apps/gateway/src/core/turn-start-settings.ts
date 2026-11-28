@@ -9,7 +9,7 @@ import {
   type ThreadRow,
   type TurnRow,
 } from "../store/index.ts";
-import { ANTIGRAVITY_PERMISSION_GUIDANCE, supportsThreadPermission } from "@canopy/domain/harnesses";
+import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { findModel, modelProblem } from "../store/models.ts";
 import { providerHistoryBudget } from "../store/provider-history.ts";
@@ -64,7 +64,7 @@ export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: T
       ? (modelProblem(models, spec.provider, spec.providerProfileId, model, effort) ??
         (supportsThreadPermission(spec.provider, permissionModeOf(permissionMode))
           ? undefined
-          : ANTIGRAVITY_PERMISSION_GUIDANCE))
+          : permissionGuidance(spec.provider)))
       : undefined;
 
   const problem = sandboxProblem ?? selectedProblem ?? serviceTierProblem(models, model, serviceTier);

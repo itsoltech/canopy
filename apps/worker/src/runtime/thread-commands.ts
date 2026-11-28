@@ -1,6 +1,6 @@
 import { ensureScratchDirectory } from "./scratch.ts";
 import { join } from "node:path";
-import { PermissionMode, Provider, type Command } from "@canopy/contracts";
+import { Provider, type Command } from "@canopy/contracts";
 import { isContinuationInput } from "@canopy/domain";
 import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
@@ -12,6 +12,8 @@ import type { HostContext } from "./host-context.ts";
 import { prepareShellInput } from "./shell-input.ts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { connectorTurn } from "./connector-turn.ts";
+import { requireThreadPermission } from "./permission-commands.ts";
+import { instanceKey } from "./instance-runtimes.ts";
 
 const TURN_NOT_RUNNING = "TURN_NOT_RUNNING";
 
@@ -33,6 +35,7 @@ export class ThreadCommands {
     const spec = kind.value.thread;
 
     if (!spec) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
+    requireThreadPermission(this.ctx, spec);
 
     if (spec.scratch) {
       try {
@@ -53,9 +56,7 @@ export class ThreadCommands {
     const acp = acpHarness(spec.provider);
 
     if (acp)
-      await this.ctx.ops.runAcp(`${acp}/${spec.providerProfileId || "native"}`, (threads) =>
-        threads.create(spec, fork),
-      );
+      await this.ctx.ops.runAcp(instanceKey(acp, spec.providerProfileId), (threads) => threads.create(spec, fork));
     else if (spec.provider === Provider.CLAUDE)
       await this.ctx.ops.runClaude((threads) => threads.create(spec, fork), spec.providerProfileId || "native");
     else
@@ -126,11 +127,7 @@ export class ThreadCommands {
     if (this.ctx.state.closedThreads.has(spec.threadId) || this.ctx.state.rewindingThreads.has(spec.threadId))
       throw new CommandError("THREAD_CLOSED", "the thread is archived or deleted", true);
 
-    if (
-      (permissionMode || spec.permissionMode) === PermissionMode.FULL_ACCESS &&
-      this.ctx.state.options.fullAccess === false
-    )
-      throw new CommandError("FULL_ACCESS_DISABLED", "Full access is turned off on this computer's worker", true);
+    requireThreadPermission(this.ctx, spec, permissionMode || spec.permissionMode);
     this.ctx.ops.assignThreadWorkspace(spec);
 
     const input = await prepareShellInput(this.ctx, spec.threadId, turnId, rawInput, commandId, true).catch((error) => {
@@ -195,7 +192,7 @@ export class ThreadCommands {
 
     try {
       if (acp)
-        await this.ctx.ops.runAcp(`${acp}/${spec.providerProfileId || "native"}`, (threads) =>
+        await this.ctx.ops.runAcp(instanceKey(acp, spec.providerProfileId), (threads) =>
           threads.startTurn(spec, turnId, input, settings),
         );
       else if (spec.provider === Provider.CLAUDE)

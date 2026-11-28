@@ -1,4 +1,4 @@
-import { create, fromJson, toBinary, type JsonValue, type Message } from "@bufbuild/protobuf";
+import { create, fromJson, isMessage, toBinary, type JsonValue, type Message } from "@bufbuild/protobuf";
 
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 
 import {
   computerLink as link,
+  Provider,
   type ProviderProfile,
   ProviderProfileSchema,
   ThreadEventSchema,
@@ -109,6 +110,59 @@ export function pickerProfile(profile: ProviderProfile): ProviderProfile {
   });
 }
 
+/** ACP launch settings belong to the home. Only expose the status fields used by the linked picker. */
+function pickerInstance(instance: ui.WorkerInstance) {
+  const status = instance.harness === Provider.ACP ? instance.status : undefined;
+
+  return create(ui.WorkerInstanceSchema, {
+    harness: instance.harness,
+    id: instance.id,
+    label: instance.label,
+    accentColor: instance.accentColor,
+    enabled: instance.enabled,
+    available: instance.available,
+    detail: instance.detail,
+    favorites: instance.favorites,
+    kind: instance.kind,
+    status: status && {
+      workerId: status.workerId,
+      enabled: status.enabled,
+      explicit: status.explicit,
+      reported: status.reported,
+      available: status.available,
+      detail: status.detail,
+      version: status.version,
+      synced: status.synced,
+      kind: status.kind,
+      checkedAt: status.checkedAt,
+      threadCount: status.threadCount,
+    },
+  });
+}
+
+function shareWorker(worker: ui.Worker): ui.Worker {
+  return {
+    ...worker,
+    providerInstances: worker.providerInstances.map((i) => (i.harness === Provider.ACP ? pickerInstance(i) : i)),
+  };
+}
+
+/** The unary overview, the initial stream snapshot, and later worker changes use the same wire projection. */
+export function shareAcpOverview(message: Message) {
+  if (isMessage(message, ui.GetOverviewResponseSchema)) {
+    message.workers = message.workers.map(shareWorker);
+  } else if (isMessage(message, ui.OverviewUpdateSchema)) {
+    const change = message.change;
+
+    if (change.case === "worker") change.value = shareWorker(change.value);
+
+    if ((change.case === "mobileSnapshot" || change.case === "computerSnapshot") && change.value.overview) {
+      const overview = change.value.overview;
+      overview.workers = overview.workers.map(shareWorker);
+    }
+  }
+}
+
 export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewResponse {
   // Explicit allowlist: public picker/update metadata only; provider config and credentials never enter mirrors.
   return create(ui.GetOverviewResponseSchema, {
@@ -146,17 +200,7 @@ export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewRespo
         blockedReason: item.blockedReason,
         // Installation output is live UI state and must not become durable mirror history.
       })),
-      providerInstances: w.providerInstances.map((instance) => ({
-        harness: instance.harness,
-        id: instance.id,
-        label: instance.label,
-        accentColor: instance.accentColor,
-        enabled: instance.enabled,
-        available: instance.available,
-        detail: instance.detail,
-        favorites: instance.favorites,
-        kind: instance.kind,
-      })),
+      providerInstances: w.providerInstances.map(pickerInstance),
       worktrees: w.worktrees,
       projectSources: w.projectSources,
       cloneProgress: w.cloneProgress,

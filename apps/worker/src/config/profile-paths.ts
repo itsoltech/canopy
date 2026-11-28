@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 import { ProviderConfigurationMode } from "@canopy/contracts";
-import type { Harness } from "@canopy/domain/harnesses";
+import type { CliName } from "../cli-tools/discovery.ts";
 import {
   claudeConfigurationHomes,
   claudeConfigurationHomeProblem,
@@ -23,7 +23,7 @@ function unavailable(status: ProfileStatus, problem: string): ProfileStatus {
 /** A bad configuration directory disables only this instance; probing never changes filesystem state. */
 export function inspectProfilePaths(
   status: ProfileStatus,
-  harness: Harness,
+  harness: CliName,
   homes: DeviceHomes | undefined,
   linkDeviceLogin: boolean,
 ): ProfileStatus {

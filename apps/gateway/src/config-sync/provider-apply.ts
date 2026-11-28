@@ -120,7 +120,7 @@ export function applyInstance(sql: SqlClient.SqlClient, owner: string, row: Conf
   return Effect.gen(function* () {
     const harness = row.global_id.split(":")[0] ?? "";
 
-    if (!isHarness(harness)) return void (row.unsupported = NOT_SUPPORTED);
+    if (!isHarness(harness) || harness === "acp") return void (row.unsupported = NOT_SUPPORTED);
 
     let current =
       (yield* sql<InstanceRow>`SELECT * FROM provider_instances WHERE harness=${harness} AND id=${row.local_id}`)[0];

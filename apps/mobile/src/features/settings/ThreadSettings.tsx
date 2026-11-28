@@ -278,7 +278,7 @@ function DefaultAgentPicker({
               description: "Reuse the agent and model from your last message.",
             },
             { value: Provider.UNSPECIFIED, label: "Any available" },
-            ...[Provider.CODEX, Provider.CLAUDE, Provider.GROK, Provider.ANTIGRAVITY].map((provider) => ({
+            ...[Provider.CODEX, Provider.CLAUDE, Provider.GROK, Provider.ANTIGRAVITY, Provider.ACP].map((provider) => ({
               value: provider,
               label: providerName(provider),
               leading: <ProviderIcon provider={provider} size={18} />,

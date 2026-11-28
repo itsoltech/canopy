@@ -127,7 +127,7 @@ export function projectSecretsStore(sql: SqlClient.SqlClient, key: Buffer) {
     projectLoginValue: (owner: string, threadId: string, name: string) =>
       sql<{ ciphertext: Uint8Array; login: JsonValue }>`SELECT s.ciphertext,s.login FROM project_logins s
         JOIN projects p ON p.id=s.project_id JOIN threads t ON t.project_id=p.id
-        WHERE t.id=${threadId}::uuid AND t.owner_user_id=${owner}::uuid AND p.owner_user_id=t.owner_user_id
+        WHERE t.id=${threadId}::uuid AND t.owner_user_id=${owner}::uuid AND p.owner_user_id=t.owner_user_id AND t.provider<>'acp'
           AND p.kind='project' AND p.archived_at IS NULL AND s.name=${name}
           AND t.deleted_at IS NULL AND t.archived_at IS NULL AND t.moved_to IS NULL`.pipe(
         Effect.map(([row]) => row && loginValue(key, name, loginMetadata(row.login), row.ciphertext)),
@@ -138,7 +138,7 @@ export function projectSecretsStore(sql: SqlClient.SqlClient, key: Buffer) {
           UNION ALL SELECT project_id,name,'login',login FROM project_logins
         ) SELECT s.name,s.kind,s.login FROM credentials s
         JOIN projects p ON p.id=s.project_id JOIN threads t ON t.project_id=p.id
-        WHERE t.id=${threadId}::uuid AND t.owner_user_id=${owner}::uuid AND p.owner_user_id=t.owner_user_id
+        WHERE t.id=${threadId}::uuid AND t.owner_user_id=${owner}::uuid AND p.owner_user_id=t.owner_user_id AND t.provider<>'acp'
           AND p.kind='project' AND p.archived_at IS NULL
           AND t.deleted_at IS NULL AND t.archived_at IS NULL AND t.moved_to IS NULL
         ORDER BY s.name`.pipe(

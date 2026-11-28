@@ -1,4 +1,5 @@
 import { PermissionMode, Provider } from "@canopy/contracts";
+import { acpAskDescription, acpFullAccessDescription } from "@canopy/ui/acp-agent";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import type { IconName } from "#lib/shared/ui/icons.ts";
 import { providerKeyOf, providerName } from "./providers.ts";
@@ -56,7 +57,13 @@ export const availablePermissionMode = (
 export const savedFullAutoDescription =
   "Claude cannot sandbox shell commands on this native Windows worker and asks before running them.";
 
-export function permissionDescription(mode: (typeof permissionModes)[number], fullAuto: boolean | undefined) {
+export function permissionDescription(
+  mode: (typeof permissionModes)[number],
+  fullAuto: boolean | undefined,
+  provider?: Provider,
+) {
+  if (provider === Provider.ACP) return mode.value === "FULL_ACCESS" ? acpFullAccessDescription : acpAskDescription;
+
   return mode.value === "FULL_AUTO" && fullAuto ? "Runs without asking, sandboxed to the workspace." : mode.description;
 }
 
@@ -106,12 +113,16 @@ export interface PermissionLook {
  * How a mode is shown (pills, panel, turn footer): full auto gets a warning shield and amber text, full access
  * a crossed-out shield and rose text.
  */
-export function permissionLook(mode: PermissionMode | PermissionModeKey, fullAuto?: boolean): PermissionLook {
+export function permissionLook(
+  mode: PermissionMode | PermissionModeKey,
+  fullAuto?: boolean,
+  provider?: Provider,
+): PermissionLook {
   if (isFullAccess(mode))
     return {
       icon: "shield-off",
       tone: "rose",
-      badge: "No sandbox",
+      ...(provider !== Provider.ACP && { badge: "No sandbox" }),
       iconClass: "text-rose-600 dark:text-rose-400",
       textClass: "text-rose-700 dark:text-rose-400",
     };

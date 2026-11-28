@@ -27,6 +27,9 @@ export class ProviderLogins {
   target(provider: Provider, id: string) {
     const harness = harnessOf(provider);
 
+    if (harness === "acp")
+      throw new CommandError("UNSUPPORTED", "Manage this ACP agent’s sign-in on the worker.", true);
+
     if (harness === "antigravity")
       throw new CommandError(
         "UNSUPPORTED",

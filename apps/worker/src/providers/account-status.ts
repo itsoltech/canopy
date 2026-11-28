@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { existsSync } from "node:fs";
 import { ProviderAccountStatusSchema, type ProviderAccountStatus } from "@canopy/contracts";
-import type { Harness } from "@canopy/domain/harnesses";
+import type { CliName } from "../cli-tools/discovery.ts";
 import { processKey, runProcess, ProcessTimeoutError } from "@canopy/process-governor";
 import { accountResult, parseClaudeAccount, parseCodexAccount } from "./account-parser.ts";
 import { accountText, sanitizeAccountStatus } from "@canopy/domain/provider-accounts";
@@ -9,7 +9,7 @@ import { readAntigravityAccount } from "./antigravity/account.ts";
 import type { AntigravityInstance } from "./antigravity/launch.ts";
 
 export interface AccountQuery {
-  harness: Harness;
+  harness: CliName;
   id: string;
   executable: string;
   configDir: string;

@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import type { AgentEnvironmentDesired, EnvironmentSkill } from "@canopy/contracts";
-import { isHarness } from "@canopy/domain/harnesses";
+import { isSkillHarness } from "@canopy/domain/harnesses";
 import { environmentDigest } from "@canopy/domain/agent-environment";
 import { instanceShadowHome } from "../config/remote.ts";
 import { providerConfigurationPath } from "../providers/claude/configuration-homes.ts";
@@ -125,7 +125,7 @@ export function skillTargets(
     };
 
     for (const harness of skill.harnesses) {
-      if (!isHarness(harness)) throw new Error("Unsupported skill harness.");
+      if (!isSkillHarness(harness)) throw new Error("Unsupported skill harness.");
 
       if (skill.deviceHome) add(deviceRoots[harness], harness, "device");
 

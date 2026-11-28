@@ -1,4 +1,4 @@
-import { HARNESSES } from "@canopy/domain/harnesses";
+import { SKILL_HARNESSES } from "@canopy/domain/harnesses";
 import { clone, create } from "@bufbuild/protobuf";
 import { ui, type SkillFile } from "@canopy/contracts";
 import { encode } from "#lib/shared/wire.ts";
@@ -18,7 +18,7 @@ export class SkillsState {
     this.draft = skill
       ? clone(ui.LibrarySkillSchema, skill)
       : create(ui.LibrarySkillSchema, {
-          harnesses: [...HARNESSES],
+          harnesses: [...SKILL_HARNESSES],
           selector: { everyone: true },
           platformHome: true,
         });

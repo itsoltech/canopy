@@ -69,7 +69,7 @@ export async function movesInspect(
   const ids = rows.some((r) => r.provider_binding_id) ? await moveProfiles(hostContext, target) : undefined;
 
   for (const r of rows) {
-    if (r.provider_profile_id) {
+    if (r.provider_profile_id && r.provider !== "acp") {
       const wire = wireProfile(r.provider_binding_id ? ids : undefined, r.provider, r.provider_profile_id);
       instances.set(`${r.provider}:${wire}`, `${r.provider}:${r.provider_profile_id}`);
     }

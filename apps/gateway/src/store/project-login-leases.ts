@@ -39,7 +39,7 @@ export function lockedLogin(
       JOIN project_logins s ON s.project_id=p.id AND s.name=${name}
       WHERE t.id=${source.threadId}::uuid AND t.worker_id=${worker.workerId}::uuid
         AND t.owner_user_id=${owner}::uuid AND p.owner_user_id=t.owner_user_id AND p.kind='project'
-        AND t.runtime='worker' AND t.deleted_at IS NULL AND t.archived_at IS NULL
+        AND t.runtime='worker' AND t.provider<>'acp' AND t.deleted_at IS NULL AND t.archived_at IS NULL
         AND p.archived_at IS NULL AND t.moved_to IS NULL AND t.rewind_pending_id IS NULL
         AND u.status='running' AND u.rewind_id IS NULL FOR SHARE OF t,u,p,s`.pipe(
     Effect.map(([row]) => row && { projectId: row.project_id, metadata: loginMetadata(row.login) }),
