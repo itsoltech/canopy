@@ -27,6 +27,7 @@ export class MobileComposerState {
   version = 0;
   pendingSend: ui.SendMessageRequest | undefined;
   pendingCreate: ui.CreateThreadRequest | undefined;
+  pendingSwitch: ui.SwitchThreadProviderRequest | undefined;
   creationRecoveryOwned = false;
   preparing = false;
   reconciling = false;
@@ -44,9 +45,12 @@ export class MobileComposerState {
     this.#entry = entry;
     this.#mutation = entry.mutationId || Crypto.randomUUID();
     this.#published = entry.publishedContent;
-    this.pendingSend = entry.pendingSend.length
-      ? fromBinary(ui.SendMessageRequestSchema, entry.pendingSend)
+    this.pendingSwitch = entry.pendingSwitch.length
+      ? fromBinary(ui.SwitchThreadProviderRequestSchema, entry.pendingSwitch)
       : undefined;
+    this.pendingSend =
+      this.pendingSwitch?.message ??
+      (entry.pendingSend.length ? fromBinary(ui.SendMessageRequestSchema, entry.pendingSend) : undefined);
     this.pendingCreate = entry.pendingCreate.length
       ? fromBinary(ui.CreateThreadRequestSchema, entry.pendingCreate)
       : undefined;
@@ -177,7 +181,13 @@ export class MobileComposerState {
     this.#entry = create(ui.LocalComposerDraftSchema, {
       mutationId: this.#mutation,
       publishedContent: this.#published,
-      pendingSend: this.pendingSend ? toBinary(ui.SendMessageRequestSchema, this.pendingSend) : new Uint8Array(),
+      pendingSend:
+        this.pendingSend && !this.pendingSwitch
+          ? toBinary(ui.SendMessageRequestSchema, this.pendingSend)
+          : new Uint8Array(),
+      pendingSwitch: this.pendingSwitch
+        ? toBinary(ui.SwitchThreadProviderRequestSchema, this.pendingSwitch)
+        : undefined,
       pendingCreate: this.pendingCreate ? toBinary(ui.CreateThreadRequestSchema, this.pendingCreate) : new Uint8Array(),
       draft: { ...this.#entry.draft, content: this.content() },
       files: this.files.current.map((f) => ({
@@ -371,6 +381,7 @@ export class MobileComposerState {
     this.creationRecoveryOwned = false;
     this.moved = "";
     this.pendingSend = undefined;
+    this.pendingSwitch = undefined;
     this.pendingCreate = undefined;
     const previous = this.#entry.draft;
 
@@ -385,10 +396,11 @@ export class MobileComposerState {
 
     for (const listener of this.#listeners) listener();
   }
-  async beginSend(request: ui.SendMessageRequest) {
+  async beginSend(request: ui.SendMessageRequest, change?: ui.SwitchThreadProviderRequest) {
     this.moved = "";
     this.deliveryChecked = false;
     this.pendingSend = request;
+    this.pendingSwitch = change;
     this.persist();
     await this.local.checkpoint();
   }
@@ -410,6 +422,7 @@ export class MobileComposerState {
         ?.deleteComposerDraft({ id: draft.id, expectedRevision: draft.revision, deviceId: draft.deviceId })
         .catch(() => {});
     this.pendingSend = undefined;
+    this.pendingSwitch = undefined;
     this.pendingCreate = undefined;
 
     if (fork) this.fork();

@@ -1,3 +1,4 @@
+import { harnessName } from "./harnesses.ts";
 import type { ModelChange } from "@canopy/contracts";
 
 /**
@@ -39,6 +40,24 @@ export function modelChangeLabel(change: ModelChange): string {
   if (change.previousEffort || change.effort) {
     before += ` ${effortDisplayName(change.previousEffort) || "default effort"}`;
     after += ` ${effortDisplayName(change.effort) || "default effort"}`;
+  }
+
+  if (
+    change.previousProvider &&
+    change.provider &&
+    (change.previousProvider !== change.provider || change.previousProfileId !== change.profileId)
+  ) {
+    const profile = (name: string, id: string) => name || (id && id !== "native" ? id : "Device login");
+    let from = profile(change.previousProfileName, change.previousProfileId);
+    let to = profile(change.profileName, change.profileId);
+
+    if (change.previousProvider === change.provider && from === to) {
+      from = change.previousProfileId || "native";
+      to = change.profileId || "native";
+    }
+
+    before = `${harnessName(change.previousProvider)} · ${from} · ${before}`;
+    after = `${harnessName(change.provider)} · ${to} · ${after}`;
   }
 
   return `${before} → ${after}`;

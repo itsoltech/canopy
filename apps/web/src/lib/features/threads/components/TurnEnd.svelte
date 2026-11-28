@@ -8,6 +8,7 @@
   import SignInConfirm from "#lib/features/providers/SignInConfirm.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import FailureNotice from "#lib/features/failures/FailureNotice.svelte";
+  import ContinueWithProvider from "./ContinueWithProvider.svelte";
   import ThreadModelDialog from "./ThreadModelDialog.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
@@ -190,7 +191,13 @@
         ? continueTurn
         : undefined}
       onchangemodel={!directory.readOnly && !turn.inherited && thread ? () => (modelOpen = true) : undefined}
-    />
+    >
+      {#snippet continuation()}
+        {#if thread?.canSwitchProvider && !thread.pendingProviderSelection && !directory.readOnly && !turn.inherited}
+          <ContinueWithProvider {thread} {worker} turnId={turn.id} />
+        {/if}
+      {/snippet}
+    </FailureNotice>
     {#if !historical && signInTarget && confirming === signInTarget && !login.code && worker && instance}
       <SignInConfirm
         harness={instance.harness}

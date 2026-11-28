@@ -16,7 +16,7 @@ export function uncertainDelivery(cause: unknown) {
 
 /** Keep the immutable send locked through transport replacement and uncertain responses. */
 export function confirmMessage(
-  request: MessageInitShape<typeof ui.SendMessageRequestSchema>,
+  request: MessageInitShape<typeof ui.SendMessageRequestSchema> | ui.SwitchThreadProviderRequest,
   connection: () => Client<typeof ui.GatewayService> | undefined,
   signal: AbortSignal,
   onWaiting: () => void,
@@ -29,7 +29,11 @@ export function confirmMessage(
 
       if (!api) throw new ConnectError("Waiting for connection", Code.Unknown);
 
-      return api.sendMessage(request, { signal, timeoutMs: 20_000 });
+      const options = { signal, timeoutMs: 20_000 };
+
+      return "expectedProvider" in request
+        ? api.switchThreadProvider(request, options)
+        : api.sendMessage(request, options);
     },
     {
       signal,

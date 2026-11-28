@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-11-28). W wątku z obsługą zmiany dostawcy selektor modeli
+pozwala wybrać inną instancję na tym samym workerze. Po limicie użycia
+akcja **Continue with…** pozwala kontynuować przerwaną turę na innym koncie.
+
 Status (2026-11-28). W wątku na Androidzie ostatnia wiadomość podąża za kompozytorem
 podczas otwierania i chowania klawiatury. Oba widoki korzystają z bieżącej wysokości klawiatury.
 
@@ -2255,8 +2259,10 @@ turą na osi czasu (jak w web): pokazuje ją kolejka w zasobniku, a tura pojawia
 z notą „Starting”; pliki tury są odznakami w dymku.
 
 Status (2026-11-28). Na iOS i Androidzie historia pokazuje zmianę modelu lub
-poziomu rozumowania przy turze, która używa nowego wyboru. Wiersz kompaktowania
-podaje liczbę tokenów przed i po operacji, o ile dostawca przekazał pomiary.
+poziomu rozumowania przy turze, która używa nowego wyboru. Zmianę dostawcy lub profilu oznaczają również nazwy instancji,
+nawet gdy model pozostaje ten sam. Dotknięcie wpisu z opisem kontekstu
+pokazuje sposób kontynuacji i zakres historii przekazanej nowej sesji.
+Wiersz kompaktowania podaje liczbę tokenów przed i po operacji, o ile dostawca przekazał pomiary.
 
 Kompaktowanie kontekstu jest granicą segmentu, tak jak steer. Wiersz
 „Context compacted” stoi między poprzednią a dalszą pracą, poza zwijanymi foldami
@@ -2414,6 +2420,24 @@ odświeżenia nie pokazują ikony. Obrót trwa 2 s, a ograniczenie ruchu pozosta
 statyczny glif; wejście i wyjście używają przenikania `quick`. Etykieta dostępności
 „Syncing…” jest ogłaszana dopiero po 2 s nieprzerwanego stanu. Pozostałe noty nad
 kompozytorem i informacja o niedostępnym komputerze zachowują własne miejsca.
+
+W istniejącym wątku gateway ogłasza możliwość przełączenia przez
+`Thread.canSwitchProvider`. Selektor grupuje modele według dostępnych instancji
+tego workera i pomija cele niezgodne z uprawnieniami lub przypisanym sandboxem.
+Wybór innej instancji aktualizuje szkic, przywraca domyślny wysiłek wybranego
+modelu i czyści wybór prędkości. Wysłanie wiadomości przekazuje wybór, oczekiwaną sesję i identyfikator jej przypisania
+do `SwitchThreadProvider` w jednym żądaniu. Jeśli tura jeszcze trwa,
+wiadomość czeka w kolejce. Kolejna wiadomość dziedziczy profil oczekującej zmiany
+i korzysta z jego katalogu modeli. Ponowienie po utracie potwierdzenia odtwarza zapisane
+żądanie. Starszy gateway lub worker udostępnia tylko modele bieżącej instancji.
+Gdy instancja zapisana w szkicu przestaje być dostępna, **Use thread model**
+przywraca wybór dla wątku i zachowuje tekst oraz załączniki szkicu.
+
+Przy ostatniej nieudanej turze z limitem użycia **Continue with…** otwiera
+selektor alternatywnych instancji. Użytkownik wskazuje model, może zmienić oferowany wysiłek i prędkość,
+a następnie zatwierdza **Continue**.
+Telefon przekazuje identyfikator nieudanej tury, a wpisana w kompozytorze wiadomość
+pozostaje w szkicu. [Zmiana dostawcy w wątku](thread-provider-switching.md)
 
 New thread to jeden ekran jak w web: kompozytor z modelem, effort i plikami, pod nim projekt,
 worker (offline z notą, która blokuje wysyłkę) i uprawnienia. Wartości startowe biorą domyślne

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { ItemStatus, type ContextCompaction, type Image, type ProviderItem } from "@canopy/contracts";
+import { ItemStatus, type ContextCompaction, type ModelChange, type Image, type ProviderItem } from "@canopy/contracts";
+import { modelChangeLabel } from "@canopy/domain/model-name";
 import { humanizeEnum } from "@canopy/domain/humanize";
 import { Markdown } from "../../../ui/markdown";
 import { styles, useColors, useTypography } from "../../../ui/theme";
@@ -73,17 +74,40 @@ export function TimelineDivider({ label }: { label: string }) {
   );
 }
 
-export function CompactionView({ compaction }: { compaction: ContextCompaction }) {
-  const label = compactionLabel(compaction);
+export function ModelChangeView({ change }: { change: ModelChange }) {
+  const c = useColors();
+  const label = modelChangeLabel(change);
 
-  return compaction.summary ? (
-    <CompactionSummary label={label} summary={compaction.summary} />
+  return change.contextDetails ? (
+    <MilestoneDetails label={label}>
+      <Text selectable style={[styles.work, { color: c.soft }]}>
+        {change.contextDetails}
+      </Text>
+    </MilestoneDetails>
   ) : (
     <TimelineDivider label={label} />
   );
 }
 
-const compactionStyles = StyleSheet.create({
+export function CompactionView({ compaction }: { compaction: ContextCompaction }) {
+  const label = compactionLabel(compaction);
+
+  const c = useColors();
+  const lazy = useItemContent();
+
+  return compaction.summary ? (
+    <MilestoneDetails
+      label={label}
+      whenOpen={lazy && <LazyItemContent key={lazy.reference.sha256} {...lazy} auto subject="summary" />}
+    >
+      <Markdown text={compaction.summary} color={c.soft} />
+    </MilestoneDetails>
+  ) : (
+    <TimelineDivider label={label} />
+  );
+}
+
+const milestoneStyles = StyleSheet.create({
   container: { width: "100%", maxWidth: 672, alignSelf: "center", paddingVertical: 4 },
   header: { alignSelf: "center", maxWidth: "100%" },
   button: { minHeight: 44, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8 },
@@ -97,16 +121,15 @@ const compactionStyles = StyleSheet.create({
   },
 });
 
-function CompactionSummary({ label, summary }: { label: string; summary: string }) {
+function MilestoneDetails({ label, children, whenOpen }: { label: string; children: ReactNode; whenOpen?: ReactNode }) {
   const c = useColors();
   const type = useTypography();
-  const lazy = useItemContent();
   const [open, setOpen] = useState(false);
   const { header, toggle } = useAnchoredToggle();
 
   return (
-    <View style={compactionStyles.container}>
-      <Animated.View ref={header} collapsable={false} style={compactionStyles.header}>
+    <View style={milestoneStyles.container}>
+      <Animated.View ref={header} collapsable={false} style={milestoneStyles.header}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
@@ -114,7 +137,7 @@ function CompactionSummary({ label, summary }: { label: string; summary: string 
           onPress={() => toggle(() => setOpen((previous) => !previous))}
           style={({ pressed }) => [
             styles.row,
-            compactionStyles.button,
+            milestoneStyles.button,
             { backgroundColor: pressed ? c.pressed : c.inset },
           ]}
         >
@@ -123,9 +146,9 @@ function CompactionSummary({ label, summary }: { label: string; summary: string 
         </Pressable>
       </Animated.View>
       <TimelineDisclosure open={open} style={{ paddingTop: 4 }}>
-        <View style={[compactionStyles.summary, { backgroundColor: c.well }]}>
-          <Markdown text={summary} color={c.soft} />
-          {open && lazy && <LazyItemContent key={lazy.reference.sha256} {...lazy} auto subject="summary" />}
+        <View style={[milestoneStyles.summary, { backgroundColor: c.well }]}>
+          {children}
+          {open && whenOpen}
         </View>
       </TimelineDisclosure>
     </View>

@@ -27,7 +27,7 @@ import { scrollTurnKey, useThreadScrollMemory } from "./useThreadScrollMemory";
 import { useThreadHistoryScroll } from "./useThreadHistoryScroll";
 import { RewindGroup, useRewindTimeline } from "./rewind-timeline";
 import { useThreadSeen } from "./useThreadSeen";
-import { ReplySendContext } from "../timeline/ReplySuggestions";
+import { TimelineSendProvider } from "./ContinueWith";
 import type { NoticeState } from "@canopy/domain/turn-notices";
 import { ThreadPreparationProgress, ThreadPreparationRow } from "../new-thread/ThreadPreparationRow";
 import type { ThreadCreation } from "../new-thread/thread-creations";
@@ -222,7 +222,7 @@ export function ThreadTimeline({
   const entries = useMemo(() => entryIndex.build(snapshot?.items ?? []), [entryIndex, snapshot?.items]);
 
   return (
-    <ReplySendContext.Provider value={state.replies}>
+    <TimelineSendProvider state={state}>
       <TimelineDirectoryProvider value={directory}>
         <ThreadScrollItems.Provider value={memory.items}>
           <ThreadScrollTarget.Provider value={memory.target}>
@@ -285,7 +285,7 @@ export function ThreadTimeline({
           </ThreadScrollTarget.Provider>
         </ThreadScrollItems.Provider>
       </TimelineDirectoryProvider>
-    </ReplySendContext.Provider>
+    </TimelineSendProvider>
   );
 }
 

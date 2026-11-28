@@ -22,12 +22,12 @@ export interface ReplySendOptions {
   setSnapshot: (update: (previous: ui.ThreadSnapshot | undefined) => ui.ThreadSnapshot | undefined) => void;
 }
 
-/** A reply owns its immutable request and never borrows or clears the composer's draft. */
+/** Timeline actions own their immutable requests and leave the composer draft alone. */
 export function useReplySuggestionSend(options: ReplySendOptions) {
   const { client, session, expired } = useSession();
   const { sourceId, connection, sendingRef, lifetime, setBusy, setWaiting, setError, setSnapshot } = options;
   const scope = `${session?.deviceId}:${options.id}`;
-  const pending = useRef<ui.SendMessageRequest | undefined>(undefined);
+  const pending = useRef<ui.SendMessageRequest | ui.SwitchThreadProviderRequest | undefined>(undefined);
   const [unconfirmed, setUnconfirmed] = useState({ scope, value: false });
   const [invalid, setInvalid] = useState<{ scope: string; ids: ReadonlySet<string> }>({ scope, ids: new Set() });
   const invalidIds = useRef(new Set<string>());
@@ -42,7 +42,7 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
     setInvalid({ scope, ids: new Set(invalidIds.current) });
   }
 
-  async function deliver(request: ui.SendMessageRequest) {
+  async function deliver(request: ui.SendMessageRequest | ui.SwitchThreadProviderRequest) {
     if (!client || sendingRef.current || !connection.live || options.draftLocked()) return;
     sendingRef.current = true;
     const view = lifetime.current;
@@ -71,7 +71,7 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
 
       if (uncertainDelivery(cause)) {
         setUnconfirmed({ scope, value: true });
-        setError("Could not confirm delivery. Retry to check whether the reply was sent.");
+        setError("Could not confirm delivery. Retry to check whether the message was sent.");
       } else {
         pending.current = undefined;
         const code = ConnectError.from(cause).code;
@@ -79,9 +79,11 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
         if (code === Code.Unauthenticated) await expired();
         else
           setError(
-            code === Code.FailedPrecondition
-              ? "This reply is no longer available. Write a message to continue."
-              : "Could not send this reply. Check the connection, then write a message.",
+            "continueTurnId" in request
+              ? ConnectError.from(cause).rawMessage
+              : code === Code.FailedPrecondition
+                ? "This reply is no longer available. Write a message to continue."
+                : "Could not send this reply. Check the connection, then write a message.",
           );
       }
     } finally {
@@ -111,6 +113,9 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
   return {
     send,
     invalidate,
+    continueTurn: (request: ui.SwitchThreadProviderRequest) => {
+      if (!pending.current && !sendingRef.current) void deliver(request);
+    },
     activeId: sourceId && !(invalid.scope === scope && invalid.ids.has(sourceId)) ? sourceId : undefined,
     unconfirmed: unconfirmed.scope === scope && unconfirmed.value,
     retry: () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { safeFailureDetail } from "@canopy/domain";
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
@@ -16,6 +17,7 @@
     proxy = false,
     providerHref = "/settings/providers",
     onretry,
+    continuation,
     onchangemodel,
     onchangeworker,
     onsignin,
@@ -33,6 +35,7 @@
     authHint?: string;
     proxy?: boolean;
     providerHref?: string;
+    continuation?: Snippet;
     onretry?: (() => void) | undefined;
     onchangemodel?: (() => void) | undefined;
     onchangeworker?: (() => void) | undefined;
@@ -63,6 +66,7 @@
       <p class="text-zinc-600 dark:text-zinc-400">{authHint}</p>
     {/if}
     <div class="flex flex-wrap items-center gap-2">
+      {#if failure.kind === "usage_limit"}{@render continuation?.()}{/if}
       {#if failure.model && onchangemodel}<Button size="sm" onclick={onchangemodel}>Change model</Button>{/if}
       {#if failure.kind === "auth_required" && !proxy && onsignin}
         <Button size="sm" variant="ghost" loading={signingIn} onclick={onsignin}>{signInLabel}</Button>

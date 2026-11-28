@@ -16,6 +16,7 @@
    */
   let {
     options,
+    modelOpen = $bindable(false),
     option = $bindable(),
     effort = $bindable(),
     serviceTier = $bindable(),
@@ -30,6 +31,7 @@
     class: className,
   }: {
     options: readonly ModelOption[];
+    modelOpen?: boolean;
     option?: ModelOption | undefined;
     /** Chosen effort id; undefined = the default. */
     effort?: string | undefined;
@@ -52,7 +54,6 @@
   } = $props();
 
   const models = useModelCatalog();
-  let modelOpen = $state(false);
   let effortOpen = $state(false);
 
   const listed = $derived.by(() => {

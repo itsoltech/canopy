@@ -35,6 +35,7 @@ import { ThreadRequests } from "./ThreadRequests";
 import { ImportedThreadComposer } from "../imports/ImportedThreadComposer";
 import { useQuoteDraft } from "../quotes/useQuoteDraft";
 import { useComposerConnection } from "./useComposerConnection";
+import { useComposerSettings } from "./useComposerSettings";
 import { useThreadSend } from "./useThreadSend";
 import { useThreadStop } from "./useThreadStop";
 import { useMobileOpening } from "../settings/client-diagnostics";
@@ -83,7 +84,7 @@ function useThreadState(id: string) {
     message,
     quotes,
     connection,
-    sandboxBound: Boolean(thread?.sandboxProfile),
+    thread,
     setSnapshot,
     onSend: following.resumeFollowing,
     replySourceId: activeReplySource(snapshot),
@@ -95,6 +96,7 @@ function useThreadState(id: string) {
   const archived = Boolean(thread?.archivedAt) || thread?.status === "archived";
   const home = useComputerHome(thread?.nodeId || splitId(id).node);
   const worker = workers.find((w) => w.id === thread?.workerId);
+  const settings = useComposerSettings(thread, worker, message.persistent, true);
   const tray = useThreadTray({ id, snapshot, setSnapshot, thread, threads });
 
   const turns = useMemo(() => visibleTurns(snapshot), [snapshot]);
@@ -147,9 +149,10 @@ function useThreadState(id: string) {
     worktreeRemoved: Boolean(thread?.worktree?.removedAt),
     worker,
     ...tray,
+    settings,
     turns,
     send: (delivery: ui.MessageDelivery, choices?: Parameters<typeof send>[1]) => {
-      if (!blocked) return send(delivery, choices);
+      if (!blocked) return send(delivery, choices, settings.target);
     },
     stop,
     stopDisabled: hardBlocked || stopping,
@@ -163,6 +166,7 @@ function useThreadState(id: string) {
       send: (itemId: string, text: string) => {
         if (!replyDisabled) replies.send(itemId, text);
       },
+      continueTurn: replyDisabled ? undefined : replies.continueTurn,
       unconfirmed: replies.unconfirmed,
       retry: replies.retry,
       retryDisabled:
@@ -372,6 +376,7 @@ function ThreadComposer({ state, composer }: { state: ThreadState; composer: Ret
           compact={composer.compact}
           onExpand={composer.expand}
           thread={state.thread}
+          state={state.settings}
           worker={state.worker}
           message={state.message}
           quotes={state.quotes}

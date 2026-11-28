@@ -1,15 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { Provider, type ModelInfo, type ProfileModels, type ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { Provider, ModelInfoSchema, type ModelInfo, type ProfileModels, type ui } from "@canopy/contracts";
 import { providerKeys } from "@canopy/ui/providers";
-import { effortDisplayName } from "@canopy/domain/model-name";
+import { effortDisplayName, modelDisplayName } from "@canopy/domain/model-name";
 import { harnessName } from "@canopy/domain/provider-instances";
 import { useSession } from "../../state/session";
 import { useOverview } from "../../state/overview";
 
-/**
- * Model choices of a worker, as the web composers offer them: one section per provider instance turned on and
- * available on the worker (a thread keeps its own instance), with the instance's models from the worker's catalog.
- */
+/** One model as offered by a specific provider instance on the worker. */
 export interface ModelChoice {
   /** `provider:profileId:model`. */
   key: string;
@@ -32,6 +30,7 @@ export interface ModelSection {
   /** `provider:profileId`. */
   key: string;
   title: string;
+  profileName: string;
   provider: Provider;
   profileId: string;
   choices: ModelChoice[];
@@ -66,11 +65,22 @@ function choice(provider: Provider, profileId: string, m: ModelInfo, favorites: 
   };
 }
 
-/** `only`: a thread's provider and instance (it keeps both for life, also when turned off there). */
+/** An available instance may let its harness choose a model before it reports a catalog. */
+export function defaultModel(section: ModelSection, model: string): ModelChoice {
+  return choice(
+    section.provider,
+    section.profileId,
+    create(ModelInfoSchema, { id: model, displayName: modelDisplayName(model), isDefault: true }),
+    [],
+  );
+}
+
+/** `only`: include the thread's current instance even if it was subsequently turned off. */
 export function modelSections(
   worker: ui.Worker | undefined,
   catalog: ProfileModels[],
   only?: { provider: Provider; profileId: string },
+  showProfile = false,
 ): ModelSection[] {
   const listed = (provider: Provider, profileId: string) =>
     catalog
@@ -95,9 +105,10 @@ export function modelSections(
       {
         key: `${only.provider}:${only.profileId}`,
         title:
-          own && only.profileId
+          own && (only.profileId || showProfile)
             ? `${providerName(only.provider)} · ${instanceLabel(own)}`
             : providerName(only.provider),
+        profileName: own ? instanceLabel(own) : only.profileId || "Device login",
         ...only,
         choices: listed(only.provider, only.profileId),
       },
@@ -109,9 +120,13 @@ export function modelSections(
 
     return instances.map((instance) => ({
       key: `${provider}:${profileValue(instance.id)}`,
-      title: instances.length > 1 ? `${providerName(provider)} · ${instanceLabel(instance)}` : providerName(provider),
+      title:
+        showProfile || instances.length > 1
+          ? `${providerName(provider)} · ${instanceLabel(instance)}`
+          : providerName(provider),
       provider,
       profileId: profileValue(instance.id),
+      profileName: instanceLabel(instance),
       choices: listed(provider, profileValue(instance.id)),
     }));
   });

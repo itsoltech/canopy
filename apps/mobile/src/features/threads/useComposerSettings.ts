@@ -1,57 +1,100 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ui } from "@canopy/contracts";
-import { composerChoices, type ComposerPick } from "@canopy/domain/composer-choices";
-import { modelSections, useModelCatalog } from "../models/catalog";
+import { composerChoices, composerMessagePermission } from "@canopy/domain/composer-choices";
+import { findChoice, useModelCatalog, type ModelChoice } from "../models/catalog";
+import type { ComposerChoices } from "../composer/draft-snapshot";
 import type { MobileComposerState } from "../drafts/store";
+import { activeInstance, sameInstance, threadModelSections } from "./provider-switch";
 
 type Picker = "model" | "effort" | "speed" | "permission";
 
-/** Explicit draft picks take precedence over the last user turn; sends store them on that turn. */
+/** Leave the active thread and its last turn untouched until a draft is sent. */
 export function useComposerSettings(
   thread: ui.Thread | undefined,
   worker: ui.Worker | undefined,
-  draft?: MobileComposerState,
+  draft: MobileComposerState,
+  allowSwitch = false,
 ) {
   const [picker, setPicker] = useState<Picker | null>(null);
-  const [picks, setPicks] = useState<Record<string, ComposerPick>>({});
   const catalog = useModelCatalog(thread?.workerId);
 
-  const section = thread
-    ? modelSections(worker, catalog, { provider: thread.provider, profileId: thread.providerProfileId })[0]
-    : undefined;
+  const sections = useMemo(
+    () => threadModelSections(thread, worker, catalog, allowSwitch),
+    [thread, worker, catalog, allowSwitch],
+  );
 
-  const pick = draft?.choices ?? (thread ? picks[thread.id] : undefined);
-  const selected = composerChoices(thread, section?.choices ?? [], pick);
+  const pick = draft.choices;
+  const queued = allowSwitch && thread?.pendingProviderSelection;
 
-  function update(patch: ComposerPick) {
+  const defaults =
+    queued && thread
+      ? {
+          ...thread,
+          model: queued.model,
+          effort: queued.effort,
+          serviceTier: queued.serviceTier,
+          lastUserTurnChoices: undefined,
+        }
+      : thread;
+
+  const active = thread && activeInstance(queued || thread);
+
+  const instance =
+    allowSwitch && pick.provider ? { provider: pick.provider, profileId: pick.providerProfileId ?? "" } : active;
+
+  const switching = Boolean(instance && active && !sameInstance(instance, active));
+  const section = instance && sections.find((s) => sameInstance(s, instance));
+  const selected = composerChoices(switching ? undefined : defaults, section?.choices ?? [], pick);
+  const unavailable = switching && (!section || !findChoice(section, pick.model ?? ""));
+  const permissionOverride = composerMessagePermission(thread, pick.permissionMode);
+  const permissionMode = permissionOverride || thread?.permissionMode || selected.permissionMode;
+
+  function update(patch: Partial<ComposerChoices>) {
     if (!thread) return;
 
-    if (draft) {
-      draft.setChoices(patch);
+    draft.setChoices(patch);
+  }
 
-      return;
-    }
-
-    setPicks((previous) => ({ ...previous, [thread.id]: { ...previous[thread.id], ...patch } }));
+  function pickModel(choice: ModelChoice) {
+    const changed = instance && !sameInstance(instance, choice);
+    update({
+      ...(allowSwitch && { provider: choice.provider, providerProfileId: choice.profileId }),
+      model: choice.model,
+      effort: !changed && choice.efforts.includes(selected.effort) ? selected.effort : choice.defaultEffort,
+      serviceTier:
+        !changed && (selected.serviceTier === "default" || choice.serviceTiers.includes(selected.serviceTier))
+          ? selected.serviceTier
+          : "",
+    });
   }
 
   return {
+    usage: worker?.providerInstances.find(
+      (i) => instance && i.harness === instance.provider && i.id === (instance.profileId || "native"),
+    )?.usage,
     picker,
     setPicker,
+    sections,
     section,
-    current: selected.option,
+    pickModel,
+    current: unavailable ? undefined : selected.option,
+    target: switching ? instance : undefined,
+    queueOnly: Boolean(switching || queued),
+    unavailable,
     effort: selected.effort,
     serviceTier: selected.serviceTier,
-    inheritedServiceTier: thread?.serviceTier ?? "",
+    inheritedServiceTier: switching ? "" : (defaults?.serviceTier ?? ""),
     hasConfiguredSpeed: Boolean(
-      selected.serviceTier || pick?.serviceTier || thread?.serviceTier || thread?.lastUserTurnChoices?.serviceTier,
+      selected.serviceTier ||
+      pick.serviceTier ||
+      (!switching && (defaults?.serviceTier || defaults?.lastUserTurnChoices?.serviceTier)),
     ),
-    permissionMode: selected.permissionMode,
+    permissionMode,
     override: {
       model: selected.option?.model,
       effort: selected.effort,
       serviceTier: selected.serviceTier,
-      permissionMode: selected.permissionOverride,
+      permissionMode: permissionOverride,
     },
     update,
   };

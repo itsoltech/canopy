@@ -80,5 +80,5 @@ export function usePersistentMessage(target: ui.ComposerDraftTarget, visible = t
     };
   }, [state, client, focused, visible, drafts]);
 
-  return message;
+  return { ...message, persistent: state };
 }

@@ -155,6 +155,16 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
 
   for (const [key, raw] of disk) restored.receive(key, raw);
   expect(restored.get(other)?.pendingCreate).toEqual(pending.pendingCreate);
+  const switchTarget = create(ui.ComposerDraftTargetSchema, { threadId: "another-thread" });
+  const switched = store.make(switchTarget, "phone", "iPhone");
+  switched.pendingSwitch = new Uint8Array([6, 7]);
+  store.put(switched);
+  store.flush();
+
+  for (const [key, raw] of disk) restored.receive(key, raw);
+  expect(restored.get(switchTarget)?.pendingSwitch).toEqual(switched.pendingSwitch);
+  expect(restored.get(switchTarget)?.pendingSend.byteLength).toBe(0);
+  restored.remove(switchTarget);
   restored.remove(other);
   restored.remove(target);
   restored.flush();
@@ -235,6 +245,19 @@ test("append preserves both prompts and ranges; incoming explicit choices fill u
   ).toBe("default");
   expect(merged.permissionMode).toBe(PermissionMode.ASK);
   expect(merged.clientRequestId).toBe("stable-send");
+  const native = create(ui.ComposerDraftContentSchema, { provider: Provider.CODEX });
+
+  const instance = create(ui.ComposerDraftContentSchema, {
+    ...incoming,
+    provider: Provider.CODEX,
+    providerProfileId: "work",
+  });
+
+  const nativeMerge = mergeComposerContent(native, instance);
+  expect(nativeMerge.providerProfileId).toBe("");
+  expect(nativeMerge.model).toBeUndefined();
+  expect(nativeMerge.effort).toBeUndefined();
+  expect(nativeMerge.serviceTier).toBeUndefined();
 });
 
 test("scope disposal fences delayed writes and expiry/count bound the durable store", () => {
