@@ -827,6 +827,7 @@ enum GoalDirective {
   GOAL_DIRECTIVE_PAUSE = 2;     // zatrzymaj kontynuację, zachowaj cel: Codex paused (tura w toku kończy się normalnie)
   GOAL_DIRECTIVE_COMPLETE = 3;  // użytkownik uznał cel za osiągnięty: Codex complete
   GOAL_DIRECTIVE_CLEAR = 4;     // usuń cel: Codex thread/goal/clear
+  GOAL_DIRECTIVE_ADJUST_BUDGET = 5; // aktualizuje limit istniejącego celu, 0 wstrzymuje kontynuację
 }
 
 // Cel harnessu ustawiany z UI (docs/goals.md). Silnikiem jest harness; platforma go śledzi.

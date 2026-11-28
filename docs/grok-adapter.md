@@ -1,5 +1,13 @@
 # Adapter Grok
 
+Aktualizacja (2026-11-28). Po turze ACP worker zapamiętuje tożsamość, długość
+i skrót końcówki pliku historii. Przy zmianie instancji sprawdza ten zapis,
+`cwd`, id sesji, format i ochronę sekretów. Do prywatnego katalogu celu kopiuje
+wyłącznie `chat_history.jsonl` i `summary.json`, a CLI otwiera sesję przez
+`session/load`. Istniejący katalog kolidującej sesji lub brak zgodnego zapisu
+powoduje użycie `session/new`. Test na rzeczywistym CLI sprawdza żądanie do
+modelu i zapis następnej tury także po restarcie.
+
 Aktualizacja (2026-11-24): Grok i [Antigravity](antigravity-adapter.md) używają wspólnego klienta ACP stdio.
 
 Aktualizacja (2026-11-24): adapter maskuje znane wartości sekretów w wynikach

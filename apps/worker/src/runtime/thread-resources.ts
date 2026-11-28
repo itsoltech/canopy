@@ -1,3 +1,4 @@
+import { requireCurrentProvider } from "./provider-switch.ts";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolResultSchema, InteractionResponseSchema, Provider, type ThreadSpec } from "@canopy/contracts";
 import { Context, Effect } from "effect";
@@ -12,6 +13,7 @@ export class ThreadResources {
   constructor(readonly ctx: HostContext) {}
 
   assignThreadWorkspace(spec: ThreadSpec): void {
+    requireCurrentProvider(this.ctx, spec);
     const { state, ops } = this.ctx;
     const id = spec.threadId;
     const next = state.nextWorkspaces.get(id);
@@ -121,10 +123,10 @@ export class ThreadResources {
       this.ctx.ops.stopThreadPreviews?.(threadId),
     ]);
 
-    const first = await Promise.allSettled(this.#unloadProviders(threadId));
+    const first = await Promise.allSettled(this.unloadProviders(threadId));
     const admission = await Promise.allSettled([state.turnAdmissions.drain(threadId)]);
     // A create/start may have been preparing its native session when the lifecycle update arrived.
-    const second = await Promise.allSettled(this.#unloadProviders(threadId));
+    const second = await Promise.allSettled(this.unloadProviders(threadId));
     const resources = await local;
     const native = await Promise.allSettled([state.agentTools.closeThread(threadId)]);
 
@@ -138,28 +140,38 @@ export class ThreadResources {
     await this.ctx.ops.closeOrphans((id) => id === threadId, "stopped_by_user");
   }
 
-  #unloadProviders(threadId: string): Promise<void>[] {
-    return [
-      ...[...this.ctx.state.claude.keys()].map((id) =>
-        this.ctx.ops.runClaude((threads) => threads.unload(threadId), id, true),
-      ),
-      ...[...this.ctx.state.codex.keys()].map((id) =>
-        this.ctx.ops.useRuntime(`codex/${id}`, true, async () => {
-          const handle = this.ctx.state.codex.get(id);
+  unloadProviders(threadId: string, keep?: string): Promise<void>[] {
+    const { state, ops } = this.ctx;
+    const pending: Promise<void>[] = [];
+
+    for (const id of state.claude.keys()) {
+      if (keep !== `claude/${id}`) pending.push(ops.runClaude((threads) => threads.unload(threadId), id, true));
+    }
+
+    for (const id of state.codex.keys()) {
+      const instance = `codex/${id}`;
+
+      if (keep === instance) continue;
+      pending.push(
+        ops.useRuntime(instance, true, async () => {
+          const handle = state.codex.get(id);
 
           if (handle)
-            await this.ctx.ops.runIn(
+            await ops.runIn(
               Effect.provide(
                 CodexThreads.use((threads) => threads.unload(threadId)),
                 handle.context,
               ),
             );
         }),
-      ),
-      ...[...this.ctx.state.acp.keys()].map((instance) =>
-        this.ctx.ops.runAcp(instance, (threads) => threads.unload(threadId), true),
-      ),
-    ];
+      );
+    }
+
+    for (const instance of state.acp.keys()) {
+      if (keep !== instance) pending.push(ops.runAcp(instance, (threads) => threads.unload(threadId), true));
+    }
+
+    return pending;
   }
 
   #cancelRequests(threadId: string): void {

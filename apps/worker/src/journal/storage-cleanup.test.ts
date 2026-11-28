@@ -26,6 +26,22 @@ const withJournal = <A, E>(path: string, use: (journal: Journal["Service"]) => E
   );
 
 describe("durable storage cleanup grants", () => {
+  test("grants for two profiles of one thread retain separate homes and completion receipts", async () => {
+    const path = fresh();
+    const other = { ...grant, providerProfileId: "second", homePath: "/worker-data/second" };
+    await withJournal(path, (journal) =>
+      Effect.gen(function* () {
+        yield* journal.grantStorageCleanup(grant);
+        yield* journal.grantStorageCleanup(other);
+        yield* journal.completeStorageCleanup(grant);
+      }),
+    );
+    await withJournal(path, (journal) =>
+      Effect.gen(function* () {
+        expect(yield* journal.pendingStorageCleanup()).toEqual([other]);
+      }),
+    );
+  });
   test("preserves the exact home across restart and leaves a completed tombstone", async () => {
     const path = fresh();
     await withJournal(path, (journal) => journal.grantStorageCleanup(grant));
@@ -33,7 +49,7 @@ describe("durable storage cleanup grants", () => {
       Effect.gen(function* () {
         expect(yield* journal.pendingStorageCleanup()).toEqual([grant]);
         expect(yield* journal.hasStorageCleanup(grant.threadId)).toBe(true);
-        yield* journal.completeStorageCleanup(grant.threadId);
+        yield* journal.completeStorageCleanup(grant);
       }),
     );
     await withJournal(path, (journal) =>

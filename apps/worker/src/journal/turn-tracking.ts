@@ -62,6 +62,13 @@ export function turnTracking(
   );
 
   const deleteItems = db.query("DELETE FROM turn_items WHERE thread_id = $thread AND turn_id = $turn");
+  db.exec(`CREATE TABLE IF NOT EXISTS native_session_ends (
+    thread_id TEXT NOT NULL,harness TEXT NOT NULL,session_id TEXT NOT NULL,turn_ref TEXT NOT NULL,
+    PRIMARY KEY(thread_id,harness,session_id))`);
+
+  const finishSession = db.query(`INSERT OR REPLACE INTO native_session_ends
+    SELECT thread_id,harness,session_id,? FROM turn_harness WHERE thread_id=? AND turn_id=?`);
+
   const deleteHarness = db.query("DELETE FROM turn_harness WHERE thread_id = $thread AND turn_id = $turn");
 
   const insertInterrupt = db.query(
@@ -83,6 +90,7 @@ export function turnTracking(
     }
 
     if (body.case === "turnFinished") {
+      finishSession.run(body.value.providerTurnRef, threadId, turnId);
       deleteTurn.run({ thread: threadId, turn: turnId });
       deleteItems.run({ thread: threadId, turn: turnId });
       deleteHarness.run({ thread: threadId, turn: turnId });

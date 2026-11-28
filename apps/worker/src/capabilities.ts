@@ -19,6 +19,7 @@ import {
   THREAD_FILE_REVEAL_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
   THREAD_TRANSFER_CAPABILITY,
+  THREAD_PROVIDER_SWITCH_CAPABILITY,
   WORKSPACE_COPY_LEGACY_CAPABILITY,
   SKILL_INSTALLER_CAPABILITY,
 } from "@canopy/domain/release/protocol";
@@ -108,6 +109,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "git_pr_context_v1",
     "git_branch_switch_v1",
     THREAD_WORKTREE_SWITCH_CAPABILITY,
+    THREAD_PROVIDER_SWITCH_CAPABILITY,
     "git_status_v1",
     "git_branch_stash_v1",
     "workspace_branch_switch_v1",

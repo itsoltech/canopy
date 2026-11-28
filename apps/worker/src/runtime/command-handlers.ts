@@ -1,3 +1,4 @@
+import { prepareThreadProvider } from "./provider-switch.ts";
 import { homedir } from "node:os";
 import type { Command } from "@canopy/contracts";
 import type { GatewayLink } from "../gateway-link/index.ts";
@@ -253,6 +254,8 @@ export class CommandHandlers {
         return this.ctx.ops.botFile(kind.value);
       case "createThread":
         return this.ctx.ops.createThread(kind);
+      case "prepareThreadProvider":
+        return prepareThreadProvider(this.ctx, kind.value);
       case "rewindThread":
         return this.ctx.ops.rewindThread(kind.value);
       case "startTurn":

@@ -69,3 +69,24 @@ export function usageOf(usage: v2.TokenUsageBreakdown) {
 export function snake(value: string): string {
   return value.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 }
+
+/** Keep a native goal event attached to the session that produced it. */
+export function goalState(
+  params: v2.ThreadGoalUpdatedNotification | v2.ThreadGoalClearedNotification,
+  bindingId: string | undefined,
+) {
+  const origin = { providerThreadId: params.threadId, providerBindingId: bindingId ?? "" };
+
+  if (!("goal" in params)) return { ...origin, cleared: true };
+
+  const { goal } = params;
+
+  return {
+    ...origin,
+    nativeStatus: goal.status,
+    objective: goal.objective,
+    tokensUsed: BigInt(goal.tokensUsed),
+    timeUsedSeconds: BigInt(Math.round(goal.timeUsedSeconds)),
+    tokenBudget: BigInt(goal.tokenBudget ?? 0),
+  };
+}

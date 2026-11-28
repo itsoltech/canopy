@@ -87,28 +87,38 @@ function refreshProviderIndex(home: string, rolloutPath: string, sessionId: stri
   }
 }
 
-function* normalizedLines(file: SourceFile, end: number, sessionId: string, provider: string): Generator<string> {
+export function* normalizedLines(
+  file: SourceFile,
+  end: number,
+  sessionId: string,
+  provider: string,
+  destinationId = sessionId,
+): Generator<string> {
   let offset = 0;
 
   for (const line of lines(file, 0, end)) {
-    yield `${normalize(line.text, sessionId, provider)}\n`;
+    if (line.text === "" && line.end - line.offset > 1) throw new CopyError("the rollout has an unreadable record");
+    yield `${normalize(line.text, sessionId, provider, destinationId)}\n`;
     offset = line.end;
   }
 
   if (offset !== end) throw new CopyError("the imported rollout has an incomplete record");
 }
 
-function normalize(text: string, sessionId: string, provider: string): string {
+function normalize(text: string, sessionId: string, provider: string, destinationId = sessionId): string {
   if (!text.trim()) return text;
   const record = decodeJsonObject(JSON.parse(text));
   const payload = jsonObject(record["payload"]);
 
   if (!payload) return text;
 
-  if (record["type"] === "session_meta" && payload["id"] === sessionId) {
-    if (payload["model_provider"] === provider) return text;
+  if (destinationId !== sessionId && record["type"] === "event_msg" && payload["type"] === "thread_goal_updated")
+    throw new CopyError("A rollout with a native goal requires a fresh provider session.");
 
-    return JSON.stringify({ ...record, payload: { ...payload, model_provider: provider } });
+  if (record["type"] === "session_meta" && payload["id"] === sessionId) {
+    if (payload["model_provider"] === provider && destinationId === sessionId) return text;
+
+    return JSON.stringify({ ...record, payload: { ...payload, id: destinationId, model_provider: provider } });
   } else if (
     record["type"] === "event_msg" &&
     payload["type"] === "thread_settings_applied" &&
@@ -116,11 +126,11 @@ function normalize(text: string, sessionId: string, provider: string): string {
   ) {
     const settings = jsonObject(payload["thread_settings"]);
 
-    if (!settings || settings["model_provider_id"] === provider) return text;
+    if (!settings || (settings["model_provider_id"] === provider && destinationId === sessionId)) return text;
 
     return JSON.stringify({
       ...record,
-      payload: { ...payload, thread_settings: { ...settings, model_provider_id: provider } },
+      payload: { ...payload, thread_id: destinationId, thread_settings: { ...settings, model_provider_id: provider } },
     });
   } else return text;
 }

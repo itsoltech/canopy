@@ -61,6 +61,8 @@ export async function runAcpTurn(
       entry.client.capabilities?.agentCapabilities?.promptCapabilities?.image === true,
     );
 
+    if (settings?.priorContext) prompt.unshift({ type: "text", text: settings.priorContext });
+
     if (settings?.habitContext) prompt.push({ type: "text", text: settings.habitContext });
 
     if (signal.aborted || settings?.canSubmit?.() === false) throw new TurnAdmissionCancelled();
@@ -105,6 +107,7 @@ export async function runAcpTurn(
 
     for (const init of mapper.finish(outcome === TurnOutcome.COMPLETED ? ItemStatus.COMPLETED : ItemStatus.INTERRUPTED))
       await record(init);
+    await options.sessionSettled?.(spec, entry.session.sessionId);
     await record({
       turnId,
       body: {

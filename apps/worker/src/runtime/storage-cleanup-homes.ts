@@ -19,24 +19,27 @@ export async function cleanupHome(ctx: HostContext, scope: CleanupScope): Promis
     return state.options.runtime.runPromise(
       Journal.use((journal) =>
         Effect.gen(function* () {
-          const bound = yield* journal.claudeSessionHome(scope.threadId);
-          const imported = new Set<string>();
+          const homes = new Set<string>();
 
           for (const id of scope.providerThreadIds) {
-            const home = yield* journal.claudeImportedSessionHome(scope.providerProfileId, id);
+            const bound = yield* journal.claudeSessionHome(scope.threadId, id);
+            const imported = yield* journal.claudeImportedSessionHome(scope.providerProfileId, id);
 
-            if (home) {
+            for (const home of [bound, imported]) {
+              if (!home) continue;
+
               if (!isAbsolute(home)) return "";
-              imported.add(resolve(home));
+              homes.add(resolve(home));
             }
           }
 
-          if (bound && isAbsolute(bound) && [...imported].every((home) => home === resolve(bound)))
-            return resolve(bound);
+          if (!scope.providerThreadIds.length) {
+            const bound = yield* journal.claudeSessionHome(scope.threadId);
 
-          if (!bound && imported.size === 1) return imported.values().next().value ?? "";
+            if (bound && isAbsolute(bound)) return resolve(bound);
+          }
 
-          return "";
+          return homes.size === 1 ? (homes.values().next().value ?? "") : "";
         }),
       ),
     );

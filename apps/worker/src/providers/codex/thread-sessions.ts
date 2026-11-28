@@ -27,7 +27,7 @@ const checkProjectSecretHistory = (ctx: CodexThreadContext, threadId: string, na
       });
   });
 
-const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operation: string, entry?: Entry) =>
+export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operation: string, entry?: Entry) =>
   Effect.gen(function* () {
     const profile = yield* codexSandboxProfile(ctx, spec);
 
@@ -120,7 +120,7 @@ function requireEmptyRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: stri
 }
 
 /** Resume retains the original developer messages even when its configuration overrides change. */
-function resumeInstructions(ctx: CodexThreadContext, spec: ThreadSpec, codexId: string, instructions: string) {
+export function resumeInstructions(ctx: CodexThreadContext, spec: ThreadSpec, codexId: string, instructions: string) {
   return ctx.codex
     .request("thread/inject_items", {
       threadId: codexId,
@@ -129,7 +129,7 @@ function resumeInstructions(ctx: CodexThreadContext, spec: ThreadSpec, codexId: 
     .pipe(Effect.mapError(fail(spec.threadId, "instructions")));
 }
 
-function startThread(
+export function startThread(
   ctx: CodexThreadContext,
   spec: ThreadSpec,
   params: ReturnType<typeof paramsOf>,
@@ -284,6 +284,17 @@ function replaceProtectedThread(
 function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContext = "") {
   return Effect.gen(function* () {
     const loaded = ctx.byPlatform.get(spec.threadId);
+
+    if (loaded?.pendingBinding !== undefined) {
+      if (loaded.pendingBinding !== spec.providerBindingId || loaded.codexId !== spec.providerThreadId)
+        return yield* fail(
+          spec.threadId,
+          "admission",
+        )({ message: "This command belongs to a previous provider binding." });
+      delete loaded.pendingBinding;
+      ctx.byCodex.set(loaded.codexId, loaded);
+    }
+
     const previousId = loaded?.codexId || spec.providerThreadId;
     const moved = loaded && loaded.cwd !== spec.cwd;
 
@@ -369,6 +380,9 @@ export function threadSessions(ctx: CodexThreadContext) {
 
       if (request.restoreProviderThreadId) {
         const privatePath = yield* previousRollout(ctx, spec, request.restoreProviderThreadId, params.modelProvider);
+
+        if (!privatePath)
+          yield* codex.request("thread/unarchive", { threadId: request.restoreProviderThreadId }).pipe(Effect.ignore);
 
         const response = yield* codex
           .request("thread/resume", {

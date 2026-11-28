@@ -14,6 +14,8 @@ message ThreadTransferSession {
   // The provider instance on the worker that runs the command ("" = native).
   string profile_id = 3;
   string provider_thread_id = 4;
+  // Verified source generation on export, new target generation on apply.
+  string provider_binding_id = 5;
 }
 
 // Source: what a move would take from the thread's directory.

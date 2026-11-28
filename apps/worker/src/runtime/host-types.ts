@@ -32,6 +32,7 @@ export type ProfileModelsInit = MessageInitShape<typeof ProfileModelsSchema>;
 
 export interface CommandOutput {
   readonly dataJson?: string;
+  readonly preparedThreadProvider?: CommandResultInit["preparedThreadProvider"];
   readonly rewind?: MessageInitShape<typeof CommandResultSchema>["rewind"];
   readonly threadImageExport?: MessageInitShape<typeof CommandResultSchema>["threadImageExport"];
   readonly botFile?: MessageInitShape<typeof CommandResultSchema>["botFile"];
@@ -86,6 +87,7 @@ export function successResult(commandId: string, output: CommandOutput): Command
     ...(output.entries && { entries: output.entries }),
     ...(output.directoryPath && { directoryPath: output.directoryPath }),
     ...(output.models && { models: output.models }),
+    ...(output.preparedThreadProvider && { preparedThreadProvider: output.preparedThreadProvider }),
     ...(output.rewind && { rewind: output.rewind }),
     ...(output.login && { login: output.login }),
     ...(output.providerAccounts && { providerAccounts: output.providerAccounts }),
@@ -233,6 +235,8 @@ export function commandProvider(command: Command): Provider | undefined {
     case "setGoal":
     case "rewindThread":
       return kind.value.thread?.provider || undefined;
+    case "prepareThreadProvider":
+      return kind.value.target?.provider || undefined;
     case "generateText":
     case "runBotTurn":
       return kind.value.provider || undefined;

@@ -71,6 +71,7 @@ export function claudeRewind(ctx: ClaudeThreadContext, runtime: ReturnType<typeo
 
         if (request.empty) {
           const sessionId = Bun.randomUUIDv7();
+          await Effect.runPromise(ctx.journal.bindClaudeNativeHome(spec.threadId, sessionId, instance.home));
           await Effect.runPromise(ctx.journal.rememberClaudeSession(spec.threadId, sessionId, true));
 
           return { ...files, providerThreadId: sessionId };
@@ -85,6 +86,7 @@ export function claudeRewind(ctx: ClaudeThreadContext, runtime: ReturnType<typeo
           }),
         );
 
+        await Effect.runPromise(ctx.journal.bindClaudeNativeHome(spec.threadId, fork.sessionId, instance.home));
         await Effect.runPromise(ctx.journal.rememberClaudeSession(spec.threadId, fork.sessionId));
 
         return { ...files, providerThreadId: fork.sessionId };

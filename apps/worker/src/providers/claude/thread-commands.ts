@@ -30,7 +30,7 @@ export function threadCreation(ctx: ClaudeThreadContext, runtime: ReturnType<typ
           const instance = profile ? runtimeOf(profile) : { home: options.home };
           const current = instance.home;
           // Source lookup is read-only: asking for a fork must not bind its parent to today's policy.
-          const source = fork ? await homes.lookup(fork.sourceThreadId) : undefined;
+          const source = fork ? await homes.lookup(fork.sourceThreadId, fork.sourceProviderThreadId) : undefined;
 
           if (source) requireClaudeSessionHome(source);
           const legacy = instance.platformHome ?? options.home;

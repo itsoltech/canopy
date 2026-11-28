@@ -73,6 +73,9 @@ function fixture() {
       direct?: boolean;
       unload?: boolean;
       imported?: boolean;
+      home?: string;
+      prepare?: "native" | "fresh";
+      context?: string;
       journal?: string;
       move?: { cwd: string; text: string };
     } = {},
@@ -86,7 +89,7 @@ function fixture() {
         env,
         codex!,
         undefined,
-        options.direct ? { cliHome: device, privateHome: home } : home,
+        options.direct ? { cliHome: device, privateHome: home } : (options.home ?? home),
         {},
         options.direct
           ? ["-c", `sqlite_home=${JSON.stringify(home)}`, "-c", "features.background_paginated_rollout_migration=false"]
@@ -108,7 +111,15 @@ function fixture() {
     return Effect.runPromise(
       Effect.gen(function* () {
         const threads = yield* CodexThreads;
-        const providerThreadId = current.providerThreadId || (yield* threads.create(current));
+        const prepared = options.prepare && (yield* threads.prepareProvider(current, current.providerThreadId));
+
+        if (prepared) {
+          expect(prepared.resumed).toBe(options.prepare === "native");
+          expect(events.some((event) => event.body.case === "threadReady")).toBe(false);
+        }
+
+        const providerThreadId =
+          prepared?.providerThreadId || current.providerThreadId || (yield* threads.create(current));
 
         for (const next of [{ cwd: current.cwd, text }, ...(options.move ? [options.move] : [])]) {
           const turnId = crypto.randomUUID();
@@ -117,6 +128,7 @@ function fixture() {
             { ...current, providerThreadId },
             turnId,
             create(UserInputSchema, { text: next.text }),
+            options.context ? { model: current.model, effort: "", priorContext: options.context } : undefined,
           );
 
           const finished = yield* Effect.gen(function* () {
@@ -147,7 +159,27 @@ function fixture() {
     );
   };
 
-  return { profile, spec, ask, first, second, device, home };
+  const markSecret = (sessionId: string) =>
+    Effect.runPromise(
+      Journal.use((j) =>
+        Effect.gen(function* () {
+          // Another Canopy reference to the same native session protects it for all profiles.
+          const alias = crypto.randomUUID();
+          const turn = crypto.randomUUID();
+          yield* j.append(alias, { turnId: turn, body: { case: "turnStarted", value: {} } });
+          yield* j.noteHarness(alias, turn, {
+            harness: "codex",
+            sessionId,
+            transcript: "fixture",
+            offset: 0,
+            providerTurn: "",
+          });
+          expect(yield* j.markProjectSecretTurn(alias, turn)).toBe(true);
+        }),
+      ).pipe(Effect.provide(Journal.layer(join(root, "journal.db")))),
+    );
+
+  return { profile, spec, ask, first, second, device, home, markSecret };
 }
 
 test.skipIf(!codex)(
@@ -159,7 +191,9 @@ test.skipIf(!codex)(
       const initial = await ask(profile("native"), spec, "Remember FIXTURE_CONNECTION_HISTORY");
       const proxy = await ask(profile("native", first.url), initial, "Cześć FIXTURE_PROXY");
       const changedProxy = await ask(profile("native", second.url), proxy, "Cześć FIXTURE_OTHER_PROXY");
+
       const changedProfile = await ask(profile("another", second.url), changedProxy, "Cześć FIXTURE_PROFILE");
+
       const native = await ask(profile("native"), changedProfile, "Cześć FIXTURE_BACK");
       expect(native.providerThreadId).toBe(initial.providerThreadId);
       expect(second.requests.at(-1)).toContain("FIXTURE_CONNECTION_HISTORY");
@@ -264,6 +298,62 @@ test.skipIf(!codex)(
       expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_MOVED");
     } finally {
       await Promise.all([first.stop(), second.stop()]);
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!codex)(
+  "a target Codex profile adopts only the recorded rollout across homes and resumes its copy after restart",
+  async () => {
+    const { profile, spec, ask, first, second, device } = fixture();
+
+    try {
+      const initial = await ask(profile("native"), spec, "Remember FIXTURE_SWITCH_FROM", { unload: true });
+      const count = first.requests.length;
+      const target = profile("another", second.url);
+
+      const switched = await ask(target, initial, "FIXTURE_SWITCH_TO", {
+        home: device,
+        prepare: "native",
+        context: "FIXTURE_OTHER_PROVIDER",
+      });
+
+      expect(switched.providerThreadId).not.toBe(initial.providerThreadId);
+      expect(second.requests.at(-1)).toContain("FIXTURE_SWITCH_FROM");
+      expect(second.requests.at(-1)).toContain("FIXTURE_OTHER_PROVIDER");
+      await ask(target, switched, "FIXTURE_RESTART", { home: device });
+      expect(second.requests.at(-1)).toContain("FIXTURE_SWITCH_TO");
+      expect(first.requests).toHaveLength(count);
+    } finally {
+      await first.stop();
+      await second.stop();
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!codex)(
+  "two Codex accounts sharing a home resume the approved session and start fresh for a protected native ID",
+  async () => {
+    const { profile, spec, ask, first, second, home, markSecret } = fixture();
+
+    try {
+      const original = await ask(profile("source"), spec, "FIXTURE_SHARED_ORIGINAL", { unload: true });
+      const count = first.requests.length;
+      writeFileSync(join(home, "config.toml"), `openai_base_url = ${JSON.stringify(second.url + "/v1")}\n`);
+      const target = profile("target");
+      const switched = await ask(target, original, "FIXTURE_SHARED_TARGET", { prepare: "native" });
+      expect(switched.providerThreadId).toBe(original.providerThreadId);
+      expect(second.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_SHARED_ORIGINAL");
+      await markSecret(switched.providerThreadId);
+      const fresh = await ask(target, switched, "FIXTURE_FRESH", { prepare: "fresh" });
+      expect(fresh.providerThreadId).not.toBe(switched.providerThreadId);
+      expect(second.requests.at(-1)).not.toContain("FIXTURE_SHARED_ORIGINAL");
+      expect(first.requests).toHaveLength(count);
+    } finally {
+      await first.stop();
+      await second.stop();
     }
   },
   60_000,

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 import type { JsonObject } from "@canopy/domain";
 import type { ThreadEventInit } from "../../journal/index.ts";
 
@@ -72,4 +72,48 @@ export function goalAnswer(blocks: readonly Block[]): NonNullable<ThreadEventIni
     };
 
   return undefined;
+}
+
+/** Accumulates evaluator iterations for the current native goal in this session. */
+export class ClaudeGoalVerdicts {
+  #goalChecks = 0;
+
+  event(
+    verdict: GoalVerdict,
+    turnId: string | undefined,
+    origin?: { providerThreadId: string; providerBindingId: string },
+  ): ThreadEventInit[] {
+    if (verdict.sentinel) {
+      this.#goalChecks = 0;
+
+      return [];
+    }
+
+    const nativeStatus = Match.value(verdict).pipe(
+      Match.when({ met: true }, () => "met"),
+      Match.when({ failed: true }, () => "failed"),
+      Match.orElse(() => "active"),
+    );
+
+    if (nativeStatus === "active") this.#goalChecks++;
+    const iterations = verdict.iterations ?? this.#goalChecks + (nativeStatus === "active" ? 0 : 1);
+
+    return [
+      {
+        ...(turnId && { turnId: turnId }),
+        rawJson: JSON.stringify({ type: "goal_status", ...verdict }),
+        body: {
+          case: "goalState",
+          value: {
+            ...origin,
+            nativeStatus,
+            objective: verdict.condition,
+            condition: verdict.condition,
+            iterations,
+            lastReason: verdict.reason ?? "",
+          },
+        },
+      },
+    ];
+  }
 }
