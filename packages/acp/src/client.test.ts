@@ -145,3 +145,27 @@ test("an agent ignoring cancellation is terminated; waiting permission callbacks
 
   await waitForProcessStopped(client.pid!);
 });
+
+test.each(["v1-downgrade", "v1-invalid-params", "v1-version-error", "v1-echo"])(
+  "opting in to Preview still runs the v1 lifecycle with a %s peer",
+  async (peer) => {
+    await using client = new AcpClient({ executable: process.execPath, args: [...args, peer], preferV2: true });
+    expect((await client.initialize()).protocolVersion).toBe(1);
+    expect(client.capabilities?.agentInfo?.name).toBe("fake-żółć");
+
+    const session = await client.newSession(import.meta.dir);
+    expect((await client.restoreSession(session.sessionId, import.meta.dir)).sessionId).toBe(session.sessionId);
+    expect(await collect(client.prompt(session.sessionId, [{ type: "text", text: "hello" }]))).toEqual([
+      { type: "update", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Zażółć" } } },
+      { type: "complete", stopReason: "end_turn" },
+    ]);
+  },
+);
+
+test.each([
+  ["auth-error", "Login required"],
+  ["incompatible", "Unsupported version"],
+])("the %s handshake failure is propagated without retrying a different version", async (peer, error) => {
+  await using client = new AcpClient({ executable: process.execPath, args: [...args, peer!], preferV2: true });
+  await expect(client.initialize()).rejects.toThrow(error);
+});

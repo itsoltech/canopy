@@ -4,6 +4,8 @@ import type { WireObject } from "../types.ts";
 const send = (value: WireObject) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n");
 let promptId: number | undefined;
 let ignoreCancel = false;
+let triedV2 = false;
+const peer = process.argv[2];
 
 const updates = (sessionId: string, update: WireObject) =>
   send({ method: "session/update", params: { sessionId, update } });
@@ -12,13 +14,44 @@ for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line);
 
   if (m.method === "initialize") {
+    if (m.params.protocolVersion === 2) {
+      triedV2 = true;
+
+      if (peer === "v1-invalid-params" || peer === "v1-version-error") {
+        send({
+          id: m.id,
+          error:
+            peer === "v1-invalid-params"
+              ? { code: -32602, message: "Expected version 1" }
+              : { code: -32022, message: "Unsupported version", data: { requested: 2, supported: [1] } },
+        });
+        continue;
+      }
+
+      if (peer === "auth-error" || peer === "incompatible") {
+        send({
+          id: m.id,
+          error:
+            peer === "auth-error"
+              ? { code: -32000, message: "Login required" }
+              : { code: -32022, message: "Unsupported version", data: { requested: 2, supported: [3] } },
+        });
+        continue;
+      }
+
+      if (peer !== "v1-echo" && peer !== "v1-downgrade") throw new Error("Unexpected v2 offer on v1-only adapter");
+    } else if (peer?.startsWith("v1-") && (!triedV2 || m.params.info || m.params.capabilities))
+      throw new Error("Expected a v2 offer before the v1 retry");
+
+    if (m.params.clientInfo?.name !== "canopy") throw new Error("Missing v1 client information");
+
     // Deliberately fragment a UTF-8 frame across writes.
     const frame = Buffer.from(
       JSON.stringify({
         jsonrpc: "2.0",
         id: m.id,
         result: {
-          protocolVersion: 1,
+          protocolVersion: peer === "v1-echo" ? 2 : 1,
           agentInfo: { name: "fake-żółć", version: "1" },
           agentCapabilities: process.argv.includes("no-restore")
             ? {}

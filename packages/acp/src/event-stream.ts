@@ -4,6 +4,7 @@ export class AcpError extends Error {
   constructor(
     message: string,
     readonly code?: number,
+    readonly supportedVersions?: readonly number[],
   ) {
     super(message);
     this.name = "AcpError";
@@ -19,6 +20,9 @@ export class EventStream implements AsyncIterable<PromptEvent> {
     readonly limit: number,
     readonly overflow: (error: Error) => void,
   ) {}
+  get done(): boolean {
+    return this.#done;
+  }
   push(event: PromptEvent): void {
     if (this.#done) return;
 
@@ -34,6 +38,7 @@ export class EventStream implements AsyncIterable<PromptEvent> {
     this.#wake?.();
   }
   end(error?: Error): void {
+    if (this.#done) return;
     this.#done = true;
     this.#error = error;
     this.#wake?.();
