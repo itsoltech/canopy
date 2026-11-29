@@ -88,13 +88,16 @@ function control(name: string, description: string, fields: Schema.Struct.Fields
   return { name, description, fields: { ...format, ...fields }, batch };
 }
 
+const automaticSelection =
+  "Without a reservation, Canopy may select a device on another worker. See devices for localhost guidance.";
+
 /** This is the mobile portion of the pinned Device MCP command surface. Host, cloud and script tools have no entry. */
 export const deviceControls = [
   control("apps", "List installed apps on the selected device.", {
     appsFilter: optional(choice("user-installed", "all")),
   }),
   control("appstate", "Read the foreground app or activity."),
-  control("open", "Open an installed app by name, bundle ID or package.", {
+  control("open", `Open an installed app by name, bundle ID or package. ${automaticSelection}`, {
     app: optional(app),
     activity: optional(nonempty(255).check(Schema.isPattern(/^\.?[A-Za-z][A-Za-z\d_.$]*$/))),
     foreground: flag,
@@ -263,11 +266,16 @@ export function deviceArtifactOperations(executor: boolean): DeviceOperation[] {
   return [
     control(
       "install",
-      "Install a build from the thread's workspace or attachments.",
+      `Install a build from the thread's workspace or attachments. ${automaticSelection}`,
       { appPath: build, app: optional(app) },
       false,
     ),
-    control("reinstall", "Reinstall an app using the indicated build.", { appPath: build, app }, false),
+    control(
+      "reinstall",
+      `Reinstall an app using the indicated build. ${automaticSelection}`,
+      { appPath: build, app },
+      false,
+    ),
     control(
       "screenshot",
       "Capture the selected device. Canopy returns the image in the thread's attachments.",

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AgentTool, AgentToolResultSchema, ThreadSpecSchema, type AgentToolCall } from "@canopy/contracts";
+import { REMOTE_DEVICE_RESULT_CONTEXT_BYTES } from "@canopy/domain/remote-device-tools";
 import { createLocalAutomationMcp } from "./index.ts";
 import { automationMcp } from "../providers/local-automation.ts";
 import { MAX_BYTES } from "./protocol.ts";
@@ -152,7 +153,7 @@ test("a routed Device MCP on a worker without a CLI exposes the shared policy an
   const results = new Map([
     ["install", JSON.stringify(result)],
     ["snapshot", '{"content":[{"type":"text","missing":"text"}]}'],
-    ["screenshot", " ".repeat(MAX_BYTES + 1)],
+    ["screenshot", " ".repeat(MAX_BYTES + REMOTE_DEVICE_RESULT_CONTEXT_BYTES + 1)],
   ]);
 
   const spec = create(ThreadSpecSchema, {
@@ -187,14 +188,22 @@ test("a routed Device MCP on a worker without a CLI exposes the shared policy an
     await client.connect(
       new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: endpoint.headers } }),
     );
-    const catalog = await client.listTools();
-    expect(catalog.tools.map((tool) => tool.name)).toContain("record");
-    expect(catalog.tools.map((tool) => tool.name)).not.toContain("metro");
-    expect(catalog.tools.find((tool) => tool.name === "acquire_device")?.inputSchema.properties).toMatchObject({
+    const catalog = new Map((await client.listTools()).tools.map((tool) => [tool.name, tool]));
+    expect(catalog.has("record")).toBe(true);
+    expect(catalog.has("metro")).toBe(false);
+    const devices = catalog.get("devices")?.description;
+    expect(devices).toMatch(/\bworker\b.*\blocal\b/);
+    expect(devices).toMatch(/\blocalhost\b.*\breachable\b.*\blistening\b.*\bloopback\b.*\btunnel\b/);
+    const acquire = catalog.get("acquire_device");
+    expect(acquire?.description).toMatch(/device\.worker.*device\.local.*executionContext\.workerId/);
+    expect(acquire?.inputSchema.properties).toMatchObject({
       platform: { default: "ios" },
       boot: { default: false },
       timeoutMs: { default: 4000 },
     });
+
+    for (const name of ["install", "reinstall", "open"])
+      expect(catalog.get(name)?.description).toContain("another worker");
 
     const invalid = [
       { name: "open", arguments: { app: "file:///host/local" } },
@@ -262,6 +271,28 @@ test("a routed Device MCP on a worker without a CLI exposes the shared policy an
       isError: true,
       content: [{ type: "text", text: expect.stringContaining("response too large") }],
     });
+
+    const context = JSON.stringify({
+      executionContext: {
+        worker: "Simulator host",
+        workerId: Bun.randomUUIDv7(),
+        local: false,
+        networkHint: "Use a reachable address or a tunnel.",
+      },
+    });
+
+    results.set(
+      "snapshot",
+      JSON.stringify({
+        content: [
+          { type: "text", text: "@e1".padEnd(MAX_BYTES - 128, "x") },
+          { type: "text", text: context },
+        ],
+      }),
+    );
+    const snapshot = toolReply.parse(await client.callTool({ name: "snapshot" }));
+    expect(snapshot.content[0]?.text).toHaveLength(MAX_BYTES - 128);
+    expect(snapshot.content[1]?.text).toBe(context);
   } finally {
     await client.close();
     await bridge?.close();

@@ -2,7 +2,7 @@ import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcont
 import { REMOTE_DEVICE_TRANSFER_MS } from "@canopy/domain/remote-device-tools";
 import { AutomationStdio, type LocalAutomationServer } from "./stdio.ts";
 import { bindAutomationCall } from "./policy.ts";
-import type { RoutedDeviceMcp } from "./remote-device.ts";
+import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedDeviceMcp } from "./remote-device.ts";
 import type { AutomationContext, AutomationScope } from "./session-policy.ts";
 import {
   abortable,
@@ -190,7 +190,12 @@ async function handle(
 
     if (!params.success) return failure(rpc.id, -32602, "Invalid tool arguments");
 
-    if ("routed" in endpoint.backend) return reply(rpc.id, await endpoint.backend.routed.call(params.data, signal));
+    if ("routed" in endpoint.backend) {
+      const result = await endpoint.backend.routed.call(params.data, signal);
+
+      return reply(rpc.id, result, MAX_ROUTED_DEVICE_RESULT_BYTES);
+    }
+
     const { stdio, scope } = endpoint.backend;
     const authorization = Bun.randomUUIDv7();
     let effective: ReturnType<typeof bindAutomationCall>;

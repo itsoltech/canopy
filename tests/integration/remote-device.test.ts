@@ -144,7 +144,14 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     expect((await t.call("acquire_device", { device: privatePhone.id })).isError).toBe(true);
     expect(mac.host.acquisitions.length).toBe(initial);
     expect(secondMac.host.acquisitions.length).toBe(otherAcquires);
-    success(await t.call("acquire_device", { device: id, boot: false }));
+    const reservation = success(await t.call("acquire_device", { device: id, boot: false })).content[0];
+
+    if (reservation?.type !== "text") throw new Error("Expected a device reservation in the first MCP text block");
+    expect(parseObject(reservation.text)).toMatchObject({
+      reserved: true,
+      device: { id, worker: "Lab Mac", local: false },
+      executionContext: { worker: "Lab Mac", workerId: mac.workerId, local: false },
+    });
     expect(mac.host.acquisitions.slice(initial)).toEqual([simulator.id]);
 
     const preview = devicePreview(gw, t.threadId);
@@ -290,6 +297,59 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     expect(str(objectOf(capture?.["args"])["path"]).startsWith(mac.dir + sep)).toBe(true);
     expect(JSON.stringify(shot)).not.toContain(mac.dir);
     success(await t.call("release_device"));
+  }, 30_000);
+
+  test("implicit install and open tell the model where the app runs and how to reach a server on the thread worker", async () => {
+    const appPath = "Location.app";
+    const app = "dev.example.demo";
+    buildApp(appPath, Buffer.from("location build"));
+    await share(mac, []);
+
+    try {
+      const t = await turn();
+      const before = secondMac.calls().length;
+      const acquisitions = secondMac.host.acquisitions.length;
+      const installed = success(await t.call("install", { appPath }));
+      expect(installed.content[0]).toEqual({ type: "text", text: "Installed the application." });
+      const note = installed.content[1];
+
+      if (note?.type !== "text") throw new Error("Missing model-visible execution context after implicit install");
+      const location = objectOf(parseObject(note.text)["executionContext"]);
+      expect(location).toMatchObject({ worker: "Second Mac", workerId: secondMac.workerId, local: false });
+      const hint = str(location["networkHint"]);
+      expect(hint).toMatch(/localhost[^.]*\b(?:device|simulator)\b/i);
+      expect(hint).toMatch(/thread(?:['’]s)? worker[^.]*reachable address/i);
+      expect(hint).toMatch(/loopback[^.]*tunnel/i);
+
+      const opened = parseObject(text(success(await t.call("open", { app }))));
+      expect(opened).toMatchObject({ app, foreground: true, executionContext: location });
+      const native = secondMac.calls().slice(before);
+      expect(native).toMatchObject([
+        { name: "install", args: { udid: simulator.id, session: t.threadId } },
+        { name: "open", args: { udid: simulator.id, session: t.threadId, app } },
+      ]);
+      expect(secondMac.host.acquisitions.slice(acquisitions)).toEqual([simulator.id]);
+      success(await t.call("release_device"));
+
+      const rootPath = join(mac.dir, "local-app");
+      mkdirSync(rootPath);
+
+      const workspace = (
+        await gw.api.createWorkspace({ projectId: shared.projectId, workerId: mac.workerId, rootPath })
+      ).workspace!;
+
+      const local = await turn({ projectId: shared.projectId, workspaceId: workspace.id });
+      const localApp = "com.apple.mobilesafari";
+      const localNative = mac.calls().length;
+      const localOpen = success(await local.call("open", { app: localApp, device: selected(mac) }));
+      expect(localOpen.content).toEqual([{ type: "text", text: JSON.stringify({ app: localApp, foreground: true }) }]);
+      expect(mac.calls().slice(localNative)).toMatchObject([
+        { name: "open", args: { udid: simulator.id, session: local.threadId } },
+      ]);
+      success(await local.call("release_device"));
+    } finally {
+      await share(mac, [shared.projectId]);
+    }
   }, 30_000);
 
   test("removing the target project grant cancels a pending install and a restored grant cannot revive its approval", async () => {

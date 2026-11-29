@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentTool, AgentToolResultSchema, ui, type AgentToolSessionDefaults } from "@canopy/contracts";
-import { isJsonArray, isJsonObject, num, parseJson, str, type JsonObject } from "@canopy/domain/json";
+import { AgentTool, ui, type AgentToolSessionDefaults } from "@canopy/contracts";
+import { num, objectsOf, str, type JsonObject } from "@canopy/domain/json";
 import { withDeviceArtifacts } from "../device-artifacts/index.ts";
 import { coreSettings } from "../core/core-settings.ts";
 import { coreState } from "../core/core-context.ts";
@@ -32,23 +32,15 @@ import {
 import { DeviceLeases, type DeviceLease } from "./leases.ts";
 import { DeviceUncertain } from "./errors.ts";
 import type { Invocation } from "./requests.ts";
+import { checkedDeviceResult } from "./results.ts";
 
 const discovery = new Set(["devices", "doctor", "capabilities"]);
 const acquisition = new Set(["acquire_device", "boot"]);
 const release = new Set(["release_device", "shutdown"]);
 const transfers = new Set(["install", "reinstall", "screenshot", "record"]);
+const appOperations = new Set(["install", "reinstall", "open"]);
+const reportedTurn = new WeakMap<DeviceLease, string>();
 const result = (data: JsonObject) => JSON.stringify({ content: [{ type: "text", text: JSON.stringify(data) }] });
-
-function checkedResult(callId: string, json: string) {
-  if (Buffer.byteLength(json) > 6 * 1024 * 1024)
-    throw new DeviceRefusal("The Device result exceeded the response limit.");
-  const data = parseJson(json);
-
-  if (!isJsonObject(data) || !isJsonArray(data["content"]))
-    throw new DeviceRefusal("The Device host returned an invalid MCP response.");
-
-  return create(AgentToolResultSchema, { callId, resultJson: json, isError: data["isError"] === true });
-}
 
 interface Decision {
   hosts: DeviceHost[];
@@ -366,6 +358,21 @@ export class DeviceRoute {
     };
   }
 
+  #locationToReport() {
+    const { name, args, call } = this.invocation;
+    const lease = this.lease;
+
+    if (!lease || lease.host.local || discovery.has(name)) return;
+
+    const report =
+      reportedTurn.get(lease) !== call.turnId ||
+      acquisition.has(name) ||
+      appOperations.has(name) ||
+      (name === "batch" && objectsOf(args["steps"]).some((step) => step["command"] === "open"));
+
+    return report ? lease : undefined;
+  }
+
   async run() {
     const { name, call } = this.invocation;
     let executorId = "";
@@ -393,7 +400,8 @@ export class DeviceRoute {
 
         // An effect may already have succeeded when its result becomes unreadable or loses authorization.
         try {
-          const response = checkedResult(call.callId, json);
+          const location = this.#locationToReport();
+          const response = checkedDeviceResult(call.callId, json, location?.host);
           this.#assertLive(decision);
           await audit(response.isError ? "failed" : "completed");
 
@@ -405,6 +413,8 @@ export class DeviceRoute {
               return response;
             },
           });
+
+          if (location) reportedTurn.set(location, call.turnId);
         } catch (error) {
           if (!discovery.has(name)) throw new DeviceUncertain();
           throw error;

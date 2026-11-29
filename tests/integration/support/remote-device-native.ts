@@ -28,7 +28,7 @@ async function mcp() {
       });
     } else if (rpc["method"] === "tools/list") {
       reply({
-        tools: ["snapshot", "click", "batch", "install", "screenshot"].map((name) => ({
+        tools: ["snapshot", "click", "batch", "install", "open", "screenshot"].map((name) => ({
           name,
           inputSchema: { type: "object", additionalProperties: true },
         })),
@@ -49,6 +49,8 @@ async function mcp() {
       };
 
       let result = name === "snapshot" ? "@e1 Continue" : "OK";
+
+      if (name === "open") result = JSON.stringify({ app: str(args["app"]), foreground: true });
 
       if (name === "screenshot") {
         const path = str(args["path"]);
