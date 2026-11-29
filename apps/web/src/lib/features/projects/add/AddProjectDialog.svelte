@@ -132,8 +132,7 @@
       clearTimeout(closed);
       closing = false;
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-      const preferred = untrack(() => choices.find((choice) => choice.key === flow.workerId && !choice.disabled));
-      stack = preferred ? [{ kind: "worker" }, workerStep(preferred.value)] : [{ kind: "worker" }];
+      stack = untrack(initialSteps);
       direction = 1;
       error = undefined;
       busy = false;
@@ -166,6 +165,30 @@
   const close = () => {
     if (!busy) flow.open = false;
   };
+
+  function initialSteps(): Step[] {
+    const [soleWorker] = overview.workers;
+
+    // Linked overviews can omit workers while peer data loads or a computer is away.
+    const skipWorkerPicker =
+      !flow.project &&
+      !flow.findGit &&
+      overview.connection === "live" &&
+      overview.resyncs > 0 &&
+      !overview.computers.size &&
+      overview.workers.length === 1 &&
+      (!flow.workerId || flow.workerId === soleWorker?.id);
+
+    const preferredId = skipWorkerPicker ? soleWorker?.id : flow.workerId;
+    const preferred = choices.find((choice) => choice.key === preferredId && !choice.disabled);
+    const picker: Step = { kind: "worker" };
+
+    if (!preferred) return [picker];
+
+    const next = workerStep(preferred.value);
+
+    return skipWorkerPicker ? [next] : [picker, next];
+  }
 
   function workerStep(worker: ui.Worker): Step {
     return flow.findGit
@@ -289,7 +312,7 @@
             placeholder="Search sources…"
             choices={sourceChoices(worker)}
             onchoose={(source) => chooseSource(worker, source)}
-            onback={back}
+            onback={stack.length > 1 ? back : undefined}
             onclose={close}
           />
         {:else if step.kind === "remote"}
