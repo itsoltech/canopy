@@ -2,7 +2,8 @@ import { availablePermission } from "../threads/permissions";
 import { useState } from "react";
 import { create as createMessage } from "@bufbuild/protobuf";
 import { router, useLocalSearchParams } from "expo-router";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { PermissionMode, ui, type AdvisorConfig } from "@canopy/contracts";
+import { advisorSections } from "../advisor/advisor";
 import { useSession } from "../../state/session";
 import { useOverview } from "../../state/overview";
 import { useAppearance } from "../../state/appearance";
@@ -112,6 +113,8 @@ export function useNewThread() {
           serviceTier,
           permissionMode,
           ...workspaceDraft.form,
+          // Unset = the defaults' advisor (Settings → Threads, the project's).
+          advisor: persistent?.choices.advisor,
           clientRequestId: persistent?.requestId ?? "",
         })
       : undefined;
@@ -126,6 +129,15 @@ export function useNewThread() {
     workspace,
     worker,
     sections,
+    advisor: persistent?.choices.advisor,
+    // Your advisor applies where the thread will run (its workspace's home project), within its project scope.
+    inheritedAdvisor: effectiveThreadDefaults(
+      userDefaults,
+      project ? settings.projectDefaults(project.id) : undefined,
+      project && { id: workspace ? workspace.homeProjectId || workspace.projectId : "", kind: project.kind },
+    ).advisor,
+    advisorSections: advisorSections(sections),
+    setAdvisor: (advisor: AdvisorConfig | undefined) => persistent?.setChoices({ advisor }),
     selected,
     effort,
     serviceTier,

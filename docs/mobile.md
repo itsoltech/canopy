@@ -1,8 +1,10 @@
 # Canopy na iOS i Android
 
-Status (2026-11-29). Pasek modelu i wysiłku dobiera etykiety do miejsca obok
-przycisku wysyłania. Przy tworzeniu wątku, także bocznego, i podczas rozmowy
-czytniki ekranu podają pełne nazwy modelu i wysiłku.
+Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
+doradcę oraz włączyć automatyczne przeglądy. W **Settings → Threads → New threads**
+karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zaznaczyć projekty z listy.
+Własny model lub **Off** w ustawieniach projektu ma pierwszeństwo. Rozwinięcie
+konsultacji w historii pokazuje pytanie lub przedmiot przeglądu oraz odpowiedź. [Doradca wątku](threads.md#doradca-wątku)
 
 Status (2026-11-29). W czatach botów i wątkach wysłana wiadomość pokazuje
 komentarz użytkownika tuż po znaczniku cytatu. Dotknięcie znacznika otwiera
@@ -20,6 +22,10 @@ wskazuje nową szerokość. Obie kolumny dopasowują treść po puszczeniu uchwy
 Status (2026-11-29). W **Settings → Providers → Add** gotowe polecenia ACP mają logotypy. **Use installed command** używa programu z workera. **Install on worker** sprawdza dokładny wpis wybranego agenta, pokazuje wersję i po instalacji wypełnia formularz przypisany do tego workera. Logotyp i nazwa profilu wracają przy wyborze modelu. **Agent CLI updates** w **App updates → Status** oraz **Workers → Agent CLIs** pozwala sprawdzić i zaktualizować wskazane instalacje. [CLI dostawców](provider-cli.md)
 
 Status (2026-11-29). W **Agent tools** można odczytać urządzenia workera i udostępnić je wybranym projektom. Ręczny Preview potrafi wybrać urządzenie z innego workera tego samego gatewaya. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
+
+Status (2026-11-29). Pasek modelu i wysiłku dobiera etykiety do miejsca obok
+przycisku wysyłania. Przy tworzeniu wątku, także bocznego, i podczas rozmowy
+czytniki ekranu podają pełne nazwy modelu i wysiłku.
 
 Status (2026-11-28). W **Settings → Providers** akcja **Add** umożliwia dodanie profilu **ACP agent**. Wybór OpenCode lub innego gotowego polecenia wypełnia program i argumenty. Każdy argument ma osobne pole. Własny program można przypisać do wybranych własnych workerów, a wersję z rejestru zainstalować na konkretnym workerze. W wątku tego profilu dostępne są **Ask first** i **Full access**. [Profile ACP](configured-acp.md)
 

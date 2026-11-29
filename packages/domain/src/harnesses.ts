@@ -41,6 +41,9 @@ export function harnessName(provider: Provider): string {
 }
 
 /** Providers with a tool-isolated runtime for bot turns and background text generation. */
+export const supportsAdvisor = (provider: Provider): boolean =>
+  provider === Provider.CLAUDE || provider === Provider.CODEX || provider === Provider.GROK;
+
 export const supportsIsolatedRuns = (provider: Provider): boolean =>
   provider === Provider.CLAUDE || provider === Provider.CODEX || provider === Provider.GROK;
 

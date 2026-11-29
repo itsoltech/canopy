@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
+import { effectiveThreadDefaults, userAdvisorForProject } from "@canopy/domain/new-thread-choices";
 import { useOverview } from "../../state/overview";
 import { useAppearance } from "../../state/appearance";
 import { Button } from "../../ui/components";
@@ -12,6 +12,9 @@ import { PullRequestSettings } from "./PullRequestSettings";
 import { DefaultResets } from "./DefaultResets";
 import { availablePermission, PermissionPickerSheet, permissionLabel } from "../threads/permissions";
 import { useWorkerOptions } from "../computers/worker-options";
+import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
+import { advisorCopy } from "@canopy/ui/advisor";
+import { useAdvisorSections } from "../advisor/useAdvisorSections";
 
 export type ProjectResource = ReturnType<typeof useSettingsResource<ui.GetSettingsResponse>>;
 
@@ -114,6 +117,8 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
                 api.updateProjectSettings({
                   projectId: project.id,
                   threadDefaults: create(ui.ThreadDefaultsSchema, {
+                    // The advisor has its own group below; restoring these leaves it as it is.
+                    advisor: value.advisor,
                     autoArchiveOnMerge: value.autoArchiveOnMerge,
                     notifyOnLinkedPullRequests: value.notifyOnLinkedPullRequests,
                   }),
@@ -124,6 +129,9 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
           />
         </SettingsGroup>
       </DefaultResets>
+      <SettingsGroup title={advisorCopy.label} description={advisorCopy.projectGroupHint}>
+        <ProjectAdvisor project={project} value={value} inherited={inherited} busy={resource.busy} save={save} />
+      </SettingsGroup>
       <PullRequestSettings
         value={value}
         inherited={inherited ?? create(ui.ThreadDefaultsSchema)}
@@ -131,5 +139,38 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
         onChange={save}
       />
     </>
+  );
+}
+
+/** Advisors of the workers this project is on. */
+function ProjectAdvisor({
+  project,
+  value,
+  inherited,
+  busy,
+  save,
+}: {
+  project: ui.Project;
+  value: ui.ThreadDefaults;
+  inherited: ui.ThreadDefaults | undefined;
+  busy: boolean;
+  save: (patch: Partial<ui.ThreadDefaults>) => Promise<boolean>;
+}) {
+  const { workers } = useOverview();
+
+  const projectWorkers = useMemo(
+    () => workers.filter((worker) => project.workspaces.some((w) => w.workerId === worker.id)),
+    [workers, project.workspaces],
+  );
+
+  return (
+    <AdvisorSettingRows
+      value={value.advisor}
+      inherited={userAdvisorForProject(inherited, { id: project.id, kind: project.kind })}
+      inheritable
+      sections={useAdvisorSections(projectWorkers)}
+      disabled={busy}
+      onChange={(advisor) => void save({ advisor })}
+    />
   );
 }

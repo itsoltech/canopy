@@ -1,3 +1,4 @@
+import { advisorJournal } from "./advisors.ts";
 import { Database } from "bun:sqlite";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
@@ -97,97 +98,98 @@ export interface OpenTurn {
 
 export class Journal extends Context.Service<
   Journal,
-  ReturnType<typeof providerSwitchJournal> & {
-    readonly journalId: string;
-    codexSessionPath: ReturnType<typeof codexSessions>["codexSessionPath"];
-    hasCodexSessionHistory(threadId: string, sessionId: string): Effect.Effect<boolean, JournalError>;
-    /** A thread transfer adopted this session's rollout here: it has history even before its first turn here. */
-    setCodexSessionHistory(threadId: string, sessionId: string, present: boolean): Effect.Effect<void, JournalError>;
-    codexCliHome(id: string): Effect.Effect<string | undefined, JournalError>;
-    rememberCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
-    /** Undoes a binding a cancelled thread transfer wrote (only that exact one). */
-    forgetCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
-    claudeSessionHome: ReturnType<typeof claudeSessionTracking>["claudeSessionHome"];
-    isClaudeSessionHomeBound: ReturnType<typeof claudeSessionTracking>["isClaudeSessionHomeBound"];
-    bindClaudeNativeHome: ReturnType<typeof claudeSessionTracking>["bindClaudeNativeHome"];
-    bindClaudeSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeSessionHome"];
-    hasClaudeSessionHistory: ReturnType<typeof claudeSessionTracking>["hasClaudeSessionHistory"];
-    hasStartedClaudeThread: ReturnType<typeof claudeSessionTracking>["hasStartedClaudeThread"];
-    rememberClaudeSession: ReturnType<typeof claudeSessionTracking>["rememberClaudeSession"];
-    claudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["claudeImportedSessionHome"];
-    bindClaudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeImportedSessionHome"];
-    rememberRequest: ReturnType<typeof retryContext>["rememberRequest"];
-    forgetRequest: ReturnType<typeof retryContext>["forgetRequest"];
-    recoveryInstructions: ReturnType<typeof retryContext>["recoveryInstructions"];
-    connectorCatalog: ReturnType<typeof connectorCatalog>["connectorCatalog"];
-    rememberConnectorCatalog: ReturnType<typeof connectorCatalog>["rememberConnectorCatalog"];
-    holdPending: ReturnType<typeof heldDelivery>["holdPending"];
-    heldThreads: ReturnType<typeof heldDelivery>["heldThreads"];
-    resumeDelivery: ReturnType<typeof heldDelivery>["resumeDelivery"];
-    readonly statistics?: () => JournalStatistics;
-    beginShellInput: ReturnType<typeof shellTracking>["beginShellInput"];
-    shellInput: ReturnType<typeof shellTracking>["shellInput"];
-    shellPid: ReturnType<typeof shellTracking>["shellPid"];
-    finishShellInput: ReturnType<typeof shellTracking>["finishShellInput"];
-    openShellInputs: ReturnType<typeof shellTracking>["openShellInputs"];
-    /** Assigns journal_seq and event_id (UUIDv7) and stores the event durably. */
-    append(threadId: string, event: ThreadEventInit): Effect.Effect<ThreadEvent, JournalError>;
-    /** Atomically accepts a bot command and journals its turn start before any harness effect. */
-    admitBotTurn(
-      commandId: string,
-      botId: string,
-      turnId: string,
-    ): Effect.Effect<ThreadEvent | undefined, JournalError>;
-    /** Gateway persisted everything up to ackSeq: drop it. Returns the number of removed events. */
-    ack(threadId: string, ackSeq: bigint): Effect.Effect<number, JournalError>;
-    /** Threads with unacked events and their last journal_seq (Hello.threads). */
-    cursors(): Effect.Effect<ReadonlyArray<ThreadCursor>, JournalError>;
-    /**
-     * Events to (re)send after Welcome: everything above the persisted cursor per thread, oldest first.
-     * Events at or below a persisted cursor are dropped on the way.
-     */
-    pending(persisted: ReadonlyMap<string, bigint>): Effect.Effect<ReadonlyArray<ThreadEvent>, JournalError>;
-    /** Check durable references and prune synchronously so an append cannot race deletion. */
-    prunePreviews(prune: (pending: ReadonlySet<string>) => void): Effect.Effect<void, JournalError>;
-    goalResetCommand(
-      threadId: string,
-      bindingId: string,
-      goalId: string,
-      commandId: string,
-    ): Effect.Effect<{ seen: number | null } | null, JournalError>;
-    prepareGoalReset(
-      threadId: string,
-      bindingId: string,
-      goalId: string,
-      commandId: string,
-    ): Effect.Effect<void, JournalError>;
-    rememberCommand(result: MessageInitShape<typeof CommandResultSchema>): Effect.Effect<void, JournalError>;
-    commandResult(commandId: string): Effect.Effect<CommandResult | undefined, JournalError>;
-    /** Forget command results older than maxAgeMs (redelivery happens within minutes, not days). */
-    purgeCommands(maxAgeMs: number): Effect.Effect<number, JournalError>;
-    /** Background tasks whose start is journaled and whose end is not (e.g. the worker crashed meanwhile). */
-    openBackgroundTasks(): Effect.Effect<ReadonlyArray<OpenBackgroundTask>, JournalError>;
-    /** Before killing any provider: terminal task events in this process belong to the worker shutdown. Returns the open count. */
-    beginShutdown(): Effect.Effect<number, JournalError>;
-    /** Turns whose turn_started is journaled and whose turn_finished is not, with their harness record and items. */
-    openTurns(): Effect.Effect<ReadonlyArray<OpenTurn>, JournalError>;
-    /** Durable admission receipt, retained after turn end and transcript ACK. */
-    hasStartedTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
-    /** Commits a plaintext-free marker before a project secret file can be written. */
-    markProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
-    hasProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
-    hasProjectSecretHistory(threadId: string, nativeSessionId?: string): Effect.Effect<boolean, JournalError>;
-    wasInterrupted(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
-    /** Records (or updates) where the turn's harness keeps its record; dropped with the turn's end. */
-    noteHarness(threadId: string, turnId: string, harness: TurnHarness): Effect.Effect<void, JournalError>;
-    /** The platform asked to interrupt the turn (kept until its end). */
-    noteInterrupt(threadId: string, turnId: string): Effect.Effect<void, JournalError>;
-    grantStorageCleanup(grant: StorageCleanupGrant, verifiedHome?: boolean): Effect.Effect<void, JournalError>;
-    pinnedCleanupHome: ReturnType<typeof storageCleanup>["pinnedCleanupHome"];
-    hasStorageCleanup(threadId: string): Effect.Effect<boolean, JournalError>;
-    pendingStorageCleanup(): Effect.Effect<ReadonlyArray<StorageCleanupGrant>, JournalError>;
-    completeStorageCleanup(grant: StorageCleanupGrant, verifiedHome?: boolean): Effect.Effect<void, JournalError>;
-  }
+  ReturnType<typeof providerSwitchJournal> &
+    ReturnType<typeof advisorJournal> & {
+      readonly journalId: string;
+      codexSessionPath: ReturnType<typeof codexSessions>["codexSessionPath"];
+      hasCodexSessionHistory(threadId: string, sessionId: string): Effect.Effect<boolean, JournalError>;
+      /** A thread transfer adopted this session's rollout here: it has history even before its first turn here. */
+      setCodexSessionHistory(threadId: string, sessionId: string, present: boolean): Effect.Effect<void, JournalError>;
+      codexCliHome(id: string): Effect.Effect<string | undefined, JournalError>;
+      rememberCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
+      /** Undoes a binding a cancelled thread transfer wrote (only that exact one). */
+      forgetCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
+      claudeSessionHome: ReturnType<typeof claudeSessionTracking>["claudeSessionHome"];
+      isClaudeSessionHomeBound: ReturnType<typeof claudeSessionTracking>["isClaudeSessionHomeBound"];
+      bindClaudeNativeHome: ReturnType<typeof claudeSessionTracking>["bindClaudeNativeHome"];
+      bindClaudeSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeSessionHome"];
+      hasClaudeSessionHistory: ReturnType<typeof claudeSessionTracking>["hasClaudeSessionHistory"];
+      hasStartedClaudeThread: ReturnType<typeof claudeSessionTracking>["hasStartedClaudeThread"];
+      rememberClaudeSession: ReturnType<typeof claudeSessionTracking>["rememberClaudeSession"];
+      claudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["claudeImportedSessionHome"];
+      bindClaudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeImportedSessionHome"];
+      rememberRequest: ReturnType<typeof retryContext>["rememberRequest"];
+      forgetRequest: ReturnType<typeof retryContext>["forgetRequest"];
+      recoveryInstructions: ReturnType<typeof retryContext>["recoveryInstructions"];
+      connectorCatalog: ReturnType<typeof connectorCatalog>["connectorCatalog"];
+      rememberConnectorCatalog: ReturnType<typeof connectorCatalog>["rememberConnectorCatalog"];
+      holdPending: ReturnType<typeof heldDelivery>["holdPending"];
+      heldThreads: ReturnType<typeof heldDelivery>["heldThreads"];
+      resumeDelivery: ReturnType<typeof heldDelivery>["resumeDelivery"];
+      readonly statistics?: () => JournalStatistics;
+      beginShellInput: ReturnType<typeof shellTracking>["beginShellInput"];
+      shellInput: ReturnType<typeof shellTracking>["shellInput"];
+      shellPid: ReturnType<typeof shellTracking>["shellPid"];
+      finishShellInput: ReturnType<typeof shellTracking>["finishShellInput"];
+      openShellInputs: ReturnType<typeof shellTracking>["openShellInputs"];
+      /** Assigns journal_seq and event_id (UUIDv7) and stores the event durably. */
+      append(threadId: string, event: ThreadEventInit): Effect.Effect<ThreadEvent, JournalError>;
+      /** Atomically accepts a bot command and journals its turn start before any harness effect. */
+      admitBotTurn(
+        commandId: string,
+        botId: string,
+        turnId: string,
+      ): Effect.Effect<ThreadEvent | undefined, JournalError>;
+      /** Gateway persisted everything up to ackSeq: drop it. Returns the number of removed events. */
+      ack(threadId: string, ackSeq: bigint): Effect.Effect<number, JournalError>;
+      /** Threads with unacked events and their last journal_seq (Hello.threads). */
+      cursors(): Effect.Effect<ReadonlyArray<ThreadCursor>, JournalError>;
+      /**
+       * Events to (re)send after Welcome: everything above the persisted cursor per thread, oldest first.
+       * Events at or below a persisted cursor are dropped on the way.
+       */
+      pending(persisted: ReadonlyMap<string, bigint>): Effect.Effect<ReadonlyArray<ThreadEvent>, JournalError>;
+      /** Check durable references and prune synchronously so an append cannot race deletion. */
+      prunePreviews(prune: (pending: ReadonlySet<string>) => void): Effect.Effect<void, JournalError>;
+      goalResetCommand(
+        threadId: string,
+        bindingId: string,
+        goalId: string,
+        commandId: string,
+      ): Effect.Effect<{ seen: number | null } | null, JournalError>;
+      prepareGoalReset(
+        threadId: string,
+        bindingId: string,
+        goalId: string,
+        commandId: string,
+      ): Effect.Effect<void, JournalError>;
+      rememberCommand(result: MessageInitShape<typeof CommandResultSchema>): Effect.Effect<void, JournalError>;
+      commandResult(commandId: string): Effect.Effect<CommandResult | undefined, JournalError>;
+      /** Forget command results older than maxAgeMs (redelivery happens within minutes, not days). */
+      purgeCommands(maxAgeMs: number): Effect.Effect<number, JournalError>;
+      /** Background tasks whose start is journaled and whose end is not (e.g. the worker crashed meanwhile). */
+      openBackgroundTasks(): Effect.Effect<ReadonlyArray<OpenBackgroundTask>, JournalError>;
+      /** Before killing any provider: terminal task events in this process belong to the worker shutdown. Returns the open count. */
+      beginShutdown(): Effect.Effect<number, JournalError>;
+      /** Turns whose turn_started is journaled and whose turn_finished is not, with their harness record and items. */
+      openTurns(): Effect.Effect<ReadonlyArray<OpenTurn>, JournalError>;
+      /** Durable admission receipt, retained after turn end and transcript ACK. */
+      hasStartedTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
+      /** Commits a plaintext-free marker before a project secret file can be written. */
+      markProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
+      hasProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
+      hasProjectSecretHistory(threadId: string, nativeSessionId?: string): Effect.Effect<boolean, JournalError>;
+      wasInterrupted(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
+      /** Records (or updates) where the turn's harness keeps its record; dropped with the turn's end. */
+      noteHarness(threadId: string, turnId: string, harness: TurnHarness): Effect.Effect<void, JournalError>;
+      /** The platform asked to interrupt the turn (kept until its end). */
+      noteInterrupt(threadId: string, turnId: string): Effect.Effect<void, JournalError>;
+      grantStorageCleanup(grant: StorageCleanupGrant, verifiedHome?: boolean): Effect.Effect<void, JournalError>;
+      pinnedCleanupHome: ReturnType<typeof storageCleanup>["pinnedCleanupHome"];
+      hasStorageCleanup(threadId: string): Effect.Effect<boolean, JournalError>;
+      pendingStorageCleanup(): Effect.Effect<ReadonlyArray<StorageCleanupGrant>, JournalError>;
+      completeStorageCleanup(grant: StorageCleanupGrant, verifiedHome?: boolean): Effect.Effect<void, JournalError>;
+    }
 >()("canopy/worker/Journal") {
   /** Journal backed by a SQLite file (created if missing). Closed when the scope ends. */
   static readonly layer = (path: string, diagnostics = false, serviceInvocation = "") =>
@@ -295,6 +297,36 @@ function botAdmission(db: Database, append: (botId: string, event: ThreadEventIn
   });
 }
 
+function journalOutbox(db: Database) {
+  const deleteUpTo = db.query("DELETE FROM events WHERE thread_id = $thread AND journal_seq <= $seq");
+
+  const cursorRows = db.query<{ thread_id: string; last_seq: number }, []>(
+    "SELECT thread_id, MAX(journal_seq) AS last_seq FROM events GROUP BY thread_id ORDER BY thread_id",
+  );
+
+  const threadsWithEvents = db.query<{ thread_id: string }, []>("SELECT DISTINCT thread_id FROM events");
+
+  const eventsAfter = db.query<{ payload: Uint8Array }, { thread: string; seq: number }>(
+    "SELECT payload FROM events WHERE thread_id = $thread AND journal_seq > $seq ORDER BY journal_seq",
+  );
+
+  const pendingTx = db.transaction((persisted: ReadonlyMap<string, bigint>) => {
+    const out: ThreadEvent[] = [];
+
+    for (const { thread_id: thread } of threadsWithEvents.all()) {
+      const cursor = Number(persisted.get(thread) ?? 0n);
+
+      if (cursor > 0) deleteUpTo.run({ thread, seq: cursor });
+
+      for (const row of eventsAfter.all({ thread, seq: cursor })) out.push(fromBinary(ThreadEventSchema, row.payload));
+    }
+
+    return out;
+  });
+
+  return { deleteUpTo, cursorRows, pendingTx };
+}
+
 function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: string): Journal["Service"] {
   let shuttingDown = false;
 
@@ -361,36 +393,13 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     return full;
   });
 
-  const deleteUpTo = db.query("DELETE FROM events WHERE thread_id = $thread AND journal_seq <= $seq");
-
-  const cursorRows = db.query<{ thread_id: string; last_seq: number }, []>(
-    "SELECT thread_id, MAX(journal_seq) AS last_seq FROM events GROUP BY thread_id ORDER BY thread_id",
-  );
-
-  const threadsWithEvents = db.query<{ thread_id: string }, []>("SELECT DISTINCT thread_id FROM events");
-
-  const eventsAfter = db.query<{ payload: Uint8Array }, { thread: string; seq: number }>(
-    "SELECT payload FROM events WHERE thread_id = $thread AND journal_seq > $seq ORDER BY journal_seq",
-  );
-
-  const pendingTx = db.transaction((persisted: ReadonlyMap<string, bigint>) => {
-    const out: ThreadEvent[] = [];
-
-    for (const { thread_id: thread } of threadsWithEvents.all()) {
-      const cursor = Number(persisted.get(thread) ?? 0n);
-
-      if (cursor > 0) deleteUpTo.run({ thread, seq: cursor });
-
-      for (const row of eventsAfter.all({ thread, seq: cursor })) out.push(fromBinary(ThreadEventSchema, row.payload));
-    }
-
-    return out;
-  });
+  const { deleteUpTo, cursorRows, pendingTx } = journalOutbox(db);
 
   const admit = botAdmission(db, appendTx);
 
   return Journal.of({
     ...homes,
+    ...advisorJournal(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
     ...providerSwitchJournal(db, attempt),
     ...codexSessions(db, attempt),
     ...commandTracking(db, attempt),

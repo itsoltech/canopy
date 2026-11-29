@@ -1,4 +1,4 @@
-import { harnessOf } from "@canopy/domain/harnesses";
+import { harnessOf, supportsAdvisor } from "@canopy/domain/harnesses";
 import { fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { CommandSchema, ui, UsageScope, type Usage, type ThreadEvent } from "@canopy/contracts";
@@ -19,6 +19,7 @@ export interface UsageIdentity {
   activity: UsageActivity;
   worker: UsageWorker;
   threadId?: string;
+  threadTurnId?: string;
   botId?: string;
 }
 
@@ -78,7 +79,7 @@ export function recordUsage(sql: SqlClient.SqlClient, identity: UsageIdentity, u
     yield* sql`INSERT INTO usage_counters(owner_user_id,subject_id,thread_id,bot_id,thread_turn_id,bot_turn_id,provider,model,
       requested_service_tier,counter_id,first_bucket,totals,pricing_version,worker_key,worker_name)
       VALUES(${owner}::uuid,${subject},${identity.threadId ?? null}::uuid,${identity.botId ?? null}::uuid,
-        ${identity.threadId ? counter : null}::uuid,${identity.botId ? counter : null}::uuid,${provider},${model},${requestedTier},
+        ${identity.threadId ? (identity.threadTurnId ?? counter) : null}::uuid,${identity.botId ? counter : null}::uuid,${provider},${model},${requestedTier},
         ${counter},${hour},${JSON.stringify(toJson(ui.UsageTotalsSchema, next))}::jsonb,${pricingVersion},${worker.id},left(${worker.name},200))
       ON CONFLICT(owner_user_id,subject_id,provider,model,counter_id) DO UPDATE SET totals=excluded.totals,
         requested_service_tier=excluded.requested_service_tier,pricing_version=excluded.pricing_version,worker_name=excluded.worker_name`;
@@ -94,6 +95,7 @@ export function eventUsage(event: ThreadEvent): Usage | undefined {
 /** Only existing local turns count: imports, mirrors and fork history cannot manufacture usage. */
 export function accountThreadUsage(sql: SqlClient.SqlClient, threadId: string, event: ThreadEvent) {
   return Effect.gen(function* () {
+    if (event.body.case === "advisorUsage") return yield* accountAdvisorUsage(sql, threadId, event);
     const usage = eventUsage(event);
 
     if (!usage || usage.scope !== UsageScope.TURN || !event.turnId) return;
@@ -123,6 +125,47 @@ export function accountThreadUsage(sql: SqlClient.SqlClient, threadId: string, e
       usage,
       event.occurredAt ? timestampDate(event.occurredAt) : new Date(),
     );
+  });
+}
+
+function accountAdvisorUsage(sql: SqlClient.SqlClient, threadId: string, event: ThreadEvent) {
+  return Effect.gen(function* () {
+    if (event.body.case !== "advisorUsage" || !event.turnId) return;
+    const { advisor, consultationId, usages } = event.body.value;
+
+    if (!advisor?.model || !supportsAdvisor(advisor.provider) || !/^advisor:[\da-f-]{36}$/i.test(consultationId))
+      return;
+
+    const provider = harnessOf(advisor.provider);
+
+    if (!provider) return;
+
+    const row = (yield* sql<UsageWorker & { owner_user_id: string }>`
+      SELECT t.owner_user_id,coalesce(w.id::text,'') AS id,coalesce(w.name,'') AS name
+      FROM threads t JOIN turns u ON u.thread_id=t.id
+      LEFT JOIN workers w ON w.id=t.worker_id AND (w.owner_user_id=t.owner_user_id OR w.owner_user_id IS NULL)
+      WHERE t.id=${threadId}::uuid AND u.id=${event.turnId}::uuid AND u.provider IS NOT NULL`)[0];
+
+    if (!row) return;
+    const observedAt = event.occurredAt ? timestampDate(event.occurredAt) : new Date();
+
+    for (const usage of usages)
+      yield* recordUsage(
+        sql,
+        {
+          owner: row.owner_user_id,
+          subject: `thread:${threadId}`,
+          counter: consultationId,
+          provider,
+          model: advisor.model,
+          activity: { key: "thread" },
+          worker: row,
+          threadId,
+          threadTurnId: event.turnId,
+        },
+        usage,
+        observedAt,
+      );
   });
 }
 

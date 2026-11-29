@@ -77,6 +77,8 @@ export function toolContent(name: string, input: JsonValue | undefined): Content
       };
     case "WebSearch":
       return { case: "webSearch", value: { query: str("query") } };
+    case "ExitPlanMode":
+      return { case: "plan", value: { text: str("plan") } };
     case "TodoWrite": {
       const todos = Array.isArray(args["todos"])
         ? args["todos"].flatMap((value) => {
@@ -103,8 +105,10 @@ export function toolContent(name: string, input: JsonValue | undefined): Content
   }
 }
 
-export function withOutput(content: Content, output: string, failed: boolean): Content {
+export function withOutput(content: Content, output: string, failed: boolean, plan = ""): Content {
   switch (content.case) {
+    case "plan":
+      return plan ? { case: "plan", value: { ...content.value, text: plan } } : content;
     case "commandExecution":
       return { case: "commandExecution", value: { ...content.value, output } };
     case "toolCall":

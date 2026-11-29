@@ -1,3 +1,4 @@
+import { advisorEnabled } from "../advisor-tool.ts";
 import { agentBusToolsFor, type JsonValue } from "@canopy/domain";
 import { isDeepStrictEqual } from "node:util";
 import { Provider, type ThreadSpec } from "@canopy/contracts";
@@ -17,7 +18,14 @@ export function acpThreadBus(
   current: () => ThreadCalls | undefined,
   toolsListed: McpToolsListed,
 ) {
-  if (!spec.enableAgentBus && !spec.enableMemory && !spec.connectorTools.length && !options.viewImage) return undefined;
+  if (
+    !spec.enableAgentBus &&
+    !spec.enableMemory &&
+    !advisorEnabled(spec) &&
+    !spec.connectorTools.length &&
+    !options.viewImage
+  )
+    return undefined;
   const { redact } = threadSecretOutputGuard(spec.threadId);
   const viewImage = options.viewImage;
   const tools = agentBusToolsFor(spec.depth, spec.hasDelegatingBot);
@@ -27,6 +35,7 @@ export function acpThreadBus(
     threadId: spec.threadId,
     depth: spec.depth,
     enableMemory: spec.enableMemory,
+    enableAdvisor: advisorEnabled(spec),
     agentBus: !spec.enableAgentBus
       ? false
       : spec.provider === Provider.ACP

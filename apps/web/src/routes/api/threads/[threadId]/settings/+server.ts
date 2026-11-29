@@ -1,6 +1,7 @@
 import { json } from "@sveltejs/kit";
 import { Schema } from "effect";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { AdvisorConfigSchema, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { readBody } from "#lib/server/body.ts";
 import { call } from "#lib/server/gateway.ts";
 import { encode } from "#lib/shared/wire.ts";
@@ -17,12 +18,33 @@ const Body = Schema.Struct({
   // Enum key; missing = unchanged.
   permissionMode: Schema.optionalKey(Schema.Literals(["ASK", "ACCEPT_EDITS", "READ_ONLY", "FULL_AUTO", "FULL_ACCESS"])),
   sandboxProfileId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(36))),
+  // Missing = unchanged; an empty model turns the advisor off (protobuf JSON of AdvisorConfig).
+  advisor: Schema.optionalKey(
+    Schema.Struct({
+      provider: Schema.optionalKey(Schema.Literals(["PROVIDER_CLAUDE", "PROVIDER_CODEX", "PROVIDER_GROK"])),
+      providerProfileId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+      model: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+      automaticReview: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
 });
+
+const providers = { PROVIDER_CLAUDE: Provider.CLAUDE, PROVIDER_CODEX: Provider.CODEX, PROVIDER_GROK: Provider.GROK };
 
 /** The thread's default model, effort and permission mode (UpdateThread), for turns without a per-message choice. */
 export const POST: RequestHandler = async ({ request, params }) => {
-  const { permissionMode, ...body } = await readBody(request, Body);
-  const change = { ...body, ...(permissionMode && { permissionMode: PermissionMode[permissionMode] }) };
+  const { permissionMode, advisor, ...body } = await readBody(request, Body);
+
+  const change = {
+    ...body,
+    ...(permissionMode && { permissionMode: PermissionMode[permissionMode] }),
+    ...(advisor && {
+      advisor: create(AdvisorConfigSchema, {
+        ...advisor,
+        provider: advisor.provider ? providers[advisor.provider] : Provider.UNSPECIFIED,
+      }),
+    }),
+  };
 
   return json(
     encode(

@@ -1,3 +1,5 @@
+import { checkAdvisorPlacement } from "./thread-advisor.ts";
+import { storeAdvisor } from "../store/thread-advisor.ts";
 import { permissionGuidance, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui, type CommandResult } from "@canopy/contracts";
@@ -297,6 +299,8 @@ async function updateThreadDefaults(thisCore: GatewayCore, request: ui.UpdateThr
     coreCheckFullAccess(thisCore, thread.worker_id, request.permissionMode);
   }
 
+  await checkAdvisorPlacement(thisCore, request.advisor, thread.workspace_id ?? "");
+
   if (title !== undefined) await coreRun(thisCore, (s) => s.renameThread(thread.id, title));
 
   return coreRun(thisCore, (s) =>
@@ -308,6 +312,7 @@ async function updateThreadDefaults(thisCore: GatewayCore, request: ui.UpdateThr
         ...((request.effort !== undefined || effort !== current) && { effort }),
         ...(permissionMode && { permissionMode }),
         ...(binding !== undefined && { sandboxProfile: binding }),
+        ...(request.advisor && { advisor: storeAdvisor(request.advisor) }),
       },
       request.resetAutoArchiveOnMerge ? null : request.autoArchiveOnMerge,
     ),

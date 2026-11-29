@@ -1,3 +1,4 @@
+import { storedAdvisor } from "./thread-advisor.ts";
 import { ownerModule } from "./module-access.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ThreadSpecSchema, ui, type SandboxProfileBinding, type ThreadSpec } from "@canopy/contracts";
@@ -61,6 +62,7 @@ export interface ThreadStore {
       serviceTier?: string;
       permissionMode?: string;
       sandboxProfile?: JsonValue;
+      advisor?: JsonValue;
     },
     autoArchiveOnMerge?: boolean | null,
   ): Fx<ThreadRow>;
@@ -134,6 +136,7 @@ function threadSpec(row: ThreadRow) {
     cwd: row.cwd ?? "",
     scratch: row.project_kind === "scratch",
     model: row.settings.model ?? "",
+    advisor: storedAdvisor(row.settings.advisor),
     serviceTier: row.settings.serviceTier ?? "",
     // A thread moved from a linked computer continues with its handoff note (stage 8).
     instructions: [

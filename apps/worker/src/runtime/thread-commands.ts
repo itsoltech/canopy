@@ -164,7 +164,14 @@ export class ThreadCommands {
       !this.ctx.state.shuttingDown &&
       !this.ctx.state.options.runtime.runSync(Journal.use((j) => j.wasInterrupted(spec.threadId, turnId)));
 
+    const advisorNote = await this.ctx.advisors.prepare(
+      spec,
+      turnId,
+      rawInput.shellCommand === undefined ? rawInput.text : "",
+    );
+
     const settings = {
+      advisorNote,
       model,
       effort,
       serviceTier,
@@ -207,6 +214,7 @@ export class ThreadCommands {
           this.ctx.ops.codexGroupOf(spec.providerProfileId),
         );
     } catch (error) {
+      this.ctx.advisors.cancel(spec.threadId, turnId);
       await connectors.failed();
       throw error;
     }
@@ -295,6 +303,8 @@ export class ThreadCommands {
 
       if (shellRuns.some((run) => run.startTurn)) return {};
     }
+
+    this.ctx.advisors.cancel(threadId, turnId);
 
     // Also fences StartTurn still waiting in admission; the cancellation survives worker restart.
     await this.ctx.state.options.runtime.runPromise(Journal.use((j) => j.noteInterrupt(threadId, turnId)));

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { compactModelName } from "@canopy/domain/model-name";
+  import PickerLabel from "./PickerLabel.svelte";
   import AccentDot from "./AccentDot.svelte";
   import EffortLabel from "./EffortLabel.svelte";
   import type { ui } from "@canopy/contracts";
-  import { compactModelName } from "@canopy/domain/model-name";
   import type { ClassValue } from "svelte/elements";
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
@@ -10,12 +11,12 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Kbd from "#lib/shared/ui/Kbd.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
-  import Popover from "#lib/shared/ui/Popover.svelte";
+  import Popover, { type PopoverTriggerProps } from "#lib/shared/ui/Popover.svelte";
+  import type { Snippet } from "svelte";
   import { instanceKeyOf, modelOption, providerName, searchText, type ModelOption } from "./catalog.ts";
   import { useFavoriteModels } from "./favorites.ts";
   import { instanceTitle, pickerInstances } from "./picker-instances.ts";
   import ModelPickerRail from "./ModelPickerRail.svelte";
-  import PickerLabel from "./PickerLabel.svelte";
   import ModelRow from "./ModelRow.svelte";
   import ProviderIcon from "./ProviderIcon.svelte";
 
@@ -28,6 +29,8 @@
    * instance's list is incomplete and refreshes the worker's list. Typing a model id the list does not know
    * offers it as a custom model of the instance in view. Keys in the search field: arrows + Enter choose,
    * Alt+Up/Down switch tabs, Mod+1…9 pick a favorite, Mod+Shift+F stars the highlighted model.
+   * `choices` are rows above every list that are not a model ("Off", "Use my default"); `trigger` replaces the pill
+   * and `extra` adds settings under the list (the advisor's automatic review).
    */
   let {
     options,
@@ -42,6 +45,13 @@
     refreshing = false,
     onrefresh,
     onselect,
+    label = "Choose a model",
+    choices = [],
+    choice,
+    onchoice,
+    trigger: customTrigger,
+    extra,
+    closeOnSelect = true,
     class: className,
   }: {
     options: readonly ModelOption[];
@@ -62,8 +72,29 @@
     /** Read the worker's model list again (no button without it). */
     onrefresh?: (() => void) | undefined;
     onselect: (option: ModelOption) => void;
+    /** Accessible name of the panel. */
+    label?: string;
+    choices?: readonly { readonly key: string; readonly label: string; readonly detail?: string }[];
+    /** Key of the chosen entry of `choices` (no model is selected then). */
+    choice?: string | undefined;
+    onchoice?: ((key: string) => void) | undefined;
+    trigger?: Snippet<[PopoverTriggerProps]> | undefined;
+    extra?: Snippet | undefined;
+    /** False keeps the panel open after a model is chosen (settings in `extra` follow the choice). */
+    closeOnSelect?: boolean;
     class?: ClassValue;
   } = $props();
+
+  const CHOICE = "choice:";
+
+  const choiceRows = $derived(
+    choices.map((c) => ({
+      ...modelOption("CLAUDE", "", "", "", undefined, "default"),
+      key: CHOICE + c.key,
+      name: c.label,
+      description: c.detail ?? "",
+    })),
+  );
 
   const favorites = useFavoriteModels();
   const FAVORITE_HOTKEY = $derived(keybindings.get("model:favorite")[0] ?? "");
@@ -135,7 +166,7 @@
     );
   });
 
-  const listed = $derived(
+  const modelRows = $derived(
     legacyGroups.size === 0
       ? offered
       : [...new Set(offered.map(sourceOf))].flatMap((source) => {
@@ -145,11 +176,15 @@
         }),
   );
 
+  // Choices lead every tab (the search matches their own words only).
+  const listed = $derived([...choiceRows, ...modelRows]);
+  const rowText = (o: ModelOption) => (o.key.startsWith(CHOICE) ? `${o.name} ${o.description}` : searchText(o));
+
   // An instance tab lists one instance; a search over several instances groups the results by instance.
-  const grouped = $derived(searching && new Set(listed.filter((o) => o.origin !== "custom").map(sourceOf)).size > 1);
+  const grouped = $derived(searching && new Set(modelRows.filter((o) => o.origin !== "custom").map(sourceOf)).size > 1);
 
   const groupOf = (o: ModelOption) => {
-    if (o.origin === "custom") return undefined;
+    if (o.origin === "custom" || o.key.startsWith(CHOICE)) return undefined;
     const legacy = o.legacy ? legacyGroups.get(sourceOf(o)) : undefined;
 
     if (legacy) return legacy;
@@ -199,8 +234,12 @@
   };
 
   function choose(option: ModelOption) {
-    onselect(option);
-    open = false;
+    const choice = option.key.startsWith(CHOICE);
+
+    if (choice) onchoice?.(option.key.slice(CHOICE.length));
+    else onselect(option);
+
+    if (choice || closeOnSelect) open = false;
   }
 
   function onkeydown(event: KeyboardEvent, active: ModelOption | undefined) {
@@ -238,7 +277,7 @@
 
 <Popover
   bind:open
-  label="Choose a model"
+  {label}
   placement="top-start"
   sheet
   onclose={() => {
@@ -249,45 +288,45 @@
   class="w-[min(24rem,calc(100vw-1rem))]"
 >
   {#snippet trigger(props)}
-    <PillButton
-      {...props}
-      class={["pl-1.5", className]}
-      chevronClass={adaptive ? "@max-[16rem]/model-controls:hidden" : undefined}
-      aria-label="Model: {selected?.name ?? 'none'}{selected
-        ? ` · ${selected.profileName} · ${selected.model}`
-        : ''}{effort ? `, ${effort} effort` : ''}"
-    >
-      {#if selected}<span
-          class={["relative shrink-0", adaptive && "@min-[9rem]/model-controls:@max-[16rem]/model-controls:hidden"]}
-          ><ProviderIcon
-            provider={selected.provider}
-            agentId={selected.agentId}
-            class="size-3.5"
-          />{#if selectedInstance}<AccentDot
-              accent={selectedInstance.accent}
-              class="absolute -right-0.5 -bottom-0.5 size-1.5 ring-1 ring-surface"
-            />{/if}</span
-        >{/if}
-      <span
-        class={[
-          "truncate text-zinc-800 dark:text-zinc-200",
-          adaptive && selected && "@max-[9rem]/model-controls:hidden",
-        ]}
-        ><PickerLabel
-          label={selected?.name ?? "Choose a model"}
-          compact={adaptive && selected ? compactModelName(selected.name) : undefined}
-        />{#if selectedInstance}<span class="text-zinc-500 dark:text-zinc-400"
-            >&nbsp;· {selectedInstance.profileName}</span
-          >{/if}</span
+    {#if customTrigger}{@render customTrigger(props)}{:else}<PillButton
+        {...props}
+        class={["pl-1.5", className]}
+        chevronClass={adaptive ? "@max-[16rem]/model-controls:hidden" : undefined}
+        aria-label="Model: {selected?.name ?? 'none'}{selected
+          ? ` · ${selected.profileName} · ${selected.model}`
+          : ''}{effort ? `, ${effort} effort` : ''}"
       >
-      {#if effort}<span class="shrink-0 text-zinc-500 dark:text-zinc-400"
-          ><EffortLabel
-            label={effort}
-            rank={Math.max(0, selected?.efforts.findIndex((e) => e.id === effort) ?? 0)}
-            total={selected?.efforts.length ?? 5}
-          /></span
-        >{/if}
-    </PillButton>
+        {#if selected}<span
+            class={["relative shrink-0", adaptive && "@min-[9rem]/model-controls:@max-[16rem]/model-controls:hidden"]}
+            ><ProviderIcon
+              provider={selected.provider}
+              agentId={selected.agentId}
+              class="size-3.5"
+            />{#if selectedInstance}<AccentDot
+                accent={selectedInstance.accent}
+                class="absolute -right-0.5 -bottom-0.5 size-1.5 ring-1 ring-surface"
+              />{/if}</span
+          >{/if}
+        <span
+          class={[
+            "truncate text-zinc-800 dark:text-zinc-200",
+            adaptive && selected && "@max-[9rem]/model-controls:hidden",
+          ]}
+          ><PickerLabel
+            label={selected?.name ?? "Choose a model"}
+            compact={adaptive && selected ? compactModelName(selected.name) : undefined}
+          />{#if selectedInstance}<span class="text-zinc-500 dark:text-zinc-400"
+              >&nbsp;· {selectedInstance.profileName}</span
+            >{/if}</span
+        >
+        {#if effort}<span class="shrink-0 text-zinc-500 dark:text-zinc-400"
+            ><EffortLabel
+              label={effort}
+              rank={Math.max(0, selected?.efforts.findIndex((e) => e.id === effort) ?? 0)}
+              total={selected?.efforts.length ?? 5}
+            /></span
+          >{/if}
+      </PillButton>{/if}
   {/snippet}
 
   <!-- Fixed height: clip, so the bottom buttons' touch targets don't make the panel scroll by a few pixels. -->
@@ -300,14 +339,14 @@
         autofocus
         items={listed}
         key={(o) => o.key}
-        text={searchText}
+        text={rowText}
         {groupOf}
         {groupExpanded}
         ontogglegroup={(group) => {
           expandedLegacy = new Map(expandedLegacy).set(`${current}|${group}`, !groupExpanded(group));
         }}
         bind:query
-        {value}
+        value={choice !== undefined ? CHOICE + choice : value}
         label="Search models"
         placeholder="Search models…"
         onselect={choose}
@@ -315,15 +354,24 @@
         class="min-h-0 flex-1"
       >
         {#snippet option(o, state)}
-          <ModelRow
-            option={o}
-            active={state.active}
-            selected={state.selected}
-            starred={favorites.has(o)}
-            shortcut={shortcutOf(o.key)}
-            instance={rowInstance(o)}
-            onstar={() => favorites.toggle(o)}
-          />
+          {#if o.key.startsWith(CHOICE)}
+            <span class="flex items-center gap-2">
+              <span class="flex min-w-0 flex-1 flex-col"
+                ><span class="truncate font-medium">{o.name}</span>{#if o.description}<span
+                    class="truncate text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">{o.description}</span
+                  >{/if}</span
+              >
+              <Icon name="check" class={["text-brand-600 dark:text-brand-400", !state.selected && "invisible"]} />
+            </span>
+          {:else}<ModelRow
+              option={o}
+              active={state.active}
+              selected={state.selected}
+              starred={favorites.has(o)}
+              shortcut={shortcutOf(o.key)}
+              instance={rowInstance(o)}
+              onstar={() => favorites.toggle(o)}
+            />{/if}
         {/snippet}
         {#snippet empty(q)}
           {#if q}
@@ -338,6 +386,9 @@
           {/if}
         {/snippet}
       </Combobox>
+      {#if extra}<div class="shrink-0 border-t border-zinc-950/5 px-2.5 py-2 dark:border-white/8">
+          {@render extra()}
+        </div>{/if}
       <div
         class="flex shrink-0 items-center gap-2 border-t border-zinc-950/5 py-1 pr-1 pl-2.5 text-sm/5 text-zinc-500 sm:text-xs/4 dark:border-white/8 dark:text-zinc-400"
       >

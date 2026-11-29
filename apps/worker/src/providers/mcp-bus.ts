@@ -20,6 +20,7 @@ import {
 import type { ViewImageResult } from "../images/index.ts";
 import type { McpToolsListed } from "../agent-tools-mcp/index.ts";
 import type { McpServer } from "@canopy/acp";
+import { advisorTool, ASK_ADVISOR } from "./advisor-tool.ts";
 import { threadMemoryTools } from "./memory-tools.ts";
 import { toolCallId } from "./tool-call-id.ts";
 import { Schema } from "effect";
@@ -58,6 +59,7 @@ export interface PlatformMcpOptions {
   depth: number;
   agentBus?: false | readonly AgentBusToolName[];
   enableMemory?: boolean;
+  enableAdvisor?: boolean;
   toolsListed?: McpToolsListed;
   connectorTools?: readonly ConnectorTool[];
   record?(event: ThreadEventInit): Promise<ThreadEvent | void>;
@@ -75,6 +77,7 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
   const tools = () => [
     ...(options.agentBus === false ? [] : agentBusToolSpecs(options.agentBus ?? agentBusToolsFor(options.depth))),
     ...threadMemoryTools(options.enableMemory),
+    ...(options.enableAdvisor ? [advisorTool] : []),
     ...(options.connectorTools ?? []).map((t) => ({
       name: t.name,
       description: t.description,
@@ -166,36 +169,38 @@ async function callTool(
   const connector = options.connectorTools?.find((t) => t.name === rpc.params!.name);
 
   const record = (status: ItemStatus, resultJson = "", isError = false) =>
-    options.record?.({
-      turnId,
-      body: {
-        case: status === ItemStatus.IN_PROGRESS ? "itemStarted" : "itemCompleted",
-        value: {
-          item: {
-            itemId,
-            status,
-            content: connector
-              ? {
-                  case: "toolCall",
-                  value: {
-                    name: connector.remoteName,
-                    server: connector.accountName,
-                    inputJson: argumentsJson,
-                    output: resultJson,
-                    isError,
-                    connectorAccountId: connector.accountId,
-                    connectorType: connector.connectorType,
-                    connectorAccountName: connector.accountName,
-                  },
-                }
-              : {
-                  case: "agentBusCall",
-                  value: { toolName: rpc.params!.name!, argumentsJson, resultJson, isError },
-                },
+    !connector && rpc.params?.name === ASK_ADVISOR
+      ? undefined
+      : options.record?.({
+          turnId,
+          body: {
+            case: status === ItemStatus.IN_PROGRESS ? "itemStarted" : "itemCompleted",
+            value: {
+              item: {
+                itemId,
+                status,
+                content: connector
+                  ? {
+                      case: "toolCall",
+                      value: {
+                        name: connector.remoteName,
+                        server: connector.accountName,
+                        inputJson: argumentsJson,
+                        output: resultJson,
+                        isError,
+                        connectorAccountId: connector.accountId,
+                        connectorType: connector.connectorType,
+                        connectorAccountName: connector.accountName,
+                      },
+                    }
+                  : {
+                      case: "agentBusCall",
+                      value: { toolName: rpc.params!.name!, argumentsJson, resultJson, isError },
+                    },
+              },
+            },
           },
-        },
-      },
-    });
+        });
 
   try {
     if (rpc.params?.name === VIEW_IMAGE_TOOL && options.viewImage) {

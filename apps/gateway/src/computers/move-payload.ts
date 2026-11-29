@@ -42,6 +42,7 @@ export const ThreadRowSchema = Schema.Struct({
     permissionMode: Schema.optionalKey(Schema.String),
     instructions: Schema.optionalKey(Schema.String),
     sandboxProfile: Schema.optionalKey(Schema.MutableJson),
+    advisor: Schema.optionalKey(Schema.MutableJson),
   }),
   cwd: Schema.NullOr(Schema.String),
   created_at: Schema.String,

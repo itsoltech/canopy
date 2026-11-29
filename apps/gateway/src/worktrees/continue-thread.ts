@@ -1,5 +1,6 @@
+import { storedAdvisor } from "../store/thread-advisor.ts";
 import { create } from "@bufbuild/protobuf";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { AdvisorConfigSchema, PermissionMode, ui } from "@canopy/contracts";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -59,6 +60,7 @@ export async function continueThreadInWorktree(
       model: source.settings.model ?? "",
       effort: source.settings.effort ?? "",
       serviceTier: source.settings.serviceTier ?? "",
+      advisor: storedAdvisor(source.settings.advisor) ?? create(AdvisorConfigSchema),
       instructions: source.settings.instructions ?? "",
       permissionMode: original.permissionMode === PermissionMode.FULL_ACCESS ? reduced : original.permissionMode,
       title: `${source.title} (continued)`.slice(0, 200),

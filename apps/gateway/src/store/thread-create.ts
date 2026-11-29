@@ -1,6 +1,7 @@
 import { requireAcpInstance } from "./acp-instances.ts";
 import { permissionGuidance, sessionForkProblem, supportsThreadPermission } from "@canopy/domain/harnesses";
-import { toJson } from "@bufbuild/protobuf";
+import { creationAdvisor } from "./thread-advisor.ts";
+import { toJson, type JsonValue } from "@bufbuild/protobuf";
 import { Provider, SandboxProfileBindingSchema, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -337,7 +338,10 @@ export function threadCreation(
           if (sandboxProfile && access.permissionMode !== "FULL_AUTO")
             return yield* Effect.fail(new Invalid("Sandbox profiles require Full auto."));
 
-          const settings = creationSettings(request, access, handoff, sandboxProfile);
+          const source = parent ?? forkPlacement;
+          const placement = { id: workspace.project_id, kind: workspace.project_kind };
+          const advisor = yield* creationAdvisor(sql, ownerUserId, placement, request.advisor, source);
+          const settings = creationSettings(request, access, advisor, handoff, sandboxProfile);
 
           yield* sql`
                   INSERT INTO threads (id, project_id, owner_user_id, kind, parent_thread_id, root_thread_id, depth, runtime, provider,
@@ -353,10 +357,7 @@ export function threadCreation(
             yield* sql`INSERT INTO bot_started_threads(thread_id, bot_id) VALUES (${id}::uuid, ${automated.startedByBot}::uuid)`;
 
           if (request.initialMessage.trim() && !preparationFingerprint) {
-            yield* sql`
-                    INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input)
-                    VALUES (${Bun.randomUUIDv7()}::uuid, ${id}::uuid, 1, 'user', ${ownerUserId}::uuid, ${request.clientRequestId || null},
-                            ${initialTurnInput(request.initialMessage, humanInitialInput)}::jsonb)`;
+            yield* createInitialTurn(sql, id, ownerUserId, request, humanInitialInput);
           }
 
           return yield* self().thread(id);
@@ -365,14 +366,26 @@ export function threadCreation(
   };
 }
 
-function initialTurnInput(text: string, humanAuthored: boolean | undefined): string {
-  return JSON.stringify(humanAuthored ? { text, message: text, humanAuthored } : { text });
+function createInitialTurn(
+  sql: SqlClient.SqlClient,
+  id: string,
+  ownerUserId: string,
+  request: ui.CreateThreadRequest,
+  humanAuthored?: boolean,
+) {
+  const { initialMessage: text, clientRequestId } = request;
+  const input = humanAuthored ? { text, message: text, humanAuthored } : { text };
+
+  return sql`INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input)
+    VALUES (${Bun.randomUUIDv7()}::uuid, ${id}::uuid, 1, 'user', ${ownerUserId}::uuid,
+            ${clientRequestId || null}, ${JSON.stringify(input)}::jsonb)`;
 }
 
 /** Only internal callers can supply a platform handoff; public requests carry no settings object. */
 function creationSettings(
   request: ui.CreateThreadRequest,
   access: { permissionMode: string; permissionModeNote?: string },
+  advisor: JsonValue,
   handoff?: string,
   sandboxProfile?: SandboxProfileBinding,
 ): string {
@@ -380,6 +393,7 @@ function creationSettings(
     model: request.model,
     effort: request.effort,
     serviceTier: request.serviceTier,
+    advisor,
     ...access,
     instructions: request.instructions,
     ...(handoff && { handoff }),

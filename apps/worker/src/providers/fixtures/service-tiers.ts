@@ -153,7 +153,12 @@ async function claude() {
         response: { subtype: "success", request_id: message["request_id"] ?? "", response },
       });
     } else if (message["type"] === "user") {
-      record({ method: "prompt", fast, session });
+      record({
+        method: "prompt",
+        fast,
+        session,
+        ...(process.env["TIER_TRACE_PROMPT"] && { input: message["message"] }),
+      });
 
       const user = {
         type: "user",

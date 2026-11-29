@@ -64,7 +64,7 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
       cliUpdates: { intervalMinutes: 60 },
       modules: { enabled: ["bots", "threads"] },
       threadRetention: { archivedThreadDays: 31 },
-      threadDefaults: { useLastAgent: true },
+      threadDefaults: { useLastAgent: true, advisor: { provider: Provider.CLAUDE, model: "claude-fixture" } },
       sidebar: {
         projectIds: [crypto.randomUUID()],
         groupByProject: true,
@@ -88,10 +88,16 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
     await a.update({ threadRetention: {} });
     await wait(async () => (await c.settings()).threadRetention?.archivedThreadDays === 0);
     await wait(async () => (await c.settings()).threadDefaults?.useLastAgent === true);
-    await a.update({ threadDefaults: { useLastAgent: false } });
+    expect((await c.settings()).threadDefaults?.advisor).toMatchObject({
+      provider: Provider.CLAUDE,
+      model: "claude-fixture",
+    });
+    await a.update({ threadDefaults: { useLastAgent: false, advisor: {} } });
     await wait(async () => (await c.settings()).threadDefaults?.useLastAgent === false);
+    expect((await c.settings()).threadDefaults?.advisor?.model).toBe("");
     await a.update({ threadDefaults: {} });
     await wait(async () => (await c.settings()).threadDefaults?.useLastAgent === undefined);
+    expect((await c.settings()).threadDefaults?.advisor).toBeUndefined();
     expect((await c.settings()).sidebar).toMatchObject({
       projectIds: [],
       groupByProject: false,

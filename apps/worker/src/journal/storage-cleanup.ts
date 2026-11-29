@@ -145,6 +145,7 @@ export function storageCleanup(db: Database, attempt: Attempt) {
             "native_goal_resets",
             "codex_session_history",
             "retry_requests",
+            "advisor_consultations",
             "prepared_thread_providers",
             "native_session_ends",
             "codex_session_paths",
