@@ -1,5 +1,10 @@
 # Boty
 
+Status (2026-11-29). W prywatnym czacie właściciel może polecić botowi wysłanie
+wiadomości lub odpowiedzi w wątku subskrybowanego kanału przez konto Slack Bot
+skonfigurowane w Messages. Wysyłka korzysta z tokenu bota i zgody właściciela.
+[Bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku)
+
 Status (2026-11-29). Po zakończeniu pracy lokalnego wątku bot może odczytać
 aktualne procedury, jeśli gateway potwierdzi delegację z prywatnego czatu, rutyny
 lub wyzwalacza. Kontynuacja prywatnego czatu odzyskuje też historię rozmowy

@@ -4,6 +4,7 @@ import type { JsonObject } from "@canopy/domain";
 import { Predicate } from "effect";
 import type { ToolSpec } from "./types.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
+import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
 
 /** Explicit owner decisions only. These tools cannot be covered by a standing rule or full auto. */
 export const ALWAYS_ASK_TOOLS = new Set([
@@ -84,6 +85,15 @@ export function ruleOptions(tool: ToolSpec, args: JsonObject, phrase: string): b
   }
 
   if (tool.source !== "platform") return [];
+
+  if (tool.name === SLACK_SUBSCRIPTION_POST_TOOL) {
+    const account = text("account_id").toLowerCase();
+    const channel = text("channel");
+
+    return account && channel
+      ? [choice("slack_post", `posting as Canopy in Slack (${channel})`, account, channel)]
+      : [];
+  }
 
   if (tool.name === "start_thread" && text("project_id"))
     return [

@@ -8,6 +8,20 @@ import { linkedMessengerActive } from "./linked-account.ts";
 import type { messengerRoutes } from "./store-routes.ts";
 import type { SaveMessengerRoute } from "./types.ts";
 
+function slackSubscription(sql: SqlClient.SqlClient, owner: string, botId: string, accountId: string, channel: string) {
+  return sql<{ user_ids: string[]; revision: string }>`SELECT r.user_ids, a.revision::text FROM bot_channel_routes r
+    JOIN messenger_accounts a ON a.id=r.account_id AND a.owner_user_id=r.owner_user_id
+    WHERE r.bot_id=${botId}::uuid AND r.owner_user_id=${owner}::uuid AND r.deleted_at IS NULL
+      AND a.id=${accountId}::uuid AND a.provider='slack' AND a.enabled AND a.deleted_at IS NULL
+      AND ${channel}=ANY(r.channel_ids) AND ${linkedMessengerActive(sql)} AND ${ownerModule(sql, owner, "bots")}`.pipe(
+    Effect.flatMap(([route]) =>
+      route
+        ? Effect.succeed(route)
+        : Effect.fail(new NotFound("Choose a channel from your active Slack subscriptions.")),
+    ),
+  );
+}
+
 /** Subscription administration is authority from a private owner message, never channel content. */
 export function botSubscriptions(sql: SqlClient.SqlClient, routes: ReturnType<typeof messengerRoutes>) {
   const requireOwnerTurn = (owner: string, turn: BotTurn) =>
@@ -19,15 +33,16 @@ export function botSubscriptions(sql: SqlClient.SqlClient, routes: ReturnType<ty
       Effect.gen(function* () {
         yield* requireOwnerTurn(owner, turn);
 
-        const [route] = yield* sql<{ user_ids: string[] }>`SELECT r.user_ids FROM bot_channel_routes r
-          JOIN messenger_accounts a ON a.id=r.account_id AND a.owner_user_id=r.owner_user_id
-          WHERE r.bot_id=${turn.bot_id}::uuid AND r.owner_user_id=${owner}::uuid AND r.deleted_at IS NULL
-            AND a.id=${accountId}::uuid AND a.provider='slack' AND a.enabled AND a.deleted_at IS NULL
-            AND ${channelId}=ANY(r.channel_ids) AND ${linkedMessengerActive(sql)} AND ${ownerModule(sql, owner, "bots")}`;
-
-        if (!route) return yield* Effect.fail(new NotFound("Choose a channel from your active Slack subscriptions."));
+        const route = yield* slackSubscription(sql, owner, turn.bot_id, accountId, channelId);
 
         return route.user_ids;
+      }),
+    slackPostRevision: (owner: string, turn: BotTurn, accountId: string, channel: string) =>
+      Effect.gen(function* () {
+        yield* requireOwnerBotTurn(sql, owner, turn, "Posting to Slack requires a private message from your owner.");
+        const target = yield* slackSubscription(sql, owner, turn.bot_id, accountId, channel);
+
+        return target.revision;
       }),
     saveBotRoute: (owner: string, turn: BotTurn, input: Omit<SaveMessengerRoute, "botId">) =>
       Effect.gen(function* () {

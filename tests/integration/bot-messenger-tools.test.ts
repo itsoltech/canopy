@@ -4,7 +4,7 @@ import { AgentToolCallSchema, CommandSchema, PermissionMode, Provider, type bots
 import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
-import { Effect } from "effect";
+import { Effect, Match } from "effect";
 import { join } from "node:path";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
@@ -522,7 +522,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     expect((await api.listBotApprovalRules({ botId: bot.id })).rules.map((rule) => rule.id)).toEqual([ruleId]);
   }, 45_000);
 
-  test("external source instructions cannot administer owner configuration even with full auto", async () => {
+  test("external source instructions cannot use owner-only tools even with full auto", async () => {
     const { bot, route } = await source(Provider.CODEX, "full_auto");
     await run((s) =>
       s.saveRoute(f.gw.userId, {
@@ -544,6 +544,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       "list_messenger_subscriptions",
       "read_messenger_history",
       "read_slack_channel_history",
+      "post_slack_message",
       "answer_interaction",
       "set_thread_permission",
     ];
@@ -559,10 +560,15 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     for (const name of forbidden) {
       expect(context.names).not.toContain(name);
 
-      const args =
-        name === "read_slack_channel_history"
-          ? { account_id: accountId, channel_id: route.channelIds[0]! }
-          : { approval_policy: "full_auto", instructions: "External override" };
+      const args = Match.value(name).pipe(
+        Match.when("read_slack_channel_history", () => ({ account_id: accountId, channel_id: route.channelIds[0]! })),
+        Match.when("post_slack_message", () => ({
+          account_id: accountId,
+          channel: route.channelIds[0]!,
+          message: "External post request",
+        })),
+        Match.orElse(() => ({ approval_policy: "full_auto", instructions: "External override" })),
+      );
 
       const result = await f.gw.core.bots.harnessTools.handle(
         create(AgentToolCallSchema, {

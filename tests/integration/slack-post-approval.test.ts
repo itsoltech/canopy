@@ -11,7 +11,8 @@ import { slackOAuthFixture } from "./support/slack-oauth.ts";
 describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker", () => {
   const mcp = fakeConnector({ userToken: true });
   const slack = slackOAuthFixture();
-  const posts: { fields: URLSearchParams; usedBotToken: boolean }[] = [];
+  const standaloneToken = "xoxb-standalone-fixture";
+  const posts: { fields: URLSearchParams; usedBotToken: boolean; usedStandaloneToken: boolean }[] = [];
   const fileRequests: { path: string; body: Record<string, string> | Uint8Array }[] = [];
   let f: HarnessBots;
   let connected: Awaited<ReturnType<typeof connectSlackBots>>;
@@ -23,6 +24,11 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
         fetch: async (input, init) => {
           const request = new Request(input, init);
           const { pathname } = new URL(request.url);
+          const authorization = request.headers.get("authorization");
+          const usedStandaloneToken = authorization === `Bearer ${standaloneToken}`;
+
+          if (pathname === "/api/auth.test" && usedStandaloneToken)
+            return Response.json({ ok: true, team_id: "TSTANDALONE", bot_id: "BSTANDALONE", user_id: "USTANDALONE" });
 
           if (pathname === "/upload/FREPORT") {
             fileRequests.push({ path: pathname, body: new Uint8Array(await request.arrayBuffer()) });
@@ -42,8 +48,8 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
 
           if (pathname !== "/api/chat.postMessage") return fetch(request);
           const fields = new URLSearchParams(await request.text());
-          const usedBotToken = request.headers.get("authorization")?.startsWith("Bearer xoxe.xoxb-") === true;
-          posts.push({ fields, usedBotToken });
+          const usedBotToken = authorization?.startsWith("Bearer xoxe.xoxb-") === true;
+          posts.push({ fields, usedBotToken, usedStandaloneToken });
 
           return Response.json({ ok: true, channel: fields.get("channel"), ts: `1234.00000${posts.length}` });
         },
@@ -305,5 +311,91 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     expect((await f.settled(fileBot.id)).messages.at(-1)?.text).toContain("unavailable in the current conversation");
     expect(fileRequests).toHaveLength(3);
     expect(posts).toHaveLength(postsBefore);
+  }, 30_000);
+
+  test("a full-auto bot needs approval to post through standalone Slack and loses access when its route is removed", async () => {
+    const { api, core, userId } = f.gw;
+    const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
+
+    const { account } = await api.saveMessengerAccount({
+      name: "Standalone Slack",
+      appToken: "xapp-standalone-fixture",
+      botToken: standaloneToken,
+    });
+
+    expect(account?.requiresSlackUser).toBe(false);
+    expect(await core.connectors.tools(userId, { botId: bot.id })).toEqual([]);
+    const accountId = account!.id;
+    const channel = "CANNOUNCEMENTS";
+    const otherChannel = "CRELEASES";
+
+    const { route } = await api.saveBotMessengerRoute({
+      route: {
+        botId: bot.id,
+        accountId,
+        channelIds: [channel, otherChannel],
+        userIds: ["UOWNER"],
+        mentions: true,
+        delivery: "notify",
+      },
+    });
+
+    const pending = () =>
+      eventually(
+        async () => (await f.read(bot.id)).approvals.find((card) => card.status === "pending"),
+        Boolean,
+        10_000,
+      );
+
+    const postsBefore = posts.length;
+    const replyTo = "1700000000.001234";
+    await f.tool(bot.id, "post_slack_message", {
+      account_id: accountId,
+      channel,
+      reply_to: replyTo,
+      message: "Release announced",
+    });
+
+    const first = await pending();
+    expect(first?.ruleOptions).toEqual([
+      expect.objectContaining({ kind: "slack_post", targetId: accountId, toolName: channel }),
+    ]);
+    expect(posts).toHaveLength(postsBefore);
+    const rule = first!.ruleOptions[0]!;
+    await api.answerBotApproval({ approvalId: first!.id, approve: true, ruleOptionId: rule.id });
+    const delivered = await f.settled(bot.id);
+
+    expect(posts).toHaveLength(postsBefore + 1);
+    const posted = posts.at(-1)!;
+    expect(posted.usedStandaloneToken).toBe(true);
+    expect(Object.fromEntries(posted.fields)).toMatchObject({
+      channel,
+      thread_ts: replyTo,
+      text: "Release announced",
+    });
+    expect(delivered.messages.at(-1)?.text).toContain(
+      `https://app.slack.com/archives/${channel}/p123400000${postsBefore + 1}`,
+    );
+
+    await f.tool(bot.id, "post_slack_message", { account_id: accountId, channel, message: "Release update" });
+    const allowed = await f.settled(bot.id);
+    expect(allowed.approvals.at(-1)?.allowedByRule).toMatchObject({ id: rule.id });
+    expect(posts).toHaveLength(postsBefore + 2);
+    expect(posts.at(-1)!.fields.has("thread_ts")).toBe(false);
+
+    await f.tool(bot.id, "post_slack_message", {
+      account_id: accountId,
+      channel: otherChannel,
+      message: "Release schedule",
+    });
+    const second = await pending();
+    expect(second?.ruleOptions[0]).toMatchObject({ kind: "slack_post", targetId: accountId, toolName: otherChannel });
+    expect(posts).toHaveLength(postsBefore + 2);
+    await api.deleteBotMessengerRoute({ routeId: route!.id });
+    await api.answerBotApproval({ approvalId: second!.id, approve: true });
+
+    const blocked = await f.settled(bot.id);
+    expect(blocked.messages.at(-1)?.text).toContain("Choose a channel from your active Slack subscriptions.");
+    expect(posts).toHaveLength(postsBefore + 2);
   }, 30_000);
 });

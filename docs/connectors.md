@@ -1,5 +1,8 @@
 # Konektory Canopy
 
+Status (2026-11-29). Konto Slack Bot z Messages obsługuje wysyłkę tekstu
+na polecenie z prywatnego czatu. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
+
 Status (2026-11-29). Konto Slack Bot obsługuje odczyt historii subskrybowanego
 kanału na żądanie właściciela. Przy ograniczeniu liczby odczytów bot otrzymuje
 czas oczekiwania na kolejną próbę. [Odczyt kanału Slack](bots.md#odczyt-kanału-slack)
@@ -448,15 +451,23 @@ pobranych bajtów. Odczyt z konektora wymaga capability `agent_tool_attachments_
 
 ### Bezpośrednia wysyłka w Slacku
 
-Po autoryzacji Slack Bot korzystającego z aplikacji Slack User gateway
-udostępnia narzędzie `canopy_post_slack` botom i wątkom objętym grantem tego konta.
-Aplikacja musi mieć dostęp do rozmowy w Slacku. Używa istniejącego bot scope
-`chat:write`. Trasa nasłuchiwania nie jest potrzebna do wysyłki.
-Gateway wywołuje `chat.postMessage` jako aplikacja Canopy z użyciem tokenu bota.
-Narzędzie przyjmuje tekst w Markdownie do 4000 znaków. Identyfikator rozmowy wskazuje
-miejsce wysyłki, a opcjonalne `reply_to` pozwala odpowiedzieć w istniejącym wątku.
+W prywatnym czacie właściciel może polecić botowi wysłanie tekstu przez konto
+Slack Bot przypisane temu botowi w Messages. `post_slack_message` przyjmuje konto
+i kanał z aktywnej subskrypcji bota, także w trybie `notify`. Ta ścieżka działa
+z samodzielnym kontem Slack Bot bez Slack User i Slack MCP. Gateway sprawdza
+subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki. Po
+utracie potwierdzenia wysyłki sprawdź rozmowę w Slacku przed ponowieniem.
 
-Bot z włączonym **Files** może podać `attachment_ids` z bieżącej rozmowy i pominąć tekst,
+Konto Slack Bot powiązane z aplikacją Slack User udostępnia też narzędzie
+`canopy_post_slack` botom i wątkom objętym grantem konta Slack User. Ta ścieżka
+działa w kanałach dostępnych dla aplikacji także bez subskrypcji.
+
+W obu ścieżkach gateway wywołuje `chat.postMessage` z tokenem bota. Aplikacja
+Slack potrzebuje dostępu do rozmowy i zakresu `chat:write`. Narzędzia przyjmują
+tekst w Markdownie do 4000 znaków. Opcjonalne `reply_to` przyjmuje znacznik czasu
+pierwszej wiadomości w istniejącym wątku.
+
+W `canopy_post_slack` bot z włączonym **Files** może podać `attachment_ids` z bieżącej rozmowy i pominąć tekst,
 gdy wysyła same pliki. Dotyczy to również plików dołączonych do wiadomości od delegowanego
 wątku. Karta zgody pokazuje nazwy plików i miejsce wysyłki. Obowiązują limity właściciela
 oraz limit 10 plików i 50 MiB łącznie. Gateway przesyła pliki z uprawnieniem bota
@@ -471,14 +482,14 @@ Link do wysłanej wiadomości pojawia się po potwierdzeniu przez Slacka.
 Narzędzia Slack MCP do szkiców i wysyłki jako użytkownik zachowują własny proces
 przeglądu treści.
 
-W prywatnej rozmowie i w rutynach bota właściciel może zatwierdzić jedną wiadomość
-lub wybrać **Always allow** dla danego konta i rozmowy Slack. Reguła obejmuje
-kolejne posty i odpowiedzi tego bota w tej rozmowie Slack, również z rutyn i po
-zakończeniu pracy zleconej agentowi. Gdy brakuje pasującej zgody, gateway pokazuje
-kartę także w trybie Full auto. Regułę można usunąć w **Allowed actions**.
+Właściciel może zatwierdzić jedną wiadomość lub wybrać **Always allow** dla
+danego konta i rozmowy Slack. Reguła obejmuje kolejne posty i odpowiedzi tego
+bota w tej rozmowie. Dla `canopy_post_slack` obejmuje również rutyny i wysyłkę
+po zakończeniu pracy zleconej agentowi. Gdy brakuje pasującej zgody, gateway
+pokazuje kartę także w trybie Full auto. Regułę można usunąć w **Allowed actions**.
 Narzędzie nie jest dostępne w turach z komunikatorów ani w wymianach między botami.
 Zwykłe wątki agentów stosują swój tryb uprawnień do zapisu w connectorze.
-Odebranie grantu albo odłączenie wiadomości blokuje nowe wysyłki.
+Odebranie dostępu w wybranej ścieżce albo odłączenie konta Slack Bot blokuje nowe wysyłki.
 
 ## Katalog dostawców
 

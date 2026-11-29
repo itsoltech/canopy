@@ -17,6 +17,7 @@ import { lockedOwnerModule } from "../store/module-access.ts";
 import { authorizeThreadAction } from "./thread-access.ts";
 import { checkBotProjectMutation } from "./project-targets.ts";
 import { activeChannelTurn, lockChannelAccount } from "../messengers/conversation-access.ts";
+import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
 import { canonicalJson } from "../store/instance-config.ts";
 import { currentTriggerTurn } from "./trigger-current.ts";
 import { continueParked, PARKED_TTL_MS, parkedRow, parksInteractions, parksTool, withParkedNote } from "./parked.ts";
@@ -81,7 +82,8 @@ function interruptRemoteCalls(sql: SqlClient.SqlClient, turnId: string) {
   return sql`UPDATE bot_tool_calls SET status='interrupted',
     result='{"error":"interrupted: gateway restarted during remote call; outcome unknown; do not retry without user confirmation"}'::jsonb
     WHERE turn_id=${turnId}::uuid AND status='running'
-      AND (tool->>'source'='mcp' OR linked_remote OR tool @> '{"source":"platform","name":"preview_skill"}'::jsonb)`;
+      AND (tool->>'source'='mcp' OR linked_remote
+        OR (tool->>'source'='platform' AND tool->>'name' IN ('preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL})))`;
 }
 
 type WorkerStatus = "Waiting for a worker" | "Typing…";
