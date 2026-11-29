@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 import { timestampFromMs, timestampNow } from "@bufbuild/protobuf/wkt";
 import { AgentTool, type DeviceInventory, type ui } from "@canopy/contracts";
+import { sharingChoices } from "@canopy/domain/agent-tool-settings";
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -18,8 +19,17 @@ const sim = {
   booted: true,
 };
 
-const phone = { ...sim, id: "phone-123", name: "Phone", kind: "device" };
+const phone = { ...sim, id: "R58N123456A", name: "Phone", platform: "android", kind: "device" };
 const desktop = { ...phone, id: "mac-123", name: "Mac", platform: "macos" };
+const wirelessEmulator = { ...phone, kind: "emulator", id: "emulator-lab._adb._tcp.local" };
+
+const wirelessIds = [
+  "192.0.2.10:5555",
+  "phone.example:5555",
+  "[2001:db8::1]:5555",
+  "adb-R58N123456A-paired",
+  "adb-R58N123456A-paired._adb-tls-connect._tcp.local",
+];
 
 export async function expectDeviceSharing(gateway: TestGateway) {
   const origin = await gateway.addWorker("Device sharing origin");
@@ -67,6 +77,8 @@ export async function expectDeviceSharing(gateway: TestGateway) {
                 sim,
                 phone,
                 desktop,
+                wirelessEmulator,
+                ...wirelessIds.map((id) => ({ ...phone, id })),
                 { ...sim, id: "../private/path" },
                 { ...sim, id: "dup" },
                 { ...phone, id: "dup" },
@@ -77,15 +89,23 @@ export async function expectDeviceSharing(gateway: TestGateway) {
       },
     });
     const first = await eventually(view, (v) => !!v?.tool?.deviceInventory);
-    expect(ids(first?.tool?.deviceInventory)).toEqual([sim.id, phone.id, desktop.id]);
+    expect(ids(first?.tool?.deviceInventory)).toEqual([
+      sim.id,
+      phone.id,
+      desktop.id,
+      wirelessEmulator.id,
+      ...wirelessIds,
+    ]);
+    expect(sharingChoices(first!, [project]).physical.map((choice) => choice.id)).toEqual([phone.id]);
     expect(first?.tool?.deviceInventory?.detail).not.toContain("secret");
     expect(first?.remoteDeviceSupported).toBe(true);
     expect(first?.deviceSharing?.projectIds).toEqual([]);
     expect(first?.sharingRevision).toBe("0");
 
     await rejected(edit({ projectIds: [foreign.id] }), Code.InvalidArgument);
-    await rejected(edit({ physicalDeviceIds: [sim.id] }), Code.FailedPrecondition);
-    await rejected(edit({ physicalDeviceIds: [desktop.id] }), Code.FailedPrecondition);
+
+    for (const id of [sim.id, desktop.id, ...wirelessIds])
+      await rejected(edit({ physicalDeviceIds: [id] }), Code.FailedPrecondition);
     await edit({ projectIds: [project.id] }, first?.sharingRevision);
     expect((await view())?.enabled).toBe(false);
     await gateway.api.setAgentToolEnabled({ ...request, enabled: true });

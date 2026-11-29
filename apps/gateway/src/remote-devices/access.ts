@@ -1,5 +1,6 @@
 import type { AgentToolCall } from "@canopy/contracts";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
+import { isRoutableDevice, validDeviceId } from "@canopy/domain/device-inventory";
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
@@ -7,11 +8,12 @@ import { AGENT_WORKER_ID } from "../core/agent-tools-validation.ts";
 import { coreState } from "../core/core-context.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { corePublishInteraction } from "../core/core-interactions.ts";
+import { deviceGrantKey, initialDeviceRevision } from "../core/device-sharing-store.ts";
 import { readTurnPermissions } from "../core/turn-permission-state.ts";
 import { waitForAutomationApproval } from "../core/automation-permissions.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
-
+import type { DeviceChoice } from "./catalog.ts";
 import { DeviceRefusal } from "./errors.ts";
 
 export { DeviceRefusal } from "./errors.ts";
@@ -39,16 +41,45 @@ interface ScopeRow {
   mode: string;
 }
 
-/** Source ownership and placement are checked against the database epoch, including cross-gateway replacements. */
-export async function readScope(
+interface TargetGrant {
+  choice: DeviceChoice;
+  epoch: bigint;
+}
+
+/** The surrounding query binds t, p and w to the owned thread, project and originating worker. */
+function targetGrant(sql: SqlClient.SqlClient, target: TargetGrant, instanceId: string) {
+  const { host, device } = target.choice;
+
+  return sql`AND EXISTS (
+    SELECT 1 FROM workers d JOIN worker_connections dl ON dl.worker_id=d.id
+    WHERE d.id=${host.workerId}::uuid AND d.owner_user_id=t.owner_user_id
+      AND d.archived_at IS NULL AND d.revoked_at IS NULL
+      AND dl.instance_id=${instanceId} AND dl.epoch=${target.epoch}::bigint
+      AND d.capabilities->'remoteDevice'='true'::jsonb
+      AND d.capabilities->'agentToolsEnabled'->${deviceGrantKey}::text='true'::jsonb
+      AND coalesce(d.capabilities->>'deviceGrantRevision', ${initialDeviceRevision})=${host.revision}
+      AND (d.id=w.id OR (
+        ((p.kind='scratch' AND d.capabilities->'deviceSharing'->'noProject'='true'::jsonb)
+          OR (p.kind='project' AND d.capabilities->'deviceSharing'->'projectIds' ? p.id::text))
+        AND (${device.kind !== "device"} OR d.capabilities->'deviceSharing'->'physicalDeviceIds' ? ${device.id}::text)
+      )))`;
+}
+
+async function readDeviceScope(
   core: GatewayCore,
   threadId: string,
-  turnId = "",
+  turnId: string,
   expected?: WorkerConnection,
+  target?: TargetGrant,
+  publishing = false,
 ): Promise<DeviceScope & { mode: string }> {
   if (!AGENT_WORKER_ID.test(threadId) || (turnId && !AGENT_WORKER_ID.test(turnId)))
     throw new DeviceRefusal("Invalid Device call scope.");
   const { options, actions } = core[coreState];
+  const sourceEpoch = expected?.registrationEpoch;
+
+  if (expected && (!currentLink(core, expected) || sourceEpoch === undefined))
+    throw new DeviceRefusal("The thread's Device connection changed.");
 
   const read = () =>
     actions.run(
@@ -65,11 +96,16 @@ export async function readScope(
       AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
       AND t.transfer_pending_id IS NULL AND t.moved_to IS NULL AND p.archived_at IS NULL AND NOT p.config_deleted
       AND w.revoked_at IS NULL AND w.archived_at IS NULL AND (${!turnId} OR u.id IS NOT NULL)
-      AND ${ownerModule(sql, options.userId, "threads")}`,
+      AND ${ownerModule(sql, options.userId, "threads")}
+      ${expected && sourceEpoch !== undefined ? sql`AND w.id=${expected.workerId}::uuid AND l.epoch=${sourceEpoch}::bigint` : sql``}
+      ${target ? targetGrant(sql, target, options.instanceId) : sql``}`,
       ),
     );
 
-  const [row] = turnId ? await readTurnPermissions(options.runtime, threadId, turnId, read) : await read();
+  const [row] = turnId
+    ? await readTurnPermissions(options.runtime, threadId, turnId, read, publishing ? "reject" : "wait")
+    : await read();
+
   const source = row && core.link.connections.get(row.worker_id);
 
   if (
@@ -85,13 +121,56 @@ export async function readScope(
   return { source, threadId, projectId: row.project_id, moduleRevision: row.revision, mode: row.mode };
 }
 
-export async function checkScope(core: GatewayCore, scope: DeviceScope, turnId?: string) {
-  const current = await readScope(core, scope.threadId, turnId, scope.source);
+/** Source ownership and placement are checked against the database epoch, including cross-gateway replacements. */
+export function readScope(core: GatewayCore, threadId: string, turnId = "", expected?: WorkerConnection) {
+  return readDeviceScope(core, threadId, turnId, expected);
+}
 
+function checkedMode(scope: DeviceScope, current: DeviceScope & { mode: string }) {
   if (current.projectId !== scope.projectId || current.moduleRevision !== scope.moduleRevision)
     throw new DeviceRefusal("Device access changed. Select the device again.");
 
   return current.mode;
+}
+
+export async function checkScope(core: GatewayCore, scope: DeviceScope, turnId = "", publishing = false) {
+  return checkedMode(scope, await readDeviceScope(core, scope.threadId, turnId, scope.source, undefined, publishing));
+}
+
+/** Reauthorize a pinned target for native calls, transfer frames and Preview without rebuilding the device catalog. */
+export async function checkDeviceTarget(
+  core: GatewayCore,
+  scope: DeviceScope,
+  choice: DeviceChoice,
+  turnId = "",
+  publishing = false,
+): Promise<string> {
+  const { host, device } = choice;
+  const target = host.worker;
+  const epoch = target.registrationEpoch;
+  const local = scope.source === target;
+
+  const live = () =>
+    currentLink(core, scope.source) &&
+    currentLink(core, target) &&
+    epoch === target.registrationEpoch &&
+    core.agentTools.inventories.pinned(target);
+
+  if (
+    !live() ||
+    epoch === undefined ||
+    host.workerId !== target.workerId ||
+    host.local !== local ||
+    !isRoutableDevice(device, local) ||
+    !validDeviceId(device.id)
+  )
+    throw new DeviceRefusal("The selected Device target or its connection is unavailable.");
+
+  const current = await readDeviceScope(core, scope.threadId, turnId, scope.source, { choice, epoch }, publishing);
+
+  if (!live()) throw new DeviceRefusal("The selected worker's Device connection changed.");
+
+  return checkedMode(scope, current);
 }
 
 const automatic = (mode: string) => mode === "FULL_AUTO" || mode === "FULL_ACCESS";
@@ -102,7 +181,7 @@ export async function approve(
   request: AgentToolCall,
   name: string,
   input: Record<string, string>,
-  check: () => Promise<string>,
+  check: (publishing?: boolean) => Promise<string>,
 ) {
   let approved = false;
 
@@ -135,8 +214,8 @@ export async function approve(
     }
   }
 
-  const authorize = async () => {
-    const mode = await check();
+  const authorize = async (publishing = false) => {
+    const mode = await check(publishing);
 
     if (!approved && !automatic(mode)) throw new DeviceRefusal("The current Device action requires a new approval.");
   };

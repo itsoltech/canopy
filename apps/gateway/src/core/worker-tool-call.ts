@@ -12,8 +12,6 @@ import type { GatewayCore } from "./core.ts";
 async function callTool(core: GatewayCore, connection: WorkerConnection, call: AgentToolCall) {
   const { workerId } = connection;
 
-  if (call.toolName === "route_agent_device") return getRemoteDevices(core).route(call, connection);
-
   if (call.botId) return core.bots.harnessTools.handle(call, workerId);
 
   if (isMemoryTool(call.toolName)) return threadMemoryCall(core, call, connection);
@@ -33,6 +31,12 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
   state.workerToolCalls++;
 
   try {
+    if (call.toolName === "route_agent_device") {
+      await getRemoteDevices(core).route(call, connection);
+
+      return;
+    }
+
     const result = await callTool(core, connection, call);
 
     try {

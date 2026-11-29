@@ -2,21 +2,32 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "b
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
+import { create } from "@bufbuild/protobuf";
 import {
   AgentTool,
+  AgentToolResultSchema,
   PermissionMode,
   Provider,
   type AgentPreviewEvent,
   type AgentPreviewTarget,
 } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { sharingChoices } from "@canopy/domain/agent-tool-settings";
 import { objectOf, objectsOf, parseObject, str } from "@canopy/domain/json";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { saveToolEnabled } from "../../apps/gateway/src/core/device-sharing-store.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
-import { devicePreview, expectBorrowedFrame, expectLegacyDeviceStartRefused } from "./support/remote-device-preview.ts";
+import {
+  devicePreview,
+  expectBorrowedFrame,
+  expectLegacyDeviceStartRefused,
+  expectRotatedDeviceTargetRefused,
+} from "./support/remote-device-preview.ts";
 import { deviceTurn, type DeviceProject } from "./support/remote-device-turn.ts";
 import {
   android,
@@ -26,6 +37,7 @@ import {
   privatePhone,
   routeRequest,
   simulator,
+  wirelessPhone,
   type DeviceWorker,
 } from "./support/remote-device-worker.ts";
 
@@ -51,6 +63,7 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
   let other: DeviceProject;
   let repo: string;
   const turns: Awaited<ReturnType<typeof deviceTurn>>[] = [];
+  const labDevices = [simulator, phone, privatePhone, wirelessPhone];
 
   function buildApp(name: string, binary: Buffer) {
     const dir = join(repo, name);
@@ -91,7 +104,7 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
   beforeAll(async () => {
     gw = await startTestGateway();
     source = await deviceWorker(gw, temp("canopy-device-source-"), "Source");
-    mac = await deviceWorker(gw, temp("canopy-device-host-"), "Lab Mac", [simulator, phone, privatePhone]);
+    mac = await deviceWorker(gw, temp("canopy-device-host-"), "Lab Mac", labDevices, true);
     secondMac = await deviceWorker(gw, temp("canopy-device-spare-"), "Second Mac", [simulator, android]);
     const mobile = await project("Mobile");
     repo = mobile.rootPath;
@@ -163,6 +176,78 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     success(await t.call("release_device"));
     expect(mac.host.lastRelease?.leaseId).toBe(leaseId);
     expect(secondMac.calls().length).toBe(standby);
+  }, 30_000);
+
+  test("a saved ADB address cannot share a replacement phone and remains usable by the host's own thread", async () => {
+    const target = { workerId: mac.workerId, tool: AgentTool.DEVICE };
+    const sharedProject = { projectId: shared.projectId };
+    const replacement = { ...wirelessPhone, name: "Replacement Pixel" };
+    const file = join(mac.dir, "bin", "devices.json");
+    const address = wirelessPhone.id;
+    const qualified = `${mac.workerId}:${address}`;
+
+    const view = async () =>
+      (await gw.api.getOverview({})).workers
+        .find((w) => w.id === mac.workerId)
+        ?.agentTools.find((item) => item.tool?.tool === AgentTool.DEVICE);
+
+    const list = async (t: Awaited<ReturnType<typeof turn>>) =>
+      objectsOf(parseObject(text(success(await t.call("devices"))))["devices"]);
+
+    // A previous version stored the transport address when a different phone occupied it.
+    await gw.api.refreshAgentTools({ workerId: mac.workerId });
+    expect((await view())?.tool?.deviceInventory?.devices.find((d) => d.id === address)?.name).toBe(wirelessPhone.name);
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE workers SET capabilities=jsonb_set(capabilities,
+        '{deviceSharing,physicalDeviceIds}', capabilities#>'{deviceSharing,physicalDeviceIds}' || jsonb_build_array(${address}::text))
+        WHERE id=${mac.workerId}::uuid`,
+      ),
+    );
+
+    try {
+      writeFileSync(file, JSON.stringify([...labDevices.filter((d) => d.id !== address), replacement]));
+      await gw.api.refreshAgentTools({ workerId: mac.workerId });
+      const updated = await view();
+      expect(updated?.tool?.deviceInventory?.devices.find((d) => d.id === address)?.name).toBe(replacement.name);
+      expect(sharingChoices(updated!, []).physical.find((choice) => choice.id === address)?.checked).toBe(true);
+      const remote = await turn();
+      const before = mac.host.acquisitions.length;
+      expect((await list(remote)).some((device) => device["id"] === qualified)).toBe(false);
+      const denied = await remote.call("acquire_device", { device: qualified });
+      expect(denied.isError).toBe(true);
+      expect(text(denied)).toContain("No eligible device");
+      expect(mac.host.acquisitions.length).toBe(before);
+      success(await remote.call("acquire_device", { device: `${mac.workerId}:${phone.id}` }));
+      success(await remote.call("release_device"));
+
+      await share(mac, [shared.projectId]);
+      expect(sharingChoices((await view())!, []).physical.some((choice) => choice.id === address)).toBe(false);
+
+      const rejected = await gw.api
+        .setAgentToolEnabled({
+          ...target,
+          deviceSharing: { projectIds: [shared.projectId], physicalDeviceIds: [phone.id, address] },
+        })
+        .then(() => undefined, ConnectError.from);
+
+      expect(rejected?.code).toBe(Code.FailedPrecondition);
+
+      const workspace = (await gw.api.createWorkspace({ ...sharedProject, workerId: mac.workerId, rootPath: mac.dir }))
+        .workspace!;
+
+      const local = await turn({ ...sharedProject, workspaceId: workspace.id });
+      const devices = await list(local);
+      expect(devices.find((d) => d["id"] === qualified)).toMatchObject({ local: true, name: replacement.name });
+      expect(devices.some((d) => d["worker"] === "Second Mac" && d["local"] === false)).toBe(true);
+      success(await local.call("acquire_device", { device: qualified }));
+      success(await local.call("release_device"));
+      expect(mac.host.acquisitions.slice(before)).toEqual([phone.id, address]);
+    } finally {
+      writeFileSync(file, JSON.stringify(labDevices));
+      await share(mac, [shared.projectId]);
+      await gw.api.refreshAgentTools({ workerId: mac.workerId });
+    }
   }, 30_000);
 
   test("a build reaches the selected host once by content and the capture returns to the source thread", async () => {
@@ -242,6 +327,130 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
       controller.abort();
       await install.catch(() => {});
       await share(mac, [shared.projectId]);
+    }
+  }, 30_000);
+
+  test("revoking and restoring the target grant during final audit withholds the native result from the source link", async () => {
+    const t = await turn();
+    success(await t.call("acquire_device", { device: selected(mac) }));
+    const snapshot = routeRequest(t, "snapshot", {});
+    const before = mac.calls().length;
+
+    const query = <A extends object>(statement: string, params: readonly string[] = []) =>
+      gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(statement, params)));
+
+    await query(`CREATE FUNCTION pause_snapshot_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN PERFORM pg_advisory_xact_lock(829314, 1); RETURN NEW; END $$`);
+    await query(`CREATE TRIGGER pause_snapshot_audit BEFORE INSERT ON audit_log FOR EACH ROW
+      WHEN (NEW.action='device.route' AND NEW.details->>'tool'='snapshot' AND NEW.details->>'outcome'='completed')
+      EXECUTE FUNCTION pause_snapshot_audit()`);
+
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    const holder = gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`SELECT pg_advisory_xact_lock(829314, 1)`;
+            locked.resolve();
+            yield* Effect.promise(() => release.promise);
+          }),
+        ),
+      ),
+    );
+
+    void holder.catch(locked.reject);
+    let pending: ReturnType<typeof source.sendCall> | undefined;
+
+    try {
+      await locked.promise;
+      pending = source.sendCall(snapshot);
+
+      const waiting = await eventually(
+        () =>
+          query(`SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND classid=829314 AND objid=1
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`),
+        (rows) => rows.length === 1,
+      );
+
+      expect(waiting).toHaveLength(1);
+      expect(mac.calls().slice(before)).toMatchObject([{ name: "snapshot" }]);
+      await share(mac, []);
+      await share(mac, [shared.projectId]);
+      release.resolve();
+
+      const reply = await pending;
+      expect(reply).toMatchObject({ callId: snapshot.callId, isError: true, resultJson: "" });
+      expect(reply.content).toContain("action may have run");
+      expect(reply.content).not.toContain("@e1 Continue");
+
+      const audit = await query(
+        `SELECT details->>'outcome' AS outcome FROM audit_log
+        WHERE action='device.route' AND details->>'callId'=$1 ORDER BY id`,
+        [snapshot.callId],
+      );
+
+      expect(audit).toEqual([{ outcome: "admitted" }, { outcome: "completed" }, { outcome: "uncertain" }]);
+    } finally {
+      release.resolve();
+      await Promise.allSettled([holder, pending]);
+      await query("DROP TRIGGER pause_snapshot_audit ON audit_log");
+      await query("DROP FUNCTION pause_snapshot_audit()");
+      await share(mac, [shared.projectId]);
+    }
+  }, 30_000);
+
+  test("a queued WorkerLink result rechecks the target grant before leaving the gateway", async () => {
+    const t = await turn();
+    success(await t.call("acquire_device", { device: selected(mac) }));
+    const snapshot = routeRequest(t, "snapshot", {});
+    const link = gw.core.link.connections.get(source.workerId)!;
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const blockerId = crypto.randomUUID();
+    const cancelBlocker = new AbortController();
+
+    // Hold the front of the actual source stream. B is still free to complete the native call.
+    const blocker = link.sendAuthorizedResult(
+      blockerId,
+      AbortSignal.any([cancelBlocker.signal, AbortSignal.timeout(10_000)]),
+      {
+        authorize: () => {
+          started.resolve();
+
+          return release.promise;
+        },
+        read: () => create(AgentToolResultSchema, { callId: blockerId }),
+      },
+    );
+
+    void blocker.catch(started.reject);
+    const outbound = spyOn(link, "sendAuthorizedResult");
+    let pending: ReturnType<typeof source.sendCall> | undefined;
+
+    const enable = (enabled: boolean) =>
+      gw.runtime.runPromise(saveToolEnabled(gw.userId, mac.workerId, AgentTool.DEVICE, enabled));
+
+    try {
+      await started.promise;
+      pending = source.sendCall(snapshot);
+      const queued = await eventually(async () => outbound.mock.calls.some(([id]) => id === snapshot.callId), Boolean);
+      expect(queued).toBe(true);
+      // Apply the persisted grant change without this broker's invalidation callback, as on a second gateway.
+      expect(await enable(false)).toBe("changed");
+      expect(await enable(true)).toBe("changed");
+      cancelBlocker.abort();
+      const reply = await pending;
+      expect(reply).toMatchObject({ callId: snapshot.callId, isError: true, resultJson: "" });
+      expect(reply.content).toContain("action may have run");
+      expect(reply.content).not.toContain("@e1 Continue");
+    } finally {
+      cancelBlocker.abort();
+      release.resolve();
+      await Promise.allSettled([blocker, pending]);
+      outbound.mockRestore();
+      await enable(true);
     }
   }, 30_000);
 
@@ -449,6 +658,7 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
       );
       expect(receivedAck(next)).toBe(true);
       expect(receivedAck(outstanding)).toBe(false);
+      await expectRotatedDeviceTargetRefused(gw, threadId, next);
 
       for (const link of otherLinks) expect(link.mock.calls).toHaveLength(0);
     } finally {

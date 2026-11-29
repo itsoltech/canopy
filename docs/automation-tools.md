@@ -424,11 +424,13 @@ Nie jest to gwarancja sprzątania przy niedostępnych SDK lub uszkodzonej binarc
 
 ### Urządzenia innego workera
 
-Przykładowo wątek na Linuksie z lokalnym Androidem może zainstalować aplikację na symulatorze iOS podłączonym do workera macOS. Oba workery łączą się z tym samym gatewayem i obsługują `remote_device_v1`. Worker z urządzeniem potrzebuje przypiętej wersji Agent Device i odpowiedniego SDK. Worker wątku może działać bez lokalnej instalacji Device.
+Przykładowo wątek na Linuksie z lokalnym Androidem może zainstalować aplikację na symulatorze iOS workera macOS. Oba workery należą do jednego właściciela, łączą się z tą samą instancją gatewaya i obsługują `remote_device_v1`. Worker z urządzeniem potrzebuje przypiętej wersji Agent Device i odpowiedniego SDK. Worker wątku może działać bez lokalnej instalacji Device.
 
 1. W **Settings → Agent tools → Worker access → Agent Device** włącz dostęp na workerze z urządzeniem. **Check tools** odświeża wykryte cele. W **Devices and sharing** widać ich platformę, rodzaj i zajętość.
 2. W **Share with projects** wybierz projekt wątku albo **No project**. Ten grant udostępnia symulatory i emulatory. Aby udostępnić fizyczny telefon, zaznacz go również w **Share physical devices**. Zapis grantu sprawdza właściciela i rewizję wyboru.
 3. W kolejnej turze agent korzysta ze zwykłego MCP `agent_device`. `devices` pokazuje dostępne cele, a `acquire_device` przyjmuje m.in. `platform: "ios"`. Przy jednakowych nazwach lub identyfikatorach można wskazać pełny identyfikator zwrócony przez katalog. Bez wcześniejszej rezerwacji instalacja dobiera platformę po rozszerzeniu buildu. Wśród dostępnych, zgodnych celów o tej samej gotowości pierwszeństwo ma urządzenie na workerze wątku. Kolejne operacje używają jednej rezerwacji aż do `release_device`, jej wygaśnięcia lub cofnięcia dostępu.
+
+Grant fizycznego telefonu dotyczy jego identyfikatora na wybranym workerze. Android widoczny przez sieciowy adres ADB (np. `host:port`) lub nazwę usługi bezprzewodowego debugowania jest dostępny do testów lokalnych. Taki adres może później wskazywać inny telefon. Do udostępnienia go innym workerom podłącz telefon przez USB i wybierz jego numer seryjny. Wcześniej zapisany adres sieciowy można usunąć w ustawieniach.
 
 Worker z urządzeniem sprawdza przy rezerwacji identyfikator, platformę i rodzaj celu we własnej puli. W tej samej puli rezerwują urządzenia wątki lokalne. Referencje elementów ze `snapshot` działają w kolejnych wywołaniach natywnej sesji. Tryb uprawnień tury obejmuje każde wywołanie. Archiwizacja, cofanie wątku, zmiana grantu lub utrata któregoś połączenia unieważniają dostęp. Ręczny Preview może wybrać wolne, uruchomione urządzenie lub dołączyć do rezerwacji. Mini Preview, wejście i potwierdzenia klatek podążają za konkretną rezerwacją, także gdy dwa workery raportują to samo natywne ID.
 

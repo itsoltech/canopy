@@ -79,8 +79,16 @@ export const simulator = {
   booted: true,
 } as const;
 
-export const phone = { id: "usb-phone", name: "Test iPhone", platform: "ios", kind: "device", booted: true } as const;
-export const privatePhone = { ...phone, id: "usb-private", name: "Private iPhone" };
+export const phone = {
+  id: "00008110-00123456789ABC01",
+  name: "Test iPhone",
+  platform: "ios",
+  kind: "device",
+  booted: true,
+} as const;
+
+export const privatePhone = { ...phone, id: "00008110-00123456789ABC02", name: "Private iPhone" };
+export const wirelessPhone = { ...phone, id: "192.0.2.11:5555", name: "Original Pixel", platform: "android" };
 
 export const android = {
   id: "emulator-5554",
@@ -122,6 +130,7 @@ export async function deviceWorker(
   dir: string,
   name: string,
   target?: readonly (JsonObject & { id: string })[] | { cliEnv: NodeJS.ProcessEnv },
+  codex = !target,
 ) {
   const bin = join(dir, "bin");
   mkdirSync(bin, { recursive: true });
@@ -150,7 +159,7 @@ export async function deviceWorker(
       store.setWorkerConfig(
         workerId,
         {
-          codex: target ? { enabled: false } : { enabled: true, executablePath: executable },
+          codex: codex ? { enabled: true, executablePath: executable } : { enabled: false },
           claude: { enabled: false },
         },
         gw.userId,

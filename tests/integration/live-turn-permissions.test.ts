@@ -3,14 +3,15 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { fromJson } from "@bufbuild/protobuf";
 import { AgentTool, InteractionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { CLAUDE_LIVE_PERMISSIONS_CAPABILITY } from "@canopy/domain/release/protocol";
+import { CLAUDE_LIVE_PERMISSIONS_CAPABILITY, REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { SqlClient } from "effect/sql";
 import { fakeConnector } from "./support/connector.ts";
 import { busState } from "../../apps/gateway/src/core/agent-bus-context.ts";
+import { checkScope, readScope } from "../../apps/gateway/src/remote-devices/access.ts";
 import { eventually, failure, startTestGateway, type CommandHandler, type TestGateway } from "./support/gateway.ts";
 
-const capabilities = [CLAUDE_LIVE_PERMISSIONS_CAPABILITY, "full_access", "agent_tools_v1"];
+const capabilities = [CLAUDE_LIVE_PERMISSIONS_CAPABILITY, REMOTE_DEVICE_CAPABILITY, "full_access", "agent_tools_v1"];
 
 const models = [
   { provider: Provider.CLAUDE, profileId: "native", models: [{ id: "claude-test", isDefault: true }] },
@@ -317,9 +318,11 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     );
     await gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool: AgentTool.BROWSER, enabled: true });
     const scope = await running(PermissionMode.FULL_AUTO);
+    const device = await readScope(gw.core, scope.threadId, scope.turnId);
     const gate = hold();
     const switching = change(scope, PermissionMode.READ_ONLY);
     await gate.received;
+    const publication = failure(checkScope(gw.core, device, scope.turnId, true));
     let answered = false;
 
     const blocked = automation(scope).then((result) => {
@@ -331,13 +334,17 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     try {
       await gw.api.getThread({ threadId: scope.threadId });
       expect(answered).toBe(false);
+      // The outgoing result must release WorkerLink so the pending permission command can get its ACK.
+      expect(await Promise.race([publication, Promise.resolve("still pending")])).toContain(
+        "Turn permissions are changing",
+      );
       gate.complete();
       await switching;
       expect((await blocked).isError).toBe(true);
     } finally {
       gate.complete();
       gate.restore();
-      await Promise.allSettled([switching, blocked]);
+      await Promise.allSettled([switching, blocked, publication]);
     }
 
     for (const mode of [PermissionMode.FULL_ACCESS, PermissionMode.FULL_AUTO]) {

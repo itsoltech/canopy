@@ -1,5 +1,6 @@
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { DeviceInventorySchema, type DeviceInventory } from "@canopy/contracts";
+import { isRoutableDevice } from "@canopy/domain/device-inventory";
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SqlClient } from "effect/sql";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
@@ -115,7 +116,9 @@ export async function listDeviceHosts(
         create(DeviceInventorySchema, {
           ...inventory,
           devices: inventory.devices.filter(
-            (device) => local || device.kind !== "device" || physicalDeviceIds.includes(device.id),
+            (device) =>
+              local ||
+              (isRoutableDevice(device, false) && (device.kind !== "device" || physicalDeviceIds.includes(device.id))),
           ),
         }),
     });

@@ -1,5 +1,5 @@
 import type { RemoteDeviceTarget } from "@canopy/contracts";
-import { isShareablePhysicalDevice } from "@canopy/domain/device-inventory";
+import { isRoutableDevice } from "@canopy/domain/device-inventory";
 import { objectsOf, str, type JsonObject } from "@canopy/domain/json";
 import { listDeviceHosts } from "../core/device-sharing.ts";
 import { AGENT_WORKER_ID } from "../core/agent-tools-validation.ts";
@@ -40,9 +40,8 @@ export function inspectHosts(current: DeviceHost[], inspected: readonly DeviceHo
 
 export function grantAllows(host: DeviceHost, device: RemoteDeviceTarget): boolean {
   return (
-    (device.platform === "ios" && device.kind === "simulator") ||
-    (device.platform === "android" && device.kind === "emulator") ||
-    (isShareablePhysicalDevice(device) && (host.local || host.physicalDeviceIds.includes(device.id)))
+    isRoutableDevice(device, host.local) &&
+    (host.local || device.kind !== "device" || host.physicalDeviceIds.includes(device.id))
   );
 }
 

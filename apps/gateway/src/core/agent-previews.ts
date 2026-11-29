@@ -145,7 +145,8 @@ export class AgentPreviews {
 
         if (!event || preview.stopped) break;
 
-        if (device && (event.state === "frame" || event.state === "ready")) await this.#authorize(preview);
+        if (preview.tool === AgentTool.DEVICE && (event.state === "frame" || event.state === "ready"))
+          await this.#authorize(preview);
 
         if (event.state === "frame") preview.delivered = event.frameId;
         yield event;
@@ -153,7 +154,7 @@ export class AgentPreviews {
         if (event.state === "closed" || event.state === "error") break;
 
         if (event.state === "frame" && !preview.stopped && !preview.clientAck) {
-          if (device) await this.#authorize(preview);
+          if (preview.tool === AgentTool.DEVICE) await this.#authorize(preview);
           preview.acknowledged = event.frameId;
           this.#ack(preview);
         }

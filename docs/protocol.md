@@ -472,6 +472,8 @@ Zasady rozpoznawania celu i przekazania do interaktywnego panelu:
 
 Wspólna capability obu workerów pozwala ustawić `ThreadSpec.remote_device_tools` (523). Gateway wybiera połączenie wykonawcy i nadaje identyfikator rezerwacji. `Command.remote_device` (873) przenosi operację, a `Command.device_artifact` (874) osobno przenosi pliki kompilacji i wyniki. Obie komendy mają bezpośrednie odpowiedzi `CommandResult` o tych samych numerach. Dzierżawa, wywołania i dane plików są związane z żywym połączeniem. Po rozłączeniu komendy nie podlegają odtworzeniu z outboxa.
 
+Po wyborze urządzenia gateway sprawdza bieżący grant, zakres wątku i epoki obu połączeń jednym zapytaniem dla wskazanej pary workerów. Tę kontrolę stosuje m.in. podczas przesyłania pliku i obsługi Preview. Przed wydaniem wyniku wywołania MCP ponawia autoryzację po zakończeniu zapisu audytu. Cofnięcie grantu w trakcie zapisu blokuje przekazanie wyniku do wątku.
+
 `WatchAgentPreviewRequest.remote_device` sygnalizuje obsługę współdzielonych urządzeń. Jawny wybór wskazuje `device_worker_id`, a wznowienie konkretnego podglądu może wskazać `device_lease_id`. Cel i zdarzenie Preview niosą identyfikatory wykonawcy i rezerwacji. W `ThreadAutomationActivity` pole `worker_id` wciąż oznacza workera wątku. Dodatkowe `executor_worker_id` i `device_lease_id` pozwalają mini Preview rozpoznać urządzenie obsługujące tę operację.
 
 ### Interaktywny podgląd wątku

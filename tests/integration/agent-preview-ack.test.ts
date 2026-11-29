@@ -1,7 +1,14 @@
 /** Client paint acknowledgements cross real UI gRPC and WorkerLink without releasing unseen frames. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { AgentPreviewEventSchema, AgentTool, Provider, ui, type AgentPreviewEvent } from "@canopy/contracts";
+import {
+  AgentPreviewEventSchema,
+  AgentTool,
+  PermissionMode,
+  Provider,
+  ui,
+  type AgentPreviewEvent,
+} from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -29,12 +36,12 @@ const code = (result: Promise<object>) =>
     (cause) => ConnectError.from(cause).code,
   );
 
-const query = (statement: string, params: readonly string[]) =>
+const query = <A extends object = object>(statement: string, params: readonly string[]) =>
   gateway.runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      return yield* sql.unsafe(statement, params);
+      return yield* sql.unsafe<A>(statement, params);
     }),
   );
 
@@ -57,14 +64,14 @@ function controller() {
   return abort;
 }
 
-async function watch(clientAck = true) {
+async function watch(clientAck = true, tool = AgentTool.BROWSER) {
   const abort = controller();
   const events: AgentPreviewEvent[] = [];
 
   const done = (async () => {
     try {
       for await (const event of gateway.api.watchAgentPreview(
-        { threadId, scope: { tool: AgentTool.BROWSER }, clientAck },
+        { threadId, scope: { tool }, clientAck },
         { signal: abort.signal, timeoutMs: 0 },
       ))
         events.push(event);
@@ -119,7 +126,10 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
     gateway.worker.link.send({
       case: "agentToolsReport",
       value: {
-        tools: [{ tool: AgentTool.BROWSER, installed: true, ready: true, version: "0.43.0" }],
+        tools: [
+          { tool: AgentTool.BROWSER, installed: true, ready: true, version: "0.43.0" },
+          { tool: AgentTool.DEVICE, installed: true, ready: true, version: "0.21.37" },
+        ],
       },
     });
     await eventually(
@@ -316,6 +326,97 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
     );
     await eventually(async () => acknowledgements(current.previewId).includes(1n), Boolean);
     expect(await code(ack(current.previewId, 1n))).toBe(Code.FailedPrecondition);
+  });
+
+  test("legacy Device Preview and local automation reject an obsolete registration even while its socket stays open", async () => {
+    const tool = AgentTool.DEVICE;
+    const { workerId, worker } = gateway;
+    await gateway.api.setAgentToolEnabled({ workerId, tool, enabled: true });
+    const current = await watch(true, tool);
+    sendFrame(current.previewId, 1n);
+    expect(
+      await eventually(
+        async () => current.events.at(-1)?.frameId,
+        (id) => id === 1n,
+      ),
+    ).toBe(1n);
+
+    const [registered] = await query<{ epoch: string; instance_id: string }>(
+      "SELECT epoch::text, instance_id FROM worker_connections WHERE worker_id=$1::uuid",
+      [workerId],
+    );
+
+    if (!registered) throw new Error("The worker has no stored registration");
+
+    const setRegistration = (epoch: string, instance: string) =>
+      query("UPDATE worker_connections SET epoch=$2::bigint, instance_id=$3 WHERE worker_id=$1::uuid", [
+        workerId,
+        epoch,
+        instance,
+      ]);
+
+    const open = () => {
+      const abort = controller();
+      const stream = gateway.api.watchAgentPreview({ threadId, scope: { tool } }, { signal: abort.signal });
+
+      return code(stream[Symbol.asyncIterator]().next()).finally(() => abort.abort());
+    };
+
+    const link = gateway.core.link.connections.get(workerId)!;
+    worker.holdTurns = true;
+
+    const turn = (
+      await gateway.api.sendMessage({
+        threadId,
+        text: "Check Device access",
+        clientRequestId: crypto.randomUUID(),
+        permissionMode: PermissionMode.FULL_AUTO,
+      })
+    ).turn!;
+
+    const admission = () =>
+      worker.callTool({
+        threadId,
+        turnId: turn.id,
+        tool: "authorize_local_automation",
+        args: { tool, name: "snapshot", arguments: "{}" },
+        expiresAt: new Date(Date.now() + 5000),
+      });
+
+    try {
+      expect(await eventually(async () => worker.started.has(turn.id), Boolean)).toBe(true);
+      expect((await admission()).isError).toBe(false);
+
+      // Credential rotation bumps only the durable epoch when initiated on another gateway.
+      await setRegistration(String(BigInt(registered.epoch) + 1n), registered.instance_id);
+
+      const [paint, input] = await Promise.all([
+        code(ack(current.previewId, 1n)),
+        code(
+          gateway.api.sendAgentPreviewInput({ threadId, previewId: current.previewId, inputs: [{ kind: "release" }] }),
+        ),
+      ]);
+
+      // The heartbeat may have already closed the watch at the same registration check.
+      for (const refusal of [paint, input]) expect([Code.Unavailable, Code.NotFound]).toContain(refusal);
+      expect(await open()).toBe(Code.Unavailable);
+      sendFrame(current.previewId, 2n);
+      await current.done;
+      expect(current.events.filter((event) => event.state === "frame").map((event) => event.frameId)).toEqual([1n]);
+      expect(acknowledgements(current.previewId)).not.toContain(1n);
+      expect(worker.previewCommands.some((command) => command.kind.case === "input")).toBe(false);
+
+      // Restore the epoch alone. A registration belonging to another instance still cannot authorize this link.
+      await setRegistration(registered.epoch, crypto.randomUUID());
+      expect(await open()).toBe(Code.Unavailable);
+      expect((await admission()).isError).toBe(true);
+      expect(gateway.core.link.connections.get(workerId)).toBe(link);
+      expect(link.isOpen).toBe(true);
+    } finally {
+      await setRegistration(registered.epoch, registered.instance_id);
+      worker.finish(threadId, turn.id);
+      worker.holdTurns = false;
+    }
   });
 
   test("a replacement worker link never receives an acknowledgement belonging to the original watch", async () => {

@@ -62,19 +62,24 @@ export async function waitTurnPermissions(runtime: CoreRuntime, threadId: string
   }
 }
 
-/** A switch that overlaps the read invalidates its authorization snapshot. */
+/** A switch that overlaps the read invalidates its snapshot. Outbound delivery cannot wait for a switch's worker ACK. */
 export async function readTurnPermissions<A>(
   runtime: CoreRuntime,
   threadId: string,
   turnId: string,
   read: () => Promise<A>,
+  onChange: "wait" | "reject" = "wait",
 ): Promise<A> {
+  const pending = () => permissionChanges(runtime).get(threadId)?.turnId === turnId;
+
   for (;;) {
-    await waitTurnPermissions(runtime, threadId, turnId);
+    if (onChange === "wait") await waitTurnPermissions(runtime, threadId, turnId);
+    else if (pending()) throw new Error("Turn permissions are changing during authorization.");
+
     const revision = revisions.get(runtime) ?? 0;
     const result = await read();
 
-    if (revision === (revisions.get(runtime) ?? 0) && permissionChanges(runtime).get(threadId)?.turnId !== turnId)
-      return result;
+    if (revision === (revisions.get(runtime) ?? 0) && !pending()) return result;
+    // A completed or unrelated switch only requires a fresh database snapshot.
   }
 }

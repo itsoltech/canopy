@@ -1,5 +1,7 @@
 import { expect } from "bun:test";
 import { AgentTool, type AgentPreviewEvent, type AgentPreviewTarget } from "@canopy/contracts";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { SqlClient } from "effect/sql";
 import { eventually, type TestGateway } from "./gateway.ts";
 import { simulator, type DeviceWorker } from "./remote-device-worker.ts";
 
@@ -54,6 +56,39 @@ export function expectBorrowedFrame(event: AgentPreviewEvent, worker: DeviceWork
       deviceLeaseId: event.deviceLeaseId,
     }),
   ]);
+}
+
+/** A rotation on another gateway can invalidate B's database registration while this authenticated socket stays open. */
+export async function expectRotatedDeviceTargetRefused(gw: TestGateway, threadId: string, frame: AgentPreviewEvent) {
+  const link = gw.core.link.connections.get(frame.deviceWorkerId);
+  const epoch = link?.registrationEpoch;
+
+  if (!link || epoch === undefined) throw new Error("The Preview target has no live registration");
+
+  const update = (before: bigint, after: bigint) =>
+    gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE worker_connections SET epoch=${after}::bigint
+        WHERE worker_id=${link.workerId}::uuid AND epoch=${before}::bigint RETURNING worker_id`,
+      ),
+    );
+
+  expect(await update(epoch, epoch + 1n)).toHaveLength(1);
+
+  try {
+    const error = await gw.api
+      .sendAgentPreviewInput({ threadId, previewId: frame.previewId, inputs: [{ kind: "release" }] })
+      .then(() => undefined, ConnectError.from);
+
+    if (!error) throw new Error("The expired target registration still accepted Preview input");
+
+    // A heartbeat can also encounter the new epoch and close the watch before this input arrives.
+    expect([Code.FailedPrecondition, Code.NotFound]).toContain(error.code);
+    expect(gw.core.link.connections.get(link.workerId)).toBe(link);
+    expect(link.isOpen).toBe(true);
+  } finally {
+    await update(epoch + 1n, epoch);
+  }
 }
 
 /** An unbound, otherwise valid Start received on the same link must never attach to a borrowed device. */

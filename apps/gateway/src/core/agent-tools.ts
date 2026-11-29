@@ -179,7 +179,11 @@ export class AgentTools {
   async authorizePreview(id: string, tool: AgentTool): Promise<void> {
     if (tool !== AgentTool.DEVICE) return this.authorize(id, tool);
     const row = await this.#owned(workerId(id));
-    this.#connection(row.id);
+    const link = this.#connection(row.id);
+
+    // Rotation or registration on another gateway can leave this instance's old socket open.
+    if (row.instance !== this.#options.instanceId || link.registrationEpoch?.toString() !== row.epoch)
+      throw new ConnectError("The device worker connection changed. Reconnect the worker and retry.", Code.Unavailable);
 
     if (!row.enabled[String(tool)])
       throw new ConnectError("enable this automation tool on the worker first", Code.PermissionDenied);

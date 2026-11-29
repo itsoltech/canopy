@@ -106,7 +106,7 @@ export function sharingChanged(result: Save): boolean {
       throw new ConnectError("Choose active projects owned by this account", Code.InvalidArgument);
     case "device":
       throw new ConnectError(
-        "Choose a physical iOS or Android device currently reported by this worker",
+        "Choose a physical iOS or Android device with a stable native ID currently reported by this worker",
         Code.FailedPrecondition,
       );
     case "unsupported":

@@ -1,12 +1,21 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentTool, ui, type AgentToolSessionDefaults } from "@canopy/contracts";
+import { AgentTool, AgentToolResultSchema, ui, type AgentToolSessionDefaults } from "@canopy/contracts";
 import { isJsonArray, isJsonObject, num, parseJson, str, type JsonObject } from "@canopy/domain/json";
 import { withDeviceArtifacts } from "../device-artifacts/index.ts";
 import { coreSettings } from "../core/core-settings.ts";
 import { coreState } from "../core/core-context.ts";
+import { permissionChanges } from "../core/turn-permission-state.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
-import { approve, auditDevice, checkScope, currentLink, DeviceRefusal, type DeviceScope } from "./access.ts";
+import {
+  approve,
+  auditDevice,
+  checkDeviceTarget,
+  checkScope,
+  currentLink,
+  DeviceRefusal,
+  type DeviceScope,
+} from "./access.ts";
 import {
   catalog,
   discoveryResult,
@@ -30,7 +39,7 @@ const release = new Set(["release_device", "shutdown"]);
 const transfers = new Set(["install", "reinstall", "screenshot", "record"]);
 const result = (data: JsonObject) => JSON.stringify({ content: [{ type: "text", text: JSON.stringify(data) }] });
 
-function checkedResult(json: string) {
+function checkedResult(callId: string, json: string) {
   if (Buffer.byteLength(json) > 6 * 1024 * 1024)
     throw new DeviceRefusal("The Device result exceeded the response limit.");
   const data = parseJson(json);
@@ -38,7 +47,7 @@ function checkedResult(json: string) {
   if (!isJsonObject(data) || !isJsonArray(data["content"]))
     throw new DeviceRefusal("The Device host returned an invalid MCP response.");
 
-  return { json, isError: data["isError"] === true };
+  return create(AgentToolResultSchema, { callId, resultJson: json, isError: data["isError"] === true });
 }
 
 interface Decision {
@@ -74,6 +83,7 @@ export class DeviceRoute {
     const { name, args } = this.invocation;
     const lease = this.lease;
     const buildPlatform = this.buildPlatform;
+    const base = { boot: false, timeoutMs: 0 };
 
     if (lease) {
       this.leases.assertCurrent(lease);
@@ -87,6 +97,12 @@ export class DeviceRoute {
         void this.leases.retire(lease);
         throw new DeviceRefusal("The previous Device reservation changed. Acquire a device again.");
       }
+
+      if (name !== "devices") {
+        requireSelection(lease, args);
+
+        return { ...base, hosts: [lease.host], choice: lease, input: promptTarget(lease, args) };
+      }
     }
 
     const browse = discovery.has(name);
@@ -98,9 +114,8 @@ export class DeviceRoute {
 
     if (!hosts.length)
       throw new DeviceRefusal("No connected worker currently grants Agent Device access to this thread.");
-    const base = { boot: false, timeoutMs: 0 };
 
-    if (browse && (!lease || name === "devices"))
+    if (browse)
       return {
         ...base,
         hosts,
@@ -112,15 +127,6 @@ export class DeviceRoute {
             .slice(0, 512),
         },
       };
-
-    if (lease) {
-      requireSelection(lease, args);
-
-      if (buildPlatform && (lease.device.canInstall === false || lease.device.platform !== buildPlatform))
-        throw new DeviceRefusal("Installation is unavailable on the reserved device.");
-
-      return { ...base, hosts: [lease.host], choice: lease, input: promptTarget(lease, args) };
-    }
 
     if (release.has(name)) {
       if (args["device"] || args["udid"] || args["serial"])
@@ -156,12 +162,20 @@ export class DeviceRoute {
     };
   }
 
-  async #check(decision: Decision): Promise<string> {
+  #assertLive(decision: Decision, publishing = false) {
     this.signal.throwIfAborted();
-    const hosts = await hostsFor(this.core, this.scope);
+
+    if (Date.now() >= this.invocation.expires) throw new DeviceRefusal("The Device request expired.");
+
+    if (
+      publishing &&
+      permissionChanges(this.core[coreState].options.runtime).get(this.scope.threadId)?.turnId ===
+        this.invocation.call.turnId
+    )
+      throw new DeviceRefusal("The turn's Device permissions changed.");
 
     if (this.lease) {
-      this.leases.checkHost(this.lease, hosts);
+      this.leases.assertCurrent(this.lease);
 
       if (
         this.buildPlatform &&
@@ -170,17 +184,34 @@ export class DeviceRoute {
         throw new DeviceRefusal("Installation is unavailable on the reserved device.");
     }
 
-    inspectHosts(hosts, decision.hosts, decision.choice);
-    const mode = await checkScope(this.core, this.scope, this.invocation.call.turnId);
-
     if (
       !currentLink(this.core, this.scope.source) ||
-      decision.hosts.some((host) => !currentLink(this.core, host.worker))
+      decision.hosts.some(
+        (host) =>
+          !currentLink(this.core, host.worker) || (publishing && !this.core.agentTools.inventories.pinned(host.worker)),
+      )
     )
-      throw new DeviceRefusal("A Device worker disconnected.");
+      throw new DeviceRefusal("A Device worker or its tool is no longer available.");
+  }
 
-    if (this.lease) this.leases.assertCurrent(this.lease);
-    this.signal.throwIfAborted();
+  async #check(decision: Decision, publishing?: boolean): Promise<string> {
+    this.#assertLive(decision);
+    const { turnId } = this.invocation.call;
+    let mode: string;
+
+    if (decision.choice) {
+      mode = this.lease
+        ? await this.leases.authorize(this.lease, turnId, publishing)
+        : await checkDeviceTarget(this.core, this.scope, decision.choice, turnId, publishing);
+    } else {
+      const hosts = await hostsFor(this.core, this.scope);
+
+      if (this.lease) this.leases.checkHost(this.lease, hosts);
+      inspectHosts(hosts, decision.hosts);
+      mode = await checkScope(this.core, this.scope, turnId, publishing);
+    }
+
+    this.#assertLive(decision);
 
     return mode;
   }
@@ -348,26 +379,36 @@ export class DeviceRoute {
 
       for (const worker of this.invocation.inspecting) this.watch(worker);
       executorId = decision.choice?.host.workerId ?? "";
-      const authorize = await approve(this.core, call, name, decision.input, () => this.#check(decision));
+
+      const authorize = await approve(this.core, call, name, decision.input, (publishing) =>
+        this.#check(decision, publishing),
+      );
+
       await audit("admitted");
       await authorize();
       const stop = this.#monitor(authorize);
 
       try {
         const json = await this.#execute(decision, authorize);
-        // An effect may already have succeeded when its result becomes unreadable or loses authorization.
-        let response: ReturnType<typeof checkedResult>;
 
+        // An effect may already have succeeded when its result becomes unreadable or loses authorization.
         try {
-          response = checkedResult(json);
-          await authorize();
+          const response = checkedResult(call.callId, json);
+          this.#assertLive(decision);
           await audit(response.isError ? "failed" : "completed");
+
+          await this.scope.source.sendAuthorizedResult(call.callId, this.signal, {
+            authorize: () => authorize(true),
+            read: () => {
+              this.#assertLive(decision, true);
+
+              return response;
+            },
+          });
         } catch (error) {
           if (!discovery.has(name)) throw new DeviceUncertain();
           throw error;
         }
-
-        return response;
       } finally {
         stop();
       }

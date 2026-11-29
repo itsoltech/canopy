@@ -7,8 +7,35 @@ const partial = "Some devices could not be listed.";
 const platforms = new Set(["ios", "macos", "android", "harmonyos", "vega", "linux", "web"]);
 const kinds = new Set(["device", "simulator", "emulator"]);
 
-export function isShareablePhysicalDevice(device: Pick<RemoteDeviceTarget, "kind" | "platform">): boolean {
-  return device.kind === "device" && (device.platform === "ios" || device.platform === "android");
+const appleUdid = /^(?:[a-f0-9]{40}|[a-f0-9]{8}-[a-f0-9]{16})$/i;
+const coreDeviceUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const adbNetworkEndpoint = /:|\._adb(?:-tls-(?:connect|pairing))?\._tcp(?:\.|$)/i;
+
+type Identity = Pick<RemoteDeviceTarget, "id" | "platform" | "kind">;
+
+export function isShareablePhysicalDevice(device: Identity): boolean {
+  if (device.kind !== "device") return false;
+
+  // agent-device reports the hardware UDID or the host's native CoreDevice UUID.
+  if (device.platform === "ios") return appleUdid.test(device.id) || coreDeviceUuid.test(device.id);
+
+  // adb devices reports network targets by host:port or mDNS service, which can identify a different phone later.
+  // Keep USB serials, reserving wireless service and emulator names even without a suffix.
+  return (
+    device.platform === "android" &&
+    /^[a-z0-9][a-z0-9_-]{0,191}$/i.test(device.id) &&
+    !/^(?:adb-|emulator-|unknown$)/i.test(device.id)
+  );
+}
+
+export function isRoutableDevice(device: Identity, local: boolean): boolean {
+  if (device.kind === "device")
+    return local ? device.platform === "ios" || device.platform === "android" : isShareablePhysicalDevice(device);
+
+  // agent-device also classifies an ADB endpoint starting with "emulator-" as an emulator.
+  if (device.platform === "android" && device.kind === "emulator") return local || !adbNetworkEndpoint.test(device.id);
+
+  return device.platform === "ios" && device.kind === "simulator";
 }
 
 /** Native UDIDs, Android AVDs and serials (including network-connected ADB devices). */

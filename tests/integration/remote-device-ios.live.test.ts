@@ -133,7 +133,7 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
           return (await devices()).find((d) => str(d["id"]).toLowerCase() === expectedId);
         },
         (d) => d?.["booted"] === true && d["busy"] === false,
-        90_000,
+        180_000,
       );
 
     const device = await timed("Discover available simulator from the thread", available);

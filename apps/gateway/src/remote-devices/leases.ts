@@ -2,7 +2,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AgentToolSessionDefaults, RemoteDeviceCommandSchema, RemoteDeviceTarget } from "@canopy/contracts";
 import { validDeviceId } from "@canopy/domain/device-inventory";
 import type { GatewayCore } from "../core/core.ts";
-import { currentLink, type DeviceScope } from "./access.ts";
+import { checkDeviceTarget, currentLink, type DeviceScope } from "./access.ts";
 import { DeviceRefusal, DeviceUncertain } from "./errors.ts";
 import { grantAllows, inspectHosts, type DeviceChoice, type DeviceHost } from "./catalog.ts";
 
@@ -81,6 +81,23 @@ export class DeviceLeases {
       inspectHosts(current, [lease.host], lease);
     } catch (error) {
       void this.retire(lease);
+      throw error;
+    }
+  }
+
+  async authorize(lease: DeviceLease, turnId?: string, publishing = false) {
+    this.assertCurrent(lease);
+
+    try {
+      const mode = await checkDeviceTarget(this.core, lease.scope, lease, turnId, publishing);
+      this.assertCurrent(lease);
+
+      return mode;
+    } catch (error) {
+      // Ending a model turn alone leaves its thread's reservation available to Preview and later turns.
+      if (!turnId) void this.retire(lease);
+      else if (!lease.lifetime.signal.aborted)
+        await checkDeviceTarget(this.core, lease.scope, lease).catch(() => void this.retire(lease));
       throw error;
     }
   }
@@ -244,7 +261,7 @@ export class DeviceLeases {
     return reply.resultJson;
   }
 
-  async status(lease: DeviceLease, maxAgeMs = 0): Promise<void> {
+  status(lease: DeviceLease, maxAgeMs = 0): Promise<void> | undefined {
     this.assertCurrent(lease);
 
     if (lease.state !== "active") throw stale();

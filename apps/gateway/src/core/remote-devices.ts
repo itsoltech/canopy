@@ -1,9 +1,15 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentToolResultSchema, type AgentToolCall, type AgentToolResult } from "@canopy/contracts";
+import { AgentToolResultSchema, type AgentToolCall } from "@canopy/contracts";
 import { validDeviceId } from "@canopy/domain/device-inventory";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { DeviceRefusal, checkScope, currentLink, readScope, type DeviceScope } from "../remote-devices/access.ts";
-import { catalog, hostsFor, inspectHosts } from "../remote-devices/catalog.ts";
+import {
+  DeviceRefusal,
+  checkDeviceTarget,
+  currentLink,
+  readScope,
+  type DeviceScope,
+} from "../remote-devices/access.ts";
+import { catalog, hostsFor } from "../remote-devices/catalog.ts";
 import { DeviceLeases, type DeviceLease } from "../remote-devices/leases.ts";
 import { DeviceUncertain } from "../remote-devices/errors.ts";
 import { DeviceRequests } from "../remote-devices/requests.ts";
@@ -56,7 +62,7 @@ class RemoteDevices {
     return Boolean(this.#leases.get(threadId));
   }
 
-  async route(call: AgentToolCall, source: WorkerConnection): Promise<AgentToolResult> {
+  async route(call: AgentToolCall, source: WorkerConnection): Promise<void> {
     try {
       if (!currentLink(this.core, source)) throw new DeviceRefusal("The Device connection changed.");
       const invocation = this.#requests.begin(call, source);
@@ -66,7 +72,7 @@ class RemoteDevices {
       timeout.unref();
 
       try {
-        const response = await this.#requests.enqueue(call.threadId, invocation.controller.signal, async () => {
+        await this.#requests.enqueue(call.threadId, invocation.controller.signal, async () => {
           const scope = await readScope(this.core, call.threadId, call.turnId, source);
           invocation.controller.signal.throwIfAborted();
 
@@ -74,27 +80,19 @@ class RemoteDevices {
             throw new DeviceRefusal("The Device reservation changed while this action was waiting.");
 
           try {
-            return await new DeviceRoute(this.core, this.#leases, scope, invocation, (worker) =>
-              this.#watch(worker),
-            ).run();
+            await new DeviceRoute(this.core, this.#leases, scope, invocation, (worker) => this.#watch(worker)).run();
           } catch (error) {
             if (error instanceof DeviceUncertain)
               this.#requests.invalidate((other) => other !== invocation && other.call.threadId === call.threadId);
             throw error;
           }
         });
-
-        return create(AgentToolResultSchema, {
-          callId: call.callId,
-          resultJson: response.json,
-          isError: response.isError,
-        });
       } finally {
         clearTimeout(timeout);
         this.#requests.finish(invocation);
       }
     } catch (error) {
-      return create(AgentToolResultSchema, {
+      const refusal = create(AgentToolResultSchema, {
         callId: call.callId,
         isError: true,
         content:
@@ -102,14 +100,9 @@ class RemoteDevices {
             ? error.message
             : "The Device operation was interrupted or lost access. Check the device before issuing it again.",
       });
-    }
-  }
 
-  async #authorizeLease(lease: DeviceLease) {
-    this.#leases.assertCurrent(lease);
-    await checkScope(this.core, lease.scope);
-    inspectHosts(await hostsFor(this.core, lease.scope), [lease.host], lease);
-    this.#leases.assertCurrent(lease);
+      if (source.isOpen) source.send({ case: "agentToolResult", value: refusal });
+    }
   }
 
   async preview(threadId: string) {
@@ -118,8 +111,14 @@ class RemoteDevices {
     if (lease?.state !== "active") return;
 
     try {
-      await this.#authorizeLease(lease);
-      await this.#leases.status(lease, 1_000);
+      await this.#leases.authorize(lease);
+      const confirmation = this.#leases.status(lease, 1_000);
+
+      if (confirmation) {
+        await confirmation;
+        await this.#leases.authorize(lease);
+      }
+
       this.#leases.assertCurrent(lease);
 
       return previewBinding(lease);
@@ -179,8 +178,7 @@ class RemoteDevices {
     this.#watch(choice.host.worker);
 
     const authorize = async () => {
-      await checkScope(this.core, scope);
-      inspectHosts(await hostsFor(this.core, scope), [choice.host], choice);
+      await checkDeviceTarget(this.core, scope, choice);
       signal.throwIfAborted();
     };
 
