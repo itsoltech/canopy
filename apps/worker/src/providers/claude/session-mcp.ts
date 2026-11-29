@@ -37,7 +37,13 @@ export function claudeSessionMcp(
     ...Object.fromEntries(
       (automation?.servers ?? []).map((server) => [
         server.name,
-        { type: "http" as const, url: server.url, headers: server.headers, alwaysLoad: true },
+        {
+          type: "http" as const,
+          url: server.url,
+          headers: server.headers,
+          alwaysLoad: true,
+          ...(server.timeoutMs && { timeout: server.timeoutMs }),
+        },
       ]),
     ),
   });

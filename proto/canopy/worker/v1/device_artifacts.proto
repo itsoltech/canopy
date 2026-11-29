@@ -18,6 +18,8 @@ message DeviceArtifactReceive {
   DeviceArtifactManifest manifest = 1;
   // Only set on A for a capture. A chooses the final filename in its thread's attachments.
   bool output = 2;
+  // Identical live endpoints only. Materialize this call's immutable snapshot without frames on the link.
+  string local_source_token = 3;
 }
 
 message DeviceArtifactCommand {

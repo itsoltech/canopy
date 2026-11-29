@@ -2,6 +2,7 @@ import type { DeviceSessionDefaults, RunAgentTool } from "@canopy/contracts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import { DevicePool } from "./device-pool.ts";
 import { createDeviceBackend } from "./device-backend.ts";
+import { WorkerDeviceInventory } from "./device-inventory.ts";
 import { managedDeviceMcp } from "./device-mcp.ts";
 import type { AgentToolProbe } from "./probe.ts";
 import { agentToolSession } from "./scope.ts";
@@ -9,10 +10,28 @@ import { agentToolSession } from "./scope.ts";
 /** Shared across all harness bridges and Preview clients on this worker. */
 export class DeviceAutomation {
   readonly #pool: DevicePool;
+  readonly inventory: WorkerDeviceInventory;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #closed = false;
   #recovering: Promise<void> | undefined;
 
-  constructor(dataDir: string, probe: () => AgentToolProbe) {
-    this.#pool = new DevicePool({ dataDir, backend: createDeviceBackend(probe) });
+  constructor(dataDir: string, probe: () => AgentToolProbe, changed: () => void) {
+    const backend = createDeviceBackend(probe);
+    this.#pool = new DevicePool({
+      dataDir,
+      backend,
+      changed: () => {
+        this.inventory.invalidate();
+
+        if (this.#closed || this.#timer) return;
+        this.#timer = setTimeout(() => {
+          this.#timer = undefined;
+          changed();
+        }, 200);
+        this.#timer.unref();
+      },
+    });
+    this.inventory = new WorkerDeviceInventory(backend.inventory, (id) => this.#pool.reserved(id));
   }
 
   recover(): Promise<void> {
@@ -58,11 +77,44 @@ export class DeviceAutomation {
   }
 
   close(): Promise<void> {
+    this.#closed = true;
+    clearTimeout(this.#timer);
+    this.inventory.close();
+
     return this.#pool.close();
   }
 
-  currentPlatform(session: string): string | undefined {
-    return this.#pool.current(agentToolSession(session))?.platform;
+  current(threadId: string) {
+    return this.#pool.current(agentToolSession(threadId));
+  }
+
+  leaseSignal(threadId: string) {
+    return this.#pool.leaseSignal(agentToolSession(threadId));
+  }
+
+  touch(threadId: string, deviceId: string) {
+    return this.#pool.use(agentToolSession(threadId), deviceId, () => Promise.resolve());
+  }
+
+  acquire(
+    threadId: string,
+    target: { id: string; platform: string; kind: string },
+    boot: boolean,
+    timeoutMs: number,
+    signal: AbortSignal,
+  ) {
+    return this.#pool.acquire(
+      agentToolSession(threadId),
+      {
+        deviceId: target.id,
+        platform: target.platform,
+        kind: target.kind,
+        boot,
+        timeoutMs: timeoutMs || 15_000,
+        wait: timeoutMs > 0,
+      },
+      signal,
+    );
   }
 
   canPreview(session: string, deviceId: string, platform: string): boolean {

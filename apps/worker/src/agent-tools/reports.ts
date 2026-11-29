@@ -1,0 +1,75 @@
+import { agentToolSpec } from "./specs.ts";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import {
+  AgentTool,
+  type AgentToolInstallStatus,
+  type AgentToolProgressSchema,
+  type AgentToolsReportSchema,
+} from "@canopy/contracts";
+import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
+import type { ProjectLoginStore } from "./browser-login-sessions.ts";
+import type { DesktopPresentation } from "./desktop-cursor.ts";
+import type { AgentToolProbe } from "./probe.ts";
+import type { ToolEnv } from "./paths.ts";
+
+export type ReportInit = MessageInitShape<typeof AgentToolsReportSchema>;
+
+type ProgressInit = MessageInitShape<typeof AgentToolProgressSchema>;
+
+export class AgentToolRefused extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface AgentToolsOptions {
+  readonly dataDir: string;
+  readonly probe?: AgentToolProbe;
+  readonly env?: ToolEnv;
+  readonly desktopPointer?: DesktopPresentation;
+  readManualSecret?(threadId: string, requestId: string): string | undefined;
+  /** Project logins leased to a thread's turn for Agent Browser, held only in worker memory. */
+  projectLogins?(): ProjectLoginStore;
+  send(report: ReportInit): void | Promise<void>;
+  progress(progress: ProgressInit): void | Promise<void>;
+}
+
+export type LocalAgentToolMcpServer = LocalAutomationServer;
+
+export const localMcpName = (tool: AgentTool): string => `agent_${AgentTool[tool].toLowerCase()}`;
+
+/** Link/report sinks may disappear during reconnect; keep install outcomes available for the next report. */
+export async function deliver(send: () => void | Promise<void>): Promise<void> {
+  try {
+    await send();
+  } catch {
+    // The next probe publishes the retained status after the worker reconnects.
+  }
+}
+
+export function agentProbeOptions(options: AgentToolsOptions): AgentToolProbe {
+  return {
+    ...options.probe,
+    dataDir: options.dataDir,
+    env: options.env ?? options.probe?.env ?? process.env,
+  };
+}
+
+export function availableAgentTools(
+  report: ReportInit | undefined,
+  status: ReadonlyMap<AgentTool, AgentToolInstallStatus>,
+) {
+  return new Map(
+    (report?.tools ?? []).flatMap((tool) =>
+      tool.installed &&
+      (tool.ready || (tool.tool === AgentTool.DEVICE && tool.version === agentToolSpec(AgentTool.DEVICE).version)) &&
+      tool.path &&
+      status.get(tool.tool ?? AgentTool.UNSPECIFIED)?.state !== "running"
+        ? [[tool.tool, tool.path]]
+        : [],
+    ),
+  );
+}

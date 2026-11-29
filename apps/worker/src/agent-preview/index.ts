@@ -1,5 +1,10 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import type { AgentPreviewCommand, AgentPreviewEventSchema, StartAgentPreview } from "@canopy/contracts";
+import {
+  AgentTool,
+  type AgentPreviewCommand,
+  type AgentPreviewEventSchema,
+  type StartAgentPreview,
+} from "@canopy/contracts";
 import type { AgentTools } from "../agent-tools/index.ts";
 import { PreviewGroup } from "./group.ts";
 import { PreviewWatch } from "./watch.ts";
@@ -7,6 +12,8 @@ import { previewScope, validatePreviewInputs } from "./validation.ts";
 
 export interface AgentPreviewsOptions {
   readonly tools: AgentTools;
+  deviceLease?: (threadId: string, leaseId: string, deviceId: string, platform: string) => AbortSignal | undefined;
+  releaseLocalDevicePreview?: (threadId: string, signal: AbortSignal) => void;
   send(event: MessageInitShape<typeof AgentPreviewEventSchema>): void | Promise<void>;
 }
 
@@ -14,6 +21,7 @@ interface Entry {
   watch: PreviewWatch;
   group: PreviewGroup;
   key: string;
+  dispose: () => void;
 }
 
 /** Ephemeral previews belong to exactly one worker link; no frame or input enters a journal. */
@@ -66,6 +74,39 @@ export class AgentPreviews {
 
     if (this.#watches.size >= 4) throw new Error("This worker already has four active preview viewers");
 
+    const deviceFence =
+      scope.tool === AgentTool.DEVICE
+        ? this.#options.deviceLease?.(start.threadId, start.deviceLeaseId, scope.deviceId, scope.platform)
+        : undefined;
+
+    let released = false;
+
+    const release = () => {
+      if (released || !deviceFence || start.deviceLeaseId) return;
+      released = true;
+      this.#options.releaseLocalDevicePreview?.(start.threadId, deviceFence);
+    };
+
+    try {
+      this.#startWatch(start, scope, deviceFence, release);
+    } catch (cause) {
+      release();
+      throw cause;
+    }
+  }
+
+  #startWatch(
+    start: StartAgentPreview,
+    scope: ReturnType<typeof previewScope>,
+    deviceFence: AbortSignal | undefined,
+    release: () => void,
+  ) {
+    if (
+      (start.deviceLeaseId || (scope.tool === AgentTool.DEVICE && this.#options.deviceLease)) &&
+      (!deviceFence || deviceFence.aborted)
+    )
+      throw new Error("The device reservation changed. Reopen Preview.");
+
     const key = JSON.stringify([
       scope.tool,
       scope.session,
@@ -74,6 +115,7 @@ export class AgentPreviews {
       scope.app,
       scope.windowId,
       start.followAgent,
+      start.deviceLeaseId,
       start.agentToolDefaults,
     ]);
 
@@ -95,6 +137,7 @@ export class AgentPreviews {
         },
         start.agentToolDefaults,
         start.followAgent,
+        Boolean(start.deviceLeaseId),
       );
       this.#groups.set(key, group);
     }
@@ -104,13 +147,27 @@ export class AgentPreviews {
       threadId: start.threadId,
       maxFps: start.maxFps,
       capacityChanged: () => group.demand.changed(),
-      send: (event) => this.#options.send(event),
+      send: (event) => {
+        if (deviceFence?.aborted && event.state !== "closed") return;
+
+        return this.#options.send({ ...event, deviceLeaseId: start.deviceLeaseId });
+      },
       stop: () => {
         if (this.#watches.get(start.previewId)?.watch === watch) this.#stop(start.previewId);
       },
     });
 
-    this.#watches.set(watch.id, { watch, group, key });
+    const stop = () => this.#stop(watch.id);
+    deviceFence?.addEventListener("abort", stop, { once: true });
+    this.#watches.set(watch.id, {
+      watch,
+      group,
+      key,
+      dispose: () => {
+        deviceFence?.removeEventListener("abort", stop);
+        release();
+      },
+    });
     group.add(watch);
   }
 
@@ -124,6 +181,7 @@ export class AgentPreviews {
     const entry = this.#watches.get(id);
 
     if (!entry) return;
+    entry.dispose();
     this.#watches.delete(id);
     entry.watch.close();
     const closing = entry.group.remove(id);

@@ -3,10 +3,15 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { tempDirs } from "@canopy/testing";
 import { z } from "zod";
-import { AgentTool } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { AgentTool, AgentToolResultSchema, ThreadSpecSchema, type AgentToolCall } from "@canopy/contracts";
 import { createLocalAutomationMcp } from "./index.ts";
+import { automationMcp } from "../providers/local-automation.ts";
+import { MAX_BYTES } from "./protocol.ts";
 
 const temporary = tempDirs();
 const session = "01a1e5eb-13fe-72e7-b7b9-63e115fab278";
@@ -133,5 +138,132 @@ test("device MCP catalog and calls bind the agent workflow to the Preview sessio
   } finally {
     await client.close();
     await f.bridge.close();
+  }
+});
+
+test("a routed Device MCP on a worker without a CLI exposes the shared policy and sends only admitted inputs", async () => {
+  const calls: AgentToolCall[] = [];
+
+  const result: CallToolResult = {
+    content: [{ type: "text", text: "Installed on simulator" }],
+    structuredContent: { installed: true },
+  };
+
+  const results = new Map([
+    ["install", JSON.stringify(result)],
+    ["snapshot", '{"content":[{"type":"text","missing":"text"}]}'],
+    ["screenshot", " ".repeat(MAX_BYTES + 1)],
+  ]);
+
+  const spec = create(ThreadSpecSchema, {
+    threadId: session,
+    remoteDeviceTools: true,
+    agentToolDefaults: { device: { platform: "ios", allowBoot: false, acquireTimeoutSeconds: 4 } },
+  });
+
+  const bridge = automationMcp(
+    {
+      async callTool(call) {
+        calls.push(call);
+        const { name } = z.object({ name: z.string() }).parse(JSON.parse(call.argumentsJson));
+        const resultJson = results.get(name);
+
+        return resultJson
+          ? create(AgentToolResultSchema, { callId: call.callId, resultJson })
+          : create(AgentToolResultSchema, { callId: call.callId, isError: true, content: "Device grant revoked" });
+      },
+    },
+    spec,
+    () => "current-turn",
+  );
+
+  const client = new Client({ name: "Canopy device facade fixture", version: "1" });
+
+  try {
+    const endpoint = bridge?.servers[0];
+
+    if (!endpoint) throw new Error("Missing Device MCP");
+    expect(endpoint.name).toBe("agent_device");
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: endpoint.headers } }),
+    );
+    const catalog = await client.listTools();
+    expect(catalog.tools.map((tool) => tool.name)).toContain("record");
+    expect(catalog.tools.map((tool) => tool.name)).not.toContain("metro");
+    expect(catalog.tools.find((tool) => tool.name === "acquire_device")?.inputSchema.properties).toMatchObject({
+      platform: { default: "ios" },
+      boot: { default: false },
+      timeoutMs: { default: 4000 },
+    });
+
+    const invalid = [
+      { name: "open", arguments: { app: "file:///host/local" } },
+      { name: "open", arguments: { url: "https://host.invalid/" } },
+      { name: "open", arguments: { app: "Settings", saveScript: true } },
+      { name: "open", arguments: { app: "Settings", launchArgs: ["--config", "host-file"] } },
+      { name: "screenshot", arguments: { path: "/tmp/image.png" } },
+      { name: "record", arguments: { action: "stop", path: "user-file.mp4" } },
+      { name: "install", arguments: { appPath: "file:///home/build.apk" } },
+      { name: "install", arguments: { appPath: "../build.apk" } },
+      { name: "push", arguments: { app: "com.example", payload: "@fixture.json" } },
+      { name: "snapshot", arguments: { platform: "macos" } },
+      { name: "acquire_device", arguments: { workerId: "private-worker" } },
+      { name: "devices", arguments: { session: "foreign" } },
+      { name: "doctor", arguments: { remote: true } },
+      {
+        name: "batch",
+        arguments: { steps: [{ command: "open", input: { app: "Settings" }, runtime: { metroHost: "localhost" } }] },
+      },
+      { name: "batch", arguments: { steps: [{ command: "snapshot", input: { serial: "different-device" } }] } },
+      { name: "batch", arguments: { steps: [{ command: "screenshot", input: {} }] } },
+      { name: "batch", arguments: { steps: [{ command: "click", input: { x: 0, y: 0, session: "foreign" } }] } },
+      {
+        name: "batch",
+        arguments: {
+          steps: [{ command: "swipe", input: { from: { x: 1, y: 1, path: "/host" }, to: { x: 1, y: 2 } } }],
+        },
+      },
+    ];
+
+    for (const call of invalid) expect((await client.callTool(call)).isError).toBe(true);
+    expect(calls).toHaveLength(0);
+    const args = { app: "com.example.app", appPath: "build/My App.app" };
+    const start = Date.now();
+    expect(await client.callTool({ name: "install", arguments: args })).toEqual(result);
+    const routed = calls[0];
+
+    if (!routed?.expiresAt) throw new Error("Missing install call or deadline");
+    expect(routed).toMatchObject({
+      toolName: "route_agent_device",
+      threadId: session,
+      turnId: "current-turn",
+      itemId: routed.callId,
+    });
+    expect(JSON.parse(routed.argumentsJson)).toEqual({ name: "install", arguments: args });
+    expect(timestampDate(routed.expiresAt).getTime() - start).toBeGreaterThan(480_000);
+
+    const batch = {
+      steps: [
+        { command: "click", input: { ref: "@e2" } },
+        { command: "snapshot", input: {} },
+      ],
+    };
+
+    expect(await client.callTool({ name: "batch", arguments: batch })).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "Device grant revoked" }],
+    });
+    expect(calls.map((call) => call.toolName)).toEqual(["route_agent_device", "route_agent_device"]);
+    expect(await client.callTool({ name: "snapshot" })).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining("invalid device response") }],
+    });
+    expect(await client.callTool({ name: "screenshot" })).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining("response too large") }],
+    });
+  } finally {
+    await client.close();
+    await bridge?.close();
   }
 });

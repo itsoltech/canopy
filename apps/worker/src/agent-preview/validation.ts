@@ -52,6 +52,12 @@ export function previewScope(start: StartAgentPreview) {
   if (start.followAgent && scope.tool !== AgentTool.DESKTOP)
     throw new Error("Only Desktop Preview can follow the agent");
 
+  if (
+    start.deviceLeaseId &&
+    (start.deviceLeaseId.length > 128 || scope.tool !== AgentTool.DEVICE || !scope.deviceId || !scope.platform)
+  )
+    throw new Error("Device Preview requires the reserved device and platform");
+
   if (scope.target || scope.value || (scope.operation && scope.operation !== "screenshot"))
     throw new Error("Preview scope does not accept operations or action arguments");
 

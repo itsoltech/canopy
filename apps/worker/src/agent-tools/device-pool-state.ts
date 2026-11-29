@@ -11,6 +11,64 @@ import {
 import { join } from "node:path";
 import { z } from "zod";
 
+export interface Device {
+  id: string;
+  name: string;
+  platform: string;
+  kind: "emulator" | "simulator" | "device";
+  booted: boolean;
+  busy?: boolean | undefined;
+  canInstall?: boolean | undefined;
+}
+
+export interface DevicePoolBackend {
+  devices(signal: AbortSignal): Promise<Device[]>;
+  boot(device: Device, signal: AbortSignal): Promise<Device>;
+  shutdown(device: Device, signal: AbortSignal): Promise<void>;
+  closeSession?(session: string): Promise<void>;
+}
+
+export interface AcquireInput {
+  platform?: string | undefined;
+  deviceId?: string | undefined;
+  /** Gateway selections identify an exact native device and its observed kind. */
+  kind?: string;
+  boot?: boolean;
+  timeoutMs?: number;
+  wait?: boolean;
+}
+
+export interface Lease {
+  key: string;
+  device: Device;
+  ready: boolean;
+}
+
+export interface Session {
+  controller: AbortController;
+  fenced: boolean;
+  uses: Set<Promise<void>>;
+  pending?: Promise<Device>;
+  selector?: AcquireInput;
+  lease?: Lease;
+  releasing?: Promise<void>;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+export function matchesDevice(device: Device, input: AcquireInput, key?: string): boolean {
+  if (input.kind !== undefined)
+    return (
+      device.platform === input.platform &&
+      device.kind === input.kind &&
+      (device.id === input.deviceId || (key !== undefined && key === input.deviceId))
+    );
+
+  return (
+    matchesPlatform(device.platform, input.platform) &&
+    (!input.deviceId || [device.id, device.name, key].includes(input.deviceId))
+  );
+}
+
 const deviceSchema = z.object({
   id: z.string().min(1),
   name: z.string(),

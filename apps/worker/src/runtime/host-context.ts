@@ -19,6 +19,7 @@ import { BranchCommands } from "./branch-commands.ts";
 import { RewindCommands } from "./rewind-commands.ts";
 import { BotTurns } from "../bots/runtime.ts";
 import { ThreadResources } from "./thread-resources.ts";
+import { RemoteDeviceExecutor } from "../remote-device/executor.ts";
 
 export interface HostHooks {
   applyConfig(message: WorkerConfig): Promise<ConfigAppliedInit>;
@@ -84,10 +85,12 @@ export type HostOperations = HostHooks &
 
 export class HostContext {
   readonly ops: HostOperations;
+  readonly remoteDevices: RemoteDeviceExecutor;
   constructor(
     readonly state: HostState,
     hooks: HostHooks,
   ) {
+    this.remoteDevices = new RemoteDeviceExecutor(this);
     const catalog = new HostCatalog(this);
     const files = new HostFiles(this);
     const codex = new CodexRuntimes(this);

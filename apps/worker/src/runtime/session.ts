@@ -52,7 +52,7 @@ export async function serveLink(
     for await (const message of link.messages) {
       switch (message.payload.case) {
         case "agentPreview":
-          host.previews.accept(message.payload.value);
+          host.previews.accept(message.payload.value, link);
           break;
         case "threadStorageCleanup":
           host.storage.accept(message.payload.value);

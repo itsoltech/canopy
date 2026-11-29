@@ -8,6 +8,7 @@ import {
   type ThreadSpec,
 } from "@canopy/contracts";
 import { createLocalAutomationMcp, type McpToolsListed } from "../agent-tools-mcp/index.ts";
+import { routedDeviceMcp } from "../agent-tools-mcp/remote-device.ts";
 import { toolEnvironment } from "../agent-tools/paths.ts";
 import type { LocalAgentToolMcpServer } from "../agent-tools/index.ts";
 import { loginLeaser } from "./login-lease.ts";
@@ -39,14 +40,22 @@ export function automationMcp(
   turnId: () => string,
   toolsListed?: McpToolsListed,
 ) {
-  const servers = options.localMcpServers?.(spec.localMcpTools, spec.threadId, spec.agentToolDefaults) ?? [];
+  const local = spec.remoteDeviceTools
+    ? spec.localMcpTools.filter((tool) => tool !== AgentTool.DEVICE)
+    : spec.localMcpTools;
 
-  if (!servers.length) return undefined;
+  const servers =
+    spec.remoteDeviceTools && !local.length
+      ? []
+      : (options.localMcpServers?.(local, spec.threadId, spec.agentToolDefaults) ?? []);
+
+  if (!servers.length && !spec.remoteDeviceTools) return undefined;
 
   return createLocalAutomationMcp({
     servers,
+    ...(spec.remoteDeviceTools && { routedDevice: routedDeviceMcp(options.callTool, spec, turnId) }),
     ...(toolsListed && { toolsListed }),
-    env: toolEnvironment(process.env),
+    env: servers.length ? toolEnvironment(process.env) : {},
     context: (authorization) => ({ leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization) }),
     authorize: async (name, toolName, argsJson, signal, authorization) => {
       const tool = toolIds.get(name);
@@ -87,4 +96,4 @@ export function automationMcp(
 
 /** Defaults changes refresh the private bridge without resetting native sessions. */
 export const automationMcpKey = (spec: ThreadSpec): string =>
-  JSON.stringify([spec.localMcpTools, spec.agentToolDefaults]);
+  JSON.stringify([spec.localMcpTools, spec.agentToolDefaults, spec.remoteDeviceTools]);

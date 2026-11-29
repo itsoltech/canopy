@@ -2,6 +2,7 @@ import type { AgentPreviewCommand } from "@canopy/contracts";
 import { AgentPreviews } from "../agent-preview/index.ts";
 import type { AgentTools } from "../agent-tools/index.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
+import type { RemoteDeviceExecutor } from "../remote-device/executor.ts";
 
 /** Preview callbacks retain their original link, including during replacement and cleanup. */
 export class HostPreviews {
@@ -12,13 +13,21 @@ export class HostPreviews {
   constructor(
     readonly tools: AgentTools,
     readonly threadClosed: (id: string) => boolean,
+    readonly devices?: RemoteDeviceExecutor,
   ) {}
 
   attach(link: GatewayLink): void {
     if (this.#manager) this.#retire(this.#manager);
     this.#link = link;
+    const devices = this.devices;
     this.#manager = new AgentPreviews({
       tools: this.tools,
+      ...(devices && {
+        deviceLease: (threadId: string, leaseId: string, deviceId: string, platform: string) =>
+          devices.previewLease(link, threadId, leaseId, deviceId, platform),
+        releaseLocalDevicePreview: (threadId: string, signal: AbortSignal) =>
+          devices.releaseLocalPreview(threadId, signal),
+      }),
       send: (event) => link.send({ case: "agentPreview", value: event }),
     });
   }
@@ -28,7 +37,9 @@ export class HostPreviews {
     void this.close();
   }
 
-  accept(command: AgentPreviewCommand): void {
+  accept(command: AgentPreviewCommand, link = this.#link): void {
+    if (link !== this.#link) return;
+
     if (command.kind.case === "start" && this.threadClosed(command.kind.value.threadId)) {
       this.#link?.send({
         case: "agentPreview",

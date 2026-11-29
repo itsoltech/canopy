@@ -77,6 +77,8 @@ export interface CommandOutput {
   readonly threadFileHighlight?: MessageInitShape<typeof CommandResultSchema>["threadFileHighlight"];
   readonly agentTool?: MessageInitShape<typeof CommandResultSchema>["agentTool"];
   readonly agentTools?: MessageInitShape<typeof CommandResultSchema>["agentTools"];
+  readonly remoteDevice?: CommandResultInit["remoteDevice"];
+  readonly deviceArtifact?: CommandResultInit["deviceArtifact"];
 }
 
 export function successResult(commandId: string, output: CommandOutput): CommandResultInit {
@@ -128,6 +130,8 @@ export function successResult(commandId: string, output: CommandOutput): Command
     ...(output.threadImageExport && { threadImageExport: output.threadImageExport }),
     ...(output.agentTool && { agentTool: output.agentTool }),
     ...(output.agentTools && { agentTools: output.agentTools }),
+    ...(output.remoteDevice && { remoteDevice: output.remoteDevice }),
+    ...(output.deviceArtifact && { deviceArtifact: output.deviceArtifact }),
   };
 }
 

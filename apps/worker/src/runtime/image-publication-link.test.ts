@@ -186,3 +186,45 @@ test("local automation grants, cancellations and finishes belong to their origin
     await close();
   }
 });
+
+test("routed Device calls cancel on their original connection and never resume after reconnect", async () => {
+  const { state, ops, close } = fixture();
+  const messages: string[] = [];
+
+  const link = mockLink((payload) => {
+    if (payload.case === "agentToolCall")
+      messages.push(`${payload.value.cancelled ? "cancel" : "call"}:${payload.value.callId}`);
+    else messages.push(payload.case);
+  });
+
+  const route = () =>
+    create(AgentToolCallSchema, {
+      threadId: crypto.randomUUID(),
+      turnId: crypto.randomUUID(),
+      callId: crypto.randomUUID(),
+      toolName: "route_agent_device",
+      argumentsJson: JSON.stringify({ name: "click", arguments: { ref: "@e1" } }),
+    });
+
+  try {
+    expect((await ops.callTool(route())).isError).toBe(true);
+    state.link = link;
+    const interrupted = route();
+    const controller = new AbortController();
+    const cancelling = ops.callTool(interrupted, controller.signal);
+    controller.abort();
+    expect((await cancelling).isError).toBe(true);
+    const lost = route();
+    const waiting = ops.callTool(lost);
+    expect(ops.detachGateway(link)).toBe(true);
+    state.link = mockLink(() => {
+      throw new Error("Unexpected replay");
+    });
+    expect(await waiting).toMatchObject({ isError: true, content: expect.stringContaining("outcome may be unknown") });
+    ops.toolResult(create(AgentToolResultSchema, { callId: lost.callId, resultJson: '{"content":[]}' }));
+    expect(messages).toEqual([`call:${interrupted.callId}`, `cancel:${interrupted.callId}`, `call:${lost.callId}`]);
+    expect(state.toolCalls.size).toBe(0);
+  } finally {
+    await close();
+  }
+});
