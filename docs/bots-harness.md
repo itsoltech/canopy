@@ -1,5 +1,8 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-11-29). Zmiana platformowych instrukcji zgód lub obsługi
+komunikatorów odświeża sesję bota przy kolejnej turze i zachowuje historię rozmowy.
+
 Status (2026-11-25): worker zapisuje wynik tury także po błędzie zapisu
 powiadomienia o zamknięciu sterowania. Gateway może wtedy uruchomić następną
 wiadomość z kolejki i zakończyć aktywność w czacie. Dostępność w kanałach określa
@@ -335,6 +338,9 @@ Gateway przesyła stabilny SHA-256 nazwy, standing instructions i polityki zgód
 w addytywnym `RunBotTurn.configuration_key` (11). Worker włącza go oraz effort
 do trwałego fingerprintu obok modelu i pełnych deskryptorów narzędzi. Dla rozmów
 zewnętrznych klucz obejmuje także instrukcje i tryb dostarczania trasy komunikatora.
+Klucz uwzględnia tekst instrukcji platformy o zgodach oraz
+pełne instrukcje obsługi rozmowy zewnętrznej. Zmiana tych instrukcji w gatewayu
+dociera do istniejących botów przy następnej turze przez odbudowę sesji.
 Zmiana tych wartości unieważnia wyłącznie identyfikator ukrytej sesji; następna tura
 odbudowuje ją z historii właściwej rozmowy. Sam czas, hops,
 treść wiadomości, kolor, kształt i ponowny zapis tych samych ustawień jej nie rotują.

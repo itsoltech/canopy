@@ -1,5 +1,11 @@
 # Boty
 
+Status (2026-11-29). Po zakończeniu pracy lokalnego wątku bot może odczytać
+aktualne procedury, jeśli gateway potwierdzi delegację z prywatnego czatu, rutyny
+lub wyzwalacza. Kontynuacja prywatnego czatu odzyskuje też historię rozmowy
+i odczyt notatek. Instrukcje rozróżniają polecenie w zakresie pracy od zgody
+egzekwowanej przez gateway. [Umiejętności bota](#umiejętności-bota)
+
 Status (2026-11-29). W prywatnym czacie właściciel może poprosić bota o odczyt
 wiadomości bezpośrednio z subskrybowanego kanału Slack, także sprzed rozpoczęcia
 nasłuchiwania. Odczyt uwzględnia tekst z bloków i informacje o załączonych
@@ -477,6 +483,9 @@ i wątek, odróżnia zaufane instrukcje subskrypcji od niezaufanych wiadomości 
 i zakazuje automatycznego importowania prywatnej historii oraz handoffów.
 Gateway nadal egzekwuje politykę zgód i reguły Allowed actions; odwołanie grantu
 lub wyłączenie źródła blokuje nowe wywołania również w aktywnej turze.
+Bot może użyć przyznanego narzędzia, gdy prośba autora mieści się w zadaniu
+określonym przez właściciela. Gateway nie utożsamia konta komunikatora z
+właścicielem Canopy. Jeśli działanie wymaga zgody, gateway kieruje ją do właściciela.
 Tury zewnętrzne nie mogą zmieniać konfiguracji właściciela/bota, rutyn,
 subskrypcji ani grantów; narzędzia tych operacji nie trafiają do ich katalogu,
 a gateway odrzuca wywołania spoza niego. Nowe narzędzia platformy domyślnie
@@ -733,7 +742,8 @@ zakres własnego bota oraz odrzucenie nieuprawnionego pochodzenia.
 Prywatna wiadomość właściciela oraz zaplanowane uruchomienie jego rutyny mają odczyt i zapis w zakresie
 **Bot**. Rutyna zapisuje tylko zweryfikowane fakty potrzebne w kolejnych uruchomieniach. Wynik konektora
 lub zleconej pracy nie jest źródłem nowych preferencji właściciela. Automatyczna kontynuacja przypisana do
-takiej rutyny ma odczyt. Zmiana nazwy lub instrukcji bota oraz tytułu lub instrukcji rutyny wymaga
+takiej rutyny lub potwierdzony wynik delegacji z prywatnej rozmowy ma odczyt.
+Zmiana nazwy lub instrukcji bota oraz tytułu lub instrukcji rutyny wymaga
 prywatnej wiadomości właściciela. Wymiana z innym botem, także odpowiedź wracająca do rutyny, dostaje tylko
 własne wejście, bez prywatnej pamięci, historii i handoffu. Pobudka lub powiadomienie bez rozpoznanego
 zakresu również działa w osobnej sesji.
@@ -1140,6 +1150,14 @@ Na przykład właściciel przygotowuje z botem raport wydania i prosi o pominię
 - `save_skill` tworzy procedurę lub zastępuje jej opis i instrukcje. Aktualizacja i `delete_skill` wymagają bieżącej rewizji. Bot może zachować do 64 procedur. Zmiana modelu bota zachowuje tę samą bibliotekę.
 - Na prośbę właściciela `preview_skill` przekazuje zapisaną procedurę i przykładowe dane do osobnej generacji tekstu bez narzędzi. Bot może zestawić otrzymany wynik ze wzorcem w rozmowie. Kroki wymagające zewnętrznego źródła danych można w ten sposób sprawdzić na dostarczonym przykładzie.
 - Tworzenie, zmiana, usuwanie i próba są dostępne w prywatnej rozmowie z właścicielem. Rutyna lub wyzwalacz z potwierdzonym pochodzeniem może odczytać procedurę. Gateway sprawdza pochodzenie także przy wykonaniu narzędzia. Rozmowy z komunikatorów i wiadomości od innych botów nie mają dostępu do biblioteki.
+- Po zakończeniu lokalnego wątku gateway weryfikuje, skąd pochodziła delegacja,
+  na podstawie zapisanego wywołania i subskrypcji wyniku. Łańcuch takich wyników
+  może zachować dostęp do aktualnych procedur w trybie odczytu, jeśli prowadzi
+  do prywatnej wiadomości właściciela, jego rutyny lub wyzwalacza. Wynik z prywatnego
+  czatu wraca z historią rozmowy. Wyzwalacz dostaje własne wejście i odczyt
+  procedur. Wynik wątku jest danymi do kontynuacji i podlega bieżącej polityce
+  zgód. Instrukcje bota każą sprawdzić wywołanie i stan zadania przed uznaniem,
+  że działanie zostało odrzucone.
 
 ## Rutyny — cron działający w tle
 

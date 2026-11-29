@@ -5,11 +5,11 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
 import { coreIngest } from "../../apps/gateway/src/core/core-workers.ts";
 import { failAfterCommentary } from "./support/agent-report.ts";
-import { botsSuite, lastInput, reply } from "./support/bots.ts";
+import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
-  const { suite, add, read } = botsSuite();
+  const { suite, add, read, send } = botsSuite();
 
   const query = <T extends object>(text: string, values: string[]) =>
     suite.gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<T>(text, values)));
@@ -37,6 +37,176 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
 
     return thread!;
   }
+
+  test("the result of a private delegation can resume the owner's task and read the current skill", async () => {
+    const bot = await add("Review coordinator", { approvalPolicy: "full_auto" });
+    const ownerTask = "Check the patch and request independent review if it is ready.";
+    const threadTitle = "Patch readiness";
+
+    const skill = {
+      name: "request-review",
+      description: "Procedure for independent review",
+      instructions: "Give the reviewer the exact commit.",
+    };
+
+    const revisedSkill = { ...skill, instructions: "Include the commit and the review scope." };
+    const result = "The patch is ready.";
+    const worker = suite.currentWorker;
+    const { bots } = suite.current;
+    let followUpContext: { messages: string[]; tools: string[] } | undefined;
+
+    suite.model = async (input) => {
+      const prompt = lastInput(input);
+      const receipt = input.messages.findLast((m) => m.role === "tool");
+
+      if (receipt) return reply(receipt.text);
+
+      if (prompt === "Save the review procedure") return tool("save_skill", skill);
+
+      if (prompt === "Revise the review procedure")
+        return tool("save_skill", { ...revisedSkill, expected_revision: 1 });
+
+      if (prompt === ownerTask)
+        return tool("start_thread", {
+          title: threadTitle,
+          project_id: suite.projectId,
+          workspace_id: suite.workspaceId,
+          provider: "codex",
+          provider_instance: "bots-test",
+          prompt: "Check the patch.",
+        });
+
+      if (prompt.includes(result)) {
+        followUpContext = { messages: input.messages.map((m) => m.text), tools: input.tools.map((t) => t.name) };
+
+        return tool("read_skill", { name: skill.name });
+      }
+
+      return reply("Acknowledged");
+    };
+
+    const waitForAnswer = async (text: string, after = 0) => {
+      const chat = await eventually(
+        () => read(bot.id),
+        (chat) => chat.messages.slice(after).some((m) => m.senderId === bot.id && m.text.includes(text)),
+      );
+
+      expect(chat.messages.slice(after)).toContainEqual(
+        expect.objectContaining({ senderId: bot.id, text: expect.stringContaining(text) }),
+      );
+
+      return chat.messages.length;
+    };
+
+    try {
+      await send(bot.id, "Save the review procedure");
+      await waitForAnswer(skill.instructions);
+      worker.holdTurns = true;
+      await send(bot.id, ownerTask);
+
+      const thread = await eventually(
+        async () => (await suite.current.listThreads(suite.projectId)).find((t) => t.title === threadTitle),
+        Boolean,
+      );
+
+      if (!thread) throw new Error("The bot did not delegate the work");
+      const [turn] = await query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1", [thread.id]);
+      await expectStatus(turn!.id, "running");
+
+      await send(bot.id, "Revise the review procedure");
+      const previous = await waitForAnswer(revisedSkill.instructions);
+      worker.finish(thread.id, turn!.id, result);
+      await waitForAnswer(revisedSkill.instructions, previous);
+      expect(followUpContext?.messages).toContain(ownerTask);
+      expect(followUpContext?.tools).toEqual(expect.arrayContaining(["list_skills", "read_skill"]));
+      expect(followUpContext?.tools).not.toContain("save_skill");
+      expect(followUpContext?.tools).not.toContain("memory_save");
+    } finally {
+      worker.holdTurns = false;
+      await bots.remove(bot.id);
+    }
+  }, 20_000);
+
+  test("a delegated result from a bot relay cannot read the owner's private procedure", async () => {
+    const coordinator = await add("Coordinator", { approvalPolicy: "full_auto" });
+    const peer = await add("Peer", { approvalPolicy: "full_auto" });
+    const privateTask = "Keep the private review details in this chat.";
+
+    const skill = {
+      name: "private-review",
+      description: "How the owner reviews changes",
+      instructions: "Use the private checklist labeled Cedar.",
+    };
+
+    const result = "The peer's check finished.";
+    const threadTitle = "Peer's check";
+    const worker = suite.currentWorker;
+    const { bots } = suite.current;
+
+    suite.model = async (input) => {
+      const prompt = lastInput(input);
+      const receipt = input.messages.findLast((m) => m.role === "tool");
+
+      if (receipt) return reply(receipt.text);
+
+      if (prompt === privateTask) return tool("save_skill", skill);
+
+      if (prompt === "Ask the coordinator")
+        return tool("send_bot_message", { bot_id: coordinator.id, text: "Check the patch." });
+
+      if (input.turn?.reply_to_bot_id === peer.id)
+        return tool("start_thread", {
+          title: threadTitle,
+          project_id: suite.projectId,
+          workspace_id: suite.workspaceId,
+          provider: "codex",
+          provider_instance: "bots-test",
+          prompt: "Check the patch.",
+        });
+
+      if (prompt.includes(result)) {
+        expect(input.tools.map((t) => t.name)).not.toContain("read_skill");
+        expect(input.messages.map((m) => m.text)).not.toContain(privateTask);
+
+        return tool("read_skill", { name: skill.name });
+      }
+
+      return reply("Acknowledged");
+    };
+
+    const answerContaining = async (text: string) => {
+      const chat = await eventually(
+        () => read(coordinator.id),
+        (chat) => chat.messages.some((m) => m.senderId === coordinator.id && m.text.includes(text)),
+      );
+
+      expect(chat.messages).toContainEqual(
+        expect.objectContaining({ senderId: coordinator.id, text: expect.stringContaining(text) }),
+      );
+    };
+
+    try {
+      await send(coordinator.id, privateTask);
+      await answerContaining(skill.instructions);
+      worker.holdTurns = true;
+      await send(peer.id, "Ask the coordinator");
+
+      const thread = await eventually(
+        async () => (await suite.current.listThreads(suite.projectId)).find((t) => t.title === threadTitle),
+        Boolean,
+      );
+
+      if (!thread) throw new Error("The coordinator did not delegate the work");
+      const [turn] = await query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1", [thread.id]);
+      await expectStatus(turn!.id, "running");
+      worker.finish(thread.id, turn!.id, result);
+      await answerContaining("This tool is unavailable.");
+    } finally {
+      worker.holdTurns = false;
+      await bots.remove(coordinator.id);
+      await bots.remove(peer.id);
+    }
+  }, 20_000);
 
   test("one completion report for multiple steers, with separate reports for distinct turns", async () => {
     const bot = await add("Coordinator");
