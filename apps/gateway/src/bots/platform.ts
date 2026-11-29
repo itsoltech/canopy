@@ -1,3 +1,5 @@
+import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
+import { slackPostFileRows } from "../connectors/slack-post-files.ts";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
 import { interactionView } from "./tools/threads.ts";
 import { wantsThreadPage } from "./tools/read-thread-page.ts";
@@ -15,7 +17,7 @@ import { platformError } from "./errors.ts";
 import { BotStore } from "./store.ts";
 import { approvalPrompt, nextReplyHop, statusPhrase } from "./policy.ts";
 import { threadSharingNotice } from "./approval-fields.ts";
-import { forwardingApproval, forwardingIds, localForwardTarget } from "../core/bot-files.ts";
+import { fileApprovalPrompt, forwardingApproval, forwardingIds, localForwardTarget } from "../core/bot-files.ts";
 import type { BotTurn, PreparedBotTool, StoredCall, ToolSpec } from "./types.ts";
 import { areaTool } from "./tools/index.ts";
 import { context, validate, type ToolResult } from "./tools/shared.ts";
@@ -109,6 +111,24 @@ export async function prepareBotTool(
   turn: BotTurn,
   call: StoredCall,
 ): Promise<PreparedBotTool | undefined> {
+  if (
+    call.tool.source === "mcp" &&
+    call.tool.remoteName === SLACK_POST_ACTION &&
+    call.arguments["attachment_ids"] !== undefined
+  ) {
+    if (!slackPostChannel(call.arguments)) throw new Invalid("Choose a Slack conversation and valid attachment IDs.");
+
+    const files = await options.runtime.runPromise(
+      slackPostFileRows(
+        { userId: options.userId, botId: turn.bot_id, turnId: turn.id, botLease: turn.lease_token },
+        forwardingIds(call.arguments),
+        await core.attachmentLimits,
+      ),
+    );
+
+    return fileApprovalPrompt(approvalPrompt(call.tool, call.arguments, statusPhrase(call.tool)), files);
+  }
+
   if (call.tool.source !== "platform") return undefined;
   call = await availableBotCall(options, {
     ...call,

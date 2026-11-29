@@ -12,7 +12,9 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
   const mcp = fakeConnector({ userToken: true });
   const slack = slackOAuthFixture();
   const posts: { fields: URLSearchParams; usedBotToken: boolean }[] = [];
+  const fileRequests: { path: string; body: Record<string, string> | Uint8Array }[] = [];
   let f: HarnessBots;
+  let connected: Awaited<ReturnType<typeof connectSlackBots>>;
 
   beforeAll(async () => {
     f = await harnessBots({
@@ -20,8 +22,25 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
         ...slack.transport,
         fetch: async (input, init) => {
           const request = new Request(input, init);
+          const { pathname } = new URL(request.url);
 
-          if (!new URL(request.url).pathname.endsWith("/chat.postMessage")) return fetch(request);
+          if (pathname === "/upload/FREPORT") {
+            fileRequests.push({ path: pathname, body: new Uint8Array(await request.arrayBuffer()) });
+
+            return new Response("OK");
+          }
+
+          if (pathname === "/api/files.getUploadURLExternal" || pathname === "/api/files.completeUploadExternal") {
+            fileRequests.push({ path: pathname, body: Object.fromEntries(new URLSearchParams(await request.text())) });
+
+            return Response.json(
+              pathname === "/api/files.getUploadURLExternal"
+                ? { ok: true, file_id: "FREPORT", upload_url: new URL("/upload/FREPORT", request.url).href }
+                : { ok: true, files: [{ id: "FREPORT" }] },
+            );
+          }
+
+          if (pathname !== "/api/chat.postMessage") return fetch(request);
           const fields = new URLSearchParams(await request.text());
           const usedBotToken = request.headers.get("authorization")?.startsWith("Bearer xoxe.xoxb-") === true;
           posts.push({ fields, usedBotToken });
@@ -30,6 +49,7 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
         },
       },
     });
+    connected = await connectSlackBots();
   }, 60_000);
   afterAll(async () => {
     await f?.close();
@@ -37,9 +57,10 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     mcp.close();
   });
 
-  test("a standing rule is explicit, scoped to a destination, and revocable", async () => {
+  async function connectSlackBots() {
     const { api, core, userId } = f.gw;
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
+    const fileBot = await f.add(Provider.CODEX, f.workerId, "full_auto");
     await api.saveConnectorOAuthApp({
       connectorType: "slack",
       ...mcp.registeredApp(oauthRedirectUrl()),
@@ -70,7 +91,7 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     await api.setConnectorAccess({
       accountId: account.id,
       expectedRevision: connected.account!.revision,
-      botIds: [bot.id],
+      botIds: [bot.id, fileBot.id],
     });
     const catalog = () => core.connectors.tools(userId, { botId: bot.id });
     expect((await catalog()).some((tool) => tool.name.endsWith("__canopy_post_slack"))).toBe(false);
@@ -87,6 +108,13 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     ).toBe("");
     const post = (await catalog()).find((tool) => tool.name.endsWith("__canopy_post_slack"))!;
     expect(post.readOnly).toBe(false);
+
+    return { account, bot, fileBot, post };
+  }
+
+  test("a standing rule is explicit, scoped to a destination, and revocable", async () => {
+    const { api, core, userId } = f.gw;
+    const { account, bot, fileBot, post } = connected;
     const thread = await f.thread(Provider.CODEX);
     expect(
       (await core.connectors.tools(userId, { projectId: thread.projectId, workerId: f.workerId })).some(
@@ -181,7 +209,7 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     await api.setConnectorAccess({
       accountId: account.id,
       expectedRevision: current.revision,
-      botIds: [bot.id],
+      botIds: [bot.id, fileBot.id],
       projectIds: [thread.projectId],
     });
 
@@ -225,4 +253,57 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     await f.release("slack-post");
     await f.finished(thread.id, turn.turn!.id);
   }, 45_000);
+
+  test("a private bot chat shares a file-only reply and rejects files from another chat", async () => {
+    const { api } = f.gw;
+    const { bot, fileBot, post } = connected;
+    const target = { channel: "CFINANCE", reply_to: "1700000000.001234" };
+    const bytes = new TextEncoder().encode("item,cost\r\nCrème,42 €\r\n");
+    const postsBefore = posts.length;
+
+    async function attach(botId: string, data: Uint8Array) {
+      const { attachment } = await api.uploadAttachment({ botId, name: "report.csv", data });
+      await api.sendBotMessage({ botId, attachmentIds: [attachment!.id], clientRequestId: crypto.randomUUID() });
+      await f.settled(botId);
+
+      return attachment!.id;
+    }
+
+    expect(JSON.parse(post.inputSchemaJson)).toMatchObject({
+      properties: { attachment_ids: { type: "array", items: { type: "string" } } },
+      required: ["channel"],
+    });
+    const own = await attach(fileBot.id, bytes);
+    const foreign = await attach(bot.id, new TextEncoder().encode("item,cost\r\nPrivate,100 €\r\n"));
+    await f.tool(fileBot.id, post.name, { ...target, attachment_ids: [own] });
+
+    const card = await eventually(
+      async () => (await f.read(fileBot.id)).approvals.find((approval) => approval.status === "pending"),
+      Boolean,
+    );
+
+    expect(card?.fields.find((field) => field.label === "Files")?.value).toContain("report.csv");
+    expect(fileRequests).toEqual([]);
+    await api.answerBotApproval({ approvalId: card!.id, approve: true, ruleOptionId: card!.ruleOptions[0]!.id });
+    const delivered = await f.settled(fileBot.id);
+    expect(delivered.messages.at(-1)?.text).toMatch(/shared 1 file/i);
+    expect(fileRequests).toEqual([
+      { path: "/api/files.getUploadURLExternal", body: { filename: "report.csv", length: String(bytes.byteLength) } },
+      { path: "/upload/FREPORT", body: bytes },
+      {
+        path: "/api/files.completeUploadExternal",
+        body: {
+          channel_id: target.channel,
+          thread_ts: target.reply_to,
+          files: JSON.stringify([{ id: "FREPORT", title: "report.csv" }]),
+        },
+      },
+    ]);
+    expect(posts).toHaveLength(postsBefore);
+
+    await f.tool(fileBot.id, post.name, { ...target, attachment_ids: [own, foreign] });
+    expect((await f.settled(fileBot.id)).messages.at(-1)?.text).toContain("unavailable in the current conversation");
+    expect(fileRequests).toHaveLength(3);
+    expect(posts).toHaveLength(postsBefore);
+  }, 30_000);
 });

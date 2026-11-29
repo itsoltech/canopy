@@ -1,5 +1,7 @@
 # Konektory Canopy
 
+Status (2026-11-29). Bezpośredni post bota do wybranej rozmowy Slack może zawierać załączniki. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
+
 Aktualizacja (2026-11-29). Lista dostępu do projektów w przeglądarce i aplikacji desktopowej pokazuje ich ikony i kolory.
 
 Status (2026-11-28): GitHub w formularzu dodawania konta prowadzi do Settings → GitHub.
@@ -449,6 +451,14 @@ Aplikacja musi mieć dostęp do rozmowy w Slacku. Używa istniejącego bot scope
 Gateway wywołuje `chat.postMessage` jako aplikacja Canopy z użyciem tokenu bota.
 Narzędzie przyjmuje tekst w Markdownie do 4000 znaków. Identyfikator rozmowy wskazuje
 miejsce wysyłki, a opcjonalne `reply_to` pozwala odpowiedzieć w istniejącym wątku.
+
+Bot z włączonym **Files** może podać `attachment_ids` z bieżącej rozmowy i pominąć tekst,
+gdy wysyła same pliki. Dotyczy to również plików dołączonych do wiadomości od delegowanego
+wątku. Karta zgody pokazuje nazwy plików i miejsce wysyłki. Obowiązują limity właściciela
+oraz limit 10 plików i 50 MiB łącznie. Gateway przesyła pliki z uprawnieniem bota
+`files:write` i udostępnia je razem w podanym kanale lub wątku. Wysyłkę samych plików
+potwierdza po udostępnieniu ich przez Slacka.
+
 Gateway zamienia pogrubienia, kursywę, linki, listy i kod na elementy Slack rich text.
 Jawne `<@USER_ID>` w treści tworzy wzmiankę o konkretnej osobie. W kodzie, cytatach
 i etykietach linków pozostaje tekstem. Wzmianki grupowe i ogólnokanałowe pozostają

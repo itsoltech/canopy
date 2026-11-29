@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import sharp from "sharp";
 import { MessengerStore, type OutboundResult } from "../../apps/gateway/src/messengers/store.ts";
+import type { AccountLease } from "../../apps/gateway/src/messengers/types.ts";
 import { conversationFiles } from "../../apps/gateway/src/core/bot-files.ts";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
@@ -76,18 +77,25 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
 
     const now = new Date();
     const lease = (await messenger((s) => s.claimAccount(suite.gw.userId, account.id, "origin-test", now)))!;
+    const turn = await slackRequest(lease, "100.1", "100.2", "Investigate the login issue");
+
+    return { botId, turn, route, lease };
+  }
+
+  async function slackRequest(lease: AccountLease, threadId: string, messageId: string, text: string) {
+    const now = new Date();
     await messenger((s) =>
       s.ingest(
         suite.gw.userId,
         {
           id: crypto.randomUUID(),
-          accountId: account.id,
+          accountId: lease.accountId,
           channelId: "CPRODUCT",
-          threadId: "100.1",
-          messageId: "100.2",
+          threadId,
+          messageId,
           authorId: "UREPORTER",
-          text: "Investigate the login issue",
-          timestamp: "100.2",
+          text,
+          timestamp: messageId,
           mention: true,
           direct: false,
         },
@@ -100,7 +108,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
 
     expect(turn.conversation_id).toBeTruthy();
 
-    return { botId, turn, route, lease };
+    return turn;
   }
 
   async function delegated(turn: BotTurn) {
@@ -299,7 +307,12 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     expect(workerInput.input).not.toContain("attachments were unavailable");
     expect(workerInput.attachments.map((a) => a.name)).toEqual(["report.txt"]);
     const id = workerInput.attachments[0]!.attachmentId;
-    expect(await relayFile(callback, id)).toMatchObject({ queued_for_reply: 1 });
+
+    const queued = Schema.decodeUnknownSync(
+      Schema.Struct({ attachment_id: Schema.String, queued_for_reply: Schema.Number }),
+    )(await relayFile(callback, id));
+
+    expect(queued.queued_for_reply).toBe(1);
     await bots.run((s) => s.finish(callback, "completed", "The report is attached"));
 
     const reply = (await messenger((s) => s.outbound(gw.userId, f.lease, new Date()))).find(
@@ -308,6 +321,25 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
 
     expect(reply.threadId).toBe("100.1");
     expect(await messenger((s) => s.outboundFiles(gw.userId, reply.id))).toMatchObject([{ name: "report.txt" }]);
+
+    await messenger((s) => s.settleOutbound(gw.userId, f.lease, reply.id, { sent: false, refused: true }, new Date()));
+
+    const retry = await slackRequest(f.lease, "100.1", "100.3", "Canopy has upload permission now. Resend the file.");
+    expect(retry.conversation_id).toBe(callback.conversation_id);
+    expect(await relayFile(retry, queued.attachment_id)).toMatchObject({ queued_for_reply: 1 });
+    await bots.run((s) => s.finish(retry, "completed", ""));
+    const [retried] = await messenger((s) => s.outbound(gw.userId, f.lease, new Date()));
+    expect(retried).toMatchObject({ channelId: "CPRODUCT", threadId: "100.1", text: "" });
+    expect(await messenger((s) => s.outboundFiles(gw.userId, retried!.id))).toMatchObject([
+      { name: "report.txt", sha256: createHash("sha256").update("A synthetic report").digest("hex") },
+    ]);
+
+    const other = await slackRequest(f.lease, "200.1", "200.2", "Share the report here.");
+    expect(other.conversation_id).not.toBe(callback.conversation_id);
+    expect(await relayFile(other, queued.attachment_id)).toEqual({
+      error: "This file is unavailable in the current conversation.",
+    });
+    await bots.run((s) => s.finish(other, "completed", ""));
 
     await bots.run((s) => s.enqueue(gw.userId, f.botId, "Share another file", crypto.randomUUID()));
     const privateTurn = (await bots.run((s) => s.claim(gw.userId)))!;

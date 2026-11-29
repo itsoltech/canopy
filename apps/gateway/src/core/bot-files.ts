@@ -126,6 +126,10 @@ export async function forwardingApproval(core: GatewayCore, turn: BotTurn, ids: 
   if (!ids.length) return undefined;
   const files = await conversationFiles(core, turn, ids);
 
+  return fileApprovalPrompt(prompt, files);
+}
+
+export function fileApprovalPrompt(prompt: string, files: readonly AttachmentRow[]) {
   return {
     prompt: `${prompt}\nFiles:\n${files.map((f) => `- ${f.name} (${f.mime_type}, ${formatSize(Number(f.size_bytes))})`).join("\n")}`,
   };

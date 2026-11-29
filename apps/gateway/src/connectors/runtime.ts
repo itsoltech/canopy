@@ -282,11 +282,10 @@ export class ConnectorsRuntime {
     user: string,
     scope: ConnectorToolScope,
     includeSlackPost = true,
-    includeSlackDownload = true,
+    includeSlackFiles = true,
   ): Promise<ConnectorTool[]> {
-    return (
-      await scopedConnectorCatalog(this, this.options.runtime, user, scope, includeSlackPost, includeSlackDownload)
-    ).tools;
+    return (await scopedConnectorCatalog(this, this.options.runtime, user, scope, includeSlackPost, includeSlackFiles))
+      .tools;
   }
   async botTools(botId: string, turn?: BotTurn, filesEnabled = true): Promise<ToolSpec[]> {
     const allowSlackPost =

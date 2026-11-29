@@ -112,9 +112,9 @@ export async function executeConnector(
   if (!tool || (!nativeDownload && tool.remoteName === SLACK_DOWNLOAD_ACTION))
     throw new ConnectorFailure("Connector tool is unavailable");
 
-  if (nativePost && !slackPostChannel(args))
+  if (nativePost && (!slackPostChannel(args) || (args["attachment_ids"] !== undefined && !source.botId)))
     return failure(
-      "Slack needs a conversation ID, a message of at most 4,000 characters and a valid parent timestamp if replying.",
+      "Choose a Slack conversation and provide a message of up to 4,000 characters or bot attachment IDs. Use the parent timestamp for a thread reply.",
     );
 
   if (source.botId && source.readOnlyOnly && !tool.readOnly)
@@ -193,10 +193,11 @@ async function prepareCall(
 
     const send = await prepareSlackPost(
       context.runtime,
-      source.userId,
+      source,
       sender.id,
       args,
       callId,
+      context.attachmentLimits,
       signal,
       context.messengerTransport,
     );
