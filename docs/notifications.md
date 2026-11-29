@@ -1,5 +1,8 @@
 # Powiadomienia
 
+Aktualizacja (2026-11-29): web/desktop pokazuje toasty w wąskich widokach rozmów
+pod nagłówkiem, poza polem wiadomości i jego kontrolkami.
+
 Aktualizacja (2026-11-28): web/desktop obsługuje alerty o potwierdzonym
 odnowieniu limitu Codexa. Wiersz Groka informuje o braku odczytu, który można
 bezpiecznie powiązać z odnowieniem limitu konta.
@@ -44,8 +47,8 @@ baner powiadomienia można zamknąć przesunięciem w górę.
 Web/desktop wysyła powiadomienia tylko z włączonych modułów. Na macOS wybór alertów
 systemowych wywołuje natywne pytanie, gdy system nadal czeka na decyzję.
 Powiadomienia wątków obejmują
-tylko wątki główne i wątki boczne użytkownika. Toasty web/desktop są kartami w prawym dolnym
-rogu. Powiadomienia z opisem mają osobny nagłówek zdarzenia, nazwę i akcję pod treścią. Opis dotyczy kodu; dostępność
+tylko wątki główne i wątki boczne użytkownika. Powiadomienia z opisem mają
+osobny nagłówek zdarzenia, nazwę i akcję pod treścią. Opis dotyczy kodu; dostępność
 nightly/beta/stable określają [wydania](release.md).
 
 Web i desktop pokazują alerty systemowe o wątkach, botach i limitach Claude i Codexa,
@@ -139,6 +142,12 @@ z zapisanej rozmowy.
 
 W webie i na desktopie `shared/ui/Toaster.svelte` pokazuje krótkie potwierdzenia i powiadomienia
 w prawym dolnym rogu okna, 16 px od krawędzi lub poza systemowym safe area.
+W rozmowach z botami i w widokach pisania wątku poniżej progu szerokiej nawigacji
+(64 rem) toasty pojawiają się po prawej pod nagłówkiem. Widok wątku zostawia
+też miejsce na przycisk szczegółów. Po zmianie szerokości widoczna karta
+dopasowuje położenie do układu. Długa nazwa mieści się w maksymalnie trzech
+wierszach, a gdy nad kompozytorem brakuje miejsca, kartę można przewinąć.
+
 Potwierdzenie bez opisu dopasowuje szerokość do treści. Ikona statusu (16 px), tekst,
 opcjonalna akcja tekstowa i zamknięcie mieszczą się w jednym wierszu przy krótkiej treści.
 Dłuższy tekst zawija się, a przy braku miejsca akcja z zamknięciem przechodzą pod tekst. Na telefonie karty mieszczą się między bocznymi wcięciami,

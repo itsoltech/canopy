@@ -284,6 +284,19 @@
   // list in it (threads, archived pages, …) load twice.
   const wide = new MediaQuery("(min-width: 64rem)");
 
+  const toastPlacement = $derived.by(() => {
+    switch (page.route.id) {
+      case "/threads/[threadId]":
+        return "thread";
+      case "/threads/new":
+      case "/threads/[threadId]/new-side-thread":
+      case "/bots/[botId]":
+        return "conversation";
+      default:
+        return undefined;
+    }
+  });
+
   $effect(() => {
     if (wide.current || focused) menuOpen = false;
   });
@@ -419,7 +432,7 @@
 <SettingsOverlay route={children} focused={focused && (setupRoute || showIntroduction)} />
 {#if settings.loaded}{#key threadsEnabled}<CommandPalette registry={commands} {palette} />{/key}{/if}
 {#if ready && threadsEnabled && !capabilities.incompatible}<AddProjectDialog state={addProject} />{/if}
-<Toaster><FileDownloads /></Toaster>
+<Toaster placement={toastPlacement}><FileDownloads /></Toaster>
 {#if botsEnabled}<BotSettingsHost />
   {#if capabilities.linkedComputers}<BotMoveHost />{/if}
 {/if}

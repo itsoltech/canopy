@@ -693,7 +693,7 @@
             <div
               bind:this={footerElement}
               {@attach (element) => watchFooterEdge(element, (edge) => (footerEdge = edge), footerResized)}
-              class="pointer-events-auto relative composer-bottom"
+              class="pointer-events-auto relative composer-bottom [anchor-name:--conversation-composer]"
               onfocusin={() => scrollIntent.reset()}
               onbeforeinput={() => scrollIntent.reset()}
             >
