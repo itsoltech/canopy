@@ -18,6 +18,7 @@ export function PreviewStage({
   live,
   inspecting,
   scope,
+  chooseDevice,
 }: {
   preview: ReturnType<typeof useAgentPreview>;
   unavailable: boolean;
@@ -27,6 +28,7 @@ export function PreviewStage({
   live: boolean;
   inspecting: boolean;
   scope: string;
+  chooseDevice?: (() => void) | undefined;
 }) {
   const c = useColors();
 
@@ -46,21 +48,29 @@ export function PreviewStage({
   return (
     <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20, gap: 12 }}>
       {allowed ? (
-        <PreviewFailure detail={preview.detail} retry={preview.retry} />
+        <PreviewFailure detail={preview.detail} retry={preview.retry} chooseDevice={chooseDevice} />
       ) : (
         <Text style={[styles.overlay, { color: c.muted }]}>
           {unavailable
             ? "Reconnect this computer and device to open a live preview."
             : !enabled
-              ? "Allow agent access in Settings → Workers on web or desktop. Then reopen Preview."
-              : "Check this tool in Settings → Workers on web or desktop. Then reopen Preview."}
+              ? "Enable this tool in Settings → Agent tools. Then reopen Preview."
+              : "Check this tool in Settings → Agent tools. Then reopen Preview."}
         </Text>
       )}
     </ScrollView>
   );
 }
 
-function PreviewFailure({ detail, retry }: { detail: string; retry: () => void }) {
+function PreviewFailure({
+  detail,
+  retry,
+  chooseDevice,
+}: {
+  detail: string;
+  retry: () => void;
+  chooseDevice?: (() => void) | undefined;
+}) {
   const c = useColors();
   const [details, setDetails] = useState(false);
   const { copy } = useCopyText(detail);
@@ -69,7 +79,7 @@ function PreviewFailure({ detail, retry }: { detail: string; retry: () => void }
     <View style={{ gap: 12 }}>
       <Text style={[styles.overlay, { color: c.text }]}>Preview unavailable</Text>
       <Text style={[styles.overlay, { color: c.muted }]}>Check the connection and tool status, then retry.</Text>
-      <Button title="Retry preview" onPress={retry} />
+      <Button title={chooseDevice ? "Choose a device" : "Retry preview"} onPress={chooseDevice ?? retry} />
       {detail && (
         <Button
           title={details ? "Hide details" : "Show details"}

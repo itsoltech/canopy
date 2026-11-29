@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-29). Settings pokazuje urządzenia wykryte na workerze i granty projektów. Podgląd wątku obsługuje wybór celu na innym workerze tego samego gatewaya. [Współdzielone urządzenia](automation-tools.md#urządzenia-innego-workera)
+
 Status (2026-11-29). Wybór programu ACP, zapisany profil, wybór modelu i lista aktualizacji pokazują znak agenta. Nazwa i akcent identyfikują instancję. **Use installed command** wypełnia formularz poleceniem z katalogu. **Install on worker** sprawdza dostępność na wybranym własnym workerze i pokazuje wersję do zatwierdzenia. **Browse agents** otwiera wyszukiwanie. Po instalacji profil pozostaje przypisany do tego workera. Wydania Pi instalowane przez Canopy pokazują wersje silnika i adaptera OpenMA. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28). Web i desktop dodają profile **ACP agent** przez **Settings → Providers → Add**. Właściciel wybiera gotowe polecenie, podaje własne CLI z osobnym polem dla każdego argumentu albo instaluje agenta z rejestru na wybranym workerze. Model i obsługiwane przez agenta poziomy rozumowania pochodzą z katalogu profilu. Wątki używają **Ask first** lub **Full access**. [Profile ACP](configured-acp.md)
@@ -1565,6 +1567,8 @@ istniejący workerowy instalator, z runtime Browser, a potem zapisuje grant.
 Włączenie wymaga online; wyłączenie lokalnego grantu działa też offline.
 Szczegóły ręcznego przygotowania OS/SDK i ograniczeń są w automation-tools.md.
 Sterowanie użytkownika pozostaje w Preview wątku.
+
+`WorkerAgentTool` udostępnia klientowi bieżący katalog Device, obsługę połączeń między workerami i rewizję grantu. Wysłanie `device_sharing` w `SetAgentToolEnabled` zapisuje pełną listę wybranych projektów i telefonów oraz dostęp dla wątków poza projektem. Klient dołącza odczytaną `expected_revision`. Po konflikcie pobiera aktualny wybór. Edycja udostępniania i przełącznik lokalnego dostępu są osobnymi operacjami.
 
 `UserSettings.agent_tool_defaults` i odpowiadające pole `UpdateUserSettingsRequest`
 przechowują Browser (viewport i preferencja kolorów), Desktop (aplikacja i zgoda na

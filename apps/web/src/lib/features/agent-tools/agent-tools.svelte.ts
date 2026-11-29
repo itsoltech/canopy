@@ -1,9 +1,14 @@
 import { create, type DescMessage, type MessageInitShape } from "@bufbuild/protobuf";
 import { AgentTool, ui } from "@canopy/contracts";
-import { requestJson } from "#lib/shared/http.ts";
+import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 
-import { toolKey, type ToolWorker } from "@canopy/domain/agent-tool-settings";
+import {
+  changeDeviceSharing,
+  toolKey,
+  type DeviceSharingChoice,
+  type ToolWorker,
+} from "@canopy/domain/agent-tool-settings";
 
 const requestErrors = {
   enable: "Could not save access. Check the worker, then retry.",
@@ -32,6 +37,7 @@ export class AgentToolActions {
     action: keyof typeof requestErrors,
     schema: Req,
     input: MessageInitShape<Req>,
+    refreshSharing?: (signal: AbortSignal) => Promise<void>,
   ) {
     if (this.disposed || this.pending[key]) return;
     const controller = new AbortController();
@@ -51,8 +57,14 @@ export class AgentToolActions {
       );
     } catch (cause) {
       if (!controller.signal.aborted) {
-        this.errors[key] = requestErrors[action];
+        this.errors[key] =
+          refreshSharing && cause instanceof HttpError && cause.status === 409
+            ? "Sharing changed on another device. Review the current choices and try again."
+            : requestErrors[action];
         this.details[key] = cause instanceof Error ? cause.message : "The worker did not complete the request.";
+
+        if (refreshSharing && cause instanceof HttpError && cause.status === 409)
+          await refreshSharing(controller.signal).catch(() => {});
       }
     } finally {
       this.#controllers.delete(controller);
@@ -66,6 +78,28 @@ export class AgentToolActions {
       tool,
       enabled,
     });
+  }
+
+  shareDevice(
+    workerId: string,
+    item: ui.WorkerAgentTool,
+    choice: DeviceSharingChoice,
+    checked: boolean,
+    refreshSharing: (signal: AbortSignal) => Promise<void>,
+  ) {
+    return this.#request(
+      toolKey(workerId, AgentTool.DEVICE),
+      "enable",
+      ui.SetAgentToolEnabledRequestSchema,
+      {
+        workerId,
+        tool: AgentTool.DEVICE,
+        enabled: item.enabled,
+        deviceSharing: changeDeviceSharing(item, choice, checked),
+        expectedRevision: item.sharingRevision,
+      },
+      refreshSharing,
+    );
   }
 
   install(workerId: string, tool: AgentTool) {

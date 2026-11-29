@@ -1,22 +1,24 @@
-import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
-import { ui, type AgentPreviewEvent, type AgentTool } from "@canopy/contracts";
+import { ui, AgentTool, type AgentPreviewEvent } from "@canopy/contracts";
 import { AGENT_PREVIEW_FOLLOW_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { coreSettings } from "./core-settings.ts";
-import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
 import { agentPreviewScope, validatePreviewInputs, validPreviewEvent } from "./agent-preview-validation.ts";
 import { AgentPreviewMailbox } from "./agent-preview-mailbox.ts";
 import { resolvePreviewLogins } from "./agent-preview-logins.ts";
 import type { GatewayCore } from "./core.ts";
-import type { WorkerConnection } from "../worker-link/index.ts";
+import {
+  authorizePreviewRoute,
+  devicePreviewEvent,
+  resolvePreviewRoute,
+  type PreviewRoute,
+} from "./agent-preview-routing.ts";
 
-interface Preview {
+interface Preview extends PreviewRoute {
   readonly id: string;
   readonly threadId: string;
-  readonly worker: WorkerConnection;
   readonly tool: AgentTool;
   readonly mailbox: AgentPreviewMailbox;
   readonly signal: AbortSignal;
@@ -37,45 +39,58 @@ interface Preview {
 /** Human-controlled previews use only the exact live link; no command, journal or replay state. */
 export class AgentPreviews {
   readonly #sessions = new Map<string, Preview>();
+  #opening = 0;
 
   constructor(readonly core: GatewayCore) {}
 
-  async #authorize(threadId: string, tool: AgentTool, expected?: WorkerConnection): Promise<WorkerConnection> {
-    if (!AGENT_WORKER_ID.test(threadId)) throw new ConnectError("Invalid thread id", Code.InvalidArgument);
-    const { runtime, userId } = this.core[coreState].options;
+  stopDevice(threadId: string): void {
+    for (const preview of this.#sessions.values()) {
+      if (preview.threadId === threadId && preview.tool === AgentTool.DEVICE)
+        this.#stop(
+          preview,
+          new ConnectError("The device reservation changed. Reopen Preview.", Code.FailedPrecondition),
+        );
+    }
+  }
 
-    if (!(await runtime.runPromise(ownerModuleEnabled(userId, "threads"))))
-      throw new ConnectError(moduleDisabledMessage("threads"), Code.FailedPrecondition);
-    const thread = await coreRun(this.core, (store) => store.thread(threadId));
+  async #authorize(preview: Preview) {
+    await authorizePreviewRoute(this.core, preview.threadId, preview.tool, preview);
 
-    if (thread.owner_user_id !== this.core[coreState].options.userId || thread.deleted_at)
-      throw new ConnectError("Thread unavailable", Code.NotFound);
-
-    if (thread.archived_at || thread.rewind_pending_id || !thread.worker_id)
-      throw new ConnectError("Reopen this thread to use its preview", Code.FailedPrecondition);
-    const worker = this.core.link.connections.get(thread.worker_id);
-
-    if (!worker?.isOpen || (expected && worker !== expected))
-      throw new ConnectError("The preview's computer disconnected", Code.Unavailable);
-
-    if (!worker.hello.capabilities.includes("agent_preview_v1"))
-      throw new ConnectError("Update this worker to use interactive previews", Code.Unimplemented);
-    await this.core.agentTools.authorizePreview(worker.workerId, tool);
-
-    if (!worker.isOpen || this.core.link.connections.get(worker.workerId) !== worker)
-      throw new ConnectError("The preview's computer disconnected", Code.Unavailable);
-
-    return worker;
+    if (preview.stopped || this.#sessions.get(preview.id) !== preview)
+      throw new ConnectError("Preview unavailable. Reopen it to continue.", Code.NotFound);
   }
 
   async *watch(request: ui.WatchAgentPreviewRequest, signal: AbortSignal): AsyncIterable<AgentPreviewEvent> {
     const scope = agentPreviewScope(request);
-    const worker = await this.#authorize(request.threadId, scope.tool);
+
+    if (this.#sessions.size + this.#opening >= 64)
+      throw new ConnectError("Close an unused preview and try again", Code.ResourceExhausted);
+    let route: PreviewRoute | undefined;
+    this.#opening++;
+
+    try {
+      route = yield* resolvePreviewRoute(this.core, request, scope, signal);
+    } catch (cause) {
+      if (signal.aborted) return;
+      throw cause;
+    } finally {
+      this.#opening--;
+    }
+
+    if (!route || signal.aborted) return;
+    const { worker, device } = route;
 
     if (request.followAgent && !worker.hello.capabilities.includes(AGENT_PREVIEW_FOLLOW_CAPABILITY))
       throw new ConnectError("Update this worker to follow the agent's window", Code.Unimplemented);
     const settings = await coreSettings(this.core, (s) => s.user(this.core[coreState].options.userId));
-    signal.throwIfAborted();
+    await authorizePreviewRoute(this.core, request.threadId, scope.tool, route);
+
+    if (signal.aborted) return;
+
+    if (device) {
+      scope.platform = device.platform;
+      scope.deviceId = device.deviceId;
+    }
 
     if (this.#sessions.size >= 64 || worker.previewWatches.size >= 4)
       throw new ConnectError("Close an unused preview and try again", Code.ResourceExhausted);
@@ -85,7 +100,7 @@ export class AgentPreviews {
       id,
       threadId: request.threadId,
       tool: scope.tool,
-      worker,
+      ...route,
       signal,
       mailbox: new AgentPreviewMailbox(),
       abort: () => this.#stop(preview),
@@ -116,6 +131,7 @@ export class AgentPreviews {
               previewId: id,
               threadId: request.threadId,
               scope,
+              deviceLeaseId: device?.leaseId ?? "",
               maxFps: request.maxFps || 12,
               followAgent: request.followAgent,
               agentToolDefaults: settings.agentToolDefaults,
@@ -129,12 +145,15 @@ export class AgentPreviews {
 
         if (!event || preview.stopped) break;
 
+        if (device && (event.state === "frame" || event.state === "ready")) await this.#authorize(preview);
+
         if (event.state === "frame") preview.delivered = event.frameId;
         yield event;
 
         if (event.state === "closed" || event.state === "error") break;
 
         if (event.state === "frame" && !preview.stopped && !preview.clientAck) {
+          if (device) await this.#authorize(preview);
           preview.acknowledged = event.frameId;
           this.#ack(preview);
         }
@@ -167,6 +186,14 @@ export class AgentPreviews {
       return;
     }
 
+    try {
+      event = devicePreviewEvent(preview, event);
+    } catch (cause) {
+      this.#stop(preview, ConnectError.from(cause));
+
+      return;
+    }
+
     if (event.state === "frame") preview.seen = event.frameId;
     preview.terminal = event.state === "error" || event.state === "closed";
     const discarded = preview.mailbox.push(event);
@@ -182,7 +209,7 @@ export class AgentPreviews {
 
     if (!preview || preview.threadId !== request.threadId || preview.stopped || preview.terminal)
       throw new ConnectError("Preview unavailable; reopen it", Code.NotFound);
-    await this.#authorize(request.threadId, preview.tool, preview.worker);
+    await this.#authorize(preview);
 
     if (preview.stopped || preview.terminal || this.#sessions.get(preview.id) !== preview)
       throw new ConnectError("Preview unavailable; reopen it", Code.NotFound);
@@ -196,7 +223,12 @@ export class AgentPreviews {
     if (request.inputs.length > preview.inputTokens)
       throw new ConnectError("Preview input is arriving too quickly", Code.ResourceExhausted);
     preview.inputTokens -= request.inputs.length;
-    const inputs = await resolvePreviewLogins(this.core, preview, request.inputs);
+
+    const inputs = request.inputs.some((input) => input.kind === "login")
+      ? await resolvePreviewLogins(this.core, preview, request.inputs)
+      : request.inputs;
+
+    if (inputs !== request.inputs) await this.#authorize(preview);
 
     if (preview.stopped || preview.terminal || this.#sessions.get(preview.id) !== preview)
       throw new ConnectError("Preview unavailable; reopen it", Code.NotFound);
@@ -223,7 +255,7 @@ export class AgentPreviews {
 
     if (!preview || preview.threadId !== request.threadId || preview.stopped || preview.terminal)
       throw new ConnectError("Preview unavailable; reopen it", Code.NotFound);
-    await this.#authorize(request.threadId, preview.tool, preview.worker);
+    await this.#authorize(preview);
 
     if (preview.stopped || preview.terminal || this.#sessions.get(preview.id) !== preview)
       throw new ConnectError("Preview unavailable; reopen it", Code.NotFound);
@@ -260,7 +292,7 @@ export class AgentPreviews {
     preview.checking = true;
 
     try {
-      await this.#authorize(preview.threadId, preview.tool, preview.worker);
+      await this.#authorize(preview);
 
       if (!preview.stopped) this.#ack(preview);
     } catch (cause) {

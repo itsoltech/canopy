@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Keyboard, TextInput, View, useWindowDimensions } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
+import { canPreviewSharedDevice } from "@canopy/domain/agent-tool-settings";
+import { useOverview } from "../../state/overview";
 import { FullScreenViewer } from "../../ui/FullScreenViewer";
 import { KeyboardWindow, useKeyboardFrame } from "../../ui/KeyboardWindow";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
@@ -16,40 +18,44 @@ import { useAgentPreview } from "./useAgentPreview";
 export function PreviewSheet({
   threadId,
   worker,
+  projectId,
   visible,
   offline,
   onClose,
 }: {
   threadId: string;
   worker?: ui.Worker;
+  projectId?: string | undefined;
   visible: boolean;
   offline: boolean;
   onClose: () => void;
 }) {
   if (!visible) return null;
 
-  return <PreviewBody key={threadId} threadId={threadId} worker={worker} offline={offline} onClose={onClose} />;
+  return (
+    <PreviewBody
+      key={`${threadId}:${worker?.id ?? ""}`}
+      threadId={threadId}
+      worker={worker}
+      projectId={projectId}
+      offline={offline}
+      onClose={onClose}
+    />
+  );
 }
 
-function PreviewBody({
-  threadId,
-  worker,
-  offline,
-  onClose,
-}: {
-  threadId: string;
-  worker?: ui.Worker;
-  offline: boolean;
-  onClose: () => void;
-}) {
-  const { width, height } = useWindowDimensions();
-  const compact = height < 500 && width >= 600;
-  const [controls, setControls] = useState(true);
-  const [inspecting, setInspecting] = useState(false);
-  const [editor, setEditor] = useState<{ kind: PreviewEditorKind; scope: string }>();
+function usePreviewSource(
+  threadId: string,
+  worker: ui.Worker | undefined,
+  projectId: string | undefined,
+  offline: boolean,
+) {
   const { online } = useSession();
+  const overview = useOverview();
   const [tool, setTool] = useState(AgentTool.BROWSER);
-  const [target, setTarget] = useState<AgentPreviewTarget>();
+  const [requested, setRequested] = useState<AgentPreviewTarget>();
+  const [pinned, setPinned] = useState<AgentPreviewTarget>();
+  const target = pinned ?? requested;
   const item = worker?.agentTools.find((entry) => entry.tool?.tool === tool);
 
   const ready =
@@ -58,11 +64,55 @@ function PreviewBody({
       : item?.tool?.ready;
 
   const unavailable = offline || !online || !worker?.online;
-  const allowed = !unavailable && Boolean(item?.enabled && ready && !item.blockedReason);
-  const preview = useAgentPreview({ threadId, tool, target, enabled: allowed });
+
+  const shared =
+    tool === AgentTool.DEVICE && projectId !== undefined && canPreviewSharedDevice(worker, overview, projectId);
+
+  const compatible = !target?.deviceWorkerId || (!worker?.nodeId && item?.remoteDeviceSupported);
+
+  const allowed =
+    !unavailable && Boolean(compatible) && (shared || Boolean(item?.enabled && ready && !item.blockedReason));
+
+  const preview = useAgentPreview({ threadId, tool, target: requested, pinned, enabled: allowed, shared });
   const live = allowed && ["ready", "frame"].includes(preview.state);
   const failed = ["error", "closed"].includes(preview.state);
-  const targetId = target?.id || preview.targetId;
+  const targetId = preview.targetId || target?.id || "";
+  const bound = preview.targets.find((entry) => entry.id === preview.targetId && entry.deviceLeaseId);
+  useEffect(() => {
+    if (live && tool === AgentTool.DEVICE && !target?.deviceLeaseId && bound) setPinned(bound);
+  }, [live, tool, target?.deviceLeaseId, bound]);
+
+  function setTarget(value: AgentPreviewTarget | undefined) {
+    if (!value && !requested && pinned) preview.retry();
+    setPinned(undefined);
+    setRequested(value);
+  }
+
+  return { tool, setTool, target, setTarget, item, preview, live, failed, targetId, bound, allowed, unavailable };
+}
+
+function PreviewBody({
+  threadId,
+  worker,
+  projectId,
+  offline,
+  onClose,
+}: {
+  threadId: string;
+  worker?: ui.Worker;
+  projectId?: string | undefined;
+  offline: boolean;
+  onClose: () => void;
+}) {
+  const { width, height } = useWindowDimensions();
+  const compact = height < 500 && width >= 600;
+  const [controls, setControls] = useState(true);
+  const [inspecting, setInspecting] = useState(false);
+  const [editor, setEditor] = useState<{ kind: PreviewEditorKind; scope: string }>();
+
+  const { tool, setTool, target, setTarget, item, preview, live, failed, targetId, bound, allowed, unavailable } =
+    usePreviewSource(threadId, worker, projectId, offline);
+
   const scope = `${tool}:${targetId}`;
   const [lastTarget, setLastTarget] = useState({ tool, id: targetId });
   const editorScope = `${tool}:${targetId || (lastTarget.tool === tool ? lastTarget.id : "")}`;
@@ -125,6 +175,7 @@ function PreviewBody({
               live={live}
               inspecting={inspecting}
               scope={scope}
+              chooseDevice={target?.deviceLeaseId ? () => setTarget(undefined) : undefined}
             />
             <PreviewNotice text={preview.notice} />
           </View>
@@ -132,7 +183,7 @@ function PreviewBody({
             preview={preview}
             tool={tool}
             targetId={targetId}
-            computer={worker?.name}
+            computer={bound || target?.deviceWorkerId ? undefined : worker?.name}
             live={live}
             compact={compact}
             visible={controls}

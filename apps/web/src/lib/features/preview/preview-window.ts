@@ -14,8 +14,13 @@ export function previewWindowPath(
     selection.set("worker", workerId);
     selection.set("platform", target.platform);
 
-    if (tool === AgentTool.DEVICE) selection.set("device", target.deviceId);
-    else {
+    if (tool === AgentTool.DEVICE) {
+      selection.set("device", target.deviceId);
+
+      if (target.deviceWorkerId) selection.set("deviceWorker", target.deviceWorkerId);
+
+      if (target.deviceLeaseId) selection.set("deviceLease", target.deviceLeaseId);
+    } else {
       selection.set("app", target.app);
       selection.set("window", target.windowId);
     }
@@ -42,6 +47,8 @@ export function initialPreviewChoice(hash: string) {
           app: params.get("app") ?? "",
           windowId: params.get("window") ?? "",
           deviceId: params.get("device") ?? "",
+          deviceWorkerId: params.get("deviceWorker") ?? "",
+          deviceLeaseId: params.get("deviceLease") ?? "",
         })
       : undefined;
 

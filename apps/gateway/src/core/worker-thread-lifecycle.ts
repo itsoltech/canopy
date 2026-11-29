@@ -2,6 +2,7 @@ import type { ThreadRow } from "../store/store.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreRun } from "./core-broadcast.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
+import { getRemoteDevices } from "./remote-devices.ts";
 
 export async function workerThreadSnapshot(core: GatewayCore, workerId: string) {
   return { closedThreadIds: await coreRun(core, (store) => store.closedWorkerThreads(workerId)), replace: true };
@@ -27,10 +28,13 @@ export async function syncWorkerThreadLifecycle(core: GatewayCore, connection: W
 
 /** Every lifecycle entry point broadcasts the committed row, including agent actions and cascades. */
 export function publishWorkerThreadLifecycle(core: GatewayCore, thread: ThreadRow) {
+  const closed = Boolean(thread.archived_at || thread.deleted_at);
+
+  if (closed || thread.rewind_pending_id || thread.transfer_pending_id)
+    getRemoteDevices(core).invalidateThread(thread.id);
   const connection = thread.worker_id ? core.link.connections.get(thread.worker_id) : undefined;
 
   if (!connection?.isOpen || !connection.hello.capabilities.includes("thread_lifecycle_v1")) return;
-  const closed = Boolean(thread.archived_at || thread.deleted_at);
 
   // Even a repeated state invalidates a snapshot: a rapid reopen/close can end at the cached state.
   connection.threadLifecycleRevision++;

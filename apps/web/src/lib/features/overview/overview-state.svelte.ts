@@ -165,7 +165,7 @@ export class OverviewState {
       !this.#refreshing
     ) {
       this.#refreshing = true;
-      void this.#resync(AbortSignal.timeout(12_000), false)
+      void this.resync(AbortSignal.timeout(12_000), false)
         .catch(() => {})
         .finally(() => {
           this.#refreshing = false;
@@ -264,7 +264,7 @@ export class OverviewState {
   }
 
   /** `gap`: the stream reconnected, so state kept elsewhere reads again (`resyncs`); a peer refresh does not. */
-  async #resync(signal: AbortSignal, gap = true): Promise<void> {
+  async resync(signal: AbortSignal, gap = true): Promise<void> {
     const get = async (path: string) => {
       const response = await fetch(path, {
         headers: { accept: "application/json" },

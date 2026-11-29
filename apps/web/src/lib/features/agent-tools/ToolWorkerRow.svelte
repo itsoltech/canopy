@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type AgentTool } from "@canopy/contracts";
+  import { AgentTool } from "@canopy/contracts";
   import Badge from "#lib/shared/ui/Badge.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Switch from "#lib/shared/ui/Switch.svelte";
@@ -9,6 +9,7 @@
   import { toolKey, workerTool, type ToolWorker } from "@canopy/domain/agent-tool-settings";
   import type { AgentToolActions } from "./agent-tools.svelte.ts";
   import ToolActionNote from "./ToolActionNote.svelte";
+  import DeviceSharing from "./DeviceSharing.svelte";
 
   let {
     entry,
@@ -107,6 +108,9 @@
     >
       {info.detail || "Check tool details to finish setup."}
     </p>{/if}
+  {#if tool === AgentTool.DEVICE && item}
+    <DeviceSharing {entry} {item} {actions} busy={busy || Boolean(actions.pending[key])} />
+  {/if}
   {#if info?.path || item?.log.length || info?.install?.error || info?.detail}
     <Disclosure>
       {#snippet summary()}<span class="text-sm/5 text-zinc-500 dark:text-zinc-400"

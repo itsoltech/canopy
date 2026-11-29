@@ -254,6 +254,7 @@ jobs:
     uses: ./.github/workflows/native-checks.yml
     with:
       check-binaries: true
+      check-ios-simulator: ${{ contains(github.event.pull_request.body, '[x] Run the iOS simulator test') }}
 
   push-native:
     if: github.event_name == 'push'

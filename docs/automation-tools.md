@@ -1,6 +1,6 @@
 # Narzędzia automatyzacji agentów
 
-Status (2026-11-29). Worker z urządzeniem może zainstalować build z katalogu wątku na innym workerze. Zrzuty ekranu i nagrania trafiają z powrotem do załączników wątku. [Pliki aplikacji i wyniki](#pliki-aplikacji-i-wyniki)
+Status (2026-11-29). Agent Device obsługuje testy iOS i Android na urządzeniach udostępnionych przez inny worker tego samego właściciela. Wybór celu, instalacja, gesty i Preview korzystają ze wspólnej rezerwacji. [Urządzenia innego workera](#urządzenia-innego-workera)
 
 Aktualizacja (2026-11-28). Interaktywny Preview w web/desktop ma jeden pasek
 narzędzi, obraz od krawędzi do krawędzi panelu i cienki pasek stanu z rozmiarem
@@ -422,15 +422,29 @@ wymaga wyjaśnienia przed zwolnieniem rezerwacji.
 Worker może w tym czasie uruchomić się ponownie i obsługiwać zwykłe tury.
 Nie jest to gwarancja sprzątania przy niedostępnych SDK lub uszkodzonej binarce.
 
+### Urządzenia innego workera
+
+Przykładowo wątek na Linuksie z lokalnym Androidem może zainstalować aplikację na symulatorze iOS podłączonym do workera macOS. Oba workery łączą się z tym samym gatewayem i obsługują `remote_device_v1`. Worker z urządzeniem potrzebuje przypiętej wersji Agent Device i odpowiedniego SDK. Worker wątku może działać bez lokalnej instalacji Device.
+
+1. W **Settings → Agent tools → Worker access → Agent Device** włącz dostęp na workerze z urządzeniem. **Check tools** odświeża wykryte cele. W **Devices and sharing** widać ich platformę, rodzaj i zajętość.
+2. W **Share with projects** wybierz projekt wątku albo **No project**. Ten grant udostępnia symulatory i emulatory. Aby udostępnić fizyczny telefon, zaznacz go również w **Share physical devices**. Zapis grantu sprawdza właściciela i rewizję wyboru.
+3. W kolejnej turze agent korzysta ze zwykłego MCP `agent_device`. `devices` pokazuje dostępne cele, a `acquire_device` przyjmuje m.in. `platform: "ios"`. Przy jednakowych nazwach lub identyfikatorach można wskazać pełny identyfikator zwrócony przez katalog. Bez wcześniejszej rezerwacji instalacja dobiera platformę po rozszerzeniu buildu. Wśród dostępnych, zgodnych celów o tej samej gotowości pierwszeństwo ma urządzenie na workerze wątku. Kolejne operacje używają jednej rezerwacji aż do `release_device`, jej wygaśnięcia lub cofnięcia dostępu.
+
+Worker z urządzeniem sprawdza przy rezerwacji identyfikator, platformę i rodzaj celu we własnej puli. W tej samej puli rezerwują urządzenia wątki lokalne. Referencje elementów ze `snapshot` działają w kolejnych wywołaniach natywnej sesji. Tryb uprawnień tury obejmuje każde wywołanie. Archiwizacja, cofanie wątku, zmiana grantu lub utrata któregoś połączenia unieważniają dostęp. Ręczny Preview może wybrać wolne, uruchomione urządzenie lub dołączyć do rezerwacji. Mini Preview, wejście i potwierdzenia klatek podążają za konkretną rezerwacją, także gdy dwa workery raportują to samo natywne ID.
+
+W trybie współdzielonym katalog MCP obejmuje operacje mobilne, m.in. uruchamianie zainstalowanych aplikacji, drzewo dostępności, gesty, tekst i partie kroków na jednym urządzeniu. Instalację, zrzut i nagrywanie wywołuje się osobno. Funkcje wymagające lokalnego środowiska wykonawcy, takie jak Metro, skrypty, dowolne ścieżki i adresy URL, pozostają w lokalnym MCP. [Kontrakt WorkerLink](protocol.md#agent-device-na-innym-workerze)
+
 ### Pliki aplikacji i wyniki
 
 `install` i `reinstall` przyjmują `appPath` względem katalogu roboczego wątku albo pełną ścieżkę w jego workspace lub załącznikach. Android przyjmuje APK i AAB (AAB wymaga `bundletool` na wykonawcy). Dla symulatora iOS można podać gotowy katalog `.app`, dla fizycznego iPhone’a także podpisany IPA. Kompilacja musi być przeznaczona dla wybranego celu. Urządzenie Apple widoczne tylko przez XCTest może obsługiwać gesty i zrzuty, podczas gdy do instalacji na urządzeniu fizycznym potrzebny jest CoreDevice.
 
-Worker wątku odczytuje build z przypisanych wcześniej katalogów, sprawdza uchwyty otwartych plików i tworzy prywatną kopię na czas transferu. Ramki do 1 MiB przechodzą przez uwierzytelnione połączenia. Worker z urządzeniem weryfikuje długości, położenie fragmentów i SHA-256 przed przekazaniem plików instalatorowi. Dopuszcza jeden build do 1 GiB i 8192 wpisów. Katalog `.app` zachowuje prawa wykonania. Wewnętrzne dowiązania muszą prowadzić do wpisu tego samego pakietu. Przy IPA worker sprawdza nazwy, typy, rozmiary i sumy kontrolne podczas rozpakowywania.
+Worker wątku odczytuje build z przypisanych wcześniej katalogów, sprawdza uchwyty otwartych plików i tworzy prywatną kopię na czas transferu. Ramki do 1 MiB przechodzą przez uwierzytelnione połączenia. Worker z urządzeniem weryfikuje długości, położenie fragmentów i SHA-256 przed przekazaniem plików instalatorowi. Dopuszcza jeden build do 1 GiB i 8192 wpisów. Katalog `.app` zachowuje prawa wykonania. Wewnętrzne dowiązania muszą prowadzić do wpisu tego samego pakietu. IPA powinien zawierać jedną aplikację w `Payload`. Przy rozpakowywaniu worker dopuszcza zwykłe pliki i katalogi oraz sprawdza ich nazwy, rozmiary i sumy kontrolne.
 
 Worker z urządzeniem może ponownie użyć sprawdzonego buildu w tym samym projekcie. Dla wątków poza projektem klucz cache obejmuje identyfikator wątku. Limit cache to 2 GiB na zakres i 4 GiB na workera. Wpis wygasa po 30 minutach bez użycia. Trafienie w cache pomija przesyłanie treści po łączu. Gdy wątek i urządzenie używają tego samego połączenia workera, build i wynik przechodzą lokalnie ze sprawdzeniem sumy, bez przesyłania bajtów przez gateway. Każda instalacja nadal wymaga autoryzacji i własnej kopii przekazanej narzędziu.
 
 `screenshot` zapisuje PNG, a `record` z `action: "stop"` kończy nagranie i zwraca plik MP4. Canopy wybiera prywatne nazwy na workerze z urządzeniem i zwraca ścieżki do gotowych plików na workerze wątku. Agent może je otworzyć przez `view_image` albo opublikować przez `show_images` lub `show_video`. Zmiana stanu aplikacji i utrata odpowiedzi z instalatora lub urządzenia mogą nastąpić w różnej kolejności. Po przerwaniu wywołania trzeba sprawdzić stan urządzenia przed powtórzeniem operacji.
+
+Pełną ścieżkę z symulatorem iOS można sprawdzić na macOS z Xcode, zainstalowanym środowiskiem iOS Simulator i PostgreSQL w `PATH`. Ze źródeł repozytorium uruchom `CANOPY_LIVE=1 CANOPY_LIVE_REMOTE_IOS=1 bun test ./tests/integration/remote-device-ios.live.test.ts`. Dopisanie `- [x] Run the iOS simulator test` do opisu PR włącza tę próbę w następnym pełnym przebiegu CI na macOS arm64.
 
 ## Instalacja i dostęp w Settings → Agent tools
 
@@ -753,6 +767,7 @@ oglądania obrazu przez model. Szczegółowe granice trwałości i storage opisu
 
 ## Połączone komputery
 
+Rezerwacja między workerami wymaga ich rejestracji w tym samym gatewayu.
 Worker, granty i binarki należą do gatewaya domu właściciela. Dla workera na
 połączonym komputerze żądanie jest trasowane do tego domu i jego workera;
 gateway komputera wywołującego nie uruchamia lokalnej binarki ani nie zastępuje

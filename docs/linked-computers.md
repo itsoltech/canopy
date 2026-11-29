@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Status (2026-11-29). Udostępnianie urządzeń Agent Device obejmuje workery jednego gatewaya. Wybór projektu lub urządzenia do udostępniania należy do gatewaya właściciela. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
+
 Status (2026-11-28). Polecenia konfigurowalnych agentów ACP należą do ich gatewaya i wskazanych workerów właściciela. Domyślny profil ACP konta lub projektu obowiązuje tylko na komputerze, na którym go wybrano. Gdy wątek ACP deleguje pracę na drugi komputer, jawnie wskazuje agenta z katalogu docelowego workera. Ten sam identyfikator profilu może tam oznaczać inne CLI. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28). Zmianę dostawcy lub profilu zatwierdza gateway komputera, na którym działa wątek. Sprawdza bieżącą sesję dostawcy i identyfikator jej przypisania. Ponowienie wysyłki zwraca potwierdzenie tej samej tury.
@@ -267,6 +269,12 @@ jego workera po jego lokalnych kontrolach gotowości i grantów. Gateway kompute
 wywołującego nie uruchamia binarki, nie wykonuje jej przez własnego workera i nie
 przenosi grantu. Połączenie partnera nie daje dostępu do kluczy modelu ani do
 lokalnego bridge'a MCP; niedostępny dom blokuje wykonanie.
+
+Wątek może zarezerwować urządzenie na innym workerze zarejestrowanym w jego domu.
+Konfiguracja udostępniania oraz wejście w podgląd takiej rezerwacji wymagają
+klienta połączonego z tym domem. Linked computers zachowuje dotychczasową
+obsługę lokalnego narzędzia w domu wątku. Połączenie dwóch gatewayów
+nie rozszerza katalogu urządzeń dostępnego agentowi.
 
 `WatchAgentPreview` i `SendAgentPreviewInput` są trasowane według domu wątku.
 Dom wyprowadza sesję z lokalnego id wątku i sprawdza właściciela, grant oraz

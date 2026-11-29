@@ -151,7 +151,7 @@ export async function coreServe(hostContext: GatewayCore, connection: WorkerConn
           await hostContext.environment.connected(workerId, connection.hello, message.payload.value);
           break;
         case "agentToolsReport":
-          await hostContext.agentTools.report(workerId, message.payload.value);
+          await hostContext.agentTools.report(connection, message.payload.value);
           break;
         case "agentToolProgress":
           await hostContext.agentTools.progress(workerId, message.payload.value);

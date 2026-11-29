@@ -1,0 +1,379 @@
+import { create } from "@bufbuild/protobuf";
+import { AgentTool, ui, type AgentToolSessionDefaults } from "@canopy/contracts";
+import { isJsonArray, isJsonObject, num, parseJson, str, type JsonObject } from "@canopy/domain/json";
+import { withDeviceArtifacts } from "../device-artifacts/index.ts";
+import { coreSettings } from "../core/core-settings.ts";
+import { coreState } from "../core/core-context.ts";
+import type { GatewayCore } from "../core/core.ts";
+import type { WorkerConnection } from "../worker-link/index.ts";
+import { approve, auditDevice, checkScope, currentLink, DeviceRefusal, type DeviceScope } from "./access.ts";
+import {
+  catalog,
+  discoveryResult,
+  hostsFor,
+  inspectHosts,
+  nativeArguments,
+  promptTarget,
+  publicDevice,
+  requireSelection,
+  selectDevice,
+  type DeviceChoice,
+  type DeviceHost,
+} from "./catalog.ts";
+import { DeviceLeases, type DeviceLease } from "./leases.ts";
+import { DeviceUncertain } from "./errors.ts";
+import type { Invocation } from "./requests.ts";
+
+const discovery = new Set(["devices", "doctor", "capabilities"]);
+const acquisition = new Set(["acquire_device", "boot"]);
+const release = new Set(["release_device", "shutdown"]);
+const transfers = new Set(["install", "reinstall", "screenshot", "record"]);
+const result = (data: JsonObject) => JSON.stringify({ content: [{ type: "text", text: JSON.stringify(data) }] });
+
+function checkedResult(json: string) {
+  if (Buffer.byteLength(json) > 6 * 1024 * 1024)
+    throw new DeviceRefusal("The Device result exceeded the response limit.");
+  const data = parseJson(json);
+
+  if (!isJsonObject(data) || !isJsonArray(data["content"]))
+    throw new DeviceRefusal("The Device host returned an invalid MCP response.");
+
+  return { json, isError: data["isError"] === true };
+}
+
+interface Decision {
+  hosts: DeviceHost[];
+  input: Record<string, string>;
+  choice?: DeviceChoice;
+  defaults?: AgentToolSessionDefaults;
+  boot: boolean;
+  timeoutMs: number;
+}
+
+export class DeviceRoute {
+  lease: DeviceLease | undefined;
+  readonly signal: AbortSignal;
+  readonly buildPlatform: string;
+  constructor(
+    readonly core: GatewayCore,
+    readonly leases: DeviceLeases,
+    readonly scope: DeviceScope,
+    readonly invocation: Invocation,
+    readonly watch: (worker: WorkerConnection) => void,
+  ) {
+    this.lease = leases.get(scope.threadId);
+    this.signal = invocation.controller.signal;
+    this.buildPlatform = ["install", "reinstall"].includes(invocation.name)
+      ? /\.(?:apk|aab)$/i.test(str(invocation.args["appPath"]))
+        ? "android"
+        : "ios"
+      : "";
+  }
+
+  async #choose(): Promise<Decision> {
+    const { name, args } = this.invocation;
+    const lease = this.lease;
+    const buildPlatform = this.buildPlatform;
+
+    if (lease) {
+      this.leases.assertCurrent(lease);
+
+      if (
+        lease.state !== "active" ||
+        lease.scope.source !== this.scope.source ||
+        lease.scope.projectId !== this.scope.projectId ||
+        lease.scope.moduleRevision !== this.scope.moduleRevision
+      ) {
+        void this.leases.retire(lease);
+        throw new DeviceRefusal("The previous Device reservation changed. Acquire a device again.");
+      }
+    }
+
+    const browse = discovery.has(name);
+    const needsTarget = !lease && !browse && !release.has(name);
+    const hosts = await hostsFor(this.core, this.scope, needsTarget);
+    this.signal.throwIfAborted();
+
+    if (lease) this.leases.checkHost(lease, hosts);
+
+    if (!hosts.length)
+      throw new DeviceRefusal("No connected worker currently grants Agent Device access to this thread.");
+    const base = { boot: false, timeoutMs: 0 };
+
+    if (browse && (!lease || name === "devices"))
+      return {
+        ...base,
+        hosts,
+        input: {
+          action: "Inspect available mobile devices",
+          workers: hosts
+            .map((host) => host.name)
+            .join(", ")
+            .slice(0, 512),
+        },
+      };
+
+    if (lease) {
+      requireSelection(lease, args);
+
+      if (buildPlatform && (lease.device.canInstall === false || lease.device.platform !== buildPlatform))
+        throw new DeviceRefusal("Installation is unavailable on the reserved device.");
+
+      return { ...base, hosts: [lease.host], choice: lease, input: promptTarget(lease, args) };
+    }
+
+    if (release.has(name)) {
+      if (args["device"] || args["udid"] || args["serial"])
+        throw new DeviceRefusal("This thread has no reserved device.");
+
+      return { ...base, hosts, input: { action: "Release this thread's device" } };
+    }
+
+    const defaults = (await coreSettings(this.core, (store) => store.user(this.core[coreState].options.userId)))
+      .agentToolDefaults;
+
+    const wait = acquisition.has(name);
+    const boot = wait && (args["boot"] === undefined ? defaults?.device?.allowBoot !== false : args["boot"] === true);
+
+    const timeoutMs = wait
+      ? num(args["timeoutMs"]) || (defaults?.device?.acquireTimeoutSeconds ?? 60) * 1000
+      : base.timeoutMs;
+
+    const choice = selectDevice(catalog(hosts), args, {
+      fallbackPlatform: defaults?.device?.platform ?? "",
+      boot,
+      wait,
+      buildPlatform,
+    });
+
+    return {
+      hosts: [choice.host],
+      choice,
+      input: promptTarget(choice, args),
+      boot,
+      timeoutMs,
+      ...(defaults && { defaults }),
+    };
+  }
+
+  async #check(decision: Decision): Promise<string> {
+    this.signal.throwIfAborted();
+    const hosts = await hostsFor(this.core, this.scope);
+
+    if (this.lease) {
+      this.leases.checkHost(this.lease, hosts);
+
+      if (
+        this.buildPlatform &&
+        (this.lease.device.canInstall === false || this.lease.device.platform !== this.buildPlatform)
+      )
+        throw new DeviceRefusal("Installation is unavailable on the reserved device.");
+    }
+
+    inspectHosts(hosts, decision.hosts, decision.choice);
+    const mode = await checkScope(this.core, this.scope, this.invocation.call.turnId);
+
+    if (
+      !currentLink(this.core, this.scope.source) ||
+      decision.hosts.some((host) => !currentLink(this.core, host.worker))
+    )
+      throw new DeviceRefusal("A Device worker disconnected.");
+
+    if (this.lease) this.leases.assertCurrent(this.lease);
+    this.signal.throwIfAborted();
+
+    return mode;
+  }
+
+  #activity(lease: DeviceLease) {
+    const { call } = this.invocation;
+
+    const value = create(ui.ThreadAutomationActivitySchema, {
+      id: call.callId,
+      turnId: call.turnId,
+      tool: AgentTool.DEVICE,
+      workerId: this.scope.source.workerId,
+      executorWorkerId: lease.host.workerId,
+      deviceId: lease.device.id,
+      platform: lease.device.platform,
+      deviceLeaseId: lease.leaseId,
+      reportsCompletion: true,
+    });
+
+    const publish = (update: ui.ThreadUpdate["change"]) =>
+      this.core.hub.publishThread(call.threadId, create(ui.ThreadUpdateSchema, { change: update }));
+
+    publish({ case: "automationActivity", value });
+
+    return () => {
+      if (
+        lease.state === "active" &&
+        currentLink(this.core, lease.host.worker) &&
+        currentLink(this.core, this.scope.source)
+      )
+        publish({ case: "automationActivityFinished", value });
+      else publish({ case: "automationActivityReset", value: call.callId });
+    };
+  }
+
+  async #execute(decision: Decision, authorize: () => Promise<void>): Promise<string> {
+    const { name, args, call, expires } = this.invocation;
+
+    if (discovery.has(name)) {
+      if (decision.choice && this.lease) {
+        await this.leases.status(this.lease);
+
+        return result(discoveryResult(name, [this.lease], args));
+      }
+
+      const current = await hostsFor(this.core, this.scope, true);
+      inspectHosts(current, decision.hosts);
+      const inspected = new Set(decision.hosts.map((host) => host.worker));
+
+      return result(discoveryResult(name, catalog(current.filter((host) => inspected.has(host.worker))), args));
+    }
+
+    if (release.has(name)) {
+      if (this.lease) {
+        const lease = this.lease;
+        await authorize();
+        this.lease = undefined;
+
+        if (!(await this.leases.retire(lease))) throw new DeviceUncertain();
+      }
+
+      return result({ released: true });
+    }
+
+    if (!decision.choice) throw new DeviceRefusal("Choose an available device.");
+
+    if (!this.lease) {
+      this.lease = await this.leases.acquire(
+        this.scope,
+        decision.choice,
+        call.callId,
+        decision,
+        this.signal,
+        authorize,
+      );
+    } else {
+      await this.leases.status(this.lease);
+    }
+
+    const lease = this.lease;
+
+    const finish = this.#activity(lease);
+
+    try {
+      if (acquisition.has(name)) return result({ device: publicDevice(lease), reserved: true });
+
+      return await withDeviceArtifacts(
+        {
+          source: this.scope.source,
+          target: lease.host.worker,
+          threadId: call.threadId,
+          turnId: call.turnId,
+          leaseId: lease.leaseId,
+          projectId: this.scope.projectId ?? "",
+          callId: call.callId,
+          name,
+          args: nativeArguments(decision.choice, args),
+          signal: AbortSignal.any([this.signal, lease.lifetime.signal]),
+          authorize,
+        },
+        async (mapped) => {
+          // Staging a build or an output can outlast an ordinary reservation. Controls already checked this lease.
+          if (transfers.has(name)) await this.leases.status(lease);
+          await authorize();
+
+          return this.leases.call(
+            lease,
+            call.callId,
+            name,
+            JSON.stringify(mapped),
+            this.signal,
+            Math.max(1, expires - Date.now()),
+          );
+        },
+      );
+    } finally {
+      finish();
+    }
+  }
+
+  /** During long native calls and transfers, revoke in-flight access as well as refusing subsequent commands. */
+  #monitor(authorize: () => Promise<void>) {
+    let checking = false;
+    let running = true;
+    let checkedLeaseAt = Date.now();
+
+    const check = async () => {
+      if (checking || !running) return;
+      checking = true;
+
+      try {
+        await authorize();
+        const lease = this.lease;
+
+        if (running && lease && Date.now() - checkedLeaseAt >= 10_000) {
+          await this.leases.status(lease);
+          checkedLeaseAt = Date.now();
+        }
+      } catch {
+        if (running) this.invocation.controller.abort();
+      } finally {
+        checking = false;
+      }
+    };
+
+    const timer = setInterval(() => void check(), 1000);
+    timer.unref();
+
+    return () => {
+      running = false;
+      clearInterval(timer);
+    };
+  }
+
+  async run() {
+    const { name, call } = this.invocation;
+    let executorId = "";
+
+    const audit = (outcome: Parameters<typeof auditDevice>[5]) =>
+      auditDevice(this.core, this.scope, call, name, executorId, outcome);
+
+    try {
+      const decision = await this.#choose();
+      this.invocation.inspecting = decision.hosts.map((host) => host.worker);
+
+      for (const worker of this.invocation.inspecting) this.watch(worker);
+      executorId = decision.choice?.host.workerId ?? "";
+      const authorize = await approve(this.core, call, name, decision.input, () => this.#check(decision));
+      await audit("admitted");
+      await authorize();
+      const stop = this.#monitor(authorize);
+
+      try {
+        const json = await this.#execute(decision, authorize);
+        // An effect may already have succeeded when its result becomes unreadable or loses authorization.
+        let response: ReturnType<typeof checkedResult>;
+
+        try {
+          response = checkedResult(json);
+          await authorize();
+          await audit(response.isError ? "failed" : "completed");
+        } catch (error) {
+          if (!discovery.has(name)) throw new DeviceUncertain();
+          throw error;
+        }
+
+        return response;
+      } finally {
+        stop();
+      }
+    } catch (error) {
+      await audit(error instanceof DeviceUncertain ? "uncertain" : "failed").catch(() => {});
+      throw error;
+    }
+  }
+}

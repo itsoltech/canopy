@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { base64Encode } from "@bufbuild/protobuf/wire";
 import {
   AgentPreviewInputSchema,
+  ui,
   type AgentPreviewEvent,
   type AgentPreviewInput,
   type AgentPreviewTarget,
@@ -9,6 +10,7 @@ import {
 } from "@canopy/contracts";
 import type { mobileClient } from "../../api/client";
 import { PreviewInputQueue } from "./preview-input";
+import { confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
 
 type PreviewApi = Pick<ReturnType<typeof mobileClient>["api"], "watchAgentPreview" | "sendAgentPreviewInput">;
 
@@ -41,6 +43,9 @@ export class NativePreviewSession {
     private readonly threadId: string,
     private readonly scope: RunAgentTool,
     private readonly changed: (snapshot: PreviewSnapshot) => void,
+    private readonly device: Partial<
+      Pick<ui.WatchAgentPreviewRequest, "remoteDevice" | "deviceWorkerId" | "deviceLeaseId">
+    > = {},
   ) {
     this.#queue = new PreviewInputQueue(
       async (inputs) => {
@@ -58,11 +63,27 @@ export class NativePreviewSession {
     this.changed(this.#snapshot);
 
     try {
-      for await (const event of this.api.watchAgentPreview(
-        { threadId: this.threadId, scope: this.scope, maxFps: 5 },
-        { signal: this.#controller.signal, timeoutMs: 0 },
-      )) {
+      const request = create(ui.WatchAgentPreviewRequestSchema, {
+        threadId: this.threadId,
+        scope: this.scope,
+        maxFps: 5,
+        ...this.device,
+      });
+
+      const confirmed = confirmDevicePreview(request);
+
+      for await (const event of this.api.watchAgentPreview(request, {
+        signal: this.#controller.signal,
+        timeoutMs: 0,
+      })) {
         if (this.#controller.signal.aborted) break;
+
+        if (!confirmed(event)) {
+          this.#fail("The preview could not confirm the device. Update Canopy and retry.");
+
+          return;
+        }
+
         this.#receive(event);
       }
 

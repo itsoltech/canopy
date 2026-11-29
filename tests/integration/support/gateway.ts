@@ -34,7 +34,7 @@ import {
   type WorkerConfig,
 } from "@canopy/contracts";
 import { migrate } from "@canopy/db";
-import { startPostgres, type TestPostgres } from "@canopy/db/testing";
+import type { TestPostgres } from "@canopy/db/testing";
 import { GatewayCore, type GatewayCoreOptions } from "@canopy/gateway/core";
 import type { PushRelayOptions } from "../../../apps/gateway/src/push/relay.ts";
 import { gatewayProcessApi } from "../../../apps/gateway/src/api/process-routes.ts";
@@ -656,10 +656,15 @@ export async function startTestGateway(
     logSources?: GatewayCoreOptions["logSources"];
     diagnosticsLogDirectory?: string;
     diagnosticsStorage?: GatewayCoreOptions["diagnosticsStorage"];
+    postgres?: TestPostgres;
     storage?: { pg: TestPostgres; secretsKey: Buffer; workerId: string; workerCredential: string };
   } = {},
 ): Promise<TestGateway> {
-  const pg = options.storage?.pg ?? (await startPostgres({ migrated: true }));
+  const pg =
+    options.storage?.pg ??
+    options.postgres ??
+    (await (await import("@canopy/db/testing")).startPostgres({ migrated: true }));
+
   const secretsKey = options.storage?.secretsKey ?? randomBytes(32);
   const monitor = options.diagnostics ? new DatabaseMonitor() : undefined;
 

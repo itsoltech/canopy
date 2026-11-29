@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
+  import { devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
   import Button from "#lib/shared/ui/Button.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
@@ -61,10 +62,15 @@
   const workerId = $derived(worker?.id ?? "");
   const scopeKey = $derived(previewScopeKey(threadId, workerId, tool, target, followAgent));
   const item = $derived(worker?.agentTools.find((entry) => entry.tool?.tool === tool));
-  const ready = $derived(isPreviewReady(item?.tool));
-  const installing = $derived(item?.tool?.install?.state === "running");
+
+  const leased = $derived(
+    Boolean(tool === AgentTool.DEVICE && target?.deviceLeaseId && target.deviceWorkerId && !worker?.nodeId),
+  );
+
+  const ready = $derived(leased ? Boolean(item?.remoteDeviceSupported) : isPreviewReady(item?.tool));
+  const installing = $derived(!leased && item?.tool?.install?.state === "running");
   const unavailable = $derived(Boolean(offline || !connected || !worker?.online));
-  const allowed = $derived(!unavailable && Boolean(item?.enabled && ready && !item.blockedReason));
+  const allowed = $derived(!unavailable && ready && Boolean(leased || (item?.enabled && !item.blockedReason)));
   const watching = $derived(active && !minimized && foreground && visible && allowed);
   const failed = $derived(["error", "closed", "unconfirmed"].includes(session.state));
   const currentSession = $derived(watchedScope === scopeKey ? session : undefined);
@@ -72,7 +78,9 @@
   const lastImage = $derived(settled && frame?.agentObservation);
 
   const caption = $derived(
-    followAgent ? (frame?.title ?? "") : target?.label || frame?.title || currentSession?.title || "",
+    followAgent
+      ? (frame?.title ?? "")
+      : (leased && currentSession?.title) || target?.label || frame?.title || currentSession?.title || "",
   );
 
   const source = $derived(followAgent ? frame : currentSession);
@@ -88,10 +96,10 @@
 
     if (!ready) return { title: "Tool not ready", detail: "Open Preview to check this tool." };
 
-    if (item?.blockedReason)
+    if (!leased && item?.blockedReason)
       return { title: "Preview unavailable", detail: "Open Preview to check access and tool status." };
 
-    if (!item?.enabled) return { title: "Access needed", detail: "Open Preview to allow agent access." };
+    if (!leased && !item?.enabled) return { title: "Access needed", detail: "Open Preview to allow agent access." };
 
     if (!watching) return { title: "Preview paused", detail: "Open Preview to watch this tool." };
 
@@ -144,7 +152,11 @@
     watchedScope = key;
 
     const stop = untrack(() =>
-      session.connect(threadId, previewScope(tool, target), { maxFps: followAgent ? 12 : 4, followAgent }),
+      session.connect(threadId, previewScope(tool, target), {
+        maxFps: followAgent ? 12 : 4,
+        followAgent,
+        ...devicePreviewRequest(tool, false, target),
+      }),
     );
 
     stopWatch = stop;

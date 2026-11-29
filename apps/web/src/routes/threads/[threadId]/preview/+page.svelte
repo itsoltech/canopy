@@ -59,6 +59,7 @@
           {threadId}
           projectId={thread && !thread.nodeId ? thread.projectId : undefined}
           {worker}
+          sharedDevice={context.state === "ready" && context.sharedDevice}
           offline={away ?? ""}
           active
           location="window"

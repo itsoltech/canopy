@@ -7,6 +7,10 @@ const partial = "Some devices could not be listed.";
 const platforms = new Set(["ios", "macos", "android", "harmonyos", "vega", "linux", "web"]);
 const kinds = new Set(["device", "simulator", "emulator"]);
 
+export function isShareablePhysicalDevice(device: Pick<RemoteDeviceTarget, "kind" | "platform">): boolean {
+  return device.kind === "device" && (device.platform === "ios" || device.platform === "android");
+}
+
 /** Native UDIDs, Android AVDs and serials (including network-connected ADB devices). */
 export const validDeviceId = (id: string) =>
   id.length <= 192 && /^(?:[A-Za-z0-9_]|\[)[A-Za-z0-9._:[\]-]*$/.test(id) && !/^[^:]+:(?:ios|android):/.test(id);

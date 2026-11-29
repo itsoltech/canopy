@@ -1,0 +1,174 @@
+import type { AgentToolCall } from "@canopy/contracts";
+import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
+import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { SqlClient } from "effect/sql";
+import { ownerModule } from "../store/module-access.ts";
+import { AGENT_WORKER_ID } from "../core/agent-tools-validation.ts";
+import { coreState } from "../core/core-context.ts";
+import { coreRun } from "../core/core-broadcast.ts";
+import { corePublishInteraction } from "../core/core-interactions.ts";
+import { readTurnPermissions } from "../core/turn-permission-state.ts";
+import { waitForAutomationApproval } from "../core/automation-permissions.ts";
+import type { GatewayCore } from "../core/core.ts";
+import type { WorkerConnection } from "../worker-link/index.ts";
+
+import { DeviceRefusal } from "./errors.ts";
+
+export { DeviceRefusal } from "./errors.ts";
+
+export function currentLink(core: GatewayCore, worker?: WorkerConnection): worker is WorkerConnection {
+  return Boolean(
+    worker?.isOpen &&
+    worker.hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY) &&
+    core.link.connections.get(worker.workerId) === worker,
+  );
+}
+
+export interface DeviceScope {
+  readonly threadId: string;
+  readonly projectId: string | null;
+  readonly source: WorkerConnection;
+  readonly moduleRevision: string;
+}
+
+interface ScopeRow {
+  worker_id: string;
+  epoch: string;
+  project_id: string | null;
+  revision: string;
+  mode: string;
+}
+
+/** Source ownership and placement are checked against the database epoch, including cross-gateway replacements. */
+export async function readScope(
+  core: GatewayCore,
+  threadId: string,
+  turnId = "",
+  expected?: WorkerConnection,
+): Promise<DeviceScope & { mode: string }> {
+  if (!AGENT_WORKER_ID.test(threadId) || (turnId && !AGENT_WORKER_ID.test(turnId)))
+    throw new DeviceRefusal("Invalid Device call scope.");
+  const { options, actions } = core[coreState];
+
+  const read = () =>
+    actions.run(
+      SqlClient.SqlClient.use(
+        (sql) => sql<ScopeRow>`
+    SELECT t.worker_id, l.epoch::text, CASE WHEN p.kind='project' THEN p.id END AS project_id,
+      coalesce((SELECT settings->>'threadsDisabledVersion' FROM user_settings WHERE user_id=t.owner_user_id),'0') AS revision,
+      coalesce(nullif(u.permission_mode,''),nullif(t.settings->>'permissionMode',''),'ASK') AS mode
+    FROM threads t JOIN projects p ON p.id=t.project_id AND p.owner_user_id=t.owner_user_id
+    JOIN workers w ON w.id=t.worker_id AND w.owner_user_id=t.owner_user_id
+    JOIN worker_connections l ON l.worker_id=w.id AND l.instance_id=${options.instanceId}
+    LEFT JOIN turns u ON u.thread_id=t.id AND u.id=${turnId || null}::uuid AND u.status='running' AND u.rewind_id IS NULL
+    WHERE t.id=${threadId}::uuid AND t.owner_user_id=${options.userId}::uuid AND t.runtime='worker'
+      AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
+      AND t.transfer_pending_id IS NULL AND t.moved_to IS NULL AND p.archived_at IS NULL AND NOT p.config_deleted
+      AND w.revoked_at IS NULL AND w.archived_at IS NULL AND (${!turnId} OR u.id IS NOT NULL)
+      AND ${ownerModule(sql, options.userId, "threads")}`,
+      ),
+    );
+
+  const [row] = turnId ? await readTurnPermissions(options.runtime, threadId, turnId, read) : await read();
+  const source = row && core.link.connections.get(row.worker_id);
+
+  if (
+    !row ||
+    !currentLink(core, source) ||
+    source.registrationEpoch?.toString() !== row.epoch ||
+    (expected && expected !== source)
+  )
+    throw new DeviceRefusal("The thread or its Device connection is no longer available.");
+
+  if (turnId && row.mode === "READ_ONLY") throw new DeviceRefusal("Read-only turns cannot use Agent Device.");
+
+  return { source, threadId, projectId: row.project_id, moduleRevision: row.revision, mode: row.mode };
+}
+
+export async function checkScope(core: GatewayCore, scope: DeviceScope, turnId?: string) {
+  const current = await readScope(core, scope.threadId, turnId, scope.source);
+
+  if (current.projectId !== scope.projectId || current.moduleRevision !== scope.moduleRevision)
+    throw new DeviceRefusal("Device access changed. Select the device again.");
+
+  return current.mode;
+}
+
+const automatic = (mode: string) => mode === "FULL_AUTO" || mode === "FULL_ACCESS";
+
+/** Return a reauthorization closure for transfer and final dispatch, scoped to this exact target and prompt. */
+export async function approve(
+  core: GatewayCore,
+  request: AgentToolCall,
+  name: string,
+  input: Record<string, string>,
+  check: () => Promise<string>,
+) {
+  let approved = false;
+
+  if (!automatic(await check())) {
+    const permissionId = crypto.randomUUID();
+    const approvalDeadline = Math.min(request.expiresAt ? timestampMs(request.expiresAt) : 0, Date.now() + 300_000);
+
+    const checkApproval = async () => {
+      await check();
+
+      if (Date.now() >= approvalDeadline) throw new DeviceRefusal("The Device approval expired.");
+    };
+
+    try {
+      await waitForAutomationApproval(
+        core,
+        { ...request, expiresAt: timestampFromMs(approvalDeadline) },
+        { permissionId, toolName: `agent-device · ${name}`, input },
+        checkApproval,
+      );
+      await checkApproval();
+      approved = true;
+    } catch {
+      const expired = await coreRun(core, (store) => store.expireInteraction(permissionId, request.threadId));
+
+      if (expired) await corePublishInteraction(core, expired);
+      throw new DeviceRefusal(
+        "The Device action was declined, expired or lost access. Check its status before proceeding.",
+      );
+    }
+  }
+
+  const authorize = async () => {
+    const mode = await check();
+
+    if (!approved && !automatic(mode)) throw new DeviceRefusal("The current Device action requires a new approval.");
+  };
+
+  await authorize();
+
+  return authorize;
+}
+
+export async function auditDevice(
+  core: GatewayCore,
+  scope: DeviceScope,
+  request: AgentToolCall,
+  name: string,
+  executorId: string,
+  outcome: "admitted" | "failed" | "completed" | "uncertain",
+) {
+  const { actions, options } = core[coreState];
+
+  const details = JSON.stringify({
+    turnId: request.turnId,
+    callId: request.callId,
+    sourceWorkerId: scope.source.workerId,
+    executorWorkerId: executorId,
+    tool: name,
+    outcome,
+  });
+
+  await actions.run(
+    SqlClient.SqlClient.use(
+      (sql) => sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
+    VALUES (${Bun.randomUUIDv7()}::uuid,${options.userId}::uuid,'device.route','thread',${scope.threadId}::uuid,${details}::jsonb)`,
+    ),
+  );
+}

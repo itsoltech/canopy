@@ -5,7 +5,7 @@ import { decode } from "#lib/shared/wire.ts";
 
 export type PreviewWindowContext =
   | { state: "connecting" | "offline" | "unavailable" }
-  | { state: "ready"; thread: ui.Thread; worker?: ui.Worker; computer?: ui.LinkedComputer };
+  | { state: "ready"; thread: ui.Thread; worker?: ui.Worker; computer?: ui.LinkedComputer; sharedDevice: boolean };
 
 async function readContext(threadId: string, signal: AbortSignal): Promise<PreviewWindowContext> {
   try {
@@ -22,6 +22,7 @@ async function readContext(threadId: string, signal: AbortSignal): Promise<Previ
     return {
       state: "ready",
       thread: decode(ui.ThreadSchema, value["thread"]),
+      sharedDevice: value["sharedDevice"] === true,
       ...(value["worker"] && { worker: decode(ui.WorkerSchema, value["worker"]) }),
       ...(value["computer"] && { computer: decode(ui.LinkedComputerSchema, value["computer"]) }),
     };

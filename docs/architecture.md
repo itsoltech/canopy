@@ -7,6 +7,7 @@ interaktywny i automatyczny mini podgląd automatyzacji w wątku oraz aplikacja 
 z ręcznym Preview Browser/Desktop/Device oraz kanały botów Slack przez Socket Mode
 z trwałym buforem wiadomości, aktualizacjami aktywnej tury i konfiguracją
 nasłuchiwania przez prywatną rozmowę z botem.
+Aktualizacja (2026-11-29). Wątek może testować aplikację na urządzeniu innego workera podłączonego do jego gatewaya. Gateway autoryzuje oba końce operacji i przekazuje build oraz wyniki między workerami. [Udostępnianie urządzeń](automation-tools.md#urządzenia-innego-workera)
 Aktualizacja (2026-11-28): wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania.
 Aktualizacja (2026-11-29). OpenCode, GitHub Copilot CLI, Pi, Oh My Pi, Vercel fx i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Worker instaluje wersjonowane dystrybucje i na żądanie właściciela przełącza dany profil na nowe wydanie. Grok i Antigravity używają dedykowanych adapterów v1. [Profile ACP](configured-acp.md) · [Aktualizacje CLI](provider-cli.md)
 Aktualizacja (2026-11-26): szyna agentów uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach.
@@ -105,6 +106,13 @@ i bieżące łącze. Po autoryzacji rzeczywistego wywołania lokalnego MCP przez
 bridge gateway publikuje typowaną, nietrwałą aktywność dla żywych obserwatorów
 wątku i automatycznego mini podglądu; nie zawiera ona surowych argumentów, URL-i ani
 tekstu i nie trafia do historii ([automation-tools.md](automation-tools.md)).
+
+Dla współdzielonego Agent Device wątek, proces modelu i katalog roboczy pozostają
+na workerze źródłowym. Worker z urządzeniem prowadzi pulę rezerwacji, utrzymuje
+natywną sesję MCP i obsługuje Preview. Gateway łączy oba uwierzytelnione
+WorkerLinki na podstawie projektu, grantów i bieżącej rezerwacji.
+Workerów można umieścić w osobnych sieciach. Wystarczy, że oba łączą się
+z tym samym gatewayem. [Przepływ plików](automation-tools.md#pliki-aplikacji-i-wyniki)
 
 Gateway ma rolę startową: domyślnie `server`; kontroler Canopy Desktop oznacza własny
 sidecar trybu lokalnego jako `desktop`. To wewnętrzna decyzja runtime, bez ustawienia

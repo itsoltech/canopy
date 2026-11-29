@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { RunAgentToolSchema, type AgentPreviewInput, type AgentPreviewTarget, type AgentTool } from "@canopy/contracts";
+import { devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
 import { useSession } from "../../state/session";
 import { useAppActive } from "../../ui/active";
 import { emptyPreview, NativePreviewSession, type PreviewSnapshot } from "./preview-session";
@@ -9,12 +10,16 @@ export function useAgentPreview({
   threadId,
   tool,
   target,
+  pinned,
   enabled,
+  shared,
 }: {
   threadId: string;
   tool: AgentTool;
-  target?: AgentPreviewTarget;
+  target?: AgentPreviewTarget | undefined;
+  pinned?: AgentPreviewTarget | undefined;
   enabled: boolean;
+  shared: boolean;
 }) {
   const { client, ready, online, epoch } = useSession();
   const active = useAppActive();
@@ -23,18 +28,35 @@ export function useAgentPreview({
   const app = target?.app ?? "";
   const windowId = target?.windowId ?? "";
   const deviceId = target?.deviceId ?? "";
+  const { remoteDevice, deviceWorkerId, deviceLeaseId } = devicePreviewRequest(tool, shared, target);
 
   const scope = useMemo(
     () => create(RunAgentToolSchema, { tool, platform, app, windowId, deviceId }),
     [tool, platform, app, windowId, deviceId],
   );
 
+  // Resume the last confirmed lease without interrupting the watch that established it.
+  const resumeTarget = useEffectEvent(() => pinned);
+
   const connection = useMemo(
     () =>
       enabled && active && ready && online && client && threadId
-        ? { client, threadId, scope, epoch, attempt }
+        ? { client, threadId, scope, epoch, attempt, remoteDevice, deviceWorkerId, deviceLeaseId }
         : undefined,
-    [client, threadId, scope, enabled, active, ready, online, epoch, attempt],
+    [
+      client,
+      threadId,
+      scope,
+      enabled,
+      active,
+      ready,
+      online,
+      epoch,
+      attempt,
+      remoteDevice,
+      deviceWorkerId,
+      deviceLeaseId,
+    ],
   );
 
   const [current, setCurrent] = useState<{
@@ -55,12 +77,21 @@ export function useAgentPreview({
       };
     }
 
+    const bound = resumeTarget();
+
     const session = new NativePreviewSession(
       connection.client.api,
       connection.threadId,
-      connection.scope,
+      bound
+        ? create(RunAgentToolSchema, { ...connection.scope, platform: bound.platform, deviceId: bound.deviceId })
+        : connection.scope,
       (snapshot) => {
         setCurrent({ connection, session, snapshot });
+      },
+      {
+        remoteDevice: Boolean(bound || connection.remoteDevice),
+        deviceWorkerId: bound?.deviceWorkerId ?? connection.deviceWorkerId ?? "",
+        deviceLeaseId: bound?.deviceLeaseId ?? connection.deviceLeaseId ?? "",
       },
     );
 
