@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). W nowym wątku, wątku bocznym i podczas rozmowy kontrolki
+kompozytora zawijają się do kolejnego wiersza. Dotknięcie poziomu rozumowania
+rozwija przycisk w panel z suwakiem dla wybranego modelu.
+
 Status (2026-11-29). W **Settings → Threads → Archiving** można włączyć
 archiwizację bezczynnych wątków i zapisać liczbę dni. Gateway stosuje
 to ustawienie konta także bez otwartej aplikacji.
@@ -33,10 +37,6 @@ wskazuje nową szerokość. Obie kolumny dopasowują treść po puszczeniu uchwy
 Status (2026-11-29). W **Settings → Providers → Add** gotowe polecenia ACP mają logotypy. **Use installed command** używa programu z workera. **Install on worker** sprawdza dokładny wpis wybranego agenta, pokazuje wersję i po instalacji wypełnia formularz przypisany do tego workera. Logotyp i nazwa profilu wracają przy wyborze modelu. **Agent CLI updates** w **App updates → Status** oraz **Workers → Agent CLIs** pozwala sprawdzić i zaktualizować wskazane instalacje. [CLI dostawców](provider-cli.md)
 
 Status (2026-11-29). W **Agent tools** można odczytać urządzenia workera i udostępnić je wybranym projektom. Ręczny Preview potrafi wybrać urządzenie z innego workera tego samego gatewaya. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
-
-Status (2026-11-29). Pasek kompozytora używa skróconych etykiet modelu i poziomu
-rozumowania przy każdej szerokości. Przy tworzeniu wątku, także bocznego, i podczas
-rozmowy czytniki ekranu podają pełne nazwy.
 
 Status (2026-11-28). W **Settings → Providers** akcja **Add** umożliwia dodanie profilu **ACP agent**. Wybór OpenCode lub innego gotowego polecenia wypełnia program i argumenty. Każdy argument ma osobne pole. Własny program można przypisać do wybranych własnych workerów, a wersję z rejestru zainstalować na konkretnym workerze. W wątku tego profilu dostępne są **Ask first** i **Full access**. [Profile ACP](configured-acp.md)
 
@@ -2024,8 +2024,8 @@ Pełne arkusze mierzą safe area we własnym `SafeAreaProvider`; dolne pickery c
 akcje insetem dolnym i bocznymi, także w poziomie. Zawias: Expo nie udostępnia
 `FoldingFeature`; zawias Galaxy Z Fold po rozłożeniu nie zasłania ekranu, więc nie omijamy go.
 Urządzenie z zasłaniającym zawiasem wymagałoby modułu natywnego (Jetpack WindowManager). Panele
-szczegółów są sheetami. Każdy wybór (model, effort, uprawnienia, projekt, worker, instancja
-dostawcy, menu akcji) używa jednego `PickerSheet` (`src/ui/Picker.tsx`): kompaktowy dolny arkusz
+szczegółów są sheetami. Wybór modelu, uprawnień, projektu, workera i instancji
+dostawcy oraz menu akcji korzystają z `PickerSheet` (`src/ui/Picker.tsx`): kompaktowy dolny arkusz
 z zaokrąglonymi rogami, wierszami ≥ 48 dp, nagłówkami sekcji, wyszukiwaniem przy długich listach
 i znacznikiem wyboru; na oknach od 600 dp otwiera się jako karta na środku. Teksty nakładek
 biorą stopnie `contextType` z `packages/ui` (docs/ui-scale.md), ruch tokeny `motion`;
@@ -2113,7 +2113,7 @@ Dolny pasek zachowuje własną wysokość i miejsce na wysyłanie/stop; podgląd
 Wybory i załączniki zostają, bo kontrolki pozostają zamontowane. Po utracie fokusu albo
 zamknięciu klawiatury dodatkowy wiersz wraca w rozwiniętym kompozytorze. Android po
 zamknięciu klawiatury zostawia fokus w polu, więc kompozytor sam go wtedy zdejmuje.
-Na iOS i Androidzie każdy modal (w tym model, effort i spinacz) najpierw czeka na
+Na iOS i Androidzie każdy modal (w tym wybór modelu i menu załączników) najpierw czeka na
 `KeyboardController.dismiss()`, a następnie prezentuje własne okno. Nie ma stałego timeoutu.
 Wyszukiwanie w pickerze otwiera nową klawiaturę, śledzoną przez provider jego okna.
 Scrim pokrywa pełne okno niezależnie od insetów klawiatury; dolny sheet nie skaluje się
@@ -2415,14 +2415,15 @@ wątku znika jak w web. Karta bota widziana w czasie oczekiwania zostaje do koń
 z „Expired. The bot no longer needs an answer.” bez akcji; spóźnioną odpowiedź gateway
 odrzuca, a karta pokazuje „This request expired. No answer was sent.”. Picker modeli
 pokazuje same nazwy, bez opisów modeli.
-Kompozytor oferuje wysyłanie, stop, wybór modelu/effort i permissions. Okrągły przycisk
-załączania jest przypięty do lewej krawędzi, poza przewijanym paskiem modelu i effort.
-Pasek wyrównuje kontrolki do prawej i używa skróconych etykiet, np. `6.2 Astra` dla
-`GPT-6.2-Astra` i `XHigh` dla `Extra high`. Dostępne miejsce obok załączania i wysyłania
-wyznacza szerokość kontrolek.
-Wybrany widok słupkowy nadal pokazuje poziom wysiłku słupkami. Dłuższe nazwy
-mają wielokropek, a czytnik ekranu odczytuje je w całości. W najwęższych
-układach można przewijać same kontrolki.
+Kompozytor oferuje wysyłanie, stop, wybór modelu/effort i permissions. Pasek zaczyna się od
+załączania. Kontrolki zajmują tyle miejsca, ile potrzebują ich etykiety, i przechodzą
+do kolejnego wiersza, gdy brakuje szerokości. Ostatni wiersz rezerwuje miejsce na wysyłanie.
+Model i wysiłek mają skrócone etykiety, np. `6.2 Astra` i `XHigh`. Czytnik ekranu
+podaje pełne nazwy. W widoku słupkowym przycisk wysiłku pokazuje słupki.
+Dotknięcie przycisku otwiera suwak z poziomami obsługiwanymi przez model.
+Można dotknąć pozycji lub przeciągnąć uchwyt, przywrócić domyślny poziom
+lub przejść do wyboru modelu. Zamknięcie panelu odwraca animację otwarcia.
+Przy włączonym ograniczeniu ruchu panel pojawia się i znika bez zmiany kształtu.
 Tryb shell nadal zastępuje te kontrolki komunikatem. W czacie bota załączanie pozostaje
 po lewej stronie pola, bez pigułek modelu. Okrągły przycisk
 wysyłania ma kolor `action` jak w web; puste pole podczas tury zamienia go w stop. Gdy tura trwa
@@ -2430,8 +2431,7 @@ i jest wiadomość, przycisk dzieli się jak webowy `SteerSendButton`: główna 
 „Queue” (według Settings → Threads → Conversation → Messages) wysyła w preferowany sposób, przytrzymanie
 w drugi, a chevron otwiera arkusz „How to send” z „Steer into this turn” i „Queue for the next
 turn” oraz opisem każdej drogi. Przycisk ma stałą minimalną szerokość, więc zmiana etykiety
-nie przesuwa pól; pigułki paska przesuwają się na jego miejsce przez `fast` (przy ograniczeniu
-ruchu od razu). Wzmianki działają jak w web:
+nie przesuwa pól. Wzmianki działają jak w web:
 `/` komendy, `$` skille i pluginy z `ListMentionCatalog` (raz na zakres), `@` pliki
 (`SearchFiles`) i role projektu (`GetProjectAgentRoles`), a `#` wątki (`SearchThreads`) pokazują listę nad kompozytorem, a wybór wstawia
 plakietkę w miejsce wpisanego zapytania (`features/composer/useMentionSuggestions.ts`).

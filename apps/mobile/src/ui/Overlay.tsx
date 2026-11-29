@@ -1,8 +1,18 @@
-import { useCallback, useContext, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Keyboard, Modal, Platform, TextInput, useWindowDimensions } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardWindow } from "./KeyboardWindow";
+import { AnchoredOverlayHost } from "./AnchoredOverlay";
 import { OverlaySurface } from "./OverlaySurface";
 import { useOverlayTransition } from "./useOverlayTransition";
 import { useKeyboardPresentation } from "./useKeyboardPresentation";
@@ -60,8 +70,11 @@ export function Overlay({
   const { width } = useWindowDimensions();
   const [closing, setClosing] = useState(false);
   const close = useCallback(() => setClosing(true), []);
+  const dismissPanel = useRef<(() => boolean) | null>(null);
 
   const requestClose = useCallback(() => {
+    if (dismissPanel.current?.()) return;
+
     // Predictive Back can hide the IME before onRequestClose while RN still owns the input's focus.
     if (
       Platform.OS === "android" &&
@@ -113,19 +126,21 @@ export function Overlay({
       <OverlayParent.Provider value={id}>
         <SafeAreaProvider initialMetrics={{ frame, insets }}>
           <KeyboardWindow preload={false}>
-            <OverlaySurface
-              visible={visible && !closing}
-              onClose={close}
-              label={label}
-              progress={progress}
-              velocity={velocity}
-              wide={width >= WIDE_OVERLAY}
-              fullHeight={fullHeight}
-              snap={snap}
-              onLayout={didLayout}
-            >
-              {visible ? children : content.children}
-            </OverlaySurface>
+            <AnchoredOverlayHost insets={insets} dismissRef={dismissPanel}>
+              <OverlaySurface
+                visible={visible && !closing}
+                onClose={close}
+                label={label}
+                progress={progress}
+                velocity={velocity}
+                wide={width >= WIDE_OVERLAY}
+                fullHeight={fullHeight}
+                snap={snap}
+                onLayout={didLayout}
+              >
+                {visible ? children : content.children}
+              </OverlaySurface>
+            </AnchoredOverlayHost>
           </KeyboardWindow>
           {layer && Layer && <Layer host={id} />}
         </SafeAreaProvider>

@@ -1,0 +1,114 @@
+import { useState, type ComponentRef, type RefObject } from "react";
+import { StyleSheet, View } from "react-native";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { motion, useTween } from "../../ui/motion";
+import { useColors } from "../../ui/theme";
+import { effortLabel } from "./catalog";
+
+const rail = 28;
+const thumb = 24;
+const inset = rail / 2;
+
+interface EffortSliderProps {
+  steps: string[];
+  value: string;
+  preview: string | undefined;
+  onPreview: (effort: string | undefined) => void;
+  onSelect: (effort: string) => void;
+  sliderRef: RefObject<ComponentRef<typeof View> | null>;
+}
+
+/** Pointer movement previews the nearest stop; only release or an accessibility action commits it. */
+export function EffortSlider({ steps, value, preview, onPreview, onSelect, sliderRef }: EffortSliderProps) {
+  const c = useColors();
+  const [width, setWidth] = useState(0);
+  const index = steps.indexOf(preview ?? value);
+  const last = Math.max(1, steps.length - 1);
+  const span = Math.max(0, width - rail);
+  const fraction = useTween(Math.max(0, index) / last, { duration: motion.quick, instant: preview !== undefined });
+  const fill = useAnimatedStyle(() => ({ width: rail + span * fraction.get() }));
+  const position = useAnimatedStyle(() => ({ transform: [{ translateX: span * fraction.get() }] }));
+
+  function stepAt(x: number) {
+    return steps[Math.max(0, Math.min(steps.length - 1, Math.round(((x - inset) / Math.max(span, 1)) * last)))];
+  }
+
+  function commit(step: string | undefined) {
+    onPreview(undefined);
+
+    if (step !== undefined) onSelect(step);
+  }
+
+  return (
+    <View
+      ref={sliderRef}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Reasoning effort"
+      accessibilityValue={{
+        min: 0,
+        max: Math.max(0, steps.length - 1),
+        now: Math.max(0, index),
+        text: effortLabel(preview ?? value),
+      }}
+      accessibilityActions={[
+        { name: "increment" },
+        { name: "decrement" },
+        { name: "activate", label: "Select effort" },
+      ]}
+      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+        if (actionName === "activate") commit(steps[Math.max(index, 0)]);
+
+        if (actionName === "increment") commit(steps[Math.min(index + 1, steps.length - 1)]);
+
+        if (actionName === "decrement") commit(steps[Math.max(index - 1, 0)]);
+      }}
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      onStartShouldSetResponder={() => width > rail}
+      onResponderGrant={({ nativeEvent }) => onPreview(stepAt(nativeEvent.locationX))}
+      onResponderMove={({ nativeEvent }) => onPreview(stepAt(nativeEvent.locationX))}
+      onResponderRelease={({ nativeEvent }) => commit(stepAt(nativeEvent.locationX))}
+      onResponderTerminate={() => onPreview(undefined)}
+      onResponderTerminationRequest={() => false}
+      style={{ minHeight: 48, justifyContent: "center" }}
+    >
+      <View pointerEvents="none" style={[s.rail, { backgroundColor: c.rule }]}>
+        {index >= 0 && (
+          <Animated.View style={[s.rail, { position: "absolute" }, fill]}>
+            <View
+              style={{ width, height: rail, backgroundImage: `linear-gradient(to right, ${c.brand}b3, ${c.brand})` }}
+            />
+          </Animated.View>
+        )}
+        {steps.map((step, i) => (
+          <View
+            key={step}
+            style={[s.dot, { left: inset - 2 + (span * i) / last, backgroundColor: i < index ? c.onAccent : c.faint }]}
+          />
+        ))}
+        <Animated.View
+          style={[
+            s.thumb,
+            { backgroundColor: index < 0 ? c.overlay : "#ffffff", borderColor: index < 0 ? c.faint : c.ring },
+            position,
+          ]}
+        />
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  rail: { height: rail, borderRadius: inset, overflow: "hidden" },
+  dot: { position: "absolute", top: inset - 2, width: 4, height: 4, borderRadius: 2 },
+  thumb: {
+    position: "absolute",
+    top: (rail - thumb) / 2,
+    left: (rail - thumb) / 2,
+    width: thumb,
+    height: thumb,
+    borderRadius: thumb / 2,
+    borderWidth: 1,
+    boxShadow: "0px 1px 2px #00000022",
+  },
+});
