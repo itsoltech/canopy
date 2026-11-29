@@ -2,39 +2,49 @@
   import type { ClassValue } from "svelte/elements";
   import type { NoteEntry } from "@canopy/domain/release/notes";
   import { noteGroups } from "@canopy/domain/release/note-range";
-  import Badge from "#lib/shared/ui/Badge.svelte";
+  import Icon from "#lib/shared/ui/Icon.svelte";
+  import { textTones } from "#lib/shared/ui/tone.ts";
+  import { areaGroups, noteLooks } from "./whats-new-view.ts";
 
-  let { entries, class: className }: { entries: readonly NoteEntry[]; class?: ClassValue } = $props();
+  /**
+   * Changes as a ledger: one section per kind, then one block per area (scope) with its changes on single rows.
+   * The area column moves above its rows when the container is narrow (a phone sheet, a release in the timeline).
+   */
+  let {
+    entries,
+    compact = false,
+    class: className,
+  }: { entries: readonly NoteEntry[]; compact?: boolean; class?: ClassValue } = $props();
 </script>
 
-<div class={["grid min-w-0 gap-5", className]}>
+<div class={["@container grid min-w-0", compact ? "gap-4" : "gap-6", className]}>
   {#each noteGroups as group (group.type)}
     {@const items = entries.filter((entry) => entry.type === group.type)}
+    {@const look = noteLooks[group.type]}
     {#if items.length}
       <section class="min-w-0">
-        <h3 class="text-sm font-semibold text-balance">{group.title}</h3>
-        <ul role="list" class="mt-2 grid gap-3">
-          {#each items as entry}
-            <li class="grid min-w-0 gap-1 text-base/6 sm:text-sm/6">
-              <p class="break-anywhere text-pretty">
-                {#if entry.url}<a
-                    href={entry.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    class="rounded focus-ring hover:underline">{entry.summary}</a
-                  >{:else}{entry.summary}{/if}
+        <h3 class="flex items-center gap-1.5 text-sm/6 font-semibold">
+          <Icon name={look.icon} tone="inherit" size="sm" class={textTones[look.tone]} />
+          {group.title}
+          <span class="font-normal text-muted tabular-nums">{items.length}</span>
+        </h3>
+        <div class="mt-1.5 divide-y divide-zinc-950/5 dark:divide-white/5">
+          {#each areaGroups(items) as area (area.area)}
+            <div class="grid min-w-0 gap-x-4 py-1.5 @md:grid-cols-[7.5rem_minmax(0,1fr)] @md:items-baseline">
+              <p
+                class="truncate pt-1 text-sm/5 font-medium text-muted sm:text-xs/5 @md:pt-0 @md:font-normal"
+                title={area.area || undefined}
+              >
+                {area.area || "Other"}
               </p>
-              {#if entry.scope || entry.pr}
-                <div class="flex min-w-0 flex-wrap items-center gap-1.5 text-xs/5 text-muted">
-                  {#if entry.scope}<Badge compact
-                      ><span class="max-w-40 truncate" title={entry.scope}>{entry.scope}</span></Badge
-                    >{/if}
-                  {#if entry.pr}<span class="tabular-nums">#{entry.pr}</span>{/if}
-                </div>
-              {/if}
-            </li>
+              <ul role="list" class="grid min-w-0">
+                {#each area.entries as entry (entry.pr ?? entry.summary)}
+                  <li class="min-w-0">{@render row(entry)}</li>
+                {/each}
+              </ul>
+            </div>
           {/each}
-        </ul>
+        </div>
       </section>
     {/if}
   {/each}
@@ -42,3 +52,27 @@
       No changes listed for this version.
     </p>{/if}
 </div>
+
+{#snippet row(entry: NoteEntry)}
+  {#if entry.url}
+    <a
+      href={entry.url}
+      target="_blank"
+      rel="noreferrer"
+      class="group/row -mx-2 flex min-w-0 items-baseline gap-3 rounded-md px-2 py-1 focus-ring hover:bg-hover"
+    >
+      {@render content(entry)}
+    </a>
+  {:else}
+    <div class="flex min-w-0 items-baseline gap-3 py-1">{@render content(entry)}</div>
+  {/if}
+{/snippet}
+
+{#snippet content(entry: NoteEntry)}
+  <span class="break-anywhere min-w-0 flex-1 text-base/6 text-pretty group-hover/row:underline sm:text-sm/6"
+    >{entry.summary}</span
+  >
+  {#if entry.pr}<span class="shrink-0 text-sm/6 text-muted tabular-nums group-hover/row:text-ink sm:text-xs/6"
+      >#{entry.pr}</span
+    >{/if}
+{/snippet}

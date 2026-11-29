@@ -4,6 +4,8 @@ Status (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykr
 
 W popoverze Updates w web i Electronie oraz w App updates na telefonie właściciel może sprawdzić aktualizacje agentów i wybrać wydanie zgłoszone przez konkretnego workera. Wiersz pokazuje nazwę agenta oraz wersję CLI. Przycisk **Update all CLIs** uruchamia dostępne aktualizacje narzędzi. Harmonogram automatycznej aktualizacji Canopy dotyczy aplikacji, gatewaya i workerów. [Aktualizacje agentów](provider-cli.md)
 
+Aktualizacja (2026-11-29): panel „What's new” w web i Electronie ma nagłówek aktualizacji w kolorze kanału, filtry rodzaju zmian, listę pogrupowaną po obszarach i oś czasu ostatnich wydań ([What's new po aktualizacji](#whats-new-po-aktualizacji)).
+
 Aktualizacja (2026-11-28): zakładka Releases pokazuje notatki do każdej wersji Canopy tylko raz.
 
 Aktualizacja (2026-11-27): opcjonalne automatyczne Update all, gdy praca właściciela jest wolna
@@ -739,9 +741,24 @@ Settings → App updates udostępnia „What's new” także później. W web i 
 podsumowanie w stopce prowadzi do nieobejrzanych notatek.
 Widok zawiera zgrupowany ostatni zakres albo bieżące i 9 wcześniejszych wydań
 tego samego kanału; nie podaje wersji nowszych niż uruchomiony build.
-Wpisy mają scope i link PR-a. Puste dane, brak bieżącego wydania, ucięta
-historia oraz błąd sieci mają jawne komunikaty, Retry i odnośnik do GitHub Releases.
+Puste dane, brak bieżącego wydania, ucięta historia oraz błąd sieci mają jawne
+komunikaty, Retry i odnośnik do GitHub Releases.
 Awaria notatek nie blokuje aplikacji ani aktualizacji.
+
+W web i Electronie przełącznik „Since update” / „Recent releases” wybiera widok.
+„Since update” zaczyna się nagłówkiem aktualizacji: poprzednia i zainstalowana
+wersja, ścieżka z kropką dla każdego wydania w zakresie (przy ponad 10 wydaniach
+środek zwija się do „+N”), kanał, liczba wydań i zakres dat. Nagłówek ma kolor
+ikony kanału: Nightly fioletowy, Beta bursztynowy, Stable neutralny.
+Pod nim filtry All, New, Improved i Fixed z licznikami zawężają listę;
+filtr wraca do All po zamknięciu panelu. Lista ma sekcje rodzaju zmian ze znakiem
+(plus, strzałka w górę, ptaszek) i licznikiem. W sekcji wpisy są zgrupowane
+po scope w kolejności pierwszego wystąpienia; wpisy bez scope trafiają do „Other”.
+Każdy wpis to jeden wiersz z numerem PR-a, a cały wiersz otwiera PR.
+Na wąskim kontenerze nazwa obszaru stoi nad wierszami.
+„Recent releases” to oś czasu: wydanie ma datę, podsumowanie liczby zmian
+i oznaczenia Installed oraz Previous. Odcinek osi z ostatniej aktualizacji jest
+wyróżniony, a zainstalowane wydanie jest rozwinięte.
 
 ### Strukturalne notatki wydań
 
