@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { bots, InteractionKind, PermissionMode } from "@canopy/contracts";
+import { bots, InteractionKind, PermissionMode, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -174,6 +174,68 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
     expect(await suite.current.bots.rules(bot.id)).toHaveLength(1);
     await suite.current.bots.interrupt(bot.id);
   }, 20_000);
+
+  test("archive approval follows verified creation for the whole cascade", async () => {
+    const creator = await add("Archive creator", { approvalPolicy: "full_auto" });
+    const other = await add("Archive other bot", { approvalPolicy: "full_auto" });
+    const { api } = suite.gw;
+    const title = "Bot-created archive fixture";
+    useTool("start_thread", {
+      project_id: suite.projectId,
+      workspace_id: suite.workspaceId,
+      provider: "codex",
+      provider_instance: "native",
+      model: "gpt-6.1-sol",
+      prompt: "Fixture",
+      title,
+    });
+    await send(creator.id, "Start a thread");
+    await settled(creator.id);
+    const { threads } = await api.listThreads({ projectId: suite.projectId });
+    const parent = threads.find((thread) => thread.title === title)!;
+
+    const child = (
+      await api.createThread({
+        projectId: suite.projectId,
+        workspaceId: suite.workspaceId,
+        parentThreadId: parent.id,
+        provider: Provider.CODEX,
+        title: "User-created side thread",
+        clientRequestId: Bun.randomUUIDv7(),
+      })
+    ).thread!;
+
+    const status = async (threadId: string) => (await api.getThread({ threadId })).thread!.status;
+
+    const decline = async (botId: string) => {
+      const card = await pending(botId);
+      expect(card.ruleOptions).toHaveLength(0);
+      await api.answerBotApproval({ approvalId: card.id, approve: false });
+      await settled(botId);
+    };
+
+    useTool("archive_thread", { thread_id: parent.id });
+    await send(creator.id, "Archive my thread and its side thread");
+    await decline(creator.id);
+    expect(await status(parent.id)).not.toBe("archived");
+    expect(await status(child.id)).not.toBe("archived");
+
+    await api.setThreadArchived({ threadId: child.id, archived: true });
+    await send(other.id, "Archive the other bot's thread");
+    await decline(other.id);
+    expect(await status(parent.id)).not.toBe("archived");
+
+    await send(creator.id, "Archive my thread now that the side thread is archived");
+    expect((await settled(creator.id)).approvals.map((card) => card.status)).toEqual(["discarded"]);
+    expect(await status(parent.id)).toBe("archived");
+
+    useTool("archive_thread", { thread_id: parent.id, archived: false });
+    await send(creator.id, "Restore my thread");
+    await answer(await pending(creator.id));
+    await settled(creator.id);
+    expect(await status(parent.id)).not.toBe("archived");
+    expect(await status(child.id)).toBe("archived");
+  }, 30_000);
 
   test("thread and bot destinations match exact ids, and self permission changes always ask", async () => {
     const target = await add("Trusted destination");
