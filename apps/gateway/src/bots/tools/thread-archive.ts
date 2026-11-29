@@ -54,7 +54,7 @@ async function prepareArchive({ core, options, turn, call, string, flag }: ToolC
     ),
   );
 
-  if (eligible) return { approvalExempt: true };
+  return eligible ? { approvalExempt: true } : undefined;
 }
 
 async function archive({ core, options, turn, call, string, flag, action }: ToolContext) {
