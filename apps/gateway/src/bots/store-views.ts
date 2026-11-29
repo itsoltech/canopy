@@ -79,14 +79,17 @@ export function botConfiguration(row: Pick<BotRow, "configuration">) {
   return configuration;
 }
 
+function botConfigurationView(value: JsonValue) {
+  const configuration = botConfiguration({ configuration: value });
+  configuration.projectScope ??= create(bots.BotProjectScopeSchema, { allProjects: true });
+
+  return configuration;
+}
+
 export const botView = (row: BotRow) =>
   create(bots.BotSchema, {
     id: row.id,
-    configuration: create(bots.BotConfigurationSchema, {
-      ...botConfiguration(row),
-      projectScope:
-        storedBotProjectScope(row.configuration) ?? create(bots.BotProjectScopeSchema, { allProjects: true }),
-    }),
+    configuration: botConfigurationView(row.configuration),
     createdAt: timestampFromDate(new Date(row.created_at)),
     updatedAt: timestampFromDate(new Date(row.updated_at)),
     archived: Boolean(row.archived_at),
@@ -184,7 +187,7 @@ export const approvalView = (row: ApprovalRow) =>
           .slice(0, 6)
           .map((o) => o.slice(0, 200))
       : [],
-    proposedBot: row.proposed_bot ? fromJson(bots.BotConfigurationSchema, row.proposed_bot) : undefined,
+    proposedBot: row.proposed_bot ? botConfigurationView(row.proposed_bot) : undefined,
     routineTitle: row.routine_title ?? "",
     routineKind: row.routine_kind ?? "",
     ruleOptions: decodedRules(row.rule_options),

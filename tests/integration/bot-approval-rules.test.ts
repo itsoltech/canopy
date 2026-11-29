@@ -475,7 +475,6 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
       (t) => t.title === "Inherited account thread",
     )!;
 
-    const snapshot = await suite.gw.runtime.runPromise(GatewayStore.use((s) => s.snapshot(thread.id)));
     let account = (await suite.gw.api.listConnectors({})).accounts.find((a) => a.id === suite.serverId)!;
     account = (
       await suite.gw.api.setConnectorAccess({
@@ -493,19 +492,27 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
       })
     ).find((t) => t.accountId === account.id)!;
 
+    // The bot finishing its turn does not mean the worker's turnStarted event has reached the gateway.
+    const turn = await eventually(
+      () => suite.gw.runtime.runPromise(GatewayStore.use((s) => s.runningTurn(thread.id))),
+      (turn) => turn !== undefined,
+    );
+
+    expect(turn?.status).toBe("running");
+    const turnId = turn!.id;
     const requestId = Bun.randomUUIDv7();
 
     const call = (callId: string) =>
       suite.gw.worker.callTool({
         threadId: thread.id,
-        turnId: snapshot.turns[0]!.id,
+        turnId,
         connectorAccountId: account.id,
         tool: connector.name,
         args: { text: "Inside" },
         callId,
       });
 
-    expect((await call(requestId)).isError).toBe(false);
+    expect(await call(requestId)).toMatchObject({ isError: false, content: expect.stringContaining("Sent once") });
     expect((await read(bot.id)).approvals.find((a) => a.id === requestId)?.allowedByRule?.id).toBe(option.id);
     await suite.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, threadPermission: "ask" } });
     const narrowedId = Bun.randomUUIDv7();
@@ -528,14 +535,14 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
       botIds: [bot.id],
     });
     expect((await call(Bun.randomUUIDv7())).isError).toBe(true);
-    suite.gw.worker.finish(thread.id, snapshot.turns[0]!.id);
+    suite.gw.worker.finish(thread.id, turnId);
 
     const stopped = await eventually(
-      () => suite.gw.runtime.runPromise(GatewayStore.use((s) => s.snapshot(thread.id))),
-      (s) => s.turns[0]?.status === "completed",
+      () => suite.gw.runtime.runPromise(GatewayStore.use((s) => s.turnsOf(thread.id, [turnId]))),
+      ([turn]) => turn?.status === "completed",
     );
 
-    expect(stopped.turns[0]?.status).toBe("completed");
+    expect(stopped[0]?.status).toBe("completed");
     suite.gw.worker.holdTurns = false;
   }, 20_000);
 });
