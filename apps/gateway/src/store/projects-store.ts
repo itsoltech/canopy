@@ -161,7 +161,6 @@ const listProjects = (sql: SqlClient.SqlClient, ownerUserId: string) =>
           create(ui.WorkspaceSchema, {
             id: w.id,
             projectId: w.project_id,
-            homeProjectId: w.project_id,
             workerId: w.worker_id,
             rootPath: w.root_path,
             label: w.label,
@@ -298,7 +297,7 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
                 INSERT INTO project_workspaces (id, project_id, worker_id, root_path, label)
                 VALUES (${id}::uuid, ${projectId}::uuid, ${workerId}::uuid, ${root}, ${label})`;
 
-        return create(ui.WorkspaceSchema, { id, projectId, homeProjectId: projectId, workerId, rootPath: root, label });
+        return create(ui.WorkspaceSchema, { id, projectId, workerId, rootPath: root, label });
       }).pipe((fx) => projectTransaction(sql, fx)),
 
     updateWorkspace: (ownerUserId, { workspaceId, rootPath, label }) =>
@@ -322,7 +321,6 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
         return create(ui.WorkspaceSchema, {
           id: workspaceId,
           projectId: current.project_id,
-          homeProjectId: current.project_id,
           workerId: current.worker_id,
           rootPath: root,
           label: nextLabel,
@@ -337,7 +335,6 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
         return create(ui.WorkspaceSchema, {
           id: workspaceId,
           projectId: current.project_id,
-          homeProjectId: current.project_id,
           workerId: current.worker_id,
           rootPath: current.root_path,
           label: current.label,

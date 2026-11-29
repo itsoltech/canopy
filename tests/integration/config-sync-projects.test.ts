@@ -164,10 +164,10 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
       model: "gpt-5.5",
     });
 
-    const show = async () => {
-      const overview = await a.gateway.api.getOverview({});
+    const show = async (viewer = a, projectId = pa.project.id) => {
+      const overview = await viewer.gateway.api.getOverview({});
 
-      return overview.projects.find((project) => project.id === pa.project.id);
+      return overview.projects.find((project) => project.id === projectId);
     };
 
     const remoteWorkspace = qualifyId(pb.workspace.id, b.node);
@@ -176,6 +176,16 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     const homeProject = qualifyId(pb.project.id, b.node);
 
     expect(workspace).toMatchObject({ projectId: pa.project.id, homeProjectId: homeProject });
+    expect((await show())?.workspaces.find((entry) => entry.id === pa.workspace.id)?.homeProjectId).toBe("");
+
+    const fromB = qualifyId(pa.workspace.id, a.node);
+
+    const remoteAtB = () =>
+      show(b, pb.project.id).then((project) => project?.workspaces.find((entry) => entry.id === fromB));
+
+    const reverse = await eventually(remoteAtB, (entry) => Boolean(entry));
+
+    expect(reverse).toMatchObject({ projectId: pb.project.id, homeProjectId: qualifyId(pa.project.id, a.node) });
     const before = (await a.settings()).threadDefaults;
 
     try {
