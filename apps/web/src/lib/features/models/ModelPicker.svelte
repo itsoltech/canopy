@@ -52,6 +52,8 @@
     trigger: customTrigger,
     extra,
     closeOnSelect = true,
+    closeOnChoice = true,
+    selectionDisabled = false,
     class: className,
   }: {
     options: readonly ModelOption[];
@@ -82,6 +84,10 @@
     extra?: Snippet | undefined;
     /** False keeps the panel open after a model is chosen (settings in `extra` follow the choice). */
     closeOnSelect?: boolean;
+    /** False keeps the panel open after a non-model choice, such as turning off the advisor. */
+    closeOnChoice?: boolean;
+    /** Keep the panel readable while model and choice selection are unavailable. */
+    selectionDisabled?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -234,12 +240,13 @@
   };
 
   function choose(option: ModelOption) {
+    if (selectionDisabled) return;
     const choice = option.key.startsWith(CHOICE);
 
     if (choice) onchoice?.(option.key.slice(CHOICE.length));
     else onselect(option);
 
-    if (choice || closeOnSelect) open = false;
+    if (choice ? closeOnChoice : closeOnSelect) open = false;
   }
 
   function onkeydown(event: KeyboardEvent, active: ModelOption | undefined) {
@@ -337,6 +344,7 @@
       <Combobox
         inline
         autofocus
+        disabled={selectionDisabled ? () => true : undefined}
         items={listed}
         key={(o) => o.key}
         text={rowText}

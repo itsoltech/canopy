@@ -16,12 +16,15 @@
   import ComposerPermissions from "./ComposerPermissions.svelte";
   import FullAccessConfirm from "./FullAccessConfirm.svelte";
   import type { ComposerConnection } from "@canopy/domain/composer-connection";
+  import type { TimelineEntry } from "../thread-types.ts";
 
   let {
     thread,
     worker,
     running,
     runningTurn,
+    advisorConsultation,
+    onconsultation,
     onturn,
     connection,
     disabled = false,
@@ -42,6 +45,8 @@
     worker: ui.Worker | undefined;
     running: boolean;
     runningTurn?: ui.Turn | undefined;
+    advisorConsultation?: TimelineEntry | undefined;
+    onconsultation?: ((id: string) => void) | undefined;
     onturn?: (turn: ui.Turn) => void;
     connection?: ComposerConnection | undefined;
     disabled?: boolean;
@@ -197,6 +202,8 @@
       {running}
       bind:saved
       runningTurnId={runningTurn?.id}
+      {advisorConsultation}
+      {onconsultation}
       permissions={permissionControl}
       permissionMode={permissions.messageMode}
       savingPermissions={permissions.busy}

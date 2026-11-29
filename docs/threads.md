@@ -6,7 +6,8 @@ archiwizację bezczynnych wątków w Settings → Threads → Archiving.
 
 Status (2026-11-29). Doradca może odpowiadać na pytania agenta i przeglądać plan
 lub zmiany. Można wybrać go dla wszystkich projektów, wskazanych projektów albo
-jednego wątku. [Doradca wątku](#doradca-wątku)
+jednego wątku. Kompozytor web i desktop pozwala zmienić doradcę trwającego
+wątku i otworzyć jego konsultację. [Doradca wątku](#doradca-wątku)
 
 Status (2026-11-28). Kontynuacja po usunięciu worktree uruchamia skonfigurowanego
 agenta ACP w nowej sesji i nowym katalogu. [Kontynuacja po usunięciu worktree](#kontynuacja-po-usunięciu-worktree)
@@ -145,9 +146,15 @@ tego projektu na karcie **Advisor** wybierz **Off**. Projekt może też mieć w�
 model i tryb przeglądu.
 **Use my default** przywraca dziedziczenie zgodnie z aktualnym zakresem.
 
-Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. Można go zmienić
-w kompozytorze przed wysłaniem pierwszej wiadomości lub później w ustawieniach
-modelu wątku. Wątki boczne i forki dziedziczą zapisany wybór wątku źródłowego.
+Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. W web i desktop
+przycisk doradcy pozostaje w kompozytorze obok wyboru modelu także podczas pracy
+agenta. Pokazuje wybrany model lub **Advisor off**. W menu można zmienić model,
+wyłączyć doradcę lub przełączyć automatyczny przegląd. Zmiany obowiązują od
+następnej tury. Menu pokazuje też stan ostatniej wczytanej konsultacji i pozwala
+przejść do jej wpisu w historii, również podczas zapisywania ustawień lub
+wysyłania wiadomości. W natywnej aplikacji mobilnej ustawienia doradcy są
+dostępne w szczegółach wątku.
+Wątki boczne i forki dziedziczą zapisany wybór wątku źródłowego.
 Historia zachowuje model, który faktycznie uczestniczył w konsultacji.
 
 Narzędzie `ask_advisor` zwraca odpowiedź bezpośrednio agentowi, który zadał

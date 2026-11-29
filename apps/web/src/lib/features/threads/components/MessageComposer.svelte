@@ -24,6 +24,8 @@
   import { sendComposerMessage } from "../send-composer-message.ts";
   import { providerLabel } from "../labels.ts";
   import ComposerBox from "./ComposerBox.svelte";
+  import ThreadAdvisorPicker from "./ThreadAdvisorPicker.svelte";
+  import type { TimelineEntry } from "../thread-types.ts";
   import { contextDraft } from "#lib/features/github/context-draft.svelte.ts";
   import { tick, untrack, type Snippet } from "svelte";
   import { page } from "$app/state";
@@ -67,6 +69,8 @@
     worker,
     running,
     runningTurnId,
+    advisorConsultation,
+    onconsultation,
     connection,
     disabled = false,
     note,
@@ -85,6 +89,8 @@
     worker: ui.Worker | undefined;
     running: boolean;
     runningTurnId?: string | undefined;
+    advisorConsultation?: TimelineEntry | undefined;
+    onconsultation?: ((id: string) => void) | undefined;
     connection?: ComposerConnection | undefined;
     disabled?: boolean;
     note?: string | undefined;
@@ -203,6 +209,7 @@
   });
 
   let sending = $state(false);
+  let savingAdvisor = $state(false);
   const draftSwapBlocked = $derived(saved.locked || Boolean(draft.blocker) || Boolean(rewind?.().busy));
   let waiting = $state(false);
   const overview = useOverview();
@@ -263,6 +270,7 @@
       directory.replySuggestions?.sending ||
       composer.preparing ||
       savingPermissions ||
+      savingAdvisor ||
       (!composer.pendingSend && (targetProblem || sandboxRefusal)) ||
       (sandboxBound && (delivery === "steer" || (composer.pendingSend?.text ?? text).startsWith("!"))) ||
       disabled ||
@@ -427,7 +435,9 @@
     disabled={disabled || sending || !composerAvailable || directory.replySuggestions?.sending}
     readonly={saved.locked}
     stopDisabled={disabled}
-    canSend={!savingPermissions && (Boolean(saved.pendingSend) || (!sandboxRefusal && !targetProblem))}
+    canSend={!savingPermissions &&
+      !savingAdvisor &&
+      (Boolean(saved.pendingSend) || (!sandboxRefusal && !targetProblem))}
     {sending}
     {stopping}
     onstop={running ? interrupt : undefined}
@@ -441,9 +451,11 @@
       ? note
       : savingPermissions
         ? "Changing permissions…"
-        : saved.pendingSend
-          ? undefined
-          : (targetProblem ?? sandboxRefusal)}
+        : savingAdvisor
+          ? "Saving advisor…"
+          : saved.pendingSend
+            ? undefined
+            : (targetProblem ?? sandboxRefusal)}
     deliveryNotice={outcome}
     elementCount={quotes.length}
     quoteKey={thread.id}
@@ -455,26 +467,37 @@
         disabled={disabled || saved.locked || Boolean(rewind?.().busy)}
       />{/snippet}
     {#snippet controls()}
-      <fieldset disabled={disabled || saved.locked} class="contents">
-        {#if option || offer.options.length}
-          <ModelControls
-            adaptive
-            options={offer.options}
-            bind:option={() => option, pickModel}
-            bind:effort={() => effort, pickEffort}
-            bind:serviceTier={
-              () => selected.serviceTier, (next) => (saved.choices = { ...mine, serviceTier: next ?? "" })
-            }
-            inheritedServiceTier={selected.switching ? undefined : forMessage.serviceTier}
-            showSpeed
-            inherited={selected.switching ? undefined : forMessage.effort || undefined}
-            workerId={thread.workerId}
-            class="flex-1 justify-end"
-          />
-        {:else}
-          <PillText class="flex-1 text-right">{providerLabel(thread.provider)}</PillText>
-        {/if}
-      </fieldset>
+      {#snippet advisor()}
+        <ThreadAdvisorPicker
+          {thread}
+          {worker}
+          consultation={advisorConsultation}
+          {onconsultation}
+          disabled={disabled || !composerAvailable || saved.locked || sending}
+          bind:saving={savingAdvisor}
+        />
+      {/snippet}
+      {#if option || offer.options.length}
+        <ModelControls
+          adaptive
+          disabled={disabled || saved.locked}
+          options={offer.options}
+          bind:option={() => option, pickModel}
+          bind:effort={() => effort, pickEffort}
+          bind:serviceTier={
+            () => selected.serviceTier, (next) => (saved.choices = { ...mine, serviceTier: next ?? "" })
+          }
+          inheritedServiceTier={selected.switching ? undefined : forMessage.serviceTier}
+          showSpeed
+          inherited={selected.switching ? undefined : forMessage.effort || undefined}
+          workerId={thread.workerId}
+          class="flex-1 justify-end"
+          after={thread.runtime === "worker" ? advisor : undefined}
+        />
+      {:else}
+        <PillText class="flex-1 text-right">{providerLabel(thread.provider)}</PillText>
+        {#if thread.runtime === "worker"}{@render advisor()}{/if}
+      {/if}
     {/snippet}
     {#snippet context()}
       <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
