@@ -262,8 +262,19 @@ export class CommandHandlers {
       return {};
     }
 
-    if (kind.case === "scanImportSources")
-      return { importScan: await this.ctx.state.imports.scan(kind.value.agentClis) };
+    if (kind.case === "scanImportSources") {
+      // Older gateways sent an empty list and can only store the three original source types.
+      const sources = kind.value.agentClis;
+
+      const importScan = await this.ctx.state.imports.scan(sources.length ? sources : ["claude", "codex", "grok"]);
+
+      if (!sources.length)
+        for (const item of importScan.library)
+          if (item.agentCli === "grok" && item.kind === "instruction" && !item.reason)
+            item.reason = "Update the gateway to save these instructions in the library.";
+
+      return { importScan };
+    }
 
     if (kind.case === "readImportSecret") return { importSecret: readImportSecret(this.ctx.state.imports, kind.value) };
 

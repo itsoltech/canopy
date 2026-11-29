@@ -45,9 +45,9 @@ export function InstructionEditor({
   return (
     <ResourceState resource={resource}>
       <EnvironmentWizard
-        steps={["Write instructions", "Assign computers", "Preview & confirm"]}
+        steps={draft.harness ? ["Write instructions", "Assign computers", "Preview & confirm"] : ["Write instructions"]}
         busy={resource.busy}
-        title={document ? "Save and sync" : "Add and sync"}
+        title={draft.harness ? (document ? "Save and sync" : "Add and sync") : "Save"}
         disabled={conflict || !draft.name.trim() || (!draft.platformHome && !draft.deviceHome)}
         onSave={() =>
           void resource
@@ -140,6 +140,7 @@ function InstructionFragments({
         title="Agent file"
         value={draft.harness}
         options={[
+          ...(!draft.harness ? [{ value: "", label: "Unassigned" }] : []),
           { value: "claude", label: "Claude Code · CLAUDE.md" },
           { value: "codex", label: "Codex · AGENTS.md" },
         ]}

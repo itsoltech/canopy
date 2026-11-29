@@ -10,7 +10,10 @@ export function ImportSkillInstall({ draft }: { draft: ReturnType<typeof useImpo
   const skills =
     draft.library.data?.items.filter(
       (i) =>
-        ["skill", "command"].includes(i.kind) && draft.choices[i.key] && draft.choices[i.key]?.action !== "replace",
+        !i.libraryOnly &&
+        ["skill", "command"].includes(i.kind) &&
+        draft.choices[i.key] &&
+        draft.choices[i.key]?.action !== "replace",
     ) ?? [];
 
   if (!skills.length) return null;
@@ -18,7 +21,7 @@ export function ImportSkillInstall({ draft }: { draft: ReturnType<typeof useImpo
   return (
     <ResourceState resource={environment}>
       <SettingChoice
-        title="Install these skills on"
+        title="Install supported skills on"
         value={draft.installTarget}
         onChange={draft.setInstallTarget}
         disabled={draft.disabled}
@@ -28,7 +31,7 @@ export function ImportSkillInstall({ draft }: { draft: ReturnType<typeof useImpo
           { value: "choose", label: "Choose…" },
         ]}
       />
-      <Notice>New skills install in Canopy sessions after import. Existing skill assignments stay the same.</Notice>
+      <Notice>Canopy applies this choice to new skills that support installation.</Notice>
       {draft.installTarget === "choose" && (
         <EnvironmentAssignment
           value={draft.skillSelector}

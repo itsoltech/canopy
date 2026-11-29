@@ -1,5 +1,7 @@
 # Środowisko agentów
 
+Status (2026-11-29). Import z CLI zachowuje w bibliotece instrukcje i skille bez obsługiwanego miejsca instalacji. W Settings → Agent environment mają oznaczenie **Unassigned**. Edytor pozwala wybrać dla instrukcji plik agenta, a dla skilla jednego lub kilku agentów, a następnie przypisać komputery. [Import z CLI](import.md)
+
 Status (2026-11-29). W web i Electronie wykryta zmiana źródła skilla pojawia się w App updates. Ikona oka z podpowiedzią **Review update to…** otwiera zakładkę Skills i przegląd zmian wybranego skilla. **Apply update and sync** zapisuje zatwierdzoną wersję i zleca synchronizację z przypisanymi komputerami.
 
 Aktualizacja (2026-11-28): web i desktop rozstrzygają konflikt skilla z poziomu biblioteki.
@@ -53,7 +55,7 @@ w pierwszej linii; harnessy, wersja, liczba plików, skrócone źródło i polit
 aktualizacji w drugiej. Nazwy i metadane są przycinane z tooltipem pełnej treści.
 Przypisanie pokazuje „On N computers”; tooltip zawiera pełną listę i tagi.
 „Not installed” oznacza, że selektor z nadpisaniami nie pasuje do żadnego komputera.
-Akcja **Install…** otwiera istniejący picker przypisania z domyślnym **All computers**.
+Akcja **Install…** otwiera istniejący picker przypisania z domyślnym **All computers**. Jeżeli wybrane skille nie mają celu instalacji, picker wymaga wyboru agentów dla tych skilli. Każdy skill, który już miał wskazanych agentów, zachowuje ten wybór.
 Usuwanie pojedynczej pozycji jest dostępne w menu wiersza.
 Marketplace i jego pluginy używają tego samego układu.
 Dodawanie oraz edycja otwierają wspólny panel krokowy

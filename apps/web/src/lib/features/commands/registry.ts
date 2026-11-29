@@ -1,5 +1,6 @@
 import { getContext, setContext } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
+import type { ui } from "@canopy/contracts";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { IconName } from "#lib/shared/ui/icons.ts";
 import type { ProviderKey } from "#lib/features/threads/providers.ts";
@@ -26,6 +27,7 @@ export interface ThreadMeta {
   readonly projectName: string;
   readonly workerName: string;
   readonly provider?: ProviderKey | undefined;
+  readonly acpAgent?: Pick<ui.WorkerInstance, "agentId" | "label"> | undefined;
   readonly activityAt?: Timestamp | undefined;
 }
 

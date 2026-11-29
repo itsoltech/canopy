@@ -41,8 +41,9 @@ export class SkillsState {
 
     if (saved) {
       this.draft = undefined;
-      this.environment.notice =
-        "Skill saved. Assigned computers will sync when connected. New harness sessions use the saved version.";
+      this.environment.notice = request.skill?.harnesses.length
+        ? "Skill saved. Assigned computers will sync when connected. New harness sessions use the saved version."
+        : "Saved to the skill library.";
       onsaved?.();
       void revealEnvironmentItem(id || saved.skills.find((s) => !previousIds.has(s.id))?.id || "");
     }

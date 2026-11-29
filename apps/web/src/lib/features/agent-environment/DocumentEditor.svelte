@@ -67,12 +67,12 @@
     }
   }
   title={document?.id ? "Edit instruction document" : "Add instruction document"}
-  steps={["Write instructions", "Assign computers", "Preview & confirm"]}
+  steps={document?.harness ? ["Write instructions", "Assign computers", "Preview & confirm"] : ["Write instructions"]}
   bind:step
   {busy}
   {error}
   {onsave}
-  submitLabel={document?.id ? "Save and sync" : "Add and sync"}
+  submitLabel={document?.harness ? (document.id ? "Save and sync" : "Add and sync") : "Save"}
   submitDisabled={conflict}
   class={className}
 >
@@ -96,6 +96,7 @@
           <Field label="Agent file"
             ><Select
               name="document-harness"
+              placeholder="Unassigned"
               bind:value={document.harness}
               options={[
                 { value: "claude", label: "Claude · CLAUDE.md" },

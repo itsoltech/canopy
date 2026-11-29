@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instructionFileName } from "@canopy/domain/environment-library";
   import type { ClassValue } from "svelte/elements";
   import type { EnvironmentState } from "./environment-state.svelte.ts";
   import DocumentEditor from "./DocumentEditor.svelte";
@@ -31,7 +32,7 @@
         id={document.id}
         name={document.name}
         meta={[
-          document.harness === "claude" ? "CLAUDE.md" : "AGENTS.md",
+          instructionFileName(document.harness),
           `v${document.revision}`,
           `${document.fragments.length} ${document.fragments.length === 1 ? "fragment" : "fragments"}`,
         ].join(" · ")}

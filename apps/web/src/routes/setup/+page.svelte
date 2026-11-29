@@ -55,7 +55,7 @@
   <header class="grid gap-3">
     <img src={applicationIcon} alt="" width="48" height="48" class="size-12" />
     <h1 class="text-3xl font-semibold tracking-tight text-balance">Set up Canopy</h1>
-    <p class="text-base/7 text-pretty text-muted">Set up one agent, then choose what to bring into Canopy.</p>
+    <p class="text-base/7 text-pretty text-muted">Choose a computer to set up an agent or import existing work.</p>
   </header>
 
   <SettingsGroup
@@ -96,21 +96,15 @@
         <ButtonLink href="/settings/workers?add=1" variant="primary">Add worker</ButtonLink>
       {/if}
     </div>
+    {#if threads && connected && worker?.online && capabilities?.supports("/settings/import") !== false}
+      <div class="p-4"><SetupImport {worker} inSetup /></div>
+    {/if}
   </SettingsGroup>
 
   {#if worker && connected && worker.online}
     <SettingsGroup title="Set up an agent" description="Use an existing sign-in or connect to a model service.">
       <SetupAgent {worker} />
     </SettingsGroup>
-
-    {#if threads && worker.cliImport && capabilities?.supports("/settings/import") !== false}
-      <SettingsGroup
-        title="Import CLI history"
-        description={`Review threads and settings from Claude Code, Codex or Grok on “${worker.name}”.`}
-      >
-        <div class="p-4"><SetupImport {worker} /></div>
-      </SettingsGroup>
-    {/if}
 
     {#if threads}
       <SettingsGroup

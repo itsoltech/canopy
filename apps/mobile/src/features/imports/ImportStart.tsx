@@ -55,7 +55,7 @@ export function ImportStart({ onStarted, initialWorkerId = "" }: { onStarted: ()
     <>
       <SettingsGroup
         title="Import"
-        description="Bring threads from Claude Code, Codex and Grok into Canopy. Canopy only reads the CLI files."
+        description="Import threads, instructions, skills and settings from agent files on this computer."
       >
         <SettingChoice
           title="Worker"
@@ -83,10 +83,11 @@ export function ImportStart({ onStarted, initialWorkerId = "" }: { onStarted: ()
       <Sheet title="Choose what to import" visible={!!scan} onClose={() => setScan(undefined)}>
         {scan && (
           <>
-            {scan.overview.map((source) => (
+            {scan.overview.map((source, index) => (
               <SettingsValue
-                key={source.agentCli}
+                key={`${source.agentCli}:${source.rootPath}:${index}`}
                 title={agentCliName(source.agentCli)}
+                description={source.rootPath}
                 value={`${source.threads.toLocaleString("en")} ${source.threads === 1 ? "thread" : "threads"} · ${source.library.toLocaleString("en")} library ${source.library === 1 ? "item" : "items"}${source.problem ? ` · ${source.problem}` : ""}`}
               />
             ))}

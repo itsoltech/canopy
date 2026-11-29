@@ -54,6 +54,7 @@ interface CreationOptions {
   automated: AutomatedAccess | undefined;
   progress: CreationProgress | undefined;
   initialTurn?: (row: ThreadRow) => Promise<void>;
+  handoff?: string;
 }
 
 async function completedCreation(core: GatewayCore, input: ui.CreateThreadRequest) {
@@ -195,7 +196,7 @@ async function startPreparedThread(
             message || options.initialTurn ? { ...request, initialMessage: "" } : request,
             undefined,
             options.automated,
-            undefined,
+            options.handoff,
             undefined,
             humanAuthored,
             sandboxProfile,
@@ -387,5 +388,15 @@ export function createThreadWithAgentTurn(
     initialTurn,
     remoteParent: undefined,
     progress: undefined,
+  });
+}
+
+export function createThreadWithHandoff(core: GatewayCore, input: ui.CreateThreadRequest, handoff: string) {
+  return createOnce(core, input, {
+    remoteParent: undefined,
+    ownerInput: false,
+    automated: undefined,
+    progress: undefined,
+    handoff,
   });
 }

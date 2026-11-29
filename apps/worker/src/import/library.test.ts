@@ -31,6 +31,10 @@ function setup() {
       codex: join(home, ".codex"),
       grok: join(home, ".grok"),
       agents: join(home, ".agents"),
+      gemini: join(home, ".gemini"),
+      antigravity: join(home, ".gemini", "antigravity-cli"),
+      pi: join(home, ".pi", "agent"),
+      "oh-my-pi": join(home, ".omp", "agent"),
       claudeAccount: home,
     }),
     config: () => undefined,
@@ -68,7 +72,7 @@ test("settings map to Canopy defaults; hooks, rules, logins and effort are liste
   expect(of("claude", "CLAUDE.md")).toMatchObject({ kind: "instruction", reason: "" });
   expect(of("claude", "CLAUDE.md")?.warnings).toEqual(["Canopy doesn't follow @ imports in this file."]);
   expect(of("codex", "AGENTS.md")).toMatchObject({ kind: "instruction", reason: "" });
-  expect(of("grok", "AGENTS.md")?.reason).toContain("Claude and Codex");
+  expect(of("grok", "AGENTS.md")).toMatchObject({ kind: "instruction", reason: "" });
   expect([".claude", ".codex", ".grok"].map((d) => treeFingerprint(join(home, d)))).toEqual(before);
 });
 
@@ -238,6 +242,44 @@ test("skills of every CLI and of ~/.agents, commands and prompts as skills, mark
   expect(Buffer.from(command.files[0]!.content).toString()).toContain("name: git-commit");
   // A marketplace or plugin key reads nothing.
   expect(() => read(service, of("plugin", "claude", "review@fixture-market")!.sourceKey)).toThrow();
+});
+
+test("library-only CLI homes expose the shared root and re-read masked Pi files by signed key", async () => {
+  const { service, home } = setup();
+
+  for (const dir of [".claude", ".codex", ".grok"]) rmSync(join(home, dir), { recursive: true });
+  const pi = join(home, ".pi", "agent");
+  const path = join(pi, "skills", "standalone.md");
+  const secret = "synthetic-library-canary-0042";
+  mkdirSync(join(pi, "skills"), { recursive: true });
+  writeFileSync(join(pi, "auth.json"), JSON.stringify({ fixture: { key: secret } }));
+  const content = `---\nname: standalone\ndescription: Read ${secret}\n---\nUse ${secret}\n`;
+  writeFileSync(path, content);
+  writeFileSync(join(pi, "AGENTS.override.md"), `Override ${secret}`);
+  writeFileSync(join(pi, "AGENTS.md"), "Inactive");
+  writeFileSync(join(pi, "SYSTEM.md"), "System");
+  writeFileSync(join(pi, "APPEND_SYSTEM.md"), Buffer.from(secret, "utf16le"));
+  const scan = await service.scan([]);
+  expect(scan.threads).toHaveLength(0);
+  const shared = scan.library.find((i) => i.sharedSkills)!;
+  expect(shared.name).toBe("shared-notes");
+  expect(scan.roots.find((r) => r.id === shared.rootId)?.path).toBe(join(home, ".agents"));
+  expect(read(service, shared.sourceKey, shared.digest).files).toHaveLength(1);
+  expect(scan.library.find((i) => i.name === "AGENTS.md")?.reason).toContain("AGENTS.override.md");
+  expect(scan.library.find((i) => i.name === "SYSTEM.md")?.reason).toBe("");
+  const binary = scan.library.find((i) => i.name === "APPEND_SYSTEM.md")!;
+  expect(binary.reason).toContain("UTF-8");
+  expect(() => read(service, binary.sourceKey)).toThrow("UTF-8");
+  const doc = scan.library.find((i) => i.name === "AGENTS.override.md")!;
+  expect(read(service, doc.sourceKey, doc.digest).text).toBe("Override [redacted]");
+  const skill = scan.library.find((i) => i.name === "standalone")!;
+  expect(skill.detail).toBe("Read [redacted]");
+  const [file] = read(service, skill.sourceKey, skill.digest).files;
+  expect(file?.path).toBe("SKILL.md");
+  expect(Buffer.from(file!.content).toString()).toContain("Use [redacted]");
+  expect(toJsonString(ImportScanSchema, scan)).not.toContain(secret);
+  appendFileSync(path, "Changed");
+  expect(() => read(service, skill.sourceKey, skill.digest)).toThrow("changed since the scan");
 });
 
 test("a skill reads only its own regular files: a link is not followed, secrets are masked, a bad one says why", async () => {

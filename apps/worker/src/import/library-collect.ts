@@ -17,17 +17,19 @@ export function collectLibrary(
   root: ImportRootPath,
   key: Buffer,
   masker: Masker,
-  kind: "home" | "agents" | "account" = "home",
+  kind: "home" | "agents" | "account" | "gemini" = "home",
 ): LibraryItemInit[] {
   const item = itemMaker(root, key, masker);
 
   if (kind === "account") return connectors(root, item);
   const agents = kind === "agents";
-  const origins = agents ? skillOrigins(readConfig(root, ".skill-lock.json")) : new Map<string, string>();
-  const items = agents ? [] : scanLibrary(root, key, masker);
-  items.push(...skills(root, masker, item, origins));
+  const origins = agents ? skillOrigins(readConfig(root, ".skill-lock.json")) : undefined;
+  const items = agents ? [] : scanLibrary(root, key, masker, kind === "gemini");
+  items.push(...skills(root, masker, item, "skills", origins));
 
-  if (agents) return items;
+  if (kind === "gemini") items.push(...skills(root, masker, item, "config/skills"));
+
+  if (agents || kind === "gemini") return items;
   items.push(...commands(root, masker, item), ...connectors(root, item));
 
   for (const fact of pluginFacts(root.agentCli, (rel) => readConfig(root, rel)))
@@ -73,31 +75,51 @@ function secretsWarning(read: SkillRead): string[] {
     : [];
 }
 
+/** Pi also discovers nested skill folders and standalone Markdown skills directly under skills/. */
+function* skillPaths(root: ImportRootPath, dir: string): Generator<{ rel: string; singleFile: boolean }> {
+  const entries = directoryEntries({ root: root.path, path: join(root.path, dir) });
+  const pi = root.agentCli === "pi";
+
+  if (pi && entries.some((entry) => entry.isFile() && entry.name === "SKILL.md")) {
+    yield { rel: dir, singleFile: false };
+
+    return;
+  }
+
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const rel = `${dir}/${entry.name}`;
+
+    if (entry.isDirectory()) {
+      if (!pi) yield { rel, singleFile: false };
+      else if (entry.name !== "node_modules") yield* skillPaths(root, rel);
+    } else if (pi && dir === "skills" && entry.isFile() && entry.name.endsWith(".md")) yield { rel, singleFile: true };
+  }
+}
+
 function skills(
   root: ImportRootPath,
   masker: Masker,
   item: MakeItem,
-  origins: ReadonlyMap<string, string>,
+  base: string,
+  origins?: ReadonlyMap<string, string>,
 ): LibraryItemInit[] {
-  return directoryEntries({ root: root.path, path: join(root.path, "skills") }).flatMap((entry) => {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) return [];
-    const rel = `skills/${entry.name}`;
-    const read = readSkill(root, rel, masker);
-    const origin = origins.get(entry.name) ?? "";
+  return Array.from(skillPaths(root, base), ({ rel, singleFile }) => {
+    const read = readSkill(root, rel, masker, singleFile);
+    const name = basename(rel);
 
-    return [
-      item(rel, {
-        kind: "skill",
-        name: read.artifact?.name || entry.name,
-        detail: shortDescription(read.artifact),
-        digest: read.artifact?.checksum ?? "",
-        bytes: BigInt(read.files.reduce((sum, f) => sum + f.content.length, 0)),
-        files: read.files.length,
-        source: origin,
-        reason: read.problem,
-        warnings: secretsWarning(read),
-      }),
-    ];
+    return item(rel, {
+      kind: "skill",
+      name: read.artifact?.name || name,
+      detail: shortDescription(read.artifact),
+      digest: read.artifact?.checksum ?? "",
+      bytes: BigInt(read.files.reduce((sum, f) => sum + f.content.length, 0)),
+      files: read.files.length,
+      source: origins?.get(name) ?? "",
+      sharedSkills: origins !== undefined,
+      reason: read.problem,
+      warnings: secretsWarning(read),
+    });
   });
 }
 

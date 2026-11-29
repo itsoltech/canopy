@@ -15,6 +15,14 @@ const SCAN_TTL_MS = 30 * 60_000;
 
 const scans = new Map<string, Promise<ui.ScanImportResponse | undefined>>();
 
+export function canPreviewImport(worker: ui.Worker): boolean {
+  return !worker.nodeId && worker.owned && worker.online && !worker.revokedAt && worker.cliImport;
+}
+
+export function importPreviewHref(workerId: string): string {
+  return `/settings/import?${new URLSearchParams({ worker: workerId, preview: "1" })}`;
+}
+
 /** The worker's scan, once per page load; undefined when it can't be scanned (offline, old, busy). */
 export function suggestionScan(workerId: string): Promise<ui.ScanImportResponse | undefined> {
   let scan = scans.get(workerId);
@@ -51,7 +59,7 @@ export function suggestionText(overview: readonly ui.ImportOverview[]) {
   const total = found.reduce((sum, o) => sum + o.threads, 0);
 
   if (total === 0) return undefined;
-  const names = found.map((o) => agentCliName(o.agentCli));
+  const names = [...new Set(found.map((o) => agentCliName(o.agentCli)))];
   const clis = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
 
   return { prefix: `${clis} on`, suffix: `${names.length === 1 ? "has" : "have"} ${counted(total, "thread")}.` };

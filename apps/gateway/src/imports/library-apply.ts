@@ -6,7 +6,7 @@ import { Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { GatewayCore } from "../core/core.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
-import { cliName, documentName, MODE_LABELS, MODES, PROVIDERS } from "./library.ts";
+import { cliName, documentName, instructionHarness, MODE_LABELS, MODES, PROVIDERS } from "./library.ts";
 import { documents } from "../agent-environment/database.ts";
 import { applyConnector, undoConnector, type Sql } from "./library-apply-connectors.ts";
 import { applyMarketplace, applySkill, undoMarketplace, undoSkill, type Applied } from "./library-apply-skills.ts";
@@ -151,9 +151,21 @@ export class LibraryApply {
     const snapshot = await environment.snapshot();
     // Failed imports from before names were bounded can still carry an oversized label on Resume.
     const prefix = `${cliName(row.agent_cli)} ${row.name} (`;
-    const label = documentName({ agentCli: row.agent_cli, name: row.name }, row.label.slice(prefix.length, -1));
-    const existing = snapshot.documents.find((d) => d.name === label && d.harness === row.agent_cli);
-    const fragment = create(ui.InstructionFragmentSchema, { id: crypto.randomUUID(), name: row.name, content });
+
+    const label =
+      row.label.length <= INSTRUCTION_DOCUMENT_NAME_LENGTH
+        ? row.label
+        : documentName({ agentCli: row.agent_cli, name: row.name }, row.label.slice(prefix.length, -1));
+
+    const harness = instructionHarness(row.agent_cli);
+    const existing = snapshot.documents.find((d) => d.name === label && d.harness === harness);
+
+    const fragment = create(ui.InstructionFragmentSchema, {
+      id: crypto.randomUUID(),
+      name: importName(row.name, 120),
+      content,
+    });
+
     const owner = row.owner_user_id;
 
     // The receipt finds the saved document by its new fragment, in the transaction that saved it.
@@ -187,8 +199,8 @@ export class LibraryApply {
 
     const document = create(ui.InstructionDocumentSchema, {
       name,
-      harness: row.agent_cli,
-      selector: { workerIds: [row.worker_id] },
+      harness,
+      selector: harness ? { workerIds: [row.worker_id] } : {},
       fragments: [fragment],
       // Canopy's own homes of the source worker: the device's CLI files stay the user's.
       platformHome: true,
@@ -199,7 +211,11 @@ export class LibraryApply {
       create(ui.SaveInstructionDocumentRequestSchema, { document, expectedRevision: snapshot.revision }),
       receipt((saved) => ({
         target: { documentId: saved.id, revision: String(saved.revision) },
-        detail: name === label ? "Added to Agent environment" : `Added to Agent environment as ${name}`,
+        detail: harness
+          ? name === label
+            ? "Added to Agent environment"
+            : `Added to Agent environment as ${name}`
+          : `Saved to the instruction library as ${name} without assigning computers`,
       })),
     );
   }

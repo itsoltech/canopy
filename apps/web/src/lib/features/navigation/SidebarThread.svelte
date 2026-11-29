@@ -3,7 +3,7 @@
   import DraftMarker from "#lib/features/drafts/DraftMarker.svelte";
   import type { ui } from "@canopy/contracts";
   import { threadRowPlace } from "@canopy/domain/git-heads";
-  import { threadAcpInstance } from "@canopy/domain/provider-instances";
+  import { threadAcpAgent } from "@canopy/domain/provider-instances";
   import { threadRowMarks } from "@canopy/ui/thread-row";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
@@ -95,8 +95,8 @@
       ),
   );
 
-  const acpInstance = $derived(threadAcpInstance(thread, worker));
-  const providerName = $derived(acpInstance?.label || providerLabel(thread.provider));
+  const acpAgent = $derived(threadAcpAgent(thread, worker));
+  const providerName = $derived(acpAgent?.label || providerLabel(thread.provider));
 </script>
 
 {#snippet providerMark()}
@@ -106,7 +106,7 @@
         title={thread.providerProfileId ? `${providerName} · ${thread.providerProfileId}` : providerName}
         ><ProviderIcon
           {provider}
-          agentId={acpInstance?.agentId}
+          agentId={acpAgent?.agentId}
           label={providerName}
           size="sm"
           opacity={threadRowMarks.providerOpacity}

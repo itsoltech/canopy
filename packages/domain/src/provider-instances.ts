@@ -7,6 +7,7 @@ import {
 } from "@canopy/contracts";
 import type { Tone } from "./status-look.ts";
 import { codexLoginProblem } from "./codex-login-problems.ts";
+import { agentCliName } from "./import-look.ts";
 import { harnessName } from "./harnesses.ts";
 
 export { harnessName } from "./harnesses.ts";
@@ -15,6 +16,21 @@ export function threadAcpInstance(thread: ui.Thread, worker: ui.Worker | undefin
   if (thread.provider !== Provider.ACP || !worker || worker.id !== thread.workerId) return undefined;
 
   return worker.providerInstances.find((item) => item.harness === Provider.ACP && item.id === thread.providerProfileId);
+}
+
+/** Imported ACP history may have no configured instance on this computer. */
+export function threadAcpAgent(
+  thread: ui.Thread,
+  worker: ui.Worker | undefined,
+): Pick<ui.WorkerInstance, "agentId" | "label"> | undefined {
+  const instance = threadAcpInstance(thread, worker);
+
+  if (instance || thread.provider !== Provider.ACP) return instance;
+  const source = thread.import;
+
+  return source?.mode === "history" && source.agentCli
+    ? { agentId: source.agentCli, label: agentCliName(source.agentCli) }
+    : undefined;
 }
 
 /**

@@ -4,23 +4,13 @@ import { describeError, InvalidError, violates } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import type { CliImports } from "./index.ts";
 import { ThreadContinued } from "./append.ts";
-import { historyBytes } from "./candidates.ts";
-import type { StoredScan } from "./index.ts";
+import { canAppend, candidateStatus, previousImport } from "./candidates.ts";
 import { planLibrary } from "./library-plan.ts";
 import { LibraryApply } from "./library-apply.ts";
 import { libraryItems, libraryItemsOf, setLibraryStatus } from "./library-store.ts";
 import { directoryTargets, newItems, selected, type Scratch } from "./plan.ts";
 import type { ImportRunner } from "./runner.ts";
-import {
-  createRun,
-  itemSummaries,
-  knownSources,
-  runs,
-  storedSnapshot,
-  toUiRun,
-  type KnownSourceRow,
-  type NewItem,
-} from "./store.ts";
+import { createRun, itemSummaries, runs, storedSnapshot, toUiRun, type KnownSourceRow, type NewItem } from "./store.ts";
 import { cancelRun, releaseDeleted, resumeRun, undoRun } from "./transitions.ts";
 
 /**
@@ -62,14 +52,7 @@ export class ImportRuns {
 
     const mode = request.mode === "history" ? "history" : "continue";
 
-    const { planned, alreadyImported } = await this.#planThreads(
-      stored,
-      worker.id,
-      chosen,
-      request,
-      mode,
-      library.length > 0,
-    );
+    const { planned, alreadyImported } = await this.#planThreads(worker, chosen, request, mode, library.length > 0);
 
     const id = Bun.randomUUIDv7();
 
@@ -104,34 +87,25 @@ export class ImportRuns {
 
   /** Thread items of a run: new threads with their targets, and threads the CLI added turns to. */
   async #planThreads(
-    stored: StoredScan,
-    workerId: string,
+    worker: ui.Worker,
     chosen: readonly ImportThreadSummary[],
     request: ui.StartImportRequest,
     mode: "continue" | "history",
     withLibrary: boolean,
   ): Promise<{ planned: NewItem[]; alreadyImported: number }> {
     if (chosen.length === 0) return { planned: [], alreadyImported: 0 };
+    const workerId = worker.id;
     const ownerId = this.#ownerId();
     await this.#imports.sql((sql) => releaseDeleted(sql, ownerId, workerId));
 
-    const known = new Map(
-      (await this.#imports.sql((sql) => knownSources(sql, ownerId, workerId))).map((k) => [
-        `${k.root_id}:${k.agent_cli}:${k.native_id}`,
-        k,
-      ]),
-    );
-
-    const keyOf = (t: ImportThreadSummary) => `${t.rootId}:${t.agentCli}:${t.nativeId}`;
-    const fresh = chosen.filter((t) => !known.has(keyOf(t)));
+    const context = await this.#imports.context(worker);
+    const fresh = chosen.filter((t) => candidateStatus(t, context) === "new");
 
     // Imported, untouched in Canopy, and the CLI added turns since: the same thread gets them.
     const grown = chosen.flatMap((t) => {
-      const k = known.get(keyOf(t));
+      const k = previousImport(t, context);
 
-      return k && k.status === "done" && k.thread_id && !k.own_turns && historyBytes(t) > BigInt(k.bytes_done)
-        ? [appendItem(t, k)]
-        : [];
+      return k && canAppend(t, k) ? [appendItem(t, k)] : [];
     });
 
     const alreadyImported = chosen.length - fresh.length - grown.length;
@@ -141,7 +115,6 @@ export class ImportRuns {
       throw new InvalidError("These threads are already imported.");
     }
 
-    const context = await this.#imports.context(stored);
     const directories = new Map(fresh.map((t) => [t.cwd, t.cwdExists]));
 
     const targets = await directoryTargets(this.#imports.core, workerId, directories, request.mappings, context, () =>

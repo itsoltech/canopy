@@ -163,7 +163,7 @@ function installationSelector(
   if (
     target === "source" ||
     action === "replace" ||
-    !items.some((i) => i.key === key && ["skill", "command"].includes(i.kind))
+    !items.some((i) => i.key === key && !i.libraryOnly && ["skill", "command"].includes(i.kind))
   )
     return undefined;
 

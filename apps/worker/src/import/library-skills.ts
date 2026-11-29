@@ -1,4 +1,3 @@
-import { isUtf8 } from "node:buffer";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { SkillFileSchema, type SkillArtifact, type SkillFile } from "@canopy/contracts";
@@ -12,6 +11,7 @@ import {
   validateSkillFiles,
 } from "@canopy/domain/skill-artifact";
 import { isJsonObject, jsonString } from "../providers/json.ts";
+import { maskableText } from "./library-text.ts";
 import { maskText, type Masker } from "./masking.ts";
 import { directoryEntries, readRange, readSourceText, sourceStat, type SourceFile } from "./read.ts";
 import type { ImportRootPath } from "./source-key.ts";
@@ -32,17 +32,36 @@ export interface SkillRead {
 
 const LIMITS = "The skill is larger than the limits: 1,000 files, 1 MiB per file, 25 MiB in total.";
 
-/** UTF-8 alone also accepts BOM-less UTF-16 ASCII and binary with NULs. */
-function maskableText(raw: Buffer): boolean {
-  return isUtf8(raw) && !raw.some((byte) => (byte < 32 && ![9, 10, 13].includes(byte)) || byte === 127);
-}
-
 /** A skill directory `rel` of the root, masked and validated. */
-export function readSkill(root: ImportRootPath, rel: string, masker: Masker): SkillRead {
+export function readSkill(root: ImportRootPath, rel: string, masker: Masker, singleFile = false): SkillRead {
   const files: SkillFile[] = [];
   let total = 0;
   let secrets = 0;
   let problem = "";
+
+  const addFile = (file: SourceFile, path: string) => {
+    const stat = sourceStat(file);
+    total += stat.size;
+
+    if (files.length >= SKILL_FILE_COUNT || stat.size > SKILL_FILE_BYTES || total > SKILL_TOTAL_BYTES) {
+      problem = LIMITS;
+
+      return;
+    }
+
+    const raw = readRange(file, 0, stat.size);
+
+    // Only text Canopy can mask leaves the worker: a file in another encoding or a binary one could carry a
+    // credential the masking cannot see, so the skill is not imported (fail closed).
+    if (!maskableText(raw)) {
+      problem = `${path} is not UTF-8 text, so Canopy can't check it for secrets. Add the skill in Agent environment.`;
+
+      return;
+    }
+
+    const content = Buffer.from(maskText(raw.toString("utf8"), masker, () => (secrets += 1)));
+    files.push(create(SkillFileSchema, { path, content, executable: (stat.mode & 0o111) !== 0 }));
+  };
 
   const walk = (dir: string, prefix: string) => {
     for (const entry of directoryEntries({ root: root.path, path: join(root.path, dir) })) {
@@ -51,35 +70,13 @@ export function readSkill(root: ImportRootPath, rel: string, masker: Masker): Sk
 
       // Links and special files are never read; a skill holds regular files and directories.
       if (entry.isDirectory()) walk(join(dir, entry.name), path);
-      else if (entry.isFile()) {
-        const file: SourceFile = { root: root.path, path: join(root.path, dir, entry.name) };
-        const stat = sourceStat(file);
-        total += stat.size;
-
-        if (files.length >= SKILL_FILE_COUNT || stat.size > SKILL_FILE_BYTES || total > SKILL_TOTAL_BYTES) {
-          problem = LIMITS;
-
-          return;
-        }
-
-        const raw = readRange(file, 0, stat.size);
-
-        // Only text Canopy can mask leaves the worker: a file in another encoding or a binary one could carry a
-        // credential the masking cannot see, so the skill is not imported (fail closed).
-        if (!maskableText(raw)) {
-          problem = `${path} is not UTF-8 text, so Canopy can't check it for secrets. Add the skill in Agent environment.`;
-
-          return;
-        }
-
-        const content = Buffer.from(maskText(raw.toString("utf8"), masker, () => (secrets += 1)));
-        files.push(create(SkillFileSchema, { path, content, executable: (stat.mode & 0o111) !== 0 }));
-      }
+      else if (entry.isFile()) addFile({ root: root.path, path: join(root.path, dir, entry.name) }, path);
     }
   };
 
   try {
-    walk(rel, "");
+    if (singleFile) addFile({ root: root.path, path: join(root.path, rel) }, "SKILL.md");
+    else walk(rel, "");
   } catch (cause) {
     return { files: [], problem: cause instanceof Error ? cause.message : "The skill can't be read.", secrets };
   }

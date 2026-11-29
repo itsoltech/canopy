@@ -23,7 +23,9 @@ export function ImportReview({ scan, onStarted }: { scan: ui.ScanImportResponse;
           onChange={(cli) => refilter({ cli })}
           options={[
             { value: "", label: "All agents" },
-            ...scan.overview.map((source) => ({ value: source.agentCli, label: agentCliName(source.agentCli) })),
+            ...[...new Set(scan.overview.filter((source) => source.threads > 0).map((source) => source.agentCli))].map(
+              (value) => ({ value, label: agentCliName(value) }),
+            ),
           ]}
         />
         <SettingChoice

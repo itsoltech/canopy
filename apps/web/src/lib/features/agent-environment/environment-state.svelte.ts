@@ -85,7 +85,9 @@ export class EnvironmentState {
 
     if (await this.mutate("POST", "", encode(ui.SaveInstructionDocumentRequestSchema, body))) {
       this.draft = undefined;
-      this.notice = "Saved. Assigned computers will sync, including those currently offline.";
+      this.notice = body.document?.harness
+        ? "Saved. Assigned computers will sync, including those currently offline."
+        : "Saved to the instruction library.";
       void revealEnvironmentItem(id || this.snapshot.documents.find((d) => !previousIds.has(d.id))?.id || "");
     } else if (this.snapshot.revision !== this.#editRevision) {
       this.editConflict = true;

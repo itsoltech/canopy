@@ -97,6 +97,11 @@ function checkContent(content: string): void {
     invalid("Canopy's managed block markers cannot be part of an instruction fragment.");
 }
 
+/** An explicitly empty selection matches no current or future computer. */
+export function unassigned(selector: ui.EnvironmentSelector | undefined): boolean {
+  return !!selector && !selector.everyone && !selector.workerIds.length && !selector.tags.length;
+}
+
 export function checkSelector(selector: ui.EnvironmentSelector | undefined, workers: ReadonlySet<string>): void {
   if (!selector) return;
 
@@ -133,7 +138,8 @@ export function checkDocument(
   if (!document.name.trim() || document.name.length > INSTRUCTION_DOCUMENT_NAME_LENGTH)
     invalid("Name the document using up to 120 characters.");
 
-  if (!harnesses.some((h) => h === document.harness)) invalid("Choose Claude or Codex.");
+  if (!harnesses.some((h) => h === document.harness) && (document.harness || !unassigned(document.selector)))
+    invalid("Choose Claude or Codex before assigning computers.");
 
   if (!document.deviceHome && !document.platformHome) invalid("Choose a platform or device destination.");
 

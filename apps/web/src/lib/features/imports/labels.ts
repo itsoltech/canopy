@@ -1,14 +1,17 @@
 /** Words of Settings → Import (docs/copy.md): agent CLI names, counts and sizes. */
 
-const KEYS = new Map<string, "CLAUDE" | "CODEX" | "GROK">([
+import type { ProviderKey } from "@canopy/ui/providers";
+
+const KEYS = new Map<string, ProviderKey>([
   ["claude", "CLAUDE"],
   ["codex", "CODEX"],
   ["grok", "GROK"],
+  ["antigravity", "ANTIGRAVITY"],
 ]);
 
 /** The provider mark of an agent CLI. */
-export function providerKey(agentCli: string): "CLAUDE" | "CODEX" | "GROK" {
-  return KEYS.get(agentCli) ?? "GROK";
+export function providerKey(agentCli: string): ProviderKey {
+  return KEYS.get(agentCli) ?? "ACP";
 }
 
 export { agentCliName } from "@canopy/domain/import-look";

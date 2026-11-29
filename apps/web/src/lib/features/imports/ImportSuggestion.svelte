@@ -7,7 +7,14 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { rise } from "#lib/shared/ui/motion.ts";
-  import { dismissSuggestion, suggestionDismissed, suggestionScan, suggestionText } from "./import-suggestion.ts";
+  import {
+    canPreviewImport,
+    dismissSuggestion,
+    importPreviewHref,
+    suggestionDismissed,
+    suggestionScan,
+    suggestionText,
+  } from "./import-suggestion.ts";
 
   /**
    * First run (docs/import.md): with no threads yet and an online worker of this computer that can import, one
@@ -22,11 +29,7 @@
     dismissed = suggestionDismissed();
   });
 
-  const worker = $derived(
-    overview.threads.size === 0
-      ? overview.workers.find((w) => !w.nodeId && w.online && !w.revokedAt && w.cliImport)
-      : undefined,
-  );
+  const worker = $derived(overview.threads.size === 0 ? overview.workers.find(canPreviewImport) : undefined);
 
   $effect(() => {
     text = undefined;
@@ -72,9 +75,7 @@
         </p>
       </div>
       <div class="ml-auto flex shrink-0 items-center gap-2">
-        <ButtonLink href={`/settings/import?worker=${encodeURIComponent(worker.id)}`} variant="primary"
-          >Import</ButtonLink
-        >
+        <ButtonLink href={importPreviewHref(worker.id)} variant="primary">Preview import</ButtonLink>
         <IconButton icon="x-mark" label="Dismiss the import suggestion" onclick={dismiss} />
       </div>
     </div>

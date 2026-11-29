@@ -244,6 +244,31 @@ async function seedRows(source: Fixture, target: Fixture, operationId: string) {
   };
 }
 
+async function seedImportedHistory(source: Fixture, fixture: FixtureRows) {
+  await using sql = new SQL({ url: source.url, max: 1 });
+  const owner = source.ownerUserId;
+  const thread = uuid();
+  const run = uuid();
+  const item = uuid();
+
+  await sql.begin(async (tx) => {
+    await tx`INSERT INTO import_runs(id,owner_user_id,worker_id,status,mode)
+      VALUES(${run},${owner},${fixture.worker},'completed','history')`;
+    await tx`INSERT INTO threads(id,project_id,owner_user_id,kind,root_thread_id,runtime,provider,
+      worker_id,workspace_id,cwd,status,imported_acp_agent)
+      VALUES(${thread},${fixture.sourceProject},${owner},'main',${thread},'worker','acp',
+        ${fixture.worker},${fixture.workspace},'/fixture','idle','pi')`;
+    await tx`INSERT INTO import_items(id,run_id,owner_user_id,worker_id,position,agent_cli,root_id,native_id,
+      source_key,snapshot,target,status,thread_id)
+      VALUES(${item},${run},${owner},${fixture.worker},0,'pi','pi-root','session','session-key',
+        '{}','{"mode":"history"}','done',${thread})`;
+    await tx`INSERT INTO thread_imports(thread_id,owner_user_id,item_id,agent_cli,native_id,mode)
+      VALUES(${thread},${owner},${item},'pi','session','history')`;
+  });
+
+  return thread;
+}
+
 async function seedPullRequestWatch(sql: SQL, owner: string, threadId: string) {
   const pullRequest = uuid();
   await sql`INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
@@ -515,6 +540,7 @@ test.skipIf(!dockerAvailable)(
       const target = await seedInstallation(admin, server.port, "target");
       const operationId = uuid();
       const fixture = await seedRows(source, target, operationId);
+      const imported = await seedImportedHistory(source, fixture);
       const archive = join(tempDir("canopy-consolidation-"), "final");
       const projection = await exportConsolidationProjection(source.env, archive, { operationId, offline: true });
 
@@ -553,7 +579,7 @@ test.skipIf(!dockerAvailable)(
           "worktree_settings",
         ]);
         expect(review.secrets).toHaveLength(2);
-        expect(review.counts.threads).toBe(5);
+        expect(review.counts.threads).toBe(6);
         expect(review.counts.schedules).toBe(1);
         expect(review.counts.project_workspaces).toBe(1);
         expect(review.counts.connector_project_grants).toBe(1);
@@ -601,6 +627,18 @@ test.skipIf(!dockerAvailable)(
       await checkResult(target, source, fixture, operationId);
 
       await using sql = new SQL({ url: target.url, max: 1 });
+      expect(
+        await sql`SELECT t.imported_acp_agent,t.provider_profile_id,i.agent_cli,i.mode,i.owner_user_id
+          FROM threads t JOIN thread_imports i ON i.thread_id=t.id WHERE t.id=${imported}`,
+      ).toEqual([
+        {
+          imported_acp_agent: "pi",
+          provider_profile_id: null,
+          agent_cli: "pi",
+          mode: "history",
+          owner_user_id: target.ownerUserId,
+        },
+      ]);
       expect(await sql`SELECT color,image_base64 FROM projects WHERE id=${fixture.targetProject}`).toEqual([
         { color: "#3366ff", image_base64: projectImage },
       ]);

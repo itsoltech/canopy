@@ -65,6 +65,9 @@ export function planLibrary(
     if (choice.secrets.some((name) => !literal.has(name)) || new Set(choice.secrets).size !== choice.secrets.length)
       throw new InvalidError(`Choose only headers of ${candidate.name} that have a value in the CLI file.`);
 
+    if (choice.skillSelector && candidate.libraryOnly)
+      throw new InvalidError("This skill can be saved to the library without assigning computers.");
+
     if (choice.skillSelector && !SKILLS.has(item.kind))
       throw new InvalidError("Choose installation computers only for skills.");
 

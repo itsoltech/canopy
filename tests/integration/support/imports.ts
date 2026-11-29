@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { GatewayStore } from "@canopy/gateway/store";
-import { CODEX_CLI_HOME_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ACP_THREADS_CAPABILITY, CODEX_CLI_HOME_CAPABILITY } from "@canopy/domain/release/protocol";
 import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
 import { serveLink, WorkerHost } from "@canopy/worker/runtime";
@@ -31,6 +31,8 @@ export async function importFixture(
     codex?: boolean;
     /** Run threads with the fake Grok ACP agent (fixtures/instance-grok.ts). */
     grok?: boolean;
+    /** Isolated Pi, OMP and Antigravity import homes, with ACP executables resolved inside dir. */
+    historyAgents?: boolean;
     /** Settings and library files of the CLIs (fixtures/library). */
     library?: boolean;
   } = {},
@@ -89,12 +91,22 @@ export async function importFixture(
       claude: join(home, ".claude"),
       codex: join(home, ".codex"),
       grok: join(home, ".grok"),
+      ...((options.historyAgents || options.library) && {
+        antigravity: join(home, ".gemini", "antigravity-cli"),
+        pi: join(home, ".pi", "agent"),
+        "oh-my-pi": join(home, ".omp", "agent"),
+      }),
       // The fixture's own ~/.agents (never the machine's): its skills are listed for import.
-      ...(options.library && { agents: join(home, ".agents", "skills"), claudeAccount: home }),
+      ...(options.library && {
+        agents: join(home, ".agents", "skills"),
+        claudeAccount: home,
+        gemini: join(home, ".gemini"),
+      }),
     },
     // The fake Grok CLI has no login of its own to probe (like the instance fixture's probe).
-    ...(options.grok && {
+    ...((options.grok || options.historyAgents) && {
       probe: {
+        ...(options.historyAgents && { executableSearchPath: dir }),
         which: (name: string) => Bun.which(name),
         version: () => "1.0.70",
         realDirectory: (path: string) => path,
@@ -121,7 +133,12 @@ export async function importFixture(
         workerId,
         host: { os: process.platform },
         homeDirectory: homedir(),
-        capabilities: ["cli_import_v1", "cli_import_library_v1", CODEX_CLI_HOME_CAPABILITY],
+        capabilities: [
+          "cli_import_v1",
+          "cli_import_library_v1",
+          CODEX_CLI_HOME_CAPABILITY,
+          ...(options.historyAgents ? [ACP_THREADS_CAPABILITY] : []),
+        ],
         scratchRoot: join(data, "scratch"),
         ...(await runtime.runPromise(journalHello())),
       },

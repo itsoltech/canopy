@@ -3,6 +3,8 @@
   import { untrack } from "svelte";
   import { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
+  import { SKILL_HARNESSES, HARNESS_NAMES } from "@canopy/domain/harnesses";
+  import AccessPicker from "#lib/features/access/AccessPicker.svelte";
   import AssignmentEditor from "./AssignmentEditor.svelte";
   import EnvironmentSheet from "./EnvironmentSheet.svelte";
   import type { EnvironmentState } from "./environment-state.svelte.ts";
@@ -19,6 +21,12 @@
   } = $props();
 
   let selector = $state(create(ui.EnvironmentSelectorSchema, { everyone: true }));
+  let harnesses = $state<string[]>([]);
+
+  const needsHarnesses = $derived(
+    environment.snapshot.skills.some((skill) => ids.includes(skill.id) && !skill.harnesses.length),
+  );
+
   let revision = $state(0n);
   let busy = $state(false);
   let completed = $state(0);
@@ -26,12 +34,14 @@
   $effect(() => {
     if (ids.length) {
       selector = create(ui.EnvironmentSelectorSchema, { everyone: true });
+      harnesses = [];
       revision = untrack(() => environment.snapshot.revision);
       completed = 0;
     }
   });
 
   async function install() {
+    if (needsHarnesses && !harnesses.length) return;
     busy = true;
     const batch = [...ids];
 
@@ -41,7 +51,12 @@
       if (!skill) break;
 
       const request = create(ui.SaveLibrarySkillRequestSchema, {
-        skill: { ...skill, artifact: undefined, selector },
+        skill: {
+          ...skill,
+          artifact: undefined,
+          selector,
+          harnesses: skill.harnesses.length ? skill.harnesses : harnesses,
+        },
         expectedRevision: revision,
       });
 
@@ -63,11 +78,11 @@
 
 <EnvironmentSheet
   title={`Install ${ids.length} ${ids.length === 1 ? "skill" : "skills"}`}
-  steps={["Choose computers"]}
+  steps={[needsHarnesses ? "Choose agents and computers" : "Choose computers"]}
   {busy}
   error={environment.error}
   submitLabel="Install"
-  submitDisabled={revision !== environment.snapshot.revision}
+  submitDisabled={revision !== environment.snapshot.revision || (needsHarnesses && !harnesses.length)}
   onsave={install}
   class={className}
   bind:open={
@@ -79,6 +94,17 @@
 >
   {#snippet children()}
     <p class="text-base text-muted sm:text-sm">Existing computer overrides stay in place.</p>
+    {#if needsHarnesses}
+      <AccessPicker
+        label="Agents for skills without a destination"
+        noun="agents"
+        icon="cpu-chip"
+        allowAll={false}
+        options={SKILL_HARNESSES.map((id) => ({ id, name: HARNESS_NAMES[id] }))}
+        ids={harnesses}
+        onchange={(next) => (harnesses = [...next.ids])}
+      />
+    {/if}
     <AssignmentEditor bind:selector workers={environment.snapshot.workers} />
     {#if completed}<p role="status" class="text-base sm:text-sm">
         {completed} of {ids.length} saved. Retry to install the remaining skills.

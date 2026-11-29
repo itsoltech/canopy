@@ -18,8 +18,8 @@ export function EnvironmentPreview({
   draft?: ui.InstructionDocument;
 }) {
   const { client } = useSession();
-  const scope = `${draft ? "draft" : "saved"}:${worker.workerId}`;
-  const [harness, setHarness] = usePreviewFile(scope);
+  const scope = draft ? `draft:${draft.harness}:${worker.workerId}` : `saved:${worker.workerId}`;
+  const [harness, setHarness] = usePreviewFile(scope, draft?.harness || "claude");
   const [destination, setDestination] = usePreviewDestination(scope);
   const [attempt, setAttempt] = useState(0);
 

@@ -5,7 +5,7 @@ import { useGlobalSearchParams, usePathname } from "expo-router";
 import { useLayout } from "../../state/layout";
 import type { ui } from "@canopy/contracts";
 import { threadRowMarks } from "@canopy/ui/thread-row";
-import { threadAcpInstance } from "@canopy/domain/provider-instances";
+import { threadAcpAgent } from "@canopy/domain/provider-instances";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { useOverview } from "../../state/overview";
 import { styles, useColors } from "../../ui/theme";
@@ -64,6 +64,7 @@ export function SidebarThread(props: SidebarThreadProps) {
   const place = threadRowPlace(thread, project);
   const pullRequests = threadPullRequestBadge(thread);
   const tasks = unfinishedThreadTasks(thread);
+  const agent = threadAcpAgent(thread, props.worker);
 
   const statusLabel = home.away
     ? "Read-only"
@@ -77,7 +78,7 @@ export function SidebarThread(props: SidebarThreadProps) {
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${thread.title || "Untitled thread"}, ${snoozed ? "Snoozed" : (statusLabel ?? threadRowLabel(thread))}${place.branchLabel ? `, ${place.branchLabel}` : ""}${pullRequests ? `, ${pullRequests.label}` : ""}${tasks ? `, ${threadTasksLabel(tasks)}` : ""}${home.away ? `, ${home.reason}` : ""}${unread ? ", Unread" : ""}`}
+        accessibilityLabel={`${thread.title || "Untitled thread"}${agent?.label ? `, ${agent.label}` : ""}, ${snoozed ? "Snoozed" : (statusLabel ?? threadRowLabel(thread))}${place.branchLabel ? `, ${place.branchLabel}` : ""}${pullRequests ? `, ${pullRequests.label}` : ""}${tasks ? `, ${threadTasksLabel(tasks)}` : ""}${home.away ? `, ${home.reason}` : ""}${unread ? ", Unread" : ""}`}
         accessibilityState={{ selected: active }}
         onPress={() => void layout.openThread(thread.id)}
         onLongPress={reorder ? undefined : () => setActions(true)}
@@ -243,7 +244,7 @@ function SidebarThreadContent({
             <SidebarThreadMarks thread={thread} pullRequests={pullRequests} draft compact />
             <ProviderIcon
               provider={thread.provider}
-              agentId={threadAcpInstance(thread, worker)?.agentId}
+              agentId={threadAcpAgent(thread, worker)?.agentId}
               size={threadRowMarks.icon}
               opacity={threadRowMarks.providerOpacity}
             />

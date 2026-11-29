@@ -26,10 +26,17 @@ const ITEMS = new Map([
   ["kept", "Kept: changed since"],
 ]);
 
+export const importAgentClis = ["claude", "codex", "grok", "antigravity", "pi", "oh-my-pi"] as const;
+
+export type ImportAgentCli = (typeof importAgentClis)[number];
+
 const CLIS = new Map([
   ["claude", "Claude Code"],
   ["codex", "Codex"],
   ["grok", "Grok"],
+  ["antigravity", "Antigravity"],
+  ["pi", "Pi"],
+  ["oh-my-pi", "Oh My Pi"],
 ]);
 
 /** An import run's status (`ui.ImportRun.status`). */

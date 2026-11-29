@@ -5,6 +5,7 @@ import type { SettingsState } from "#lib/features/settings/settings-state.svelte
 import { SIDEBAR_HOTKEY, type SidebarLayout } from "#lib/features/navigation/sidebar-layout.svelte.ts";
 import { defaultProject } from "#lib/features/projects/placement.ts";
 import { activityOf, byActivity } from "#lib/features/threads/activity.ts";
+import { threadAcpAgent } from "@canopy/domain/provider-instances";
 import { providerKeyOf } from "#lib/features/threads/providers.ts";
 import { isSide } from "#lib/features/threads/thread-tree.ts";
 import { basename } from "#lib/shared/format.ts";
@@ -59,6 +60,7 @@ const threadCommand = (overview: OverviewState, thread: ui.Thread, suggested: bo
       projectImageBase64: project?.imageBase64,
       workerName: worker?.name ?? "Unknown worker",
       provider: providerKeyOf(thread.provider),
+      acpAgent: threadAcpAgent(thread, worker),
       activityAt: activityOf(thread),
     },
   };

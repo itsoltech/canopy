@@ -232,4 +232,5 @@ export const expectedSchemaMigrations = [
   "235_codex_secret_session_rotation",
   "236_thread_provider_switches",
   "237_acp_agents",
+  "238_cli_import_agents",
 ];

@@ -1,3 +1,5 @@
+import { SKILL_HARNESSES, HARNESS_NAMES } from "@canopy/domain/harnesses";
+import { SettingAccess } from "./SettingAccess";
 import { useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -16,6 +18,8 @@ export function EnvironmentSkillInstall({
 }) {
   const resource = useSettingsResource("GetAgentEnvironment", (api) => api.getAgentEnvironment({}));
   const [selector, setSelector] = useState(create(ui.EnvironmentSelectorSchema, { everyone: true }));
+  const [harnesses, setHarnesses] = useState<string[]>([]);
+  const needsHarnesses = snapshot.skills.some((skill) => ids.includes(skill.id) && !skill.harnesses.length);
   const [revision, setRevision] = useState(snapshot.revision);
   const [openedRevision] = useState(snapshot.revision);
   const [remaining, setRemaining] = useState(ids);
@@ -32,7 +36,12 @@ export function EnvironmentSkillInstall({
           if (!skill) throw new Error("Skill no longer exists");
 
           const saved = await api.saveLibrarySkill({
-            skill: { ...skill, artifact: undefined, selector },
+            skill: {
+              ...skill,
+              artifact: undefined,
+              selector,
+              harnesses: skill.harnesses.length ? skill.harnesses : harnesses,
+            },
             expectedRevision: current,
           });
 
@@ -52,6 +61,17 @@ export function EnvironmentSkillInstall({
       <Notice>
         Assign these skills to all computers, specific computers or tags. Existing computer overrides stay in place.
       </Notice>
+      {needsHarnesses && (
+        <SettingAccess
+          title="Agents for skills without a destination"
+          noun="agents"
+          allowAll={false}
+          options={SKILL_HARNESSES.map((id) => ({ id, name: HARNESS_NAMES[id] }))}
+          ids={harnesses}
+          disabled={resource.busy}
+          onChange={(next) => setHarnesses([...next.ids])}
+        />
+      )}
       <EnvironmentAssignment value={selector} workers={snapshot.workers} onChange={setSelector} />
       {remaining.length < ids.length && (
         <Notice>
@@ -59,7 +79,13 @@ export function EnvironmentSkillInstall({
         </Notice>
       )}
       {stale && <Notice>The library changed. Close and reopen this picker before installing.</Notice>}
-      <Button title="Install" variant="primary" busy={resource.busy} disabled={stale} onPress={install} />
+      <Button
+        title="Install"
+        variant="primary"
+        busy={resource.busy}
+        disabled={stale || (needsHarnesses && !harnesses.length)}
+        onPress={install}
+      />
     </ResourceState>
   );
 }

@@ -5,7 +5,7 @@ import { SKILL_TOTAL_BYTES } from "@canopy/domain/skill-artifact";
 import { Effect } from "effect";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { SqlClient } from "effect/sql";
-import { checkSelector, invalid, selected, uuid } from "./composition.ts";
+import { checkSelector, invalid, selected, unassigned, uuid } from "./composition.ts";
 import { skillVersions } from "./skill-database.ts";
 
 export function checkSkillAssignment(
@@ -18,7 +18,7 @@ export function checkSkillAssignment(
   if (!skill.name.trim() || skill.name.length > 120) invalid("Name the skill using up to 120 characters.");
 
   if (
-    !skill.harnesses.length ||
+    (!skill.harnesses.length && !unassigned(skill.selector)) ||
     skill.harnesses.length > SKILL_HARNESSES.length ||
     skill.harnesses.some((h) => !isSkillHarness(h))
   )

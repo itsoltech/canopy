@@ -180,6 +180,7 @@ export function applyPlugin(sql: SqlClient.SqlClient, owner: string, row: Config
 
       if (
         item.artifact!.name !== name ||
+        !item.harnesses.length ||
         item.harnesses.some((h) => !pluginHarnesses(item.artifact!.files).includes(h))
       )
         throw new Error("Incompatible plugin");

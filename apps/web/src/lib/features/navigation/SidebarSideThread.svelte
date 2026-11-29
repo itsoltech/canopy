@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
-  import { threadAcpInstance } from "@canopy/domain/provider-instances";
+  import { threadAcpAgent } from "@canopy/domain/provider-instances";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { sideMark } from "#lib/features/threads/thread-tree.ts";
@@ -32,9 +32,7 @@
   const provider = $derived(providerKeyOf(thread.provider));
   const overview = useOverview();
 
-  const agentId = $derived(
-    provider === "ACP" ? threadAcpInstance(thread, overview.worker(thread.workerId))?.agentId : undefined,
-  );
+  const agentId = $derived(threadAcpAgent(thread, overview.worker(thread.workerId))?.agentId);
 
   const when = $derived(thread.archivedAt ?? thread.lastActivityAt ?? thread.createdAt);
 </script>

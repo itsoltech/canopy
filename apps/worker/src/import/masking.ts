@@ -50,6 +50,18 @@ interface SecretFile {
 
 /** Login, settings and MCP files per CLI home (JSON or TOML). */
 const SECRET_FILES: Readonly<Record<ImportRootPath["agentCli"], readonly SecretFile[]>> = {
+  // agy keeps its device login in the keychain or antigravity-oauth-token.
+  // Its credential store is private to the CLI.
+  antigravity: [{ name: "settings.json", login: false }],
+  pi: [
+    { name: "auth.json", login: true },
+    { name: "models.json", login: false },
+    { name: "settings.json", login: false },
+  ],
+  "oh-my-pi": [
+    { name: "auth.json", login: true },
+    { name: "models.json", login: false },
+  ],
   claude: [
     { name: ".credentials.json", login: true },
     { name: "settings.json", login: false },

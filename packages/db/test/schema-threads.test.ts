@@ -24,6 +24,18 @@ describe.skipIf(!dockerAvailable)("schema on PostgreSQL 17: threads, turns and t
   afterAll(stopSchemaDb);
 
   describe("threads: placement", () => {
+    test("an ACP thread without a profile must have its own history import receipt", async () => {
+      const w = await world();
+
+      const insert = `INSERT INTO threads (id,project_id,owner_user_id,kind,root_thread_id,runtime,provider,
+          worker_id,workspace_id,cwd,imported_acp_agent)
+        VALUES ($1,$2,$3,'main',$1,'worker','acp',$4,$5,'/repo',$6)`;
+
+      const placement = [id(), w.project, w.user, w.worker, w.workspace];
+      expect(await failure(insert, [...placement, null])).toContain("threads_acp_profile");
+      expect(await failure(insert, [...placement, "pi"])).toContain("threads_acp_import");
+    });
+
     test("worker threads need worker, workspace and cwd; gateway threads must not have them", async () => {
       const w = await world();
       expect(

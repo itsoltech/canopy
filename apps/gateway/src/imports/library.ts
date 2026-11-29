@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { connectors, PermissionMode, Provider, ui, type ImportLibraryItem, type ModelInfo } from "@canopy/contracts";
 import { INSTRUCTION_DOCUMENT_NAME_LENGTH } from "@canopy/domain/agent-environment";
+import { agentCliName as cliName } from "@canopy/domain/import-look";
+import { harnesses as instructionHarnesses } from "../agent-environment/composition.ts";
 import { importName } from "@canopy/domain/import-name";
 import { connectorCandidates, marketplaceCandidates, pluginCandidates, skillCandidates } from "./library-kinds.ts";
 import type { LibraryRow } from "./library-store.ts";
@@ -12,12 +14,6 @@ import type { LibraryRow } from "./library-store.ts";
 
 /** Capability of workers whose scan lists settings and library items. */
 export const CLI_IMPORT_LIBRARY = "cli_import_library_v1";
-
-export const CLI_NAMES = new Map([
-  ["claude", "Claude Code"],
-  ["codex", "Codex"],
-  ["grok", "Grok"],
-]);
 
 export const PROVIDERS = new Map([
   ["claude", Provider.CLAUDE],
@@ -52,12 +48,16 @@ export interface LibraryContext {
   readonly live: readonly LibraryRow[];
 }
 
-export const cliName = (cli: string) => CLI_NAMES.get(cli) ?? cli;
+export { cliName };
+
+export function instructionHarness(cli: string): string {
+  return instructionHarnesses.find((harness) => harness === cli) ?? "";
+}
 
 /** The instruction document an import creates for a CLI's file on a worker. */
 export function documentName(item: Pick<ImportLibraryItem, "agentCli" | "name">, workerName: string): string {
   return importName(workerName, INSTRUCTION_DOCUMENT_NAME_LENGTH, {
-    prefix: `${cliName(item.agentCli)} ${item.name} (`,
+    prefix: `${importName(item.name, 80, { prefix: `${cliName(item.agentCli)} ` })} (`,
     suffix: ")",
   });
 }
@@ -178,12 +178,14 @@ function instruction(
   if (item.reason) return unavailable(item, `${cliName(item.agentCli)} ${item.name}`, item.reason);
 
   if (live.has(liveKey(item))) return candidate(item, { name, status: "imported", suggested: false });
-  const existing = context.documents.find((d) => d.name === name && d.harness === item.agentCli);
+  const harness = instructionHarness(item.agentCli);
+  const existing = context.documents.find((d) => d.name === name && d.harness === harness);
 
   return candidate(item, {
     name,
     current: "",
-    proposed: existing ? "" : "New instruction document",
+    proposed: existing ? "" : harness ? "New instruction document" : "Instruction library only · No computers assigned",
+    libraryOnly: !harness,
     status: existing ? "conflict" : "new",
     reason: existing ? "A document with this name is in Agent environment." : "",
     actions: existing ? ["replace", "keep_both"] : [],
