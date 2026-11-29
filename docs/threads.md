@@ -1,5 +1,8 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-11-29). W web i desktop akcja **New thread** przy wyszukiwarce wątków
+ustawia fokus w polu wiadomości, gdy formularz jest gotowy. [Wiersz wątku](#wiersz-wątku)
+
 Status (2026-11-29). Web, desktop, iOS i Android pozwalają włączyć automatyczną
 archiwizację bezczynnych wątków w Settings → Threads → Archiving.
 [Okres bezczynności](#automatyczna-archiwizacja-po-okresie-bezczynności)
@@ -265,6 +268,9 @@ workera; po utworzeniu wątku katalog i wyszukiwanie plików używają jego dok�
 iOS i Androidzie. Na telefonie i tablecie jest bezpośrednio obok filtra projektów.
 W web i desktop może je rozdzielać „Add project”. Akcja otwiera formularz nowego
 wątku, a filtr projektów ogranicza widoczną listę.
+W web i desktop akcja ustawia fokus w polu wiadomości także wtedy, gdy formularz
+jest już otwarty. Jeśli w czasie oczekiwania użytkownik przeniesie fokus, pozostaje
+on w wybranym miejscu.
 
 Domyślny wiersz w sidebarze ma trzy linie o stałej wysokości: projekt ze statusem, tytuł oraz linię meta
 (komputer, miejsce, gałąź, znaczniki i znak dostawcy). Web/desktop i mobile liczą miejsce i gałąź tą samą

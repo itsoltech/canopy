@@ -3,10 +3,11 @@
   import { applicationName } from "#lib/application-name.ts";
   import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
   import WorkspaceExit from "#lib/features/workspace/WorkspaceExit.svelte";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { beforeNavigate, goto, onNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { onMount, onDestroy, untrack } from "svelte";
   import { threadCache } from "#lib/features/threads/thread-cache.ts";
+  import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
   import { botCache } from "#lib/features/bots/cache.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
@@ -298,6 +299,13 @@
 
   // Close the menu as a navigation starts: Settings then opens over the page (focus returns to the menu button).
   beforeNavigate(() => (menuOpen = false));
+
+  onNavigate((navigation) => {
+    const activation =
+      navigation.type === "link" && navigation.to?.route.id === "/threads/new" ? navigation.event : undefined;
+
+    newThreadComposerFocus.navigate(activation, navigation.complete);
+  });
 
   // Command palette (Mod+K): the app's commands here, pages add their own (contributeCommands).
   const commands = new CommandRegistry();
