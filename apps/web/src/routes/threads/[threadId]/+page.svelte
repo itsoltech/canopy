@@ -229,6 +229,11 @@
   const subagents = $derived(keepSubagents(thread && tree ? subagentsOf(tree.sides, thread.id) : []));
   const parent = $derived(thread?.parentThreadId ? overview.threads.get(thread.parentThreadId) : undefined);
   const itemsById = $derived(new Map(view.ownEntries.map((e) => [e.id, e.item])));
+
+  const advisorConsultation = $derived(
+    view.ownEntries.findLast(({ item }) => item.content.case === "advisorConsultation"),
+  );
+
   const tasks = $derived(shownTaskList(view.ownEntries, view.ownTurns));
 
   const closed = $derived(
@@ -832,6 +837,8 @@
                             {worker}
                             running={view.running}
                             runningTurn={view.ownTurns.find((turn) => turn.status === "running")}
+                            {advisorConsultation}
+                            onconsultation={(id) => void revealItem(id)}
                             onturn={(turn) => {
                               const current = view.ownTurns.find((entry) => entry.id === turn.id);
 

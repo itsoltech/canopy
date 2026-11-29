@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-29). Kompozytor web i desktop pokazuje zapisany wybór doradcy
+również po uruchomieniu wątku. Zapisuje go przez `UpdateThread` i pokazuje stan
+ostatniej wczytanej konsultacji z historii wątku. [Doradca wątku](threads.md#doradca-wątku)
+
 Status (2026-11-29). Web, desktop i mobile zapisują opcjonalną archiwizację po okresie
 bezczynności w osobnej sekcji ustawień konta. [Archiwizacja bezczynnych wątków](#archiwizacja-bezczynnych-wątków)
 

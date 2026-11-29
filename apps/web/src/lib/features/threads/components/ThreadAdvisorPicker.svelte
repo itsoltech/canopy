@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { ItemStatus, type AdvisorConfig, type ui } from "@canopy/contracts";
+  import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
+  import { advisorName, sameAdvisor } from "#lib/features/models/advisor.ts";
+  import { modelOptions } from "#lib/features/models/catalog.ts";
+  import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { HttpError } from "#lib/shared/http.ts";
+  import Button from "#lib/shared/ui/Button.svelte";
+  import { updateThread } from "../api.ts";
+  import type { TimelineEntry } from "../thread-types.ts";
+
+  let {
+    thread,
+    worker,
+    consultation,
+    onconsultation,
+    disabled,
+    saving = $bindable(false),
+  }: {
+    thread: ui.Thread;
+    worker: ui.Worker | undefined;
+    consultation?: TimelineEntry | undefined;
+    onconsultation?: ((id: string) => void) | undefined;
+    disabled: boolean;
+    saving?: boolean;
+  } = $props();
+
+  const overview = useOverview();
+  const catalogs = useModelCatalog();
+
+  const options = $derived(
+    modelOptions({ worker, catalog: catalogs.of(thread.workerId), threads: overview.threads.values() }),
+  );
+
+  let open = $state(false);
+  let error = $state("");
+  let pending = $state.raw<AdvisorConfig>();
+
+  // Unrelated thread updates can arrive before the stream reports the saved advisor.
+  let confirmed = $state.raw<{
+    threadId: string;
+    previous: AdvisorConfig | undefined;
+    advisor: AdvisorConfig | undefined;
+  }>();
+
+  const awaitingStream = $derived(
+    confirmed?.threadId === thread.id && sameAdvisor(confirmed.previous, thread.advisor) ? confirmed : undefined,
+  );
+
+  const value = $derived(pending ?? (awaitingStream ? awaitingStream.advisor : thread.advisor));
+
+  $effect(() => {
+    if (confirmed && !awaitingStream) confirmed = undefined;
+  });
+
+  async function save(advisor: AdvisorConfig | undefined) {
+    if (!advisor || disabled || saving || sameAdvisor(advisor, value)) return;
+    const source = thread;
+    saving = true;
+    pending = advisor;
+    error = "";
+
+    try {
+      const updated = await updateThread(source.id, { advisor });
+
+      if (!updated) throw new Error("Missing thread");
+      confirmed = { threadId: source.id, previous: source.advisor, advisor: updated.advisor };
+    } catch (cause) {
+      error =
+        cause instanceof HttpError && cause.status === 400 ? cause.message : "Could not save the advisor. Try again.";
+    } finally {
+      pending = undefined;
+      saving = false;
+    }
+  }
+
+  const last = $derived(consultation?.item);
+  const result = $derived(last?.content.case === "advisorConsultation" ? last.content.value : undefined);
+
+  const status = $derived.by(() => {
+    if (!result) return;
+
+    if (last?.status === ItemStatus.IN_PROGRESS) return "Consultation in progress";
+
+    if (last?.status === ItemStatus.INTERRUPTED) return "Last consultation stopped";
+
+    if (last?.status === ItemStatus.FAILED || result.error) return "Last consultation failed";
+
+    if (last?.status === ItemStatus.COMPLETED) return "Last consultation completed";
+
+    return "Last consultation status unavailable";
+  });
+</script>
+
+<AdvisorPicker
+  bind:open
+  variant="pill"
+  adaptive
+  {options}
+  {value}
+  workerId={thread.workerId}
+  {worker}
+  readonly={disabled || saving}
+  onchange={save}
+>
+  {#snippet details()}
+    <p class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400" role="status">
+      {saving
+        ? "Saving advisor…"
+        : disabled
+          ? "Advisor settings are unavailable right now."
+          : "Changes apply to future turns."}
+    </p>
+    {#if error}
+      <p class="text-sm/5 text-rose-700 sm:text-xs/4 dark:text-rose-400" role="alert">
+        {error}
+      </p>
+    {/if}
+    {#if consultation && result}
+      <div class="grid min-w-0 gap-1">
+        <p class="text-sm/5 wrap-anywhere text-zinc-700 sm:text-xs/4 dark:text-zinc-300" role="status">
+          {status}{result.advisor ? ` · ${advisorName(result.advisor)}` : ""}
+        </p>
+        <div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onclick={() => {
+              open = false;
+              onconsultation?.(consultation.id);
+            }}>View consultation</Button
+          >
+        </div>
+      </div>
+    {:else}
+      <p class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">Consultations appear in the thread history.</p>
+    {/if}
+  {/snippet}
+</AdvisorPicker>
