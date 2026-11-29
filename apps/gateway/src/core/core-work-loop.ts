@@ -1,19 +1,11 @@
 import { closeGatewayStep, closeGatewaySteps } from "../shutdown.ts";
 import { create } from "@bufbuild/protobuf";
-import { CommandSchema, ui, type Command } from "@canopy/contracts";
+import { ui, type Command } from "@canopy/contracts";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { joinNotes } from "@canopy/domain";
-import { mentionsFromJson, mentionsToJson } from "./mentions.ts";
-import {
-  GatewayStore,
-  GoalStore,
-  Ingest,
-  permissionModeOf,
-  QueueStore,
-  type ThreadRow,
-  type TurnRow,
-} from "../store/index.ts";
+import { mentionsToJson } from "./mentions.ts";
+import { GatewayStore, GoalStore, Ingest, QueueStore, type ThreadRow, type TurnRow } from "../store/index.ts";
 import { queuedTurnSettings, turnStartContext } from "./turn-start-settings.ts";
 import { expireProviderSwitch } from "../store/provider-switch-expiry.ts";
 import { matchesQueuedProvider } from "../store/provider-switch-intent.ts";
@@ -38,10 +30,10 @@ import { coreProfileModels } from "./core-models.ts";
 import { queueAdmissionState, resumeModuleGoal, pumpResumedThreads } from "./thread-module-runtime.ts";
 import { recoverThreadCreation } from "./thread-creation-recovery.ts";
 import { cancelStaleOomRecovery } from "../store/worker-oom-recovery.ts";
-import { sandboxCommandThread } from "../store/thread-sandbox.ts";
-import { storedShellResult } from "../store/shell-input.ts";
+import { startTurnCommand } from "./turn-start-command.ts";
 import { takeBranchNote } from "../store/thread-branches.ts";
 import { recordTurnModelChange } from "../store/turn-model-change.ts";
+import { admitAdvisorFollowup, recordAdvisorReviewNotice } from "../store/advisor-followup.ts";
 import type { StoredEvent } from "../store/ingest.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
 
@@ -50,7 +42,9 @@ export async function coreEndLostTurns(
   hostContext: GatewayCore,
   input: Parameters<GatewayStore["Service"]["endLostTurns"]>[0],
 ): Promise<void> {
-  const { turns, interactions } = await coreRun(hostContext, (s) => s.endLostTurns(input));
+  const { turns, interactions, notices } = await coreRun(hostContext, (s) => s.endLostTurns(input));
+
+  for (const notice of notices) publishStoredEvent(hostContext, notice.threadId, notice);
 
   for (const interaction of interactions) {
     await corePublishInteraction(hostContext, interaction);
@@ -184,26 +178,6 @@ export async function corePumpQueued(hostContext: GatewayCore, threadId: string)
   coreLog(hostContext, `thread ${threadId}: the queue kept changing, its head was not started`);
 }
 
-function queuedTurnInput(turn: TurnRow, userId: string) {
-  return {
-    text: turn.input.text ?? "",
-    shellCommand: turn.input.shellCommand,
-    shellInputId: turn.input.shellInputId ?? "",
-    shellResult: storedShellResult(turn.input.shellResult),
-    authorUserId: turn.trigger === "recovery" ? "" : userId,
-    mentions: mentionsFromJson(turn.input.delivered),
-    attachments: (turn.input.attachments ?? []).map((a) => ({
-      attachmentId: a.id,
-      sha256: a.sha256,
-      sizeBytes: BigInt(a.sizeBytes),
-      mimeType: a.mimeType,
-      name: a.name,
-      path: a.path,
-      kind: a.kind,
-    })),
-  };
-}
-
 function applyBranchNote(threadId: string, turn: TurnRow, command: Command, note: string | undefined) {
   if (!note || command.kind.case !== "startTurn" || !command.kind.value.input) return Effect.void;
   const input = command.kind.value.input;
@@ -237,6 +211,7 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
   let stored: { command: Command; change: Effect.Success<ReturnType<typeof recordTurnModelChange>> } | undefined;
   let rejected = false;
   let rejectedGoal = false;
+  let advisorNotice: StoredEvent | undefined;
 
   try {
     stored = await hostContext[coreState].actions.run(
@@ -278,11 +253,16 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
                 spec.serviceTier = turn.service_tier ?? "";
               }
 
-              const { model, effort, serviceTier, threadPermissionMode, permissionMode, problem, code } =
-                queuedTurnSettings(current, spec, turn, models);
+              const inputTurn = yield* admitAdvisorFollowup(turn);
+
+              const settings = queuedTurnSettings(current, spec, inputTurn, models);
+              const { model, effort, serviceTier, threadPermissionMode, permissionMode, problem, code } = settings;
 
               if (problem) {
                 yield* s.failTurn(turn.id, problem, "platform", code);
+
+                if (turn.trigger === "advisor_review")
+                  advisorNotice = yield* SqlClient.SqlClient.use((sql) => recordAdvisorReviewNotice(sql, inputTurn));
                 rejectedGoal = Boolean(
                   yield* GoalStore.use((goals) => goals.turnFailed(turn.id, `${code}: ${problem}`)),
                 );
@@ -291,21 +271,15 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
                 return;
               }
 
-              const command = create(CommandSchema, {
-                kind: {
-                  case: "startTurn",
-                  value: {
-                    ...sandboxCommandThread(spec),
-                    turnId: turn.id,
-                    priorContext: current.provider_binding_id ? yield* turnStartContext(turn, models, model) : "",
-                    input: queuedTurnInput(turn, hostContext[coreState].options.userId),
-                    model,
-                    effort,
-                    serviceTier,
-                    permissionMode: permissionModeOf(permissionMode),
-                  },
-                },
-              });
+              const priorContext = current.provider_binding_id ? yield* turnStartContext(turn, models, model) : "";
+
+              const command = startTurnCommand(
+                spec,
+                inputTurn,
+                hostContext[coreState].options.userId,
+                priorContext,
+                settings,
+              );
 
               yield* applyBranchNote(threadId, turn, command, current.settings.branchNote);
 
@@ -348,6 +322,8 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
   }
 
   if (!stored) {
+    if (advisorNotice) publishStoredEvent(hostContext, threadId, advisorNotice);
+
     if (rejected) await coreBroadcastTurn(hostContext, threadId, turn.id, "finished");
 
     if (rejectedGoal) await coreBroadcastGoal(hostContext, threadId);

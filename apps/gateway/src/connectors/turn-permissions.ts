@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import type { CoreRuntime } from "../core/core-context.ts";
 import { readTurnPermissions } from "../core/turn-permission-state.ts";
 import { GatewayStore } from "../store/store.ts";
+import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
 import { ConnectorFailure, type ExecutionSource } from "./store.ts";
 
 export function connectorTurn(runtime: CoreRuntime, source: ExecutionSource) {
@@ -29,7 +30,11 @@ export function connectorTurn(runtime: CoreRuntime, source: ExecutionSource) {
           )
             return yield* Effect.fail(new ConnectorFailure("Connector call requires the active turn"));
 
-          return { mode: turn.permission_mode || thread.settings.permissionMode || "ASK", turnId: turn.id };
+          const mode = isAdvisorReportOnly(turn)
+            ? "READ_ONLY"
+            : turn.permission_mode || thread.settings.permissionMode || "ASK";
+
+          return { mode, turnId: turn.id };
         }),
       ),
     ),

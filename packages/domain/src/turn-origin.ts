@@ -72,6 +72,8 @@ export function silentTriggerLabel(turn: ui.Turn): string | undefined {
       return "Resumed after a restart";
     case "goal":
       return "Goal";
+    case "advisor_review":
+      return "Advisor review follow-up";
     default:
       return undefined;
   }

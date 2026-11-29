@@ -19,6 +19,7 @@ interface Consultation {
   turnId: string;
   advisor: AdvisorConfig;
   trigger: AdvisorTrigger;
+  gatewayFollowup: boolean;
   identity: string;
   question: string;
   subject?: string | undefined;
@@ -38,7 +39,7 @@ export class AdvisorRunner {
   }
 
   async consult(input: Consultation, signal?: AbortSignal): Promise<Item> {
-    const { threadId, turnId, advisor, identity, question, trigger } = input;
+    const { threadId, turnId, advisor, identity, question, trigger, gatewayFollowup } = input;
 
     const key = new Bun.CryptoHasher("sha256")
       .update(
@@ -60,7 +61,10 @@ export class AdvisorRunner {
     const proposed = create(ItemSchema, {
       itemId: `advisor:${Bun.randomUUIDv7()}`,
       status: ItemStatus.IN_PROGRESS,
-      content: { case: "advisorConsultation", value: { advisor, question: input.subject || question, trigger } },
+      content: {
+        case: "advisorConsultation",
+        value: { advisor, question: input.subject || question, trigger, gatewayFollowup },
+      },
     });
 
     const { item, event } = this.ctx.state.options.runtime.runSync(

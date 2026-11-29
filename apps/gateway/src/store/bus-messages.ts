@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
+import { advisorReportOnlyWhere } from "./advisor-tool-policy.ts";
 
 export interface BusMessage {
   call_id: string;
@@ -11,8 +12,10 @@ export interface BusMessage {
 
 /** A wait claims messages before delivery; its persisted deadline also bounds recovery after a restart. */
 export const waitingForMessage = (sql: SqlClient.SqlClient, recipient: string, turnId: string, sender: string) =>
-  sql`SELECT id FROM agent_bus_calls WHERE source_thread_id = ${recipient}::uuid AND source_turn_id = ${turnId}::uuid
-    AND tool = 'wait_threads' AND status = 'requested' AND arguments->'thread_ids' ? ${sender}
+  sql`SELECT c.id FROM agent_bus_calls c JOIN turns u ON u.id=c.source_turn_id
+    WHERE c.source_thread_id = ${recipient}::uuid AND c.source_turn_id = ${turnId}::uuid
+    AND NOT ${advisorReportOnlyWhere(sql)}
+    AND c.tool = 'wait_threads' AND c.status = 'requested' AND c.arguments->'thread_ids' ? ${sender}
     AND created_at + coalesce((arguments->>'timeout_seconds')::int, 120) * interval '1 second' > now() LIMIT 1`.pipe(
     Effect.map((rows) => rows.length > 0),
   );

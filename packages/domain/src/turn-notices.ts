@@ -24,6 +24,12 @@ export interface NoticeState {
 /** Durable records kept only for other views: the connector catalog a session started with. */
 const silentCodes = new Set(["connectors_baseline"]);
 
+export const ADVISOR_REVIEW_REPORT = "advisor_review_report";
+
+/** Notice content that belongs with a turn's results and stays outside its work fold. */
+export const isTurnResultNotice = (code: string | undefined) =>
+  code === "extra_usage" || code === ADVISOR_REVIEW_REPORT;
+
 /** Memoization preserves feed row identity; association, severity and counts use only durable data. */
 const cache = new WeakMap<NoticeEntry, { key: string; value: NoticeEntry & NoticeState }>();
 

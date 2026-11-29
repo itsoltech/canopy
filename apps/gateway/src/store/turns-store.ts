@@ -1,3 +1,5 @@
+import { reportLostReviews } from "./advisor-followup.ts";
+import type { StoredEvent } from "./ingest.ts";
 import { prioritizeContinuation, type ProviderSwitchIntent } from "./provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "./errors.ts";
 import { ui } from "@canopy/contracts";
@@ -81,6 +83,7 @@ export interface TurnStore {
   ): Fx<{
     turns: { threadId: string; turnId: string }[];
     interactions: ui.Interaction[];
+    notices: StoredEvent[];
   }>;
 }
 
@@ -196,14 +199,14 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
 
           yield* lockLostThreads(sql, input.workerId, only, keep);
 
-          const turns = yield* sql<{ id: string; thread_id: string }>`
+          const turns = yield* sql<{ id: string; thread_id: string; trigger: string }>`
                   UPDATE turns u SET status = 'interrupted', interrupt_source = 'system', interrupt_reason = ${input.reason}, completed_at = now()
                     FROM threads t
                    WHERE t.id = u.thread_id AND t.worker_id = ${input.workerId}::uuid AND t.runtime = 'worker' AND u.status = 'running'
                      AND (${only}::uuid[] IS NULL OR u.id = ANY(${only}::uuid[])) AND NOT (u.id = ANY(${keep}::uuid[]))
-                  RETURNING u.id, u.thread_id`;
+                  RETURNING u.id, u.thread_id, u.trigger`;
 
-          if (turns.length === 0) return { turns: [], interactions: [] };
+          if (turns.length === 0) return { turns: [], interactions: [], notices: [] };
           const ids = turns.map((t) => t.id);
           const threads = [...new Set(turns.map((t) => t.thread_id))];
           yield* sql`
@@ -223,6 +226,7 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
                    WHERE turn_id = ANY(${ids}::uuid[]) AND status IN ('pending', 'accepted')`;
 
           return {
+            notices: yield* reportLostReviews(sql, turns),
             turns: turns.map((t) => ({ threadId: t.thread_id, turnId: t.id })),
             interactions: interactions.map(toInteraction),
           };

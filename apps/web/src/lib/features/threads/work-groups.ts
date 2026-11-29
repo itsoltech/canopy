@@ -4,6 +4,7 @@ import type { ui } from "@canopy/contracts";
 import type { TimelineEntry } from "./thread-types.ts";
 import type { ItemNode, TimelineRow } from "./timeline.ts";
 import { currentWorkHint, groupSummary, isToolItem, workCounts, workStatus } from "@canopy/domain/work-summary";
+import { isTurnResultNotice } from "@canopy/domain/turn-notices";
 import type { IconName } from "@canopy/ui/icons";
 import { blank } from "./work-segments.ts";
 import {
@@ -179,7 +180,7 @@ export function foldTurns(
 
     if (
       (row.kind === "item" && isPublishedReply(row.node.entry.item.content)) ||
-      (row.kind === "notice" && row.notice.notice.code === "extra_usage")
+      (row.kind === "notice" && isTurnResultNotice(row.notice.notice.code))
     ) {
       const list = results.get(turnId) ?? [];
       list.push(row);

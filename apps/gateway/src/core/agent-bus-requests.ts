@@ -29,7 +29,7 @@ import type { AgentBus } from "./agent-bus.ts";
 import { busExecute } from "./agent-bus-tools.ts";
 import { busCancel } from "./agent-bus-cancellation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
-import { roleToolRefusal } from "./role-tool-refusal.ts";
+import { sourceToolRefusal } from "./source-tool-refusal.ts";
 
 export interface BusRequestsMethods {
   handle(request: AgentToolCall, workerId?: string, connection?: WorkerConnection): Promise<AgentToolResult>;
@@ -93,9 +93,9 @@ export const busRequestsMethods: BusRequestsMethods = {
 
     if (Result.isFailure(decoded)) return refuse(decoded.failure, safeJson(request.argumentsJson));
     const call = decoded.success;
-    const roleProblem = roleToolRefusal(calling, call);
+    const sourceProblem = sourceToolRefusal(calling, sourceTurn, call);
 
-    if (roleProblem) return refuse(roleProblem, call.args);
+    if (sourceProblem) return refuse(sourceProblem, call.args);
 
     const projectLease = call.tool === "request_secret" && !!call.args.project_secret;
 

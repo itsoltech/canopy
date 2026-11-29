@@ -5,7 +5,8 @@ archiwizację bezczynnych wątków w Settings → Threads → Archiving.
 [Okres bezczynności](#automatyczna-archiwizacja-po-okresie-bezczynności)
 
 Status (2026-11-29). Doradca może odpowiadać na pytania agenta i przeglądać plan
-lub zmiany. Można wybrać go dla wszystkich projektów, wskazanych projektów albo
+lub zmiany. Gotowy automatyczny przegląd zmian może wznowić agenta w tym samym wątku.
+Doradcę można wybrać dla wszystkich projektów, wskazanych projektów albo
 jednego wątku. Kompozytor web i desktop pozwala zmienić doradcę trwającego
 wątku i otworzyć jego konsultację. [Doradca wątku](#doradca-wątku)
 
@@ -169,9 +170,18 @@ W historii można rozwinąć konsultację, żeby przeczytać pytanie i odpowied�
 Przy przeglądzie automatycznym wpis pokazuje fragment planu albo nazwy plików
 objętych przeglądem. Worker współdzieli trwającą lub gotową konsultację
 dotyczącą tego samego materiału, zadania i pytania do tego samego doradcy.
-Główny agent otrzymuje automatyczną uwagę przy rozpoczęciu następnej zwykłej
-tury. Sama uwaga nie wznawia zakończonej pracy. Decyzja o wykorzystaniu rady
-należy do agenta prowadzącego wątek.
+Udany automatyczny przegląd zmian z uwagą po zakończonej turze uruchamia
+**Advisor review follow-up** w tym samym wątku. Agent sprawdza ustalenia, może
+poprawić istotne problemy w granicach dotychczasowego zadania i zdaje sprawę
+z wyniku w rozmowie. Gateway zapisuje uwagi razem z turą kontynuacji. Tura
+czeka w kolejce także wtedy, gdy nowsza tura już działa. Zachowuje limit
+uprawnień tury źródłowej. Po nowszym poleceniu użytkownika, zmianie gałęzi lub worktree albo pobraniu zmian przez **Pull**,
+agent tylko podsumowuje uwagi w trybie **Read only**. Taka tura może odczytywać
+dane, ale nie może zlecać dalszych zadań ani zapisywać danych przez konektory.
+Jeśli kontynuacja nie może wystartować albo zakończy się bez odpowiedzi agenta, Canopy pokazuje dostępne
+ustalenia w rozmowie, także przy zwiniętej sekcji **Worked for**. Kontynuacja sama nie uruchamia
+kolejnego automatycznego przeglądu. Przegląd planu trafia do następnej
+zwykłej tury. Archiwizacja zatrzymuje oczekującą pracę wątku.
 
 ## Nowy wątek boczny w webie
 

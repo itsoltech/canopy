@@ -9,6 +9,7 @@ import { Journal } from "../journal/index.ts";
 import { requireClaudeSessionHome } from "../providers/claude/session-home.ts";
 import type { ResolvedProfile } from "../providers/profiles.ts";
 import type { AppliedConfig } from "../config/remote.ts";
+import type { NativeToolPolicy } from "../providers/native-tools.ts";
 
 import { CommandError, kindOf } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
@@ -17,7 +18,7 @@ import { reportsPlanUsage, usageReporter } from "./usage-limits.ts";
 export class ClaudeRuntimes {
   constructor(readonly ctx: HostContext) {}
   async runClaude<A, E>(
-    use: (threads: ClaudeThreads["Service"]) => Effect.Effect<A, E>,
+    use: (threads: ClaudeThreads["Service"], nativeTools?: NativeToolPolicy) => Effect.Effect<A, E>,
     id = "native",
     current = false,
   ): Promise<A> {
@@ -31,7 +32,12 @@ export class ClaudeRuntimes {
           false,
         );
 
-      return this.ctx.ops.runIn(Effect.provide(ClaudeThreads.use(use), handle.context));
+      return this.ctx.ops.runIn(
+        Effect.provide(
+          ClaudeThreads.use((threads) => use(threads, handle.nativeTools)),
+          handle.context,
+        ),
+      );
     });
   }
 
@@ -142,7 +148,7 @@ export class ClaudeRuntimes {
 
     const scope = await Effect.runPromise(Scope.make());
     const context = await this.ctx.state.options.runtime.runPromise(Layer.buildWithScope(layer, scope));
-    this.ctx.state.claude.set(profile.id, { key, scope, context });
+    this.ctx.state.claude.set(profile.id, { key, scope, context, nativeTools: config.nativeTools });
     this.ctx.ops.log("claude runtime started");
   }
 

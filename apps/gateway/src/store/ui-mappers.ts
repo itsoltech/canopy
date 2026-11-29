@@ -235,7 +235,7 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
     status: row.status,
     trigger: row.trigger,
     dispatched: row.dispatched ?? false,
-    inputText: row.input?.text ?? "",
+    inputText: row.trigger === "advisor_review" ? "" : (row.input?.text ?? ""),
     shellCommand: row.input?.shellCommand,
     shellResult: storedShellResult(row.input?.shellResult),
     error: safeFailureDetail(row.error ?? ""),

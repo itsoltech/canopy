@@ -1,6 +1,7 @@
 import { ensureScratchDirectory } from "./scratch.ts";
 import { join } from "node:path";
-import { Provider, type Command } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { AdvisorReviewDeliverySchema, PermissionMode, Provider, type Command, type StartTurn } from "@canopy/contracts";
 import { isContinuationInput } from "@canopy/domain";
 import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
@@ -12,10 +13,18 @@ import type { HostContext } from "./host-context.ts";
 import { prepareShellInput } from "./shell-input.ts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { connectorTurn } from "./connector-turn.ts";
-import { requireThreadPermission } from "./permission-commands.ts";
+import { requireAdvisorReadOnly, requireThreadPermission } from "./permission-commands.ts";
 import { instanceKey } from "./instance-runtimes.ts";
 
 const TURN_NOT_RUNNING = "TURN_NOT_RUNNING";
+
+function advisorReviewUnavailable() {
+  return new CommandError(
+    "ADVISOR_REVIEW_UNAVAILABLE",
+    "Canopy could not deliver the advisor review. Open the review in the thread history to read it.",
+    true,
+  );
+}
 
 export class ThreadCommands {
   constructor(readonly ctx: HostContext) {}
@@ -116,6 +125,8 @@ export class ThreadCommands {
       permissionMode,
       serviceTier,
       habitContext,
+      advisorReviewDelivery,
+      advisorReviewItemId,
     } = kind.value;
 
     if (!spec || !rawInput) throw new CommandError("INVALID_COMMAND", "thread spec or input missing", true);
@@ -127,10 +138,23 @@ export class ThreadCommands {
     if (this.ctx.state.closedThreads.has(spec.threadId) || this.ctx.state.rewindingThreads.has(spec.threadId))
       throw new CommandError("THREAD_CLOSED", "the thread is archived or deleted", true);
 
-    requireThreadPermission(this.ctx, spec, permissionMode || spec.permissionMode);
+    const legacy = Boolean(advisorReviewItemId && !advisorReviewDelivery?.review);
+    const mode = legacy ? PermissionMode.READ_ONLY : permissionMode || spec.permissionMode;
+    const delivery = await this.#advisorDelivery(spec.threadId, kind.value);
+    const reportOnly = mode === PermissionMode.READ_ONLY && Boolean(delivery?.review);
+
+    if (reportOnly) requireAdvisorReadOnly(spec, this.ctx.state.config?.nativeTools);
+    requireThreadPermission(this.ctx, spec, mode);
     this.ctx.ops.assignThreadWorkspace(spec);
 
-    const input = await prepareShellInput(this.ctx, spec.threadId, turnId, rawInput, commandId, true).catch((error) => {
+    const request = legacy
+      ? {
+          ...rawInput,
+          text: "Summarize the advisor’s review. Make no changes to files, branches, pull requests, or external state.",
+        }
+      : rawInput;
+
+    const input = await prepareShellInput(this.ctx, spec.threadId, turnId, request, commandId, true).catch((error) => {
       // Its ordered journal events carry the terminal state; a generic command error would race them.
       if (error instanceof CommandError && error.code === "SHELL_INTERRUPTED") return undefined;
       throw error;
@@ -145,7 +169,8 @@ export class ThreadCommands {
       Journal.use((journal) =>
         Effect.gen(function* () {
           if (isContinuationInput(input.text)) return yield* journal.recoveryInstructions(spec.threadId);
-          yield* journal.rememberRequest(spec.threadId, input.text);
+
+          if (!delivery?.review) yield* journal.rememberRequest(spec.threadId, input.text);
 
           return "";
         }),
@@ -167,7 +192,8 @@ export class ThreadCommands {
     const advisorNote = await this.ctx.advisors.prepare(
       spec,
       turnId,
-      rawInput.shellCommand === undefined ? rawInput.text : "",
+      request.shellCommand === undefined ? request.text : "",
+      delivery,
     );
 
     const settings = {
@@ -175,7 +201,7 @@ export class ThreadCommands {
       model,
       effort,
       serviceTier,
-      permissionMode: permissionMode || spec.permissionMode,
+      permissionMode: mode,
       recoveryContext,
       habitContext,
       priorContext:
@@ -203,23 +229,53 @@ export class ThreadCommands {
           threads.startTurn(spec, turnId, input, settings),
         );
       else if (spec.provider === Provider.CLAUDE)
-        await this.ctx.ops.runClaude(
-          (threads) => threads.startTurn(spec, turnId, input, settings),
-          spec.providerProfileId || "native",
-        );
+        await this.ctx.ops.runClaude((threads, nativeTools) => {
+          if (reportOnly) requireAdvisorReadOnly(spec, nativeTools);
+
+          return threads.startTurn(spec, turnId, input, settings);
+        }, spec.providerProfileId || "native");
       else
         await this.ctx.ops.runCodex(
           spec.provider,
-          (threads) => threads.startTurn(spec, turnId, input, settings),
+          (threads, nativeTools) => {
+            if (reportOnly) requireAdvisorReadOnly(spec, nativeTools);
+
+            return threads.startTurn(spec, turnId, input, settings);
+          },
           this.ctx.ops.codexGroupOf(spec.providerProfileId),
         );
     } catch (error) {
       this.ctx.advisors.cancel(spec.threadId, turnId);
-      await connectors.failed();
+
+      if (!(error instanceof CommandError && error.code === "ADVISOR_READ_ONLY_UNAVAILABLE")) await connectors.failed();
       throw error;
     }
 
     return {};
+  }
+
+  async #advisorDelivery(threadId: string, { input, advisorReviewItemId, advisorReviewDelivery }: StartTurn) {
+    const review = advisorReviewDelivery?.review;
+
+    if (input?.shellCommand !== undefined && (advisorReviewItemId || review))
+      throw new CommandError(
+        "ADVISOR_REVIEW_SHELL_UNAVAILABLE",
+        "Advisor review follow-ups cannot run shell commands.",
+        true,
+      );
+
+    if (review && !review.advice.trim()) throw advisorReviewUnavailable();
+
+    // An envelope without a review advertises gateway delivery for an ordinary turn.
+    if (review || !advisorReviewItemId) return advisorReviewDelivery;
+
+    const legacy = await this.ctx.state.options.runtime.runPromise(
+      Journal.use((j) => j.legacyAdvisorReview(threadId, advisorReviewItemId)),
+    );
+
+    if (!legacy) throw advisorReviewUnavailable();
+
+    return create(AdvisorReviewDeliverySchema, { review: legacy });
   }
 
   #recordedTurn(threadId: string, turnId: string): Promise<boolean> {

@@ -4,7 +4,8 @@ import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
 import { validLivePermissionMode } from "../providers/claude/live-permissions.ts";
-import { activeProjectAgentPolicy } from "../providers/claude/project-agent-policy.ts";
+import { activeProjectAgentPolicy, claudeRoleRestrictsTools } from "../providers/claude/project-agent-policy.ts";
+import type { NativeToolPolicy } from "../providers/native-tools.ts";
 import type { HostContext } from "./host-context.ts";
 import { CommandError, type CommandOutput } from "./host-types.ts";
 
@@ -22,6 +23,26 @@ export function requireThreadPermission(ctx: HostContext, spec: ThreadSpec, mode
 
   if (mode === PermissionMode.FULL_ACCESS && ctx.state.options.fullAccess === false)
     throw new CommandError("FULL_ACCESS_DISABLED", "Full access is turned off on this computer's worker", true);
+}
+
+export function requireAdvisorReadOnly(spec: ThreadSpec, native: NativeToolPolicy | undefined): void {
+  if (!native) return;
+
+  const orchestration = native.nativeScheduling || native.nativeSubagents;
+
+  const unsafe =
+    (spec.provider === Provider.CODEX && (orchestration || native.nativeConnectors)) ||
+    (spec.provider === Provider.CLAUDE &&
+      orchestration &&
+      !spec.sandboxProfile &&
+      !claudeRoleRestrictsTools(spec.agentToolPolicy));
+
+  if (unsafe)
+    throw new CommandError(
+      "ADVISOR_READ_ONLY_UNAVAILABLE",
+      "This agent cannot run a read-only follow-up while native tools are enabled. The advisor’s findings appear in the conversation.",
+      true,
+    );
 }
 
 export async function updateTurnPermissions(ctx: HostContext, request: UpdateTurnPermissions): Promise<CommandOutput> {
