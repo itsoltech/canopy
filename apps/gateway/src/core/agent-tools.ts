@@ -303,10 +303,9 @@ export class AgentTools {
   async #setEnabled(id: string, request: ui.SetAgentToolEnabledRequest): Promise<void> {
     const result = await this.#run(saveToolEnabled(this.#options.userId, id, request.tool, request.enabled));
 
-    if (sharingChanged(result)) {
-      if (request.tool === AgentTool.DEVICE) this.#options.deviceGrantChanged(id);
-      await this.#options.changed(id);
-    }
+    if (sharingChanged(result) && request.tool === AgentTool.DEVICE) this.#options.deviceGrantChanged(id);
+    // Repeating an access request also retries worker status publication and any due workspace-origin refresh.
+    await this.#options.changed(id);
   }
 
   async #prepare(row: AgentToolRow, tool: AgentTool): Promise<void> {
