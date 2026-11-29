@@ -788,6 +788,7 @@ enum ThreadKind {
 }
 
 message Thread {
+  canopy.worker.v1.AdvisorConfig advisor = 1106;
   bool can_switch_provider = 1103;
   string provider_thread_id = 1102;
   // The executor inherited by new queued messages after an admitted switch.
@@ -1542,6 +1543,7 @@ message ListThreadsResponse {
 }
 
 message CreateThreadRequest {
+  canopy.worker.v1.AdvisorConfig advisor = 46;
   string draft_id = 920;
   uint64 draft_revision = 921;
   repeated Quote initial_quotes = 922;
@@ -2160,6 +2162,7 @@ message AppearanceSettings {
 
 // Wartości startowe nowego wątku. Puste pole = bez preferencji.
 message ThreadDefaults {
+  canopy.worker.v1.AdvisorConfig advisor = 11;
   string workspace_id = 1;
   canopy.worker.v1.Provider provider = 2;
   // Pusty albo "native" = profil natywny.
@@ -2398,6 +2401,7 @@ message ListModelsResponse {
 }
 
 message UpdateThreadRequest {
+  canopy.worker.v1.AdvisorConfig advisor = 45;
   string thread_id = 1;
   // Nieustawione = bez zmian; pusty = domyślny profilu / modelu.
   optional string model = 2;

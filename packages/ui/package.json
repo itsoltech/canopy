@@ -12,6 +12,7 @@
     "./acp-agent": "./src/acp-agent.ts",
     "./acp-agent-marks": "./src/acp-agent-marks.ts",
     "./providers": "./src/providers.ts",
+    "./advisor": "./src/advisor.ts",
     "./provider-icons": "./src/provider-icons.ts",
     "./streaming": "./src/streaming.ts",
     "./color": "./src/color.ts",

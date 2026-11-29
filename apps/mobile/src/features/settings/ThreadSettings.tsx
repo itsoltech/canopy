@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import type { useAppearance } from "../../state/appearance";
@@ -23,6 +23,8 @@ import { ThreadDisplaySettings } from "./ThreadDisplaySettings";
 import { ConfirmationSettings, ThreadListSettings } from "./ThreadListSettings";
 import { TurnActivitySettings } from "./TurnActivitySettings";
 import { SettingsTopics } from "./SettingsTopics";
+import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
+import { useAdvisorSections } from "../advisor/useAdvisorSections";
 
 type Settings = ReturnType<typeof useAppearance>;
 
@@ -98,7 +100,9 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
 }
 
 function NewThreadSettings({ settings }: { settings: Settings }) {
-  const { projects } = useOverview();
+  const { projects, workers } = useOverview();
+  const ownWorkers = useMemo(() => workers.filter((worker) => !worker.nodeId), [workers]);
+  const advisorSections = useAdvisorSections(ownWorkers);
   const workerName = useWorkerLabel();
   const [picker, setPicker] = useState<"workspace" | "agent" | "permission" | null>(null);
   const defaults = settings.user?.threadDefaults ?? create(ui.ThreadDefaultsSchema);
@@ -165,6 +169,12 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
           {!useLastAgent && !!defaults.provider && (
             <DefaultModels disabled={disabled} value={defaults} onChange={save} />
           )}
+          <AdvisorSettingRows
+            value={defaults.advisor}
+            sections={advisorSections}
+            disabled={disabled}
+            onChange={(advisor) => void save({ advisor })}
+          />
           <SettingSelectRow
             title="Permissions"
             description="New threads use this approval policy unless the project overrides it."

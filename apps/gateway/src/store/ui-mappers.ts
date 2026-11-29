@@ -1,3 +1,4 @@
+import { storedAdvisor } from "./thread-advisor.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ContextUsageSchema, InteractionKind, PermissionMode, UsageSchema, ui, github } from "@canopy/contracts";
@@ -113,6 +114,7 @@ export function toUiThread(row: ThreadRow): ui.Thread {
     model: row.settings.model ?? "",
     effort: row.settings.effort ?? "",
     serviceTier: row.settings.serviceTier ?? "",
+    advisor: storedAdvisor(row.settings.advisor),
     permissionMode: permissionModeOf(row.settings.permissionMode || "ASK"),
     permissionModeSelected: row.permission_mode_selected,
     permissionModeNote: row.settings.permissionModeNote ?? "",

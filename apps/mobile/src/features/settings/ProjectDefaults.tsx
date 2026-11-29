@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
@@ -12,6 +12,8 @@ import { PullRequestSettings } from "./PullRequestSettings";
 import { DefaultResets } from "./DefaultResets";
 import { availablePermission, PermissionPickerSheet, permissionLabel } from "../threads/permissions";
 import { useWorkerOptions } from "../computers/worker-options";
+import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
+import { useAdvisorSections } from "../advisor/useAdvisorSections";
 
 export type ProjectResource = ReturnType<typeof useSettingsResource<ui.GetSettingsResponse>>;
 
@@ -91,6 +93,7 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
           {value.useLastAgent !== true && !!value.provider && (
             <DefaultModels disabled={resource.busy} value={value} onChange={save} />
           )}
+          <ProjectAdvisor project={project} value={value} inherited={inherited} busy={resource.busy} save={save} />
           <SettingSelectRow
             title="Permissions"
             description="New threads of this project use this approval policy."
@@ -131,5 +134,38 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
         onChange={save}
       />
     </>
+  );
+}
+
+/** Advisors of the workers this project is on. */
+function ProjectAdvisor({
+  project,
+  value,
+  inherited,
+  busy,
+  save,
+}: {
+  project: ui.Project;
+  value: ui.ThreadDefaults;
+  inherited: ui.ThreadDefaults | undefined;
+  busy: boolean;
+  save: (patch: Partial<ui.ThreadDefaults>) => Promise<boolean>;
+}) {
+  const { workers } = useOverview();
+
+  const projectWorkers = useMemo(
+    () => workers.filter((worker) => project.workspaces.some((w) => w.workerId === worker.id)),
+    [workers, project.workspaces],
+  );
+
+  return (
+    <AdvisorSettingRows
+      value={value.advisor}
+      inherited={inherited?.advisor}
+      inheritable
+      sections={useAdvisorSections(projectWorkers)}
+      disabled={busy}
+      onChange={(advisor) => void save({ advisor })}
+    />
   );
 }

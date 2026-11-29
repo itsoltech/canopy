@@ -1,4 +1,5 @@
-import { ItemStatus, type Item } from "@canopy/contracts";
+import { modelDisplayName } from "./model-name.ts";
+import { AdvisorTrigger, ItemStatus, type Item } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
 import { previewLine } from "./first-line.ts";
 import { busWorkLabel } from "./tools/agent-bus.ts";
@@ -10,15 +11,19 @@ import { describeTool } from "./tools/registry.ts";
  * it runs, what it is doing now ("Running bun test…").
  */
 
-/** Tools that group under one header; messages, reasoning and steers separate the groups. */
+/**
+ * Tools that group under one header; messages, reasoning, steers and advisor consultations separate the groups. A
+ * consultation stands on its own so its row says at once whether the agent asked or the advisor reviewed.
+ */
 export const isToolItem = (item: Item): boolean =>
-  !["agentMessage", "userMessage", "reasoning"].includes(item.content.case ?? "");
+  !["agentMessage", "userMessage", "reasoning", "advisorConsultation"].includes(item.content.case ?? "");
 
 const KINDS: readonly (readonly [string, string, string])[] = [
   ["commandExecution", "command", "commands"],
   ["fileChange", "edit", "edits"],
   ["toolCall", "tool call", "tool calls"],
   ["agentBusCall", "agent call", "agent calls"],
+  ["advisorConsultation", "consultation", "consultations"],
   ["subagent", "subagent", "subagents"],
   ["webSearch", "search", "searches"],
   ["backgroundTask", "background task", "background tasks"],
@@ -51,6 +56,7 @@ type Activity =
   | "edit"
   | "search"
   | "tool"
+  | "consultation"
   | "agent call"
   | "subagent"
   | "background task"
@@ -62,6 +68,7 @@ const ITEM_ACTIVITIES = new Map<string, Activity>([
   ["fileChange", "edit"],
   ["webSearch", "search"],
   ["agentBusCall", "agent call"],
+  ["advisorConsultation", "consultation"],
   ["subagent", "subagent"],
   ["backgroundTask", "background task"],
 ]);
@@ -93,6 +100,7 @@ const VERBS = {
   search: ["Ran", "search", "searches"],
   tool: ["Made", "tool call", "tool calls"],
   "agent call": ["Made", "agent call", "agent calls"],
+  consultation: ["Started", "consultation", "consultations"],
   subagent: ["Started", "subagent", "subagents"],
   "background task": ["Started", "background task", "background tasks"],
   item: ["Updated", "item", "items"],
@@ -105,6 +113,7 @@ const ACTIVITY_ICONS: Record<Activity, IconName> = {
   search: "magnifying-glass",
   tool: "wrench",
   "agent call": "user-group",
+  consultation: "user-group",
   subagent: "user-group",
   "background task": "command-line",
   item: "queue-list",
@@ -217,6 +226,16 @@ export function currentWorkHint(
 
   if (content.case === "agentBusCall")
     return ongoingHint(busWorkLabel(content.value.toolName, content.value.argumentsJson, threadTitle));
+
+  if (content.case === "advisorConsultation") {
+    const { advisor, trigger } = content.value;
+
+    if (trigger === AdvisorTrigger.PLAN_REVIEW) return "Reviewing the plan…";
+
+    if (trigger === AdvisorTrigger.DIFF_REVIEW) return "Reviewing the changes…";
+
+    return ongoingHint(`Asking ${advisor?.model ? modelDisplayName(advisor.model) : "the advisor"}`);
+  }
 
   if (content.case === "webSearch") {
     const query = content.value.query.trim();

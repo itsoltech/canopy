@@ -17,6 +17,7 @@ export function effectiveThreadDefaults(
 
   return create(ui.ThreadDefaultsSchema, {
     workspaceId: project?.workspaceId || defaults.workspaceId,
+    advisor: project?.advisor ?? defaults.advisor,
     provider: agent.provider,
     providerProfileId: agent.providerProfileId,
     models: agent.models,

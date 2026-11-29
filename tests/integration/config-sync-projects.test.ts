@@ -133,12 +133,14 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
       provider: Provider.CODEX,
       permissionMode: PermissionMode.FULL_AUTO,
       models: [{ provider: Provider.CODEX, model: "project-model" }],
+      advisor: {},
     });
     await wait(
       async () => (await defaults(b, pb.project.id))?.threadDefaults?.permissionMode === PermissionMode.FULL_AUTO,
     );
     expect((await defaults(b, pb.project.id))?.threadDefaults?.workspaceId).toBe(pb.workspace.id);
     expect((await defaults(b, pb.project.id))?.threadDefaults?.models[0]?.model).toBe("project-model");
+    expect((await defaults(b, pb.project.id))?.threadDefaults?.advisor?.model).toBe("");
     const overview = await a.gateway.api.getOverview({});
     expect(overview.projects.filter((p) => p.kind !== "scratch")).toHaveLength(1);
     expect(overview.projects.find((p) => p.id === pa.project.id)?.workspaces.map((w) => w.id)).toEqual(

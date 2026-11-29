@@ -1,3 +1,4 @@
+import { storedAdvisor } from "../store/thread-advisor.ts";
 import { existingProfile, moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { dropMoveFiles, keepMoveFiles, moveKey, reservation, serialized } from "./move-native-files.ts";
 import { restoreArchived } from "./move-state.ts";
@@ -8,7 +9,7 @@ import { timestampNow } from "@bufbuild/protobuf/wkt";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { computerLink as link, NoticeLevel, ThreadEventSchema, ui } from "@canopy/contracts";
+import { AdvisorConfigSchema, computerLink as link, NoticeLevel, ThreadEventSchema, ui } from "@canopy/contracts";
 
 import { permissionModeOf } from "../store/index.ts";
 
@@ -287,6 +288,7 @@ export async function movesApplyThread(
       model: row.settings.model ?? "",
       effort: row.settings.effort ?? "",
       serviceTier: row.settings.serviceTier ?? "",
+      advisor: storedAdvisor(row.settings.advisor) ?? create(AdvisorConfigSchema),
       permissionMode: permissionModeOf(row.settings.permissionMode || "ASK"),
       instructions: row.settings.instructions ?? "",
       parentThreadId: row.kind === "side" ? (row.parent_thread_id ?? "") : "",

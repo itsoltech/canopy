@@ -84,6 +84,7 @@ export class MobileComposerState {
       permissionMode: content?.permissionMode,
       provider: content?.provider ?? 0,
       providerProfileId: content?.providerProfileId ?? "",
+      advisor: content?.advisor,
     };
   }
   subscribe = (listener: () => void) => {
@@ -372,6 +373,7 @@ export class MobileComposerState {
       permissionMode: content?.permissionMode,
       provider: content?.provider ?? 0,
       providerProfileId: content?.providerProfileId ?? "",
+      advisor: content?.advisor,
     };
     this.#published = "";
     this.#mutation = Crypto.randomUUID();

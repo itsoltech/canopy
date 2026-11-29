@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
+doradcę oraz włączyć automatyczne przeglądy. Rozwinięcie konsultacji w historii
+pokazuje pytanie lub przedmiot przeglądu oraz odpowiedź. [Doradca wątku](threads.md#doradca-wątku)
+
 Status (2026-11-29). Dotknięcie wątku rozpoczyna nawigację także wtedy, gdy
 historia wymaga odczytu z dysku. Po powrocie do listy klient rozlicza i zapisuje
 opuszczony widok w czasie bezczynności. Wiersz przygotowuje menu akcji przy

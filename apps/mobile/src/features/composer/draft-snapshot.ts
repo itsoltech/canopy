@@ -5,7 +5,8 @@ import type { MessageValue } from "./message-value";
 
 export type ComposerChoices = Pick<
   ui.ComposerDraftContent,
-  "model" | "effort" | "serviceTier" | "permissionMode" | "provider" | "providerProfileId"
+  // `advisor`: a new thread's advisor; absent = the defaults, an empty model = off.
+  "model" | "effort" | "serviceTier" | "permissionMode" | "provider" | "providerProfileId" | "advisor"
 >;
 
 export interface MessageSnapshot {

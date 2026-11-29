@@ -16,6 +16,7 @@ import { botModuleChanged } from "./bot-module-runtime.ts";
 import { reconcileThreadModule } from "./thread-module-runtime.ts";
 import { coreConfigsChanged } from "./core-providers.ts";
 import { SqlClient } from "effect/sql";
+import { checkAdvisor } from "./thread-advisor.ts";
 
 /** Defaults must point at the user's own workspace (in the project, for project settings). */
 export async function coreCheckThreadDefaults(
@@ -37,6 +38,8 @@ export async function coreCheckThreadDefaults(
 
   if (new Set(defaults.models.map((m) => m.provider)).size !== defaults.models.length)
     throw new InvalidError("one model per provider");
+
+  checkAdvisor(defaults.advisor);
 
   if (!defaults.workspaceId) return;
   const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));

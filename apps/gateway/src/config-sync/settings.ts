@@ -38,6 +38,8 @@ const SECTIONS = {
   agentToolDefaults: AgentToolSessionDefaultsSchema,
 } satisfies Record<string, DescMessage>;
 
+const ADVISOR_DEFAULT = "threadDefaults.advisor";
+
 const PINS = new Set(["sidebar.pinnedThreadIds", "sidebar.pinnedBotIds"]);
 
 export function flatten(value: SettingsJson, prefix = "") {
@@ -46,7 +48,7 @@ export function flatten(value: SettingsJson, prefix = "") {
   for (const [key, child] of Object.entries(value)) {
     const path = prefix ? `${prefix}.${key}` : key;
 
-    if (object(child)) Object.assign(result, flatten(child, path));
+    if (object(child) && path !== ADVISOR_DEFAULT) Object.assign(result, flatten(child, path));
     else result[path] = child;
   }
 
@@ -59,6 +61,7 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
       timezone: stored["timezone"] ?? "",
       "general.confirmDelete": null,
       "cliUpdates.intervalMinutes": null,
+      [ADVISOR_DEFAULT]: null,
       "threadDefaults.useLastAgent": null,
       "threadDefaults.autoArchiveOnMerge": null,
       "threadDefaults.notifyOnLinkedPullRequests": null,
@@ -172,6 +175,19 @@ export function mapSettingsInstances(values: SettingsJson, map: (harness: string
     const id = next[profile];
 
     if (Predicate.isString(id) && id && harness && harness !== "unspecified") next[profile] = map(harness, id);
+  }
+
+  if (object(next[ADVISOR_DEFAULT])) {
+    const advisor = readObject(next[ADVISOR_DEFAULT]);
+
+    const harness = String(advisor["provider"] ?? "")
+      .replace(/^PROVIDER_/, "")
+      .toLowerCase();
+
+    const id = advisor["providerProfileId"];
+
+    if (Predicate.isString(id) && id && harness && harness !== "unspecified")
+      next[ADVISOR_DEFAULT] = { ...advisor, providerProfileId: map(harness, id) };
   }
 
   return next;

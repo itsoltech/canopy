@@ -97,7 +97,7 @@ function threadActionCommands(current: ui.Thread, context: ThreadCommandContext)
       title: "Change model settings",
       group: "actions",
       icon: "cpu-chip",
-      keywords: "model reasoning effort speed fast standard",
+      keywords: "model reasoning effort speed fast standard advisor review",
       rank: -7,
       when: () => !context.closed,
       run: context.openModel,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { advisorCopy } from "@canopy/ui/advisor";
   import { supportsThreadPermission } from "@canopy/domain/harnesses";
   import { create } from "@bufbuild/protobuf";
   import { PermissionMode, Provider, ui } from "@canopy/contracts";
@@ -20,13 +21,18 @@
     providerKeys,
   } from "#lib/features/threads/providers.ts";
   import ModelIdField from "#lib/features/models/ModelIdField.svelte";
+  import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
+  import { advisorOn, mergedAdvisorOptions } from "#lib/features/models/advisor.ts";
+  import { modelOptions } from "#lib/features/models/catalog.ts";
+  import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
+  import Switch from "#lib/shared/ui/Switch.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import PreferenceRow from "./PreferenceRow.svelte";
   import { effectiveDefaults, modelFor, withModel } from "./thread-defaults.ts";
   import { workerRecords } from "#lib/features/workers/worker-records.svelte.ts";
 
   /**
-   * Rows of thread defaults (workspace, agent, profile, model, permissions) for Settings → Threads and a
+   * Rows of thread defaults (workspace, agent, profile, model, advisor, permissions) for Settings → Threads and a
    * project's settings. With `inherited` (the user's defaults) every field can stay "Use my default";
    * the agent's profile and model follow the agent, so they are set only together with it.
    */
@@ -45,6 +51,17 @@
 
   const overview = useOverview();
   const records = workerRecords(overview);
+  const models = useModelCatalog();
+
+  // Advisors any worker offers (the thread's worker decides when it starts).
+  const advisorChoices = $derived(
+    mergedAdvisorOptions(
+      overview.ownWorkers.map((worker) =>
+        modelOptions({ worker, catalog: models.of(worker.id), threads: overview.threads.values() }),
+      ),
+    ),
+  );
+
   let confirming = $state<() => void>();
   const provider = $derived(providerKeyOf(value.provider));
   const useLastAgent = $derived(value.useLastAgent ?? (!inherited && !provider));
@@ -181,6 +198,42 @@
         value={modelFor(value, value.provider)}
         onchange={(model) => set({ models: withModel(value.models, value.provider, model) })}
         class="w-56 sm:w-48"
+      />
+    {/snippet}
+  </PreferenceRow>
+{/if}
+<PreferenceRow
+  title={advisorCopy.label}
+  description={advisorCopy.hint}
+  changed={inherited ? value.advisor !== undefined : advisorOn(value.advisor)}
+  onreset={() => set({ advisor: undefined })}
+>
+  {#snippet control()}
+    <div class="w-56 sm:w-48">
+      <AdvisorPicker
+        options={advisorChoices}
+        value={value.advisor}
+        inherited={inherited?.advisor}
+        inheritLabel={inherited ? advisorCopy.inherit : undefined}
+        onchange={(advisor) => set({ advisor })}
+      />
+    </div>
+  {/snippet}
+</PreferenceRow>
+{#if advisorOn(value.advisor)}
+  {@const advisor = value.advisor}
+  <PreferenceRow
+    title={advisorCopy.reviewTitle}
+    description={advisorCopy.reviewHint}
+    changed={advisor.automaticReview}
+    onreset={() => set({ advisor: { ...advisor, automaticReview: false } })}
+  >
+    {#snippet control()}
+      <Switch
+        name="advisorAutomaticReview"
+        label={advisorCopy.review}
+        checked={advisor.automaticReview}
+        onchange={(automaticReview) => set({ advisor: { ...advisor, automaticReview } })}
       />
     {/snippet}
   </PreferenceRow>

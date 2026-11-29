@@ -441,6 +441,7 @@ export class WorkerHost {
 
   async close(): Promise<void> {
     this.secrets.disableProjectTurns();
+    await this.#ctx.advisors.close();
     await this.#ctx.remoteDevices.close();
     await this.#previewCleanup.stop();
     await this.storage.stop();
@@ -523,6 +524,7 @@ export class WorkerHost {
    */
   async recover(): Promise<{ turns: number; tasks: number; fromTranscript: number }> {
     const recovered = await recoverWorker(this.#ctx);
+    await this.#ctx.state.options.runtime.runPromise(Journal.use((j) => j.recoverAdvisors()));
     await this.#previewCleanup.start();
 
     return recovered;

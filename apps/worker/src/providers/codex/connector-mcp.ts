@@ -1,3 +1,4 @@
+import { advisorEnabled, ASK_ADVISOR } from "../advisor-tool.ts";
 import type { ThreadSpec } from "@canopy/contracts";
 import { threadMemoryTools } from "../memory-tools.ts";
 import { Effect } from "effect";
@@ -24,6 +25,7 @@ const catalogKey = (spec: ThreadSpec) =>
     connectorSessionCatalog(spec.connectorTools),
     sessionTools(spec),
     spec.enableMemory,
+    advisorEnabled(spec),
     automationMcpKey(spec),
   ]);
 
@@ -56,6 +58,9 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
       bridge = platformMcp({
         threadId: spec.threadId,
         depth: spec.depth,
+        get enableAdvisor() {
+          return advisorEnabled(ctx.mcpSpecs.get(spec.threadId));
+        },
         get enableMemory() {
           return ctx.mcpSpecs.get(spec.threadId)?.enableMemory ?? false;
         },
@@ -168,6 +173,7 @@ export const refreshCodexConnectors = (
     const expected = [
       ...spec.connectorTools.map((t) => t.name),
       ...sessionTools(spec),
+      ...(advisorEnabled(spec) ? [ASK_ADVISOR] : []),
       ...threadMemoryTools(spec.enableMemory).map((t) => t.name),
     ].sort();
 
