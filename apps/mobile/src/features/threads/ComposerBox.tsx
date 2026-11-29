@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { createContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { Skeleton } from "../../ui/Skeleton";
@@ -202,6 +202,8 @@ export function ComposerBox({
   );
 }
 
+export const ComposerPillViewport = createContext(0);
+
 /** The toolbar folds without unmounting its attachment and model pickers; the pills glide aside for the send slot. */
 function ComposerControls({
   shell,
@@ -219,9 +221,16 @@ function ComposerControls({
   children: ReactNode;
 }) {
   const c = useColors();
+  const [available, setAvailable] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const room = useTween(sendWidth);
   const slot = useAnimatedStyle(() => ({ paddingRight: room.get() }));
+
+  // Reset the native scroll offset as soon as the shorter labels fit.
+  useLayoutEffect(() => {
+    scroll.current?.scrollTo({ x: Math.max(0, contentWidth - available), animated: false });
+  }, [contentWidth, available]);
 
   return (
     <Animated.View
@@ -240,9 +249,8 @@ function ComposerControls({
           bounces={false}
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          // Keep the trailing choices beside Send as the catalog or available width changes.
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
-          onLayout={() => scroll.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={setContentWidth}
+          onLayout={({ nativeEvent }) => setAvailable(nativeEvent.layout.width)}
           contentContainerStyle={[styles.row, { flexGrow: 1, justifyContent: "flex-end", gap: 4 }]}
           style={{ flex: 1, minWidth: 0, marginRight: 4 }}
         >
@@ -251,7 +259,7 @@ function ComposerControls({
               {files > 0 ? "Remove the files to run a shell command." : "Runs as a shell command when delivered."}
             </Text>
           ) : (
-            children
+            <ComposerPillViewport.Provider value={available}>{children}</ComposerPillViewport.Provider>
           )}
         </ScrollView>
       )}
@@ -269,6 +277,7 @@ export function ComposerPill({
   leading,
   loadingWidth,
   loading,
+  toolbar,
 }: {
   icon: Parameters<typeof Icon>[0]["name"];
   title: string;
@@ -279,6 +288,7 @@ export function ComposerPill({
   leading?: ReactNode;
   loadingWidth?: number;
   loading?: boolean;
+  toolbar?: boolean;
 }) {
   const c = useColors();
   const tone = danger ? c.danger : warning ? c.warning : c.muted;
@@ -301,7 +311,10 @@ export function ComposerPill({
         })}
       >
         {leading ?? <Icon name={icon} size={14} color={tone} />}
-        <Text numberOfLines={1} style={[styles.meta, { color: tone, maxWidth: 140, flexShrink: 1 }]}>
+        <Text
+          numberOfLines={1}
+          style={[styles.meta, { color: tone, maxWidth: toolbar ? undefined : 140, flexShrink: 1 }]}
+        >
           {title}
         </Text>
         <Icon name="chevron-down" size={12} />

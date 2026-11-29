@@ -117,19 +117,6 @@ export { providerName };
 
 export { modelDisplayName };
 
-/**
- * A model's name without its family prefix, as ChatGPT names the model under the effort:
- * "GPT-6.1-Sol" → "6.1 Sol", "GPT-5.5 Codex" → "5.5 Codex", "Claude Opus 5.5" → "Opus 5.5"; others as they are.
- */
-export function shortModelName(name: string): string {
-  const gpt = /^gpt-(\d.*)$/i.exec(name);
-
-  if (gpt) return gpt[1]!.replaceAll("-", " ");
-  const claude = /^claude (\S.*)$/i.exec(name);
-
-  return claude ? claude[1]! : name;
-}
-
 /** The catalog's list for a provider + profile (the catalog names the native profile "native"). */
 export function profileCatalog(
   catalog: ui.WorkerModels | undefined,

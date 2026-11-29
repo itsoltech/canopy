@@ -6,6 +6,7 @@ kart sidebara, ich jednoliniowego wariantu w worktree, ikon projektów, wcięć 
 oraz kompaktowego wariantu przełącznika i adaptacyjnych pickerów modelu, wysiłku i prędkości composera,
 z jednoliniowym menu prędkości i oznaczeniami poziomu przyspieszenia.
 Karta zużycia kontekstu composera używa skali nakładek (15 / 13). Zakotwiczone nakładki otwarte kliknięciem powstają z wyzwalacza (morph).
+Aktualizacja (2026-11-29). W wąskim pasku kompozytora web i desktop pokazują skrócone nazwy modelu i poziomu rozumowania.
 Przyciski Continue i samodzielny Queue używają skali Steer/Queue i zachowują etykiety na telefonie.
 Ikona jest wyśrodkowana w półkolistym końcu przycisku, a odstęp za tekstem
 uwzględnia krzywiznę drugiego końca (dodatkowo `r × (1 − π/4)`, gdzie `r` to połowa wysokości).
@@ -76,10 +77,10 @@ i sidebarze.
 
 ## Kontrolki
 
-Grupa pickerów modelu, wysiłku i prędkości w composerze ma własny kontener szerokości
-i minimum 5,25 rem. Przy mniej niż 16 rem pomija strzałki i dodatkowe ikony;
-poniżej 12 rem wysiłek pokazuje paski, a poniżej 9 rem model zachowuje sam znak
-providera. W przedziale 9–16 rem nazwę modelu chroni pominięcie jego znaku.
+W kompozytorze model i wysiłek dzielą miejsce pozostałe po kontrolkach prędkości
+i doradcy. Gdy para ma mniej niż 22 rem, przyciski używają krótszych nazw, np.
+`6.2 Astra` i `XHigh`. Poniżej 16 rem znikają strzałki i dodatkowe ikony,
+poniżej 8 rem wysiłek przechodzi na paski, a poniżej 7 rem znak dostawcy zastępuje nazwę modelu.
 Pełne nazwy pozostają w aria-label i podpowiedziach. Poza composerem pickery
 zachowują dotychczasowy wygląd. Poniżej 24 rem szerokości composera odstęp paska
 maleje do 4 px, Steer/Queue pokazuje ikonę i menu, Text składa licznik i limit w dwie
