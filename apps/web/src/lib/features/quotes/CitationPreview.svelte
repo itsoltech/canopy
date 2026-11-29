@@ -5,7 +5,12 @@
   import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
   import InlineLink from "#lib/shared/ui/InlineLink.svelte";
 
-  let { quote, class: className }: { quote: NotedQuote; class?: ClassValue } = $props();
+  let {
+    quote,
+    showComment = true,
+    class: className,
+  }: { quote: NotedQuote; showComment?: boolean; class?: ClassValue } = $props();
+
   const preview = $derived(citationPreview(quote));
   const href = $derived(safeHref(preview.url));
 </script>
@@ -33,5 +38,5 @@
       >
     {/if}
   </div>
-  {#if preview.comment}<p class="max-h-32 overflow-y-auto whitespace-pre-wrap">{preview.comment}</p>{/if}
+  {#if showComment && preview.comment}<p class="max-h-32 overflow-y-auto whitespace-pre-wrap">{preview.comment}</p>{/if}
 </div>

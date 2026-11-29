@@ -10,6 +10,7 @@ export function InlineCitation({ quote }: { quote: ui.Quote }) {
   const c = useColors();
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState(false);
+  const comment = quote.comment.trim();
 
   return (
     <>
@@ -21,6 +22,7 @@ export function InlineCitation({ quote }: { quote: ui.Quote }) {
       >
         {`${quote.pullRequest ? "⑂ " : "“"}${citationTokenLabel(quote)}${quote.pullRequest ? "" : "”"}`}
       </Text>
+      {comment ? <Text>{` ${comment}`}</Text> : null}
       {open && <CitationViewer quote={quote} onClose={() => setOpen(false)} onSource={() => setSource(true)} />}
       {source && <QuoteSource quote={quote} onClose={() => setSource(false)} />}
     </>
