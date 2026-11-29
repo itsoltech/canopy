@@ -1,14 +1,19 @@
 # Canopy na iOS i Android
 
-Status (2026-11-29). W **Bot settings → Permissions → Project access** właściciel
-może wybrać projekty dostępne dla konkretnego bota.
-[Dostęp botów do projektów](bots.md#dostęp-do-projektów)
+Status (2026-11-29). W **Settings → Threads → Archiving** można włączyć
+archiwizację bezczynnych wątków i zapisać liczbę dni. Gateway stosuje
+to ustawienie konta także bez otwartej aplikacji.
+[Okres bezczynności](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
 
 Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
 doradcę oraz włączyć automatyczne przeglądy. W **Settings → Threads → New threads**
 karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zaznaczyć projekty z listy.
 Własny model lub **Off** w ustawieniach projektu ma pierwszeństwo. Rozwinięcie
 konsultacji w historii pokazuje pytanie lub przedmiot przeglądu oraz odpowiedź. [Doradca wątku](threads.md#doradca-wątku)
+
+Status (2026-11-29). W **Bot settings → Permissions → Project access** właściciel
+może wybrać projekty dostępne dla konkretnego bota.
+[Dostęp botów do projektów](bots.md#dostęp-do-projektów)
 
 Status (2026-11-29). W czatach botów i wątkach wysłana wiadomość pokazuje
 komentarz użytkownika tuż po znaczniku cytatu. Dotknięcie znacznika otwiera

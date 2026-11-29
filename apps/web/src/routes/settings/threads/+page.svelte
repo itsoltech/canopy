@@ -19,6 +19,7 @@
   import FollowUpSettings from "#lib/features/settings/FollowUpSettings.svelte";
   import SandboxProfilesSettings from "#lib/features/settings/SandboxProfilesSettings.svelte";
   import SubagentPermissionSettings from "#lib/features/settings/SubagentPermissionSettings.svelte";
+  import ThreadAutoArchiveSettings from "#lib/features/settings/ThreadAutoArchiveSettings.svelte";
   import ThreadRetentionSettings from "#lib/features/settings/ThreadRetentionSettings.svelte";
   import AutoArchiveSettings from "#lib/features/settings/AutoArchiveSettings.svelte";
   import GitHubThreadNotifications from "#lib/features/settings/GitHubThreadNotifications.svelte";
@@ -44,7 +45,12 @@
       keywords: "agent roles delegation",
       content: permissions,
     },
-    { id: "archiving", label: "Archiving", keywords: "archive retention cleanup", content: archiving },
+    {
+      id: "archiving",
+      label: "Archiving",
+      keywords: "archive inactive inactivity retention cleanup",
+      content: archiving,
+    },
   ]}
 />
 
@@ -105,6 +111,8 @@
 
 {#snippet archiving()}
   <AutoArchiveSettings />
+  <ThreadAutoArchiveSettings />
+  <AccountConfigNotices section="threadAutoArchive" />
   <ThreadRetentionSettings />
   <AccountConfigNotices section="threadRetention" />
 {/snippet}

@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-11-29). Web, desktop, iOS i Android pozwalają włączyć automatyczną
+archiwizację bezczynnych wątków w Settings → Threads → Archiving.
+[Okres bezczynności](#automatyczna-archiwizacja-po-okresie-bezczynności)
+
 Status (2026-11-29). Doradca może odpowiadać na pytania agenta i przeglądać plan
 lub zmiany. Można wybrać go dla wszystkich projektów, wskazanych projektów albo
 jednego wątku. [Doradca wątku](#doradca-wątku)
@@ -536,6 +540,36 @@ wraz z nim wątków bocznych, aby nie trafiły od razu ponownie do archiwum.
 Można go ponownie włączyć w podsumowaniu. Nie usuwa to plików workspace'u.
 Szczegóły odczytu stanu PR i warunków ponowienia:
 [github.md](github.md).
+
+### Automatyczna archiwizacja po okresie bezczynności
+
+W **Settings → Threads → Archiving → Inactivity** można włączyć
+**Auto-archive inactive threads** i zapisać od 1 do 36500 pełnych dni (po 24 godziny).
+Funkcja jest domyślnie wyłączona. Obejmuje istniejące i nowe wątki po co najmniej
+pełnym okresie od włączenia lub zmiany liczby dni. Przywrócenie wątku lub wyjęcie
+go z archiwum rozpoczyna dla niego nowy okres.
+
+Gateway liczy czas od najnowszej z zapisanych aktywności wątku głównego i jego
+otwartych wątków bocznych: utworzenia, kolejki, rozpoczęcia lub zakończenia tury
+oraz zapisu zdarzenia rozmowy. Kwalifikuje lokalne wątki główne użytkownika,
+z wyłączeniem wątków założonych przez boty lub uruchomionych przez agentów albo
+harmonogramy. Przypięcie, uśpienie, nieprzeczytany wynik, oznaczenie jako
+nieprzeczytany lub szkic zapisany na komputerze wątku chronią całą rodzinę.
+Szkic zapisany na innym połączonym komputerze pozostaje dostępny po archiwizacji.
+Pracujące wątki, niedokończone cele, oczekujące interakcje, aktywne
+obserwowanie CI, zaplanowana praca
+i operacje w toku również odraczają archiwizację.
+Powiązany wątek boczny na innym komputerze chroni rodzica tak długo, jak istnieje
+to powiązanie.
+
+Gateway sprawdza warunki przy starcie i co minutę, także bez otwartego klienta,
+oraz ponownie po zablokowaniu ustawień i wątków. Każdy połączony komputer
+stosuje ustawienie konta do własnych danych. Wyłączenie modułu Threads wstrzymuje
+archiwizację. Akcja przenosi rodzinę do **Archived** standardową ścieżką i
+oznacza wątek główny jako **Auto-archived for inactivity**. Jeśli właściciel
+włączył usuwanie archiwum, jego termin biegnie od tej archiwizacji.
+Przywrócenie aktywnego wątku bocznego z kosza wymaga wcześniejszego wyjęcia
+rodzica z archiwum.
 
 ### Automatyczne usuwanie archiwum
 

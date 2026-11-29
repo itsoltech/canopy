@@ -233,4 +233,5 @@ export const expectedSchemaMigrations = [
   "236_thread_provider_switches",
   "237_acp_agents",
   "238_cli_import_agents",
+  "239_thread_inactivity_archive",
 ];

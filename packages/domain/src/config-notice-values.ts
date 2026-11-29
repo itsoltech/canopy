@@ -14,6 +14,7 @@ const LABELS = new Map(
     "composer.runningDelivery": "Enter during a turn",
     "cliUpdates.intervalMinutes": "CLI update checks",
     "threadRetention.archivedThreadDays": "Delete archived threads after days",
+    "threadAutoArchive.inactiveThreadDays": "Archive inactive threads after days",
     "threadDefaults.provider": "Default provider",
     "threadDefaults.providerProfileId": "Default instance",
     "threadDefaults.permissionMode": "Default permissions",

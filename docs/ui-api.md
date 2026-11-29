@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-29). Web, desktop i mobile zapisują opcjonalną archiwizację po okresie
+bezczynności w osobnej sekcji ustawień konta. [Archiwizacja bezczynnych wątków](#archiwizacja-bezczynnych-wątków)
+
 Status (2026-11-29). Web i desktop ustawiają cel wątku w popoverze nad kompozytorem zamiast w oknie dialogowym: cel jako dokończenie zdania „Done when…”, warunki jednym kliknięciem, presety budżetu tokenów dla Codexa. Szkic zostaje po zamknięciu.
 
 Status (2026-11-29). Web, desktop i mobile pokazują ustawienia doradcy na osobnej
@@ -180,7 +183,8 @@ Gateway ogranicza powtórki w strumieniu overview, a BFF współdzieli subskrypc
 przy przełączaniu aktywnego wątku (§ „Współdzielone odczyty”).
 W web i desktopie użytkownik wybiera sekcję ustawień w nawigacji, a następnie temat
 nad formularzem. Na przykład **Threads → New threads** ustawia wartości domyślne,
-a **Threads → Archiving** grupuje archiwizację po scaleniu PR i retencję historii.
+a **Threads → Archiving** grupuje archiwizację po okresie bezczynności,
+archiwizację po scaleniu PR i retencję historii.
 Przy jednym dostępnym temacie formularz otwiera się od razu. Przełączenie
 zakładki zachowuje niezapisane pola. Fragment adresu (np. `/settings/threads#topic-archiving`)
 otwiera temat także po odświeżeniu. Back zamyka nakładkę jednym krokiem.
@@ -404,6 +408,17 @@ przez istniejący endpoint ustawień wątku. Klient pokazuje wartość efektywn�
 wątek → projekt → konto → wyłączone; nie zapisuje rozstrzygniętej wartości przy tworzeniu.
 Powód `Thread.archived_by = merge` identyfikuje automatyczną archiwizację.
 Warunki po stronie gatewaya: [github.md](github.md), interfejs: [threads.md](threads.md#automatyczna-archiwizacja-po-merge).
+
+## Archiwizacja bezczynnych wątków
+
+`UserSettings.thread_auto_archive` i `UpdateUserSettingsRequest.thread_auto_archive`
+(pole **908**) zawierają `ThreadAutoArchiveSettings.inactive_thread_days` (**1**).
+Brak ustawienia lub `0` wyłącza regułę. Gateway przyjmuje `1–36500` dni.
+Sekcję przenoszą istniejące wersjonowane zapisy ustawień, BFF, zmiany overview
+i synchronizacja konfiguracji. Gateway ponownie sprawdza ustawienie oraz stan
+całej rodziny wątków w transakcji archiwizacji. Wątek główny otrzymuje
+`Thread.archived_by = inactivity`, a wątki boczne zachowują powód `cascade`.
+[Zasady archiwizacji](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
 
 ## Powiadomienia agenta o pull requestach
 

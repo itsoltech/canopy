@@ -12,7 +12,7 @@ export function ArchivedThreadState({ thread }: { thread: ui.Thread }) {
   return (
     <View style={[styles.card, { backgroundColor: c.well, borderColor: c.ring }]}>
       <Text accessibilityRole="header" style={[type.body, styles.title, { color: c.text }]}>
-        This thread is archived
+        {thread.archivedBy === "inactivity" ? "Auto-archived for inactivity" : "This thread is archived"}
       </Text>
       <Button
         title={thread.archivedBy === "cascade" ? "Unarchive with parent" : "Unarchive"}

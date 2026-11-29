@@ -379,7 +379,7 @@ export function audit(sql: Sql, owner: string, action: string, target: string, d
   );
 }
 
-const ARCHIVE_REASONS = ["user", "agent", "merge"] as const;
+const ARCHIVE_REASONS = ["user", "agent", "merge", "inactivity"] as const;
 
 /**
  * The family's archive state as it was on the source, once every row exists: side threads first, each its own time

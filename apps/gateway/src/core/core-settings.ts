@@ -208,6 +208,7 @@ export const coreSettingsMethods: CoreSettingsMethods = {
         ...(request.appUpdates && { appUpdates: request.appUpdates }),
         ...(request.modules && { modules: request.modules }),
         ...(request.threadRetention && { threadRetention: request.threadRetention }),
+        ...(request.threadAutoArchive && { threadAutoArchive: request.threadAutoArchive }),
         ...(request.agentToolDefaults && { agentToolDefaults: request.agentToolDefaults }),
         ...(sandboxProfiles && { sandboxProfiles }),
         ...(request.textGeneration && { textGeneration: request.textGeneration }),

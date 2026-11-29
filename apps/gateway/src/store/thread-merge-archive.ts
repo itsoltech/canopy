@@ -31,11 +31,8 @@ export const ALL_LINKS_MERGED = `NOT EXISTS (
 export const mergeArchiveAllowed = (sql: SqlClient.SqlClient, owner: string, thread: string) =>
   sql.unsafe(`SELECT t.id ${MERGE_ARCHIVE_SCOPE} AND t.id=$2::uuid AND ${ALL_LINKS_MERGED}`, [owner, thread]);
 
-/** Called with every affected thread locked, as admission and the turn queue lock those same rows. */
-export const mergeArchiveIdle = (sql: SqlClient.SqlClient, ids: string[]) =>
-  Effect.gen(function* () {
-    const busy = yield* sql`SELECT t.id FROM threads t WHERE t.id=ANY(${ids}::uuid[]) AND (
-      t.status NOT IN ('idle','failed') OR t.rewind_pending_id IS NOT NULL OR
+export const archiveBusy = (sql: SqlClient.SqlClient) => sql`(
+      t.rewind_pending_id IS NOT NULL OR
       EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status IN ('running','queued')) OR
       EXISTS (SELECT 1 FROM thread_items i WHERE i.thread_id=t.id AND i.type='background_task' AND i.status='in_progress') OR
       EXISTS (SELECT 1 FROM interaction_requests i WHERE i.thread_id=t.id AND i.status='pending') OR
@@ -44,6 +41,12 @@ export const mergeArchiveIdle = (sql: SqlClient.SqlClient, ids: string[]) =>
       EXISTS (SELECT 1 FROM background_task_notes n WHERE n.thread_id=t.id AND (n.status='steering' OR (n.status='waiting' AND n.wake))) OR
       EXISTS (SELECT 1 FROM pr_check_notes n WHERE n.thread_id=t.id AND (n.status='steering' OR (n.status='waiting' AND n.wake))) OR
       EXISTS (SELECT 1 FROM agent_bus_calls c WHERE (c.source_thread_id=t.id OR c.target_thread_id=t.id) AND c.notify_status='pending'))`;
+
+/** Called with every affected thread locked, as admission and the turn queue lock those same rows. */
+export const mergeArchiveIdle = (sql: SqlClient.SqlClient, ids: string[]) =>
+  Effect.gen(function* () {
+    const busy = yield* sql`SELECT t.id FROM threads t WHERE t.id=ANY(${ids}::uuid[])
+      AND (t.status NOT IN ('idle','failed') OR ${archiveBusy(sql)})`;
 
     return busy.length === 0;
   });

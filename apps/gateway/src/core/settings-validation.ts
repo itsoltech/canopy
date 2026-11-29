@@ -42,6 +42,11 @@ export function validateUserSettings(request: ui.UpdateUserSettingsRequest) {
   if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > 36500))
     throw new InvalidError("Invalid archive retention. Choose 1–36500 days, or turn off auto-delete.");
 
+  const inactiveDays = request.threadAutoArchive?.inactiveThreadDays;
+
+  if (inactiveDays !== undefined && (!Number.isInteger(inactiveDays) || inactiveDays < 0 || inactiveDays > 36500))
+    throw new InvalidError("Choose 1–36500 days of inactivity, or turn off auto-archive.");
+
   if (request.workerGatewayUrl !== undefined) checkWorkerGatewayUrl(request.workerGatewayUrl);
 
   if (request.attachmentLimits) {

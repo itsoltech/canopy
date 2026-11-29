@@ -58,6 +58,7 @@ interface Stored extends StoredModuleState {
   cliUpdates?: JsonValue;
   appUpdates?: JsonValue;
   threadRetention?: JsonValue;
+  threadAutoArchive?: JsonValue;
   agentToolDefaults?: JsonValue;
   sandboxProfiles?: JsonValue;
 }
@@ -134,6 +135,9 @@ const toUser = (row: Row | undefined) => {
     }),
     modules: moduleSettings(stored),
     threadRetention: fromJson(ui.ThreadRetentionSettingsSchema, stored.threadRetention ?? {}, {
+      ignoreUnknownFields: true,
+    }),
+    threadAutoArchive: fromJson(ui.ThreadAutoArchiveSettingsSchema, stored.threadAutoArchive ?? {}, {
       ignoreUnknownFields: true,
     }),
     modelFavorites: modelFavorites(stored),
@@ -279,6 +283,7 @@ export class SettingsStore extends Context.Service<
       appUpdates?: ui.AppUpdateSettings;
       modules?: ui.ModuleSettings;
       threadRetention?: ui.ThreadRetentionSettings;
+      threadAutoArchive?: ui.ThreadAutoArchiveSettings;
       agentToolDefaults?: AgentToolSessionDefaults;
       sandboxProfiles?: ui.SandboxProfiles;
       timezone?: string;
@@ -321,6 +326,7 @@ export class SettingsStore extends Context.Service<
           appUpdates,
           modules,
           threadRetention,
+          threadAutoArchive,
           agentToolDefaults,
           sandboxProfiles,
           timezone,
@@ -358,6 +364,9 @@ export class SettingsStore extends Context.Service<
                 ...(appUpdates && { appUpdates: toJson(ui.AppUpdateSettingsSchema, appUpdates) }),
                 ...(modules && storeModules(modules)),
                 ...(threadRetention && { threadRetention: toJson(ui.ThreadRetentionSettingsSchema, threadRetention) }),
+                ...(threadAutoArchive && {
+                  threadAutoArchive: toJson(ui.ThreadAutoArchiveSettingsSchema, threadAutoArchive),
+                }),
                 ...(agentToolDefaults && {
                   agentToolDefaults: toJson(AgentToolSessionDefaultsSchema, agentToolDefaults),
                 }),
@@ -369,10 +378,16 @@ export class SettingsStore extends Context.Service<
                 expected: expectedVersion,
                 next,
                 insert: (settings) => sql<Row>`
-                  INSERT INTO user_settings (user_id, settings, version) VALUES (${userId}::uuid, ${settings}::jsonb, 1)
+                  INSERT INTO user_settings (user_id, settings, version, inactivity_archive_changed_at)
+                  VALUES (${userId}::uuid, ${settings}::jsonb, 1,
+                    CASE WHEN ${threadAutoArchive !== undefined} THEN clock_timestamp() END)
                   RETURNING settings, version, updated_at`,
                 update: (settings, version) => sql<Row>`
-                  UPDATE user_settings SET settings = ${settings}::jsonb, version = version + 1, updated_at = now()
+                  UPDATE user_settings SET settings = ${settings}::jsonb, version = version + 1, updated_at = now(),
+                    inactivity_archive_changed_at = CASE
+                      WHEN settings #> '{threadAutoArchive,inactiveThreadDays}' IS DISTINCT FROM
+                        ${settings}::jsonb #> '{threadAutoArchive,inactiveThreadDays}' THEN clock_timestamp()
+                      ELSE inactivity_archive_changed_at END
                    WHERE user_id = ${userId}::uuid AND version = ${version} RETURNING settings, version, updated_at`,
               });
 
