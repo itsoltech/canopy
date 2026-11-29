@@ -1,5 +1,8 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-11-29). Web i desktop udostępniają szeroki podgląd wiadomości
+w wątku, gdy tabela lub kod skorzystają z dodatkowej szerokości.
+
 Status (2026-11-28). Historia wątku pokazuje zgłoszone liczby tokenów przed i po
 kompaktowaniu oraz zmiany dostawcy, profilu, modelu i poziomu rozumowania między turami.
 
@@ -260,6 +263,12 @@ nie jest dostarczany agentowi. Limity i restart opisuje [protocol.md](protocol.m
 2. **Na żywo:** subskrypcja zdarzeń z `seq > max(last_seq)` i ten sam `reduceItem` po stronie przeglądarki.
 3. **Wznowienie** po zerwaniu: od ostatniego `seq`.
 4. **Pełna historia surowa** (debug, audyt): `thread_timeline(thread_id)`.
+
+**Open wide preview** otwiera pojedynczą wiadomość nad transkryptem, zachowując
+układ i pozycję przewijania rozmowy. Akcja działa tak samo jak w
+[rozmowach z botami](bots.md#7-ui-czatu). Pojawia się po zakończeniu
+strumieniowania, jeśli tabela lub kod zyskają co najmniej 2 rem szerokości.
+Dostępność przycisku zmienia się wraz z dostępnym miejscem w oknie.
 
 W web/desktop podczas oczekiwania na pierwszy snapshot widać szkielet rozmowy
 lub ekran przygotowania wątku. Dwusekundowy limit odtwarzania pozycji zaczyna

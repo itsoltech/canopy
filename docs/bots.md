@@ -1,5 +1,8 @@
 # Boty
 
+Status (2026-11-29). Web i desktop udostępniają szeroki podgląd pojedynczej
+wiadomości w rozmowie, gdy tabela lub kod skorzystają z dodatkowej szerokości.
+
 Status (2026-11-28): lista Bots rozróżnia pracę bota od pracy uruchomionych
 przez niego wątków. Liczniki są w jego szczegółach, w sekcji [Delegated threads](#aktywność-zleconych-wątków).
 Dostępność w kanałach określa [promocja wydań](release.md).
@@ -2098,6 +2101,13 @@ Sama utrata łącza lub wiek prośby nie wygaszają zgody.
 Kod: `apps/web/src/lib/features/bots`, trasy `routes/bots/[botId]` i
 `routes/bots/[botId]/exchanges/[exchangeId]`. Rozmowa wygląda jak komunikator, bez narzędzi,
 JSON i składanych logów pracy.
+
+Przy zakończonej wiadomości z szeroką tabelą lub kodem pojawia się akcja
+**Open wide preview**, jeśli okno daje treści co najmniej 2 rem dodatkowej
+szerokości. Aplikacja mierzy również tabele, które mieszczą się w dymku dzięki
+zawijaniu tekstu. Podgląd otwiera pojedynczą wiadomość w dialogu nad rozmową
+i zamyka się przyciskiem **Close** lub klawiszem Escape. Zmiana rozmiaru okna
+aktualizuje dostępność akcji.
 
 Menu wiersza i przypiętego kafelka, menu rozmowy oraz ustawienia bota mają akcję
 **Delete bot** obok **Archive bot** lub **Unarchive bot**. Wspólne potwierdzenie opisuje
