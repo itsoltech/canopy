@@ -3,10 +3,11 @@ import { ConnectorToolSchema, type ConnectorTool } from "@canopy/contracts";
 import type { AttachmentLimits, JsonObject } from "@canopy/domain";
 import { Option, Schema } from "effect";
 import { MessengerStore } from "../messengers/store.ts";
-import { slackAdapter, SlackMessengerError, type SlackTransport } from "../messengers/slack.ts";
+import type { SlackTransport } from "../messengers/slack.ts";
+import { MAX_DIRECT_SLACK_POST_LENGTH, sendDirectSlackPost } from "../messengers/direct-slack-post.ts";
 import type { OutboundFile } from "../messengers/types.ts";
 import type { CoreRuntime } from "../core/core-context.ts";
-import { ConnectorFailure, type AccountRow, type ExecutionSource } from "./store.ts";
+import type { AccountRow, ExecutionSource } from "./store.ts";
 import {
   SLACK_DOWNLOAD_ACTION,
   SLACK_DOWNLOAD_SUFFIX,
@@ -28,7 +29,7 @@ type ToolAccount = Pick<
 
 const channelPattern = /^[CDG][A-Z0-9]{1,31}$/;
 const timestampPattern = /^\d{1,16}\.\d{1,16}$/;
-const maxLength = 4000;
+const maxLength = MAX_DIRECT_SLACK_POST_LENGTH;
 
 const SlackPost = Schema.Struct({
   channel: Schema.String.check(Schema.isPattern(channelPattern)),
@@ -144,47 +145,22 @@ export async function prepareSlackPost(
   }
 
   return async (): Promise<JsonValue> => {
-    try {
-      const sent = await slackAdapter.send(
-        credentials,
-        {
-          id: callId,
-          accountId: senderId,
-          channelId: input.channel,
-          threadId: input.reply_to ?? "",
-          text: input.message ?? "",
-          files,
-        },
-        signal,
-        transport,
-      );
+    const result = await sendDirectSlackPost(
+      credentials,
+      {
+        id: callId,
+        accountId: senderId,
+        channelId: input.channel,
+        threadId: input.reply_to ?? "",
+        text: input.message ?? "",
+        files,
+      },
+      signal,
+      transport,
+    );
 
-      if (!input.message)
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Shared ${files.length} ${files.length === 1 ? "file" : "files"} in Slack as Canopy.`,
-            },
-          ],
-        };
-
-      if (sent.channelId !== input.channel || !timestampPattern.test(sent.messageId))
-        throw new ConnectorFailure("Unexpected Slack message receipt");
-      const url = `https://app.slack.com/archives/${sent.channelId}/p${sent.messageId.replace(".", "")}`;
-
-      return { content: [{ type: "text", text: `Posted in Slack as Canopy. ${url}` }] };
-    } catch (error) {
-      if (!(error instanceof SlackMessengerError) || error.kind === "unknown_write") throw error;
-
-      const text =
-        error.code === "missing_scope" && input.attachment_ids
-          ? "Slack refused the upload. Grant files:write to the Slack app and reinstall it in the workspace."
-          : error.kind === "retryable"
-            ? "Slack could not complete the request. The message was not posted. Try again later."
-            : "Slack refused the message. Check the destination and the Canopy app’s access.";
-
-      return { isError: true, content: [{ type: "text", text }] };
-    }
+    return result.error !== undefined
+      ? { isError: true, content: [{ type: "text", text: result.error }] }
+      : { content: [{ type: "text", text: result.confirmation }] };
   };
 }
