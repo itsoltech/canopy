@@ -13,7 +13,7 @@
   import { requestThreadInterrupt, threadCommands } from "#lib/features/threads/thread-commands.ts";
   import { composerAvailability } from "#lib/features/threads/thread-availability.ts";
   import GoalBar from "#lib/features/goals/GoalBar.svelte";
-  import GoalDialog from "#lib/features/goals/GoalDialog.svelte";
+  import GoalPopover from "#lib/features/goals/GoalPopover.svelte";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
   import { isFinishedGoal, showsGoal, takesGoals } from "#lib/features/goals/goals.ts";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
@@ -384,7 +384,7 @@
   let modelOpen = $state(false);
   let permissionsOpen = $state(false);
 
-  let goalDialog = $state(false);
+  let goalOpen = $state(false);
 
   // A gateway thread has no harness goals: no goal controls at all.
   const goalsHere = $derived(Boolean(thread && takesGoals(thread)));
@@ -399,7 +399,7 @@
 
   const setGoalLater = () => {
     if (!workspaceState.wide) workspaceState.panelOpen = false;
-    goalDialog = true;
+    goalOpen = true;
   };
 
   const allBackgroundTasks = $derived(backgroundTasks(view.ownEntries));
@@ -423,6 +423,11 @@
 
   // The sticky part at the feed's bottom (waiting cards, goal, composer): the Cite button keeps clear of it.
   let feedFooter = $state<HTMLElement>();
+
+  // The goal popover sits on the composer's top edge (looked up when it opens: the slot remounts with the thread).
+  const goalAnchor = $derived(
+    goalOpen ? (feedFooter?.querySelector<HTMLElement>("[data-thread-composer-slot]") ?? undefined) : undefined,
+  );
 
   // Keep the tray mounted through the panel's local outro when the last subagent finishes.
   let subagentsPanel = $state<HTMLDivElement>();
@@ -838,7 +843,7 @@
                               if (response.turn) view.upsertTurn(response.turn);
                               if (response.steer) view.upsertSteer(response.steer);
                             }}
-                            ongoal={canGoal && !openGoal ? () => (goalDialog = true) : undefined}
+                            ongoal={canGoal && !openGoal ? () => (goalOpen = true) : undefined}
                           />
                         </ThreadComposerSlot>
                       {:else}
@@ -963,8 +968,9 @@
 {#if thread && tree}
   <ThreadModelDialog bind:open={modelOpen} {thread} {worker} />
   <ThreadPermissionsDialog bind:open={permissionsOpen} {thread} {worker} />
-  <GoalDialog
-    bind:open={goalDialog}
+  <GoalPopover
+    bind:open={goalOpen}
+    anchor={goalAnchor}
     threadId={thread.id}
     provider={thread.provider}
     current={view.goal}
