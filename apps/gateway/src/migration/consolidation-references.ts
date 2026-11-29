@@ -99,6 +99,28 @@ function rewriteTriggerProjects(sql: Database) {
   });
 }
 
+/** Preserve selected projects when their identity survives the move. A merge into an existing project
+ * could give a bot access to additional threads, so those selections remain unavailable. */
+function rewriteBotProjects(sql: Database, source: string) {
+  return sql`UPDATE pg_temp.cc_bots b SET configuration=jsonb_set(b.configuration,'{projectScope,projectIds}',(
+    SELECT coalesce(jsonb_agg(DISTINCT CASE
+      WHEN split_part(r.value,'~',2) IN ('', left(${source},16))
+        AND EXISTS (SELECT 1 FROM pg_temp.cc_projects p WHERE p.id::text=split_part(r.value,'~',1))
+        AND NOT EXISTS (SELECT 1 FROM pg_temp.cc_merge m
+          WHERE m.table_name='projects' AND m.source_id::text=split_part(r.value,'~',1))
+        THEN to_jsonb(split_part(r.value,'~',1))
+      WHEN position('~' IN r.value)=0 THEN to_jsonb(r.value||'~'||left(${source},16))
+      ELSE to_jsonb(r.value)
+      END),'[]')
+    FROM jsonb_array_elements_text(b.configuration#>'{projectScope,projectIds}') r(value)
+  )) WHERE b.configuration#>'{projectScope,allProjects}'='false'::jsonb
+    AND jsonb_typeof(b.configuration#>'{projectScope,projectIds}')='array'
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
+      CASE WHEN jsonb_typeof(b.configuration#>'{projectScope,projectIds}')='array'
+        THEN b.configuration#>'{projectScope,projectIds}' ELSE '[]'::jsonb END
+    ) item GROUP BY lower(item#>>'{}') HAVING count(*)>1 OR bool_or(jsonb_typeof(item)<>'string'))`;
+}
+
 /** Retain the federation parent relation, whose logical children may use another worker and project. */
 export function rewriteStagedReferences(sql: Database, input: ConsolidationInput) {
   return Effect.gen(function* () {
@@ -129,6 +151,7 @@ export function rewriteStagedReferences(sql: Database, input: ConsolidationInput
       WHERE jsonb_typeof(b.configuration->'mcpServerIds')='array'`;
 
     yield* rewriteTriggerProjects(sql);
+    yield* rewriteBotProjects(sql, from);
 
     // A connector rule is an authorization for its original account. Keep the review history
     // and require a new grant if an explicit merge selected a competing account configuration.

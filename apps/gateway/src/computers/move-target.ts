@@ -192,7 +192,7 @@ export async function applyBot(
   self: { nodeId: string; name: string },
   bot: link.BotMove,
 ) {
-  const rows = movedBotRecords(bot, botRowsJson(bot.rowsJson), move.peer_node_id);
+  const rows = movedBotRecords(bot, botRowsJson(bot.rowsJson), move.peer_node_id, self.nodeId);
 
   return transaction(store, (sql) =>
     Effect.gen(function* () {

@@ -5,6 +5,7 @@ import type { BotCore } from "./store-queue.ts";
 import { originOf } from "./routines.ts";
 import { botThreadNoticeTitle } from "./thread-notice.ts";
 import { canReportBotTurn } from "./report-origin.ts";
+import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 export const pendingThreadQuestions = (sql: SqlClient.SqlClient) => sql`
   FROM bot_thread_watches w
@@ -33,10 +34,11 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       bot_id: string;
       owner_user_id: string;
       thread_id: string;
+      project_id: string;
       request_id: string;
       title: string;
       hops: number;
-    }>`SELECT w.call_id, w.bot_id, b.owner_user_id, th.id AS thread_id, q.id AS request_id, th.title, w.hops
+    }>`SELECT w.call_id, w.bot_id, b.owner_user_id, th.id AS thread_id, th.project_id, q.id AS request_id, th.title, w.hops
       ${pendingThreadQuestions(sql)} AND b.owner_user_id=${owner}::uuid
       ORDER BY q.created_at, q.id, w.call_id LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
 
@@ -52,6 +54,9 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
         VALUES (${q.call_id}::uuid, ${q.request_id}::uuid) ON CONFLICT DO NOTHING RETURNING request_id`;
 
       if (!receipt.length || !(source?.origin_enabled ?? true) || !(yield* core.originEnabled(source))) continue;
+      const scope = yield* readBotProjectIds(sql, owner, q.bot_id);
+
+      if (!projectInBotScope(scope, q.project_id)) continue;
       const title = botThreadNoticeTitle(q.title);
 
       yield* core.enqueue(

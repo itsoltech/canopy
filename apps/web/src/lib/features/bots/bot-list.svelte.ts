@@ -7,6 +7,7 @@ import { requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 import { botCache } from "./cache.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
+import { sameBotProjectScope } from "@canopy/domain/bot-project-scope";
 
 /** How often the list is read while the gateway does not push bot changes (older gateways). */
 const FALLBACK_MS = 15_000;
@@ -231,7 +232,7 @@ class BotList {
     );
   }
 
-  async save(bot: bots.Bot, configuration: bots.BotConfiguration): Promise<void> {
+  async save(bot: bots.Bot, configuration: bots.BotConfiguration, projectScope?: bots.BotProjectScope): Promise<void> {
     if (this.#saving.has(bot.id)) throw new Error("This bot is already being saved. Try again after it finishes.");
     this.#saving.set(bot.id, configuration);
     this.list = this.list.map((b) => (b.id === bot.id ? create(bots.BotSchema, { ...b, configuration }) : b));
@@ -242,11 +243,21 @@ class BotList {
         await requestJson(
           "PUT",
           `/api/bots/${bot.id}`,
-          encode(bots.UpdateBotRequestSchema, create(bots.UpdateBotRequestSchema, { botId: bot.id, configuration })),
+          encode(
+            bots.UpdateBotRequestSchema,
+            create(bots.UpdateBotRequestSchema, {
+              botId: bot.id,
+              configuration: { ...configuration, projectScope: undefined },
+              projectScope,
+            }),
+          ),
         ),
       );
 
       const saved = response.bot;
+
+      if (projectScope && !sameBotProjectScope(projectScope, saved?.configuration?.projectScope))
+        throw new Error("Could not confirm project access. Reopen bot settings and try again.");
 
       if (saved) {
         this.#written++;

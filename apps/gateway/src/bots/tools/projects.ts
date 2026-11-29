@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { define, json, jsonObject, label, object, str } from "./shared.ts";
+import { currentBotProjectIds } from "../../core/bot-project-access.ts";
+import { projectInBotScope } from "../project-scope.ts";
 
 export const projectTools = [
   define(
@@ -8,14 +10,20 @@ export const projectTools = [
     "Projects: list the user's projects, including linked computers by machine name, with workspace ids, worker ids and root paths. Pass qualified ids unchanged. kind=scratch is the system No project; it cannot be renamed, archived or manually configured.",
     object({}),
     "Checking projects",
-    async ({ core }) =>
-      Promise.all(
-        (await core.linkedAgents.overview("bot-thread")).projects.map(async (p) => ({
-          // Keep sidebar presentation data out of the bounded tool-result audit used by handoffs.
-          ...jsonObject(ui.ProjectSchema, { ...p, createdAt: undefined, imageBase64: "" }),
-          machine: await core.linkedAgents.machine(p.nodeId),
-        })),
-      ),
+    async ({ core, turn }) => {
+      const scope = await currentBotProjectIds(core, turn);
+      const projects = (await core.linkedAgents.overview("bot-thread")).projects;
+
+      return Promise.all(
+        projects
+          .filter((p) => projectInBotScope(scope, p.id))
+          .map(async (p) => ({
+            // Keep sidebar presentation data out of the bounded tool-result audit used by handoffs.
+            ...jsonObject(ui.ProjectSchema, { ...p, createdAt: undefined, imageBase64: "" }),
+            machine: await core.linkedAgents.machine(p.nodeId),
+          })),
+      );
+    },
     "read",
   ),
   define(

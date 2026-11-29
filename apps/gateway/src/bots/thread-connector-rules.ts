@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { GatewayStore } from "../store/store.ts";
 import type { CoreRuntime } from "../core/core.ts";
 import { BotStore } from "./store.ts";
+import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 /** Only the gateway's validated connector path calls this. Worker permission payloads cannot claim a connector rule. */
 export function allowThreadConnector(
@@ -20,16 +21,24 @@ export function allowThreadConnector(
 
       return yield* sql.withTransaction(
         Effect.gen(function* () {
-          const started = yield* sql<{ bot_id: string }>`SELECT s.bot_id FROM bot_started_threads s
+          const started = yield* sql<{
+            bot_id: string;
+            project_id: string | null;
+          }>`SELECT s.bot_id, t.project_id FROM bot_started_threads s
         JOIN bots b ON b.id = s.bot_id JOIN threads t ON t.id = s.thread_id
         WHERE ${botThreadConnection(sql, user)} AND s.thread_id = ${interaction.threadId}::uuid
           AND coalesce(b.configuration ->> 'threadPermission', 'user_default') IN ('', 'same_bot', 'user_default')
           AND b.owner_user_id = ${user}::uuid AND t.owner_user_id = b.owner_user_id
-          AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL FOR UPDATE OF t`;
+          AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL FOR UPDATE OF b`;
 
-          const botId = started[0]?.bot_id;
+          const delegation = started[0];
 
-          if (!botId || interaction.status !== "pending") return interaction;
+          if (!delegation || interaction.status !== "pending") return interaction;
+          const { bot_id: botId, project_id: projectId } = delegation;
+          const scope = yield* readBotProjectIds(sql, user, botId);
+
+          if (!projectInBotScope(scope, projectId ?? "")) return interaction;
+          yield* sql`SELECT id FROM threads WHERE id=${interaction.threadId}::uuid FOR UPDATE`;
 
           const { matched } = yield* BotStore.use((s) =>
             s.matchingRule(

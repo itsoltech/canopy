@@ -11,6 +11,8 @@ import { nextHop } from "./policy.ts";
 import type { BotRow } from "./types.ts";
 import { MAX_BOTS_PER_USER, botConfiguration, botView, uuid } from "./store-views.ts";
 import type { BotAccess } from "./store-access.ts";
+import { validBotProjectScope } from "./project-scope.ts";
+import { splitId } from "@canopy/domain/computers";
 
 /** Checks a bot configuration against its instance, catalog, connectors and mentions. */
 function botValidate(
@@ -135,6 +137,36 @@ function botValidate(
     });
 }
 
+function checkedProjectScope(
+  sql: SqlClient.SqlClient,
+  user: string,
+  requested: bots.BotProjectScope | undefined,
+  previous: bots.BotProjectScope | undefined,
+) {
+  return Effect.gen(function* () {
+    if (!requested) return previous;
+
+    if (!validBotProjectScope(requested))
+      return yield* Effect.fail(new Invalid("Choose all projects or select from your projects."));
+
+    const known = new Set(previous?.projectIds.map((id) => id.toLowerCase()));
+
+    const added = requested.projectIds
+      .map((id) => id.toLowerCase())
+      .filter((id) => !splitId(id).node && !known.has(id));
+
+    if (added.length) {
+      const found = yield* sql`SELECT id FROM projects WHERE owner_user_id=${user}::uuid
+        AND archived_at IS NULL AND id=ANY(${added}::uuid[])`;
+
+      if (found.length !== added.length)
+        return yield* Effect.fail(new Invalid("Choose projects that are available to this bot."));
+    }
+
+    return requested;
+  });
+}
+
 /** Bot configurations: validation, harness catalog and saving. */
 export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
   const { handoffs, owned, server } = access;
@@ -158,13 +190,20 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
 
   const validate = botValidate(sql, { server }, catalogs);
 
-  const save = (user: string, config: bots.BotConfiguration, options: { id?: string; requestId?: string }) =>
+  const save = (
+    user: string,
+    config: bots.BotConfiguration,
+    options: { id?: string; requestId?: string; projectScope?: bots.BotProjectScope | undefined },
+  ) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const enabled = yield* lockedOwnerModule(sql, user, "bots");
 
         if (!options.id && !enabled) return yield* Effect.fail(new Invalid(moduleDisabledMessage("bots")));
-        const before = options.id ? botConfiguration(yield* owned(user, options.id, true)) : undefined;
+        const prior = options.id ? yield* owned(user, options.id, true) : undefined;
+
+        if (prior?.moved_to) return yield* Effect.fail(new Invalid("This bot is moving to another computer."));
+        const before = prior && botConfiguration(prior);
         // Serialize names per owner, including concurrent create/update/self-edit requests.
         yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${user}, 0))`;
 
@@ -179,6 +218,8 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
               : botView(previous);
         }
 
+        const projectScope = yield* checkedProjectScope(sql, user, options.projectScope, before?.projectScope);
+
         const checked = yield* validate(
           user,
           create(bots.BotConfigurationSchema, {
@@ -186,6 +227,7 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
             threadPermission: config.threadPermission ?? before?.threadPermission ?? "user_default",
             webAccess: config.webAccess ?? before?.webAccess ?? true,
             files: config.files ?? before?.files ?? true,
+            projectScope,
           }),
           !options.id,
         );
@@ -203,8 +245,6 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
         let row: BotRow;
 
         if (options.id) {
-          yield* owned(user, id, true);
-
           const rows =
             yield* sql<BotRow>`UPDATE bots SET configuration = ${JSON.stringify(toJson(bots.BotConfigurationSchema, checked))}::jsonb,
         provider = ${harnessOf(checked.provider)}, provider_instance = ${checked.providerInstance}, updated_at = now(), revision = revision + 1 WHERE id = ${id}::uuid RETURNING *`;

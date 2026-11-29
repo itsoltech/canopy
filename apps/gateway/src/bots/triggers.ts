@@ -11,6 +11,7 @@ import { nextHop } from "./policy.ts";
 import { stopRoutine } from "./routines.ts";
 import { checkTriggerScope, writeTriggerScopes } from "./trigger-scopes.ts";
 import type { BotRow, BotTurn } from "./types.ts";
+import { readBotProjectIds } from "./project-scope.ts";
 
 export const TRIGGER_LIMIT = 20;
 
@@ -84,7 +85,12 @@ function text(value: string | undefined, name: string, limit: number) {
 }
 
 /** Title, instructions and a filter that is valid for its event and lists only the owner's live resources. */
-function checked(sql: SqlClient.SqlClient, owner: string, input: Required<Omit<TriggerInput, "enabled">>) {
+function checked(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  botId: string,
+  input: Required<Omit<TriggerInput, "enabled">>,
+) {
   return Effect.gen(function* () {
     const parsed = yield* Effect.try({
       try: () => ({
@@ -96,7 +102,8 @@ function checked(sql: SqlClient.SqlClient, owner: string, input: Required<Omit<T
         e instanceof Invalid ? e : new Invalid(e instanceof FilterProblem ? e.message : "invalid trigger filter"),
     });
 
-    const names = yield* checkTriggerScope(sql, owner, parsed.filter);
+    const scope = yield* readBotProjectIds(sql, owner, botId);
+    const names = yield* checkTriggerScope(sql, owner, parsed.filter, scope);
 
     return { ...parsed, event: input.event, description: describeTrigger(input.event, parsed.filter, names) };
   });
@@ -146,7 +153,7 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
         // Turning a trigger off always works, even after its resources are gone.
         const c =
           enabled || patch.filter !== undefined || patch.event !== undefined
-            ? yield* checked(sql, user, input)
+            ? yield* checked(sql, user, botId, input)
             : yield* Effect.try({
                 try: () => ({
                   title: text(input.title, "title", 120),
@@ -204,7 +211,7 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
         if ((yield* rows(turn.bot_id)).length >= TRIGGER_LIMIT)
           return yield* Effect.fail(new Invalid(`at most ${TRIGGER_LIMIT} event triggers per bot`));
 
-        const c = yield* checked(sql, user, {
+        const c = yield* checked(sql, user, turn.bot_id, {
           title: input.title ?? "",
           instructions: input.instructions ?? "",
           event: input.event ?? "",

@@ -17,6 +17,7 @@ export const START_INDEPENDENT_THREAD = "start_thread";
 
 export type Actor = {
   requiresIsolatedBot?: boolean;
+  stayOnHome?: boolean;
   id: string;
   kind: "thread" | "bot";
   hops: number;

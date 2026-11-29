@@ -1,5 +1,13 @@
 # Połączone komputery
 
+Status (2026-11-29): edycja zakresu projektów bota na połączonym komputerze wymaga
+obsługi `bot_project_scope_v1` przez jego dom. Przeniesienie bota z wybranymi
+projektami zachowuje wskazania do ich komputerów i wymaga tej samej obsługi na celu.
+Po konsolidacji wybór pozostaje aktywny dla projektów przeniesionych z
+zachowaniem tożsamości. Projekt połączony z innym projektem wymaga ponownego
+wyboru, ponieważ ma wspólną listę wątków.
+[Dostęp botów do projektów](bots.md#dostęp-do-projektów)
+
 Status (2026-11-29). Udostępnianie urządzeń Agent Device obejmuje workery jednego gatewaya. Wybór projektu lub urządzenia do udostępniania należy do gatewaya właściciela. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
 
 Status (2026-11-28). Polecenia konfigurowalnych agentów ACP należą do ich gatewaya i wskazanych workerów właściciela. Domyślny profil ACP konta lub projektu obowiązuje tylko na komputerze, na którym go wybrano. Gdy wątek ACP deleguje pracę na drugi komputer, jawnie wskazuje agenta z katalogu docelowego workera. Ten sam identyfikator profilu może tam oznaczać inne CLI. [Profile ACP](configured-acp.md)

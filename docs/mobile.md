@@ -11,6 +11,10 @@ karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zazna
 Własny model lub **Off** w ustawieniach projektu ma pierwszeństwo. Rozwinięcie
 konsultacji w historii pokazuje pytanie lub przedmiot przeglądu oraz odpowiedź. [Doradca wątku](threads.md#doradca-wątku)
 
+Status (2026-11-29). W **Bot settings → Permissions → Project access** właściciel
+może wybrać projekty dostępne dla konkretnego bota.
+[Dostęp botów do projektów](bots.md#dostęp-do-projektów)
+
 Status (2026-11-29). W czatach botów i wątkach wysłana wiadomość pokazuje
 komentarz użytkownika tuż po znaczniku cytatu. Dotknięcie znacznika otwiera
 pełny podgląd cytatu.

@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-11-29): właściciel może ograniczyć dostęp konkretnego bota do wybranych projektów w jego ustawieniach. [Dostęp do projektów](#dostęp-do-projektów)
+
 Status (2026-11-29). Bot może bez karty archiwizować dostępne wątki,
 które sam utworzył. Gateway sprawdza pochodzenie także dla wątków bocznych
 objętych archiwizacją. Szczegóły w sekcji [Wątki](#wątki).
@@ -220,6 +222,33 @@ i sprawdza aktualne ustawienia przy wywołaniu, również w rozpoczętej turze i
 wznowieniu. Bot zachowuje własne wiadomości, rutyny, przypomnienia i przyznane konektory.
 Gdy włączony jest wyłącznie moduł Bots, `list_schedules` i `cancel_schedule` obsługują własne przypomnienia bota.
 
+### Dostęp do projektów
+
+W **Bot settings → Permissions → Project access** właściciel wybiera wszystkie lub
+wybrane projekty. Starsze boty domyślnie mają dostęp do wszystkich projektów,
+które dopuszczają pozostałe reguły gatewaya. Pusta lista wybranych projektów
+odbiera dostęp do wszystkich projektów. **No project** można wybrać osobno.
+
+Dom bota sprawdza zapisany zakres przed odczytem, przygotowaniem zgody oraz przy
+wykonaniu akcji. Filtr obejmuje m.in. listy, bezpośrednie identyfikatory wątków i
+ich interakcji, ustawienia projektu, harmonogramy i nowe dane dostarczane z
+delegowanych wątków. Dotychczasowa izolacja rozmów i reguły zgód nadal obowiązują.
+Przy zawężeniu zakresu historia rozmowy zachowuje dane już udostępnione botowi.
+Bot z wybranymi projektami odczytuje katalogi workspace’ów z `list_projects`.
+Ogólne przeglądanie systemu plików workera przez `list_directory` wymaga trybu
+**All projects**.
+
+Jawna zmiana trafia w `UpdateBotRequest.project_scope`. Zwykły zapis ustawień,
+w tym ze starszego klienta, zachowuje poprzedni wybór. Błędna zmiana jest
+odrzucana, a uszkodzona zapisana wartość blokuje dostęp. Rozszerzenie zakresu
+wymaga jawnego wyboru właściciela.
+
+Narzędzia archiwizacji i planowane akcje na wątkach korzystają z tej samej
+autoryzacji przed zgodą i w transakcji wykonania akcji. `archive_threads`
+sprawdza każdy wątek na liście i odrzuca całą operację, jeśli któryś projekt jest
+poza zakresem. Dodatkowe warunki, np. sprawdzenie założyciela wątku, należą do
+danej akcji.
+
 `send_message` w prywatnej turze właściciela lub w zaplanowanym wystąpieniu jego
 rutyny kieruje zwykłe wysyłki do wątków według polityki zgód bota. Do niezarchiwizowanego
 lokalnego wątku o odrębnym zakresie, np. delegowanego ze Slacka lub oznaczonego
@@ -267,6 +296,12 @@ z rozmową Slack, żaden z jej obserwatorów nie otrzymuje automatycznego raport
 powiadomienia o pytaniu. Pochodzenie z połączonego komputera również stanowi osobne źródło.
 Wynik pozostaje w historii wątku. Gdy wszystkie wejścia pochodzą z jednej rozmowy Slack,
 jej bot dostaje raport zgodnie z aktualną trasą.
+
+Przy dostarczaniu wiadomości, pytania lub wyniku gateway sprawdza dostęp bota
+do projektu źródłowego. W połączeniu między komputerami projekt wskazuje gateway
+wątku. Zawężenie dostępu zatrzymuje nowe przekazania z wyłączonego projektu.
+Pytania pozostają dostępne właścicielowi w wątku. Stała reguła zgody bota dla
+konektora działa w wątku tylko w projekcie dostępnym temu botowi.
 
 #### Wynik pracy kontynuowanej przez Claude
 
@@ -1304,6 +1339,13 @@ unikalne per właściciel).
 wymaga karty.
 
 ### Zapis, dopasowanie i tura
+
+Zakres projektów bota ogranicza zasoby używane w filtrach, historię szacunku
+i zdarzenia dopasowywane do wyzwalaczy. Gateway ponownie sprawdza zakres
+przy zamknięciu partii oraz przed pierwszym uruchomieniem i wysłaniem tury.
+Przy wybranych projektach wejście tury wymienia tylko aktualnie dostępne
+zdarzenia i podaje ich liczbę. Wyzwalacz limitu profilu pozostaje niezależny od
+projektów.
 
 1. Wyzwalacz PostgreSQL tabeli źródłowej (migracja **0230**) wywołuje
    `bot_trigger_record` w transakcji faktu. Funkcja szuka po indeksie

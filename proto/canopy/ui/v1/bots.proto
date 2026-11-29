@@ -29,6 +29,11 @@ message BotConfiguration {
   optional bool web_access = 1002;
   optional bool files = 1003;
   string service_tier = 1004;
+  BotProjectScope project_scope = 1005; // Current access. Older gateways omit it.
+}
+message BotProjectScope {
+  optional bool all_projects = 1; // Required on an explicit edit.
+  repeated string project_ids = 2; // Empty in selected mode grants no access.
 }
 message Bot {
   string id = 1;
@@ -220,7 +225,11 @@ message CancelBotReminderRequest { string bot_id = 1; string reminder_id = 2; }
 message CancelBotReminderResponse {}
 message MarkBotReadRequest { string bot_id = 1; uint64 through_seq = 2; }
 message CreateBotRequest { BotConfiguration configuration = 1; string client_request_id = 2; }
-message UpdateBotRequest { string bot_id = 1; BotConfiguration configuration = 2; }
+message UpdateBotRequest {
+  string bot_id = 1;
+  BotConfiguration configuration = 2;
+  BotProjectScope project_scope = 3; // Owner edit. Omitted preserves stored access.
+}
 message GetBotRequest { string bot_id = 1; }
 message GetBotResponse { Bot bot = 1; }
 message ListBotsRequest {

@@ -58,7 +58,9 @@ export async function runToolCall(
       return callConnector(ctx, turn, call, tool, config.approvalPolicy, abort, true);
     }
 
-    if (call.status === "completed" || call.status === "interrupted") result = call.result;
+    if (call.status === "completed" && ctx.options.replayPlatform)
+      result = await ctx.options.replayPlatform(turn, call);
+    else if (call.status === "completed" || call.status === "interrupted") result = call.result;
     else {
       const policyTool =
         tool.name === "update_settings" && call.arguments["thread_defaults"] !== undefined

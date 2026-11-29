@@ -62,6 +62,9 @@ export const MOVE_BOT_TRIGGERS = "move_bot_triggers_v1";
 /** The receiving gateway retains a bot's learned skills and their revision history. */
 export const MOVE_BOT_SKILLS = "move_bot_skills_v1";
 
+/** The home enforces selected projects and accepts explicit scope edits. */
+export const BOT_PROJECT_SCOPE = "bot_project_scope_v1";
+
 /** Remote app updates: a directly linked computer's Canopy app updates on request (docs/updates.md). */
 export const REMOTE_APP_UPDATE = "remote_app_update";
 

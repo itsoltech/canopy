@@ -11,6 +11,8 @@ import type { BotRow } from "./types.ts";
 import { decodedRules } from "./store-rules.ts";
 import { toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
 import { THEME_PROPOSAL_EVENT } from "./activity-event.ts";
+import { isJsonObject } from "./json.ts";
+import { storedBotProjectScope } from "./project-scope.ts";
 
 export interface WakeupRow {
   id: string;
@@ -66,13 +68,28 @@ export interface ApprovalRow {
   note?: string;
 }
 
-export const botConfiguration = (row: Pick<BotRow, "configuration">) =>
-  fromJson(bots.BotConfigurationSchema, row.configuration);
+export function botConfiguration(row: Pick<BotRow, "configuration">) {
+  const value = row.configuration;
+
+  if (!isJsonObject(value)) return fromJson(bots.BotConfigurationSchema, value);
+  const { projectScope: _scope, project_scope: _legacyScope, ...rest } = value;
+  const configuration = fromJson(bots.BotConfigurationSchema, rest);
+  configuration.projectScope = storedBotProjectScope(value);
+
+  return configuration;
+}
+
+function botConfigurationView(value: JsonValue) {
+  const configuration = botConfiguration({ configuration: value });
+  configuration.projectScope ??= create(bots.BotProjectScopeSchema, { allProjects: true });
+
+  return configuration;
+}
 
 export const botView = (row: BotRow) =>
   create(bots.BotSchema, {
     id: row.id,
-    configuration: botConfiguration(row),
+    configuration: botConfigurationView(row.configuration),
     createdAt: timestampFromDate(new Date(row.created_at)),
     updatedAt: timestampFromDate(new Date(row.updated_at)),
     archived: Boolean(row.archived_at),
@@ -170,7 +187,7 @@ export const approvalView = (row: ApprovalRow) =>
           .slice(0, 6)
           .map((o) => o.slice(0, 200))
       : [],
-    proposedBot: row.proposed_bot ? fromJson(bots.BotConfigurationSchema, row.proposed_bot) : undefined,
+    proposedBot: row.proposed_bot ? botConfigurationView(row.proposed_bot) : undefined,
     routineTitle: row.routine_title ?? "",
     routineKind: row.routine_kind ?? "",
     ruleOptions: decodedRules(row.rule_options),

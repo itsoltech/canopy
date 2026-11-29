@@ -31,6 +31,7 @@ export interface BotRuntimeOptions {
   settingsChanged?: (settings: ui.UserSettings) => void;
   now?: () => Date;
   platform: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
+  replayPlatform?: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
   describeTool?: (tool: ToolSpec, args: JsonObject) => Promise<string>;
   /** Validates a call before an approval card exists; returns the card's wording when the tool has its own. */
   prepareTool?: (turn: BotTurn, call: StoredCall) => Promise<PreparedBotTool | undefined>;
@@ -289,17 +290,15 @@ export class BotsRuntime {
     }
   }
 
-  async create(request: bots.CreateBotRequest) {
-    if (!request.configuration) throw new Invalid("configuration is required");
+  async create({ configuration, clientRequestId }: bots.CreateBotRequest) {
+    if (!configuration) throw new Invalid("configuration is required");
 
-    return this.run((s) =>
-      s.save(this.#options.userId, request.configuration!, { requestId: request.clientRequestId }),
-    );
+    return this.run((s) => s.save(this.#options.userId, configuration, { requestId: clientRequestId }));
   }
-  async update(request: bots.UpdateBotRequest) {
-    if (!request.configuration) throw new Invalid("configuration is required");
+  async update({ configuration, botId, projectScope }: bots.UpdateBotRequest) {
+    if (!configuration) throw new Invalid("configuration is required");
 
-    const result = await this.run((s) => s.save(this.#options.userId, request.configuration!, { id: request.botId }));
+    const result = await this.run((s) => s.save(this.#options.userId, configuration, { id: botId, projectScope }));
 
     if (this.#timer) void this.tick().catch(() => undefined);
 

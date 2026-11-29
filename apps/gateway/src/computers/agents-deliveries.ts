@@ -7,6 +7,7 @@ import { agentsState, type Reference } from "./agents-context.ts";
 import { requireAgentModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { localAgentSender } from "./agents-senders.ts";
+import { threadProjectArgs } from "./bot-delivery-origin.ts";
 
 /** A thread ID identifies its conversation. A remote bot can send calls from several channels,
  * so only its original call can receive details. */
@@ -35,6 +36,7 @@ const sameConversation = `(
 type PendingReport = Reference & {
   status: string;
   completed_at: Date;
+  project_id: string | null;
   details: { title: string; error: string | null; text: string | null } | null;
 };
 
@@ -47,6 +49,54 @@ function reportMessage({ status, details, target_kind }: PendingReport): ReturnT
   return turnReport(status, details.error, details.text, 20_000);
 }
 
+type PendingQuestion = Reference & {
+  request_id: string;
+  request: unknown;
+  tool_name: string;
+  kind: string;
+  created_at: Date;
+  project_id: string;
+};
+
+async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
+  const computers = host.core.computers;
+
+  if (!computers) return;
+
+  // Claim once. No retry after an unavailable parent: the human can still answer at the home UI.
+  const claimed = await host.query(
+    `INSERT INTO computer_agent_events(owner_user_id,peer_node_id,call_id,event_id) VALUES ($1::uuid,$2,$3::uuid,$4::uuid) ON CONFLICT DO NOTHING RETURNING event_id`,
+    [host.owner, q.peer_node_id, q.call_id, q.request_id],
+  );
+
+  if (!claimed.length) return;
+
+  try {
+    const peer = await computers.computer(q.peer_node_id);
+
+    if (!computers.canCall(q.peer_node_id) || Number(peer?.statusSinceMs ?? 0n) > new Date(q.created_at).getTime())
+      return;
+
+    await requireAgentModules(host, q.actor_kind, q.target_kind);
+    const home = computers.hello();
+    const requestId = qualifyId(q.request_id, home.nodeId);
+    await host.call(
+      q.peer_node_id,
+      "question",
+      { id: q.actor_id, kind: q.actor_kind, hops: q.hops + 1, name: "" },
+      q.call_id,
+      {
+        event: q.request_id,
+        kind: q.kind,
+        ...(q.actor_kind === "bot" && (await threadProjectArgs(host, q.peer_node_id, q.project_id))),
+        text: `[canopy] Your child on ${home.name} asks (${q.tool_name}).\nthread_id: ${qualifyId(q.target_id, home.nodeId)}\nrequest_id: ${requestId}\n${JSON.stringify(q.request).slice(0, 8000)}\nAnswer with answer_interaction using these ids. The user can answer in the UI instead.`,
+      },
+    );
+  } catch {
+    /* no queue across an unavailable link */
+  }
+}
+
 export interface AgentsDeliveriesMethods {
   tick(): Promise<void>;
 }
@@ -57,10 +107,9 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
     this[agentsState].ticking = true;
 
     try {
-      const questions = await this.query<
-        Reference & { request_id: string; request: unknown; tool_name: string; kind: string; created_at: Date }
-      >(
-        `SELECT c.*,i.id AS request_id,i.request,i.tool_name,i.kind,i.created_at FROM computer_agent_calls c
+      const questions = await this.query<PendingQuestion>(
+        `SELECT c.*,i.id AS request_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id FROM computer_agent_calls c
+        JOIN threads th ON th.id=c.target_id AND th.owner_user_id=c.owner_user_id
         JOIN interaction_requests i ON i.thread_id=c.target_id AND i.status='pending' AND i.routed_to='parent'
         WHERE c.owner_user_id=$1::uuid AND c.direction='incoming' AND c.target_kind='thread' AND c.parent_link AND NOT c.detached
         AND (c.actor_kind=c.target_kind OR c.report_status<>'dropped')
@@ -68,44 +117,10 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         [this.owner],
       );
 
-      for (const q of questions) {
-        // Claim once. No retry after an unavailable parent: the human can still answer at the home UI.
-        const claimed = await this.query(
-          `INSERT INTO computer_agent_events(owner_user_id,peer_node_id,call_id,event_id) VALUES ($1::uuid,$2,$3::uuid,$4::uuid) ON CONFLICT DO NOTHING RETURNING event_id`,
-          [this.owner, q.peer_node_id, q.call_id, q.request_id],
-        );
-
-        if (!claimed.length) continue;
-
-        try {
-          const peer = await this.core.computers.computer(q.peer_node_id);
-
-          if (
-            !this.core.computers.canCall(q.peer_node_id) ||
-            Number(peer?.statusSinceMs ?? 0n) > new Date(q.created_at).getTime()
-          )
-            continue;
-
-          await requireAgentModules(this, q.actor_kind, q.target_kind);
-          const requestId = qualifyId(q.request_id, this.core.computers.hello().nodeId);
-          await this.call(
-            q.peer_node_id,
-            "question",
-            { id: q.actor_id, kind: q.actor_kind, hops: q.hops + 1, name: "" },
-            q.call_id,
-            {
-              event: q.request_id,
-              kind: q.kind,
-              text: `[canopy] Your child on ${this.core.computers.hello().name} asks (${q.tool_name}).\nthread_id: ${qualifyId(q.target_id, this.core.computers.hello().nodeId)}\nrequest_id: ${requestId}\n${JSON.stringify(q.request).slice(0, 8000)}\nAnswer with answer_interaction using these ids. The user can answer in the UI instead.`,
-            },
-          );
-        } catch {
-          /* no queue across an unavailable link */
-        }
-      }
+      for (const q of questions) await deliverQuestion(this, q);
 
       const due = await this.query<PendingReport>(
-        `SELECT c.*,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
+        `SELECT c.*,th.project_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
         CASE WHEN ${sameConversation} THEN jsonb_build_object(
           'title',coalesce(th.title,bot.configuration->>'name',''), 'error',t.error,
           'text',CASE WHEN b.id IS NOT NULL THEN
@@ -162,6 +177,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
             {
               text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.core.computers.hello().nodeId)} on ${this.core.computers.hello().name} ended: ${r.status}.\n${message}`,
               event: r.target_turn_id,
+              ...(r.actor_kind === "bot" && (await threadProjectArgs(this, r.peer_node_id, r.project_id))),
               title: r.details?.title ?? "",
               status: r.status,
               message,

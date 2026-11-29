@@ -3,7 +3,7 @@ import { isMessage, type DescMessage, type Message, type MessageShape } from "@b
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { bots, github, computerLink as link, ui } from "@canopy/contracts";
-import { REMOTE_BOTS, REMOTE_BOT_COMPOSER, REMOTE_THREAD_PANEL } from "@canopy/domain/computers";
+import { BOT_PROJECT_SCOPE, REMOTE_BOTS, REMOTE_BOT_COMPOSER, REMOTE_THREAD_PANEL } from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY, PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH } from "./capabilities.ts";
 import {
@@ -115,6 +115,9 @@ export const ACP_REGISTRY_METHODS = new Set(["ListAcpRegistryAgents", "InstallAc
 const PROJECT_AGENT_ROLE_METHODS = new Set(["GetProjectAgentRoles", "SaveProjectAgentRole", "ImportProjectAgentRole"]);
 
 export function botFeature(method: { name: string }, request: Message): string | undefined {
+  if (method.name === "UpdateBot" && linkedMessage(bots.UpdateBotRequestSchema, request).projectScope)
+    return BOT_PROJECT_SCOPE;
+
   if (ACP_REGISTRY_METHODS.has(method.name)) return ACP_THREADS_CAPABILITY;
 
   if (PROJECT_AGENT_ROLE_METHODS.has(method.name)) return PROJECT_AGENT_ROLES_CAPABILITY;

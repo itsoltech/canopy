@@ -36,6 +36,7 @@ import {
 
 import {
   AGENT_BUS,
+  BOT_PROJECT_SCOPE,
   GITHUB_ACCOUNTS,
   GITHUB_PR,
   GITHUB_COMMENTS,
@@ -191,7 +192,8 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     for (const module of ["threads", "bots"] as const)
       if (this.mirrorModules[module].signal.aborted) hello.capabilities.push(MIRROR_PAUSED[module]);
 
-    if (this.options.serve && !this.options.capabilities) hello.capabilities.push(PROJECT_AGENT_ROLES_CAPABILITY);
+    if (this.options.serve && !this.options.capabilities)
+      hello.capabilities.push(PROJECT_AGENT_ROLES_CAPABILITY, BOT_PROJECT_SCOPE);
 
     return hello;
   },

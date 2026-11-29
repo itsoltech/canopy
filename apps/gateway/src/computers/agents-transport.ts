@@ -143,7 +143,7 @@ export const agentsTransportMethods: AgentsTransportMethods = {
       const moved = movedItems(error);
       const target = movedAgentTarget(operation, args);
 
-      if (followed || !moved || !target) throw error;
+      if (followed || actor.stayOnHome || !moved || !target) throw error;
 
       const applicable = moved.filter(
         (i) => i.fromNodeId === node && i.kind === target.kind && i.itemId.toLowerCase() === target.id.toLowerCase(),

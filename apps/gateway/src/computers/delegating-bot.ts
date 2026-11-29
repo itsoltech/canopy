@@ -9,6 +9,8 @@ import type { ThreadRow } from "../store/index.ts";
 import { agentsState, requireLinkedChainCapacity, fail, text, uuid, type Arguments } from "./agents-context.ts";
 import { requireAgentModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
+import { BOT_PROJECT_UNAVAILABLE } from "../bots/project-scope.ts";
+import { linkedThreadInBotScope, threadProjectArgs } from "./bot-delivery-origin.ts";
 
 type Origin = Pick<BotTurn, "bot_id" | "conversation_id" | "routine_id" | "routine_title">;
 
@@ -86,7 +88,11 @@ export async function messageLinkedDelegatingBot(
     "message_delegating_bot",
     { kind: "thread", id: caller.id, hops, name: botThreadNoticeTitle(caller.title) },
     request.callId,
-    { ...(first.call_id ? { watches: watches.map((w) => w.call_id) } : { spawn_id: first.spawn_id }), text: message },
+    {
+      ...(first.call_id ? { watches: watches.map((w) => w.call_id) } : { spawn_id: first.spawn_id }),
+      ...(await threadProjectArgs(host, first.parent_node, caller.project_id)),
+      text: message,
+    },
   );
 }
 
@@ -143,6 +149,8 @@ export async function receiveDelegatingBotMessage(
     if (sources.length > 1) return fail(ambiguous);
 
     if (!source || source.matching !== watches.length) return fail(missing);
+
+    if (!(await linkedThreadInBotScope(host, node, source.bot_id, args))) return fail(BOT_PROJECT_UNAVAILABLE);
     const hops = spawn === undefined ? Math.max(call.hops, source.watch_hops + 1) : call.hops;
     requireLinkedChainCapacity(hops, false);
 

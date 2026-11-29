@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { bots, Provider, type computerLink as link } from "@canopy/contracts";
 import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
-import { qualifyId } from "@canopy/domain/computers";
+import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { Effect, Predicate, Schema } from "effect";
 import { harnessOf, supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { botRowsJson, JsonRow, MAX_FILES, MoveRefused, threadRowJson, type BotRows, type Sql } from "./move-payload.ts";
+import { storedBotProjectScope } from "../bots/project-scope.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const terminalTurns = new Set(["completed", "failed", "interrupted"]);
@@ -334,8 +335,24 @@ export function validateMoveContent(prepare: link.MovePrepare) {
   }
 }
 
-function movedBotConfiguration(rows: BotRows) {
-  const config = fromJson(bots.BotConfigurationSchema, rows.bot.configuration, { ignoreUnknownFields: true });
+function movedBotConfiguration(rows: BotRows, from?: string, to?: string) {
+  const { projectScope: _scope, project_scope: _legacyScope, ...rest } = rows.bot.configuration;
+  const config = fromJson(bots.BotConfigurationSchema, rest, { ignoreUnknownFields: true });
+  config.projectScope = storedBotProjectScope(rows.bot.configuration);
+
+  if (from && to && config.projectScope && !config.projectScope.allProjects) {
+    config.projectScope.projectIds = [
+      ...new Set(
+        config.projectScope.projectIds.map((project) => {
+          const { id, node } = splitId(project.toLowerCase());
+
+          if (node === nodeRef(to)) return id;
+
+          return node ? project : qualifyId(id, from);
+        }),
+      ),
+    ];
+  }
 
   if (!supportsIsolatedRuns(config.provider)) throw new MoveRefused("This provider cannot run bots in isolation.");
 
@@ -352,10 +369,10 @@ function movedBotConfiguration(rows: BotRows) {
 }
 
 /** Export and import apply the same limits even when the other computer still uses the previous version. */
-export function movedBotRecords(moved: link.BotMove, rows: BotRows, from: string) {
+export function movedBotRecords(moved: link.BotMove, rows: BotRows, from: string, to?: string) {
   return {
     ...rows,
-    bot: { ...rows.bot, created_by_bot_id: null, configuration: movedBotConfiguration(rows) },
+    bot: { ...rows.bot, created_by_bot_id: null, configuration: movedBotConfiguration(rows, from, to) },
     turns: rows.turns.map((turn) => ({
       ...turn,
       lease_token: null,

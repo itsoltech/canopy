@@ -35,13 +35,14 @@ import { botThreadPermission } from "../bots/thread-permission.ts";
 import { delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
 import { SettingsStore } from "../store/settings.ts";
+import { projectInBotScope } from "../bots/project-scope.ts";
 
 export interface AgentsBotToolsMethods {
-  botTool(turn: BotTurn, call: StoredCall): Promise<ToolResult>;
+  botTool(turn: BotTurn, call: StoredCall, projectScope?: readonly string[]): Promise<ToolResult>;
 }
 
 export const agentsBotToolsMethods: AgentsBotToolsMethods = {
-  async botTool(this: LinkedAgents, turn: BotTurn, call: StoredCall) {
+  async botTool(this: LinkedAgents, turn: BotTurn, call: StoredCall, projectScope?: readonly string[]) {
     // The batch is local. Never redirect its saved targets to another home.
     if (call.tool.name === "archive_threads") return undefined;
 
@@ -55,6 +56,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
         args,
         await botThreadAudiences(this.core, turn, true),
         await triggerThreadReads(this.core, turn),
+        projectScope,
       );
     }
 
@@ -85,7 +87,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
       // Remote effects cannot share a local SQL transaction: two bots messaging each
       // other would otherwise hold their own bot locks while waiting for the peer.
       // Fence and mark first, as with MCP. Recovery never repeats an unknown write.
-      await this.scope.run(BotStore.use((s) => s.remoteStarted(turn, call, true)));
+      await this.scope.run(BotStore.use((s) => s.remoteStarted(turn, call, true, projectScope)));
 
       return run();
     };
@@ -114,7 +116,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
         );
       case "send_message":
         return action(() =>
-          this.send(node, "send", actor, call.id, {
+          this.send(node, "send", { ...actor, stayOnHome: !!projectScope }, call.id, {
             target: splitId(text(args, "thread_id")).id,
             target_kind: "thread",
             prompt: delegationPrompt(turn, text(args, "text")),
@@ -281,6 +283,7 @@ async function listBotThreads(
   args: Arguments,
   audiences: readonly string[],
   triggerRun = false,
+  projectScope?: readonly string[],
 ): Promise<JsonValue> {
   await requireLinkedModules(hostContext);
   const project = Predicate.isString(args["project_id"]) ? args["project_id"] : "";
@@ -325,7 +328,10 @@ async function listBotThreads(
 
   threads = threads
     .filter(
-      (t) => (!query || t.title.toLowerCase().includes(query)) && (!statuses?.length || statuses.includes(t.status)),
+      (t) =>
+        projectInBotScope(projectScope, t.projectId) &&
+        (!query || t.title.toLowerCase().includes(query)) &&
+        (!statuses?.length || statuses.includes(t.status)),
     )
     .slice(0, Math.min(Number(args["limit"] ?? 100), 500));
 

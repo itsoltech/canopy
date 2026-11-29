@@ -12,6 +12,7 @@ import { turnReport } from "../store/turn-report.ts";
 import { canReportBotTurn } from "./report-origin.ts";
 import { botThreadNoticeTitle, threadNotice } from "./thread-notice.ts";
 import { hasThreadReport, noUnscopedInteractionInput, watchCompletion, watchNeedsCheck } from "./watch-completion.ts";
+import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 /** Watches of threads and steers, wakeups and reminders. */
 export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
@@ -73,6 +74,20 @@ export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
   };
 }
 
+function resolveWatchedSteers(sql: SqlClient.SqlClient, owner: string) {
+  return Effect.gen(function* () {
+    const steers = yield* sql<{
+      call_id: string;
+      target_turn_id: string;
+    }>`SELECT w.call_id, CASE WHEN s.status = 'delivered' THEN s.turn_id ELSE s.queued_turn_id END AS target_turn_id
+        FROM bot_thread_watches w JOIN turn_steers s ON w.target_steer_id = s.id JOIN bots b ON b.id = w.bot_id
+        WHERE b.owner_user_id=${owner}::uuid AND NOT w.delivered AND w.target_turn_id IS NULL AND s.status IN ('delivered','queued') AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL ORDER BY w.call_id LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
+
+    for (const steer of steers)
+      yield* sql`UPDATE bot_thread_watches SET target_turn_id = ${steer.target_turn_id}::uuid WHERE call_id = ${steer.call_id}::uuid`;
+  });
+}
+
 /** Delivers due watches and wakeups as bot turns. */
 export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
   const { changed, enqueue } = core;
@@ -82,23 +97,14 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
       sql.withTransaction(
         Effect.gen(function* () {
           if (!(yield* lockedOwnerModule(sql, owner, "bots"))) return;
-
-          const steers = yield* sql<{
-            call_id: string;
-            target_turn_id: string;
-          }>`SELECT w.call_id, CASE WHEN s.status = 'delivered' THEN s.turn_id ELSE s.queued_turn_id END AS target_turn_id
-        FROM bot_thread_watches w JOIN turn_steers s ON w.target_steer_id = s.id JOIN bots b ON b.id = w.bot_id
-        WHERE b.owner_user_id=${owner}::uuid AND NOT w.delivered AND w.target_turn_id IS NULL AND s.status IN ('delivered','queued') AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL ORDER BY w.call_id LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
-
-          for (const steer of steers)
-            yield* sql`UPDATE bot_thread_watches SET target_turn_id = ${steer.target_turn_id}::uuid WHERE call_id = ${steer.call_id}::uuid`;
-
+          yield* resolveWatchedSteers(sql, owner);
           yield* deliverThreadQuestions(sql, core, owner);
 
           const watches = yield* sql<{
             call_id: string;
             bot_id: string;
             target_thread_id: string;
+            project_id: string;
             target_turn_id: string;
             result_turn_id: string;
             incomplete: boolean;
@@ -109,7 +115,7 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
             status: string;
             error: string | null;
             title: string;
-          }>`SELECT w.*, b.owner_user_id, th.title, th.last_seq, continuation.check_at,
+          }>`SELECT w.*, b.owner_user_id, th.title, th.project_id, th.last_seq, continuation.check_at,
         coalesce(continuation.id,t.id) AS result_turn_id,
         coalesce(continuation.status,t.status) AS status,
         CASE WHEN continuation.id IS NULL THEN t.error ELSE continuation.error END AS error,
@@ -121,13 +127,18 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
           AND th.owner_user_id = b.owner_user_id AND t.status IN ('completed','failed','interrupted','cancelled')
           AND ${watchNeedsCheck(sql)} ORDER BY w.call_id LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
 
-          for (const watch of watches) {
-            if (!watch.check_at) continue;
-            yield* sql`UPDATE bot_thread_watches SET continuation_checked_seq=${watch.last_seq}::bigint,
-              continuation_check_at=${watch.check_at} WHERE call_id=${watch.call_id}::uuid`;
-          }
+          const finished: (typeof watches)[number][] = [];
 
-          const finished = watches.filter((w) => w.check_at === null);
+          for (const watch of watches) {
+            const scope = yield* readBotProjectIds(sql, owner, watch.bot_id);
+
+            if (!projectInBotScope(scope, watch.project_id))
+              yield* sql`UPDATE bot_thread_watches SET delivered = true WHERE call_id = ${watch.call_id}::uuid`;
+            else if (watch.check_at)
+              yield* sql`UPDATE bot_thread_watches SET continuation_checked_seq=${watch.last_seq}::bigint,
+                continuation_check_at=${watch.check_at} WHERE call_id=${watch.call_id}::uuid`;
+            else finished.push(watch);
+          }
 
           const watchSources = yield* deliverySources(
             sql,
