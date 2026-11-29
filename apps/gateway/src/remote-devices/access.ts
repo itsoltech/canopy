@@ -4,6 +4,7 @@ import { isRoutableDevice, validDeviceId } from "@canopy/domain/device-inventory
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
+import { advisorReportOnlyWhere } from "../store/advisor-tool-policy.ts";
 import { AGENT_WORKER_ID } from "../core/agent-tools-validation.ts";
 import { coreState } from "../core/core-context.ts";
 import { coreRun } from "../core/core-broadcast.ts";
@@ -86,7 +87,8 @@ async function readDeviceScope(
         (sql) => sql<ScopeRow>`
     SELECT t.worker_id, l.epoch::text, CASE WHEN p.kind='project' THEN p.id END AS project_id,
       coalesce((SELECT settings->>'threadsDisabledVersion' FROM user_settings WHERE user_id=t.owner_user_id),'0') AS revision,
-      coalesce(nullif(u.permission_mode,''),nullif(t.settings->>'permissionMode',''),'ASK') AS mode
+      CASE WHEN ${advisorReportOnlyWhere(sql)} THEN 'READ_ONLY'
+           ELSE coalesce(nullif(u.permission_mode,''),nullif(t.settings->>'permissionMode',''),'ASK') END AS mode
     FROM threads t JOIN projects p ON p.id=t.project_id AND p.owner_user_id=t.owner_user_id
     JOIN workers w ON w.id=t.worker_id AND w.owner_user_id=t.owner_user_id
     JOIN worker_connections l ON l.worker_id=w.id AND l.instance_id=${options.instanceId}

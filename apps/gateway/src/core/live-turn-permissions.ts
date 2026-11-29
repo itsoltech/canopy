@@ -9,6 +9,7 @@ import { coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreAnswer } from "./core-interactions.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { threadSandbox } from "../store/thread-sandbox.ts";
+import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
 import { permissionChanges, permissionsChanged, withTurnPermissionMutation } from "./turn-permission-state.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -35,6 +36,7 @@ export async function allowFullAccessPermission(
       thread.archived_at ||
       thread.rewind_pending_id ||
       turn?.id !== interaction.turnId ||
+      isAdvisorReportOnly(turn) ||
       (turn.permission_mode !== "FULL_ACCESS" && !(sandboxedAutomation && turn.permission_mode === "FULL_AUTO")) ||
       permissionChanges(core[coreState].options.runtime).has(interaction.threadId)
     )
@@ -96,6 +98,9 @@ async function apply(core: GatewayCore, request: ui.UpdateTurnPermissionsRequest
 
   if (!turn || turn.id !== request.turnId || turn.rewind_id)
     throw new InvalidError("This turn is no longer running. Choose permissions for the next turn instead.");
+
+  if (isAdvisorReportOnly(turn) && mode !== "READ_ONLY")
+    throw new InvalidError("This advisor review follow-up runs in Read only. Choose permissions for the next turn.");
   const connection = thread.worker_id ? core.link.connections.get(thread.worker_id) : undefined;
 
   if (!connection?.isOpen) throw new UnavailableError("This thread's worker is offline. Reconnect it and try again.");

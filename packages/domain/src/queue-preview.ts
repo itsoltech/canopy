@@ -3,6 +3,7 @@ import { mentionLabel } from "./mentions/index.ts";
 import { citationTokenLabel } from "./quotes/preview.ts";
 import { attachmentPreviewKind } from "./attachments/preview.ts";
 import { formatVideoDuration } from "./attachments/video.ts";
+import { silentTriggerLabel } from "./turn-origin.ts";
 
 export interface QueueContentItem {
   kind: "image" | "video" | "file" | "citation";
@@ -59,5 +60,5 @@ export function queuePreview(turn: ui.Turn) {
     })
     .join(" · ");
 
-  return { text, summary, items };
+  return { text: text || (turn.trigger === "advisor_review" ? (silentTriggerLabel(turn) ?? "") : ""), summary, items };
 }

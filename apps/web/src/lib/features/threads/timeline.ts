@@ -139,6 +139,8 @@ export function buildTimeline(
 
   for (const element of elements) {
     if (!("node" in element) || !isTurnInput(element.node.entry)) continue;
+
+    if (turnById.get(element.turnId)?.trigger === "advisor_review") continue;
     const list = inputs.get(element.turnId) ?? [];
     list.push(element.node);
     inputs.set(element.turnId, list);

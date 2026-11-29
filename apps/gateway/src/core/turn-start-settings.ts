@@ -1,5 +1,5 @@
 import { SPAWN_PERMISSION_MODES } from "@canopy/domain";
-import type { ProfileModels, ThreadSpec } from "@canopy/contracts";
+import { PermissionMode, type ProfileModels, type ThreadSpec } from "@canopy/contracts";
 import { busPermissionMode } from "../store/agent-bus-types.ts";
 import {
   turnEffort,
@@ -67,13 +67,27 @@ export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: T
           : permissionGuidance(spec.provider)))
       : undefined;
 
-  const problem = sandboxProblem ?? selectedProblem ?? serviceTierProblem(models, model, serviceTier);
+  const reviewMissing = turn.trigger === "advisor_review" && !turn.input.advisorReview;
 
-  const code = sandboxProblem
-    ? "SANDBOX_PROFILE_UNAVAILABLE"
-    : selectedProblem
-      ? "PROVIDER_SELECTION_UNAVAILABLE"
-      : "SERVICE_TIER_UNAVAILABLE";
+  const reviewBlocked =
+    turn.input.advisorReportOnly &&
+    (Boolean(spec.sandboxProfile) || !supportsThreadPermission(spec.provider, PermissionMode.READ_ONLY));
+
+  const problem = reviewMissing
+    ? "Canopy could not recover the advisor’s findings. Ask the agent to review the changes again."
+    : reviewBlocked
+      ? "This agent cannot run a read-only follow-up. The advisor’s findings appear in the conversation."
+      : (sandboxProblem ?? selectedProblem ?? serviceTierProblem(models, model, serviceTier));
+
+  const code = reviewMissing
+    ? "ADVISOR_REVIEW_UNAVAILABLE"
+    : reviewBlocked
+      ? "ADVISOR_READ_ONLY_UNAVAILABLE"
+      : sandboxProblem
+        ? "SANDBOX_PROFILE_UNAVAILABLE"
+        : selectedProblem
+          ? "PROVIDER_SELECTION_UNAVAILABLE"
+          : "SERVICE_TIER_UNAVAILABLE";
 
   return { model, effort, serviceTier, threadPermissionMode, permissionMode, problem, code };
 }

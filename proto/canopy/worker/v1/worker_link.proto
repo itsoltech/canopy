@@ -635,6 +635,8 @@ message AdvisorConsultation {
   string question = 3;
   string advice = 4;
   string error = 5;
+  // Automatyczny przegląd zmian, którego dostarczenie przejmuje gateway.
+  bool gateway_followup = 6;
 }
 
 message AdvisorUsage {
@@ -769,6 +771,20 @@ message StartTurn {
   ProfiledThread profiled_thread = 45;
   // Historical material for the receiving session. Kept separate from owner-authored input.
   string prior_context = 46;
+  // Starszy wariant kontynuacji odczytuje wynik z dziennika workera.
+  string advisor_review_item_id = 47 [deprecated = true];
+  // Obecność oznacza, że gateway kolejkuje dostarczenie automatycznych przeglądów zmian.
+  AdvisorReviewDelivery advisor_review_delivery = 48;
+}
+
+message AdvisorReviewDelivery {
+  // Ustawione tylko dla tury, która otrzymuje gotowy wynik. Worker przekazuje go jako niezaufany kontekst.
+  AdvisorReviewResult review = 1;
+}
+
+message AdvisorReviewResult {
+  string question = 1;
+  string advice = 2;
 }
 
 message UserInput {

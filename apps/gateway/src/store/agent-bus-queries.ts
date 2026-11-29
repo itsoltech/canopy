@@ -7,6 +7,7 @@ import { agentKey, SPAWN_PERMISSION_MODES, type ThreadNode } from "@canopy/domai
 import { Effect, Match } from "effect";
 import type { SqlClient } from "effect/sql";
 import { NotFound, type ThreadRow, type TurnRow } from "./store.ts";
+import { advisorReportOnlyWhere } from "./advisor-tool-policy.ts";
 
 import {
   busPermissionMode,
@@ -275,7 +276,8 @@ export const callerMode = (
   caller: ThreadRow,
 ) =>
   sql<{ permission_mode: string; thread_permission_mode: string; status: string }>`
-    SELECT coalesce(nullif(u.permission_mode, ''), previous.permission_mode) AS permission_mode,
+    SELECT CASE WHEN ${advisorReportOnlyWhere(sql)} THEN 'READ_ONLY'
+                ELSE coalesce(nullif(u.permission_mode, ''), previous.permission_mode) END AS permission_mode,
            u.thread_permission_mode, u.status
       FROM turns u
       LEFT JOIN LATERAL (

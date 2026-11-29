@@ -1,8 +1,16 @@
-import type { AgentBusCall } from "@canopy/domain";
-import type { ThreadRow } from "../store/rows.ts";
+import { AGENT_BUS_TOOLS, type AgentBusCall } from "@canopy/domain";
+import type { ThreadRow, TurnRow } from "../store/rows.ts";
 import { threadAgentToolPolicy } from "../store/thread-agent-role.ts";
+import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
 
-export function roleToolRefusal(caller: ThreadRow, call: AgentBusCall): string | undefined {
+export function sourceToolRefusal(
+  caller: ThreadRow,
+  turn: TurnRow | undefined,
+  call: AgentBusCall,
+): string | undefined {
+  if (isAdvisorReportOnly(turn) && AGENT_BUS_TOOLS[call.tool].mutates)
+    return "This advisor review follow-up can only report findings. Choose a read-only tool.";
+
   const policy = threadAgentToolPolicy(caller);
 
   if (policy?.hasTools || policy?.tools.length) return "This role's tool allowlist excludes platform tools.";

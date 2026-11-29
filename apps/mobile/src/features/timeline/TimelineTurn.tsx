@@ -10,7 +10,7 @@ import {
   type WorkFoldState,
 } from "@canopy/domain/work-fold";
 import type { WorkGroupChoices } from "@canopy/domain/work-group-choices";
-import type { NoticeState } from "@canopy/domain/turn-notices";
+import { isTurnResultNotice, type NoticeState } from "@canopy/domain/turn-notices";
 import { ShellMessage } from "../../ui/ShellMessage";
 import { useDevicePreferences } from "../../state/preferences";
 import { TurnDetails, TurnEnd } from "./TurnEnd";
@@ -41,9 +41,9 @@ export interface TurnContext {
   readonly groupChoices: WorkGroupChoices;
 }
 
-/** Published results and billing notices remain outside collapsed work. */
+/** Published results and outcome notices remain outside collapsed work. */
 const isReplyRow = (row: BodyRow) =>
-  row.kind === "item" ? isPublishedReply(row.node.item.content) : row.notice.notice?.code === "extra_usage";
+  row.kind === "item" ? isPublishedReply(row.node.item.content) : isTurnResultNotice(row.notice.notice?.code);
 
 const isModelChange = (row: BodyRow) => row.kind === "item" && row.node.item.content.case === "modelChange";
 const isFoldBody = (row: BodyRow) => !isReplyRow(row) && !isModelChange(row);

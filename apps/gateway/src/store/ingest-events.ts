@@ -262,7 +262,7 @@ export const applySideEffects = (
           (status = 'interrupted' AND interrupt_source = 'system' AND interrupt_reason = ${WORKER_RESTARTED} AND last_seq IS NULL))`
           : sql``;
 
-        const changed = yield* sql`
+        const changed = yield* sql<{ trigger: string }>`
           UPDATE turns SET status = ${end.status}, last_seq = ${seq}, completed_at = now(),
                            provider_turn_ref = coalesce(${body.value.providerTurnRef || null}, provider_turn_ref),
                            usage = ${body.value.usage ? JSON.stringify(toJson(UsageSchema, body.value.usage)) : null}::jsonb,
@@ -272,7 +272,7 @@ export const applySideEffects = (
                            interrupt_reason = ${end.status === "interrupted" ? body.value.reason || null : null},
                            interrupt_source = ${end.interruptSource}
            WHERE id = ${event.turnId}::uuid AND thread_id = ${threadId}::uuid ${eligibleEnd}
-           RETURNING id
+           RETURNING trigger
         `;
 
         if (oom && changed.length) yield* queueOomRecovery(sql, threadId, event.turnId);
@@ -284,7 +284,7 @@ export const applySideEffects = (
              AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = ${threadId}::uuid AND r.status = 'running' AND r.id <> ${event.turnId || null}::uuid)
         `;
 
-        return;
+        return changed[0]?.trigger;
       }
 
       case "turnPermissionsChanged": {
@@ -329,6 +329,8 @@ export const applySideEffects = (
         return;
       default:
         yield* applyItem(sql, threadId, seq, event, source);
+
+        return;
     }
   });
 

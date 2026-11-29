@@ -26,6 +26,7 @@ import { createWorkerLink } from "../worker-link/index.ts";
 import { workerJournalWelcome } from "./bot-harness.ts";
 import type { IngestObservation } from "../diagnostics/ingest.ts";
 import type { IngestFallback } from "../store/ingest-outcomes.ts";
+import type { StoredEvent } from "../store/ingest.ts";
 import { sqlErrorCode } from "../store/event-quarantine.ts";
 import { WorkerIngestQueue } from "./worker-ingest-queue.ts";
 import { syncWorkerThreadLifecycle } from "./worker-thread-lifecycle.ts";
@@ -349,19 +350,15 @@ async function ingestReceived(
         if (steer.input.shellInputId === body.value.inputId) await corePublishSteer(hostContext, steer.id);
     }
 
-    if (body.case === "turnStarted" || body.case === "turnFinished")
-      await coreBroadcastTurn(
-        hostContext,
-        stored.threadId,
-        stored.event.turnId,
-        body.case === "turnStarted" ? "started" : "finished",
-      );
+    if (stored.advisorFollowupTurnId || body.case === "turnStarted" || body.case === "turnFinished")
+      await publishIngestTurn(hostContext, stored);
 
     if (
       body.case === "threadReady" ||
       body.case === "turnStarted" ||
       body.case === "turnFinished" ||
       body.case === "activity" ||
+      stored.advisorFollowupTurnId ||
       (body.case === "usageUpdated" && Boolean(body.value.contextUsage))
     )
       touched.add(stored.threadId);
@@ -429,6 +426,15 @@ async function ingestReceived(
   const failure = result.failedThreads[0];
 
   return failure ? (sqlErrorCode(failure.error) ?? "58000") : undefined;
+}
+
+async function publishIngestTurn(core: GatewayCore, stored: StoredEvent): Promise<void> {
+  const { threadId, event, advisorFollowupTurnId } = stored;
+
+  if (advisorFollowupTurnId) await coreBroadcastTurn(core, threadId, advisorFollowupTurnId);
+
+  if (event.body.case === "turnStarted" || event.body.case === "turnFinished")
+    await coreBroadcastTurn(core, threadId, event.turnId, event.body.case === "turnStarted" ? "started" : "finished");
 }
 
 function releaseUnknownEvents(

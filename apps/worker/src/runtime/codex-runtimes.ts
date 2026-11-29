@@ -8,6 +8,7 @@ import { codexAppServerLaunch, codexThreadLaunchArgs } from "../providers/codex/
 import { CodexThreads } from "../providers/codex/threads.ts";
 import { prepareImportedCodexResume } from "../import/codex-provider.ts";
 import { readCodexConfiguredEffort } from "../providers/default-effort.ts";
+import type { NativeToolPolicy } from "../providers/native-tools.ts";
 import { join, resolve } from "node:path";
 import { lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 
@@ -34,7 +35,7 @@ export class CodexRuntimes {
   constructor(readonly ctx: HostContext) {}
   async runCodex<A, E>(
     provider: Provider,
-    use: (threads: CodexThreads["Service"]) => Effect.Effect<A, E>,
+    use: (threads: CodexThreads["Service"], nativeTools?: NativeToolPolicy) => Effect.Effect<A, E>,
     group: string,
     current = false,
   ): Promise<A> {
@@ -52,7 +53,12 @@ export class CodexRuntimes {
           false,
         );
 
-      return this.ctx.ops.runIn(Effect.provide(CodexThreads.use(use), codex.context));
+      return this.ctx.ops.runIn(
+        Effect.provide(
+          CodexThreads.use((threads) => use(threads, codex.nativeTools)),
+          codex.context,
+        ),
+      );
     });
   }
 
@@ -243,7 +249,7 @@ export class CodexRuntimes {
         throw error;
       });
 
-    this.ctx.state.codex.set(name, { key: group.key, scope, context });
+    this.ctx.state.codex.set(name, { key: group.key, scope, context, nativeTools: config.nativeTools });
     this.ctx.ops.log(`codex runtime started (${name})`);
   }
 

@@ -44,6 +44,9 @@ export const MIN_WORKER_LINK_PROTOCOL = 1;
 /** Additive WorkerLink capability: write and verify attachments before invoking a running turn's steer. */
 export const STEER_ATTACHMENTS_CAPABILITY = "steer_attachments_v1";
 
+/** Receive automatic advisor findings separately from the turn request. */
+export const ADVISOR_REVIEW_DELIVERY_CAPABILITY = "advisor_review_delivery_v1";
+
 /** Connector tool results can carry scoped attachment references. */
 export const AGENT_TOOL_ATTACHMENTS_CAPABILITY = "agent_tool_attachments_v1";
 
