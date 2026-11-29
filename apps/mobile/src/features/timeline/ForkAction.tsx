@@ -34,7 +34,7 @@ export function ForkAction({ turn, style }: { turn: ui.Turn; style?: StyleProp<V
       const result = await client.api.createThread({ forkThreadId: directory.currentId, forkAtTurnId: turn.id });
 
       if (!result.thread) throw new Error("Missing fork");
-      await layout.openThread(result.thread.id);
+      layout.openThread(result.thread.id);
     } catch {
       Alert.alert("Could not fork the thread", "Check the home computer's connection, then try again.");
     } finally {

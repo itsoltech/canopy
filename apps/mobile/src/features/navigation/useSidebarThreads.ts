@@ -6,6 +6,7 @@ import { expandProjectIds } from "@canopy/domain/projects";
 import { sidebarThreads } from "@canopy/domain/sidebar-threads";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
+import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
 import { projectAwayReason } from "@canopy/domain/linked-snapshot";
 import { useDevicePreferences } from "../settings/device-preferences";
@@ -20,7 +21,10 @@ export function useSidebarThreads(query: string) {
   } = useDevicePreferences();
 
   const params = useGlobalSearchParams<{ id?: string }>();
-  const id = usePathname().startsWith("/thread/") ? params.id : undefined;
+  const pathname = usePathname();
+  const { wide } = useLayout();
+  // Only the side-by-side list reveals the open thread's tree.
+  const id = wide && pathname.startsWith("/thread/") ? params.id : undefined;
   const [fetchedCurrent, setFetchedCurrent] = useState<ui.Thread>();
   const { groupByProject, pinnedThreadIds, projectIds, projectOrder, workingSection } = sidebar;
 
@@ -50,7 +54,9 @@ export function useSidebarThreads(query: string) {
     [threads, settings, query, projectName, sortMode],
   );
 
-  const current = threads.find((t) => t.id === id) ?? (fetchedCurrent?.id === id ? fetchedCurrent : undefined);
+  const listed = id ? threads.find((t) => t.id === id) : undefined;
+  const missingId = listed ? undefined : id;
+  const current = listed ?? (fetchedCurrent?.id === id ? fetchedCurrent : undefined);
 
   useEffect(() => {
     const timer = setTimeout(() => setWarmQuery(query), 500);
@@ -61,8 +67,8 @@ export function useSidebarThreads(query: string) {
   useEffect(() => {
     let active = true;
 
-    if (client && id)
-      void client.api.getThread({ threadId: id }).then(
+    if (client && missingId)
+      void client.api.getThread({ threadId: missingId }).then(
         (r) => {
           if (active) setFetchedCurrent(r.thread);
         },
@@ -72,7 +78,7 @@ export function useSidebarThreads(query: string) {
     return () => {
       active = false;
     };
-  }, [client, id]);
+  }, [client, missingId]);
 
   return {
     query,

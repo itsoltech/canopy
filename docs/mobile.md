@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). Dotknięcie wątku rozpoczyna nawigację także wtedy, gdy
+historia wymaga odczytu z dysku. Po powrocie do listy klient rozlicza i zapisuje
+opuszczony widok w czasie bezczynności. Wiersz przygotowuje menu akcji przy
+jego pierwszym otwarciu.
+
 Status (2026-11-29). Na telefonie w poziomie i na tablecie zwijanie i rozwijanie
 sidebara przesuwa listę i rozmowę razem. Podczas przeciągania uchwytu pionowa linia
 wskazuje nową szerokość. Obie kolumny dopasowują treść po puszczeniu uchwytu.
@@ -1810,10 +1815,11 @@ pozostałe operacje, w tym odpowiedzi na zgody i edycja kolejki, nadal trafiają
 autorytatywnego gatewaya. Brak kopii oznacza skeleton timeline; nagłówek, model i
 worker korzystają z overview/listy zamiast tymczasowych nazw.
 
-Otwarcie z listy (także wątku bocznego lub archiwalnego) najpierw odczytuje lokalny
-cache, bez oczekiwania na sieć. Dopiero potem rozpoczyna push/replace, więc pierwszy
-render korzysta z `peek`, razem z czasami tur. Kolejne tapnięcie lub zmiana parowania
-unieważnia oczekującą na dysk nawigację. Bez wpisu pozostaje skeleton historii.
+Otwarcie z listy (także wątku bocznego lub archiwalnego) od razu rozpoczyna
+push/replace. Gdy historia jest w pamięci, pierwszy render pokazuje ją razem
+z czasami tur. W pozostałych przypadkach ekran korzysta z nagłówka z overview
+podczas odczytu lokalnej kopii. Po odczycie otwiera `WatchThread` od zapisanego
+kursora lub pobiera początkową stronę historii.
 Katalogi modeli są przechowywane w pamięci przez czas życia klienta parowania
 i pobierane już przy widocznej liście workerów; kompozytor odczytuje je synchronicznie.
 Model, effort i uprawnienia następnej tury odtwarza `Thread.last_user_turn_choices`

@@ -38,24 +38,21 @@ export function useThreadPersistence(id: string) {
     };
   }, [id, threadCache, current]);
   useEffect(() => {
-    if (!snapshot || !threadCache || saving.current) return;
+    if (!active || !snapshot || !threadCache || saving.current) return;
     saving.current = setTimeout(() => {
       saving.current = undefined;
 
       if (current.current?.syncCursor) void threadCache.save(current.current).catch(() => {});
     }, 2000);
-  }, [snapshot, threadCache, current]);
+  }, [active, snapshot, threadCache, current]);
   useEffect(() => {
-    const save = () => {
+    // Backgrounding can suspend JS. A normal unmount is saved by the retained view's idle callback.
+    if (!active && current.current?.syncCursor) void threadCache?.save(current.current).catch(() => {});
+
+    return () => {
       clearTimeout(saving.current);
       saving.current = undefined;
-
-      if (current.current?.syncCursor) void threadCache?.save(current.current).catch(() => {});
     };
-
-    if (!active) save();
-
-    return save;
   }, [active, threadCache, current]);
 
   return {

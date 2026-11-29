@@ -43,6 +43,12 @@ export class PersistentThreadCache {
     count: 12,
     bytes: 12 * 1024 * 1024,
     idle: (task) => {
+      if ("requestIdleCallback" in globalThis) {
+        const idle = requestIdleCallback(task, { timeout: 2000 });
+
+        return () => cancelIdleCallback(idle);
+      }
+
       const timer = setTimeout(task, 0);
 
       return () => clearTimeout(timer);

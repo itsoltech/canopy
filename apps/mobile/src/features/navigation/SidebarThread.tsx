@@ -48,7 +48,7 @@ interface SidebarThreadProps {
 export function SidebarThread(props: SidebarThreadProps) {
   const { thread, project, style, subagentsNeedingInput = [], reorder = false, snoozed = false } = props;
   const c = useColors();
-  const [actions, setActions] = useState(false);
+  const [actions, setActions] = useState<boolean>();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const ordering = useSidebarDragContext();
@@ -138,12 +138,14 @@ export function SidebarThread(props: SidebarThreadProps) {
           </>
         )}
       </Pressable>
-      <ThreadActionsSheet
-        thread={thread}
-        visible={actions}
-        onClose={() => setActions(false)}
-        onReorder={reorder ? (direction) => ordering?.move(thread.id, direction) : undefined}
-      />
+      {actions !== undefined && (
+        <ThreadActionsSheet
+          thread={thread}
+          visible={actions}
+          onClose={() => setActions(false)}
+          onReorder={reorder ? (direction) => ordering?.move(thread.id, direction) : undefined}
+        />
+      )}
     </>
   );
 }
