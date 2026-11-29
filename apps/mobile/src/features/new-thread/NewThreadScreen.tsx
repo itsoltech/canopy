@@ -9,14 +9,13 @@ import { useSession } from "../../state/session";
 import { Notice, ScreenHeader } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
 import { ProjectMark } from "../../ui/ProjectMark";
-import { ProviderIcon } from "../../ui/ProviderIcon";
+import { ComposerModelBar } from "../threads/ComposerModelBar";
 import { styles, useColors } from "../../ui/theme";
 import { ComposerBox, ComposerPill } from "../threads/ComposerBox";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { DropZone, PasteTarget } from "../attachments/FileIntake";
 import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
-import { SpeedIcon, SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
-import { useEffortLabel } from "../settings/display";
+import { SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { permissionLabel, permissionLook, PermissionPickerSheet } from "../threads/permissions";
 import { useNewThread } from "./useNewThread";
 import { WorkerPickerSheet } from "./WorkerPickerSheet";
@@ -209,32 +208,26 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
       (section) => section.provider === selected.provider && section.profileId === selected.profileId,
     );
 
-  const profileName = acp && instance?.profileName;
-
-  const effortLabel = useEffortLabel();
-
   return (
-    <>
-      {selected && (
-        <ComposerPill
-          icon="cpu-chip"
-          leading={<ProviderIcon provider={selected.provider} agentId={instance?.agentId} />}
-          title={profileName ? `${profileName} · ${selected.name}` : selected.name}
-          onPress={() => setPicker("model")}
-        />
-      )}
-      {selected?.efforts.length ? (
-        <ComposerPill icon="light-bulb" title={effortLabel(effort)} onPress={() => setPicker("effort")} />
-      ) : null}
-      {selected?.serviceTiers.length || (!acp && state.hasConfiguredSpeed) ? (
-        <ComposerPill
-          icon="bolt"
-          leading={<SpeedIcon value={effectiveSpeed(selected, serviceTier)} />}
-          title={speedLabel(selected, serviceTier)}
-          accessibilityLabel={`Speed: ${speedLabel(selected, serviceTier)}`}
-          onPress={() => setPicker("speed")}
-        />
-      ) : null}
-    </>
+    <ComposerModelBar
+      model={
+        selected && {
+          name: selected.name,
+          profile: acp ? instance?.profileName : undefined,
+          provider: selected.provider,
+          agentId: instance?.agentId,
+        }
+      }
+      effort={selected?.efforts.length ? { value: effort } : undefined}
+      speed={
+        selected?.serviceTiers.length || (!acp && state.hasConfiguredSpeed)
+          ? {
+              value: effectiveSpeed(selected, serviceTier),
+              label: speedLabel(selected, serviceTier),
+            }
+          : undefined
+      }
+      onPick={setPicker}
+    />
   );
 }

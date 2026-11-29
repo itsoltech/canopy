@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { compactModelName, compactEffortName } from "@canopy/domain/model-name";
   import EffortLabel from "./EffortLabel.svelte";
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -9,7 +10,7 @@
   import Popover from "#lib/shared/ui/Popover.svelte";
   import Slider from "#lib/shared/ui/Slider.svelte";
   import SwapText from "#lib/shared/ui/SwapText.svelte";
-  import { effectiveEffort, effortLevel, providerName, shortModelName, type ModelOption } from "./catalog.ts";
+  import { effectiveEffort, effortLevel, providerName, type ModelOption } from "./catalog.ts";
 
   /**
    * Reasoning effort (ChatGPT's picker): a pill naming the effort opens a compact popover — the effort's
@@ -27,6 +28,7 @@
     onmodel,
     automatic = false,
     adaptive = false,
+    besideSpeed = false,
     class: className,
   }: {
     option: Pick<ModelOption, "provider" | "name" | "efforts" | "defaultEffort">;
@@ -39,6 +41,7 @@
     /** The caller picks a low supported effort when none is selected. */
     automatic?: boolean;
     adaptive?: boolean;
+    besideSpeed?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -94,11 +97,26 @@
           value ? "fill-zinc-500 dark:fill-zinc-400" : "fill-zinc-400 dark:fill-zinc-500",
         ]}
       />
-      <span class={adaptive ? "@max-[12rem]/model-controls:hidden" : undefined}>
-        <EffortLabel label={pillLabel} rank={pillRank} total={option.efforts.length} />
+      <span
+        class={[
+          "min-w-0",
+          adaptive && (besideSpeed ? "@max-[12rem]/model-controls:hidden" : "@max-[9rem]/model-controls:hidden"),
+        ]}
+      >
+        <EffortLabel
+          label={pillLabel}
+          compact={adaptive ? compactEffortName(pillLabel) : undefined}
+          rank={pillRank}
+          total={option.efforts.length}
+        />
       </span>
       {#if adaptive}
-        <span class="flex items-center @min-[12rem]/model-controls:hidden">
+        <span
+          class={[
+            "flex items-center",
+            besideSpeed ? "@min-[12rem]/model-controls:hidden" : "@min-[9rem]/model-controls:hidden",
+          ]}
+        >
           <EffortLabel label={pillLabel} rank={pillRank} total={option.efforts.length} display="bars" />
         </span>
       {/if}
@@ -140,7 +158,7 @@
           onmodel();
         }}
       >
-        <span class="truncate">{shortModelName(option.name)}</span>
+        <span class="truncate">{compactModelName(option.name)}</span>
         <Icon name="chevron-right" class="size-3.5 shrink-0 fill-zinc-400 dark:fill-zinc-500" />
       </button>
     </div>

@@ -56,6 +56,12 @@
   const models = useModelCatalog();
   let effortOpen = $state(false);
 
+  const speedVisible = $derived(
+    showSpeed &&
+      option &&
+      (option.serviceTiers.length > 0 || (option.provider !== "ACP" && (serviceTier || inheritedServiceTier))),
+  );
+
   const listed = $derived.by(() => {
     const current = option;
 
@@ -91,7 +97,7 @@
     />
   </span>
   {#if option && option.efforts.length > 0}
-    <span class="flex shrink-0 items-center">
+    <span class={["flex shrink-0 items-center", adaptive && "max-w-[45%]"]}>
       <EffortPicker
         bind:open={effortOpen}
         bind:value={effort}
@@ -99,11 +105,12 @@
         {inherited}
         automatic={automaticEffort}
         {adaptive}
+        besideSpeed={Boolean(speedVisible)}
         onmodel={() => (modelOpen = true)}
       />
     </span>
   {/if}
-  {#if showSpeed && option && (option.serviceTiers.length > 0 || (option.provider !== "ACP" && (serviceTier || inheritedServiceTier)))}
+  {#if speedVisible && option}
     <span class="flex shrink-0 items-center">
       <SpeedPicker bind:value={serviceTier} {option} inherited={inheritedServiceTier} {adaptive} />
     </span>

@@ -2,6 +2,7 @@
   import AccentDot from "./AccentDot.svelte";
   import EffortLabel from "./EffortLabel.svelte";
   import type { ui } from "@canopy/contracts";
+  import { compactModelName } from "@canopy/domain/model-name";
   import type { ClassValue } from "svelte/elements";
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
@@ -14,6 +15,7 @@
   import { useFavoriteModels } from "./favorites.ts";
   import { instanceTitle, pickerInstances } from "./picker-instances.ts";
   import ModelPickerRail from "./ModelPickerRail.svelte";
+  import PickerLabel from "./PickerLabel.svelte";
   import ModelRow from "./ModelRow.svelte";
   import ProviderIcon from "./ProviderIcon.svelte";
 
@@ -271,7 +273,10 @@
           "truncate text-zinc-800 dark:text-zinc-200",
           adaptive && selected && "@max-[9rem]/model-controls:hidden",
         ]}
-        >{selected?.name ?? "Choose a model"}{#if selectedInstance}<span class="text-zinc-500 dark:text-zinc-400"
+        ><PickerLabel
+          label={selected?.name ?? "Choose a model"}
+          compact={adaptive && selected ? compactModelName(selected.name) : undefined}
+        />{#if selectedInstance}<span class="text-zinc-500 dark:text-zinc-400"
             >&nbsp;· {selectedInstance.profileName}</span
           >{/if}</span
       >
