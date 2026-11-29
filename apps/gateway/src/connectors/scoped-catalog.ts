@@ -16,7 +16,7 @@ export async function scopedConnectorCatalog(
   user: string,
   scope: ConnectorToolScope,
   includeSlackPost: boolean,
-  includeSlackDownload: boolean,
+  includeSlackFiles: boolean,
 ) {
   const rows = await service.run((s) => s.list(user, scope));
   const tools: ConnectorTool[] = [];
@@ -25,7 +25,7 @@ export async function scopedConnectorCatalog(
   const workerId = "workerId" in scope ? scope.workerId : undefined;
 
   const download =
-    includeSlackDownload &&
+    includeSlackFiles &&
     rows.some(supportsSlackDownload) &&
     (!workerId ||
       (await runtime.runPromise(SqlClient.SqlClient.use((sql) => canDownloadSlackOnWorker(sql, workerId)))));
@@ -54,7 +54,7 @@ export async function scopedConnectorCatalog(
     const post =
       includeSlackPost && row.connector_type === "slack" && (await service.run((s) => s.slackMessagingConnected(row)));
 
-    tools.push(...connectorToolCatalog(row, catalog, post, download));
+    tools.push(...connectorToolCatalog(row, catalog, post, download, "botId" in scope && includeSlackFiles));
   }
 
   // A bounded prompt; account catalog pages are separately capped at 256.

@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-11-29). Bot z dostępem do bezpośredniej wysyłki na Slacku może przekazać do wskazanego wątku pliki z prywatnej rozmowy, również te zwrócone przez delegowany wątek. [Bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku)
+
 Status (2026-11-29): właściciel może ograniczyć dostęp konkretnego bota do wybranych projektów w jego ustawieniach. [Dostęp do projektów](#dostęp-do-projektów)
 
 Status (2026-11-29). Bot może bez karty archiwizować dostępne wątki,
@@ -553,7 +555,9 @@ Odpowiedź zawiera najwyżej 10 plików i 50 MB. Plik większy niż limit dostaw
 odrzucany przy wywołaniu narzędzia (Slack i Telegram 50 MB, Discord 10 MB).
 Trasa `notify` odrzuca pliki, bo nie wysyła nic do rozmowy. Pominięcie odpowiedzi
 przez `skip_slack_reply` pomija także jej pliki. Tura bez tekstu, ale z plikami,
-wysyła same pliki.
+wysyła same pliki. Po odmowie dostawcy bot może na prośbę uczestnika odszukać plik
+przez `list_attachments` i ponownie podać zwrócony wcześniej `attachment_id` w
+`send_attachment` w tej samej rozmowie.
 
 Gateway czyta bajty plików przed zajęciem wiersza outboxa, poza blokadami. Brak pliku
 oznacza odpowiedź niewysłaną i powiadomienie właściciela. Wysyłka zachowuje zasady

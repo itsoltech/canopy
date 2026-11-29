@@ -9,6 +9,7 @@ import type { ModelMessage, ToolResult, ToolSpec, BotTurn, StoredCall } from "./
 import type { bots } from "@canopy/contracts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import { logBotToolResult } from "./diagnostics.ts";
+import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
 import { SLACK_DOWNLOAD_ACTION } from "../connectors/slack-download-tool.ts";
 import { parkedResult } from "./parked.ts";
 
@@ -158,7 +159,11 @@ async function callConnector(
         botId: turn.bot_id,
         accountId: call.tool.serverId!,
         ...(call.tool.repositoryAccessRevision && { repositoryAccessRevision: call.tool.repositoryAccessRevision }),
-        ...(tool.remoteName === SLACK_DOWNLOAD_ACTION && { turnId: turn.id, botLease: turn.lease_token }),
+        ...((tool.remoteName === SLACK_DOWNLOAD_ACTION ||
+          (tool.remoteName === SLACK_POST_ACTION && call.arguments["attachment_ids"] !== undefined)) && {
+          turnId: turn.id,
+          botLease: turn.lease_token,
+        }),
         readOnlyOnly: tool.readOnly === true && !["always", "full_auto"].includes(policy),
       },
       call.id,
