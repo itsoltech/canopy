@@ -6,6 +6,7 @@
   import { Provider, PermissionMode, ui } from "@canopy/contracts";
   import { toJsonString } from "@bufbuild/protobuf";
   import { newThreadDraftTarget } from "@canopy/domain/composer-drafts";
+  import { splitId } from "@canopy/domain/computers";
   import { onMount, untrack } from "svelte";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
@@ -27,6 +28,9 @@
   import ProjectPicker from "#lib/features/projects/ProjectPicker.svelte";
   import WorkerPicker from "#lib/features/projects/WorkerPicker.svelte";
   import ComposerBox from "#lib/features/threads/components/ComposerBox.svelte";
+  import NewThreadHeading from "#lib/features/threads/components/NewThreadHeading.svelte";
+  import { useNewThreadSuggestion } from "#lib/features/threads/new-thread-suggestion.svelte.ts";
+  import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { FileIntake, provideFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
   import FileDropOverlay from "#lib/features/attachments/FileDropOverlay.svelte";
   import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
@@ -124,6 +128,18 @@
 
   const worker = $derived(overview.worker(workspace?.workerId ?? ""));
   const unavailable = $derived(worker?.nodeId ? awayReason(overview.computer(worker.nodeId)) : undefined);
+  const suggestionProject = $derived(overview.project(workspace?.homeProjectId || workspace?.projectId || ""));
+
+  const suggestionWorkspaceId = $derived(
+    workspace &&
+      !splitId(workspace.id).node &&
+      suggestionProject?.kind === "project" &&
+      !suggestionProject.nodeId &&
+      !worker?.nodeId &&
+      capabilities?.supportsMethod("GetNewThreadSuggestion") !== false
+      ? workspace.id
+      : undefined,
+  );
 
   // Checkout, new worktree or a previous one, and the base ref (docs/worktrees.md): when the worker offers worktrees.
   const place = new WorkspaceDraft(() =>
@@ -346,6 +362,24 @@
   const intake = provideFileIntake(new FileIntake());
   let busy = $state(false);
   const clientRequestId = $derived(saved.requestId);
+  const quotes = useQuoteDrafts();
+
+  const suggestions = useNewThreadSuggestion(
+    () => suggestionWorkspaceId,
+    () => settings.projects.get(suggestionProject?.id ?? "")?.threadSuggestions,
+    () =>
+      webDrafts.ready &&
+      !busy &&
+      !saved.locked &&
+      !saved.text.length &&
+      !saved.mentions.length &&
+      !draft.files.length &&
+      !quotes.list(saved.quoteKey).length,
+  );
+
+  function useSuggestion(issue: ui.IssueSearchMatch) {
+    if (suggestions.current?.issue === issue) composer?.useIssueSuggestion(issue);
+  }
 
   // Why the message cannot go yet (the send button is disabled and this says why).
   const blocker = $derived.by(() => {
@@ -419,11 +453,12 @@
   </TopBar>
 
   <CenteredContent bottomClass="composer-bottom" class="max-w-(--chat-width)">
-    <div class="mb-8 text-center">
-      <h1 class="text-3xl font-medium tracking-tight text-balance text-zinc-950 dark:text-white">
-        {project ? "What should we work on?" : "Create a project first"}
-      </h1>
-    </div>
+    <NewThreadHeading
+      hasProject={Boolean(project)}
+      suggestion={suggestions.current}
+      onuse={useSuggestion}
+      class={project ? "mb-12 sm:mb-10" : "mb-8"}
+    />
 
     {#if !project}
       <div class="grid justify-items-center gap-4 text-center">

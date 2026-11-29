@@ -13,7 +13,8 @@
   import TouchTarget from "#lib/shared/ui/TouchTarget.svelte";
   import DisabledControlHint from "#lib/shared/ui/DisabledControlHint.svelte";
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
-  import { MentionKind, type Mention } from "@canopy/contracts";
+  import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+  import { issueMention } from "@canopy/domain/mentions";
   import { filesOf, type AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
   import { pastedFiles, UNREACHABLE_FILES } from "#lib/features/attachments/clipboard.ts";
   import { useFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
@@ -47,6 +48,10 @@
 
   export function focus() {
     editor?.focus();
+  }
+
+  export function useIssueSuggestion(issue: ui.IssueSearchMatch) {
+    editor?.insertChips([issueMention({ ...issue, description: "" })], undefined, "Work on ");
   }
 
   /**

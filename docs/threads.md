@@ -232,6 +232,26 @@ do ostatniej zakończonej tury rodzica. Wyłączenie zaczyna od samego zadania.
 Tytuł jest generowany jak w zwykłym wątku. Wiadomość, wzmianki i załączniki trafiają
 do wspólnego `CreateThread`; zgody i lineage nadal egzekwuje gateway.
 
+## Sugestia nowego wątku
+
+Status (2026-11-29). Web i desktop pokazują jedną sugestię z GitHuba lub Lineara nad pustym
+kompozytorem nowego wątku w lokalnym projekcie. Funkcja jest domyślnie wyłączona.
+Dostępność w kanałach opisuje [release.md](release.md).
+
+W **Settings → Projects → Threads → New thread suggestions** można włączyć GitHub dla
+repozytorium wybranego workspace’u oraz wskazać konto i identyfikator projektu Linear.
+Po błędzie weryfikacji projektu formularz pokazuje komunikat przy polu UUID i zachowuje
+wybrane konto oraz wpisany identyfikator.
+Canopy wybiera spośród otwartych zadań przypisanych do połączonego konta i daje pierwszeństwo
+pilnym zadaniom Linear. Pomija zgłoszenia wymienione w oczekujących i uruchomionych turach.
+Przy kontynuacji uwzględnia ostatnią wiadomość, która wskazała zgłoszenie.
+Nagłówek pokazuje tytuł zgłoszenia i źródło. **Use suggestion**
+wstawia edytowalną wiadomość z referencją `#`. Dopiero wysłanie wiadomości tworzy wątek.
+Przy istniejącym szkicu i przy braku wyniku ekran pokazuje zwykły nagłówek. Tekst zmienia się
+z krótkim rozmyciem i zanikiem w obszarze o stałej wysokości. Przy ograniczonym ruchu
+zmiana następuje od razu.
+[Zakres odczytu](connectors.md#źródła-sugestii-nowego-wątku).
+
 ## No project — rozmowy na maszynie
 
 Pierwsza pozycja pickera projektu na ekranie „What should we work on?” to **No project**

@@ -4,7 +4,7 @@ import { AgentToolSessionDefaultsSchema, type AgentToolSessionDefaults, ui } fro
 import { isJsonObject } from "@canopy/domain";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
-import { isUniqueViolation } from "./agent-bus.ts";
+import { SettingsConflict, writeSettingsRow } from "./settings-version.ts";
 import { NotFound } from "./store.ts";
 import { lockModuleChanges } from "./module-access.ts";
 import {
@@ -17,6 +17,8 @@ import {
 import { configLock, configSettingsChanged } from "../config-sync/persistence.ts";
 import { recordProjects } from "../config-sync/project-records.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
+import { Invalid } from "./errors.ts";
+import { checkSuggestionChange, readSuggestionSettings } from "../connectors/thread-suggestion-access.ts";
 
 /**
  * User and project settings (docs/ui-api.md): stored by the gateway, the browser only reads and writes
@@ -25,10 +27,7 @@ import { queryMethods } from "../diagnostics/query-context.ts";
  * started from, so two devices never overwrite each other unnoticed.
  */
 
-/** The write started from an older version: the client reloads and applies its change again. */
-export class SettingsConflict extends Error {
-  override readonly name = "SettingsConflict";
-}
+export { SettingsConflict } from "./settings-version.ts";
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | NotFound | SettingsConflict>;
 
@@ -50,6 +49,7 @@ interface Stored extends StoredModuleState {
   timezone?: string;
   appearance?: JsonValue;
   threadDefaults?: JsonValue;
+  threadSuggestions?: JsonValue;
   modelFavorites?: JsonValue;
   composer?: JsonValue;
   textGeneration?: JsonValue;
@@ -164,6 +164,9 @@ const toProject = (projectId: string, row: Row | undefined) =>
   create(ui.ProjectSettingsSchema, {
     projectId,
     threadDefaults: threadDefaults(row?.settings ?? {}),
+    threadSuggestions: row?.settings.threadSuggestions
+      ? readSuggestionSettings(row.settings.threadSuggestions)
+      : undefined,
     version: BigInt(row?.version ?? 0),
     ...(row && { updatedAt: timestampFromDate(new Date(row.updated_at)) }),
   });
@@ -188,34 +191,6 @@ export function unpinBot(sql: SqlClient.SqlClient, owner: string, botId: string)
     return toUser(after);
   });
 }
-
-/** Writes `next` if the stored version is still `expected` (0 = nothing stored yet). */
-const write = <R extends Row>(input: {
-  current: R | undefined;
-  expected: bigint;
-  next: Stored;
-  insert: (settings: string) => Effect.Effect<readonly R[], SqlError.SqlError>;
-  update: (settings: string, version: bigint) => Effect.Effect<readonly R[], SqlError.SqlError>;
-}) =>
-  Effect.gen(function* () {
-    const version = BigInt(input.current?.version ?? 0);
-
-    if (version !== input.expected)
-      return yield* Effect.fail(new SettingsConflict("settings changed elsewhere; reload them"));
-    const settings = JSON.stringify(input.next);
-    const rows = input.current ? yield* input.update(settings, version) : yield* input.insert(settings);
-
-    if (!rows[0]) return yield* Effect.fail(new SettingsConflict("settings changed elsewhere; reload them"));
-
-    return rows[0];
-  }).pipe(
-    // Two first writes at once: the loser sees the primary key taken.
-    Effect.catchTag("SqlError", (error): Effect.Effect<never, SettingsConflict | SqlError.SqlError> =>
-      isUniqueViolation(error)
-        ? Effect.fail(new SettingsConflict("settings changed elsewhere; reload them"))
-        : Effect.fail(error),
-    ),
-  );
 
 function readSettings(
   sql: SqlClient.SqlClient,
@@ -249,6 +224,67 @@ function readSettings(
         ),
       ),
   };
+}
+
+function updateProject(
+  sql: SqlClient.SqlClient,
+  {
+    userId,
+    projectId,
+    threadDefaults: nextDefaults,
+    agentRolesEnabled,
+    threadSuggestions,
+    suggestionAccountRevision,
+    expectedVersion,
+  }: Parameters<SettingsStore["Service"]["updateProject"]>[0],
+) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      yield* configLock(sql, userId);
+
+      const owned =
+        yield* sql`SELECT 1 FROM projects WHERE id = ${projectId}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL AND kind <> 'scratch'`;
+
+      if (owned.length === 0) return yield* Effect.fail(new NotFound("project not found"));
+
+      const current =
+        (yield* sql<Row>`SELECT settings, version, updated_at FROM project_settings WHERE project_id = ${projectId}::uuid FOR UPDATE`)[0];
+
+      const stored = current?.settings ?? {};
+
+      const next: Stored = {
+        ...stored,
+        ...threadDefaultsChange(stored, nextDefaults, agentRolesEnabled),
+        ...(threadSuggestions && {
+          threadSuggestions: toJson(ui.ThreadSuggestionSettingsSchema, threadSuggestions),
+        }),
+      };
+
+      const row = yield* writeSettingsRow({
+        current,
+        expected: expectedVersion,
+        next,
+        insert: (settings) => sql<Row>`
+          INSERT INTO project_settings (project_id, settings, version, updated_by) VALUES (${projectId}::uuid, ${settings}::jsonb, 1, ${userId}::uuid)
+          RETURNING settings, version, updated_at`,
+        update: (settings, version) => sql<Row>`
+          UPDATE project_settings SET settings = ${settings}::jsonb, version = version + 1, updated_by = ${userId}::uuid, updated_at = now()
+           WHERE project_id = ${projectId}::uuid AND version = ${version} RETURNING settings, version, updated_at`,
+      });
+
+      yield* checkSuggestionChange(
+        sql,
+        userId,
+        projectId,
+        stored.threadSuggestions,
+        threadSuggestions,
+        suggestionAccountRevision,
+      );
+      yield* recordProjects(sql);
+
+      return toProject(projectId, row);
+    }),
+  );
 }
 
 export class SettingsStore extends Context.Service<
@@ -298,8 +334,10 @@ export class SettingsStore extends Context.Service<
       projectId: string;
       threadDefaults?: ui.ThreadDefaults;
       agentRolesEnabled?: boolean | null;
+      threadSuggestions?: ui.ThreadSuggestionSettings;
+      suggestionAccountRevision?: string;
       expectedVersion: bigint;
-    }): Fx<ui.ProjectSettings>;
+    }): Effect.Effect<ui.ProjectSettings, SqlError.SqlError | NotFound | SettingsConflict | Invalid>;
   }
 >()("canopy/gateway/SettingsStore") {
   static readonly layer = Layer.effect(
@@ -373,7 +411,7 @@ export class SettingsStore extends Context.Service<
                 ...(sandboxProfiles && { sandboxProfiles: toJson(ui.SandboxProfilesSchema, sandboxProfiles) }),
               };
 
-              const row = yield* write({
+              const row = yield* writeSettingsRow({
                 current,
                 expected: expectedVersion,
                 next,
@@ -401,43 +439,7 @@ export class SettingsStore extends Context.Service<
             }),
           ),
 
-        updateProject: ({ userId, projectId, threadDefaults: nextDefaults, agentRolesEnabled, expectedVersion }) =>
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* configLock(sql, userId);
-
-              const owned =
-                yield* sql`SELECT 1 FROM projects WHERE id = ${projectId}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL AND kind <> 'scratch'`;
-
-              if (owned.length === 0) return yield* Effect.fail(new NotFound("project not found"));
-
-              const current =
-                (yield* sql<Row>`SELECT settings, version, updated_at FROM project_settings WHERE project_id = ${projectId}::uuid FOR UPDATE`)[0];
-
-              const stored = current?.settings ?? {};
-
-              const next: Stored = {
-                ...stored,
-                ...threadDefaultsChange(stored, nextDefaults, agentRolesEnabled),
-              };
-
-              const row = yield* write({
-                current,
-                expected: expectedVersion,
-                next,
-                insert: (settings) => sql<Row>`
-                  INSERT INTO project_settings (project_id, settings, version, updated_by) VALUES (${projectId}::uuid, ${settings}::jsonb, 1, ${userId}::uuid)
-                  RETURNING settings, version, updated_at`,
-                update: (settings, version) => sql<Row>`
-                  UPDATE project_settings SET settings = ${settings}::jsonb, version = version + 1, updated_by = ${userId}::uuid, updated_at = now()
-                   WHERE project_id = ${projectId}::uuid AND version = ${version} RETURNING settings, version, updated_at`,
-              });
-
-              yield* recordProjects(sql);
-
-              return toProject(projectId, row);
-            }),
-          ),
+        updateProject: (input) => updateProject(sql, input),
       };
 
       return SettingsStore.of(queryMethods("settings.store", store));

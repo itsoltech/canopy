@@ -95,6 +95,18 @@ export class GitHubClient {
       await Effect.runPromise(Metric.update(githubMetrics.latency, performance.now() - started));
     }
   }
+  /** User-scoped reads that share authentication and rate budgets without storing a response. */
+  async readUncached(id: string, read: Pick<GitHubRead, "path" | "query" | "variables">, signal: AbortSignal) {
+    signal.throwIfAborted();
+
+    if (this.#stopped) throw new ConnectError("GitHub is reconnecting. Retry when connected.", Code.Unavailable);
+    const { row } = await waitForRead(this.access.token(id), signal);
+    const response = await waitForRead(this.#request(row, read, "", signal), signal);
+
+    if (!response.value || response.row.revision !== row.revision) throw reconnect();
+
+    return response.value;
+  }
   async #read(id: string, read: GitHubRead, force: boolean, retry = true): Promise<CacheRow> {
     const { row } = await this.access.token(id);
     // An explicit refresh must not join a normal read that can still return a fresh cached value.
@@ -214,7 +226,7 @@ export class GitHubClient {
       await run((s) => s.cacheRelease(row, read.key, lease));
     }
   }
-  async #request(row: AccountRow, read: GitHubRead, etag: string, signal: AbortSignal) {
+  async #request(row: AccountRow, read: Omit<GitHubRead, "key">, etag: string, signal: AbortSignal) {
     if (read.prefetched) {
       if (read.prefetched.revision !== BigInt(row.revision)) throw reconnect();
 

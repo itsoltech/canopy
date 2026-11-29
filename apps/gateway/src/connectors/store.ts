@@ -9,6 +9,12 @@ import { connectorTransaction } from "../config-sync/connector-records.ts";
 import { connectorSlackMessaging } from "./store-slack-messaging.ts";
 import { connectorApps } from "./store-apps.ts";
 import { threadConnectorGrant, threadConnectorList } from "./thread-grant.ts";
+import {
+  activeSuggestionIssues,
+  linearSuggestionAccount,
+  suggestionPlacement,
+  suggestionSettingsRow,
+} from "./thread-suggestion-access.ts";
 
 export { ConnectorFailure, digest, type AccountRow, type Credentials, type ExecutionSource } from "./records.ts";
 
@@ -27,6 +33,12 @@ export function connectorStore(sql: SqlClient.SqlClient, key: Buffer) {
     authorize: base.authorize,
     list: base.list,
     issueSources: (owner: string, scope?: IssueScope) => issueSources(sql, owner, scope),
+    suggestionPlacement: (owner: string, workspace: string) => suggestionPlacement(sql, owner, workspace),
+    suggestionSettingsRow: (owner: string, project: string) => suggestionSettingsRow(sql, owner, project),
+    linearSuggestionAccount: (owner: string, project: string, account: string) =>
+      linearSuggestionAccount(sql, owner, project, account),
+    activeSuggestionIssues: (owner: string, project: string, urls: readonly string[]) =>
+      activeSuggestionIssues(sql, owner, project, urls),
     updateCredentials: base.updateCredentials,
     audit: base.audit,
     transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) => connectorTransaction(sql, key, effect),

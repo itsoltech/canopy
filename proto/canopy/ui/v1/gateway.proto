@@ -440,6 +440,7 @@ service GatewayService {
   rpc ListMentionCatalog(ListMentionCatalogRequest) returns (ListMentionCatalogResponse);
   rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
   rpc SearchIssues(SearchIssuesRequest) returns (SearchIssuesResponse);
+  rpc GetNewThreadSuggestion(GetNewThreadSuggestionRequest) returns (GetNewThreadSuggestionResponse);
   rpc SearchThreads(SearchThreadsRequest) returns (SearchThreadsResponse);
   // Stan przeczytania (sekcja na końcu pliku): użytkownik widział wątek do zdarzenia up_to_seq (ostatnia wiadomość
   // agenta była na ekranie); Thread.unseen_result gaśnie na wszystkich urządzeniach (OverviewUpdate.thread).
@@ -2304,6 +2305,14 @@ message ProjectSettings {
   ThreadDefaults thread_defaults = 2;
   uint64 version = 3;
   google.protobuf.Timestamp updated_at = 4;
+  ThreadSuggestionSettings thread_suggestions = 5;
+}
+
+// Project opt-ins. GitHub uses the selected workspace's repository. Linear uses one exact project.
+message ThreadSuggestionSettings {
+  bool github = 1;
+  string linear_account_id = 2;
+  string linear_project_id = 3;
 }
 
 message GetSettingsRequest {}
@@ -2352,6 +2361,8 @@ message UpdateProjectSettingsRequest {
   // Changes only this thread default. A clear restores inheritance.
   optional bool agent_roles_enabled = 4;
   bool clear_agent_roles_enabled = 5;
+  // Present replaces the source selection. An empty message turns suggestions off.
+  ThreadSuggestionSettings thread_suggestions = 6;
 }
 
 message UpdateProjectSettingsResponse {
@@ -3320,6 +3331,15 @@ message SearchIssuesResponse {
   repeated IssueSearchMatch issues = 1;
   repeated string warnings = 2;
   uint32 connected_sources = 3;
+}
+
+message GetNewThreadSuggestionRequest {
+  string workspace_id = 1;
+}
+
+message GetNewThreadSuggestionResponse {
+  IssueSearchMatch issue = 1;
+  bool high_priority = 2;
 }
 
 message SearchThreadsRequest {

@@ -257,9 +257,9 @@ export interface EditorControls {
   focus(): void;
   /**
    * Chips at the caret, separated by spaces, as one undoable edit: where the caret was last in the field, at the end
-   * without one; `point`: where something was dropped.
+   * without one; `point`: where something was dropped. Insert optional plain text before the chips in the same edit.
    */
-  insertChips(chips: readonly MentionData[], point?: { readonly x: number; readonly y: number }): void;
+  insertChips(chips: readonly MentionData[], point?: { readonly x: number; readonly y: number }, prefix?: string): void;
   /** Takes out the chips `which` picks (undoable). */
   removeChips(which: (mention: MentionData) => boolean): void;
   insertQuote(quote: QuoteDraft): HTMLElement | undefined;

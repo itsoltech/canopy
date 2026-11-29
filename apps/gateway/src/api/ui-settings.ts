@@ -34,9 +34,11 @@ export function settingsHandlers(
         create(ui.UpdateUserSettingsResponseSchema, { settings: await core.updateUserSettings(request) }),
       ),
 
-    updateProjectSettings: (request) =>
+    updateProjectSettings: (request, context) =>
       guard(async () =>
-        create(ui.UpdateProjectSettingsResponseSchema, { settings: await core.updateProjectSettings(request) }),
+        create(ui.UpdateProjectSettingsResponseSchema, {
+          settings: await core.updateProjectSettings(request, context.signal),
+        }),
       ),
 
     previewSchedule: (request) => guard(async () => core.previewSchedule(request)),

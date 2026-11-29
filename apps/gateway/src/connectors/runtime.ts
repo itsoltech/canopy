@@ -35,6 +35,7 @@ import { executeConnector } from "./execute.ts";
 import { SLACK_POST_ACTION, slackPostName } from "./slack-post-tool.ts";
 import { scopedConnectorCatalog, type ConnectorToolScope } from "./scoped-catalog.ts";
 import { searchIssues } from "./issue-search.ts";
+import { ThreadSuggestions } from "./thread-suggestions.ts";
 import type { GitHubAccounts } from "../github/service.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
 import { worktreeMerged } from "./merged-pr.ts";
@@ -45,6 +46,7 @@ const inputSchema = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonOb
 
 export class ConnectorsRuntime {
   readonly #active = new Map<string, { fingerprint: string; promise: Promise<JsonValue> }>();
+  readonly threadSuggestions: ThreadSuggestions;
   #stopped = false;
   constructor(
     private readonly options: {
@@ -56,12 +58,15 @@ export class ConnectorsRuntime {
       log?: (message: string) => void;
       interaction(interaction: ui.Interaction): Promise<void>;
     },
-  ) {}
+  ) {
+    this.threadSuggestions = new ThreadSuggestions(this, (id) => this.#connection(options.userId, id), options.github);
+  }
   run<A, E, R extends never>(use: (store: ConnectorStore) => Effect.Effect<A, E, R>): Promise<A> {
     return this.options.runtime.runPromise(GatewayStore.use((s) => use(s.connectors)));
   }
   stop() {
     this.#stopped = true;
+    this.threadSuggestions.stop();
   }
   /** Gateway-owned cleanup read for a GitHub account granted to the worktree's project. */
   async worktreeMerged(

@@ -12,6 +12,7 @@
   import ProjectWorktreeDefaults from "#lib/features/worktrees/ProjectWorktreeDefaults.svelte";
   import AutoArchiveSettings from "#lib/features/settings/AutoArchiveSettings.svelte";
   import GitHubThreadNotifications from "#lib/features/settings/GitHubThreadNotifications.svelte";
+  import ThreadSuggestionSettings from "#lib/features/settings/ThreadSuggestionSettings.svelte";
   import ConfigNotices from "#lib/features/computers/ConfigNotices.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import ProjectAvatar from "#lib/shared/ui/ProjectAvatar.svelte";
@@ -142,6 +143,9 @@
 
     <AutoArchiveSettings projectId={project.id} />
     <GitHubThreadNotifications projectId={project.id} />
+    {#if !project.nodeId && project.kind === "project" && capabilities?.supportsMethod("GetNewThreadSuggestion") !== false}
+      {#key project.id}<ThreadSuggestionSettings projectId={project.id} />{/key}
+    {/if}
   {/snippet}
   {#snippet roles()}
     <SettingsGroup>
