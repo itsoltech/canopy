@@ -176,7 +176,6 @@
 <!-- Beside the timeline, both summary states share its top edge. Narrow layouts reserve a row for the pill. -->
 <div
   class={["t-summary-pill z-30 mt-3 mr-4 flex max-w-[calc(100%-2rem)] justify-end", docked && "absolute top-0 right-0"]}
-  style:margin-bottom={!docked && preview ? `calc(${previewHeight}px + .75rem)` : undefined}
   data-hidden={pinned || undefined}
   inert={pinned}
   bind:contentRect={

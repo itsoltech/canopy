@@ -1,5 +1,7 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-11-29). W wąskim widoku wątku na webie i desktopie otwarcie lub zwinięcie mini Preview pod przyciskiem Thread details zachowuje położenie górnego gradientu rozmowy.
+
 Status (2026-11-28). Sekcja **Artifacts** w Thread details na webie i desktopie otwiera opublikowane obrazy, galerie, nagrania i interaktywne karty z całego bieżącego wątku. **Show all** płynnie rozwija listę wraz z polem wyszukiwania, a **Show fewer** zwija ją do trzech pozycji.
 
 Status (2026-11-28). Przy otwieraniu i zamykaniu panelu Files w web i desktopie
@@ -462,9 +464,8 @@ w razie potrzeby doładowuje wcześniejsze wiadomości i wyróżnia wybrany elem
 
 W szerokim układzie web/desktop karta, zwinięta pigułka i mini Preview zajmują
 miejsce obok przewijanej osi. Jej górna krawędź i gradient pozostają pod nagłówkiem
-podczas zwijania i rozwijania karty. W węższym układzie pigułka i mini Preview
-mają miejsce nad osią, dzięki czemu pierwszy widoczny wiersz wiadomości jest
-czytelny. Otwarty popover może chwilowo przykryć rozmowę.
+podczas zwijania i rozwijania karty. W węższym układzie nad osią jest miejsce tylko na pigułkę. Mini Preview
+unosi się pod nią po prawej stronie, a wiadomości można przewijać również obok podglądu.
 
 Kolumna rozmowy (`chat-column`) jest wyśrodkowana na **środku okna**, z własną
 maksymalną szerokością; wiadomości i composer zawsze mają tę samą szerokość
