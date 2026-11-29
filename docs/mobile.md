@@ -2413,9 +2413,9 @@ ruchu od razu). Wzmianki działają jak w web:
 `/` komendy, `$` skille i pluginy z `ListMentionCatalog` (raz na zakres), `@` pliki
 (`SearchFiles`) i role projektu (`GetProjectAgentRoles`), a `#` wątki (`SearchThreads`) pokazują listę nad kompozytorem, a wybór wstawia
 plakietkę w miejsce wpisanego zapytania (`features/composer/useMentionSuggestions.ts`).
-Ustawienie **Agent roles** w **Settings → Threads → New threads** jest domyślnie
-wyłączone. **Project settings → Thread defaults** pozwala odziedziczyć tę wartość
-lub wybrać **On** albo **Off** dla projektu. Po wyłączeniu ról aplikacja nie pobiera
+Ustawienie **Agent roles** w **Settings → Threads → Sandbox and subagents** jest
+domyślnie wyłączone. W ustawieniach projektu, na karcie **Threads** w sekcji
+**Thread defaults**, można odziedziczyć tę wartość lub wybrać **On** albo **Off**. Po wyłączeniu ról aplikacja nie pobiera
 ich katalogu. Jeśli w szkicu została rola wątku lub wzmianka o roli, kompozytor
 zachowuje treść i wskazuje, co usunąć przed wysłaniem. Przełącznik nie wpływa
 na zwykłe delegowanie zadań przez agenta. Na wąskim ekranie podpowiedź skrótów
