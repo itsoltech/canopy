@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AgentMessage } from "@canopy/contracts";
-  import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
+  import MessageMarkdown from "#lib/features/messages/MessageMarkdown.svelte";
   import MessageImage from "./MessageImage.svelte";
   import GalleryLightbox from "#lib/features/attachments/GalleryLightbox.svelte";
   import { splitReplySuggestions } from "@canopy/domain/reply-suggestions";
@@ -16,7 +16,7 @@
 
 <div data-quote-kind="agent_message" class="min-w-0" aria-busy={streaming}>
   <!-- While it streams, it shows line by line and each new block resolves in; the caret breathes. -->
-  <Markdown {text} {streaming} caret>
+  <MessageMarkdown {text} {streaming} caret>
     {#snippet image(value)}<MessageImage
         {value}
         {message}
@@ -26,7 +26,7 @@
           open = true;
         }}
       />{/snippet}
-  </Markdown>
+  </MessageMarkdown>
   {#if message.imageError}<p role="status" class="mt-2 text-sm/6 text-zinc-600 dark:text-zinc-400">
       {message.imageError}
     </p>{/if}

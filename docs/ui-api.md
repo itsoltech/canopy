@@ -9,6 +9,9 @@ połączonych komputerów zapisuje identyfikatory projektów, które lista grupu
 pod jego nazwą. Przy tworzeniu wątku gateway stosuje zakres do projektu
 wybranego workspace’u. [Doradca wątku](threads.md#doradca-wątku)
 
+Status (2026-11-29). Web i desktop pokazują komentarze do cytatów w treści
+wysłanych wiadomości w czatach botów i wątkach.
+
 Status (2026-11-29). Settings pokazuje urządzenia wykryte na workerze i granty projektów. Podgląd wątku obsługuje wybór celu na innym workerze tego samego gatewaya. [Współdzielone urządzenia](automation-tools.md#urządzenia-innego-workera)
 
 Status (2026-11-29). Wybór programu ACP, zapisany profil, wybór modelu i lista aktualizacji pokazują znak agenta. Nazwa i akcent identyfikują instancję. **Use installed command** wypełnia formularz poleceniem z katalogu. **Install on worker** sprawdza dostępność na wybranym własnym workerze i pokazuje wersję do zatwierdzenia. **Browse agents** otwiera wyszukiwanie. Po instalacji profil pozostaje przypisany do tego workera. Wydania Pi instalowane przez Canopy pokazują wersje silnika i adaptera OpenMA. [Profile ACP](configured-acp.md)
@@ -3253,17 +3256,19 @@ i od razu ukrywa podgląd. W edytorze można zmienić fragment, dodać komentarz
 „Jump to source”. Backspace/Delete usuwa cały token. Undo/Redo i kopiowanie/wklejanie
 wewnątrz kompozytora zachowują jego dane.
 `MentionEditor` serializuje cytaty razem z tekstem i wzmiankami, w kolejności tekstu.
-Wiadomość z samym cytatem też można wysłać. Wysłana bańka renderuje takie same
-tokeny w tych samych miejscach, z pełną treścią po hoverze lub fokusie. Cytaty
-starszych klientów bez zakresów pozostają osobnymi blokami.
+Wiadomość z samym cytatem też można wysłać. Wysłana bańka renderuje tokeny
+w tych samych miejscach i pokazuje komentarz użytkownika zaraz po tokenie.
+Pełny cytowany fragment i źródło pozostają w podglądzie cytatu.
+Cytaty starszych klientów bez zakresów pozostają osobnymi blokami.
 
 Podglądy kompozytora i wysłanych tokenów współdzielą `CitationPreview`: dopiero
 otwarcie montuje bezpieczny renderer Markdown. Nagłówki używają kompaktowej skali
 nakładek, treść ma limit wysokości i przewijanie; tekst pozostaje zaznaczalny.
 `citationPreview` z domeny zwraca osobno treść, format, podpis źródła, URL i komentarz.
 Podpis zawiera autora, repozytorium z numerem PR, ścieżkę z linią i czas, jeśli są
-dostępne. „Open on GitHub” przechodzi przez `safeHref`. Komentarz użytkownika jest
-zawsze zwykłym tekstem pod podpisem. Mobile stosuje te same reguły w osobnym viewerze.
+dostępne. „Open on GitHub” przechodzi przez `safeHref`. W podglądzie kompozytora
+komentarz użytkownika jest zwykłym tekstem pod podpisem. Mobile zachowuje komentarz
+w pełnoekranowym podglądzie i pokazuje go też w wysłanej wiadomości.
 
 Markdown obejmuje `pull_request` dla `comment`, `review` i `review_comment` oraz
 `agent_message_markdown` dla całych wiadomości zachowujących źródło. Istniejące

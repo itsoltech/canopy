@@ -46,7 +46,7 @@
   $effect(() => memory?.set(expanded));
 </script>
 
-<div class="@container ml-auto w-full max-w-[42rem]">
+<div class="@container relative ml-auto w-full max-w-[42rem]">
   <div
     class="relative ml-auto grid w-fit max-w-full items-center gap-x-2 rounded-lg bg-violet-500/5 px-2 py-1 text-sm/5 text-zinc-700 sm:text-[0.8125rem]/5 @min-[30rem]:min-h-8 @min-[30rem]:grid-cols-[fit-content(45%)_minmax(0,1fr)] dark:text-zinc-300 pointer-coarse:min-h-11"
   >
