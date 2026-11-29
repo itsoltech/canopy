@@ -1,5 +1,5 @@
 import { Directory, File, Paths } from "expo-file-system";
-import { PersistentThreadCache, type CacheFile, type ThreadCacheStorage } from "./thread-cache";
+import { cacheLimits, PersistentThreadCache, type CacheFile, type ThreadCacheStorage } from "./thread-cache";
 
 const filename = /^(\d+)-([a-z0-9_~-]+)\.bin$/;
 
@@ -64,7 +64,13 @@ class NativeThreadStorage implements ThreadCacheStorage {
 export async function prepareThreadCache(session: { deviceId: string; fingerprint: string } | null) {
   const storage = await prepareSnapshotStorage("thread-snapshots-v1", session);
 
-  return storage ? new PersistentThreadCache(storage) : null;
+  if (!storage) return null;
+
+  return new PersistentThreadCache(storage, cacheLimits, (task) => {
+    const id = requestIdleCallback(task, { timeout: 2000 });
+
+    return () => cancelIdleCallback(id);
+  });
 }
 
 /** Both caches use the existing app-private atomic file adapter, with independent versioned namespaces. */

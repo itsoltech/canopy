@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useSafeAreaFrame } from "react-native-safe-area-context";
 import { router, usePathname, type Href } from "expo-router";
 import type { ModuleId } from "@canopy/domain";
@@ -22,51 +22,39 @@ function useLayoutState() {
   const sidebarOpen = !device.view.sidebarCollapsed;
   const { threadCache } = useSession();
   const { warming } = useOverview();
-  const opening = useRef(0);
   const pathname = usePathname();
   const wide = width >= WIDE_LAYOUT;
-  const moduleSelection = useModuleSelection(pathname);
+  const { selectedModule, selectModule } = useModuleSelection(pathname);
 
-  useEffect(
-    () => () => {
-      opening.current++;
-    },
-    [threadCache, pathname],
-  );
+  // Overview events can update a single thread without invalidating every layout consumer.
+  return useMemo(() => {
+    function open(href: Href) {
+      if (wide) router.replace(href);
+      else router.push(href);
+    }
 
-  function open(href: Href) {
-    opening.current++;
-
-    if (wide) router.replace(href);
-    else router.push(href);
-  }
-
-  return {
-    wide,
-    windowWidth: width,
-    ...moduleSelection,
-    sidebarOpen: wide && sidebarOpen,
-    toggleSidebar() {
-      device.setView({ sidebarCollapsed: sidebarOpen });
-    },
-    /** Opens a thread or chat: beside the list on wide windows (no history between them), pushed on phones. */
-    open,
-    /** Read local history before starting the push, so its first frame includes cached turns and their times. */
-    async openThread(id: string) {
-      const request = ++opening.current;
-      warming?.yieldToNavigation();
-      mobileThreadTapped(
-        id,
-        Boolean(threadCache?.peek(id)?.thread),
-        Boolean(warming?.enabled && threadCacheCurrent(threadCache?.peek(id), warming.head(id))),
-      );
-
-      if (threadCache && !threadCache.peek(id)) await threadCache.load(id).catch(() => undefined);
-
-      // A later tap or pairing change wins over an outstanding local read.
-      if (request === opening.current) open({ pathname: "/thread/[id]", params: { id } });
-    },
-  };
+    return {
+      wide,
+      windowWidth: width,
+      selectedModule,
+      selectModule,
+      sidebarOpen: wide && sidebarOpen,
+      toggleSidebar() {
+        device.setView({ sidebarCollapsed: sidebarOpen });
+      },
+      open,
+      openThread(id: string) {
+        warming?.yieldToNavigation();
+        const cached = threadCache?.peek(id);
+        mobileThreadTapped(
+          id,
+          Boolean(cached?.thread),
+          Boolean(warming?.enabled && threadCacheCurrent(cached, warming.head(id))),
+        );
+        open({ pathname: "/thread/[id]", params: { id } });
+      },
+    };
+  }, [wide, width, selectedModule, selectModule, sidebarOpen, device, warming, threadCache]);
 }
 
 function useModuleSelection(pathname: string) {
@@ -89,10 +77,9 @@ function useModuleSelection(pathname: string) {
     setSelection({ order, route, value });
   }
 
-  return {
-    selectedModule: selection.value,
-    selectModule: (value: ModuleId) => setSelection({ order, route, value }),
-  };
+  const selectModule = useCallback((value: ModuleId) => setSelection({ order, route, value }), [order, route]);
+
+  return { selectedModule: selection.value, selectModule };
 }
 
 const Context = createContext<ReturnType<typeof useLayoutState> | null>(null);
