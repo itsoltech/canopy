@@ -82,7 +82,7 @@ export interface SlackIdentity {
   appId: string;
 }
 
-const systemSubtypes = new Set([
+export const slackSystemSubtypes: ReadonlySet<string> = new Set([
   "message_replied",
   "channel_join",
   "channel_leave",
@@ -160,7 +160,7 @@ export function slackEvent(envelope: typeof SlackEnvelope.Type, accountId: strin
   )
     return { ignored: "app_or_bot_message" } as const;
 
-  if (systemSubtypes.has(event.subtype ?? "")) return { ignored: "system_message" } as const;
+  if (slackSystemSubtypes.has(event.subtype ?? "")) return { ignored: "system_message" } as const;
 
   const messageId = kind === "delete" ? (event.deleted_ts ?? message?.ts) : message?.ts;
 

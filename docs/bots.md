@@ -2,7 +2,8 @@
 
 Status (2026-11-29). W prywatnym czacie właściciel może poprosić bota o odczyt
 wiadomości bezpośrednio z subskrybowanego kanału Slack, także sprzed rozpoczęcia
-nasłuchiwania. [Odczyt kanału Slack](#odczyt-kanału-slack)
+nasłuchiwania. Odczyt uwzględnia tekst z bloków i informacje o załączonych
+plikach. [Odczyt kanału Slack](#odczyt-kanału-slack)
 
 Status (2026-11-29). Bot z dostępem do bezpośredniej wysyłki na Slacku może przekazać do wskazanego wątku pliki z prywatnej rozmowy, również te zwrócone przez delegowany wątek. [Bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku)
 
@@ -610,6 +611,9 @@ Na prośbę właściciela w prywatnym czacie bot pobiera wpisy przez
 subskrypcji. Bez `thread_ts` otrzymuje wpisy kanału od najnowszego.
 Podanie `ts` wpisu jako `thread_ts` otwiera jego wątek. Gateway zwraca
 tekst, identyfikator autora, znaczniki czasu i dostępną liczbę odpowiedzi.
+Gdy wpis ma tekst tylko w blokach, gateway odczytuje go z obsługiwanych
+elementów Slacka. Dla załączonych plików podaje identyfikatory i dostępne
+nazwy. Pomija zdarzenia systemowe, np. dołączenie do kanału.
 
 Slack zwraca do 15 wiadomości na stronę. Gateway sprawdza dostęp przed odczytem
 i po odpowiedzi Slacka, a następnie wybiera wiadomości autorów z aktualnej listy

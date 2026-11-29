@@ -1,7 +1,8 @@
 # Konektory Canopy
 
 Status (2026-11-29). Konto Slack Bot obsługuje odczyt historii subskrybowanego
-kanału na żądanie właściciela. [Odczyt kanału Slack](bots.md#odczyt-kanału-slack)
+kanału na żądanie właściciela. Przy ograniczeniu liczby odczytów bot otrzymuje
+czas oczekiwania na kolejną próbę. [Odczyt kanału Slack](bots.md#odczyt-kanału-slack)
 
 Status (2026-11-29). Bezpośredni post bota do wybranej rozmowy Slack może zawierać załączniki. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
 

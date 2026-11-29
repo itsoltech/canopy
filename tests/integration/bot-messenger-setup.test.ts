@@ -5,6 +5,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Effect, Match, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { platformError } from "../../apps/gateway/src/bots/errors.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import { context, validate } from "../../apps/gateway/src/bots/tools/shared.ts";
@@ -25,12 +26,21 @@ const subscription = (accountId: string) => ({
     "Record decisions using my granted tools. Ask authors to clarify problems; notify me only when actionable.",
 });
 
+const reportSection = {
+  type: "rich_text_section",
+  elements: [
+    { type: "text", text: "Approved " },
+    { type: "link", url: "https://example.test/report" },
+  ],
+};
+
 describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", () => {
   let gw: TestGateway;
   let server: ReturnType<typeof Bun.serve>;
   const requests: { path: string; method: string; fields: Record<string, string>; authenticated: boolean }[] = [];
   let blocked: Promise<void> | undefined;
   let entered: (() => void) | undefined;
+  let historyFailure: Response | undefined;
 
   const messenger = <A, E>(use: (store: MessengerStore["Service"]) => Effect.Effect<A, E>) =>
     gw.runtime.runPromise(MessengerStore.use(use));
@@ -61,7 +71,9 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
         entered?.();
         await blocked;
 
-        if (url.pathname === "/api/conversations.history")
+        if (url.pathname === "/api/conversations.history") {
+          if (historyFailure) return historyFailure;
+
           return Response.json({
             ok: true,
             messages: cursor
@@ -69,9 +81,11 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
               : [
                   { type: "message", user: "UCOLLEAGUE", ts: "1700000000.000005", text: "Revoked author's note" },
                   { type: "message", bot_id: "BAPP", ts: "1700000000.000004", text: "Bot notice" },
+                  { type: "message", subtype: "channel_join", user: "UOWNER", ts: "1700000000.000003", text: "joined" },
                 ],
             response_metadata: { next_cursor: cursor ? "" : "older+/=" },
           });
+        }
 
         if (url.pathname === "/api/conversations.replies")
           return Response.json({
@@ -88,7 +102,16 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
                 type: "message",
                 user: "UOWNER",
                 ts: "1700000000.000003",
-                text: "Approved",
+                blocks: [{ type: "rich_text", elements: [reportSection] }],
+                thread_ts: "1700000000.000001",
+              },
+              {
+                type: "message",
+                subtype: "file_share",
+                user: "UOWNER",
+                text: "",
+                ts: "1700000000.000004",
+                files: [{ id: "FREPORT", name: "report.pdf", url_private_download: "https://files.slack.com/private" }],
                 thread_ts: "1700000000.000001",
               },
             ],
@@ -236,7 +259,21 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
         next_cursor: "",
       });
       expect(await read({ thread_ts: "1700000000.000001", cursor: "replies-2" })).toEqual({
-        messages: [{ user_id: "UOWNER", ts: "1700000000.000003", text: "Approved", thread_ts: "1700000000.000001" }],
+        messages: [
+          {
+            user_id: "UOWNER",
+            ts: "1700000000.000003",
+            text: "Approved https://example.test/report",
+            thread_ts: "1700000000.000001",
+          },
+          {
+            user_id: "UOWNER",
+            ts: "1700000000.000004",
+            text: "",
+            thread_ts: "1700000000.000001",
+            files: [{ id: "FREPORT", name: "report.pdf" }],
+          },
+        ],
         next_cursor: "",
       });
       const history = { method: "GET", path: "/api/conversations.history", authenticated: true };
@@ -250,7 +287,36 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           fields: { ...fields, ts: "1700000000.000001", cursor: "replies-2" },
         },
       ]);
+      await gw.api.saveMessengerAccount({ id: account.id, name: account.name, enabled: false });
+      const after = requests.length;
+      await expect(read()).rejects.toThrow("active Slack subscriptions");
+      expect(requests).toHaveLength(after);
     } finally {
+      await finish(turn);
+    }
+  });
+
+  test("the bot receives safe recovery instructions when Slack rejects a history request", async () => {
+    const { turn, account } = await fixture();
+
+    const read = () =>
+      call(turn, "read_slack_channel_history", { account_id: account.id, channel_id: "CPRODUCT" }).catch(platformError);
+
+    try {
+      await call(turn, "save_messenger_subscription", subscription(account.id));
+      historyFailure = new Response(null, { status: 429, headers: { "Retry-After": "47" } });
+      expect(await read()).toEqual({
+        error: "Slack limited history requests. Wait at least 47 s before retrying this page.",
+      });
+      historyFailure = Response.json({ ok: false, error: "not_in_channel" });
+      expect(await read()).toEqual({ error: "Invite the Slack app to this channel, then try again." });
+      historyFailure = Response.json({ ok: false, error: "missing_scope", provided: "private workspace data" });
+      expect(await read()).toEqual({
+        error:
+          "Add channels:history for public channels or groups:history for private channels. Reinstall the Slack app.",
+      });
+    } finally {
+      historyFailure = undefined;
       await finish(turn);
     }
   });

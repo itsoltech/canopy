@@ -39,6 +39,20 @@ const SlackUser = Schema.Struct({
   profile: Schema.optional(Schema.Struct({ display_name: Schema.optional(Schema.String) })),
 });
 
+export const SlackHistoryMessage = Schema.Struct({
+  type: Schema.String,
+  ts: Schema.String,
+  subtype: Schema.optional(Schema.String),
+  user: Schema.optional(Schema.String),
+  text: Schema.optional(Schema.String),
+  hidden: Schema.optional(Schema.Boolean),
+  thread_ts: Schema.optional(Schema.String),
+  reply_count: Schema.optional(Schema.Number),
+  // History projects individual files and blocks after checking the author's subscription.
+  blocks: Schema.optional(Schema.Unknown),
+  files: Schema.optional(Schema.Unknown),
+});
+
 const ResponseSchema = Schema.Struct({
   ok: Schema.Boolean,
   error: Schema.optional(Schema.String),
@@ -76,19 +90,7 @@ const ResponseSchema = Schema.Struct({
   ),
   response_metadata: Schema.optional(Schema.Struct({ next_cursor: Schema.optional(Schema.String) })),
   members: Schema.optional(Schema.Array(Schema.Union([Schema.String, SlackUser]))),
-  messages: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        type: Schema.String,
-        ts: Schema.String,
-        user: Schema.optional(Schema.String),
-        text: Schema.optional(Schema.String),
-        hidden: Schema.optional(Schema.Boolean),
-        thread_ts: Schema.optional(Schema.String),
-        reply_count: Schema.optional(Schema.Number),
-      }),
-    ),
-  ),
+  messages: Schema.optional(Schema.Array(SlackHistoryMessage)),
 });
 
 const configurationCodes = new Set([
