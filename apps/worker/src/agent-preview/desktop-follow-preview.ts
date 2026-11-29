@@ -166,8 +166,9 @@ class DesktopFollowPreview implements PreviewBackend {
 
       if (!frame) {
         if (native) {
-          await native.close();
-          signal.throwIfAborted();
+          // The helper exits on its own shortly after its last frame; do not hold the fallback for it.
+          const stopping = native.close();
+          this.#stopping = Promise.all([this.#stopping, stopping]).then(() => {});
           native = undefined;
           this.#native = Promise.resolve(undefined);
           await this.#liveUnavailable(signal);
