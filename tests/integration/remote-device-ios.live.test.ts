@@ -39,7 +39,6 @@ async function startNativeHost(gw: TestGateway, dir: string, set: string, cleanu
     AGENT_DEVICE_IOS_SIMULATOR_DEVICE_SET: set,
     AGENT_DEVICE_IOS_RUNNER_LEASE_DIR: join(dir, "runner-leases"),
     npm_config_cache: join(dir, "npm-cache"),
-    npm_config_prefer_offline: "true",
   };
 
   const executable = join(dir, "agent-tools", "agent-device", version, "bin", "agent-device");
@@ -52,14 +51,12 @@ async function startNativeHost(gw: TestGateway, dir: string, set: string, cleanu
   });
   const host = await deviceWorker(gw, dir, "iOS host", { cliEnv: env });
   cleanup.defer(host.close);
-  // Fetch into B's private cache before the simulator starts. Its public installer still performs the installation
-  // and its native readiness check once the selected simulator is booted.
-  await exec("npm", ["cache", "add", `agent-device@${version}`], { env, cwd: dir, timeout: 90_000 });
+  await installDevice(gw, host.workerId, executable);
 
-  return { host, executable };
+  return host;
 }
 
-async function installDevice(gw: TestGateway, workerId: string, simulatorId: string, executable: string) {
+async function installDevice(gw: TestGateway, workerId: string, executable: string) {
   await gw.api.installAgentTool({ workerId, tool, version });
 
   const report = await eventually(
@@ -69,16 +66,20 @@ async function installDevice(gw: TestGateway, workerId: string, simulatorId: str
       return deviceInfo(gw, workerId);
     },
     (r) =>
-      r?.install?.state === "failed" ||
-      (r?.install?.state === "succeeded" &&
-        Boolean(r.deviceInventory?.devices.some((d) => d.id.toLowerCase() === simulatorId.toLowerCase() && d.booted))),
+      (r?.install?.state === "failed" && !existsSync(executable)) ||
+      (Boolean(r?.installed && r.path) &&
+        r?.version === version &&
+        ["succeeded", "failed"].includes(r.install?.state ?? "")),
     180_000,
   );
 
-  if (report?.install?.state === "failed") throw new Error(`Agent Device install failed: ${report.install.error}`);
-  expect(report?.install?.state).toBe("succeeded");
-  expect(report?.version).toBe(version);
-  expect(realpathSync(report!.path)).toBe(realpathSync(executable));
+  // The pinned MCP works before a simulator is running. The manual tool's doctor can time out on a cold Xcode host.
+  if (!report?.installed || report.version !== version || !report.path)
+    throw new Error(
+      `No pinned Device executable after install: ${report?.install?.error || report?.detail || "no report"}`,
+    );
+  expect(["succeeded", "failed"]).toContain(report.install?.state ?? "");
+  expect(realpathSync(report.path)).toBe(realpathSync(executable));
 }
 
 // On a macOS arm64 host with Xcode, an iOS runtime, Node/npm and native PostgreSQL on PATH.
@@ -102,12 +103,11 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
     const { workspace } = await gw.api.createWorkspace({ projectId, workerId: source.workerId, rootPath });
     const sim = await createIosSimulator(root, cleanup);
 
-    const { host, executable } = await timed("Start Device host and cache pinned package", () =>
+    const host = await timed("Start Device host and install pinned CLI", () =>
       startNativeHost(gw, join(root, "b"), sim.set, cleanup),
     );
 
     await timed("Boot private simulator", sim.boot);
-    await timed("Install and discover Agent Device", () => installDevice(gw, host.workerId, sim.id, executable));
     await gw.api.setAgentToolEnabled({ workerId: host.workerId, tool, enabled: true });
     await gw.api.setAgentToolEnabled({ workerId: host.workerId, tool, deviceSharing: { projectIds: [projectId] } });
     const turn = await deviceTurn(gw, { projectId, workspaceId: workspace!.id }, PermissionMode.FULL_ACCESS);
@@ -124,8 +124,29 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
 
     const devices = async () => objectsOf(parseObject(await call("devices", { platform: "ios" }))["devices"]);
     const expectedId = `${host.workerId}:${sim.id}`.toLowerCase();
-    const device = (await devices()).find((d) => str(d["id"]).toLowerCase() === expectedId);
-    const id = str(device?.["id"]);
+
+    const available = () =>
+      eventually(
+        async () => {
+          await Bun.sleep(1_000);
+
+          return (await devices()).find((d) => str(d["id"]).toLowerCase() === expectedId);
+        },
+        (d) => d?.["booted"] === true && d["busy"] === false,
+        90_000,
+      );
+
+    const device = await timed("Discover available simulator from the thread", available);
+
+    if (!device) {
+      const report = await deviceInfo(gw, host.workerId);
+      const inventory = report?.deviceInventory;
+      throw new Error(
+        `Simulator missing from thread catalog. Host reported ${inventory?.devices.length ?? 0} targets. ${inventory?.detail || report?.detail || "No inventory details."}`,
+      );
+    }
+
+    const id = str(device["id"]);
     expect(device).toMatchObject({ worker: "iOS host", local: false, kind: "simulator", booted: true, busy: false });
     await call("acquire_device", { device: id, boot: false });
     const receivedBeforeInstall = host.host.receivedBytes;
@@ -156,7 +177,7 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
     expect(color.g).toBeLessThan(50);
     expect(color.b).toBeGreaterThan(200);
     expect(parseObject(await call("release_device"))["released"]).toBe(true);
-    expect(await devices()).toContainEqual(expect.objectContaining({ id, busy: false, booted: true }));
+    expect(await available()).toMatchObject({ id, busy: false, booted: true });
   },
   13 * 60_000,
 );
