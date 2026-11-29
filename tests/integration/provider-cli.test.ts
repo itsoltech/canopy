@@ -112,6 +112,23 @@ let realId = "";
 
 const workerOf = async (id: string) => (await gw.api.getOverview({})).workers.find((w) => w.id === id);
 
+async function addAcpWorker(name: string) {
+  const { workerId, credential } = await gw.addWorker(name);
+
+  const worker = await gw.connect(workerId, credential, undefined, {
+    hello: {
+      capabilities: [
+        "cli_install",
+        ACP_THREADS_CAPABILITY,
+        ACP_CLI_UPDATES_CAPABILITY,
+        CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
+      ],
+    },
+  });
+
+  return { worker, workerId };
+}
+
 const tool = (worker: ui.Worker | undefined, provider: Provider) =>
   worker?.cliTools.find((t) => t.tool?.provider === provider);
 
@@ -712,19 +729,7 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
     ]);
   });
   test("only the assigned owner can update a verified uv installation at an absolute path", async () => {
-    const { workerId, credential } = await gw.addWorker("Private uv");
-
-    const worker = await gw.connect(workerId, credential, undefined, {
-      hello: {
-        capabilities: [
-          "cli_install",
-          ACP_THREADS_CAPABILITY,
-          ACP_CLI_UPDATES_CAPABILITY,
-          CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
-        ],
-      },
-    });
-
+    const { worker, workerId } = await addAcpWorker("Private uv");
     const path = "/private/uv/mistral-vibe/bin/vibe-acp";
     const id = "private-vibe";
     await gw.api.saveProviderInstance({
@@ -785,5 +790,99 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
     expect(shared?.cliTools.some((i) => i.tool?.provider === Provider.ACP)).toBe(false);
     expect(await failure(gw.api.installCli(req))).toContain("worker not found");
     expect(worker.commands.filter((c) => c.case === "installCli")).toHaveLength(1);
+  });
+
+  test("ACP installs validate registry pins and Pi component versions before dispatch, while npm accepts a pinned prerelease", async () => {
+    const { worker, workerId } = await addAcpWorker("ACP version pins");
+
+    const pins = [
+      {
+        toolId: "managed-pi",
+        agentId: "pi",
+        version: "2.0.0+pi.3.0.0",
+        method: CliInstallMethod.ACP_REGISTRY,
+        path: "/agents/pi",
+      },
+      {
+        toolId: "managed-opencode",
+        agentId: "opencode",
+        version: "1.0.0",
+        method: CliInstallMethod.ACP_REGISTRY,
+        path: "/agents/opencode",
+      },
+      { toolId: "npm-opencode", agentId: "opencode", version: "1.0.0", method: CliInstallMethod.NPM, path: "opencode" },
+    ];
+
+    for (const pin of pins)
+      await gw.api.saveProviderInstance({
+        create: true,
+        harness: Provider.ACP,
+        id: pin.toolId,
+        label: pin.toolId,
+        kind: ProviderProfileKind.NATIVE,
+        runtime: { binaryPath: pin.path, launchArgs: pin.method === CliInstallMethod.NPM ? ["acp"] : [] },
+        workerIds: [workerId],
+      });
+
+    const assigned = await eventually(
+      () => workerOf(workerId),
+      (w) =>
+        !!w &&
+        w.appliedVersion === w.configVersion &&
+        pins.every((pin) => w.providerInstances.some((i) => i.id === pin.toolId && i.enabled)),
+    );
+
+    worker.link.send({
+      case: "cliTools",
+      value: {
+        configVersion: assigned!.configVersion,
+        tools: pins.map((pin) => ({
+          ...pin,
+          provider: Provider.ACP,
+          installable: true,
+          updateSource: "source-" + pin.toolId,
+        })),
+      },
+    });
+
+    const reported = await eventually(
+      () => workerOf(workerId),
+      (w) => w?.cliTools.length === 3,
+    );
+
+    expect(reported?.cliTools.map((i) => i.tool?.toolId)).toEqual(pins.map((pin) => pin.toolId));
+
+    const install = (toolId: string, version: string, upgradeOnly = false) =>
+      gw.api.installCli({
+        workerId,
+        provider: Provider.ACP,
+        toolId,
+        expectedSource: "source-" + toolId,
+        version,
+        upgradeOnly,
+      });
+
+    for (const version of ["3.0.0+pi.2.0.0", "1.0.0+pi.4.0.0"])
+      expect(await failure(install("managed-pi", version, true))).toContain("both the adapter and engine");
+    expect(await failure(install("managed-pi", "1.0.0+pi.2.0.0"))).toContain("both the adapter and engine");
+    expect(await failure(install("managed-pi", "3.0.0"))).toContain("valid release version");
+    expect(await failure(install("managed-opencode", "2.0.0-rc.1"))).toContain("valid release version");
+    expect(worker.commands.filter((c) => c.case === "installCli")).toHaveLength(0);
+
+    worker.handlers.set("installCli", (value, reply) => {
+      if (value.$typeName !== "canopy.worker.v1.InstallCli") throw new Error("Expected InstallCli");
+
+      if (value.toolId === "managed-pi") return reply(false, { errorCode: "CLI_ALREADY_CURRENT" });
+      reply(true);
+    });
+
+    for (const version of ["2.0.0+pi.3.0.0", "2.0.0+pi.2.0.0"])
+      expect((await install("managed-pi", version, true)).started).toEqual([]);
+    expect((await install("npm-opencode", "2.0.0-rc.1")).started).toEqual([workerId]);
+    expect(worker.commands.filter((c) => c.case === "installCli")).toMatchObject([
+      { value: { toolId: "managed-pi", version: "2.0.0+pi.3.0.0", upgradeOnly: true } },
+      { value: { toolId: "managed-pi", version: "2.0.0+pi.2.0.0", upgradeOnly: true } },
+      { value: { toolId: "npm-opencode", version: "2.0.0-rc.1" } },
+    ]);
   });
 });

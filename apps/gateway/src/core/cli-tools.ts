@@ -1,4 +1,4 @@
-import { validAcpVersion } from "@canopy/domain/acp-agent-versions";
+import { parsePiAcpVersion, reachedAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -21,7 +21,16 @@ import { CliUpdateChecks } from "./cli-update-checks.ts";
 
 export { CLI_CACHE_MS, CLI_LATEST_SOURCES, CliLatestSource, type CliLatestOptions } from "./cli-latest.ts";
 
-import { cliLatest, cliView, cachedCli, canInstallCli, newer, LABELS, managedBy } from "./cli-view.ts";
+import {
+  cliLatest,
+  cliView,
+  cachedCli,
+  canInstallCli,
+  newer,
+  LABELS,
+  managedBy,
+  validAcpToolVersion,
+} from "./cli-view.ts";
 import { cliReportRows, configuredTools, runningTurns } from "./cli-report-rows.ts";
 
 const LOG_LINES = 200;
@@ -295,7 +304,7 @@ export class CliTools {
         );
       version = version === "latest" ? tool.latestVersion : version;
 
-      if (!tool.agentId || !validAcpVersion(tool.agentId, version))
+      if (!validAcpToolVersion(tool, version))
         throw new ConnectError("Choose a valid release version for this ACP agent.", Code.InvalidArgument);
     }
 
@@ -308,6 +317,19 @@ export class CliTools {
         Code.FailedPrecondition,
       );
     }
+
+    // Let the worker verify already-reached targets against its actual installation when retrying a queued update.
+    if (
+      provider === Provider.ACP &&
+      tool.agentId === "pi" &&
+      (parsePiAcpVersion(tool.version) || parsePiAcpVersion(version)) &&
+      !reachedAcpVersion(tool.agentId, version, tool.version) &&
+      !(upgradeOnly && reachedAcpVersion(tool.agentId, tool.version, version))
+    )
+      throw new ConnectError(
+        "Choose a Pi release that keeps or increases both the adapter and engine versions.",
+        Code.InvalidArgument,
+      );
 
     const running = runningTurns(row, tool);
 

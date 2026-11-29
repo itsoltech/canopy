@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { CliInstallMethod, Provider, ui, type CliTool } from "@canopy/contracts";
-import { isAcpUpdate, validAcpVersion } from "@canopy/domain/acp-agent-versions";
+import { isAcpUpdate, parsePiAcpVersion, validAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { compareVersions } from "@canopy/updater";
 import { keyOf, type CliKey } from "./cli-latest.ts";
 import { runningTurns, type WorkerRow } from "./cli-report-rows.ts";
@@ -34,11 +34,18 @@ export const MANAGED: Partial<Record<CliInstallMethod, string>> = {
 export const managedBy = (tool: CliTool): string =>
   tool.method === CliInstallMethod.MISE && tool.installable ? "" : (MANAGED[tool.method] ?? "");
 
+export function validAcpToolVersion(tool: CliTool, version: string): boolean {
+  if (!tool.agentId || !validAcpVersion(tool.agentId, version)) return false;
+
+  if (tool.method !== CliInstallMethod.ACP_REGISTRY) return true;
+
+  return tool.agentId === "pi" ? !!parsePiAcpVersion(version) : /^\d+\.\d+\.\d+$/.test(version);
+}
+
 export function canInstallCli(tool: CliTool) {
   if (!tool.installable || managedBy(tool) || tool.method === CliInstallMethod.OTHER) return false;
 
-  if (tool.provider === Provider.ACP)
-    return !!tool.updateSource && !!tool.agentId && validAcpVersion(tool.agentId, tool.version);
+  if (tool.provider === Provider.ACP) return !!tool.updateSource && validAcpToolVersion(tool, tool.version);
 
   return !!keyOf(tool.provider);
 }
@@ -60,7 +67,9 @@ export function cachedCli(tool: CliTool): CliTool {
 }
 
 export function newerTool(tool: CliTool, latest: string) {
-  return tool.provider === Provider.ACP ? isAcpUpdate(tool.agentId, tool.version, latest) : newer(latest, tool.version);
+  return tool.provider === Provider.ACP
+    ? validAcpToolVersion(tool, latest) && isAcpUpdate(tool.agentId, tool.version, latest)
+    : newer(latest, tool.version);
 }
 
 export function cliLatest(checks: CliUpdateChecks, workerId: string, tool: CliTool) {
