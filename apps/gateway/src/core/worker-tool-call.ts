@@ -3,6 +3,7 @@ import { threadMemoryCall } from "./thread-memory.ts";
 import type { AgentToolCall } from "@canopy/contracts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { authorizeLocalAutomation } from "./automation-permissions.ts";
+import { getRemoteDevices } from "./remote-devices.ts";
 import { LEASE_PROJECT_LOGIN, leaseProjectLogin } from "./project-login-call.ts";
 import { coreLog } from "./core-broadcast.ts";
 import { coreState, describeError } from "./core-context.ts";
@@ -30,6 +31,12 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
   state.workerToolCalls++;
 
   try {
+    if (call.toolName === "route_agent_device") {
+      await getRemoteDevices(core).route(call, connection);
+
+      return;
+    }
+
     const result = await callTool(core, connection, call);
 
     try {

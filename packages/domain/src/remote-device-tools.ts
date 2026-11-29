@@ -11,6 +11,10 @@ import { isJsonArray, isJsonObject, str, type JsonValue } from "./json.ts";
 
 const artifactTools = new Set(["install", "reinstall", "screenshot", "record"]);
 export const REMOTE_DEVICE_TRANSFER_MS = 15 * 60_000;
+export const REMOTE_DEVICE_RESULT_CONTEXT_BYTES = 4096;
+
+export const REMOTE_DEVICE_NETWORK_HINT =
+  "On a remote device, localhost refers to the app's device or simulator environment. To use a server on the thread's worker, point the app at a reachable address where the server is listening. If the server listens only on loopback, use an explicitly configured tunnel.";
 
 export const remoteDeviceCallTimeoutMs = (name: string): number =>
   artifactTools.has(name) ? REMOTE_DEVICE_TRANSFER_MS : 5 * 60_000;
@@ -20,14 +24,18 @@ const batchSteps = new Map(
 );
 
 const unsupported =
-  "Host files, scripts, cloud providers, development servers and URL launches are unavailable on shared devices.";
+  "Shared Device tools do not support arbitrary host files, scripts, cloud providers, starting development servers or launching URLs.";
 
 const maxSteps = 32;
 
 const managed: DeviceOperation[] = [
   {
     name: "devices",
-    description: `List the devices available to this thread. Use a returned ID to select a specific device. ${unsupported}`,
+    description: [
+      "List available devices. Each entry includes worker (display name) and local (true on the worker running this thread). Pass a returned id to acquire_device to reserve that device.",
+      REMOTE_DEVICE_NETWORK_HINT,
+      unsupported,
+    ].join(" "),
     fields: {},
     batch: false,
   },
@@ -40,7 +48,8 @@ const managed: DeviceOperation[] = [
   },
   {
     name: "acquire_device",
-    description: "Reserve an available device for this thread. Call release_device when finished.",
+    description:
+      "Reserve a device for this thread. The result includes device.worker (display name) and device.local (true on the thread's worker). A remote reservation also returns executionContext.workerId. Call release_device when finished.",
     fields: acquireOptions,
     batch: false,
   },

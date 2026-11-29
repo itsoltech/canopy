@@ -5,6 +5,7 @@
   import type { ThreadWorkspace } from "./thread-workspace.svelte.ts";
   import AgentPreviewPanel from "#lib/features/preview/AgentPreviewPanel.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { canPreviewSharedDevice } from "@canopy/domain/agent-tool-settings";
 
   let {
     state,
@@ -49,6 +50,7 @@
     <AgentPreviewPanel
       threadId={state.threadId()}
       {projectId}
+      sharedDevice={projectId !== undefined && canPreviewSharedDevice(worker, overview, projectId)}
       {worker}
       {offline}
       {location}

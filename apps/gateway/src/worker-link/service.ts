@@ -21,6 +21,7 @@ import {
 } from "@canopy/domain/release/protocol";
 import { WorkerConnection } from "./connection.ts";
 import { gatewayMessage } from "./messages.ts";
+import { pendingWorkerResult } from "./authorized-result.ts";
 import { needsConfigurationDelivery } from "./configuration-compatibility.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 
@@ -259,7 +260,23 @@ async function* workerMessages(
   for await (const message of outbound) {
     const payload = message.payload;
 
-    if (payload.case === "threadSecretDelivery" && payload.value.turnId && !payload.value.remove) {
+    if (payload.case === "agentToolResult") {
+      const pending = pendingWorkerResult(message);
+
+      if (pending === null) continue;
+
+      if (pending) {
+        try {
+          await pending.authorize();
+          // No await between the live call/lease check and handing the actual result to Connect.
+          payload.value = pending.read();
+          pending.resolve();
+        } catch (error) {
+          pending.reject(error instanceof Error ? error : new Error("Worker result delivery failed."));
+          continue;
+        }
+      }
+    } else if (payload.case === "threadSecretDelivery" && payload.value.turnId && !payload.value.remove) {
       if (!connection.isOpen) continue;
       const value = await options.projectSecretDeliveryValue?.(connection, payload.value);
 

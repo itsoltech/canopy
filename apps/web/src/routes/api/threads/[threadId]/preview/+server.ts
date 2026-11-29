@@ -1,5 +1,6 @@
 import { json } from "@sveltejs/kit";
 import { ui } from "@canopy/contracts";
+import { canPreviewSharedDevice } from "@canopy/domain/agent-tool-settings";
 import { bffSession } from "#lib/server/bff-session.ts";
 import { call } from "#lib/server/gateway.ts";
 import { encode } from "#lib/shared/wire.ts";
@@ -19,6 +20,7 @@ export const GET: RequestHandler = async ({ params, request }) => {
   return json(
     {
       thread: encode(ui.ThreadSchema, thread),
+      sharedDevice: !thread.nodeId && canPreviewSharedDevice(worker, overview, thread.projectId),
       ...(worker && { worker: encode(ui.WorkerSchema, worker) }),
       ...(computer && { computer: encode(ui.LinkedComputerSchema, computer) }),
     },

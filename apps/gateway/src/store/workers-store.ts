@@ -9,6 +9,7 @@ import {
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   CLONE_PROGRESS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
+  REMOTE_DEVICE_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
@@ -167,6 +168,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
           // Where the worker keeps attachments (paths in the platform note); empty = it cannot take them.
           attachmentsRoot: hello.attachmentsRoot,
           agentToolAttachments: hello.capabilities.includes(AGENT_TOOL_ATTACHMENTS_CAPABILITY),
+          remoteDevice: hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY),
           scratchRoot: hello.scratchRoot,
           homeDirectory: hello.homeDirectory,
           // Git worktrees (docs/worktrees.md): empty = the worker cannot make them.

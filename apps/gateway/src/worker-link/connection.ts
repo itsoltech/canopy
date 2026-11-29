@@ -22,6 +22,7 @@ import {
 } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
+import { enqueueAuthorizedResult, type GuardedToolResult } from "./authorized-result.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
 import { TraceWorkerClient } from "../diagnostics/trace-worker.ts";
@@ -127,6 +128,10 @@ export class WorkerConnection {
     if (!this.#outbound.push(gatewayMessage(payload))) {
       throw new ConnectError(`worker ${this.workerId} is offline`, Code.Unavailable);
     }
+  }
+
+  sendAuthorizedResult(callId: string, signal: AbortSignal, result: GuardedToolResult) {
+    return enqueueAuthorizedResult(this.#outbound, callId, signal, result);
   }
 
   acceptsAcpCli(profile: string): boolean {

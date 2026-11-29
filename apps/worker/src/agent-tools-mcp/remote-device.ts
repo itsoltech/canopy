@@ -9,6 +9,7 @@ import {
 } from "@canopy/contracts";
 import { isJsonArray, isJsonObject, parseJson } from "@canopy/domain/json";
 import {
+  REMOTE_DEVICE_RESULT_CONTEXT_BYTES,
   remoteDeviceCallTimeoutMs,
   remoteDeviceToolSpecs,
   validateRemoteDeviceCall,
@@ -16,6 +17,8 @@ import {
 import { CallToolResultSchema, ToolSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { abortable, MAX_BYTES, requestDeadline } from "./protocol.ts";
 import type { AutomationCall } from "./session-policy.ts";
+
+export const MAX_ROUTED_DEVICE_RESULT_BYTES = MAX_BYTES + REMOTE_DEVICE_RESULT_CONTEXT_BYTES;
 
 export interface RoutedDeviceMcp {
   tools: Tool[];
@@ -43,7 +46,8 @@ function catalog(defaults: DeviceSessionDefaults | undefined): Tool[] {
 const errorResult = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
 function deviceResult(result: AgentToolResult): CallToolResult {
-  if (Buffer.byteLength(result.resultJson) > MAX_BYTES) return errorResult("Shared device response too large");
+  if (Buffer.byteLength(result.resultJson) > MAX_ROUTED_DEVICE_RESULT_BYTES)
+    return errorResult("Shared device response too large");
 
   const json = parseJson(result.resultJson);
 

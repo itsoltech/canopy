@@ -98,10 +98,14 @@ export function failure(id: RpcId, code: number, message: string): Response {
   return Response.json({ jsonrpc: "2.0", id, error: { code, message } });
 }
 
-export function reply(id: RpcId, result: JsonValue | Pick<ListToolsResult, "tools"> | CallToolResult): Response {
+export function reply(
+  id: RpcId,
+  result: JsonValue | Pick<ListToolsResult, "tools"> | CallToolResult,
+  maxBytes = MAX_BYTES,
+): Response {
   const json = JSON.stringify({ jsonrpc: "2.0", id, result });
 
-  if (Buffer.byteLength(json) > MAX_BYTES) return failure(id, -32603, "Local automation response too large");
+  if (Buffer.byteLength(json) > maxBytes) return failure(id, -32603, "Local automation response too large");
 
   return new Response(json, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }

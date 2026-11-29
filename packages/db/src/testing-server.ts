@@ -6,28 +6,25 @@ import { SQL } from "bun";
 import { migrate } from "./migrations/index.ts";
 import { POSTGRES_MAX_MESSAGE_BYTES } from "./limits.ts";
 
-export const testDatabase = (port: number, database: string) =>
-  PgClient.layer({
+type TestPoolOptions = Pick<PgPool.Config, "connectTimeout" | "minConnections">;
+
+function databaseOptions(port: number, database: string, pool: TestPoolOptions) {
+  return {
     host: "127.0.0.1",
     port,
     database,
     username: "postgres",
     password: Redacted.make("test"),
     maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
-  });
+    ...pool,
+  };
+}
 
-export const testDatabasePool = (port: number, database: string) =>
-  Layer.effect(
-    PgPool.PgPool,
-    PgPool.make({
-      host: "127.0.0.1",
-      port,
-      database,
-      username: "postgres",
-      password: Redacted.make("test"),
-      maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
-    }),
-  );
+export const testDatabase = (port: number, database: string, pool: TestPoolOptions = {}) =>
+  PgClient.layer(databaseOptions(port, database, pool));
+
+export const testDatabasePool = (port: number, database: string, pool: TestPoolOptions = {}) =>
+  Layer.effect(PgPool.PgPool, PgPool.make(databaseOptions(port, database, pool)));
 
 export const testAdmin = (port: number) =>
   new SQL({ hostname: "127.0.0.1", port, database: "postgres", username: "postgres", password: "test", max: 1 });

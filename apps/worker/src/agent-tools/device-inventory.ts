@@ -1,6 +1,10 @@
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import type { DeviceInventory } from "@canopy/contracts";
-import { DEVICE_DISCOVERY_FAILED, safeDeviceInventory } from "@canopy/domain/device-inventory";
+import {
+  DEVICE_DISCOVERY_FAILED,
+  DEVICE_INVENTORY_PROBE_MS,
+  safeDeviceInventory,
+} from "@canopy/domain/device-inventory";
 import { abortable, type Device } from "./device-pool-state.ts";
 
 interface Probe {
@@ -20,11 +24,17 @@ export class WorkerDeviceInventory {
   constructor(
     readonly discover: (signal: AbortSignal) => Promise<Device[]>,
     readonly reserved: (id: string) => boolean,
+    private readonly deadline: (ms: number) => AbortSignal = (ms) => AbortSignal.timeout(ms),
   ) {}
+
+  /** A manual refresh can join an in-flight native list. */
+  clearCache(): void {
+    this.#cache = undefined;
+  }
 
   invalidate(): void {
     this.#revision++;
-    this.#cache = undefined;
+    this.clearCache();
   }
 
   close(): void {
@@ -62,7 +72,7 @@ export class WorkerDeviceInventory {
   #start(): Probe {
     const controller = new AbortController();
     const revision = this.#revision;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+    const signal = AbortSignal.any([controller.signal, this.deadline(DEVICE_INVENTORY_PROBE_MS)]);
 
     const task = this.#discover(signal)
       .then((value) => {

@@ -26,7 +26,7 @@ async function cleanupCommand(spec: AgentToolSpec, probe: AgentToolProbe) {
   let executable = "";
 
   for (const candidate of candidates.slice(0, 8)) {
-    const version = await (probe.version?.(candidate) ?? agentToolVersion(candidate, source));
+    const version = await (probe.version?.(candidate) ?? agentToolVersion(spec, candidate, source));
 
     if ("line" in version && version.line.match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] === spec.version) {
       executable = candidate;

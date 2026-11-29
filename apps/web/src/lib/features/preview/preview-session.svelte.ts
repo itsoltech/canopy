@@ -87,7 +87,9 @@ export class PreviewSession {
   connect(
     threadId: string,
     scope: RunAgentTool,
-    options: Partial<Pick<ui.WatchAgentPreviewRequest, "maxFps" | "followAgent">> = {},
+    options: Partial<
+      Pick<ui.WatchAgentPreviewRequest, "maxFps" | "followAgent" | "deviceWorkerId" | "deviceLeaseId" | "remoteDevice">
+    > = {},
   ): () => void {
     this.#stop?.();
     const controller = new AbortController();
@@ -176,6 +178,8 @@ export class PreviewSession {
 
         if (request.followAgent && cause instanceof ConnectError && cause.code === Code.Unimplemented)
           fail("Update the gateway and worker to follow the agent’s view.", "unconfirmed");
+        else if (request.remoteDevice && cause instanceof ConnectError && cause.code === Code.Unimplemented)
+          fail("Update Canopy on both workers and the gateway, then retry.");
         else fail();
       });
 

@@ -1,6 +1,7 @@
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
 import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
+import { hasDeviceSharing } from "./device-sharing.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
 import { coreNameBranchAfterTurn } from "../worktrees/branch-naming.ts";
 import { SHELL_INPUT_CAPABILITY, SHELL_INPUT_TIMEOUT_MS } from "@canopy/domain";
@@ -446,7 +447,10 @@ async function prepareThreadTools(core: GatewayCore, workerId: string, command: 
   const thread = await coreRun(core, (s) => s.thread(spec.threadId));
   spec.projectSecretsConfigured = thread.project_secrets_configured ?? false;
   spec.connectorTools = await core.connectors.tools(thread.owner_user_id, { projectId: thread.project_id, workerId });
-  spec.localMcpTools = await core.agentTools.readyTools(workerId);
+  [spec.localMcpTools, spec.remoteDeviceTools] = await Promise.all([
+    core.agentTools.readyTools(workerId),
+    hasDeviceSharing(core, workerId, thread.project_id),
+  ]);
   spec.agentToolDefaults = (await coreSettings(core, (s) => s.user(thread.owner_user_id))).agentToolDefaults;
 }
 

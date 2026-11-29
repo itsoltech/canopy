@@ -18,11 +18,11 @@ import { authorizeLocalAutomation } from "../../apps/gateway/src/core/automation
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
 import { expectLinkedAgentToolRouting } from "./support/agent-tools-linked.ts";
 import { expectAgentToolEnablement } from "./support/agent-tools-enable.ts";
+import { expectDeviceSharing } from "./support/agent-tools-sharing.ts";
 
 const capabilities = ["agent_tools_v1"];
 const tools = [AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE];
@@ -31,13 +31,7 @@ let revision = 0;
 const unknownTool = 99 as AgentTool;
 
 const query = <A extends object>(statement: string, params: readonly string[] = []) =>
-  gateway.runtime.runPromise(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      return yield* sql.unsafe<A>(statement, params);
-    }),
-  );
+  gateway.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(statement, params)));
 
 const view = async (id = gateway.workerId) =>
   (await gateway.api.getOverview({})).workers.find((worker) => worker.id === id);
@@ -204,6 +198,12 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
     await expectAgentToolEnablement(gateway);
     expect(await outbox()).toEqual([]);
   });
+
+  test(
+    "device sharing fences stale and foreign grants and reports inventory only on its authenticated link",
+    () => expectDeviceSharing(gateway),
+    20_000,
+  );
 
   test("installation and ready reports never grant tools; explicit grants reach turns and revocation is immediate", async () => {
     expect((await view())?.agentTools.map((item) => item.enabled)).toEqual([false, false, false]);

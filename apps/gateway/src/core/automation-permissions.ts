@@ -22,6 +22,7 @@ import type { GatewayCore } from "./core.ts";
 import { automationActivity } from "./automation-activity.ts";
 import { readTurnPermissions } from "./turn-permission-state.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
+import { getRemoteDevices } from "./remote-devices.ts";
 
 const Arguments = Schema.fromJsonString(
   Schema.Struct({ tool: Schema.Number, name: Schema.String, arguments: Schema.String }),
@@ -157,6 +158,48 @@ async function expirePermission(core: GatewayCore, request: AgentToolCall, lease
   if (expired) await corePublishInteraction(core, expired);
 }
 
+/** A fresh interaction binds one action to its thread, turn and previously inspected grant. */
+export async function waitForAutomationApproval(
+  core: GatewayCore,
+  request: AgentToolCall,
+  prompt: { toolName: string; input: JsonObject; permissionId: string },
+  check: () => Promise<void>,
+): Promise<void> {
+  const interaction = await coreRun(core, (store) =>
+    store.recordInteraction(
+      create(InteractionRequestSchema, {
+        requestId: prompt.permissionId,
+        threadId: request.threadId,
+        turnId: request.turnId,
+        itemId: request.itemId,
+        kind: InteractionKind.PERMISSION,
+        toolName: prompt.toolName,
+        requestJson: JSON.stringify({ description: "Allow this automation action?", input: prompt.input }),
+        expiresAt: request.expiresAt,
+      }),
+    ),
+  );
+
+  await check();
+  await corePublishInteraction(core, interaction);
+  await allowFullAccessPermission(core, interaction, true);
+  await core.bus.onInteraction(interaction);
+
+  for (;;) {
+    await check();
+    await allowFullAccessPermission(core, interaction, true);
+    const answer = await coreRun(core, (store) => store.interactionAnswer(interaction.requestId));
+
+    if (answer) {
+      if (!answer.answer.allow || answer.answer.cancelled) throw new Error("The automation action was declined");
+
+      return;
+    }
+
+    await Bun.sleep(100);
+  }
+}
+
 async function execute(core: GatewayCore, request: AgentToolCall, lease: Authorization): Promise<AgentToolResult> {
   let allowed = false;
 
@@ -168,7 +211,15 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       throw new Error("Invalid automation arguments");
     const input = inputOf(args.arguments);
     const workerId = lease.connection.workerId;
-    await core.agentTools.authorizePreview(workerId, args.tool);
+
+    const authorizeGrant = async () => {
+      await core.agentTools.authorizePreview(workerId, args.tool);
+
+      if (args.tool === AgentTool.DEVICE && getRemoteDevices(core).isRouting(request.threadId))
+        throw new Error("This thread is using a routed Device reservation");
+    };
+
+    await authorizeGrant();
     const mode = await active(core, request, lease);
 
     if (mode === "READ_ONLY") throw new Error("Read-only threads cannot control automation tools");
@@ -178,44 +229,21 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       const permissionId = Bun.randomUUIDv7();
       lease.permissionId = permissionId;
 
-      const interaction = await coreRun(core, (store) =>
-        store.recordInteraction(
-          create(InteractionRequestSchema, {
-            requestId: permissionId,
-            threadId: request.threadId,
-            turnId: request.turnId,
-            itemId: request.itemId,
-            kind: InteractionKind.PERMISSION,
-            toolName: `${label} · ${args.name}`,
-            requestJson: JSON.stringify({ description: "Allow this automation action?", input }),
-            expiresAt: request.expiresAt,
-          }),
-        ),
+      await waitForAutomationApproval(
+        core,
+        request,
+        { permissionId, toolName: `${label} · ${args.name}`, input },
+        async () => {
+          await active(core, request, lease);
+          await authorizeGrant();
+          ensureLive(core, lease);
+        },
       );
-
-      ensureLive(core, lease);
-      await corePublishInteraction(core, interaction);
-      await allowFullAccessPermission(core, interaction, true);
-      await core.bus.onInteraction(interaction);
-
-      for (;;) {
-        await active(core, request, lease);
-        await core.agentTools.authorizePreview(workerId, args.tool);
-        await allowFullAccessPermission(core, interaction, true);
-        const answer = await coreRun(core, (store) => store.interactionAnswer(interaction.requestId));
-
-        if (answer) {
-          if (!answer.answer.allow || answer.answer.cancelled) throw new Error("The automation action was declined");
-          break;
-        }
-
-        await Bun.sleep(100);
-      }
     }
 
     if ((await active(core, request, lease)) === "READ_ONLY")
       throw new Error("Read-only threads cannot control automation tools");
-    await core.agentTools.authorizePreview(workerId, args.tool);
+    await authorizeGrant();
     ensureLive(core, lease);
     allowed = true;
     lease.admitted = { tool: args.tool, name: args.name, input };

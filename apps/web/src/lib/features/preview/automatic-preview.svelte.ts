@@ -38,6 +38,17 @@ export class AutomaticPreview {
     if (!activity) return;
     const { id, tool } = activity;
 
+    if (
+      (activity.executorWorkerId || activity.deviceLeaseId) &&
+      (tool !== AgentTool.DEVICE ||
+        this.source().thread?.nodeId ||
+        !activity.executorWorkerId ||
+        !activity.deviceLeaseId ||
+        !activity.deviceId ||
+        !activity.platform)
+    )
+      return;
+
     // Desktop follows one verified worker source through scoped snapshots and qualified ref actions.
     if (tool === AgentTool.DESKTOP) return { id, tool };
 
@@ -46,6 +57,8 @@ export class AutomaticPreview {
       label: activity.app || activity.deviceId || activity.windowId,
       platform: activity.platform,
       deviceId: activity.deviceId,
+      deviceWorkerId: activity.executorWorkerId,
+      deviceLeaseId: activity.deviceLeaseId,
       windowId: activity.windowId,
       app: activity.app,
     });

@@ -10,7 +10,7 @@ import {
 } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PROJECT_SECRET_NAME_PATTERN } from "@canopy/domain";
-import { validateAgentToolOperation } from "./agent-tools-validation.ts";
+import { AGENT_WORKER_ID, validateAgentToolOperation } from "./agent-tools-validation.ts";
 
 const INPUTS = new Set([
   "pointer-move",
@@ -64,6 +64,21 @@ export function agentPreviewScope(request: ui.WatchAgentPreviewRequest) {
 
   if (request.followAgent && scope.tool !== AgentTool.DESKTOP)
     throw invalid("Choose Desktop to follow the agent's window");
+
+  if (request.remoteDevice && scope.tool !== AgentTool.DEVICE)
+    throw invalid("Choose Device to preview a shared device");
+
+  if ((request.deviceLeaseId || request.deviceWorkerId) && !request.remoteDevice)
+    throw invalid("Enable shared Device Preview to choose a worker");
+
+  if (
+    request.remoteDevice &&
+    ((scope.deviceId && !request.deviceWorkerId) ||
+      (request.deviceWorkerId &&
+        (!AGENT_WORKER_ID.test(request.deviceWorkerId) || !scope.deviceId || !scope.platform)) ||
+      (request.deviceLeaseId && (!AGENT_WORKER_ID.test(request.deviceLeaseId) || !request.deviceWorkerId)))
+  )
+    throw invalid("Choose a device and its worker from the list");
   // Catalog-selected Linux/Web previews use --device; the manual adapter has no such selector.
   const catalogDevice = scope.tool === AgentTool.DEVICE && ["linux", "web"].includes(scope.platform);
 

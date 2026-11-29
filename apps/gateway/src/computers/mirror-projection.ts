@@ -17,6 +17,7 @@ import { linkedCliTool, type LinkedCliAccess } from "./cli-access.ts";
 import { linkedMessage } from "./remote.ts";
 
 import { ThreadMirror } from "./mirror.ts";
+import { withoutDeviceInventory } from "../core/device-inventories.ts";
 
 export const SNAPSHOT_LISTS = ["turns", "items", "interactions", "notices", "steers", "busDeliveries"] as const;
 
@@ -215,7 +216,7 @@ export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewRespo
       cliUpdatesNextCheckAt: w.cliUpdatesNextCheckAt,
       cliTools: w.cliTools.map((t) => linkedCliTool(t, { keyed: false, upgradeOnly: true })),
       agentTools: w.agentTools.map((item) => ({
-        tool: item.tool,
+        tool: item.tool && withoutDeviceInventory(item.tool),
         enabled: item.enabled,
         action: item.action,
         blockedReason: item.blockedReason,

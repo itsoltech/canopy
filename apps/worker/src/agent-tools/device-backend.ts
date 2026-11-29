@@ -1,5 +1,5 @@
 import { AgentTool } from "@canopy/contracts";
-import { MAX_DEVICE_TARGETS, validDeviceId } from "@canopy/domain/device-inventory";
+import { DEVICE_INVENTORY_PROBE_MS, MAX_DEVICE_TARGETS, validDeviceId } from "@canopy/domain/device-inventory";
 import { runProcess } from "@canopy/process-governor";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
@@ -11,9 +11,12 @@ import { agentToolSpec, safeArgument } from "./specs.ts";
 
 type Device = Awaited<ReturnType<DevicePoolBackend["devices"]>>[number];
 
+type BackendProbe = AgentToolProbe & { run?: typeof runProcess };
+
 const spec = agentToolSpec(AgentTool.DEVICE);
 const controlSession = "canopy-device-pool";
 const startupMs = 120_000;
+const listBudget = { timeoutMs: DEVICE_INVENTORY_PROBE_MS, maxQueueMs: DEVICE_INVENTORY_PROBE_MS };
 
 const identity = {
   id: z.string().min(1),
@@ -43,38 +46,41 @@ const envelope = z.discriminatedUnion("success", [
 const bootResult = z.object({ ...identity, device: z.string(), booted: z.literal(true) });
 const shutdownResult = z.object({ ...identity, shutdown: z.object({ success: z.literal(true) }) });
 
+type Budget = { timeoutMs: number; maxQueueMs?: number };
+
 interface DeviceCommand {
-  run(args: string[], signal: AbortSignal, timeoutMs?: number): Promise<z.infer<typeof envelope>>;
+  run(args: string[], signal: AbortSignal, budget?: Budget): Promise<z.infer<typeof envelope>>;
 }
 
-async function resolveCommand(probe: AgentToolProbe, signal: AbortSignal): Promise<DeviceCommand> {
+async function resolveCommand(probe: BackendProbe, signal: AbortSignal): Promise<DeviceCommand> {
   const source = probe.env ?? process.env;
+  const execute = probe.run ?? runProcess;
   const env = toolEnvironment(source, probe.platform);
   const { secrets } = installEnv(source);
   const candidates = toolCandidates(spec, source, probe.platform ?? process.platform, probe.dataDir, probe.which);
 
   for (const path of candidates.slice(0, 8)) {
     signal.throwIfAborted();
-    const version = await (probe.version?.(path) ?? agentToolVersion(path, source, signal));
+    const version = await (probe.version?.(path) ?? agentToolVersion(spec, path, source, signal, probe.platform));
 
     if (!("line" in version) || version.line.match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] !== spec.version)
       continue;
 
     return {
-      async run(args, commandSignal, timeoutMs = 20_000) {
+      async run(args, commandSignal, budget) {
         commandSignal.throwIfAborted();
         // Offline daemon status reads registration files and rejects transport flags.
         const transport = args[0] === "daemon" ? [] : ["--daemon-transport", "socket"];
 
-        const result = await runProcess(
+        const result = await execute(
           {
             argv: toolArgv(path, ["--json", ...transport, ...args], env),
             env,
             signal: commandSignal,
-            timeoutMs,
+            timeoutMs: budget?.timeoutMs ?? 20_000,
             maxBytes: 1024 * 1024,
           },
-          { kind: "utility", maxQueueMs: 2_500, signal: commandSignal },
+          { kind: "utility", maxQueueMs: budget?.maxQueueMs ?? 2_500, signal: commandSignal },
         );
 
         commandSignal.throwIfAborted();
@@ -93,8 +99,8 @@ async function resolveCommand(probe: AgentToolProbe, signal: AbortSignal): Promi
   throw new Error(`Device management requires agent-device ${spec.version}`);
 }
 
-async function commandData(command: DeviceCommand, args: string[], signal: AbortSignal, timeoutMs?: number) {
-  const result = await command.run(args, signal, timeoutMs);
+async function commandData(command: DeviceCommand, args: string[], signal: AbortSignal, budget?: Budget) {
+  const result = await command.run(args, signal, budget);
 
   if (!result.success) throw new Error(`agent-device ${result.error.code}: ${result.error.message}`);
 
@@ -104,8 +110,9 @@ async function commandData(command: DeviceCommand, args: string[], signal: Abort
 async function listDevices(command: DeviceCommand, signal: AbortSignal): Promise<Device[]> {
   // Naming the control session lists all local sessions, including other workspace defaults.
   const args = ["--session", controlSession];
-  const devices = inventory.parse(await commandData(command, [...args, "devices"], signal)).devices;
-  const active = sessions.parse(await commandData(command, [...args, "session", "list"], signal)).sessions;
+
+  const devices = inventory.parse(await commandData(command, [...args, "devices"], signal, listBudget)).devices;
+  const active = sessions.parse(await commandData(command, [...args, "session", "list"], signal, listBudget)).sessions;
 
   const local = devices.map((device) => ({
     id: device.id,
@@ -172,14 +179,14 @@ async function reportedDevices(command: DeviceCommand, signal: AbortSignal): Pro
     if (!validDeviceId(device.id) || !["ios", "macos", "android", "harmonyos", "vega"].includes(device.platform))
       continue;
 
-    if (!device.booted) {
-      // The pinned native backends support install after boot for these two virtual target types.
-      if (
-        (device.platform === "ios" && device.kind === "simulator") ||
-        (device.platform === "android" && device.kind === "emulator")
-      )
-        device.canInstall = true;
-    } else probes.push(device);
+    // The pinned deployment backends determine these facts by target kind, independent of boot state.
+    if (
+      (device.platform === "ios" && device.kind === "simulator") ||
+      (device.platform === "android" && device.kind === "emulator")
+    )
+      device.canInstall = true;
+    else if (device.platform === "macos") device.canInstall = false;
+    else if (device.booted) probes.push(device);
   }
 
   // CoreDevice and XCTest-only iPhones look identical in 'devices'. Ask the pinned CLI about each exact target.
@@ -200,8 +207,7 @@ async function reportedDevices(command: DeviceCommand, signal: AbortSignal): Pro
       if (data.device.id === device.id && data.device.platform === device.platform && data.device.kind === device.kind)
         device.canInstall = data.availableCommands.includes("install");
     } catch {
-      // A disconnected device or an unavailable capability probe leaves support unknown.
-      signal.throwIfAborted();
+      // Keep the completed devices and occupancy when only this optional capability check runs out of time.
     }
   };
 
@@ -229,7 +235,7 @@ function assertIdentity(expected: Device, actual: z.infer<typeof bootResult>, ma
     throw new Error("agent-device returned a different Android AVD than requested");
 }
 
-async function prepareBoot(probe: () => AgentToolProbe, device: Device, signal: AbortSignal): Promise<DeviceCommand> {
+async function prepareBoot(probe: () => BackendProbe, device: Device, signal: AbortSignal): Promise<DeviceCommand> {
   try {
     requireVirtual(device);
     const command = await resolveCommand(probe(), signal);
@@ -266,7 +272,7 @@ async function awaitShutdown(command: DeviceCommand, device: Device, signal: Abo
 }
 
 /** Pinned CLI adapter; ownership and durable reservations belong to the worker pool. */
-export function createDeviceBackend(probe: () => AgentToolProbe): DevicePoolBackend & {
+export function createDeviceBackend(probe: () => BackendProbe): DevicePoolBackend & {
   closeSession(session: string): Promise<void>;
   inventory(signal: AbortSignal): Promise<Device[]>;
 } {
@@ -296,7 +302,7 @@ export function createDeviceBackend(probe: () => AgentToolProbe): DevicePoolBack
             String(startupMs),
           ],
           startupSignal,
-          startupMs + 15_000,
+          { timeoutMs: startupMs + 15_000 },
         ),
       );
 
@@ -345,7 +351,7 @@ export function createDeviceBackend(probe: () => AgentToolProbe): DevicePoolBack
       }
 
       const result = shutdownResult.parse(
-        await commandData(command, [...selectors(device), "shutdown"], signal, 30_000),
+        await commandData(command, [...selectors(device), "shutdown"], signal, { timeoutMs: 30_000 }),
       );
 
       if (result.platform !== device.platform || result.id !== device.id || result.kind !== device.kind)

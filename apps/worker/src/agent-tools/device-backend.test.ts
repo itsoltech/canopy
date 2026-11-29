@@ -2,8 +2,10 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AgentTool } from "@canopy/contracts";
+import { runProcess } from "@canopy/process-governor";
 import { z } from "zod";
 import { createDeviceBackend } from "./device-backend.ts";
+import { WorkerDeviceInventory } from "./device-inventory.ts";
 import { AgentTools } from "./index.ts";
 import { DeviceBootNotStartedError, type Device } from "./device-pool.ts";
 import { executable, fixture } from "./fixtures.test-support.ts";
@@ -31,6 +33,7 @@ interface BackendState {
   bootId?: string;
   shutdownSuccess?: boolean;
   waitInventory?: string;
+  waitSessions?: string;
   waitBoot?: string;
   installable?: string[];
 }
@@ -77,7 +80,10 @@ if (args.at(-1) === "devices") {
   const device = state.devices.find(item => item.id === id);
   if (!device) fail("UNKNOWN_DEVICE");
   ok({device,availableCommands: (state.installable ?? []).includes(id) ? ["install"] : ["open"]});
-} else if (args.at(-2) === "session" && args.at(-1) === "list") ok({sessions:state.sessions});
+} else if (args.at(-2) === "session" && args.at(-1) === "list") {
+  if (state.waitSessions) while (!existsSync(state.waitSessions)) await new Promise(resolve => setTimeout(resolve,5));
+  ok({sessions:state.sessions});
+}
 else if (args.at(-2) === "daemon" && args.at(-1) === "status") ok({state:state.daemon ?? "running"});
 else if (args.at(-1) === "close") {
   if (state.closeCode) fail(state.closeCode);
@@ -109,6 +115,117 @@ else if (args.at(-1) === "close") {
 }
 
 const signal = () => AbortSignal.timeout(10_000);
+
+async function waitUntil(predicate: () => boolean) {
+  const deadline = Date.now() + 3000;
+
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error("Timed out waiting for the Device fixture");
+    await Bun.sleep(5);
+  }
+}
+
+test("a cold native devices scan and subsequent session check can use the daemon's request budget", async () => {
+  const f = backendFixture();
+  f.state({ devices: [{ ...ios, booted: true }], sessions: [{ id: ios.id, platform: ios.platform }] });
+  const timer = new AbortController();
+  let deadline = 0;
+  let elapsed = 0;
+
+  const backend = createDeviceBackend(() => ({
+    env: f.env,
+    which: f.which,
+    async run(input, policy) {
+      // Advance only this discovery's clock. The native fixture still executes each admitted CLI command.
+      const duration = input.argv.at(-1) === "devices" ? 80_000 : 15_000;
+      elapsed += duration;
+
+      if (elapsed >= deadline) timer.abort();
+
+      if (input.timeoutMs !== undefined && duration >= input.timeoutMs) throw new Error("Native command timed out");
+
+      return runProcess(input, policy);
+    },
+  }));
+
+  const catalog = new WorkerDeviceInventory(
+    backend.inventory,
+    () => false,
+    (duration) => {
+      deadline = elapsed + duration;
+
+      return timer.signal;
+    },
+  );
+
+  try {
+    const result = await catalog.read(signal());
+    expect(result.devices).toMatchObject([{ id: ios.id, busy: true, canInstall: true }]);
+    expect(elapsed).toBe(95_000);
+  } finally {
+    catalog.close();
+  }
+});
+
+test("slow simulator discovery publishes tool readiness first and joins concurrent refreshes until occupancy is known", async () => {
+  const f = backendFixture();
+  const waitInventory = join(f.dir, "release-devices");
+  const waitSessions = join(f.dir, "release-sessions");
+  const mac = { ...physical, platform: "macos", id: "host-macos-local" };
+  f.state({
+    devices: [{ ...ios, booted: true }, mac],
+    sessions: [{ platform: ios.platform, id: ios.id }],
+    waitInventory,
+    waitSessions,
+  });
+
+  type Report = Awaited<ReturnType<AgentTools["report"]>>;
+
+  const sent: Report[] = [];
+
+  const manager = new AgentTools({
+    dataDir: f.dir,
+    env: f.env,
+    probe: { which: f.which },
+    send: (report) => {
+      sent.push(report);
+    },
+    progress: () => {},
+  });
+
+  const reads = [manager.report()];
+  const info = (r: Report, tool: AgentTool) => r.tools?.find((item) => item.tool === tool);
+  const calls = (command: string) => f.calls().filter((call) => call.args.at(-1) === command);
+
+  try {
+    await waitUntil(() => calls("devices").length > 0);
+    expect(info(sent[0]!, AgentTool.BROWSER)?.ready).toBe(true);
+    expect(info(sent[0]!, AgentTool.DEVICE)?.deviceInventory).toBeUndefined();
+    reads.push(manager.probe());
+    await waitUntil(() => sent.length === 2);
+    const impatient = new AbortController();
+    const cancelled = manager.deviceInventory(impatient.signal);
+    impatient.abort();
+    await expect(cancelled).rejects.toThrow();
+    writeFileSync(waitInventory, "");
+    await waitUntil(() => calls("list").length > 0);
+    expect(sent.every((r) => !info(r, AgentTool.DEVICE)?.deviceInventory)).toBe(true);
+    writeFileSync(waitSessions, "");
+    const [, checked] = await Promise.all(reads);
+    expect(info(checked!, AgentTool.DEVICE)?.deviceInventory?.devices).toMatchObject([
+      { id: ios.id, busy: true, canInstall: true },
+      { id: mac.id, busy: false, canInstall: false },
+    ]);
+    expect(calls("devices")).toHaveLength(1);
+    expect(calls("list")).toHaveLength(1);
+    expect(calls("capabilities")).toHaveLength(0);
+  } finally {
+    writeFileSync(waitInventory, "");
+    writeFileSync(waitSessions, "");
+    await Promise.allSettled(reads);
+    await manager.close();
+  }
+});
 
 test("the worker reports pinned device capabilities without booting and invalidates cached local reservations", async () => {
   const f = backendFixture();
@@ -315,12 +432,7 @@ test("aborting inventory cancels the owned CLI before any boot", async () => {
   f.state({ waitInventory: join(f.dir, "never-released") });
   const controller = new AbortController();
   const pending = f.backend.devices(controller.signal);
-  const deadline = Date.now() + 3000;
-
-  while (!f.calls().some((call) => call.args.includes("devices"))) {
-    if (Date.now() > deadline) throw new Error("Inventory fixture did not start");
-    await Bun.sleep(5);
-  }
+  await waitUntil(() => f.calls().some((call) => call.args.includes("devices")));
 
   controller.abort();
   await expect(pending).rejects.toThrow();
@@ -333,7 +445,6 @@ test("cancellation after dispatch drains startup and preserves its runtime seria
   f.state({ devices: [android], waitBoot: gate });
   const controller = new AbortController();
   const pending = f.backend.boot(android, controller.signal);
-  const deadline = Date.now() + 3000;
   let settled = false;
   void pending
     .finally(() => {
@@ -342,10 +453,7 @@ test("cancellation after dispatch drains startup and preserves its runtime seria
     .catch(() => {});
 
   try {
-    while (!f.calls().some((call) => call.args.includes("boot"))) {
-      if (Date.now() > deadline) throw new Error("Boot fixture did not start");
-      await Bun.sleep(5);
-    }
+    await waitUntil(() => f.calls().some((call) => call.args.includes("boot")));
 
     controller.abort();
     await Bun.sleep(25);

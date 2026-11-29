@@ -35,6 +35,7 @@ import {
   availableAgentTools,
   deliver,
   localMcpName,
+  withDeviceInventory,
   type AgentToolsOptions,
   type LocalAgentToolMcpServer,
   type ReportInit,
@@ -64,7 +65,7 @@ export class AgentTools {
       () => {
         const report = this.#last;
 
-        if (report) void deliver(() => this.#publish(report, true));
+        if (report) void deliver(() => this.#publishInventory(report));
       },
     );
     configureBrowserLogins(options.dataDir, options.projectLogins);
@@ -79,7 +80,7 @@ export class AgentTools {
   }
 
   async report(): Promise<ReportInit> {
-    this.#devices.inventory.invalidate();
+    this.#devices.inventory.clearCache();
 
     const found = await Promise.all(
       AGENT_TOOL_SPECS.map((spec) => this.#cache.discover(spec, this.#probeOptions(), {}, true)),
@@ -93,25 +94,18 @@ export class AgentTools {
     };
 
     this.#last = report;
-    await deliver(() => this.#publish(report));
+    await deliver(() => this.#options.send(report));
+    await deliver(() => this.#publishInventory(report));
 
-    return report;
+    return this.#last;
   }
 
-  async #publish(report: ReportInit, inventoryOnly = false): Promise<void> {
-    const device = report.tools?.find((tool) => tool.tool === AgentTool.DEVICE);
+  async #publishInventory(report: ReportInit): Promise<void> {
+    const updated = await withDeviceInventory(report, (signal) => this.deviceInventory(signal));
 
-    if (
-      device?.installed &&
-      device.version === agentToolSpec(AgentTool.DEVICE).version &&
-      device.install?.state !== "running"
-    ) {
-      const inventory = await this.deviceInventory(AbortSignal.timeout(18_000));
-
-      if (this.#last !== report || this.#status.get(AgentTool.DEVICE)?.state === "running") return;
-      device.deviceInventory = inventory;
-    } else if (inventoryOnly) return;
-    await this.#options.send(report);
+    if (!updated || this.#last !== report || this.#status.get(AgentTool.DEVICE)?.state === "running") return;
+    this.#last = updated;
+    await this.#options.send(updated);
   }
 
   deviceInventory(signal: AbortSignal) {

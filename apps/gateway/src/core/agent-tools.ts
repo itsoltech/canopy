@@ -1,4 +1,4 @@
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import {
   AgentTool,
   AgentToolsReportSchema,
@@ -6,10 +6,12 @@ import {
   type AgentToolProgress,
   type AgentToolsReport,
 } from "@canopy/contracts";
+import { DEVICE_INVENTORY_PROBE_MS, isShareablePhysicalDevice } from "@canopy/domain/device-inventory";
+import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { WorkerLink } from "../worker-link/index.ts";
+import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
 import type { CoreRuntime, GatewayCore } from "./core.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import {
@@ -20,29 +22,30 @@ import {
   validateAgentTool as validateTool,
   validateAgentToolOperation as validateOperation,
 } from "./agent-tools-validation.ts";
+import { DeviceInventories, withoutDeviceInventory } from "./device-inventories.ts";
+import { saveDeviceSharing, saveToolEnabled, sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
+
+import { agentToolRows, type AgentToolRow } from "./agent-tool-rows.ts";
 
 export const AGENT_TOOL_LOG_LINES = 200;
-const enabledOf = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Boolean));
+
 const MAX_TEXT = 512 * 1024;
 const MAX_IMAGE = 4 * 1024 * 1024;
 
 const deviceAvailable = (info: AgentToolsReport["tools"][number] | undefined) =>
   Boolean(info?.installed && info.version === VERSIONS.get(AgentTool.DEVICE) && info.install?.state !== "running");
 
-interface AgentToolRow {
-  id: string;
-  enabled: Readonly<Record<string, boolean>>;
-  report: AgentToolsReport | undefined;
-}
-
 export interface AgentToolsOptions {
   readonly runtime: CoreRuntime;
   readonly userId: string;
+  readonly instanceId: string;
   readonly link: WorkerLink;
   readonly changed: (workerId: string) => Promise<void>;
+  readonly deviceGrantChanged: (workerId: string) => void;
 }
 
 export class AgentTools {
+  readonly inventories = new DeviceInventories();
   readonly #options: AgentToolsOptions;
   readonly #logs = new Map<string, string[]>();
   readonly #accessChanges = new Map<string, symbol>();
@@ -72,29 +75,44 @@ export class AgentTools {
     return Boolean(connection?.isOpen && connection.hello.capabilities.includes("agent_tools_v1"));
   }
 
-  async report(id: string, report: AgentToolsReport): Promise<void> {
-    if (!UUID.test(id) || !this.#supported(id) || report.tools.length > TOOLS.size) return;
+  async report(connection: WorkerConnection, report: AgentToolsReport): Promise<void> {
+    const { workerId: id, registrationEpoch } = connection;
+
+    if (
+      registrationEpoch === undefined ||
+      connection !== this.#options.link.connections.get(id) ||
+      !this.#supported(id) ||
+      report.tools.length > TOOLS.size
+    )
+      return;
 
     if (
       report.tools.some((tool) => !TOOLS.has(tool.tool)) ||
       new Set(report.tools.map((tool) => tool.tool)).size !== report.tools.length
     )
       return;
-    const json = JSON.stringify(toJson(AgentToolsReportSchema, report));
+    const status = create(AgentToolsReportSchema, { ...report, tools: report.tools.map(withoutDeviceInventory) });
+    const json = JSON.stringify(toJson(AgentToolsReportSchema, status));
 
     if (Buffer.byteLength(json) > 64 * 1024) return;
     const userId = this.#options.userId;
+    const instance = this.#options.instanceId;
 
     const rows = await this.#run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql`UPDATE workers SET capabilities = capabilities || jsonb_build_object('agentTools', ${json}::jsonb)
-          WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL AND revoked_at IS NULL RETURNING id`;
+          WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL AND revoked_at IS NULL
+          AND EXISTS (SELECT 1 FROM worker_connections WHERE worker_id=${id}::uuid AND instance_id=${instance} AND epoch=${registrationEpoch}::bigint) RETURNING id`;
       }),
     );
 
-    if (rows.length) await this.#options.changed(id);
+    if (rows.length && connection === this.#options.link.connections.get(id) && connection.isOpen) {
+      const device = report.tools.find((tool) => tool.tool === AgentTool.DEVICE);
+      this.inventories.report(connection, deviceAvailable(device), device?.deviceInventory);
+      await this.#options.changed(id);
+    }
   }
 
   async progress(id: string, progress: AgentToolProgress): Promise<void> {
@@ -109,36 +127,8 @@ export class AgentTools {
     await this.#options.changed(id);
   }
 
-  async #rows(ids?: readonly string[]): Promise<Map<string, AgentToolRow>> {
-    if (ids?.length === 0) return new Map();
-    const userId = this.#options.userId;
-
-    const workers = await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql<{ id: string; tools: JsonValue | null; enabled: JsonValue | null }>`
-          SELECT id, capabilities->'agentTools' AS tools, capabilities->'agentToolsEnabled' AS enabled
-          FROM workers WHERE owner_user_id = ${userId}::uuid AND archived_at IS NULL AND revoked_at IS NULL
-          AND (${ids === undefined} OR id = ANY(${ids ?? []}::uuid[]))`;
-      }),
-    );
-
-    return new Map(
-      workers.map((worker) => {
-        let report: AgentToolsReport | undefined;
-
-        try {
-          report = worker.tools
-            ? fromJson(AgentToolsReportSchema, worker.tools, { ignoreUnknownFields: true })
-            : undefined;
-        } catch {
-          report = undefined;
-        }
-
-        return [worker.id, { id: worker.id, report, enabled: Option.getOrElse(enabledOf(worker.enabled), () => ({})) }];
-      }),
-    );
+  #rows(ids?: readonly string[]) {
+    return this.#run(agentToolRows(this.#options.userId, ids));
   }
 
   async #owned(id: string): Promise<AgentToolRow> {
@@ -190,7 +180,11 @@ export class AgentTools {
   async authorizePreview(id: string, tool: AgentTool): Promise<void> {
     if (tool !== AgentTool.DEVICE) return this.authorize(id, tool);
     const row = await this.#owned(workerId(id));
-    this.#connection(row.id);
+    const link = this.#connection(row.id);
+
+    // Rotation or registration on another gateway can leave this instance's old socket open.
+    if (row.instance !== this.#options.instanceId || link.registrationEpoch?.toString() !== row.epoch)
+      throw new ConnectError("The device worker connection changed. Reconnect the worker and retry.", Code.Unavailable);
 
     if (!row.enabled[String(tool)])
       throw new ConnectError("enable this automation tool on the worker first", Code.PermissionDenied);
@@ -217,6 +211,15 @@ export class AgentTools {
   #view(worker: ui.Worker, row: AgentToolRow, tool: AgentToolsReport["tools"][number]): ui.WorkerAgentTool {
     const update = tool.installed && tool.version !== VERSIONS.get(tool.tool);
     const canInstall = tool.installable && (!tool.installed || !tool.ready || update);
+    const connection = this.#options.link.connections.get(worker.id);
+
+    if (
+      tool.tool === AgentTool.DEVICE &&
+      connection &&
+      connection.registrationEpoch?.toString() === row.epoch &&
+      row.instance === this.#options.instanceId
+    )
+      tool.deviceInventory = this.inventories.cached(connection);
 
     const blockedReason = !worker.online
       ? "The worker is offline"
@@ -228,6 +231,11 @@ export class AgentTools {
 
     return create(ui.WorkerAgentToolSchema, {
       tool,
+      ...(tool.tool === AgentTool.DEVICE && {
+        deviceSharing: row.sharing,
+        sharingRevision: row.revision,
+        remoteDeviceSupported: row.supported,
+      }),
       enabled: row.enabled[String(tool.tool)] === true,
       action: canInstall && !blockedReason ? (update ? "update" : "install") : "",
       blockedReason,
@@ -238,6 +246,11 @@ export class AgentTools {
   async setEnabled(request: ui.SetAgentToolEnabledRequest): Promise<ui.WorkerOperationResponse> {
     const row = await this.#owned(workerId(request.workerId));
     validateTool(request.tool);
+
+    if (request.deviceSharing) return this.#setSharing(row, request);
+
+    if (request.expectedRevision !== undefined)
+      throw new ConnectError("A sharing revision requires device sharing settings", Code.InvalidArgument);
     const key = `${row.id}/${request.tool}`;
     const change = Symbol();
     this.#accessChanges.set(key, change);
@@ -253,22 +266,50 @@ export class AgentTools {
     return create(ui.WorkerOperationResponseSchema);
   }
 
-  async #setEnabled(id: string, request: ui.SetAgentToolEnabledRequest): Promise<void> {
-    const userId = this.#options.userId;
-    const key = String(request.tool);
-    const enabled = request.enabled;
+  async #setSharing(row: AgentToolRow, request: ui.SetAgentToolEnabledRequest) {
+    if (request.tool !== AgentTool.DEVICE || !request.deviceSharing)
+      throw new ConnectError("Device sharing requires the Device tool", Code.InvalidArgument);
+    const policy = validDeviceSharing(request.deviceSharing);
+    const connection = this.#options.link.connections.get(row.id);
 
-    const rows = await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+    if (connection && policy.physicalDeviceIds.some((id) => !row.sharing.physicalDeviceIds.includes(id)))
+      await this.inventories.refresh(connection);
 
-        return yield* sql`UPDATE workers SET capabilities = jsonb_set(capabilities, '{agentToolsEnabled}',
-        coalesce(capabilities->'agentToolsEnabled', '{}'::jsonb) || jsonb_build_object(${key}::text, ${enabled}::boolean))
-        WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL AND revoked_at IS NULL RETURNING id`;
+    const result = await this.#run(
+      saveDeviceSharing({
+        owner: this.#options.userId,
+        workerId: row.id,
+        policy,
+        expected: request.expectedRevision,
+        observedPhysical: (host) => {
+          const eligible =
+            connection &&
+            connection === this.#options.link.connections.get(row.id) &&
+            connection.registrationEpoch?.toString() === host.epoch &&
+            this.#options.instanceId === host.instance;
+
+          return new Set(
+            (eligible ? this.inventories.cached(connection)?.devices : [])
+              ?.filter(isShareablePhysicalDevice)
+              .map((device) => device.id),
+          );
+        },
       }),
     );
 
-    if (!rows.length) throw new ConnectError("worker not found", Code.NotFound);
+    if (sharingChanged(result)) {
+      this.#options.deviceGrantChanged(row.id);
+      await this.#options.changed(row.id);
+    }
+
+    return create(ui.WorkerOperationResponseSchema);
+  }
+
+  async #setEnabled(id: string, request: ui.SetAgentToolEnabledRequest): Promise<void> {
+    const result = await this.#run(saveToolEnabled(this.#options.userId, id, request.tool, request.enabled));
+
+    if (sharingChanged(result) && request.tool === AgentTool.DEVICE) this.#options.deviceGrantChanged(id);
+    // Repeating an access request also retries worker status publication and any due workspace-origin refresh.
     await this.#options.changed(id);
   }
 
@@ -356,11 +397,17 @@ export class AgentTools {
       await Promise.all(
         rows.slice(offset, offset + 4).map(async (row) => {
           try {
-            const result = await this.#connection(row.id).sendCommand({ case: "probeAgentTools", value: {} }, 30_000);
+            const connection = this.#connection(row.id);
+
+            const timeoutMs = connection.hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY)
+              ? DEVICE_INVENTORY_PROBE_MS + 30_000
+              : 30_000;
+
+            const result = await connection.sendCommand({ case: "probeAgentTools", value: {} }, timeoutMs);
 
             if (!result.ok || !result.agentTools)
               return void skipped.push(`${row.id}: ${result.errorMessage || "probe failed"}`);
-            await this.report(row.id, result.agentTools);
+            await this.report(connection, result.agentTools);
           } catch (cause) {
             skipped.push(`${row.id}: ${ConnectError.from(cause).rawMessage}`);
           }

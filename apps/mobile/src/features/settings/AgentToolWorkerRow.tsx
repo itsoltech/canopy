@@ -1,4 +1,4 @@
-import type { AgentTool, ui } from "@canopy/contracts";
+import { AgentTool, type ui } from "@canopy/contracts";
 import { workerTool, type ToolWorker } from "@canopy/domain/agent-tool-settings";
 import { Text } from "react-native";
 import { Button } from "../../ui/components";
@@ -6,6 +6,7 @@ import { Switch } from "../../ui/Switch";
 import { useColors, useTypography } from "../../ui/theme";
 import { SettingsRow } from "./SettingsGroup";
 import { SettingsDisclosure } from "./SettingsDisclosure";
+import { AgentDeviceSharing } from "./AgentDeviceSharing";
 
 function installStatus(item: ui.WorkerAgentTool | undefined) {
   const info = item?.tool;
@@ -89,6 +90,7 @@ export function AgentToolWorkerRow({
           onPress={onInstall}
         />
       ) : null}
+      {tool === AgentTool.DEVICE && item && <AgentDeviceSharing entry={entry} item={item} busy={busy} />}
       {details ? (
         <SettingsDisclosure
           viewKey={`agent-tool:${tool}:${worker.id}`}

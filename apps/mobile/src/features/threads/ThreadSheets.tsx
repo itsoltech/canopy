@@ -37,6 +37,7 @@ export function ThreadSheets({
       <PreviewSheet
         threadId={state.id}
         worker={state.worker}
+        projectId={thread && !thread.nodeId ? thread.projectId : undefined}
         visible={!state.worktreeRemoved && sheet === "preview"}
         offline={state.home.away || Boolean(thread?.archivedAt || thread?.deletedAt)}
         onClose={onClose}

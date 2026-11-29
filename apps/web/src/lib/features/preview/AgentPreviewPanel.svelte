@@ -1,8 +1,9 @@
 <script lang="ts">
   import { browser } from "$app/env";
-  import { onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { create } from "@bufbuild/protobuf";
   import { AgentPreviewInputSchema, AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
+  import { devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
@@ -32,6 +33,7 @@
     location = "sidebar",
     onmove,
     projectId,
+    sharedDevice = false,
   }: {
     threadId: string;
     worker?: ui.Worker;
@@ -46,9 +48,11 @@
     onmove?: (target?: AgentPreviewTarget) => void;
     /** Enables filling the project's logins in Browser Preview. */
     projectId?: string | undefined;
+    sharedDevice?: boolean;
   } = $props();
 
   const session = new PreviewSession();
+  let stopWatch: (() => void) | undefined;
   let foreground = $state(false);
   let visible = $state(false);
   let connected = $state(false);
@@ -68,10 +72,17 @@
         ? "You’re offline. Reconnect to open this preview."
         : !worker?.online
           ? "Reconnect this computer to open a live preview."
-          : ""),
+          : target?.deviceWorkerId && (worker.nodeId || !item?.remoteDeviceSupported)
+            ? "Update Canopy on the thread’s home computer and worker, then reopen Preview."
+            : ""),
   );
 
-  const allowed = $derived(!unavailable && Boolean(item?.enabled && isPreviewReady(item.tool) && !item.blockedReason));
+  const remote = $derived(tool === AgentTool.DEVICE && sharedDevice && !worker?.nodeId);
+
+  const allowed = $derived(
+    !unavailable && (remote || Boolean(item?.enabled && isPreviewReady(item.tool) && !item.blockedReason)),
+  );
+
   const live = $derived(["ready", "frame"].includes(session.state));
   const failed = $derived(["error", "closed"].includes(session.state));
   const interactive = $derived(live && Boolean(session.frame));
@@ -88,6 +99,13 @@
   });
 
   const scopeKey = $derived(previewScopeKey(threadId, worker?.id ?? "", tool, target));
+  const bound = $derived(session.targets.find((entry) => entry.id === session.targetId && entry.deviceLeaseId));
+
+  // A manual watch can join a reservation that the agent acquired while the catalog was open.
+  // Keep that identity on retry, resume, and handoff, including after a grant disappears.
+  $effect(() => {
+    if (live && tool === AgentTool.DEVICE && !target?.deviceLeaseId && bound) target = bound;
+  });
 
   $effect(() => {
     const requested = selection;
@@ -128,13 +146,36 @@
     };
   });
 
+  onDestroy(() => stopWatch?.());
+
   $effect(() => {
-    void scopeKey;
+    const requested = scopeKey;
     void retry;
+    const useSharedDevice = remote;
 
-    if (!active || !foreground || !visible || !allowed) return;
+    if (!active || !foreground || !visible || !allowed) {
+      stopWatch?.();
+      stopWatch = undefined;
 
-    return untrack(() => session.connect(threadId, previewScope(tool, target)));
+      return;
+    }
+
+    untrack(() => {
+      // Recording a lease confirmed by this watch must not interrupt its first frame or release held input.
+      if (
+        stopWatch &&
+        live &&
+        bound &&
+        target?.deviceLeaseId &&
+        previewScopeKey(threadId, worker?.id ?? "", tool, bound) === requested
+      )
+        return;
+      stopWatch = session.connect(
+        threadId,
+        previewScope(tool, target),
+        devicePreviewRequest(tool, useSharedDevice, target),
+      );
+    });
   });
 
   function chooseTool(value: AgentTool): void {
@@ -202,8 +243,8 @@
         {tool}
         url={session.url}
         targets={session.targets}
-        targetId={tool === AgentTool.BROWSER ? session.targetId : target?.id || session.targetId}
-        enabled={live}
+        targetId={session.targetId || target?.id || ""}
+        enabled={tool === AgentTool.DEVICE ? interactive : live}
         oninput={(input) => session.input(input)}
         onselect={chooseTarget}
         {projectId}
@@ -252,7 +293,15 @@
       <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <p class="text-sm/5 font-medium">Preview unavailable</p>
         <p class="max-w-72 text-sm/5 text-muted">Check the connection and tool status, then retry.</p>
-        <Button size="sm" icon="arrow-path" onclick={() => retry++}>Retry preview</Button>
+        {#if target?.deviceLeaseId}
+          <Button
+            size="sm"
+            onclick={() => {
+              target = undefined;
+              retry++;
+            }}>Choose a device</Button
+          >
+        {:else}<Button size="sm" icon="arrow-path" onclick={() => retry++}>Retry preview</Button>{/if}
         {#if session.detail}<div class="max-w-72 text-sm/5 text-muted">
             <Disclosure>
               {#snippet summary()}Show details{/snippet}
@@ -281,7 +330,9 @@
   {/if}
   <PreviewStatusBar
     status={unavailable ? undefined : status}
-    context={`${worker?.name || "Computer"} · ${session.title || target?.label || "This thread"}`}
+    context={bound || target?.deviceWorkerId
+      ? session.title || target?.label || "Shared device"
+      : `${worker?.name || "Computer"} · ${session.title || target?.label || "This thread"}`}
     focused={focused && interactive}
     {interactive}
     viewport={allowed && !failed && tool === AgentTool.BROWSER && session.frame

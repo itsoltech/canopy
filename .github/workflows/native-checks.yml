@@ -6,6 +6,9 @@ on:
       check-binaries:
         type: boolean
         default: false
+      check-ios-simulator:
+        type: boolean
+        default: false
 
 env:
   BUN_VERSION: 1.4.5
@@ -22,7 +25,7 @@ jobs:
           - { target: windows-x64, runner: windows-2025, suffix: .exe }
     runs-on: ${{ matrix.runner }}
     # PR source tests start with the shards and may wait for their binary build at the end.
-    timeout-minutes: ${{ inputs.check-binaries && 20 || 15 }}
+    timeout-minutes: ${{ inputs.check-ios-simulator && matrix.target == 'darwin-arm64' && 35 || inputs.check-binaries && 20 || 15 }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -70,6 +73,22 @@ jobs:
         run: bun test ./tests/integration/device-skill-inventory.test.ts
       - name: Transfer Device builds and captures through native filesystem handles
         run: bun test ./tests/integration/device-artifacts.test.ts ./tests/integration/device-artifact-ipa.test.ts
+      - name: Test a shared iOS simulator through two WorkerLinks
+        if: inputs.check-ios-simulator && matrix.target == 'darwin-arm64'
+        timeout-minutes: 15
+        shell: bash
+        env:
+          CANOPY_LIVE: "1"
+          CANOPY_LIVE_REMOTE_IOS: "1"
+        run: |
+          if brew list --versions postgresql@18 >/dev/null; then
+            pg=postgresql@18
+          else
+            pg=postgresql@17
+            brew list --versions "$pg" >/dev/null || brew install "$pg"
+          fi
+          export PATH="$(brew --prefix "$pg")/bin:$PATH"
+          bun test ./tests/integration/remote-device-ios.live.test.ts
       - name: Read verified directory entries on macOS
         if: runner.os == 'macOS'
         run: bun test ./tests/integration/thread-directory-race.test.ts

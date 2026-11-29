@@ -1,6 +1,7 @@
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { readThreadWatchFailure } from "@canopy/domain/thread-watch-recovery";
+import { confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
 import {
   ui,
   AgentPreviewEventSchema,
@@ -36,9 +37,13 @@ export async function watchAgentPreview(
 
   if (!response.body) throw new Error("The preview stream did not return a body.");
 
+  const confirmed = confirmDevicePreview(request);
   await readEvents(
     response.body,
     (event) => {
+      if (!confirmed(event))
+        throw new ConnectError("The preview did not confirm the selected device.", Code.Unimplemented);
+
       // Older gateways can ignore followAgent and stream the owner's foreground window.
       if (
         request.followAgent &&
@@ -171,5 +176,7 @@ export function previewScopeKey(
     target?.app ?? "",
     target?.windowId ?? "",
     target?.deviceId ?? "",
+    target?.deviceWorkerId ?? "",
+    target?.deviceLeaseId ?? "",
   ]);
 }

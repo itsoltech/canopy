@@ -1,10 +1,12 @@
 import { agentToolSpec } from "./specs.ts";
-import type { MessageInitShape } from "@bufbuild/protobuf";
+import { DEVICE_INVENTORY_PROBE_MS } from "@canopy/domain/device-inventory";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   AgentTool,
+  type DeviceInventory,
   type AgentToolInstallStatus,
   type AgentToolProgressSchema,
-  type AgentToolsReportSchema,
+  AgentToolsReportSchema,
 } from "@canopy/contracts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import type { ProjectLoginStore } from "./browser-login-sessions.ts";
@@ -13,6 +15,23 @@ import type { AgentToolProbe } from "./probe.ts";
 import type { ToolEnv } from "./paths.ts";
 
 export type ReportInit = MessageInitShape<typeof AgentToolsReportSchema>;
+
+/** Native discovery can finish after the tool status has already gone over the link. */
+export async function withDeviceInventory(report: ReportInit, read: (signal: AbortSignal) => Promise<DeviceInventory>) {
+  const status = create(AgentToolsReportSchema, report);
+  const tools = status.tools;
+  const device = tools.find((item) => item.tool === AgentTool.DEVICE);
+
+  if (
+    !device?.installed ||
+    device.version !== agentToolSpec(AgentTool.DEVICE).version ||
+    device.install?.state === "running"
+  )
+    return;
+  const inventory = await read(AbortSignal.timeout(DEVICE_INVENTORY_PROBE_MS + 5_000));
+
+  return { ...status, tools: tools.map((item) => (item === device ? { ...item, deviceInventory: inventory } : item)) };
+}
 
 type ProgressInit = MessageInitShape<typeof AgentToolProgressSchema>;
 

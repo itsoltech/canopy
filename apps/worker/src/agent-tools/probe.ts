@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { create } from "@bufbuild/protobuf";
-import { AgentToolInfoSchema, type AgentToolInfo } from "@canopy/contracts";
+import { AgentTool, AgentToolInfoSchema, type AgentToolInfo } from "@canopy/contracts";
 import { ProcessTimeoutError, runProcess } from "@canopy/process-governor";
 import { installEnv, redactLine } from "../cli-tools/installer.ts";
 import { executablePaths, toolArgv, toolCandidates, toolEnvironment, type ToolEnv, type Which } from "./paths.ts";
@@ -23,6 +23,7 @@ export const reportedAgentToolVersion = (line: string): string => line.match(VER
 const firstLine = (text: string) => text.trim().split("\n")[0]?.trim() ?? "";
 
 export async function agentToolVersion(
+  spec: AgentToolSpec,
   path: string,
   sourceEnv: ToolEnv,
   signal?: AbortSignal,
@@ -30,17 +31,19 @@ export async function agentToolVersion(
 ): Promise<{ line: string } | { error: string }> {
   const env = toolEnvironment(sourceEnv, platform);
   const { secrets } = installEnv(sourceEnv);
+  // The pinned Device npm launcher loads the Node CLI even for --version.
+  const timeoutMs = spec.tool === AgentTool.DEVICE ? 10_000 : 2_500;
 
   try {
     const input = {
       argv: toolArgv(path, ["--version"], env, platform),
       env,
-      timeoutMs: 2_500,
+      timeoutMs,
       maxBytes: 64 * 1024,
       ...(signal && { signal }),
     };
 
-    const result = await runProcess(input, { kind: "probe", maxQueueMs: 2_500, ...(signal && { signal }) });
+    const result = await runProcess(input, { kind: "probe", maxQueueMs: timeoutMs, ...(signal && { signal }) });
 
     return result.code === 0
       ? { line: firstLine(result.stdout) }
@@ -106,7 +109,7 @@ async function discover(
     if (signal.aborted) break;
 
     if (!existsSync(path)) continue;
-    const result = await (provided.version?.(path) ?? agentToolVersion(path, env, signal, platform));
+    const result = await (provided.version?.(path) ?? agentToolVersion(spec, path, env, signal, platform));
     const version = "line" in result ? reportedAgentToolVersion(result.line) : "";
 
     const detail = !supported
