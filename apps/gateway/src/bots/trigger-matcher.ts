@@ -4,7 +4,7 @@ import { Effect, Predicate, Schema } from "effect";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import type { SqlClient } from "effect/sql";
 import { uuid } from "./store-views.ts";
-import { storedBotProjectScope } from "./project-scope.ts";
+import { storedBotProjectIds } from "./project-scope.ts";
 import { triggerProjectVisible } from "./trigger-scopes.ts";
 
 export const BATCH_KEEP = 50;
@@ -175,10 +175,7 @@ function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, li
         continue;
       }
 
-      const projectScope = storedBotProjectScope(trigger.configuration);
-
-      const scope =
-        projectScope && !projectScope.allProjects ? projectScope.projectIds.map((id) => id.toLowerCase()) : undefined;
+      const scope = storedBotProjectIds(trigger.configuration);
 
       if (
         !triggerProjectVisible(scope, event.event, event.facts.scope.project ?? null) ||

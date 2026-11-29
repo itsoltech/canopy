@@ -193,7 +193,7 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
   const save = (
     user: string,
     config: bots.BotConfiguration,
-    options: { id?: string; requestId?: string; projectScope?: bots.BotProjectScope },
+    options: { id?: string; requestId?: string; projectScope?: bots.BotProjectScope | undefined },
   ) =>
     sql.withTransaction(
       Effect.gen(function* () {

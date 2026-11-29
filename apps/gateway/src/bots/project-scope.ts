@@ -1,5 +1,6 @@
-import { create, type JsonValue } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
+import type { JsonValue } from "@canopy/domain";
 import { isEntityId } from "@canopy/domain/computers";
 import { Effect, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -50,6 +51,12 @@ export function storedBotProjectScope(configuration: JsonValue): bots.BotProject
   return validBotProjectScope(scope) ? scope : denied();
 }
 
+export function storedBotProjectIds(configuration: JsonValue): readonly string[] | undefined {
+  const scope = storedBotProjectScope(configuration);
+
+  return scope && !scope.allProjects ? scope.projectIds.map((id) => id.toLowerCase()) : undefined;
+}
+
 export function readBotProjectIds(sql: SqlClient.SqlClient, owner: string, botId: string, lock = false) {
   return sql
     .unsafe<{ configuration: JsonValue }>(
@@ -62,9 +69,8 @@ export function readBotProjectIds(sql: SqlClient.SqlClient, owner: string, botId
         const row = rows[0];
 
         if (!row) return Effect.fail(new Invalid("Bot is unavailable."));
-        const scope = storedBotProjectScope(row.configuration);
 
-        return Effect.succeed(scope && !scope.allProjects ? scope.projectIds.map((id) => id.toLowerCase()) : undefined);
+        return Effect.succeed(storedBotProjectIds(row.configuration));
       }),
     );
 }

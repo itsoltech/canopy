@@ -83,7 +83,8 @@ export const botView = (row: BotRow) =>
     id: row.id,
     configuration: create(bots.BotConfigurationSchema, {
       ...botConfiguration(row),
-      projectScope: storedBotProjectScope(row.configuration) ?? { allProjects: true },
+      projectScope:
+        storedBotProjectScope(row.configuration) ?? create(bots.BotProjectScopeSchema, { allProjects: true }),
     }),
     createdAt: timestampFromDate(new Date(row.created_at)),
     updatedAt: timestampFromDate(new Date(row.updated_at)),

@@ -80,11 +80,11 @@ export function checkLocalBotProjectTargets(
             0));
 
     const local = (ids: string[]) =>
-      ids
-        .values()
-        .map((id) => id.toLowerCase())
-        .filter((id) => !splitId(id).node)
-        .toArray();
+      ids.flatMap((id) => {
+        const normalized = id.toLowerCase();
+
+        return splitId(normalized).node ? [] : [normalized];
+      });
 
     const localTargets = {
       projects: targets.projects,
