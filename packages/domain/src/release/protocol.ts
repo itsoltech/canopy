@@ -53,6 +53,9 @@ export const AGENT_PREVIEW_FOLLOW_CAPABILITY = "agent_preview_follow_window_v1";
 /** The worker reports when an admitted local automation MCP call settles on its original link. */
 export const LOCAL_AUTOMATION_COMPLETION_CAPABILITY = "local_automation_completion_v1";
 
+/** Project-scoped device sharing, remote reservations and bounded app artifact transfers. */
+export const REMOTE_DEVICE_CAPABILITY = "remote_device_v1";
+
 /** On-demand checkout summary and owner-requested safe origin fast-forward. */
 export const GIT_STATUS_CAPABILITY = "git_status_v1";
 

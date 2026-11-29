@@ -29,6 +29,18 @@ export const fileHighlightDraft = (method: { name: string }, request: Message): 
   method.name === "GetThreadFileHighlight" &&
   linkedMessage(ui.ThreadFileHighlightRequestSchema, request).draft !== undefined;
 
+// Project grants and live Device leases currently belong to one gateway.
+// Refuse before encoding, since older peers would silently ignore the new fields.
+export function requireHomeDeviceAccess(request: Message): void {
+  if (
+    (isMessage(request, ui.SetAgentToolEnabledRequestSchema) &&
+      (request.deviceSharing || request.expectedRevision !== undefined)) ||
+    (isMessage(request, ui.WatchAgentPreviewRequestSchema) &&
+      (request.remoteDevice || request.deviceWorkerId || request.deviceLeaseId))
+  )
+    throw new ConnectError("Manage shared devices on their home gateway.", Code.FailedPrecondition);
+}
+
 export const GITHUB_LIFECYCLE_METHODS = new Set([
   "GetPullRequestCreateContext",
   "PreparePullRequestDraftContext",

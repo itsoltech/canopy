@@ -11,6 +11,7 @@ package canopy.worker.v1;
 import "google/protobuf/timestamp.proto";
 import "canopy/worker/v1/agent_environment.proto";
 import "canopy/worker/v1/agent_tools.proto";
+import "canopy/worker/v1/device_artifacts.proto";
 import "canopy/worker/v1/cli_import.proto";
 import "canopy/worker/v1/workspace_copy.proto";
 import "canopy/worker/v1/thread_transfer.proto";
@@ -565,6 +566,9 @@ message Command {
     InstallAgentTool install_agent_tool = 870;
     ProbeAgentTools probe_agent_tools = 871;
     RunAgentTool run_agent_tool = 872;
+    // Capability remote_device_v1. Always sent on the live link, outside the outbox.
+    RemoteDeviceCommand remote_device = 873;
+    DeviceArtifactCommand device_artifact = 874;
     // Nietrwałe metadane konta; capability provider_account_status, bez journala/outboxa.
     GetProviderAccounts get_provider_accounts = 810;
     // Capability bot_harness_v1. Trwałe, odizolowane od wątków projektowych.
@@ -614,6 +618,8 @@ message ThreadSpec {
   // Zawiera wyłącznie identyfikatory; worker rozwiązuje binarki i uruchamia je przez stdio.
   repeated AgentTool local_mcp_tools = 521;
   AgentToolSessionDefaults agent_tool_defaults = 522;
+  // Expose the routed Device MCP even when the thread worker has no local device CLI.
+  bool remote_device_tools = 523;
   // Utwórz zarządzany katalog scratch przed uruchomieniem harnessu.
   bool scratch = 410;
   string thread_id = 1;
@@ -978,6 +984,8 @@ message CommandResult {
   string data_json = 833;
   AgentToolOutput agent_tool = 870;
   AgentToolsReport agent_tools = 871;
+  RemoteDeviceReply remote_device = 873;
+  DeviceArtifactReply device_artifact = 874;
 }
 
 message ProbeAgentTools {}

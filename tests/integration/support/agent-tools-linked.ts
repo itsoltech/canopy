@@ -54,6 +54,16 @@ export async function expectLinkedAgentToolRouting(): Promise<void> {
       AgentTool.DESKTOP,
     ]);
 
+    // A legacy peer would discard deviceSharing and interpret this as disabling the local tool.
+    const edit = api.setAgentToolEnabled({ workerId, tool: AgentTool.DEVICE, deviceSharing: { noProject: true } });
+    expect(
+      await edit.then(
+        () => "",
+        (cause: unknown) => ConnectError.from(cause).rawMessage,
+      ),
+    ).toBe("Manage shared devices on their home gateway.");
+    expect(await home.gateway.core.agentTools.readyTools(registered.workerId)).toContain(AgentTool.DEVICE);
+
     const project = (await home.gateway.api.createProject({ name: "Linked automation session" })).project!;
 
     const workspace = (

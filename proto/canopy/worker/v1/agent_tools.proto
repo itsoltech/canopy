@@ -38,6 +38,53 @@ message DeviceSessionDefaults {
   optional uint32 acquire_timeout_seconds = 3;
 }
 
+// A native target observed by the worker. Transient busy state never grants access.
+message RemoteDeviceTarget {
+  string id = 1;
+  string name = 2;
+  string platform = 3;
+  string kind = 4; // device | emulator | simulator
+  bool booted = 5;
+  bool busy = 6;
+  optional bool can_install = 7; // absent when discovery could not determine support
+}
+
+message DeviceInventory {
+  repeated RemoteDeviceTarget devices = 1;
+  google.protobuf.Timestamp checked_at = 2;
+  string detail = 3;
+}
+
+// Owner-controlled sharing on the device host. Physical devices require individual selection.
+message DeviceSharing {
+  repeated string project_ids = 1;
+  bool no_project = 2;
+  repeated string physical_device_ids = 3;
+}
+
+// Ephemeral commands addressed to one authenticated link. Only the gateway chooses a lease.
+message RemoteDeviceCommand {
+  string action = 1; // inventory | acquire | call | release | cancel | status
+  string lease_id = 2;
+  string thread_id = 3;
+  string call_id = 4;
+  string device_id = 5;
+  string platform = 6;
+  string name = 7;
+  string arguments_json = 8;
+  bool boot = 9;
+  uint32 timeout_ms = 10;
+  string project_id = 11;
+  AgentToolSessionDefaults agent_tool_defaults = 12;
+  string device_kind = 13; // Match the authorized physical, simulator or emulator target at acquisition.
+}
+
+message RemoteDeviceReply {
+  DeviceInventory inventory = 1;
+  RemoteDeviceTarget device = 2;
+  string result_json = 3; // bounded MCP result, with generated files transferred separately
+}
+
 message AgentToolInstallStatus {
   string install_id = 1;
   string state = 2; // running | succeeded | failed
@@ -59,6 +106,7 @@ message AgentToolInfo {
   bool screenshot = 9;
   bool stream = 10;
   AgentToolInstallStatus install = 11;
+  DeviceInventory device_inventory = 12;
 }
 
 message AgentToolsReport {
@@ -116,6 +164,8 @@ message AgentPreviewTarget {
   string window_id = 5;
   string device_id = 6;
   bool active = 7;
+  string device_worker_id = 8;
+  string device_lease_id = 9;
 }
 
 message StartAgentPreview {
@@ -126,6 +176,8 @@ message StartAgentPreview {
   AgentToolSessionDefaults agent_tool_defaults = 5;
   // Wait for the agent's target instead of capturing the foreground window.
   bool follow_agent = 6;
+  // Remote Device preview must stop when this reservation is lost.
+  string device_lease_id = 7;
 }
 
 message StopAgentPreview { string preview_id = 1; }
@@ -211,4 +263,6 @@ message AgentPreviewEvent {
   bool following_agent = 17; // This frame captured the verified window of an automatic Desktop watch.
   // Still image returned to the agent by its authorized Desktop call. It may show a display or region with no window ID.
   bool agent_observation = 18;
+  string device_worker_id = 19;
+  string device_lease_id = 20;
 }
