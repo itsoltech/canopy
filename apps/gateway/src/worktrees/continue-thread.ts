@@ -14,6 +14,8 @@ import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-s
 import type { ThreadRow } from "../store/rows.ts";
 import { corePrepareWorkspace, ownWorkspace } from "./core-worktrees.ts";
 import { removedWorktreeHandoff } from "./continuation-handoff.ts";
+import { preservedThreadAgentRole, threadAgentToolPolicy } from "../store/thread-agent-role.ts";
+import { assertProjectAgentToolPolicy } from "../core/thread-project-agent-roles.ts";
 
 /** A removed checkout never changes location: continuation creates a separate main thread and session. */
 export async function continueThreadInWorktree(
@@ -60,6 +62,7 @@ export async function continueThreadInWorktree(
       effort: source.settings.effort ?? "",
       serviceTier: source.settings.serviceTier ?? "",
       instructions: source.settings.instructions ?? "",
+      agentRole: source.settings.agentRole ?? "",
       permissionMode: original.permissionMode === PermissionMode.FULL_ACCESS ? reduced : original.permissionMode,
       title: `${source.title} (continued)`.slice(0, 200),
       workspaceMode: ui.WorkspaceMode.NEW_WORKTREE,
@@ -68,6 +71,7 @@ export async function continueThreadInWorktree(
     });
 
     await coreCheckProvider(core, request);
+    assertProjectAgentToolPolicy(core, source.worker_id, request.provider, threadAgentToolPolicy(source));
     await coreCheckModel(
       core,
       {
@@ -89,6 +93,10 @@ export async function continueThreadInWorktree(
         undefined,
         source.memory_audience ? { memoryAudience: source.memory_audience } : undefined,
         handoff,
+        undefined,
+        undefined,
+        undefined,
+        preservedThreadAgentRole(source),
       ),
     );
 

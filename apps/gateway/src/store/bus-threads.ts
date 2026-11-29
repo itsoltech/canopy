@@ -26,6 +26,11 @@ import { insertCall, node, queueTurn, summary, thread } from "./agent-bus-querie
 import { stopThreadResources } from "./thread-cleanup.ts";
 import { outboxStore } from "./outbox.ts";
 import { subagentPermission } from "./automated-permissions.ts";
+import {
+  canDelegateWithAgentRole,
+  preservedThreadAgentRole,
+  type ThreadAgentRoleSnapshot,
+} from "./thread-agent-role.ts";
 
 export interface BusThreadStore {
   spawnPermission(
@@ -42,6 +47,7 @@ export interface BusThreadStore {
     target: SpawnTarget;
     hops: number;
     placement?: ui.CreateThreadRequest;
+    role?: ThreadAgentRoleSnapshot;
   }): Fx<{ thread: ThreadRow; turn: TurnRow; result: JsonValue }>;
   /**
    * Running ancestors and descendants default to steer; an active wait receives the message through its result.
@@ -81,7 +87,7 @@ export interface BusThreadStore {
 
 const spawn = (
   sql: SqlClient.SqlClient,
-  { source, caller, args, target, hops, placement }: Parameters<BusThreadStore["spawn"]>[0],
+  { source, caller, args, target, hops, placement, role }: Parameters<BusThreadStore["spawn"]>[0],
 ) =>
   sql.withTransaction(
     Effect.gen(function* () {
@@ -94,6 +100,14 @@ const spawn = (
       if (!parent) return yield* Effect.fail(new Invalid("Parent thread not found."));
 
       if (threadSandbox(parent)) return yield* Effect.fail(new Invalid(SANDBOX_DERIVATION_UNAVAILABLE));
+
+      if (!canDelegateWithAgentRole(parent.settings))
+        return yield* Effect.fail(new Invalid("This role's tool restrictions disable delegation."));
+
+      if (role && (parent.cwd !== caller.cwd || parent.worktree_id !== caller.worktree_id))
+        return yield* Effect.fail(
+          new Invalid("The parent switched worktrees. Retry delegation from its current checkout."),
+        );
       const notify = args.notify ?? true;
       yield* insertCall(sql, { source, tool: "spawn_thread", args, status: "completed", hops, notify });
       const id = Bun.randomUUIDv7();
@@ -116,8 +130,16 @@ const spawn = (
       if (target.harness === "acp")
         yield* requireAcpInstance(sql, caller.owner_user_id, caller.worker_id, target.instance);
 
+      const {
+        agentRole: _agentRole,
+        agentRoleInstructions: _agentRoleInstructions,
+        agentToolPolicy: _agentToolPolicy,
+        ...callerSettings
+      } = caller.settings;
+
       const settings: ThreadRow["settings"] = {
-        ...caller.settings,
+        ...callerSettings,
+        ...(role ?? (args.fork && preservedThreadAgentRole(parent))),
         ...access,
         model: target.model,
         effort: target.effort,
@@ -157,6 +179,7 @@ const spawn = (
         thread_id: id,
         turn_id: turn.id,
         provider: agentKey(target),
+        ...(settings.agentRole && { role: settings.agentRole }),
         model: settings.model ?? "",
         effort: settings.effort ?? "",
         service_tier: settings.serviceTier ?? "",

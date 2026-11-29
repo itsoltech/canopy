@@ -19,6 +19,7 @@ message ComposerDraftContent {
   canopy.worker.v1.Provider provider = 10;
   optional string service_tier = 11;
   canopy.worker.v1.SandboxProfile sandbox_profile = 12;
+  string agent_role = 13;
 }
 
 message ComposerDraftTarget {

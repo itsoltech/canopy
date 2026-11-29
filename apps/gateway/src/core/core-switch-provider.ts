@@ -24,6 +24,12 @@ import { messageReceipt, type MessageResponse } from "./message-receipt.ts";
 import { checkReplySuggestion } from "./reply-suggestions.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  assertProjectAgentToolPolicy,
+  hasProjectRoleMention,
+  requireProjectAgentRoles,
+} from "./thread-project-agent-roles.ts";
+import { threadAgentToolPolicy } from "../store/thread-agent-role.ts";
 
 async function checkSwitchWorker(
   core: GatewayCore,
@@ -134,6 +140,7 @@ export async function switchThreadProvider(
       if (await actions.run(queuedProviderSwitch(thread.id)))
         throw new InvalidError("A provider change is already queued for this thread.");
       await checkSwitchWorker(core, thread.worker_id, request, intent.profileId);
+      assertProjectAgentToolPolicy(core, thread.worker_id, request.provider, threadAgentToolPolicy(thread));
 
       const target = switchTarget(thread, intent, message.model, message.effort, message.serviceTier ?? "");
       const mode = permissionModeOf(thread.settings.permissionMode || "ASK");
@@ -161,6 +168,8 @@ export async function switchThreadProvider(
 
       if (prepared.goal !== undefined) throw new InvalidError("Send the provider change before setting a goal.");
       await checkReplySuggestion(core, message);
+
+      if (hasProjectRoleMention(message.mentions)) await requireProjectAgentRoles(core, thread.project_id);
       const text = resumed ? resumed.text || input.text : message.text;
       const composed = resumed || prepared.input;
 

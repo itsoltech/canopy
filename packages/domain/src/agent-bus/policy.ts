@@ -306,6 +306,8 @@ function authorizeSpawn(call: CallOf<"spawn_thread">, facts: BusFacts, limits: B
     return deny(`too many active threads in this tree (${limits.maxActiveThreadsPerTree})`);
   }
 
+  if (call.args.fork && call.args.role) return deny("A named project role requires a fresh side thread. Omit fork.");
+
   const forkProblem = call.args.fork && sessionForkProblem(caller.provider);
 
   if (forkProblem) return deny(forkProblem);

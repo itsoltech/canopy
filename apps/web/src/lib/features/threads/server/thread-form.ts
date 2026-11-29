@@ -97,6 +97,7 @@ export function parseThreadForm(form: FormData, action: string, target: { projec
     permissionMode: PermissionMode[mode],
     sandboxProfileId,
     sandboxProfileDigest,
+    agentRole: text(form, "agentRole"),
     initialMessage,
     initialQuotes: content.quotes,
     draftId: text(form, "draftId"),

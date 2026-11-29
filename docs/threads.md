@@ -1,5 +1,7 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-11-29). Nowy wątek może przyjąć rolę projektu z własnymi instrukcjami, modelem i poziomem rozumowania. Gateway utrwala rolę na czas życia wątku. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-28). Kontynuacja po usunięciu worktree uruchamia skonfigurowanego
 agenta ACP w nowej sesji i nowym katalogu. [Kontynuacja po usunięciu worktree](#kontynuacja-po-usunięciu-worktree)
 

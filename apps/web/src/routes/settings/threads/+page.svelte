@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgentRolesSetting from "#lib/features/agent-roles/AgentRolesSetting.svelte";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import { applicationName } from "#lib/application-name.ts";
   import { create } from "@bufbuild/protobuf";
@@ -35,7 +36,12 @@
     { id: "new-threads", label: "New threads", content: newThreads },
     { id: "thread-list", label: "Thread list", keywords: "sidebar grouping sorting worktree", content: threadList },
     { id: "conversation", label: "Conversation", content: conversation },
-    { id: "permissions", label: "Sandbox and subagents", content: permissions },
+    {
+      id: "permissions",
+      label: "Sandbox and subagents",
+      keywords: "agent roles delegation",
+      content: permissions,
+    },
     { id: "archiving", label: "Archiving", keywords: "archive retention cleanup", content: archiving },
   ]}
 />
@@ -55,6 +61,8 @@
               subagentPermissionMode: settings.threadDefaults.subagentPermissionMode,
               autoArchiveOnMerge: settings.threadDefaults.autoArchiveOnMerge,
               notifyOnLinkedPullRequests: settings.threadDefaults.notifyOnLinkedPullRequests,
+              // Kept in view only: the opt-in has its own patch and is not sent with these defaults.
+              agentRolesEnabled: settings.threadDefaults.agentRolesEnabled,
             }),
           )}>Restore defaults</Button
       >
@@ -81,6 +89,9 @@
 
 {#snippet permissions()}
   <SubagentPermissionSettings />
+  <SettingsGroup title="Agent roles" description="Named roles a project defines for threads and subagents.">
+    <AgentRolesSetting />
+  </SettingsGroup>
   <SandboxProfilesSettings />
 {/snippet}
 

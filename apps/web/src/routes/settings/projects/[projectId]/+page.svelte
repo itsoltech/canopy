@@ -14,10 +14,14 @@
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import ProjectAvatar from "#lib/shared/ui/ProjectAvatar.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
+  import SettingsRow from "#lib/shared/ui/SettingsRow.svelte";
   import ProjectColor from "#lib/features/projects/ProjectColor.svelte";
   import ProjectImageSetting from "#lib/features/projects/ProjectImageSetting.svelte";
   import ProjectArchive from "#lib/features/projects/ProjectArchive.svelte";
   import ProjectSecrets from "#lib/features/projects/secrets/ProjectSecrets.svelte";
+  import ProjectAgentRoles from "#lib/features/agent-roles/ProjectAgentRoles.svelte";
+  import AgentRolesSetting from "#lib/features/agent-roles/AgentRolesSetting.svelte";
+  import { agentRolesEnabled } from "#lib/features/agent-roles/enabled.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import type { PageProps } from "./$types";
 
@@ -76,10 +80,16 @@
 
   <SettingsTopics
     label="Project settings"
-    defaultTopic={route.url.hash === "#workspaces" ? "workspaces" : undefined}
+    defaultTopic={route.url.hash === "#workspaces" ? "workspaces" : route.url.hash === "#roles" ? "roles" : undefined}
     topics={[
       { id: "workspaces", label: "Workspaces", content: workspaces },
       { id: "threads", label: "Threads", content: threadSettings },
+      {
+        id: "roles",
+        label: "Agent roles",
+        content: roles,
+        hidden: project.kind !== "project" || capabilities?.supportsMethod("GetProjectAgentRoles") === false,
+      },
       {
         id: "secrets",
         label: "Logins and secrets",
@@ -122,6 +132,22 @@
 
     <AutoArchiveSettings projectId={project.id} />
     <GitHubThreadNotifications projectId={project.id} />
+  {/snippet}
+  {#snippet roles()}
+    <SettingsGroup>
+      {#if project.nodeId}
+        <!-- A linked computer's own project: its settings and role files are managed on that computer. -->
+        <SettingsRow
+          title="Agent roles"
+          description="This project belongs to another computer. Manage its agent roles in Canopy on that computer."
+        />
+      {:else}
+        <AgentRolesSetting projectId={project.id} />
+      {/if}
+    </SettingsGroup>
+    {#if !project.nodeId && agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(project.id))}
+      {#key project.id}<ProjectAgentRoles {project} />{/key}
+    {/if}
   {/snippet}
   {#snippet secrets()}
     {#key project.id}<ProjectSecrets

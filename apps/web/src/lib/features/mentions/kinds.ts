@@ -44,6 +44,8 @@ export function kindLook(m: Pick<Mention, "kind" | "isDir" | "source" | "issue">
         : { icon: "exclamation-circle", label: "Issues" };
     case MentionKind.CONNECTOR:
       return { icon: "link", label: "Connectors" };
+    case MentionKind.AGENT_ROLE:
+      return { icon: "user", label: "Agent roles" };
     case MentionKind.ATTACHMENT:
       return {
         icon: attachmentIcon(m.source),
@@ -142,6 +144,8 @@ export function chipTitle(m: MentionData): string {
         .join(" · ");
     case MentionKind.CONNECTOR:
       return `Connector: ${m.label || m.name}`;
+    case MentionKind.AGENT_ROLE:
+      return `Agent role: ${m.label || m.name}`;
     case MentionKind.ATTACHMENT:
       return m.label || m.name;
     default:

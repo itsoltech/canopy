@@ -136,6 +136,7 @@ export async function coreSpawnInstances(
           models: models.models.map((m) => ({
             id: m.id,
             resolvedModel: m.resolvedModel,
+            aliases: m.aliases,
             label: m.displayName,
             efforts: m.efforts,
             serviceTiers: m.serviceTiers.map((tier) => tier.id),

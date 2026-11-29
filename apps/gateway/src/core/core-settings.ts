@@ -174,6 +174,7 @@ export const coreSettingsMethods: CoreSettingsMethods = {
         ...(options?.appearancePreference && { appearancePreference: options.appearancePreference }),
         ...(request.timezone !== undefined && { timezone: request.timezone }),
         ...(request.threadDefaults && { threadDefaults: request.threadDefaults }),
+        ...(request.agentRolesEnabled !== undefined && { agentRolesEnabled: request.agentRolesEnabled }),
         ...(request.modelFavorites && { modelFavorites: request.modelFavorites }),
         ...(request.composer && { composer: request.composer }),
         ...(request.general && { general: request.general }),
@@ -210,13 +211,21 @@ export const coreSettingsMethods: CoreSettingsMethods = {
     this: GatewayCore,
     request: ui.UpdateProjectSettingsRequest,
   ): Promise<ui.ProjectSettings> {
+    if (
+      request.clearAgentRolesEnabled &&
+      (request.agentRolesEnabled !== undefined || request.threadDefaults?.agentRolesEnabled !== undefined)
+    )
+      throw new InvalidError("Choose a project agent roles override or inherit the account setting.");
+
     if (request.threadDefaults) await coreCheckThreadDefaults(this, request.threadDefaults, request.projectId);
+    const enabled = request.clearAgentRolesEnabled ? null : request.agentRolesEnabled;
 
     const settings = await coreSettings(this, (s) =>
       s.updateProject({
         userId: this[coreState].options.userId,
         projectId: request.projectId,
         ...(request.threadDefaults && { threadDefaults: request.threadDefaults }),
+        ...(enabled !== undefined && { agentRolesEnabled: enabled }),
         expectedVersion: request.expectedVersion,
       }),
     );

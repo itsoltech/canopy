@@ -13,6 +13,7 @@ import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.t
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { projectTransaction } from "../../apps/gateway/src/config-sync/project-records.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
+import { projectAgentRolesEnabled } from "../../apps/gateway/src/project-agent-roles/settings.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually, failure } from "./support/gateway.ts";
@@ -150,6 +151,35 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     );
 
     expect(records).not.toContain(pa.workspace.id);
+  }, 30_000);
+
+  test("role opt-ins and a return to inheritance apply on the peer's own project", async () => {
+    const remote = () => projectAgentRolesEnabled(b.gateway.core, pb.project.id);
+    const localProject = pa.project.id;
+
+    const override = async (enabled?: boolean) =>
+      a.gateway.api.updateProjectSettings({
+        projectId: localProject,
+        expectedVersion: (await defaults(a, localProject))?.version ?? 0n,
+        ...(enabled === undefined ? { clearAgentRolesEnabled: true } : { agentRolesEnabled: enabled }),
+      });
+
+    expect(await remote()).toBe(false);
+    await override(true);
+    await wait(remote);
+    expect((await defaults(b, pb.project.id))?.threadDefaults?.workspaceId).toBe(pb.workspace.id);
+
+    await a.update({ agentRolesEnabled: true });
+    await wait(async () => (await b.settings()).threadDefaults?.agentRolesEnabled === true);
+    await override(false);
+    await wait(async () => (await defaults(b, pb.project.id))?.threadDefaults?.agentRolesEnabled === false);
+    expect(await remote()).toBe(false);
+
+    await a.update({ agentRolesEnabled: false });
+    await wait(async () => (await b.settings()).threadDefaults?.agentRolesEnabled === false);
+    await override();
+    await wait(async () => (await defaults(b, pb.project.id))?.threadDefaults?.agentRolesEnabled === undefined);
+    expect(await remote()).toBe(false);
   }, 30_000);
 
   test("local ACP choices keep account and project defaults independent while common fields converge", async () => {

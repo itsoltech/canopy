@@ -3,10 +3,12 @@ import { MentionSchema, ui } from "@canopy/contracts";
 import type { DraftFile } from "../attachments/useAttachmentDraft";
 import type { MessageValue } from "./message-value";
 
+/** `agentRole` is the project role a new thread starts as ("" = none); thread composers leave it out. */
 export type ComposerChoices = Pick<
   ui.ComposerDraftContent,
   "model" | "effort" | "serviceTier" | "permissionMode" | "provider" | "providerProfileId"
->;
+> &
+  Partial<Pick<ui.ComposerDraftContent, "agentRole">>;
 
 export interface MessageSnapshot {
   value: MessageValue;

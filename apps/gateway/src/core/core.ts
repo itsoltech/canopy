@@ -88,6 +88,11 @@ import { coreWorktreeLifecycleMethods, type CoreWorktreeLifecycleMethods } from 
 import { WorktreeCleanupSchedule } from "../worktrees/cleanup-schedule.ts";
 import { updateTurnPermissions } from "./live-turn-permissions.ts";
 import { ThreadSnoozes } from "./thread-snoozes.ts";
+import {
+  getProjectAgentRoles,
+  type ProjectRoleQueryOptions,
+  type ProjectRoleScope,
+} from "../project-agent-roles/catalog.ts";
 
 export { describeError, InvalidError, UnavailableError } from "./core-context.ts";
 
@@ -145,6 +150,10 @@ export class GatewayCore {
   declare getAttachment: CoreAttachmentsMethods["getAttachment"];
   declare getThreadBlob: CoreAttachmentsMethods["getThreadBlob"];
   declare listMentionCatalog: CoreMentionsMethods["listMentionCatalog"];
+  getProjectAgentRoles(scope: ProjectRoleScope, options?: ProjectRoleQueryOptions) {
+    return getProjectAgentRoles(this, scope, options);
+  }
+
   declare searchFiles: CoreMentionsMethods["searchFiles"];
   declare searchThreads: CoreMentionsMethods["searchThreads"];
   declare sendMessage: CoreMessagesMethods["sendMessage"];

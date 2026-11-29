@@ -1,6 +1,6 @@
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
-import { PermissionMode, ui, type SandboxProfileBinding } from "@canopy/contracts";
+import { MentionKind, PermissionMode, Provider, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { corePrepareWorkspace, resolveWorkspaceMode, type PreparedWorkspace } from "../worktrees/core-worktrees.ts";
@@ -33,6 +33,16 @@ import { isPlatformCommand } from "./mentions.ts";
 import type { CreationProgress } from "./thread-progress.ts";
 import { inheritThreadServiceTier } from "./thread-service-tier.ts";
 import { titleContext } from "./thread-titles.ts";
+import {
+  hasProjectRoleMention,
+  prepareCreationAgentRole,
+  requireProjectAgentRoles,
+} from "./thread-project-agent-roles.ts";
+import {
+  canDelegateWithAgentRole,
+  FORK_ROLE_UNAVAILABLE,
+  type ThreadAgentRoleSnapshot,
+} from "../store/thread-agent-role.ts";
 import {
   failWorktreePreparation,
   finishWorktreePlacement,
@@ -72,6 +82,9 @@ async function completedCreation(core: GatewayCore, input: ui.CreateThreadReques
   if (input.sandboxProfileId && input.sandboxProfileId !== binding?.profile?.id)
     throw new InvalidError("This request already created a thread with a different sandbox selection.");
 
+  if (!(input.fork || input.forkAtTurnId) && input.agentRole !== (previous.settings.agentRole ?? ""))
+    throw new InvalidError("This request already created a thread with a different agent role.");
+
   if (previous.preparation_fingerprint)
     throw new InvalidError(previous.status_detail ?? "This thread is still being prepared.");
 
@@ -98,7 +111,12 @@ async function checkPlacement(core: GatewayCore, input: ui.CreateThreadRequest, 
   const source =
     input.forkAtTurnId && !input.parentThreadId ? await coreForkRequest(core, input, automated !== undefined) : input;
 
-  const asked = await inheritThreadServiceTier(core, source);
+  return resolveWorkspaceMode(core, source);
+}
+
+async function resolveCreationRole(core: GatewayCore, scoped: ui.CreateThreadRequest, automated?: AutomatedAccess) {
+  const selection = await prepareCreationAgentRole(core, scoped);
+  const asked = await inheritThreadServiceTier(core, selection?.request ?? scoped);
 
   await coreCheckProvider(core, asked, automated !== undefined);
 
@@ -106,7 +124,7 @@ async function checkPlacement(core: GatewayCore, input: ui.CreateThreadRequest, 
   await coreCheckModel(core, where, asked.model, asked.effort, asked.serviceTier);
   const effort = turnEffort((await coreProfileModels(core, where)).models, asked.model, asked.effort);
 
-  return resolveWorkspaceMode(core, effort === asked.effort ? asked : { ...asked, effort });
+  return { request: effort === asked.effort ? asked : { ...asked, effort }, role: selection?.role };
 }
 
 async function prepareInitialMessage(core: GatewayCore, request: ui.CreateThreadRequest, ownerInput: boolean) {
@@ -127,7 +145,13 @@ async function prepareInitialMessage(core: GatewayCore, request: ui.CreateThread
 
   const { mentions, goal } = await coreMessageMentions(
     core,
-    { workspaceId: request.workspaceId, cwd: request.cwd || workspace?.rootPath || "" },
+    {
+      projectId: request.projectId,
+      workspaceId: request.workspaceId,
+      worktreeId: request.worktreeId,
+      noRoleDelegation: Boolean(request.parentThreadId || request.sandboxProfileId || !ownerInput),
+      cwd: request.cwd || workspace?.rootPath || "",
+    },
     request.initialMessage,
     request.initialMentions,
     files?.files,
@@ -174,6 +198,7 @@ async function startPreparedThread(
   options: CreationOptions,
   pending?: ThreadRow,
   sandboxProfile?: SandboxProfileBinding,
+  role?: ThreadAgentRoleSnapshot,
 ) {
   const { request } = prepared;
 
@@ -185,11 +210,13 @@ async function startPreparedThread(
   const commit = async () => {
     await requireThreadModule(core);
 
+    if (role || hasProjectRoleMention(message?.mentions)) await requireProjectAgentRoles(core, request.projectId);
+
     const humanAuthored =
       options.ownerInput && !options.automated && !message?.shell && !!request.initialMessage.trim();
 
     const row = pending
-      ? await finishWorktreePlacement(core, pending, request)
+      ? await finishWorktreePlacement(core, pending, request, role, sandboxProfile)
       : await coreRun(core, (s) =>
           s.createThread(
             userId,
@@ -200,6 +227,7 @@ async function startPreparedThread(
             undefined,
             humanAuthored,
             sandboxProfile,
+            role,
           ),
         );
 
@@ -280,6 +308,11 @@ async function createOnce(
 
   if (input.sandboxProfileDigest && !input.sandboxProfileId) throw new InvalidError(DRAFT_SANDBOX_RESELECT);
 
+  if (input.agentRole && (input.fork || input.forkAtTurnId)) throw new InvalidError(FORK_ROLE_UNAVAILABLE);
+
+  if (input.agentRole && (!options.ownerInput || options.automated || options.remoteParent))
+    throw new InvalidError("Choose a project role when starting a thread in Canopy.");
+
   progress?.("check_workspace", "running");
   const previous = await completedCreation(core, input);
 
@@ -292,27 +325,29 @@ async function createOnce(
     return previous;
   }
 
-  const asked = await checkPlacement(core, input, options.automated);
+  const scoped = await checkPlacement(core, input, options.automated);
 
-  if (
-    !supportsNativeGoals(asked.provider) &&
-    asked.initialMentions.some((m) => isPlatformCommand(m) && m.name === "goal")
-  )
-    throw new InvalidError("This provider does not support native goals.");
+  if (scoped.agentRole || hasProjectRoleMention(scoped.initialMentions))
+    await requireProjectAgentRoles(core, scoped.projectId);
 
-  const sandbox = await creationSandbox(core, asked);
-
-  if (sandbox && asked.initialMessage.startsWith("!")) throw new InvalidError(SANDBOX_SHELL_UNAVAILABLE);
-
-  if (sandbox && sandboxGoalText(asked.initialMessage)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
+  const roleNeedsCheckout = scoped.agentRole && scoped.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE;
+  const execution = roleNeedsCheckout ? undefined : await resolveCreationRole(core, scoped, options.automated);
+  const asked = execution?.request ?? scoped;
+  let sandbox = execution && (await checkCreationInput(core, asked));
 
   const pending =
     fingerprint && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-      ? await reserveWorktreeThread(core, asked, fingerprint, sandbox)
+      ? await reserveWorktreeThread(
+          core,
+          roleNeedsCheckout ? roleWorktreePlaceholder(asked) : asked,
+          fingerprint,
+          sandbox,
+          roleNeedsCheckout ? { agentRole: asked.agentRole } : undefined,
+        )
       : undefined;
 
   try {
-    const prepared =
+    let prepared =
       options.initialTurn && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
         ? await prepareAgentStartWorktree(core, asked)
         : await corePrepareWorkspace(core, asked, progress);
@@ -324,8 +359,22 @@ async function createOnce(
       progress?.("create_worktree", "skipped");
     }
 
+    const resolved = execution ?? (await resolveCreationRole(core, prepared.request, options.automated));
+
+    if (!execution) {
+      sandbox = await checkCreationInput(core, resolved.request);
+      prepared = { ...prepared, request: resolved.request };
+    }
+
     progress?.("prepare_message", "running");
     const message = await prepareInitialMessage(core, prepared.request, options.ownerInput);
+
+    if (
+      resolved.role &&
+      message?.mentions.some((mention) => mention.kind === MentionKind.AGENT_ROLE) &&
+      !canDelegateWithAgentRole(resolved.role)
+    )
+      throw new InvalidError("This agent role cannot delegate to other project roles.");
 
     if (sandbox && message?.shell) throw new InvalidError(SANDBOX_SHELL_UNAVAILABLE);
 
@@ -333,11 +382,38 @@ async function createOnce(
     progress?.("prepare_message", "completed");
     progress?.("start_thread", "running");
 
-    return await startPreparedThread(core, prepared, message, options, pending, sandbox);
+    return await startPreparedThread(core, prepared, message, options, pending, sandbox, resolved.role);
   } catch (error) {
     if (pending) await failWorktreePreparation(core, pending, error);
     throw error;
   }
+}
+
+function roleWorktreePlaceholder(request: ui.CreateThreadRequest): ui.CreateThreadRequest {
+  return {
+    ...request,
+    provider: Provider.CODEX,
+    providerProfileId: "",
+    permissionMode: PermissionMode.ASK,
+    sandboxProfileId: "",
+    sandboxProfileDigest: "",
+  };
+}
+
+async function checkCreationInput(core: GatewayCore, request: ui.CreateThreadRequest) {
+  if (
+    !supportsNativeGoals(request.provider) &&
+    request.initialMentions.some((m) => isPlatformCommand(m) && m.name === "goal")
+  )
+    throw new InvalidError("This provider does not support native goals.");
+
+  const sandbox = await creationSandbox(core, request);
+
+  if (sandbox && request.initialMessage.startsWith("!")) throw new InvalidError(SANDBOX_SHELL_UNAVAILABLE);
+
+  if (sandbox && sandboxGoalText(request.initialMessage)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
+
+  return sandbox;
 }
 
 async function creationSandbox(core: GatewayCore, request: ui.CreateThreadRequest) {

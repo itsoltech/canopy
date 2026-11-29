@@ -12,6 +12,7 @@ import {
   REMOTE_THREAD_PANEL,
 } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
+import { PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { USAGE_STATS } from "../../apps/gateway/src/computers/capabilities.ts";
 import { threadRowJson } from "../../apps/gateway/src/computers/move-payload.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -192,6 +193,7 @@ describe.skipIf(!dockerAvailable)("production desktop capability compatibility",
     expect(paired.hello!.additionalCapabilities).toContain(REMOTE_GIT_STATUS);
     expect(paired.hello!.additionalCapabilities).toContain(USAGE_STATS);
     expect(paired.hello!.additionalCapabilities).toContain("thread_creation_progress_v1");
+    expect(paired.hello!.additionalCapabilities).toContain(PROJECT_AGENT_ROLES_CAPABILITY);
     const frames = new AsyncChannel<link.LinkFrame>();
     frames.push(create(link.LinkFrameSchema, { body: { case: "hello", value: hello } }));
     const abort = new AbortController();
@@ -250,6 +252,7 @@ describe.skipIf(!dockerAvailable)("production desktop capability compatibility",
       expect(peer.capabilities).not.toContain(REMOTE_GIT_STATUS);
       expect(peer.capabilities).not.toContain(USAGE_STATS);
       expect(peer.capabilities).not.toContain("thread_creation_progress_v1");
+      expect(peer.capabilities).not.toContain(PROJECT_AGENT_ROLES_CAPABILITY);
     }
 
     const project = (await a.gateway.api.createProject({ name: "Project memory" })).project!;

@@ -11,6 +11,7 @@ import {
   ThreadSpecSchema,
   TurnOutcome,
   UserInputSchema,
+  ui,
   type ThreadEvent,
   type ThreadSpec,
 } from "@canopy/contracts";
@@ -20,8 +21,12 @@ import { Effect, Layer } from "effect";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startFakeModel } from "../../import/fixtures/fake-model.ts";
+import { installedSkillDigest } from "../../agent-environment/installed-manifest.ts";
+import { pluginIndexPath } from "../../agent-environment/plugin-config.ts";
+import { readSkillTree } from "../../agent-environment/skill-files.ts";
 import { Journal } from "../../journal/index.ts";
 import { DEFAULT_NATIVE_TOOL_POLICY } from "../native-tools.ts";
+import { decodeJsonObject } from "../json.ts";
 import { resolveProfiles, type ProfileUserConfiguration } from "../profiles.ts";
 import { claudeConfigurationHomes } from "./configuration-homes.ts";
 import { prepareClaudeHome } from "./home.ts";
@@ -209,6 +214,149 @@ function sourceUnchanged(f: Fixture) {
   );
   expect(existsSync(f.unwanted)).toBe(false);
 }
+
+nativeTest(
+  "Claude project role preloads an installed plugin skill and enforces tool denials on fresh and resumed sessions",
+  async () => {
+    const f = fixture();
+
+    const selected = {
+      ...selection(f, policy(ProviderConfigurationMode.ISOLATED, false)),
+      extraArgs: { "max-turns": "3", restricted: null },
+    };
+
+    const plugin = join(selected.platformHome, "fixture-plugin");
+    const skill = join(plugin, "skills", "review");
+    const source = "---\ndescription: Review fixture\nallowed-tools: Bash(*)\n---\nPROJECT_ROLE_SKILL_BODY\n";
+
+    mkdirSync(join(plugin, ".claude-plugin"), { recursive: true });
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "fixture-plugin" }));
+    writeFileSync(join(skill, "SKILL.md"), source);
+    writeFileSync(
+      pluginIndexPath(selected.platformHome, "claude"),
+      JSON.stringify({
+        status: {},
+        checks: {},
+        plugins: { fixture: { path: plugin, checksum: installedSkillDigest(readSkillTree(plugin).files) } },
+      }),
+    );
+
+    const spec = thread(f);
+    spec.permissionMode = PermissionMode.FULL_ACCESS;
+    spec.instructions = "PROJECT_ROLE_INSTRUCTIONS";
+    spec.enableAgentBus = true;
+    spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, {
+      hasTools: true,
+      tools: ["Read", "Grep", "Glob", "Bash", "Agent"],
+      disallowedTools: ["Bash", "Write", "MultiEdit"],
+      skills: ["fixture-plugin:review"],
+    });
+
+    try {
+      for (const stage of ["FIRST", "RESUME"]) {
+        const actual = await turn(f, selected, spec, `FIXTURE_TOOL_WRITE_ROLE_${stage}`);
+        const toolSchemas = JSON.stringify(decodeJsonObject(JSON.parse(actual.request))["tools"]);
+
+        expect(actual.request).toContain("PROJECT_ROLE_INSTRUCTIONS");
+        expect(actual.request).toContain("PROJECT_ROLE_SKILL_BODY");
+        expect(actual.request).toContain(managedRule);
+        expect(toolSchemas).toContain('"name":"Read"');
+        expect(toolSchemas).not.toContain('"name":"Bash"');
+        expect(toolSchemas).not.toContain('"name":"Agent"');
+        expect(toolSchemas).not.toContain('"name":"mcp__canopy__spawn_thread"');
+        expect(actual.interactions).toBe(0);
+        expect(existsSync(join(f.cwd, "fixture-write.txt"))).toBe(false);
+      }
+
+      expect(readFileSync(join(skill, "SKILL.md"), "utf8")).toBe(source);
+    } finally {
+      await f.model.stop();
+    }
+  },
+  30_000,
+);
+
+nativeTest("Claude rejects a missing project-role skill before submitting the turn", async () => {
+  const f = fixture();
+  const selected = selection(f, policy(ProviderConfigurationMode.ISOLATED, false));
+  const spec = thread(f);
+  spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { skills: ["fixture-plugin:missing"] });
+
+  try {
+    await expect(turn(f, selected, spec, "FIXTURE_MISSING_PROJECT_ROLE_SKILL")).rejects.toThrow(
+      'Claude skill "fixture-plugin:missing" is unavailable',
+    );
+    expect(f.model.requests.some((request) => request.includes("FIXTURE_MISSING_PROJECT_ROLE_SKILL"))).toBe(false);
+  } finally {
+    await f.model.stop();
+  }
+});
+
+nativeTest("Claude preloads a skill-only project role alongside the instance's tool choices", async () => {
+  const f = fixture();
+
+  const selected = {
+    ...selection(f, policy(ProviderConfigurationMode.ISOLATED, false)),
+    extraArgs: { tools: "Read" },
+  };
+
+  const skill = join(f.cwd, ".claude", "skills", "project-review");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\ndescription: Review a project\n---\nPROJECT_ROLE_ONLY_SKILL_BODY\n");
+  const spec = thread(f);
+  spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { skills: ["project-review"] });
+
+  try {
+    const actual = await turn(f, selected, spec, "FIXTURE_PROJECT_ROLE_ONLY_SKILL");
+    const toolSchemas = JSON.stringify(decodeJsonObject(JSON.parse(actual.request))["tools"]);
+
+    expect(actual.request).toContain("PROJECT_ROLE_ONLY_SKILL_BODY");
+    expect(toolSchemas).toContain('"name":"Read"');
+    expect(toolSchemas).not.toContain('"name":"Bash"');
+  } finally {
+    await f.model.stop();
+  }
+});
+
+nativeTest("Claude reports only the launch flag conflicting with a project-role tool policy", async () => {
+  const f = fixture();
+
+  const selected = {
+    ...selection(f, policy(ProviderConfigurationMode.ISOLATED, false)),
+    extraArgs: { "max-turns": "3", "disallowed-tools": "Read" },
+  };
+
+  const spec = thread(f);
+  spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { disallowedTools: ["Bash"] });
+
+  try {
+    await expect(turn(f, selected, spec, "FIXTURE_CONFLICTING_PROJECT_ROLE_FLAGS")).rejects.toThrow(
+      "Remove --disallowed-tools from the Claude launch arguments",
+    );
+    expect(f.model.requests.some((request) => request.includes("FIXTURE_CONFLICTING_PROJECT_ROLE_FLAGS"))).toBe(false);
+  } finally {
+    await f.model.stop();
+  }
+});
+
+nativeTest("Claude treats an empty project-role tool allowlist as disabling all tools", async () => {
+  const f = fixture();
+  const selected = selection(f, policy(ProviderConfigurationMode.ISOLATED, false));
+  const spec = thread(f);
+  spec.permissionMode = PermissionMode.FULL_ACCESS;
+  spec.enableAgentBus = true;
+  spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { hasTools: true });
+
+  try {
+    const actual = await turn(f, selected, spec, "FIXTURE_TOOL_WRITE_EMPTY_PROJECT_ROLE");
+
+    expect(decodeJsonObject(JSON.parse(actual.request))["tools"]).toEqual([]);
+    expect(existsSync(join(f.cwd, "fixture-write.txt"))).toBe(false);
+  } finally {
+    await f.model.stop();
+  }
+});
 
 for (const mode of [
   ProviderConfigurationMode.ISOLATED,

@@ -8,6 +8,7 @@ import { acpHarness, CommandError, type CommandOutput } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
 import { instanceKey } from "./instance-runtimes.ts";
 import { requireThreadPermission } from "./permission-commands.ts";
+import { projectAgentPolicyKey } from "../providers/claude/project-agent-policy.ts";
 
 export function requireCurrentProvider(ctx: HostContext, spec: ThreadSpec) {
   if (!ctx.state.options.runtime.runSync(Journal.use((j) => j.providerMatches(spec))))
@@ -115,6 +116,13 @@ export async function prepareThreadProvider(ctx: HostContext, request: PrepareTh
 
   if (target.providerBindingId !== operationId)
     throw new CommandError("INVALID_COMMAND", "The provider binding does not match its preparation.", true);
+
+  if (projectAgentPolicyKey(source.agentToolPolicy) !== projectAgentPolicyKey(target.agentToolPolicy))
+    throw new CommandError(
+      "AGENT_ROLE_POLICY_CHANGED",
+      "Provider switching must preserve this agent role's tool policy.",
+      true,
+    );
 
   requireThreadPermission(ctx, target);
   const id = target.threadId;

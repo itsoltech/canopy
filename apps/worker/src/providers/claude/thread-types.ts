@@ -95,6 +95,7 @@ export interface Session {
   readonly secretHooks: Pick<ReturnType<typeof claudeSecretHooks>, "version" | "close">;
   /** A named sandbox profile is pinned for the lifetime of this process. */
   readonly sandboxProfileDigest?: string | undefined;
+  readonly agentToolPolicyKey: string;
   /** The input stream: turn inputs and steered messages. */
   readonly input: AsyncChannel<SDKUserMessage>;
   readonly mapper: ClaudeEventMapper;

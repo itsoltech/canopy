@@ -12,6 +12,8 @@ import { PullRequestSettings } from "./PullRequestSettings";
 import { DefaultResets } from "./DefaultResets";
 import { availablePermission, PermissionPickerSheet, permissionLabel } from "../threads/permissions";
 import { useWorkerOptions } from "../computers/worker-options";
+import { threadDefaultsWrite } from "./thread-defaults-write";
+import { AgentRolesSetting } from "../agent-roles/AgentRolesSetting";
 
 export type ProjectResource = ReturnType<typeof useSettingsResource<ui.GetSettingsResponse>>;
 
@@ -31,7 +33,7 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
     !!(await resource.run((api) =>
       api.updateProjectSettings({
         projectId: project.id,
-        threadDefaults: create(ui.ThreadDefaultsSchema, { ...value, ...patch }),
+        threadDefaults: threadDefaultsWrite(value, patch),
         expectedVersion: row?.version ?? 0n,
       }),
     ));
@@ -91,6 +93,7 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
           {value.useLastAgent !== true && !!value.provider && (
             <DefaultModels disabled={resource.busy} value={value} onChange={save} />
           )}
+          <ProjectAgentRoles project={project} resource={resource} inherited={inherited?.agentRolesEnabled ?? false} />
           <SettingSelectRow
             title="Permissions"
             description="New threads of this project use this approval policy."
@@ -113,7 +116,7 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
               void resource.run((api) =>
                 api.updateProjectSettings({
                   projectId: project.id,
-                  threadDefaults: create(ui.ThreadDefaultsSchema, {
+                  threadDefaults: threadDefaultsWrite({
                     autoArchiveOnMerge: value.autoArchiveOnMerge,
                     notifyOnLinkedPullRequests: value.notifyOnLinkedPullRequests,
                   }),
@@ -131,5 +134,39 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
         onChange={save}
       />
     </>
+  );
+}
+
+/** Roles on, off or your default for this project; only this field changes. */
+function ProjectAgentRoles({
+  project,
+  resource,
+  inherited,
+}: {
+  project: ui.Project;
+  resource: ProjectResource;
+  inherited: boolean;
+}) {
+  const row = resource.data?.projects.find((p) => p.projectId === project.id);
+  const value = create(ui.ThreadDefaultsSchema, row?.threadDefaults);
+
+  return (
+    <AgentRolesSetting
+      project
+      value={value.agentRolesEnabled}
+      inherited={inherited}
+      disabled={resource.busy}
+      onChange={(agentRolesEnabled) =>
+        void resource.run((api) =>
+          api.updateProjectSettings({
+            projectId: project.id,
+            // A direct patch changes only this default; clearing it inherits yours.
+            expectedVersion: row?.version ?? 0n,
+            agentRolesEnabled,
+            clearAgentRolesEnabled: agentRolesEnabled === undefined,
+          }),
+        )
+      }
+    />
   );
 }

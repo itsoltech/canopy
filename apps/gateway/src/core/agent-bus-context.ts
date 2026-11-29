@@ -6,6 +6,7 @@ import { type AgentBusArgs, type AgentBusCall, type SpawnInstance, type SpawnTar
 import { Predicate, Schema, type Effect } from "effect";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { ThreadMediaRequest } from "../store/image-gallery.ts";
+import type { ThreadAgentRoleSnapshot } from "../store/thread-agent-role.ts";
 import {
   AgentBusStore,
   GatewayStore,
@@ -42,6 +43,12 @@ export interface BusHost {
     target: SpawnTarget,
   ): Promise<JsonValue>;
   agentThreadCatalog(caller: ThreadRow, args: AgentBusArgs["list_agents"]): Promise<Record<string, JsonValue>>;
+  resolveSubagentRole?(
+    caller: ThreadRow,
+    args: AgentBusArgs["spawn_thread"],
+    base: SpawnTarget,
+    placement?: ui.CreateThreadRequest,
+  ): Promise<{ role: ThreadAgentRoleSnapshot; target: SpawnTarget } | undefined>;
   prepareWorkspace?(caller: ThreadRow, args: AgentBusArgs["spawn_thread"]): Promise<ui.CreateThreadRequest>;
   switchWorktree(
     source: CallSource,

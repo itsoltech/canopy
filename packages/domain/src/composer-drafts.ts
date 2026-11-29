@@ -46,6 +46,7 @@ export function mergeComposerContent(local: ui.ComposerDraftContent, incoming: u
   return create(ui.ComposerDraftContentSchema, {
     ...incoming,
     ...local,
+    agentRole: local.agentRole || incoming.agentRole,
     model: local.model ?? (sameInstance ? incoming.model : undefined),
     effort: local.effort ?? (sameInstance ? incoming.effort : undefined),
     serviceTier: local.serviceTier ?? (sameInstance ? incoming.serviceTier : undefined),

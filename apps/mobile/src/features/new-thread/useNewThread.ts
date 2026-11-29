@@ -17,6 +17,8 @@ import { useWorkspaceDraft } from "./useWorkspaceDraft";
 import { defaultProject, defaultWorkspace } from "./placement";
 import { newThreadChoices } from "./choices";
 import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { useNewThreadRole, type NewThreadRole } from "../agent-roles/useNewThreadRole";
+import { hasRoleMentions, ROLE_MENTIONS_OFF } from "../agent-roles/roles";
 
 /**
  * New thread: the project and the worker it runs on, the model and effort, the permission mode, files and the
@@ -57,19 +59,24 @@ export function useNewThread() {
   const workspaceDraft = useWorkspaceDraft(workspace?.id, presence(worker).online);
   const choices = sections.flatMap((s) => s.choices);
 
-  const lastUsedAgent = overview.lastUsedAgent;
-
-  const choiceThreads =
-    lastUsedAgent && !overview.threads.some((thread) => thread.id === lastUsedAgent.id)
-      ? [...overview.threads, lastUsedAgent]
-      : overview.threads;
-
   const { selected, model, effort, serviceTier } = newThreadChoices(
     sections,
     defaults,
-    choiceThreads,
+    choiceThreads(overview),
     persistent?.choices,
   );
+
+  const role = useNewThreadRole({
+    enabled: defaults.agentRolesEnabled === true,
+    workspace,
+    worktreeId: workspaceDraft.form.worktreeId,
+    online: presence(worker).online,
+    persistent,
+    sections,
+    selected,
+    effort,
+    serviceTier,
+  });
 
   // A new message each render is fine: the suggestions key their requests by the scope's values.
   const mentionScope =
@@ -98,7 +105,9 @@ export function useNewThread() {
           ? `${worker?.name ?? "This worker"} is offline. Start it or choose another worker.`
           : !selected
             ? `${worker.name} reports no available agents. Check the worker in Settings.`
-            : message.files.blocker;
+            : (message.files.blocker ??
+              (role.blocks ? role.problem : undefined) ??
+              (!role.scope && hasRoleMentions(message.value.mentions) ? ROLE_MENTIONS_OFF : undefined));
 
   const request =
     workspace && selected
@@ -112,6 +121,7 @@ export function useNewThread() {
           serviceTier,
           permissionMode,
           ...workspaceDraft.form,
+          agentRole: role.requested,
           clientRequestId: persistent?.requestId ?? "",
         })
       : undefined;
@@ -134,6 +144,7 @@ export function useNewThread() {
     message,
     workspaceDraft,
     mentionScope,
+    role,
     /** The worker's presence, with its computer when that is a linked one. */
     workerPresence: presence(worker),
     busy,
@@ -146,10 +157,17 @@ export function useNewThread() {
     pickWorkspace: (workspaceId: string) => {
       if (!persistent?.locked) setPicks({ ...picks, workspaceId });
     },
-    ...modelActions(persistent, choices, selected, effort, serviceTier),
+    ...roleAwareActions(modelActions(persistent, choices, selected, effort, serviceTier), role, selected),
     setPermission: (next: PermissionMode) => persistent?.setChoices({ permissionMode: next }),
     create,
   };
+}
+
+/** The threads the last used agent is read from, with an archived last used one. */
+function choiceThreads({ threads, lastUsedAgent }: Pick<ReturnType<typeof useOverview>, "threads" | "lastUsedAgent">) {
+  return lastUsedAgent && !threads.some((thread) => thread.id === lastUsedAgent.id)
+    ? [...threads, lastUsedAgent]
+    : threads;
 }
 
 function useNewThreadSubmit(
@@ -227,5 +245,25 @@ function modelActions(
         provider: selected?.provider,
         providerProfileId: selected?.profileId,
       }),
+  };
+}
+
+/** A model or effort you choose settles the chosen role's preset for this thread. */
+function roleAwareActions(
+  actions: ReturnType<typeof modelActions>,
+  role: NewThreadRole,
+  selected: ModelChoice | undefined,
+) {
+  return {
+    ...actions,
+    pickModel: (key: string) => {
+      actions.pickModel(key);
+      role.confirm(key);
+    },
+    setEffort: (next: string) => {
+      actions.setEffort(next);
+
+      if (selected) role.confirm(selected.key);
+    },
   };
 }

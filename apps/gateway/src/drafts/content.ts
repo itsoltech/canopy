@@ -10,6 +10,7 @@ import { AttachmentStore, toUiAttachment } from "../store/attachments.ts";
 import { toUiQuote } from "../store/quotes.ts";
 import { validateDraftSandbox } from "./sandbox.ts";
 import { splitId } from "@canopy/domain/computers";
+import { PROJECT_AGENT_ROLE_SLUG } from "@canopy/domain/project-agent-role-slug";
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,6 +37,9 @@ export function validateDraft(sql: SqlClient.SqlClient, owner: string, draft: ui
       toBinary(ui.ComposerDraftSchema, draft).length > 524288
     )
       return yield* Effect.fail(new Invalid("This draft is too large. Shorten it, then retry."));
+
+    if (content.agentRole && (target.threadId || !PROJECT_AGENT_ROLE_SLUG.test(content.agentRole)))
+      return yield* Effect.fail(new Invalid("Choose a project role for a new thread."));
 
     // A qualified target was checked at its home before this local transaction.
     const threadId = target.threadId || target.parentThreadId;

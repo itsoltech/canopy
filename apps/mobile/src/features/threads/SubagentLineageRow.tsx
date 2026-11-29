@@ -9,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { providerName } from "../models/catalog";
+import { slugName } from "../agent-roles/roles";
 
 export function SubagentLineageRow({
   thread,
@@ -26,6 +27,8 @@ export function SubagentLineageRow({
   const look = subagentLook(state);
   const tone = useTone(look.tone);
   const model = thread.model || `${providerName(thread.provider)} default`;
+  // The title says what it does; the role says who does it.
+  const runs = thread.agentRole ? `${slugName(thread.agentRole)} · ${model}` : model;
   const snippet = firstLine(thread.lastMessage).text || (state === "working" ? "Working on it…" : "No message yet");
   const age = formatAge(thread.lastActivityAt ?? thread.createdAt, now);
 
@@ -54,7 +57,7 @@ export function SubagentLineageRow({
           </Text>
           <ProviderIcon provider={thread.provider} />
           <Text numberOfLines={1} style={[styles.overlayMeta, { flex: 1, minWidth: 0, color: c.muted }]}>
-            {model}
+            {runs}
           </Text>
         </View>
         <Text numberOfLines={1} style={[styles.overlayMeta, { color: c.muted }]}>

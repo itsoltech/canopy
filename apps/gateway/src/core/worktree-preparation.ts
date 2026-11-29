@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
 import { toBinary } from "@bufbuild/protobuf";
 import { ui, type SandboxProfileBinding } from "@canopy/contracts";
+import { harnessOf } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { toConnectError } from "../api/ui-errors.ts";
 import type { ThreadRow } from "../store/index.ts";
+import type { ThreadAgentRoleSnapshot } from "../store/thread-agent-role.ts";
+import { creationSettings } from "../store/thread-create.ts";
+import { permissionModeName } from "../store/ui-mappers.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -52,6 +56,7 @@ export async function reserveWorktreeThread(
   request: ui.CreateThreadRequest,
   fingerprint: string,
   sandboxProfile?: SandboxProfileBinding,
+  role?: ThreadAgentRoleSnapshot,
 ) {
   const row = await coreRun(core, (s) =>
     s.createThread(
@@ -63,6 +68,7 @@ export async function reserveWorktreeThread(
       fingerprint,
       undefined,
       sandboxProfile,
+      role,
     ),
   );
 
@@ -75,8 +81,28 @@ export async function reserveWorktreeThread(
 }
 
 /** Called inside the transaction that also records the first message and the worker outbox command. */
-export async function finishWorktreePlacement(core: GatewayCore, pending: ThreadRow, request: ui.CreateThreadRequest) {
+export async function finishWorktreePlacement(
+  core: GatewayCore,
+  pending: ThreadRow,
+  request: ui.CreateThreadRequest,
+  role?: ThreadAgentRoleSnapshot,
+  sandbox?: SandboxProfileBinding,
+) {
   const { actions } = core[coreState];
+  const provider = role ? harnessOf(request.provider) : undefined;
+
+  const profileId =
+    request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null;
+
+  const settings =
+    role &&
+    creationSettings(
+      request,
+      { permissionMode: permissionModeName(request.permissionMode) || "ASK" },
+      undefined,
+      sandbox,
+      role,
+    );
 
   const updated = await actions.run(
     Effect.gen(function* () {
@@ -92,7 +118,9 @@ export async function finishWorktreePlacement(core: GatewayCore, pending: Thread
       if (!workspace.length) return [];
 
       return yield* sql`UPDATE threads SET cwd=${request.cwd}, worktree_id=${request.worktreeId}::uuid,
-          preparation_fingerprint=NULL, status_detail=NULL
+          preparation_fingerprint=NULL, status_detail=NULL, provider=coalesce(${provider ?? null},provider),
+          provider_profile_id=CASE WHEN ${Boolean(role)} THEN ${profileId} ELSE provider_profile_id END,
+          settings=coalesce(${settings ?? null}::jsonb,settings)
         WHERE id=${pending.id}::uuid AND owner_user_id=${pending.owner_user_id}::uuid
           AND preparation_fingerprint=${pending.preparation_fingerprint} AND status='creating'
           AND archived_at IS NULL AND deleted_at IS NULL RETURNING id`;

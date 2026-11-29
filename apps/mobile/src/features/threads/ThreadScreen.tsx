@@ -29,6 +29,7 @@ import { splitId } from "@canopy/domain/computers";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
 import { MentionSuggestions } from "../composer/MentionSuggestions";
+import { useThreadRoleScope } from "../agent-roles/roles";
 import { visibleTurns } from "./thread-turns";
 import { compactThreadComposerHeight } from "../composer/geometry";
 import { ThreadRequests } from "./ThreadRequests";
@@ -395,6 +396,7 @@ function ThreadComposer({ state, composer }: { state: ThreadState; composer: Ret
 function ThreadComposerOverlay({ state }: { state: ThreadState }) {
   const { thread, message } = state;
   const c = useColors();
+  const roles = useThreadRoleScope(thread);
 
   if (state.archived || state.worktreeRemoved) return null;
 
@@ -426,6 +428,7 @@ function ThreadComposerOverlay({ state }: { state: ThreadState }) {
   return (
     <MentionSuggestions
       scope={thread ? create(ui.MentionScopeSchema, { threadId: thread.id }) : undefined}
+      roles={roles}
       trigger={message.trigger}
       onPick={(option) => message.pickMention(option.mention)}
     />

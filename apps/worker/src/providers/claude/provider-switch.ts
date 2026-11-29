@@ -13,6 +13,13 @@ import { claudeSandboxProfile, checkClaudeSandboxStartup, preflightClaudeSandbox
 import { claudeQueryConfiguration } from "./query-configuration.ts";
 import type { ResolvedProfile } from "../profiles.ts";
 import { fail, type ClaudeInstanceRuntime, type ClaudeThreadContext } from "./thread-types.ts";
+import {
+  activeProjectAgentPolicy,
+  checkClaudeProjectAgentStartup,
+  claudeProjectAgentPolicy,
+} from "./project-agent-policy.ts";
+import { claudeProjectAgentSkills } from "./project-agent-skills.ts";
+import { claudePermissions } from "./permissions.ts";
 
 /** A fresh session always belongs to the target's configuration home. SDK queries take its login from that runtime. */
 export function prepareClaudeProvider(
@@ -32,8 +39,13 @@ export function prepareClaudeProvider(
       mkdirSync(selected.home, { recursive: true, mode: 0o700 });
       const home = realpathSync(selected.home);
       const journal = ctx.journal;
+      const policy = activeProjectAgentPolicy(spec.agentToolPolicy);
 
-      if (sandbox) await verifySandbox(ctx, runtime, selected, profile, spec, sandbox.profile.allowedDomains);
+      if (sandbox || policy)
+        await verifyConfiguration(ctx, runtime, selected, profile, spec, {
+          allowedDomains: sandbox?.profile.allowedDomains,
+          policy,
+        });
 
       if (
         candidate &&
@@ -101,23 +113,26 @@ export function prepareClaudeProvider(
   });
 }
 
-/** Initialize the named sandbox on the selected account before confirming the switch, without sending a prompt. */
-async function verifySandbox(
+/** Initialize the required settings on the selected account before confirming the switch, without sending a prompt. */
+async function verifyConfiguration(
   ctx: ClaudeThreadContext,
   runtime: ReturnType<typeof claudeRuntime>,
   instance: ClaudeInstanceRuntime,
   profile: ResolvedProfile,
   spec: ThreadSpec,
-  allowedDomains: string[],
+  { allowedDomains, policy }: { allowedDomains: string[] | undefined; policy: ThreadSpec["agentToolPolicy"] },
 ) {
+  const launch = { ...runtime.queryRuntime(profile, instance), ...claudePermissions(spec.permissionMode).options };
+  const role = claudeProjectAgentPolicy(policy, launch, ctx.options.nativeTools, !!allowedDomains);
+
   const configuration = await claudeQueryConfiguration(
     instance,
     spec.cwd,
     spec.scratch,
     ctx.options.baseEnv,
-    runtime.queryRuntime(profile, instance),
+    launch,
     spec.serviceTier || "default",
-    { allowedDomains },
+    { allowedDomains, passive: true },
   );
 
   const abort = new AbortController();
@@ -131,13 +146,18 @@ async function verifySandbox(
       persistSession: false,
       strictMcpConfig: true,
       mcpServers: {},
+      ...role.toolOptions,
     };
 
-    const version = await preflightClaudeSandbox(options, instance, allowedDomains, runtime.inHome);
+    if (policy?.skills.length)
+      claudeProjectAgentSkills(policy.skills, spec.cwd, instance.home, configuration.options.plugins, !!allowedDomains);
+    const version = allowedDomains && (await preflightClaudeSandbox(options, instance, allowedDomains, runtime.inHome));
     const q = query({ prompt, options });
 
     try {
-      await checkClaudeSandboxStartup(q, version, abort);
+      if (version) await checkClaudeSandboxStartup(q, version, abort);
+
+      if (policy) await checkClaudeProjectAgentStartup(q, policy.skills, !!allowedDomains);
     } finally {
       q.close();
     }

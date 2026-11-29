@@ -32,6 +32,7 @@ export function effectiveThreadDefaults(
         : defaults.permissionMode,
     subagentPermissionMode: defaults.subagentPermissionMode,
     autoArchiveOnMerge: project?.autoArchiveOnMerge ?? defaults.autoArchiveOnMerge ?? false,
+    agentRolesEnabled: project?.agentRolesEnabled ?? defaults.agentRolesEnabled ?? false,
   });
 }
 

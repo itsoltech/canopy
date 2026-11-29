@@ -15,9 +15,10 @@ import { useTween } from "../../ui/motion";
 import { startsWithShellCommand } from "./sandbox";
 
 /** What each trigger character does, as on the web; no-break spaces keep each item on one line. */
-const TRIGGER_HINT = ["/ commands", "$ skills", "@ files", "# references"]
-  .map((item) => item.replace(" ", "\u00a0"))
-  .join(" · ");
+const triggerHint = (roles: boolean) =>
+  ["/ commands", "$ skills", roles ? "@ roles and files" : "@ files", "# references"]
+    .map((item) => item.replaceAll(" ", "\u00a0"))
+    .join(" · ");
 
 /** Badges in the text (the message draft's files); without it the field is plain text. */
 export interface ComposerBadges {
@@ -65,6 +66,8 @@ export interface ComposerBoxProps {
   badges?: ComposerBadges;
   /** The composer takes mentions and shell commands: the empty field lists their trigger characters. */
   triggers?: boolean;
+  /** "@" offers the project's agent roles too (a main thread's composer, New thread). */
+  roleHints?: boolean;
   /** Bot chats treat leading exclamation marks as ordinary text. */
   shellCommands?: boolean;
   shellUnavailable?: string;
@@ -97,6 +100,7 @@ export function ComposerBox({
   label = "Message to your agent",
   badges,
   triggers = false,
+  roleHints = false,
   shellCommands = true,
   shellUnavailable,
   canSend = true,
@@ -153,7 +157,9 @@ export function ComposerBox({
           pending={pending}
           onExpand={onExpand}
           placeholder={
-            triggers ? TRIGGER_HINT + (shellCommands && !shellUnavailable ? " · !\u00a0shell" : "") : placeholder
+            triggers
+              ? triggerHint(roleHints) + (shellCommands && !shellUnavailable ? " · !\u00a0shell" : "")
+              : placeholder
           }
           triggers={triggers}
           label={label}

@@ -14,6 +14,7 @@ export {
 export {
   agentCatalog,
   agentKey,
+  findSpawnModel,
   resolveSpawnTarget,
   type Harness,
   type SpawnInstance,

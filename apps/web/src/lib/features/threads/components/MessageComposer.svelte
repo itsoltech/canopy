@@ -11,6 +11,7 @@
   import { HttpError } from "#lib/shared/http.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { agentRolesEnabled, hasRoleMentions, ROLE_MENTIONS_OFF } from "#lib/features/agent-roles/enabled.ts";
   import { type ModelOption } from "#lib/features/models/catalog.ts";
   import { composerModelThread, switchTarget, threadModelChoice } from "#lib/features/models/thread-model-choice.ts";
   import { type PermissionMode, Provider } from "@canopy/contracts";
@@ -150,10 +151,18 @@
     });
   });
 
+  const rolesOn = $derived(agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(thread.projectId)));
+
   // The thread's worker, provider and folder (a side thread has its own); "#" offers every thread but this one.
   const sources = new MentionSources(
     () => (thread.runtime === "worker" && thread.workerId ? { threadId: thread.id } : undefined),
     () => thread.id,
+    undefined,
+    // Only a main thread delegates to project roles, while the project has them on; side and sandboxed threads do not.
+    () =>
+      rolesOn && thread.runtime === "worker" && thread.workerId && !thread.parentThreadId && !thread.sandboxProfile
+        ? { threadId: thread.id }
+        : undefined,
   );
 
   const draft = $derived(saved.files);
@@ -161,7 +170,11 @@
   const sandboxRefusal = $derived(selected.switching ? undefined : threadSandboxRefusal(forMessage, worker));
 
   const targetProblem = $derived(
-    selected.unavailable ? "The selected profile is unavailable. Choose another model." : undefined,
+    selected.unavailable
+      ? "The selected profile is unavailable. Choose another model."
+      : !rolesOn && hasRoleMentions(saved.mentions)
+        ? ROLE_MENTIONS_OFF
+        : undefined,
   );
 
   const queueOnly = $derived(sandboxBound || selected.switching || Boolean(thread.pendingProviderSelection));

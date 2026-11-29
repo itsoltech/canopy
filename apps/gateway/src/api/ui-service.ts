@@ -37,6 +37,7 @@ import { withDraftDelivery } from "../drafts/delivery.ts";
 import { liveTurnPermissionHandlers } from "./ui-live-permissions.ts";
 import { memoryHandlers } from "../memory/ui.ts";
 import { reflectionHandlers } from "../memory/reflection-ui.ts";
+import { projectAgentRolesHandlers } from "./ui-project-agent-roles.ts";
 
 export { toConnectError } from "./ui-errors.ts";
 
@@ -109,6 +110,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
     ...botTriggerHandlers(core),
     ...botChannelHandlers(core),
     ...projectsHandlers(core),
+    ...projectAgentRolesHandlers(core),
     ...settingsHandlers(core),
     ...providersHandlers(core),
     ...attachmentsHandlers(core),

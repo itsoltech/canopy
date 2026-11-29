@@ -24,6 +24,7 @@ import { agentToolsCommand } from "./agent-tools-commands.ts";
 import { deviceArtifactCommand } from "../device-artifacts/index.ts";
 import { updateTurnPermissions } from "./permission-commands.ts";
 import { SkillInstallers } from "./skill-installers.ts";
+import { runProjectAgentRoles } from "../project-agent-roles/catalog.ts";
 
 export class CommandHandlers {
   readonly #logins: ProviderLogins;
@@ -215,6 +216,12 @@ export class CommandHandlers {
     }
 
     if (isFileCommand(kind)) return runFileCommand(this.ctx, kind);
+
+    if (kind.case === "projectAgentRoles") {
+      this.ctx.ops.checkCwd(kind.value.checkout);
+
+      return { projectAgentRoles: runProjectAgentRoles(kind.value) };
+    }
 
     if (kind.case === "getProviderAccounts")
       return {

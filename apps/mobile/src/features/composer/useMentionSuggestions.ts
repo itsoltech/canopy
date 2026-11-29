@@ -4,6 +4,7 @@ import { fuzzyRank } from "@canopy/domain/mentions";
 import { ConnectError } from "@connectrpc/connect";
 import type { ActiveTrigger } from "./mention-trigger";
 import { useSession } from "../../state/session";
+import { roleOptions, useProjectAgentRoles, type RoleScope } from "../agent-roles/roles";
 
 export interface MentionOption {
   readonly key: string;
@@ -59,10 +60,18 @@ const SEARCH_MAX_AGE_MS = 8000;
 
 /**
  * What the mention list offers for a trigger (docs/ui-api.md, "Wzmianki"): "/" commands and "$" skills and plugins
- * from the thread's catalog (listed once), "@" files searched as you type.
+ * from the thread's catalog (listed once), "@" the project's agent roles and files searched as you type.
+ * `roles`: the checkout whose roles "@" offers; none where the agent does not delegate to roles.
  */
-export function useMentionSuggestions(scope: ui.MentionScope | undefined, trigger: ActiveTrigger | undefined) {
+export function useMentionSuggestions(
+  scope: ui.MentionScope | undefined,
+  trigger: ActiveTrigger | undefined,
+  roleScope?: RoleScope | undefined,
+) {
   const { client, queries, searches } = useSession();
+  const wantsRoles = trigger?.char === "@" && Boolean(roleScope);
+  const roles = useProjectAgentRoles(roleScope, wantsRoles);
+
   const [catalog, setCatalog] = useState<{ key: string; entries: readonly MentionCatalogEntry[]; error?: string }>();
   const [found, setFound] = useState<{ key: string; options: MentionOption[]; error?: string }>();
 
@@ -159,6 +168,12 @@ export function useMentionSuggestions(scope: ui.MentionScope | undefined, trigge
   const ready = found?.key === searchKey;
 
   const previous = found?.key.startsWith(`${scopeKey}|${trigger.char}|`) ? found.options : [];
+  // Roles come first and never wait for the file search; a failed role read leaves files usable.
+  const agents = wantsRoles ? roleOptions(roles.data?.roles ?? [], trigger.query) : [];
 
-  return { options: ready ? found.options : previous, loading: !ready, error: ready ? found.error : undefined };
+  return {
+    options: [...agents, ...(ready ? found.options : previous)],
+    loading: !ready,
+    error: ready ? found.error : undefined,
+  };
 }

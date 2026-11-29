@@ -5,6 +5,7 @@ import { providerOf } from "../store/instance-config.ts";
 import type { AgentBusArgs } from "@canopy/domain";
 import type { ThreadRow } from "../store/index.ts";
 import { BusRefusal } from "../core/agent-bus-context.ts";
+import { requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
 import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
 import { coreLog, coreRun } from "../core/core-broadcast.ts";
 import type { GatewayCore } from "../core/core.ts";
@@ -124,11 +125,15 @@ export async function prepareSpawnWorkspace(core: GatewayCore, caller: ThreadRow
   });
 
   try {
+    if (args.role) await requireProjectAgentRoles(core, caller.project_id);
+
     return await corePrepareWorkspace(core, request);
   } catch (cause) {
     const refusal = mode === ui.WorkspaceMode.NEW_WORKTREE && createWorktreeRefusal(cause);
 
     if (refusal) throw new BusRefusal(refusal);
+
+    if (args.role && cause instanceof InvalidError) throw new BusRefusal(cause.message);
     throw cause;
   }
 }

@@ -28,6 +28,7 @@ import { coreShellInput } from "./core-shell.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
 import { coreSendSteer, coreSteers, type LinkedMessageInput } from "./core-messages.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
+import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { checkRequestDigest, type AdmissionState, type MessageResponse } from "./message-receipt.ts";
 import { checkReplySuggestion } from "./reply-suggestions.ts";
 
@@ -214,6 +215,8 @@ export async function admitMessage(
   if (prepared.replay) return prepared.replay;
   await checkReplySuggestion(core, request);
   const { thread } = prepared;
+
+  if (hasProjectRoleMention(request.mentions)) await requireProjectAgentRoles(core, thread.project_id);
 
   if (prepared.goal !== undefined)
     return {

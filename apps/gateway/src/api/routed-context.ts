@@ -75,6 +75,7 @@ export const READS = new Set([
   "ListDirectory",
   "GetWorkspaceCloneSource",
   "GetWorkspaceCopyManifest",
+  "GetProjectAgentRoles",
   "WorkspaceCopySource",
   "GetAttachment",
   "GetThreadBlob",

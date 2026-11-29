@@ -63,6 +63,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "cloneRepository",
   "cancelCloneRepository",
   "workspaceCopy",
+  "projectAgentRoles",
   "threadTransfer",
   "botFile",
   "steerBotTurn",
@@ -110,6 +111,7 @@ export function rememberSuccess(command: Command): boolean {
 export function recordedResult(command: Command, runtime: WorkerHostOptions["runtime"]) {
   if (
     command.kind.case === "previewLocalSkill" ||
+    command.kind.case === "projectAgentRoles" ||
     command.kind.case === "remoteDevice" ||
     command.kind.case === "deviceArtifact" ||
     ACP_REGISTRY_REQUESTS.has(command.kind.case)

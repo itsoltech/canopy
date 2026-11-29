@@ -82,7 +82,10 @@
   let fork = $state(true);
   let busy = $state(false);
   const clientRequestId = $derived(saved.requestId);
+
+  // A side thread does not delegate to project roles: "@" offers files only.
   const sources = new MentionSources(() => ({ threadId: main.id }));
+
   const draft = $derived(saved.files);
   const href = $derived(`/threads/${encodeURIComponent(main.id)}`);
   const closed = $derived(main.status === "archived" || Boolean(main.deletedAt));

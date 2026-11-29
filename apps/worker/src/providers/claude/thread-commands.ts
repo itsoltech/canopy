@@ -15,6 +15,7 @@ import { configureClaudeSpeed } from "./service-tier.ts";
 import { submitClaudeTurn } from "./turn-admission.ts";
 import { claudeSessionHomes, requireClaudeSessionHome } from "./session-home.ts";
 import { claudeSandboxProfile } from "./sandbox-profile.ts";
+import { projectAgentPolicyKey } from "./project-agent-policy.ts";
 
 export function threadCreation(ctx: ClaudeThreadContext, runtime: ReturnType<typeof claudeRuntime>) {
   const { options, journal } = ctx;
@@ -120,6 +121,9 @@ export function threadStart(
           }
 
           if (session?.turn) throw new Error("a turn of this thread is already running");
+
+          if (session && session.agentToolPolicyKey !== projectAgentPolicyKey(spec.agentToolPolicy))
+            throw new Error("The agent role's tool policy changed. Start a new thread to use a different role.");
 
           // The process, MCP handlers and permission callbacks all close over the launch cwd.
           const freshProcess = sandboxProfile || session?.sandboxProfileDigest || (session && session.cwd !== spec.cwd);

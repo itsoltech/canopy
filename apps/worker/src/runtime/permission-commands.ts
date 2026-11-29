@@ -4,11 +4,19 @@ import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
 import { validLivePermissionMode } from "../providers/claude/live-permissions.ts";
+import { activeProjectAgentPolicy } from "../providers/claude/project-agent-policy.ts";
 import type { HostContext } from "./host-context.ts";
 import { CommandError, type CommandOutput } from "./host-types.ts";
 
 /** Validate the effective mode before starting a CLI, preparing files or running composer shell input. */
 export function requireThreadPermission(ctx: HostContext, spec: ThreadSpec, mode = spec.permissionMode): void {
+  if (spec.provider !== Provider.CLAUDE && activeProjectAgentPolicy(spec.agentToolPolicy))
+    throw new CommandError(
+      "AGENT_ROLE_POLICY_UNSUPPORTED",
+      "Choose Claude to enforce this agent role's tools or skills, or choose a role without these requirements.",
+      true,
+    );
+
   if (!supportsThreadPermission(spec.provider, mode))
     throw new CommandError("PERMISSION_MODE_UNSUPPORTED", permissionGuidance(spec.provider), true);
 

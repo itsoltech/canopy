@@ -32,3 +32,5 @@ export * from "./gen/canopy/ui/v1/usage_pb.ts";
 export * from "./gen/canopy/ui/v1/memory_pb.ts";
 
 export * from "./gen/canopy/ui/v1/memory_reflection_pb.ts";
+
+export * from "./gen/canopy/ui/v1/project_agent_roles_pb.ts";

@@ -15,6 +15,7 @@ import { automatedPermission } from "./automated-permissions.ts";
 import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
 import type { AutomatedAccess } from "./automated-permissions.ts";
+import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 
 const creationAccess = (
   sql: SqlClient.SqlClient,
@@ -180,6 +181,9 @@ function replayCreation(
         new Invalid("This request already created a thread with a different sandbox selection."),
       );
 
+    if (!(request.fork || request.forkAtTurnId) && request.agentRole !== (existing.settings.agentRole ?? ""))
+      return yield* Effect.fail(new Invalid("This request already created a thread with a different agent role."));
+
     return existing;
   });
 }
@@ -203,6 +207,46 @@ function lockCreationSources(sql: SqlClient.SqlClient, ownerUserId: string, requ
   });
 }
 
+function creationFork(
+  sql: SqlClient.SqlClient,
+  ownerUserId: string,
+  request: ui.CreateThreadRequest,
+  provider: string,
+  parent: ThreadRow | undefined,
+  source: Pick<ThreadRow, "settings"> | undefined,
+) {
+  return Effect.gen(function* () {
+    if ((request.fork || request.forkAtTurnId) && request.agentRole)
+      return yield* Effect.fail(new Invalid(FORK_ROLE_UNAVAILABLE));
+
+    const role = request.fork || request.forkAtTurnId ? preservedThreadAgentRole(source ?? parent) : undefined;
+
+    if (
+      role &&
+      parent &&
+      !request.forkAtTurnId &&
+      (request.providerProfileId || "native") !== (parent.provider_profile_id || "native")
+    )
+      return yield* Effect.fail(new Invalid("A native fork of a project role must keep the source provider profile."));
+
+    if (!request.forkAtTurnId)
+      return { forkSource: request.fork ? (parent?.id ?? null) : null, forkAfterTurn: null, role };
+
+    const point = yield* forkPoint(sql, ownerUserId, request, true);
+
+    if (JSON.stringify(preservedThreadAgentRole(point)) !== JSON.stringify(role))
+      return yield* Effect.fail(new Invalid(FORK_ROLE_UNAVAILABLE));
+
+    if (point.provider !== provider)
+      return yield* Effect.fail(new Invalid(`a fork keeps its source's provider (${point.provider})`));
+
+    if (parent && point.thread_id !== parent.id)
+      return yield* Effect.fail(new Invalid("a side thread forks at a turn of its parent"));
+
+    return { forkSource: point.thread_id, forkAfterTurn: point.id, role };
+  });
+}
+
 export function threadCreation(
   sql: SqlClient.SqlClient,
   self: () => Pick<ThreadStore, "thread"> & Pick<WorktreeStore, "ownWorktree">,
@@ -217,9 +261,13 @@ export function threadCreation(
       preparationFingerprint,
       humanInitialInput,
       sandboxProfile,
+      agentRole,
     ) =>
       sql.withTransaction(
         Effect.gen(function* () {
+          if (request.agentRole && request.agentRole !== agentRole?.agentRole)
+            return yield* Effect.fail(new Invalid("Choose an available role from this project."));
+
           const previous = yield* replayCreation(sql, ownerUserId, request, self().thread);
 
           if (previous) return previous;
@@ -257,20 +305,11 @@ export function threadCreation(
           }
 
           // Fork source and point: the parent's latest completed turn (pinned by the database), or a chosen turn.
-          let forkSource = parent && request.fork ? parent.id : null;
-          let forkAfterTurn: string | null = null;
-
-          if (request.forkAtTurnId) {
-            const point = yield* forkPoint(sql, ownerUserId, request, true);
-
-            if (point.provider !== provider)
-              return yield* Effect.fail(new Invalid(`a fork keeps its source's provider (${point.provider})`));
-
-            if (parent && point.thread_id !== parent.id)
-              return yield* Effect.fail(new Invalid("a side thread forks at a turn of its parent"));
-            forkSource = point.thread_id;
-            forkAfterTurn = point.id;
-          }
+          const {
+            forkSource,
+            forkAfterTurn,
+            role: forkRole,
+          } = yield* creationFork(sql, ownerUserId, request, provider, parent, forkPlacement);
 
           // A thread may start below the workspace root, never outside it (paths follow the worker's OS).
           const style = pathStyle(workspace.os, workspace.root_path);
@@ -337,7 +376,7 @@ export function threadCreation(
           if (sandboxProfile && access.permissionMode !== "FULL_AUTO")
             return yield* Effect.fail(new Invalid("Sandbox profiles require Full auto."));
 
-          const settings = creationSettings(request, access, handoff, sandboxProfile);
+          const settings = creationSettings(request, access, handoff, sandboxProfile, agentRole ?? forkRole);
 
           yield* sql`
                   INSERT INTO threads (id, project_id, owner_user_id, kind, parent_thread_id, root_thread_id, depth, runtime, provider,
@@ -370,11 +409,12 @@ function initialTurnInput(text: string, humanAuthored: boolean | undefined): str
 }
 
 /** Only internal callers can supply a platform handoff; public requests carry no settings object. */
-function creationSettings(
+export function creationSettings(
   request: ui.CreateThreadRequest,
   access: { permissionMode: string; permissionModeNote?: string },
   handoff?: string,
   sandboxProfile?: SandboxProfileBinding,
+  agentRole?: ThreadAgentRoleSnapshot,
 ): string {
   return JSON.stringify({
     model: request.model,
@@ -382,6 +422,7 @@ function creationSettings(
     serviceTier: request.serviceTier,
     ...access,
     instructions: request.instructions,
+    ...agentRole,
     ...(handoff && { handoff }),
     ...(sandboxProfile && { sandboxProfile: toJson(SandboxProfileBindingSchema, sandboxProfile) }),
   });
