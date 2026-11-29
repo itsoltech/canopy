@@ -49,9 +49,10 @@ export class PreviewGroup {
     fail: (detail: string) => void,
     defaults?: AgentToolSessionDefaults,
     followAgent = false,
+    leasedDevice = false,
   ) {
     this.#followAgent = followAgent;
-    this.#ready = this.#open(tools, scope, fail, defaults);
+    this.#ready = this.#open(tools, scope, fail, defaults, leasedDevice);
     void this.#ready.catch((error) => {
       if (!this.#abort.signal.aborted) fail(error instanceof Error ? error.message : "Preview could not start");
     });
@@ -67,12 +68,20 @@ export class PreviewGroup {
     tools: AgentTools,
     scope: RunAgentTool,
     fail: (detail: string) => void,
-    defaults?: AgentToolSessionDefaults,
+    defaults: AgentToolSessionDefaults | undefined,
+    leasedDevice: boolean,
   ): Promise<PreviewBackend> {
     const signal = this.#abort.signal;
     const resolved = await cancellable(tools.resolvePreviewScope(scope, defaults), signal);
     signal.throwIfAborted();
-    const runtime = new PreviewRuntime(resolved, signal, this.#followAgent);
+    const localDaemon = { ...resolved.env, AGENT_DEVICE_DAEMON_TRANSPORT: "socket" };
+
+    const runtime = new PreviewRuntime(
+      leasedDevice ? { ...resolved, env: localDaemon } : resolved,
+      signal,
+      this.#followAgent,
+    );
+
     this.#currentCursor = () => runtime.desktopCursor();
 
     const context = {

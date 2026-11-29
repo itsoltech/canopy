@@ -1,5 +1,7 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-11-29). Worker z urządzeniem może zainstalować build z katalogu wątku na innym workerze. Zrzuty ekranu i nagrania trafiają z powrotem do załączników wątku. [Pliki aplikacji i wyniki](#pliki-aplikacji-i-wyniki)
+
 Aktualizacja (2026-11-28). Interaktywny Preview w web/desktop ma jeden pasek
 narzędzi, obraz od krawędzi do krawędzi panelu i cienki pasek stanu z rozmiarem
 viewportu otwieranym jako popover z gotowymi rozmiarami.
@@ -148,7 +150,9 @@ Brak ustawień zachowuje dotychczasowe zachowanie. Starszy worker pomija nowe po
 
 Worker najpierw wyszukuje istniejącą binarkę w swoim środowisku oraz w swoim
 zarządzanym katalogu danych. **Każda używana binarka musi zgłaszać dokładnie
-przypiętą wersję**; wywołania modelu i `RunAgentTool` wymagają również gotowości.
+przypiętą wersję**. Browser i Desktop wymagają też gotowości. Agent Device
+może odkrywać cele i rezerwować je przed Ready. Jednorazowe `RunAgentTool`
+wymaga Ready dla wszystkich trzech narzędzi.
 Nieprawidłowa wersja znaleziona w PATH nie jest używana ani modyfikowana;
 właściciel może zainstalować właściwą wersję w zarządzanym prefiksie workera.
 Ponowna instalacja w tym prefiksie może zastąpić jego wcześniejszą, błędną wersję.
@@ -418,6 +422,16 @@ wymaga wyjaśnienia przed zwolnieniem rezerwacji.
 Worker może w tym czasie uruchomić się ponownie i obsługiwać zwykłe tury.
 Nie jest to gwarancja sprzątania przy niedostępnych SDK lub uszkodzonej binarce.
 
+### Pliki aplikacji i wyniki
+
+`install` i `reinstall` przyjmują `appPath` względem katalogu roboczego wątku albo pełną ścieżkę w jego workspace lub załącznikach. Android przyjmuje APK i AAB (AAB wymaga `bundletool` na wykonawcy). Dla symulatora iOS można podać gotowy katalog `.app`, dla fizycznego iPhone’a także podpisany IPA. Kompilacja musi być przeznaczona dla wybranego celu. Urządzenie Apple widoczne tylko przez XCTest może obsługiwać gesty i zrzuty, podczas gdy do instalacji na urządzeniu fizycznym potrzebny jest CoreDevice.
+
+Worker wątku odczytuje build z przypisanych wcześniej katalogów, sprawdza uchwyty otwartych plików i tworzy prywatną kopię na czas transferu. Ramki do 1 MiB przechodzą przez uwierzytelnione połączenia. Worker z urządzeniem weryfikuje długości, położenie fragmentów i SHA-256 przed przekazaniem plików instalatorowi. Dopuszcza jeden build do 1 GiB i 8192 wpisów. Katalog `.app` zachowuje prawa wykonania. Wewnętrzne dowiązania muszą prowadzić do wpisu tego samego pakietu. Przy IPA worker sprawdza nazwy, typy, rozmiary i sumy kontrolne podczas rozpakowywania.
+
+Worker z urządzeniem może ponownie użyć sprawdzonego buildu w tym samym projekcie. Dla wątków poza projektem klucz cache obejmuje identyfikator wątku. Limit cache to 2 GiB na zakres i 4 GiB na workera. Wpis wygasa po 30 minutach bez użycia. Trafienie w cache pomija przesyłanie treści po łączu. Gdy wątek i urządzenie używają tego samego połączenia workera, build i wynik przechodzą lokalnie ze sprawdzeniem sumy, bez przesyłania bajtów przez gateway. Każda instalacja nadal wymaga autoryzacji i własnej kopii przekazanej narzędziu.
+
+`screenshot` zapisuje PNG, a `record` z `action: "stop"` kończy nagranie i zwraca plik MP4. Canopy wybiera prywatne nazwy na workerze z urządzeniem i zwraca ścieżki do gotowych plików na workerze wątku. Agent może je otworzyć przez `view_image` albo opublikować przez `show_images` lub `show_video`. Zmiana stanu aplikacji i utrata odpowiedzi z instalatora lub urządzenia mogą nastąpić w różnej kolejności. Po przerwaniu wywołania trzeba sprawdzić stan urządzenia przed powtórzeniem operacji.
+
 ## Instalacja i dostęp w Settings → Agent tools
 
 Zakładka **Agent tools** grupuje narzędzia, a wewnątrz ich kart pokazuje workery.
@@ -571,8 +585,8 @@ Device może otworzyć katalog przed Ready, gdy `agent-device` jest zainstalowan
 w dokładnej wersji `0.21.37`, ma grant i nie trwa jego instalacja. Doctor może
 nie wskazać gotowości przy kilku urządzeniach lub braku aktywnej sesji, dlatego
 użytkownik wybiera cel w katalogu. Worker sprawdza wybrany backend przy
-odczycie katalogu i rzeczywistych komendach. Ten wyjątek dotyczy wyłącznie
-interaktywnego podglądu; model/MCP i jednorazowy `RunAgentTool` nadal wymagają Ready.
+odczycie katalogu i rzeczywistych komendach. Z przypiętego Device przed Ready
+mogą korzystać interaktywny Preview i model przez MCP.
 
 Sterowanie użytkownika nie wymaga aktywnej tury modelu; grant oraz stan wątku
 są sprawdzane przy wejściu i w trakcie transmisji. Ukrycie/zamknięcie Preview,

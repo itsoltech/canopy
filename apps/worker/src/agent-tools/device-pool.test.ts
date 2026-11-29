@@ -100,6 +100,19 @@ afterEach(async () => {
   await Promise.allSettled(pools.splice(0).map((pool) => pool.close()));
 });
 
+test("an exact remote selector cannot match a physical phone by name or after a kind change", async () => {
+  const virtual = device("avd", true);
+  const phone = { ...device("usb", true, "device"), name: virtual.id };
+  const { pool, backend } = fixture([phone]);
+  const input = { deviceId: virtual.id, platform: virtual.platform, kind: virtual.kind, wait: false };
+  await expect(pool.acquire("remote", input, signal())).rejects.toThrow("No configured device matches");
+  backend.inventory = [{ ...phone, id: virtual.id }];
+  await expect(pool.acquire("remote", input, signal())).rejects.toThrow("No configured device matches");
+  backend.inventory = [phone, virtual];
+  expect((await pool.acquire("remote", input, signal())).id).toBe(virtual.id);
+  expect(pool.reserved(phone.id)).toBe(false);
+});
+
 test("free booted devices are preferred; external and physical devices are never stopped", async () => {
   const { pool, backend } = fixture([device("stopped"), device("external", true), device("phone", true, "device")]);
   expect((await pool.acquire("one", { boot: true }, signal())).id).toBe("external");

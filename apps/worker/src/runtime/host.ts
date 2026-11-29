@@ -31,6 +31,7 @@ import {
 import { HostState } from "./host-state.ts";
 import { WorkerCliUsage } from "./cli-usage.ts";
 import { HostContext } from "./host-context.ts";
+import { liveAutomationTool } from "./host-events.ts";
 import { HeadTracker } from "../git/heads.ts";
 import { recoverWorker } from "./recovery.ts";
 import { WorkspaceCopies } from "../workspace-copy/index.ts";
@@ -151,6 +152,7 @@ export class WorkerHost {
     this.previews = new HostPreviews(
       this.#ctx.state.agentTools,
       (id) => this.threadClosed(id) || this.#ctx.state.unloadingThreads.has(id),
+      this.#ctx.remoteDevices,
     );
   }
   setUpdateDraining(value: boolean): void {
@@ -170,6 +172,7 @@ export class WorkerHost {
     if (this.#ctx.state.link && this.#ctx.state.link !== link) this.detach(this.#ctx.state.link);
 
     if (link.welcome.threadLifecycle) this.applyThreadLifecycle(link.welcome.threadLifecycle);
+    this.#ctx.remoteDevices.attach(link);
     this.previews.attach(link);
     this.#ctx.state.link = link;
     this.storage.start();
@@ -184,7 +187,7 @@ export class WorkerHost {
       this.#ctx.ops.send({ case: "interactionRequest", value: request });
 
     for (const { call } of this.#ctx.state.toolCalls.values())
-      this.#ctx.ops.send({ case: "agentToolCall", value: call });
+      if (!liveAutomationTool(call)) this.#ctx.ops.send({ case: "agentToolCall", value: call });
 
     if (this.#ctx.state.catalog) this.#ctx.ops.send({ case: "modelCatalog", value: this.#ctx.state.catalog });
     this.#ctx.state.heads.snapshot();
@@ -218,6 +221,7 @@ export class WorkerHost {
 
   detach(link: GatewayLink): void {
     if (!this.#ctx.ops.detachGateway(link)) return;
+    this.#ctx.remoteDevices.detach(link);
 
     // These transient commands can only report to the link that requested them.
     for (const abort of this.#ctx.state.generationRequests.values()) abort.abort();
@@ -323,6 +327,9 @@ export class WorkerHost {
    * gateway's outbox and the next process gets it (an error would end e.g. a turn the next process can run).
    */
   async handleCommand(command: Command, link = this.#ctx.state.link): Promise<CommandResultInit | undefined> {
+    // Device command IDs and file bytes never cross a link through a cached result or a pending promise.
+    if (command.kind.case === "remoteDevice" || command.kind.case === "deviceArtifact")
+      return this.storage.use(() => this.#handleCommand(command, link));
     const pending = this.#commands.get(command.commandId);
 
     if (pending) return pending;
@@ -434,6 +441,7 @@ export class WorkerHost {
 
   async close(): Promise<void> {
     this.secrets.disableProjectTurns();
+    await this.#ctx.remoteDevices.close();
     await this.#previewCleanup.stop();
     await this.storage.stop();
     await Promise.allSettled(this.#ctx.state.threadCleanup.values());

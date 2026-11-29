@@ -21,6 +21,7 @@ import { ThreadDirectories } from "../files/thread-directory.ts";
 import { ThreadHighlights } from "../files/thread-highlight.ts";
 import { ThreadFilesWatcher } from "../files/thread-watch.ts";
 import { agentToolsCommand } from "./agent-tools-commands.ts";
+import { deviceArtifactCommand } from "../device-artifacts/index.ts";
 import { updateTurnPermissions } from "./permission-commands.ts";
 import { SkillInstallers } from "./skill-installers.ts";
 
@@ -56,6 +57,7 @@ export class CommandHandlers {
   async closeThreadResources(threadId: string): Promise<void> {
     this.#highlights.closeThread(threadId);
     await Promise.all([
+      this.ctx.remoteDevices.closeThread(threadId),
       this.#filesWatcher.closeThread(threadId),
       this.#directories.closeThread(threadId),
       this.#diffs.closeThread(threadId),
@@ -168,6 +170,15 @@ export class CommandHandlers {
   async execute(command: Command, link?: GatewayLink): Promise<CommandOutput> {
     const kind = command.kind;
     this.#checkFileThread(kind);
+
+    if (kind.case === "remoteDevice") return { remoteDevice: await this.ctx.remoteDevices.execute(kind.value, link) };
+
+    if (kind.case === "deviceArtifact") {
+      if (!link || !this.ctx.remoteDevices.connected(link))
+        throw new CommandError("REMOTE_DEVICE_DISCONNECTED", "The device transfer connection changed.", false);
+
+      return deviceArtifactCommand(this.ctx, kind.value, link);
+    }
 
     if (
       kind.case === "listAcpRegistryAgents" ||

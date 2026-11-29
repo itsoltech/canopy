@@ -52,6 +52,17 @@ export class ThreadImageExports {
     } else this.#scopes.set(threadId, { cwd, attachments, roots: [pinImageRoot(cwd), pinImageRoot(attachments)] });
   }
 
+  /** Only use the roots pinned when the worker received the thread assignment. */
+  assignedRoots(threadId: string, cwd: string, attachments: string): readonly [ImageRoot, ImageRoot] {
+    const assigned = this.#scopes.get(threadId);
+
+    if (!assigned || assigned.cwd !== cwd || assigned.attachments !== attachments) throw rootChanged();
+
+    for (const root of assigned.roots) root.verify();
+
+    return assigned.roots;
+  }
+
   async execute(
     request: ExportThreadImage,
     scope: { cwd: string; attachments: string; running: boolean },
@@ -75,15 +86,10 @@ export class ThreadImageExports {
     }
 
     if (!scope.cwd || !scope.running) throw imageRefusal("This turn has ended. Publish the file again in a new turn.");
-    const assigned = this.#scopes.get(request.threadId);
-
-    if (!assigned || assigned.cwd !== scope.cwd || assigned.attachments !== scope.attachments) throw rootChanged();
-    const roots = assigned.roots;
+    const roots = this.assignedRoots(request.threadId, scope.cwd, scope.attachments);
 
     if (!request.roots.length || request.roots.some((root) => !roots.some((pin) => pin.path === root)))
       throw imageRefusal("This file is outside this thread's directory. Choose a file inside it.");
-
-    for (const root of roots) root.verify();
 
     if (
       !/^[a-f0-9-]{36}$/i.test(request.exportId) ||

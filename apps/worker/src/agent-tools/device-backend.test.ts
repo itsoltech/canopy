@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { AgentTool } from "@canopy/contracts";
 import { z } from "zod";
 import { createDeviceBackend } from "./device-backend.ts";
+import { AgentTools } from "./index.ts";
 import { DeviceBootNotStartedError, type Device } from "./device-pool.ts";
 import { executable, fixture } from "./fixtures.test-support.ts";
 
@@ -31,6 +32,7 @@ interface BackendState {
   shutdownSuccess?: boolean;
   waitInventory?: string;
   waitBoot?: string;
+  installable?: string[];
 }
 
 function backendFixture() {
@@ -70,6 +72,11 @@ const session = option("--session");
 if (args.at(-1) === "devices") {
   if (state.waitInventory) while (!existsSync(state.waitInventory)) await new Promise(resolve => setTimeout(resolve,5));
   ok({devices:state.devices});
+} else if (args.at(-1) === "capabilities") {
+  const id = option(args.includes("--udid") ? "--udid" : "--serial");
+  const device = state.devices.find(item => item.id === id);
+  if (!device) fail("UNKNOWN_DEVICE");
+  ok({device,availableCommands: (state.installable ?? []).includes(id) ? ["install"] : ["open"]});
 } else if (args.at(-2) === "session" && args.at(-1) === "list") ok({sessions:state.sessions});
 else if (args.at(-2) === "daemon" && args.at(-1) === "status") ok({state:state.daemon ?? "running"});
 else if (args.at(-1) === "close") {
@@ -98,10 +105,49 @@ else if (args.at(-1) === "close") {
   state({});
   const backend = createDeviceBackend(() => ({ env: f.env, which: (name) => (name === "agent-device" ? path : null) }));
 
-  return { ...f, state, calls, backend };
+  return { ...f, state, calls, backend, path };
 }
 
 const signal = () => AbortSignal.timeout(10_000);
+
+test("the worker reports pinned device capabilities without booting and invalidates cached local reservations", async () => {
+  const f = backendFixture();
+  const phone = { ...ios, id: "ios-usb", name: "Phone", kind: "device", booted: true } as const;
+  f.state({ devices: [android, phone, physical], installable: [physical.id] });
+
+  const manager = new AgentTools({
+    dataDir: f.dir,
+    env: f.env,
+    probe: { which: (name) => (name === "agent-device" ? f.path : null) },
+    send: () => {},
+    progress: () => {},
+  });
+
+  try {
+    const report = await manager.report();
+    const inventory = report.tools?.find((item) => item.tool === AgentTool.DEVICE)?.deviceInventory;
+    expect(inventory?.devices?.map((device) => [device.id, device.canInstall])).toEqual([
+      [android.id, true],
+      [phone.id, false],
+      [physical.id, true],
+    ]);
+    expect(f.calls().some((call) => call.args.includes("boot"))).toBe(false);
+    const held = await manager.acquireRemoteDevice("inventory-test", physical, false, 0, signal());
+    expect(held.id).toBe(physical.id);
+    const generation = manager.deviceLeaseSignal("inventory-test");
+    expect(generation?.aborted).toBe(false);
+    expect((await manager.deviceInventory(signal())).devices.find((device) => device.id === physical.id)?.busy).toBe(
+      true,
+    );
+    await manager.releaseRemoteDevice("inventory-test");
+    expect(generation?.aborted).toBe(true);
+    expect((await manager.deviceInventory(signal())).devices.find((device) => device.id === physical.id)?.busy).toBe(
+      false,
+    );
+  } finally {
+    await manager.close();
+  }
+});
 
 test("inventory works with every virtual stopped and marks claim/session ownership busy", async () => {
   const f = backendFixture();

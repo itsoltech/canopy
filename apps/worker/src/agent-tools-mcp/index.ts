@@ -1,6 +1,8 @@
 import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
+import { REMOTE_DEVICE_TRANSFER_MS } from "@canopy/domain/remote-device-tools";
 import { AutomationStdio, type LocalAutomationServer } from "./stdio.ts";
 import { bindAutomationCall } from "./policy.ts";
+import type { RoutedDeviceMcp } from "./remote-device.ts";
 import type { AutomationContext, AutomationScope } from "./session-policy.ts";
 import {
   abortable,
@@ -22,6 +24,7 @@ export type McpToolsListed = (server: string, tools: readonly { name: string }[]
 
 export interface LocalAutomationMcpOptions {
   servers: readonly LocalAutomationServer[];
+  routedDevice?: RoutedDeviceMcp;
   env: Record<string, string>;
   toolsListed?: McpToolsListed;
   /**
@@ -40,15 +43,14 @@ export interface LocalAutomationMcpOptions {
 }
 
 export interface LocalAutomationMcp {
-  servers: { name: string; url: string; headers: Record<string, string> }[];
+  servers: { name: string; url: string; headers: Record<string, string>; timeoutMs?: number }[];
   close(): Promise<void>;
 }
 
 interface Endpoint {
   name: string;
-  scope: AutomationScope | undefined;
   token: string;
-  stdio: AutomationStdio;
+  backend: { stdio: AutomationStdio; scope: AutomationScope | undefined } | { routed: RoutedDeviceMcp };
   pending: Map<RpcId, AbortController>;
 }
 
@@ -56,17 +58,16 @@ interface Endpoint {
 export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): LocalAutomationMcp {
   const endpoints = new Map<string, Endpoint>();
 
-  for (const descriptor of options.servers) {
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(descriptor.name) || endpoints.has(`/mcp/${descriptor.name}`))
+  const register = (name: string, backend: Endpoint["backend"]) => {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(name) || endpoints.has(`/mcp/${name}`))
       throw new Error("Invalid or duplicate local automation server name");
-    endpoints.set(`/mcp/${descriptor.name}`, {
-      name: descriptor.name,
-      scope: descriptor.scope,
-      token: crypto.randomUUID(),
-      stdio: new AutomationStdio(descriptor, options.env),
-      pending: new Map(),
-    });
-  }
+    endpoints.set(`/mcp/${name}`, { name, backend, token: crypto.randomUUID(), pending: new Map() });
+  };
+
+  for (const descriptor of options.servers)
+    register(descriptor.name, { scope: descriptor.scope, stdio: new AutomationStdio(descriptor, options.env) });
+
+  if (options.routedDevice) register("agent_device", { routed: options.routedDevice });
 
   const stopped = new AbortController();
   let active = 0;
@@ -94,6 +95,13 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
       try {
         const rpc = await readRequest(request, deadline.signal);
 
+        if ("routed" in endpoint.backend) {
+          // Once the body is read the routed tool supplies its own deadline, including artifact transfer.
+          deadline.dispose();
+
+          return await handle(endpoint, options, rpc, AbortSignal.any([request.signal, stopped.signal]));
+        }
+
         return await handle(endpoint, options, rpc, deadline.signal);
       } catch {
         return new Response(null, { status: deadline.signal.aborted ? 408 : 400 });
@@ -109,12 +117,13 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
       name: endpoint.name,
       url: `http://127.0.0.1:${server.port}${path}`,
       headers: { Authorization: `Bearer ${endpoint.token}` },
+      ...("routed" in endpoint.backend && { timeoutMs: REMOTE_DEVICE_TRANSFER_MS }),
     })),
     close() {
       stopped.abort();
       closing ??= Promise.all([
         server.stop(true),
-        ...[...endpoints.values()].map((endpoint) => endpoint.stdio.close()),
+        ...[...endpoints.values()].flatMap(({ backend }) => ("stdio" in backend ? [backend.stdio.close()] : [])),
       ]).then(() => {});
 
       return closing;
@@ -155,7 +164,7 @@ async function handle(
     if (rpc.method === "ping") return reply(rpc.id, {});
 
     if (rpc.method === "initialize") {
-      await endpoint.stdio.initialize(signal);
+      if ("stdio" in endpoint.backend) await endpoint.backend.stdio.initialize(signal);
       const requestedVersion = rpc.params?.["protocolVersion"];
       const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.find((version) => version === requestedVersion);
 
@@ -167,7 +176,11 @@ async function handle(
     }
 
     if (rpc.method === "tools/list") {
-      const catalog = await endpoint.stdio.list(signal);
+      const catalog =
+        "stdio" in endpoint.backend
+          ? await endpoint.backend.stdio.list(signal)
+          : { tools: endpoint.backend.routed.tools };
+
       options.toolsListed?.(endpoint.name, catalog.tools);
 
       return reply(rpc.id, catalog);
@@ -176,12 +189,15 @@ async function handle(
     const params = ToolCall.safeParse(rpc.params);
 
     if (!params.success) return failure(rpc.id, -32602, "Invalid tool arguments");
+
+    if ("routed" in endpoint.backend) return reply(rpc.id, await endpoint.backend.routed.call(params.data, signal));
+    const { stdio, scope } = endpoint.backend;
     const authorization = Bun.randomUUIDv7();
     let effective: ReturnType<typeof bindAutomationCall>;
 
     try {
-      effective = bindAutomationCall(params.data, endpoint.scope);
-      effective = await endpoint.stdio.bindDefaults(effective, signal);
+      effective = bindAutomationCall(params.data, scope);
+      effective = await stdio.bindDefaults(effective, signal);
     } catch (error) {
       return failure(rpc.id, -32602, error instanceof Error ? error.message : "Invalid automation arguments");
     }
@@ -210,7 +226,7 @@ async function handle(
       return failure(rpc.id, -32001, signal.aborted ? "Local automation request cancelled" : "Local automation denied");
     }
 
-    const result = await endpoint.stdio.call(effective, signal, options.context?.(authorization));
+    const result = await stdio.call(effective, signal, options.context?.(authorization));
 
     return result ? reply(rpc.id, result) : failure(rpc.id, -32601, "Unknown tool");
   } catch {

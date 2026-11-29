@@ -3,63 +3,30 @@ import {
   DeviceBootNotStartedError,
   DeviceOwnership,
   matchesPlatform,
+  matchesDevice,
   DeviceWakeup,
+  type AcquireInput,
+  type Device,
+  type DevicePoolBackend,
+  type Lease,
+  type Session,
   type Ownership,
 } from "./device-pool-state.ts";
 
-export { DeviceBootNotStartedError } from "./device-pool-state.ts";
-
-export interface Device {
-  id: string;
-  name: string;
-  platform: string;
-  kind: "emulator" | "simulator" | "device";
-  booted: boolean;
-  busy?: boolean | undefined;
-}
-
-export interface DevicePoolBackend {
-  devices(signal: AbortSignal): Promise<Device[]>;
-  boot(device: Device, signal: AbortSignal): Promise<Device>;
-  shutdown(device: Device, signal: AbortSignal): Promise<void>;
-  closeSession?(session: string): Promise<void>;
-}
-
-interface AcquireInput {
-  platform?: string | undefined;
-  deviceId?: string | undefined;
-  boot?: boolean;
-  timeoutMs?: number;
-  wait?: boolean;
-}
-
-interface Lease {
-  key: string;
-  device: Device;
-  ready: boolean;
-}
-
-interface Session {
-  controller: AbortController;
-  fenced: boolean;
-  uses: Set<Promise<void>>;
-  pending?: Promise<Device>;
-  selector?: AcquireInput;
-  lease?: Lease;
-  releasing?: Promise<void>;
-  timer?: ReturnType<typeof setTimeout>;
-}
+export { DeviceBootNotStartedError, type Device, type DevicePoolBackend } from "./device-pool-state.ts";
 
 interface DevicePoolOptions {
   dataDir: string;
   backend: DevicePoolBackend;
   idleMs?: number;
+  changed?: () => void;
 }
 
 export class DevicePool {
   readonly #backend: DevicePoolBackend;
   readonly #owned: DeviceOwnership;
   readonly #idleMs: number;
+  readonly #changed: (() => void) | undefined;
   readonly #sessions = new Map<string, Session>();
   readonly #leases = new Map<string, Lease>();
   readonly #cleaning = new Map<string, Promise<void>>();
@@ -74,6 +41,7 @@ export class DevicePool {
     this.#backend = options.backend;
     this.#owned = new DeviceOwnership(options.dataDir);
     this.#idleMs = options.idleMs ?? 300_000;
+    this.#changed = options.changed;
 
     if (!Number.isFinite(this.#idleMs) || this.#idleMs <= 0) throw new Error("Invalid device idle timeout");
   }
@@ -118,7 +86,11 @@ export class DevicePool {
     }
 
     if (state.pending) {
-      if (input.deviceId !== state.selector?.deviceId || input.platform !== state.selector?.platform)
+      if (
+        input.deviceId !== state.selector?.deviceId ||
+        input.platform !== state.selector?.platform ||
+        input.kind !== state.selector?.kind
+      )
         throw new Error("A different device acquisition is already pending for this session");
 
       return abortable(state.pending, signal);
@@ -150,23 +122,14 @@ export class DevicePool {
         signal.throwIfAborted();
         this.#assertOpen(state);
 
-        const matching = devices.filter(
-          (device) =>
-            matchesPlatform(device.platform, input.platform) &&
-            (!input.deviceId || input.deviceId === device.id || input.deviceId === device.name),
-        );
+        const matching = devices.filter((device) => matchesDevice(device, input));
 
-        const known = [...this.#leases.values()].some(
-          (lease) =>
-            matchesPlatform(lease.device.platform, input.platform) &&
-            (!input.deviceId ||
-              input.deviceId === lease.key ||
-              input.deviceId === lease.device.id ||
-              input.deviceId === lease.device.name),
-        );
+        if (input.kind !== undefined && devices.filter((device) => device.id === input.deviceId).length > 1)
+          throw new Error("Device inventory contains an ambiguous device ID");
+        const known = [...this.#leases.values()].some((lease) => matchesDevice(lease.device, input, lease.key));
 
         if (!matching.length && !known) throw new Error("No configured device matches the requested selector");
-        const candidates = matching.filter((device) => this.#available(device, input));
+        const candidates = matching.filter((device) => !device.busy && !this.reserved(device.id));
 
         const device =
           candidates.find((candidate) => candidate.booted) ??
@@ -190,6 +153,7 @@ export class DevicePool {
         const owned: Ownership = { key: lease.key, session, stop: !device.booted, device: { ...device } };
         this.#owned.entries.set(lease.key, owned);
         this.#owned.save();
+        this.#changed?.();
 
         if (!device.booted) {
           signal.throwIfAborted();
@@ -201,6 +165,7 @@ export class DevicePool {
           owned.device = { ...booted };
           lease.device = { ...booted };
           this.#owned.save();
+          this.#changed?.();
         }
 
         signal.throwIfAborted();
@@ -240,20 +205,16 @@ export class DevicePool {
     }
   }
 
-  #available(device: Device, input: AcquireInput): boolean {
-    if (device.busy || !matchesPlatform(device.platform, input.platform)) return false;
-
-    if (input.deviceId && input.deviceId !== device.id && input.deviceId !== device.name) return false;
-
+  reserved(id: string): boolean {
     for (const lease of this.#leases.values()) {
-      if (lease.key === device.id || lease.device.id === device.id) return false;
+      if (lease.key === id || lease.device.id === id) return true;
     }
 
     for (const owned of this.#owned.entries.values()) {
-      if (owned.key === device.id || owned.device.id === device.id) return false;
+      if (owned.key === id || owned.device.id === id) return true;
     }
 
-    return device.booted || (input.boot === true && device.kind !== "device");
+    return false;
   }
 
   async use<T>(session: string, deviceId: string | undefined, work: (device: Device) => Promise<T>): Promise<T> {
@@ -356,6 +317,12 @@ export class DevicePool {
     return state?.lease?.ready && !state.releasing && !state.fenced ? { ...state.lease.device } : undefined;
   }
 
+  leaseSignal(session: string): AbortSignal | undefined {
+    const state = this.#sessions.get(session);
+
+    return state?.lease?.ready && !state.fenced && !state.releasing ? state.controller.signal : undefined;
+  }
+
   canPreview(session: string, deviceId: string, platform: string): boolean {
     const current = this.current(session);
 
@@ -413,6 +380,7 @@ export class DevicePool {
     try {
       this.#owned.save();
       this.#wakeup.notify();
+      this.#changed?.();
     } catch (cause) {
       this.#owned.entries.set(owned.key, owned);
       throw cause;
@@ -458,13 +426,7 @@ export class DevicePool {
   }
 
   #validate(lease: Lease, input: AcquireInput): void {
-    if (
-      (input.deviceId &&
-        input.deviceId !== lease.device.id &&
-        input.deviceId !== lease.key &&
-        input.deviceId !== lease.device.name) ||
-      !matchesPlatform(lease.device.platform, input.platform)
-    )
+    if (!matchesDevice(lease.device, input, lease.key))
       throw new Error("Session already holds a different device; release it first");
   }
 

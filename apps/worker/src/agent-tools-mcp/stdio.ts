@@ -59,7 +59,11 @@ export class AutomationStdio {
   private readonly prepare: LocalAutomationServer["prepare"];
   private readonly managed: LocalAutomationServer["managed"];
 
-  constructor(server: LocalAutomationServer, env: Record<string, string>) {
+  constructor(
+    server: LocalAutomationServer,
+    env: Record<string, string>,
+    private readonly installTimeoutMs?: number,
+  ) {
     this.scope = server.scope;
     // The SDK merges its default environment even with an explicit env. Mask omitted values.
     const isolatedEnv = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((key) => [key, ""]));
@@ -199,10 +203,12 @@ export class AutomationStdio {
     signal.throwIfAborted();
     await this.prepare?.(params.name, signal);
     signal.throwIfAborted();
+    const defaultTimeout = this.scope?.tool === AgentTool.DEVICE ? 90_000 : STDIO_TIMEOUT_MS;
+    const installTimeout = params.name === "install" || params.name === "reinstall" ? this.installTimeoutMs : undefined;
 
     return this.client.request({ method: "tools/call", params }, CallToolResultSchema, {
       signal,
-      timeout: this.scope?.tool === AgentTool.DEVICE ? 90_000 : STDIO_TIMEOUT_MS,
+      timeout: installTimeout ?? defaultTimeout,
     });
   }
 

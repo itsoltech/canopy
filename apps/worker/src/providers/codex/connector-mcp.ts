@@ -112,7 +112,13 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
         ...Object.fromEntries(
           (local.bridge?.servers ?? []).map((server) => [
             server.name,
-            { url: server.url, http_headers: server.headers, default_tools_approval_mode: "approve", required: true },
+            {
+              url: server.url,
+              http_headers: server.headers,
+              default_tools_approval_mode: "approve",
+              required: true,
+              ...(server.timeoutMs && { tool_timeout_sec: server.timeoutMs / 1000 }),
+            },
           ]),
         ),
       },

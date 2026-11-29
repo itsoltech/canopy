@@ -1,10 +1,8 @@
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import {
   AgentTool,
   AgentToolInstallStatusSchema,
-  AgentToolsReportSchema,
-  AgentToolProgressSchema,
   type AgentToolInstallStatus,
   type AgentToolSessionDefaults,
   type AgentToolProgress,
@@ -25,53 +23,24 @@ import { AgentToolDiscoveryCache } from "./cache.ts";
 import { AgentToolLifecycle } from "./lifecycle.ts";
 import { AgentToolCleanup, closeBrowserSession } from "./cleanup.ts";
 import { DeviceAutomation } from "./device-automation.ts";
-import { DesktopCursors, type DesktopPresentation } from "./desktop-cursor.ts";
+import { DesktopCursors } from "./desktop-cursor.ts";
 import { DesktopPointerPresentation } from "./desktop-pointer.ts";
 import type { DesktopTarget } from "./desktop-window.ts";
 import { browserDefaultsInitializer } from "./browser-defaults.ts";
 import { BrowserMcp } from "./browser-mcp.ts";
 
-import type { ProjectLoginStore } from "./browser-login-sessions.ts";
+import {
+  AgentToolRefused,
+  agentProbeOptions,
+  availableAgentTools,
+  deliver,
+  localMcpName,
+  type AgentToolsOptions,
+  type LocalAgentToolMcpServer,
+  type ReportInit,
+} from "./reports.ts";
 
-import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
-
-type ReportInit = MessageInitShape<typeof AgentToolsReportSchema>;
-
-type ProgressInit = MessageInitShape<typeof AgentToolProgressSchema>;
-
-export class AgentToolRefused extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-export interface AgentToolsOptions {
-  readonly dataDir: string;
-  readonly probe?: AgentToolProbe;
-  readonly env?: ToolEnv;
-  readonly desktopPointer?: DesktopPresentation;
-  readManualSecret?(threadId: string, requestId: string): string | undefined;
-  /** Project logins leased to a thread's turn for Agent Browser, held only in worker memory. */
-  projectLogins?(): ProjectLoginStore;
-  send(report: ReportInit): void | Promise<void>;
-  progress(progress: ProgressInit): void | Promise<void>;
-}
-
-export type LocalAgentToolMcpServer = LocalAutomationServer;
-
-export const localMcpName = (tool: AgentTool): string => `agent_${AgentTool[tool].toLowerCase()}`;
-
-/** Link/report sinks may disappear during reconnect; keep install outcomes available for the next report. */
-async function deliver(send: () => void | Promise<void>): Promise<void> {
-  try {
-    await send();
-  } catch {
-    // The next probe publishes the retained status after the worker reconnects.
-  }
-}
+export { AgentToolRefused, localMcpName, type AgentToolsOptions, type LocalAgentToolMcpServer } from "./reports.ts";
 
 export class AgentTools {
   readonly #options: AgentToolsOptions;
@@ -89,7 +58,15 @@ export class AgentTools {
     this.#desktopCursors = new DesktopCursors(
       options.desktopPointer ?? new DesktopPointerPresentation(options.dataDir),
     );
-    this.#devices = new DeviceAutomation(options.dataDir, () => this.#probeOptions());
+    this.#devices = new DeviceAutomation(
+      options.dataDir,
+      () => this.#probeOptions(),
+      () => {
+        const report = this.#last;
+
+        if (report) void deliver(() => this.#publish(report, true));
+      },
+    );
     configureBrowserLogins(options.dataDir, options.projectLogins);
   }
 
@@ -98,14 +75,12 @@ export class AgentTools {
   }
 
   #probeOptions(): AgentToolProbe {
-    return {
-      ...this.#options.probe,
-      dataDir: this.#options.dataDir,
-      env: this.#options.env ?? this.#options.probe?.env ?? process.env,
-    };
+    return agentProbeOptions(this.#options);
   }
 
   async report(): Promise<ReportInit> {
+    this.#devices.inventory.invalidate();
+
     const found = await Promise.all(
       AGENT_TOOL_SPECS.map((spec) => this.#cache.discover(spec, this.#probeOptions(), {}, true)),
     );
@@ -118,9 +93,57 @@ export class AgentTools {
     };
 
     this.#last = report;
-    await deliver(() => this.#options.send(report));
+    await deliver(() => this.#publish(report));
 
     return report;
+  }
+
+  async #publish(report: ReportInit, inventoryOnly = false): Promise<void> {
+    const device = report.tools?.find((tool) => tool.tool === AgentTool.DEVICE);
+
+    if (
+      device?.installed &&
+      device.version === agentToolSpec(AgentTool.DEVICE).version &&
+      device.install?.state !== "running"
+    ) {
+      const inventory = await this.deviceInventory(AbortSignal.timeout(18_000));
+
+      if (this.#last !== report || this.#status.get(AgentTool.DEVICE)?.state === "running") return;
+      device.deviceInventory = inventory;
+    } else if (inventoryOnly) return;
+    await this.#options.send(report);
+  }
+
+  deviceInventory(signal: AbortSignal) {
+    return this.#devices.inventory.read(signal);
+  }
+
+  currentDevice(threadId: string) {
+    return this.#devices.current(threadId);
+  }
+
+  deviceLeaseSignal(threadId: string) {
+    return this.#devices.leaseSignal(threadId);
+  }
+
+  touchRemoteDevice(threadId: string, deviceId: string) {
+    return this.#devices.touch(threadId, deviceId);
+  }
+
+  releaseRemoteDevice(threadId: string) {
+    return this.#devices.release(threadId);
+  }
+
+  acquireRemoteDevice(
+    threadId: string,
+    target: { id: string; platform: string; kind: string },
+    boot: boolean,
+    timeoutMs: number,
+    signal: AbortSignal,
+  ) {
+    this.#lifecycle.assertOpen(threadId);
+
+    return this.#devices.acquire(threadId, target, boot, timeoutMs, signal);
   }
 
   /** Ready local MCP servers for a gateway-approved ThreadSpec snapshot. */
@@ -133,16 +156,7 @@ export class AgentTools {
     if (threadId && this.#lifecycle.isClosed(threadId)) return [];
     const env = toolEnvironment(this.#probeOptions().env ?? process.env);
 
-    const available = new Map(
-      (this.#last?.tools ?? []).flatMap((tool) =>
-        tool.installed &&
-        (tool.ready || (tool.tool === AgentTool.DEVICE && tool.version === agentToolSpec(AgentTool.DEVICE).version)) &&
-        tool.path &&
-        this.#status.get(tool.tool ?? AgentTool.UNSPECIFIED)?.state !== "running"
-          ? [[tool.tool, tool.path]]
-          : [],
-      ),
-    );
+    const available = availableAgentTools(this.#last, this.#status);
 
     return [...new Set(tools)].flatMap((tool) => {
       const path = available.get(tool);
@@ -254,10 +268,13 @@ export class AgentTools {
     );
     const report = this.#last;
 
+    if (command.tool === AgentTool.DEVICE) this.#devices.inventory.invalidate();
+
     if (report) {
       for (const tool of report.tools ?? []) {
         if (tool.tool === command.tool) {
           tool.ready = false;
+          delete tool.deviceInventory;
           tool.install = this.#status.get(command.tool);
         }
       }
@@ -445,7 +462,7 @@ export class AgentTools {
           this.#lifecycle.run(session, () => this.#desktopCursors.prepareCli(session, found.path, env, signal)),
       }),
       ...(scope.tool === AgentTool.DEVICE && {
-        devicePlatform: this.#devices.currentPlatform(scope.session) ?? defaults?.device?.platform ?? "",
+        devicePlatform: this.currentDevice(scope.session)?.platform ?? defaults?.device?.platform ?? "",
         canPreviewDevice: (deviceId: string, platform: string) =>
           this.#devices.canPreview(scope.session, deviceId, platform),
       }),

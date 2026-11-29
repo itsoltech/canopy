@@ -7,6 +7,8 @@
     "./acp-agents": "./src/acp-agents.ts",
     "./acp-agent-versions": "./src/acp-agent-versions.ts",
     "./agent-tool-settings": "./src/agent-tool-settings.ts",
+    "./remote-device-tools": "./src/remote-device-tools.ts",
+    "./device-inventory": "./src/device-inventory.ts",
     "./memory-tools": "./src/memory-tools.ts",
     "./project-logins": "./src/project-logins.ts",
     "./one-time-codes": "./src/one-time-codes.ts",

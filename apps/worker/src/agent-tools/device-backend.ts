@@ -1,4 +1,5 @@
 import { AgentTool } from "@canopy/contracts";
+import { MAX_DEVICE_TARGETS, validDeviceId } from "@canopy/domain/device-inventory";
 import { runProcess } from "@canopy/process-governor";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
@@ -32,6 +33,7 @@ const inventory = z.object({
 });
 
 const sessions = z.object({ sessions: z.array(z.object({ id: z.string(), platform: z.string() })) });
+const capabilities = z.object({ device: z.object(identity), availableCommands: z.array(z.string()) });
 
 const envelope = z.discriminatedUnion("success", [
   z.object({ success: z.literal(true), data: z.json() }),
@@ -162,6 +164,53 @@ function selectors(device: Device): string[] {
   ];
 }
 
+async function reportedDevices(command: DeviceCommand, signal: AbortSignal): Promise<Device[]> {
+  const devices = await listDevices(command, signal);
+  const probes: Device[] = [];
+
+  for (const device of devices.slice(0, MAX_DEVICE_TARGETS)) {
+    if (!validDeviceId(device.id) || !["ios", "macos", "android", "harmonyos", "vega"].includes(device.platform))
+      continue;
+
+    if (!device.booted) {
+      // The pinned native backends support install after boot for these two virtual target types.
+      if (
+        (device.platform === "ios" && device.kind === "simulator") ||
+        (device.platform === "android" && device.kind === "emulator")
+      )
+        device.canInstall = true;
+    } else probes.push(device);
+  }
+
+  // CoreDevice and XCTest-only iPhones look identical in 'devices'. Ask the pinned CLI about each exact target.
+  const budget = AbortSignal.any([signal, AbortSignal.timeout(4_000)]);
+
+  const probe = async (device: Device) => {
+    const flag = ["ios", "macos"].includes(device.platform) ? "--udid" : "--serial";
+
+    try {
+      const data = capabilities.parse(
+        await commandData(
+          command,
+          ["--session", controlSession, "--platform", device.platform, flag, device.id, "capabilities"],
+          budget,
+        ),
+      );
+
+      if (data.device.id === device.id && data.device.platform === device.platform && data.device.kind === device.kind)
+        device.canInstall = data.availableCommands.includes("install");
+    } catch {
+      // A disconnected device or an unavailable capability probe leaves support unknown.
+      signal.throwIfAborted();
+    }
+  };
+
+  for (let offset = 0; offset < probes.length && !budget.aborted; offset += 3)
+    await Promise.all(probes.slice(offset, offset + 3).map(probe));
+
+  return devices;
+}
+
 function sameAvd(left: Device, right: Device): boolean {
   const normalize = (name: string) => name.toLowerCase().replaceAll("_", " ").replaceAll(/\s+/g, " ").trim();
 
@@ -219,8 +268,12 @@ async function awaitShutdown(command: DeviceCommand, device: Device, signal: Abo
 /** Pinned CLI adapter; ownership and durable reservations belong to the worker pool. */
 export function createDeviceBackend(probe: () => AgentToolProbe): DevicePoolBackend & {
   closeSession(session: string): Promise<void>;
+  inventory(signal: AbortSignal): Promise<Device[]>;
 } {
   return {
+    async inventory(signal) {
+      return reportedDevices(await resolveCommand(probe(), signal), signal);
+    },
     async devices(signal) {
       const command = await resolveCommand(probe(), signal);
 

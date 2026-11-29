@@ -51,6 +51,8 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "installAgentTool",
   "probeAgentTools",
   "runAgentTool",
+  "remoteDevice",
+  "deviceArtifact",
   "getProviderAccounts",
   "startLogin",
   "completeLogin",
@@ -106,7 +108,13 @@ export function rememberSuccess(command: Command): boolean {
 }
 
 export function recordedResult(command: Command, runtime: WorkerHostOptions["runtime"]) {
-  if (command.kind.case === "previewLocalSkill" || ACP_REGISTRY_REQUESTS.has(command.kind.case)) return;
+  if (
+    command.kind.case === "previewLocalSkill" ||
+    command.kind.case === "remoteDevice" ||
+    command.kind.case === "deviceArtifact" ||
+    ACP_REGISTRY_REQUESTS.has(command.kind.case)
+  )
+    return;
 
   return runtime.runPromise(Journal.use((journal) => journal.commandResult(command.commandId)));
 }

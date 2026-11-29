@@ -31,8 +31,12 @@ function isMediaPublication(call: AgentToolCall): boolean {
   return (call.toolName === "show_images" || call.toolName === "show_video") && !call.connectorAccountId && !call.botId;
 }
 
-function isAutomationAuthorization(call: AgentToolCall): boolean {
-  return call.toolName === "authorize_local_automation" && !call.connectorAccountId && !call.botId;
+export function liveAutomationTool(call: AgentToolCall) {
+  if (call.connectorAccountId || call.botId) return undefined;
+
+  return call.toolName === "authorize_local_automation" || call.toolName === "route_agent_device"
+    ? call.toolName
+    : undefined;
 }
 
 const switchedWorkspace = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ cwd: Schema.String })));
@@ -79,7 +83,13 @@ export class HostEvents {
     // Image uploads may delay publication of turn_finished, but the harness turn has already ended.
     if (body.case === "turnStarted") secrets.beginProjectTurn(threadId, turnId);
 
-    if (body.case === "turnFinished") secrets.finishProjectTurn(threadId, turnId);
+    if (body.case === "turnFinished") {
+      secrets.finishProjectTurn(threadId, turnId);
+
+      for (const { call, cancel } of this.ctx.state.toolCalls.values())
+        if (call.threadId === threadId && call.turnId === turnId && liveAutomationTool(call) === "route_agent_device")
+          cancel?.();
+    }
 
     if (body.case === "itemStarted" || body.case === "itemCompleted") {
       const item = body.value.item;
@@ -185,13 +195,17 @@ export class HostEvents {
   ): Promise<AgentToolResult> {
     const link = this.ctx.state.link;
     const result = await this.#requestTool(call, signal);
+    const automation = liveAutomationTool(call);
 
-    if (!result.isError && isAutomationAuthorization(call)) {
+    if (!result.isError && automation) {
       if (!link || this.ctx.state.link !== link) return disconnectedToolResult(call);
-      const { callId } = call;
-      admitted?.(() => {
-        if (this.ctx.state.link === link) this.send({ case: "localAutomationFinished", value: { callId } });
-      });
+
+      if (automation === "authorize_local_automation") {
+        const { callId } = call;
+        admitted?.(() => {
+          if (this.ctx.state.link === link) this.send({ case: "localAutomationFinished", value: { callId } });
+        });
+      }
     }
 
     if (
@@ -237,7 +251,7 @@ export class HostEvents {
       );
     const { link, toolCalls, secrets } = this.ctx.state;
     const mediaPublication = isMediaPublication(call);
-    const automation = isAutomationAuthorization(call);
+    const automation = liveAutomationTool(call);
     const projectSecret = isProjectSecretCall(call);
 
     if (projectSecret) {
@@ -343,7 +357,7 @@ export class HostEvents {
     this.ctx.state.secrets.fenceProjectTurns();
 
     for (const { call } of this.ctx.state.toolCalls.values())
-      if (isMediaPublication(call) || isAutomationAuthorization(call)) this.toolResult(disconnectedToolResult(call));
+      if (isMediaPublication(call) || liveAutomationTool(call)) this.toolResult(disconnectedToolResult(call));
 
     return true;
   }
@@ -380,12 +394,14 @@ export class HostEvents {
 
 function disconnectedToolResult(call: AgentToolCall): AgentToolResult {
   const media = call.toolName === "show_video" ? "the video was" : "the images were";
+  const tool = liveAutomationTool(call);
+  let content = `Lost the connection to the gateway. Canopy could not confirm that ${media} published. Check the thread before trying again.`;
 
-  return create(AgentToolResultSchema, {
-    callId: call.callId,
-    isError: true,
-    content: isAutomationAuthorization(call)
-      ? "Lost the gateway connection that authorizes this automation action."
-      : `Lost the connection to the gateway. Canopy could not confirm that ${media} published. Check the thread before trying again.`,
-  });
+  if (tool === "authorize_local_automation")
+    content = "Lost the gateway connection that authorizes this automation action.";
+
+  if (tool === "route_agent_device")
+    content = "Lost the gateway connection for this shared device call. The outcome may be unknown.";
+
+  return create(AgentToolResultSchema, { callId: call.callId, isError: true, content });
 }
