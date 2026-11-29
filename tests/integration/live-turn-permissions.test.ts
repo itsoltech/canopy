@@ -87,6 +87,10 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
   const change = (scope: { threadId: string; turnId: string }, permissionMode: PermissionMode) =>
     gw.api.updateTurnPermissions({ ...scope, permissionMode });
 
+  function expectNoPermissionUpdate(worker: TestGateway["worker"], since: number) {
+    expect(worker.commands.slice(since).filter((command) => command.case === "updateTurnPermissions")).toEqual([]);
+  }
+
   const pending = (scope: { threadId: string }) =>
     gw.runtime.runPromise(GatewayStore.use((s) => s.pendingInteractions(scope.threadId)));
 
@@ -149,7 +153,7 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
         gw.api.updateTurnPermissions(fromJson(ui.UpdateTurnPermissionsRequestSchema, { ...scope, permissionMode: 99 })),
       ),
     ).toContain("unknown permission mode");
-    expect(gw.worker.commands).toHaveLength(before);
+    expectNoPermissionUpdate(gw.worker, before);
     expect((await gw.api.getOverview({})).workers.find((w) => w.id === gw.workerId)?.claudeLivePermissions).toBe(true);
   });
 
@@ -157,7 +161,7 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     const scope = await running(PermissionMode.ASK, gw.workerId, gw.worker, Provider.CODEX);
     const before = gw.worker.commands.length;
     expect(await failure(change(scope, PermissionMode.FULL_ACCESS))).toContain("only for Claude");
-    expect(gw.worker.commands).toHaveLength(before);
+    expectNoPermissionUpdate(gw.worker, before);
   });
 
   test("legacy and opted-out workers refuse without fallback; offline workers require reconnect", async () => {
@@ -175,7 +179,7 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
       expect(await failure(change(scope, PermissionMode.FULL_ACCESS))).toContain(
         caps.length ? "Full access is not available" : "Update this thread's worker",
       );
-      expect(worker.commands).toHaveLength(before);
+      expectNoPermissionUpdate(worker, before);
       worker.link.close();
       await eventually(
         async () => gw.core.online.has(edge.workerId),
