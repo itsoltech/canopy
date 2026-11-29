@@ -33,29 +33,19 @@ export async function clearPairingCache(
   return results.every((result) => result.status === "fulfilled");
 }
 
+function defer(task: () => void) {
+  const timer = setTimeout(task, 0);
+
+  return () => clearTimeout(timer);
+}
+
 /** Pairing lifetime fence plus serialized disk work: a late stream cannot resurrect revoked data. */
 export class PersistentThreadCache {
   #memory = new ThreadCache({ count: 16, bytes: 24 * 1024 * 1024 });
   #writing: Promise<void> = Promise.resolve();
   #closed = false;
   #saving: { snapshot: ui.ThreadSnapshot; promise: Promise<void> } | undefined;
-  readonly views = new RetainedThreads<MobileThreadView>({
-    count: 12,
-    bytes: 12 * 1024 * 1024,
-    idle: (task) => {
-      if ("requestIdleCallback" in globalThis) {
-        const idle = requestIdleCallback(task, { timeout: 2000 });
-
-        return () => cancelIdleCallback(idle);
-      }
-
-      const timer = setTimeout(task, 0);
-
-      return () => clearTimeout(timer);
-    },
-    cachedBytes: (snapshot) => this.#memory.encodedSize(snapshot),
-    settled: (snapshot, _bytes, encoded) => void this.#save(snapshot, encoded).catch(() => {}),
-  });
+  readonly views: RetainedThreads<MobileThreadView>;
   /** Warming can advance its own window while a reader keeps older pages and their original cursor. */
   readonly warming = {
     peek: (id: string) => this.views.snapshot(id) ?? this.#peek(id),
@@ -70,7 +60,16 @@ export class PersistentThreadCache {
   constructor(
     readonly storage: ThreadCacheStorage,
     readonly limits = cacheLimits,
-  ) {}
+    idle = defer,
+  ) {
+    this.views = new RetainedThreads({
+      count: 12,
+      bytes: 12 * 1024 * 1024,
+      idle,
+      cachedBytes: (snapshot) => this.#memory.encodedSize(snapshot),
+      settled: (snapshot, _bytes, encoded) => void this.#save(snapshot, encoded).catch(() => {}),
+    });
+  }
 
   get usage() {
     return this.#memory.usage;
