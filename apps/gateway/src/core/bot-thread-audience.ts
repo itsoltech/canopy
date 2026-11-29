@@ -1,5 +1,7 @@
 import type { BotTurn, StoredCall } from "../bots/types.ts";
+import type { JsonValue } from "@canopy/domain";
 import { botMemoryAccess } from "../bots/memory.ts";
+import { isJsonArray } from "../bots/json.ts";
 import { usesThreadConnection } from "../bots/thread-tools.ts";
 import { Predicate } from "effect";
 import { SqlClient } from "effect/sql";
@@ -199,6 +201,18 @@ export async function triggerThreadReads(core: GatewayCore, turn: BotTurn) {
 const TRIGGER_THREAD_ERROR =
   "Event trigger runs read threads of this computer that were not delegated from a conversation.";
 
+type Argument = [string, JsonValue | undefined];
+
+function threadArguments(call: StoredCall): Argument[] {
+  const ids = call.tool.name === "archive_threads" ? call.arguments["thread_ids"] : undefined;
+
+  return [
+    ["thread_id", call.arguments["thread_id"]],
+    ["parent_thread_id", call.arguments["parent_thread_id"]],
+    ...(isJsonArray(ids) ? ids.map((id): Argument => ["thread_id", id]) : []),
+  ];
+}
+
 async function requireTriggerThreads(core: GatewayCore, call: StoredCall) {
   const { actions, options } = core[coreState];
 
@@ -210,11 +224,9 @@ async function requireTriggerThreads(core: GatewayCore, call: StoredCall) {
       ? nested["parent_thread_id"]
       : undefined;
 
-  const refs: [string, unknown][] = [
-    ...["thread_id", "parent_thread_id", "request_id", "schedule_id"].map((key): [string, unknown] => [
-      key,
-      call.arguments[key],
-    ]),
+  const refs: Argument[] = [
+    ...threadArguments(call),
+    ...["request_id", "schedule_id"].map((key): Argument => [key, call.arguments[key]]),
     ["parent_thread_id", parent],
   ];
 
@@ -295,13 +307,13 @@ export async function authorizeBotThreadCall(
   const name = call.tool.name;
   const audiences = await botThreadAudiences(core, turn, ["get_thread", "read_thread", "send_message"].includes(name));
 
-  const keys = ["thread_id", "parent_thread_id", "request_id", "bot_id"];
+  const keys = ["request_id", "bot_id"];
 
   if (name === "start_thread" || name === "fork_thread") keys.push("workspace_id", "project_id");
 
-  for (const key of keys) {
-    const id = call.arguments[key];
+  const threads = threadArguments(call);
 
+  for (const [key, id] of [...threads, ...keys.map((key): Argument => [key, call.arguments[key]])]) {
     if (!Predicate.isString(id)) continue;
 
     const ref =
@@ -333,9 +345,7 @@ export async function authorizeBotThreadCall(
 
   const writing = ["start_thread", "fork_thread", "set_goal", "answer_interaction"].includes(name);
 
-  for (const key of ["thread_id", "parent_thread_id"]) {
-    const target = call.arguments[key];
-
+  for (const [, target] of threads) {
     if (!Predicate.isString(target)) continue;
     const ref = core.computers?.redirects.map("thread", target) ?? target;
 

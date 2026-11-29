@@ -147,6 +147,10 @@ describe.skipIf(!dockerAvailable)("bot project scope through the gateway", () =>
     expect(await invoke(bot.id, "get_thread", { thread_id: sharedThread.id })).toMatchObject({ id: sharedThread.id });
     expect(await invoke(bot.id, "get_thread", { thread_id: privateThread.id })).toMatchObject(scopeDenied);
     expect(await invoke(bot.id, "read_thread", { thread_id: privateThread.id })).toMatchObject(scopeDenied);
+    expect(await invoke(bot.id, "archive_threads", { thread_ids: [sharedThread.id, privateThread.id] })).toMatchObject(
+      scopeDenied,
+    );
+    expect((await gw.api.getThread({ threadId: sharedThread.id })).thread?.archivedAt).toBeUndefined();
     expect(await invoke(bot.id, "rename_project", { project_id: excluded.id, name: "Blocked rename" })).toMatchObject(
       scopeDenied,
     );

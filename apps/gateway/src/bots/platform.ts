@@ -143,13 +143,12 @@ export async function prepareBotTool(
     return thread ? { prompt: forwarding?.prompt ?? prompt, restrictedThreadId: thread.id } : forwarding;
   }
 
-  await authorizeBotThreadCall(core, turn, call);
   const registered = areaTool.get(call.tool.name);
 
-  if (!registered?.prepare) return undefined;
-  validate(registered.spec.parameters, call.arguments);
+  if (registered?.prepare) validate(registered.spec.parameters, call.arguments);
+  await authorizeBotThreadCall(core, turn, call, "prepare");
 
-  return registered.prepare(context(core, options, turn, call));
+  return registered?.prepare?.(context(core, options, turn, call));
 }
 
 /** A reference copied from a peer can still name a thread on the bot's own home. */

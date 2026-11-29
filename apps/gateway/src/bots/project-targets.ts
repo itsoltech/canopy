@@ -3,7 +3,7 @@ import type { SqlClient } from "effect/sql";
 import { isEntityId, splitId } from "@canopy/domain/computers";
 import type { JsonObject } from "@canopy/domain";
 import { Invalid } from "../store/errors.ts";
-import { isJsonObject } from "./json.ts";
+import { isJsonArray, isJsonObject } from "./json.ts";
 import { BOT_PROJECT_UNAVAILABLE, projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 import { usesThreadConnection } from "./thread-tools.ts";
 import type { StoredCall } from "./types.ts";
@@ -24,6 +24,7 @@ export function botProjectTargets(call: StoredCall): BotProjectTargets {
   const a = call.arguments;
   const schedule = isJsonObject(a["new_thread"]) ? a["new_thread"] : undefined;
   const defaults = isJsonObject(a["thread_defaults"]) ? a["thread_defaults"] : undefined;
+  const batch = call.tool.name === "archive_threads" && isJsonArray(a["thread_ids"]) ? a["thread_ids"] : [];
 
   const ids = (...values: Array<JsonObject[string] | undefined>) => [
     ...new Set(values.filter(Predicate.isString).filter(Boolean)),
@@ -31,14 +32,19 @@ export function botProjectTargets(call: StoredCall): BotProjectTargets {
 
   return {
     projects: ids(a["project_id"], schedule?.["project_id"]),
-    threads: ids(a["thread_id"], a["parent_thread_id"], schedule?.["parent_thread_id"]),
+    threads: ids(a["thread_id"], a["parent_thread_id"], schedule?.["parent_thread_id"], ...batch),
     workspaces: ids(a["workspace_id"], schedule?.["workspace_id"], defaults?.["workspaceId"]),
     request: ids(a["request_id"])[0] ?? "",
     schedule: ids(a["schedule_id"])[0] ?? "",
   };
 }
 
-function localTargetProjects(sql: SqlClient.SqlClient, owner: string, targets: BotProjectTargets) {
+function localTargetProjects(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  targets: BotProjectTargets,
+  lockSchedule: boolean,
+) {
   const { threads, workspaces, request, schedule } = targets;
 
   return sql<{ project_id: string }>`
@@ -51,8 +57,11 @@ function localTargetProjects(sql: SqlClient.SqlClient, owner: string, targets: B
     SELECT t.project_id::text FROM interaction_requests q JOIN threads t ON t.id=q.thread_id
       WHERE t.owner_user_id=${owner}::uuid AND t.deleted_at IS NULL AND t.moved_to IS NULL AND q.id=${request || null}::uuid
     UNION ALL
-    SELECT s.project_id::text FROM schedules s JOIN projects p ON p.id=s.project_id
-      WHERE p.owner_user_id=${owner}::uuid AND s.id=${schedule || null}::uuid`;
+    SELECT project_id::text FROM (
+      SELECT s.project_id FROM schedules s JOIN projects p ON p.id=s.project_id
+      WHERE p.owner_user_id=${owner}::uuid AND s.id=${schedule || null}::uuid
+      ${lockSchedule ? sql`FOR UPDATE OF s` : sql``}
+    ) target_schedule`;
 }
 
 /** Invocation and the local mutation transaction use the same owner-scoped ID resolution. */
@@ -63,12 +72,18 @@ export function checkLocalBotProjectTargets(
   call: StoredCall,
   scope: readonly string[],
   targets: BotProjectTargets,
+  lockSchedule = false,
 ) {
   return Effect.gen(function* () {
     const deny = () => Effect.fail(new Invalid(BOT_PROJECT_UNAVAILABLE));
     const refIds = [...targets.projects, ...targets.threads, ...targets.workspaces, targets.request, targets.schedule];
 
     if (refIds.some((id) => id && !isEntityId(id))) return yield* deny();
+
+    if (call.tool.name === "list_directory")
+      return yield* Effect.fail(
+        new Invalid("Directory browsing requires All projects. Use list_projects to find a workspace."),
+      );
 
     const ownSchedule =
       targets.schedule &&
@@ -104,7 +119,7 @@ export function checkLocalBotProjectTargets(
 
     if (!expected) return;
 
-    const found = yield* localTargetProjects(sql, owner, localTargets);
+    const found = yield* localTargetProjects(sql, owner, localTargets, lockSchedule);
 
     if (found.length !== expected || found.some((row) => !projectInBotScope(scope, row.project_id)))
       return yield* deny();
@@ -142,6 +157,6 @@ export function checkBotProjectMutation(
     )
       return yield* Effect.fail(new Invalid(BOT_PROJECT_UNAVAILABLE));
 
-    yield* checkLocalBotProjectTargets(sql, bot.owner_user_id, turn.bot_id, call, scope, targets);
+    yield* checkLocalBotProjectTargets(sql, bot.owner_user_id, turn.bot_id, call, scope, targets, true);
   });
 }

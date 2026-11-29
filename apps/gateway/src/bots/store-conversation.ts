@@ -256,6 +256,7 @@ function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
   return sql<ApprovalRow & { source_context: string | null }>`SELECT a.*, c.arguments,
               (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'answer_interaction') AS prepared,
               (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'set_canopy_preference') AS preference_change,
+              (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'archive_threads') AS archive_batch,
               t.routine_title, rk.kind AS routine_kind,
               CASE WHEN a.kind = 'question' THEN c.arguments -> 'options' END AS options,
               CASE WHEN x.id IS NOT NULL THEN concat('External task · Slack account ', ma.name,

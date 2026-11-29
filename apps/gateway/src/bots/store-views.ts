@@ -62,6 +62,7 @@ export interface ApprovalRow {
   arguments?: JsonObject;
   prepared?: boolean;
   preference_change?: boolean;
+  archive_batch?: boolean;
   restricted_thread_id?: string | null;
   parked?: boolean;
   note?: string;
@@ -156,21 +157,23 @@ export const approvalView = (row: ApprovalRow) =>
     turnId: row.turn_id,
     kind: row.kind,
     prompt: row.prompt,
-    fields: row.preference_change
-      ? [{ label: "Effect", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-      : row.prepared
-        ? [{ label: "Proposed answer", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-        : row.arguments
-          ? [
-              ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
-              ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
-              ...(Array.isArray(row.arguments["attachment_ids"]) &&
-              row.arguments["attachment_ids"].length &&
-              row.prompt.includes("\nFiles:\n")
-                ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
-                : []),
-            ]
-          : [],
+    fields: row.archive_batch
+      ? [{ label: "Threads", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
+      : row.preference_change
+        ? [{ label: "Effect", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
+        : row.prepared
+          ? [{ label: "Proposed answer", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
+          : row.arguments
+            ? [
+                ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
+                ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
+                ...(Array.isArray(row.arguments["attachment_ids"]) &&
+                row.arguments["attachment_ids"].length &&
+                row.prompt.includes("\nFiles:\n")
+                  ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
+                  : []),
+              ]
+            : [],
     status: row.status,
     answer: row.answer,
     expiresAt: row.expires_at ? timestampFromDate(new Date(row.expires_at)) : undefined,

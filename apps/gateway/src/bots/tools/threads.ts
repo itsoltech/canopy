@@ -276,7 +276,7 @@ export const threadTools = [
   ),
   define(
     "archive_thread",
-    "Threads: archive (default) or unarchive a thread with the UI's cascade rules. Archiving interrupts work and cancels queued turns/schedules. Requires approval.",
+    "Threads: archive (default) or unarchive a single thread with the UI's cascade rules. Archiving interrupts work and cancels queued turns/schedules. Requires approval. Use archive_threads for a request to archive multiple threads with one decision.",
     object({ thread_id: str, archived: bool }, ["thread_id"]),
     (a) => threadPhrase(a["archived"] === false ? "Restoring" : "Archiving")(a),
     ({ core, string, args, action }) =>

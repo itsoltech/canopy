@@ -61,7 +61,9 @@ export async function authorizeBotProjectCall(
   const { actions, options } = core[coreState];
   const computers = core.computers;
   const targets = botProjectTargets(call);
-  targets.threads = targets.threads.map((id) => computers?.redirects.map("thread", id) ?? id);
+
+  if (call.tool.name !== "archive_threads")
+    targets.threads = targets.threads.map((id) => computers?.redirects.map("thread", id) ?? id);
   targets.threads = [...new Set(targets.threads)];
 
   // A home-qualified resource in the arguments only works if the underlying tool also accepts that routing.

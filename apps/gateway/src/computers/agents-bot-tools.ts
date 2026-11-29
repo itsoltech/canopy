@@ -43,6 +43,9 @@ export interface AgentsBotToolsMethods {
 
 export const agentsBotToolsMethods: AgentsBotToolsMethods = {
   async botTool(this: LinkedAgents, turn: BotTurn, call: StoredCall, projectScope?: readonly string[]) {
+    // The batch is local. Never redirect its saved targets to another home.
+    if (call.tool.name === "archive_threads") return undefined;
+
     if (!isToolArguments(call.arguments)) return fail("Invalid linked agent arguments");
     const args = call.arguments;
     this.redirect(args);

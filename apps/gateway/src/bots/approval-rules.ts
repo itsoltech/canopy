@@ -18,6 +18,7 @@ export const ALWAYS_ASK_TOOLS = new Set([
   "set_instance_models",
   "set_thread_model",
   "archive_thread",
+  "archive_threads",
   "delete_thread",
   "fork_thread",
   "set_thread_permission",

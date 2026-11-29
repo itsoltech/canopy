@@ -2,6 +2,10 @@
 
 Status (2026-11-29): właściciel może ograniczyć dostęp konkretnego bota do wybranych projektów w jego ustawieniach. [Dostęp do projektów](#dostęp-do-projektów)
 
+Status (2026-11-29). Bot może poprosić o jedną zgodę na archiwizację wskazanej
+listy lokalnych wątków. Szczegóły w sekcji [Wątki](#wątki), dostępność w kanałach
+określa [promocja wydań](release.md).
+
 Status (2026-11-29). W wysłanej wiadomości na czacie bota komentarz użytkownika
 do cytatu jest widoczny obok znacznika cytatu w web, desktopie, iOS i Androidzie.
 
@@ -225,6 +229,9 @@ wykonaniu akcji. Filtr obejmuje m.in. listy, bezpośrednie identyfikatory wątk�
 ich interakcji, ustawienia projektu, harmonogramy i nowe dane dostarczane z
 delegowanych wątków. Dotychczasowa izolacja rozmów i reguły zgód nadal obowiązują.
 Przy zawężeniu zakresu historia rozmowy zachowuje dane już udostępnione botowi.
+Bot z wybranymi projektami odczytuje katalogi workspace’ów z `list_projects`.
+Ogólne przeglądanie systemu plików workera przez `list_directory` wymaga trybu
+**All projects**.
 
 Jawna zmiana trafia w `UpdateBotRequest.project_scope`. Zwykły zapis ustawień,
 w tym ze starszego klienta, zachowuje poprzedni wybór. Błędna zmiana jest
@@ -232,8 +239,10 @@ odrzucana, a uszkodzona zapisana wartość blokuje dostęp. Rozszerzenie zakresu
 wymaga jawnego wyboru właściciela.
 
 Narzędzia archiwizacji i planowane akcje na wątkach korzystają z tej samej
-autoryzacji przed zgodą i w transakcji wykonania akcji. Dodatkowe warunki, np.
-sprawdzenie założyciela wątku, należą do danej akcji.
+autoryzacji przed zgodą i w transakcji wykonania akcji. `archive_threads`
+sprawdza każdy wątek na liście i odrzuca całą operację, jeśli któryś projekt jest
+poza zakresem. Dodatkowe warunki, np. sprawdzenie założyciela wątku, należą do
+danej akcji.
 
 `send_message` w prywatnej turze właściciela lub w zaplanowanym wystąpieniu jego
 rutyny kieruje zwykłe wysyłki do wątków według polityki zgód bota. Do niezarchiwizowanego
@@ -1681,7 +1690,7 @@ nie wymagają kart, więc nie potrzebują reguł.
 
 Zestaw **zawsze pytaj**, niezależny od reguł i full auto: `create_bot`, `archive_project`,
 `add_workspace`, `update_workspace`, `remove_workspace`, `set_project_defaults`, `set_instance_worker`, `set_instance_models`,
-`set_thread_model`, `archive_thread`, `delete_thread`, `fork_thread`, `set_thread_permission`,
+`set_thread_model`, `archive_thread`, `archive_threads`, `delete_thread`, `fork_thread`, `set_thread_permission`,
 `answer_interaction`, `stop_background_task`, `cancel_schedule`, `set_canopy_preference`. `update_self` zawsze pyta
 o model, effort, dostawcę, instancję i politykę; nie przyjmuje reguł ani ustawień uprawnień
 wątków. `update_settings.thread_defaults` też zawsze pyta.
@@ -1779,6 +1788,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `set_thread_model` | Model i effort | A |
 | `interrupt_thread` | Przerwanie aktywnej tury przez outbox workera | P |
 | `archive_thread` | Archiwizacja lub przywrócenie (`archived=false`) z regułami kaskady UI | A |
+| `archive_threads` | Archiwizacja jawnej listy do 200 lokalnych wątków w jednej operacji | A |
 | `delete_thread` | Soft delete wątku i dzieci, anulowanie pracy; bez kasowania plików | A |
 | `fork_thread` | Fork od zakończonej widocznej tury, odziedziczone miejsce/instancja/ustawienia; opcjonalny prompt i watch | A |
 | `set_goal` | `set`, `pause`, `resume`, `clear`; budżet tylko dla Codexa | P |
@@ -1787,6 +1797,14 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `answer_interaction` | Odpowiedź na oczekujące pytanie lub zgodę danego wątku: dla pytań tablica `answers` (`choice` z dokładnymi etykietami, `text`, `skipped`; `read_thread` zwraca pytania i `answer_with`). Błędna odpowiedź wraca do bota z oczekiwanym kształtem jeszcze przed kartą; karta pokazuje pytanie i wybraną odpowiedź | A |
 | `list_background_tasks` | Zadania w tle z widocznej osi czasu, status i output | R |
 | `stop_background_task` | Stop działającego zadania po item id | A |
+
+`archive_threads` pokazuje jedną kartę z liczbą, tytułami i identyfikatorami wątków.
+Zgoda dotyczy tylko tej operacji i zapisanej listy, również w Full auto. Odrzucenie
+karty kończy żądanie bez archiwizacji. Lista musi obejmować aktywne wątki boczne,
+które archiwizacja wskazanych wątków głównych objęłaby zgodnie z regułami UI.
+Gateway ponownie sprawdza dostęp i stan każdego wątku w transakcji wykonania.
+Jeżeli któryś jest niedostępny albo operacja objęłaby nowy wątek boczny, cała
+operacja zostaje odrzucona. Po zmianie listy bot potrzebuje nowej decyzji.
 
 W `read_thread` podaj `limit` (np. 5, maks. 100), aby pobrać najnowsze wiadomości
 w kolejności transkryptu wraz z identyfikatorami i czasami ich tur. Starszą stronę

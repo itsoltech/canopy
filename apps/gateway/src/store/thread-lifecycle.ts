@@ -44,6 +44,8 @@ const requireReopenableWorktrees = (sql: SqlClient.SqlClient, ids: string[]) =>
       return yield* Effect.fail(new Invalid("Worktree cleanup is in progress. Wait for it to finish, then retry."));
   });
 
+export const ARCHIVE_SIDE_THREADS = "The selection is missing active side threads. Review the list and try again.";
+
 /** All lifecycle transitions lock the same thread rows as the turn queue. Interrupts go into the durable
  * outbox before a thread is hidden, including an offline worker. Restoring never restarts work. */
 export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
@@ -57,7 +59,13 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = EXCLUDED.seen_seq, marked_unread = EXCLUDED.marked_unread, seen_at = now()`;
         }),
       ),
-    setThreadArchived: (userId: string, threadId: string, archived: boolean, reason: "user" | "merge" = "user") =>
+    setThreadArchived: (
+      userId: string,
+      threadId: string,
+      archived: boolean,
+      reason: "user" | "merge" = "user",
+      approvedIds?: ReadonlySet<string>,
+    ) =>
       sql.withTransaction(
         Effect.gen(function* () {
           if (reason === "merge") {
@@ -80,15 +88,25 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           )
             return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
 
+          // In an approved batch an archived child can become active while its restore is committing.
+          // Lock its row before deciding whether it belongs to the cascade.
+          const lockArchivedChildren = archived && approvedIds !== undefined;
+
           const children = row.parent_thread_id
             ? []
-            : yield* sql<{ id: string }>`SELECT id FROM threads
+            : yield* sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
         WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
-          AND (CASE WHEN ${archived} THEN archived_at IS NULL
+          AND (CASE WHEN ${archived} THEN (${lockArchivedChildren} OR archived_at IS NULL)
             ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
         ORDER BY id FOR NO KEY UPDATE`;
 
-          const ids = [threadId, ...children.map((child) => child.id)];
+          const ids = [
+            threadId,
+            ...children.filter((child) => !archived || !child.archived_at).map((child) => child.id),
+          ];
+
+          if (approvedIds && ids.some((id) => !approvedIds.has(id)))
+            return yield* Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS));
 
           if (!archived) yield* requireReopenableWorktrees(sql, ids);
 
