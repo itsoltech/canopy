@@ -31,6 +31,7 @@ import type { GatewayCore } from "./core.ts";
 import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
 import { isPlatformCommand } from "./mentions.ts";
 import type { CreationProgress } from "./thread-progress.ts";
+import { checkAdvisorPlacement } from "./thread-advisor.ts";
 import { inheritThreadServiceTier } from "./thread-service-tier.ts";
 import { titleContext } from "./thread-titles.ts";
 import {
@@ -119,6 +120,7 @@ async function resolveCreationRole(core: GatewayCore, scoped: ui.CreateThreadReq
   const asked = await inheritThreadServiceTier(core, selection?.request ?? scoped);
 
   await coreCheckProvider(core, asked, automated !== undefined);
+  await checkAdvisorPlacement(core, asked.advisor, asked.workspaceId);
 
   const where = { workspaceId: asked.workspaceId, provider: asked.provider, profileId: asked.providerProfileId };
   await coreCheckModel(core, where, asked.model, asked.effort, asked.serviceTier);

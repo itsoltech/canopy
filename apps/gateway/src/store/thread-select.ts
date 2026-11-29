@@ -18,7 +18,8 @@ const LIST_COLUMNS = `t.id,t.project_id,t.owner_user_id,t.kind,t.parent_thread_i
   t.provider_thread_id,''::text AS title_context,
   t.context_usage,t.auto_archive_on_merge,t.newest_pull_request,t.pull_request_count,t.pull_request_revision,t.sidebar_order_key,t.rewind_pending_id,
   (t.list_settings || jsonb_strip_nulls(jsonb_build_object(
-    'sandboxProfile', t.settings->'sandboxProfile', 'agentRole', t.settings->'agentRole'))) AS settings`;
+    'sandboxProfile', t.settings->'sandboxProfile', 'agentRole', t.settings->'agentRole')) ||
+    CASE WHEN t.settings ? 'advisor' THEN jsonb_build_object('advisor', t.settings->'advisor') ELSE '{}'::jsonb END) AS settings`;
 
 export const STARTED_BY_BOT = "EXISTS (SELECT 1 FROM bot_started_threads s WHERE s.thread_id = t.id)";
 

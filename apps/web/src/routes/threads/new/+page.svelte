@@ -40,6 +40,10 @@
   import AgentRolePicker from "#lib/features/agent-roles/AgentRolePicker.svelte";
   import { NewThreadRole } from "#lib/features/agent-roles/new-thread-role.svelte.ts";
   import { agentRolesEnabled, hasRoleMentions, ROLE_MENTIONS_OFF } from "#lib/features/agent-roles/enabled.ts";
+  import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
+  import { advisorPlacement } from "#lib/features/models/advisor.ts";
+  import { advisorCopy } from "@canopy/ui/advisor";
+  import type { AdvisorConfig } from "@canopy/contracts";
   import PermissionPicker from "#lib/features/threads/components/PermissionPicker.svelte";
   import SandboxProfileMenu from "#lib/features/threads/components/SandboxProfileMenu.svelte";
   import { newThreadSandboxPicker } from "#lib/features/threads/new-thread-sandbox.ts";
@@ -209,6 +213,21 @@
   const serviceTier = $derived(
     supportedServiceTier(selected, saved.choices.serviceTier ?? (!picked ? initial.serviceTier : undefined)),
   );
+
+  // The advisor follows the defaults (Settings → Threads, the project's) until you choose one here; the choice stays
+  // with the new-thread draft and goes with its content (`composerContent.advisor`).
+  // Your advisor applies where the thread will run (its workspace's project), within its project scope.
+  const advisorDefault = $derived(
+    effectiveDefaults(
+      settings.threadDefaults,
+      project ? settings.projectDefaults(project.id) : undefined,
+      advisorPlacement(project, workspace),
+    ).advisor,
+  );
+
+  const pickAdvisor = (advisor: AdvisorConfig | undefined) => {
+    if (!saved.locked) saved.choices = { ...saved.choices, advisor };
+  };
 
   // Only an effort the model takes (switching the workspace can change the model).
   const sentEffort = $derived(effort ?? "");
@@ -502,7 +521,22 @@
                 preferFavorites
                 {workerId}
                 class="flex-1 justify-end"
-              />
+              >
+                {#snippet after()}
+                  <AdvisorPicker
+                    variant="pill"
+                    adaptive
+                    {options}
+                    value={saved.choices.advisor}
+                    inherited={advisorDefault}
+                    inheritLabel={advisorCopy.inherit}
+                    {workerId}
+                    {worker}
+                    disabled={busy || saved.locked}
+                    onchange={pickAdvisor}
+                  />
+                {/snippet}
+              </ModelControls>
             {/if}
           {/snippet}
           {#snippet meta()}

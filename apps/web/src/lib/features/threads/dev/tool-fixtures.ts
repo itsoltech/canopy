@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { InteractionKind, ui, type Item } from "@canopy/contracts";
+import { AdvisorTrigger, InteractionKind, ItemStatus, Provider, ui, type Item } from "@canopy/contracts";
 import { busControlItems, busThreadItems } from "./bus-tool-fixtures.ts";
 import { claudeToolItems, codexToolItems } from "./harness-tool-fixtures.ts";
 import { GALLERY_THREAD_ID, item, OTHER, SIDE } from "./tool-fixture-kit.ts";
@@ -13,6 +13,7 @@ export function toolGallery(): { title: string; items: Item[] }[] {
     { title: "Claude Code", items: claudeToolItems() },
     { title: "Codex", items: codexToolItems() },
     { title: "Agent bus", items: [...busThreadItems(), ...busControlItems()] },
+    { title: "Advisor", items: advisorItems() },
     {
       title: "Interactions and provider events",
       items: [
@@ -61,6 +62,54 @@ export function toolGallery(): { title: string; items: Item[] }[] {
         }),
       ],
     },
+  ];
+}
+
+const advisor = { provider: Provider.CLAUDE, providerProfileId: "", model: "claude-opus-5-5", automaticReview: true };
+
+/** Consultations the main model asked for and reviews the advisor ran on its own. */
+function advisorItems(): Item[] {
+  return [
+    item("advisor-asked", {
+      case: "advisorConsultation",
+      value: {
+        advisor,
+        trigger: AdvisorTrigger.REQUESTED,
+        question: "If the response is lost, how can we retry without creating a second file?",
+        advice: "Give each upload an ID before sending it. If a retry uses that ID, return the original file.",
+      },
+    }),
+    item("advisor-diff", {
+      case: "advisorConsultation",
+      value: {
+        advisor,
+        trigger: AdvisorTrigger.DIFF_REVIEW,
+        question: "`upload.ts` · Retry loop",
+        advice:
+          "The new code creates the ID inside the retry callback. Move it outside so a second attempt uses the original ID.",
+      },
+    }),
+    item(
+      "advisor-plan",
+      {
+        case: "advisorConsultation",
+        value: { advisor, trigger: AdvisorTrigger.PLAN_REVIEW, question: "Plan: retry interrupted uploads" },
+      },
+      ItemStatus.IN_PROGRESS,
+    ),
+    item(
+      "advisor-failed",
+      {
+        case: "advisorConsultation",
+        value: {
+          advisor,
+          trigger: AdvisorTrigger.REQUESTED,
+          question: "Is this migration safe to run twice?",
+          error: "The advisor could not answer. Claude is signed out on this worker.",
+        },
+      },
+      ItemStatus.FAILED,
+    ),
   ];
 }
 

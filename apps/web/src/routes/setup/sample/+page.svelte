@@ -19,6 +19,7 @@
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
+  import { advisorPlacement } from "#lib/features/models/advisor.ts";
   import { cliLabel } from "#lib/features/workers/cli-tools.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -49,7 +50,11 @@
   );
 
   const defaults = $derived(
-    effectiveDefaults(settings.threadDefaults, project ? settings.projectDefaults(project.id) : undefined),
+    effectiveDefaults(
+      settings.threadDefaults,
+      project ? settings.projectDefaults(project.id) : undefined,
+      advisorPlacement(project, workspace),
+    ),
   );
 
   const model = $derived(newThreadModel(options, defaults, overview.threads.values()).option);

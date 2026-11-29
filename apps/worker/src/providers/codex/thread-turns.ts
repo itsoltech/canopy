@@ -14,6 +14,20 @@ import { threadEvents } from "./thread-events.ts";
 import { refreshCodexConnectors } from "./connector-mcp.ts";
 import { projectSecretGuard } from "../../runtime/project-secret-guard.ts";
 
+function additionalTurnContext(settings?: TurnSettings) {
+  const { habitContext, advisorNote, priorContext } = settings ?? {};
+
+  if (!habitContext && !advisorNote && !priorContext) return {};
+
+  return {
+    additionalContext: {
+      ...(habitContext && { "canopy.projectHabits": { kind: "untrusted" as const, value: habitContext } }),
+      ...(advisorNote && { "canopy.advisor": { kind: "untrusted" as const, value: advisorNote } }),
+      ...(priorContext && { "canopy.priorConversation": { kind: "untrusted" as const, value: priorContext } }),
+    },
+  };
+}
+
 export function threadTurns(
   ctx: CodexThreadContext,
   ensureLoaded: ReturnType<typeof threadSessions>["ensureLoaded"],
@@ -93,16 +107,7 @@ export function threadTurns(
               ? [{ type: "text" as const, text: settings.connectorNote, text_elements: [] }]
               : []),
           ],
-          ...((settings?.habitContext || settings?.priorContext) && {
-            additionalContext: {
-              ...(settings.habitContext && {
-                "canopy.projectHabits": { kind: "untrusted", value: settings.habitContext },
-              }),
-              ...(settings.priorContext && {
-                "canopy.priorConversation": { kind: "untrusted", value: settings.priorContext },
-              }),
-            },
-          }),
+          ...additionalTurnContext(settings),
           ...chosen,
         })
         .pipe(

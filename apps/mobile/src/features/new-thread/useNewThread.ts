@@ -2,7 +2,8 @@ import { availablePermission } from "../threads/permissions";
 import { useState } from "react";
 import { create as createMessage } from "@bufbuild/protobuf";
 import { router, useLocalSearchParams } from "expo-router";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { PermissionMode, ui, type AdvisorConfig } from "@canopy/contracts";
+import { advisorSections } from "../advisor/advisor";
 import { useSession } from "../../state/session";
 import { useOverview } from "../../state/overview";
 import { useAppearance } from "../../state/appearance";
@@ -78,36 +79,22 @@ export function useNewThread() {
     serviceTier,
   });
 
-  // A new message each render is fine: the suggestions key their requests by the scope's values.
-  const mentionScope =
-    workspace && selected
-      ? createMessage(ui.MentionScopeSchema, {
-          workspaceId: workspace.id,
-          provider: selected.provider,
-          providerProfileId: selected.profileId,
-        })
-      : undefined;
+  const mentionScope = mentionScopeOf(workspace, selected);
 
   const permissionMode = availablePermission(
     selected?.provider,
     permission ?? (defaults.permissionMode || PermissionMode.ASK),
   );
 
-  const blocker = !project
-    ? "Add a project in Settings → Projects to start a thread."
-    : !workspace
-      ? project.kind === "scratch"
-        ? "Choose a worker with an allowed directory to start a scratch thread."
-        : `${project.name} is not on any worker yet. Add a workspace in Settings → Projects.`
-      : presence(worker).reason
-        ? presence(worker).reason
-        : !worker?.online
-          ? `${worker?.name ?? "This worker"} is offline. Start it or choose another worker.`
-          : !selected
-            ? `${worker.name} reports no available agents. Check the worker in Settings.`
-            : (message.files.blocker ??
-              (role.blocks ? role.problem : undefined) ??
-              (!role.scope && hasRoleMentions(message.value.mentions) ? ROLE_MENTIONS_OFF : undefined));
+  const blocker = newThreadBlocker({
+    project,
+    workspace,
+    worker,
+    reason: presence(worker).reason,
+    selected,
+    message,
+    role,
+  });
 
   const request =
     workspace && selected
@@ -121,6 +108,8 @@ export function useNewThread() {
           serviceTier,
           permissionMode,
           ...workspaceDraft.form,
+          // Unset = the defaults' advisor (Settings → Threads, the project's).
+          advisor: persistent?.choices.advisor,
           agentRole: role.requested,
           clientRequestId: persistent?.requestId ?? "",
         })
@@ -136,6 +125,15 @@ export function useNewThread() {
     workspace,
     worker,
     sections,
+    advisor: persistent?.choices.advisor,
+    // Your advisor applies where the thread will run (its workspace's home project), within its project scope.
+    inheritedAdvisor: effectiveThreadDefaults(
+      userDefaults,
+      project ? settings.projectDefaults(project.id) : undefined,
+      project && { id: workspace ? workspace.homeProjectId || workspace.projectId : "", kind: project.kind },
+    ).advisor,
+    advisorSections: advisorSections(sections),
+    setAdvisor: (advisor: AdvisorConfig | undefined) => persistent?.setChoices({ advisor }),
     selected,
     effort,
     serviceTier,
@@ -161,6 +159,52 @@ export function useNewThread() {
     setPermission: (next: PermissionMode) => persistent?.setChoices({ permissionMode: next }),
     create,
   };
+}
+
+/** A new message each render is fine: the suggestions key their requests by the scope's values. */
+function mentionScopeOf(workspace: ui.Workspace | undefined, selected: ModelChoice | undefined) {
+  return workspace && selected
+    ? createMessage(ui.MentionScopeSchema, {
+        workspaceId: workspace.id,
+        provider: selected.provider,
+        providerProfileId: selected.profileId,
+      })
+    : undefined;
+}
+
+/** Why the thread cannot start yet, first reason first. */
+function newThreadBlocker({
+  project,
+  workspace,
+  worker,
+  reason,
+  selected,
+  message,
+  role,
+}: {
+  project: ui.Project | undefined;
+  workspace: ui.Workspace | undefined;
+  worker: ui.Worker | undefined;
+  reason: string | undefined;
+  selected: ModelChoice | undefined;
+  message: ReturnType<typeof usePersistentMessage>;
+  role: NewThreadRole;
+}) {
+  return !project
+    ? "Add a project in Settings → Projects to start a thread."
+    : !workspace
+      ? project.kind === "scratch"
+        ? "Choose a worker with an allowed directory to start a scratch thread."
+        : `${project.name} is not on any worker yet. Add a workspace in Settings → Projects.`
+      : reason
+        ? reason
+        : !worker?.online
+          ? `${worker?.name ?? "This worker"} is offline. Start it or choose another worker.`
+          : !selected
+            ? `${worker.name} reports no available agents. Check the worker in Settings.`
+            : (message.files.blocker ??
+              (role.blocks ? role.problem : undefined) ??
+              (!role.scope && hasRoleMentions(message.value.mentions) ? ROLE_MENTIONS_OFF : undefined));
 }
 
 /** The threads the last used agent is read from, with an archived last used one. */

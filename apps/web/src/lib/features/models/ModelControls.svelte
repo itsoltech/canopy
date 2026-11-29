@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import type { ModelOption } from "./catalog.ts";
   import EffortPicker from "./EffortPicker.svelte";
@@ -28,6 +29,7 @@
     allowCustom = true,
     preferFavorites = false,
     adaptive = false,
+    after,
     class: className,
   }: {
     options: readonly ModelOption[];
@@ -50,6 +52,8 @@
     preferFavorites?: boolean;
     /** Composer controls collapse their labels as their available width shrinks. */
     adaptive?: boolean;
+    /** More pills in the same container (the new thread's advisor), so they collapse with these. */
+    after?: Snippet;
     class?: ClassValue;
   } = $props();
 
@@ -108,4 +112,5 @@
       <SpeedPicker bind:value={serviceTier} {option} inherited={inheritedServiceTier} {adaptive} />
     </span>
   {/if}
+  {#if after}<span class="flex min-w-0 shrink items-center">{@render after()}</span>{/if}
 </span>

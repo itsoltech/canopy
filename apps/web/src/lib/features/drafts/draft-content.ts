@@ -12,6 +12,8 @@ export type DraftChoices = Pick<
   | "providerProfileId"
   | "sandboxProfile"
   | "agentRole"
+  // A new thread's advisor: absent = the defaults, an empty model = off.
+  | "advisor"
 >;
 
 export function draftChoices(content: ui.ComposerDraftContent | undefined): DraftChoices {
@@ -24,6 +26,7 @@ export function draftChoices(content: ui.ComposerDraftContent | undefined): Draf
     providerProfileId: content?.providerProfileId ?? "",
     sandboxProfile: content?.sandboxProfile,
     agentRole: content?.agentRole ?? "",
+    advisor: content?.advisor,
   };
 }
 

@@ -94,14 +94,13 @@ export async function finishWorktreePlacement(
   const profileId =
     request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null;
 
+  // The reservation already captured independent settings such as the advisor.
   const settings =
     role &&
     creationSettings(
       request,
       { permissionMode: permissionModeName(request.permissionMode) || "ASK" },
-      undefined,
-      sandbox,
-      role,
+      { sandboxProfile: sandbox, agentRole: role },
     );
 
   const updated = await actions.run(
@@ -120,7 +119,7 @@ export async function finishWorktreePlacement(
       return yield* sql`UPDATE threads SET cwd=${request.cwd}, worktree_id=${request.worktreeId}::uuid,
           preparation_fingerprint=NULL, status_detail=NULL, provider=coalesce(${provider ?? null},provider),
           provider_profile_id=CASE WHEN ${Boolean(role)} THEN ${profileId} ELSE provider_profile_id END,
-          settings=coalesce(${settings ?? null}::jsonb,settings)
+          settings=settings || coalesce(${settings ?? null}::jsonb,'{}'::jsonb)
         WHERE id=${pending.id}::uuid AND owner_user_id=${pending.owner_user_id}::uuid
           AND preparation_fingerprint=${pending.preparation_fingerprint} AND status='creating'
           AND archived_at IS NULL AND deleted_at IS NULL RETURNING id`;

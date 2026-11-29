@@ -26,7 +26,7 @@
   import { workerRecords } from "#lib/features/workers/worker-records.svelte.ts";
 
   /**
-   * Rows of thread defaults (workspace, agent, profile, model, permissions) for Settings → Threads and a
+   * Rows of thread defaults (workspace, agent, profile, model, permissions; the advisor has its own group) for Settings → Threads and a
    * project's settings. With `inherited` (the user's defaults) every field can stay "Use my default";
    * the agent's profile and model follow the agent, so they are set only together with it.
    */
@@ -45,6 +45,7 @@
 
   const overview = useOverview();
   const records = workerRecords(overview);
+
   let confirming = $state<() => void>();
   const provider = $derived(providerKeyOf(value.provider));
   const useLastAgent = $derived(value.useLastAgent ?? (!inherited && !provider));

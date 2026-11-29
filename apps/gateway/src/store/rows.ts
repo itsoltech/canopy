@@ -80,6 +80,7 @@ export interface ThreadRow {
     handoff?: string;
     branchNote?: string;
     sandboxProfile?: JsonValue | null;
+    advisor?: JsonValue;
   };
   status: string;
   status_detail: string | null;

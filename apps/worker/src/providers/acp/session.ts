@@ -1,3 +1,4 @@
+import { advisorEnabled } from "../advisor-tool.ts";
 import { AcpClient } from "@canopy/acp";
 import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
 import { automationMcp, automationMcpKey } from "../local-automation.ts";
@@ -22,6 +23,7 @@ export function sessionSettings(spec: ThreadSpec, settings?: TurnSettings) {
     spec.enableAgentBus,
     spec.depth,
     spec.enableMemory,
+    advisorEnabled(spec),
     spec.connectorTools,
     spec.hasDelegatingBot,
     automationMcpKey(spec),

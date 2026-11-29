@@ -15,6 +15,9 @@ import { ComposerBox, ComposerPill } from "../threads/ComposerBox";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { DropZone, PasteTarget } from "../attachments/FileIntake";
 import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
+import { AdvisorPickerSheet } from "../advisor/AdvisorPickerSheet";
+import { advisorChoice, advisorName, advisorOn } from "../advisor/advisor";
+import { advisorCopy } from "@canopy/ui/advisor";
 import { SpeedIcon, SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { useEffortLabel } from "../settings/display";
 import { permissionLabel, permissionLook, PermissionPickerSheet } from "../threads/permissions";
@@ -33,7 +36,7 @@ import { AgentRolePill } from "../agent-roles/AgentRolePill";
 
 type State = ReturnType<typeof useNewThread>;
 
-type Picker = "project" | "worker" | "role" | "model" | "effort" | "speed" | "permission";
+type Picker = "project" | "worker" | "role" | "model" | "effort" | "speed" | "advisor" | "permission";
 
 /** One screen: the message box with model, effort and files; under it project, worker and permissions. */
 export function NewThreadScreen() {
@@ -212,6 +215,14 @@ function NewThreadPickers({
         configured={state.hasConfiguredSpeed}
         onSelect={state.setServiceTier}
       />
+      <AdvisorPickerSheet
+        visible={picker === "advisor"}
+        onClose={close}
+        sections={state.advisorSections}
+        value={state.advisor}
+        inherited={state.inheritedAdvisor}
+        onChange={state.setAdvisor}
+      />
       <PermissionPickerSheet
         provider={state.selected?.provider}
         visible={picker === "permission"}
@@ -236,6 +247,8 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
   const profileName = acp && instance?.profileName;
 
   const effortLabel = useEffortLabel();
+  const advisor = state.advisor ?? state.inheritedAdvisor;
+  const advisorLabel = advisorName(advisor, advisorChoice(advisor, state.advisorSections));
 
   return (
     <>
@@ -258,6 +271,14 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
           title={speedLabel(selected, serviceTier)}
           accessibilityLabel={`Speed: ${speedLabel(selected, serviceTier)}`}
           onPress={() => setPicker("speed")}
+        />
+      ) : null}
+      {selected && (state.advisorSections.length > 0 || advisorOn(advisor)) ? (
+        <ComposerPill
+          icon="chat-bubble-left-right"
+          title={advisorOn(advisor) ? advisorLabel : advisorCopy.label}
+          accessibilityLabel={`${advisorCopy.label}: ${advisorLabel || advisorCopy.off}`}
+          onPress={() => setPicker("advisor")}
         />
       ) : null}
     </>

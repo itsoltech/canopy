@@ -1,3 +1,4 @@
+import { ASK_ADVISOR } from "../advisor-tool.ts";
 import type { McpServerConfig, Query } from "@anthropic-ai/claude-agent-sdk";
 import type { ConnectorTool } from "@canopy/contracts";
 import { connectorSessionCatalog } from "@canopy/domain/connector-session";
@@ -13,6 +14,7 @@ export function claudeConnectorRefresh(
   initialDelegatingBot = false,
   initialMemory = false,
   initialSwitch = false,
+  initialAdvisor = false,
 ) {
   let catalog: string | undefined = JSON.stringify([
     connectorSessionCatalog(initial),
@@ -20,6 +22,7 @@ export function claudeConnectorRefresh(
     initialDelegatingBot,
     initialMemory,
     initialSwitch,
+    initialAdvisor,
   ]);
 
   const toolNames = (
@@ -27,14 +30,16 @@ export function claudeConnectorRefresh(
     delegatingBot: boolean,
     memory: boolean,
     worktreeSwitch: boolean,
+    advisor: boolean,
   ) => [
     ...threadMemoryTools(memory).map((t) => t.name),
+    ...(advisor ? [ASK_ADVISOR] : []),
     ...tools.map((t) => t.name),
     ...(worktreeSwitch ? ["switch_worktree"] : []),
     ...(delegatingBot ? ["message_delegating_bot"] : []),
   ];
 
-  let previous = toolNames(initial, initialDelegatingBot, initialMemory, initialSwitch);
+  let previous = toolNames(initial, initialDelegatingBot, initialMemory, initialSwitch, initialAdvisor);
 
   return async (
     tools: readonly ConnectorTool[],
@@ -42,9 +47,18 @@ export function claudeConnectorRefresh(
     delegatingBot = initialDelegatingBot,
     memory = initialMemory,
     worktreeSwitch = initialSwitch,
+    advisor = initialAdvisor,
   ) => {
-    const next = JSON.stringify([connectorSessionCatalog(tools), revision, delegatingBot, memory, worktreeSwitch]);
-    const names = toolNames(tools, delegatingBot, memory, worktreeSwitch);
+    const next = JSON.stringify([
+      connectorSessionCatalog(tools),
+      revision,
+      delegatingBot,
+      memory,
+      worktreeSwitch,
+      advisor,
+    ]);
+
+    const names = toolNames(tools, delegatingBot, memory, worktreeSwitch, advisor);
 
     try {
       if (catalog !== next) {

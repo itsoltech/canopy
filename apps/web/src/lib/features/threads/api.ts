@@ -1,4 +1,4 @@
-import { ui } from "@canopy/contracts";
+import { AdvisorConfigSchema, ui, type AdvisorConfig } from "@canopy/contracts";
 import type { PermissionModeKey } from "./labels.ts";
 import { requestJson, HttpError, type JsonBody } from "#lib/shared/http.ts";
 import { isJsonObject } from "#lib/shared/json.ts";
@@ -91,9 +91,14 @@ export async function updateThread(
     sandboxProfileId?: string;
     autoArchiveOnMerge?: boolean;
     resetAutoArchiveOnMerge?: boolean;
+    /** Missing = unchanged; an empty model turns the advisor off. */
+    advisor?: AdvisorConfig;
   },
 ): Promise<ui.Thread | undefined> {
-  return decode(ui.UpdateThreadResponseSchema, await post(`${threadPath(threadId)}/settings`, change)).thread;
+  const { advisor, ...rest } = change;
+  const body = advisor ? { ...rest, advisor: encode(AdvisorConfigSchema, advisor) } : rest;
+
+  return decode(ui.UpdateThreadResponseSchema, await post(`${threadPath(threadId)}/settings`, body)).thread;
 }
 
 /** Applies to the expected running turn; the response arrives after the worker acknowledges it. */

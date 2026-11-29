@@ -72,6 +72,7 @@ appear only as the literal name used by an external tool).
 | sandbox profile | a named set of network rules for commands in a thread's sandbox | provider profile |
 | diff | changes in the thread’s directory compared with Git HEAD | patch viewer |
 | review | a draft of comments on a diff, sent to the agent together | feedback batch |
+| automatic review | a consultation that starts when the thread has a plan or file changes ready for its advisor | watchdog, second pass |
 | citation | an inline token containing a quoted passage; `Cite` inserts it, `quote` names its text | footnote, reference |
 | artifact | an image, gallery, video or visual the agent publishes in a thread | asset, deliverable |
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |
@@ -83,6 +84,7 @@ appear only as the literal name used by an external tool).
 | alias | an alternate search term for a memory note | tag, keyword (in Memory) |
 | subagent | an agent started by another agent in a side thread | sub-agent, child agent |
 | model | the model an agent uses | engine, LLM |
+| advisor | the model the main agent can ask for a second opinion | supervisor, watchdog |
 | speed | the provider's execution speed, such as Standard, Fast or Ultrafast | service tier (outside technical details) |
 | API equivalent | estimated value of token consumption at the model's API prices | actual charge, billed cost (for estimates) |
 | usage ping | daily signal that helps estimate active Canopy installations and app versions | activity log, usage tracking |
@@ -110,6 +112,7 @@ appear only as the literal name used by an external tool).
 | device | a phone or tablet paired with Canopy | phone app, client |
 | Access ID | identifier of an individual grant in Settings → Devices when pairing details match | device ID, computer ID |
 | project | a set of directories (workspaces) on workers | repo, repository |
+| No project | the choice for threads that run in a private scratch directory on a worker | unassigned project, scratch project |
 | workspace | a project's directory on one worker | folder, path |
 | directory | a directory on disk | folder (exception: a "skill folder" picked in the file manager) |
 | worktree | a git worktree, managed by Canopy or created outside it | branch copy, checkout |

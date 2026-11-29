@@ -1,3 +1,4 @@
+import { advisorTool } from "../advisor-tool.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -41,6 +42,7 @@ export interface ClaudeBusOptions {
   readonly threadId: string;
   readonly depth: number;
   readonly enableMemory?: boolean;
+  readonly enableAdvisor?: boolean;
   readonly enableWorktreeSwitch?: boolean;
   readonly hasDelegatingBot?: boolean;
   /** Agent bus tools (ThreadSpec.enable_agent_bus); view_image is there either way when viewImage is set. */
@@ -150,6 +152,7 @@ function busTools(options: ClaudeBusOptions): BusTool[] {
       ? agentBusToolSpecs(agentBusToolsFor(options.depth, options.hasDelegatingBot, options.enableWorktreeSwitch))
       : []),
     ...threadMemoryTools(options.enableMemory),
+    ...(options.enableAdvisor ? [advisorTool] : []),
   ].map((spec) => platformTool(spec, remoteToolHandler(options, spec.name)));
 }
 

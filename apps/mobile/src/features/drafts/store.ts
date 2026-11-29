@@ -84,6 +84,7 @@ export class MobileComposerState {
       permissionMode: content?.permissionMode,
       provider: content?.provider ?? 0,
       providerProfileId: content?.providerProfileId ?? "",
+      advisor: content?.advisor,
       agentRole: content?.agentRole ?? "",
     };
   }
@@ -373,6 +374,7 @@ export class MobileComposerState {
       permissionMode: content?.permissionMode,
       provider: content?.provider ?? 0,
       providerProfileId: content?.providerProfileId ?? "",
+      advisor: content?.advisor,
       agentRole: content?.agentRole ?? "",
     };
     this.#published = "";

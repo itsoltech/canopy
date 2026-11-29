@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { ItemStatus, type Item } from "@canopy/contracts";
+  import AdvisorConsultationView from "./AdvisorConsultationView.svelte";
   import AgentBusCallView from "./AgentBusCallView.svelte";
   import AgentMessageView from "./AgentMessageView.svelte";
   import BackgroundTaskView from "./BackgroundTaskView.svelte";
@@ -115,6 +116,8 @@
   <InteractionPromptView prompt={content.value} status={item.status} />
 {:else if content.case === "visual"}
   <VisualView visual={content.value} threadId={directory.currentId} itemId={item.itemId} />
+{:else if content.case === "advisorConsultation"}
+  <AdvisorConsultationView consultation={content.value} status={item.status} />
 {:else if content.case === "providerItem"}
   <ProviderItemView item={content.value} status={item.status} />
 {/if}

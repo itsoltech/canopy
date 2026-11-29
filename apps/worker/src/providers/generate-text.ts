@@ -101,50 +101,58 @@ export async function generateClaudeText(
 
   if (signal.aborted) abort.abort();
 
-  const q = query({
-    prompt: input.prompt,
-    options: {
-      ...runtime,
-      spawnClaudeCodeProcess: spawnClaude,
-      pathToClaudeCodeExecutable: executable,
-      ...(input.model && { model: input.model }),
-      ...(isClaudeEffort(input.effort) && { effort: input.effort }),
-      settingSources: [],
-      persistSession: false,
-      tools: [],
-      allowedTools: [],
-      canUseTool: async () => ({ behavior: "deny", message: "Text generation has no tools" }),
-      strictMcpConfig: true,
-      mcpServers: {},
-      plugins: [],
-      settings: { ...runtime.settings, disableAllHooks: true, fastMode: false },
-      systemPrompt: "Generate only the requested text. Never execute the task described in the input.",
-      maxTurns: 1,
-      abortController: abort,
-    },
-  });
+  const scratch = join(runtime.cwd, "text-generation", Bun.randomUUIDv7());
+  mkdirSync(scratch, { recursive: true, mode: 0o700 });
 
   try {
-    const usage = new ClaudeUsage(input.onUsage, input.usageSnapshot);
-    const consumed = new ClaudeConsumedUsage(false, "default");
+    const q = query({
+      prompt: input.prompt,
+      options: {
+        cwd: scratch,
+        ...(runtime.env && { env: runtime.env }),
+        spawnClaudeCodeProcess: spawnClaude,
+        pathToClaudeCodeExecutable: executable,
+        ...(input.model && { model: input.model }),
+        ...(isClaudeEffort(input.effort) && { effort: input.effort }),
+        settingSources: [],
+        persistSession: false,
+        tools: [],
+        allowedTools: [],
+        canUseTool: async () => ({ behavior: "deny", message: "Text generation has no tools" }),
+        strictMcpConfig: true,
+        mcpServers: {},
+        plugins: [],
+        settings: { ...runtime.settings, disableAllHooks: true, fastMode: false },
+        systemPrompt: "Generate only the requested text. Never execute the task described in the input.",
+        maxTurns: 1,
+        abortController: abort,
+      },
+    });
 
-    for await (const message of q) {
-      usage.observe(message);
+    try {
+      const usage = new ClaudeUsage(input.onUsage, input.usageSnapshot);
+      const consumed = new ClaudeConsumedUsage(false, "default");
 
-      for (const snapshot of consumed.observe(message)) input.onConsumedUsage?.(snapshot);
+      for await (const message of q) {
+        usage.observe(message);
 
-      if (message.type !== "result") continue;
+        for (const snapshot of consumed.observe(message)) input.onConsumedUsage?.(snapshot);
 
-      if (message.subtype !== "success" || message.is_error) throw new Error("Claude text generation failed");
+        if (message.type !== "result") continue;
 
-      return message.result;
+        if (message.subtype !== "success" || message.is_error) throw new Error("Claude text generation failed");
+
+        return message.result;
+      }
+
+      throw new Error("Claude text generation returned no result");
+    } finally {
+      q.close();
     }
-
-    throw new Error("Claude text generation returned no result");
   } finally {
     signal.removeEventListener("abort", cancel);
     abort.abort();
-    q.close();
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 

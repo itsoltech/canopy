@@ -6,7 +6,8 @@ import type { MessageValue } from "./message-value";
 /** `agentRole` is the project role a new thread starts as ("" = none); thread composers leave it out. */
 export type ComposerChoices = Pick<
   ui.ComposerDraftContent,
-  "model" | "effort" | "serviceTier" | "permissionMode" | "provider" | "providerProfileId"
+  // `advisor`: a new thread's advisor; absent = the defaults, an empty model = off.
+  "model" | "effort" | "serviceTier" | "permissionMode" | "provider" | "providerProfileId" | "advisor"
 > &
   Partial<Pick<ui.ComposerDraftContent, "agentRole">>;
 

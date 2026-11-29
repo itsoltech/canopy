@@ -486,7 +486,10 @@ ograniczają narzędzia dostępne w sesji, a `skills` wskazuje skille,
 których treść worker dołącza do instrukcji. Wymagany skill musi być dostępny
 dla wybranej instancji. Brak skilla lub wybór harnessu bez obsługi tych wymagań
 kończy uruchomienie błędem. Pola polityki nie przyznają uprawnień poza ustawieniami
-wątku i grantami właściciela.
+wątku i grantami właściciela. Jawna lista dozwolonych narzędzi Claude obejmuje
+narzędzia wbudowane. Rola z taką listą nie może wywołać narzędzia MCP
+`ask_advisor`. Automatyczne przeglądy nadal wynikają z ustawień doradcy
+wybranych przez właściciela. [Doradca wątku](threads.md#doradca-wątku)
 
 Gateway rozwiązuje rolę w docelowym katalogu roboczym, również po przygotowaniu
 nowego worktree. Przy utworzeniu wątku utrwala identyfikator, instrukcje

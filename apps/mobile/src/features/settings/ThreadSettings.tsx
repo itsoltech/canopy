@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import type { useAppearance } from "../../state/appearance";
@@ -25,6 +25,11 @@ import { ConfirmationSettings, ThreadListSettings } from "./ThreadListSettings";
 import { TurnActivitySettings } from "./TurnActivitySettings";
 import { SettingsTopics } from "./SettingsTopics";
 import { AgentRolesSetting } from "../agent-roles/AgentRolesSetting";
+import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
+import { useAdvisorSections } from "../advisor/useAdvisorSections";
+import { AdvisorScopeRows } from "../advisor/AdvisorScopeRows";
+import { advisorOn } from "../advisor/advisor";
+import { advisorCopy } from "@canopy/ui/advisor";
 
 type Settings = ReturnType<typeof useAppearance>;
 
@@ -114,7 +119,9 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
 }
 
 function NewThreadSettings({ settings }: { settings: Settings }) {
-  const { projects } = useOverview();
+  const { projects, workers } = useOverview();
+  const ownWorkers = useMemo(() => workers.filter((worker) => !worker.nodeId), [workers]);
+  const advisorSections = useAdvisorSections(ownWorkers);
   const workerName = useWorkerLabel();
   const [picker, setPicker] = useState<"workspace" | "agent" | "permission" | null>(null);
   const defaults = settings.user?.threadDefaults ?? create(ui.ThreadDefaultsSchema);
@@ -153,6 +160,9 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
                     subagentPermissionMode: defaults.subagentPermissionMode,
                     autoArchiveOnMerge: defaults.autoArchiveOnMerge,
                     notifyOnLinkedPullRequests: defaults.notifyOnLinkedPullRequests,
+                    // The advisor has its own group below; restoring these leaves it as it is.
+                    advisor: defaults.advisor,
+                    advisorProjects: defaults.advisorProjects,
                   }),
                 })
               }
@@ -192,6 +202,21 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
           />
         </SettingsGroup>
       </DefaultResets>
+      <SettingsGroup title={advisorCopy.label} description={advisorCopy.groupHint}>
+        <AdvisorSettingRows
+          value={defaults.advisor}
+          sections={advisorSections}
+          disabled={disabled}
+          onChange={(advisor) => void save({ advisor })}
+        />
+        {advisorOn(defaults.advisor) && (
+          <AdvisorScopeRows
+            value={defaults.advisorProjects}
+            disabled={disabled}
+            onChange={(advisorProjects) => void save({ advisorProjects })}
+          />
+        )}
+      </SettingsGroup>
       <DefaultWorkspacePicker
         projects={available}
         visible={picker === "workspace"}

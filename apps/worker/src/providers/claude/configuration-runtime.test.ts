@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
 import {
+  AdvisorConfigSchema,
   AgentToolResultSchema,
   InteractionResponseSchema,
   ItemStatus,
@@ -145,7 +146,13 @@ function thread(f: Fixture): ThreadSpec {
 }
 
 /** Each call opens and drains a real adapter and its durable journal, like a cold worker restart. */
-async function turn(f: Fixture, selected: ReturnType<typeof selection>, spec: ThreadSpec, text: string) {
+async function turn(
+  f: Fixture,
+  selected: ReturnType<typeof selection>,
+  spec: ThreadSpec,
+  text: string,
+  advisorNote?: string,
+) {
   const events: ThreadEvent[] = [];
   const turnId = crypto.randomUUID();
   let interactions = 0;
@@ -155,7 +162,12 @@ async function turn(f: Fixture, selected: ReturnType<typeof selection>, spec: Th
     const journal = yield* Journal;
 
     if (!spec.providerThreadId) spec.providerThreadId = yield* threads.create(spec);
-    yield* threads.startTurn(spec, turnId, create(UserInputSchema, { text }));
+    yield* threads.startTurn(
+      spec,
+      turnId,
+      create(UserInputSchema, { text }),
+      advisorNote ? { model: "", effort: "", advisorNote } : undefined,
+    );
 
     while (!events.some((event) => event.turnId === turnId && event.body.case === "turnFinished"))
       yield* Effect.sleep("10 millis");
@@ -246,6 +258,7 @@ nativeTest(
     spec.permissionMode = PermissionMode.FULL_ACCESS;
     spec.instructions = "PROJECT_ROLE_INSTRUCTIONS";
     spec.enableAgentBus = true;
+    spec.advisor = create(AdvisorConfigSchema, { provider: Provider.CLAUDE, model: "fixture", automaticReview: true });
     spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, {
       hasTools: true,
       tools: ["Read", "Grep", "Glob", "Bash", "Agent"],
@@ -255,7 +268,10 @@ nativeTest(
 
     try {
       for (const stage of ["FIRST", "RESUME"]) {
-        const actual = await turn(f, selected, spec, `FIXTURE_TOOL_WRITE_ROLE_${stage}`);
+        const advisorNote = stage === "RESUME" ? "PRIOR_AUTOMATIC_REVIEW" : undefined;
+
+        const actual = await turn(f, selected, spec, `FIXTURE_TOOL_WRITE_ROLE_${stage}`, advisorNote);
+
         const toolSchemas = JSON.stringify(decodeJsonObject(JSON.parse(actual.request))["tools"]);
 
         expect(actual.request).toContain("PROJECT_ROLE_INSTRUCTIONS");
@@ -264,12 +280,40 @@ nativeTest(
         expect(toolSchemas).toContain('"name":"Read"');
         expect(toolSchemas).not.toContain('"name":"Bash"');
         expect(toolSchemas).not.toContain('"name":"Agent"');
-        expect(toolSchemas).not.toContain('"name":"mcp__canopy__spawn_thread"');
+        expect(toolSchemas).not.toContain('"name":"mcp__');
+
+        if (advisorNote) expect(actual.request).toContain(advisorNote);
         expect(actual.interactions).toBe(0);
         expect(existsSync(join(f.cwd, "fixture-write.txt"))).toBe(false);
       }
 
       expect(readFileSync(join(skill, "SKILL.md"), "utf8")).toBe(source);
+    } finally {
+      await f.model.stop();
+    }
+  },
+  30_000,
+);
+
+nativeTest(
+  "Claude exposes the advisor only when a deny-only project role permits it",
+  async () => {
+    const f = fixture();
+    const selected = selection(f, policy(ProviderConfigurationMode.ISOLATED, false));
+
+    try {
+      for (const disallowedTools of [["Bash"], ["Bash", "mcp__canopy__ask_advisor"]]) {
+        const spec = thread(f);
+        spec.enableAgentBus = true;
+        spec.advisor = create(AdvisorConfigSchema, { provider: Provider.CLAUDE, model: "fixture" });
+        spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { disallowedTools });
+        const actual = await turn(f, selected, spec, `FIXTURE_PROJECT_ROLE_ADVISOR_${disallowedTools.length}`);
+        const toolSchemas = JSON.stringify(decodeJsonObject(JSON.parse(actual.request))["tools"]);
+
+        expect(toolSchemas).not.toContain('"name":"Bash"');
+        expect(toolSchemas).toContain('"name":"mcp__canopy__read_thread"');
+        expect(toolSchemas.includes('"name":"mcp__canopy__ask_advisor"')).toBe(disallowedTools.length === 1);
+      }
     } finally {
       await f.model.stop();
     }

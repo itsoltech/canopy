@@ -1,5 +1,11 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
+doradcę oraz włączyć automatyczne przeglądy. W **Settings → Threads → New threads**
+karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zaznaczyć projekty z listy.
+Własny model lub **Off** w ustawieniach projektu ma pierwszeństwo. Rozwinięcie
+konsultacji w historii pokazuje pytanie lub przedmiot przeglądu oraz odpowiedź. [Doradca wątku](threads.md#doradca-wątku)
+
 Status (2026-11-29). W czatach botów i wątkach wysłana wiadomość pokazuje
 komentarz użytkownika tuż po znaczniku cytatu. Dotknięcie znacznika otwiera
 pełny podgląd cytatu.

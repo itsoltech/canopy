@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { Provider, UsageSchema, type Usage, type Command } from "@canopy/contracts";
+import { Provider, UsageSchema, type Usage, type Command, type GenerateText } from "@canopy/contracts";
 import { Match } from "effect";
 import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
 import { codexAppServerLaunch } from "../providers/codex/launch.ts";
@@ -34,10 +34,17 @@ export class TextGeneration {
     config: AppliedConfig,
     commandId: string,
   ): Promise<CommandOutput> {
+    const abort = this.ctx.state.generationRequests.get(commandId);
+
+    if (!abort) throw new CommandError("TEXT_GENERATION_CANCELLED", "generation cancelled", false);
+
+    return this.run(kind.value, config, abort);
+  }
+
+  async run(input: GenerateText, config: AppliedConfig, abort: AbortController): Promise<CommandOutput> {
     if (this.ctx.state.closing) throw new CommandError("SHUTTING_DOWN", "worker is shutting down", false);
 
     if (this.ctx.state.generations.size >= 4) throw new CommandError("BUSY", "text generation capacity reached", false);
-    const input = kind.value;
 
     if (!input.prompt || input.prompt.length > 20_000)
       throw new CommandError("INVALID_PROMPT", "prompt must contain 1–20000 characters", true);
@@ -50,10 +57,8 @@ export class TextGeneration {
 
     if (!provider || !profile || !usableBy(profile, provider) || !config[provider].enabled)
       throw new CommandError("PROVIDER_UNAVAILABLE", "text generation instance is unavailable", false);
-    const abort = this.ctx.state.generationRequests.get(commandId);
 
-    if (!abort || abort.signal.aborted)
-      throw new CommandError("TEXT_GENERATION_CANCELLED", "generation cancelled", false);
+    if (abort.signal.aborted) throw new CommandError("TEXT_GENERATION_CANCELLED", "generation cancelled", false);
 
     const completed = Promise.withResolvers<void>();
     this.ctx.state.generations.set(abort, completed.promise);
@@ -116,7 +121,7 @@ export class TextGeneration {
           generateClaudeText(
             chosen,
             {
-              cwd: sourceHome,
+              cwd: this.ctx.state.options.dataDir,
               ...claudeProfileOptions(profile, {
                 ...process.env,
                 CLAUDE_CONFIG_DIR: sourceHome,

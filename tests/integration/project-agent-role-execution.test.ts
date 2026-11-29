@@ -361,6 +361,12 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
         expectedVersion: settings.version,
         threadDefaults: { agentRolesEnabled: true },
       });
+      const advisor = { provider: Provider.CODEX, model: "gpt-6.1-sol" };
+      await fixture.gw.api.updateProjectSettings({
+        projectId: fixture.project.id,
+        expectedVersion: 0n,
+        threadDefaults: { advisor },
+      });
       const roleFile = ".agents/agents/reviewer.md";
       mkdirSync(join(fixture.repo, ".agents", "agents"), { recursive: true });
       git(fixture.repo, "checkout", "-qb", "role-target");
@@ -383,7 +389,7 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
         })
       ).thread!;
 
-      expect(created).toMatchObject({ agentRole: "reviewer", provider: Provider.CODEX });
+      expect(created).toMatchObject({ agentRole: "reviewer", provider: Provider.CODEX, advisor });
       expect(git(created.cwd, "rev-parse", "HEAD")).toBe(git(fixture.repo, "rev-parse", "role-target"));
 
       const spec = await fixture.gw.runtime.runPromise(

@@ -89,6 +89,7 @@ export class ThreadResources {
     if (pending) return pending;
     state.unloadingThreads.add(threadId);
     state.agentTools.fenceThread(threadId);
+    this.ctx.advisors.cancel(threadId);
     state.turnAdmissions.invalidate(threadId);
     state.heads.untrack(threadId);
     state.markdownImages.closeThread(threadId);

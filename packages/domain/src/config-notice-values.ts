@@ -18,6 +18,8 @@ const LABELS = new Map(
     "threadDefaults.providerProfileId": "Default instance",
     "threadDefaults.permissionMode": "Default permissions",
     "threadDefaults.models": "Default models",
+    "threadDefaults.advisor": "Default advisor",
+    "threadDefaults.advisorProjects": "Advisor projects",
     "textGeneration.provider": "Text generation provider",
     "textGeneration.profileId": "Text generation instance",
     "textGeneration.model": "Text generation model",

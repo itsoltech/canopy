@@ -615,7 +615,36 @@ enum PermissionMode {
 
 // Pełny opis wątku. Gateway (baza) jest źródłem prawdy i wysyła go w każdej komendzie,
 // więc worker może odtworzyć wątek nawet po utracie lokalnego stanu (docs/threads.md).
+message AdvisorConfig {
+  Provider provider = 1;
+  string provider_profile_id = 2;
+  string model = 3;
+  bool automatic_review = 4;
+}
+
+enum AdvisorTrigger {
+  ADVISOR_TRIGGER_UNSPECIFIED = 0;
+  ADVISOR_TRIGGER_REQUESTED = 1;
+  ADVISOR_TRIGGER_PLAN_REVIEW = 2;
+  ADVISOR_TRIGGER_DIFF_REVIEW = 3;
+}
+
+message AdvisorConsultation {
+  AdvisorConfig advisor = 1;
+  AdvisorTrigger trigger = 2;
+  string question = 3;
+  string advice = 4;
+  string error = 5;
+}
+
+message AdvisorUsage {
+  string consultation_id = 1;
+  AdvisorConfig advisor = 2;
+  repeated Usage usages = 3;
+}
+
 message ThreadSpec {
+  AdvisorConfig advisor = 46;
   // Katalog bez poświadczeń. Wykonanie zawsze autoryzuje gateway.
   repeated ConnectorTool connector_tools = 520;
   // Lokalne serwery MCP automatyzacji wybrane przez gateway na podstawie gotowości workera.
@@ -633,7 +662,7 @@ message ThreadSpec {
   string cwd = 4;
   // Confirmed assignment on this Canopy thread, including returns to a previous native session.
   string provider_binding_id = 45;
-  canopy.ui.v1.ProjectAgentToolPolicy agent_tool_policy = 46;
+  canopy.ui.v1.ProjectAgentToolPolicy agent_tool_policy = 47;
   string model = 5;
   string instructions = 6;
   PermissionMode permission_mode = 7;
@@ -1275,6 +1304,7 @@ message ThreadEvent {
     ShellInputPrepared shell_input_prepared = 20;
     // Applied live settings, journaled before the command result so reconnects retain the actual mode.
     TurnPermissionsChanged turn_permissions_changed = 21;
+    AdvisorUsage advisor_usage = 22;
   }
 
   // Oryginalne zdarzenie dostawcy (JSON). Zawsze ustawione dla zdarzeń dostawcy;
@@ -1527,6 +1557,7 @@ message Item {
     PublishedVideo published_video = 27;
     // Gateway records the model and reasoning effort selected for a dispatched turn.
     ModelChange model_change = 28;
+    AdvisorConsultation advisor_consultation = 29;
     // Typ dostawcy bez dedykowanego mapowania. Dane są pełne, UI pokazuje widok ogólny.
     ProviderItem provider_item = 30;
   }
