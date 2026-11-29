@@ -28,8 +28,7 @@ const subscription = (accountId: string) => ({
 describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", () => {
   let gw: TestGateway;
   let server: ReturnType<typeof Bun.serve>;
-  const pages: string[] = [];
-  let authenticated = false;
+  const requests: { path: string; method: string; fields: Record<string, string>; authenticated: boolean }[] = [];
   let blocked: Promise<void> | undefined;
   let entered: (() => void) | undefined;
 
@@ -50,21 +49,60 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       hostname: "127.0.0.1",
       port: 0,
       fetch: async (request) => {
-        authenticated = request.headers.get("authorization") === "Bearer xoxb-fixture";
-        const fields = new URLSearchParams(await request.text());
+        const url = new URL(request.url);
+        const fields = request.method === "GET" ? url.searchParams : new URLSearchParams(await request.text());
         const cursor = fields.get("cursor") ?? "";
-        pages.push(cursor);
+        requests.push({
+          path: url.pathname,
+          method: request.method,
+          fields: Object.fromEntries(fields),
+          authenticated: request.headers.get("authorization") === "Bearer xoxb-fixture",
+        });
         entered?.();
         await blocked;
 
-        if (new URL(request.url).pathname.endsWith("conversations.members"))
+        if (url.pathname === "/api/conversations.history")
+          return Response.json({
+            ok: true,
+            messages: cursor
+              ? [{ type: "message", user: "UOWNER", ts: "1700000000.000001", text: "Release plan", reply_count: 2 }]
+              : [
+                  { type: "message", user: "UCOLLEAGUE", ts: "1700000000.000005", text: "Revoked author's note" },
+                  { type: "message", bot_id: "BAPP", ts: "1700000000.000004", text: "Bot notice" },
+                ],
+            response_metadata: { next_cursor: cursor ? "" : "older+/=" },
+          });
+
+        if (url.pathname === "/api/conversations.replies")
+          return Response.json({
+            ok: true,
+            messages: [
+              {
+                type: "message",
+                user: "UOUTSIDE",
+                ts: "1700000000.000002",
+                text: "Private remark",
+                thread_ts: "1700000000.000001",
+              },
+              {
+                type: "message",
+                user: "UOWNER",
+                ts: "1700000000.000003",
+                text: "Approved",
+                thread_ts: "1700000000.000001",
+              },
+            ],
+            response_metadata: { next_cursor: "" },
+          });
+
+        if (url.pathname.endsWith("conversations.members"))
           return Response.json({
             ok: true,
             members: cursor ? ["UCOLLEAGUE"] : ["UOWNER"],
             response_metadata: { next_cursor: cursor ? "" : "members-2" },
           });
 
-        if (new URL(request.url).pathname.endsWith("users.list"))
+        if (url.pathname.endsWith("users.list"))
           return Response.json({
             ok: true,
             members: [
@@ -163,6 +201,59 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
   };
 
   const finish = (turn: BotTurn) => botStore((s) => s.finish(turn, "completed", ""));
+
+  test("private owner pages through Slack history and replies using the current subscription", async () => {
+    const { turn, account } = await fixture();
+    const args = { account_id: account.id, channel_id: "CPRODUCT" };
+    const route = subscription(account.id);
+    const read = (extra: JsonObject = {}) => call(turn, "read_slack_channel_history", { ...args, ...extra });
+
+    try {
+      await call(turn, "save_messenger_subscription", route);
+      const before = requests.length;
+      await expect(read({ channel_id: "COPS" })).rejects.toThrow("active Slack subscriptions");
+      expect(requests).toHaveLength(before);
+
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      blocked = release.promise;
+      entered = started.resolve;
+      const first = read();
+
+      try {
+        expect(await Promise.race([started.promise, first])).toBeUndefined();
+        await call(turn, "save_messenger_subscription", { ...route, user_ids: ["UOWNER"] });
+      } finally {
+        release.resolve();
+        blocked = undefined;
+        entered = undefined;
+        await Promise.allSettled([first]);
+      }
+
+      expect(await first).toEqual({ messages: [], next_cursor: "older+/=" });
+      expect(await read({ cursor: "older+/=" })).toEqual({
+        messages: [{ user_id: "UOWNER", ts: "1700000000.000001", text: "Release plan", reply_count: 2 }],
+        next_cursor: "",
+      });
+      expect(await read({ thread_ts: "1700000000.000001", cursor: "replies-2" })).toEqual({
+        messages: [{ user_id: "UOWNER", ts: "1700000000.000003", text: "Approved", thread_ts: "1700000000.000001" }],
+        next_cursor: "",
+      });
+      const history = { method: "GET", path: "/api/conversations.history", authenticated: true };
+      const fields = { channel: "CPRODUCT", limit: "15" };
+      expect(requests.slice(before)).toEqual([
+        { ...history, fields },
+        { ...history, fields: { ...fields, cursor: "older+/=" } },
+        {
+          ...history,
+          path: "/api/conversations.replies",
+          fields: { ...fields, ts: "1700000000.000001", cursor: "replies-2" },
+        },
+      ]);
+    } finally {
+      await finish(turn);
+    }
+  });
 
   async function historyFixture() {
     const { bot, account, turn } = await fixture();
@@ -395,8 +486,8 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
         channels: [{ id: "CPRODUCT", name: "product", private: true }],
         next_cursor: "",
       });
-      expect(authenticated).toBe(true);
-      expect(pages.slice(-2)).toEqual(["", "page-2"]);
+      expect(requests.at(-1)?.authenticated).toBe(true);
+      expect(requests.slice(-2).map((request) => request.fields["cursor"] ?? "")).toEqual(["", "page-2"]);
       expect(
         await call(f.turn, "list_messenger_channel_members", { account_id: f.account.id, channel_id: "CPRODUCT" }),
       ).toEqual({ user_ids: ["UOWNER"], next_cursor: "members-2" });
@@ -543,6 +634,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
       for (const name of [
         "read_messenger_history",
+        "read_slack_channel_history",
         "list_messenger_accounts",
         "list_messenger_subscriptions",
         "list_messenger_channels",
@@ -555,7 +647,10 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           Match.when("save_messenger_subscription", () => args),
           Match.when("stop_messenger_subscription", () => ({ subscription_id: route.id })),
           Match.when("list_messenger_channels", () => ({ account_id: f.account.id })),
-          Match.when("list_messenger_channel_members", () => ({ account_id: f.account.id, channel_id: "CPRODUCT" })),
+          Match.whenOr("list_messenger_channel_members", "read_slack_channel_history", () => ({
+            account_id: f.account.id,
+            channel_id: "CPRODUCT",
+          })),
           Match.when("list_messenger_users", () => ({ account_id: f.account.id })),
           Match.orElse(() => ({})),
         );
@@ -618,6 +713,9 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       );
 
       expect(await call(f.turn, "list_messenger_subscriptions")).toEqual([]);
+      await expect(
+        call(f.turn, "read_slack_channel_history", { account_id: f.account.id, channel_id: "CPRODUCT" }),
+      ).rejects.toThrow("active Slack subscriptions");
       await expect(call(f.turn, "stop_messenger_subscription", { subscription_id: otherRoute.id })).rejects.toThrow(
         "not found",
       );

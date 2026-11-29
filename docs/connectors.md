@@ -1,5 +1,8 @@
 # Konektory Canopy
 
+Status (2026-11-29). Konto Slack Bot obsługuje odczyt historii subskrybowanego
+kanału na żądanie właściciela. [Odczyt kanału Slack](bots.md#odczyt-kanału-slack)
+
 Status (2026-11-29). Bezpośredni post bota do wybranej rozmowy Slack może zawierać załączniki. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
 
 Aktualizacja (2026-11-29). Lista dostępu do projektów w przeglądarce i aplikacji desktopowej pokazuje ich ikony i kolory.
@@ -710,6 +713,12 @@ scope `users:read` już obecny w manifeście) pozwala botowi rozpoznać osoby ws
 przez właściciela. Wynik katalogu pomija e-maile i pozostałe pola profilu;
 niejednoznaczne dopasowanie wymaga wyjaśnienia z właścicielem, bez rozszerzania
 listy dozwolonych autorów na wszystkich członków kanału.
+
+Odczyt wiadomości na żądanie korzysta z `conversations.history` dla kanału
+i `conversations.replies` dla wątku. Gateway używa tokenu konta Slack Bot
+i zakresu `channels:history` (kanał publiczny) lub `groups:history` (prywatny).
+Oba zakresy zawiera manifest bota. Wystarcza instalacja Slack Bot z dostępem do
+kanału. [Zakres odczytu w prywatnym czacie](bots.md#odczyt-kanału-slack)
 
 Trasa wybiera konto, dozwolone identyfikatory użytkowników i kanałów, wiadomości
 prywatne, wzmianki oraz opcjonalne monitorowanie kanałów. Lista użytkowników
