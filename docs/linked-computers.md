@@ -2312,6 +2312,8 @@ zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
 
+Status (2026-11-29). Przy schemacie od migracji `0238` konsolidacja zachowuje źródło historii zaimportowanej z Pi lub Oh My Pi. Wątek pozostaje dostępny do odczytu również bez skonfigurowanej instancji ACP.
+
 Status (2026-11-26): konsolidacja z migracją `0220` zachowuje oś Slacka,
 tematy, kursor i zakresy historii oraz notatek Conversation. Wygasza dzierżawę
 analizy ze źródła, żeby cel mógł wznowić przetwarzanie. Konsolidacja nadal
