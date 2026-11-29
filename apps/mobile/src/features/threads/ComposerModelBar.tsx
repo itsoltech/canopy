@@ -88,9 +88,10 @@ function FittedPills({ pills, fontScale }: { pills: Pill[]; fontScale: number })
   const [speedWidth, setSpeedWidth] = useState(0);
   const compact = available > 0 && fullWidth > available;
   const gap = 4;
-  // Keep short effort names and bars readable. In a very narrow row the user can scroll to the model.
-  const modelWidth = Math.max(76 * fontScale, available - effortWidth - speedWidth - (pills.length - 1) * gap);
   const optionWidth = Math.max(140 * fontScale, available / Math.max(1, pills.length));
+  const remaining = available - effortWidth - speedWidth - (pills.length - 1) * gap;
+  // When even a short model name would be unreadable, let the row scroll with its compact labels.
+  const modelWidth = remaining >= 76 * fontScale ? remaining : optionWidth;
 
   return (
     <View
