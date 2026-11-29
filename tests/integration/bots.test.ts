@@ -540,4 +540,146 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     const result = JSON.parse((await settled(bot.id)).messages.at(-1)!.text) as { status: string; edited: string };
     expect(result).toMatchObject({ status: "changes_requested", edited: "Archive the other thread instead" });
   }, 15_000);
+
+  async function archiveFixture(title: string, parentThreadId = "") {
+    return (
+      await suite.gw.api.createThread({
+        title,
+        parentThreadId,
+        projectId: suite.projectId,
+        workspaceId: suite.workspaceId,
+        provider: Provider.CODEX,
+      })
+    ).thread!;
+  }
+
+  async function requestArchive(botId: string, threadIds: string[]) {
+    suite.model = async (input) =>
+      input.messages.at(-1)?.role === "tool"
+        ? reply(input.messages.at(-1)!.text)
+        : tool("archive_threads", { thread_ids: threadIds });
+    await send(botId, "Archive these threads");
+
+    return eventually(
+      () => read(botId),
+      (s) => s.approvals.some((a) => a.status === "pending"),
+    );
+  }
+
+  async function expectArchived(threadIds: string[], archived: boolean) {
+    const threads = await Promise.all(threadIds.map((threadId) => suite.gw.api.getThread({ threadId })));
+
+    expect(threads.map(({ thread }) => Boolean(thread?.archivedAt))).toEqual(threadIds.map(() => archived));
+    expect(threads.every(({ thread }) => thread !== undefined)).toBe(true);
+  }
+
+  test("one approval covers the exact archive list even in full auto", async () => {
+    const bot = await add("Bulk archive", { approvalPolicy: "full_auto" });
+    const main = await archiveFixture("Review one");
+    const side = await archiveFixture("Review one follow-up", main.id);
+    const other = await archiveFixture("Review two");
+    const excluded = await archiveFixture("Leave active");
+    const targets = [main, side, other];
+    const ids = targets.map((t) => t.id);
+    const first = await requestArchive(bot.id, ids);
+
+    expect(first.approvals).toHaveLength(1);
+    const card = first.approvals[0]!;
+    expect(card.ruleOptions).toEqual([]);
+    expect(card.prompt).toStartWith("Needs approval · Archive 3 threads\n");
+    expect(card.fields[0]?.label).toBe("Threads");
+    expect(card.fields[0]?.value.split("\n").sort()).toEqual(targets.map((t) => `- “${t.title}” (${t.id})`).sort());
+    await expectArchived(ids, false);
+    await suite.current.bots.answer(
+      create(bots.AnswerBotApprovalRequestSchema, { approvalId: card.id, approve: false }),
+    );
+    expect((await settled(bot.id)).approvals[0]?.status).toBe("discarded");
+    await expectArchived(ids, false);
+
+    const next = (await requestArchive(bot.id, ids)).approvals.filter((a) => a.status === "pending");
+    expect(next).toHaveLength(1);
+    expect(next[0]?.id).not.toBe(card.id);
+    await suite.gw.api.answerBotApproval({ approvalId: next[0]!.id, approve: true });
+    expect((await settled(bot.id)).messages.at(-1)?.text).toContain('"archived":true');
+    await expectArchived(ids, true);
+    await expectArchived([excluded.id], false);
+  }, 20_000);
+
+  test("an approved list cannot grow through a new side thread", async () => {
+    const bot = await add("Changed archive scope");
+    const first = await archiveFixture("First selected");
+    const second = await archiveFixture("Second selected");
+    const card = (await requestArchive(bot.id, [first.id, second.id])).approvals[0]!;
+    const added = await archiveFixture("Added while waiting", second.id);
+
+    await suite.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+    expect((await settled(bot.id)).messages.at(-1)?.text).toContain("missing active side threads");
+    await expectArchived([first.id, second.id, added.id], false);
+  }, 15_000);
+
+  test("archiving a selected thread elsewhere invalidates the pending batch", async () => {
+    const bot = await add("Unavailable archive target");
+    const first = await archiveFixture("First available");
+    const second = await archiveFixture("Soon archived");
+    const card = (await requestArchive(bot.id, [first.id, second.id])).approvals[0]!;
+    await suite.gw.api.setThreadArchived({ threadId: second.id, archived: true });
+    await suite.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+
+    expect((await settled(bot.id)).messages.at(-1)?.text).toContain("selected threads are unavailable");
+    await expectArchived([first.id], false);
+    await expectArchived([second.id], true);
+  }, 15_000);
+
+  test("a side thread restoring during execution invalidates the approved list atomically", async () => {
+    const bot = await add("Concurrent side restore");
+    const first = await archiveFixture("First in batch");
+    const main = await archiveFixture("Main in batch");
+    const side = await archiveFixture("Archived side to restore", main.id);
+    const { api, runtime, userId } = suite.gw;
+    await api.setThreadArchived({ threadId: side.id, archived: true });
+    const card = (await requestArchive(bot.id, [first.id, main.id])).approvals[0]!;
+    const restored = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+
+    const restoring = runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* GatewayStore.use((s) => s.setThreadArchived(userId, side.id, false));
+            restored.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
+            yield* Effect.promise(() => release.promise);
+          }),
+        ),
+      ),
+    );
+
+    void restoring.catch(restored.reject);
+
+    try {
+      const pid = await restored.promise;
+      await api.answerBotApproval({ approvalId: card.id, approve: true });
+
+      const waiting = await eventually(
+        () =>
+          runtime.runPromise(
+            SqlClient.SqlClient.use(
+              (sql) =>
+                sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+                AND ${pid}::integer = ANY(pg_blocking_pids(pid)) AND strpos(query, 'FOR NO KEY UPDATE') > 0
+                AND strpos(query, 'parent_thread_id') > 0`,
+            ),
+          ),
+        (rows) => rows.length > 0,
+      );
+
+      expect(waiting).not.toHaveLength(0);
+    } finally {
+      release.resolve();
+      await restoring;
+      await settled(bot.id);
+    }
+
+    expect((await read(bot.id)).messages.at(-1)?.text).toContain("missing active side threads");
+    await expectArchived([first.id, main.id, side.id], false);
+  }, 20_000);
 });

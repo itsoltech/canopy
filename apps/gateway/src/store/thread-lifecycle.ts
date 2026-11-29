@@ -47,6 +47,91 @@ const requireReopenableWorktrees = (sql: SqlClient.SqlClient, ids: string[]) =>
       return yield* Effect.fail(new Invalid("Worktree cleanup is in progress. Wait for it to finish, then retry."));
   });
 
+export const ARCHIVE_SIDE_THREADS = "The selection is missing active side threads. Review the list and try again.";
+
+function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
+  return (
+    userId: string,
+    threadId: string,
+    archived: boolean,
+    reason: ArchiveReason = "user",
+    approvedIds?: ReadonlySet<string>,
+  ) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        if (reason !== "user") {
+          if (!(yield* lockedOwnerModule(sql, userId, "threads"))) return { ids: [], commands: [] };
+          yield* configLock(sql, userId);
+        }
+
+        if (reason === "inactivity" && !(yield* lockInactiveArchiveFamily(sql, userId, threadId)))
+          return { ids: [], commands: [] };
+
+        const row = yield* owned(sql, userId, threadId);
+
+        if (reason === "merge" && !(yield* mergeArchiveAllowed(sql, userId, threadId)).length)
+          return { ids: [], commands: [] };
+
+        if (Boolean(row.archived_at) === archived) return { ids: [threadId], commands: [] };
+
+        if (
+          !archived &&
+          row.parent_thread_id &&
+          (yield* sql`SELECT id FROM threads WHERE id = ${row.parent_thread_id}::uuid AND archived_at IS NOT NULL`)
+            .length
+        )
+          return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
+
+        // In an approved batch an archived child can become active while its restore is committing.
+        // Lock its row before deciding whether it belongs to the cascade.
+        const lockArchivedChildren = archived && approvedIds !== undefined;
+
+        const children = row.parent_thread_id
+          ? []
+          : yield* sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
+      WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
+        AND (CASE WHEN ${archived} THEN (${lockArchivedChildren} OR archived_at IS NULL)
+          ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
+      ORDER BY id FOR NO KEY UPDATE`;
+
+        const ids = [threadId, ...children.filter((child) => !archived || !child.archived_at).map((child) => child.id)];
+
+        if (approvedIds && ids.some((id) => !approvedIds.has(id)))
+          return yield* Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS));
+
+        if (!archived) yield* requireReopenableWorktrees(sql, ids);
+
+        if (reason === "merge" && !(yield* mergeArchiveIdle(sql, ids))) return { ids: [], commands: [] };
+
+        if (reason === "inactivity" && !(yield* inactiveArchiveAllowed(sql, userId, threadId)).length)
+          return { ids: [], commands: [] };
+
+        const commands = archived ? yield* stopThreadResources(sql, dispatch, ids) : [];
+        yield* sql`UPDATE threads SET status = CASE WHEN ${archived} THEN 'archived'
+        WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
+        WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END,
+      archived_at = CASE WHEN ${archived} THEN coalesce(archived_at, now()) ELSE NULL END,
+      inactivity_archive_reopened_at = CASE WHEN ${archived} THEN inactivity_archive_reopened_at ELSE clock_timestamp() END,
+      auto_archive_on_merge = CASE WHEN ${!archived && row.archived_by === "merge"} THEN false ELSE auto_archive_on_merge END,
+      archived_by = CASE WHEN ${archived} THEN CASE WHEN id = ${threadId}::uuid THEN ${reason} ELSE 'cascade' END ELSE NULL END,
+      archived_by_thread_id = CASE WHEN ${archived} AND id <> ${threadId}::uuid THEN ${threadId}::uuid ELSE NULL END
+      WHERE id = ANY(${ids}::uuid[])`;
+
+        if (reason === "merge")
+          yield* sql`INSERT INTO audit_log (id,actor_user_id,action,target_type,target_id,details)
+            VALUES (${Bun.randomUUIDv7()}::uuid,${userId}::uuid,'thread.auto_archive_on_merge','thread',${threadId}::uuid,
+              '{"source":"system","reason":"all linked pull requests merged"}'::jsonb)`;
+
+        if (reason === "inactivity")
+          yield* sql`INSERT INTO audit_log (id,actor_user_id,action,target_type,target_id,details)
+            VALUES (${Bun.randomUUIDv7()}::uuid,${userId}::uuid,'thread.auto_archive_inactivity','thread',${threadId}::uuid,
+              '{"source":"system","reason":"inactivity"}'::jsonb)`;
+
+        return { ids, commands };
+      }),
+    );
+}
+
 /** All lifecycle transitions lock the same thread rows as the turn queue. Interrupts go into the durable
  * outbox before a thread is hidden, including an offline worker. Restoring never restarts work. */
 export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
@@ -60,73 +145,7 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = EXCLUDED.seen_seq, marked_unread = EXCLUDED.marked_unread, seen_at = now()`;
         }),
       ),
-    setThreadArchived: (userId: string, threadId: string, archived: boolean, reason: ArchiveReason = "user") =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          if (reason !== "user") {
-            if (!(yield* lockedOwnerModule(sql, userId, "threads"))) return { ids: [], commands: [] };
-            yield* configLock(sql, userId);
-          }
-
-          if (reason === "inactivity" && !(yield* lockInactiveArchiveFamily(sql, userId, threadId)))
-            return { ids: [], commands: [] };
-
-          const row = yield* owned(sql, userId, threadId);
-
-          if (reason === "merge" && !(yield* mergeArchiveAllowed(sql, userId, threadId)).length)
-            return { ids: [], commands: [] };
-
-          if (Boolean(row.archived_at) === archived) return { ids: [threadId], commands: [] };
-
-          if (
-            !archived &&
-            row.parent_thread_id &&
-            (yield* sql`SELECT id FROM threads WHERE id = ${row.parent_thread_id}::uuid AND archived_at IS NOT NULL`)
-              .length
-          )
-            return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
-
-          const children = row.parent_thread_id
-            ? []
-            : yield* sql<{ id: string }>`SELECT id FROM threads
-        WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
-          AND (CASE WHEN ${archived} THEN archived_at IS NULL
-            ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
-        ORDER BY id FOR NO KEY UPDATE`;
-
-          const ids = [threadId, ...children.map((child) => child.id)];
-
-          if (!archived) yield* requireReopenableWorktrees(sql, ids);
-
-          if (reason === "merge" && !(yield* mergeArchiveIdle(sql, ids))) return { ids: [], commands: [] };
-
-          if (reason === "inactivity" && !(yield* inactiveArchiveAllowed(sql, userId, threadId)).length)
-            return { ids: [], commands: [] };
-
-          const commands = archived ? yield* stopThreadResources(sql, dispatch, ids) : [];
-          yield* sql`UPDATE threads SET status = CASE WHEN ${archived} THEN 'archived'
-          WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
-          WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END,
-        archived_at = CASE WHEN ${archived} THEN coalesce(archived_at, now()) ELSE NULL END,
-        inactivity_archive_reopened_at = CASE WHEN ${archived} THEN inactivity_archive_reopened_at ELSE clock_timestamp() END,
-        auto_archive_on_merge = CASE WHEN ${!archived && row.archived_by === "merge"} THEN false ELSE auto_archive_on_merge END,
-        archived_by = CASE WHEN ${archived} THEN CASE WHEN id = ${threadId}::uuid THEN ${reason} ELSE 'cascade' END ELSE NULL END,
-        archived_by_thread_id = CASE WHEN ${archived} AND id <> ${threadId}::uuid THEN ${threadId}::uuid ELSE NULL END
-        WHERE id = ANY(${ids}::uuid[])`;
-
-          if (reason === "merge")
-            yield* sql`INSERT INTO audit_log (id,actor_user_id,action,target_type,target_id,details)
-              VALUES (${Bun.randomUUIDv7()}::uuid,${userId}::uuid,'thread.auto_archive_on_merge','thread',${threadId}::uuid,
-                '{"source":"system","reason":"all linked pull requests merged"}'::jsonb)`;
-
-          if (reason === "inactivity")
-            yield* sql`INSERT INTO audit_log (id,actor_user_id,action,target_type,target_id,details)
-              VALUES (${Bun.randomUUIDv7()}::uuid,${userId}::uuid,'thread.auto_archive_inactivity','thread',${threadId}::uuid,
-                '{"source":"system","reason":"inactivity"}'::jsonb)`;
-
-          return { ids, commands };
-        }),
-      ),
+    setThreadArchived: threadArchiving(sql, dispatch),
     deleteThread: (userId: string, threadId: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -159,12 +178,16 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           // A thread that moved to a linked computer lives there now; restoring it here would make a second home.
           if (row.moved_to) return yield* Effect.fail(new Invalid("this thread moved to another computer"));
 
-          if (
-            row.parent_thread_id &&
-            (yield* sql`SELECT id FROM threads WHERE id = ${row.parent_thread_id}::uuid AND deleted_at IS NOT NULL`)
-              .length
-          )
-            return yield* Effect.fail(new Invalid("restore the parent thread first"));
+          if (row.parent_thread_id) {
+            const [parent] = yield* sql<Pick<Owned, "archived_at" | "deleted_at">>`
+              SELECT archived_at, deleted_at FROM threads
+              WHERE id = ${row.parent_thread_id}::uuid AND owner_user_id = ${userId}::uuid`;
+
+            if (parent?.deleted_at) return yield* Effect.fail(new Invalid("restore the parent thread first"));
+
+            if (parent?.archived_at && !row.archived_at)
+              return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
+          }
 
           const restored = yield* sql<{ id: string }>`SELECT id FROM threads
             WHERE owner_user_id = ${userId}::uuid AND deleted_at IS NOT NULL AND moved_to IS NULL AND purged_at IS NULL AND

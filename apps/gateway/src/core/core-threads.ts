@@ -183,21 +183,26 @@ export async function coreArchiveThread(
   threadId: string,
   archived: boolean,
   reason: ArchiveReason = "user",
+  approvedIds?: ReadonlySet<string>,
 ): Promise<void> {
   const { ids, commands } = await coreRun(hostContext, (s) =>
-    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason),
+    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, approvedIds),
   );
 
-  for (const entry of commands) void coreDeliver(hostContext, entry.workerId, entry.command);
+  const publish = async () => {
+    for (const entry of commands) void coreDeliver(hostContext, entry.workerId, entry.command);
 
-  for (const id of ids) {
-    await coreBroadcastThread(hostContext, id);
+    for (const id of ids) {
+      await coreBroadcastThread(hostContext, id);
 
-    for (const schedule of await hostContext.listSchedules(
-      create(ui.ListSchedulesRequestSchema, { threadId: id, includeFinished: true }),
-    ))
-      coreAnnounceSchedule(hostContext, schedule);
-  }
+      for (const schedule of await hostContext.listSchedules(
+        create(ui.ListSchedulesRequestSchema, { threadId: id, includeFinished: true }),
+      ))
+        coreAnnounceSchedule(hostContext, schedule);
+    }
+  };
+
+  if (!hostContext[coreState].actions.defer(publish)) await publish();
 }
 
 export interface CoreThreadsMethods {

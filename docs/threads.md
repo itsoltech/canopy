@@ -564,6 +564,8 @@ stosuje ustawienie konta do własnych danych. Wyłączenie modułu Threads wstrz
 archiwizację. Akcja przenosi rodzinę do **Archived** standardową ścieżką i
 oznacza wątek główny jako **Auto-archived for inactivity**. Jeśli właściciel
 włączył usuwanie archiwum, jego termin biegnie od tej archiwizacji.
+Przywrócenie aktywnego wątku bocznego z kosza wymaga wcześniejszego wyjęcia
+rodzica z archiwum.
 
 ### Automatyczne usuwanie archiwum
 

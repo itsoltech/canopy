@@ -150,7 +150,9 @@ describe.skipIf(!dockerAvailable)("inactivity archive", () => {
   test("rechecks queued work on a child and archives the idle family once per inactivity period", async () => {
     const parent = await idleThread("Parent");
     const child = await idleThread("Side thread", primary, parent);
+    const deletedChild = await idleThread("Deleted side thread", primary, parent);
     const turnId = Bun.randomUUIDv7();
+    await gateway.api.deleteThread({ threadId: deletedChild });
     await setDays(7);
     await ageSetting();
     expect(await candidates()).toEqual([parent]);
@@ -176,6 +178,9 @@ describe.skipIf(!dockerAvailable)("inactivity archive", () => {
     expect((await thread(parent)).archivedBy).toBe("inactivity");
     expect(await thread(child)).toMatchObject({ archivedBy: "cascade", archivedByThreadId: parent });
     expect(await candidates()).toEqual([]);
+    await expect(gateway.api.restoreThread({ threadId: deletedChild })).rejects.toThrow(
+      "unarchive the parent thread first",
+    );
 
     expect(await archive(parent)).toEqual({ ids: [], commands: [] });
 
