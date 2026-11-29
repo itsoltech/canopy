@@ -25,6 +25,8 @@ import { botThreadPermission } from "./thread-permission.ts";
 import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/module-access.ts";
 import { threadToolNames, usesThreadConnection } from "./thread-tools.ts";
 import { SettingsStore } from "../store/settings.ts";
+import { authorizeBotProjectCall, currentBotProjectIds } from "../core/bot-project-access.ts";
+import { usesBotProjectScope } from "./project-targets.ts";
 
 /** Legacy tools: an unknown provider name keeps meaning Codex, as before. */
 const legacyProvider = (name: string) => providerOf(name) || Provider.CODEX;
@@ -113,6 +115,9 @@ export async function prepareBotTool(
     arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
   });
 
+  if (usesBotProjectScope(call))
+    await authorizeBotProjectCall(core, turn, call, await currentBotProjectIds(core, turn));
+
   if (["start_thread", "send_message", "send_bot_message"].includes(call.tool.name)) nextReplyHop(turn.hops);
 
   if (["start_thread", "send_message"].includes(call.tool.name)) {
@@ -185,6 +190,37 @@ async function availableBotCall(options: GatewayCoreOptions, call: StoredCall): 
   };
 }
 
+/** A recovered call must not disclose a result from a project that was removed meanwhile. */
+export async function replayBotPlatform(
+  core: GatewayCore,
+  options: GatewayCoreOptions,
+  turn: BotTurn,
+  call: StoredCall,
+): Promise<ToolResult> {
+  if (!usesBotProjectScope(call)) return call.result;
+
+  try {
+    const scope = await currentBotProjectIds(core, turn);
+
+    if (!scope) return call.result;
+
+    if (call.tool.readOnly) return botPlatform(core, options, turn, call);
+    await authorizeBotProjectCall(
+      core,
+      turn,
+      {
+        ...call,
+        arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
+      },
+      scope,
+    );
+
+    return call.result;
+  } catch (error) {
+    return platformError(error);
+  }
+}
+
 export async function botPlatform(
   core: GatewayCore,
   options: GatewayCoreOptions,
@@ -202,6 +238,8 @@ export async function botPlatform(
   try {
     call = await availableBotCall(options, call);
     validate(call.tool.parameters, args);
+    const projectScope = usesBotProjectScope(call) ? await currentBotProjectIds(core, turn) : undefined;
+    await authorizeBotProjectCall(core, turn, call, projectScope);
 
     if (["start_thread", "send_message"].includes(call.tool.name)) localForwardTarget(args, forwardingIds(args));
     const questionId = (await authorizeBotThreadCall(core, turn, call))?.questionId;
@@ -221,7 +259,7 @@ export async function botPlatform(
 
     if (isMemoryTool(call.tool.name)) return await botMemoryCall(context(core, options, turn, call));
 
-    const linked = await core.linkedAgents.botTool(turn, call);
+    const linked = await core.linkedAgents.botTool(turn, call, projectScope);
 
     if (linked !== undefined) return linked;
 

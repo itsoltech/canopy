@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, ui } from "@canopy/contracts";
 
 import {
+  BOT_PROJECT_SCOPE,
   MOVE_BOT_SKILLS,
   MOVE_BOT_TRIGGERS,
   nodeRef,
@@ -32,6 +33,8 @@ import { movesCore, movesHook, movesRows, movesRun, movesUnary } from "./moves-r
 import type { ComputerMoves } from "./moves.ts";
 import { validateMoveContent } from "./move-validation.ts";
 import { discardNative, drainNative, moveNative, releaseCheckout, releaseNative, verifyNative } from "./move-native.ts";
+import { botRowsJson } from "./move-payload.ts";
+import { storedBotProjectScope } from "../bots/project-scope.ts";
 
 export async function movesRefused(
   hostContext: ComputerMoves,
@@ -120,6 +123,13 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
         prepare.native = await moveNative(hostContext, move, target);
 
       const peer = await hostContext[movesState].store.peer(target);
+
+      if (prepare.bot && !peer?.capabilities.includes(BOT_PROJECT_SCOPE)) {
+        const scope = storedBotProjectScope(botRowsJson(prepare.bot.rowsJson).bot.configuration);
+
+        if (scope && !scope.allProjects)
+          throw new MoveRefused("Update the other computer to move a bot with selected projects.");
+      }
 
       if ((prepare.bot?.draft || prepare.bot?.files.length) && !peer?.capabilities.includes(REMOTE_BOT_COMPOSER))
         throw new MoveRefused("Update the other computer to move this bot's draft and images.");

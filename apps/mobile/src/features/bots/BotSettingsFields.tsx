@@ -5,12 +5,15 @@ import { BotAppearanceSettings } from "./BotAppearanceSettings";
 import { BotFormSection } from "./BotFormSection";
 import { BotModelSettings } from "./BotModelSettings";
 import { BotPermissionSettings } from "./BotPermissionSettings";
+import { BotProjectAccess } from "./BotProjectAccess";
 import { MascotAvatar } from "./BotAvatar";
 
 export function BotSettingsFields({
   bot,
   config,
   onChange,
+  initialProjectScope,
+  projectAccessDisabled,
   creating,
   selectedRule,
   disabled,
@@ -21,6 +24,8 @@ export function BotSettingsFields({
   bot: bots.Bot;
   config: bots.BotConfiguration;
   onChange: (config: bots.BotConfiguration) => void;
+  initialProjectScope?: bots.BotProjectScope | undefined;
+  projectAccessDisabled: boolean;
   creating: boolean;
   selectedRule: string;
   disabled: boolean;
@@ -62,6 +67,17 @@ export function BotSettingsFields({
       selectedRule={selectedRule}
       config={config}
       onChange={onChange}
+      projectAccess={
+        !creating && (
+          <BotProjectAccess
+            nodeId={bot.nodeId}
+            initial={initialProjectScope}
+            value={config.projectScope}
+            disabled={projectAccessDisabled}
+            onChange={(projectScope) => onChange({ ...config, projectScope })}
+          />
+        )
+      }
       disabled={disabled}
       showHeading={!creating}
     />

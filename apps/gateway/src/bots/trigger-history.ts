@@ -7,6 +7,7 @@ import {
 } from "@canopy/domain/bot-triggers";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
+import { localProjectVisible } from "./trigger-scopes.ts";
 
 const SAMPLE = 20_000;
 
@@ -28,8 +29,16 @@ function notOwn(sql: SqlClient.SqlClient, botId: string, excludeOwn: boolean, tu
  * Past occurrences of an event type over 7 days, with the same facts its source trigger records. The scope only
  * narrows the read; the matcher applies the exact filter afterwards.
  */
-function history(sql: SqlClient.SqlClient, owner: string, botId: string, event: string, filter: TriggerFilter) {
-  const visible = sql`th.owner_user_id = ${owner}::uuid AND th.memory_audience NOT LIKE 'conversation:%'`;
+function history(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  botId: string,
+  event: string,
+  filter: TriggerFilter,
+  scope?: readonly string[],
+) {
+  const visible = sql`th.owner_user_id = ${owner}::uuid AND th.memory_audience NOT LIKE 'conversation:%'
+    AND ${localProjectVisible(sql, scope, sql`th.project_id`)}`;
 
   const threadScope = sql`jsonb_build_object('project', th.project_id, 'worker', th.worker_id, 'thread', th.id)`;
 
@@ -62,6 +71,7 @@ function history(sql: SqlClient.SqlClient, owner: string, botId: string, event: 
         FROM schedule_runs r JOIN schedules s ON s.id = r.schedule_id JOIN projects p ON p.id = s.project_id
         LEFT JOIN turns t ON t.id = r.turn_id LEFT JOIN threads th ON th.id = coalesce(t.thread_id, s.thread_id)
         WHERE p.owner_user_id = ${owner}::uuid AND s.memory_audience NOT LIKE 'conversation:%'
+          AND ${localProjectVisible(sql, scope, sql`p.id`)}
           AND (th.id IS NULL OR th.memory_audience NOT LIKE 'conversation:%')
           AND ${notOwn(sql, botId, filter.exclude_own, sql`t.id`)}
           AND coalesce(t.completed_at, r.created_at) > now() - interval '7 days'
@@ -92,14 +102,16 @@ function historySource(event: string): readonly [string, string] {
 }
 
 /** Whether the source kept facts for the whole window: a new installation has no 7 days to look back on. */
-function covered(sql: SqlClient.SqlClient, owner: string, event: string) {
+function covered(sql: SqlClient.SqlClient, owner: string, event: string, scope?: readonly string[]) {
   const [table, at] = historySource(event);
 
   const owned =
     event === "schedule.run"
       ? sql`EXISTS (SELECT 1 FROM schedules s JOIN projects p ON p.id = s.project_id
-          WHERE s.id = x.schedule_id AND p.owner_user_id = ${owner}::uuid)`
-      : sql`EXISTS (SELECT 1 FROM threads th WHERE th.id = x.thread_id AND th.owner_user_id = ${owner}::uuid)`;
+          WHERE s.id = x.schedule_id AND p.owner_user_id = ${owner}::uuid
+            AND ${localProjectVisible(sql, scope, sql`p.id`)})`
+      : sql`EXISTS (SELECT 1 FROM threads th WHERE th.id = x.thread_id AND th.owner_user_id = ${owner}::uuid
+          AND ${localProjectVisible(sql, scope, sql`th.project_id`)})`;
 
   return sql<{ covered: boolean }>`SELECT EXISTS (SELECT 1 FROM ${sql.literal(table)} x
     WHERE x.${sql.literal(at)} <= now() - interval '7 days' AND ${owned}) AS covered`.pipe(
@@ -114,12 +126,13 @@ export function estimateTrigger(
   botId: string,
   event: string,
   filter: TriggerFilter,
+  scope?: readonly string[],
 ) {
   return Effect.gen(function* () {
-    if (!eventType(event)?.history || !(yield* covered(sql, owner, event)))
+    if (!eventType(event)?.history || !(yield* covered(sql, owner, event, scope)))
       return { complete: false, matched: 0, runs: 0, busiestDay: 0 } satisfies TriggerEstimate;
 
-    const rows = yield* history(sql, owner, botId, event, filter);
+    const rows = yield* history(sql, owner, botId, event, filter, scope);
 
     const times = rows
       .filter((row) => matchesTrigger(filter, row.facts, event))

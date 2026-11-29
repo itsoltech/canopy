@@ -2,6 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Invalid } from "../../store/store.ts";
 import { define, json, message, object, settingsVersion, str } from "./shared.ts";
+import { currentBotProjectIds } from "../../core/bot-project-access.ts";
+import { projectInBotScope } from "../project-scope.ts";
 
 const defaults = object({
   workspaceId: str,
@@ -58,7 +60,8 @@ export const settingsTools = [
     "Settings: read user and project thread defaults and user text generation settings with versions. Appearance is excluded. Nested settings use protobuf JSON field names and enum names (e.g. provider=PROVIDER_CODEX).",
     object({}),
     "Checking settings",
-    async ({ core }) => {
+    async ({ core, turn }) => {
+      const scope = await currentBotProjectIds(core, turn);
       const s = await core.settings();
 
       return {
@@ -67,7 +70,9 @@ export const settingsTools = [
           threadDefaults: s.user?.threadDefaults && json(ui.ThreadDefaultsSchema, s.user.threadDefaults),
           textGeneration: s.user?.textGeneration && json(ui.TextGenerationSettingsSchema, s.user.textGeneration),
         },
-        projects: s.projects.map((p) => json(ui.ProjectSettingsSchema, p)),
+        projects: s.projects
+          .filter((p) => projectInBotScope(scope, p.projectId))
+          .map((p) => json(ui.ProjectSettingsSchema, p)),
       };
     },
     "read",

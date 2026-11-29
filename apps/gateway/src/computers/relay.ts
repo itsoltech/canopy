@@ -5,6 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link } from "@canopy/contracts";
 import {
   AGENT_BUS,
+  BOT_PROJECT_SCOPE,
   REMOTE_BOTS,
   REMOTE_BOT_COMPOSER,
   REMOTE_THREAD_PANEL,
@@ -42,6 +43,7 @@ const FEATURES = new Set([
   THREAD_MIRROR,
   THREAD_RANGES,
   REMOTE_BOTS,
+  BOT_PROJECT_SCOPE,
   REMOTE_BOT_COMPOSER,
   REMOTE_THREAD_PANEL,
   PROJECT_CONNECTOR_ACCESS,

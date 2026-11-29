@@ -1,4 +1,6 @@
 import { triggerListableSchedules, triggerThreadReads } from "../../core/bot-thread-audience.ts";
+import { currentBotProjectIds } from "../../core/bot-project-access.ts";
+import { projectInBotScope } from "../project-scope.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
@@ -79,6 +81,7 @@ export const schedulePageDescription =
 
 async function listSchedules({ core, optional, args, turn, integer }: ToolContext) {
   const scope = optional("scope");
+  const projects = scope === "wakeup" ? undefined : await currentBotProjectIds(core, turn);
 
   const all =
     scope === "wakeup"
@@ -99,7 +102,7 @@ async function listSchedules({ core, optional, args, turn, integer }: ToolContex
       )
     : undefined;
 
-  const schedules = listable ? all.filter((s) => listable.has(s.id)) : all;
+  const schedules = all.filter((s) => projectInBotScope(projects, s.projectId) && (!listable || listable.has(s.id)));
   const wakeups = scope === "platform" ? [] : await core.bots.run((s) => s.wakeups(turn.bot_id));
   const limit = integer("limit");
   const offset = integer("offset");

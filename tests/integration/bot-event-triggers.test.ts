@@ -235,6 +235,61 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     expect(await query("SELECT * FROM bot_trigger_scopes WHERE owner_user_id = $1", [gw.userId])).toHaveLength(0);
   });
 
+  test("narrowing project access hides excluded events already matched by a trigger", async () => {
+    const id = await add();
+    const trigger = await watchFailures(id, { scope: { project: [project, other] } });
+    const watched = await thread(project, "Allowed build");
+    const excluded = await thread(other, "Excluded build");
+    await finish(watched, "failed");
+    await finish(excluded, "failed");
+
+    const [open] = await eventually(
+      async () => {
+        await core.bots.tick();
+
+        return query<{ matched: number }>(
+          "SELECT matched FROM bot_trigger_batches WHERE trigger_id = $1 AND status = 'open'",
+          [trigger.id],
+        );
+      },
+      ([batch]) => batch?.matched === 2,
+    );
+
+    expect(open?.matched).toBe(2);
+
+    const bot = await core.bots.get(id);
+    await gw.api.updateBot({
+      botId: id,
+      configuration: bot.configuration!,
+      projectScope: { allProjects: false, projectIds: [project] },
+    });
+
+    const preview = await ask(id, "preview_trigger", {
+      event: "thread.turn_finished",
+      filter: { scope: { thread: [excluded] } },
+    });
+
+    expect(preview.result).toContain("Unknown or unavailable thread ids");
+
+    model = async () => reply("Reported");
+    clock = new Date(clock.getTime() + 301_000);
+
+    const [run] = await eventually(
+      async () => {
+        await core.bots.tick();
+
+        return runs(trigger.id);
+      },
+      ([candidate]) => candidate?.status === "completed",
+    );
+
+    expect(run?.status).toBe("completed");
+    expect(run?.input).toContain('thread "Allowed build"');
+    expect(run?.input).toContain("Matched events: 1");
+    expect(run?.input).not.toContain("Excluded build");
+    expect(run?.input).not.toContain("Other project");
+  });
+
   test("matching failed turns in the scope coalesce into one isolated background run", async () => {
     const id = await add();
     await send(id, "My private note: the release is on Friday");

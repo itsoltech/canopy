@@ -33,6 +33,8 @@
   import { BOT_APPROVAL_OPTIONS, BOT_THREAD_PERMISSION_OPTIONS } from "@canopy/domain/bot-chat";
   import BotApprovalRules from "./BotApprovalRules.svelte";
   import BotCapabilitySettings from "./BotCapabilitySettings.svelte";
+  import BotProjectAccess from "./BotProjectAccess.svelte";
+  import { botProjectScopePatch } from "@canopy/domain/bot-project-scope";
   import FullAccessConfirm from "#lib/features/threads/components/FullAccessConfirm.svelte";
 
   let {
@@ -67,6 +69,8 @@
   let threadPermission = $state("user_default");
   let webAccess = $state(true);
   let files = $state(true);
+  let initialProjectScope = $state.raw<bots.BotProjectScope>();
+  let projectScope = $state.raw<bots.BotProjectScope>();
   let confirmAccess = $state<() => void>();
   let busy = $state(false);
   let error = $state("");
@@ -92,6 +96,7 @@
         policy = c.approvalPolicy || "safe";
         webAccess = c.webAccess !== false;
         files = c.files !== false;
+        initialProjectScope = projectScope = c.projectScope;
         threadPermission =
           c.threadPermission && c.threadPermission !== "same_bot" ? c.threadPermission : "user_default";
         error = "";
@@ -113,6 +118,8 @@
 
     if (error) return;
     const provider = providers.find((p) => instanceKeyOf(p) === instanceId);
+
+    const scopePatch = botProjectScopePatch(projectScope, initialProjectScope);
 
     const configuration = create(bots.BotConfigurationSchema, {
       ...bot.configuration!,
@@ -138,7 +145,7 @@
     busy = true;
 
     try {
-      await botList.save(bot, configuration);
+      await botList.save(bot, configuration, scopePatch);
       open = false;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not save bot settings.";
@@ -214,6 +221,12 @@
           description="Protected actions and changes to the bot’s model or permissions always ask first."
         >
           <BotCapabilitySettings bind:webAccess bind:files disabled={busy} />
+          <BotProjectAccess
+            nodeId={bot.nodeId}
+            initial={initialProjectScope}
+            bind:value={projectScope}
+            disabled={busy || !!home.reason}
+          />
           <Field label="Ask for approval"
             ><Select bind:value={policy} disabled={busy} options={BOT_APPROVAL_OPTIONS} /></Field
           >

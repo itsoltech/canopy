@@ -1,8 +1,11 @@
 import { matchesTrigger, type EventFacts, type TriggerFilter } from "@canopy/domain/bot-triggers";
+import type { JsonValue } from "@canopy/domain";
 import { Effect, Predicate, Schema } from "effect";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import type { SqlClient } from "effect/sql";
 import { uuid } from "./store-views.ts";
+import { storedBotProjectScope } from "./project-scope.ts";
+import { triggerProjectVisible } from "./trigger-scopes.ts";
 
 export const BATCH_KEEP = 50;
 
@@ -25,6 +28,8 @@ interface CandidateRow {
   /** When the revision last changed, in epoch seconds. */
   since: number;
 }
+
+type LiveTrigger = CandidateRow & { event: string; frozen: boolean; configuration: JsonValue };
 
 /** What a batch keeps of a matched event: catalogue fields, resources with names, and source ids. */
 export interface EventProjection {
@@ -144,7 +149,7 @@ function reported(sql: SqlClient.SqlClient, trigger: CandidateRow, context: Even
 function liveTriggers(sql: SqlClient.SqlClient, owner: string, events: readonly EventRow[]) {
   const ids = [...new Set(events.flatMap((event) => event.candidates.map((c) => c.id)))];
 
-  return sql<CandidateRow & { event: string; frozen: boolean }>`SELECT r.id, r.bot_id, r.revision, r.filter, r.event,
+  return sql<LiveTrigger>`SELECT r.id, r.bot_id, r.revision, r.filter, r.event, b.configuration,
       extract(epoch FROM r.revised_at)::float8 AS since, b.moved_to IS NOT NULL AS frozen FROM bot_routines r
     JOIN bots b ON b.id = r.bot_id WHERE r.id = ANY(${ids}::uuid[]) AND r.kind = 'trigger'
       AND r.enabled AND NOT r.auto_paused AND r.deleted_at IS NULL AND b.owner_user_id = ${owner}::uuid
@@ -156,13 +161,7 @@ function liveTriggers(sql: SqlClient.SqlClient, owner: string, events: readonly 
 }
 
 /** One event against its live candidates; returns the frozen candidates it still waits for. */
-function matchEvent(
-  sql: SqlClient.SqlClient,
-  owner: string,
-  event: EventRow,
-  live: readonly (CandidateRow & { event: string; frozen: boolean })[],
-  now: Date,
-) {
+function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, live: readonly LiveTrigger[], now: Date) {
   return Effect.gen(function* () {
     const waiting: EventRow["candidates"] = [];
 
@@ -176,7 +175,13 @@ function matchEvent(
         continue;
       }
 
+      const projectScope = storedBotProjectScope(trigger.configuration);
+
+      const scope =
+        projectScope && !projectScope.allProjects ? projectScope.projectIds.map((id) => id.toLowerCase()) : undefined;
+
       if (
+        !triggerProjectVisible(scope, event.event, event.facts.scope.project ?? null) ||
         !matchesTrigger(trigger.filter, event.facts, event.event, trigger.since) ||
         (yield* ownWork(sql, trigger.bot_id, event.context, trigger.filter.exclude_own)) ||
         (yield* reported(sql, trigger, event.context, now))

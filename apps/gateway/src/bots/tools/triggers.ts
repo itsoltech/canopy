@@ -13,6 +13,7 @@ import { Invalid } from "../../store/errors.ts";
 import { requireOwnerBotTurn } from "../owner-turn.ts";
 import { BotStore } from "../store.ts";
 import { checkTriggerScope } from "../trigger-scopes.ts";
+import { readBotProjectIds } from "../project-scope.ts";
 import { estimateText, estimateTrigger, needsTriggerCard } from "../trigger-history.ts";
 import type { TriggerInput } from "../triggers.ts";
 import { bool, define, json, object, str, strings, type PlatformTool, type ToolContext } from "./shared.ts";
@@ -76,8 +77,9 @@ async function preview(c: ToolContext, event: string, raw: JsonValue | undefined
   return c.options.runtime.runPromise(
     SqlClient.SqlClient.use((sql) =>
       Effect.gen(function* () {
-        const names = yield* checkTriggerScope(sql, c.options.userId, filter);
-        const estimate = yield* estimateTrigger(sql, c.options.userId, c.turn.bot_id, event, filter);
+        const scope = yield* readBotProjectIds(sql, c.options.userId, c.turn.bot_id);
+        const names = yield* checkTriggerScope(sql, c.options.userId, filter, scope);
+        const estimate = yield* estimateTrigger(sql, c.options.userId, c.turn.bot_id, event, filter, scope);
 
         return { filter, description: describeTrigger(event, filter, names), estimate };
       }),

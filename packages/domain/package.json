@@ -183,6 +183,7 @@
     "./bot-chat": "./src/bot-chat/index.ts",
     "./bot-reactions": "./src/bot-reactions.ts",
     "./bot-draft": "./src/bot-draft.ts",
+    "./bot-project-scope": "./src/bot-project-scope.ts",
     "./questions": "./src/questions.ts",
     "./first-line": "./src/first-line.ts",
     "./platform": "./src/platform.ts",

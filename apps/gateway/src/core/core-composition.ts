@@ -10,7 +10,7 @@ import { PrCheckWatches } from "./pr-check-watches.ts";
 import { confirmScheduleSandboxWorker, eligibleScheduleWorkers } from "./schedule-sandbox.ts";
 import { titleContext } from "./thread-titles.ts";
 import { BotsRuntime } from "../bots/runtime.ts";
-import { botPlatform, describeBotTool, prepareBotTool } from "../bots/platform.ts";
+import { botPlatform, describeBotTool, prepareBotTool, replayBotPlatform } from "../bots/platform.ts";
 import { GatewayUpdates } from "../updates/runtime.ts";
 import { githubReleaseFetch } from "../github/release-fetch.ts";
 import { UpdatePersistence } from "../updates/persistence.ts";
@@ -82,6 +82,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     ...(options.botModel && { model: options.botModel }),
     ...(options.log && { log: options.log }),
     platform: (turn, call) => botPlatform(core, options, turn, call),
+    replayPlatform: (turn, call) => replayBotPlatform(core, options, turn, call),
     describeTool: (tool, args) => describeBotTool(core, tool, args),
     prepareTool: (turn, call) => prepareBotTool(core, options, turn, call),
     linkedTick: () => core.linkedAgents.tick(),

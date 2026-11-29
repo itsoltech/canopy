@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). W **Bot settings → Permissions → Project access** właściciel
+może wybrać projekty dostępne dla konkretnego bota.
+[Dostęp botów do projektów](bots.md#dostęp-do-projektów)
+
 Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
 doradcę oraz włączyć automatyczne przeglądy. W **Settings → Threads → New threads**
 karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zaznaczyć projekty z listy.

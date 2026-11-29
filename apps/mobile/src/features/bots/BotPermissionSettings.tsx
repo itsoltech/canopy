@@ -1,5 +1,5 @@
 import { useAppearance } from "../../state/appearance";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { PermissionMode, type bots } from "@canopy/contracts";
 import { BOT_APPROVAL_OPTIONS, BOT_THREAD_PERMISSION_OPTIONS } from "@canopy/domain/bot-chat";
@@ -14,6 +14,7 @@ export function BotPermissionSettings({
   selectedRule,
   config,
   onChange,
+  projectAccess,
   disabled,
   showHeading = true,
 }: {
@@ -21,6 +22,7 @@ export function BotPermissionSettings({
   selectedRule: string;
   config: bots.BotConfiguration;
   onChange: (config: bots.BotConfiguration) => void;
+  projectAccess?: ReactNode;
   disabled: boolean;
   showHeading?: boolean;
 }) {
@@ -42,6 +44,7 @@ export function BotPermissionSettings({
       <Text style={[styles.meta, { color: c.muted }]}>
         Files stay separate from your projects. Downloads require Files. Connections keep their own permissions.
       </Text>
+      {projectAccess}
       <SelectField
         label="Ask for approval"
         value={

@@ -7,6 +7,7 @@ import { botActivityEvent } from "./activity-event.ts";
 import type { BotCore } from "./store-queue.ts";
 import { projections, stillCurrent, triggerInput } from "./trigger-current.ts";
 import type { EventProjection } from "./trigger-matcher.ts";
+import { readBotProjectIds } from "./project-scope.ts";
 
 /** A batch closes at this many matched events even before its quiet window ends. */
 export const BATCH_MAX = 20;
@@ -120,6 +121,11 @@ function flushBatch(
       if (!trigger.live || trigger.revision !== batch.revision)
         return yield* close(sql, batch.id, "dropped", "Trigger changed", now);
 
+      const scope = yield* readBotProjectIds(sql, owner, trigger.bot_id);
+      const scopedEvents = scope && (yield* stillCurrent(sql, owner, batch.events, now, scope));
+
+      if (scopedEvents?.length === 0) return yield* close(sql, batch.id, "dropped", "Nothing left to report", now);
+
       const running = yield* sql`SELECT 1 FROM bot_turns WHERE routine_id = ${trigger.id}::uuid
         AND status IN ('queued','running','waiting')`;
 
@@ -140,7 +146,7 @@ function flushBatch(
         return yield* sql`UPDATE bot_trigger_batches SET check_after = ${free} WHERE id = ${batch.id}::uuid`;
       }
 
-      const events = yield* stillCurrent(sql, owner, batch.events, now);
+      const events = scopedEvents ?? (yield* stillCurrent(sql, owner, batch.events, now));
 
       if (!events.length) return yield* close(sql, batch.id, "dropped", "Nothing left to report", now);
       const hops = Math.max(trigger.hops, batch.hops + 1);
@@ -150,7 +156,12 @@ function flushBatch(
       const turn = yield* core.enqueue(
         owner,
         trigger.bot_id,
-        triggerInput(trigger, batch.matched, events),
+        triggerInput(
+          trigger,
+          batch.matched,
+          events,
+          scope !== undefined && events.some((event) => event.event !== "provider.limit"),
+        ),
         `trigger:${trigger.id}:${batch.id}`,
         { hops, sender: "system", event: true, routineId: trigger.id, routineTitle: trigger.title },
       );

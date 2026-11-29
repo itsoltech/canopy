@@ -9,7 +9,6 @@ import { Schema } from "effect";
 import { AgentBusStore } from "../store/index.ts";
 
 import { requireThreadAudience } from "../core/bot-thread-audience.ts";
-import { BotStore } from "../bots/store.ts";
 
 import {
   requireLinkedChainCapacity,
@@ -28,7 +27,7 @@ import { receivedAgentSender } from "./agents-senders.ts";
 import { ConfigIds } from "../api/routed-config.ts";
 import { threadNotice } from "../bots/thread-notice.ts";
 import { receiveDelegatingBotMessage } from "./delegating-bot.ts";
-import { botDeliveryOrigin } from "./bot-delivery-origin.ts";
+import { deliverLinkedBotReport, enqueueLinkedBotInput } from "./bot-delivery-origin.ts";
 import { receiveAgentThreadStart } from "./agents-receive-start.ts";
 import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.ts";
 
@@ -94,23 +93,9 @@ export async function agentsDeliverAtHome(
   if (ref.actor_kind === "bot" && call.operation === "question" && args["kind"] === "permission")
     return { delivered: true };
 
-  if (ref.actor_kind === "bot") {
-    const origin = await botDeliveryOrigin(hostContext, ref);
-
-    if (!origin) return { delivered: false };
-    await hostContext.scope.run(
-      BotStore.use((s) =>
-        s.enqueue(hostContext.owner, ref.actor_id, input, key, {
-          hops: call.hops,
-          sender: ref.target_id ? qualifyId(ref.target_id, node) : "system",
-          ...(ref.target_kind === "bot" && { exchangeId: call.callId }),
-          ...origin,
-          event: true,
-          ...(displayText && { displayText }),
-        }),
-      ),
-    );
-  } else
+  if (ref.actor_kind === "bot")
+    return deliverLinkedBotReport(hostContext, node, call, ref, { args, text: input, key, displayText });
+  else
     await hostContext.scope.transaction(async () => {
       if (call.operation === "question") {
         const sent = await hostContext.core.sendMessage(
@@ -399,20 +384,7 @@ async function receiveLinkedTurn(
       if (!call.sender?.title) author.title = text(args, "sender_name", true) || author.title;
 
       if (kind === "bot") {
-        turn = await hostContext.scope.run(
-          BotStore.use((s) =>
-            s.enqueue(hostContext.owner, target, prompt, `linked:${nodeRef(node)}:${call.callId}`, {
-              hops: call.hops,
-              sender: qualifyId(call.actorId, node),
-              exchangeId: call.callId,
-              event: true,
-            }),
-          ),
-        );
-        await hostContext.query("UPDATE bot_turns SET remote_recipient_ref=$2 WHERE id=$1::uuid", [
-          turn,
-          qualifyId(call.actorId, node),
-        ]);
+        turn = await enqueueLinkedBotInput(hostContext, node, call, args, target, prompt);
       } else {
         await requireThreadAudience(hostContext.core, target, [], true);
         const thread = await hostContext.core.getThread(target);

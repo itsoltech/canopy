@@ -15,6 +15,7 @@ import { admitChannelContinuation } from "../messengers/conversation-access.ts";
 import { AttachmentStore } from "../store/attachments.ts";
 import { commitThreadFileTransfer, lockImageSource } from "../store/image-publications.ts";
 import type { BotTurn } from "./types.ts";
+import { BOT_PROJECT_UNAVAILABLE, projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 type Origin = Pick<
   BotTurn,
@@ -61,13 +62,17 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
     const turn = (yield* sql<{
       hops: number;
       title: string;
-    }>`SELECT u.hops, t.title FROM threads t JOIN turns u ON u.thread_id=t.id
+      project_id: string;
+    }>`SELECT u.hops, t.title, t.project_id FROM threads t JOIN turns u ON u.thread_id=t.id
       WHERE t.id=${source.threadId}::uuid AND t.owner_user_id=${owner}::uuid AND u.id=${turnRef(sql, source)}
       AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
       AND u.rewind_id IS NULL AND (u.status='running' OR (u.status='queued' AND ${sql.literal(DISPATCHED)}))
       FOR UPDATE OF t, u`)[0];
 
     if (!turn) return yield* Effect.fail(new Invalid("Only the current turn can message its delegating bot."));
+    const scope = yield* readBotProjectIds(sql, owner, creator.bot_id);
+
+    if (!projectInBotScope(scope, turn.project_id)) return yield* Effect.fail(new Invalid(BOT_PROJECT_UNAVAILABLE));
 
     // A delivered watch can still identify the source of input to this turn.
     const origins = yield* delegationOrigins(sql, source);

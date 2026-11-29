@@ -15,6 +15,7 @@ import { BOT_APPROVAL_OPTIONS } from "@canopy/domain/bot-chat";
 import { interruptBot } from "./store-interrupt.ts";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import { authorizeThreadAction } from "./thread-access.ts";
+import { checkBotProjectMutation } from "./project-targets.ts";
 import { activeChannelTurn, lockChannelAccount } from "../messengers/conversation-access.ts";
 import { canonicalJson } from "../store/instance-config.ts";
 import { currentTriggerTurn } from "./trigger-current.ts";
@@ -39,11 +40,31 @@ function requireExternalSource(sql: SqlClient.SqlClient, turn: BotTurn) {
   });
 }
 
-function startRemoteCall(sql: SqlClient.SqlClient, core: BotCore, turn: BotTurn, call: StoredCall, linked: boolean) {
+function admitPlatformAction(
+  sql: SqlClient.SqlClient,
+  core: BotCore,
+  turn: BotTurn,
+  call: StoredCall,
+  projectScope?: readonly string[],
+) {
+  return Effect.gen(function* () {
+    yield* authorizeThreadAction(sql, turn.bot_id, call);
+    yield* core.fenced(turn);
+    yield* checkBotProjectMutation(sql, turn, call, projectScope);
+  });
+}
+
+function startRemoteCall(
+  sql: SqlClient.SqlClient,
+  core: BotCore,
+  turn: BotTurn,
+  call: StoredCall,
+  linked: boolean,
+  projectScope?: readonly string[],
+) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      yield* authorizeThreadAction(sql, turn.bot_id, call);
-      yield* core.fenced(turn);
+      yield* admitPlatformAction(sql, core, turn, call, projectScope);
       yield* requireExternalSource(sql, turn);
       yield* requireWaitingHarness(sql, turn.id);
 
@@ -183,8 +204,7 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
     action: <A, E, R>(turn: BotTurn, call: StoredCall, effect: Effect.Effect<A, E, R>) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* authorizeThreadAction(sql, turn.bot_id, call);
-          yield* fenced(turn);
+          yield* admitPlatformAction(sql, core, turn, call);
 
           const saved =
             (yield* sql<StoredCall>`SELECT * FROM bot_tool_calls WHERE id = ${call.id}::uuid FOR UPDATE`)[0]!;
@@ -204,7 +224,8 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
           return result;
         }),
       ),
-    remoteStarted: (turn: BotTurn, call: StoredCall, linked = false) => startRemoteCall(sql, core, turn, call, linked),
+    remoteStarted: (turn: BotTurn, call: StoredCall, linked = false, projectScope?: readonly string[]) =>
+      startRemoteCall(sql, core, turn, call, linked, projectScope),
     remoteResult: (turn: BotTurn, call: StoredCall, result: ToolResult) =>
       sql.withTransaction(
         Effect.gen(function* () {
