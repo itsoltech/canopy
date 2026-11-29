@@ -11,7 +11,7 @@
   import RawToggle from "./tools/RawToggle.svelte";
   import Section from "./tools/Section.svelte";
   import StructuredView from "./tools/StructuredView.svelte";
-  import RequestHeader from "#lib/shared/ui/RequestHeader.svelte";
+  import RequestCountdown from "#lib/shared/ui/RequestCountdown.svelte";
   import { timestampDate } from "@bufbuild/protobuf/wkt";
 
   /**
@@ -43,6 +43,7 @@
   );
 
   const questions = $derived(prompt.kind === InteractionKind.QUESTION ? parseQuestions(prompt.requestJson) : []);
+  const questionLabel = $derived(questions[0]?.header || questions[0]?.question);
 
   // Answers to questions arrive keyed by question id (`{ id: { answers: [...] } }`), possibly under `answers`.
   const answers = $derived(Object.fromEntries(questions.map((q) => [q.id, answerText(prompt.responseJson, q)])));
@@ -55,46 +56,55 @@
   );
 
   const answered = $derived(questions.some((q) => answers[q.id]));
+  const deadline = $derived(!prompt.outcome && prompt.expiresAt ? timestampDate(prompt.expiresAt) : undefined);
+  const forParent = $derived(prompt.routedTo === "parent" && !prompt.outcome);
 </script>
+
+{#snippet attribution(layout: string)}
+  {#if prompt.answeredByThreadId || prompt.answeredByUserId || forParent}
+    <span class={["min-w-0 items-center gap-1.5 text-zinc-500 dark:text-zinc-400", layout]}>
+      {#if prompt.answeredByThreadId}
+        <span class="shrink-0">answered by</span>
+        <ThreadLink threadId={prompt.answeredByThreadId} fallback="Parent agent" />
+      {:else if prompt.answeredByUserId}
+        answered by you
+      {:else}
+        <span class="text-violet-700 dark:text-violet-400">for the parent agent</span>
+      {/if}
+    </span>
+  {/if}
+{/snippet}
 
 <ItemFrame icon={prompt.kind === InteractionKind.PERMISSION ? "shield-check" : "question-mark-circle"} {status}>
   {#snippet title()}
-    <RequestHeader expiresAt={prompt.expiresAt ? timestampDate(prompt.expiresAt) : undefined} pending={!prompt.outcome}>
-      <span class="flex min-w-0 items-center gap-1.5">
-        <span class="shrink-0">{kind}</span>
-        {#if prompt.kind === InteractionKind.QUESTION && questions[0]}
-          <span class="min-w-0 truncate text-zinc-600 dark:text-zinc-400">
-            {questions[0].header || questions[0].question}
-            {#if answers[questions[0].id]}
-              → {questions[0].secret
-                ? "Answered (hidden)"
-                : answers[questions[0].id]}{:else if prompt.outcome === "cancelled"}
-              → Dismissed{/if}
-            {#if questions.length > 1}
-              · +{questions.length - 1}{/if}
-          </span>
-        {/if}
-        {#if subject}<span class="truncate text-zinc-800 dark:text-zinc-200">{subject}</span>{/if}
-        {#if prompt.answeredByThreadId}
-          <span class="text-zinc-500 dark:text-zinc-400">answered by</span><ThreadLink
-            threadId={prompt.answeredByThreadId}
-            fallback="Parent agent"
-          />
-        {:else if prompt.answeredByUserId}
-          <span class="text-zinc-500 dark:text-zinc-400">answered by you</span>
-        {:else if prompt.routedTo === "parent" && !prompt.outcome}
-          <span class="text-violet-700 dark:text-violet-400">for the parent agent</span>
-        {/if}
-      </span>
-    </RequestHeader>
+    <span class="flex min-w-0 items-center gap-1.5">
+      <span class={["shrink-0", (questionLabel || subject) && "@max-xs/item:sr-only"]}>{kind}</span>
+      {#if questions[0]}
+        <span class="truncate text-zinc-600 dark:text-zinc-400">
+          {questionLabel}
+          {#if answers[questions[0].id]}
+            → {questions[0].secret
+              ? "Answered (hidden)"
+              : answers[questions[0].id]}{:else if prompt.outcome === "cancelled"}
+            → Dismissed{/if}
+        </span>
+        {#if questions.length > 1}<span class="shrink-0 text-zinc-600 dark:text-zinc-400"
+            >· +{questions.length - 1}</span
+          >{/if}
+      {/if}
+      {#if subject}<span class="truncate text-zinc-800 dark:text-zinc-200">{subject}</span>{/if}
+      {@render attribution("hidden max-w-1/2 shrink-0 @lg/item:flex")}
+    </span>
   {/snippet}
   {#snippet aside()}
-    <StatusBadge status={prompt.outcome || "pending"} />
+    {#if deadline}<RequestCountdown expiresAt={deadline} />{/if}
+    <StatusBadge status={prompt.outcome || "pending"} compact class={deadline && "@max-lg/item:hidden"} />
   {/snippet}
+  {@render attribution("flex text-sm/5 @lg/item:hidden")}
   {#if prompt.kind === InteractionKind.PERMISSION}
     <PermissionRequest toolName={prompt.toolName} requestJson={prompt.requestJson} related={undefined} />
   {:else if questions.length > 0}
-    <dl class="grid gap-2 text-base/6 sm:text-sm/6">
+    <dl class="grid gap-2 text-base/6 wrap-anywhere sm:text-sm/6">
       {#each questions as question (question.id)}
         <div class="grid gap-0.5">
           <dt class="font-medium text-zinc-900 dark:text-zinc-100">

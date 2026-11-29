@@ -52,17 +52,18 @@
 </script>
 
 {#snippet row()}
-  <span class="flex min-w-0 items-start gap-2">
-    <span class="flex h-lh items-center"
+  <span class="flex min-w-0 items-center gap-2 whitespace-nowrap">
+    <span class="flex h-lh shrink-0 items-center"
       >{#if lead}{@render lead()}{:else}<Icon name={icon} class={iconClass} />{/if}</span
     >
-    <span class="min-w-0 flex-1 overflow-hidden text-zinc-700 dark:text-zinc-300">{@render title()}</span>
+    <span class="min-w-0 flex-1 truncate text-zinc-700 dark:text-zinc-300">{@render title()}</span>
     <span class="flex shrink-0 items-center gap-2 text-sm/6 text-zinc-500 tabular-nums sm:text-xs/5 dark:text-zinc-400">
       {@render aside?.()}
       {#if awaiting() && status === ItemStatus.IN_PROGRESS}
-        <span class="flex items-center gap-1 text-amber-700 dark:text-amber-400"
-          ><Icon name="hand-raised" tone="inherit" class="size-3.5" />Waiting for you</span
-        >
+        <span class="flex items-center gap-1 text-amber-700 dark:text-amber-400" title="Waiting for you">
+          <Icon name="hand-raised" tone="inherit" class="size-3.5" />
+          <span class="sr-only @sm/item:not-sr-only">Waiting for you</span>
+        </span>
       {:else}
         <ItemStatusIcon {status} />
       {/if}
@@ -70,9 +71,9 @@
   </span>
 {/snippet}
 
-<div class="density-work text-base/6 select-none sm:text-sm/5" data-item-frame>
+<div class="density-work @container/item text-base/6 select-none sm:text-sm/5" data-item-frame>
   {#if children || nested()}
-    <Disclosure bind:open remember="frame" grid class={activitySurface} summaryClass={activityHeader}>
+    <Disclosure bind:open remember="frame" align="center" grid class={activitySurface} summaryClass={activityHeader}>
       {#snippet summary()}{@render row()}{/snippet}
       <div class={[activityBody, "select-text"]}>
         {@render children?.()}

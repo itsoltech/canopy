@@ -2287,12 +2287,17 @@ transportu wygrywa. In-process MCP Claude przekazuje i egzekwuje 330 s dla inter
 wspólny limit serwera SDK wynosi 15 min, aby objąć `show_images`. Natywne interakcje bez znanego limitu, asynchroniczne
 pytania i HTTP MCP botów bez limitu Canopy nie dostają terminu.
 
-Web i mobile pokazują `Expires in 1:45` przy tytule karty, bursztynowo w ostatnich 25 s.
-Na wąskiej karcie licznik przechodzi pod tytuł, z wyrównaniem do prawej. Znany termin
-zachowuje swoje miejsce po rozstrzygnięciu prośby; brak terminu nie dodaje pustego wiersza.
-Wartość aktualizuje się
-co sekundę lokalnie w karcie, bez animacji i bez przesuwania zawartości. Przy zerze
-pokazuje `Expiring…`; dopiero zdarzenie gatewaya rozstrzyga o wygaśnięciu. Aplikacja
+Karty próśb w kompozytorze, rozmowach botów i aplikacji mobilnej pokazują
+`Expires in 1:45` przy tytule. Na wąskiej karcie licznik przechodzi pod tytuł,
+z wyrównaniem do prawej. Karta zachowuje jego miejsce po rozstrzygnięciu prośby.
+Prośby bez terminu pomijają licznik.
+W transkrypcie web i desktopu aktywny licznik mieści się w jednym wierszu z podglądem.
+Poniżej 32 rem zastępuje etykietę „Pending”. Po rozstrzygnięciu prośby podgląd
+wykorzystuje miejsce po liczniku. [Zwijanie pracy](timeline-folding.md)
+
+Wartość aktualizuje się co sekundę lokalnie w karcie, bez animacji. W ostatnich
+25 s licznik ma kolor bursztynowy. Przy zerze pokazuje `Expiring…` do chwili,
+gdy gateway rozstrzygnie o wygaśnięciu prośby. Aplikacja
 nie ma offsetu zegara serwera, więc odliczanie używa zegara klienta (jego rozbieżność
 może zmienić wskazanie, nigdy stan prośby).
 Pytania asynchroniczne zachowują możliwość odpowiedzi w kolejnej turze.

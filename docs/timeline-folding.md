@@ -1,5 +1,10 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-11-29). W web i desktopie nagłówek wywołania narzędzia mieści się
+w jednej linii. Długi podgląd kończy się wielokropkiem. W pytaniach liczba
+dodatkowych pytań pozostaje obok podglądu. W wierszu węższym niż 32 rem
+autora odpowiedzi lub adresata prośby widać po rozwinięciu szczegółów.
+
 Status (2026-11-28). Wiersz kompaktowania wyświetla dostępne liczby tokenów przed
 i po operacji. Zmiana modelu lub poziomu rozumowania pojawia się przy wejściu
 tury, np. „Astra High → Sol Medium”. Oba wpisy są widoczne przy zwiniętej pracy.
