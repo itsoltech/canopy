@@ -8,7 +8,7 @@ import { AGENT_WORKER_ID } from "../core/agent-tools-validation.ts";
 import { coreState } from "../core/core-context.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { corePublishInteraction } from "../core/core-interactions.ts";
-import { deviceGrantKey, initialDeviceRevision } from "../core/device-sharing-store.ts";
+import { deviceGrantKey, deviceSharingProjectAccess, initialDeviceRevision } from "../core/device-sharing-store.ts";
 import { readTurnPermissions } from "../core/turn-permission-state.ts";
 import { waitForAutomationApproval } from "../core/automation-permissions.ts";
 import type { GatewayCore } from "../core/core.ts";
@@ -59,8 +59,7 @@ function targetGrant(sql: SqlClient.SqlClient, target: TargetGrant, instanceId: 
       AND d.capabilities->'agentToolsEnabled'->${deviceGrantKey}::text='true'::jsonb
       AND coalesce(d.capabilities->>'deviceGrantRevision', ${initialDeviceRevision})=${host.revision}
       AND (d.id=w.id OR (
-        ((p.kind='scratch' AND d.capabilities->'deviceSharing'->'noProject'='true'::jsonb)
-          OR (p.kind='project' AND d.capabilities->'deviceSharing'->'projectIds' ? p.id::text))
+        ${deviceSharingProjectAccess(sql, sql`d.capabilities->'deviceSharing'`)}
         AND (${device.kind !== "device"} OR d.capabilities->'deviceSharing'->'physicalDeviceIds' ? ${device.id}::text)
       )))`;
 }

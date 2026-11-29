@@ -27,8 +27,8 @@
   const overview = useOverview();
 
   const projects = $derived(
-    overview.ownProjects.flatMap(({ id, name, archivedAt, kind }) =>
-      !archivedAt && kind !== "scratch" ? [{ id, name }] : [],
+    overview.ownProjects.flatMap(({ id, name, archivedAt, kind, color, imageBase64 }) =>
+      !archivedAt && kind !== "scratch" ? [{ id, name, projectMark: { kind, color, imageBase64 } }] : [],
     ),
   );
 

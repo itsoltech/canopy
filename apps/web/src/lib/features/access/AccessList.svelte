@@ -7,12 +7,13 @@
     type AccessChoice,
   } from "@canopy/domain/access-picker";
   import ChoiceControl from "#lib/shared/ui/ChoiceControl.svelte";
+  import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import SearchField from "#lib/shared/ui/SearchField.svelte";
   import StatusDot from "#lib/shared/ui/StatusDot.svelte";
-  import Switch from "#lib/shared/ui/Switch.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { listboxHeadingClasses } from "#lib/shared/ui/listbox.ts";
+  import AccessAllSwitch from "./AccessAllSwitch.svelte";
   import type { AccessOption } from "./access-options.ts";
 
   /**
@@ -57,18 +58,11 @@
 
 <div class="flex max-h-[min(28rem,var(--float-available-height,28rem))] flex-col in-data-sheet:max-h-[70dvh]">
   {#if allowAll}
-    <div class="flex shrink-0 items-center gap-3 border-b border-zinc-950/5 px-3 py-2 dark:border-white/8">
-      <div class="min-w-0 flex-1">
-        <p class="text-base/6 font-medium text-zinc-950 sm:text-sm/5 dark:text-white">All {noun}</p>
-        <p class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">Includes {noun} added later.</p>
-      </div>
-      <Switch
-        name="{id}-all"
-        label="All {noun}"
-        checked={choice.all}
-        onchange={(all) => (choice = accessWithAll(choice, all, selectable))}
-      />
-    </div>
+    <AccessAllSwitch
+      {noun}
+      checked={choice.all}
+      onchange={(all) => (choice = accessWithAll(choice, all, selectable))}
+    />
   {/if}
   {#if searchable}
     <div class="shrink-0 border-b border-zinc-950/5 p-1.5 dark:border-white/8">
@@ -99,6 +93,7 @@
             () => allOn || choice.ids.includes(option.id), (on) => (choice = accessToggled(choice, option.id, on))
           }
         />
+        {#if option.projectMark}<ProjectMark name={option.name} {...option.projectMark} />{/if}
         <TruncatedText text={option.name} class="flex-1 text-zinc-950 dark:text-white" />
         {#if option.readOnly}<TruncatedText
             text="Read-only"

@@ -63,8 +63,9 @@ export function canPreviewSharedDevice(
 ) {
   if (!source?.online || source.nodeId || !workerTool(source, AgentTool.DEVICE)?.remoteDeviceSupported) return false;
 
-  const noProject =
-    !projectId || overview.projects.some((project) => project.id === projectId && project.kind === "scratch");
+  const project = overview.projects.find((project) => project.id === projectId);
+  const noProject = !projectId || project?.kind === "scratch";
+  const activeProject = project?.kind === "project" && !project.archivedAt && !project.nodeId;
 
   return overview.workers.some((worker) => {
     if (worker.id === source.id || !worker.online || worker.nodeId) return false;
@@ -75,7 +76,9 @@ export function canPreviewSharedDevice(
       item?.remoteDeviceSupported &&
       item.enabled &&
       sharing &&
-      (noProject ? sharing.noProject : sharing.projectIds.includes(projectId)),
+      (noProject
+        ? sharing.noProject
+        : (sharing.allProjects && activeProject) || sharing.projectIds.includes(projectId)),
     );
   });
 }
@@ -134,7 +137,7 @@ export function confirmDevicePreview(request: ui.WatchAgentPreviewRequest) {
 }
 
 export interface DeviceSharingChoice {
-  field: "projectIds" | "noProject" | "physicalDeviceIds";
+  field: "projectIds" | "allProjects" | "noProject" | "physicalDeviceIds";
   id: string;
   label: string;
   checked: boolean;
@@ -149,6 +152,7 @@ export function canEditDeviceSharing(entry: ToolWorker, item: ui.WorkerAgentTool
     Boolean(
       item.sharingRevision &&
       (item.remoteDeviceSupported ||
+        policy?.allProjects ||
         policy?.noProject ||
         policy?.projectIds.length ||
         policy?.physicalDeviceIds.length),
@@ -174,11 +178,20 @@ export function sharingChoices(item: ui.WorkerAgentTool, projects: ui.Project[])
       field,
       id,
       label: names.get(id) || id,
-      checked: selected.includes(id),
+      checked: selected.includes(id) || (field === "projectIds" && policy?.allProjects === true && names.has(id)),
     }));
   };
 
   return {
+    allProjects:
+      policy?.allProjects === undefined
+        ? undefined
+        : ({
+            field: "allProjects",
+            id: "",
+            label: "All projects",
+            checked: policy.allProjects,
+          } satisfies DeviceSharingChoice),
     projects: [
       ...choices(projectNames, "projectIds"),
       {
@@ -195,7 +208,7 @@ export function sharingChoices(item: ui.WorkerAgentTool, projects: ui.Project[])
 export function changeDeviceSharing(item: ui.WorkerAgentTool, choice: DeviceSharingChoice, checked: boolean) {
   const next = item.deviceSharing ? clone(DeviceSharingSchema, item.deviceSharing) : create(DeviceSharingSchema);
 
-  if (choice.field === "noProject") next.noProject = checked;
+  if (choice.field === "noProject" || choice.field === "allProjects") next[choice.field] = checked;
   else {
     const ids = new Set(next[choice.field]);
 

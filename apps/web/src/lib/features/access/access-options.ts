@@ -1,10 +1,11 @@
 import type { ui } from "@canopy/contracts";
 import type { WorkerRecords } from "#lib/features/workers/worker-records.svelte.ts";
 
-/** One worker, bot or computer an access picker can grant access to. */
+/** An entity an access picker can grant access to. */
 export interface AccessOption {
   readonly id: string;
   readonly name: string;
+  readonly projectMark?: Pick<ui.Project, "kind" | "color" | "imageBase64">;
   /** Muted text on the right (a host); `online` replaces it with a status. */
   readonly detail?: string | undefined;
   /** Heading of consecutive options (the computer of linked workers); shown when there is more than one. */

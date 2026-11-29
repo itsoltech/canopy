@@ -1,5 +1,7 @@
 # Konektory Canopy
 
+Aktualizacja (2026-11-29). Lista dostępu do projektów w przeglądarce i aplikacji desktopowej pokazuje ich ikony i kolory.
+
 Status (2026-11-28): GitHub w formularzu dodawania konta prowadzi do Settings → GitHub.
 Tam właściciel łączy konto i przydziela dostęp przy repozytorium. Opcje zaawansowane
 udostępniają również serwer GitHub MCP z PAT lub własną aplikacją OAuth.

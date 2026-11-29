@@ -60,6 +60,8 @@ message DeviceSharing {
   repeated string project_ids = 1;
   bool no_project = 2;
   repeated string physical_device_ids = 3;
+  // Active owned projects, including projects created later. Absent on older gateways and client edits.
+  optional bool all_projects = 4;
 }
 
 // Ephemeral commands addressed to one authenticated link. Only the gateway chooses a lease.
