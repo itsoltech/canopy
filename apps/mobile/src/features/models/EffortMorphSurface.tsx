@@ -38,7 +38,7 @@ function sameBox(a: Box, b: Box) {
 }
 
 /** Measure in the portal's own native window, including a moving keyboard, split pane or sheet. */
-function useMorphBounds({ content: { anchor }, host, insets }: SurfaceProps) {
+function useMorphBounds({ content: { anchor, maxHeight }, host, insets }: SurfaceProps) {
   const start = useSharedValue(empty);
   const viewport = useSharedValue({ width: 0, height: 0 });
   const bodyHeight = useSharedValue(0);
@@ -73,7 +73,7 @@ function useMorphBounds({ content: { anchor }, host, insets }: SurfaceProps) {
     const top = insets.top + gutter;
     const bottom = frame.height - Math.max(insets.bottom, -keyboard.height.get()) - gutter;
     const width = Math.min(panelWidth, Math.max(0, right - left));
-    const height = Math.min(bodyHeight.get(), Math.max(0, bottom - top));
+    const height = Math.min(bodyHeight.get(), maxHeight, Math.max(0, bottom - top));
 
     const above = origin.y - gutter - top;
     const below = bottom - origin.y - origin.height - gutter;
@@ -134,11 +134,7 @@ export function EffortMorphSurface({
   useEffect(() => {
     if (!open) return;
 
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      close();
-
-      return true;
-    });
+    const back = BackHandler.addEventListener("hardwareBackPress", () => close() !== false);
 
     return () => back.remove();
   }, [open, close]);
@@ -146,7 +142,7 @@ export function EffortMorphSurface({
   return (
     <View
       style={StyleSheet.absoluteFill}
-      accessibilityViewIsModal
+      accessibilityViewIsModal={content.modal}
       onAccessibilityEscape={close}
       pointerEvents={open ? "auto" : "none"}
     >

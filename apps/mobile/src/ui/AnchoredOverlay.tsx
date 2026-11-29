@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   useContext,
   useEffect,
   useId,
@@ -22,7 +23,8 @@ export interface AnchoredContent {
   id: string;
   anchor: AnimatedRef<ComponentRef<typeof View>>;
   label: string;
-  onClose: () => void;
+  /** A surface retained for its exit may decline a second Back press. */
+  onClose: () => void | boolean;
   children: ReactNode;
   modal: boolean;
   maxHeight: number;
@@ -54,9 +56,8 @@ export function AnchoredOverlayHost({
     dismissRef,
     () => () => {
       if (!active.current) return false;
-      active.current.onClose();
 
-      return true;
+      return active.current.onClose() !== false;
     },
     [],
   );
@@ -94,12 +95,15 @@ export function AnchoredOverlayHost({
         >
           {children}
         </View>
-        {content &&
-          (content.renderSurface ? (
-            content.renderSurface({ content, host, insets })
-          ) : (
-            <AnchoredSurface key={content.id} content={content} host={host} insets={insets} />
-          ))}
+        {content && (
+          <Fragment key={content.id}>
+            {content.renderSurface ? (
+              content.renderSurface({ content, host, insets })
+            ) : (
+              <AnchoredSurface content={content} host={host} insets={insets} />
+            )}
+          </Fragment>
+        )}
       </Animated.View>
     </Portal.Provider>
   );
@@ -120,7 +124,7 @@ export function AnchoredOverlay({
   renderSurface,
 }: {
   visible: boolean;
-  onClose: () => void;
+  onClose: AnchoredContent["onClose"];
   label: string;
   children: ReactNode;
   anchor?: ReactNode;

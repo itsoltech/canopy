@@ -101,7 +101,11 @@ export function ComposerEffortPicker({
   }, [open, present, positioned, reduced, progress, finish]);
 
   const close = () => {
-    if (currentOpen.current) onOpenChange(false);
+    if (!currentOpen.current) return false;
+    currentOpen.current = false;
+    onOpenChange(false);
+
+    return true;
   };
 
   return (
@@ -122,13 +126,7 @@ export function ComposerEffortPicker({
         />
       }
       renderSurface={(props) => (
-        <EffortMorphSurface
-          key={props.content.id}
-          {...props}
-          open={open}
-          progress={progress}
-          didPosition={didPosition}
-        />
+        <EffortMorphSurface {...props} open={open} progress={progress} didPosition={didPosition} />
       )}
     >
       <EffortPanel
