@@ -5,9 +5,12 @@ import { CommandSchema, CommandResultSchema, TurnOutcome, type CommandResult } f
 import { classifyFailure, ProviderFailure } from "@canopy/domain";
 import { botImageInput } from "./bot-images.ts";
 import { withSlackBotInput } from "./bot-slack-input.ts";
+import { botApprovalContext } from "../bots/approval-context.ts";
+import { externalInstructions } from "../bots/external-instructions.ts";
 import { BotStore } from "../bots/store.ts";
 import type { HarnessTurnRow } from "../bots/store-harness.ts";
 import type { BotTurn, ModelInput, ModelReply } from "../bots/types.ts";
+import type { ConversationContext } from "../messengers/types.ts";
 import { coreState } from "./core-context.ts";
 import { coreWorkers } from "./core-providers.ts";
 import { coreDeliver, coreDispatch } from "./core-commands.ts";
@@ -24,7 +27,7 @@ const REMOVED_CHECK_MS = 5000;
 
 const configurationKey = (
   configuration: ModelInput["configuration"],
-  conversation?: { instructions: string; delivery: "reply" | "notify" },
+  conversation?: ConversationContext,
   slackContextKey?: string,
 ) =>
   createHash("sha256")
@@ -33,10 +36,11 @@ const configurationKey = (
         name: configuration.name,
         instructions: configuration.instructions,
         approvalPolicy: configuration.approvalPolicy,
+        approvalInstructions: botApprovalContext(configuration),
         webAccess: configuration.webAccess ?? true,
         files: configuration.files ?? true,
         slackContextKey: slackContextKey || undefined,
-        conversation: conversation && { instructions: conversation.instructions, delivery: conversation.delivery },
+        conversationInstructions: conversation && externalInstructions(conversation),
       }),
     )
     .digest("hex");

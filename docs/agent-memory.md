@@ -9,6 +9,9 @@ Status (2026-11-26): kanał Slack ze wspólnym kontekstem korzysta z osi
 wiadomości i przypisanych do źródeł tematów. Opis i instrukcja włączenia są
 w [dokumentacji botów](bots.md#wspólny-kontekst-kanału-slack).
 
+Status (2026-11-29). Wynik lokalnej delegacji potwierdzonej jako część
+prywatnej rozmowy właściciela może odczytywać notatki bota.
+
 Okresową analizę wiadomości opisuje [Refleksja](#refleksja).
 
 ## Zakres
@@ -20,7 +23,7 @@ wyprowadza z aktywnej tury i danych właściciela.
 | --- | --- |
 | Project | Wątki jednego projektu Canopy na jego workerach i w worktree. |
 | Worker | Wątki projektu na przypisanym workerze. Notatka jest przechowywana w tej samej bazie gatewaya. |
-| Bot | Prywatna rozmowa właściciela z botem i uprawnione rutyny. Pamięć jest przypisana do bota i dostępna po zmianie modelu, dostawcy lub workera. |
+| Bot | Prywatna rozmowa właściciela z botem, potwierdzone wyniki lokalnych delegacji z tej rozmowy oraz uprawnione automatyzacje. Pamięć jest przypisana do bota i dostępna po zmianie modelu, dostawcy lub workera. |
 | Conversation | Jedna rozmowa zewnętrzna danego bota, identyfikowana przez jej UUID. |
 
 Wątki **No project** mają niezależne katalogi scratch. Wspólne systemowe ID
