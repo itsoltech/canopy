@@ -248,23 +248,22 @@ describe.skipIf(!dockerAvailable)("thread branch selection over the worker link"
     await f.settled(shared);
     rmSync(join(thread.cwd, "worker-started.txt"));
 
-    const queued = await f.gw.runtime.runPromise(
-      GatewayStore.use((s) =>
-        s.enqueueTurn({
-          threadId: shared.id,
-          userId: f.gw.userId,
-          clientRequestId: "alias-busy",
-          text: "queued",
-        }),
-      ),
+    git(f.repo, "branch", "alias-choice");
+    const request = { threadId: thread.id, branch: "alias-choice" };
+    const turnId = Bun.randomUUIDv7();
+    // Seed an already-running turn so the post-create queue pump cannot dispatch it during the assertion.
+    await f.sql(
+      (sql) => sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,started_at)
+        VALUES(${turnId}::uuid,${shared.id}::uuid,1,'running','user',${f.gw.userId}::uuid,'{}',now())`,
     );
 
-    expect(await failure(f.gw.api.switchThreadBranch({ threadId: thread.id, branch: "remote-choice" }))).toContain(
-      "using this directory",
-    );
-    await f.gw.runtime.runPromise(GatewayStore.use((s) => s.failTurn(queued.id, "fixture finished", "platform")));
-    git(f.repo, "branch", "alias-choice");
-    await f.gw.api.switchThreadBranch({ threadId: thread.id, branch: "alias-choice" });
+    try {
+      expect(await failure(f.gw.api.switchThreadBranch(request))).toContain("using this directory");
+    } finally {
+      await f.gw.runtime.runPromise(GatewayStore.use((s) => s.failTurn(turnId, "fixture finished", "platform")));
+    }
+
+    await f.gw.api.switchThreadBranch(request);
     const snapshot = await snapshotOf(shared.id);
     expect(snapshot.thread?.checkoutHead?.branch).toBe("alias-choice");
     expect(snapshot.notices.find((n) => n.notice?.code === "branch_switched")?.notice?.message).toBe(

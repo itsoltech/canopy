@@ -43,13 +43,31 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           install: "false"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
       # Windows source checks do not need the optional host-built SSH addons.
-      # The notch test downloads the pinned Electron binary on first use.
       - name: Install native test workspaces
         run: >-
           bun install --frozen-lockfile ${{ runner.os == 'Windows' && '--ignore-scripts' || '' }}
           --filter @canopy/desktop --filter @canopy/gateway --filter @canopy/web
           --filter @canopy/worker --filter @canopy/integration-tests
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/canopy-test-electron
+          key: test-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/package.json') }}
+          restore-keys: test-electron-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install the pinned Electron binary
+        timeout-minutes: 4
+        shell: bash
+        env:
+          electron_config_cache: ${{ runner.temp }}/canopy-test-electron
+        run: |
+          for delay in 2 5; do
+            if node node_modules/electron/install.js; then exit 0; fi
+            sleep "$delay"
+          done
+          node node_modules/electron/install.js
       - name: Activity notch window and IPC in Electron
         timeout-minutes: 3
         env:
@@ -150,7 +168,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/wait-for-ci-binaries.sh
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8.0.2
         if: inputs.check-binaries
         with:
           name: native-binaries-${{ matrix.target }}
