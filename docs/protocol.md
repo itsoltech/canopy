@@ -3,7 +3,31 @@
 Status (2026-11-29). `ThreadSpec.advisor` przekazuje workerowi wybrany model,
 profil dostawcy i tryb automatycznego przeglądu. Gateway zapisuje
 `AdvisorConsultation` jako wpis historii wątku. Pole `trigger` odróżnia pytanie
-agenta od przeglądu planu i przeglądu zmian. [Doradca wątku](threads.md#doradca-wątku)
+agenta od przeglądu planu i przeglądu zmian. Obecność pola
+`StartTurn.advisor_review_delivery` zleca gatewayowi dostarczenie udanego
+automatycznego przeglądu zmian. Worker oznacza taki wynik przez
+`AdvisorConsultation.gateway_followup`. Gateway utrwala treść w kolejce i
+przesyła ją w poleceniu startu tury kontynuacji. Worker dodaje ją do kontekstu
+jako sugestię i pomija automatyczny przegląd tej tury. Bez uzgodnienia
+worker nadal przekazuje uwagi z lokalnego dziennika przy zwykłym starcie
+tury. Starsze pole `StartTurn.advisor_review_item_id` (47) zachowuje format
+tekstowy. Gateway odtwarza treść starszych oczekujących tur z historii
+wątku. Worker może obsłużyć wysłane już polecenie w starszym formacie
+w trybie **Read only** na podstawie lokalnego dziennika. Gateway wysyła
+kontynuację jako wejście tekstowe. Worker odrzuca polecenia shellowe
+w obu formatach kontynuacji. Pusta koperta w zwykłej turze uzgadnia dostarczenie
+jej przyszłego przeglądu. Przy każdej wysyłce, również po ponownym połączeniu,
+gateway sprawdza, czy worker zgłosił `advisor_review_delivery_v1`. Starszemu
+workerowi z obsługą zmiany dostawcy może przekazać uwagi przez `prior_context`
+i wyłączyć automatyczny przegląd tej kontynuacji. Jeżeli worker nie obsługuje
+tego kontekstu lub starszy worker miałby uruchomić kontynuację w **Read only**,
+gateway pokazuje wynik bezpośrednio w rozmowie. Worker odrzuca start tury
+raportującej, gdy instancja udostępnia natywną delegację, harmonogramy lub
+konektory poza kontrolą tego trybu. Jeśli tura nie wystartuje lub agent nie
+przekaże odpowiedzi przed jej zakończeniem, gateway zapisuje uwagi jako widoczny
+wpis rozmowy. Jeśli gateway nie może odczytać treści z kolejki ani odzyskać jej z powiązanego wpisu historii, kończy kontynuację błędem
+`ADVISOR_REVIEW_UNAVAILABLE` i przechodzi do następnej tury.
+[Doradca wątku](threads.md#doradca-wątku)
 
 Pominięcie `UpdateThreadRequest.advisor` zachowuje dotychczasowy wybór.
 Przesłanie konfiguracji z pustym `model` jawnie wyłącza doradcę. W ustawieniach

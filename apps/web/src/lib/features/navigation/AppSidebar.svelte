@@ -8,6 +8,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { isSettingsRoute } from "#lib/features/settings/settings-route.ts";
   import { needsYou, workingTreeCount } from "#lib/features/threads/activity.ts";
+  import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
   import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
   import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -113,6 +114,24 @@
 
   const iconLink =
     "relative grid size-9 place-items-center rounded-lg text-icon-muted hover:bg-zinc-950/5 hover:text-icon-emphasis focus-ring sm:size-8 dark:hover:bg-white/5 desktop:cursor-default";
+
+  function focusNewThread(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+
+    const drawer = event.currentTarget.closest("dialog");
+    newThreadComposerFocus.activate(event, window, (focus) => {
+      // The narrow sidebar's native dialog returns focus to its opener as navigation closes it.
+      return (
+        focus.target === document.body ||
+        (focus instanceof FocusEvent &&
+          !!drawer &&
+          !drawer.open &&
+          focus.relatedTarget instanceof Node &&
+          drawer.contains(focus.relatedTarget))
+      );
+    });
+  }
 </script>
 
 <!-- Compact chrome (docs/ui-scale.md): text one step below the pages beside it. -->
@@ -171,7 +190,14 @@
                 tooltipOptions={{ hotkey: keybindings.get("new-project")[0] }}
                 onclick={() => addProject.show()}
               />{/if}
-            <a href="/threads/new" class={iconLink} aria-label="New thread" {@attach tooltip("New thread")}>
+            <a
+              href="/threads/new"
+              class={iconLink}
+              aria-label="New thread"
+              data-sveltekit-reset="false"
+              onclick={focusNewThread}
+              {@attach tooltip("New thread")}
+            >
               <Icon name="pencil-square" />
             </a>
           </div>

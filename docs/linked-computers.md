@@ -389,6 +389,10 @@ po utracie domu). Nie ma testów UI.
 
 ### Dodawanie projektu na dowolnym komputerze
 
+Status (2026-11-29): web i desktop pomijają wybór workera przy dodawaniu projektu, gdy bieżące overview
+potwierdza, że jedyny zarejestrowany worker jest dostępny. Liczba obejmuje workery offline. Przy braku
+pełnej listy (np. dla połączonych komputerów) lub gdy jedyny worker jest offline, pozostaje dotychczasowy przepływ.
+
 Z komputera A można dodać projekt na workerze komputera B. Dialog „Add project” (polecenie palety
 i przycisk w Settings → Projects) prowadzi przez worker (wszystkie komputery, ten komputer pierwszy,
 offline wyłączone z powodem), źródło i katalog. Źródła: **New project** (nowy katalog z `git init`),

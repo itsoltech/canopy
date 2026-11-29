@@ -22,6 +22,7 @@ import type { CliProbe } from "../cli-tools/discovery.ts";
 import type { AcpRegistry } from "../acp-registry/registry.ts";
 import type { WorktreeRoots } from "../git/worktree-roots.ts";
 import type { CheckClock } from "@canopy/domain/update-checks";
+import type { NativeToolPolicy } from "../providers/native-tools.ts";
 
 export type CommandResultInit = MessageInitShape<typeof CommandResultSchema>;
 
@@ -188,6 +189,7 @@ export interface ProviderRuntimeHandle<S> {
   readonly key: string;
   readonly scope: Scope.Closeable;
   readonly context: Context.Context<S>;
+  readonly nativeTools?: NativeToolPolicy;
 }
 
 export class CommandError extends Error {

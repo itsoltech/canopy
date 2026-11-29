@@ -1,6 +1,7 @@
 import { confirmProviderContext, receivedProviderContext } from "./provider-context-delivery.ts";
 import { ingestEventFence } from "./module-ingest.ts";
 import { recordMessageQuestions } from "./message-questions.ts";
+import { queueAdvisorFollowup, reportUnansweredReview } from "./advisor-followup.ts";
 import { lockUsageOwner } from "../usage/storage.ts";
 import { accountThreadUsage, eventUsage } from "../usage/accounting.ts";
 import { UsageScope, type ThreadEvent, type ui } from "@canopy/contracts";
@@ -48,6 +49,7 @@ export interface StoredEvent {
   readonly seq: bigint;
   readonly event: ThreadEvent;
   readonly interaction?: ui.Interaction;
+  readonly advisorFollowupTurnId?: string | undefined;
 }
 
 export interface IngestResult {
@@ -88,6 +90,31 @@ function storedEventIds(sql: SqlClient.SqlClient, threadId: string, events: read
     WHERE thread_id = ${threadId}::uuid AND event_id = ANY(${ids}::uuid[])`.pipe(
     Effect.map((rows) => new Set(rows.map((row) => row.event_id))),
   );
+}
+
+/** Derive extra timeline entries under the same journal lock, before acknowledging the worker. */
+function appendWorkerEffects(
+  sql: SqlClient.SqlClient,
+  stored: StoredEvent[],
+  event: ThreadEvent,
+  seq: bigint,
+  ownerId: string,
+  finishedTrigger: string | undefined,
+) {
+  return Effect.gen(function* () {
+    const { threadId } = event;
+    const advisorFollowupTurnId = yield* queueAdvisorFollowup(sql, event, ownerId);
+    stored.push({ threadId, seq, event, advisorFollowupTurnId });
+
+    const extra =
+      finishedTrigger === "advisor_review"
+        ? yield* reportUnansweredReview(sql, threadId, event.turnId, seq + 1n)
+        : yield* recordMessageQuestions(sql, event, seq + 1n);
+
+    if (extra) stored.push(extra);
+
+    return extra?.seq ?? seq;
+  });
 }
 
 export const ingestThread = (
@@ -172,6 +199,8 @@ export const ingestThread = (
 
         const delta = !suppressed && event.body.case === "itemDelta" ? event.body.value : undefined;
 
+        let finishedTrigger: string | undefined;
+
         if (delta?.itemId) {
           if (
             !deltaRun ||
@@ -195,7 +224,7 @@ export const ingestThread = (
           yield* flushDeltaRun;
 
           if (!suppressed) {
-            yield* applySideEffects(
+            finishedTrigger = yield* applySideEffects(
               sql,
               threadId,
               seq,
@@ -211,16 +240,14 @@ export const ingestThread = (
           yield* applyShellInput(sql, threadId, event.body.value);
 
         if (handoff && !rejection && !suppressed && receivedProviderContext(event)) received.add(event.turnId);
-        stored.push({ threadId, seq, event });
 
-        if (!suppressed && origin === "worker" && event.body.case === "itemCompleted") {
-          const prompt = yield* recordMessageQuestions(sql, event, last + 1n);
-
-          if (prompt) {
-            last = prompt.seq;
-            stored.push(prompt);
-          }
-        }
+        if (
+          !suppressed &&
+          origin === "worker" &&
+          (event.body.case === "itemCompleted" || finishedTrigger === "advisor_review")
+        )
+          last = yield* appendWorkerEffects(sql, stored, event, seq, thread.owner_user_id, finishedTrigger);
+        else stored.push({ threadId, seq, event });
 
         if (rejection) outcomes.push({ threadId, kind: "quarantined", reason: rejection.reason, count: 1 });
       }

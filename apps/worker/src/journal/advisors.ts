@@ -17,6 +17,14 @@ type Append = (threadId: string, event: ThreadEventInit) => ThreadEvent;
 
 const encodeItem = (item: Item) => toBinary(ItemSchema, item);
 
+function decodeAdvisorItem(bytes: Uint8Array): Item | undefined {
+  try {
+    return fromBinary(ItemSchema, bytes);
+  } catch {
+    return;
+  }
+}
+
 export function advisorJournal(
   db: Database,
   attempt: <A>(operation: string, run: () => A) => Effect.Effect<A, JournalError>,
@@ -91,6 +99,29 @@ export function advisorJournal(
     }
   });
 
+  const legacyReview = (threadId: string, itemId: string) => {
+    const rows = db
+      .query<Pick<ConsultationRow, "item">, [string]>(`
+        SELECT item FROM advisor_consultations WHERE thread_id=? AND completed=1 AND automatic=1 ORDER BY rowid DESC`)
+      .iterate(threadId);
+
+    for (const row of rows) {
+      const item = decodeAdvisorItem(row.item);
+
+      if (
+        item?.itemId !== itemId ||
+        item.status !== ItemStatus.COMPLETED ||
+        item.content.case !== "advisorConsultation"
+      )
+        continue;
+      const { trigger, question, advice } = item.content.value;
+
+      if (trigger === AdvisorTrigger.DIFF_REVIEW && advice.trim()) return { question, advice };
+    }
+
+    return undefined;
+  };
+
   const notes = db.transaction((threadId: string, turnId: string, matches: (item: Item) => boolean) => {
     const rows = db
       .query<ConsultationRow, [string, string]>(`
@@ -108,11 +139,18 @@ export function advisorJournal(
     const reviewedChanges = new Set<string>();
 
     for (const row of rows) {
-      const item = fromBinary(ItemSchema, row.item);
+      const item = decodeAdvisorItem(row.item);
 
-      if (item.status !== ItemStatus.COMPLETED || item.content.case !== "advisorConsultation" || !matches(item))
+      if (item?.status !== ItemStatus.COMPLETED || item.content.case !== "advisorConsultation") continue;
+      const { trigger, gatewayFollowup } = item.content.value;
+
+      if (trigger === AdvisorTrigger.DIFF_REVIEW && gatewayFollowup) {
+        reviewedChanges.add(row.turn_id);
+        assign.run(turnId, threadId, row.consultation_key);
         continue;
-      const trigger = item.content.value.trigger;
+      }
+
+      if (!matches(item)) continue;
 
       if (trigger === AdvisorTrigger.PLAN_REVIEW && reviewedChanges.has(row.turn_id)) {
         assign.run(turnId, threadId, row.consultation_key);
@@ -133,6 +171,8 @@ export function advisorJournal(
     startAdvisor: (...args: Parameters<typeof start>) => attempt("startAdvisor", () => start(...args)),
     completeAdvisor: (...args: Parameters<typeof complete>) => attempt("completeAdvisor", () => complete(...args)),
     recoverAdvisors: () => attempt("recoverAdvisors", recover),
+    legacyAdvisorReview: (...args: Parameters<typeof legacyReview>) =>
+      attempt("legacyAdvisorReview", () => legacyReview(...args)),
     advisorNotes: (...args: Parameters<typeof notes>) => attempt("advisorNotes", () => notes(...args)),
   };
 }

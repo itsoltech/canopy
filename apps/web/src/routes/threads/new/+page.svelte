@@ -7,13 +7,14 @@
   import { toJsonString } from "@bufbuild/protobuf";
   import { newThreadDraftTarget } from "@canopy/domain/composer-drafts";
   import { splitId } from "@canopy/domain/computers";
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
   import DraftActions from "#lib/features/drafts/DraftActions.svelte";
   import PendingDraft from "#lib/features/drafts/PendingDraft.svelte";
   import DraftMoveNotice from "#lib/features/drafts/DraftMoveNotice.svelte";
   import { startingPath, threadCreations } from "#lib/features/threads/thread-creation.svelte.ts";
+  import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
   import type { ProjectChoice } from "@canopy/domain/projects";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { awayReason } from "#lib/features/computers/computers.ts";
@@ -159,6 +160,29 @@
   });
 
   let branchBusy = $state(false);
+
+  let composer = $state<ComposerBox>();
+  let focusOnEntry = false;
+  let mounted = $state(false);
+
+  onMount(() => {
+    focusOnEntry = !newThreadComposerFocus.fromSidebar;
+    mounted = true;
+  });
+
+  $effect(() => {
+    const editor = composer;
+
+    if (!mounted || !editor || busy || saved.locked) return;
+
+    if (focusOnEntry) {
+      focusOnEntry = false;
+
+      if (!newThreadComposerFocus.fromSidebar) untrack(() => editor.focus());
+    }
+
+    return untrack(() => newThreadComposerFocus.bind(editor.focus));
+  });
 
   const pickProject = (next: ProjectChoice) => {
     if (!branchBusy && !saved.locked) picks = { projectId: next.id };
@@ -339,7 +363,6 @@
   let busy = $state(false);
   const clientRequestId = $derived(saved.requestId);
   const quotes = useQuoteDrafts();
-  let composer = $state<ComposerBox>();
 
   const suggestions = useNewThreadSuggestion(
     () => suggestionWorkspaceId,
@@ -509,7 +532,6 @@
             !draft.blocker &&
             !branchBusy}
           {blockedReason}
-          autofocus
           label="Task for the agent"
           {draft}
         >

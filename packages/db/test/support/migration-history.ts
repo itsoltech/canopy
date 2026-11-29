@@ -234,4 +234,5 @@ export const expectedSchemaMigrations = [
   "237_acp_agents",
   "238_cli_import_agents",
   "239_thread_inactivity_archive",
+  "240_advisor_review_followup",
 ];

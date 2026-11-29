@@ -1,3 +1,4 @@
+import { recordCommandResult } from "./command-result.ts";
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
 import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
@@ -16,11 +17,12 @@ import { BotStore } from "../bots/store.ts";
 import { Cause, Effect, Exit } from "effect";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { PendingCommand } from "../store/outbox.ts";
-import { coreState, HARNESS_ERROR_CODES, SETTLE_TURN_ENDED } from "./core-context.ts";
+import { coreState, SETTLE_TURN_ENDED } from "./core-context.ts";
 import { coreEndLostTurns, coreSettle } from "./core-work-loop.ts";
 import { commandThreadSpec, threadCommandCheck } from "./thread-sandbox.ts";
 import { fullAccessRefusal } from "./full-access.ts";
 import { serviceTierRefusal } from "./service-tier-compatibility.ts";
+import { advisorReviewDispatch } from "./advisor-review-dispatch.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreSteerAnswered } from "./core-messages.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
@@ -234,7 +236,6 @@ async function deliverCommand(
   const connection = hostContext.link.connections.get(workerId);
 
   const kind = command.kind;
-  const relocation = hostContext[coreState].options.relocation;
 
   if (!connection?.isOpen || !kind.case) return;
 
@@ -282,7 +283,7 @@ async function deliverCommand(
     if (checked === false) return;
     result ??= checked;
 
-    if (relocation?.draining && NEW_THREAD_WORK.has(kind.case)) return;
+    if (hostContext[coreState].options.relocation?.draining && NEW_THREAD_WORK.has(kind.case)) return;
 
     const shell =
       (command.kind.case === "startTurn" || command.kind.case === "steerTurn") &&
@@ -307,8 +308,13 @@ async function deliverCommand(
         errorMessage: "This worker cannot run composer shell commands. Update the worker, then send a new message.",
       });
 
+    const advisor = advisorReviewDispatch(connection.hello.capabilities, command.commandId, kind);
+
+    if (advisor.refusal && (!connection.isOpen || hostContext.link.connections.get(workerId) !== connection)) return;
+    result ??= advisor.refusal;
+
     if (!result) {
-      const sent = await sendWorkerCommand(hostContext, connection, command, kind, shell, sandboxReport);
+      const sent = await sendWorkerCommand(hostContext, connection, command, advisor.kind, shell, sandboxReport);
 
       if (!sent) return;
       result = await sent.ack;
@@ -370,9 +376,7 @@ async function deliverCommand(
     return;
   }
 
-  const recorded = await coreRun(hostContext, (s) =>
-    s.commandDone(command.commandId, result.ok, toJson(CommandResultSchema, result), legacyThrough),
-  );
+  const recorded = await recordCommandResult(hostContext, command, result, legacyThrough);
 
   if (!recorded) return legacyThrough !== undefined && connection.isOpen ? command : undefined;
 
@@ -485,8 +489,6 @@ async function commandFailed(
     case "startTurn": {
       const { turnId } = command.kind.value;
       const thread = commandThreadSpec(command);
-      const source = HARNESS_ERROR_CODES.has(result.errorCode) ? "harness" : "platform";
-      await coreRun(hostContext, (s) => s.failTurn(turnId, reason, source, result.errorCode));
       await coreBroadcastTurn(hostContext, thread?.threadId ?? "", turnId);
       await coreBroadcastThread(hostContext, thread?.threadId ?? "");
       await coreSettle(hostContext, thread?.threadId ?? "", SETTLE_TURN_ENDED);

@@ -316,6 +316,26 @@ describe.skipIf(!dockerAvailable)("agent bus child messages", () => {
     await finish(pair);
   });
 
+  test("an advisor report reads a child message without consuming its queued turn", async () => {
+    const pair = await start();
+    const sent = await send(pair, "Keep this message queued", "queue");
+
+    await query(
+      `UPDATE turns SET trigger='advisor_review', hops=1, author_user_id=NULL,
+        input=input||'{"advisorReportOnly":true}'::jsonb WHERE id=$1::uuid`,
+      pair.parentTurn,
+    );
+
+    const result = json(await call(pair.parentId, pair.parentTurn, "get_thread", { thread_id: pair.childId }));
+
+    expect(result.messages).toContainEqual(
+      expect.objectContaining({ call_id: sent.id, text: "Keep this message queued" }),
+    );
+    expect(await consumed(sent.id)).toBeNull();
+    expect((await turns(pair.parentId)).find(({ id }) => id === sent.result.turn_id)?.status).toBe("queued");
+    await finish(pair);
+  });
+
   test("explicit queue stays queued while busy, carries timing context, and is consumed by get_thread", async () => {
     const previous = await start();
     const source = (await gw.api.getThread({ threadId: previous.parentId })).thread!;

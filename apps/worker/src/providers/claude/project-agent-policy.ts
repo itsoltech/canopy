@@ -66,6 +66,10 @@ export function activeProjectAgentPolicy(policy: ThreadSpec["agentToolPolicy"]) 
     : undefined;
 }
 
+export function claudeRoleRestrictsTools(policy: ThreadSpec["agentToolPolicy"]): boolean {
+  return Boolean(policy && (policy.hasTools || policy.tools.length || policy.disallowedTools.length));
+}
+
 export function projectAgentPolicyKey(policy: ThreadSpec["agentToolPolicy"]): string {
   const active = activeProjectAgentPolicy(policy);
 
@@ -101,7 +105,7 @@ export function claudeProjectAgentPolicy(
     throw new Error("Use exact skill names or plugin:skill names in this agent role's skills list.");
 
   const allowlist = policy.hasTools || policy.tools.length > 0;
-  const restrictTools = allowlist || policy.disallowedTools.length > 0;
+  const restrictTools = claudeRoleRestrictsTools(policy);
 
   const denied = new Set([
     ...platformDenials,

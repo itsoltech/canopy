@@ -203,6 +203,10 @@ export interface TurnRow {
     sourceStatus?: string;
     /** sourceKind pr_checks: the CI check notes the turn or steer delivered (store/pr-check-notes.ts). */
     prChecks?: readonly PrChecksNote[];
+    advisorReview?: { question: string; advice: string };
+    advisorReviewOf?: string;
+    advisorReviewItemId?: string;
+    advisorReportOnly?: boolean;
   } & StoredMentions;
   /** The message's override while queued; the values sent to the worker once started ('' = default). */
   model?: string;

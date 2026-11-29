@@ -23,6 +23,7 @@ import { automationActivity } from "./automation-activity.ts";
 import { readTurnPermissions } from "./turn-permission-state.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
+import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
 
 const Arguments = Schema.fromJsonString(
   Schema.Struct({ tool: Schema.Number, name: Schema.String, arguments: Schema.String }),
@@ -146,7 +147,7 @@ async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Auth
   )
     throw new Error("Automation requires the worker's active owned turn");
 
-  return turn.permission_mode || thread.settings.permissionMode || "ASK";
+  return isAdvisorReportOnly(turn) ? "READ_ONLY" : turn.permission_mode || thread.settings.permissionMode || "ASK";
 }
 
 async function expirePermission(core: GatewayCore, request: AgentToolCall, lease: Authorization): Promise<void> {

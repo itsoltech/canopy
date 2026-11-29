@@ -5,6 +5,7 @@ import { consumeMessages } from "./bus-messages.ts";
 import { observedMessageCalls, observedSummaryTurns } from "./notification-observation.ts";
 import { consumeNotifications, insertCall, turnRef } from "./agent-bus-queries.ts";
 import { isUniqueViolation } from "./agent-bus-types.ts";
+import { advisorReportOnlyWhere } from "./advisor-tool-policy.ts";
 
 export const recordBusCall = (
   sql: SqlClient.SqlClient,
@@ -15,7 +16,14 @@ export const recordBusCall = (
       Effect.gen(function* () {
         const observed = observedTurnIds ?? observedSummaryTurns(tool, result);
 
-        if (ok && ["wait_threads", "get_thread", "read_thread"].includes(tool)) {
+        const readsBus = ok && ["wait_threads", "get_thread", "read_thread"].includes(tool);
+
+        const reportOnly =
+          readsBus &&
+          (yield* sql`SELECT id FROM turns u
+          WHERE u.id=${turnRef(sql, source)} AND ${advisorReportOnlyWhere(sql)}`).length > 0;
+
+        if (readsBus && !reportOnly) {
           yield* sql`SELECT id FROM threads WHERE id = ${source.threadId}::uuid FOR UPDATE`;
           yield* consumeMessages(
             sql,
@@ -25,7 +33,7 @@ export const recordBusCall = (
           );
         }
 
-        if (ok && observed.length > 0)
+        if (ok && !reportOnly && observed.length > 0)
           yield* consumeNotifications(
             sql,
             source.threadId,
