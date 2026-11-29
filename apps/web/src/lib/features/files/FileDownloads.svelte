@@ -16,10 +16,10 @@
 </script>
 
 {#if fileDownloads.size}
-  <div class="flex max-h-[40dvh] flex-col gap-2 overflow-y-auto px-1 pt-1 pb-2">
+  <div class="grid gap-2">
     {#each recentDownloads as [key, download] (key)}
       <div
-        class="t-toast grid min-w-0 gap-1 rounded-xl bg-white px-3 py-2.5 text-sm/5 text-zinc-950 shadow-lg ring-1 ring-zinc-950/10 motion-reduce:transition-none dark:bg-zinc-900 dark:text-zinc-100 dark:shadow-none dark:ring-white/10"
+        class="t-toast pointer-events-auto grid min-w-0 gap-1 rounded-xl bg-white px-3 py-2.5 text-sm/5 text-zinc-950 shadow-lg ring-1 ring-zinc-950/10 motion-reduce:transition-none dark:bg-zinc-900 dark:text-zinc-100 dark:shadow-none dark:ring-white/10"
       >
         <p class="truncate font-medium" title={download.filename}>{download.filename}</p>
         <p role="status" class="wrap-anywhere text-zinc-600 dark:text-zinc-400">

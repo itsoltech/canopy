@@ -1,7 +1,7 @@
 # Powiadomienia
 
-Aktualizacja (2026-11-29): web/desktop pokazuje toasty w wąskich widokach rozmów
-pod nagłówkiem, poza polem wiadomości i jego kontrolkami.
+Aktualizacja (2026-11-29): web/desktop pokazuje toasty, postęp pobierania i pływające
+banery wersji pod nagłówkiem przy każdej szerokości okna.
 
 Aktualizacja (2026-11-28): web/desktop obsługuje alerty o potwierdzonym
 odnowieniu limitu Codexa. Wiersz Groka informuje o braku odczytu, który można
@@ -140,13 +140,14 @@ z zapisanej rozmowy.
 
 ## Toasty w aplikacji
 
-W webie i na desktopie `shared/ui/Toaster.svelte` pokazuje krótkie potwierdzenia i powiadomienia
-w prawym dolnym rogu okna, 16 px od krawędzi lub poza systemowym safe area.
-W rozmowach z botami i w widokach pisania wątku poniżej progu szerokiej nawigacji
-(64 rem) toasty pojawiają się po prawej pod nagłówkiem. Widok wątku zostawia
-też miejsce na przycisk szczegółów. Po zmianie szerokości widoczna karta
-dopasowuje położenie do układu. Długa nazwa mieści się w maksymalnie trzech
-wierszach, a gdy nad kompozytorem brakuje miejsca, kartę można przewinąć.
+W webie i na desktopie `shared/ui/Toaster.svelte` pokazuje krótkie potwierdzenia
+i powiadomienia po prawej pod nagłówkiem albo pod paskiem tytułu, z bocznym odstępem
+16 px lub wcięciem systemowego safe area. W oknie ustawień i na ekranie migracji
+toasty pojawiają się pod nagłówkiem danej powierzchni. Widok wątku zostawia
+miejsce na przycisk szczegółów. Po zmianie rozmiaru okna pozycja podąża za układem.
+Postęp pobierania i pływające banery wersji pojawiają się w tym samym stosie.
+Długa nazwa zajmuje najwyżej trzy wiersze. Gdy dostępny obszar między nagłówkiem
+a kompozytorem jest za mały na wszystkie karty, stos można przewinąć.
 
 Potwierdzenie bez opisu dopasowuje szerokość do treści. Ikona statusu (16 px), tekst,
 opcjonalna akcja tekstowa i zamknięcie mieszczą się w jednym wierszu przy krótkiej treści.

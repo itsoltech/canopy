@@ -25,7 +25,7 @@
 </script>
 
 <div
-  class={["flex h-12 shrink-0 items-center gap-2 px-2 sm:px-4", workspace && "bg-chrome"]}
+  class={["flex h-12 shrink-0 items-center gap-2 px-2 [anchor-name:--toast-header] sm:px-4", workspace && "bg-chrome"]}
   data-window-titlebar
   data-workspace-header={workspace ? "" : undefined}
 >
