@@ -1,5 +1,5 @@
-import { createContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useState, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { Pressable, Text, View } from "react-native";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { Skeleton } from "../../ui/Skeleton";
 import { styles, useColors } from "../../ui/theme";
@@ -11,7 +11,6 @@ import { ComposerInput } from "../composer/ComposerInput";
 import type { ComposerPendingItem } from "@canopy/domain/composer-pending";
 import { composerGeometry } from "../composer/geometry";
 import { SendButtons } from "./SendButtons";
-import { useTween } from "../../ui/motion";
 import { startsWithShellCommand } from "./sandbox";
 
 /** What each trigger character does, as on the web; no-break spaces keep each item on one line. */
@@ -168,7 +167,7 @@ export function ComposerBox({
         />
         {!inline && (
           <ComposerFold open={!compact} expandedHeight={composerGeometry.toolbar} hideWhileWriting={false}>
-            <ComposerControls {...{ shell, shellUnavailable, files, attachment }} sendWidth={sendInset}>
+            <ComposerControls {...{ shell, shellUnavailable, files, attachment }} sendWidth={sendWidth}>
               {controls}
             </ComposerControls>
           </ComposerFold>
@@ -202,9 +201,7 @@ export function ComposerBox({
   );
 }
 
-export const ComposerPillViewport = createContext(0);
-
-/** The toolbar folds without unmounting its attachment and model pickers; the pills glide aside for the send slot. */
+/** The last slot keeps the floating send action on the last line when the toolbar wraps. */
 function ComposerControls({
   shell,
   shellUnavailable,
@@ -221,49 +218,22 @@ function ComposerControls({
   children: ReactNode;
 }) {
   const c = useColors();
-  const [available, setAvailable] = useState(0);
-  const [contentWidth, setContentWidth] = useState(0);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const room = useTween(sendWidth);
-  const slot = useAnimatedStyle(() => ({ paddingRight: room.get() }));
-
-  // Reset the native scroll offset as soon as the shorter labels fit.
-  useLayoutEffect(() => {
-    scroll.current?.scrollTo({ x: Math.max(0, contentWidth - available), animated: false });
-  }, [contentWidth, available]);
 
   return (
-    <Animated.View
-      style={[styles.row, { minHeight: composerGeometry.toolbar, padding: 10, paddingLeft: 12, gap: 4 }, slot]}
+    <View
+      style={[styles.row, { minHeight: composerGeometry.toolbar, padding: 10, gap: 4, rowGap: 0, flexWrap: "wrap" }]}
     >
-      {!shell && attachment ? <View style={{ flexShrink: 0 }}>{attachment}</View> : null}
-      {shell && shellUnavailable ? (
+      {!shell && attachment}
+      {shell ? (
         <Text accessibilityLiveRegion="polite" style={[styles.caption, { color: c.danger, flex: 1 }]}>
-          {shellUnavailable}
+          {shellUnavailable ||
+            (files > 0 ? "Remove the files to run a shell command." : "Runs as a shell command when delivered.")}
         </Text>
       ) : (
-        <ScrollView
-          ref={scroll}
-          horizontal
-          alwaysBounceHorizontal={false}
-          bounces={false}
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={setContentWidth}
-          onLayout={({ nativeEvent }) => setAvailable(nativeEvent.layout.width)}
-          contentContainerStyle={[styles.row, { flexGrow: 1, justifyContent: "flex-end", gap: 4 }]}
-          style={{ flex: 1, minWidth: 0, marginRight: 4 }}
-        >
-          {shell ? (
-            <Text numberOfLines={2} style={[styles.caption, { color: c.danger, flexShrink: 1 }]}>
-              {files > 0 ? "Remove the files to run a shell command." : "Runs as a shell command when delivered."}
-            </Text>
-          ) : (
-            <ComposerPillViewport.Provider value={available}>{children}</ComposerPillViewport.Provider>
-          )}
-        </ScrollView>
+        children
       )}
-    </Animated.View>
+      <View style={{ width: sendWidth, height: 36, marginLeft: "auto" }} />
+    </View>
   );
 }
 
@@ -278,6 +248,8 @@ export function ComposerPill({
   loadingWidth,
   loading,
   toolbar,
+  triggerRef,
+  expanded,
 }: {
   icon: Parameters<typeof Icon>[0]["name"];
   title: string;
@@ -289,14 +261,18 @@ export function ComposerPill({
   loadingWidth?: number;
   loading?: boolean;
   toolbar?: boolean;
+  triggerRef?: RefObject<ComponentRef<typeof View> | null>;
+  expanded?: boolean;
 }) {
   const c = useColors();
   const tone = danger ? c.danger : warning ? c.warning : c.muted;
 
   return (
-    <Skeleton loading={loading}>
+    <Skeleton loading={loading} style={{ maxWidth: "100%" }}>
       <Pressable
+        ref={triggerRef}
         accessibilityRole="button"
+        accessibilityState={{ expanded }}
         accessibilityLabel={accessibilityLabel}
         onPress={onPress}
         style={({ pressed }) => ({
@@ -312,7 +288,7 @@ export function ComposerPill({
       >
         {leading ?? <Icon name={icon} size={14} color={tone} />}
         <Text
-          numberOfLines={1}
+          numberOfLines={toolbar ? 2 : 1}
           style={[styles.meta, { color: tone, maxWidth: toolbar ? undefined : 140, flexShrink: 1 }]}
         >
           {title}

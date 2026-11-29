@@ -1,8 +1,10 @@
 import {
   createContext,
+  Fragment,
   useContext,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,6 +12,7 @@ import {
   type ReactNode,
   type RefObject,
   type ComponentRef,
+  type ComponentProps,
 } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import Animated, { useAnimatedRef, type AnimatedRef } from "react-native-reanimated";
@@ -20,12 +23,14 @@ export interface AnchoredContent {
   id: string;
   anchor: AnimatedRef<ComponentRef<typeof View>>;
   label: string;
-  onClose: () => void;
+  /** A surface retained for its exit may decline a second Back press. */
+  onClose: () => void | boolean;
   children: ReactNode;
   modal: boolean;
   maxHeight: number;
   disclosure: boolean;
   attached: boolean;
+  renderSurface?: (props: ComponentProps<typeof AnchoredSurface>) => ReactNode;
 }
 
 const Portal = createContext<{
@@ -34,10 +39,28 @@ const Portal = createContext<{
 } | null>(null);
 
 /** A portal in the current native window: it never dismisses or replaces the composer's keyboard. */
-export function AnchoredOverlayHost({ children, insets }: { children: ReactNode; insets: EdgeInsets }) {
+export function AnchoredOverlayHost({
+  children,
+  insets,
+  dismissRef,
+}: {
+  children: ReactNode;
+  insets: EdgeInsets;
+  /** Native modal windows receive Android Back through Modal.onRequestClose. */
+  dismissRef?: RefObject<(() => boolean) | null>;
+}) {
   const host = useAnimatedRef<ComponentRef<typeof View>>();
   const [content, setContent] = useState<AnchoredContent>();
   const active = useRef<AnchoredContent>(undefined);
+  useImperativeHandle(
+    dismissRef,
+    () => () => {
+      if (!active.current) return false;
+
+      return active.current.onClose() !== false;
+    },
+    [],
+  );
 
   const portal = useMemo(
     () => ({
@@ -63,14 +86,24 @@ export function AnchoredOverlayHost({ children, insets }: { children: ReactNode;
   return (
     <Portal.Provider value={portal}>
       <Animated.View ref={host} collapsable={false} style={{ flex: 1 }}>
+        {/* Accessibility isolation must not reparent the focused input when this view becomes native. */}
         <View
+          collapsable={false}
           style={{ flex: 1 }}
           accessibilityElementsHidden={content?.modal}
           importantForAccessibility={content?.modal ? "no-hide-descendants" : "auto"}
         >
           {children}
         </View>
-        {content && <AnchoredSurface key={content.id} content={content} host={host} insets={insets} />}
+        {content && (
+          <Fragment key={content.id}>
+            {content.renderSurface ? (
+              content.renderSurface({ content, host, insets })
+            ) : (
+              <AnchoredSurface content={content} host={host} insets={insets} />
+            )}
+          </Fragment>
+        )}
       </Animated.View>
     </Portal.Provider>
   );
@@ -88,9 +121,10 @@ export function AnchoredOverlay({
   disclosure = false,
   attached = false,
   triggerRef,
+  renderSurface,
 }: {
   visible: boolean;
-  onClose: () => void;
+  onClose: AnchoredContent["onClose"];
   label: string;
   children: ReactNode;
   anchor?: ReactNode;
@@ -101,6 +135,7 @@ export function AnchoredOverlay({
   /** A composer tab joins its bottom edge without a gap, shadow or separate panel header. */
   attached?: boolean;
   triggerRef?: RefObject<ComponentRef<typeof View> | null>;
+  renderSurface?: AnchoredContent["renderSurface"];
 }) {
   const portal = useContext(Portal);
   const ref = useAnimatedRef<ComponentRef<typeof View>>();
@@ -113,12 +148,12 @@ export function AnchoredOverlay({
   useLayoutEffect(() => {
     if (visible)
       portal.show(
-        { id, anchor: ref, label, onClose, children, modal, maxHeight, disclosure, attached },
+        { id, anchor: ref, label, onClose, children, modal, maxHeight, disclosure, attached, renderSurface },
         !published.current,
       );
     else portal.remove(id);
     published.current = visible;
-  }, [portal, visible, id, ref, label, onClose, children, modal, maxHeight, disclosure, attached]);
+  }, [portal, visible, id, ref, label, onClose, children, modal, maxHeight, disclosure, attached, renderSurface]);
 
   useLayoutEffect(
     () => () => {
@@ -132,13 +167,20 @@ export function AnchoredOverlay({
     const restore = wasVisible.current && !visible && modal;
     wasVisible.current = visible;
 
-    if (!restore) return;
+    if (!restore || !triggerRef) return;
+    let current = true;
 
     const frame = requestAnimationFrame(() => {
-      if (triggerRef?.current) AccessibilityInfo.sendAccessibilityEvent(triggerRef.current, "focus");
+      void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
+        if (enabled && current && triggerRef.current)
+          AccessibilityInfo.sendAccessibilityEvent(triggerRef.current, "focus");
+      });
     });
 
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      current = false;
+      cancelAnimationFrame(frame);
+    };
   }, [visible, modal, triggerRef]);
 
   return (

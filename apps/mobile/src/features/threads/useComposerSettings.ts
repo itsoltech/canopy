@@ -48,6 +48,12 @@ export function useComposerSettings(
   const selected = composerChoices(switching ? undefined : defaults, section?.choices ?? [], pick);
   const unavailable = switching && (!section || !findChoice(section, pick.model ?? ""));
 
+  const inheritedEffort = switching ? "" : (defaults?.effort ?? "");
+
+  const defaultEffort = selected.option?.efforts.includes(inheritedEffort)
+    ? inheritedEffort
+    : (selected.option?.defaultEffort ?? "");
+
   const permissionOverride = availablePermission(
     section?.provider,
     composerMessagePermission(thread, pick.permissionMode),
@@ -88,6 +94,8 @@ export function useComposerSettings(
     queueOnly: Boolean(switching || queued),
     unavailable,
     effort: selected.effort,
+    defaultEffort,
+    hasEffortOverride: Boolean(pick.effort),
     serviceTier: selected.serviceTier,
     inheritedServiceTier: switching ? "" : (defaults?.serviceTier ?? ""),
     hasConfiguredSpeed: Boolean(

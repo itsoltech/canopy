@@ -1,6 +1,6 @@
 import { Provider, type ui } from "@canopy/contracts";
 import { ComposerModelBar } from "./ComposerModelBar";
-import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
+import { ModelPickerSheet } from "../models/ModelPicker";
 import { SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { PermissionPickerSheet } from "./permissions";
 import type { useComposerSettings } from "./useComposerSettings";
@@ -12,7 +12,7 @@ export function ComposerControls({
   state: ReturnType<typeof useComposerSettings>;
   thread: ui.Thread | undefined;
 }) {
-  const { setPicker, current, effort, serviceTier } = state;
+  const { picker, setPicker, current, effort, serviceTier } = state;
   const section = state.section;
 
   const showProfile =
@@ -31,8 +31,19 @@ export function ComposerControls({
         loading: !thread || (!state.unavailable && !current && !state.sections.some((s) => s.choices.length)),
       }}
       effort={
-        (!current && !state.unavailable) || current?.efforts.length ? { value: effort, loading: !current } : undefined
+        current?.efforts.length
+          ? {
+              choice: current,
+              value: effort,
+              defaultEffort: state.defaultEffort,
+              hasOverride: state.hasEffortOverride,
+              open: picker === "effort",
+              onOpenChange: (open) => setPicker(open ? "effort" : null),
+              onSelect: (next) => state.update({ effort: next }),
+            }
+          : undefined
       }
+      loadingEffort={!current && !state.unavailable}
       speed={
         current?.serviceTiers.length || (section?.provider !== Provider.ACP && state.hasConfiguredSpeed)
           ? {
@@ -53,7 +64,7 @@ export function ComposerPickers({
   state: ReturnType<typeof useComposerSettings>;
   allowPermission?: boolean;
 }) {
-  const { picker, setPicker, section, current, effort, serviceTier, permissionMode, update } = state;
+  const { picker, setPicker, section, current, serviceTier, permissionMode, update } = state;
   const close = () => setPicker(null);
 
   return (
@@ -65,13 +76,6 @@ export function ComposerPickers({
         showProfile={state.sections.length > 1}
         value={current?.key}
         onSelect={state.pickModel}
-      />
-      <EffortPickerSheet
-        visible={picker === "effort"}
-        onClose={close}
-        choice={current}
-        value={effort}
-        onSelect={(next) => update({ effort: next })}
       />
       <SpeedPickerSheet
         visible={picker === "speed"}

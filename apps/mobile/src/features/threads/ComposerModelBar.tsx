@@ -1,24 +1,22 @@
-import { useContext, useState, type ComponentProps } from "react";
-import { View, useWindowDimensions } from "react-native";
+import type { ComponentProps } from "react";
 import type { Provider } from "@canopy/contracts";
-import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
+import { compactModelName } from "@canopy/domain/model-name";
 import { ProviderIcon } from "../../ui/ProviderIcon";
-import { styles } from "../../ui/theme";
-import { effortLabel } from "../models/catalog";
+import { Skeleton } from "../../ui/Skeleton";
+import { composerGeometry } from "../composer/geometry";
+import { ComposerEffortPicker } from "../models/ComposerEffortPicker";
 import { SpeedIcon } from "../models/SpeedPicker";
-import { useEffortLabel } from "../settings/display";
-import { ComposerPill, ComposerPillViewport } from "./ComposerBox";
+import { ComposerPill } from "./ComposerBox";
 
-type Pick = "model" | "effort" | "speed";
+type Pick = "model" | "speed";
 
-type Pill = ComponentProps<typeof ComposerPill> & { kind: Pick | "role" | "advisor" };
-
-/** A new thread's agent role, measured with the model controls it sits before. */
 export type RolePill = Omit<ComponentProps<typeof ComposerPill>, "icon">;
 
+/** The pills take part in the toolbar's wrapping layout alongside Attach and Send. */
 export function ComposerModelBar({
   model,
   effort,
+  loadingEffort,
   speed,
   advisor,
   role,
@@ -32,93 +30,43 @@ export function ComposerModelBar({
     accessibilityLabel?: string;
     loading?: boolean;
   };
-  effort?: { value: string; loading?: boolean };
+  effort?: Omit<ComponentProps<typeof ComposerEffortPicker>, "onModel">;
+  loadingEffort?: boolean;
   speed?: { value: string; label: string };
   advisor?: { title: string; accessibilityLabel: string; onPress: () => void };
   role?: RolePill | undefined;
   onPick: (kind: Pick) => void;
 }) {
-  const { fontScale } = useWindowDimensions();
-  const displayEffort = useEffortLabel();
-  const pills: Pill[] = role ? [{ kind: "role", icon: "user", ...role }] : [];
-
-  if (model) {
-    const withProfile = (name: string) => (model.profile ? `${model.profile} · ${name}` : name);
-    pills.push({
-      kind: "model",
-      icon: "cpu-chip",
-      leading: model.provider ? <ProviderIcon provider={model.provider} agentId={model.agentId} /> : undefined,
-      title: withProfile(compactModelName(model.name)),
-      accessibilityLabel: model.accessibilityLabel ?? withProfile(model.name),
-      loadingWidth: 128,
-      loading: model.loading,
-      onPress: () => onPick("model"),
-    });
-  }
-
-  if (effort) {
-    pills.push({
-      kind: "effort",
-      icon: "light-bulb",
-      title: compactEffortName(displayEffort(effort.value)),
-      accessibilityLabel: `Reasoning effort: ${effortLabel(effort.value)}`,
-      loadingWidth: 72,
-      loading: effort.loading,
-      onPress: () => onPick("effort"),
-    });
-  }
-
-  if (speed) {
-    pills.push({
-      kind: "speed",
-      icon: "bolt",
-      leading: <SpeedIcon value={speed.value} />,
-      title: speed.label,
-      accessibilityLabel: `Speed: ${speed.label}`,
-      onPress: () => onPick("speed"),
-    });
-  }
-
-  if (advisor) pills.push({ kind: "advisor", icon: "chat-bubble-left-right", ...advisor });
-
-  // Re-measure the row only when its intrinsic size can change.
-  const key = JSON.stringify([fontScale, ...pills.map((p) => [p.kind, p.title, p.loading])]);
-
-  return <FittedPills key={key} pills={pills} fontScale={fontScale} />;
-}
-
-function FittedPills({ pills, fontScale }: { pills: Pill[]; fontScale: number }) {
-  const available = useContext(ComposerPillViewport);
-  const [naturalWidth, setNaturalWidth] = useState(0);
-  const [widths, setWidths] = useState({ role: 0, effort: 0, speed: 0, advisor: 0 });
-  const constrained = available > 0 && naturalWidth > available;
-  const gap = 4;
-  const optionWidth = Math.max(140 * fontScale, available / Math.max(1, pills.length));
-  const remaining = available - widths.role - widths.effort - widths.speed - widths.advisor - (pills.length - 1) * gap;
-  // When even a short model name would be unreadable, let the row scroll with its compact labels.
-  const modelWidth = remaining >= 76 * fontScale ? remaining : optionWidth;
+  const withProfile = (name: string) => (model?.profile ? `${model.profile} · ${name}` : name);
 
   return (
-    <View
-      onLayout={constrained ? undefined : ({ nativeEvent }) => setNaturalWidth(nativeEvent.layout.width)}
-      style={[styles.row, { gap }]}
-    >
-      {pills.map(({ kind, ...pill }) => (
-        <View
-          key={kind}
-          onLayout={
-            kind === "model"
-              ? undefined
-              : ({ nativeEvent }) => {
-                  const { width } = nativeEvent.layout;
-                  setWidths((previous) => (previous[kind] === width ? previous : { ...previous, [kind]: width }));
-                }
-          }
-          style={constrained && { maxWidth: kind === "model" ? modelWidth : optionWidth }}
-        >
-          <ComposerPill {...pill} toolbar />
-        </View>
-      ))}
-    </View>
+    <>
+      {role && <ComposerPill toolbar icon="user" {...role} />}
+      {model && (
+        <ComposerPill
+          toolbar
+          icon="cpu-chip"
+          leading={model.provider ? <ProviderIcon provider={model.provider} agentId={model.agentId} /> : undefined}
+          title={withProfile(compactModelName(model.name))}
+          accessibilityLabel={model.accessibilityLabel ?? withProfile(model.name)}
+          loadingWidth={128}
+          loading={model.loading}
+          onPress={() => onPick("model")}
+        />
+      )}
+      {effort && <ComposerEffortPicker {...effort} onModel={() => onPick("model")} />}
+      {loadingEffort && <Skeleton style={{ width: 72, height: composerGeometry.secondary }} />}
+      {speed && (
+        <ComposerPill
+          toolbar
+          icon="bolt"
+          leading={<SpeedIcon value={speed.value} />}
+          title={speed.label}
+          accessibilityLabel={`Speed: ${speed.label}`}
+          onPress={() => onPick("speed")}
+        />
+      )}
+      {advisor && <ComposerPill toolbar icon="chat-bubble-left-right" {...advisor} />}
+    </>
   );
 }

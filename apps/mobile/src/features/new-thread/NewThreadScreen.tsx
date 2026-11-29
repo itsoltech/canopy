@@ -14,7 +14,7 @@ import { styles, useColors } from "../../ui/theme";
 import { ComposerBox, ComposerPill } from "../threads/ComposerBox";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { DropZone, PasteTarget } from "../attachments/FileIntake";
-import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
+import { ModelPickerSheet } from "../models/ModelPicker";
 import { SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { AdvisorPickerSheet } from "../advisor/AdvisorPickerSheet";
 import { advisorChoice, advisorName, advisorOn } from "../advisor/advisor";
@@ -90,33 +90,33 @@ export function NewThreadScreen() {
                           disabled={state.busy || Boolean(message.persistent?.pendingCreate)}
                         />
                       }
-                      controls={<NewThreadControls state={state} setPicker={setPicker} />}
+                      controls={<NewThreadControls state={state} picker={picker} setPicker={setPicker} />}
                     />
                   </View>
                 </ComposerViewport>
               </PasteTarget>
-              <View style={[styles.row, { justifyContent: "space-between", paddingHorizontal: 6, flexWrap: "wrap" }]}>
-                <View style={[styles.row, { gap: 0, flexShrink: 1 }]}>
+              <View style={[styles.row, { paddingHorizontal: 6, flexWrap: "wrap", gap: 0 }]}>
+                <ComposerPill
+                  icon="folder-open"
+                  leading={project ? <ProjectMark project={project} /> : undefined}
+                  title={project?.name ?? "No project"}
+                  onPress={() => setPicker("project")}
+                />
+                <ComposerPill
+                  icon="computer-desktop"
+                  title={worker?.name ?? "Choose a worker"}
+                  warning={!state.workerPresence.online}
+                  onPress={() => setPicker("worker")}
+                />
+                <View style={{ marginLeft: "auto", maxWidth: "100%" }}>
                   <ComposerPill
-                    icon="folder-open"
-                    leading={project ? <ProjectMark project={project} /> : undefined}
-                    title={project?.name ?? "No project"}
-                    onPress={() => setPicker("project")}
-                  />
-                  <ComposerPill
-                    icon="computer-desktop"
-                    title={worker?.name ?? "Choose a worker"}
-                    warning={!state.workerPresence.online}
-                    onPress={() => setPicker("worker")}
+                    icon={look.icon}
+                    title={permissionLabel(permissionMode)}
+                    warning={look.tone === "warning"}
+                    danger={look.tone === "danger"}
+                    onPress={() => setPicker("permission")}
                   />
                 </View>
-                <ComposerPill
-                  icon={look.icon}
-                  title={permissionLabel(permissionMode)}
-                  warning={look.tone === "warning"}
-                  danger={look.tone === "danger"}
-                  onPress={() => setPicker("permission")}
-                />
               </View>
               <WorkspacePills draft={state.workspaceDraft} />
               {message.persistent && (
@@ -148,7 +148,7 @@ function NewThreadPickers({
   open: (picker: Picker) => void;
   close: () => void;
 }) {
-  const { projects, workers, project, workspace, sections, selected, effort, serviceTier, permissionMode } = state;
+  const { projects, workers, project, workspace, sections, selected, serviceTier, permissionMode } = state;
   const details = useProjectDetails();
 
   return (
@@ -199,13 +199,6 @@ function NewThreadPickers({
         value={selected?.key}
         onSelect={(choice) => state.pickModel(choice.key)}
       />
-      <EffortPickerSheet
-        visible={picker === "effort"}
-        onClose={close}
-        choice={selected}
-        value={effort}
-        onSelect={state.setEffort}
-      />
       <SpeedPickerSheet
         visible={picker === "speed"}
         onClose={close}
@@ -233,7 +226,15 @@ function NewThreadPickers({
   );
 }
 
-function NewThreadControls({ state, setPicker }: { state: State; setPicker: (picker: Picker) => void }) {
+function NewThreadControls({
+  state,
+  picker,
+  setPicker,
+}: {
+  state: State;
+  picker: Picker | null;
+  setPicker: (picker: Picker | null) => void;
+}) {
   const { selected, effort, serviceTier } = state;
   const acp = selected?.provider === Provider.ACP;
 
@@ -257,7 +258,18 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
           agentId: instance?.agentId,
         }
       }
-      effort={selected?.efforts.length ? { value: effort } : undefined}
+      effort={
+        selected?.efforts.length
+          ? {
+              choice: selected,
+              value: effort,
+              hasOverride: Boolean(state.message.persistent?.choices.effort),
+              open: picker === "effort",
+              onOpenChange: (open) => setPicker(open ? "effort" : null),
+              onSelect: state.setEffort,
+            }
+          : undefined
+      }
       speed={
         selected?.serviceTiers.length || (!acp && state.hasConfiguredSpeed)
           ? {
