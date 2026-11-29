@@ -61,6 +61,9 @@ export function cliIsCurrent(item: ui.WorkerCliTool): boolean {
 export const cliRowKey = (workerId: string, tool: CliTool): string =>
   JSON.stringify([workerId, tool.provider, tool.toolId, tool.updateSource]);
 
+export const cliSupportsBulkUpdate = (item: ui.WorkerCliTool): boolean =>
+  item.tool?.provider === Provider.ACP || item.upgradeOnlySupported;
+
 export function cliInstallRequest(worker: ui.Worker, item: ui.WorkerCliTool, bulk = false) {
   const tool = item.tool;
 
@@ -68,10 +71,7 @@ export function cliInstallRequest(worker: ui.Worker, item: ui.WorkerCliTool, bul
     !tool ||
     !worker.online ||
     !["update", "install"].includes(item.action) ||
-    (bulk &&
-      (item.action !== "update" ||
-        !item.latest?.version ||
-        (tool.provider !== Provider.ACP && !item.upgradeOnlySupported))) ||
+    (bulk && (item.action !== "update" || !item.latest?.version || !cliSupportsBulkUpdate(item))) ||
     item.blockedReason ||
     tool.install?.state === "running" ||
     cliManagedExternally(item)
@@ -119,10 +119,7 @@ export function cliUpdateRows(workers: readonly ui.Worker[]) {
           return [];
 
         const individualOnly =
-          tool.provider !== Provider.ACP &&
-          !item.upgradeOnlySupported &&
-          item.action === "update" &&
-          !!cliInstallRequest(worker, item);
+          !cliSupportsBulkUpdate(item) && item.action === "update" && !!cliInstallRequest(worker, item);
 
         return [
           {

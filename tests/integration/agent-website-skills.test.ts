@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { create } from "@bufbuild/protobuf";
+import { ui } from "@canopy/contracts";
+import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
+import { AgentEnvironment } from "../../apps/gateway/src/agent-environment/service.ts";
+import { ownUpdates } from "../../apps/gateway/src/updates/linked.ts";
+import { BffReads } from "../../apps/web/src/lib/server/bff-reads.ts";
 import { librarySkill, skillMachine } from "./support/agent-skills.ts";
 import { eventually, failure, startTestGateway } from "./support/gateway.ts";
 
@@ -117,13 +123,46 @@ test("website command previews a selected skill and installs the reviewed files 
   expect(design.source?.commit).toBe(resolved.source?.commit);
   expect(design.source?.autoUpdate).toBe(false);
   expect((await gateway.api.checkSkillSource({ id: radar.id })).source?.commit).toBe(radar.source?.commit);
-  const update = await gateway.api.checkSkillSource({ id: design.id });
-  expect(update.source?.commit).not.toBe(design.source?.commit);
-  await gateway.api.applySkillSource({
-    id: design.id,
-    previewId: update.id,
-    expectedRevision: (await snapshot()).revision,
-  });
+
+  const reads = new BffReads();
+
+  const updates = async () =>
+    (await reads.read("GetUpdates", ui.UpdatesSnapshotSchema, () => gateway.api.getUpdates({}))).skillUpdates;
+
+  const subscription = gateway.core.hub.subscribeOverview();
+
+  const watching = (async () => {
+    for await (const event of subscription.updates)
+      if (event.change.case === "agentEnvironmentChanged") reads.apply(event);
+  })();
+
+  try {
+    expect(await updates()).toEqual([]);
+    const update = await gateway.api.checkSkillSource({ id: design.id });
+    expect(update.source?.commit).not.toBe(design.source?.commit);
+    expect(await eventually(updates, (items) => items.length > 0)).toEqual([
+      create(ui.SkillUpdateSchema, { id: design.id, name: "ui-design", version: 1n }),
+    ]);
+    expect((await ownUpdates(gateway.core)).skillUpdates).toEqual([]);
+
+    const otherOwner = await gateway.runtime.runPromise(
+      GatewayStore.use((store) => store.ensureUser("other-source@example.test", "Other owner")),
+    );
+
+    const other = new AgentEnvironment({ ...gateway.core.environment.options, userId: otherOwner });
+    expect(await other.sources.db.pendingUpdates()).toEqual([]);
+    await gateway.api.applySkillSource({
+      id: design.id,
+      previewId: update.id,
+      expectedRevision: (await snapshot()).revision,
+    });
+    expect(await eventually(updates, (items) => items.length === 0)).toEqual([]);
+  } finally {
+    subscription.close();
+    await watching;
+    reads.close();
+  }
+
   await installed("Updated version");
 }, 30_000);
 

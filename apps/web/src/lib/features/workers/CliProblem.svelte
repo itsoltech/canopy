@@ -2,6 +2,7 @@
   import { safeFailureDetail } from "@canopy/domain/failures";
   import CopyButton from "#lib/shared/ui/CopyButton.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
+  import { expand } from "#lib/shared/ui/motion.ts";
 
   let { message, detail, visible }: { message: string; detail: string | undefined; visible?: boolean } = $props();
 
@@ -9,7 +10,7 @@
 </script>
 
 {#if visible ?? !!text}
-  <div class="min-w-0 text-sm/5">
+  <div class="min-w-0 text-sm/5" transition:expand={{ instantReduced: true }}>
     <p role="alert" class="text-rose-700 dark:text-rose-400">{message}</p>
     {#if text}
       <Disclosure summaryClass="text-muted">

@@ -634,6 +634,8 @@ message UpdatesSnapshot {
   // This gateway starts Update all by itself when the owner opts in (UserSettings.app_updates).
   // False from older gateways.
   bool auto_update_supported = 23;
+  // Source updates for the owner's local skill library. Absent from linked computer snapshots.
+  repeated SkillUpdate skill_updates = 24;
 }
 // A linked computer's Canopy app and what runs on it. Its ids are qualified with its node.
 message ComputerUpdate {

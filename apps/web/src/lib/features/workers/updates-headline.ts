@@ -44,6 +44,12 @@ export function updatesHeadline(updates: UpdatesState, app: DesktopUpdatesState,
     app.remote,
   );
 
+  if (summary.phase === "quiet" && snapshot?.skillUpdates.length) {
+    const count = snapshot.skillUpdates.length;
+
+    return line(count === 1 ? "1 skill update available" : `${count.toLocaleString()} skill updates available`);
+  }
+
   if (run && !["downloading", "error", "paused"].includes(summary.phase)) return line(run.text, run.tone);
 
   const planned = snapshot ? bulkUpdateSteps(snapshot).filter((step) => step.state === "queued").length : 0;

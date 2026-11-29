@@ -1,6 +1,6 @@
 # Skala typografii i gęstości UI
 
-Status (2026-11-28): opis zaimplementowanej skali web/desktop i zwartego arkusza
+Status (2026-11-29): opis zaimplementowanej skali web/desktop i zwartego arkusza
 szczegółów wątku na natywnym mobile, w tym dwuliniowych
 kart sidebara, ich jednoliniowego wariantu w worktree, ikon projektów, wcięć i linii hierarchii
 oraz kompaktowego wariantu przełącznika i adaptacyjnych pickerów modelu, wysiłku i prędkości composera,
@@ -31,6 +31,8 @@ kolumny poniżej 30 rem podgląd przechodzi pod nazwę. Osobny przycisk rozwija
 treść z metadanymi i akcjami, a status oczekującej wiadomości jest widoczny
 również po zwinięciu. Panel i strzałka korzystają z ruchu akordeonu, z natychmiastową
 zmianą przy ograniczonym ruchu.
+Aktualizacja (2026-11-29). W popoverze Updates akcje w wierszach aplikacji, workerów, CLI i skilli mają wspólny wariant ikonowy `sm`.
+Najechanie lub fokus klawiatury pokazuje opis akcji. Nagłówek Agent CLIs używa rozmiaru `xs` do sprawdzania wydań i aktualizacji zbiorczej.
 Dostępność kanałów: [release.md](release.md).
 
 Jedna skala dla całego web UI. Każdy fragment interfejsu należy do jednego **kontekstu**; kontekst
@@ -99,9 +101,11 @@ odziedziczonej prędkości. Nazwy pozostają widoczne w menu.
 | --- | --- | --- |
 | Przycisk tekstowy `md` (primary, secondary, ghost, danger) | 40 / 36, `px-3`, tekst 16 / 14, odstęp 6 | — |
 | Przycisk tekstowy `sm` | 32 / 28, `px-2.5`, tekst 14 / 13, odstęp 4 | 32 / 28, `px-2.5` (z ikoną `pl-2`), tekst 13 / 13 |
+| Przycisk tekstowy lub link `xs` | 24, `px-2`, tekst 12, odstęp 4 | jak standard |
 | Ikona w przycisku | 16 | 16 / 14 |
 | `IconButton` `md` | 40 / 36 (`p-2.5` / `p-2`) | — |
 | `IconButton` `sm` | 32 / 28 (`p-2` / `p-1.5`) | 32 / 28 (`p-2` / 7 px), ikona 16 / 14 |
+| `IconButton` `xs` | 24 × 24 | 24 × 24, ikona 16 / 14 |
 | Checkbox, radio | 20 / 16, odstęp do etykiety 12, wiersz ≥ 48 przy dotyku | 18 / 14, odstęp 8; wysokość wiersza daje wiersz listy (≥ 40) |
 | Switch | 44 × 24 / 36 × 20 | 36 × 20 / 28 × 16 |
 | Switch `sm` (jawny wariant dla zwartych wierszy) | 32 × 18 / 28 × 16 | jak standard; cel dotykowy nadal 48 px |
@@ -114,7 +118,7 @@ odziedziczonej prędkości. Nazwy pozostają widoczne w menu.
 | Zakładki tematów ustawień (`SettingsTopics`) | 44 / 28, tekst jak segmented control | — |
 
 Primary, secondary, ghost i danger mają te same wymiary; różnią się tylko kolorem. Przyciski `sm`
-i `IconButton` dostają na ekranach dotykowych niewidoczny cel 48 px (`TouchTarget`).
+i `xs`, linki `xs` i `IconButton` dostają na ekranach dotykowych niewidoczny cel 48 px (`TouchTarget`).
 
 Wariant `text` służy do akcji w treści listy, np. „Show all N”. Zachowuje wysokość i cel dotykowy
 przycisku, ale nie ma poziomego paddingu, dzięki czemu etykieta wyrównuje się z tekstem listy.
