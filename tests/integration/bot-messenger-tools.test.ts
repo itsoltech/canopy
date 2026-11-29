@@ -249,7 +249,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       expect(context.instructions).toContain(accountId);
       expect(context.instructions).toContain(route.channelIds[0]!);
       expect(context.instructions).toContain(route.instructions);
-      expect(context.instructions).toContain("Their authors are not the Canopy owner");
+      expect(context.instructions).toContain("Canopy does not verify these authors as the owner");
       expect(context.prompt).not.toContain("PRIVATE_HISTORY_MARKER");
       expect(context.instructions).not.toContain(connector.secret);
 
