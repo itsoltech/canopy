@@ -10,7 +10,7 @@ import {
   TurnOutcome,
 } from "@canopy/contracts";
 import { Option, Schema } from "effect";
-import { advisorEnabled } from "../providers/advisor-tool.ts";
+import { advisorEnabled, advisorToolAllowed } from "../providers/advisor-tool.ts";
 import { Journal } from "../journal/index.ts";
 import type { HostContext } from "./host-context.ts";
 import { AdvisorRunner, sameAdvisor } from "./advisor-runner.ts";
@@ -164,6 +164,8 @@ export class Advisors {
 
     if (!turn?.active || turn.turnId !== call.turnId || !this.#allowed(turn))
       return result("The advisor is unavailable in this turn.");
+
+    if (!advisorToolAllowed(turn.spec)) return result("The agent role does not allow requesting advisor reviews.");
     const parts = ask(call.argumentsJson);
 
     if (Option.isNone(parts)) return result("Provide a specific question or choose a plan or changes review.");

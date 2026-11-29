@@ -14,6 +14,7 @@ import {
   TurnOutcome,
   WorkerConfigSchema,
   type ThreadSpec,
+  ui,
 } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { ManagedRuntime } from "effect";
@@ -120,6 +121,8 @@ const completedEdit = (itemId: string, path: string, diff: string): NonNullable<
 
 test("a primary agent can review tracked edit evidence with automatic review off, with one inference for retries", async () => {
   const f = fixture(false);
+  f.spec.provider = Provider.CLAUDE;
+  f.spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { disallowedTools: ["Bash"] });
 
   try {
     await f.ctx.advisors.prepare(f.spec, "primary", "Replace checkout validation");
@@ -141,6 +144,10 @@ test("a primary agent can review tracked edit evidence with automatic review off
 
 test("a completed edit takes precedence over a stale plan and excludes other turns' and external paths", async () => {
   const f = fixture(true);
+  f.spec.provider = Provider.CLAUDE;
+  f.spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, {
+    disallowedTools: ["mcp__canopy__ask_advisor"],
+  });
 
   try {
     await f.ctx.advisors.prepare(f.spec, "primary", "Update checkout validation");
@@ -149,6 +156,10 @@ test("a completed edit takes precedence over a stale plan and excludes other tur
     await f.publish("primary", completedEdit("edit", "src/checkout.ts", "+validate"));
     await f.publish("primary", completedEdit("outside", "../outside.ts", "+Outside task"));
     await f.publish("primary", completedPlan("Obsolete plan"));
+    expect(await f.ask("primary", "changes")).toMatchObject({
+      isError: true,
+      content: "The agent role does not allow requesting advisor reviews.",
+    });
     await f.publish("primary", { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
 
     const next = await f.ctx.advisors.prepare(f.spec, "next", "Continue");
