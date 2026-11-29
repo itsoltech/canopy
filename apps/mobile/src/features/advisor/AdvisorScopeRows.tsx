@@ -6,6 +6,15 @@ import { useOverview } from "../../state/overview";
 import { PickerSheet } from "../../ui/Picker";
 import { SettingChoice, SettingSelectRow } from "../settings/SettingsGroup";
 
+/** Same membership, whatever the order of IDs. */
+function sameScope(a: AdvisorScope, b: AdvisorScope): boolean {
+  const ids = new Set(a.projectIds);
+
+  return (
+    a.noProject === b.noProject && ids.size === new Set(b.projectIds).size && b.projectIds.every((id) => ids.has(id))
+  );
+}
+
 const NO_PROJECT = "\u0000no-project";
 const UNKNOWN = "\u0000unknown:";
 
@@ -25,6 +34,8 @@ export function AdvisorScopeRows({
 }) {
   const { projectChoices } = useOverview();
   const [draft, setDraft] = useState<AdvisorScope>();
+  // The selection when the checklist opened: a sync while it is open must not be overwritten by an unedited close.
+  const [initial, setInitial] = useState<AdvisorScope>();
 
   const projects = useMemo(
     () =>
@@ -57,10 +68,12 @@ export function AdvisorScopeRows({
     if (project) setDraft(toggleScope(draft, project, !scopeIncludes(draft, project)));
   }
 
+  // Saves only an edited selection: closing unchanged (or after undoing a toggle) writes nothing.
   function close() {
-    if (draft)
+    if (draft && initial && !sameScope(draft, initial))
       onChange(create(ui.AdvisorProjectsSchema, { projectIds: [...draft.projectIds], noProject: draft.noProject }));
     setDraft(undefined);
+    setInitial(undefined);
   }
 
   const checked = shown
@@ -91,7 +104,11 @@ export function AdvisorScopeRows({
           value={count ? `${count} selected` : advisorCopy.scopeChoose}
           expanded={!!draft}
           disabled={disabled}
-          onPress={() => setDraft({ projectIds: [...value.projectIds], noProject: value.noProject })}
+          onPress={() => {
+            const opened = { projectIds: [...value.projectIds], noProject: value.noProject };
+            setInitial(opened);
+            setDraft(opened);
+          }}
         />
       )}
       <PickerSheet
