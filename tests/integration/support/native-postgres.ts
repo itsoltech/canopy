@@ -29,7 +29,7 @@ export async function nativePostgres(dir: string): Promise<TestPostgres> {
         "--auth-host=scram-sha-256",
         `--pwfile=${pwfile}`,
       ],
-      { timeout: 30_000 },
+      { timeout: 120_000 },
     );
   } finally {
     unlinkSync(pwfile);

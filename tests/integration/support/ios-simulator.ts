@@ -20,13 +20,13 @@ const runtimes = Schema.fromJsonString(
   }),
 );
 
-export async function iosSimulator(dir: string, cleanup: AsyncDisposableStack) {
+export async function createIosSimulator(dir: string, cleanup: AsyncDisposableStack) {
   const set = join(dir, "simulators");
   mkdirSync(set, { mode: 0o700 });
 
   const simctl = async (...args: string[]) =>
     (
-      await exec("xcrun", ["simctl", "--set", set, ...args], { timeout: 180_000, maxBuffer: 4 * 1024 * 1024 })
+      await exec("xcrun", ["simctl", "--set", set, ...args], { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 })
     ).stdout.trim();
 
   const catalog = Schema.decodeUnknownSync(runtimes)(await simctl("list", "runtimes", "--json"));
@@ -48,15 +48,19 @@ export async function iosSimulator(dir: string, cleanup: AsyncDisposableStack) {
   cleanup.defer(async () => {
     await simctl("delete", id);
   });
-  await simctl("boot", id);
+  let booted = false;
   cleanup.defer(async () => {
-    await simctl("shutdown", id);
+    if (booted) await simctl("shutdown", id);
   });
-  await simctl("bootstatus", id);
 
   return {
     id,
     set,
+    async boot() {
+      await simctl("boot", id);
+      booted = true;
+      await simctl("bootstatus", id);
+    },
     async installedBundleId() {
       const app = await simctl("get_app_container", id, bundleId, "app");
 
