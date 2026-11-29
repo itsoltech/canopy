@@ -822,9 +822,8 @@
  * t-swap: text states swap (04), a status label that changed rises in (put it in a {#key}).
  * t-rise: a new row in a list or the timeline (fade only: layout and measuring are untouched).
  * t-reveal: skeleton reveal (14), loaded content resolves in where its skeleton was.
- * t-stream: streaming text (30) at line granularity: text is revealed a line at a time, and each new
- *   block, list item, table row and code line (`t-stream-line`) resolves in once, when it mounts; text
- *   added to a line already on screen does not animate (no per-token motion).
+ * t-stream: streaming text (30) at line granularity. Agent prose reveals new inline fragments
+ *   (`t-stream-prose-line`), including lines in an existing paragraph. Other content reveals on mount.
  * t-unfold: rows of a virtual list fade in without travel (measuring and scroll anchoring are
  *   untouched), staggered by --t-delay. */
 .t-swap {
@@ -854,11 +853,23 @@
     filter: blur(var(--blur-small));
   }
 }
-.t-stream > *,
-.t-stream li,
+.t-stream:not(.t-stream-prose) > *,
+.t-stream:not(.t-stream-prose) li,
+.t-stream-prose > :not(p, ol, ul, blockquote),
 .t-stream tr,
 .t-stream .t-stream-line {
   animation: t-reveal var(--duration-medium) var(--ease-smooth-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(html[data-motion="full"]) .t-stream-prose-line {
+    animation: t-stream-prose-line var(--duration-medium) var(--ease-smooth-out);
+  }
+}
+@keyframes t-stream-prose-line {
+  from {
+    opacity: 0;
+    filter: blur(calc(var(--blur-small) / 2));
+  }
 }
 .t-unfold {
   animation: t-unfold var(--duration-fast) var(--ease-smooth-out) var(--t-delay, 0ms) backwards;
@@ -872,8 +883,9 @@
   .t-swap,
   .t-rise,
   .t-reveal,
-  .t-stream > *,
-  .t-stream li,
+  .t-stream:not(.t-stream-prose) > *,
+  .t-stream:not(.t-stream-prose) li,
+  .t-stream-prose > :not(p, ol, ul, blockquote),
   .t-stream tr,
   .t-stream .t-stream-line,
   .t-unfold {

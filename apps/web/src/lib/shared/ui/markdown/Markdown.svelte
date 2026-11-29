@@ -20,6 +20,7 @@
    * (`StreamingTokens`); unchanged tokens retain their identity. Each new block,
    * list item, table row and code line resolves in (motion.css `t-stream`).
    *
+   * `animateProse`: reveal new prose inside existing blocks as well as in new ones.
    * `caret`: show the activity marker at the end of the visible text while streaming.
    *
    * `elements`: the caller's inline elements over ranges of `text` (mention chips; inline-elements.ts).
@@ -29,6 +30,7 @@
   let {
     text,
     streaming = false,
+    animateProse = false,
     breaks = false,
     elements,
     image,
@@ -38,6 +40,7 @@
   }: {
     text: string;
     streaming?: boolean;
+    animateProse?: boolean;
     breaks?: boolean;
     elements?: InlineElements | undefined;
     image?: ImageRenderer;
@@ -75,15 +78,25 @@
 
   const parser = new StreamingTokens();
   const tokens = $derived(parser.update(reveal.text, breaks));
+
+  // Keep the same inline nodes when completion flushes the last line.
+  let hasStreamed = $state(false);
+
+  $effect.pre(() => {
+    if (animateProse && streaming) hasStreamed = true;
+  });
+
+  const revealProse = $derived(animateProse && (streaming || hasStreamed));
 </script>
 
 <div
   class={[
     "grid grid-cols-1 gap-3 text-base/7 text-pretty wrap-anywhere text-zinc-800 select-text sm:text-sm/6 dark:text-zinc-200",
     streaming && "t-stream",
+    streaming && revealProse && "t-stream-prose",
     className,
   ]}
 >
   {#snippet tail()}<StreamingCaret />{/snippet}
-  <MarkdownBlocks {tokens} {streaming} {breaks} tail={caret && streaming ? tail : undefined} />
+  <MarkdownBlocks {tokens} {streaming} {breaks} {revealProse} tail={caret && streaming ? tail : undefined} />
 </div>
