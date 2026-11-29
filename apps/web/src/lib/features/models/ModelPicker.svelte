@@ -291,13 +291,13 @@
     {#if customTrigger}{@render customTrigger(props)}{:else}<PillButton
         {...props}
         class={["pl-1.5", className]}
-        chevronClass={adaptive ? "@max-[16rem]/model-controls:hidden" : undefined}
+        chevronClass={adaptive ? "@max-[16rem]/model-effort:hidden" : undefined}
         aria-label="Model: {selected?.name ?? 'none'}{selected
           ? ` · ${selected.profileName} · ${selected.model}`
           : ''}{effort ? `, ${effort} effort` : ''}"
       >
         {#if selected}<span
-            class={["relative shrink-0", adaptive && "@min-[9rem]/model-controls:@max-[16rem]/model-controls:hidden"]}
+            class={["relative shrink-0", adaptive && "@min-[7rem]/model-effort:@max-[16rem]/model-effort:hidden"]}
             ><ProviderIcon
               provider={selected.provider}
               agentId={selected.agentId}
@@ -310,7 +310,7 @@
         <span
           class={[
             "truncate text-zinc-800 dark:text-zinc-200",
-            adaptive && selected && "@max-[9rem]/model-controls:hidden",
+            adaptive && selected && "@max-[7rem]/model-effort:hidden",
           ]}
           ><PickerLabel
             label={selected?.name ?? "Choose a model"}

@@ -28,7 +28,6 @@
     onmodel,
     automatic = false,
     adaptive = false,
-    besideSpeed = false,
     class: className,
   }: {
     option: Pick<ModelOption, "provider" | "name" | "efforts" | "defaultEffort">;
@@ -41,7 +40,6 @@
     /** The caller picks a low supported effort when none is selected. */
     automatic?: boolean;
     adaptive?: boolean;
-    besideSpeed?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -86,23 +84,18 @@
     <PillButton
       {...props}
       class={["pl-1.5", className]}
-      chevronClass={adaptive ? "@max-[16rem]/model-controls:hidden" : undefined}
+      chevronClass={adaptive ? "@max-[16rem]/model-effort:hidden" : undefined}
       aria-label="Reasoning effort: {label}{isDefault && current ? ' (default)' : ''}"
     >
       <Icon
         name="light-bulb"
         class={[
           "size-3.5",
-          adaptive && "@max-[16rem]/model-controls:hidden",
+          adaptive && "@max-[16rem]/model-effort:hidden",
           value ? "fill-zinc-500 dark:fill-zinc-400" : "fill-zinc-400 dark:fill-zinc-500",
         ]}
       />
-      <span
-        class={[
-          "min-w-0",
-          adaptive && (besideSpeed ? "@max-[12rem]/model-controls:hidden" : "@max-[9rem]/model-controls:hidden"),
-        ]}
-      >
+      <span class={["min-w-0", adaptive && "@max-[8rem]/model-effort:hidden"]}>
         <EffortLabel
           label={pillLabel}
           compact={adaptive ? compactEffortName(pillLabel) : undefined}
@@ -111,12 +104,7 @@
         />
       </span>
       {#if adaptive}
-        <span
-          class={[
-            "flex items-center",
-            besideSpeed ? "@min-[12rem]/model-controls:hidden" : "@min-[9rem]/model-controls:hidden",
-          ]}
-        >
+        <span class="flex items-center @min-[8rem]/model-effort:hidden">
           <EffortLabel label={pillLabel} rank={pillRank} total={option.efforts.length} display="bars" />
         </span>
       {/if}

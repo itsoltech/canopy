@@ -3,7 +3,7 @@
 </script>
 
 {#if compact && compact !== label}
-  <span class="@max-[22rem]/model-controls:hidden">{label}</span><span class="@min-[22rem]/model-controls:hidden"
+  <span class="@max-[22rem]/model-effort:hidden">{label}</span><span class="@min-[22rem]/model-effort:hidden"
     >{compact}</span
   >
 {:else}

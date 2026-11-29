@@ -66,6 +66,9 @@
       (option.serviceTiers.length > 0 || (option.provider !== "ACP" && (serviceTier || inheritedServiceTier))),
   );
 
+  // Reserve room for the icon-only controls before the composer toolbar wraps.
+  const minimum = $derived(after && speedVisible ? "min-w-36" : after || speedVisible ? "min-w-28" : "min-w-21");
+
   const listed = $derived.by(() => {
     const current = option;
 
@@ -83,41 +86,44 @@
   }
 </script>
 
-<span class={["flex items-center gap-1", adaptive ? "@container/model-controls min-w-21" : "min-w-0", className]}>
-  <span class="flex max-w-48 min-w-0 shrink items-center">
-    <ModelPicker
-      bind:open={modelOpen}
-      options={listed}
-      value={option?.key}
-      catalog={workerId ? models.of(workerId) : undefined}
-      {allowCustom}
-      {preferFavorites}
-      {adaptive}
-      notice={workerId ? models.errors.get(workerId) : undefined}
-      refreshing={workerId ? models.refreshing.has(workerId) : false}
-      onrefresh={workerId ? () => void models.refresh(workerId) : undefined}
-      onselect={select}
-      class="max-w-full"
-    />
-  </span>
-  {#if option && option.efforts.length > 0}
-    <span class={["flex shrink-0 items-center", adaptive && "max-w-[45%]"]}>
-      <EffortPicker
-        bind:open={effortOpen}
-        bind:value={effort}
-        {option}
-        {inherited}
-        automatic={automaticEffort}
+<span class={["flex items-center gap-1", adaptive ? ["@container/model-controls", minimum] : "min-w-0", className]}>
+  <span
+    class={adaptive ? "justify-[inherit] @container/model-effort flex min-w-0 flex-1 items-center gap-1" : "contents"}
+  >
+    <span class="flex max-w-48 min-w-0 shrink items-center">
+      <ModelPicker
+        bind:open={modelOpen}
+        options={listed}
+        value={option?.key}
+        catalog={workerId ? models.of(workerId) : undefined}
+        {allowCustom}
+        {preferFavorites}
         {adaptive}
-        besideSpeed={Boolean(speedVisible)}
-        onmodel={() => (modelOpen = true)}
+        notice={workerId ? models.errors.get(workerId) : undefined}
+        refreshing={workerId ? models.refreshing.has(workerId) : false}
+        onrefresh={workerId ? () => void models.refresh(workerId) : undefined}
+        onselect={select}
+        class="max-w-full"
       />
     </span>
-  {/if}
+    {#if option && option.efforts.length > 0}
+      <span class={["flex shrink-0 items-center", adaptive && "max-w-[45%]"]}>
+        <EffortPicker
+          bind:open={effortOpen}
+          bind:value={effort}
+          {option}
+          {inherited}
+          automatic={automaticEffort}
+          {adaptive}
+          onmodel={() => (modelOpen = true)}
+        />
+      </span>
+    {/if}
+  </span>
   {#if speedVisible && option}
     <span class="flex shrink-0 items-center">
       <SpeedPicker bind:value={serviceTier} {option} inherited={inheritedServiceTier} {adaptive} />
     </span>
   {/if}
-  {#if after}<span class="flex min-w-0 shrink items-center">{@render after()}</span>{/if}
+  {#if after}<span class={["flex min-w-0 shrink items-center", adaptive && "max-w-[40%]"]}>{@render after()}</span>{/if}
 </span>

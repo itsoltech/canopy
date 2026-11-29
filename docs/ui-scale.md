@@ -77,13 +77,10 @@ i sidebarze.
 
 ## Kontrolki
 
-Grupa pickerów modelu, wysiłku i prędkości w composerze ma własny kontener szerokości
-i minimum 5,25 rem. Poniżej 22 rem przyciski używają krótszych nazw, np.
-`6.2 Astra` i `XHigh` zamiast `GPT-6.2-Astra` i `Extra high`.
-Poniżej 16 rem grupa pomija strzałki i dodatkowe ikony. Poniżej 9 rem model pokazuje
-znak dostawcy, a wysiłek przechodzi na paski. Gdy obok jest też kontrolka prędkości,
-paski pojawiają się już poniżej 12 rem. W przedziale 9–16 rem grupa pomija znak dostawcy,
-żeby zmieścić nazwę modelu.
+W kompozytorze model i wysiłek dzielą miejsce pozostałe po kontrolkach prędkości
+i doradcy. Gdy para ma mniej niż 22 rem, przyciski używają krótszych nazw, np.
+`6.2 Astra` i `XHigh`. Poniżej 16 rem znikają strzałki i dodatkowe ikony,
+poniżej 8 rem wysiłek przechodzi na paski, a poniżej 7 rem znak dostawcy zastępuje nazwę modelu.
 Pełne nazwy pozostają w aria-label i podpowiedziach. Poza composerem pickery
 zachowują dotychczasowy wygląd. Poniżej 24 rem szerokości composera odstęp paska
 maleje do 4 px, Steer/Queue pokazuje ikonę i menu, Text składa licznik i limit w dwie
