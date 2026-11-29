@@ -556,8 +556,8 @@ z wyłączeniem wątków założonych przez boty lub uruchomionych przez agentó
 harmonogramy. Przypięcie, uśpienie, nieprzeczytany wynik, oznaczenie jako
 nieprzeczytany lub szkic zapisany na komputerze wątku chronią całą rodzinę.
 Szkic zapisany na innym połączonym komputerze pozostaje dostępny po archiwizacji.
-Pracujące wątki,
-niedokończone cele, oczekujące interakcje, aktywne obserwowanie CI, zaplanowana praca
+Pracujące wątki, niedokończone cele, oczekujące interakcje, aktywne
+obserwowanie CI, zaplanowana praca
 i operacje w toku również odraczają archiwizację.
 Powiązany wątek boczny na innym komputerze chroni rodzica tak długo, jak istnieje
 to powiązanie.

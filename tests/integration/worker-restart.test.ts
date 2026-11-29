@@ -17,7 +17,14 @@ import {
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventually, startTestGateway, watchUntil, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
+import {
+  eventually,
+  startTestGateway,
+  watchUntil,
+  type ScriptedWorker,
+  type ScriptedWorkerOptions,
+  type TestGateway,
+} from "./support/gateway.ts";
 
 let gw: TestGateway;
 let projectId = "";
@@ -47,18 +54,19 @@ const snapshotOf = async (threadId: string) => {
 };
 
 /** The edge worker's process (re)starts: a new link, optionally with the running_turns report. */
-async function reconnect(runningTurns?: { threadId: string; turnId: string }[]): Promise<ScriptedWorker> {
+async function reconnect(
+  runningTurns?: { threadId: string; turnId: string }[],
+  onCommand?: ScriptedWorkerOptions["onCommand"],
+): Promise<ScriptedWorker> {
   worker.link.close();
   await eventually(
     async () => gw.core.online.has(edge.workerId),
     (online) => !online,
   );
-  worker = await gw.connect(
-    edge.workerId,
-    edge.credential,
-    undefined,
-    runningTurns ? { hello: { capabilities: ["running_turns"], runningTurns } } : {},
-  );
+  worker = await gw.connect(edge.workerId, edge.credential, undefined, {
+    ...(runningTurns && { hello: { capabilities: ["running_turns"], runningTurns } }),
+    ...(onCommand && { onCommand }),
+  });
   await eventually(
     async () => gw.core.online.has(edge.workerId),
     (online) => online,
@@ -83,9 +91,17 @@ async function runningThread(title: string) {
   ).thread!;
 
   const [turn] = await eventually(
-    () => turns(thread.id),
-    (t) => t[0]?.status === "running",
+    () =>
+      query<{ id: string }>(
+        `SELECT t.id FROM turns t JOIN worker_commands c ON c.turn_id = t.id
+         WHERE t.thread_id = $1::uuid AND t.status = 'running' AND t.provider_turn_ref IS NOT NULL
+           AND c.kind = 'startTurn' AND c.status = 'completed'`,
+        thread.id,
+      ),
+    (rows) => rows.length === 1,
   );
+
+  expect(turn).toBeDefined();
 
   return { threadId: thread.id, turnId: turn!.id };
 }
@@ -142,8 +158,12 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
     );
     expect((await turns(threadId))[0]?.status).toBe("running");
 
-    // The new process runs nothing and says so.
-    const restarted = await reconnect([]);
+    // The new process runs nothing and says so. The outbox can resend a command until its ACK commits.
+    const starts = new Map<string, { turnId: string; text: string | undefined }>();
+    await reconnect([], ({ commandId, kind }) => {
+      if (kind.case === "startTurn" && !starts.has(commandId))
+        starts.set(commandId, { turnId: kind.value.turnId, text: kind.value.input?.text });
+    });
 
     const all = await eventually(
       () => turns(threadId),
@@ -155,7 +175,25 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
       ["completed", "next", null],
       ["completed", "also this", null],
     ]);
-    expect(restarted.inputs.get(threadId)).toEqual(["next", "also this"]);
+
+    const acknowledged = await eventually(
+      () =>
+        query<{ id: string; turn_id: string; status: string }>(
+          `SELECT c.id, c.turn_id, c.status FROM worker_commands c JOIN turns t ON t.id = c.turn_id
+           WHERE c.thread_id = $1::uuid AND c.kind = 'startTurn' AND c.turn_id <> $2::uuid ORDER BY t.ordinal`,
+          threadId,
+          turnId,
+        ),
+      (rows) => rows.length === 2 && rows.every((row) => row.status === "completed"),
+    );
+
+    expect([...starts.values()]).toEqual([
+      { turnId: all[1]!.id, text: "next" },
+      { turnId: all[2]!.id, text: "also this" },
+    ]);
+    expect(acknowledged).toEqual(
+      [...starts].map(([id, start]) => ({ id, turn_id: start.turnId, status: "completed" })),
+    );
     expect(
       (await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", requestId))[0]
         ?.status,

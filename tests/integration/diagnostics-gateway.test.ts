@@ -12,7 +12,7 @@ import { readThreadRange } from "../../apps/gateway/src/computers/range-source.t
 import { projectIds } from "../../apps/gateway/src/config-sync/project-aliases.ts";
 import { observedReserve, databaseMonitor } from "../../apps/gateway/src/diagnostics/database.ts";
 import { observedBorrow } from "../../apps/gateway/src/diagnostics/database-borrow.ts";
-import { queryFamily } from "../../apps/gateway/src/diagnostics/query-context.ts";
+import { queryFamily, queryRpc, rpcContext } from "../../apps/gateway/src/diagnostics/query-context.ts";
 import { rpcSnapshot } from "../../apps/gateway/src/diagnostics/snapshot.ts";
 import { RpcCollector } from "../../apps/gateway/src/diagnostics/collector.ts";
 import { DiagnosticsStore } from "../../apps/gateway/src/diagnostics/store.ts";
@@ -65,42 +65,52 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
   test("queue admission, range reads, configuration aliases and overview revisions use stable families", async () => {
     const collector = gateway.core.diagnostics.collector;
 
-    const events = (family: DatabaseFamily) => {
+    const events = (family: DatabaseFamily, rpc: number) => {
       collector.flushDatabase();
-      const key = measureKey(databaseMetric(family, "execute"));
+      const key = measureKey(databaseMetric(family, "execute"), rpc);
 
       return collector.minutes.slots.reduce((sum, slot) => sum + (slot?.measures?.get(key)?.events ?? 0n), 0n);
     };
 
-    const other = events("other");
-    const queue = events("queue.read");
-    const range = events("mirrors.read");
-    const config = events("config.sync");
-    const feed = events("overview.feeds");
-    await gateway.core.pump(thread);
-    expect(events("queue.read")).toBeGreaterThan(queue);
+    const direct = registered(ui.GatewayService.method.watchOverview, "test");
+    const overview = registered(ui.GatewayService.method.watchOverview).id;
     const store = new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey);
-    await readThreadRange(store, create(ui.ThreadSyncCursorSchema, { threadId: thread }));
-    await gateway.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, gateway.userId)));
     const abort = new AbortController();
     const watch = gateway.api.watchOverview({}, { signal: abort.signal })[Symbol.asyncIterator]();
 
+    // The gateway can finish unrelated SQL while these operations are in flight.
+    collector.methods.set(direct.id, direct);
+
     try {
+      await rpcContext.run(direct.id, async () => {
+        await gateway.core.pump(thread);
+        expect(events("queue.read", direct.id)).toBeGreaterThan(0n);
+        await readThreadRange(store, create(ui.ThreadSyncCursorSchema, { threadId: thread }));
+        expect(events("mirrors.read", direct.id)).toBeGreaterThan(0n);
+        await gateway.runtime.runPromise(
+          SqlClient.SqlClient.use((sql) => projectIds(sql, gateway.userId)).pipe(queryRpc),
+        );
+        expect(events("config.sync", direct.id)).toBeGreaterThan(0n);
+        expect(events("other", direct.id)).toBe(0n);
+
+        await gateway.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql`SELECT 1`).pipe(queryRpc));
+        expect(events("other", direct.id)).toBe(1n);
+      });
+
       await watch.next();
-      await eventually(
-        async () => events("overview.feeds"),
-        (value) => value > feed,
+
+      const feed = await eventually(
+        async () => events("overview.feeds", overview),
+        (value) => value > 0n,
       );
-      expect(events("mirrors.read")).toBeGreaterThan(range);
-      expect(events("config.sync")).toBeGreaterThan(config);
-      expect(events("overview.feeds")).toBeGreaterThan(feed);
-      expect(events("other")).toBe(other);
-      await gateway.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql`SELECT 1`));
-      expect(events("other")).toBe(other + 1n);
+
+      expect(feed).toBeGreaterThan(0n);
+      expect(events("other", overview)).toBe(0n);
     } finally {
       abort.abort();
       await watch.return?.();
       collector.reset();
+      collector.methods.delete(direct.id);
     }
   });
 

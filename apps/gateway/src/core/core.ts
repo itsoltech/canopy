@@ -147,7 +147,6 @@ export class GatewayCore {
   declare botThreadQueued: CoreBotThreadsMethods["botThreadQueued"];
   declare sendBotThreadMessage: CoreBotThreadsMethods["sendBotThreadMessage"];
   declare updateBotThread: CoreBotThreadsMethods["updateBotThread"];
-  declare archiveBotThread: CoreBotThreadsMethods["archiveBotThread"];
   declare uploadAttachment: CoreAttachmentsMethods["uploadAttachment"];
   declare getAttachment: CoreAttachmentsMethods["getAttachment"];
   declare getThreadBlob: CoreAttachmentsMethods["getThreadBlob"];

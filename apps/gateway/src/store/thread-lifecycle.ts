@@ -1,7 +1,7 @@
 import { lockedOwnerModule } from "./module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { Invalid, NotFound } from "./store.ts";
+import { Invalid, NotFound, type Fx } from "./errors.ts";
 import { configLock } from "../config-sync/persistence.ts";
 import { mergeArchiveAllowed, mergeArchiveIdle } from "./thread-merge-archive.ts";
 import { inactiveArchiveAllowed, lockInactiveArchiveFamily } from "./thread-inactivity-archive.ts";
@@ -47,7 +47,27 @@ const requireReopenableWorktrees = (sql: SqlClient.SqlClient, ids: string[]) =>
       return yield* Effect.fail(new Invalid("Worktree cleanup is in progress. Wait for it to finish, then retry."));
   });
 
+export const archiveChildren = (
+  sql: SqlClient.SqlClient,
+  userId: string,
+  threadId: string,
+  archived: boolean,
+  lock?: "active" | "all",
+) =>
+  sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
+    WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
+      AND (CASE WHEN ${archived} THEN (${lock === "all"} OR archived_at IS NULL)
+        ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
+    ORDER BY id ${lock ? sql`FOR NO KEY UPDATE` : sql``}`;
+
+export type AuthorizeArchive = (sql: SqlClient.SqlClient, ids: readonly string[]) => Fx<void>;
+
 export const ARCHIVE_SIDE_THREADS = "The selection is missing active side threads. Review the list and try again.";
+
+export const authorizeArchiveSelection =
+  (approved: ReadonlySet<string>): AuthorizeArchive =>
+  (_, ids) =>
+    ids.some((id) => !approved.has(id)) ? Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS)) : Effect.void;
 
 function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
   return (
@@ -55,7 +75,7 @@ function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
     threadId: string,
     archived: boolean,
     reason: ArchiveReason = "user",
-    approvedIds?: ReadonlySet<string>,
+    authorize?: AuthorizeArchive,
   ) =>
     sql.withTransaction(
       Effect.gen(function* () {
@@ -72,7 +92,11 @@ function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         if (reason === "merge" && !(yield* mergeArchiveAllowed(sql, userId, threadId)).length)
           return { ids: [], commands: [] };
 
-        if (Boolean(row.archived_at) === archived) return { ids: [threadId], commands: [] };
+        if (Boolean(row.archived_at) === archived) {
+          if (authorize) yield* authorize(sql, [threadId]);
+
+          return { ids: [threadId], commands: [] };
+        }
 
         if (
           !archived &&
@@ -82,22 +106,14 @@ function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         )
           return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
 
-        // In an approved batch an archived child can become active while its restore is committing.
-        // Lock its row before deciding whether it belongs to the cascade.
-        const lockArchivedChildren = archived && approvedIds !== undefined;
-
+        // When checking approval scope, lock archived children too before deciding the cascade.
         const children = row.parent_thread_id
           ? []
-          : yield* sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
-      WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
-        AND (CASE WHEN ${archived} THEN (${lockArchivedChildren} OR archived_at IS NULL)
-          ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
-      ORDER BY id FOR NO KEY UPDATE`;
+          : yield* archiveChildren(sql, userId, threadId, archived, archived && authorize ? "all" : "active");
 
         const ids = [threadId, ...children.filter((child) => !archived || !child.archived_at).map((child) => child.id)];
 
-        if (approvedIds && ids.some((id) => !approvedIds.has(id)))
-          return yield* Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS));
+        if (authorize) yield* authorize(sql, ids);
 
         if (!archived) yield* requireReopenableWorktrees(sql, ids);
 

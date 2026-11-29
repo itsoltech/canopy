@@ -81,7 +81,7 @@ export async function runToolCall(
         (call.has_approval ||
           prepared?.restrictedThreadId ||
           prepared?.requireApproval ||
-          needsApproval(policyTool, currentConfig.approvalPolicy, call.arguments))
+          (!prepared?.approvalExempt && needsApproval(policyTool, currentConfig.approvalPolicy, call.arguments)))
       ) {
         const question = tool.name === "ask_user";
 

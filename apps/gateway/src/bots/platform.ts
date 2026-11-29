@@ -301,8 +301,6 @@ export async function botPlatform(
             effort: optional("effort"),
           }),
         );
-      case "archive_thread":
-        return await core.archiveBotThread(turn, call, string("thread_id"));
       default:
         return { error: "Unknown platform tool" };
     }

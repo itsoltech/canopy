@@ -372,7 +372,6 @@ const legacyTools: ToolSpec[] = [
     schedulePageFields,
   ),
   tool("cancel_schedule", "Cancel one of your reminders.", { schedule_id: str }, ["schedule_id"], true),
-  tool("archive_thread", "Archive a thread after the user approves.", { thread_id: str }, ["thread_id"], true),
   tool(
     "ask_user",
     "Ask the user a question and wait durably for their answer. Offer up to 6 short options when the answer is a choice; the user can still answer in their own words.",

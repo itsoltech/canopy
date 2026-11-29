@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { bots, InteractionKind, PermissionMode } from "@canopy/contracts";
+import { bots, InteractionKind, PermissionMode, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -174,6 +174,68 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
     expect(await suite.current.bots.rules(bot.id)).toHaveLength(1);
     await suite.current.bots.interrupt(bot.id);
   }, 20_000);
+
+  test("archive approval follows verified creation for the whole cascade", async () => {
+    const creator = await add("Archive creator", { approvalPolicy: "full_auto" });
+    const other = await add("Archive other bot", { approvalPolicy: "full_auto" });
+    const { api } = suite.gw;
+    const title = "Bot-created archive fixture";
+    useTool("start_thread", {
+      project_id: suite.projectId,
+      workspace_id: suite.workspaceId,
+      provider: "codex",
+      provider_instance: "native",
+      model: "gpt-6.1-sol",
+      prompt: "Fixture",
+      title,
+    });
+    await send(creator.id, "Start a thread");
+    await settled(creator.id);
+    const { threads } = await api.listThreads({ projectId: suite.projectId });
+    const parent = threads.find((thread) => thread.title === title)!;
+
+    const child = (
+      await api.createThread({
+        projectId: suite.projectId,
+        workspaceId: suite.workspaceId,
+        parentThreadId: parent.id,
+        provider: Provider.CODEX,
+        title: "User-created side thread",
+        clientRequestId: Bun.randomUUIDv7(),
+      })
+    ).thread!;
+
+    const status = async (threadId: string) => (await api.getThread({ threadId })).thread!.status;
+
+    const decline = async (botId: string) => {
+      const card = await pending(botId);
+      expect(card.ruleOptions).toHaveLength(0);
+      await api.answerBotApproval({ approvalId: card.id, approve: false });
+      await settled(botId);
+    };
+
+    useTool("archive_thread", { thread_id: parent.id });
+    await send(creator.id, "Archive my thread and its side thread");
+    await decline(creator.id);
+    expect(await status(parent.id)).not.toBe("archived");
+    expect(await status(child.id)).not.toBe("archived");
+
+    await api.setThreadArchived({ threadId: child.id, archived: true });
+    await send(other.id, "Archive the other bot's thread");
+    await decline(other.id);
+    expect(await status(parent.id)).not.toBe("archived");
+
+    await send(creator.id, "Archive my thread now that the side thread is archived");
+    expect((await settled(creator.id)).approvals.map((card) => card.status)).toEqual(["discarded"]);
+    expect(await status(parent.id)).toBe("archived");
+
+    useTool("archive_thread", { thread_id: parent.id, archived: false });
+    await send(creator.id, "Restore my thread");
+    await answer(await pending(creator.id));
+    await settled(creator.id);
+    expect(await status(parent.id)).not.toBe("archived");
+    expect(await status(child.id)).toBe("archived");
+  }, 30_000);
 
   test("thread and bot destinations match exact ids, and self permission changes always ask", async () => {
     const target = await add("Trusted destination");
@@ -475,7 +537,6 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
       (t) => t.title === "Inherited account thread",
     )!;
 
-    const snapshot = await suite.gw.runtime.runPromise(GatewayStore.use((s) => s.snapshot(thread.id)));
     let account = (await suite.gw.api.listConnectors({})).accounts.find((a) => a.id === suite.serverId)!;
     account = (
       await suite.gw.api.setConnectorAccess({
@@ -493,19 +554,27 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
       })
     ).find((t) => t.accountId === account.id)!;
 
+    // The bot finishing its turn does not mean the worker's turnStarted event has reached the gateway.
+    const turn = await eventually(
+      () => suite.gw.runtime.runPromise(GatewayStore.use((s) => s.runningTurn(thread.id))),
+      (turn) => turn !== undefined,
+    );
+
+    expect(turn?.status).toBe("running");
+    const turnId = turn!.id;
     const requestId = Bun.randomUUIDv7();
 
     const call = (callId: string) =>
       suite.gw.worker.callTool({
         threadId: thread.id,
-        turnId: snapshot.turns[0]!.id,
+        turnId,
         connectorAccountId: account.id,
         tool: connector.name,
         args: { text: "Inside" },
         callId,
       });
 
-    expect((await call(requestId)).isError).toBe(false);
+    expect(await call(requestId)).toMatchObject({ isError: false, content: expect.stringContaining("Sent once") });
     expect((await read(bot.id)).approvals.find((a) => a.id === requestId)?.allowedByRule?.id).toBe(option.id);
     await suite.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, threadPermission: "ask" } });
     const narrowedId = Bun.randomUUIDv7();
@@ -528,14 +597,14 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
       botIds: [bot.id],
     });
     expect((await call(Bun.randomUUIDv7())).isError).toBe(true);
-    suite.gw.worker.finish(thread.id, snapshot.turns[0]!.id);
+    suite.gw.worker.finish(thread.id, turnId);
 
     const stopped = await eventually(
-      () => suite.gw.runtime.runPromise(GatewayStore.use((s) => s.snapshot(thread.id))),
-      (s) => s.turns[0]?.status === "completed",
+      () => suite.gw.runtime.runPromise(GatewayStore.use((s) => s.turnsOf(thread.id, [turnId]))),
+      ([turn]) => turn?.status === "completed",
     );
 
-    expect(stopped.turns[0]?.status).toBe("completed");
+    expect(stopped[0]?.status).toBe("completed");
     suite.gw.worker.holdTurns = false;
   }, 20_000);
 });

@@ -9,7 +9,6 @@ import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { GatewayStore, NotFound, type ThreadRow } from "../store/index.ts";
 import { coreDeliver, coreDispatch } from "./core-commands.ts";
-import type { ArchiveReason } from "../store/thread-lifecycle.ts";
 import { coreState, InvalidError, TTL } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
@@ -21,6 +20,7 @@ import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } f
 import { forkPoint } from "../store/thread-create.ts";
 import { providerOf } from "../store/instance-config.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
+import type { ArchiveReason, AuthorizeArchive } from "../store/thread-lifecycle.ts";
 
 /**
  * The worker's last report (ConfigApplied) must offer the provider and the profile for it. A worker that
@@ -183,10 +183,10 @@ export async function coreArchiveThread(
   threadId: string,
   archived: boolean,
   reason: ArchiveReason = "user",
-  approvedIds?: ReadonlySet<string>,
+  authorize?: AuthorizeArchive,
 ): Promise<void> {
   const { ids, commands } = await coreRun(hostContext, (s) =>
-    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, approvedIds),
+    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, authorize),
   );
 
   const publish = async () => {

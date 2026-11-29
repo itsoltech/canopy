@@ -5,7 +5,7 @@ import { coreState } from "../../core/core-context.ts";
 import { coreArchiveThread } from "../../core/core-threads.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
-import { ARCHIVE_SIDE_THREADS } from "../../store/thread-lifecycle.ts";
+import { ARCHIVE_SIDE_THREADS, authorizeArchiveSelection } from "../../store/thread-lifecycle.ts";
 import { define, label, object, strings, type PlatformTool, type ToolContext } from "./shared.ts";
 
 interface Target {
@@ -84,13 +84,13 @@ export const archiveThreads: PlatformTool = {
         await requireBatchApproval(c);
         const targets = await archiveTargets(c, ids, true);
         await authorizeBotThreadCall(c.core, c.turn, c.call);
-        const approved = new Set(ids);
+        const authorize = authorizeArchiveSelection(new Set(ids));
         const roots = new Set(targets.filter((t) => !t.parent_thread_id).map((t) => t.id));
 
         for (const target of targets) {
           // The main thread archives its direct side threads in the same transaction.
           if (target.parent_thread_id && roots.has(target.parent_thread_id)) continue;
-          await coreArchiveThread(c.core, target.id, true, "user", approved);
+          await coreArchiveThread(c.core, target.id, true, "user", authorize);
         }
 
         return { thread_ids: ids, archived: true };

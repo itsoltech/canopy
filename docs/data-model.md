@@ -565,6 +565,8 @@ Migracja `0239_thread_inactivity_archive` rozszerza `threads.archived_by` o
 Ustawienie konta `threadAutoArchive.inactiveThreadDays` pozostaje w JSON.
 `user_settings.inactivity_archive_changed_at` wyznacza lokalny początek
 okresu ochronnego po zmianie liczby dni. Ta data nie jest replikowana.
+Konsolidacja zachowuje ją wraz z wybraną kopią ustawień konta i przenosi
+daty przywrócenia importowanych wątków.
 
 Migracja `0150_thread_retention` dodaje trwałe oznaczenie usunięcia historii
 archiwalnego wątku. `user_settings.settings.threadRetention.archivedThreadDays`
