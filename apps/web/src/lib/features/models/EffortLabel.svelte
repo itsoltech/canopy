@@ -33,6 +33,8 @@
         ></span>{/each}
     </span>
   {:else}
-    <span class="truncate [text-box:trim-both_cap_alphabetic]"><PickerLabel {label} {compact} /></span>
+    <span class="min-w-0 overflow-x-clip text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]"
+      ><PickerLabel {label} {compact} /></span
+    >
   {/if}
 </span>
