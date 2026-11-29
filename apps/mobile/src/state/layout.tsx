@@ -43,6 +43,7 @@ function useLayoutState() {
 
   return {
     wide,
+    windowWidth: width,
     ...moduleSelection,
     sidebarOpen: wide && sidebarOpen,
     toggleSidebar() {

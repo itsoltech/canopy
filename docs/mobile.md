@@ -1978,9 +1978,10 @@ Timeline wątku i bota ma odwrócone końce: górny inset jest na najstarszym ko
 a dolny rezerwuje rzeczywistą wysokość kompozytora wątku lub bota
 i oddzielny inset safe area. Tło kompozytora sięga pod
 home indicator; pod klawiaturą inset zastępuje jej rzeczywisty overlap.
-W podziale na kolumny lewy inset zostaje po lewej stronie okna, a główny panel
-dostaje prawy. Lewy inset powiększa szerokość otwartego sidebara i pozostaje
-marginesem po jego zwinięciu, więc rozmowa od razu zatrzymuje się na bezpiecznej krawędzi.
+W podziale na kolumny każda kolumna dostaje inset swojej zewnętrznej krawędzi.
+Inset sidebara powiększa jego szerokość i pozostaje marginesem po zwinięciu.
+W układzie od prawej do lewej sidebar wysuwa się z prawej krawędzi, a uchwyt
+przesunięty w lewo zwiększa jego szerokość.
 Settings stosuje tę samą regułę do własnych kolumn:
 nawigacja ma 256 dp użytecznej szerokości, a długie etykiety przy większym rozmiarze tekstu
 kończą się wielokropkiem. W obu układach brak wyboru otwiera General. Nagłówek

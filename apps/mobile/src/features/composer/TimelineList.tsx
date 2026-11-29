@@ -17,7 +17,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { ImageViewport, ImageViewportContext } from "../attachments/image-viewport";
-import { useContentInsets } from "../../ui/ScreenFrame";
+import { useContentInsets, useContentStyleInsets } from "../../ui/ScreenFrame";
 import { styles } from "../../ui/theme";
 import { useManualFeedAnchor } from "../../ui/feed-anchor";
 import { IOSChatScrollView } from "./IOSChatScrollView";
@@ -70,7 +70,9 @@ export function TimelineList<Item>({
   /** Under the latest row (inverted). */
   ListHeaderComponent?: ReactElement;
 }) {
-  const insets = useContentInsets();
+  const insets = useContentStyleInsets();
+  // Android inverts the scroller on both axes. Cells flip back, but their container padding still swaps sides.
+  const mirrorPadding = android && props.inverted;
   // Reanimated's convenience FlatList replaces CellRendererComponent. Use its base wrapper so the
   // thread can measure actual cells, while keeping the component identity stable for this list's lifetime.
   const [AnimatedTimelineList] = useState(() => Animated.createAnimatedComponent(FlatList<Item>));
@@ -159,7 +161,11 @@ export function TimelineList<Item>({
         contentContainerStyle={[
           styles.page,
           contentContainerStyle,
-          { paddingBottom: 16 + insets.top, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right },
+          {
+            paddingBottom: 16 + insets.top,
+            paddingLeft: 16 + (mirrorPadding ? insets.right : insets.left),
+            paddingRight: 16 + (mirrorPadding ? insets.left : insets.right),
+          },
         ]}
       />
     </ImageViewportContext.Provider>

@@ -11,11 +11,11 @@ import { SidebarLayout } from "./SidebarLayout";
 /** Wide windows keep the thread list beside the stack (collapsible); phones navigate list → thread. */
 export default function MainNavigation() {
   const { session } = useSession();
-  const { wide, sidebarOpen } = useLayout();
+  const { wide, sidebarOpen, windowWidth } = useLayout();
   const split = wide && Boolean(session);
 
   return (
-    <SidebarLayout split={split} open={split && sidebarOpen}>
+    <SidebarLayout split={split} open={split && sidebarOpen} width={windowWidth}>
       <Screens />
     </SidebarLayout>
   );

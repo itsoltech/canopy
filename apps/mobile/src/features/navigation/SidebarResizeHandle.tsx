@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, type DerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useColors } from "../../ui/theme";
 
@@ -10,13 +10,17 @@ const DRAG_THRESHOLD = 5;
 const ACCESSIBILITY_STEP = 16;
 
 export function SidebarResizeHandle({
-  leftInset,
+  enabled,
+  startInset,
+  direction,
   value,
   min,
   max,
   onResize,
 }: {
-  leftInset: number;
+  enabled: DerivedValue<boolean>;
+  startInset: number;
+  direction: 1 | -1;
   value: number;
   min: number;
   max: number;
@@ -39,6 +43,7 @@ export function SidebarResizeHandle({
   };
 
   const drag = usePanGesture({
+    enabled,
     activeOffsetX: [-DRAG_THRESHOLD, DRAG_THRESHOLD],
     failOffsetY: [-12, 12],
     maxPointers: 1,
@@ -49,13 +54,13 @@ export function SidebarResizeHandle({
     },
     onUpdate: ({ translationX }) => {
       "worklet";
-      preview.set(clampWidth(startWidth.get() + translationX));
+      preview.set(clampWidth(startWidth.get() + direction * translationX));
     },
     onDeactivate: ({ canceled, translationX }) => {
       "worklet";
       dragging.set(false);
 
-      const width = canceled ? value : clampWidth(startWidth.get() + translationX);
+      const width = canceled ? value : clampWidth(startWidth.get() + direction * translationX);
       preview.set(width);
 
       if (!canceled && width !== startWidth.get()) scheduleOnRN(onResize, width);
@@ -63,6 +68,7 @@ export function SidebarResizeHandle({
   });
 
   const reset = useTapGesture({
+    enabled,
     numberOfTaps: 2,
     maxDistance: DRAG_THRESHOLD,
     onActivate: () => {
@@ -72,12 +78,17 @@ export function SidebarResizeHandle({
   });
 
   const gesture = useCompetingGestures(drag, reset);
-  const target = useAnimatedStyle(() => ({ transform: [{ translateX: preview.get() }] }));
+
+  const target = useAnimatedStyle(() => ({
+    opacity: enabled.get() ? 1 : 0,
+    transform: [{ translateX: direction * preview.get() }],
+  }));
+
   const guide = useAnimatedStyle(() => ({ opacity: dragging.get() ? 1 : 0 }));
   const grip = useAnimatedStyle(() => ({ backgroundColor: dragging.get() ? c.accent : c.muted }));
 
   return (
-    <Animated.View pointerEvents="box-none" style={[styles.target, { left: leftInset - TARGET_SIZE / 2 }, target]}>
+    <Animated.View pointerEvents="box-none" style={[styles.target, { start: startInset - TARGET_SIZE / 2 }, target]}>
       <Animated.View pointerEvents="none" style={[styles.guide, { backgroundColor: c.accent }, guide]} />
       <GestureDetector gesture={gesture}>
         <View

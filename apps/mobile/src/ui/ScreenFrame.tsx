@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { I18nManager, View } from "react-native";
 import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
 import { useColors } from "./theme";
 import { AnchoredOverlayHost } from "./AnchoredOverlay";
@@ -21,9 +21,20 @@ export function useContentInsets() {
   return useContext(ContentInsets) ?? pane;
 }
 
+/** RN can mirror left/right style properties. Safe-area measurements and native scroll insets stay physical. */
+function styleInsets(insets: EdgeInsets) {
+  return I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL
+    ? { ...insets, left: insets.right, right: insets.left }
+    : insets;
+}
+
+export function useContentStyleInsets() {
+  return styleInsets(useContentInsets());
+}
+
 /** Padding belongs to scroll content, so rows can pass underneath the floating chrome. */
 export function useContentPadding(space = 16) {
-  const insets = useContentInsets();
+  const insets = useContentStyleInsets();
 
   return {
     paddingTop: insets.top + space,
@@ -53,6 +64,7 @@ export function ScreenFrame({
   const window = useSafeAreaInsets();
   const pane = usePaneInsets();
   const insets = fullWindow ? window : pane;
+  const spacing = styleInsets(insets);
 
   const [headerSize, setHeaderSize] = useState(48);
   const [footerSize, setFooterSize] = useState(0);
@@ -78,8 +90,8 @@ export function ScreenFrame({
                   left: 0,
                   right: 0,
                   paddingTop: insets.top,
-                  paddingLeft: insets.left,
-                  paddingRight: insets.right,
+                  paddingLeft: spacing.left,
+                  paddingRight: spacing.right,
                   backgroundColor: headerBackgroundColor ?? background,
                 }}
               >
@@ -94,8 +106,8 @@ export function ScreenFrame({
                   left: 0,
                   right: 0,
                   paddingBottom: insets.bottom,
-                  paddingLeft: insets.left,
-                  paddingRight: insets.right,
+                  paddingLeft: spacing.left,
+                  paddingRight: spacing.right,
                   backgroundColor: background,
                 }}
               >

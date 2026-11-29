@@ -5,7 +5,7 @@ import { useMotion } from "../../ui/motion";
 import { useArrivals } from "../../ui/MotionViews";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { Redirect, router } from "expo-router";
-import { ScreenFrame, useContentInsets } from "../../ui/ScreenFrame";
+import { ScreenFrame, useContentStyleInsets } from "../../ui/ScreenFrame";
 import { SidebarFooter } from "./SidebarFooter";
 import { SidebarCopyJobs } from "../copy-jobs/SidebarCopyJobs";
 import { bots as botContract } from "@canopy/contracts";
@@ -349,7 +349,7 @@ function BotList({ state, header }: { state: ReturnType<typeof useSidebarState>;
 }
 
 function SidebarContent({ state }: { state: ReturnType<typeof useSidebarState> }) {
-  const insets = useContentInsets();
+  const insets = useContentStyleInsets();
 
   const header = useSidebarListHeader((beforeSwitch, focusSearch) => (
     <SidebarControls state={state} beforeSwitch={beforeSwitch} focusSearch={focusSearch} />

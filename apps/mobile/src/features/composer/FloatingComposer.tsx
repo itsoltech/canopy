@@ -5,7 +5,7 @@ import { keyboardLift, useKeyboardFrame } from "../../ui/KeyboardWindow";
 import { useMotion } from "../../ui/motion";
 import { useColors } from "../../ui/theme";
 import { IconButton } from "../../ui/components";
-import { useContentInsets } from "../../ui/ScreenFrame";
+import { useContentStyleInsets } from "../../ui/ScreenFrame";
 import { ComposerMotionContext, useComposerMotion, type ComposerMotion } from "./ComposerFold";
 import { ComposerViewport } from "./ComposerViewport";
 import { ComposerCoverage } from "./ComposerCoverage";
@@ -43,7 +43,7 @@ export function FloatingComposer({
   resizeInset?: boolean;
 }) {
   const c = useColors();
-  const insets = useContentInsets();
+  const insets = useContentStyleInsets();
   const keyboard = useKeyboardFrame();
   const [block, setBlock] = useState(0);
 
@@ -124,7 +124,7 @@ export function FloatingComposer({
 /** Outside the stack's clipping and reserve, on the composer's axis. */
 function LatestButton({ onPress }: { onPress: () => void }) {
   const c = useColors();
-  const insets = useContentInsets();
+  const insets = useContentStyleInsets();
   const { pop } = useMotion();
   const { progress } = useComposerMotion();
 
