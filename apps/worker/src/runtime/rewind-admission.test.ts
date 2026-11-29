@@ -90,25 +90,15 @@ for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
     state.codex.set(ctx.ops.codexGroupOf("native"), { key: "test", scope, context: codex });
     let pause: (() => Promise<void>) | undefined;
 
-    const acquired = async () => {
+    // Start, rewind and cross-provider unload all acquire these fixed fixture runtimes.
+    ctx.ops.useRuntime = async (_key, _current, use) => {
       const wait = pause;
       pause = undefined;
       await wait?.();
+
+      return use();
     };
 
-    ctx.ops.runClaude = async (use) => {
-      await acquired();
-
-      return runtime.runPromise(Effect.provide(ClaudeThreads.use(use), claude));
-    };
-
-    ctx.ops.runCodex = async (_provider, use) => {
-      await acquired();
-
-      return runtime.runPromise(Effect.provide(CodexThreads.use(use), codex));
-    };
-
-    // Fixture runtimes are fixed for this test; production reconciliation is tested separately.
     ctx.ops.reconcileRuntimes = async () => {};
 
     const spec = create(ThreadSpecSchema, { threadId: Bun.randomUUIDv7(), cwd: root, provider, enableAgentBus: true });
