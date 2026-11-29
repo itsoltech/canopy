@@ -15,7 +15,7 @@ function botCreatedArchiveTargets(
   owner: string,
   botId: string,
   target: string,
-  ids: string[],
+  ids: readonly string[],
 ) {
   return sql<{ eligible: boolean }>`SELECT count(*) = ${ids.length}::int AS eligible
     FROM threads root JOIN threads t ON t.id = ANY(${ids}::uuid[])
@@ -44,7 +44,7 @@ async function prepareArchive({ core, options, turn, call, string, flag }: ToolC
         if (!thread) return false;
 
         const children =
-          thread.parent_thread_id || thread.archived_at ? [] : yield* archiveChildren(sql, owner, target, true, false);
+          thread.parent_thread_id || thread.archived_at ? [] : yield* archiveChildren(sql, owner, target, true);
 
         return yield* botCreatedArchiveTargets(sql, owner, turn.bot_id, target, [
           target,
@@ -85,7 +85,7 @@ async function archive({ core, options, turn, call, string, flag, action }: Tool
 export const archiveThreadTool: PlatformTool = {
   ...define(
     "archive_thread",
-    "Threads: archive (default) or unarchive a thread with the UI's cascade rules. Archiving interrupts work and cancels queued turns/schedules. You can archive without approval if you created every affected thread and still have access. Other requests require approval.",
+    "Threads: archive (default) or unarchive a single thread with the UI's cascade rules. Archiving interrupts work and cancels queued turns/schedules. You can archive without approval if you created every affected thread and still have access. Other requests require approval. Use archive_threads for a request to archive multiple threads with one decision.",
     object({ thread_id: str, archived: bool }, ["thread_id"]),
     (args) => `${args["archived"] === false ? "Restoring" : "Archiving"} ${label(args["thread_name"], "a thread")}`,
     archive,

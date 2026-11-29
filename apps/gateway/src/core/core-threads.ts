@@ -189,16 +189,20 @@ export async function coreArchiveThread(
     s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, authorize),
   );
 
-  for (const entry of commands) void coreDeliver(hostContext, entry.workerId, entry.command);
+  const publish = async () => {
+    for (const entry of commands) void coreDeliver(hostContext, entry.workerId, entry.command);
 
-  for (const id of ids) {
-    await coreBroadcastThread(hostContext, id);
+    for (const id of ids) {
+      await coreBroadcastThread(hostContext, id);
 
-    for (const schedule of await hostContext.listSchedules(
-      create(ui.ListSchedulesRequestSchema, { threadId: id, includeFinished: true }),
-    ))
-      coreAnnounceSchedule(hostContext, schedule);
-  }
+      for (const schedule of await hostContext.listSchedules(
+        create(ui.ListSchedulesRequestSchema, { threadId: id, includeFinished: true }),
+      ))
+        coreAnnounceSchedule(hostContext, schedule);
+    }
+  };
+
+  if (!hostContext[coreState].actions.defer(publish)) await publish();
 }
 
 export interface CoreThreadsMethods {

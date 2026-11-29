@@ -5,6 +5,10 @@ które sam utworzył. Gateway sprawdza pochodzenie także dla wątków bocznych
 objętych archiwizacją. Szczegóły w sekcji [Wątki](#wątki).
 Dostępność w kanałach określa [promocja wydań](release.md).
 
+Status (2026-11-29). Bot może poprosić o jedną zgodę na archiwizację wskazanej
+listy lokalnych wątków. Szczegóły w sekcji [Wątki](#wątki), dostępność w kanałach
+określa [promocja wydań](release.md).
+
 Status (2026-11-29). W wysłanej wiadomości na czacie bota komentarz użytkownika
 do cytatu jest widoczny obok znacznika cytatu w web, desktopie, iOS i Androidzie.
 
@@ -1649,7 +1653,7 @@ nie wymagają kart, więc nie potrzebują reguł.
 
 Zestaw **zawsze pytaj**, niezależny od reguł i full auto: `create_bot`, `archive_project`,
 `add_workspace`, `update_workspace`, `remove_workspace`, `set_project_defaults`, `set_instance_worker`, `set_instance_models`,
-`set_thread_model`, `delete_thread`, `fork_thread`, `set_thread_permission`,
+`set_thread_model`, `archive_threads`, `delete_thread`, `fork_thread`, `set_thread_permission`,
 `answer_interaction`, `stop_background_task`, `cancel_schedule`, `set_canopy_preference`. `update_self` zawsze pyta
 o model, effort, dostawcę, instancję i politykę; nie przyjmuje reguł ani ustawień uprawnień
 wątków. `update_settings.thread_defaults` też zawsze pyta.
@@ -1749,6 +1753,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `set_thread_model` | Model i effort | A |
 | `interrupt_thread` | Przerwanie aktywnej tury przez outbox workera | P |
 | `archive_thread` | Archiwizacja lub przywrócenie (`archived=false`) z regułami kaskady UI | A, z wyjątkiem opisanym poniżej |
+| `archive_threads` | Archiwizacja jawnej listy do 200 lokalnych wątków w jednej operacji | A |
 | `delete_thread` | Soft delete wątku i dzieci, anulowanie pracy; bez kasowania plików | A |
 | `fork_thread` | Fork od zakończonej widocznej tury, odziedziczone miejsce/instancja/ustawienia; opcjonalny prompt i watch | A |
 | `set_goal` | `set`, `pause`, `resume`, `clear`; budżet tylko dla Codexa | P |
@@ -1758,11 +1763,19 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `list_background_tasks` | Zadania w tle z widocznej osi czasu, status i output | R |
 | `stop_background_task` | Stop działającego zadania po item id | A |
 
-Gateway pomija kartę archiwizacji, gdy normalna kontrola dostępu przepuszcza
+W `archive_thread` gateway pomija kartę archiwizacji, gdy normalna kontrola dostępu przepuszcza
 żądanie i zapis utworzenia potwierdza, że ten bot utworzył każdy wątek objęty
 kaskadą. Sprawdza pochodzenie ponownie w transakcji archiwizacji. Wątki
 użytkownika, innego bota lub bez zapisu pochodzenia wymagają karty, jeśli bot ma
 do nich dostęp. Przywrócenie wątku zawsze wymaga karty.
+
+`archive_threads` pokazuje jedną kartę z liczbą, tytułami i identyfikatorami wątków.
+Zgoda dotyczy tylko tej operacji i zapisanej listy, również w Full auto. Odrzucenie
+karty kończy żądanie bez archiwizacji. Lista musi obejmować aktywne wątki boczne,
+które archiwizacja wskazanych wątków głównych objęłaby zgodnie z regułami UI.
+Gateway ponownie sprawdza dostęp i stan każdego wątku w transakcji wykonania.
+Jeżeli któryś jest niedostępny albo operacja objęłaby nowy wątek boczny, cała
+operacja zostaje odrzucona. Po zmianie listy bot potrzebuje nowej decyzji.
 
 W `read_thread` podaj `limit` (np. 5, maks. 100), aby pobrać najnowsze wiadomości
 w kolejności transkryptu wraz z identyfikatorami i czasami ich tur. Starszą stronę

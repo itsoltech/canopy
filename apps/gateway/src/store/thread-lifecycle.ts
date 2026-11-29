@@ -49,15 +49,22 @@ export const archiveChildren = (
   userId: string,
   threadId: string,
   archived: boolean,
-  lock: boolean,
+  lock?: "active" | "all",
 ) =>
-  sql<{ id: string }>`SELECT id FROM threads
+  sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
     WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
-      AND (CASE WHEN ${archived} THEN archived_at IS NULL
+      AND (CASE WHEN ${archived} THEN (${lock === "all"} OR archived_at IS NULL)
         ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
     ORDER BY id ${lock ? sql`FOR NO KEY UPDATE` : sql``}`;
 
-export type AuthorizeArchive = (sql: SqlClient.SqlClient, ids: string[]) => Fx<void>;
+export type AuthorizeArchive = (sql: SqlClient.SqlClient, ids: readonly string[]) => Fx<void>;
+
+export const ARCHIVE_SIDE_THREADS = "The selection is missing active side threads. Review the list and try again.";
+
+export const authorizeArchiveSelection =
+  (approved: ReadonlySet<string>): AuthorizeArchive =>
+  (_, ids) =>
+    ids.some((id) => !approved.has(id)) ? Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS)) : Effect.void;
 
 /** All lifecycle transitions lock the same thread rows as the turn queue. Interrupts go into the durable
  * outbox before a thread is hidden, including an offline worker. Restoring never restarts work. */
@@ -105,8 +112,16 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           )
             return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
 
-          const children = row.parent_thread_id ? [] : yield* archiveChildren(sql, userId, threadId, archived, true);
-          const ids = [threadId, ...children.map((child) => child.id)];
+          // A side thread can become active while its restore is committing. When checking the scope,
+          // lock archived children too before deciding which rows the cascade will change.
+          const children = row.parent_thread_id
+            ? []
+            : yield* archiveChildren(sql, userId, threadId, archived, archived && authorize ? "all" : "active");
+
+          const ids = [
+            threadId,
+            ...children.filter((child) => !archived || !child.archived_at).map((child) => child.id),
+          ];
 
           if (authorize) yield* authorize(sql, ids);
 
