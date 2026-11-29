@@ -182,9 +182,15 @@ export class UpdatesState {
 
         if (previous === undefined || previous === signature) return;
       } else if (
-        !["updatesChanged", "desktopUpdate", "gatewayDeparture", "computer", "workerRemoved", "feeds"].includes(
-          change.case ?? "",
-        ) &&
+        ![
+          "updatesChanged",
+          "agentEnvironmentChanged",
+          "desktopUpdate",
+          "gatewayDeparture",
+          "computer",
+          "workerRemoved",
+          "feeds",
+        ].includes(change.case ?? "") &&
         !(change.case === "linkedReadCompleted" && change.value === "GetComputerUpdates")
       )
         return;

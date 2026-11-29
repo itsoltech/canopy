@@ -51,5 +51,5 @@
       tone={variant === "primary" || variant === "danger" ? "inherit" : "muted"}
     />{/if}
   {@render children()}
-  {#if size === "sm"}<TouchTarget />{/if}
+  {#if size !== "md"}<TouchTarget />{/if}
 </button>

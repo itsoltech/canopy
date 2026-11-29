@@ -1,6 +1,8 @@
 # Aktualizacje Canopy
 
-Status (2026-11-29). W popoverze Updates w web i Electronie oraz w App updates na telefonie właściciel może sprawdzić aktualizacje agentów i wybrać wydanie zgłoszone przez konkretnego workera. Wiersz pokazuje nazwę agenta oraz wersję CLI. Przycisk **Update all CLIs** uruchamia dostępne aktualizacje narzędzi. Harmonogram automatycznej aktualizacji Canopy dotyczy aplikacji, gatewaya i workerów. [Aktualizacje agentów](provider-cli.md)
+Status (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykryte aktualizacje skilli. Popover i zakładka Status w App updates pokazują nazwę skilla i bieżącą wersję w bibliotece. Każdy wiersz ma stałe miejsce na małą ikonę akcji po prawej. Po uruchomieniu aktualizacji CLI strzałka przechodzi we wskaźnik postępu w tym samym miejscu. Wiersz skilla otwiera porównanie plików. Podpowiedź pojawia się po najechaniu lub uzyskaniu fokusu z klawiatury. Po zatwierdzeniu aktualizacji skilla lista płynnie się skraca. Przy ograniczonym ruchu od razu przyjmuje nową wysokość. [Aktualizacje skilli](agent-environment.md)
+
+W popoverze Updates w web i Electronie oraz w App updates na telefonie właściciel może sprawdzić aktualizacje agentów i wybrać wydanie zgłoszone przez konkretnego workera. Wiersz pokazuje nazwę agenta oraz wersję CLI. Przycisk **Update all CLIs** uruchamia dostępne aktualizacje narzędzi. Harmonogram automatycznej aktualizacji Canopy dotyczy aplikacji, gatewaya i workerów. [Aktualizacje agentów](provider-cli.md)
 
 Aktualizacja (2026-11-28): zakładka Releases pokazuje notatki do każdej wersji Canopy tylko raz.
 
@@ -150,7 +152,9 @@ myszą w szerszym oknie otwiera popover. W nagłówku **Check now** sprawdza te 
 w ustawieniach, także samą aplikację przy niezgodnym gatewayu. Przewijana lista
 pokazuje nazwę, status i akcję instalacji w pierwszej linii, a wersje w drugiej.
 Paski postępu mieszczą się w odstępie pod wierszem. **View details** w stopce otwiera
-pełny panel z opisami etapów, przyczynami niedostępności i błędami. Stopka udostępnia
+pełny panel z opisami etapów, przyczynami niedostępności i błędami. W tym panelu
+pasek postępu zbiorczej aktualizacji zajmuje dolną krawędź nagłówka, a wyniki
+można rozwinąć pod listą instalacji. Stopka popovera udostępnia
 **Update all**, **Retry failed** albo **Restart to update** dla pobranej lokalnej
 aplikacji. Akcje korzystają z tych samych warunków i potwierdzeń co ustawienia.
 **What's new** pokazuje nieobejrzane notatki.

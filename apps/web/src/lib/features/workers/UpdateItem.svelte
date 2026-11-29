@@ -3,10 +3,12 @@
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
+  import { expand } from "#lib/shared/ui/motion.ts";
   import type { UpdateStatus } from "@canopy/domain/release/update-status";
   import UpdateBadge from "./UpdateBadge.svelte";
   import UpdatePercent from "./UpdatePercent.svelte";
   import UpdateProgress from "./UpdateProgress.svelte";
+  import UpdateRowAction from "./UpdateRowAction.svelte";
 
   /**
    * The name, status and action share a row. Installed and target versions stay visible above status details or errors.
@@ -61,10 +63,11 @@
     <div class="min-w-0 flex-1">
       <div class="flex h-5 min-w-0 items-start gap-2">
         <p class="min-w-0 flex-1 truncate text-sm/5 font-medium" {title}>{name}</p>
-        <!-- Every shared word fits the slot, so state changes never move the name; a rare long edge word widens it. -->
-        <span class="flex min-h-5 min-w-28 shrink-0 items-center justify-end sm:min-w-23"
-          ><UpdateBadge {status} percent={compact && !error ? linePercent : undefined} /></span
-        >
+        <!-- Size to the longest badge in the current font, including room for the app's three-digit progress. -->
+        <span class="grid min-h-5 shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
+          <span aria-hidden="true" class="invisible px-1 text-sm/5 font-medium sm:text-xs/4">Newer than gateway</span>
+          <UpdateBadge {status} percent={compact && !error ? linePercent : undefined} />
+        </span>
       </div>
       <p
         class={[
@@ -76,10 +79,10 @@
         {versions}
       </p>
     </div>
-    <div class="flex w-8 shrink-0 items-center justify-center self-start sm:w-7">{@render action?.()}</div>
+    <UpdateRowAction {compact} children={action} />
   </div>
   {#if !compact && (error || line)}
-    <div class="mt-1 ml-6 min-w-0 text-xs/4">
+    <div class="mt-1 ml-6 min-w-0 text-xs/4" transition:expand={{ instantReduced: true }}>
       {#if error}
         <button
           type="button"

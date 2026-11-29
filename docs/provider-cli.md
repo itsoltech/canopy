@@ -1,6 +1,6 @@
 # CLI dostawców: wykrywanie, instalacja i aktualizacja
 
-Stan na 2026-11-29. Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Przy pobieraniu manifestu Antigravity worker może przejść z niedostępnego adresu IPv6 na IPv4 lub odwrotnie. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
+Stan na 2026-11-29. Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Przy pobieraniu manifestu Antigravity worker może przejść z niedostępnego adresu IPv6 na IPv4 lub odwrotnie. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. W web i Electronie pojedyncza aktualizacja ma ikonę pobierania. Podpowiedź wskazuje CLI i komputer. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
 
 Skrót z Providers otwiera Agent CLIs dla wybranego workera albo całego konta.
 Worker aktualizuje globalne instalacje mise i pozwala ponowić aktualizację Groka,

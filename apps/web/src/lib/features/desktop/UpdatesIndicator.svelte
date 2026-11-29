@@ -18,6 +18,7 @@
   const center = updateCenter;
   const overview = useOverview();
   const cliAvailable = $derived(hasCliUpdates(overview.workers));
+  const skillsAvailable = $derived(!!center.snapshot?.skillUpdates.length);
   const status = $derived(updates.status);
 
   const summary = $derived(
@@ -43,8 +44,20 @@
   const headline = $derived(updatesHeadline(center, updates, phase === "checking"));
 
   // Something waits for the user: an update to install or a download to restart into.
-  const attention = $derived(!busy && !failed && (phase === "available" || phase === "ready" || cliAvailable));
-  const label = $derived(`Open app updates. ${headline.text}${cliAvailable ? " Agent CLI updates available." : ""}`);
+  const attention = $derived(
+    !busy && !failed && (phase === "available" || phase === "ready" || cliAvailable || skillsAvailable),
+  );
+
+  const label = $derived(
+    [
+      "Open app updates",
+      headline.text,
+      cliAvailable && "Agent CLI updates available",
+      skillsAvailable && phase !== "quiet" && "Skill updates available",
+    ]
+      .filter(Boolean)
+      .join(". "),
+  );
 
   onMount(() => updates.connect());
 

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
+  import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
+  import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import LibraryRow from "./LibraryRow.svelte";
   import LibraryTargets from "./LibraryTargets.svelte";
@@ -37,6 +39,8 @@
   } = $props();
 
   const controller = new SkillsState(untrack(() => environment));
+  const route = useSettingsRoute();
+  let updateDialog: ReturnType<typeof SkillSourceUpdate>;
   let syncDialog: ReturnType<typeof SkillSyncDialog> | undefined;
   let choose = $state(false);
   let sourceOpen = $state(false);
@@ -49,6 +53,15 @@
   let deleting = $state(false);
   let removalRevision = $state(0n);
   const chosen = $derived(environment.snapshot.skills.filter((s) => selected.includes(s.id)));
+
+  $effect(() => {
+    const id = route.url.searchParams.get("reviewSkill");
+
+    if (id)
+      void route.consumeQuery("reviewSkill").then((consumed) => {
+        if (consumed) updateDialog.show(id);
+      });
+  });
 
   function useInstaller(command = "") {
     sourceOpen = false;
@@ -121,6 +134,7 @@
     </div>
   {/if}
   <SkillInstall bind:ids={installing} {environment} />
+  <SkillSourceUpdate bind:this={updateDialog} {environment} />
   <SkillSyncDialog bind:this={syncDialog} {environment} oncomputer={onexisting} />
   <Dialog bind:open={removing} title="Remove skills from library?" dismissible={!deleting}>
     <div class="grid gap-4">
@@ -252,7 +266,13 @@
               size="sm"
               disabled={environment.busy || deleting}
               onclick={() => (installing = [skill.id])}>Install…</Button
-            >{/if}<SkillSourceUpdate {skill} {environment} />{/snippet}
+            >{/if}{#if skill.source}<IconButton
+              icon={skill.source.availableCommit ? "eye" : "arrow-path"}
+              label={skill.source.availableCommit ? `Review update to ${skill.name}` : "Check upstream"}
+              size="sm"
+              disabled={environment.busy}
+              onclick={() => updateDialog.show(skill.id)}
+            />{/if}{/snippet}
       </LibraryRow>
     {:else}
       <div class="grid gap-2 rounded-xl bg-zinc-950/3 p-5 dark:bg-white/4">

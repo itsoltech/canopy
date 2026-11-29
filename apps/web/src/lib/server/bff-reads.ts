@@ -262,7 +262,7 @@ export class BffReads {
   ): void {
     if (change === "bot" || change === "botRemoved") this.#invalidateNamed("ListBots");
 
-    if (change === "updatesChanged") this.#invalidateNamed("GetUpdates");
+    if (change === "updatesChanged" || change === "agentEnvironmentChanged") this.#invalidateNamed("GetUpdates");
 
     if (change === "models") this.#invalidateNamed("ListModels");
 
@@ -313,9 +313,9 @@ export class BffReads {
     else if (change === "computer" && presenceChanged)
       matches = (key) => named(key, "GetThreadPanel") || named(key, "GetUpdates");
     else if (["desktopUpdate", "gatewayDeparture"].includes(change)) matches = (key) => named(key, "GetUpdates");
-    else if (change === "workerRemoved") matches = (key) => named(key, "GetThreadPanel") || named(key, "GetUpdates");
-    else if (change === "sharedConfig" || change === "agentEnvironmentChanged")
-      matches = (key) => named(key, "GetThreadPanel");
+    else if (change === "workerRemoved" || change === "agentEnvironmentChanged")
+      matches = (key) => named(key, "GetThreadPanel") || named(key, "GetUpdates");
+    else if (change === "sharedConfig") matches = (key) => named(key, "GetThreadPanel");
     else if (change === "models") matches = (key) => named(key, "ListModels");
     else if (change === "proxiesChanged" || change === "proxyAccounts") matches = (key) => named(key, "ListProxies");
     else if (change === "connectorsChanged") matches = (key) => named(key, "GetThreadPanel");

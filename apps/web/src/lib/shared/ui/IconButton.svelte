@@ -4,6 +4,7 @@
   import { useDensity } from "./density.ts";
   import Icon from "./Icon.svelte";
   import type { IconName } from "./icons.ts";
+  import { rise } from "./motion.ts";
   import Spinner from "./Spinner.svelte";
   import { tooltip, type TooltipOptions } from "./tooltip.ts";
   import TouchTarget from "./TouchTarget.svelte";
@@ -55,10 +56,13 @@
   {...rest}
   {@attach tooltip(tooltipText ?? label, tooltipOptions)}
 >
-  {#if loading}<Spinner />{:else}<Icon
-      name={icon}
-      tone={variant === "primary" || variant === "danger" ? "inherit" : "muted"}
-      class={iconClass}
-    />{/if}
+  <Icon
+    name={icon}
+    tone={variant === "primary" || variant === "danger" ? "inherit" : "muted"}
+    class={[iconClass, "duration-(--duration-quick) motion-safe:transition-opacity", loading && "opacity-0"]}
+  />
+  {#if loading}
+    <span class="pointer-events-none absolute inset-0 grid place-items-center" transition:rise><Spinner /></span>
+  {/if}
   <TouchTarget />
 </button>

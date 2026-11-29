@@ -13,6 +13,27 @@ import { connectorId } from "../config-sync/connector-apply.ts";
 export class SourceDatabase {
   constructor(readonly environment: AgentEnvironment) {}
 
+  /** A version selected locally or by a linked computer may already contain the last candidate. */
+  pendingUpdates() {
+    const { db } = this.environment;
+
+    return db.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const rows = yield* sql<{ id: string; name: string; version: string }>`
+          SELECT s.id, s.definition->>'name' AS name, v.version::text AS version
+          FROM agent_skills s JOIN agent_skill_versions v ON v.skill_id = s.id AND v.owner_user_id = s.owner_user_id
+            AND v.version = (s.definition->>'version')::bigint
+          WHERE s.owner_user_id = ${db.owner}::uuid AND s.definition #>> '{source,availableCommit}' <> ''
+            AND s.definition #>> '{source,availableCommit}' <> v.source_commit
+          ORDER BY s.created_at, s.id`;
+
+        return rows.map((row) => create(ui.SkillUpdateSchema, { ...row, version: BigInt(row.version) }));
+      }),
+    );
+  }
+
   access(source: ui.SkillSource, signal?: AbortSignal) {
     const account = sourceGitHubAccount(source.credentialAccountId);
 
