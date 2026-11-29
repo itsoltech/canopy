@@ -2,33 +2,68 @@
   import { onDestroy, untrack } from "svelte";
   import { page } from "$app/state";
   import type { ui } from "@canopy/contracts";
+  import { importRunActions } from "@canopy/domain/import-look";
   import { ImportRunsState } from "#lib/features/imports/import-runs.svelte.ts";
+  import { canPreviewImport, importPreviewHref } from "#lib/features/imports/import-suggestion.ts";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
 
-  let { worker }: { worker: ui.Worker } = $props();
+  let { worker, inSetup = false }: { worker: ui.Worker | undefined; inSetup?: boolean } = $props();
+  const id = $props.id();
   const imports = new ImportRunsState(() => {});
+  const available = $derived(worker && canPreviewImport(worker));
 
   $effect(() => {
-    // The background page stays mounted while Settings handles the import.
-    const viewingImport = page.shallow?.url.pathname === "/settings/import";
-
-    if (!viewingImport) untrack(() => void imports.load());
+    // Reload the outcome when the owner returns to setup from the preview.
+    if (inSetup && available && page.shallow?.url.pathname !== "/settings/import") untrack(() => void imports.load());
   });
 
   onDestroy(() => imports.stop());
 
-  const run = $derived(imports.runs.find((item) => item.workerId === worker.id));
+  const run = $derived(imports.runs.find((item) => item.workerId === worker?.id));
+
+  const status = $derived.by(() => {
+    if (!run) return "";
+
+    if (run.status === "running") return "Importing…";
+
+    if (run.status === "paused") return "Import paused";
+
+    if (run.status === "failed") return "Import failed";
+
+    if (run.status === "completed")
+      return importRunActions(run).failed ? "Some items failed to import" : "Import complete";
+
+    return "";
+  });
 </script>
 
-<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-  <ButtonLink href={`/settings/import?worker=${encodeURIComponent(worker.id)}`} variant="secondary">
-    Review import
-  </ButtonLink>
-  {#if run?.status === "running"}
-    <span class="text-sm text-zinc-500 dark:text-zinc-400" role="status">Importing threads…</span>
-  {:else if run?.status === "paused"}
-    <span class="text-sm text-zinc-500 dark:text-zinc-400" role="status">Import paused</span>
-  {:else if run?.status === "completed"}
-    <span class="text-sm text-zinc-500 dark:text-zinc-400" role="status">Import complete</span>
+<section aria-labelledby={id} class="grid min-w-0 justify-items-start gap-3">
+  <div class="grid gap-1">
+    <h2 {id} class="text-base/7 font-semibold">Import from your agents</h2>
+    <p class="text-base/6 text-muted sm:text-sm/6">
+      {#if worker && available}
+        Choose threads, skills and instructions from the agents on “{worker.name}”, including skills in
+        <code>~/.agents/skills</code>. You can also import later in Settings → Import.
+      {:else if worker?.online && !worker.owned}
+        Choose a worker you own to preview its agent history and skills.
+      {:else if worker?.online}
+        Update “{worker.name}” or choose another worker to preview its threads, skills and instructions.
+      {:else}
+        Connect the computer where you use your agents to preview their threads, skills and instructions.
+      {/if}
+    </p>
+  </div>
+  {#if worker && available}
+    <div class="flex flex-wrap items-center gap-2">
+      <ButtonLink href={importPreviewHref(worker.id)}>Preview import</ButtonLink>
+      {#if run}
+        <ButtonLink href={`/settings/import?worker=${encodeURIComponent(worker.id)}#topic-activity`} variant="ghost">
+          View import activity
+        </ButtonLink>
+        {#if status}
+          <span class="text-sm text-muted" role="status">{status}</span>
+        {/if}
+      {/if}
+    </div>
   {/if}
-</div>
+</section>

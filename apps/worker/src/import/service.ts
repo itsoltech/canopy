@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ImportScanSchema, type ImportRootSchema, type ImportScan } from "@canopy/contracts";
+import { importAgentClis } from "@canopy/domain/import-look";
 import type { AppliedConfig } from "../config/remote.ts";
 import { providerConfigurationPath } from "../providers/claude/configuration-homes.ts";
 import { collectLibrary } from "./library-collect.ts";
@@ -10,24 +11,35 @@ import type { LibraryItemInit } from "./library-scan.ts";
 import { loadMasker, type Masker } from "./masking.ts";
 import { scanClaude } from "./scan-claude.ts";
 import { scanCodex } from "./scan-codex.ts";
+import { scanAntigravity } from "./scan-antigravity.ts";
+import { scanPi } from "./scan-pi.ts";
 import { scanGrok } from "./scan-grok.ts";
 import type { ScanContext, SummaryInit } from "./scan-types.ts";
 import { importKey, rootId, type AgentCli, type ImportRootPath } from "./source-key.ts";
 
 /** Limits of one scan (docs/import.md, "Limity"). */
-export const SCAN_LIMITS = { maxThreads: 20_000, millisPerCli: 20_000 } as const;
+export const SCAN_LIMITS = { maxThreads: 20_000, millisPerCli: 20_000, totalMillis: 100_000 } as const;
 
-const CLIS: readonly AgentCli[] = ["claude", "codex", "grok"];
+const PI_CLIS = ["pi", "oh-my-pi"] as const;
 
-const SCANNERS = { claude: scanClaude, codex: scanCodex, grok: scanGrok } satisfies Record<
-  AgentCli,
-  (root: ImportRootPath, context: ScanContext) => Generator<SummaryInit>
->;
+const SCANNERS = {
+  claude: scanClaude,
+  codex: scanCodex,
+  grok: scanGrok,
+  antigravity: scanAntigravity,
+};
 
 export interface ImportHomes {
   readonly claude: string;
   readonly codex: string;
   readonly grok: string;
+  readonly antigravity?: string;
+  /** agy's global configuration and rules, beside its CLI home. */
+  readonly gemini?: string;
+  readonly pi?: string;
+  readonly "oh-my-pi"?: string;
+  readonly piSessions?: string;
+  readonly ompSessions?: string;
   /** `~/.agents`: skills the device's CLIs share (Codex reads `skills/` there); library items only. */
   readonly agents?: string;
   /** The directory of Claude's `.claude.json` (MCP servers) when it is not the Claude home itself (`~`). */
@@ -104,16 +116,18 @@ export class WorkerImport {
   }
 
   /** Existing CLI homes, by real path and without duplicates; plus the ones that are missing (with a problem). */
-  roots(only: readonly string[] = []) {
+  roots(only: readonly string[] = [], purpose: "history" | "library" = "history") {
     const config = this.#config();
     const roots: ImportRootPath[] = [];
     const listed: RootInit[] = [];
     const seen = new Set<string>();
 
-    for (const cli of CLIS) {
+    for (const cli of importAgentClis) {
       if (only.length > 0 && !only.includes(cli)) continue;
 
-      for (const candidate of this.#sourcePaths(cli)) {
+      const cliVersion = cli === "pi" || cli === "oh-my-pi" ? "" : (config?.[cli].version ?? "");
+
+      for (const candidate of this.#sourcePaths(cli, purpose)) {
         let path = candidate.path;
 
         if (candidate.expand) {
@@ -124,7 +138,7 @@ export class WorkerImport {
               id: "",
               agentCli: cli,
               path,
-              cliVersion: config?.[cli].version ?? "",
+              cliVersion,
               problem: "Invalid directory",
             });
             continue;
@@ -132,7 +146,6 @@ export class WorkerImport {
         }
 
         const real = realDirectory(path);
-        const cliVersion = config?.[cli].version ?? "";
 
         if (!real) {
           if (!seen.has(`${cli}\0${path}`))
@@ -152,8 +165,18 @@ export class WorkerImport {
     return { roots, listed };
   }
 
-  #sourcePaths(cli: AgentCli): SourcePath[] {
-    const paths: SourcePath[] = [{ path: this.#homes()[cli], expand: false }];
+  #sourcePaths(cli: AgentCli, purpose: "history" | "library" = "history"): SourcePath[] {
+    const homes = this.#homes();
+    const home = homes[cli];
+
+    if (cli === "pi" || cli === "oh-my-pi") {
+      const sessions = cli === "pi" ? homes.piSessions : homes.ompSessions;
+      const path = purpose === "library" ? home : (sessions ?? (home && join(home, "sessions")));
+
+      return path ? [{ path, expand: false }] : [];
+    }
+
+    const paths: SourcePath[] = home ? [{ path: home, expand: false }] : [];
 
     for (const { config } of this.#config()?.profiles ?? []) {
       if (!(config.providers ?? ["claude", "codex"]).includes(cli)) continue;
@@ -184,12 +207,29 @@ export class WorkerImport {
     return real ? { id: rootId(this.key, "claude", `${real}#account`), agentCli: "claude", path: real } : undefined;
   }
 
-  /** Roots library keys resolve in: the CLI homes, `~/.agents` and the directory of `~/.claude.json`. */
+  /** agy's shared GEMINI.md and config/skills live in its Gemini directory. */
+  geminiRoot(): ImportRootPath | undefined {
+    const path = this.#homes().gemini;
+    const real = path ? realDirectory(path) : undefined;
+
+    return real
+      ? { id: rootId(this.key, "antigravity", `${real}#gemini`), agentCli: "antigravity", path: real }
+      : undefined;
+  }
+
+  /** Trusted roots where the library scan can issue keys. */
   libraryRoots(): ImportRootPath[] {
     const shared = this.agentsRoot();
     const account = this.accountRoot();
 
-    return [...this.roots().roots, ...(shared ? [shared] : []), ...(account ? [account] : [])];
+    const gemini = this.geminiRoot();
+
+    return [
+      ...this.roots([], "library").roots,
+      ...(shared ? [shared] : []),
+      ...(account ? [account] : []),
+      ...(gemini ? [gemini] : []),
+    ];
   }
 
   /** The CLI of the root a source key names ("" when the root is unknown here). */
@@ -202,22 +242,46 @@ export class WorkerImport {
   masker(roots: readonly ImportRootPath[]): Masker {
     const extra = (this.#config()?.profiles ?? []).flatMap((p) => (p.config.env ?? []).map((v) => v.value));
 
-    return loadMasker(roots, extra, homedir());
+    const homes = roots.filter((root) => root.agentCli !== "pi" && root.agentCli !== "oh-my-pi");
+
+    return loadMasker([...homes, ...this.roots(PI_CLIS, "library").roots], extra, homedir());
+  }
+
+  #scanLibrary(agentClis: readonly string[], masker: Masker, listed: RootInit[]): LibraryItemInit[] {
+    const includes = (cli: AgentCli) => !agentClis.length || agentClis.includes(cli);
+    const items: LibraryItemInit[] = [];
+    const listedIds = new Set(listed.map((root) => root.id));
+
+    const collect = (root: ImportRootPath | undefined, kind: "home" | "agents" | "account" | "gemini") => {
+      if (!root) return;
+      const found = collectLibrary(root, this.key, masker, kind);
+      items.push(...found);
+
+      if (found.length && !listedIds.has(root.id)) {
+        listed.push({ id: root.id, agentCli: root.agentCli, path: root.path });
+        listedIds.add(root.id);
+      }
+    };
+
+    for (const root of this.roots(agentClis, "library").roots) collect(root, "home");
+
+    if (includes("codex")) collect(this.agentsRoot(), "agents");
+
+    if (includes("claude")) collect(this.accountRoot(), "account");
+
+    if (includes("antigravity")) collect(this.geminiRoot(), "gemini");
+
+    return items;
   }
 
   async scan(agentClis: readonly string[], now = Date.now): Promise<ImportScan> {
+    // Leave time to return partial results before the gateway's scan timeout.
+    const scanDeadline = now() + SCAN_LIMITS.totalMillis;
     const { roots, listed } = this.roots(agentClis);
     // Secrets of every CLI home count: a Codex token may appear in a Claude session.
     const masker = this.masker(this.roots().roots);
     const threads: SummaryInit[] = [];
-    const shared = agentClis.length === 0 || agentClis.includes("codex") ? this.agentsRoot() : undefined;
-    const account = agentClis.length === 0 || agentClis.includes("claude") ? this.accountRoot() : undefined;
-
-    const library: LibraryItemInit[] = [
-      ...roots.flatMap((root) => collectLibrary(root, this.key, masker)),
-      ...(shared ? collectLibrary(shared, this.key, masker, "agents") : []),
-      ...(account ? collectLibrary(account, this.key, masker, "account") : []),
-    ];
+    const library = this.#scanLibrary(agentClis, masker, listed);
 
     let truncated = false;
     let skipped = 0;
@@ -232,8 +296,12 @@ export class WorkerImport {
       return found;
     };
 
+    // Pi and Oh My Pi honor the same explicit session-directory override.
+    const piRoots = this.roots(PI_CLIS).roots;
+    const samePiSessions = piRoots.length === 2 && piRoots[0]?.path === piRoots[1]?.path;
+
     for (const root of roots) {
-      const deadline = now() + SCAN_LIMITS.millisPerCli;
+      const deadline = Math.min(scanDeadline, now() + SCAN_LIMITS.millisPerCli);
 
       const context: ScanContext = {
         key: this.key,
@@ -248,9 +316,12 @@ export class WorkerImport {
         },
       };
 
-      const scanner = SCANNERS[root.agentCli];
+      const found =
+        root.agentCli === "pi" || root.agentCli === "oh-my-pi"
+          ? scanPi(root, context, samePiSessions)
+          : SCANNERS[root.agentCli](root, context);
 
-      for (const thread of scanner(root, context)) {
+      for (const thread of found) {
         threads.push(thread);
 
         // A long scan must not hold up the gateway link (heartbeats, other commands).

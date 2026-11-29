@@ -11,13 +11,17 @@
 
   const skills = $derived(
     library.items.filter(
-      (i) => ["skill", "command"].includes(i.kind) && library.isChosen(i.key) && library.actionOf(i.key) !== "replace",
+      (i) =>
+        !i.libraryOnly &&
+        ["skill", "command"].includes(i.kind) &&
+        library.isChosen(i.key) &&
+        library.actionOf(i.key) !== "replace",
     ),
   );
 </script>
 
 {#if skills.length}<div class={["grid gap-3 px-4 py-3", className]}>
-    <Field label="Install these skills on">
+    <Field label="Install supported skills on">
       <Select
         name="import-skill-install"
         bind:value={library.installTarget}
@@ -29,7 +33,7 @@
       />
     </Field>
     <p class="text-base text-pretty text-muted sm:text-sm">
-      New skills install in Canopy sessions after import. Existing skill assignments stay the same.
+      Canopy applies this choice to new skills that support installation.
     </p>
     {#if library.installTarget === "choose"}<AssignmentEditor
         bind:selector={library.selector}

@@ -1,3 +1,4 @@
+import { instructionFileName } from "@canopy/domain/environment-library";
 import { View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Button } from "../../ui/components";
@@ -44,7 +45,7 @@ export function EnvironmentInstructions({
           const fragments = document.fragments.length;
 
           const description = [
-            document.harness === "claude" ? "CLAUDE.md" : "AGENTS.md",
+            instructionFileName(document.harness),
             `v${document.revision}`,
             `${fragments} ${fragments === 1 ? "fragment" : "fragments"}`,
             computers,

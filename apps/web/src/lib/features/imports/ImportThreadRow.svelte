@@ -38,7 +38,12 @@
   </div>
   <label for={`${id}-select`} class="min-w-0 flex-1 text-base/6 sm:text-sm/6">
     <span class="flex min-w-0 items-center gap-2">
-      <ProviderIcon provider={providerKey(candidate.agentCli)} size="sm" class="shrink-0" />
+      <ProviderIcon
+        provider={providerKey(candidate.agentCli)}
+        agentId={candidate.agentCli}
+        size="sm"
+        class="shrink-0"
+      />
       <TruncatedText
         text={title}
         class={[

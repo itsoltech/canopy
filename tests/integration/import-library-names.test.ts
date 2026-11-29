@@ -49,7 +49,11 @@ describe.skipIf(!dockerAvailable)("CLI import: generated library names", () => {
       ])
         appendFileSync(join(f.home, `.${cli}`, file!), `\nRevision ${runs.length}\n`);
       const scan = await library();
-      const instructions = scan.items.filter((item) => item.kind === "instruction" && item.status === "new");
+
+      const instructions = scan.items.filter(
+        (item) => item.kind === "instruction" && !item.libraryOnly && item.status === "new",
+      );
+
       expect(instructions).toHaveLength(2);
 
       const done = await finished(

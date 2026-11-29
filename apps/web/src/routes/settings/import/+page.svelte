@@ -4,6 +4,13 @@
   import { applicationName } from "#lib/application-name.ts";
   import { onMount, tick, untrack } from "svelte";
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
+  import ImportCategory from "#lib/features/imports/ImportCategory.svelte";
+  import ImportConfirmation from "#lib/features/imports/ImportConfirmation.svelte";
+  import ImportProblem from "#lib/features/imports/ImportProblem.svelte";
+  import { libraryCategories } from "#lib/features/imports/library-categories.ts";
+  import { canPreviewImport } from "#lib/features/imports/import-suggestion.ts";
+  import { counted } from "#lib/features/imports/labels.ts";
+  import EmptyState from "#lib/shared/ui/EmptyState.svelte";
   import ImportFilters from "#lib/features/imports/ImportFilters.svelte";
   import ImportLibrary from "#lib/features/imports/ImportLibrary.svelte";
   import ImportOverview from "#lib/features/imports/ImportOverview.svelte";
@@ -20,7 +27,7 @@
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
 
   /**
-   * Settings → Import (docs/import.md): threads of Claude Code, Codex and Grok on one of this computer's workers.
+   * Settings → Import (docs/import.md): review the data found on one of this computer's workers.
    * Linked computers import on their own Canopy.
    */
   const overview = useOverview();
@@ -34,12 +41,26 @@
   onMount(() => {
     void runs.load();
 
-    return () => runs.stop();
+    return () => {
+      runs.stop();
+      imports.selectWorker("");
+    };
   });
 
   const workers = $derived(overview.ownWorkers);
   const requestedWorker = $derived(route.url.searchParams.get("worker"));
+  const preview = $derived(route.url.searchParams.get("preview") === "1");
+  const selected = $derived(workers.find((worker) => worker.id === imports.workerId));
   let appliedWorker: string | null = null;
+  let manualChoiceFor = $state<string | null>(null);
+
+  const awaitingPreview = $derived(
+    !!selected &&
+      preview &&
+      selected.id === requestedWorker &&
+      manualChoiceFor !== requestedWorker &&
+      canPreviewImport(selected),
+  );
 
   const options = $derived(
     workers.map((w) => ({
@@ -51,23 +72,55 @@
   );
 
   $effect(() => {
-    if (requestedWorker !== appliedWorker) {
+    if (requestedWorker) {
+      if (appliedWorker === requestedWorker) return;
       const worker = workers.find((w) => w.id === requestedWorker);
-      appliedWorker = worker?.id ?? null;
 
-      if (worker) {
-        untrack(() => {
-          imports.selectWorker(worker.id);
-
-          if (worker.online && !worker.revokedAt && worker.cliImport) void imports.reuseSuggestion();
-        });
+      if (!worker) {
+        untrack(() => imports.selectWorker(""));
 
         return;
       }
-    }
 
-    if (!imports.workerId) imports.selectWorker(workers.find((w) => w.online)?.id ?? "");
+      appliedWorker = worker.id;
+      untrack(() => imports.selectWorker(worker.id));
+
+      if (!preview && worker.online && !worker.revokedAt && worker.cliImport)
+        untrack(() => void imports.runScan("cached"));
+    } else {
+      appliedWorker = null;
+
+      if (!imports.workerId)
+        imports.selectWorker((workers.find(canPreviewImport) ?? workers.find((w) => w.online))?.id ?? "");
+    }
   });
+
+  // Direct loads mount again in the Settings overlay. Only its current entry can consume the preview.
+  $effect(() => {
+    if (!awaitingPreview || !selected) return;
+    const id = selected.id;
+    void route.consumeQuery("preview").then((consumed) => {
+      if (
+        consumed &&
+        selected?.id === id &&
+        requestedWorker === id &&
+        manualChoiceFor !== id &&
+        canPreviewImport(selected)
+      )
+        void imports.runScan("preview");
+    });
+  });
+
+  function pickWorker(id: string) {
+    manualChoiceFor = requestedWorker;
+    appliedWorker = requestedWorker;
+    imports.selectWorker(id);
+  }
+
+  function clearAll() {
+    imports.selectAll(false);
+    imports.library.clearChoices(imports.library.items);
+  }
 
   async function showActivity() {
     await runs.load();
@@ -75,14 +128,23 @@
     topics?.selectTopic("activity");
   }
 
-  const workerName = $derived(workers.find((w) => w.id === imports.scan?.workerId)?.name ?? "this worker");
+  const workerName = $derived(selected?.name || "this worker");
+
+  const sourceProblem = $derived(
+    imports.scan?.overview.some((source) => source.problem && source.problem !== "Directory not found"),
+  );
+
+  const partial = $derived(imports.scan?.truncated || !!imports.scan?.skipped || sourceProblem);
+  const hasLibrary = $derived(imports.library.items.length > 0);
+  const hasChoices = $derived(imports.hasThreads || hasLibrary);
+  const cannotScan = $derived(!selected || !selected.online || !!selected.revokedAt || !selected.cliImport);
 </script>
 
 <svelte:head><title>Import · Settings · {applicationName}</title></svelte:head>
 
 <SettingsHeading
   title="Import"
-  description="Bring threads and settings from Claude Code, Codex and Grok into Canopy. Canopy only reads the CLI files."
+  description="Preview threads, skills, instructions and settings without changing the source files."
 />
 <SettingsTopics
   bind:this={topics}
@@ -103,57 +165,129 @@
           placeholder="Choose a worker"
           {options}
           value={imports.workerId}
-          onchange={(value) => imports.selectWorker(value)}
+          disabled={imports.starting}
+          onchange={pickWorker}
         />
       </div>
       <Button
-        variant="primary"
+        variant={imports.scan ? "secondary" : "primary"}
         icon="magnifying-glass"
-        loading={imports.scanning}
-        disabled={!imports.workerId || imports.scanning || imports.starting}
+        loading={imports.scanning || awaitingPreview}
+        disabled={cannotScan || imports.starting}
         onclick={() => void imports.runScan()}
       >
-        {imports.scan ? "Scan again" : "Scan"}
+        {imports.scan || imports.error ? "Scan again" : "Scan"}
       </Button>
     </div>
     {#if workers.length === 0}
-      <p class="px-4 pb-3 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-        Add a worker in Workers first. Import reads the CLI files on that computer.
+      <p class="px-4 pb-3 text-base/6 text-muted sm:text-sm/6">Add a worker in Settings → Workers to scan its files.</p>
+    {:else if !selected && !workers.some((worker) => worker.online)}
+      <p class="px-4 pb-3 text-base/6 text-muted sm:text-sm/6">Start a worker to scan its files.</p>
+    {:else if requestedWorker && !selected}
+      <p class="px-4 pb-3 text-base/6 text-muted sm:text-sm/6">Choose an online worker on this computer.</p>
+    {:else if selected && cannotScan}
+      <p class="px-4 pb-3 text-base/6 text-muted sm:text-sm/6">
+        {selected.revokedAt
+          ? "Choose a worker with an active connection."
+          : !selected.online
+            ? "Start this worker to scan its files."
+            : "Update this worker to import its data."}
       </p>
+    {:else if preview && selected && !selected.owned}
+      <p class="px-4 pb-3 text-base/6 text-muted sm:text-sm/6">
+        Choose a worker you own to open a preview automatically.
+      </p>
+    {/if}
+    {#if imports.scan && !imports.scanning && imports.scan.overview.length}
+      <ImportCategory
+        title="Source directories"
+        count={counted(imports.scan.overview.length, "directory", "directories")}
+      >
+        <ImportOverview overview={imports.scan.overview} />
+      </ImportCategory>
     {/if}
   </SettingsGroup>
 
-  {#if imports.error}<Alert tone="error">{imports.error}</Alert>{/if}
+  {#if imports.error && !imports.scan}
+    <ImportProblem message="Could not scan this worker. Check its connection and scan again." detail={imports.error} />
+  {/if}
 
-  {#if imports.scanning}
-    <p class="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400" aria-live="polite">
-      Looking for Claude Code, Codex and Grok data…
-    </p>
-    <Skeleton class="h-40 w-full" />
+  {#if imports.scanning || awaitingPreview}
+    <p class="text-base/6 text-muted sm:text-sm/6" role="status">Reading agent data on this worker…</p>
+    <Skeleton class="h-32 w-full" />
   {:else if imports.scan}
-    <SettingsGroup title={`Found on ${workerName}`}>
-      <ImportOverview overview={imports.scan.overview} />
-      {#if imports.scan.truncated}
-        <Alert class="mx-4 mb-3" tone="warning">The scan stopped at its limit. Some threads are not listed.</Alert>
+    {#if partial}
+      <Alert tone="warning" title="Partial scan">
+        {#if imports.scan.truncated}The scan reached its limit.{/if}
+        {#if imports.scan.skipped}Canopy skipped {counted(imports.scan.skipped, "unreadable thread")}.{/if}
+        {#if sourceProblem}
+          Check the source directories for problems.
+        {/if}
+        {hasChoices ? "Review the available items before importing." : "Check the source files and scan again."}
+      </Alert>
+    {/if}
+    {#if imports.threadsError}
+      <ImportProblem message="Could not load threads. Scan again to retry." detail={imports.threadsError} />
+    {/if}
+    {#if imports.library.error}
+      <ImportProblem
+        message="Could not load settings and library items. Scan again to retry."
+        detail={imports.library.error}
+      />
+    {/if}
+    {#if hasChoices}
+      <SettingsGroup
+        title={`Review import from ${workerName}`}
+        class="wrap-anywhere"
+        description="Open a group to change which items to import."
+      >
+        {#snippet actions()}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={imports.filtering || imports.starting || (!imports.selectedCount && !imports.library.count)}
+            onclick={clearAll}>Clear all selections</Button
+          >
+        {/snippet}
+        <fieldset class="min-w-0 divide-y divide-divider" aria-label="Items to import" disabled={imports.starting}>
+          {#if imports.hasThreads}
+            <ImportCategory
+              title="Threads"
+              count={imports.filtering
+                ? "Updating…"
+                : imports.threadsError
+                  ? "Unavailable"
+                  : imports.result?.total
+                    ? `${imports.selectedCount.toLocaleString("en")} of ${counted(imports.result.total, "match", "matches")} selected`
+                    : "No matches with these filters"}
+            >
+              <ImportFilters {imports} />
+              {#if imports.result}
+                {#if imports.result.total}<ImportSelectionBar {imports} />{/if}
+                <ImportThreadList {imports} />
+              {:else if imports.loading}
+                <Skeleton class="m-4 h-20" />
+              {/if}
+            </ImportCategory>
+          {/if}
+          {#each libraryCategories as category (category.key)}
+            <ImportLibrary {category} library={imports.library} />
+          {/each}
+        </fieldset>
+      </SettingsGroup>
+      {#if imports.error}
+        <ImportProblem
+          message="Could not start the import. Review your selection and try again."
+          detail={imports.error}
+        />
       {/if}
-    </SettingsGroup>
-
-    <SettingsGroup
-      title="Settings and library"
-      description="Defaults for new threads, instructions, skills, marketplaces and MCP servers. Undo puts back what was there, unless you changed it since."
-    >
-      <ImportLibrary library={imports.library} />
-    </SettingsGroup>
-
-    <SettingsGroup title="Threads" description="Each directory maps to a project.">
-      <ImportFilters {imports} />
-      <ImportSelectionBar {imports} onstart={() => void showActivity()} />
-      {#if imports.result}
-        <ImportThreadList {imports} />
-      {:else}
-        <Skeleton class="m-4 h-32" />
-      {/if}
-    </SettingsGroup>
+      <ImportConfirmation {imports} disabled={cannotScan} onstart={showActivity} />
+    {:else if !partial && !imports.threadsError && !imports.library.error}
+      <EmptyState
+        title="No items found"
+        description="Choose another worker or scan again after you add threads or settings."
+      />
+    {/if}
   {/if}
 {/snippet}
 

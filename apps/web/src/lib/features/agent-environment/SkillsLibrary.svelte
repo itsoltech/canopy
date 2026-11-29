@@ -211,7 +211,7 @@
         id={skill.id}
         name={skill.name}
         meta={[
-          skill.harnesses.filter(Boolean).join(" / "),
+          skill.harnesses.join(" / ") || "Unassigned",
           `v${skill.version}`,
           `${files} ${files === 1 ? "file" : "files"}`,
           librarySource(skill.source?.url),

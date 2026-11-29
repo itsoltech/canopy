@@ -13,9 +13,6 @@ import { storedSnapshot, type ImportTargetJson, type NewItem } from "./store.ts"
  * or "No project". Directories that no longer exist always go to "No project" as history.
  */
 
-/** Agent CLIs whose imported threads can continue natively. */
-export const NATIVE_CLIS: ReadonlySet<string> = new Set<string>(["claude", "codex", "grok"]);
-
 export interface Scratch {
   readonly projectId: string;
   readonly workspaceId: string;
@@ -53,10 +50,10 @@ export async function directoryTargets(
 
   for (const [directory, exists] of directories) {
     const known = { ...context, workspaces };
+    const requested = chosen.get(directory);
 
-    const target = exists
-      ? (chosen.get(directory) ?? suggestion(directory, exists, known))
-      : suggestion(directory, false, known);
+    const target =
+      requested && (exists || requested.kind === "skip") ? requested : suggestion(directory, exists, known);
 
     switch (target.kind) {
       case "skip":
@@ -95,7 +92,7 @@ export async function directoryTargets(
 
       default: {
         const place = await scratch();
-        targets.set(directory, { projectId: place.projectId, workspaceId: place.workspaceId, cwd: directory || "/" });
+        targets.set(directory, { projectId: place.projectId, workspaceId: place.workspaceId, cwd: directory });
       }
     }
   }
@@ -113,7 +110,7 @@ export function newItems(
     const target = targets.get(t.cwd);
 
     if (!target || target === "skip") return [];
-    const native = mode === "continue" && !historyReason(t) && NATIVE_CLIS.has(t.agentCli) && target.cwd === t.cwd;
+    const native = mode === "continue" && !historyReason(t) && target.cwd === t.cwd;
 
     return [
       {

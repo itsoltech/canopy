@@ -1,3 +1,4 @@
+import type { ImportAgentCli } from "@canopy/domain/import-look";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -9,7 +10,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
  * after realpath, and the entry must be the expected kind without a symlink on the way.
  */
 
-export type AgentCli = "claude" | "codex" | "grok";
+export type AgentCli = ImportAgentCli;
 
 export interface ImportRootPath {
   readonly id: string;

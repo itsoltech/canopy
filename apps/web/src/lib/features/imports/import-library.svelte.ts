@@ -7,6 +7,12 @@ import { ui as contracts } from "@canopy/contracts";
 /** Kinds that become library skills (a skill name is one skill). */
 const SKILLS: ReadonlySet<string> = new Set(["skill", "command"]);
 
+function exclusiveChoice(item: ui.ImportLibraryCandidate): string | undefined {
+  if (SKILLS.has(item.kind)) return `skill:${item.name}`;
+
+  return item.kind === "setting" && item.name === "Permissions of new threads" ? "permissions" : undefined;
+}
+
 const errorText = (cause: unknown) =>
   cause instanceof Error ? cause.message : "Could not load settings from this scan. Scan again.";
 
@@ -36,7 +42,8 @@ export class ImportLibraryState {
 
       if (request !== this.#request) return;
       this.items = items;
-      this.chosen = new Map(suggestedImportKeys(this.items).map((key) => [key, "import"]));
+      this.chosen = new Map();
+      this.selectSuggestions(this.suggestions(items));
       this.secrets = new Map();
     } catch (error) {
       if (request !== this.#request) return;
@@ -59,14 +66,41 @@ export class ImportLibraryState {
     this.selector = create(contracts.EnvironmentSelectorSchema, { everyone: true });
   }
 
-  /** Items that can be imported now: new ones and conflicts. */
-  get importable(): readonly ui.ImportLibraryCandidate[] {
-    return this.items.filter((i) => i.status === "new" || i.status === "conflict");
+  /** New items only, without replacing an explicit choice of permission mode or skill version. */
+  suggestions(matches: readonly ui.ImportLibraryCandidate[]): string[] {
+    const candidates = new Set(suggestedImportKeys(matches));
+    const taken = new Set(this.items.filter((item) => this.isChosen(item.key)).map(exclusiveChoice));
+
+    return matches.flatMap((item) => {
+      if (!candidates.has(item.key) || this.isChosen(item.key)) return [];
+      const choice = exclusiveChoice(item);
+
+      if (choice && taken.has(choice)) return [];
+
+      if (choice) taken.add(choice);
+
+      return [item.key];
+    });
   }
 
-  /** Items that are in Canopy already, or that stay out (with the reason). */
-  get others(): readonly ui.ImportLibraryCandidate[] {
-    return this.items.filter((i) => i.status !== "new" && i.status !== "conflict");
+  selectSuggestions(keys: readonly string[]): void {
+    const next = new Map(this.chosen);
+
+    for (const key of keys) next.set(key, "import");
+    this.chosen = next;
+  }
+
+  clearChoices(items: readonly ui.ImportLibraryCandidate[]): void {
+    const next = new Map(this.chosen);
+    const secrets = new Map(this.secrets);
+
+    for (const item of items) {
+      next.delete(item.key);
+      secrets.delete(item.key);
+    }
+
+    this.chosen = next;
+    this.secrets = secrets;
   }
 
   isChosen(key: string): boolean {
@@ -79,11 +113,11 @@ export class ImportLibraryState {
     if (on) next.set(item.key, item.status === "conflict" ? (item.actions[0] ?? "replace") : "import");
     else next.delete(item.key);
 
-    // One permission mode for new threads, one version of a skill name: choosing one leaves the others.
-    if (on && (item.name === "Permissions of new threads" || SKILLS.has(item.kind)))
+    const choice = exclusiveChoice(item);
+
+    if (on && choice)
       for (const other of this.items)
-        if (other.key !== item.key && other.name === item.name && (other.kind === item.kind || SKILLS.has(other.kind)))
-          next.delete(other.key);
+        if (other.key !== item.key && exclusiveChoice(other) === choice) next.delete(other.key);
     this.chosen = next;
   }
 
@@ -98,14 +132,14 @@ export class ImportLibraryState {
   }
 
   choices(): MessageInitShape<typeof contracts.ImportLibraryChoiceSchema>[] {
+    const installable = new Set(this.items.filter((i) => !i.libraryOnly && SKILLS.has(i.kind)).map((i) => i.key));
+
     return [...this.chosen].map(([key, action]) => ({
       key,
       action,
       secrets: [...(this.secrets.get(key) ?? [])],
       skillSelector:
-        this.items.some((i) => i.key === key && SKILLS.has(i.kind)) &&
-        this.installTarget !== "source" &&
-        action !== "replace"
+        installable.has(key) && this.installTarget !== "source" && action !== "replace"
           ? this.installTarget === "all"
             ? { everyone: true }
             : this.selector

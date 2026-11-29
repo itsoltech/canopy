@@ -1,3 +1,4 @@
+import { agentCliName } from "@canopy/domain/import-look";
 import { View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Checkbox } from "../../ui/Checkbox";
@@ -44,7 +45,13 @@ export function ImportLibraryChoices({
         <View key={item.key} style={{ gap: 8 }}>
           <Checkbox
             label={item.name}
-            description={[item.agentCli, item.reason].filter(Boolean).join(" · ")}
+            description={[
+              (item.agentClis.length ? item.agentClis : [item.agentCli]).map(agentCliName).join(", "),
+              item.sharedSkills && "~/.agents/skills",
+              item.reason,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             checked={!!choices[item.key]}
             disabled={disabled || !["new", "conflict"].includes(item.status)}
             onChange={(value) => toggle(item, value)}

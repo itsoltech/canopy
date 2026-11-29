@@ -42,6 +42,9 @@ export function adoptImportedSession(
 
   if (!cli) throw new CommandError("IMPORT_SOURCE", "the source is no longer on this worker", false);
 
+  if (cli !== "claude" && cli !== "codex" && cli !== "grok")
+    throw new CommandError("IMPORT_UNSUPPORTED", "This agent supports history import only.", false);
+
   try {
     return ADOPT[cli](service, homes, command);
   } catch (error) {

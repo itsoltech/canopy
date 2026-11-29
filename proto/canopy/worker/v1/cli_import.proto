@@ -9,7 +9,7 @@ import "google/protobuf/timestamp.proto";
 // ze swojej konfiguracji; gateway nigdy nie wysyła ścieżek, tylko podpisane source_key.
 
 message ScanImportSources {
-  // claude | codex | grok; puste = wszystkie trzy.
+  // claude | codex | grok | antigravity | pi | oh-my-pi. Puste = trzy pierwsze (starsze gatewaye).
   repeated string agent_clis = 1;
 }
 
@@ -42,7 +42,7 @@ message ImportThreadSummary {
   // Podpisany przez workera: root + ścieżka względna + HMAC kluczem lokalnym workera.
   string source_key = 1;
   string agent_cli = 2;
-  // Id sesji Claude, wątku Codexa albo sesji Groka.
+  // Id sesji źródłowego CLI.
   string native_id = 3;
   string root_id = 4;
   string cwd = 5;
@@ -110,6 +110,8 @@ message ImportLibraryItem {
   // connector: http | sse, i miejsca na sekrety (nazwy i rodzaj, nigdy wartości).
   string transport = 15;
   repeated ImportSecretSlot slots = 16;
+  // Skill w katalogu współdzielonym ~/.agents/skills.
+  bool shared_skills = 17;
 }
 
 // Nagłówek serwera MCP, który niesie sekret. Wartość zostaje na workerze, dopóki właściciel jej nie wybierze.

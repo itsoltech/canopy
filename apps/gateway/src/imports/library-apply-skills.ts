@@ -113,8 +113,9 @@ export async function applySkill(core: GatewayCore, row: LibraryRow): Promise<vo
   const skill = create(ui.LibrarySkillSchema, {
     name: row.name,
     harnesses,
-    selector:
-      row.target["selector"] === undefined
+    selector: !harnesses.length
+      ? {}
+      : row.target["selector"] === undefined
         ? { workerIds: [row.worker_id] }
         : fromJsonString(ui.EnvironmentSelectorSchema, JSON.stringify(row.target["selector"])),
     // Canopy's own homes of the source worker: the device's CLI folders stay the user's.
@@ -129,7 +130,9 @@ export async function applySkill(core: GatewayCore, row: LibraryRow): Promise<vo
       (s) => s.name === row.name,
       (saved) => ({
         target: { skillId: saved.id, version: String(saved.version), fingerprint: skillFingerprint(saved) },
-        detail: "Added to Agent environment",
+        detail: harnesses.length
+          ? "Added to Agent environment"
+          : "Saved to the skill library without assigning computers",
       }),
     ),
   );

@@ -4,6 +4,14 @@ import { environmentSelected } from "./environment-selectors.ts";
 
 export type EnvironmentKind = "instructions" | "skills" | "plugins";
 
+export function instructionFileName(harness: string): string {
+  if (harness === "claude") return "CLAUDE.md";
+
+  if (harness === "codex") return "AGENTS.md";
+
+  return harness || "Unassigned";
+}
+
 type LibraryItemState = "Not installed" | "Synced" | "Syncing" | "Error" | "Local conflict" | "Kept locally";
 
 const hasSyncError = (file: { status: string }) => ["error", "drift", "kept"].includes(file.status);

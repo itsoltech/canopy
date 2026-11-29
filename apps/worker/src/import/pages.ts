@@ -3,6 +3,8 @@ import { ImportPageSchema, type ImportPage, type ReadImportPage } from "@canopy/
 import { CommandError } from "../runtime/host-types.ts";
 import { indexClaude, MalformedSessionError, type ClaudeIndex } from "./claude-index.ts";
 import { readClaudePage, type PageResult } from "./claude-history.ts";
+import { readAntigravityPage } from "./antigravity-history.ts";
+import { readPiPage } from "./pi-history.ts";
 import { readCodexPage } from "./codex-history.ts";
 import { grokHistoryFile, readGrokPage } from "./grok-history.ts";
 import { ConfinementError, prefixSha, sourceStat, type SourceFile } from "./read.ts";
@@ -87,6 +89,19 @@ function readPage(
   } else if (cli === "grok") {
     const sessionId = file.path.slice(file.path.lastIndexOf("/") + 1);
     result = readGrokPage({ dir: file, end, cursor, threadId: command.threadId, sessionId, masker, maxBytes });
+  } else if (cli === "antigravity") {
+    result = readAntigravityPage({ file, end, cursor, threadId: command.threadId, masker, maxBytes });
+  } else if (cli === "pi" || cli === "oh-my-pi") {
+    result = readPiPage({
+      file,
+      end,
+      cursor,
+      threadId: command.threadId,
+      masker,
+      maxBytes,
+      agentCli: cli,
+      snapshotKey: `${command.sourceKey}:${end}:${command.snapshot?.modifiedMs}:${command.snapshot?.prefixSha256}`,
+    });
   } else throw new CommandError("IMPORT_UNSUPPORTED", `importing ${cli} threads needs a newer worker`, false);
 
   if (result.skipped > 0)
@@ -118,7 +133,7 @@ function resolve(service: WorkerImport, sourceKey: string, kind: "file" | "direc
   }
 }
 
-/** The file must still be at least as long and start the same way as at the scan (appending is fine). */
+/** Validate the recorded prefix, and for mutable transcript formats also its size and modification time. */
 function checkSnapshot(file: SourceFile, command: ReadImportPage, cli: string): void {
   const snapshot = command.snapshot;
 
@@ -127,8 +142,14 @@ function checkSnapshot(file: SourceFile, command: ReadImportPage, cli: string): 
   const history = cli === "grok" ? grokHistoryFile(file) : file;
 
   if (!history) return;
-  const size = sourceStat(history).size;
+  const stat = sourceStat(history);
+  // agy rewrites its derived transcript. Pi can append turns, or rewrite a tree in place.
+  const sameSize = BigInt(stat.size) === snapshot.size;
+  const modified = BigInt(Math.trunc(stat.mtimeMs)) !== snapshot.modifiedMs;
 
-  if (size < snapshot.size || prefixSha(history, Number(snapshot.size)) !== snapshot.prefixSha256)
+  const rewritten =
+    cli === "antigravity" ? !sameSize || modified : (cli === "pi" || cli === "oh-my-pi") && sameSize && modified;
+
+  if (rewritten || stat.size < snapshot.size || prefixSha(history, Number(snapshot.size)) !== snapshot.prefixSha256)
     throw new CommandError("IMPORT_SOURCE_CHANGED", "the source changed since the scan; scan again", false);
 }

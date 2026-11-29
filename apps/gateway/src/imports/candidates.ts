@@ -1,7 +1,9 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ui, type ImportThreadSummary } from "@canopy/contracts";
+import { agentCliName } from "@canopy/domain/import-look";
 import { isWithinWorkspace, pathStyle } from "../store/paths.ts";
+import type { KnownSourceRow } from "./store.ts";
 
 /**
  * Candidates of a scan (docs/import.md, "Przepływ"): filters, directory groups with a suggested target, and what a
@@ -16,20 +18,11 @@ export interface WorkspaceRow {
   readonly root_path: string;
 }
 
-/** What Canopy already has for a source (native id), from earlier imports or its own threads. */
-export interface KnownSource {
-  readonly threadId: string;
-  /** imported | in_canopy */
-  readonly status: string;
-  /** Imported and untouched in Canopy: the source size the import read up to (more = has_new_turns). */
-  readonly bytesDone?: bigint;
-}
-
 export interface CandidateContext {
   readonly os: string;
   readonly workspaces: readonly WorkspaceRow[];
-  /** By `${agent_cli}:${native_id}`. */
-  readonly known: ReadonlyMap<string, KnownSource>;
+  readonly imports: ReadonlyMap<string, KnownSourceRow>;
+  readonly nativeThreads: ReadonlyMap<string, string>;
 }
 
 /** Share of the source size Canopy stores: bookkeeping records (request caches, token counts) are skipped. */
@@ -39,9 +32,12 @@ const STORED_SHARE = new Map([
   ["grok", 0.7],
 ]);
 
-export function sourceKey(summary: Pick<ImportThreadSummary, "agentCli" | "nativeId">): string {
-  return `${summary.agentCli}:${summary.nativeId}`;
+export function sourceIdentity(rootId: string, cli: string, nativeId: string): string {
+  return `${rootId}:${cli}:${nativeId}`;
 }
+
+export const isAcpImport = (cli: string) => cli === "pi" || cli === "oh-my-pi";
+const nativeClis = new Set(["claude", "codex", "grok"]);
 
 export function matches(summary: ImportThreadSummary, filter: ui.ImportCandidateFilter | undefined): boolean {
   if (!filter) return !summary.subagent;
@@ -100,21 +96,40 @@ export function historyReason(summary: ImportThreadSummary): string {
 
   if (summary.subagent) return "Subagent thread";
 
+  if (!summary.cwd) return "The source did not identify a working directory.";
+
   if (!summary.cwdExists) return "Directory no longer exists";
 
   if (summary.format === "newer") return "Written by a newer CLI version";
 
   if (summary.format === "unknown") return "Unknown format version";
 
+  if (!nativeClis.has(summary.agentCli)) return `${agentCliName(summary.agentCli)} conversations import as history.`;
+
   return "";
 }
 
+/** Only the append-only formats support extending a completed import from a newer snapshot. */
+export function canAppend(summary: ImportThreadSummary, previous: KnownSourceRow): boolean {
+  return (
+    nativeClis.has(summary.agentCli) &&
+    previous.status === "done" &&
+    !!previous.thread_id &&
+    !previous.own_turns &&
+    historyBytes(summary) > BigInt(previous.bytes_done)
+  );
+}
+
+export function previousImport(summary: ImportThreadSummary, context: CandidateContext) {
+  return context.imports.get(sourceIdentity(summary.rootId, summary.agentCli, summary.nativeId));
+}
+
 export function candidateStatus(summary: ImportThreadSummary, context: CandidateContext): string {
-  const known = context.known.get(sourceKey(summary));
+  const previous = previousImport(summary, context);
 
-  if (!known) return "new";
+  if (previous) return canAppend(summary, previous) ? "has_new_turns" : "imported";
 
-  return known.bytesDone !== undefined && historyBytes(summary) > known.bytesDone ? "has_new_turns" : known.status;
+  return context.nativeThreads.has(`${summary.agentCli}:${summary.nativeId}`) ? "in_canopy" : "new";
 }
 
 /** Statuses the owner can choose: new threads and imported ones the CLI has added turns to. */
@@ -123,7 +138,6 @@ export function selectable(status: string): boolean {
 }
 
 export function candidate(summary: ImportThreadSummary, context: CandidateContext): ui.ImportCandidate {
-  const known = context.known.get(sourceKey(summary));
   const reason = historyReason(summary);
 
   return create(ui.ImportCandidateSchema, {
@@ -145,7 +159,10 @@ export function candidate(summary: ImportThreadSummary, context: CandidateContex
     reason,
     subagent: summary.subagent,
     flaggedSecrets: summary.flaggedSecrets,
-    threadId: known?.threadId ?? "",
+    threadId:
+      previousImport(summary, context)?.thread_id ??
+      context.nativeThreads.get(`${summary.agentCli}:${summary.nativeId}`) ??
+      "",
     gitBranch: summary.gitBranch,
     archived: summary.archived,
   });

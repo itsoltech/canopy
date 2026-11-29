@@ -3,6 +3,7 @@ import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { listImportCandidates, scanImport, startImport } from "./api.ts";
 import { ImportLibraryState } from "./import-library.svelte.ts";
+import { selectable } from "./labels.ts";
 import { reusableSuggestionScan } from "./import-suggestion.ts";
 
 export type Period = "7d" | "30d" | "90d" | "all";
@@ -15,7 +16,7 @@ export function periodOf(value: string): Period {
   return PERIODS.find((p) => p === value) ?? "30d";
 }
 
-const PAGE = 200;
+const PAGE = 25;
 
 const errorText = (cause: unknown, fallback: string) => (cause instanceof Error ? cause.message : fallback);
 
@@ -30,13 +31,15 @@ export class ImportState {
   scanning = $state(false);
   loading = $state(false);
   error = $state("");
+  threadsError = $state("");
+  hasThreads = $state<boolean>();
 
   agentClis = $state<string[]>([]);
   period = $state<Period>("30d");
   search = $state("");
+  searchDraft = $state("");
   directory = $state("");
   includeSubagents = $state(false);
-  limit = $state(PAGE);
 
   /** Every matching thread is selected, except `excluded`; otherwise only `included`. */
   allMatching = $state(true);
@@ -51,6 +54,8 @@ export class ImportState {
   /** Settings and library of the scan. */
   readonly library = new ImportLibraryState();
 
+  #searchTimer: ReturnType<typeof setTimeout> | undefined;
+  #listedFilter: ui.ImportCandidateFilter | undefined;
   #request = 0;
   #scanRequest = 0;
 
@@ -77,7 +82,7 @@ export class ImportState {
     };
   }
 
-  async runScan(): Promise<void> {
+  async runScan(source: "manual" | "preview" | "cached" = "manual"): Promise<void> {
     if (!this.workerId || this.scanning || this.starting) return;
     const request = ++this.#scanRequest;
     this.scanning = true;
@@ -85,7 +90,10 @@ export class ImportState {
     this.#clearScan();
 
     try {
-      const scan = await scanImport(this.workerId);
+      let scan = source === "manual" ? undefined : await reusableSuggestionScan(this.workerId);
+
+      if (request !== this.#scanRequest || (!scan && source === "cached")) return;
+      scan ??= await scanImport(this.workerId);
 
       if (request === this.#scanRequest) await this.#showScan(scan);
     } catch (error) {
@@ -95,16 +103,19 @@ export class ImportState {
     }
   }
 
-  async reuseSuggestion(): Promise<void> {
-    const request = this.#scanRequest;
-    const scan = await reusableSuggestionScan(this.workerId);
-
-    if (scan && request === this.#scanRequest && !this.scan && !this.scanning) await this.#showScan(scan);
-  }
-
   #clearScan(): void {
     this.#request++;
     this.scan = undefined;
+    this.hasThreads = undefined;
+    this.threadsError = "";
+    this.#listedFilter = undefined;
+    this.agentClis = [];
+    this.mode = "continue";
+    this.period = "30d";
+    this.includeSubagents = false;
+    clearTimeout(this.#searchTimer);
+    this.search = "";
+    this.searchDraft = "";
     this.result = undefined;
     this.loading = false;
     this.resetSelection();
@@ -113,42 +124,96 @@ export class ImportState {
 
   async #showScan(scan: ui.ScanImportResponse): Promise<void> {
     this.scan = scan;
+
+    if (scan.overview.some((o) => o.threads > 0)) this.hasThreads = true;
     await Promise.all([this.load(), this.library.load(scan.scanId)]);
   }
 
-  async load(): Promise<void> {
+  async load(append = false): Promise<void> {
     const scan = this.scan;
 
     if (!scan) return;
     const request = ++this.#request;
     this.loading = true;
+    this.threadsError = "";
+    const filter = (append && this.#listedFilter) || create(ui.ImportCandidateFilterSchema, this.filter());
 
     try {
+      // The overview excludes subagents. Check all ages and sources before hiding the thread filters.
+      if (this.hasThreads === undefined) {
+        const all = await listImportCandidates({ scanId: scan.scanId, filter: { includeSubagents: true }, limit: 1 });
+
+        if (request !== this.#request) return;
+        this.hasThreads = all.total > 0;
+
+        if (!this.hasThreads) {
+          this.result = all;
+
+          return;
+        }
+      }
+
+      const previous = append ? (this.result?.candidates ?? []) : [];
+
       const result = await listImportCandidates({
         scanId: scan.scanId,
-        filter: create(ui.ImportCandidateFilterSchema, this.filter()),
-        limit: this.limit,
+        filter,
+        offset: previous.length,
+        limit: PAGE,
       });
 
-      if (request === this.#request) this.result = result;
+      if (request === this.#request) {
+        this.result =
+          previous.length > 0
+            ? create(ui.ListImportCandidatesResponseSchema, {
+                ...result,
+                candidates: [...previous, ...result.candidates],
+              })
+            : result;
+        this.#listedFilter = filter;
+      }
     } catch (error) {
-      if (request === this.#request)
-        this.error = errorText(error, "Could not load threads from this scan. Scan again.");
+      if (request === this.#request) {
+        this.result = undefined;
+        this.#listedFilter = undefined;
+        this.threadsError = errorText(error, "The worker did not return the thread list.");
+      }
     } finally {
       if (request === this.#request) this.loading = false;
     }
   }
 
-  /** A filter changed: the selection follows the new matches. */
+  setSearch(value: string): void {
+    this.searchDraft = value;
+    clearTimeout(this.#searchTimer);
+
+    if (value === this.search) return;
+    this.#searchTimer = setTimeout(() => {
+      this.search = value;
+      this.refilter();
+    }, 250);
+  }
+
+  /** The selection follows new matches unless the owner explicitly cleared the threads. */
   refilter(): void {
-    this.limit = PAGE;
-    this.resetSelection();
+    this.result = undefined;
+
+    if (this.allMatching || this.included.size > 0) this.resetSelection();
     void this.load();
   }
 
+  showAllThreads(): void {
+    clearTimeout(this.#searchTimer);
+    this.search = "";
+    this.searchDraft = "";
+    this.agentClis = [];
+    this.includeSubagents = true;
+    this.period = "all";
+    this.refilter();
+  }
+
   showMore(): void {
-    this.limit += PAGE;
-    void this.load();
+    if (!this.loading) void this.load(true);
   }
 
   resetSelection(): void {
@@ -188,7 +253,7 @@ export class ImportState {
   async start(): Promise<ui.ImportRun | undefined> {
     const scan = this.scan;
 
-    if (!scan) return undefined;
+    if (!scan || !this.canStart) return undefined;
     this.starting = true;
     this.error = "";
 
@@ -197,11 +262,11 @@ export class ImportState {
         scanId: scan.scanId,
         // No thread chosen: settings only.
         selection:
-          this.selectedCount === 0
+          this.plannedThreads === 0
             ? { allMatching: false, included: [] }
             : {
                 allMatching: this.allMatching,
-                filter: this.filter(),
+                ...(this.#listedFilter && { filter: this.#listedFilter }),
                 included: [...this.included],
                 excluded: [...this.excluded],
               },
@@ -233,7 +298,38 @@ export class ImportState {
   }
 
   get selectedCount(): number {
+    if (!this.result) return 0;
+
     return this.allMatching ? Math.max(0, this.selectable - this.excluded.size) : this.included.size;
+  }
+
+  /** The list is paginated. Avoid quoting a count we cannot verify for skipped directories. */
+  get plannedThreads(): number | undefined {
+    const result = this.result;
+    const count = this.selectedCount;
+
+    if (!result || !count || !result.groups.some((group) => this.targets.get(group.directory) === "skip")) return count;
+
+    if (result.groups.every((group) => this.targets.get(group.directory) === "skip")) return 0;
+
+    const chosen = result.candidates.filter((c) => selectable(c.status) && this.isSelected(c.sourceKey));
+
+    return chosen.length === count ? chosen.filter((c) => this.targets.get(c.cwd) !== "skip").length : undefined;
+  }
+
+  get filtering(): boolean {
+    return this.loading || this.search !== this.searchDraft;
+  }
+
+  get canStart(): boolean {
+    return (
+      !!this.scan &&
+      !this.scanning &&
+      !this.filtering &&
+      !this.library.loading &&
+      !this.starting &&
+      (this.plannedThreads !== 0 || this.library.count > 0)
+    );
   }
 }
 

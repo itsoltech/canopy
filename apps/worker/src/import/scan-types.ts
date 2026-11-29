@@ -26,7 +26,7 @@ export const TAIL_BYTES = 256 * 1024;
 export const PREVIEW_CHARS = 120;
 
 /** Newest major.minor the importers were tested with; a newer file imports as history first (docs/import.md). */
-const TESTED: Readonly<Record<ImportRootPath["agentCli"], readonly [number, number]>> = {
+const TESTED: Partial<Record<ImportRootPath["agentCli"], readonly [number, number]>> = {
   claude: [2, 1],
   codex: [0, 166],
   grok: [1, 0],
@@ -35,9 +35,11 @@ const TESTED: Readonly<Record<ImportRootPath["agentCli"], readonly [number, numb
 export function formatOf(agentCli: ImportRootPath["agentCli"], version: string): "supported" | "newer" | "unknown" {
   const match = /(\d+)\.(\d+)/.exec(version);
 
-  if (!match) return "unknown";
+  const tested = TESTED[agentCli];
+
+  if (!match || !tested) return "unknown";
   const [major, minor] = [Number(match[1]), Number(match[2])];
-  const [testedMajor, testedMinor] = TESTED[agentCli];
+  const [testedMajor, testedMinor] = tested;
 
   return major > testedMajor || (major === testedMajor && minor > testedMinor) ? "newer" : "supported";
 }

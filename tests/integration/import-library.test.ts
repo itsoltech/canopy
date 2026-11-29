@@ -182,7 +182,7 @@ describe.skipIf(!dockerAvailable)("CLI import: settings and instructions", () =>
     expect(claudeMode.warnings).toContain("The CLIs differ here. Choose one.");
     expect(of("claude", "CLAUDE.md")).toMatchObject({ status: "new", suggested: true });
     expect(of("claude", "CLAUDE.md").warnings.join(" ")).toContain("possible secret");
-    expect(of("grok", "AGENTS.md")).toMatchObject({ status: "unavailable" });
+    expect(of("grok", "AGENTS.md")).toMatchObject({ status: "new", libraryOnly: true });
     expect(of("claude", "Hooks")).toMatchObject({ status: "unavailable" });
     expect(of("claude", "Default effort").reason).toContain("no default effort");
   });

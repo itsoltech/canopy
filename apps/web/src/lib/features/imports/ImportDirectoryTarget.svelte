@@ -7,7 +7,7 @@
 
   /**
    * Where a source directory goes (docs/import.md, "Projekty"): the suggestion, another project with a workspace on
-   * this worker, "No project", or not at all. A directory that no longer exists can only go to "No project".
+   * this worker, "No project", or not at all. A missing or unknown directory maps to "No project" as history.
    */
   let { imports, group }: { imports: ImportState; group: ui.ImportDirectoryGroup } = $props();
 
@@ -36,7 +36,7 @@
   ]);
 </script>
 
-{#if group.exists}
+{#if group.directory && group.exists}
   <div class="w-full sm:w-64">
     <Select
       name="importTarget"

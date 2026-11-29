@@ -25,7 +25,12 @@ export function EnvironmentSkillRow({
   const { status, computers, note } = environmentItemStatus(skill, workers, "skills");
   const files = skill.artifact?.files.length ?? 0;
 
-  const description = [`v${skill.version}`, `${files} ${files === 1 ? "file" : "files"}`, computers, ...skill.harnesses]
+  const description = [
+    `v${skill.version}`,
+    `${files} ${files === 1 ? "file" : "files"}`,
+    computers,
+    skill.harnesses.join(" · ") || "Unassigned",
+  ]
     .filter(Boolean)
     .join(" · ");
 

@@ -10,15 +10,13 @@
   const day = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
   const range = (o: ui.ImportOverview) =>
-    o.oldest && o.newest
-      ? `${day.format(timestampDate(o.oldest))} – ${day.format(timestampDate(o.newest))}`
-      : "No threads";
+    o.oldest && o.newest ? `${day.format(timestampDate(o.oldest))} – ${day.format(timestampDate(o.newest))}` : "";
 </script>
 
 <ul role="list" class="divide-y divide-zinc-950/5 dark:divide-white/5">
   {#each overview as o, index (`${o.agentCli}:${o.rootPath}:${index}`)}
     <li class="flex items-start gap-3 px-4 py-3">
-      <ProviderIcon provider={providerKey(o.agentCli)} class="mt-0.5 shrink-0" />
+      <ProviderIcon provider={providerKey(o.agentCli)} agentId={o.agentCli} class="mt-0.5 shrink-0" />
       <div class="min-w-0 flex-1">
         <p class="flex flex-wrap items-baseline gap-x-2 font-medium text-zinc-950 dark:text-white">
           {agentCliName(o.agentCli)}
@@ -31,8 +29,16 @@
           <p class="text-sm text-amber-700 sm:text-xs dark:text-amber-400">{o.problem}</p>
         {:else}
           <p class="text-sm text-zinc-600 sm:text-xs dark:text-zinc-300">
-            {counted(o.threads, "thread")} · {size(o.bytes)} · {counted(o.directories, "directory", "directories")} ·
-            {range(o)}
+            {#if o.threads}
+              {counted(o.threads, "thread")} · {size(o.bytes)} · {counted(o.directories, "directory", "directories")}
+              {#if range(o)}
+                · {range(o)}{/if}
+              {#if o.library}
+                ·
+              {/if}
+            {/if}
+            {#if o.library}{counted(o.library, o.threads ? "other item" : "item")}{:else if !o.threads}No main threads
+              or library items{/if}
           </p>
         {/if}
       </div>

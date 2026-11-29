@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { ui } from "@canopy/contracts";
   import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
   import Badge from "#lib/shared/ui/Badge.svelte";
@@ -7,7 +6,7 @@
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import type { ImportLibraryState } from "./import-library.svelte.ts";
-  import { providerKey } from "./labels.ts";
+  import { agentCliName, providerKey } from "./labels.ts";
 
   /** One setting or library item of the scan: what it changes in Canopy, or why it stays out. */
   let { item, library }: { item: ui.ImportLibraryCandidate; library: ImportLibraryState } = $props();
@@ -43,12 +42,6 @@
   );
 
   const id = $props.id();
-
-  let action = $state(untrack(() => item.actions[0] ?? ""));
-
-  $effect(() => {
-    if (chosen && item.status === "conflict") library.setAction(item.key, action);
-  });
 </script>
 
 <li class="flex items-start gap-3 px-4 py-2.5">
@@ -70,12 +63,17 @@
   {/if}
   <div class="min-w-0 flex-1 text-base/6 sm:text-sm/6">
     <label for={`${id}-choose`} class="flex min-w-0 items-center gap-2">
-      <ProviderIcon provider={providerKey(item.agentCli)} size="sm" class="shrink-0" />
+      <ProviderIcon provider={providerKey(item.agentCli)} agentId={item.agentCli} size="sm" class="shrink-0" />
       <TruncatedText text={item.name} class="min-w-0 text-zinc-950 dark:text-white" />
       {#if kinds.get(item.kind)}<Badge compact tone="sky">{kinds.get(item.kind)}</Badge>{/if}
       {#if statuses.get(item.status)}<Badge compact>{statuses.get(item.status)}</Badge>{/if}
       {#if item.status === "conflict"}<Badge compact tone="amber">Name taken</Badge>{/if}
     </label>
+    <p class="text-sm text-muted sm:text-xs">
+      {(item.agentClis.length ? item.agentClis : [item.agentCli]).map(agentCliName).join(", ")}
+      {#if item.sharedSkills}
+        · ~/.agents/skills{/if}
+    </p>
     {#if item.detail && kinds.has(item.kind)}
       <p class="text-sm text-zinc-500 sm:text-xs dark:text-zinc-400"><TruncatedText text={item.detail} /></p>
     {/if}
@@ -114,7 +112,11 @@
     {/if}
     {#if item.status === "conflict" && chosen && actions.length > 1}
       <div class="mt-1.5">
-        <SegmentedChoice label={`What to do with ${item.name}`} options={actions} bind:value={action} />
+        <SegmentedChoice
+          label={`What to do with ${item.name}`}
+          options={actions}
+          bind:value={() => library.actionOf(item.key), (action) => library.setAction(item.key, action)}
+        />
       </div>
     {/if}
   </div>

@@ -32,13 +32,14 @@
 </script>
 
 {#each sections as section (section.directory)}
-  {@const id = `import-group-${section.directory}`}
+  {@const id = `import-group-${encodeURIComponent(section.directory)}`}
+  {@const total = section.group?.threads ?? section.candidates.length}
   <section aria-labelledby={id} class="border-t border-zinc-950/5 first:border-t-0 dark:border-white/5">
     <div class="flex items-start gap-3 bg-zinc-50 px-4 py-2 dark:bg-white/2.5">
       <div class="flex h-lh items-center text-base/6 sm:text-sm/6">
         <ChoiceControl
           name="importGroup"
-          aria-label={`Import all threads in ${section.directory || "an unknown directory"}`}
+          aria-label={`Select the threads shown in ${section.directory || "an unknown directory"}`}
           checked={all(section.candidates)}
           indeterminate={!all(section.candidates) && some(section.candidates)}
           disabled={open(section.candidates).length === 0}
@@ -53,10 +54,13 @@
         </h3>
         <div class="flex flex-col gap-2 pt-0.5 sm:flex-row sm:items-center sm:justify-between">
           <p class="text-sm text-zinc-500 sm:text-xs dark:text-zinc-400">
-            {counted(section.group?.threads ?? section.candidates.length, "thread")} · {size(
-              section.group?.bytes ?? 0n,
-            )}
-            {#if section.group && !section.group.exists}· Directory no longer exists{/if}
+            {#if total > section.candidates.length}
+              {section.candidates.length.toLocaleString("en")} of {counted(total, "thread")} shown
+            {:else}
+              {counted(total, "thread")}
+            {/if}
+            · {size(section.group?.bytes ?? 0n)}
+            {#if section.directory && section.group && !section.group.exists}· Directory no longer exists{/if}
           </p>
           {#if section.group}<ImportDirectoryTarget {imports} group={section.group} />{/if}
         </div>
@@ -73,9 +77,10 @@
     </ul>
   </section>
 {:else}
-  <p class="px-4 py-6 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-    No threads match these filters. Choose a longer period or another agent CLI.
-  </p>
+  <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+    <p class="text-base/6 text-muted sm:text-sm/6">No threads match these filters.</p>
+    <Button size="sm" onclick={() => imports.showAllThreads()}>Show all threads</Button>
+  </div>
 {/each}
 {#if result && result.candidates.length < result.total}
   <div class="border-t border-zinc-950/5 px-4 py-3 dark:border-white/5">

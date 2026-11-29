@@ -16,6 +16,7 @@ import threadArtifacts from "./0234_thread_artifacts.sql" with { type: "text" };
 import codexSecretSessionRotation from "./0235_codex_secret_session_rotation.sql" with { type: "text" };
 import threadProviderSwitches from "./0236_thread_provider_switches.sql" with { type: "text" };
 import acpAgents from "./0237_acp_agents.sql" with { type: "text" };
+import cliImportAgents from "./0238_cli_import_agents.sql" with { type: "text" };
 import { sqlFile } from "./run.ts";
 
 /** Applied after 0219, in migration order; kept apart so the main map stays within its size limit. */
@@ -38,4 +39,5 @@ export const recentMigrations = {
   "0235_codex_secret_session_rotation": sqlFile(codexSecretSessionRotation),
   "0236_thread_provider_switches": sqlFile(threadProviderSwitches),
   "0237_acp_agents": sqlFile(acpAgents),
+  "0238_cli_import_agents": sqlFile(cliImportAgents),
 };

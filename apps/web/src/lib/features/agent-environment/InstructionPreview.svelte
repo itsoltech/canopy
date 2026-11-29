@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { create, toJson } from "@bufbuild/protobuf";
   import { ui, type EnvironmentInstruction } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
@@ -16,7 +17,7 @@
     class: className,
   }: { worker: ui.EnvironmentWorker; draft?: ui.InstructionDocument | undefined; class?: ClassValue } = $props();
 
-  let harness = $state("claude");
+  let harness = $state(untrack(() => draft?.harness || "claude"));
   let scope = $state("platform");
   let instructions = $state.raw<EnvironmentInstruction[]>([]);
   let error = $state("");

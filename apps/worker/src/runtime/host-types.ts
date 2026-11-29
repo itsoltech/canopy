@@ -163,6 +163,11 @@ export interface WorkerHostOptions {
     readonly codex: string;
     readonly grok?: string;
     readonly antigravity?: string;
+    readonly gemini?: string;
+    readonly pi?: string;
+    readonly "oh-my-pi"?: string;
+    readonly piSessions?: string;
+    readonly ompSessions?: string;
     readonly grokAuthPath?: string;
     readonly agents?: string;
     /** The directory of Claude's `.claude.json` when it is not the Claude home (the default home: `~`). */

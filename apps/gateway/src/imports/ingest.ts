@@ -4,6 +4,8 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { applyItem, insertEvent } from "../store/ingest-events.ts";
 import { modelChangeEvent } from "../store/turn-model-change.ts";
+import { pathStyle, scratchCwd } from "../store/paths.ts";
+import { isAcpImport } from "./candidates.ts";
 import { importTransaction } from "./locks.ts";
 import type { ItemRow } from "./store.ts";
 import { fenceItem } from "./transitions.ts";
@@ -36,13 +38,30 @@ const createThread = (sql: SqlClient.SqlClient, item: ItemRow, startedAt: Date |
   Effect.gen(function* () {
     const id = Bun.randomUUIDv7();
     const title = item.title || "Imported thread";
+    const acp = isAcpImport(item.agent_cli);
+    let cwd = item.target.cwd;
+
+    if (!item.cwd) {
+      // Some CLI transcripts omit the directory. Use this thread's private scratch path on the source worker.
+      const [scratch] = yield* sql<{
+        root_path: string;
+        os: string;
+      }>`SELECT pw.root_path,w.os FROM project_workspaces pw
+        JOIN projects p ON p.id=pw.project_id JOIN workers w ON w.id=pw.worker_id
+        WHERE pw.id=${item.target.workspaceId}::uuid AND p.kind='scratch' AND p.owner_user_id=${item.owner_user_id}::uuid
+          AND w.id=${item.worker_id}::uuid`;
+
+      if (!scratch) return yield* Effect.fail(new Error("The worker's scratch workspace is unavailable."));
+      cwd = scratchCwd(scratch.root_path, id, pathStyle(scratch.os, scratch.root_path));
+    }
+
     yield* sql`
       INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, depth, runtime, provider, worker_id,
-                           workspace_id, cwd, settings, status, title, title_source, created_at)
+                           workspace_id, cwd, settings, status, title, title_source, created_at, imported_acp_agent)
       VALUES (${id}::uuid, ${item.target.projectId}::uuid, ${item.owner_user_id}::uuid, 'main', ${id}::uuid, 0, 'worker',
-              ${item.agent_cli}, ${item.worker_id}::uuid, ${item.target.workspaceId}::uuid, ${item.target.cwd},
+              ${acp ? "acp" : item.agent_cli}, ${item.worker_id}::uuid, ${item.target.workspaceId}::uuid, ${cwd},
               ${JSON.stringify({ permissionMode: "ASK" })}::jsonb, 'idle', ${title.slice(0, 200)},
-              ${item.title ? "user" : "provisional"}, coalesce(${startedAt}::timestamptz, now()))`;
+              ${item.title ? "user" : "provisional"}, coalesce(${startedAt}::timestamptz, now()), ${acp ? item.agent_cli : null})`;
     yield* sql`
       INSERT INTO thread_imports (thread_id, owner_user_id, item_id, agent_cli, native_id, mode, source_cli_version)
       VALUES (${id}::uuid, ${item.owner_user_id}::uuid, ${item.id}::uuid, ${item.agent_cli}, ${item.native_id},

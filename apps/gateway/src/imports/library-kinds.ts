@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { ui, type ImportLibraryItem } from "@canopy/contracts";
 import { inspectImportUrl } from "@canopy/domain/import-url";
+import { importAgentClis } from "@canopy/domain/import-look";
+import { isSkillHarness } from "@canopy/domain/harnesses";
 import { importName } from "@canopy/domain/import-name";
 import { cliName, liveKey, type LibraryContext } from "./library.ts";
 
@@ -11,7 +13,7 @@ import { cliName, liveKey, type LibraryContext } from "./library.ts";
  * chosen. Plugins are listed with what to do: each one needs its own approval in Agent environment.
  */
 
-const ORDER = ["claude", "codex", "grok"];
+const ORDER: readonly string[] = importAgentClis;
 
 /** owner/repo and https://github.com/owner/repo(.git) are the same marketplace. */
 export function marketplaceSource(source: string): string {
@@ -67,10 +69,11 @@ export function skillCandidates(
 
   return groups.map((group) => {
     const item = group[0]!;
-    const common = base(group);
-    const clis = common.agentClis.map(cliName).join(", ");
+    const common = { ...base(group), sharedSkills: group.some((i) => i.sharedSkills) };
+    const clis = common.agentClis.filter(isSkillHarness).map(cliName).join(", ");
     const what = item.kind === "command" ? `Skill from ${item.detail}` : item.detail;
-    const detail = [what, item.source && `from ${item.source}`].filter(Boolean).join(" · ");
+    const source = group.find((i) => i.source)?.source;
+    const detail = [what, source && `from ${source}`].filter(Boolean).join(" · ");
 
     if (item.reason)
       return create(ui.ImportLibraryCandidateSchema, { ...common, detail, status: "unavailable", reason: item.reason });
@@ -87,7 +90,12 @@ export function skillCandidates(
       ...common,
       detail,
       status: existing ? "conflict" : "new",
-      proposed: existing ? "New version of the library skill" : `New skill for ${clis}`,
+      proposed: existing
+        ? "New version of the library skill"
+        : clis
+          ? `New skill for ${clis}`
+          : "Skill library only · No computers assigned",
+      libraryOnly: !clis && !existing,
       reason: existing ? "A skill with this name is in Agent environment." : "",
       actions: existing ? ["replace"] : [],
       // Commands become skills only when chosen; one of two versions of a name, too.

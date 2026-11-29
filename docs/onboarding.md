@@ -1,6 +1,6 @@
 # Onboarding Canopy — specyfikacja MVP
 
-Status (2026-12-03): w webie i we wspólnym widoku desktopu działa pełnoekranowe wprowadzenie dla nowych instalacji oraz **Set up Canopy**, pierwszy wątek z przykładem, wyszukiwanie katalogów Git i informacje o prywatności. Plan kolejnych etapów obejmuje bibliotekę Explore Canopy, przykłady projektowe i publiczny Quickstart. Dostępność wydań opisuje [release.md](release.md).
+Status (2026-12-03): w webie i we wspólnym widoku desktopu działa pełnoekranowe wprowadzenie dla nowych instalacji z podglądem importu z CLI, **Set up Canopy**, pierwszy wątek z przykładem, wyszukiwanie katalogów Git i informacje o prywatności. Plan kolejnych etapów obejmuje bibliotekę Explore Canopy, przykłady projektowe i publiczny Quickstart. Dostępność wydań opisuje [release.md](release.md).
 
 Po otwarciu Canopy użytkownik może uzyskać pierwszy wynik na przykładowych danych albo zacząć od własnego projektu. Gdy brakuje konfiguracji, aplikacja pokazuje następny krok i po jego wykonaniu przywraca wybrane zadanie. Biblioteka **Explore Canopy** pozwala odkrywać kolejne zastosowania w dowolnym momencie.
 
@@ -15,27 +15,27 @@ Automatyczne powitanie wymaga zgody gatewaya (`ClientCapabilities.offer_onboardi
 | Element | Tekst UI | Działanie |
 | --- | --- | --- |
 | Nagłówek | Start your first task | |
-| Opis przy brakującej konfiguracji | Connect a worker and set up an agent to start working. | |
+| Opis przy brakującej konfiguracji | Connect a worker and set up an agent to start working. | Przy połączonym workerze: `Set up an agent to start working.` |
 | Opis przy gotowej konfiguracji | Try an agent on a sample bug report. | |
 | Konfiguracja | Set up Canopy | Otwiera listę kroków. Jest akcją główną, jeśli brakuje workera lub dostępnego modelu. |
 | Przykład | Try sample task | Otwiera **Turn a bug report into a test plan**. Jest akcją główną, kiedy worker i model są dostępne. |
 | Odnośnik (plan) | Explore Canopy | Otwiera bibliotekę przykładów. |
 | Odnośnik | Skip introduction | Otwiera zwykły **New thread** i zapamiętuje wybór. |
 
-Pod akcją główną pozostaje dostępna bieżąca sugestia **Import**, jeśli wykryła historię CLI. Otwarcie importu zachowuje miejsce powrotu. Po zaimportowaniu historii **New thread** działa w zwykłym trybie. Przy włączonym wyłącznie module Bots aplikacja otwiera jego stronę główną, a **Set up Canopy** można otworzyć z palety poleceń. [Nowy wątek](threads.md#no-project--rozmowy-na-maszynie) · [Import](import.md) · [Ustawienia](settings-map.md)
+Pod akcjami powitania sekcja **Import from your agents** wskazuje skille z `~/.agents/skills` i miejsce powrotu (**Settings → Import**). Przycisk **Preview import** dla połączonego workera właściciela otwiera wybór wątków, skilli, instrukcji i ustawień. Można przejrzeć samą bibliotekę bez historii wątków. Skan rozpoczyna się po otwarciu podglądu. Powrót do powitania przed zatwierdzeniem pomija import. Przy braku workera wprowadzenie podpowiada, który komputer podłączyć. Po zaimportowaniu historii **New thread** działa w zwykłym trybie. Przy włączonym wyłącznie module Bots aplikacja otwiera jego stronę główną, a **Set up Canopy** można otworzyć z palety poleceń. [Nowy wątek](threads.md#no-project--rozmowy-na-maszynie) · [Import](import.md) · [Ustawienia](settings-map.md)
 
 ### Konfiguracja krok po kroku
 
-**Set up Canopy** otwiera stronę z opisem `Set up one agent, then choose what to bring into Canopy.` Lista używa bieżącego stanu instalacji, sugeruje najbliższy krok i otwiera istniejące ekrany konfiguracji. Paleta poleceń **Set up Canopy** pozwala wrócić do listy w dowolnym momencie. Zapisany wybór workera przywraca się po powrocie z ustawień lub przeładowaniu strony w tym samym zakresie klienta i gatewaya.
+**Set up Canopy** otwiera stronę z opisem `Choose a computer to set up an agent or import existing work.` Lista używa bieżącego stanu instalacji, sugeruje najbliższy krok i otwiera istniejące ekrany konfiguracji. Paleta poleceń **Set up Canopy** pozwala wrócić do listy w dowolnym momencie. Zapisany wybór workera przywraca się po powrocie z ustawień lub przeładowaniu strony w tym samym zakresie klienta i gatewaya.
 
 Lista kroków, przykład i informacje o prywatności zajmują całą powierzchnię okna. Ustawienia otwarte w tym przepływie pokazują wybraną sekcję i przycisk **Back**, bez nawigacji ustawień. Kreatory, takie jak dodawanie workera, proxy i projektu, otwierają się nad bieżącym krokiem. **Back** zamyka ustawienia albo wraca z przykładu lub prywatności do poprzedniej strony. **Exit setup** otwiera zwykły widok **New thread** lub **Bots** i pomija automatyczne powitanie w Threads na tym kliencie. Po otwarciu pierwszego szkicu nawigacja aplikacji wraca.
 
 | Krok | Tekst UI | Przebieg |
 | --- | --- | --- |
 | Worker | **Choose a worker** · `Choose the computer that runs your agent and can reach your files.` | Desktop Local od razu wybiera uruchomionego lokalnego workera. Serwer bez workera pokazuje **Add worker**. Desktop Remote korzysta z workerów sparowanego gatewaya. Nazwa wybranego komputera pojawia się też w następnych krokach. |
+| Import | **Import from your agents** · **Preview import** | Przy wyborze workera można od razu przejrzeć dane z Claude Code, Codexa, Groka, Antigravity, Pi i Oh My Pi, przed logowaniem do dostawcy. Podgląd grupuje dane według rodzaju i pozwala wybrać źródło, w tym wspólny katalog skilli. Po powrocie **View import activity** prowadzi do wyniku. |
 | Dostawca | **Set up an agent** · `Use an existing sign-in or connect to a model service.` | Pokazuje Claude Code, Codex, Grok i Antigravity. Dla Antigravity podaje polecenie logowania na workerze. Jeśli jest skonfigurowana instancja z dostępnym modelem, proponuje jej użycie. Przy brakującym CLI otwiera **Agent CLIs** z **Install** lub instrukcją ręczną. Przy konfiguracji natywnej prowadzi do **Device login** i odpowiedniej akcji logowania. |
 | Własny endpoint | **Use a proxy** · `Choose a proxy or add a compatible endpoint.` | Opcjonalna ścieżka konfiguracji dostawcy. Otwiera wybór zapisanego **Proxy** lub **Add proxy**, po czym wraca z wybranym połączeniem do tej samej instancji. Użytkownik wybiera workera. Aplikacja czeka na dostępny model na tym workerze. |
-| Historia | **Import CLI history** · `Review threads and settings from Claude Code, Codex or Grok.` | Krok opcjonalny dostępny po połączeniu workera niezależnie od logowania do dostawcy. Otwiera obecny **Import** z wybranym workerem. Podgląd pokazuje znalezione wątki, katalogi i proponowane projekty. Użytkownik zatwierdza wybór wraz z trybem **Continue where possible** lub **History only**. Ustawienia i biblioteka mają własny wybór. |
 | Projekty | **Add projects** · `Choose the directories you want your agent to work in.` | Krok opcjonalny. Pokazuje projekty lub workspace’y utworzone przez import. **Add project** otwiera istniejący kreator, a **Find Git repositories** pokazuje repozytoria w wybranym katalogu workera. |
 
 Jedna dostępna instancja wystarcza, by przejść do zadania. **Try sample task** otwiera przykład bez projektu, a **Start a thread** otwiera standardowy kompozytor. Użytkownik może wrócić do importu i projektów później. Po zapisaniu projektu lub zakończeniu importu lista odświeża stan i pokazuje wynik operacji. [Dodawanie workera](worker-config.md#dodanie-maszyny-z-ui) · [Instalacja CLI](provider-cli.md) · [Logowanie dostawców](provider-accounts.md#logowanie-i-wylogowanie-z-aplikacji) · [Proxy](proxies.md) · [Import](import.md#przepływ)

@@ -103,6 +103,7 @@ export class EnvironmentPlugins {
           );
 
         if (
+          !assignment.harnesses.length ||
           assignment.harnesses.some((h) => !pluginHarnesses(assignment.artifact!.files).includes(h)) ||
           assignment.overrides.some((o) => o.version !== 0n)
         )

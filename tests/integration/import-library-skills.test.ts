@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { appendFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create, toJson } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
@@ -85,6 +85,146 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     expect(of("marketplace", "fixture-market")[0]).toMatchObject({ status: "new", agentClis: ["claude", "codex"] });
     expect(of("marketplace", "local-market")[0]?.status).toBe("unavailable");
     expect(of("plugin", "review@fixture-market")[0]?.reason).toContain("Approve each one in Agent environment");
+  });
+
+  test("a legacy worker preserves shared-skill provenance without relabeling skills from CLI homes", async () => {
+    const handle = f.host.handleCommand.bind(f.host);
+
+    const worker = spyOn(f.host, "handleCommand").mockImplementation(async (command) => {
+      const result = await handle(command);
+      const scan = result?.importScan;
+
+      if (scan) {
+        scan.roots = scan.roots?.filter((root) => root.path !== join(f.home, ".agents")) ?? [];
+
+        for (const item of scan.library ?? []) item.sharedSkills = false;
+      }
+
+      return result;
+    });
+
+    try {
+      const scan = await f.gw.api.scanImport({ workerId: f.workerId });
+      expect(scan.overview.find((source) => source.rootPath === "~/.agents")?.library).toBe(1);
+      const { items } = await f.gw.api.listImportLibrary({ scanId: scan.scanId });
+      expect(items.filter((item) => item.sharedSkills).map((item) => item.name)).toEqual(["shared-notes"]);
+    } finally {
+      worker.mockRestore();
+    }
+  });
+
+  test("new agents import their instructions and skills, assigning only supported destinations", async () => {
+    const pi = join(f.home, ".pi", "agent");
+    const omp = join(f.home, ".omp", "agent");
+    const gemini = join(f.home, ".gemini");
+    const agySkill = join(gemini, "config", "skills", "fixture-agy");
+    const piSkill = join(pi, "skills", "nested", "fixture-pi");
+    const ompSkill = join(omp, "skills", "fixture-omp");
+
+    for (const [dir, name] of [
+      [agySkill, "fixture-agy"],
+      [piSkill, "fixture-pi"],
+      [ompSkill, "fixture-omp"],
+    ] as const) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: Import fixture.\n---\nKeep this skill.\n`);
+    }
+
+    mkdirSync(join(gemini, "config", "rules"), { recursive: true });
+
+    const files = new Map([
+      [join(gemini, "config", "rules", "style.md"), "---\ntrigger: always_on\n---\nUse short sentences."],
+      [join(omp, "RULES.md"), "Use the fixture terminology."],
+      [join(pi, "AGENTS.md"), "Keep this instruction."],
+    ]);
+
+    for (const [path, content] of files) writeFileSync(path, content);
+    cpSync(join(f.home, ".agents", "skills", "shared-notes"), join(pi, "skills", "shared-notes"), { recursive: true });
+
+    const { scanId, items, of } = await library();
+    const notes = of("skill", "shared-notes");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ sharedSkills: true, agentClis: ["codex", "pi"] });
+    expect(notes[0]?.detail).toContain("fixture/skills.git");
+
+    const documents = items.filter(
+      (i) => i.kind === "instruction" && ["antigravity", "pi", "oh-my-pi"].includes(i.agentCli),
+    );
+
+    expect(documents.map((d) => d.detail).toSorted()).toEqual(["AGENTS.md", "RULES.md", "config/rules/style.md"]);
+    expect(documents.every((d) => d.libraryOnly && d.status === "new")).toBe(true);
+    const selected = ["fixture-agy", "fixture-pi", "fixture-omp"].map((name) => of("skill", name)[0]!);
+    expect(selected.map((s) => s.libraryOnly)).toEqual([false, true, true]);
+    expect(
+      await failure(
+        f.gw.api.startImport({ scanId, library: [{ key: selected[1]!.key, skillSelector: { everyone: true } }] }),
+      ),
+    ).toContain("without assigning computers");
+
+    const run = await finished(
+      (
+        await f.gw.api.startImport({
+          scanId,
+          library: [...documents, ...selected, notes[0]!].map(({ key }) => ({ key })),
+        })
+      ).id,
+    );
+
+    expect(run.library.map((i) => [i.name, i.status, i.error])).toEqual(
+      [...documents.map((i) => i.name), ...selected.map((i) => i.name), "shared-notes"].map((name) => [
+        name,
+        "done",
+        "",
+      ]),
+    );
+    const saved = await environment();
+
+    for (const original of documents) {
+      const doc = saved.documents.find((d) => d.name === original.name)!;
+      expect(doc).toMatchObject({
+        harness: "",
+        selector: { everyone: false, workerIds: [], tags: [] },
+        platformHome: true,
+        deviceHome: false,
+      });
+    }
+
+    expect(saved.documents.map((doc) => doc.fragments[0]?.content).toSorted()).toEqual([...files.values()].toSorted());
+
+    for (const skill of selected.slice(1)) {
+      const stored = saved.skills.find((s) => s.name === skill.name)!;
+      expect(stored).toMatchObject({ harnesses: [], selector: { everyone: false, workerIds: [], tags: [] } });
+      expect(saved.workers.flatMap((w) => w.skillIds)).not.toContain(stored.id);
+      expect(Buffer.from(stored.artifact!.files[0]!.content).toString()).toContain("Keep this skill.");
+    }
+
+    const unassignedDocument = saved.documents[0]!;
+    expect(
+      await failure(
+        f.gw.api.saveInstructionDocument({
+          document: { ...unassignedDocument, selector: create(ui.EnvironmentSelectorSchema, { everyone: true }) },
+          expectedRevision: saved.revision,
+        }),
+      ),
+    ).toContain("Choose Claude or Codex");
+    const unassignedSkill = saved.skills.find((s) => s.name === "fixture-pi")!;
+    expect(
+      await failure(
+        f.gw.api.saveLibrarySkill({
+          skill: { ...unassignedSkill, selector: create(ui.EnvironmentSelectorSchema, { everyone: true }) },
+          expectedRevision: saved.revision,
+        }),
+      ),
+    ).toContain("Choose one or more supported agents");
+    expect(saved.skills.find((s) => s.name === "fixture-agy")).toMatchObject({
+      harnesses: ["antigravity"],
+      selector: { workerIds: [f.workerId] },
+    });
+    expect(saved.skills.find((s) => s.name === "shared-notes")?.harnesses).toEqual(["codex"]);
+    await f.gw.api.undoImportRun({ runId: run.id });
+    const after = await environment();
+    expect(after.skills).toHaveLength(0);
+    expect(after.documents).toHaveLength(0);
   });
 
   test("imports skills, a command as a skill and a marketplace, for this worker's Canopy homes only", async () => {

@@ -6,8 +6,9 @@ import type { ImportLibraryItemSchema, ImportSecretSlot } from "@canopy/contract
 import type { JsonObject } from "@canopy/domain";
 import { decodeJsonObject } from "../providers/json.ts";
 import { leftOut, SETTINGS } from "./library-settings.ts";
+import { readInstructionFile } from "./library-text.ts";
 import { maskText, type Masker } from "./masking.ts";
-import { readSourceText } from "./read.ts";
+import { directoryEntries, readSourceText } from "./read.ts";
 import { signSourceKey, type AgentCli, type ImportRootPath } from "./source-key.ts";
 
 /**
@@ -29,6 +30,7 @@ export interface ItemFields {
   readonly reason?: string;
   readonly warnings?: string[];
   readonly files?: number;
+  readonly sharedSkills?: boolean;
   readonly source?: string;
   readonly version?: string;
   readonly transport?: string;
@@ -66,38 +68,59 @@ export function maskedFields(fields: ItemFields, masker: Masker): ItemFields {
   };
 }
 
-/** Instructions longer than this do not fit Canopy's instruction documents. */
-export const INSTRUCTION_BYTES = 24 * 1024;
 const CONFIG_BYTES = 1024 ** 2;
 
 interface Place {
-  readonly settings: string;
-  readonly instructions: readonly string[];
-  readonly login: readonly string[];
-  readonly memory: (root: string) => boolean;
+  readonly settings?: string;
+  /** Each group is an independent instruction source. Its first existing file takes precedence. */
+  readonly instructions: readonly (readonly string[])[];
+  readonly rules?: string;
+  readonly login?: readonly string[];
+  readonly memory?: (root: string) => boolean;
 }
 
 export const LIBRARY_PLACES: Readonly<Record<AgentCli, Place>> = {
   claude: {
     settings: "settings.json",
-    instructions: ["CLAUDE.md"],
+    instructions: [["CLAUDE.md"]],
     login: [".credentials.json"],
     memory: (root) => projectMemory(join(root, "projects")),
   },
   codex: {
     settings: "config.toml",
     // Codex reads AGENTS.override.md instead of AGENTS.md when both exist.
-    instructions: ["AGENTS.override.md", "AGENTS.md"],
+    instructions: [["AGENTS.override.md", "AGENTS.md"]],
     login: ["auth.json"],
     memory: (root) => existsSync(join(root, "memories_1.sqlite")),
   },
   grok: {
     settings: "config.toml",
-    instructions: ["AGENTS.md"],
+    instructions: [["AGENTS.md"]],
     login: ["auth.json"],
     memory: (root) => existsSync(join(root, "memory")),
   },
+  antigravity: { instructions: [], rules: "rules" },
+  pi: {
+    instructions: [
+      ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"],
+      ["SYSTEM.md"],
+      ["APPEND_SYSTEM.md"],
+    ],
+  },
+  "oh-my-pi": { instructions: [["AGENTS.md"], ["RULES.md"], ["SYSTEM.md"], ["SYSTEM_TEMPLATE.md"]], rules: "rules" },
 };
+
+const GEMINI_PLACE: Place = {
+  instructions: [["AGENTS.md"], ["GEMINI.md"], ["config/AGENTS.md"], ["config/GEMINI.md"]],
+  rules: "config/rules",
+};
+
+function ruleFile(cli: AgentCli, rel: string): boolean {
+  return (
+    (cli === "antigravity" && /^(?:config\/)?rules\/[^/]+\.md$/i.test(rel)) ||
+    (cli === "oh-my-pi" && /^rules\/[^/]+\.mdc?$/i.test(rel))
+  );
+}
 
 /** Where a library key may point in a root of this CLI: a file, a skill directory, or nothing. */
 export function libraryPlace(cli: AgentCli, rel: string): "file" | "skill" | "command" | "mcp" | undefined {
@@ -107,7 +130,13 @@ export function libraryPlace(cli: AgentCli, rel: string): "file" | "skill" | "co
 
   if (cli === "codex" && /^config\.toml#mcp\/[A-Za-z0-9_-]+$/.test(rel)) return "mcp";
 
-  if (place.instructions.includes(rel)) return "file";
+  if (place.instructions.some((names) => names.includes(rel)) || ruleFile(cli, rel)) return "file";
+
+  if (cli === "antigravity" && GEMINI_PLACE.instructions.some((files) => files.includes(rel))) return "file";
+
+  if (cli === "antigravity" && /^config\/skills\/[^/]+$/.test(rel)) return "skill";
+
+  if (cli === "pi" && (rel === "skills" || /^skills\/(?:[^/]+\/)*[^/]+$/.test(rel))) return "skill";
 
   if (/^skills\/[^/]+$/.test(rel)) return "skill";
 
@@ -135,15 +164,15 @@ export function sha256(data: string | Buffer): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
-export function scanLibrary(root: ImportRootPath, key: Buffer, masker: Masker): LibraryItemInit[] {
-  const place = LIBRARY_PLACES[root.agentCli];
+export function scanLibrary(root: ImportRootPath, key: Buffer, masker: Masker, gemini = false): LibraryItemInit[] {
+  const place = gemini ? GEMINI_PLACE : LIBRARY_PLACES[root.agentCli];
   const items: LibraryItemInit[] = [];
   const item = itemMaker(root, key, masker);
 
-  const config = readConfig(root, place.settings);
+  const config = place.settings && readConfig(root, place.settings);
 
   if (config) {
-    for (const fact of SETTINGS[root.agentCli](config)) {
+    for (const fact of SETTINGS[root.agentCli]?.(config) ?? []) {
       items.push(
         item(`${place.settings}#${fact.name}`, {
           kind: "setting",
@@ -160,40 +189,52 @@ export function scanLibrary(root: ImportRootPath, key: Buffer, masker: Masker): 
       items.push(item("", { kind: "setting", name: out.name, reason: out.reason }));
   }
 
-  items.push(...instructions(root, place, masker, item));
+  const piFiles =
+    root.agentCli === "pi"
+      ? new Set(directoryEntries({ root: root.path, path: root.path }).map((entry) => entry.name))
+      : undefined;
 
-  if (place.login.some((name) => existsSync(join(root.path, name))))
+  for (const names of place.instructions)
+    items.push(...instructions(root, piFiles ? names.filter((name) => piFiles.has(name)) : names, masker, item));
+
+  if (place.rules)
+    for (const entry of directoryEntries({ root: root.path, path: join(root.path, place.rules) })) {
+      const rel = `${place.rules}/${entry.name}`;
+
+      if (entry.isFile() && !entry.name.startsWith(".") && ruleFile(root.agentCli, rel))
+        items.push(...instructions(root, [rel], masker, item));
+    }
+
+  if (place.login?.some((name) => existsSync(join(root.path, name))))
     items.push(
       item("", { kind: "setting", name: "Login", reason: "Canopy uses the login of each provider instance." }),
     );
 
-  if (place.memory(root.path))
+  if (place.memory?.(root.path))
     items.push(item("", { kind: "setting", name: "Memory", reason: "CLI memory stays out of Canopy threads." }));
 
   return items;
 }
 
-function instructions(root: ImportRootPath, place: Place, masker: Masker, item: MakeItem): LibraryItemInit[] {
-  const found = place.instructions.flatMap((name) => {
-    const text = readText(root, name, INSTRUCTION_BYTES * 4);
+function instructions(
+  root: ImportRootPath,
+  names: readonly string[],
+  masker: Masker,
+  item: MakeItem,
+): LibraryItemInit[] {
+  const found = names.flatMap((name) => {
+    const file = readInstructionFile({ root: root.path, path: join(root.path, name) });
 
-    return text === undefined ? [] : [{ name, text }];
+    return file ? [{ name, ...file }] : [];
   });
 
-  return found.map(({ name, text }, index) => {
-    const bytes = Buffer.byteLength(text);
+  return found.map(({ name, text, bytes, reason }, index) => {
     const warnings = /^@\S+/m.test(text) ? ["Canopy doesn't follow @ imports in this file."] : [];
     let secrets = 0;
     maskText(text, masker, () => (secrets += 1));
 
     if (secrets > 0)
       warnings.push(`Canopy masks ${secrets} possible ${secrets === 1 ? "secret" : "secrets"} in this file.`);
-    let reason = "";
-
-    if (index > 0) reason = `${found[0]!.name} takes its place in this CLI.`;
-    else if (root.agentCli === "grok") reason = "Canopy instructions cover Claude and Codex for now.";
-    else if (bytes > INSTRUCTION_BYTES) reason = "The file is longer than 24 KiB, the limit for Canopy instructions.";
-    else if (!text.trim()) reason = "The file is empty.";
 
     return item(name, {
       kind: "instruction",
@@ -201,7 +242,7 @@ function instructions(root: ImportRootPath, place: Place, masker: Masker, item: 
       detail: name,
       digest: sha256(text),
       bytes: BigInt(bytes),
-      reason,
+      reason: index > 0 ? `${found[0]!.name} takes its place in this CLI.` : reason,
       warnings,
     });
   });

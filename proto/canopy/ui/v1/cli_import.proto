@@ -5,7 +5,7 @@ import "canopy/worker/v1/cli_import.proto";
 import "canopy/ui/v1/agent_environment.proto";
 import "google/protobuf/timestamp.proto";
 
-// Settings → Import (docs/import.md): wątki z Claude Code, Codexa i Groka na workerze właściciela.
+// Settings → Import (docs/import.md): dane CLI na workerze właściciela.
 
 message ScanImportRequest {
   string worker_id = 1;
@@ -37,7 +37,7 @@ message ScanImportResponse {
 }
 
 message ImportCandidateFilter {
-  // claude | codex | grok; puste = wszystkie.
+  // claude | codex | grok | antigravity | pi | oh-my-pi. Puste = wszystkie.
   repeated string agent_clis = 1;
   google.protobuf.Timestamp since = 2;
   google.protobuf.Timestamp until = 3;
@@ -219,7 +219,7 @@ message ImportLibraryCandidate {
   // source_key workera.
   string key = 1;
   string agent_cli = 2;
-  // setting | instruction
+  // setting | instruction | skill | command | marketplace | plugin | connector
   string kind = 3;
   // Nazwa do wyświetlenia (Default model, CLAUDE.md).
   string name = 4;
@@ -243,6 +243,10 @@ message ImportLibraryCandidate {
   // connector: transport i nagłówki z sekretami (nazwy i rodzaj, nigdy wartości).
   string transport = 16;
   repeated canopy.worker.v1.ImportSecretSlot slots = 17;
+  // Co najmniej jedna kopia skilla pochodzi ze współdzielonego ~/.agents/skills.
+  bool shared_skills = 18;
+  // Import zapisze pozycję w bibliotece bez przypisania do agentów i komputerów.
+  bool library_only = 19;
 }
 
 message ListImportLibraryResponse {

@@ -70,7 +70,12 @@
         <span class="min-w-0 truncate"
           >{thread.projectName}<span class="text-zinc-400 dark:text-zinc-500">{" · "}</span>{thread.workerName}</span
         >
-        {#if thread.provider}<ProviderIcon provider={thread.provider} class="size-3 opacity-70" />{/if}
+        {#if thread.provider}<ProviderIcon
+            provider={thread.provider}
+            agentId={thread.acpAgent?.agentId}
+            label={thread.acpAgent?.label}
+            class="size-3 opacity-70"
+          />{/if}
       </span>
     {/if}
   </span>

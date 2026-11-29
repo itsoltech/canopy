@@ -112,7 +112,7 @@ function permissionFact(detail: string, value: string, full: boolean): SettingFa
   return { name: "permissions", value, detail, reason };
 }
 
-export const SETTINGS: Readonly<Record<AgentCli, (config: JsonObject) => SettingFact[]>> = {
+export const SETTINGS: Readonly<Partial<Record<AgentCli, (config: JsonObject) => SettingFact[]>>> = {
   claude: claudeSettings,
   codex: codexSettings,
   grok: grokSettings,

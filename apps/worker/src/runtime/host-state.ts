@@ -14,6 +14,7 @@ import {
 } from "@canopy/contracts";
 import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
+import { piImportHomes } from "../import/pi-homes.ts";
 import { defaultAntigravityHome } from "../config/homes.ts";
 import { deviceClaudeHome } from "../providers/claude/home.ts";
 import { claudeConfigurationHomes } from "../providers/claude/configuration-homes.ts";
@@ -114,17 +115,7 @@ export class HostState {
   catalog: { configVersion: bigint; profiles: ProfileModelsInit[] } | undefined;
   catalogRun = 0;
   /** Taken at start: the Claude runtime points this process's CLAUDE_CONFIG_DIR at the isolated home. */
-  readonly deviceHomes: {
-    readonly claude: string;
-    readonly claudeSecureStorage?: string;
-    readonly codex: string;
-    readonly grok?: string;
-    readonly antigravity?: string;
-    readonly grokAuthPath?: string;
-    readonly agents?: string;
-    /** The directory of Claude's `.claude.json` when it is not the Claude home (the default home: `~`). */
-    readonly claudeAccount?: string;
-  };
+  readonly deviceHomes: NonNullable<WorkerHostOptions["deviceHomes"]>;
   /** Claude's mention catalogs (a listing starts Claude Code); Codex answers skills/list from its own cache. */
   readonly catalogs = new CatalogCache();
   /** The isolated Claude config dir per instance (skills and commands). */
@@ -195,6 +186,8 @@ export class HostState {
       claudeSecureStorage: process.env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] ?? process.env["CLAUDE_CONFIG_DIR"] ?? "",
       codex: deviceCodexHome(process.env),
       antigravity: defaultAntigravityHome(),
+      gemini: dirname(defaultAntigravityHome()),
+      ...piImportHomes(homedir(), process.env),
       grok: process.env["GROK_HOME"] || join(homedir(), ".grok"),
       ...(process.env["GROK_AUTH_PATH"] && { grokAuthPath: process.env["GROK_AUTH_PATH"] }),
       agents: join(homedir(), ".agents", "skills"),
@@ -214,8 +207,7 @@ export class HostState {
     this.imports = new WorkerImport({
       dataDir: options.dataDir,
       homes: () => ({
-        claude: this.deviceHomes.claude,
-        codex: this.deviceHomes.codex,
+        ...this.deviceHomes,
         grok: this.deviceHomes.grok ?? join(homedir(), ".grok"),
         // `~/.agents` of the device (its `skills/` is deviceHomes.agents); none when the homes are given (tests).
         ...(this.deviceHomes.agents && { agents: dirname(this.deviceHomes.agents) }),

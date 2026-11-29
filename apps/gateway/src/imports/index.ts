@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
-import { connectors, ui, type ImportScan } from "@canopy/contracts";
+import { connectors, ImportRootSchema, Provider, ui, type ImportScan } from "@canopy/contracts";
+import { importAgentClis } from "@canopy/domain/import-look";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { queryFamily } from "../diagnostics/query-context.ts";
@@ -17,7 +18,7 @@ import {
   groups,
   matches,
   type CandidateContext,
-  type KnownSource,
+  sourceIdentity,
   type WorkspaceRow,
 } from "./candidates.ts";
 import { CLI_IMPORT_LIBRARY, libraryCandidates, type LibraryContext } from "./library.ts";
@@ -37,7 +38,6 @@ const SCAN_TIMEOUT_MS = 120_000;
 export interface StoredScan {
   readonly id: string;
   readonly workerId: string;
-  readonly os: string;
   readonly at: number;
   readonly scan: ImportScan;
 }
@@ -103,14 +103,15 @@ export class CliImports {
     const result = await coreWorkerQuery(
       this.#core,
       worker.id,
-      { case: "scanImportSources", value: { agentClis: [] } },
+      { case: "scanImportSources", value: { agentClis: [...importAgentClis] } },
       SCAN_TIMEOUT_MS,
     );
 
     if (!result.importScan) throw new UnavailableError("The worker did not return a scan");
+    restoreSharedSkillRoots(result.importScan);
     const id = crypto.randomUUID();
     this.#prune();
-    this.#scans.set(id, { id, workerId: worker.id, os: worker.os, at: Date.now(), scan: result.importScan });
+    this.#scans.set(id, { id, workerId: worker.id, at: Date.now(), scan: result.importScan });
 
     return create(ui.ScanImportResponseSchema, {
       scanId: id,
@@ -144,8 +145,8 @@ export class CliImports {
   async listCandidates(request: ui.ListImportCandidatesRequest): Promise<ui.ListImportCandidatesResponse> {
     const stored = this.stored(request.scanId);
     // Ownership is checked again: the worker may have been removed or given away since the scan.
-    await this.worker(stored.workerId);
-    const context = await this.context(stored);
+    const worker = await this.worker(stored.workerId);
+    const context = await this.context(worker);
     const matching = stored.scan.threads.filter((s) => matches(s, request.filter)).sort(byActivity);
     const limit = Math.min(request.limit || 200, 1000);
     const importable = matching.filter((s) => selectable(candidateStatus(s, context)));
@@ -200,37 +201,43 @@ export class CliImports {
     };
   }
 
-  async context(stored: StoredScan): Promise<CandidateContext> {
+  async context(worker: ui.Worker): Promise<CandidateContext> {
     const userId = this.#userId;
-    const workerId = stored.workerId;
+    const workerId = worker.id;
 
-    const [workspaces, threads] = await this.sql((sql) =>
+    const [workspaces, threads, imports] = await this.sql((sql) =>
       Effect.all([
         sql<WorkspaceRow>`
           SELECT pw.id, pw.project_id, p.name AS project_name, pw.root_path
             FROM project_workspaces pw JOIN projects p ON p.id = pw.project_id
            WHERE pw.worker_id = ${workerId}::uuid AND p.owner_user_id = ${userId}::uuid
              AND p.archived_at IS NULL AND pw.archived_at IS NULL AND p.kind <> 'scratch'`,
-        sql<{ id: string; provider: string; provider_thread_id: string }>`
-          SELECT id, provider, provider_thread_id FROM threads
+        sql<{ id: string; provider: string; provider_profile_id: string | null; provider_thread_id: string }>`
+          SELECT id, provider, provider_profile_id, provider_thread_id FROM threads
            WHERE worker_id = ${workerId}::uuid AND owner_user_id = ${userId}::uuid
              AND provider_thread_id IS NOT NULL AND deleted_at IS NULL`,
+        knownSources(sql, userId, workerId),
       ]),
     );
 
-    const known = new Map<string, KnownSource>();
+    const agents = new Map(
+      worker.providerInstances.filter((p) => p.harness === Provider.ACP).map((p) => [p.id, p.agentId]),
+    );
 
-    for (const t of threads)
-      known.set(`${t.provider}:${t.provider_thread_id}`, { threadId: t.id, status: "in_canopy" });
+    const nativeThreads = new Map<string, string>();
 
-    for (const i of await this.sql((sql) => knownSources(sql, userId, workerId)))
-      known.set(`${i.agent_cli}:${i.native_id}`, {
-        threadId: i.thread_id ?? "",
-        status: "imported",
-        ...(i.status === "done" && i.thread_id && !i.own_turns && { bytesDone: BigInt(i.bytes_done) }),
-      });
+    for (const t of threads) {
+      const cli = t.provider === "acp" ? agents.get(t.provider_profile_id ?? "") : t.provider;
 
-    return { os: stored.os, workspaces, known };
+      if (cli) nativeThreads.set(`${cli}:${t.provider_thread_id}`, t.id);
+    }
+
+    return {
+      os: worker.os,
+      workspaces,
+      imports: new Map(imports.map((i) => [sourceIdentity(i.root_id, i.agent_cli, i.native_id), i])),
+      nativeThreads,
+    };
   }
 
   #prune(): void {
@@ -238,6 +245,20 @@ export class CliImports {
 
     while (this.#scans.size >= MAX_SCANS) this.#scans.delete(this.#scans.keys().next().value!);
   }
+}
+
+/** Older workers signed shared skills as Codex items and omitted only that skill root from their root list. */
+function restoreSharedSkillRoots(scan: ImportScan): void {
+  const listed = new Set(scan.roots.map((root) => root.id));
+  const missing = new Set<string>();
+
+  for (const item of scan.library) {
+    if (item.agentCli !== "codex" || item.kind !== "skill" || !item.rootId || listed.has(item.rootId)) continue;
+    item.sharedSkills = true;
+    missing.add(item.rootId);
+  }
+
+  for (const id of missing) scan.roots.push(create(ImportRootSchema, { id, agentCli: "codex", path: "~/.agents" }));
 }
 
 function overview(scan: ImportScan): ui.ImportOverview[] {

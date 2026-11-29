@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { threadAcpAgent } from "@canopy/domain/provider-instances";
   import { unfinishedThreadTasks } from "@canopy/domain/task-list";
   import TaskProgressMark from "./tasks/TaskProgressMark.svelte";
   import { headLabel } from "@canopy/domain/git-heads";
@@ -69,7 +70,9 @@
   {@const project = overview.project(thread.projectId)}
   {@const worker = overview.worker(thread.workerId)}
   {@const provider = providerKeyOf(thread.provider)}
-  {@const instance = provider ? instanceOf(worker, provider, thread.providerProfileId) : undefined}
+  {@const instance =
+    provider && thread.providerProfileId ? instanceOf(worker, provider, thread.providerProfileId) : undefined}
+  {@const agent = threadAcpAgent(thread, worker)}
   {@const permissionMode = composerChoices(thread, []).permissionMode}
   {@const permission = permissionLook(permissionMode)}
   {@const goal = thread.goalStatus ? goalLook(thread.goalStatus) : undefined}
@@ -132,13 +135,13 @@
       <SummaryRow>
         {#snippet mark()}{#if provider}<ProviderIcon
               {provider}
-              agentId={instance?.agentId}
+              agentId={agent?.agentId}
               class="size-4 opacity-70"
             />{:else}<Icon name="cpu-chip" class={muted} />{/if}{/snippet}
         <span class="truncate"
-          >{providerLabel(thread.provider)}{thread.model ? ` ${thread.model}` : ""}{thread.effort
-            ? ` · ${effortLevel(thread.effort).label}`
-            : ""}</span
+          >{!instance && agent?.label ? agent.label : providerLabel(thread.provider)}{thread.model
+            ? ` ${thread.model}`
+            : ""}{thread.effort ? ` · ${effortLevel(thread.effort).label}` : ""}</span
         >
         {#snippet aside()}{#if thread.providerProfileId}<span class="text-zinc-500"
               >{instance ? instanceLabel(instance) : thread.providerProfileId}</span

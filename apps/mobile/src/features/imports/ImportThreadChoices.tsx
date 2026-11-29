@@ -21,11 +21,11 @@ export function ImportThreadChoices({
       {result?.groups.map((group) => (
         <SettingChoice
           key={group.directory}
-          title={group.directory}
+          title={group.directory || "Unknown directory"}
           value={targets[group.directory] ?? ""}
           disabled={disabled}
           description={
-            group.exists
+            group.exists || !group.directory
               ? `${group.threads.toLocaleString("en")} ${group.threads === 1 ? "thread" : "threads"}`
               : "Directory no longer exists · History only"
           }
@@ -54,7 +54,7 @@ export function ImportThreadChoices({
                   })),
               ),
             { value: "no_project", label: "No project" },
-            { value: "skip", label: "Skip this directory" },
+            { value: "skip", label: group.directory ? "Skip this directory" : "Skip these threads" },
           ]}
         />
       ))}
