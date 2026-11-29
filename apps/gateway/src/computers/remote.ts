@@ -5,7 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Match } from "effect";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { nodesOf } from "./remote-ids.ts";
-import { methodNamed, SERVED, THREAD_SECRET_METHODS } from "./remote-policy.ts";
+import { methodNamed, requireHomeDeviceAccess, SERVED, THREAD_SECRET_METHODS } from "./remote-policy.ts";
 import { remoteResponseError, remoteWireError } from "./remote-error.ts";
 import { syncDecode, syncEncode } from "./sync-codec.ts";
 import { linkFailure } from "./link-session.ts";
@@ -148,6 +148,8 @@ export class RemoteCalls {
     signal: AbortSignal,
     route: RelayRoute = DIRECT_ROUTE,
   ): AsyncGenerator<Message> {
+    requireHomeDeviceAccess(request);
+
     if (route.targetNodeId || route.originNodeId || route.relayHops) {
       if (THREAD_SECRET_METHODS.has(method.name))
         throw new ConnectError("Thread secrets require a direct connection to their computer", Code.PermissionDenied);
@@ -341,6 +343,7 @@ export class RemoteCalls {
       if (!(await this.options.allowed()))
         throw new ConnectError("This computer is no longer linked", Code.PermissionDenied);
       const request = fromBinary(method.input, bytes);
+      requireHomeDeviceAccess(request);
 
       if (nodesOf(method.input, request).size)
         throw new ConnectError("Calls through another computer are not supported", Code.InvalidArgument);

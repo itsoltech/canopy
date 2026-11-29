@@ -1,0 +1,53 @@
+syntax = "proto3";
+package canopy.worker.v1;
+
+import "canopy/worker/v1/workspace_copy.proto";
+
+// Private, transient files for one approved Device call on live WorkerLinks.
+// Never put these commands, their manifests or their bytes in the outbox or journal.
+message DeviceArtifactManifest {
+  // One of apk, aab, ipa, app, png, mp4. app is a directory tree.
+  string format = 1;
+  repeated WorkspaceCopyEntry entries = 2;
+  uint64 bytes = 3;
+  // Covers the format and ordered entry paths, kinds, modes, sizes and file digests.
+  string sha256 = 4;
+}
+
+message DeviceArtifactReceive {
+  DeviceArtifactManifest manifest = 1;
+  // Only set on A for a capture. A chooses the final filename in its thread's attachments.
+  bool output = 2;
+}
+
+message DeviceArtifactCommand {
+  string thread_id = 1;
+  string turn_id = 2;
+  string lease_id = 3;
+  string project_id = 4;
+  string call_id = 5;
+  string token = 6;
+  oneof action {
+    // A opens this one input under its assigned thread roots and snapshots it.
+    string export_source = 7;
+    DeviceArtifactReceive receive = 8;
+    WorkspaceCopyReadBatch read_batch = 9;
+    WorkspaceCopyBatch write_batch = 10;
+    bool seal = 11;
+    // B allocates a private output of this format (png or mp4).
+    string allocate_output = 12;
+    // B snapshots the output from its own allocated path.
+    bool export_output = 13;
+    bool release = 14;
+    // B binds the recording started by this lease to its separately approved stop call.
+    bool claim_recording = 15;
+  }
+}
+
+message DeviceArtifactReply {
+  DeviceArtifactManifest manifest = 1;
+  WorkspaceCopyBatch batch = 2;
+  bool cached = 3;
+  // Set only by A on successful publication of an output in the thread's attachments.
+  string source_path = 4;
+}

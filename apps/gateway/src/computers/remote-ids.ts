@@ -17,6 +17,9 @@ export const idField = (name: string) =>
 
 /** Catalog profiles and installation attempts keep their original IDs across linked calls. */
 const opaqueId = (desc: DescMessage, message: Message, name: string) =>
+  (name === "id" && desc.typeName === "canopy.worker.v1.RemoteDeviceTarget") ||
+  (name === "physical_device_ids" && desc.typeName === "canopy.worker.v1.DeviceSharing") ||
+  (name === "device_lease_id" && desc.typeName === "canopy.ui.v1.WatchAgentPreviewRequest") ||
   (name === "id" && desc.typeName === "canopy.worker.v1.AcpRegistryAgent") ||
   (name === "agent_id" &&
     [
@@ -76,7 +79,7 @@ export function mapIds(
 
   // Activity IDs and OS selectors are opaque; only its Canopy scope is routed.
   if (desc.typeName === "canopy.ui.v1.ThreadAutomationActivity") {
-    for (const name of ["turnId", "workerId"]) {
+    for (const name of ["turnId", "workerId", "executorWorkerId"]) {
       const field = desc.field[name]!;
       const value = String(record.get(field));
 

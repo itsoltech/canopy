@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-11-29). Kontrakt `remote_device_v1` pozwala przypisać urządzenie do wątku na innym workerze tego samego gatewaya. Wersja WorkerLink pozostaje 1. [Agent Device na innym workerze](#agent-device-na-innym-workerze)
+
 Status (2026-11-29). Capability `cli_acp_updates_v1` pozwala aktualizować narzędzie przypisane do profilu ACP i natywny program Antigravity. Wiersz ACP w `CliToolsReport` zawiera identyfikator celu `tool_id`, źródło `update_source`, rozpoznanego agenta, wersję lokalną i wynik sprawdzenia wydania przez workera. Raport wskazuje wersję zastosowanej konfiguracji. W `InstallCli` gateway przekazuje workera, profil i źródło wybrane przez właściciela. Worker porównuje je z bieżącą konfiguracją przed aktualizacją. Jawne sprawdzenie ustawia `ProbeProviders.check_cli_updates`. WorkerLink nadal używa protokołu 1. [Zarządzanie CLI](provider-cli.md)
 
 Status (2026-11-28). Capability `generic_acp_v1` obejmuje `Provider.ACP`, konfigurację `WorkerConfig.acp` oraz polecenia wyszukiwania i instalacji z ACP Registry. Gateway wysyła profile i ich poświadczenia dopiero po rozpoznaniu capability. Numer protokołu WorkerLink pozostaje 1. Wersję ACP worker negocjuje z każdym uruchamianym CLI. [Konfiguracja agentów](configured-acp.md) · [Protokół ACP](acp-protocol.md)
@@ -464,6 +466,14 @@ limitem klienta 12 klatek na sekundę dla Desktop i 4 dla Browser i Device.
 Zasady rozpoznawania celu i przekazania do interaktywnego panelu:
 [automation-tools.md](automation-tools.md#automatyczny-mini-preview).
 
+#### Agent Device na innym workerze
+
+`AgentToolInfo.device_inventory` zawiera czas wykrycia i listę celów z platformą, rodzajem i stanem rezerwacji. Identyfikator natywny obowiązuje na workerze, który wykrył urządzenie. `WorkerAgentTool.device_sharing` opisuje grant dla projektów i wątków poza projektem oraz listę dopuszczonych urządzeń fizycznych. Edycja tego pola przez `SetAgentToolEnabled` może przekazać `expected_revision` odczytaną z `sharing_revision`.
+
+Wspólna capability obu workerów pozwala ustawić `ThreadSpec.remote_device_tools` (523). Gateway wybiera połączenie wykonawcy i nadaje identyfikator rezerwacji. `Command.remote_device` (873) przenosi operację, a `Command.device_artifact` (874) osobno przenosi pliki kompilacji i wyniki. Obie komendy mają bezpośrednie odpowiedzi `CommandResult` o tych samych numerach. Dzierżawa, wywołania i dane plików są związane z żywym połączeniem. Po rozłączeniu komendy nie podlegają odtworzeniu z outboxa.
+
+`WatchAgentPreviewRequest.remote_device` sygnalizuje obsługę współdzielonych urządzeń. Jawny wybór wskazuje `device_worker_id`, a wznowienie konkretnego podglądu może wskazać `device_lease_id`. Cel i zdarzenie Preview niosą identyfikatory wykonawcy i rezerwacji. W `ThreadAutomationActivity` pole `worker_id` wciąż oznacza workera wątku. Dodatkowe `executor_worker_id` i `device_lease_id` pozwalają mini Preview rozpoznać urządzenie obsługujące tę operację.
+
 ### Interaktywny podgląd wątku
 
 Aktualizacja (2026-11-25). Klatka Desktop może zawierać `AgentPreviewEvent.cursor`
@@ -508,7 +518,8 @@ wymiana łącza kończą podgląd; wejście nie trafia do następnego połączen
 `authorizePreview` wymaga Ready dla Browser/Desktop. Dla Device dopuszcza
 odkrywanie celów przed Ready, ale wymaga grantu, zainstalowanego dokładnie
 `agent-device` `0.21.37` i braku trwającej instalacji. Worker weryfikuje katalog
-i komendy wybranego backendu. Wyjątek nie obejmuje MCP/modelu ani `RunAgentTool`.
+i komendy wybranego backendu. Device MCP może również odkrywać urządzenia
+i czekać na rezerwację przed Ready. Jednorazowe `RunAgentTool` wymaga Ready.
 
 | Granica | Kontrakt |
 |---|---|

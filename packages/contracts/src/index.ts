@@ -6,6 +6,8 @@ export * from "./gen/canopy/worker/v1/agent_environment_pb.ts";
 
 export * from "./gen/canopy/worker/v1/agent_tools_pb.ts";
 
+export * from "./gen/canopy/worker/v1/device_artifacts_pb.ts";
+
 export * from "./gen/canopy/worker/v1/cli_import_pb.ts";
 
 export * from "./gen/canopy/worker/v1/workspace_copy_pb.ts";

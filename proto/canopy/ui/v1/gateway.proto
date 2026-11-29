@@ -1808,6 +1808,9 @@ message ThreadAutomationActivity {
   string worker_id = 9;
   // A corresponding live completion follows on this connection.
   bool reports_completion = 10;
+  // The device host when executing through a remote lease. worker_id identifies the thread worker.
+  string executor_worker_id = 11;
+  string device_lease_id = 12;
 }
 
 message ThreadUpdate {
@@ -3017,12 +3020,18 @@ message WorkerAgentTool {
   string blocked_reason = 3;
   repeated string log = 4;
   bool enabled = 5;
+  canopy.worker.v1.DeviceSharing device_sharing = 6;
+  bool remote_device_supported = 7;
+  string sharing_revision = 8;
 }
 
 message SetAgentToolEnabledRequest {
   string worker_id = 1;
   canopy.worker.v1.AgentTool tool = 2;
   bool enabled = 3;
+  // When present, update only the sharing policy for Agent Device.
+  canopy.worker.v1.DeviceSharing device_sharing = 4;
+  optional string expected_revision = 5;
 }
 
 message InstallAgentToolRequest {
@@ -3062,6 +3071,10 @@ message WatchAgentPreviewRequest {
   bool client_ack = 4;
   // Automatic Desktop preview follows the thread's observed target window.
   bool follow_agent = 5;
+  string device_lease_id = 6;
+  // Opt in to a catalog containing devices hosted on other workers of this gateway.
+  bool remote_device = 7;
+  string device_worker_id = 8;
 }
 
 message AckAgentPreviewRequest {
