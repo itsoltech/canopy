@@ -1,4 +1,5 @@
 import { providersOf } from "../providers/profiles.ts";
+import { AcpRegistry } from "../acp-registry/registry.ts";
 import { ThreadSecretFiles } from "./thread-secrets.ts";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -41,6 +42,7 @@ import type { ProviderRuntimeHandle, ProfileModelsInit, WorkerHostOptions } from
 import type { UsageObserver } from "./usage-limits.ts";
 
 export class HostState {
+  readonly acpRegistry: AcpRegistry;
   readonly pricing: OpenAiPricingCatalog;
   readonly xaiPricing: XaiPricingCatalog;
   readonly antigravityPricing: AntigravityPricing;
@@ -180,6 +182,7 @@ export class HostState {
   >();
 
   constructor(options: WorkerHostOptions) {
+    this.acpRegistry = options.acpRegistry ?? new AcpRegistry();
     this.options = options;
     this.pricing = new OpenAiPricingCatalog(options.dataDir);
     this.xaiPricing = new XaiPricingCatalog(options.dataDir);

@@ -10,6 +10,7 @@ import { usePhoneUpdates } from "../updates/phone";
 import { useUpdates } from "../updates/state";
 import { UpdateFeedback, UpdateRun } from "../updates/UpdateSummary";
 import { UpdateRows } from "../updates/UpdateRows";
+import { CliUpdatesSummary } from "./CliUpdatesSummary";
 import { AppUpdateStatus, AppUpdateReleases } from "./AppUpdateStatus";
 import { AutoUpdateSetting } from "./AutoUpdateSetting";
 import { confirmAction } from "./resource";
@@ -118,7 +119,7 @@ function UpdateStatus() {
               control={
                 (stopped || (snapshot && bulkUpdatesAvailable(snapshot))) && (
                   <Button
-                    title={stopped ? "Retry failed" : "Update all"}
+                    title={stopped ? "Retry failed" : "Update Canopy"}
                     size="sm"
                     variant="primary"
                     disabled={active}
@@ -141,6 +142,7 @@ function UpdateStatus() {
         {snapshot && <UpdateRows snapshot={snapshot} />}
       </SettingsGroup>
       {snapshot?.run && snapshot.run.state !== "dismissed" && <UpdateRun run={snapshot.run} />}
+      <CliUpdatesSummary compact />
     </>
   );
 }

@@ -20,12 +20,12 @@ describe.skipIf(!dockerAvailable)("settings expansion persistence, checks and ow
       requests++;
       await registryGate;
 
-      return new Response("2.0.0");
+      return Response.json({ latest: "2.0.0", version: "2.0.0" });
     },
   });
 
   const url = `http://127.0.0.1:${registry.port}`;
-  const latest = { sources: { claude: url, codex: url, grok: url }, allowHttpForTests: true };
+  const latest = { sources: { claude: url, codex: url, grok: url, antigravity: url }, allowHttpForTests: true };
 
   beforeAll(async () => {
     gw = await startTestGateway({ cliLatest: latest });
@@ -183,7 +183,7 @@ describe.skipIf(!dockerAvailable)("settings expansion persistence, checks and ow
     expect(worker.cliUpdatesNextCheckAt).toBeUndefined();
     const result = await gw.api.checkCliUpdates({ workerId: gw.workerId });
     expect(result.latest.every((p) => p.version === "2.0.0")).toBe(true);
-    expect(requests).toBe(start + 3);
+    expect(requests).toBe(start + 4);
     worker = (await gw.api.getOverview({})).workers.find((w) => w.id === gw.workerId)!;
     expect(worker.cliUpdatesCheckedAt).toBeDefined();
     await gw.api.setWorkerCliUpdateSettings({
@@ -197,9 +197,9 @@ describe.skipIf(!dockerAvailable)("settings expansion persistence, checks and ow
     );
     const checked = Number(worker.cliUpdatesCheckedAt!.seconds) * 1000 + worker.cliUpdatesCheckedAt!.nanos / 1e6;
     await gw.core.cli.checks.tick(worker.id, false, checked + 59 * 60_000);
-    expect(requests).toBe(start + 3);
+    expect(requests).toBe(start + 4);
     await gw.core.cli.checks.tick(worker.id, false, checked + 60 * 60_000);
-    expect(requests).toBe(start + 6);
+    expect(requests).toBe(start + 8);
     current = (await gw.api.getSettings({})).user!;
     await gw.api.updateUserSettings({ expectedVersion: current.version, cliUpdates: { intervalMinutes: 1440 } });
     worker = (await gw.api.getOverview({})).workers.find((w) => w.id === gw.workerId)!;
@@ -343,7 +343,7 @@ describe.skipIf(!dockerAvailable)("settings expansion persistence, checks and ow
     try {
       await eventually(
         () => Promise.resolve(requests),
-        (count) => count >= before + 3,
+        (count) => count >= before + 4,
       );
       gw.worker.link.send({ case: "cliTools", value: { tools: [] } });
 

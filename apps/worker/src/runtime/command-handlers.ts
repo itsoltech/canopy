@@ -2,7 +2,6 @@ import { prepareThreadProvider } from "./provider-switch.ts";
 import { homedir } from "node:os";
 import type { Command } from "@canopy/contracts";
 import { ACP_REGISTRY_INSTALL_TIMEOUT_MS, ACP_REGISTRY_LIST_TIMEOUT_MS } from "@canopy/domain/acp-agents";
-import { installAcpRegistryAgent, listAcpRegistryAgents } from "../acp-registry/index.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import { CliRefused } from "../cli-tools/index.ts";
 
@@ -139,10 +138,10 @@ export class CommandHandlers {
 
     try {
       if (kind.case === "listAcpRegistryAgents")
-        return { acpRegistryAgents: await listAcpRegistryAgents(kind.value.query, signal) };
+        return { acpRegistryAgents: await state.acpRegistry.list(kind.value.query, signal) };
 
       return {
-        installedAcpAgent: await installAcpRegistryAgent(
+        installedAcpAgent: await state.acpRegistry.install(
           state.options.dataDir,
           kind.value.agentId,
           kind.value.version,
@@ -327,7 +326,7 @@ export class CommandHandlers {
       case "generateText":
         return this.ctx.ops.generateText(kind, config, commandId);
       case "probeProviders":
-        return this.ctx.ops.probeProviders();
+        return this.ctx.ops.probeProviders(kind.value.checkCliUpdates);
       case "startLogin":
         return { login: await this.#logins.start(kind.value.provider, kind.value.profileId) };
       case "completeLogin":

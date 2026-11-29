@@ -1,16 +1,20 @@
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate, timestampDate } from "@bufbuild/protobuf/wkt";
-import { ui, type Provider } from "@canopy/contracts";
+import { ui, Provider } from "@canopy/contracts";
 import { isCheckInterval, nextUpdateCheck } from "@canopy/domain/update-checks";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import type { CoreRuntime } from "./core.ts";
-import { CliLatestSource, KEYS, type CliLatestOptions, type Latest } from "./cli-latest.ts";
+import { antigravityPlatform, CliLatestSource, KEYS, type CliLatestOptions, type Latest } from "./cli-latest.ts";
 
 interface CheckRow {
   id: string;
+  os: string;
+  arch: string;
+  linux_musl: boolean;
+  checked_platform: string | null;
   override_minutes: number | null;
   account_minutes: number | null;
   latest: JsonValue | null;
@@ -33,7 +37,10 @@ export class CliUpdateChecks {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql<CheckRow>`SELECT w.id, (c.config->>'cliUpdateCheckMinutes')::int AS override_minutes,
+        return yield* sql<CheckRow>`SELECT w.id, coalesce(nullif(w.capabilities#>>'{cliTools,os}',''), w.os) AS os,
+        coalesce(nullif(w.capabilities#>>'{cliTools,arch}',''), w.arch) AS arch,
+        w.capabilities#>>'{cliTools,linuxMusl}' IS NOT DISTINCT FROM 'true' AS linux_musl,
+        w.capabilities->>'cliUpdatePlatform' AS checked_platform, (c.config->>'cliUpdateCheckMinutes')::int AS override_minutes,
         (s.settings#>>'{cliUpdates,intervalMinutes}')::int AS account_minutes,
         w.capabilities->'cliUpdateChecks' AS latest
         FROM workers w LEFT JOIN worker_configs c ON c.worker_id = w.id
@@ -60,14 +67,20 @@ export class CliUpdateChecks {
   }
 
   #read(row: CheckRow): ui.CliLatest[] {
-    const latest = row.latest ? fromJson(ui.CheckCliUpdatesResponseSchema, row.latest).latest : [];
+    const saved = row.latest ? fromJson(ui.CheckCliUpdatesResponseSchema, row.latest).latest : [];
+
+    const latest =
+      row.checked_platform === antigravityPlatform(row)
+        ? saved
+        : saved.filter((p) => p.provider !== Provider.ANTIGRAVITY);
+
     this.#latest.set(row.id, latest);
 
     return latest;
   }
 
   get(workerId: string, provider: Provider): Latest | undefined {
-    const latest = this.#latest.get(workerId)?.find((item) => item.provider === provider);
+    const latest = this.#latest.get(workerId)?.find((item) => item.provider === provider && !item.toolId);
 
     return latest
       ? {
@@ -106,8 +119,10 @@ export class CliUpdateChecks {
       const last = checked ? timestampDate(checked).getTime() : 0;
       const next = nextUpdateCheck(last, row.override_minutes ?? row.account_minutes ?? 360, now);
 
-      if (!manual && (next === undefined || next > now)) continue;
-      const source = new CliLatestSource(this.options);
+      const platform = antigravityPlatform(row);
+
+      if (!manual && (next === undefined || (next > now && row.checked_platform === platform))) continue;
+      const source = new CliLatestSource(this.options, row);
       await source.refresh();
 
       const latest = KEYS.map(([, provider]) => {
@@ -115,7 +130,7 @@ export class CliUpdateChecks {
 
         return create(ui.CliLatestSchema, {
           provider,
-          version: found?.version || previous.find((p) => p.provider === provider)?.version || "",
+          version: found?.version || previous.find((p) => p.provider === provider && !p.toolId)?.version || "",
           error: found?.error ?? "Could not check for updates",
           checkedAt: timestampFromDate(new Date(now)),
         });
@@ -129,7 +144,7 @@ export class CliUpdateChecks {
       await this.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE workers SET capabilities = capabilities || jsonb_build_object('cliUpdateChecks', ${json}::jsonb)
+          yield* sql`UPDATE workers SET capabilities = capabilities || jsonb_build_object('cliUpdateChecks', ${json}::jsonb, 'cliUpdatePlatform', ${platform}::text)
           WHERE id = ${row.id}::uuid AND owner_user_id = ${userId}::uuid`;
         }).pipe(queryFamily("workers.store"), queryRpc),
       );

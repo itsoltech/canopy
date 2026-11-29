@@ -1,6 +1,10 @@
 import { PermissionMode, Provider } from "@canopy/contracts";
 import { harnessName, permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
-import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  ACP_CLI_UPDATES_CAPABILITY,
+  ACP_THREADS_CAPABILITY,
+  ANTIGRAVITY_ACP_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import type { CommandInit } from "./connection.ts";
 
 export function harnessUpdateRequired(provider: Provider | undefined, capabilities: readonly string[]) {
@@ -21,6 +25,20 @@ export function harnessCommandProblem(
   capabilities: readonly string[],
   acpProfiles: ReadonlyMap<string, boolean>,
 ): string | undefined {
+  if (kind.case === "installCli") {
+    const { provider, toolId, expectedSource } = kind.value;
+
+    if (provider !== Provider.ACP && (toolId || expectedSource)) return "Choose a built-in CLI without an ACP profile.";
+
+    if (provider !== Provider.ACP && provider !== Provider.ANTIGRAVITY) return undefined;
+
+    if (!capabilities.includes(ACP_CLI_UPDATES_CAPABILITY)) return "Update this worker to manage this CLI.";
+
+    if (provider === Provider.ACP && (!expectedSource || !acpProfiles.get(toolId ?? ""))) return placementProblem;
+
+    return undefined;
+  }
+
   if (kind.case === "prepareThreadProvider") {
     const { source, target } = kind.value;
 

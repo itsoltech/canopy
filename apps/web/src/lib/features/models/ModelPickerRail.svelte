@@ -79,7 +79,11 @@
       {#if !instance}
         <Icon name="star" class={pressed ? "text-amber-500" : "fill-zinc-400 dark:fill-zinc-500"} />
       {:else}
-        <ProviderIcon provider={instance.provider} class={pressed ? undefined : "opacity-60 grayscale"} />
+        <ProviderIcon
+          provider={instance.provider}
+          agentId={instance.agentId}
+          class={pressed ? undefined : "opacity-60 grayscale"}
+        />
         {#if instance.shared}
           <AccentDot accent={instance.accent} class="absolute right-1 bottom-1 size-2 ring-2 ring-surface" />
         {/if}

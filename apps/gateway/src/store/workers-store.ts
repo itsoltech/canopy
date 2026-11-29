@@ -4,6 +4,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ConfigAppliedSchema, Provider, ui, type Hello } from "@canopy/contracts";
 import { Effect } from "effect";
 import {
+  ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   CLONE_PROGRESS_CAPABILITY,
@@ -188,6 +189,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
           fileReveal: hello.capabilities.includes(THREAD_FILE_REVEAL_CAPABILITY),
           fullAccess: hello.capabilities.includes("full_access"),
           acpAgents: hello.capabilities.includes(ACP_THREADS_CAPABILITY),
+          acpCliUpdates: hello.capabilities.includes(ACP_CLI_UPDATES_CAPABILITY),
           claudeLivePermissions: hello.capabilities.includes(CLAUDE_LIVE_PERMISSIONS_CAPABILITY),
         });
 

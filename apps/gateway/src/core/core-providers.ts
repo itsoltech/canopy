@@ -121,8 +121,12 @@ export interface CoreProvidersMethods extends CoreProxyMethods {
   setInstanceWorker(request: ui.SetInstanceWorkerRequest): Promise<ui.ProviderInstance>;
   setInstanceModels(request: ui.SetInstanceModelsRequest): Promise<ui.ProviderInstance>;
   refreshProviders(request: ui.RefreshProvidersRequest): Promise<ui.RefreshProvidersResponse>;
-  installCli(request: ui.InstallCliRequest): Promise<ui.InstallCliResponse>;
-  checkCliUpdates(request: ui.CheckCliUpdatesRequest): Promise<ui.CheckCliUpdatesResponse>;
+  installCli(request: ui.InstallCliRequest, signal?: AbortSignal): Promise<ui.InstallCliResponse>;
+  checkCliUpdates(
+    request: ui.CheckCliUpdatesRequest,
+    checkAcp?: boolean,
+    signal?: AbortSignal,
+  ): Promise<ui.CheckCliUpdatesResponse>;
   setWorkerCliUpdateSettings(request: ui.SetWorkerCliUpdateSettingsRequest): Promise<void>;
   startProviderLogin(request: ui.StartProviderLoginRequest): Promise<ui.StartProviderLoginResponse>;
   completeProviderLogin(request: ui.CompleteProviderLoginRequest): Promise<ui.CompleteProviderLoginResponse>;
@@ -235,13 +239,18 @@ export const coreProvidersMethods: CoreProvidersMethods = {
   },
 
   /** Installs or updates a provider CLI on the owner's worker(s) (docs/provider-cli.md). */
-  installCli(this: GatewayCore, request: ui.InstallCliRequest): Promise<ui.InstallCliResponse> {
-    return this.cli.install(request);
+  installCli(this: GatewayCore, request: ui.InstallCliRequest, signal?: AbortSignal): Promise<ui.InstallCliResponse> {
+    return this.cli.install(request, signal);
   },
 
   /** Latest CLI versions now, and the owner's online workers report their CLIs again. */
-  async checkCliUpdates(this: GatewayCore, request: ui.CheckCliUpdatesRequest): Promise<ui.CheckCliUpdatesResponse> {
-    return this.cli.check(request, await coreWorkers(this));
+  async checkCliUpdates(
+    this: GatewayCore,
+    request: ui.CheckCliUpdatesRequest,
+    checkAcp?: boolean,
+    signal?: AbortSignal,
+  ): Promise<ui.CheckCliUpdatesResponse> {
+    return this.cli.check(request, await coreWorkers(this), checkAcp, signal);
   },
 
   async setWorkerCliUpdateSettings(this: GatewayCore, request: ui.SetWorkerCliUpdateSettingsRequest): Promise<void> {

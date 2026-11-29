@@ -32,6 +32,8 @@ import { serveConfig } from "./runtime-config.ts";
 import { publishThreadWatch } from "./thread-watch-publish.ts";
 import { ui } from "@canopy/contracts";
 import { resetHomeDiagnostics } from "../diagnostics/control.ts";
+import { keyedCliInstall, supportsCliInstall, supportsGuardedCli } from "./cli-access.ts";
+import { configAllowed } from "./runtime-config.ts";
 import { watchTiming } from "./watch-liveness.ts";
 import { readThreadRange } from "./range-source.ts";
 import { serveHomeLogs } from "../diagnostics/log-serving.ts";
@@ -53,6 +55,30 @@ export async function* computersServeRemote(
   route?: RelayRoute,
 ): AsyncGenerator<Message> {
   requireAgentOrigin(connection, method, request);
+
+  if (keyedCliInstall(method, request)) {
+    if (
+      route?.targetNodeId ||
+      route?.originNodeId ||
+      route?.relayHops ||
+      !configAllowed(hostContext, nodeId, connection)
+    )
+      throw new ConnectError(
+        "CLI updates require a direct link with Share configuration enabled.",
+        Code.PermissionDenied,
+      );
+
+    if (!supportsCliInstall(hostContext, connection, linkedMessage(ui.InstallCliRequestSchema, request).upgradeOnly))
+      throw new ConnectError("Update both computers to manage this CLI.", Code.FailedPrecondition);
+
+    if (connection.configAccess) signal = AbortSignal.any([signal, connection.configAccess.signal]);
+  } else if (
+    method.name === "InstallCli" &&
+    linkedMessage(ui.InstallCliRequestSchema, request).upgradeOnly &&
+    (route?.targetNodeId || route?.originNodeId || route?.relayHops || !supportsGuardedCli(hostContext, connection))
+  ) {
+    throw new ConnectError("Update Canopy on this computer, then retry Update all.", Code.FailedPrecondition);
+  }
 
   if (method.parent.typeName === link.UsageService.typeName) {
     if (route?.targetNodeId || route?.originNodeId || route?.relayHops)

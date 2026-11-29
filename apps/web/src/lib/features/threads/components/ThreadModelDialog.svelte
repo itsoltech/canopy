@@ -79,7 +79,7 @@
     >
       {#if option}
         <span class="flex min-w-0 items-center gap-2 text-base/6 text-zinc-500 sm:text-sm/5 dark:text-zinc-400">
-          <ProviderIcon provider={option.provider} />
+          <ProviderIcon provider={option.provider} agentId={option.agentId} />
           <span class="truncate">{providerName(option.provider)} · {option.profileName}</span>
         </span>
         <ModelControls

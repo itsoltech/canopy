@@ -224,7 +224,7 @@
 {/snippet}
 
 {#snippet clis()}
-  <CliUpdatesSummary workers={overview.ownWorkers} />
+  <CliUpdatesSummary workers={records.workers} />
   {#if records.workers.length}
     <SettingsGroup title="Agent CLIs by worker">
       {#each records.workers as worker (worker.id)}

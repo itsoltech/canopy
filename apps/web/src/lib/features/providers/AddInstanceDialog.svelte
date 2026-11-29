@@ -3,6 +3,8 @@
   import { untrack } from "svelte";
   import { ACP_AGENT_PRESETS } from "@canopy/domain/acp-agents";
   import { argumentRows, canAssignAcp, type AcpCommand } from "@canopy/ui/acp-agent";
+  import Icon from "#lib/shared/ui/Icon.svelte";
+  import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import AcpCommandFields from "./AcpCommandFields.svelte";
   import AcpRegistry from "./AcpRegistry.svelte";
@@ -66,6 +68,9 @@
   let busy = $state(false);
   let failure = $state<string>();
   let source = $state("custom");
+  let displayCommand = $state<AcpCommand>();
+  let installPreset = $state(false);
+  const preset = $derived(ACP_AGENT_PRESETS.find((agent) => agent.id === source));
   let installedWorker = $state("");
   const acp = $derived(draft.harness === Provider.ACP);
   const ownWorkers = $derived(workers.filter(canAssignAcp));
@@ -85,6 +90,8 @@
     }
 
     source = "custom";
+    displayCommand = undefined;
+    installPreset = false;
     installedWorker = "";
 
     if (initial.harness === Provider.ACP)
@@ -123,6 +130,8 @@
     tried = step;
 
     if (stepBlocked(step)) return;
+
+    if (step === 0 && preset && installedWorker) fillCommand(preset);
     go(step + 1);
   }
 
@@ -139,6 +148,8 @@
       const ids = scope && (harness !== Provider.ACP || ownWorkers.some((w) => w.id === scope)) ? [scope] : [];
       draft = newDraft(harness, ids);
       source = "custom";
+      displayCommand = undefined;
+      installPreset = false;
       installedWorker = "";
     } else {
       draft.harness = harness;
@@ -155,6 +166,7 @@
   }
 
   function fillCommand(command?: AcpCommand) {
+    displayCommand = command;
     installedWorker = command?.workerId ?? "";
     draft = newDraft(
       Provider.ACP,
@@ -225,6 +237,14 @@
       {/each}
     </ol>
 
+    {#if acp && step > 0}
+      <div class="flex min-w-0 items-center gap-2 text-sm/5 font-medium">
+        <InstanceMark
+          instance={{ harness: Provider.ACP, accentColor: draft.accentColor, agentId: displayCommand?.id }}
+        />
+        <span class="break-anywhere">{displayCommand?.name || "Custom command"}</span>
+      </div>
+    {/if}
     <div class="grid">
       {#key step}
         <div class="col-start-1 row-start-1 grid min-w-0 gap-5">
@@ -247,23 +267,34 @@
               {/each}
             </fieldset>
             {#if acp}
-              <Field label="Agent command" description="Choose an installed agent or install one from the registry.">
+              <Field label="Agent command" description="Choose an agent to install or use a command on your worker.">
                 <Select
                   value={source}
                   options={[
                     { value: "custom", label: "Custom command" },
                     ...ACP_AGENT_PRESETS.map((p) => ({ value: p.id, label: p.name })),
-                    { value: "registry", label: "Install from registry…" },
+                    { value: "registry", label: "Browse agents" },
                   ]}
                   onchange={(id) => {
                     if (id !== source) {
                       source = id;
+                      installPreset = false;
                       fillCommand(ACP_AGENT_PRESETS.find((p) => p.id === id));
                     }
                   }}
-                />
+                >
+                  {#snippet leading(option)}
+                    {#if option.value === "registry"}<Icon name="magnifying-glass" />{:else}<ProviderIcon
+                        provider="ACP"
+                        agentId={option.value}
+                      />{/if}
+                  {/snippet}
+                </Select>
               </Field>
-              {#if source === "registry"}<AcpRegistry {workers} {scope} oninstalled={fillCommand} />{/if}
+              {#if preset?.help}<p class="text-sm/5 text-muted">{preset.help}</p>{/if}
+              {#if source === "registry" || installPreset}
+                {#key source}<AcpRegistry {workers} {scope} {preset} oninstalled={fillCommand} />{/key}
+              {/if}
             {/if}
           {:else if step === 1}
             <div class="grid gap-4 sm:grid-cols-2">
@@ -355,10 +386,14 @@
           variant="ghost"
           onclick={() => (open = false)}>Cancel</Button
         >{/if}
+      {#if step === 0 && preset?.registryIds.length && !installPreset}
+        <Button onclick={() => (installPreset = true)}>Install on worker</Button>
+      {/if}
       {#if step !== 0 || !acp || source !== "registry" || installedWorker}<Button
           type="submit"
           variant="primary"
-          loading={busy}>{step < 2 ? "Continue" : "Add instance"}</Button
+          loading={busy}
+          >{step === 0 && preset ? "Use installed command" : step < 2 ? "Continue" : "Add instance"}</Button
         >{/if}
     </DialogActions>
   </form>

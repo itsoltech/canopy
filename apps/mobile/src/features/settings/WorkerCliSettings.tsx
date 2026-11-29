@@ -1,9 +1,13 @@
 import { Text, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { CliUpdatesSummary } from "./CliUpdatesSummary";
+import { CliProblem } from "./CliProblem";
+import { useCliActions } from "./useCliActions";
+import { cliRowKey } from "@canopy/domain/release/cli-updates";
 import { updateCheckChoices } from "@canopy/domain/update-checks";
 import { useAppearance } from "../../state/appearance";
-import { Button } from "../../ui/components";
+import { Button, Notice } from "../../ui/components";
 import { styles, useColors } from "../../ui/theme";
 import { SettingsRow, SettingChoice, SettingsActions } from "./SettingsGroup";
 import { WorkerCliRow } from "./WorkerCliRow";
@@ -28,6 +32,8 @@ export function WorkerCliSettings({
   const resource = useSettingsAction(workersFollowStream);
   const format = useDateTime();
   const c = useColors();
+  const actions = useCliActions(onChanged);
+  const check = actions.outcomes[`check/${worker?.id ?? ""}`];
   const current = overview.workers.find((w) => w.id === worker?.id) ?? worker;
 
   const interval = worker
@@ -38,34 +44,36 @@ export function WorkerCliSettings({
 
   return (
     <ResourceState resource={resource} gap={8}>
-      {(current || overview.workers.length > 0) && (
+      {!current && <CliUpdatesSummary />}
+      {current && (
         <SettingsActions>
           {onImport && <Button title="Import CLI threads" disabled={!current?.online} onPress={onImport} />}
           <Button
-            title={current ? "Check for updates" : "Check agent CLI versions"}
+            title="Check for updates"
             disabled={(current && !current.online) || !!readOnly}
-            busy={resource.busy}
-            onPress={() =>
-              void resource.run((api) => api.checkCliUpdates(current ? { workerId: current.id } : {})).then(onChanged)
-            }
+            busy={!!check?.busy}
+            onPress={() => void actions.check(current.id)}
           />
         </SettingsActions>
       )}
       {current && (
         <View style={{ gap: 8 }}>
-          {current.cliTools.map((item) => (
-            <WorkerCliRow
-              key={item.tool?.provider}
-              workerId={current.id}
-              item={item}
-              disabled={resource.busy || !!readOnly || !current.online}
-              onInstall={() =>
-                void resource
-                  .run((api) => api.installCli({ workerId: current.id, provider: item.tool!.provider }))
-                  .then(onChanged)
-              }
-            />
-          ))}
+          <CliProblem
+            message="Could not check every CLI. Check the worker’s connection and retry."
+            detail={check?.detail}
+          />
+          {check?.note && <Notice>{check.note}</Notice>}
+          {current.cliTools
+            .filter((item) => item.tool)
+            .map((item) => (
+              <WorkerCliRow
+                key={cliRowKey(current.id, item.tool!)}
+                worker={current}
+                item={item}
+                disabled={resource.busy || !!readOnly || !current.online}
+                actions={actions}
+              />
+            ))}
           {!current.cliTools.length && (
             <SettingsRow
               title={

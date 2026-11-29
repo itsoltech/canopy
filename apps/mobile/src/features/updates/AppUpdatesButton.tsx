@@ -1,3 +1,4 @@
+import { useOverview } from "../../state/overview";
 import { View } from "react-native";
 import { IconButton } from "../../ui/Button";
 import { StatusDot } from "../../ui/Badge";
@@ -9,6 +10,7 @@ import { useUpdates } from "./state";
 export function useAppUpdateHint() {
   const { snapshot, run } = useUpdates();
   const phone = usePhoneUpdates();
+  const { workers } = useOverview();
 
   if ((snapshot && updatesRunning(snapshot)) || phone.busy) return "Update in progress";
 
@@ -23,7 +25,7 @@ export function useAppUpdateHint() {
   if ((snapshot && bulkUpdatesAvailable(snapshot)) || phone.status.isUpdateAvailable || phone.status.isUpdatePending)
     return "Updates available";
 
-  return "";
+  return workers.some((w) => w.cliTools.some((item) => item.action === "update")) ? "Agent CLI updates available" : "";
 }
 
 export function AppUpdatesButton() {

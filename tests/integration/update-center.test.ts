@@ -59,7 +59,12 @@ async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0") 
     assets: [{ name: "manifest.json", browser_download_url: "https://releases.fixture/manifest" }],
   };
 
-  const registry = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("2.0.0") });
+  const registry = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => Response.json({ latest: "2.0.0", version: "2.0.0" }),
+  });
+
   cleanups.push(() => {
     registry.stop(true);
   });
@@ -104,7 +109,12 @@ async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0") 
       },
     },
     cliLatest: {
-      sources: { claude: `${registry.url}`, codex: `${registry.url}`, grok: `${registry.url}` },
+      sources: {
+        claude: `${registry.url}`,
+        codex: `${registry.url}`,
+        grok: `${registry.url}`,
+        antigravity: `${registry.url}`,
+      },
       allowHttpForTests: true,
     },
     worker: { hello: { capabilities: ["cli_install", CLI_INSTALL_UPGRADE_ONLY_CAPABILITY] } },

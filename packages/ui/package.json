@@ -10,6 +10,7 @@
     "./agent-cursor": "./src/agent-cursor.ts",
     "./file-icons": "./src/file-icons.ts",
     "./acp-agent": "./src/acp-agent.ts",
+    "./acp-agent-marks": "./src/acp-agent-marks.ts",
     "./providers": "./src/providers.ts",
     "./provider-icons": "./src/provider-icons.ts",
     "./streaming": "./src/streaming.ts",

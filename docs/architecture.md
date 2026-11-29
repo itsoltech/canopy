@@ -8,7 +8,7 @@ z ręcznym Preview Browser/Desktop/Device oraz kanały botów Slack przez Socket
 z trwałym buforem wiadomości, aktualizacjami aktywnej tury i konfiguracją
 nasłuchiwania przez prywatną rozmowę z botem.
 Aktualizacja (2026-11-28): wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania.
-Aktualizacja (2026-11-28). OpenCode, GitHub Copilot CLI i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Grok i Antigravity używają dedykowanych adapterów v1.
+Aktualizacja (2026-11-29). OpenCode, GitHub Copilot CLI, Pi, Oh My Pi, Vercel fx i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Worker instaluje wersjonowane dystrybucje i na żądanie właściciela przełącza dany profil na nowe wydanie. Grok i Antigravity używają dedykowanych adapterów v1. [Profile ACP](configured-acp.md) · [Aktualizacje CLI](provider-cli.md)
 Aktualizacja (2026-11-26): szyna agentów uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach.
 Aktualizacja (2026-11-24): wątki projektowe Codexa i Claude mogą zmieniać worktree przez szynę agentów.
 Aktualizacja (2026-11-22): dostęp wątków do konektorów wynika z grantów projektów.

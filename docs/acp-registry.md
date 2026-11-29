@@ -1,6 +1,6 @@
 # Instalacja agentów z ACP Registry
 
-Stan na 2026-11-28 obejmuje wyszukiwanie w publicznym rejestrze i instalację wybranej wersji na workerze. Dostępność w nightly, beta i stable wynika z promocji opisanych w [zasadach wydań](release.md).
+Stan na 2026-11-29 obejmuje instalację wersji z publicznego rejestru ACP i wybranych źródeł wydawców oraz aktualizację programu przypisanego do profilu na workerze. Dostępność w nightly, beta i stable wynika z promocji opisanych w [zasadach wydań](release.md).
 
 ## Wybór workera i wersji
 
@@ -8,9 +8,9 @@ Stan na 2026-11-28 obejmuje wyszukiwanie w publicznym rejestrze i instalację wy
 
 Wyszukiwanie ma limit 30 sekund, instalacja 10 minut. Komendy korzystają z bieżącego łącza i pomijają outbox gatewaya oraz dziennik workera. Anulowanie RPC właściciela, utrata łącza, zamknięcie workera lub wycofanie udostępnienia konfiguracji anuluje trwające żądanie. Po odzyskaniu połączenia właściciel może ponowić akcję. Ukończona instalacja pozostaje dostępna również wtedy, gdy odpowiedź zginęła w drodze powrotnej.
 
-Worker pobiera indeks stabilny v1 z jednego adresu. Wyszukiwanie ignoruje wielkość liter i porównuje tekst z ID, nazwą i opisem. Odpowiedź zawiera ID, nazwę, wersję i opis wpisów, dla których manifest deklaruje obsługiwaną dystrybucję dostępną na tym workerze. Pusty tekst zwraca pierwszą stronę katalogu. Limit wynosi 128 znaków zapytania i 100 wyników. Indeks może mieć do 2 MiB i 2048 wpisów. Worker przechowuje jeden indeks w pamięci przez pięć minut. [Publiczny indeks](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) · [Format rejestru](https://github.com/agentclientprotocol/registry/blob/main/FORMAT.md)
+Worker pobiera stabilny indeks ACP v1 oraz sprawdza trzy dodatkowe źródła opisane poniżej. Wyszukiwanie ignoruje wielkość liter i porównuje tekst z ID, nazwą i opisem. Odpowiedź zawiera ID, nazwę, wersję i opis wpisów, dla których manifest deklaruje obsługiwaną dystrybucję dostępną na tym workerze. Pusty tekst zwraca pierwszą stronę katalogu. Limit wynosi 128 znaków zapytania i 100 wyników. Indeks może mieć do 2 MiB i 2048 wpisów. Na potrzeby wyszukiwania worker przechowuje w pamięci przez pięć minut jeden indeks i po jednym wyniku dla każdego dodatkowego źródła. Równoległe odczyty źródeł mogą zająć do 29 sekund w ramach limitu RPC. Dostępne wpisy można wyszukać także podczas awarii innego źródła. [Publiczny indeks](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) · [Format rejestru](https://github.com/agentclientprotocol/registry/blob/main/FORMAT.md)
 
-Instalacja przyjmuje ID i dokładną wersję `X.Y.Z`. Worker ponownie pobiera indeks, również przy powtórzeniu wcześniejszej akcji. Zmiana wersji lub usunięcie wpisu wymaga odświeżenia wyboru. Adres artefaktu, nazwa pakietu, argumenty i publiczne zmienne uruchomieniowe pochodzą z ponownie odczytanego manifestu. Przeglądanie katalogu nie instaluje oprogramowania.
+Instalacja przyjmuje ID i dokładną wersję `X.Y.Z`. Wariant Pi ma oddzielny numer adaptera i silnika. Worker ponownie odczytuje źródło wybranej dystrybucji, również przy powtórzeniu wcześniejszej akcji. Zmiana wersji lub usunięcie wpisu wymaga odświeżenia wyboru. Adres artefaktu, nazwa pakietu, argumenty i publiczne zmienne uruchomieniowe pochodzą z ponownie odczytanego manifestu. Przeglądanie katalogu nie instaluje oprogramowania.
 
 ## Obsługiwane dystrybucje
 
@@ -18,13 +18,23 @@ Worker sprawdza wariant binarny, następnie npm, a na końcu uv. Nieobsługiwany
 
 | Pole manifestu | Warunki i wynik |
 |---|---|
-| `distribution.binary` | Worker dopasowuje macOS (`darwin`), Linux albo Windows oraz `aarch64` lub `x86_64`. Na Linuxie z glibc wybiera klucz bez przyrostka, na musl wymaga klucza z `-musl`. Dystrybucja obejmuje archiwum `.tar.gz`, `.tgz`, `.zip` albo sam plik wykonywalny bez rozszerzenia lub z `.bin` czy `.exe`. Nazwa surowej binarki może zawierać numer wybranego wydania. Nazwa może pochodzić również z parametru URL `file`. Dla surowego pliku worker sprawdza sygnaturę ELF, Mach-O lub PE odpowiednią dla systemu. Obsługa pomija archiwa bzip2 i formaty instalatorów. |
+| `distribution.binary` | Worker dopasowuje macOS (`darwin`), Linux albo Windows oraz `aarch64` lub `x86_64`. Na Linuxie z glibc wybiera klucz bez przyrostka, na musl wymaga klucza z `-musl`. Dystrybucja obejmuje archiwum `.tar.gz`, `.tgz`, `.zip`, a przy dostępnym programie `bzip2` także `.tar.bz2` i `.tbz2`. Może to być również sam plik wykonywalny bez rozszerzenia lub z `.bin` czy `.exe`. Nazwa surowej binarki może zawierać numer wybranego wydania. Nazwa może pochodzić również z parametru URL `file`. Dla surowego pliku worker sprawdza sygnaturę ELF, Mach-O lub PE odpowiednią dla systemu. Dekompresja bzip2 podlega temu samemu limitowi rozmiaru i walidacji wpisów tar co gzip. |
 | `distribution.npx` | Wymaga lokalnych `node` i `npm`. Pakiet publiczny z npm może mieć nazwę ze scope. Dopuszczalna jest sama nazwa albo `nazwa@X.Y.Z` zgodna z wersją wpisu. Worker wykonuje instalację lokalną z dokładną wersją i zależnościami opcjonalnymi. Prywatny `package.json` zawiera regułę npm `allowScripts` dla wybranego pakietu w tej wersji. Worker sprawdza nazwę i wersję zainstalowanego pakietu oraz wybiera jego lokalny launcher zgodnie z regułami pola `bin` w npm. |
 | `distribution.uvx` | Wymaga `uv` z obsługą `venv --relocatable` i lokalnego Pythona (`python3` na Unix, `python` na Windows) zgodnego z wybranym pakietem. Worker przyjmuje nazwę z PyPI, opcjonalnie z `==X.Y.Z` albo `@X.Y.Z`. Tworzy przenośne środowisko wirtualne, instaluje dokładną wersję, sprawdza ją przez `uv pip show` i zwraca lokalny skrypt konsolowy o znormalizowanej nazwie pakietu. |
 
 Parametry `args` i `env` pozostają wartościami literalnymi. Limit to 64 argumenty po maksymalnie 1024 znaki oraz 64 zmienne o wartościach do 2048 znaków. Obowiązują reguły nazw zmiennych profilu natywnego. Wpisy wymagające przekazania w manifeście zmiennych o nazwach związanych z poświadczeniami odpadają przy wyborze dystrybucji. [Środowisko profilu](worker-config.md#81-zmienne-środowiskowe-profilu)
 
-Przykładowo stabilny manifest OpenCode 2.4.2 wskazuje na Linux x86-64 archiwum `opencode-linux-x64.tar.gz` z SHA-256, polecenie `./opencode` i argument `acp`. Wydanie dla Windows używa ZIP i `./opencode.exe`. GitHub Copilot 1.0.117 podaje `@github/copilot@1.0.117` i argument `--acp`. Wersje oraz argumenty do instalacji zawsze pochodzą z aktualnego indeksu.
+Przykładowo stabilny manifest OpenCode 2.4.2 wskazuje na Linux x86-64 archiwum `opencode-linux-x64.tar.gz` z SHA-256, polecenie `./opencode` i argument `acp`. Wydanie dla Windows używa ZIP i `./opencode.exe`. GitHub Copilot 1.0.117 podaje `@github/copilot@1.0.117` i argument `--acp`. Goose 1.61.1 dla Linux x86-64 z glibc wskazuje archiwum `.tar.bz2` z sumą SHA-256 i argumentem `acp`.
+
+## Dodatkowe źródła wydawców
+
+Katalog rezerwuje poniższe identyfikatory i sprawdza metadane u wydawcy. Limit metadanych bieżącego adaptera Pi i każdego pliku z sumami kontrolnymi wynosi 128 KiB. Indeks wersji silnika Pi może mieć do 4 MiB. Dla binariów worker odczytuje stabilny znacznik z przekierowania GitHub Releases i przypina do niego pobranie pliku oraz sumy kontrolnej wydawcy. Wpis w publicznym indeksie ACP o tej samej nazwie nie zastępuje źródła. Osobny wpis `pi-acp` w oficjalnym rejestrze ma własny cykl wydań.
+
+| ID | Dystrybucja |
+|---|---|
+| `pi` | Wymaga Node.js i npm. Worker odczytuje stabilny adapter `@openma/pi-acp` z npm oraz zakres wersji jego zależności równorzędnej `@earendil-works/pi-coding-agent`. Wybiera wydanie silnika oznaczone jako `latest`, jeżeli spełnia zakres, albo najwyższą pasującą stabilną wersję. Pomija wydania oznaczone przez wydawcę jako przestarzałe. Dokładna para `X.Y.Z+pi.A.B.C` określa wersje adaptera i silnika instalowanych w tym samym katalogu. Lokalny launcher wskazuje adapterowi silnik z własnej instalacji, także po zmianie aktywnej pary. Dodatkowy argument profilu `--pi-package-dir` jest zarezerwowany dla launchera. |
+| `oh-my-pi` | Stabilne wydanie GitHub `can1357/oh-my-pi` ze znacznikiem `vX.Y.Z`. Worker dobiera plik `omp` lub `omp.exe` do systemu i architektury oraz sprawdza sumę binarki w pliku wydawcy `SHA256SUMS.txt`. Uruchamia go z argumentem `acp`. W katalogu instalacji umieszcza metadane zewnętrznego menedżera dla mechanizmu aktualizacji OMP. |
+| `vercel-fx` | Stabilne wydanie GitHub `vercel-labs/fx` ze znacznikiem `vX.Y.Z`. Wymaga artefaktu `.tar.gz` dla macOS albo Linux ze zgodną architekturą oraz pliku `.sha256` wydanego obok tego archiwum. Program `fx` otrzymuje argumenty `acp --permission-mode ask` i zmienną `FX_AUTO_UPGRADE=0`. |
 
 ## Pobieranie i publikacja
 
@@ -34,4 +44,16 @@ Instalacja npm lub uv korzysta z publicznego rejestru danego ekosystemu. Dla ins
 
 Worker przygotowuje dystrybucję w prywatnym katalogu tymczasowym pod `acp-registry` w swoim katalogu danych. Po sprawdzeniu lokalnego pliku wykonywalnego publikuje całe wydanie przez atomową zmianę nazwy. Równoległe żądania o ten sam wariant czekają na aktywną próbę. Błąd lub anulowanie usuwa katalog tymczasowy. Kolejna instalacja sprząta również niedokończone katalogi starsze niż doba. Poprzednie wersje i gotowe warianty pozostają pod osobnymi ścieżkami.
 
-Menedżer pakietów dobiera zależności przy instalacji. Wątki uruchamiają lokalne polecenie z tego samego drzewa plików. Odczyt katalogu, początek tury i restart workera nie aktualizują wersji ani nie uruchamiają `npx` lub `uvx` po nową kopię. Przejście na nową wersję wymaga ponownego wyboru i instalacji przez właściciela. [Protokół sesji ACP](acp-protocol.md)
+Menedżer pakietów dobiera zależności przy instalacji. Wątki uruchamiają lokalne polecenie z tego samego drzewa plików. Odczyt katalogu, początek tury i restart workera nie aktualizują wersji ani nie uruchamiają `npx` lub `uvx` po nową kopię. [Protokół sesji ACP](acp-protocol.md)
+
+## Aktualizacja zapisanej instalacji
+
+W **Settings → Workers → Agent CLIs** właściciel może sprawdzić i zainstalować nowe wydanie dla konkretnego workera. Sprawdzenie odczytuje aktualne źródło dokładnego ID i dobiera dystrybucję dla tego workera, również dla wpisów spoza pierwszych 100 wyników wyszukiwania. Kliknięcie **Update** ponownie weryfikuje wskazaną wersję, przygotowuje jej pliki w osobnym katalogu i sprawdza lokalne polecenie. W przypadku Pi co najmniej jeden składnik pary musi mieć nowszą wersję, a drugi musi zachować dotychczasową wersję albo również wzrosnąć. [Obsługa wersji CLI na workerach](provider-cli.md)
+
+Przy stosowaniu konfiguracji i ponownym wykrywaniu profili worker rozpoznaje pierwotną bezwzględną ścieżkę zapisaną przy instalacji. Weryfikuje prywatny katalog wydania, jego metadane `entry.json` i dokładnie wskazany przez nie plik wykonywalny. Ścieżka właściciela spoza tego katalogu, inny program w tym samym archiwum lub dowiązanie prowadzące poza instalację nie daje dostępu do tego mechanizmu.
+
+Worker aktywuje kompletną wersję transakcją w lokalnej bazie `acp-registry/activations.sqlite`. Kluczem jest pierwotna ścieżka z profilu. Profile wskazujące dokładnie tę samą instalację korzystają z tego samego przełączenia. Profil zapisany z inną ścieżką ma własny wybór wersji, nawet jeśli dotyczy tego samego produktu. Kolejne uruchomienie i restart workera odtwarzają wybór z dysku. Istniejące pliki poprzedniej wersji, zapisana konfiguracja, argumenty i zmienne właściciela oraz powiązanie wątku z profilem zachowują ciągłość.
+
+Aktualizacja wymaga zgodnych domyślnych argumentów i publicznego środowiska obu wydań. Porównanie zachowuje kolejność argumentów oraz nazwy i wartości zmiennych. W razie zmiany worker podaje przyczynę. Aby użyć takiego wydania, właściciel dodaje z katalogu oddzielną instancję z odpowiednią konfiguracją i przełącza do niej wątek. Pierwsze instalacje rejestru zapisywały jedynie ścieżkę polecenia i skrót dystrybucji. Worker potwierdza ich dawne ustawienia na podstawie tego skrótu. Jeżeli kandydat go nie odtwarza, worker sprawdza do pięciu rewizji manifestu sprzed chwili utworzenia wpisu, pobranych z oficjalnego repozytorium ACP Registry przez GitHub. Wymaga zgodności ID, wersji i skrótu całej dystrybucji. Niedostępność GitHuba lub wyczerpany limit API pozwalają ponowić aktualizację później. Jeśli dostępne wpisy nie potwierdzają dawnej dystrybucji, nowe wydanie wymaga oddzielnej instancji.
+
+Błąd pobrania, sumy kontrolnej lub anulowanie przed przełączeniem pozostawia poprzednie wydanie aktywne. Jeżeli po udanej aktywacji zabraknie wskazanego pliku, profil zgłasza błąd weryfikacji. Transakcja ponownie sprawdza aktywną wersję, więc spóźniona operacja nie obniży wersji ustawionej w międzyczasie. Ponowienie po utracie odpowiedzi rozpoznaje już aktywny cel.

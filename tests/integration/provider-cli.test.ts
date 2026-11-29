@@ -12,7 +12,12 @@ import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { Code } from "@connectrpc/connect";
-import { CliInstallMethod, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { CliInstallMethod, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
+import {
+  ACP_CLI_UPDATES_CAPABILITY,
+  ACP_THREADS_CAPABILITY,
+  CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -84,6 +89,12 @@ const registry = Bun.serve({
         ? new Response("down", { status: 503 })
         : Response.json({ latest: "0.170.0", next: "0.171.0-alpha.1" });
 
+    if (path === "/latest/antigravity/linux_arm64_musl.json")
+      return Response.json({ version: "1.6.0", latest: "7.7.7" });
+
+    if (path.startsWith("/latest/antigravity/"))
+      return Response.json({ version: "1.5.20", url: "ignored", latest: "7.7.7" });
+
     if (path === "/latest/grok") return new Response("2.0.0");
 
     if (path === "/installers/grok/install.sh") return new Response(grokInstaller);
@@ -153,10 +164,15 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
 
     gw = await startTestGateway({
       cliLatest: {
-        sources: { claude: `${base}/latest/claude`, codex: `${base}/latest/codex`, grok: `${base}/latest/grok` },
+        sources: {
+          claude: `${base}/latest/claude`,
+          codex: `${base}/latest/codex`,
+          grok: `${base}/latest/grok`,
+          antigravity: `${base}/latest/antigravity/`,
+        },
         allowHttpForTests: true,
       },
-      worker: { hello: { capabilities: ["cli_install"] } },
+      worker: { hello: { host: { os: "linux", arch: "x64" }, capabilities: ["cli_install"] } },
     });
 
     const added = await gw.runtime.runPromise(
@@ -204,7 +220,7 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
     ]).then((parts) => parts.join(""));
     await eventually(
       () => workerOf(realId),
-      (w) => (w?.cliTools.length ?? 0) === 3,
+      (w) => [Provider.CLAUDE, Provider.CODEX, Provider.GROK].every((p) => tool(w, p)?.tool),
       20_000,
     );
   }, 60_000);
@@ -248,6 +264,7 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
       ["CLAUDE", "1.1.0", ""],
       ["CODEX", "0.170.0", ""],
       ["GROK", "2.0.0", ""],
+      ["ANTIGRAVITY", "1.5.20", ""],
     ]);
     const worker = await workerOf(realId);
     expect(tool(worker, Provider.CLAUDE)).toMatchObject({ updateAvailable: true, action: "update", blockedReason: "" });
@@ -649,5 +666,124 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
     expect(restarted.commands.filter((command) => command.case === "installCli")).toMatchObject([
       { value: { provider: Provider.CLAUDE, version: "1.1.0", installId } },
     ]);
+  });
+  test("Antigravity selects the worker platform manifest and requires a compatible worker before sending its native update", async () => {
+    const reported = {
+      provider: Provider.ANTIGRAVITY,
+      method: CliInstallMethod.NATIVE,
+      version: "1.0.0",
+      installable: true,
+    };
+
+    gw.worker.link.send({ case: "cliTools", value: { os: "linux", arch: "x64", tools: [reported] } });
+
+    const older = await eventually(
+      () => workerOf(gw.workerId),
+      (w) => !!tool(w, Provider.ANTIGRAVITY)?.tool,
+    );
+
+    expect(tool(older, Provider.ANTIGRAVITY)?.blockedReason).toContain("Update this worker");
+    const request = { workerId: gw.workerId, provider: Provider.ANTIGRAVITY };
+    expect(await failure(gw.api.installCli(request))).toContain("Update this worker");
+    expect(gw.worker.commands.some((c) => c.case === "installCli" && c.value.provider === Provider.ANTIGRAVITY)).toBe(
+      false,
+    );
+    const { workerId, credential } = await gw.addWorker("Musl worker");
+
+    const worker = await gw.connect(workerId, credential, undefined, {
+      hello: { capabilities: ["cli_install", ACP_CLI_UPDATES_CAPABILITY] },
+    });
+
+    worker.link.send({ case: "cliTools", value: { os: "linux", arch: "arm64", linuxMusl: true, tools: [reported] } });
+
+    const view = await eventually(
+      () => workerOf(workerId),
+      (w) => tool(w, Provider.ANTIGRAVITY)?.latest?.version === "1.6.0",
+    );
+
+    expect(tool(view, Provider.ANTIGRAVITY)).toMatchObject({
+      action: "update",
+      blockedReason: "",
+      latest: { version: "1.6.0" },
+    });
+    expect((await gw.api.installCli({ ...request, workerId })).started).toEqual([workerId]);
+    expect(worker.commands.filter((c) => c.case === "installCli")).toMatchObject([
+      { value: { provider: Provider.ANTIGRAVITY, toolId: "", version: "1.6.0" } },
+    ]);
+  });
+  test("only the assigned owner can update a verified uv installation at an absolute path", async () => {
+    const { workerId, credential } = await gw.addWorker("Private uv");
+
+    const worker = await gw.connect(workerId, credential, undefined, {
+      hello: {
+        capabilities: [
+          "cli_install",
+          ACP_THREADS_CAPABILITY,
+          ACP_CLI_UPDATES_CAPABILITY,
+          CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
+        ],
+      },
+    });
+
+    const path = "/private/uv/mistral-vibe/bin/vibe-acp";
+    const id = "private-vibe";
+    await gw.api.saveProviderInstance({
+      create: true,
+      harness: Provider.ACP,
+      id,
+      label: "Pi",
+      kind: ProviderProfileKind.NATIVE,
+      runtime: { binaryPath: path },
+      workerIds: [workerId],
+    });
+
+    const assigned = await eventually(
+      () => workerOf(workerId),
+      (w) => w?.providerInstances.some((i) => i.id === id && i.status?.synced) === true,
+    );
+
+    expect(assigned?.providerInstances.find((i) => i.id === id)?.agentId).toBe("");
+
+    const report = {
+      provider: Provider.ACP,
+      toolId: id,
+      agentId: "mistral-vibe",
+      label: "Pi",
+      method: CliInstallMethod.UV,
+      installable: true,
+      path,
+      version: "1.2.0",
+      latestVersion: "1.3.0",
+      updateSource: "c".repeat(64),
+    };
+
+    worker.link.send({ case: "cliTools", value: { tools: [report], configVersion: assigned!.configVersion } });
+
+    const view = await eventually(
+      () => workerOf(workerId),
+      (w) => w?.providerInstances.find((i) => i.id === id)?.agentId === "mistral-vibe",
+    );
+
+    expect(view?.providerInstances.find((i) => i.id === id)?.agentId).toBe("mistral-vibe");
+    expect(view?.cliTools.find((i) => i.tool?.toolId === id)?.action).toBe("update");
+    expect((await gw.api.listProviderInstances({})).instances.find((i) => i.id === id)?.agentId).toBe("mistral-vibe");
+    const req = { workerId, provider: Provider.ACP, toolId: id, expectedSource: report.updateSource };
+    expect((await gw.api.installCli(req)).started).toEqual([workerId]);
+    expect(worker.commands.findLast((c) => c.case === "installCli")).toMatchObject({
+      value: { toolId: id, expectedSource: report.updateSource, version: "1.3.0" },
+    });
+    // The last live and durable reports still contain this private installation after reassignment.
+    await gw.runtime.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE workers SET owner_user_id=NULL WHERE id=${workerId}::uuid`;
+      }),
+    );
+    const shared = await workerOf(workerId);
+    expect(shared?.owned).toBe(false);
+    expect(shared?.cliTools.map((i) => i.tool?.path)).not.toContain(path);
+    expect(shared?.cliTools.some((i) => i.tool?.provider === Provider.ACP)).toBe(false);
+    expect(await failure(gw.api.installCli(req))).toContain("worker not found");
+    expect(worker.commands.filter((c) => c.case === "installCli")).toHaveLength(1);
   });
 });

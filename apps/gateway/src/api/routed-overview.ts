@@ -3,6 +3,7 @@ import { bots, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_BOTS, THREAD_MIRROR } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError, createHandlerContext, type HandlerContext } from "@connectrpc/connect";
+import { linkedCliAccess, type LinkedCliAccess } from "../computers/cli-access.ts";
 import { enrichMirroredWorker, pickerProfile, shareAcpOverview } from "../computers/mirror-projection.ts";
 import { linkedMessage, methodNamed } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
@@ -66,7 +67,7 @@ export async function gather<A extends Message>(
         const message = await single<A>(forward(core, nodeId, method, request, background, false, live));
 
         if (name === "GetOverview") {
-          shareAcpOverview(message);
+          shareAcpOverview(message, linkedCliAccess(computers, nodeId));
 
           for (const worker of linkedMessage(ui.GetOverviewResponseSchema, message).workers)
             worker.profiles = worker.profiles.map(pickerProfile);
@@ -117,6 +118,8 @@ export async function gather<A extends Message>(
           if (known) enrichMirroredWorker(worker, known, live);
         }
 
+        shareAcpOverview(projection, linkedCliAccess(computers, nodeId));
+
         return projection;
       }
 
@@ -142,7 +145,11 @@ export async function gather<A extends Message>(
         return projection;
       }
 
-      return computers.reads.read(nodeId, method, request, read, unaryTimeout(method), reachable.has(nodeId));
+      const cached = computers.reads.read(nodeId, method, request, read, unaryTimeout(method), reachable.has(nodeId));
+
+      if (cached && name === "GetOverview") shareAcpOverview(cached, linkedCliAccess(computers, nodeId));
+
+      return cached;
     }),
   );
 
@@ -217,8 +224,12 @@ export async function ownOverview(
 }
 
 /** What another computer's overview stream adds here: its workers, projects, threads and models. */
-export function remoteUpdates(update: ui.OverviewUpdate, nodeId: string): ui.OverviewUpdate[] {
-  shareAcpOverview(update);
+export function remoteUpdates(
+  update: ui.OverviewUpdate,
+  nodeId: string,
+  cliAccess: LinkedCliAccess,
+): ui.OverviewUpdate[] {
+  shareAcpOverview(update, cliAccess);
   const change = update.change;
   const one = (value: ui.OverviewUpdate["change"]) => create(ui.OverviewUpdateSchema, { change: value });
 
@@ -487,7 +498,7 @@ async function relayRemote(
 
   const merged = splitShared(update, await localProjectIds(core));
 
-  for (const value of remoteUpdates(update, nodeId)) to.push(value);
+  for (const value of remoteUpdates(update, nodeId, linkedCliAccess(core.computers, nodeId))) to.push(value);
 
   // A shared project is this computer's row: send it again with the other computer's workspaces.
   if (merged.size) to.resend(merged);

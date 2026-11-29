@@ -1,39 +1,32 @@
-import { join } from "node:path";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import {
-  CliInstallMethod,
   Provider,
   type CliInstallProgressSchema,
   type CliInstallStatusSchema,
   type CliToolsReportSchema,
   type InstallCli,
 } from "@canopy/contracts";
-import { reachedUpdateVersion } from "@canopy/domain/release/remote-update-state";
 import { processGovernor } from "@canopy/process-governor";
-import { CLIS, cliOf, discoverCli, type CliName, type CliProbe, type DiscoveredCli } from "./discovery.ts";
-import { runInstall } from "./installer.ts";
-import { shellEnvReady } from "./shell-env.ts";
-import { planRecipe, validTarget, type RecipeTools } from "./recipes.ts";
-import { installResource } from "./install-resource.ts";
+import { UpdateCheckTimer, type CheckClock } from "@canopy/domain/update-checks";
+import { registryHost } from "../acp-registry/host.ts";
+import type { ProfileStatus } from "../providers/profiles.ts";
+import { AcpClis, type AcpCliOptions } from "./acp-updates.ts";
+import { BuiltInClis, type BuiltInCliOptions } from "./built-in.ts";
+import { cliOf } from "./discovery.ts";
+import { AcpInstallScopes, sameInstallation, sharedResource, type AcpScope } from "./acp-scopes.ts";
+import { validTarget } from "./recipes.ts";
+import { CliRefused, type InstallAction, type ToolEntry } from "./install-action.ts";
 
 export { findCli } from "./discovery.ts";
+
+export { CliRefused } from "./install-action.ts";
 
 type ReportInit = MessageInitShape<typeof CliToolsReportSchema>;
 
 type StatusInit = MessageInitShape<typeof CliInstallStatusSchema>;
 
 type ProgressInit = MessageInitShape<typeof CliInstallProgressSchema>;
-
-/** A refused InstallCli (CommandResult error code + message). */
-export class CliRefused extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 function installRunning(sameTarget: boolean): CliRefused {
   return new CliRefused(
@@ -42,86 +35,160 @@ function installRunning(sameTarget: boolean): CliRefused {
   );
 }
 
-export interface CliToolsOptions {
-  readonly dataDir: string;
-  readonly probe: CliProbe;
-  /** Executables set in the worker configuration (ProviderConfig.executable_path). */
-  configured(): Partial<Record<CliName, string>>;
+export interface CliToolsOptions extends BuiltInCliOptions, AcpCliOptions {
+  readonly checkClock?: CheckClock;
   send(report: ReportInit): void;
   progress(progress: ProgressInit): void;
-  /** Running turns (and turns being admitted) of a provider on this worker. */
-  busy(provider: Provider): number;
-  /** After an install: check the providers again (new versions, runtimes restart when idle). */
+  /** Running turns and turns being admitted on this worker. */
+  busy(provider: Provider, profileId?: string): number;
   installed(): Promise<void>;
   log(message: string): void;
-  readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly timeoutMs?: number;
 }
 
-/**
- * Provider CLIs on this worker (docs/provider-cli.md): independent tools install concurrently. A provider with
- * running turns is refused, shared install resources wait, and new turns of a provider being
- * installed wait for it (`settled`).
- */
+const keyOf = (provider: Provider, toolId = "") => provider + "/" + toolId;
+
 export class CliTools {
-  readonly #options: CliToolsOptions;
-  readonly #status = new Map<Provider, StatusInit>();
-  readonly #installing = new Map<Provider, { resource: string; done: Promise<void> }>();
-  readonly #starting = new Map<Provider, { version: string; upgradeOnly: boolean; done: Promise<void> }>();
+  readonly #builtIn: BuiltInClis;
+  readonly #acp: AcpClis;
+  readonly #scopes: AcpInstallScopes;
+  readonly #checks: UpdateCheckTimer;
+  #acpDeadline: { at: number; cancel(): void } | undefined;
+  #automatic: AbortController | undefined;
+  readonly #linuxMusl: boolean;
+  #interval: number | undefined;
+  readonly #status = new Map<string, { source: string; status: StatusInit }>();
+  readonly #installing = new Map<
+    string,
+    { provider: Provider; toolId: string; resource: string; scope?: AcpScope; done: Promise<void> }
+  >();
+  readonly #starting = new Map<string, { command: InstallCli; done: Promise<void> }>();
   #last: ReportInit | undefined;
   #discovering: Promise<ReportInit> | undefined;
-  #installRevision = 0;
+  #revision = 0;
+  #configVersion = 0n;
 
-  constructor(options: CliToolsOptions) {
-    this.#options = options;
+  constructor(readonly options: CliToolsOptions) {
+    this.#builtIn = new BuiltInClis(options);
+    this.#checks = new UpdateCheckTimer(options.checkClock);
+    this.#acp = new AcpClis(options, () => this.#checks.clock.now());
+    this.#scopes = new AcpInstallScopes(
+      options.probe,
+      () => this.#acp.entries(),
+      (id) => options.busy(Provider.ACP, id) > 0,
+    );
+    this.#linuxMusl = options.probe.platform === "linux" && registryHost().target?.endsWith("-musl") === true;
   }
 
   get last(): ReportInit | undefined {
     return this.#last;
   }
 
-  #tools(): RecipeTools {
-    const { probe } = this.#options;
+  configure(version: bigint, profiles: readonly ProfileStatus[], minutes: number) {
+    if (this.#interval !== minutes) {
+      this.#interval = minutes;
+      this.#schedule(minutes);
+      this.#acpDeadline?.cancel();
+      this.#acpDeadline = undefined;
+      this.#automatic?.abort();
+    }
 
-    return {
-      platform: probe.platform,
-      home: probe.home,
-      ...(probe.env && { env: probe.env }),
-      which: (c) => probe.which(c),
-    };
+    this.#configVersion = version;
+    this.#revision++;
+    this.#scopes.invalidate();
+
+    return this.#acp.configure(profiles);
   }
 
-  async #discover(spec: (typeof CLIS)[number]): Promise<DiscoveredCli> {
-    await shellEnvReady();
-
-    return discoverCli(spec, this.#options.configured()[spec.name], this.#options.probe);
+  acpRuntimeRevision(id: string) {
+    return this.#acp.runtimeRevision(id);
   }
 
-  /** Discovers every CLI and sends the report (concurrent calls share one run). */
+  async close() {
+    this.#checks.stop();
+    this.#acpDeadline?.cancel();
+    this.#acpDeadline = undefined;
+    this.#automatic?.abort();
+    this.#interval = undefined;
+    this.#acp.close();
+    await this.settled(Provider.ACP);
+  }
+
+  #schedule(minutes: number) {
+    this.#checks.start(minutes, this.#checks.clock.now(), async () => {
+      await this.report().catch(() => undefined);
+    });
+  }
+
+  /** An explicit check starts the next interval from now. Ordinary local probes keep the timer intact. */
+  async checkUpdates() {
+    if (this.#interval !== undefined) this.#schedule(this.#interval);
+    await this.#acp.checkUpdates();
+    this.#revision++;
+
+    return this.report();
+  }
+
+  /** Each release source keeps its own deadline, including across worker restarts and unrelated config changes. */
+  #scheduleAcp(entries: readonly ToolEntry[]) {
+    const minutes = this.#interval;
+
+    if (!minutes || this.#automatic) return;
+    const at = this.#acp.nextCheck(entries, minutes);
+
+    if (at === this.#acpDeadline?.at) return;
+    this.#acpDeadline?.cancel();
+    this.#acpDeadline = undefined;
+
+    if (at === undefined) return;
+
+    const cancel = this.#checks.clock.schedule(
+      () => {
+        this.#acpDeadline = undefined;
+        const automatic = new AbortController();
+        this.#automatic = automatic;
+        void this.#acp
+          .checkUpdates({ minutes, signal: automatic.signal })
+          .finally(() => {
+            this.#automatic = undefined;
+            this.#revision++;
+
+            if (this.#interval !== undefined) void this.report().catch(() => undefined);
+          })
+          .catch(() => {});
+      },
+      Math.max(0, at - this.#checks.clock.now()),
+    );
+
+    this.#acpDeadline = { at, cancel };
+  }
+
+  /** Local discovery never looks up releases. A newer config or installer invalidates old in-flight results. */
   async report(): Promise<ReportInit> {
     this.#discovering ??= (async () => {
       try {
-        let revision;
-        let found;
+        for (;;) {
+          const revision = this.#revision;
+          const configVersion = this.#configVersion;
+          const [native, acp] = await Promise.all([this.#builtIn.entries(), this.#acp.entries()]);
 
-        do {
-          revision = this.#installRevision;
-          found = await Promise.all(CLIS.map((spec) => this.#discover(spec)));
-          // An overlapping install can finish after a probe captured the previous executable.
-          // Never combine that stale discovery with the new terminal installation status.
-        } while (revision !== this.#installRevision);
+          if (revision !== this.#revision) continue;
+          this.#scopes.observe(acp);
 
-        const report: ReportInit = {
-          tools: found.map((cli) => this.#entry(cli)),
-          os: this.#options.probe.platform,
-          arch: process.arch,
-          checkedAt: timestampNow(),
-        };
+          const report: ReportInit = {
+            tools: [...native, ...acp].map((entry) => this.#entry(entry)),
+            os: this.options.probe.platform,
+            linuxMusl: this.#linuxMusl,
+            arch: process.arch,
+            checkedAt: timestampNow(),
+            configVersion,
+          };
 
-        this.#last = report;
-        this.#options.send(report);
+          this.#last = report;
+          this.#scheduleAcp(acp);
+          this.options.send(report);
 
-        return report;
+          return report;
+        }
       } finally {
         this.#discovering = undefined;
       }
@@ -130,192 +197,199 @@ export class CliTools {
     return this.#discovering;
   }
 
-  #entry(cli: DiscoveredCli): NonNullable<ReportInit["tools"]>[number] {
-    let plan;
-
-    try {
-      plan = planRecipe(cli, "latest", this.#tools());
-    } catch {
-      plan = {};
-    }
-
-    const status = this.#status.get(cli.spec.provider);
+  #entry(entry: ToolEntry): ToolEntry {
+    const stored = this.#status.get(keyOf(entry.provider ?? Provider.UNSPECIFIED, entry.toolId));
+    const source = entry.updateSource ?? "";
 
     return {
-      provider: cli.spec.provider,
-      method: cli.method,
-      path: cli.path,
-      resolvedPath: cli.resolvedPath,
-      version: cli.version,
-      configuredPath: cli.configuredPath,
-      installable: Boolean(plan.recipe),
-      installResource: plan.recipe ? installResource(cli, plan.recipe) : "",
-      manualCommand: plan.manualCommand ?? "",
-      detail: [cli.detail, plan.detail].filter(Boolean).join(". "),
-      versionError: cli.versionError ?? "",
-      alternatives: (cli.alternatives ?? []).map((a) => ({ ...a })),
-      ...(status && { install: status }),
+      ...entry,
+      installResource: sharedResource(entry.installResource ?? "", this.options.probe),
+      ...(stored?.source === source && { install: stored.status }),
     };
   }
 
-  /** Resolves once no install of this provider is running (new turns of it wait here). */
-  async settled(provider: Provider): Promise<void> {
-    while (this.#installing.has(provider)) await this.#installing.get(provider)?.done;
+  /** New turns wait for every reserved install of their provider, including runtime reconfiguration. */
+  forgetIdleAcp(profileId: string) {
+    this.#scopes.forgetIdle(profileId);
   }
 
-  /**
-   * Starts an install (InstallCli). Throws CliRefused when it cannot start; otherwise returns at once and reports
-   * progress and the result (a new report with CliTool.install).
-   */
-  async start(command: InstallCli): Promise<void> {
-    const { provider, version } = command;
-    const starting = this.#starting.get(provider);
+  async settled(provider: Provider, profileId?: string): Promise<void> {
+    for (;;) {
+      const revision = this.#revision;
+      const scope = provider === Provider.ACP && profileId ? await this.#scopes.hold(profileId) : undefined;
 
-    if (starting?.version === version && starting.upgradeOnly === command.upgradeOnly) {
-      // The first request can still fail admission. Only a reserved install can satisfy a duplicate click.
+      if (revision !== this.#revision) continue;
+
+      const pending = [...this.#installing.values()].filter(
+        (item) =>
+          item.provider === provider &&
+          (!scope || item.toolId === profileId || (item.scope && sameInstallation(scope, item.scope))),
+      );
+
+      if (!pending.length) return;
+      await Promise.all(pending.map((item) => item.done));
+    }
+  }
+
+  async start(command: InstallCli): Promise<void> {
+    const { provider, toolId, version, expectedSource } = command;
+
+    if (!command.installId) throw new CliRefused("INVALID_COMMAND", "install_id missing");
+
+    if (provider === Provider.ACP ? !toolId || !expectedSource : !!toolId || !!expectedSource)
+      throw new CliRefused("INVALID_COMMAND", "Choose a valid agent CLI on this worker.");
+
+    if (provider !== Provider.ACP && !cliOf(provider)) throw new CliRefused("UNSUPPORTED", "unknown provider");
+
+    const key = keyOf(provider, toolId);
+    const starting = this.#starting.get(key);
+
+    if (
+      starting?.command.version === version &&
+      starting.command.expectedSource === expectedSource &&
+      starting.command.upgradeOnly === command.upgradeOnly
+    ) {
       await starting.done;
       throw installRunning(true);
     }
 
-    if (starting || this.#installing.has(provider))
-      throw installRunning(!starting && this.#status.get(provider)?.targetVersion === version);
-    const done = this.#start(command);
-    this.#starting.set(provider, { version, upgradeOnly: command.upgradeOnly, done });
+    const previous = this.#status.get(key);
+
+    if (starting || this.#installing.has(key))
+      throw installRunning(
+        !starting && previous?.source === expectedSource && previous.status.targetVersion === version,
+      );
+
+    const done = this.#start(key, command);
+    this.#starting.set(key, { command, done });
 
     try {
       await done;
     } finally {
-      this.#starting.delete(provider);
+      this.#starting.delete(key);
     }
   }
 
-  async #start(command: InstallCli): Promise<void> {
-    const spec = cliOf(command.provider);
+  #checkBusy(provider: Provider, profileId?: string) {
+    const count = this.options.busy(provider, profileId);
 
-    if (!spec) throw new CliRefused("UNSUPPORTED", "unknown provider");
-
-    if (!command.installId) throw new CliRefused("INVALID_COMMAND", "install_id missing");
-
-    if (!validTarget(command.version))
-      throw new CliRefused("INVALID_VERSION", `"${command.version}" is not a version (X.Y.Z or latest)`);
-
-    if (command.upgradeOnly && command.version === "latest")
-      throw new CliRefused("INVALID_VERSION", "A queued CLI update requires an exact version");
-
-    const busy = this.#options.busy(command.provider);
-
-    if (busy > 0)
+    if (count > 0) {
+      const label = cliOf(provider)?.label ?? "ACP";
       throw new CliRefused(
         "CLI_TURNS_RUNNING",
-        `${spec.label} has ${busy} running turn${busy === 1 ? "" : "s"} on this worker; try again when ${busy === 1 ? "it finishes" : "they finish"}`,
-      );
-
-    if (command.upgradeOnly) processGovernor.invalidate();
-    const before = await this.#discover(spec);
-
-    if (command.upgradeOnly && !before.version)
-      throw new CliRefused(
-        "CLI_VERSION_UNKNOWN",
-        `Couldn't check the installed version of ${spec.label}. Check for updates, then retry.`,
-      );
-
-    if (command.upgradeOnly && reachedUpdateVersion(before.version, command.version)) {
-      void this.report().catch(() => undefined);
-      throw new CliRefused("CLI_ALREADY_CURRENT", `${spec.label} is already up to date`);
-    }
-
-    const plan = planRecipe(before, command.version, this.#tools());
-
-    if (!plan.recipe) {
-      const how = plan.manualCommand ? ` Run \`${plan.manualCommand}\` on the machine.` : "";
-      throw new CliRefused(
-        "CLI_MANAGED_EXTERNALLY",
-        `${plan.managedBy ? `Managed by ${plan.managedBy}.` : (plan.detail ?? "No install recipe.")}${how}`,
+        `${label} has ${count} running turn${count === 1 ? "" : "s"} on this worker. Try again when ${count === 1 ? "it finishes" : "they finish"}.`,
       );
     }
+  }
 
-    // Checked again after the (async) discovery: a turn may have started meanwhile.
-    const resource = installResource(before, plan.recipe);
+  async #start(key: string, command: InstallCli) {
+    if (command.provider !== Provider.ACP) {
+      if (!validTarget(command.version))
+        throw new CliRefused("INVALID_VERSION", `"${command.version}" is not a version (X.Y.Z or latest)`);
 
-    const waiting = [...this.#installing.values()].flatMap((item) => (item.resource === resource ? [item.done] : []));
+      if (command.upgradeOnly && command.version === "latest")
+        throw new CliRefused("INVALID_VERSION", "A queued CLI update requires an exact version");
+    }
 
-    if (this.#options.busy(command.provider) > 0)
-      throw new CliRefused("CLI_TURNS_RUNNING", `${spec.label} started a turn; try again when it finishes`);
+    this.#checkBusy(command.provider, command.toolId);
+
+    if (command.upgradeOnly || command.provider === Provider.ACP) processGovernor.invalidate();
+    let action;
+
+    try {
+      const installer = command.provider === Provider.ACP ? this.#acp : this.#builtIn;
+      action = await installer.prepare(command);
+    } catch (error) {
+      if (error instanceof CliRefused && (error.code === "CLI_ALREADY_CURRENT" || error.code === "CLI_SOURCE_CHANGED"))
+        void this.report().catch(() => undefined);
+      throw error;
+    }
+
+    let scope;
+
+    if (command.provider === Provider.ACP) {
+      const current = await this.#scopes.current(true);
+      scope = current.get(command.toolId);
+
+      if (!scope || scope.source !== command.expectedSource)
+        throw new CliRefused(
+          "CLI_SOURCE_CHANGED",
+          "The ACP instance or its update source changed. Check for updates again.",
+        );
+      const peer = this.#scopes.busyPeer(scope, current);
+
+      if (peer) this.#checkBusy(command.provider, peer);
+    }
+
+    this.#checkBusy(command.provider, command.toolId);
+    const resource = sharedResource(action.resource, this.options.probe);
+    const waiting = [...this.#installing.values()].filter((item) => item.resource === resource);
 
     const status: StatusInit = {
       installId: command.installId,
       state: "running",
       targetVersion: command.version,
-      previousVersion: before.version,
+      previousVersion: action.previousVersion,
       startedAt: timestampNow(),
     };
 
-    this.#status.set(spec.provider, status);
-    const recipe = plan.recipe;
+    this.#status.set(key, { source: command.expectedSource, status });
+    const done = Promise.all(waiting.map((item) => item.done)).then(() => this.#run(key, command, action, status));
+    this.#installing.set(key, {
+      provider: command.provider,
+      toolId: command.toolId,
+      resource,
+      ...(scope && { scope }),
+      done,
+    });
+    void this.report().catch(() => undefined);
+  }
 
-    const done = (async () => {
-      // Reserve the provider and acknowledge immediately, including when a shared installer must wait.
-      // Later reservations wait for this whole promise, including validation and rollback.
-      await Promise.all(waiting);
-      const buffer: string[] = [];
+  async #run(key: string, command: InstallCli, action: InstallAction, status: StatusInit) {
+    const { installId, provider, toolId } = command;
+    const buffer: string[] = [];
 
-      const flush = () => {
-        if (buffer.length === 0) return;
-        this.#options.progress({ installId: command.installId, provider: spec.provider, lines: buffer.splice(0) });
-      };
+    const flush = () => {
+      if (buffer.length)
+        this.options.progress({ installId, provider, ...(toolId && { toolId }), lines: buffer.splice(0) });
+    };
 
-      const timer = setInterval(flush, 250);
+    const timer = setInterval(flush, 250);
 
+    try {
+      this.options.log(
+        `Installing ${action.label} ${command.version} (was ${action.previousVersion || "not installed"}).`,
+      );
+      await action.run((lines) => {
+        buffer.push(...lines);
+
+        if (buffer.length >= 50) flush();
+      });
+      this.#status.set(key, {
+        source: command.expectedSource,
+        status: { ...status, state: "succeeded", finishedAt: timestampNow() },
+      });
+      this.options.log(action.label + " install succeeded");
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.#status.set(key, {
+        source: command.expectedSource,
+        status: { ...status, state: "failed", error: reason, finishedAt: timestampNow() },
+      });
+      this.options.log(action.label + " install failed: " + reason);
+    } finally {
+      clearInterval(timer);
+      flush();
+      this.#revision++;
+
+      // The updated runtime must be selected before a waiting turn can use its instance.
       try {
-        this.#options.log(
-          `installing ${spec.name} ${command.version} (${CliInstallMethod[before.method]?.toLowerCase()}, was ${before.version || "not installed"})`,
-        );
-
-        const outcome = await runInstall({
-          before,
-          target: command.version,
-          recipe,
-          tools: this.#tools(),
-          workDir: join(this.#options.dataDir, "cli-install"),
-          rediscover: () => this.#discover(spec),
-          onLines: (lines) => {
-            buffer.push(...lines);
-
-            if (buffer.length >= 50) flush();
-          },
-          ...(this.#options.env && { env: this.#options.env }),
-          ...(this.#options.timeoutMs && { timeoutMs: this.#options.timeoutMs }),
-        });
-
-        this.#status.set(spec.provider, {
-          ...status,
-          state: outcome.ok ? "succeeded" : "failed",
-          ...(!outcome.ok && { error: outcome.error }),
-          finishedAt: timestampNow(),
-        });
-        this.#options.log(
-          `${spec.name} install ${outcome.ok ? `succeeded: ${outcome.after.version}` : `failed: ${outcome.error}`}`,
-        );
-      } catch (error) {
-        this.#status.set(spec.provider, {
-          ...status,
-          state: "failed",
-          error: error instanceof Error ? error.message : String(error),
-          finishedAt: timestampNow(),
-        });
+        await this.options.installed().catch(() => {});
       } finally {
-        clearInterval(timer);
-        flush();
-        this.#installRevision++;
-        this.#installing.delete(spec.provider);
+        this.#installing.delete(key);
       }
 
-      await this.#options.installed().catch(() => {});
       await this.report().catch(() => undefined);
-    })();
-
-    this.#installing.set(spec.provider, { resource, done });
-    // The running state goes out at once.
-    void this.report().catch(() => undefined);
+    }
   }
 }

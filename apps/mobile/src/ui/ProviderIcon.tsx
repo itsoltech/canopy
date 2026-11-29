@@ -1,16 +1,20 @@
 import Svg, { Path } from "react-native-svg";
 import { Provider } from "@canopy/contracts";
-import { providerColors, providerPaths } from "@canopy/ui/provider-icons";
+import { acpAgentBrand } from "@canopy/domain/acp-agents";
+import { providerIconMark } from "@canopy/ui/acp-agent-marks";
+import { providerColors } from "@canopy/ui/provider-icons";
 import { isProviderKey } from "@canopy/ui/providers";
 import { harnessName } from "@canopy/domain/provider-instances";
 import { useColors } from "./theme";
 
 export function ProviderIcon({
   provider,
+  agentId,
   size = 14,
   opacity = 1,
 }: {
   provider: Provider;
+  agentId?: string | undefined;
   size?: number;
   opacity?: number;
 }) {
@@ -19,16 +23,21 @@ export function ProviderIcon({
 
   if (!isProviderKey(key)) return null;
 
+  const brand = key === "ACP" ? acpAgentBrand(agentId) : undefined;
+  const mark = providerIconMark(key, brand?.mark);
+
   return (
     <Svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox={mark.viewBox}
       fill={key === "CLAUDE" ? providerColors.CLAUDE : providerColors[c.dark ? "dark" : "light"]}
       opacity={opacity}
-      accessibilityLabel={harnessName(provider)}
+      accessibilityLabel={brand?.name ?? harnessName(provider)}
     >
-      <Path d={providerPaths[key]} />
+      {mark.paths.map((d) => (
+        <Path key={d} d={d} fillRule={mark.fillRule ?? "nonzero"} />
+      ))}
     </Svg>
   );
 }

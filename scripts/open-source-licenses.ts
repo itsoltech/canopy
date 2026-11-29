@@ -240,9 +240,9 @@ export function collectNotices(options: {
 
 export function assetNotices(target: "web" | "mobile"): PackageNotice[] {
   const ui: PackageNotice = {
-    name: "Tabler Icons, Griddy Icons and Simple Icons",
+    name: "Tabler Icons, Griddy Icons, Simple Icons and ACP agent marks",
     version: "",
-    license: "MIT AND CC0-1.0",
+    license: "Apache-2.0, CC0-1.0, MIT and publisher brand terms",
     files: fileNotice(join(root, "packages/ui"), ["THIRD_PARTY_NOTICES.md"]),
   };
 

@@ -376,7 +376,12 @@ function inspectProfile(
   if (harness === "acp") {
     const env = homes?.env ?? process.env;
 
-    return inspectAcpProfile(status, runtimes.acp, probe.executableSearchPath ?? env["PATH"] ?? env["Path"]);
+    return inspectAcpProfile(
+      status,
+      runtimes.acp,
+      probe.executableSearchPath ?? env["PATH"] ?? env["Path"],
+      homes?.dataDir,
+    );
   }
 
   let runtime = runtimes[harness];

@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
-  import { providerColors, providerPaths } from "@canopy/ui/provider-icons";
+  import { acpAgentBrand } from "@canopy/domain/acp-agents";
+  import { providerIconMark } from "@canopy/ui/acp-agent-marks";
+  import { providerColors } from "@canopy/ui/provider-icons";
   import type { ProviderKey } from "#lib/features/threads/providers.ts";
 
-  /**
-   * Claude/OpenAI marks: Simple Icons (CC0). Grok and Antigravity marks: LobeHub icons (MIT).
-   * Decorative unless `label` is given. `size="sm"` is 14px, default 16px.
-   */
+  /** Decorative unless `label` is given. */
   let {
     provider,
+    agentId,
     label,
     size = "md",
     opacity = 1,
@@ -16,6 +16,7 @@
     class: className,
   }: {
     provider: ProviderKey;
+    agentId?: string | undefined;
     label?: string | undefined;
     size?: "sm" | "md";
     class?: ClassValue;
@@ -23,12 +24,11 @@
     color?: string | undefined;
   } = $props();
 
-  // Shared CC0 / MIT provider marks, also rendered by react-native-svg.
-  const paths = providerPaths;
+  const mark = $derived(providerIconMark(provider, provider === "ACP" ? acpAgentBrand(agentId)?.mark : undefined));
 </script>
 
 <svg
-  viewBox="0 0 24 24"
+  viewBox={mark.viewBox}
   class={[
     "shrink-0",
     size === "sm" ? "size-3.5" : "size-4",
@@ -42,5 +42,7 @@
   role={label ? "img" : undefined}
   aria-label={label}
 >
-  <path d={paths[provider]} />
+  {#each mark.paths as d (d)}
+    <path {d} fill-rule={mark.fillRule} />
+  {/each}
 </svg>

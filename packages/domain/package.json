@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./acp-agents": "./src/acp-agents.ts",
+    "./acp-agent-versions": "./src/acp-agent-versions.ts",
     "./agent-tool-settings": "./src/agent-tool-settings.ts",
     "./memory-tools": "./src/memory-tools.ts",
     "./project-logins": "./src/project-logins.ts",
@@ -156,6 +157,7 @@
     "./release/note-range": "./src/release/note-range.ts",
     "./release/app-history": "./src/release/app-history.ts",
     "./release/http": "./src/release/http.ts",
+    "./release/cli-updates": "./src/release/cli-updates.ts",
     "./release/update-actions": "./src/release/update-actions.ts",
     "./release/update-plan": "./src/release/update-plan.ts",
     "./release/update-offline": "./src/release/update-offline.ts",

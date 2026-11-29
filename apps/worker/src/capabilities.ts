@@ -1,4 +1,5 @@
 import {
+  ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_CONFLICT_SKILL_IMPORT_CAPABILITY,
   AGENT_LOCAL_SKILL_IMPORT_CAPABILITY,
@@ -55,6 +56,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     PROVIDER_SETTINGS_CAPABILITY,
     ANTIGRAVITY_ACP_CAPABILITY,
     ACP_THREADS_CAPABILITY,
+    ACP_CLI_UPDATES_CAPABILITY,
     SANDBOX_PROFILES_CAPABILITY,
     "running_turns",
     "thread_lifecycle_v1",

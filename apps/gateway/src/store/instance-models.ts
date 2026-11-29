@@ -13,6 +13,7 @@ import {
 import { Invalid, NotFound } from "./store.ts";
 import { MAX_MODELS, checkBaseUrl, harnessOrFail, report, toUi, type InstanceApi } from "./instance-checks.ts";
 import type { InstanceCore } from "./instance-queries.ts";
+import { workerAgentId } from "./instance-branding.ts";
 import { configTransaction, recordProviders } from "../config-sync/provider-records.ts";
 
 /** Model choices, the per-worker view and endpoints registered by the CLI. */
@@ -85,6 +86,7 @@ export function instanceModels(
                     harness: provider,
                     id: row.id,
                     label: row.label,
+                    agentId: workerAgentId(row, assignment, w),
                     accentColor: row.accent_color,
                     ownLogin: row.runtime?.ownLogin === true,
                     enabled: enabledOn(row, assignment),

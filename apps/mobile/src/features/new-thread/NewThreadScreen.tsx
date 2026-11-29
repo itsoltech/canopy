@@ -203,10 +203,13 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
   const { selected, effort, serviceTier } = state;
   const acp = selected?.provider === Provider.ACP;
 
-  const profileName =
-    acp &&
-    state.sections.find((section) => section.provider === Provider.ACP && section.profileId === selected.profileId)
-      ?.profileName;
+  const instance =
+    selected &&
+    state.sections.find(
+      (section) => section.provider === selected.provider && section.profileId === selected.profileId,
+    );
+
+  const profileName = acp && instance?.profileName;
 
   const effortLabel = useEffortLabel();
 
@@ -215,7 +218,7 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
       {selected && (
         <ComposerPill
           icon="cpu-chip"
-          leading={<ProviderIcon provider={selected.provider} />}
+          leading={<ProviderIcon provider={selected.provider} agentId={instance?.agentId} />}
           title={profileName ? `${profileName} · ${selected.name}` : selected.name}
           onPress={() => setPicker("model")}
         />

@@ -56,3 +56,23 @@ export function copilotAsk(env: NodeJS.ProcessEnv, args: readonly string[]) {
   env["COPILOT_ALLOW_ALL"] = "false";
   env["COPILOT_ASSISTED_APPROVAL"] = "false";
 }
+
+export function fxAsk(args: readonly string[]): readonly string[] {
+  let asks = false;
+
+  for (const [index, arg] of args.entries()) {
+    if (
+      arg === "--ask" ||
+      arg === "--permission-mode=ask" ||
+      (arg === "--permission-mode" && args[index + 1] === "ask")
+    ) {
+      asks = true;
+      continue;
+    }
+
+    if (/^--(?:auto|full-access|yolo|permission-mode)(?:=|$)/.test(arg))
+      throw new Error("Remove automatic or full-access arguments from the fx instance to use Ask first.");
+  }
+
+  return asks ? args : [...args, "--permission-mode", "ask"];
+}

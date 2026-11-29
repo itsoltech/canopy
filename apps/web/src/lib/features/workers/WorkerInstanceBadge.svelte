@@ -25,7 +25,9 @@
     className,
   ]}
 >
-  <div class="flex h-lh shrink-0 items-center"><ProviderIcon provider={harnessKey(instance.harness)} /></div>
+  <div class="flex h-lh shrink-0 items-center">
+    <ProviderIcon provider={harnessKey(instance.harness)} agentId={instance.agentId} />
+  </div>
   <p class="min-w-0 break-words">
     {harnessName(instance.harness)}{instance.label ? ` · ${instance.label}` : ""} · {kindLabel(instance.kind)}{problem
       ? ` — ${problem}`

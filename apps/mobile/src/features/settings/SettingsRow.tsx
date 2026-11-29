@@ -21,11 +21,13 @@ function RowCopy({
   description,
   caption,
   soon,
+  leading,
 }: {
   title: string;
   description?: string;
   caption?: string;
   soon?: boolean;
+  leading?: ReactNode;
 }) {
   const c = useColors("settings");
   const type = useTypography();
@@ -33,7 +35,8 @@ function RowCopy({
   return (
     <View style={{ minWidth: 0, flexShrink: 1, gap: 2 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <Skeleton style={{ maxWidth: "100%" }}>
+        {leading}
+        <Skeleton style={{ maxWidth: "100%", flexShrink: 1 }}>
           <Text style={[type.chrome, weightedFont(type.chrome.fontFamily, "medium"), { color: c.text }]}>
             <SettingsMatch text={title} />
           </Text>
@@ -130,6 +133,7 @@ export function SettingsRow({
   description,
   children,
   control,
+  leading,
   onPress,
   soon,
   style,
@@ -142,6 +146,7 @@ export function SettingsRow({
   children?: ReactNode;
   control?: ReactNode;
   onPress?: () => void;
+  leading?: ReactNode;
   soon?: boolean;
   style?: StyleProp<ViewStyle>;
   accessory?: ReactNode;
@@ -163,7 +168,7 @@ export function SettingsRow({
   const body = (
     <>
       <SettingsRowContent
-        copy={<RowCopy title={title} description={description} caption={scope.caption} soon={soon} />}
+        copy={<RowCopy leading={leading} title={title} description={description} caption={scope.caption} soon={soon} />}
         control={control}
         reset={reset}
         soon={soon}

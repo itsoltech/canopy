@@ -6,6 +6,16 @@ import type { AcpSettings } from "./thread-types.ts";
 const vibe = "@mistralai/mistral-vibe";
 
 function selector(session: SessionConfig, category: string) {
+  // fx exposes the provider before the model and gives both the ACP model category.
+  if (
+    category === "model" &&
+    session.configOptions?.some((option) => option.id === "provider" && option.category === "model")
+  ) {
+    const model = session.configOptions.find((option) => option.id === "model" && option.type === "select");
+
+    if (model) return sessionSelect({ configOptions: [model] }, category);
+  }
+
   return category === "thought_level"
     ? (sessionSelect(session, category, "effort") ??
         sessionSelect(session, category, "reasoning_effort") ??
@@ -56,6 +66,12 @@ export async function configureSession(
   if (settings.permissionMode !== PermissionMode.ASK) return;
   const agent = client.capabilities?.agentInfo?.name.toLowerCase();
   const mode = selector(session, "mode")?.currentValue;
+
+  // fx persists changes made with set_config_option(mode) to the device user's settings. The launch flag
+  // overrides that preference on both new and restored sessions without writing to it.
+  if (agent === "fx" && mode !== "ask") {
+    throw new Error("The fx session must confirm Ask mode. Launch fx acp with --permission-mode ask.");
+  }
 
   if (agent === vibe || agent === "qwen-code") {
     // Qwen's Plan forbids edits. Keep it on a loaded session or when set by the native profile.

@@ -5,7 +5,16 @@ import { RegistryError, registryHttpsUrl } from "./manifest.ts";
 
 export const registryUrl = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
-export type RegistryDownload = (url: string, signal: AbortSignal) => Promise<BotDownloadResponse>;
+export class RegistryHttpError extends RegistryError {
+  constructor(readonly status: number) {
+    super(`The ACP Registry download returned HTTP ${status}.`);
+  }
+}
+
+export type RegistryDownload = (
+  url: string,
+  signal: AbortSignal,
+) => Promise<BotDownloadResponse & { finalUrl?: string }>;
 
 /** Resolve and pin a public IP for every HTTPS hop. No cookie jar, auth headers or ambient proxy configuration. */
 export const openDownload: RegistryDownload = async (source, signal) => {
@@ -21,12 +30,11 @@ export const openDownload: RegistryDownload = async (source, signal) => {
 
     const response = await connectBotDownload(url, addresses[0], signal);
 
-    if (response.status === 200) return response;
+    if (response.status === 200) return { ...response, finalUrl: url.href };
     response.close();
     const location = response.headers.get("location");
 
-    if (![301, 302, 303, 307, 308].includes(response.status) || !location)
-      throw new RegistryError(`The ACP Registry download returned HTTP ${response.status}.`);
+    if (![301, 302, 303, 307, 308].includes(response.status) || !location) throw new RegistryHttpError(response.status);
     url = registryHttpsUrl(new URL(location, url).href);
   }
 
@@ -38,6 +46,7 @@ export async function* downloadBytes(open: RegistryDownload, url: string, limit:
   let size = 0;
 
   try {
+    if (response.status !== 200) throw new RegistryHttpError(response.status);
     const length = response.headers.get("content-length");
 
     if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit))

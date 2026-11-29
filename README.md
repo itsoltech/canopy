@@ -94,7 +94,9 @@ Use Compose files and images from the same channel. For beta, use `CANOPY_REF=ne
 
 Choose an installation method in **Settings → Workers → Add worker**. Follow the steps to enroll the worker. Install the agent CLI there and set up model access. Enable **Network access** to connect a worker from another machine. [Worker setup](docs/worker-config.md#dodanie-maszyny-z-ui) · [Network access](docs/network-access.md)
 
-For OpenCode, GitHub Copilot CLI, or another Agent Client Protocol (ACP) agent, choose **Settings → Providers → Add → ACP agent**. Select an installed command or install a version from the ACP Registry on your worker. [ACP agents](docs/configured-acp.md)
+To add an Agent Client Protocol (ACP) agent, choose **Settings → Providers → Add → ACP agent**. Presets include OpenCode, GitHub Copilot CLI, Pi, Oh My Pi, and Vercel fx. Use an installed command or install a release on your worker. Canopy installs Pi together with its OpenMA bridge. [ACP agents](docs/configured-acp.md)
+
+Open **Agent CLIs** to check versions and update supported installations, including Antigravity. The Updates menu also offers individual and bulk CLI updates. [Agent CLI updates](docs/provider-cli.md)
 
 ### Mobile app
 

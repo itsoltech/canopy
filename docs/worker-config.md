@@ -1,6 +1,6 @@
 # Konfiguracja workerów
 
-Aktualizacja (2026-11-28). Właściciel może dodać nazwany profil OpenCode lub innego agenta ACP i włączyć go na wybranych własnych workerach. Profil zapisuje polecenie, listę argumentów oraz zmienne środowiskowe. Można wybrać zainstalowane CLI lub zlecić instalację wersji z oficjalnego rejestru. [Konfiguracja i uprawnienia](configured-acp.md) · [Instalacja z rejestru](acp-registry.md)
+Aktualizacja (2026-11-29). Gotowe profile ACP, w tym Pi, Oh My Pi i Vercel fx, można przypisać do własnych workerów. Profil zapisuje polecenie, listę argumentów i zmienne środowiskowe. Na wybranym workerze można użyć już zainstalowanego programu albo pobrać wydanie z obsługiwanego źródła. Właściciel sprawdza i uruchamia aktualizacje w Agent CLIs. [Konfiguracja i uprawnienia](configured-acp.md) · [Instalacja](acp-registry.md) · [Aktualizacje](provider-cli.md)
 
 Aktualizacja (2026-11-25): w przeglądarce i aplikacji desktopowej **Settings → Workers → Agent CLIs**
 grupuje aktualizacje CLI według dostawcy. Wersje Canopy na workerach sprawdza się
@@ -558,6 +558,19 @@ Status: **zaimplementowane** (migracja `0018_global_providers`; gateway `store/i
 Wbudowana instancja `antigravity/native` używa połączenia natywnego. Pozostałe wbudowane instancje `claude/native`, `codex/native` i `grok/native` istnieją zawsze; można im nadać nazwę, zmienne i ścieżki, wyłączyć na wybranym workerze oraz przełączać Device login ↔ Proxy. Id `native` pozostaje stałe, także dla instancji z istniejącymi wątkami. Nie można ich usunąć.
 
 Przy izolowanej konfiguracji przełączenie połączenia zachowuje katalog sesji: Claude używa tego samego `CLAUDE_CONFIG_DIR`, Codex tego samego `CODEX_HOME` z wpisem `model_providers` przekazanym przez `-c`, a Grok tego samego trwałego katalogu `sessions`. `own_login` zostaje zachowane jako wybór katalogu także podczas używania proxy. Codex wybiera provider również na poziomie procesu (`-c model_provider=…`), zgodnie z `modelProvider` przy tworzeniu i wznowieniu; Device login to `openai`, a proxy instancji `native` to `canopy_native`. Jawne nadpisanie przy wznowieniu zachowuje pełną historię bez tworzenia nowej sesji ([adapter](codex-adapter.md#runtime-wątków)). Claude wznawia sesję przez SDK, a Grok przez `session/load`; oba używają bieżącego połączenia i tego samego magazynu historii, bez wiązania z identyfikatorem providera Codexa. Test gateway↔worker przełącza wszystkie trzy harnessy Device login → proxy → Device login. Jawna zmiana ścieżki katalogu lub `own_login` jest osobną operacją i może wskazać magazyn bez poprzednich sesji; ta operacja nie przenosi historii automatycznie.
+
+#### Znaki agentów ACP
+
+Web, desktop i aplikacja mobilna mają lokalny zestaw znaków dla 15 gotowych profili ACP.
+Gateway rozpoznaje profil zainstalowanego CLI po dokładnej nazwie polecenia na `PATH` i całej liście argumentów.
+Przykładowo `omp acp` wskazuje Oh My Pi, a `openma-pi-acp` bez argumentów wskazuje Pi z adapterem OpenMA.
+Przy ścieżce bezwzględnej worker może potwierdzić tożsamość agenta na podstawie zapisu zarządzanej instalacji lub rozpoznanego pakietu.
+Gdy polecenie i argumenty nie pasują do profilu, a worker nie potwierdził instalacji, aplikacja wyświetla ogólną ikonę terminala ACP. Dotyczy to na przykład własnego skryptu.
+Zmiana nazwy instancji zachowuje jej znak. [Konfiguracja agentów ACP](configured-acp.md) · [Manifesty rejestru ACP](https://github.com/agentclientprotocol/registry/tree/cb1ae677f995987a76f1116129096576e19d39d7) · [Adapter OpenMA](https://github.com/openma-ai/pi-acp/blob/b7cad983c062c9b30eb779b2cf874895a7bcaa6d/README.md) · [Polecenie Oh My Pi](https://github.com/can1357/oh-my-pi/blob/828ffec8b1250c7da95df78d6ce27857ae9a8df7/README.md) · [Polecenie fx](https://github.com/vercel-labs/fx/blob/b4e78c5b9377c22355788e15eb44106898543a68/README.md)
+
+Wybór znaku służy wyłącznie prezentacji. Wpisy `pi-acp` i `pi` uruchamiają osobne adaptery ze wspólnym znakiem Pi.
+Starszy `kimi` i aktualny `kimi-code` zachowują osobne źródła instalacji mimo wspólnego znaku i polecenia `kimi acp`.
+Aplikacje renderują ten sam kontur wektorowy w kolorze dopasowanym do motywu. Źródła i warunki użycia są w [informacjach o znakach](../packages/ui/THIRD_PARTY_NOTICES.md#acp-agent-marks).
 
 ### 9.2. Synchronizacja
 

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
   import Button from "#lib/shared/ui/Button.svelte";
+  import { cliRowKey } from "@canopy/domain/release/cli-updates";
+  import CliProblem from "./CliProblem.svelte";
   import ActionNote from "./ActionNote.svelte";
   import CliToolRow from "./CliToolRow.svelte";
   import { cliActions } from "./cli-tools.svelte.ts";
@@ -46,12 +48,8 @@
     >
   {/snippet}
   {#if worker.cliTools.length}<div class="grid gap-6">
-      {#each worker.cliTools as item (item.tool?.provider)}
-        <CliToolRow
-          workerId={worker.id}
-          {item}
-          disabled={blocked || capabilities?.supportsMethod("InstallCli") === false}
-        />
+      {#each worker.cliTools.filter((row) => row.tool) as item (cliRowKey(worker.id, item.tool!))}
+        <CliToolRow {worker} {item} disabled={blocked || capabilities?.supportsMethod("InstallCli") === false} />
       {/each}
     </div>
   {:else}
@@ -63,6 +61,7 @@
       {:else}Connect the worker to see its CLIs.{/if}
     </p>
   {/if}
-  <ActionNote error={cli.errors[key]} note={cli.notes[key]} />
+  <CliProblem message="Could not check every CLI. Check the worker’s connection and retry." detail={cli.errors[key]} />
+  <ActionNote note={cli.notes[key]} />
   <CliCheckSettings {worker} {readOnly} flush />
 </WorkerSection>

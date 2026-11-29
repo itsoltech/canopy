@@ -6,8 +6,10 @@ import { safeAcpPath } from "../cli-tools/acp-executable.ts";
 import { ACP_REGISTRY_INSTALL_TIMEOUT_MS } from "@canopy/domain/acp-agents";
 import { installedFile } from "./files.ts";
 import { RegistryError, relativeFile, type Distribution, type RegistryHost } from "./manifest.ts";
+import { piAdapter, piEngine } from "./curated.ts";
+import { piLauncher, preparePiLauncher } from "./curated-pi-launcher.ts";
 
-function packageEnvironment(scratch: string) {
+export function packageEnvironment(scratch: string) {
   // Package managers also load credentials from home, user/global configuration, netrc and OS data directories.
   const env: NodeJS.ProcessEnv = {};
 
@@ -53,7 +55,7 @@ function packageEnvironment(scratch: string) {
   };
 }
 
-async function npmCommand(directory: string, name: string, version: string) {
+async function npmCommand(directory: string, name: string, version: string, requiredBin?: string) {
   const moduleDir = join(directory, "node_modules", name);
   const path = join(moduleDir, "package.json");
   const info = await installedFile(directory, path);
@@ -72,7 +74,7 @@ async function npmCommand(directory: string, name: string, version: string) {
   if (!result.success) throw new RegistryError("The npm installation did not contain the selected package version.");
   const bins = result.data.bin;
   // Match npm exec's selection, including scoped packages, single-bin aliases and multiple named commands.
-  const command = new Set(Object.values(bins)).size === 1 ? Object.keys(bins)[0] : shortName;
+  const command = requiredBin ?? (new Set(Object.values(bins)).size === 1 ? Object.keys(bins)[0] : shortName);
 
   const entry = command && relativeFile(bins[command] ?? "");
 
@@ -86,7 +88,7 @@ async function npmCommand(directory: string, name: string, version: string) {
 }
 
 export async function installPackage(
-  dist: Extract<Distribution, { kind: "npx" | "uvx" }>,
+  dist: Exclude<Distribution, { kind: "binary" }>,
   version: string,
   directory: string,
   scratch: string,
@@ -105,17 +107,21 @@ export async function installPackage(
 
     if (result.code !== 0)
       throw new RegistryError(
-        `The ${dist.kind === "npx" ? "npm" : "uv"} installation failed. Check the package and runtime compatibility on this worker.`,
+        `The ${dist.kind === "uvx" ? "uv" : "npm"} installation failed. Check the package and runtime compatibility on this worker.`,
       );
 
     return result.stdout;
   };
 
-  if (dist.kind === "npx" && host.npm) {
-    const spec = `${dist.name}@${version}`;
+  if ((dist.kind === "npx" || dist.kind === "pi") && host.npm) {
+    const name = dist.kind === "pi" ? piAdapter : dist.name;
+    const packageVersion = dist.kind === "pi" ? dist.adapter : version;
+    const specs = [`${name}@${packageVersion}`];
+
+    if (dist.kind === "pi") specs.push(`${piEngine}@${dist.engine}`);
     await writeFile(
       join(directory, "package.json"),
-      JSON.stringify({ private: true, allowScripts: { [spec]: true } }),
+      JSON.stringify({ private: true, allowScripts: Object.fromEntries(specs.map((spec) => [spec, true])) }),
       { flag: "wx", mode: 0o600 },
     );
     await run([
@@ -129,10 +135,20 @@ export async function installPackage(
       "--no-save",
       "--package-lock=false",
       "--include=optional",
-      spec,
+      ...(dist.kind === "pi"
+        ? ["--engine-strict", "--strict-peer-deps", "--install-links", await preparePiLauncher(scratch)]
+        : []),
+      ...specs,
     ]);
 
-    return npmCommand(directory, dist.name, version);
+    if (dist.kind === "pi") {
+      await npmCommand(directory, piEngine, dist.engine);
+      await npmCommand(directory, piAdapter, dist.adapter, "openma-pi-acp");
+
+      return npmCommand(directory, piLauncher, "1.0.0");
+    }
+
+    return npmCommand(directory, name, packageVersion);
   }
 
   if (dist.kind !== "uvx" || !host.uv || !host.python)

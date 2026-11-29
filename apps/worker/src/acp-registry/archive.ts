@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { governNodeSpawn } from "@canopy/process-governor";
 import { createReadStream, createWriteStream } from "node:fs";
 import { chmod, mkdir, open, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -72,13 +74,47 @@ function byteLimit(max: number, observe?: (chunk: Buffer) => void) {
   });
 }
 
-async function tarGzip(file: string, directory: string, contents: ArchiveContents, signal: AbortSignal) {
-  // Inspect the same private file before extraction. Bound the entire gzip output, including GNU/PAX metadata.
+async function bunzip(file: string, bzip2: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const unpacked = file + ".tar";
+
+  const child = governNodeSpawn("install", () =>
+    spawn(bzip2, ["-dc", file], {
+      env: {},
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    }),
+  );
+
+  const exited = new Promise<void>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) =>
+      code === 0 ? resolve() : reject(new RegistryError("Could not unpack the bzip2 ACP archive.")),
+    );
+  });
+
+  try {
+    await Promise.all([
+      exited,
+      pipeline(child.stdout, byteLimit(expandedLimit), createWriteStream(unpacked, { flags: "wx", mode: 0o600 }), {
+        signal,
+      }),
+    ]);
+
+    return unpacked;
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    await exited.catch(() => {});
+  }
+}
+
+async function tarFile(file: string, directory: string, contents: ArchiveContents, signal: AbortSignal, gzip: boolean) {
+  // Validate the same private file before extracting. Bound the full tar stream, including GNU/PAX metadata.
   let problem: Error | undefined;
 
   const reader = list({
     strict: true,
-    // This stream is already gunzipped. Limit nested compression during the parser's own format detection.
+    // Limit nested compression during the tar parser's own format detection.
     maxDecompressionRatio: 1,
     brotli: false,
     zstd: false,
@@ -99,7 +135,9 @@ async function tarGzip(file: string, directory: string, contents: ArchiveContent
   reader.on("ignoredEntry", () => {
     problem = unsafeArchive();
   });
-  await pipeline(createReadStream(file), createGunzip(), byteLimit(expandedLimit), reader, { signal });
+
+  if (gzip) await pipeline(createReadStream(file), createGunzip(), byteLimit(expandedLimit), reader, { signal });
+  else await pipeline(createReadStream(file), byteLimit(expandedLimit), reader, { signal });
 
   if (problem) throw problem;
   signal.throwIfAborted();
@@ -186,6 +224,7 @@ export async function unpackBinary(
   directory: string,
   platform: string,
   signal: AbortSignal,
+  bzip2?: string | null,
 ) {
   const contents = new ArchiveContents();
   let command = dist.cmd;
@@ -193,7 +232,10 @@ export async function unpackBinary(
   if (dist.format === "raw") await rawBinary(file, join(directory, command), platform);
   else {
     if (dist.format === "zip") await zip(file, directory, contents, signal);
-    else await tarGzip(file, directory, contents, signal);
+    else if (dist.format === "tbz2") {
+      if (!bzip2) throw new RegistryError("Install bzip2 on this worker to unpack the selected ACP archive.");
+      await tarFile(await bunzip(file, bzip2, signal), directory, contents, signal, false);
+    } else await tarFile(file, directory, contents, signal, true);
     command = contents.command(command);
   }
 

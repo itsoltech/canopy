@@ -23,6 +23,7 @@ import { SettingsStore } from "../store/settings.ts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 
 import {
+  ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
@@ -167,6 +168,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
           ? [
               PROVIDER_SETTINGS_CAPABILITY,
               ACP_THREADS_CAPABILITY,
+              ACP_CLI_UPDATES_CAPABILITY,
               AGENT_MEMORY_AUDIENCE,
               AGENT_START_THREAD,
               PROJECT_CONNECTOR_ACCESS,
