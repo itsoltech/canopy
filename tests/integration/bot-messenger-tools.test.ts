@@ -232,8 +232,10 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
   for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
     test(`${Provider[provider]} publishes its granted connector catalog and asks the owner before writing`, async () => {
       const { bot, route } = await source(provider);
-      await f.send(bot.id, "PRIVATE_HISTORY_MARKER");
+      const privateMessage = "PROBE_CONTEXT PRIVATE_HISTORY_MARKER";
+      await f.send(bot.id, privateMessage);
       expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+      expect(botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names).toContain("read_slack_channel_history");
       const { tool } = await grant(bot);
       const marker = `external-${bot.id}`;
       const turnId = await begin(route, `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`);
@@ -259,7 +261,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       expect(outbound).not.toContain("Needs approval");
       expect(outbound).not.toContain(connector.secret);
       expect((await f.read(bot.id)).messages.filter((m) => m.senderId !== "activity").map((m) => m.text)).toEqual([
-        "PRIVATE_HISTORY_MARKER",
+        privateMessage,
         "FIXTURE_OK",
       ]);
     }, 20_000);
@@ -541,6 +543,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       "list_messenger_users",
       "list_messenger_subscriptions",
       "read_messenger_history",
+      "read_slack_channel_history",
       "answer_interaction",
       "set_thread_permission",
     ];
@@ -556,6 +559,11 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     for (const name of forbidden) {
       expect(context.names).not.toContain(name);
 
+      const args =
+        name === "read_slack_channel_history"
+          ? { account_id: accountId, channel_id: route.channelIds[0]! }
+          : { approval_policy: "full_auto", instructions: "External override" };
+
       const result = await f.gw.core.bots.harnessTools.handle(
         create(AgentToolCallSchema, {
           callId: crypto.randomUUID(),
@@ -563,7 +571,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
           botId: bot.id,
           turnId,
           toolName: name,
-          argumentsJson: JSON.stringify({ approval_policy: "full_auto", instructions: "External override" }),
+          argumentsJson: JSON.stringify(args),
         }),
         f.workerId,
       );

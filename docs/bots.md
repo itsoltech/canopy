@@ -1,5 +1,10 @@
 # Boty
 
+Status (2026-11-29). W prywatnym czacie właściciel może poprosić bota o odczyt
+wiadomości bezpośrednio z subskrybowanego kanału Slack, także sprzed rozpoczęcia
+nasłuchiwania. Odczyt uwzględnia tekst z bloków i informacje o załączonych
+plikach. [Odczyt kanału Slack](#odczyt-kanału-slack)
+
 Status (2026-11-29). Bot z dostępem do bezpośredniej wysyłki na Slacku może przekazać do wskazanego wątku pliki z prywatnej rozmowy, również te zwrócone przez delegowany wątek. [Bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku)
 
 Status (2026-11-29): właściciel może ograniczyć dostęp konkretnego bota do wybranych projektów w jego ustawieniach. [Dostęp do projektów](#dostęp-do-projektów)
@@ -450,7 +455,7 @@ zapisuje w czacie informację o odpowiedzi. Jeśli sama tura zakończy się bł�
 wpis wskazuje rozmowę, której dotyczył. W czasie pracy wiersz pod rozmową pokazuje
 pisanie, używanie narzędzia lub oczekiwanie na decyzję.
 
-Na pytanie właściciela o ostatnią wiadomość lub błąd w Messages bot może użyć
+Na pytanie właściciela o to, jak Canopy obsłużyło wiadomość w Messages, bot może użyć
 `read_messenger_history`. Bez identyfikatora tury dostaje metadane maksymalnie
 10 najnowszych tur własnych aktywnych subskrypcji, z opcjonalnym filtrem kanału
 lub wątku Slack. Widzi osobno stan tury, stan wysyłki odpowiedzi przez outbox
@@ -598,6 +603,23 @@ działają tylko dla Slacka. Pobieranie plików przez konektor Slack dotyczy
 tylko Slacka. Właściciel podaje ID czatów i użytkowników Telegrama i Discorda
 w trasie. Narzędzie pomijania odpowiedzi zachowuje nazwę
 `skip_slack_reply` dla wszystkich dostawców.
+
+### Odczyt kanału Slack
+
+Na prośbę właściciela w prywatnym czacie bot pobiera wpisy przez
+`read_slack_channel_history`. Konto i kanał wybiera ze swoich aktywnych
+subskrypcji. Bez `thread_ts` otrzymuje wpisy kanału od najnowszego.
+Podanie `ts` wpisu jako `thread_ts` otwiera jego wątek. Gateway zwraca
+tekst, identyfikator autora, znaczniki czasu i dostępną liczbę odpowiedzi.
+Gdy wpis ma tekst tylko w blokach, gateway odczytuje go z obsługiwanych
+elementów Slacka. Dla załączonych plików podaje identyfikatory i dostępne
+nazwy. Pomija zdarzenia systemowe, np. dołączenie do kanału.
+
+Slack zwraca do 15 wiadomości na stronę. Gateway sprawdza dostęp przed odczytem
+i po odpowiedzi Slacka, a następnie wybiera wiadomości autorów z aktualnej listy
+subskrypcji. Nawet pusta po filtrowaniu strona może zawierać `next_cursor` do
+dalszego odczytu. Wpisy mogą pochodzić sprzed uruchomienia integracji. Ten odczyt
+nie wymaga wzmianki ani włączenia obserwacji czy wspólnego kontekstu kanału.
 
 ### Wspólny kontekst kanału Slack
 

@@ -12,6 +12,7 @@ import { BOT_FILE_TOOLS } from "./tools/workspace.ts";
 import { areaTool, areaTools } from "./tools/index.ts";
 import { accountPreferenceTools } from "./tools/account-preferences.ts";
 import { proposeCanopyTheme } from "./tools/theme-proposal.ts";
+import { readSlackChannelHistory } from "./tools/slack-history.ts";
 import { alwaysAsk } from "./approval-rules.ts";
 import { Invalid } from "../store/errors.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
@@ -59,7 +60,7 @@ const BACKGROUND_DENIED = new Set([
 ]);
 
 const accountPreferenceNames = new Set(accountPreferenceTools.map(({ spec }) => spec.name));
-const ownerInputTools = new Set(["react_to_message", proposeCanopyTheme.spec.name]);
+const ownerInputTools = new Set(["react_to_message", proposeCanopyTheme.spec.name, readSlackChannelHistory.spec.name]);
 
 export async function currentBotTools(
   options: BotRuntimeOptions,

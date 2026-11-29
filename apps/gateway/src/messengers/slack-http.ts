@@ -39,6 +39,20 @@ const SlackUser = Schema.Struct({
   profile: Schema.optional(Schema.Struct({ display_name: Schema.optional(Schema.String) })),
 });
 
+export const SlackHistoryMessage = Schema.Struct({
+  type: Schema.String,
+  ts: Schema.String,
+  subtype: Schema.optional(Schema.String),
+  user: Schema.optional(Schema.String),
+  text: Schema.optional(Schema.String),
+  hidden: Schema.optional(Schema.Boolean),
+  thread_ts: Schema.optional(Schema.String),
+  reply_count: Schema.optional(Schema.Number),
+  // History projects individual files and blocks after checking the author's subscription.
+  blocks: Schema.optional(Schema.Unknown),
+  files: Schema.optional(Schema.Unknown),
+});
+
 const ResponseSchema = Schema.Struct({
   ok: Schema.Boolean,
   error: Schema.optional(Schema.String),
@@ -76,6 +90,7 @@ const ResponseSchema = Schema.Struct({
   ),
   response_metadata: Schema.optional(Schema.Struct({ next_cursor: Schema.optional(Schema.String) })),
   members: Schema.optional(Schema.Array(Schema.Union([Schema.String, SlackUser]))),
+  messages: Schema.optional(Schema.Array(SlackHistoryMessage)),
 });
 
 const configurationCodes = new Set([
@@ -97,6 +112,7 @@ const configurationCodes = new Set([
   "no_permission",
   "not_in_channel",
   "channel_not_found",
+  "thread_not_found",
   "is_archived",
   "invalid_arguments",
   "invalid_arg_name",
@@ -176,6 +192,8 @@ export async function slackRequest(
     | "chat.postMessage"
     | "conversations.list"
     | "conversations.members"
+    | "conversations.history"
+    | "conversations.replies"
     | "files.info"
     | "files.getUploadURLExternal"
     | "files.completeUploadExternal"
@@ -193,15 +211,16 @@ export async function slackRequest(
   try {
     const url = new URL(method, transport.apiBaseUrl ?? "https://slack.com/api/");
     const headers = new Headers({ Authorization: `Bearer ${token}` });
-    const readFile = method === "files.info";
+    const history = method === "conversations.history" || method === "conversations.replies";
+    const get = history || method === "files.info";
 
-    if (readFile) url.search = fields.toString();
+    if (get) url.search = fields.toString();
     else headers.set("Content-Type", "application/x-www-form-urlencoded");
 
     const response = await (transport.fetch ?? fetch)(url, {
-      method: readFile ? "GET" : "POST",
+      method: get ? "GET" : "POST",
       headers,
-      ...(!readFile && { body: fields }),
+      ...(!get && { body: fields }),
       redirect: "error",
       credentials: "omit",
       signal: requestSignal,
@@ -225,8 +244,8 @@ export async function slackRequest(
       throw new SlackMessengerError(write ? "unknown_write" : "retryable", "http_error");
     }
 
-    // A successful post echoes the rich-text elements as well as the fallback text.
-    const result = await responseBody(response, write ? 2 * 1024 * 1024 : 256 * 1024);
+    // Message responses can include both rich-text blocks and their plain-text fallback.
+    const result = await responseBody(response, history || write ? 2 * 1024 * 1024 : 256 * 1024);
 
     if (!result.ok) throw providerError(result.error ?? "", write, retryAfterMs);
 
