@@ -305,6 +305,9 @@
       navigation.type === "link" && navigation.to?.route.id === "/threads/new" ? navigation.event : undefined;
 
     newThreadComposerFocus.navigate(activation, navigation.complete);
+
+    // A link clicked during an in-flight navigation can skip beforeNavigate.
+    if (newThreadComposerFocus.fromSidebar) menuOpen = false;
   });
 
   // Command palette (Mod+K): the app's commands here, pages add their own (contributeCommands).
