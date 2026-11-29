@@ -3,6 +3,7 @@
   import Math from "./Math.svelte";
   import { isMathToken, safeHref, normalizeHtmlTokens, isHtmlToken } from "@canopy/domain/markdown";
   import MarkdownInline from "./MarkdownInline.svelte";
+  import MarkdownText from "./MarkdownText.svelte";
   import { splitSentinels, useInlineElements } from "./inline-elements.ts";
   import { useFileLinks } from "./file-links.ts";
   import { fileLinkHrefOf, filePathOf } from "./file-paths.ts";
@@ -12,7 +13,7 @@
   import { imageFilePathOf } from "@canopy/domain/file-references";
   import MarkdownFileLink from "./MarkdownFileLink.svelte";
 
-  let { tokens }: { tokens: Token[] } = $props();
+  let { tokens, revealProse = false }: { tokens: Token[]; revealProse?: boolean } = $props();
   const elements = useInlineElements();
   const files = useFileLinks();
   const normalized = $derived(normalizeHtmlTokens(tokens));
@@ -25,12 +26,12 @@
     <Math text={token.text} raw={token.raw} display={token.display} />
   {:else if token.type === "strong"}
     <strong class="font-semibold text-zinc-950 dark:text-white"
-      ><MarkdownInline tokens={(token as Tokens.Strong).tokens} /></strong
+      ><MarkdownInline tokens={(token as Tokens.Strong).tokens} {revealProse} /></strong
     >
   {:else if token.type === "em"}
-    <em><MarkdownInline tokens={(token as Tokens.Em).tokens} /></em>
+    <em><MarkdownInline tokens={(token as Tokens.Em).tokens} {revealProse} /></em>
   {:else if token.type === "del"}
-    <del><MarkdownInline tokens={(token as Tokens.Del).tokens} /></del>
+    <del><MarkdownInline tokens={(token as Tokens.Del).tokens} {revealProse} /></del>
   {:else if token.type === "codespan"}
     {@const text = elements ? elements.restore((token as Tokens.Codespan).text) : (token as Tokens.Codespan).text}
     {@const path = files ? filePathOf(text) : undefined}
@@ -38,13 +39,15 @@
       <!-- A file the agent named: opens in the viewer or the default app (docs/ui-api.md, "Pliki wątku"). -->
       <MarkdownFileLink
         path={text}
-        class="cursor-pointer rounded-sm bg-zinc-950/5 box-decoration-clone px-1 py-px text-left font-mono text-[0.875em] text-sky-700 underline decoration-sky-700/30 decoration-dotted underline-offset-2 focus-ring hover:decoration-sky-700 dark:bg-white/10 dark:text-sky-400 dark:decoration-sky-400/30 dark:hover:decoration-sky-400"
-        >{text}</MarkdownFileLink
+        class={[
+          "cursor-pointer rounded-sm bg-zinc-950/5 box-decoration-clone px-1 py-px text-left font-mono text-[0.875em] text-sky-700 underline decoration-sky-700/30 decoration-dotted underline-offset-2 focus-ring hover:decoration-sky-700 dark:bg-white/10 dark:text-sky-400 dark:decoration-sky-400/30 dark:hover:decoration-sky-400",
+          revealProse && "t-stream-prose-line",
+        ]}>{text}</MarkdownFileLink
       >
     {:else}
       <code
         class="rounded-sm bg-zinc-950/5 box-decoration-clone px-1 py-px font-mono text-[0.875em] text-zinc-950 dark:bg-white/10 dark:text-white"
-        >{text}</code
+        class:t-stream-prose-line={revealProse}>{text}</code
       >
     {/if}
   {:else if token.type === "link"}
@@ -55,7 +58,7 @@
       <MarkdownFileLink
         {path}
         class="cursor-pointer text-left font-medium text-sky-700 underline decoration-sky-700/30 underline-offset-2 focus-ring hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/30 dark:hover:decoration-sky-400"
-        ><MarkdownInline tokens={link.tokens} /></MarkdownFileLink
+        ><MarkdownInline tokens={link.tokens} {revealProse} /></MarkdownFileLink
       >
     {:else if href}
       <InlineLink
@@ -63,10 +66,10 @@
         target="_blank"
         rel="noopener noreferrer nofollow"
         class="font-medium text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/30 dark:hover:decoration-sky-400"
-        ><MarkdownInline tokens={link.tokens} /></InlineLink
+        ><MarkdownInline tokens={link.tokens} {revealProse} /></InlineLink
       >
     {:else}
-      <MarkdownInline tokens={link.tokens} />
+      <MarkdownInline tokens={link.tokens} {revealProse} />
     {/if}
   {:else if token.type === "image"}
     {@const image = token as Tokens.Image}
@@ -74,7 +77,7 @@
   {:else if token.type === "br"}
     <br />
   {:else if token.type === "text" && "tokens" in token && token.tokens}
-    <MarkdownInline tokens={token.tokens} />
+    <MarkdownInline tokens={token.tokens} {revealProse} />
   {:else if token.type === "escape" || token.type === "text"}
     {@const imagePath = files && token.type === "text" ? imageFilePathOf((token as Tokens.Text).text) : undefined}
     {#if elements && (token as Tokens.Text).text.includes("\uE000")}
@@ -87,6 +90,8 @@
         class="rounded-sm bg-zinc-950/5 px-1 font-mono text-[0.875em] text-sky-700 underline focus-ring dark:bg-white/10 dark:text-sky-400"
         >{(token as Tokens.Text).text}</MarkdownFileLink
       >
+    {:else if revealProse}
+      <MarkdownText text={(token as Tokens.Text).text} />
     {:else}
       {(token as Tokens.Text).text}
     {/if}

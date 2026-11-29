@@ -15,8 +15,7 @@
 </script>
 
 <div data-quote-kind="agent_message" class="min-w-0" aria-busy={streaming}>
-  <!-- While it streams, it shows line by line and each new block resolves in; the caret breathes. -->
-  <MessageMarkdown {text} {streaming} caret>
+  <MessageMarkdown {text} {streaming} animateProse caret>
     {#snippet image(value)}<MessageImage
         {value}
         {message}

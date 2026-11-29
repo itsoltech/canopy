@@ -18,8 +18,9 @@
     tokens,
     streaming = false,
     breaks = false,
+    revealProse = false,
     tail,
-  }: { tokens: Token[]; streaming?: boolean; breaks?: boolean; tail?: Snippet } = $props();
+  }: { tokens: Token[]; streaming?: boolean; breaks?: boolean; revealProse?: boolean; tail?: Snippet } = $props();
 
   const elements = useInlineElements();
   const normalized = $derived(normalizeHtmlTokens(tokens));
@@ -58,7 +59,7 @@
     <MathView text={token.text} raw={token.raw} display={token.display} />
   {:else if token.type === "paragraph"}
     <p class={breaks ? "whitespace-pre-wrap" : undefined}>
-      <MarkdownInline tokens={inline(token as Tokens.Paragraph)} />{@render end?.()}
+      <MarkdownInline tokens={inline(token as Tokens.Paragraph)} {revealProse} />{@render end?.()}
     </p>
   {:else if token.type === "heading"}
     {@const heading = token as Tokens.Heading}
@@ -71,7 +72,7 @@
       role="heading"
       aria-level={Math.min(heading.depth + 2, 6)}
     >
-      <MarkdownInline tokens={inline(heading)} />{@render end?.()}
+      <MarkdownInline tokens={inline(heading)} {revealProse} />{@render end?.()}
     </p>
   {:else if token.type === "code" && diagrams?.enabled && isMermaidFence((token as Tokens.Code).lang)}
     {@const code = token as Tokens.Code}
@@ -107,16 +108,16 @@
           {/if}
           <div class="grid min-w-0 grid-cols-1 gap-2">
             {#if item.loose}
-              <MarkdownBlocks tokens={item.tokens} {streaming} {breaks} tail={itemTail} />
+              <MarkdownBlocks tokens={item.tokens} {streaming} {breaks} {revealProse} tail={itemTail} />
             {:else}
               {#each item.tokens as child, childIndex (childIndex)}
                 {@const childTail = childIndex === lastChild ? itemTail : undefined}
                 {#if child.type === "text"}
                   <div class={breaks ? "whitespace-pre-wrap" : undefined}>
-                    <MarkdownInline tokens={inline(child as Tokens.Text)} />{@render childTail?.()}
+                    <MarkdownInline tokens={inline(child as Tokens.Text)} {revealProse} />{@render childTail?.()}
                   </div>
                 {:else}
-                  <MarkdownBlocks tokens={[child]} {streaming} {breaks} tail={childTail} />
+                  <MarkdownBlocks tokens={[child]} {streaming} {breaks} {revealProse} tail={childTail} />
                 {/if}
               {/each}
               {#if itemTail && lastChild < 0}<div>{@render itemTail()}</div>{/if}
@@ -129,7 +130,7 @@
     <blockquote
       class="grid grid-cols-1 gap-2 border-l-2 border-zinc-950/10 pl-3 text-zinc-600 dark:border-white/15 dark:text-zinc-400"
     >
-      <MarkdownBlocks tokens={(token as Tokens.Blockquote).tokens} {streaming} {breaks} tail={end} />
+      <MarkdownBlocks tokens={(token as Tokens.Blockquote).tokens} {streaming} {breaks} {revealProse} tail={end} />
     </blockquote>
   {:else if token.type === "table"}
     {@const table = token as Tokens.Table}
@@ -169,7 +170,7 @@
     <hr class="border-zinc-950/10 dark:border-white/10" />
   {:else if token.type === "text"}
     <p class={breaks ? "whitespace-pre-wrap" : undefined}>
-      <MarkdownInline tokens={inline(token as Tokens.Text)} />{@render end?.()}
+      <MarkdownInline tokens={inline(token as Tokens.Text)} {revealProse} />{@render end?.()}
     </p>
   {/if}
 {/snippet}
