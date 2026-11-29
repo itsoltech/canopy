@@ -153,8 +153,11 @@
     if (disabled?.(item)) return;
 
     if (multiple) {
-      query = "";
-      activeKey = undefined;
+      if (!inline) {
+        query = "";
+        activeKey = undefined;
+      }
+
       onselect?.(item);
 
       return;

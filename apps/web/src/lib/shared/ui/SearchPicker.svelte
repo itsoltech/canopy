@@ -7,8 +7,8 @@
   import Popover, { type PopoverTriggerProps } from "./Popover.svelte";
 
   /**
-   * A pill that opens a searchable list (a bottom sheet on phones): a popover with an inline `Combobox`
-   * and an optional footer link. Choosing an item closes it and gives focus back to the pill.
+   * A button that opens a searchable list (a bottom sheet on phones): a popover with an inline `Combobox`
+   * and an optional footer link. In single-select mode, choosing an item closes it and returns focus to the button.
    *
    *   <SearchPicker label="Choose a project" items={projects} key={(p) => p.id} text={(p) => p.name} value={id} onselect={pick}>
    *     {#snippet trigger(props)}<PillButton {...props}>…</PillButton>{/snippet}
@@ -20,6 +20,7 @@
     key,
     text,
     value,
+    selectedKeys,
     onselect,
     label,
     searchLabel,
@@ -32,6 +33,7 @@
     trigger,
     option,
     empty,
+    header,
     link,
     footer,
     query = $bindable(""),
@@ -42,7 +44,9 @@
     /** What the search matches. */
     text: (item: T) => string;
     /** Key of the current item. */
-    value: string | undefined;
+    value?: string | undefined;
+    /** Pass the selected keys to enable multiple selection and keep the picker open. */
+    selectedKeys?: readonly string[];
     onselect: (item: T) => void;
     /** Accessible name of the panel. */
     label: string;
@@ -58,6 +62,7 @@
     trigger: Snippet<[PopoverTriggerProps]>;
     option?: Snippet<[T, { active: boolean; selected: boolean }]> | undefined;
     empty?: Snippet<[string]> | undefined;
+    header?: Snippet | undefined;
     /** A link in the footer (where the list is managed). */
     link?: { href: string; label: string } | undefined;
     footer?: Snippet | undefined;
@@ -65,6 +70,14 @@
     /** Single-line ungrouped lists; grouped/disabled lists use the standard Combobox. */
     virtual?: boolean;
   } = $props();
+
+  const multiple = $derived(selectedKeys !== undefined);
+
+  function select(item: T) {
+    onselect(item);
+
+    if (!multiple) open = false;
+  }
 </script>
 
 <Popover
@@ -77,7 +90,8 @@
   {trigger}
 >
   <div class="flex max-h-[min(24rem,var(--float-available-height,24rem))] flex-col in-data-sheet:max-h-[70dvh]">
-    {#if virtual && !groupOf && !disabled}
+    {@render header?.()}
+    {#if virtual && !groupOf && !disabled && !multiple}
       <VirtualCombobox
         {items}
         {key}
@@ -88,10 +102,7 @@
         {placeholder}
         {option}
         {empty}
-        onselect={(item) => {
-          onselect(item);
-          open = false;
-        }}
+        onselect={select}
       />
     {:else}<Combobox
         inline
@@ -103,12 +114,11 @@
         {disabled}
         bind:query
         {value}
+        {multiple}
+        selectedKeys={selectedKeys ?? []}
         label={searchLabel ?? label}
         {placeholder}
-        onselect={(item) => {
-          onselect(item);
-          open = false;
-        }}
+        onselect={select}
         class="min-h-0 flex-1"
         {option}
         {empty}

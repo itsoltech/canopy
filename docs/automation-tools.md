@@ -2,6 +2,8 @@
 
 Status (2026-11-29). Agent Device obsługuje testy iOS i Android na urządzeniach udostępnionych przez inny worker tego samego właściciela. Agent widzi, gdzie działa aplikacja i jak zinterpretować jej `localhost`. Wybór celu, instalacja, gesty i Preview korzystają ze wspólnej rezerwacji. [Urządzenia innego workera](#urządzenia-innego-workera)
 
+Aktualizacja (2026-11-29). Agent Device pozwala udostępnić urządzenia wszystkim obecnym i przyszłym projektom właściciela. W przeglądarce i aplikacji desktopowej lista ma ikony i wyszukiwanie oraz pozwala wybrać kilka projektów. Na szerokim ekranie pole wyboru jest po prawej stronie opisu, a na wąskim pod nim.
+
 Aktualizacja (2026-11-28). Interaktywny Preview w web/desktop ma jeden pasek
 narzędzi, obraz od krawędzi do krawędzi panelu i cienki pasek stanu z rozmiarem
 viewportu otwieranym jako popover z gotowymi rozmiarami.
@@ -427,7 +429,7 @@ Nie jest to gwarancja sprzątania przy niedostępnych SDK lub uszkodzonej binarc
 Przykładowo wątek na Linuksie z lokalnym Androidem może zainstalować aplikację na symulatorze iOS workera macOS. Oba workery należą do jednego właściciela, łączą się z tą samą instancją gatewaya i obsługują `remote_device_v1`. Worker z urządzeniem potrzebuje przypiętej wersji Agent Device i odpowiedniego SDK. Worker wątku może działać bez lokalnej instalacji Device.
 
 1. W **Settings → Agent tools → Worker access → Agent Device** włącz dostęp na workerze z urządzeniem. **Check tools** odświeża wykryte cele. W **Devices and sharing** widać ich platformę, rodzaj i zajętość.
-2. W **Share with projects** wybierz projekt wątku albo **No project**. Ten grant udostępnia symulatory i emulatory. Aby udostępnić fizyczny telefon, zaznacz go również w **Share physical devices**. Zapis grantu sprawdza właściciela i rewizję wyboru.
+2. W **Share with projects** wybierz poszczególne projekty lub włącz **All projects**, aby objąć też projekty dodane później. Po wyłączeniu **All projects** wraca poprzedni wybór poszczególnych projektów. Dla wątków poza projektem osobno zaznacz **No project**. W przeglądarce i aplikacji desktopowej lista pozostaje otwarta po zaznaczeniu, a przycisk pokazuje wybór. Każda zmiana zapisuje się od razu z kontrolą właściciela i rewizji wyboru. Ten grant udostępnia symulatory i emulatory. Aby udostępnić fizyczny telefon, zaznacz go również w **Share physical devices**.
 3. W kolejnej turze agent korzysta ze zwykłego MCP `agent_device`. `devices` pokazuje dostępne cele, a `acquire_device` przyjmuje m.in. `platform: "ios"`. Przy jednakowych nazwach lub identyfikatorach można wskazać pełny identyfikator zwrócony przez katalog. Bez wcześniejszej rezerwacji instalacja dobiera platformę po rozszerzeniu buildu. Wśród dostępnych, zgodnych celów o tej samej gotowości pierwszeństwo ma urządzenie na workerze wątku. Kolejne operacje używają jednej rezerwacji aż do `release_device`, jej wygaśnięcia lub cofnięcia dostępu.
 
 W wyniku zdalnej rezerwacji MCP podaje w tekście odpowiedzi pole `executionContext` z nazwą i identyfikatorem workera, flagą `local: false` i wskazówką sieciową. Agent dostaje ten kontekst także przy instalacji lub otwarciu aplikacji na automatycznie wybranym zdalnym celu. Gdy serwer deweloperski nasłuchuje na `localhost:3000` na Linuksie, aplikacja na symulatorze drugiego komputera używa własnego środowiska sieciowego. Połączenie wymaga tunelu do tego portu albo skonfigurowania serwera tak, aby nasłuchiwał na adresie osiągalnym z aplikacji.

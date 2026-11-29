@@ -101,6 +101,7 @@ export async function expectDeviceSharing(gateway: TestGateway) {
     expect(first?.tool?.deviceInventory?.detail).not.toContain("secret");
     expect(first?.remoteDeviceSupported).toBe(true);
     expect(first?.deviceSharing?.projectIds).toEqual([]);
+    expect(first?.deviceSharing?.allProjects).toBe(false);
     expect(first?.sharingRevision).toBe("0");
 
     await rejected(edit({ projectIds: [foreign.id] }), Code.InvalidArgument);
@@ -119,9 +120,29 @@ export async function expectDeviceSharing(gateway: TestGateway) {
       Code.InvalidArgument,
     );
     expect((await view())?.enabled).toBe(true);
-    await edit({ projectIds: [project.id], physicalDeviceIds: [phone.id], noProject: true }, enabled?.sharingRevision);
+    await edit({ projectIds: [project.id], allProjects: true }, enabled?.sharingRevision);
+    const unlisted = (await gateway.api.createProject({ name: "Unlisted device sharing project" })).project!;
+    const scratch = (await gateway.api.getOverview({})).projects.find((item) => item.kind === "scratch")!;
+    expect((await view())?.deviceSharing).toMatchObject({ allProjects: true, projectIds: [project.id] });
+    expect(ids((await hosts(unlisted.id))[0]?.inventory)).toEqual([sim.id]);
+    expect(await hosts(null)).toEqual([]);
+    expect(await hosts(scratch.id)).toEqual([]);
+    expect(await hosts(foreign.id)).toEqual([]);
+
+    const explicit = { projectIds: [project.id], physicalDeviceIds: [phone.id], noProject: true };
+    // Older clients can save the other scopes without sending the new field.
+    await edit(explicit, (await view())?.sharingRevision);
+    expect((await view())?.deviceSharing?.allProjects).toBe(true);
+    expect(ids((await hosts(unlisted.id))[0]?.inventory)).toEqual([sim.id, phone.id]);
     expect(ids((await hosts(null))[0]?.inventory)).toEqual([sim.id, phone.id]);
+    expect(ids((await hosts(scratch.id))[0]?.inventory)).toEqual([sim.id, phone.id]);
     await rejected(edit({}, enabled?.sharingRevision), Code.Aborted);
+
+    await gateway.api.archiveProject({ projectId: unlisted.id });
+    expect(await hosts(unlisted.id)).toEqual([]);
+    await edit({ ...explicit, allProjects: false }, (await view())?.sharingRevision);
+    expect((await view())?.deviceSharing).toMatchObject({ allProjects: false, projectIds: [project.id] });
+    expect(ids((await hosts(project.id))[0]?.inventory)).toEqual([sim.id, phone.id]);
     const revision = (await hosts(null))[0]?.revision;
     await gateway.api.setAgentToolEnabled({ ...request, enabled: false });
     expect(await hosts(null)).toEqual([]);

@@ -3,14 +3,28 @@ import { AgentTool, DeviceSharingSchema, type DeviceSharing } from "@canopy/cont
 import { validDeviceId } from "@canopy/domain/device-inventory";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, type Statement } from "effect/sql";
 import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
 
 export const initialDeviceRevision = "0";
 export const deviceGrantKey = String(AgentTool.DEVICE);
 
 export function readDeviceSharing(value: JsonValue | null): DeviceSharing {
-  return value ? fromJson(DeviceSharingSchema, value, { ignoreUnknownFields: true }) : create(DeviceSharingSchema);
+  const sharing = value
+    ? fromJson(DeviceSharingSchema, value, { ignoreUnknownFields: true })
+    : create(DeviceSharingSchema);
+
+  sharing.allProjects ??= false;
+
+  return sharing;
+}
+
+/** Callers scope p to active projects of the originating account. An unscoped request may have no project row. */
+export function deviceSharingProjectAccess(sql: SqlClient.SqlClient, policy: Statement.Fragment, unscoped = false) {
+  return sql`(
+    ((p.kind='scratch' OR ${unscoped}) AND ${policy}->'noProject'='true'::jsonb)
+    OR (p.kind='project' AND (${policy}->'allProjects'='true'::jsonb OR ${policy}->'projectIds' ? p.id::text))
+  )`;
 }
 
 export function validDeviceSharing(sharing: DeviceSharing): DeviceSharing {
@@ -24,6 +38,7 @@ export function validDeviceSharing(sharing: DeviceSharing): DeviceSharing {
     projectIds: [...new Set(sharing.projectIds.map((id) => id.toLowerCase()))].sort(),
     physicalDeviceIds: [...new Set(sharing.physicalDeviceIds)].sort(),
     noProject: sharing.noProject,
+    allProjects: sharing.allProjects,
   });
 }
 
@@ -63,13 +78,26 @@ export function saveDeviceSharing(edit: SharingEdit) {
         if (edit.expected !== undefined && edit.expected !== row.revision) return "conflict" as const;
 
         const prior = readDeviceSharing(row.policy);
-        const json = toJsonString(DeviceSharingSchema, edit.policy);
+
+        // An older client can still update the independent scopes without clearing All projects.
+        const policy = create(DeviceSharingSchema, {
+          ...edit.policy,
+          allProjects: edit.policy.allProjects ?? prior.allProjects,
+        });
+
+        const json = toJsonString(DeviceSharingSchema, policy);
 
         if (toJsonString(DeviceSharingSchema, prior) === json) return "unchanged" as const;
-        const projects = edit.policy.projectIds.filter((id) => !prior.projectIds.includes(id));
-        const physical = edit.policy.physicalDeviceIds.filter((id) => !prior.physicalDeviceIds.includes(id));
+        const projects = policy.projectIds.filter((id) => !prior.projectIds.includes(id));
+        const physical = policy.physicalDeviceIds.filter((id) => !prior.physicalDeviceIds.includes(id));
 
-        if (!row.supported && (projects.length || physical.length || (edit.policy.noProject && !prior.noProject)))
+        if (
+          !row.supported &&
+          (projects.length ||
+            physical.length ||
+            (policy.noProject && !prior.noProject) ||
+            (policy.allProjects && !prior.allProjects))
+        )
           return "unsupported" as const;
 
         if (projects.length) {

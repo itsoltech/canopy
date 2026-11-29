@@ -87,11 +87,15 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     return { projectId, workspaceId: workspace.id, rootPath };
   }
 
-  const share = (worker: DeviceWorker, projectIds: string[]) =>
+  const share = (worker: DeviceWorker, projectIds: string[], allProjects?: boolean) =>
     gw.api.setAgentToolEnabled({
       workerId: worker.workerId,
       tool: AgentTool.DEVICE,
-      deviceSharing: { projectIds, physicalDeviceIds: worker === mac ? [phone.id] : [] },
+      deviceSharing: {
+        projectIds,
+        physicalDeviceIds: worker === mac ? [phone.id] : [],
+        ...(allProjects !== undefined && { allProjects }),
+      },
     });
 
   async function turn(project = shared, permission = PermissionMode.FULL_ACCESS) {
@@ -183,6 +187,41 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     success(await t.call("release_device"));
     expect(mac.host.lastRelease?.leaseId).toBe(leaseId);
     expect(secondMac.calls().length).toBe(standby);
+  }, 30_000);
+
+  test("All projects lets a future project use a shared simulator until the explicit selection resumes", async () => {
+    const args = { device: selected(mac), boot: false };
+    const acquisitions = mac.host.acquisitions.length;
+    const native = mac.calls().length;
+    await share(mac, [shared.projectId], true);
+
+    try {
+      const future = await turn(await project("Created after sharing"));
+      const acquired = success(await future.call("acquire_device", args));
+      expect(parseObject(text(acquired))).toMatchObject({
+        reserved: true,
+        executionContext: { workerId: mac.workerId, local: false },
+      });
+      expect(text(success(await future.call("snapshot")))).toContain("@e1 Continue");
+      expect(mac.calls().slice(native)).toMatchObject([
+        { name: "snapshot", args: { udid: simulator.id, session: future.threadId } },
+      ]);
+      success(await future.call("release_device"));
+      expect(mac.host.acquisitions.slice(acquisitions)).toEqual([simulator.id]);
+
+      await share(mac, [shared.projectId], false);
+      const denied = await future.call("acquire_device", args);
+      expect(denied.isError).toBe(true);
+      expect(text(denied)).toContain("No connected worker currently grants Agent Device access to this thread");
+      expect(mac.host.acquisitions.slice(acquisitions)).toEqual([simulator.id]);
+
+      const explicit = await turn();
+      success(await explicit.call("acquire_device", args));
+      success(await explicit.call("release_device"));
+      expect(mac.host.acquisitions.slice(acquisitions)).toEqual([simulator.id, simulator.id]);
+    } finally {
+      await share(mac, [shared.projectId], false);
+    }
   }, 30_000);
 
   test("a saved ADB address cannot share a replacement phone and remains usable by the host's own thread", async () => {

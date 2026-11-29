@@ -7,7 +7,12 @@ import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { deviceGrantKey, initialDeviceRevision, readDeviceSharing } from "./device-sharing-store.ts";
+import {
+  deviceGrantKey,
+  deviceSharingProjectAccess,
+  initialDeviceRevision,
+  readDeviceSharing,
+} from "./device-sharing-store.ts";
 
 export interface DeviceHost {
   workerId: string;
@@ -59,9 +64,8 @@ async function eligible(
         AND origin.archived_at IS NULL AND origin.revoked_at IS NULL AND src.epoch=${epoch}::bigint AND src.instance_id=${instanceId}
         AND (${projectId === null} OR p.id IS NOT NULL) AND w.archived_at IS NULL AND w.revoked_at IS NULL
         AND w.capabilities->'remoteDevice'='true'::jsonb AND w.capabilities->'agentToolsEnabled'->${deviceGrantKey}::text='true'::jsonb
-        AND ((w.id=origin.id AND NOT ${remoteOnly}) OR (w.id<>origin.id AND (
-          ((p.kind='scratch' OR ${projectId === null}) AND w.capabilities->'deviceSharing'->'noProject'='true'::jsonb)
-          OR (p.kind='project' AND w.capabilities->'deviceSharing'->'projectIds' ? p.id::text))))
+        AND ((w.id=origin.id AND NOT ${remoteOnly}) OR (w.id<>origin.id
+          AND ${deviceSharingProjectAccess(sql, sql`w.capabilities->'deviceSharing'`, projectId === null)}))
         ${remoteOnly ? sql`LIMIT 1` : sql`ORDER BY w.id`}`,
     ).pipe(queryFamily("workers.store"), queryRpc),
   );
