@@ -554,7 +554,9 @@ otwartych wątków bocznych: utworzenia, kolejki, rozpoczęcia lub zakończenia 
 oraz zapisu zdarzenia rozmowy. Kwalifikuje lokalne wątki główne użytkownika,
 z wyłączeniem wątków założonych przez boty lub uruchomionych przez agentów albo
 harmonogramy. Przypięcie, uśpienie, nieprzeczytany wynik, oznaczenie jako
-nieprzeczytany lub zapisany szkic chronią wątek i jego rodzinę. Pracujące wątki,
+nieprzeczytany lub szkic zapisany na komputerze wątku chronią całą rodzinę.
+Szkic zapisany na innym połączonym komputerze pozostaje dostępny po archiwizacji.
+Pracujące wątki,
 niedokończone cele, oczekujące interakcje, aktywne obserwowanie CI, zaplanowana praca
 i operacje w toku również odraczają archiwizację.
 
