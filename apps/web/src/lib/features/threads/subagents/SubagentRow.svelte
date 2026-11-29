@@ -11,7 +11,12 @@
    * One subagent in the panel above the composer: its state, title, what it runs on and the start of its last
    * message, linking to its thread (where you can read it and write to it like to any thread).
    */
-  let { subagent, class: className }: { subagent: Subagent; class?: ClassValue } = $props();
+  let {
+    subagent,
+    role,
+    class: className,
+  }: { subagent: Subagent; role?: string | undefined; class?: ClassValue } = $props();
+
   const look = $derived(subagentLook(subagent.state));
   const thread = $derived(subagent.thread);
   const snippet = $derived(thread.lastMessage.trim());
@@ -28,6 +33,9 @@
     <StatusDot tone={look.tone} active={look.active} />
     <p class="min-w-0 flex-1 truncate text-zinc-900 dark:text-zinc-100">{thread.title}</p>
     <p class="flex shrink-0 items-center gap-1 text-[0.8125rem]/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
+      {#if role}<span class="flex max-w-36 min-w-0 items-center gap-1"
+          ><Icon name="user" size="xs" /><span class="truncate"><span class="sr-only">Role: </span>{role}</span></span
+        ><span aria-hidden="true">·</span>{/if}
       <ProviderModel provider={thread.provider} model={thread.model} class="max-w-40 max-sm:hidden" />
       <span class="max-sm:hidden" aria-hidden="true">·</span>
       <span>{look.label}</span>

@@ -7,6 +7,8 @@ jednego wątku. [Doradca wątku](#doradca-wątku)
 Status (2026-11-28). Kontynuacja po usunięciu worktree uruchamia skonfigurowanego
 agenta ACP w nowej sesji i nowym katalogu. [Kontynuacja po usunięciu worktree](#kontynuacja-po-usunięciu-worktree)
 
+Status (2026-11-29). Nowy wątek może przyjąć rolę projektu z własnymi instrukcjami, modelem i poziomem rozumowania. Gateway utrwala rolę na czas życia wątku. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-28). W trakcie rozmowy można zmienić profil albo dostawcę na tym
 samym workerze. Wysłanie wiadomości zatwierdza wybór. Po wyczerpaniu limitu
 **Continue with…** wiąże kontynuację z przerwaną turą. [Zmiana dostawcy](thread-provider-switching.md)

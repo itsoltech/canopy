@@ -29,6 +29,7 @@ import type { AgentBus } from "./agent-bus.ts";
 import { busExecute } from "./agent-bus-tools.ts";
 import { busCancel } from "./agent-bus-cancellation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
+import { roleToolRefusal } from "./role-tool-refusal.ts";
 
 export interface BusRequestsMethods {
   handle(request: AgentToolCall, workerId?: string, connection?: WorkerConnection): Promise<AgentToolResult>;
@@ -92,6 +93,10 @@ export const busRequestsMethods: BusRequestsMethods = {
 
     if (Result.isFailure(decoded)) return refuse(decoded.failure, safeJson(request.argumentsJson));
     const call = decoded.success;
+    const roleProblem = roleToolRefusal(calling, call);
+
+    if (roleProblem) return refuse(roleProblem, call.args);
+
     const projectLease = call.tool === "request_secret" && !!call.args.project_secret;
 
     if (projectLease && (!supplied.turnId || supplied.turnId !== source.turnId))
@@ -111,7 +116,7 @@ export const busRequestsMethods: BusRequestsMethods = {
     // bus rules (a side thread hears that it cannot spawn at all, not that the model is wrong).
     let spawn: SpawnResolution | undefined;
 
-    if (call.tool === "spawn_thread" && calling)
+    if (call.tool === "spawn_thread" && !call.args.role)
       spawn = resolveSpawnTarget(
         call.args,
         callerTarget(calling, sourceTurn),

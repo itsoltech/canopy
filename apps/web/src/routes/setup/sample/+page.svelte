@@ -218,6 +218,7 @@
         providerProfileId: model.profileId,
         model: model.model,
         permissionMode: PermissionMode.READ_ONLY,
+        agentRole: "",
       },
     });
     // restore persists the draft. Flush the local write before handing it to the composer.

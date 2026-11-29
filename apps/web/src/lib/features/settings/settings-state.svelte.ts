@@ -54,6 +54,14 @@ interface ServerSettings {
  * most changes show immediately. A conflict (409: changed elsewhere in between) reloads the settings
  * and retries the patch once.
  */
+/**
+ * Thread defaults on the wire leave out the agent roles opt-in: it has its own patch (agent-roles/save-setting.ts),
+ * and the gateway keeps the stored value when a write omits it. A queued save of another default then never replays
+ * a stale opt-in under a newer version.
+ */
+const withoutAgentRolesFlag = (defaults: ui.ThreadDefaults): ui.ThreadDefaults =>
+  create(ui.ThreadDefaultsSchema, { ...defaults, agentRolesEnabled: undefined });
+
 export class SettingsState {
   loaded = $state(false);
   user = $state.raw<ui.UserSettings>(create(ui.UserSettingsSchema));
@@ -362,7 +370,7 @@ export class SettingsState {
         try {
           const body = create(ui.UpdateProjectSettingsRequestSchema, {
             projectId,
-            threadDefaults: next,
+            threadDefaults: withoutAgentRolesFlag(next),
             expectedVersion: this.#server.projects.get(projectId)?.version ?? 0n,
           });
 
@@ -420,6 +428,8 @@ export class SettingsState {
             [section]: next,
             expectedVersion: this.#server.user.version,
           });
+
+          if (body.threadDefaults) body.threadDefaults = withoutAgentRolesFlag(body.threadDefaults);
 
           const response = await requestJson(
             "PUT",

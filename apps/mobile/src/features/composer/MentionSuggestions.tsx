@@ -3,6 +3,7 @@ import { ReferenceSuggestions } from "./ReferenceSuggestions";
 import { MentionOptions } from "./MentionOptions";
 import { useMentionSuggestions, type MentionOption } from "./useMentionSuggestions";
 import type { ActiveTrigger } from "./mention-trigger";
+import type { RoleScope } from "../agent-roles/roles";
 
 const emptyText = {
   "/": "No commands match.",
@@ -17,13 +18,16 @@ const emptyText = {
 export function MentionSuggestions({
   scope,
   trigger,
+  roles,
   onPick,
 }: {
   scope: ui.MentionScope | undefined;
   trigger: ActiveTrigger | undefined;
+  /** Where "@" reads agent roles from: only a main thread delegates to them, so others pass none. */
+  roles?: RoleScope | undefined;
   onPick: (option: MentionOption) => void;
 }) {
-  const { options, loading, error } = useMentionSuggestions(scope, trigger?.char === "#" ? undefined : trigger);
+  const { options, loading, error } = useMentionSuggestions(scope, trigger?.char === "#" ? undefined : trigger, roles);
 
   if (!trigger) return null;
 
@@ -32,10 +36,11 @@ export function MentionSuggestions({
   return (
     <MentionOptions
       queryKey={`${trigger.char}:${trigger.query}`}
+      label={trigger.char === "@" ? (roles ? "Agent roles and files" : "Files") : "Suggestions"}
       options={options}
       loading={loading}
       error={error}
-      empty={emptyText[trigger.char]}
+      empty={trigger.char === "@" && roles ? "No agent roles or files match." : emptyText[trigger.char]}
       onPick={onPick}
     />
   );

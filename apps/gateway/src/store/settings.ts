@@ -83,6 +83,30 @@ const threadDefaults = (stored: Stored) =>
     ? fromJson(ui.ThreadDefaultsSchema, stored.threadDefaults, { ignoreUnknownFields: true })
     : create(ui.ThreadDefaultsSchema, {});
 
+/** Older section writers omit the opt-in. A direct patch also preserves newer neighboring JSON fields. */
+function threadDefaultsChange(
+  stored: Stored,
+  replacement: ui.ThreadDefaults | undefined,
+  agentRolesEnabled: boolean | null | undefined,
+  synced = false,
+) {
+  if (!replacement && agentRolesEnabled === undefined) return {};
+  const base = replacement ? toJson(ui.ThreadDefaultsSchema, replacement) : stored.threadDefaults;
+  const next = { ...(isJsonObject(base) && base) };
+
+  const enabled =
+    agentRolesEnabled !== undefined
+      ? agentRolesEnabled
+      : (replacement?.agentRolesEnabled ?? (synced ? undefined : threadDefaults(stored).agentRolesEnabled));
+
+  delete next["agentRolesEnabled"];
+  delete next["agent_roles_enabled"];
+
+  if (enabled !== undefined && enabled !== null) next["agentRolesEnabled"] = enabled;
+
+  return { threadDefaults: next };
+}
+
 const modelFavorites = (stored: Stored) =>
   stored.modelFavorites
     ? fromJson(ui.ModelFavoritesSchema, stored.modelFavorites, { ignoreUnknownFields: true })
@@ -189,11 +213,55 @@ const write = <R extends Row>(input: {
     ),
   );
 
+function readSettings(
+  sql: SqlClient.SqlClient,
+): Pick<SettingsStore["Service"], "user" | "projects" | "projectThreadDefaults"> {
+  return {
+    user: (userId) =>
+      sql<Row>`SELECT settings, version, updated_at FROM user_settings WHERE user_id = ${userId}::uuid`.pipe(
+        Effect.map((rows) => toUser(rows[0])),
+      ),
+
+    projects: (ownerUserId) =>
+      sql<ProjectRow>`
+        SELECT s.project_id, s.settings, s.version, s.updated_at FROM project_settings s JOIN projects p ON p.id = s.project_id
+         WHERE p.owner_user_id = ${ownerUserId}::uuid AND p.archived_at IS NULL ORDER BY p.created_at`.pipe(
+        Effect.map((rows) => rows.map((r) => toProject(r.project_id, r))),
+      ),
+
+    projectThreadDefaults: (ownerUserId, projectId) =>
+      sql<{ user: Stored | null; project: Stored | null }>`
+        SELECT u.settings AS "user", s.settings AS project FROM projects p
+          LEFT JOIN user_settings u ON u.user_id = p.owner_user_id
+          LEFT JOIN project_settings s ON s.project_id = p.id
+        WHERE p.id = ${projectId}::uuid AND p.owner_user_id = ${ownerUserId}::uuid
+          AND p.archived_at IS NULL AND p.kind <> 'scratch'`.pipe(
+        Effect.map(
+          ([row]) =>
+            row && {
+              user: threadDefaults(row.user ?? {}),
+              project: threadDefaults(row.project ?? {}),
+            },
+        ),
+      ),
+  };
+}
+
 export class SettingsStore extends Context.Service<
   SettingsStore,
   {
     user(userId: string): Fx<ui.UserSettings>;
     projects(ownerUserId: string): Fx<ui.ProjectSettings[]>;
+    projectThreadDefaults(
+      ownerUserId: string,
+      projectId: string,
+    ): Fx<
+      | {
+          user: ui.ThreadDefaults;
+          project: ui.ThreadDefaults;
+        }
+      | undefined
+    >;
     updateUser(input: {
       /** The sync engine already versions this write in the surrounding transaction. */
       synced?: boolean;
@@ -201,6 +269,7 @@ export class SettingsStore extends Context.Service<
       appearance?: ui.AppearanceSettings;
       appearancePreference?: AppearancePreferencePatch;
       threadDefaults?: ui.ThreadDefaults;
+      agentRolesEnabled?: boolean;
       modelFavorites?: ui.ModelFavorites;
       composer?: ui.ComposerSettings;
       textGeneration?: ui.TextGenerationSettings;
@@ -223,6 +292,7 @@ export class SettingsStore extends Context.Service<
       userId: string;
       projectId: string;
       threadDefaults?: ui.ThreadDefaults;
+      agentRolesEnabled?: boolean | null;
       expectedVersion: bigint;
     }): Fx<ui.ProjectSettings>;
   }
@@ -233,17 +303,7 @@ export class SettingsStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       const store: SettingsStore["Service"] = {
-        user: (userId) =>
-          sql<Row>`SELECT settings, version, updated_at FROM user_settings WHERE user_id = ${userId}::uuid`.pipe(
-            Effect.map((rows) => toUser(rows[0])),
-          ),
-
-        projects: (ownerUserId) =>
-          sql<ProjectRow>`
-            SELECT s.project_id, s.settings, s.version, s.updated_at FROM project_settings s JOIN projects p ON p.id = s.project_id
-             WHERE p.owner_user_id = ${ownerUserId}::uuid AND p.archived_at IS NULL ORDER BY p.created_at`.pipe(
-            Effect.map((rows) => rows.map((r) => toProject(r.project_id, r))),
-          ),
+        ...readSettings(sql),
 
         updateUser: ({
           synced,
@@ -251,6 +311,7 @@ export class SettingsStore extends Context.Service<
           appearance: nextAppearance,
           appearancePreference,
           threadDefaults: nextDefaults,
+          agentRolesEnabled,
           modelFavorites: nextFavorites,
           composer: nextComposer,
           textGeneration: nextGeneration,
@@ -287,7 +348,7 @@ export class SettingsStore extends Context.Service<
                 ...(appearancePreference && {
                   appearance: patchAppearance(stored.appearance, appearancePreference),
                 }),
-                ...(nextDefaults && { threadDefaults: toJson(ui.ThreadDefaultsSchema, nextDefaults) }),
+                ...threadDefaultsChange(stored, nextDefaults, agentRolesEnabled, synced),
                 ...(nextFavorites && { modelFavorites: toJson(ui.ModelFavoritesSchema, nextFavorites) }),
                 ...(nextComposer && { composer: toJson(ui.ComposerSettingsSchema, nextComposer) }),
                 ...(nextGeneration && { textGeneration: toJson(ui.TextGenerationSettingsSchema, nextGeneration) }),
@@ -325,7 +386,7 @@ export class SettingsStore extends Context.Service<
             }),
           ),
 
-        updateProject: ({ userId, projectId, threadDefaults: nextDefaults, expectedVersion }) =>
+        updateProject: ({ userId, projectId, threadDefaults: nextDefaults, agentRolesEnabled, expectedVersion }) =>
           sql.withTransaction(
             Effect.gen(function* () {
               yield* configLock(sql, userId);
@@ -342,7 +403,7 @@ export class SettingsStore extends Context.Service<
 
               const next: Stored = {
                 ...stored,
-                ...(nextDefaults && { threadDefaults: toJson(ui.ThreadDefaultsSchema, nextDefaults) }),
+                ...threadDefaultsChange(stored, nextDefaults, agentRolesEnabled),
               };
 
               const row = yield* write({

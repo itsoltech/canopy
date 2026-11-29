@@ -19,6 +19,7 @@ import type { AutomatedAccess } from "./automated-permissions.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import { reorderThread } from "./thread-order.ts";
 import { LAST_USED_AGENT_SELECT } from "./composer-choice-select.ts";
+import { threadAgentToolPolicy, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 
 export interface ThreadStore {
   lastUsedAgent(ownerUserId: string): Fx<ThreadRow | undefined>;
@@ -34,6 +35,7 @@ export interface ThreadStore {
     preparationFingerprint?: string,
     humanInitialInput?: boolean,
     sandboxProfile?: SandboxProfileBinding,
+    agentRole?: ThreadAgentRoleSnapshot,
   ): Fx<ThreadRow>;
   thread(threadId: string, includeDeleted?: boolean, metadataOnly?: boolean): Fx<ThreadRow>;
   /** The owner saw the thread up to `upToSeq` (capped at its last event; the marker only grows). False when nothing changed. */
@@ -145,6 +147,7 @@ function threadSpec(row: ThreadRow) {
         : undefined,
       memoryEnabled ? MEMORY_GUIDANCE : undefined,
       row.settings.instructions,
+      row.settings.agentRoleInstructions,
       row.settings.handoff,
       hasDelegatingBot(row) ? DELEGATING_BOT_MESSAGE_GUIDANCE : undefined,
       (row.origin === "agent" && row.depth > 0) ||
@@ -155,6 +158,7 @@ function threadSpec(row: ThreadRow) {
       .filter(Boolean)
       .join("\n\n"),
     permissionMode: permissionModeOf(row.settings.permissionMode || "ASK"),
+    agentToolPolicy: threadAgentToolPolicy(row),
     sandboxProfile: threadSandbox(row),
     // Agent bus tools for every worker thread: Codex dynamicTools, Claude MCP (docs/agent-bus.md).
     enableMemory: memoryEnabled,

@@ -18,6 +18,8 @@ Status (2026-11-29). Web i desktop animują nowe linie wiadomości agenta także
 
 Status (2026-11-29). Settings pokazuje urządzenia wykryte na workerze i granty projektów. Podgląd wątku obsługuje wybór celu na innym workerze tego samego gatewaya. [Współdzielone urządzenia](automation-tools.md#urządzenia-innego-workera)
 
+Status (2026-11-29). Ustawienia projektu udostępniają definicje ról z checkoutu na workerze. Użytkownik może wybrać rolę nowego wątku lub wskazać subagenta przez `@`. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-29). Wybór programu ACP, zapisany profil, wybór modelu i lista aktualizacji pokazują znak agenta. Nazwa i akcent identyfikują instancję. **Use installed command** wypełnia formularz poleceniem z katalogu. **Install on worker** sprawdza dostępność na wybranym własnym workerze i pokazuje wersję do zatwierdzenia. **Browse agents** otwiera wyszukiwanie. Po instalacji profil pozostaje przypisany do tego workera. Wydania Pi instalowane przez Canopy pokazują wersje silnika i adaptera OpenMA. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28). Web i desktop dodają profile **ACP agent** przez **Settings → Providers → Add**. Właściciel wybiera gotowe polecenie, podaje własne CLI z osobnym polem dla każdego argumentu albo instaluje agenta z rejestru na wybranym workerze. Model i obsługiwane przez agenta poziomy rozumowania pochodzą z katalogu profilu. Wątki używają **Ask first** lub **Full access**. [Profile ACP](configured-acp.md)
@@ -2714,6 +2716,29 @@ wersją gatewaya obsługującą steer/kolejkę. Starsze klienty zachowują swój
 sposób wyboru trybu; gateway nie zmienia semantyki ich wiadomości.
 
 **Wyścig z głową kolejki.** Zmiany kolejki i start jej głowy blokują najpierw wiersz wątku, więc idą jedna po drugiej. Scheduler (`pump`) zapisuje `StartTurn` tylko wtedy, gdy tura nadal jest głową kolejki z rewizją, którą przeczytał (`QueueStore.whileHead`); inaczej czyta kolejkę od nowa. Wystartowana tura ma więc zawsze tekst i miejsce, które użytkownik widział jako ostatnie przyjęte, a zmiana tury, którą scheduler wziął pierwszy, kończy się czytelnym błędem.
+
+### Role agentów
+
+Web i desktop pokazują **Agent roles** w ustawieniach konkretnego projektu.
+Domyślny przełącznik właściciela w **Settings → Threads → Sandbox and subagents**
+jest wyłączony. Projekt może dziedziczyć wybór właściciela
+albo mieć własne ustawienie, również przeciwne do globalnego. Po wyłączeniu ról
+`@` nadal wyszukuje pliki, a agent może delegować zadania bez wskazywania roli.
+Lista odpowiada katalogowi roboczemu na wybranym workerze. Użytkownik może
+zapisać definicję jako Markdown lub zaimportować pliki z katalogu `agents/`
+pluginu. Pliki trafiają do checkoutu i podlegają zwykłym operacjom Git.
+`GetProjectAgentRoles` zwraca definicje i problemy odczytu z ich ścieżkami.
+`SaveProjectAgentRole` przy edycji przyjmuje rewizję odczytanego pliku;
+równoczesna zmiana wymaga ponownego odczytu. `ImportProjectAgentRole`
+przyjmuje jeden dokument Markdown. BFF udostępnia te operacje pod
+`/api/agent-roles` i `/api/agent-roles/import`.
+
+Rola wybrana obok modelu w **New thread** ustawia sposób pracy nowego
+wątku. Szkic pamięta jej identyfikator. Wybranie pozycji w sugestiach `@`
+wstawia do wiadomości wzmiankę typu `AGENT_ROLE`, z identyfikatorem w `name`.
+Agent odczytuje ją jako wskazanie roli przy delegacji przez szynę.
+[Format pliku i uruchamianie](agent-bus.md#role-projektu).
+
 ### Wzmianki
 
 Zwinięty kompozytor wątku pokazuje po lewej ikony z licznikami załączników
@@ -2724,7 +2749,7 @@ Podsumowanie mieści się w dotychczasowej wysokości pola, a pierwsza linia szk
 placeholder skraca się w pozostałym miejscu. Kliknięcie rozwija pole i ustawia fokus
 w edytorze. Rozwinięcie pozostaje nakładką nad osią czasu, ze stałą rezerwą zwiniętego pola.
 
-Komendy, skille, pluginy, pliki, inne wątki, zgłoszenia i pull requesty są wstawiane w tekst wiadomości jako chipy. Wyzwalacze w kompozytorze to `/` dla komend, `$` dla skilli i pluginów, `@` dla plików folderu wątku i `#` dla wątków, zgłoszeń i pull requestów. Te same pozycje są w menu „+” obok „Attach files”.
+Komendy, skille, pluginy, pliki, role agentów, inne wątki, zgłoszenia i pull requesty są wstawiane w tekst wiadomości jako chipy. Wyzwalacze w kompozytorze to `/` dla komend, `$` dla skilli i pluginów, `@` dla plików i ról agentów z checkoutu oraz `#` dla wątków, zgłoszeń i pull requestów. Te same pozycje są w menu „+” obok „Attach files”.
 
 Kompozytor łączy wyniki `SearchThreads` z `SearchIssues` dla wybranego wątku
 lub workspace. Pole `include_pull_requests` włącza dodatkowe wyniki GitHub oznaczone
@@ -2759,7 +2784,7 @@ przyjmuje też obrazy jako `ATTACHMENT`; nie udostępnia skillsów ani katalogu 
 
 Na ekranach poniżej `40rem` lub ze wskaźnikiem `coarse` sugestie są częścią powierzchni kompozytora, nad edytorem, z własnym przewijaniem i limitem wysokości 40% `visualViewport` (aktualizowanym przy zmianie klawiatury/viewportu). Desktop zachowuje popover nad kompozytorem. Każdy `input`, także `insertCompositionText` i `insertReplacementText`, aktualizuje model i sugestie; formatowanie DOM czeka na zatwierdzenie kompozycji. `compositionend` sam ponawia odczyt, a zwykły input i utrata fokusu zerują stan kompozycji. Lista zapobiega utracie fokusu przy `pointerdown`; wybór przez `pointerup` działa także w WebKit, który może pominąć późniejszy `click`. `pointercancel` lub ruch palca większy niż 8 px wyklucza wybór podczas przewijania.
 
-**Kontrakt.** Wiadomość niesie tekst i listę `Mention` (`worker/v1`): `kind` (`COMMAND | SKILL | PLUGIN | FILE | THREAD | BOT | CONNECTOR | ATTACHMENT | ISSUE`), `name` (nazwa w harnessie; plik: ścieżka względem folderu wątku z `/`; wątek: id), `label` (to, co pokazuje chip), `[start, end)` w jednostkach UTF-16 tekstu (znacznik wzmianki: `/review`, `$transitions-dev`, `@docs/notatka.md`, `#Tytuł wątku`), `path` (skill: SKILL.md; plugin: `app://…` / `plugin://…`; plik: ścieżka absolutna na workerze, ustawia gateway), `source` (`built-in | user | project | plugin | system | admin | app | mcp | platform`), `is_dir`. Tekst bez wzmianek nadal czyta się jak zwykła wiadomość (np. dla starszych klientów).
+**Kontrakt.** Wiadomość niesie tekst i listę `Mention` (`worker/v1`): `kind` (`COMMAND | SKILL | PLUGIN | FILE | THREAD | BOT | CONNECTOR | ATTACHMENT | ISSUE | AGENT_ROLE`), `name` (nazwa w harnessie; plik: ścieżka względem folderu wątku z `/`; wątek: id), `label` (to, co pokazuje chip), `[start, end)` w jednostkach UTF-16 tekstu (znacznik wzmianki: `/review`, `$transitions-dev`, `@docs/notatka.md`, `#Tytuł wątku`), `path` (skill: SKILL.md; plugin: `app://…` / `plugin://…`; plik: ścieżka absolutna na workerze, ustawia gateway), `source` (`built-in | user | project | plugin | system | admin | app | mcp | platform`), `is_dir`. Tekst bez wzmianek nadal czyta się jak zwykła wiadomość (np. dla starszych klientów).
 
 | Pole / metoda (od 140) | Co robi |
 |---|---|

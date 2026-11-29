@@ -161,15 +161,19 @@
     class?: ClassValue;
   } = $props();
 
-  const TRIGGER_HINT = ["/ commands", "$ skills", "@ files", "# issues, PRs and threads"];
+  const triggerHint = $derived([
+    "/ commands",
+    "$ skills",
+    sources?.offersRoles ? "@ roles and files" : "@ files",
+    "# issues, PRs and threads",
+  ]);
+
   const shellMode = $derived(shell && value.startsWith("!"));
   const triggers: ReadonlySet<TriggerChar> = $derived(new Set(shellMode ? [] : ["/", "$", "@", "#"]));
   const trimmed = $derived(trimValue({ text: value, mentions }));
 
   // The empty composer lists what each trigger character does.
-  const hint = $derived(
-    shell && sources ? (shellUnavailable ? TRIGGER_HINT : [...TRIGGER_HINT, "! shell"]) : undefined,
-  );
+  const hint = $derived(shell && sources ? (shellUnavailable ? triggerHint : [...triggerHint, "! shell"]) : undefined);
 
   const primaryShortcut = $derived(keybindings.get("composer:send")[0]);
   const alternateShortcut = $derived(keybindings.get("composer:alternate")[0]);
@@ -462,6 +466,7 @@
             {onfiles}
             {ongoal}
             {triggers}
+            roles={sources?.offersRoles ?? false}
             disabled={disabled || readonly}
             ontrigger={sources ? (char) => editor?.insertTrigger(char) : undefined}
           />

@@ -42,6 +42,7 @@ import type { PlacedFile } from "./core-attachments.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { githubName } from "../github/discovery.ts";
 import type { IssueScope } from "../connectors/issue-access.ts";
+import { agentRoleMentions, type RoleMentionScope } from "./thread-project-agent-roles.ts";
 
 /** Worker, provider, profile and folder of a thread, or of a new thread in a workspace. */
 export async function coreMentionScope(
@@ -187,7 +188,7 @@ async function checkIssueAccess(core: GatewayCore, scope: IssueScope, issues: Me
  */
 export async function coreMessageMentions(
   hostContext: GatewayCore,
-  thread: { id?: string; workspaceId?: string; cwd: string },
+  thread: RoleMentionScope & { cwd: string },
   text: string,
   mentions: readonly Mention[],
   attachments: ReadonlyMap<string, PlacedFile> = new Map(),
@@ -212,9 +213,12 @@ export async function coreMessageMentions(
     );
 
   const command = checked.find(isPlatformCommand);
+  const roles = checked.filter((m) => m.kind === MentionKind.AGENT_ROLE);
 
   if (command) {
     if (command.name !== "goal") throw new InvalidError(`unknown platform command /${command.name}`);
+
+    if (roles.length) throw new InvalidError("Send agent role mentions in a separate message from /goal.");
 
     let objective = "";
     let offset = 0;
@@ -240,6 +244,7 @@ export async function coreMessageMentions(
 
   const resolved: Mention[] = [];
   const placed = new Set<string>();
+  const rolesByStart = await agentRoleMentions(hostContext, thread, text, roles);
 
   for (const m of checked) {
     if (m.kind === MentionKind.BOT) throw new InvalidError("bot mentions are supported in bot conversations only");
@@ -255,7 +260,9 @@ export async function coreMessageMentions(
       continue;
     }
 
-    if (m.kind === MentionKind.FILE) {
+    if (m.kind === MentionKind.AGENT_ROLE) {
+      resolved.push(rolesByStart.get(m.start) ?? m);
+    } else if (m.kind === MentionKind.FILE) {
       resolved.push(create(MentionSchema, { ...m, path: workerPath(thread.cwd, m.name) }));
     } else if (m.kind === MentionKind.THREAD) {
       const target = await coreRun(hostContext, (s) => s.thread(m.name)).catch(() => undefined);

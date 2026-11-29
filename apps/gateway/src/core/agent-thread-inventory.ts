@@ -187,6 +187,7 @@ export async function placementAgents(core: GatewayCore, worker: ui.Worker) {
           models: profile.models.map((model) => ({
             id: model.id,
             resolvedModel: model.resolvedModel,
+            aliases: model.aliases,
             label: model.displayName,
             efforts: model.efforts,
             serviceTiers: model.serviceTiers.map((tier) => tier.id),

@@ -223,6 +223,7 @@ test("append preserves both prompts and ranges; incoming explicit choices fill u
 
   const incoming = create(ui.ComposerDraftContentSchema, {
     text: "Incoming",
+    agentRole: "code-reviewer",
     model: "model",
     effort: "high",
     serviceTier: "ultrafast",
@@ -235,6 +236,7 @@ test("append preserves both prompts and ranges; incoming explicit choices fill u
 
   const merged = mergeComposerContent(local, incoming);
   expect(merged.text).toBe("Local\n\nIncoming");
+  expect(merged.agentRole).toBe("code-reviewer");
   expect(merged.mentions[0]?.start).toBe(7);
   expect(merged.quotes[0]?.start).toBe(7);
   expect(merged.quotes[0]?.comment).toBe("Note");

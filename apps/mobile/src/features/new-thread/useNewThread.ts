@@ -18,6 +18,8 @@ import { useWorkspaceDraft } from "./useWorkspaceDraft";
 import { defaultProject, defaultWorkspace } from "./placement";
 import { newThreadChoices } from "./choices";
 import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { useNewThreadRole, type NewThreadRole } from "../agent-roles/useNewThreadRole";
+import { hasRoleMentions, ROLE_MENTIONS_OFF } from "../agent-roles/roles";
 
 /**
  * New thread: the project and the worker it runs on, the model and effort, the permission mode, files and the
@@ -58,48 +60,41 @@ export function useNewThread() {
   const workspaceDraft = useWorkspaceDraft(workspace?.id, presence(worker).online);
   const choices = sections.flatMap((s) => s.choices);
 
-  const lastUsedAgent = overview.lastUsedAgent;
-
-  const choiceThreads =
-    lastUsedAgent && !overview.threads.some((thread) => thread.id === lastUsedAgent.id)
-      ? [...overview.threads, lastUsedAgent]
-      : overview.threads;
-
   const { selected, model, effort, serviceTier } = newThreadChoices(
     sections,
     defaults,
-    choiceThreads,
+    choiceThreads(overview),
     persistent?.choices,
   );
 
-  // A new message each render is fine: the suggestions key their requests by the scope's values.
-  const mentionScope =
-    workspace && selected
-      ? createMessage(ui.MentionScopeSchema, {
-          workspaceId: workspace.id,
-          provider: selected.provider,
-          providerProfileId: selected.profileId,
-        })
-      : undefined;
+  const role = useNewThreadRole({
+    enabled: defaults.agentRolesEnabled === true,
+    workspace,
+    worktreeId: workspaceDraft.form.worktreeId,
+    online: presence(worker).online,
+    persistent,
+    sections,
+    selected,
+    effort,
+    serviceTier,
+  });
+
+  const mentionScope = mentionScopeOf(workspace, selected);
 
   const permissionMode = availablePermission(
     selected?.provider,
     permission ?? (defaults.permissionMode || PermissionMode.ASK),
   );
 
-  const blocker = !project
-    ? "Add a project in Settings → Projects to start a thread."
-    : !workspace
-      ? project.kind === "scratch"
-        ? "Choose a worker with an allowed directory to start a scratch thread."
-        : `${project.name} is not on any worker yet. Add a workspace in Settings → Projects.`
-      : presence(worker).reason
-        ? presence(worker).reason
-        : !worker?.online
-          ? `${worker?.name ?? "This worker"} is offline. Start it or choose another worker.`
-          : !selected
-            ? `${worker.name} reports no available agents. Check the worker in Settings.`
-            : message.files.blocker;
+  const blocker = newThreadBlocker({
+    project,
+    workspace,
+    worker,
+    reason: presence(worker).reason,
+    selected,
+    message,
+    role,
+  });
 
   const request =
     workspace && selected
@@ -115,6 +110,7 @@ export function useNewThread() {
           ...workspaceDraft.form,
           // Unset = the defaults' advisor (Settings → Threads, the project's).
           advisor: persistent?.choices.advisor,
+          agentRole: role.requested,
           clientRequestId: persistent?.requestId ?? "",
         })
       : undefined;
@@ -146,6 +142,7 @@ export function useNewThread() {
     message,
     workspaceDraft,
     mentionScope,
+    role,
     /** The worker's presence, with its computer when that is a linked one. */
     workerPresence: presence(worker),
     busy,
@@ -158,10 +155,63 @@ export function useNewThread() {
     pickWorkspace: (workspaceId: string) => {
       if (!persistent?.locked) setPicks({ ...picks, workspaceId });
     },
-    ...modelActions(persistent, choices, selected, effort, serviceTier),
+    ...roleAwareActions(modelActions(persistent, choices, selected, effort, serviceTier), role, selected),
     setPermission: (next: PermissionMode) => persistent?.setChoices({ permissionMode: next }),
     create,
   };
+}
+
+/** A new message each render is fine: the suggestions key their requests by the scope's values. */
+function mentionScopeOf(workspace: ui.Workspace | undefined, selected: ModelChoice | undefined) {
+  return workspace && selected
+    ? createMessage(ui.MentionScopeSchema, {
+        workspaceId: workspace.id,
+        provider: selected.provider,
+        providerProfileId: selected.profileId,
+      })
+    : undefined;
+}
+
+/** Why the thread cannot start yet, first reason first. */
+function newThreadBlocker({
+  project,
+  workspace,
+  worker,
+  reason,
+  selected,
+  message,
+  role,
+}: {
+  project: ui.Project | undefined;
+  workspace: ui.Workspace | undefined;
+  worker: ui.Worker | undefined;
+  reason: string | undefined;
+  selected: ModelChoice | undefined;
+  message: ReturnType<typeof usePersistentMessage>;
+  role: NewThreadRole;
+}) {
+  return !project
+    ? "Add a project in Settings → Projects to start a thread."
+    : !workspace
+      ? project.kind === "scratch"
+        ? "Choose a worker with an allowed directory to start a scratch thread."
+        : `${project.name} is not on any worker yet. Add a workspace in Settings → Projects.`
+      : reason
+        ? reason
+        : !worker?.online
+          ? `${worker?.name ?? "This worker"} is offline. Start it or choose another worker.`
+          : !selected
+            ? `${worker.name} reports no available agents. Check the worker in Settings.`
+            : (message.files.blocker ??
+              (role.blocks ? role.problem : undefined) ??
+              (!role.scope && hasRoleMentions(message.value.mentions) ? ROLE_MENTIONS_OFF : undefined));
+}
+
+/** The threads the last used agent is read from, with an archived last used one. */
+function choiceThreads({ threads, lastUsedAgent }: Pick<ReturnType<typeof useOverview>, "threads" | "lastUsedAgent">) {
+  return lastUsedAgent && !threads.some((thread) => thread.id === lastUsedAgent.id)
+    ? [...threads, lastUsedAgent]
+    : threads;
 }
 
 function useNewThreadSubmit(
@@ -239,5 +289,25 @@ function modelActions(
         provider: selected?.provider,
         providerProfileId: selected?.profileId,
       }),
+  };
+}
+
+/** A model or effort you choose settles the chosen role's preset for this thread. */
+function roleAwareActions(
+  actions: ReturnType<typeof modelActions>,
+  role: NewThreadRole,
+  selected: ModelChoice | undefined,
+) {
+  return {
+    ...actions,
+    pickModel: (key: string) => {
+      actions.pickModel(key);
+      role.confirm(key);
+    },
+    setEffort: (next: string) => {
+      actions.setEffort(next);
+
+      if (selected) role.confirm(selected.key);
+    },
   };
 }

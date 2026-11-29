@@ -10,6 +10,8 @@ import type { MentionOption } from "./useMentionSuggestions";
 
 function iconOf(option: MentionOption) {
   switch (option.group) {
+    case "Agent roles":
+      return "user";
     case "Bots":
       return "chat-bubble-left-right";
     case "Connectors":
@@ -171,7 +173,9 @@ function OptionRow({
             ? "Issue"
             : option.group === "Threads"
               ? "Thread"
-              : "",
+              : option.group === "Agent roles"
+                ? "Agent role"
+                : "",
         option.title,
         option.detail,
       ]

@@ -13,6 +13,7 @@ import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.t
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { projectTransaction } from "../../apps/gateway/src/config-sync/project-records.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
+import { projectAgentRolesEnabled } from "../../apps/gateway/src/project-agent-roles/settings.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually, failure } from "./support/gateway.ts";
@@ -152,6 +153,58 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     );
 
     expect(records).not.toContain(pa.workspace.id);
+  }, 30_000);
+
+  test("role opt-ins and advisor defaults stay independent when they sync to the peer", async () => {
+    const remote = () => projectAgentRolesEnabled(b.gateway.core, pb.project.id);
+    const localProject = pa.project.id;
+
+    const { agentRolesEnabled: _roleOptIn, ...accountDefaults } =
+      (await a.settings()).threadDefaults ?? create(ui.ThreadDefaultsSchema);
+
+    const projectDefaults = (await defaults(a, localProject))?.threadDefaults;
+
+    const advisor = create(AdvisorConfigSchema, {
+      provider: Provider.CODEX,
+      providerProfileId: "native",
+      model: "gpt-5.5",
+      automaticReview: true,
+    });
+
+    const override = async (enabled?: boolean) =>
+      a.gateway.api.updateProjectSettings({
+        projectId: localProject,
+        expectedVersion: (await defaults(a, localProject))?.version ?? 0n,
+        ...(enabled === undefined ? { clearAgentRolesEnabled: true } : { agentRolesEnabled: enabled }),
+      });
+
+    expect(await remote()).toBe(false);
+    await override(true);
+    await wait(remote);
+    expect((await defaults(b, pb.project.id))?.threadDefaults?.workspaceId).toBe(pb.workspace.id);
+
+    await a.update({ agentRolesEnabled: true });
+    await wait(async () => (await b.settings()).threadDefaults?.agentRolesEnabled === true);
+    await a.update({ threadDefaults: { ...accountDefaults, advisor } });
+    await saveDefaults(a, localProject, { workspaceId: pa.workspace.id, provider: Provider.CODEX, advisor });
+    await wait(async () => (await b.settings()).threadDefaults?.advisor?.automaticReview === true);
+    await wait(async () => (await defaults(b, pb.project.id))?.threadDefaults?.advisor?.automaticReview === true);
+    expect((await defaults(b, pb.project.id))?.threadDefaults?.agentRolesEnabled).toBe(true);
+    expect((await b.settings()).threadDefaults?.agentRolesEnabled).toBe(true);
+
+    await override(false);
+    await wait(async () => (await defaults(b, pb.project.id))?.threadDefaults?.agentRolesEnabled === false);
+    expect(await remote()).toBe(false);
+
+    await a.update({ agentRolesEnabled: false });
+    await wait(async () => (await b.settings()).threadDefaults?.agentRolesEnabled === false);
+    await override();
+    await wait(async () => (await defaults(b, pb.project.id))?.threadDefaults?.agentRolesEnabled === undefined);
+    expect(await remote()).toBe(false);
+    expect((await defaults(b, pb.project.id))?.threadDefaults?.advisor).toEqual(advisor);
+    expect((await b.settings()).threadDefaults?.advisor).toEqual(advisor);
+    await a.update({ threadDefaults: accountDefaults });
+    await saveDefaults(a, localProject, projectDefaults ?? {});
   }, 30_000);
 
   test("a synced advisor scope distinguishes concrete home projects of one shared project", async () => {

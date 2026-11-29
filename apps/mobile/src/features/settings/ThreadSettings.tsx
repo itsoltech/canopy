@@ -12,6 +12,7 @@ import { SettingSelectRow, SettingsGroup } from "./SettingsGroup";
 import { useOverview } from "../../state/overview";
 import { useWorkerLabel } from "../computers/presence";
 import { useWorkerOptions } from "../computers/worker-options";
+import { threadDefaultsWrite } from "./thread-defaults-write";
 import { FollowUpSettings } from "./FollowUpSettings";
 import { SubagentPermissionSettings } from "./SubagentPermissionSettings";
 import { AccountConfigNotices } from "./AccountConfigNotices";
@@ -23,6 +24,7 @@ import { ThreadDisplaySettings } from "./ThreadDisplaySettings";
 import { ConfirmationSettings, ThreadListSettings } from "./ThreadListSettings";
 import { TurnActivitySettings } from "./TurnActivitySettings";
 import { SettingsTopics } from "./SettingsTopics";
+import { AgentRolesSetting } from "../agent-roles/AgentRolesSetting";
 import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
 import { useAdvisorSections } from "../advisor/useAdvisorSections";
 import { AdvisorScopeRows } from "../advisor/AdvisorScopeRows";
@@ -38,7 +40,7 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
     value: defaults,
     disabled: !settings.user || settings.saving,
     onChange: (patch: Partial<ui.ThreadDefaults>) =>
-      void settings.update({ threadDefaults: create(ui.ThreadDefaultsSchema, { ...defaults, ...patch }) }),
+      void settings.update({ threadDefaults: threadDefaultsWrite(defaults, patch) }),
   };
 
   return (
@@ -78,6 +80,20 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
             content: (
               <>
                 <SubagentPermissionSettings settings={settings} />
+                <SettingsGroup
+                  title="Agent roles"
+                  description="Named roles a project defines for threads and subagents."
+                >
+                  <AgentRolesSetting
+                    value={settings.user?.threadDefaults?.agentRolesEnabled}
+                    inherited={false}
+                    disabled={!settings.user || settings.saving}
+                    // A direct patch changes only this default.
+                    onChange={(agentRolesEnabled) =>
+                      void settings.update({ agentRolesEnabled: agentRolesEnabled ?? false })
+                    }
+                  />
+                </SettingsGroup>
                 <SandboxProfilesSettings />
               </>
             ),
@@ -113,7 +129,7 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
   const close = () => setPicker(null);
 
   const save = (patch: Partial<ui.ThreadDefaults>) =>
-    settings.update({ threadDefaults: create(ui.ThreadDefaultsSchema, { ...defaults, ...patch }) });
+    settings.update({ threadDefaults: threadDefaultsWrite(defaults, patch) });
 
   const available = projects
     .filter((project) => !project.archivedAt && !project.nodeId)
@@ -140,7 +156,7 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
               disabled={disabled}
               onPress={() =>
                 void settings.update({
-                  threadDefaults: create(ui.ThreadDefaultsSchema, {
+                  threadDefaults: threadDefaultsWrite({
                     subagentPermissionMode: defaults.subagentPermissionMode,
                     autoArchiveOnMerge: defaults.autoArchiveOnMerge,
                     notifyOnLinkedPullRequests: defaults.notifyOnLinkedPullRequests,

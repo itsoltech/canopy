@@ -4,6 +4,7 @@ import { queries } from "#lib/shared/queries.svelte.ts";
 import { fuzzyRank } from "@canopy/domain";
 import { HttpError } from "#lib/shared/http.ts";
 import { listMentionCatalog, searchFiles, searchIssues, searchThreads, type MentionScope } from "./api.ts";
+import { listAgentRoles, type RoleScope } from "#lib/features/agent-roles/api.ts";
 import { issueResults } from "./issues.ts";
 import type { TriggerChar } from "./editor.ts";
 import type { MentionData } from "./kinds.ts";
@@ -11,7 +12,7 @@ import type { MentionData } from "./kinds.ts";
 /**
  * What the mention popup offers for a trigger (docs/ui-api.md, "Wzmianki"):
  * "/" commands and "$" skills and plugins from the provider's catalog (listed once per scope, filtered here),
- * "@" searches files. "#" searches threads and the issues and pull requests available to the project.
+ * "@" offers the project's subagent roles and searches files. "#" searches threads and the issues and pull requests available to the project.
  */
 
 export interface MentionOption {
@@ -51,6 +52,8 @@ export interface MentionSourceSet {
   readonly catalogState?: { readonly loading: boolean; readonly error: string | undefined };
   readonly presentation?: Partial<Record<TriggerChar, TriggerPresentation>>;
   readonly renderMention?: (mention: MentionData) => string;
+  /** "@" also offers the project's agent roles here (a main thread or a new thread in a project). */
+  readonly offersRoles?: boolean;
   query(char: TriggerChar, query: string): void;
   close(): void;
 }
@@ -88,6 +91,7 @@ export class MentionSources implements MentionSourceSet {
   readonly #scope: () => MentionScope | undefined;
   readonly #issueScope: () => MentionScope | undefined;
   readonly #threadId: () => string;
+  readonly #roleScope: () => RoleScope | undefined;
   #catalogKey = "";
   catalog = $state<{ entries: readonly MentionCatalogEntry[]; error?: string; loading: boolean }>({
     entries: [],
@@ -98,11 +102,20 @@ export class MentionSources implements MentionSourceSet {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #issueSearch: AbortController | undefined;
 
-  /** `scope`: the worker side (thread or new thread); `threadId`: the current thread (not offered under "#"). */
-  constructor(scope: () => MentionScope | undefined, threadId: () => string = () => "", issueScope = scope) {
+  /**
+   * `scope`: the worker side (thread or new thread); `threadId`: the current thread (not offered under "#");
+   * `roleScope`: the checkout whose agent roles "@" offers; only composers where roles are on pass one.
+   */
+  constructor(
+    scope: () => MentionScope | undefined,
+    threadId: () => string = () => "",
+    issueScope = scope,
+    roleScope: () => RoleScope | undefined = () => undefined,
+  ) {
     this.#scope = scope;
     this.#issueScope = issueScope;
     this.#threadId = threadId;
+    this.#roleScope = roleScope;
   }
 
   /** The catalog of the current scope, listed once (refresh: again, e.g. after a new skill). */
@@ -152,13 +165,7 @@ export class MentionSources implements MentionSourceSet {
           return;
         }
 
-        try {
-          const options = await this.#files(query);
-
-          if (run === this.#run) this.results = { options, loading: false, error: undefined };
-        } catch (error) {
-          if (run === this.#run) this.results = { options: [], loading: false, error: problemOf(error) };
-        }
+        this.#rolesAndFiles(query, run);
       },
       query ? DEBOUNCE_MS : 0,
     );
@@ -199,6 +206,17 @@ export class MentionSources implements MentionSourceSet {
               : "Could not search connected accounts. Edit the search to try again.",
         }),
     );
+  }
+
+  get offersRoles(): boolean {
+    return Boolean(this.#roleScope());
+  }
+
+  /** "@" names roles only where they are offered; files-only scopes keep the files wording. */
+  get presentation(): Partial<Record<TriggerChar, TriggerPresentation>> | undefined {
+    return this.offersRoles
+      ? { "@": { label: "Agent roles and files", empty: "No agent roles or files match" } }
+      : undefined;
   }
 
   /** The catalog's state for the open trigger (loading, offline). */
@@ -251,6 +269,71 @@ export class MentionSources implements MentionSourceSet {
                 : "Skills",
         indices: char === "/" || !item.label ? match.indices.map((i) => i + (char === "/" ? 1 : 0)) : match.indices,
       }));
+  }
+
+  /** Roles first (listed once per checkout, filtered here), then the file search; either may fail alone. */
+  #rolesAndFiles(query: string, run: number): void {
+    let roles: MentionOption[] | undefined;
+    let files: MentionOption[] | undefined;
+    const errors: string[] = [];
+
+    const publish = () => {
+      if (run !== this.#run) return;
+      this.results = {
+        options: [...(roles ?? []), ...(files ?? [])],
+        loading: roles === undefined || files === undefined,
+        error: errors.join("\n") || undefined,
+      };
+    };
+
+    void this.#roles(query).then(
+      (options) => {
+        roles = options;
+        publish();
+      },
+      () => {
+        roles = [];
+        publish();
+      },
+    );
+    void this.#files(query).then(
+      (options) => {
+        files = options;
+        publish();
+      },
+      (error) => {
+        files = [];
+        errors.push(problemOf(error));
+        publish();
+      },
+    );
+  }
+
+  /** Roles the main agent can delegate to; a role that cannot start here is left out. */
+  async #roles(query: string): Promise<MentionOption[]> {
+    const scope = this.#roleScope();
+
+    if (!scope) return [];
+    const { roles } = await listAgentRoles(scope);
+    const offered = roles.filter((role) => role.subagent && !role.launchError);
+
+    return fuzzyRank(query, offered, (role) => [role.name || role.slug, role.slug, role.description], LIMIT).map(
+      ({ item, match }) => ({
+        key: `role:${item.slug}`,
+        data: {
+          kind: MentionKind.AGENT_ROLE,
+          name: item.slug,
+          label: item.name || item.slug,
+          path: "",
+          source: "project",
+          isDir: false,
+        },
+        title: item.name || item.slug,
+        detail: item.description,
+        group: "Agent roles",
+        indices: item.name ? match.indices : [],
+      }),
+    );
   }
 
   async #files(query: string): Promise<MentionOption[]> {

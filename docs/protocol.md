@@ -13,6 +13,8 @@ konsultacje wykonuje worker z obsługą doradcy.
 
 Status (2026-11-29). Kontrakt `remote_device_v1` pozwala przypisać urządzenie do wątku na innym workerze tego samego gatewaya. Wersja WorkerLink pozostaje 1. [Agent Device na innym workerze](#agent-device-na-innym-workerze)
 
+Status (2026-11-29). Capability `project_agent_roles_v1` włącza odczyt, zapis i import ról w katalogu projektu na workerze. Capability `project_agent_tool_policy_v1` oznacza obsługę ograniczeń narzędzi roli w `ThreadSpec`. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-29). Capability `cli_acp_updates_v1` pozwala aktualizować narzędzie przypisane do profilu ACP i natywny program Antigravity. Wiersz ACP w `CliToolsReport` zawiera identyfikator celu `tool_id`, źródło `update_source`, rozpoznanego agenta, wersję lokalną i wynik sprawdzenia wydania przez workera. Raport wskazuje wersję zastosowanej konfiguracji. W `InstallCli` gateway przekazuje workera, profil i źródło wybrane przez właściciela. Worker porównuje je z bieżącą konfiguracją przed aktualizacją. Jawne sprawdzenie ustawia `ProbeProviders.check_cli_updates`. WorkerLink nadal używa protokołu 1. [Zarządzanie CLI](provider-cli.md)
 
 Status (2026-11-28). Capability `generic_acp_v1` obejmuje `Provider.ACP`, konfigurację `WorkerConfig.acp` oraz polecenia wyszukiwania i instalacji z ACP Registry. Gateway wysyła profile i ich poświadczenia dopiero po rozpoznaniu capability. Numer protokołu WorkerLink pozostaje 1. Wersję ACP worker negocjuje z każdym uruchamianym CLI. [Konfiguracja agentów](configured-acp.md) · [Protokół ACP](acp-protocol.md)

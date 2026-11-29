@@ -162,7 +162,8 @@ function TriggerPlaceholder({ placeholder }: Pick<Props, "placeholder">) {
     <Text
       pointerEvents="none"
       accessible={false}
-      numberOfLines={1}
+      // Two lines keep every trigger visible on a narrow phone; each item stays whole on its line.
+      numberOfLines={2}
       ellipsizeMode="tail"
       style={[styles.body, inputTypography, { position: "absolute", top: 0, left: 0, right: 0, color: c.faint }]}
     >

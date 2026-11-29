@@ -45,6 +45,7 @@
   import { retainSubagents, subagentsOf } from "#lib/features/threads/subagents/subagents.ts";
   import { subagentPresence } from "#lib/features/threads/subagents/subagent-motion.ts";
   import SubagentOrigin from "#lib/features/threads/components/SubagentOrigin.svelte";
+  import AgentRoleOrigin from "#lib/features/agent-roles/AgentRoleOrigin.svelte";
   import TimelineSkeleton from "#lib/features/threads/components/TimelineSkeleton.svelte";
   import { forkFrom, lastForkPoint } from "#lib/features/threads/fork.svelte.ts";
   import { providePageDirectory } from "#lib/features/threads/page-directory.ts";
@@ -698,7 +699,14 @@
                     {/if}
                     {#if thread?.scheduleId}<ScheduleOrigin {thread} class="pt-4" />{/if}
                     {#if thread?.spawnedByAgent && thread.parentThreadId}
-                      <SubagentOrigin parentThreadId={thread.parentThreadId} parentTitle={parent?.title} class="mt-4" />
+                      <SubagentOrigin
+                        parentThreadId={thread.parentThreadId}
+                        parentTitle={parent?.title}
+                        role={thread.agentRole}
+                        class="mt-4"
+                      />
+                    {:else if thread?.agentRole}
+                      <AgentRoleOrigin role={thread.agentRole} class="mt-4" />
                     {/if}
                     {#if view.loaded && rows.length === 0}
                       <EmptyState

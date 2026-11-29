@@ -37,6 +37,9 @@
   import FirstSendNotice from "#lib/features/onboarding/FirstSendNotice.svelte";
   import { setupAgentModels } from "#lib/features/onboarding/setup-agent.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
+  import AgentRolePicker from "#lib/features/agent-roles/AgentRolePicker.svelte";
+  import { NewThreadRole } from "#lib/features/agent-roles/new-thread-role.svelte.ts";
+  import { agentRolesEnabled, hasRoleMentions, ROLE_MENTIONS_OFF } from "#lib/features/agent-roles/enabled.ts";
   import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
   import { advisorPlacement } from "#lib/features/models/advisor.ts";
   import { advisorCopy } from "@canopy/ui/advisor";
@@ -267,6 +270,32 @@
     saved.selectSandboxPermissions(PermissionMode.FULL_AUTO, profile);
   }
 
+  // Project roles of the checkout the thread starts in (docs/ui-api.md, "Role agentów"). Choosing one sets the
+  // model and effort it names; changing them afterwards applies to this thread only.
+  const roleScope = $derived.by(() => {
+    if (!workspace || project?.kind === "scratch" || !worker?.online) return undefined;
+    const choice = place.choice;
+
+    return { workspaceId: workspace.id, worktreeId: choice.kind === "existing" ? choice.worktree.id : "" };
+  });
+
+  const rolesOn = $derived(
+    project?.kind === "project" && agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(project.id)),
+  );
+
+  const role = new NewThreadRole({
+    enabled: () => rolesOn,
+    scope: () => roleScope,
+    choices: () => saved.choices,
+    setChoices: (next) => (saved.choices = next),
+    options: () => options,
+    selected: () => selected,
+    effort: () => effort,
+    pickModel,
+  });
+
+  let modelOpen = $state(false);
+
   // Issue access follows the chosen workspace even before a model is available.
   const sources = new MentionSources(
     () => {
@@ -283,6 +312,7 @@
     },
     undefined,
     () => (workspace ? { workspaceId: workspace.id } : undefined),
+    () => (rolesOn ? roleScope : undefined),
   );
 
   // Files of the first message (uploaded as added; their ids go with the form).
@@ -337,7 +367,13 @@
   const blockedReason = $derived(
     branchBusy
       ? "Switching branch…"
-      : (placementNote ?? workerNote ?? (place.loading ? workspaceNote : undefined) ?? sandboxRefusal ?? draft.blocker),
+      : (placementNote ??
+          workerNote ??
+          (place.loading ? workspaceNote : undefined) ??
+          sandboxRefusal ??
+          role.problem?.text ??
+          (!rolesOn && hasRoleMentions(saved.mentions) ? ROLE_MENTIONS_OFF : undefined) ??
+          draft.blocker),
   );
 </script>
 
@@ -405,6 +441,7 @@
         <input type="hidden" name="workspaceId" value={workspace?.id ?? ""} />
         <input type="hidden" name="permissionMode" value={permissionMode} />
         <input type="hidden" name="sandboxProfileId" value={sandboxProfileId} />
+        <input type="hidden" name="agentRole" value={role.slug} />
         <input type="hidden" name="workspaceMode" value={place.form.workspaceMode} />
         <input type="hidden" name="baseRef" value={place.form.baseRef} />
         <input type="hidden" name="worktreeId" value={place.form.worktreeId} />
@@ -427,7 +464,13 @@
           sending={busy}
           readonly={busy || saved.locked}
           progressHref={saved.preparing && pendingRequestId ? startingPath(pendingRequestId) : undefined}
-          canSend={!blocker && !placementNote && !sandboxRefusal && !draft.blocker && !branchBusy}
+          canSend={!blocker &&
+            !placementNote &&
+            !sandboxRefusal &&
+            !role.problem &&
+            (rolesOn || !hasRoleMentions(saved.mentions)) &&
+            !draft.blocker &&
+            !branchBusy}
           {blockedReason}
           autofocus
           label="Task for the agent"
@@ -436,11 +479,41 @@
           {#snippet drafts()}<DraftActions draft={saved} disabled={busy} />{/snippet}
           {#snippet controls()}
             {#if workspace && selected}
+              <AgentRolePicker
+                roles={role.roles}
+                value={role.slug}
+                {options}
+                current={selected}
+                overridden={role.overridden}
+                notice={role.problem?.text}
+                manageHref={project.kind === "project" && !project.nodeId
+                  ? `/settings/projects/${project.id}#roles`
+                  : undefined}
+                loading={role.catalog.loading}
+                error={role.catalog.error}
+                onselect={(next) => role.select(next)}
+                onreset={() => role.reset()}
+                onchoosemodel={role.problem?.chooseModel ? () => (modelOpen = true) : undefined}
+                class="max-w-40"
+              />
               <ModelControls
                 adaptive
                 {options}
-                bind:option={() => selected, pickModel}
-                bind:effort={() => effort, (next) => (saved.choices = { ...saved.choices, effort: next ?? "" })}
+                bind:modelOpen
+                bind:option={
+                  () => selected,
+                  (next) => {
+                    pickModel(next);
+                    role.changed();
+                  }
+                }
+                bind:effort={
+                  () => effort,
+                  (next) => {
+                    saved.choices = { ...saved.choices, effort: next ?? "" };
+                    role.changed();
+                  }
+                }
                 bind:serviceTier={
                   () => serviceTier, (next) => (saved.choices = { ...saved.choices, serviceTier: next ?? "" })
                 }

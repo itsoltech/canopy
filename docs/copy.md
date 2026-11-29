@@ -78,6 +78,7 @@ appear only as the literal name used by an external tool).
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |
 | shell command | an owner's command entered with a leading `!`; runs when delivered | terminal message, bash mode |
 | agent | a coding agent working in a thread, such as Claude, Codex, Grok, Antigravity or OpenCode | assistant, AI, model (a model is something else) |
+| agent role | project instructions and optional model settings for a thread or subagent. Use **role** once the context is clear | persona, agent preset |
 | ACP agent | an agent the owner connects through the Agent Client Protocol (ACP) | ACP harness, ACP backend |
 | memory note | a saved note an agent or bot can recall within its scope | memory entry, memory record |
 | alias | an alternate search term for a memory note | tag, keyword (in Memory) |

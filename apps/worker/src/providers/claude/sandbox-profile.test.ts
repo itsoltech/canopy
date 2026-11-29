@@ -161,7 +161,7 @@ test.skipIf(!supportedPlatform)("Claude holds user input until the required sand
       console.log(readFileSync(${JSON.stringify(versionPath)}, "utf8") + " (Claude Code)");
       process.exit(0);
     }
-    writeFileSync(${JSON.stringify(marker)}, "");
+    writeFileSync(${JSON.stringify(marker)}, process.argv.slice(2).join("\\n"));
     for await (const line of createInterface({ input: process.stdin })) {
       if (JSON.parse(line).type === "user") throw new Error("Unexpected user input");
       console.log(JSON.stringify({
@@ -201,6 +201,7 @@ test.skipIf(!supportedPlatform)("Claude holds user input until the required sand
     provider: Provider.CLAUDE,
     permissionMode: PermissionMode.FULL_AUTO,
     sandboxProfile: binding,
+    agentToolPolicy: { tools: ["Read", "PowerShell"], disallowedTools: ["Edit"], hasTools: true },
   });
 
   const start = (thread = spec) =>
@@ -236,7 +237,15 @@ test.skipIf(!supportedPlatform)("Claude holds user input until the required sand
     }
 
     await expect(start()).rejects.toThrow("required command sandbox is unavailable");
-    expect(readFileSync(marker, "utf8")).toBe("");
+    const args = readFileSync(marker, "utf8").split("\n");
+
+    expect(args).toContain("--tools=Read");
+    expect(
+      args
+        .find((arg) => arg.startsWith("--disallowedTools="))
+        ?.slice("--disallowedTools=".length)
+        .split(","),
+    ).toEqual(expect.arrayContaining(["PowerShell", "Edit"]));
     expect(events.some((event) => event.body.case === "turnStarted")).toBe(false);
   } finally {
     await runtime.dispose();

@@ -17,27 +17,42 @@
     ontrigger,
     ongoal,
     triggers,
+    roles = false,
     disabled = false,
   }: {
     onfiles?: ((files: File[]) => void) | undefined;
     ontrigger?: ((char: TriggerChar) => void) | undefined;
     ongoal?: (() => void) | undefined;
     triggers: ReadonlySet<TriggerChar>;
+    /** "@" also offers project agent roles. */
+    roles?: boolean;
     disabled?: boolean;
   } = $props();
 
   let input = $state<HTMLInputElement>();
 
-  const entries: { char: TriggerChar; label: string; description?: string; kind: MentionKind }[] = [
+  const entries: { char: TriggerChar; label: string; description?: string; kind: MentionKind }[] = $derived([
     { char: "/", label: "Command", kind: MentionKind.COMMAND },
     {
       char: "$",
       label: "Skill or plugin",
       kind: MentionKind.SKILL,
     },
-    { char: "@", label: "File", description: "A file or directory in this thread’s workspace", kind: MentionKind.FILE },
+    roles
+      ? {
+          char: "@",
+          label: "Agent role or file",
+          description: "A project role to delegate to, or a file in this thread’s workspace",
+          kind: MentionKind.FILE,
+        }
+      : {
+          char: "@",
+          label: "File",
+          description: "A file or directory in this thread’s workspace",
+          kind: MentionKind.FILE,
+        },
     { char: "#", label: "Mention", description: "Issues, pull requests and threads", kind: MentionKind.THREAD },
-  ];
+  ]);
 
   const offered = $derived(ontrigger ? entries.filter((e) => triggers.has(e.char)) : []);
 </script>

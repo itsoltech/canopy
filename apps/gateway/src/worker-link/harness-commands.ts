@@ -1,9 +1,11 @@
-import { PermissionMode, Provider } from "@canopy/contracts";
+import { PermissionMode, Provider, ui } from "@canopy/contracts";
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { harnessName, permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import {
   ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
+  PROJECT_AGENT_TOOL_POLICY_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import type { CommandInit } from "./connection.ts";
 
@@ -18,6 +20,24 @@ export function harnessUpdateRequired(provider: Provider | undefined, capabiliti
 }
 
 const placementProblem = "Choose an ACP agent enabled on a worker you own.";
+
+type ProjectToolPolicy = MessageInitShape<typeof ui.ProjectAgentToolPolicySchema>;
+
+export function projectAgentToolPolicyProblem(
+  provider: Provider | undefined,
+  policy: ProjectToolPolicy | undefined,
+  capabilities: readonly string[],
+): string | undefined {
+  if (!policy || !(policy.hasTools || policy.tools?.length || policy.disallowedTools?.length || policy.skills?.length))
+    return;
+
+  if (provider !== Provider.CLAUDE) return "This role requires a Claude agent to apply its tools or skills.";
+
+  if (!capabilities.includes(PROJECT_AGENT_TOOL_POLICY_CAPABILITY))
+    return "Update this worker to apply the project role's tools or skills.";
+
+  return undefined;
+}
 
 /** Delivery, including outbox replay, uses the current connection's capabilities and assigned executables. */
 export function harnessCommandProblem(
@@ -43,7 +63,10 @@ export function harnessCommandProblem(
     const { source, target } = kind.value;
 
     const update =
-      harnessUpdateRequired(source?.provider, capabilities) ?? harnessUpdateRequired(target?.provider, capabilities);
+      projectAgentToolPolicyProblem(source?.provider, source?.agentToolPolicy, capabilities) ??
+      projectAgentToolPolicyProblem(target?.provider, target?.agentToolPolicy, capabilities) ??
+      harnessUpdateRequired(source?.provider, capabilities) ??
+      harnessUpdateRequired(target?.provider, capabilities);
 
     if (update) return update;
 
@@ -72,6 +95,9 @@ export function harnessCommandProblem(
         : undefined;
 
   const provider = spec?.provider ?? ("provider" in kind.value ? kind.value.provider : undefined);
+  const policyProblem = projectAgentToolPolicyProblem(provider, spec?.agentToolPolicy, capabilities);
+
+  if (policyProblem) return policyProblem;
 
   if (provider !== Provider.ANTIGRAVITY && provider !== Provider.ACP) return undefined;
   const update = harnessUpdateRequired(provider, capabilities);

@@ -81,11 +81,16 @@ export const THREAD_TRANSFER_CAPABILITY = "thread_transfer_v1";
 /** Change an individual thread's executor on the same worker, between turns. */
 export const THREAD_PROVIDER_SWITCH_CAPABILITY = "thread_provider_switch_v1";
 
+export const PROJECT_AGENT_TOOL_POLICY_CAPABILITY = "project_agent_tool_policy_v1";
+
 /** The single-chunk transfer that older gateways still drive; workers keep announcing it. */
 export const WORKSPACE_COPY_LEGACY_CAPABILITY = "workspace_copy_scope_v2";
 
 /** Explicit owner actions on a thread's files: read, write, delete, open in the default app. */
 export const THREAD_FILES_CAPABILITY = "thread_files_v1";
+
+/** Project-checkout agent definitions and owner-scoped editing on an online computer. */
+export const PROJECT_AGENT_ROLES_CAPABILITY = "project_agent_roles_v1";
 
 /** Explicit local desktop action: select a thread file in the native file manager. */
 export const THREAD_FILE_REVEAL_CAPABILITY = "thread_file_reveal_v1";

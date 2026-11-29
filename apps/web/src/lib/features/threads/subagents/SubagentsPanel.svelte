@@ -8,6 +8,7 @@
   import ComposerPanelBody from "../components/ComposerPanelBody.svelte";
   import SubagentRow from "./SubagentRow.svelte";
   import { subagentSummary, type Subagent } from "./subagents.ts";
+  import { slugName } from "#lib/features/agent-roles/roles.ts";
 
   /**
    * A thread's subagents, attached above the composer like the queue (and stacked above it): one line that sums
@@ -72,7 +73,9 @@
   <ComposerPanelBody id="{id}-list" open={expanded}>
     <ul role="list" class="grid py-1">
       {#each subagents as subagent (subagent.thread.id)}
-        <li data-subagent-row class="t-rise" out:subagentPresence><SubagentRow {subagent} /></li>
+        <li data-subagent-row class="t-rise" out:subagentPresence>
+          <SubagentRow {subagent} role={subagent.thread.agentRole ? slugName(subagent.thread.agentRole) : undefined} />
+        </li>
       {/each}
     </ul>
   </ComposerPanelBody>

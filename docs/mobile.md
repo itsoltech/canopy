@@ -15,6 +15,8 @@ historia wymaga odczytu z dysku. Po powrocie do listy klient rozlicza i zapisuje
 opuszczony widok w czasie bezczynności. Wiersz przygotowuje menu akcji przy
 jego pierwszym otwarciu.
 
+Status (2026-11-29). Po włączeniu ról w projekcie kompozytor wątku podpowiada je pod `@`. Domyślnie `@` wyszukuje pliki. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-29). Na telefonie w poziomie i na tablecie zwijanie i rozwijanie
 sidebara przesuwa listę i rozmowę razem. Podczas przeciągania uchwytu pionowa linia
 wskazuje nową szerokość. Obie kolumny dopasowują treść po puszczeniu uchwytu.
@@ -2422,8 +2424,18 @@ turn” oraz opisem każdej drogi. Przycisk ma stałą minimalną szerokość, w
 nie przesuwa pól; pigułki paska przesuwają się na jego miejsce przez `fast` (przy ograniczeniu
 ruchu od razu). Wzmianki działają jak w web:
 `/` komendy, `$` skille i pluginy z `ListMentionCatalog` (raz na zakres), `@` pliki
-(`SearchFiles`) i `#` wątki (`SearchThreads`) pokazują listę nad kompozytorem, a wybór wstawia
+(`SearchFiles`) i role projektu (`GetProjectAgentRoles`), a `#` wątki (`SearchThreads`) pokazują listę nad kompozytorem, a wybór wstawia
 plakietkę w miejsce wpisanego zapytania (`features/composer/useMentionSuggestions.ts`).
+Ustawienie **Agent roles** w **Settings → Threads → Sandbox and subagents** jest
+domyślnie wyłączone. W ustawieniach projektu, na karcie **Threads** w sekcji
+**Thread defaults**, można odziedziczyć tę wartość lub wybrać **On** albo **Off**. Po wyłączeniu ról aplikacja nie pobiera
+ich katalogu. Jeśli w szkicu została rola wątku lub wzmianka o roli, kompozytor
+zachowuje treść i wskazuje, co usunąć przed wysłaniem. Przełącznik nie wpływa
+na zwykłe delegowanie zadań przez agenta. Na wąskim ekranie podpowiedź skrótów
+w kompozytorze zajmuje do dwóch wierszy. Gdy model nie obsługuje poziomu
+reasoningu z definicji roli, selektor kieruje do wyboru obsługiwanego poziomu
+lub innego modelu.
+
 Listy sugestii w wątku (także bocznym), New thread i czacie bota oraz rozwinięcia zasobnika
 korzystają z `ui/AnchoredOverlay`. `ScreenFrame` ma host portalu w tym samym natywnym oknie;
 otwarcie nie przenosi fokusu pola do nowego `Modal` i nie zamyka klawiatury. Pomiar kotwicy

@@ -35,6 +35,8 @@ export function threadBlocker(sql: Sql, owner: string, family: string[]) {
       WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[])
         AND settings->'sandboxProfile' IS NOT NULL AND settings->'sandboxProfile' <> 'null'::jsonb)
         THEN 'Threads with a sandbox profile must stay on their home computer.'
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND settings->>'agentRole' IS NOT NULL)
+        THEN 'Threads with a project agent role must stay on their home computer.'
       WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND memory_audience <> '') THEN 'Threads delegated to a restricted audience must stay on their home computer.'
       WHEN EXISTS (SELECT 1 FROM turns WHERE thread_id = ANY($1::uuid[]) AND status IN ('queued','running')) THEN 'A turn is running or queued. Wait for it to finish or stop it, then move.'
       WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND status = 'running') THEN 'A turn is running. Wait for it to finish or stop it, then move.'

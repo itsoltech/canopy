@@ -189,10 +189,23 @@ async function spawnSideThread(
 ) {
   if (threadSandbox(caller)) throw new BusRefusal(SANDBOX_DERIVATION_UNAVAILABLE);
   const placement = await host.prepareWorkspace?.(caller, args);
+  const selected = args.role ? await host.resolveSubagentRole?.(caller, args, target, placement) : undefined;
+
+  if (args.role && !selected) throw new BusRefusal("Project roles are unavailable for this thread.");
 
   const spawn = () =>
     host.run(
-      AgentBusStore.use((s) => s.spawn({ source, caller, args, target, hops, ...(placement && { placement }) })),
+      AgentBusStore.use((s) =>
+        s.spawn({
+          source,
+          caller,
+          args,
+          target: selected?.target ?? target,
+          hops,
+          ...(placement && { placement }),
+          ...(selected && { role: selected.role }),
+        }),
+      ),
     );
 
   const { thread, turn, result } = host.permissionMutation

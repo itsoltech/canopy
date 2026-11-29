@@ -11,13 +11,17 @@ import { ComposerPill, ComposerPillViewport } from "./ComposerBox";
 
 type Pick = "model" | "effort" | "speed";
 
-type Pill = ComponentProps<typeof ComposerPill> & { kind: Pick | "advisor"; compactTitle?: string };
+type Pill = ComponentProps<typeof ComposerPill> & { kind: Pick | "role" | "advisor"; compactTitle?: string };
+
+/** A new thread's agent role, measured with the model controls it sits before. */
+export type RolePill = Omit<ComponentProps<typeof ComposerPill>, "icon">;
 
 export function ComposerModelBar({
   model,
   effort,
   speed,
   advisor,
+  role,
   onPick,
 }: {
   model?: {
@@ -31,11 +35,12 @@ export function ComposerModelBar({
   effort?: { value: string; loading?: boolean };
   speed?: { value: string; label: string };
   advisor?: { title: string; accessibilityLabel: string; onPress: () => void };
+  role?: RolePill | undefined;
   onPick: (kind: Pick) => void;
 }) {
   const { fontScale } = useWindowDimensions();
   const displayEffort = useEffortLabel();
-  const pills: Pill[] = [];
+  const pills: Pill[] = role ? [{ kind: "role", icon: "user", ...role }] : [];
 
   if (model) {
     const withProfile = (name: string) => (model.profile ? `${model.profile} · ${name}` : name);
@@ -88,11 +93,11 @@ export function ComposerModelBar({
 function FittedPills({ pills, fontScale }: { pills: Pill[]; fontScale: number }) {
   const available = useContext(ComposerPillViewport);
   const [fullWidth, setFullWidth] = useState(0);
-  const [widths, setWidths] = useState({ effort: 0, speed: 0, advisor: 0 });
+  const [widths, setWidths] = useState({ role: 0, effort: 0, speed: 0, advisor: 0 });
   const compact = available > 0 && fullWidth > available;
   const gap = 4;
   const optionWidth = Math.max(140 * fontScale, available / Math.max(1, pills.length));
-  const remaining = available - widths.effort - widths.speed - widths.advisor - (pills.length - 1) * gap;
+  const remaining = available - widths.role - widths.effort - widths.speed - widths.advisor - (pills.length - 1) * gap;
   // When even a short model name would be unreadable, let the row scroll with its compact labels.
   const modelWidth = remaining >= 76 * fontScale ? remaining : optionWidth;
 

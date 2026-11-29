@@ -12,6 +12,7 @@ import { useTone } from "../../../ui/tone";
 import { TrayPanel } from "./ComposerTray";
 import { TrayHeader, TrayIcon } from "./TrayHeader";
 import { TraySheet } from "./TraySheet";
+import { slugName } from "../../agent-roles/roles";
 
 /**
  * The thread's working subagents in the tray (web: SubagentsPanel): one line that sums active work ("2 subagents
@@ -82,11 +83,12 @@ function SubagentRow({ subagent, onOpen }: { subagent: Subagent; onOpen: () => v
   const tone = useTone(look.tone);
   const { thread } = subagent;
   const snippet = firstLine(thread.lastMessage).text;
+  const role = thread.agentRole ? slugName(thread.agentRole) : "";
 
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${thread.title || "Subagent"}, ${look.label}`}
+      accessibilityLabel={[thread.title || "Subagent", role, look.label].filter(Boolean).join(", ")}
       onPress={onOpen}
       style={({ pressed }) => ({
         minHeight: 48,
@@ -102,7 +104,10 @@ function SubagentRow({ subagent, onOpen }: { subagent: Subagent; onOpen: () => v
           <Text numberOfLines={2} style={[styles.overlay, { color: c.text }]}>
             {thread.title || "Subagent"}
           </Text>
-          <Text style={[styles.overlayMeta, { color: tone.text }]}>{look.label}</Text>
+          <Text style={[styles.overlayMeta, { color: tone.text }]}>
+            {look.label}
+            {role ? <Text style={{ color: c.muted }}> · {role}</Text> : null}
+          </Text>
           <Text
             numberOfLines={2}
             style={[styles.overlayMeta, { color: c.muted }, !snippet && { fontFamily: font.regularItalic }]}

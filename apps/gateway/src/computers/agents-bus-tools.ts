@@ -163,8 +163,9 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     const projectId = await this.sameHome(node, args);
 
     if (call.tool === "spawn_thread") {
-      if (threadSandbox(caller)) return fail(SANDBOX_DERIVATION_UNAVAILABLE);
-      refuseRemoteAutomation(call.args.workspace_mode, call.args.fork);
+      const blocked = remoteSpawnRestriction(caller, call.args);
+
+      if (blocked) return fail(blocked);
 
       if (!this.core.computers!.reachable().includes(node)) throw await this.core.computers!.unavailable(node);
 
@@ -474,4 +475,13 @@ function remoteSpawnServiceTier(
     (args.model === undefined || args.model === (caller.settings.model ?? ""))
     ? (caller.settings.serviceTier ?? "")
     : "";
+}
+
+function remoteSpawnRestriction(caller: ThreadRow, args: Extract<AgentBusCall, { tool: "spawn_thread" }>["args"]) {
+  if (args.role) return "Project roles can delegate within the caller's project workspace.";
+
+  if (threadSandbox(caller)) return SANDBOX_DERIVATION_UNAVAILABLE;
+  refuseRemoteAutomation(args.workspace_mode, args.fork);
+
+  return undefined;
 }

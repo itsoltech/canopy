@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package canopy.ui.v1;
+
+message ProjectAgentRole {
+  string slug = 1;
+  string name = 2;
+  string description = 3;
+  string instructions = 4;
+  // Provider instance key, e.g. CLAUDE:native. Empty inherits the thread's instance.
+  string provider = 5;
+  string model = 6;
+  string effort = 7;
+  bool main_agent = 8;
+  bool subagent = 9;
+  // Checkout-relative source. The worker derives the path and never trusts it on input.
+  string path = 10;
+  // An unsupported role requirement. A role with a nonempty launch_error cannot run.
+  string launch_error = 11;
+  // Source revision for editing. Empty means create only.
+  string revision = 12;
+  ProjectAgentToolPolicy agent_tool_policy = 13;
+}
+
+message ProjectAgentToolPolicy {
+  repeated string tools = 1;
+  repeated string disallowed_tools = 2;
+  repeated string skills = 3;
+  // Distinguishes an explicit empty tool allowlist from inherited tools.
+  bool has_tools = 4;
+}
+
+message ProjectAgentRoleIssue {
+  string path = 1;
+  string message = 2;
+  string slug = 3;
+}
+
+message GetProjectAgentRolesRequest {
+  string workspace_id = 1;
+  string thread_id = 2;
+  string worktree_id = 3;
+}
+
+message GetProjectAgentRolesResponse {
+  repeated ProjectAgentRole roles = 1;
+  repeated ProjectAgentRoleIssue issues = 2;
+}
+
+message SaveProjectAgentRoleRequest {
+  string workspace_id = 1;
+  string thread_id = 2;
+  string worktree_id = 3;
+  ProjectAgentRole role = 4;
+}
+
+message ImportProjectAgentRoleRequest {
+  string workspace_id = 1;
+  string thread_id = 2;
+  string worktree_id = 3;
+  // If empty, derive it from the imported definition's name.
+  string slug = 4;
+  string markdown = 5;
+}

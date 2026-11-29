@@ -37,6 +37,7 @@ import { releaseFound } from "../updates/found.ts";
 import { switchAgentWorktree } from "../worktrees/switch-agent-worktree.ts";
 import { withTurnPermissionMutation } from "./turn-permission-state.ts";
 import { agentThreadCatalog } from "./agent-thread-placement.ts";
+import { cataloguedSubagentRoles, resolveSubagentRole } from "./thread-project-agent-roles.ts";
 import { startAgentThread } from "./agent-thread-start.ts";
 
 export function createCoreConnectors(core: GatewayCore, options: GatewayCoreOptions): ConnectorsRuntime {
@@ -100,8 +101,15 @@ export function createCoreBus(core: GatewayCore): AgentBus {
     startThread: (row) => coreStartThread(core, row),
     startAgentThread: (source, caller, args, hops, target) =>
       startAgentThread(core, source, caller, args, hops, target),
-    agentThreadCatalog: (caller, args) =>
-      caller.memory_audience ? Promise.resolve({}) : agentThreadCatalog(core, caller, args),
+    agentThreadCatalog: async (caller, args) => {
+      const [placement, roles] = await Promise.all([
+        caller.memory_audience ? {} : agentThreadCatalog(core, caller, args),
+        cataloguedSubagentRoles(core, caller),
+      ]);
+
+      return { ...placement, ...roles };
+    },
+    resolveSubagentRole: (caller, args, base, placement) => resolveSubagentRole(core, caller, args, base, placement),
     prepareWorkspace: async (caller, args) => (await prepareSpawnWorkspace(core, caller, args)).request,
     switchWorktree: (source, caller, args, hops) =>
       withTurnPermissionMutation(core[coreState].options.runtime, caller.id, () =>

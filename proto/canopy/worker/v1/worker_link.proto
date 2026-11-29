@@ -17,6 +17,8 @@ import "canopy/worker/v1/workspace_copy.proto";
 import "canopy/worker/v1/thread_transfer.proto";
 import "canopy/ui/v1/diagnostics.proto";
 import "canopy/ui/v1/attachments.proto";
+import "canopy/worker/v1/project_agent_roles.proto";
+import "canopy/ui/v1/project_agent_roles.proto";
 
 // Jednorazowa rejestracja nowego workera tokenem z UI.
 service WorkerEnrollmentService {
@@ -556,6 +558,8 @@ message Command {
     PreviewLocalSkill preview_local_skill = 239;
     // Transient, capability thread_transfer_v1: moving a thread with its session and files (docs/thread-transfers.md).
     ThreadTransferOperation thread_transfer = 240;
+    // Transient, capability project_agent_roles_v1. Instructions never enter the outbox or journal.
+    ProjectAgentRolesOperation project_agent_roles = 241;
     // CLI dostawców (sekcja na końcu pliku). Nietrwała: nigdy z outboxa.
     InstallCli install_cli = 800;
     // Transient owner actions against the public registry on this computer.
@@ -658,6 +662,7 @@ message ThreadSpec {
   string cwd = 4;
   // Confirmed assignment on this Canopy thread, including returns to a previous native session.
   string provider_binding_id = 45;
+  canopy.ui.v1.ProjectAgentToolPolicy agent_tool_policy = 47;
   string model = 5;
   string instructions = 6;
   PermissionMode permission_mode = 7;
@@ -978,6 +983,7 @@ message CommandResult {
   FailedWorktreeCleanupInspection failed_worktree_cleanup = 240;
   SkillArtifact local_skill_preview = 241;
   ThreadTransferResult thread_transfer = 242;
+  canopy.ui.v1.GetProjectAgentRolesResponse project_agent_roles = 243;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.
@@ -2042,6 +2048,8 @@ enum MentionKind {
   MENTION_KIND_ATTACHMENT = 8;
   // Zgłoszenie wybrane przez użytkownika: name = klucz, source = konto konektora, path = URL zgłoszenia.
   MENTION_KIND_ISSUE = 9;
+  // A project subagent role. name is its slug and label is its display name.
+  MENTION_KIND_AGENT_ROLE = 10;
 }
 
 // Jedna wzmianka: fragment tekstu [start, end) (jednostki UTF-16, jak string w JS i w protobuf-es) zajmuje jej

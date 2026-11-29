@@ -37,6 +37,7 @@ export async function claudeQueryConfiguration(
       options: {
         env: claudeSandboxEnvironment(launch.env),
         settingSources: [],
+        plugins: [],
         pathToClaudeCodeExecutable,
         ...(spawnClaudeCodeProcess && { spawnClaudeCodeProcess }),
         permissionMode: "acceptEdits",

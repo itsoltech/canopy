@@ -75,6 +75,7 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
       "threadDefaults.useLastAgent": null,
       "threadDefaults.autoArchiveOnMerge": null,
       "threadDefaults.notifyOnLinkedPullRequests": null,
+      "threadDefaults.agentRolesEnabled": null,
       "agentToolDefaults.browser.viewportWidth": null,
       "agentToolDefaults.browser.viewportHeight": null,
       "agentToolDefaults.browser.colorScheme": "",

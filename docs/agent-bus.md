@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-11-29). Po włączeniu ról projektu główny agent może użyć `spawn_thread.role`. Role są domyślnie wyłączone. [Role projektu](#role-projektu)
+
 Status (2026-11-28). Przy wywołaniu `spawn_thread` lub `start_thread` na połączonym
 komputerze wątek ACP musi wskazać agenta docelowego. `list_agents` z parametrem
 `worker` podaje dostępne identyfikatory w postaci `acp/<id>`. Sam identyfikator
@@ -133,7 +135,7 @@ Zestaw narzędzi szyny wątku Codexa jest ustalany przy `thread/start`. Wątki u
 | Narzędzie | Stan |
 |---|---|
 | `spawn_thread` (z `fork`, `notify`, `interactions`), `send_message`, `wait_threads`, `get_thread`, `read_thread`, `list_threads`, `interrupt_thread`, `close_thread`, `list_interactions`, `answer_interaction` | działa |
-| `list_agents`, `spawn_thread.provider` | działa: subagent na dowolnej instancji dostawcy workera (Claude ↔ Codex), z modelem i wysiłkiem z jej katalogu ([Subagenci dowolnego dostawcy](#subagenci-dowolnego-dostawcy)). Katalogu ról agentów nadal nie ma: pole `agent` zniknęło ze schematu (`instructions` daje rolę) |
+| `list_agents`, `spawn_thread.provider` | działa: subagent na dowolnej instancji dostawcy workera (Claude ↔ Codex), z modelem i wysiłkiem z jej katalogu ([Subagenci dowolnego dostawcy](#subagenci-dowolnego-dostawcy)). Pole `role` wskazuje [rolę projektu](#role-projektu) |
 | `send_message` / `get_thread` / `read_thread` do dowolnego wątku właściciela | działa: także poza drzewem (inny projekt, inny worker); `list_threads` `scope: all` szuka po tytule. Domyślnie wiadomość do pracującego rodzica/przodka lub potomka jest steerem; pozostałe trafiają do kolejki ([Wiadomości między dowolnymi wątkami](#wiadomości-między-dowolnymi-wątkami)) |
 | `send_message.delivery = steer` | działa: gdy cel ma turę w toku, wiadomość (z notatką o nadawcy) trafia do niej (`turn_steers`, `SteerTurn`; Codex `turn/steer`, Claude strumień wejścia). Wynik narzędzia: `delivery: "steer"` i `turn_id` tury w toku. Powiadomienie przychodzi, gdy skończy się tura, do której wiadomość weszła (wywołanie wskazuje ją dopiero po wejściu). Nie weszła (tura skończyła się wcześniej, odmowa dostawcy): następna tura `agent_bus` z tym samym wywołaniem i `hops`, powiadomienie po niej. Bez tury w toku: kolejka (`delivery: "queue"`) |
 | `list_background_tasks`, `get_background_task`, `stop_background_task` | działa (2026-11-02): zadania w tle wątku, sekcja „Zadania w tle” niżej |
@@ -225,7 +227,7 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | Narzędzie | Poziom 0 | Poziom 1 | Co robi |
 |---|:-:|:-:|---|
 | `list_agents` | ✓ | ✓ | dostępne projekty, workspace’y i workery oraz instancje dostawców z modelami i wysiłkami; opcjonalne filtry `project` i `worker` |
-| `spawn_thread` | ✓ | | subagent = nowy wątek boczny: `title`, `prompt`, `instructions?` (rola), `provider?`, `model?`, `effort?`, `fork?`, `notify?`, `interactions?` (`parent` domyślnie, `human`), `workspace_mode?` i `base_ref?`; zwraca od razu `thread_id`, `turn_id` i ustawienia dziecka (`provider`, `model`, `effort`, `permission_mode`) |
+| `spawn_thread` | ✓ | | subagent = nowy wątek boczny: `title`, `prompt`, `role?`, `instructions?`, `provider?`, `model?`, `effort?`, `fork?`, `notify?`, `interactions?` (`parent` domyślnie, `human`), `workspace_mode?` i `base_ref?`; zwraca od razu `thread_id`, `turn_id` i ustawienia dziecka (`provider`, `model`, `effort`, `permission_mode`) |
 | `start_thread` | ✓ | | samodzielny wątek z pierwszą turą w wybranym projekcie i na wybranym workerze. [Argumenty i raport](#uruchamianie-samodzielnych-wątków) |
 | `send_message` | ✓ | ✓ | wiadomość do wątku z drzewa albo dowolnego wątku właściciela: `delivery` `queue`/`steer`, `notify?` |
 | `message_delegating_bot` | tylko w wątku bota | tylko w wątku bota | Wiadomość do bota, który uruchomił wątek, z opcjonalnymi `attachment_paths` w tej samej instancji gatewaya. Automatyczny wynik obserwowanej tury przesyła tekst. |
@@ -395,7 +397,7 @@ komunikat, a surowe wyjście Git nie trafia do agenta.
 | Natywnie | Szyna |
 |---|---|
 | Codex `spawn_agent` (`task_name`, `message`) / Claude `Task` (`description`, `prompt`) | `spawn_thread` (`title`, `prompt`) |
-| Codex `agent_type`, Claude `subagent_type` (role z katalogu) | `instructions` (rola wprost); katalogu ról nie ma |
+| Codex `agent_type`, Claude `subagent_type` (role z katalogu) | `role` (identyfikator definicji projektu) lub `instructions` (instrukcje podane przy delegowaniu) |
 | Codex `model`, `reasoning_effort` | `provider`, `model`, `effort` — dowolna instancja dostawcy workera (także inny harness), sprawdzane przez gateway jak wątek użytkownika |
 | Codex `fork_turns` | `fork` (cała historia do ostatniej zakończonej tury) |
 | — | uprawnienia rozstrzygane przez gateway z ustawień właściciela, `interactions` |
@@ -430,6 +432,75 @@ Mobile ma ten sam panel w zasobniku nad kompozytorem (te same reguły `subagents
 `subagentsExpanded` i `finishedSubagentsExpanded` są preferencjami urządzenia, domyślnie Off.
 Grupowanie aktywnych, ostatnich 10 minut i starszych zakończonych jest wspólne z webem
 (`@canopy/domain/subagents`); szczegóły układu i ruchu: [mobile.md](mobile.md).
+
+### Role projektu
+
+Domyślne ustawienie właściciela wyłącza role. Dla każdego projektu można je odziedziczyć,
+włączyć role albo je wyłączyć. Gdy role są wyłączone, `spawn_thread` nadal przyjmuje
+zwykłe zadania i doraźne instrukcje. Ustawienie dotyczy nowych odwołań do ról.
+Wątki uruchomione wcześniej korzystają z zapisanego zestawu instrukcji.
+
+Worker szuka ról w `.agents/agents/` względem katalogu roboczego projektu.
+Plik `code-reviewer.md` albo `code-reviewer/agent.md` definiuje jedną rolę.
+Nagłówek YAML opisuje jej zastosowanie i ustawienia uruchomienia, a treść
+Markdown zawiera instrukcje dla wykonawcy. Tak wygląda definicja reviewera.
+
+```markdown
+---
+name: code-reviewer
+description: Review changes for regressions and missing tests.
+mainAgent: true
+subagent: true
+---
+
+Read the diff and follow the changed code to its callers. For each finding,
+give the file, line and user-visible impact.
+```
+
+`mainAgent` udostępnia rolę przy zakładaniu wątku. `subagent` pozwala
+głównemu agentowi zlecić jej zadanie. Na przykład
+`spawn_thread({role: "code-reviewer", prompt: "Review the retry change"})`
+przekazuje instrukcje reviewera do wątku bocznego. Oznaczenie roli przez `@`
+w treści wiadomości wskazuje głównemu agentowi wykonawcę do delegacji. Użytkownik
+może w jednym zadaniu wskazać kilka ról. Każdy uruchomiony subagent pojawia się
+w drzewie, a wynik wraca zwykłą drogą powiadomień szyny.
+
+Pola `model` i `effort` określają wartości domyślne. Poniższe ustawienia
+przypisują rolę do modelu Sonnet w natywnej instancji Claude.
+
+```yaml
+canopy:
+  provider: CLAUDE:native
+model: sonnet
+effort: medium
+```
+
+`list_agents` zwraca w `project_roles` identyfikator, nazwę, opis zastosowania
+i domyślne ustawienia subagenta. Pełne instrukcje dostaje nowy wątek.
+Przy modelu bez przypisanego providera gateway najpierw szuka go w bieżącym
+profilu. Jeżeli go tam nie ma, może wybrać jedyny zgodny profil workera.
+Przy kilku dopasowaniach trzeba wskazać instancję.
+
+Import zachowuje nagłówek pluginu. W Claude pola `tools` i `disallowedTools`
+ograniczają narzędzia dostępne w sesji, a `skills` wskazuje skille,
+których treść worker dołącza do instrukcji. Wymagany skill musi być dostępny
+dla wybranej instancji. Brak skilla lub wybór harnessu bez obsługi tych wymagań
+kończy uruchomienie błędem. Pola polityki nie przyznają uprawnień poza ustawieniami
+wątku i grantami właściciela. Jawna lista dozwolonych narzędzi Claude obejmuje
+narzędzia wbudowane. Rola z taką listą nie może wywołać narzędzia MCP
+`ask_advisor`. Automatyczne przeglądy nadal wynikają z ustawień doradcy
+wybranych przez właściciela. [Doradca wątku](threads.md#doradca-wątku)
+
+Gateway rozwiązuje rolę w docelowym katalogu roboczym, również po przygotowaniu
+nowego worktree. Przy utworzeniu wątku utrwala identyfikator, instrukcje
+i ograniczenia roli. Zmiana pliku dotyczy kolejnych uruchomień. Wznowienie
+i kontynuacja po usunięciu worktree korzystają z zapisanej definicji.
+
+Użytkownik może rozpocząć wątek z rolą na połączonym komputerze, którego
+gateway obsługuje role. Może również forkować własny wątek z zachowaniem
+utrwalonej roli. Delegacja przez `spawn_thread.role` uruchamia nową sesję
+na komputerze rodzica. Gateway odrzuca połączenie nazwanej roli z natywnym
+forkiem oraz transfer istniejącego wątku z rolą do innego gatewaya.
 
 ### Subagenci dowolnego dostawcy
 

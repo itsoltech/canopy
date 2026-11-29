@@ -30,10 +30,12 @@ import { useProjectDetails } from "../computers/project-details";
 import { DraftActions } from "../drafts/DraftActions";
 import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";
+import { AgentRolePickerSheet } from "../agent-roles/AgentRolePickerSheet";
+import { useAgentRolePill } from "../agent-roles/AgentRolePill";
 
 type State = ReturnType<typeof useNewThread>;
 
-type Picker = "project" | "worker" | "model" | "effort" | "speed" | "advisor" | "permission";
+type Picker = "project" | "worker" | "role" | "model" | "effort" | "speed" | "advisor" | "permission";
 
 /** One screen: the message box with model, effort and files; under it project, worker and permissions. */
 export function NewThreadScreen() {
@@ -64,6 +66,7 @@ export function NewThreadScreen() {
                     <MentionSuggestions
                       scope={state.mentionScope}
                       trigger={message.trigger}
+                      roles={state.role.scope}
                       onPick={(option) => message.pickMention(option.mention)}
                     />
                     <ComposerBox
@@ -72,6 +75,7 @@ export function NewThreadScreen() {
                       onChange={message.setText}
                       badges={message.badges}
                       triggers
+                      roleHints={Boolean(state.role.scope)}
                       onSend={() => void state.create()}
                       disabled={state.initialLoading || Boolean(blocker)}
                       busy={state.busy}
@@ -123,16 +127,27 @@ export function NewThreadScreen() {
               )}
             </SkeletonScope>
             {!state.initialLoading && blocker && blocker !== message.files.blocker ? <Notice>{blocker}</Notice> : null}
+            {!state.initialLoading && !blocker && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
             {error ? <Notice error>{error}</Notice> : null}
           </ScreenScroll>
         </DropZone>
       </KeyboardViewport>
-      <NewThreadPickers state={state} picker={picker} close={() => setPicker(null)} />
+      <NewThreadPickers state={state} picker={picker} open={setPicker} close={() => setPicker(null)} />
     </ScreenFrame>
   );
 }
 
-function NewThreadPickers({ state, picker, close }: { state: State; picker: Picker | null; close: () => void }) {
+function NewThreadPickers({
+  state,
+  picker,
+  open,
+  close,
+}: {
+  state: State;
+  picker: Picker | null;
+  open: (picker: Picker) => void;
+  close: () => void;
+}) {
   const { projects, workers, project, workspace, sections, selected, effort, serviceTier, permissionMode } = state;
   const details = useProjectDetails();
 
@@ -166,6 +181,15 @@ function NewThreadPickers({ state, picker, close }: { state: State; picker: Pick
         workers={workers}
         value={workspace?.id}
         onSelect={state.pickWorkspace}
+      />
+      <AgentRolePickerSheet
+        visible={picker === "role"}
+        onClose={close}
+        role={state.role}
+        sections={sections}
+        current={selected}
+        onChooseModel={() => open("model")}
+        onChooseEffort={() => open("effort")}
       />
       <ModelPickerSheet
         preferFavorites
@@ -221,6 +245,7 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
 
   const advisor = state.advisor ?? state.inheritedAdvisor;
   const advisorLabel = advisorName(advisor, advisorChoice(advisor, state.advisorSections));
+  const rolePill = useAgentRolePill(state.role, () => setPicker("role"));
 
   return (
     <ComposerModelBar
@@ -250,6 +275,7 @@ function NewThreadControls({ state, setPicker }: { state: State; setPicker: (pic
             }
           : undefined
       }
+      role={rolePill}
       onPick={setPicker}
     />
   );

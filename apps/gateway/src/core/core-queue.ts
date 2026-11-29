@@ -7,6 +7,7 @@ import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
 import { QueueStore, toUiSteer, toUiTurn, type TurnRow } from "../store/index.ts";
 import { coreState, InvalidError, type TurnInputJson } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
+import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { attachmentsInput } from "./core-attachments.ts";
 import { coreComposeInput, coreMessageMentions } from "./core-mentions.ts";
 import { mentionsFromJson } from "./mentions.ts";
@@ -136,6 +137,8 @@ export const coreQueueMethods: CoreQueueMethods = {
       current.input.humanAuthored && !composed.shellCommand
         ? { ...composed, message: text, humanAuthored: true }
         : composed;
+
+    if (hasProjectRoleMention(mentions)) await requireProjectAgentRoles(this, thread.project_id);
 
     const row = await coreQueue(this, (q) =>
       q.edit({ turnId: request.turnId, ownerUserId, input, expectedRevision: request.expectedRevision }),

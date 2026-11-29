@@ -1,4 +1,4 @@
-import { advisorEnabled } from "../advisor-tool.ts";
+import { advisorEnabled, advisorToolAllowed } from "../advisor-tool.ts";
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import { claudeConnectorRefresh } from "./connector-mcp.ts";
 import type { ConnectorTool, ThreadSpec } from "@canopy/contracts";
@@ -16,7 +16,7 @@ export function claudeSessionMcp(
   calls: Map<string, string[]>,
 ) {
   let enableMemory = spec.enableMemory;
-  let enableAdvisor = advisorEnabled(spec);
+  let enableAdvisor = advisorEnabled(spec) && advisorToolAllowed(spec);
   let enableWorktreeSwitch = spec.enableAgentBus && spec.enableWorktreeSwitch;
   let automationKey = automationMcpKey(spec);
   let hasDelegatingBot = spec.enableAgentBus && spec.hasDelegatingBot;
@@ -73,7 +73,7 @@ export function claudeSessionMcp(
 
       return async (current: ThreadSpec) => {
         enableMemory = current.enableMemory;
-        enableAdvisor = advisorEnabled(current);
+        enableAdvisor = advisorEnabled(current) && advisorToolAllowed(current);
         enableWorktreeSwitch = current.enableAgentBus && current.enableWorktreeSwitch;
         const next = automationMcpKey(current);
         hasDelegatingBot = current.enableAgentBus && current.hasDelegatingBot;

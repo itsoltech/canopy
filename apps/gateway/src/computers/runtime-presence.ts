@@ -31,6 +31,7 @@ import {
   MIN_COMPUTER_LINK_PROTOCOL,
   PROVIDER_SETTINGS_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
+  PROJECT_AGENT_ROLES_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 
 import {
@@ -189,6 +190,8 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
 
     for (const module of ["threads", "bots"] as const)
       if (this.mirrorModules[module].signal.aborted) hello.capabilities.push(MIRROR_PAUSED[module]);
+
+    if (this.options.serve && !this.options.capabilities) hello.capabilities.push(PROJECT_AGENT_ROLES_CAPABILITY);
 
     return hello;
   },

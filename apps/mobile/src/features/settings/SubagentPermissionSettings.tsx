@@ -6,6 +6,7 @@ import { PickerSheet } from "../../ui/Picker";
 import { permissionLabel, permissionLook, permissionModes, pickPermission } from "../threads/permissions";
 import { SettingSelectRow, SettingsGroup } from "./SettingsGroup";
 import { ResetSetting } from "./ResetSetting";
+import { threadDefaultsWrite } from "./thread-defaults-write";
 
 export function SubagentPermissionSettings({ settings }: { settings: ReturnType<typeof useAppearance> }) {
   const [open, setOpen] = useState(false);
@@ -14,7 +15,7 @@ export function SubagentPermissionSettings({ settings }: { settings: ReturnType<
 
   const save = (subagentPermissionMode: PermissionMode) =>
     void settings.update({
-      threadDefaults: create(ui.ThreadDefaultsSchema, { ...defaults, subagentPermissionMode }),
+      threadDefaults: threadDefaultsWrite(defaults, { subagentPermissionMode }),
     });
 
   const disabled = !settings.user || settings.saving;

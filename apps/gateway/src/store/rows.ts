@@ -74,6 +74,9 @@ export interface ThreadRow {
     permissionMode?: string;
     permissionModeNote?: string;
     instructions?: string;
+    agentRole?: string;
+    agentRoleInstructions?: string;
+    agentToolPolicy?: JsonValue;
     handoff?: string;
     branchNote?: string;
     sandboxProfile?: JsonValue | null;

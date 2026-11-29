@@ -11,6 +11,7 @@
     "./device-inventory": "./src/device-inventory.ts",
     "./memory-tools": "./src/memory-tools.ts",
     "./project-logins": "./src/project-logins.ts",
+    "./project-agent-role-slug": "./src/project-agent-role-slug.ts",
     "./one-time-codes": "./src/one-time-codes.ts",
     "./bot-triggers": "./src/bot-triggers/index.ts",
     "./reflection-models": "./src/reflection-models.ts",

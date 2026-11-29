@@ -19,6 +19,7 @@ import { ThreadAdvisor } from "./ThreadAdvisor";
 import { ThreadPanelSection } from "./ThreadPanelSection";
 import { ThreadSchedules } from "./ThreadSchedules";
 import { sandboxProfileLabel } from "./sandbox";
+import { slugName } from "../agent-roles/roles";
 
 export function PanelRow({
   title,
@@ -47,6 +48,21 @@ export function PanelRow({
       <Text selectable style={[styles.body, { color: c.text }]}>
         {value}
       </Text>
+    </View>
+  );
+}
+
+function ThreadRoleRow({ name }: { name: string }) {
+  const c = useColors();
+  const type = useTypography();
+
+  return (
+    <View style={[styles.row, { minHeight: 40 }]} accessible accessibilityLabel={`Role: ${name}`}>
+      <Icon name="user" />
+      <Text selectable numberOfLines={1} style={[type.chrome, { flex: 1, color: c.text }]}>
+        {name}
+      </Text>
+      <Text style={[type.meta, { color: c.muted }]}>Role</Text>
     </View>
   );
 }
@@ -113,6 +129,7 @@ export function ThreadPanel({
               <Text style={[type.meta, { color: c.muted }]}>{worker?.online ? "Online" : "Offline"}</Text>
             </View>
             <ThreadPlacement thread={thread} onClose={onClose} />
+            {thread.agentRole ? <ThreadRoleRow name={slugName(thread.agentRole)} /> : null}
             {thread.sandboxProfile && (
               <View style={[styles.row, { minHeight: 40 }]}>
                 <Icon name="shield-exclamation" />

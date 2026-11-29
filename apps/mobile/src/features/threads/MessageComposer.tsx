@@ -23,6 +23,7 @@ import { ComposerControls, ComposerPickers } from "./ComposerModelControls";
 import { Button, Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { sandboxProfileLabel, sandboxShellUnavailable } from "./sandbox";
+import { hasRoleMentions, ROLE_MENTIONS_OFF, useThreadRoleScope } from "../agent-roles/roles";
 
 export function MessageComposer({
   thread,
@@ -56,6 +57,9 @@ export function MessageComposer({
   const { user } = useAppearance();
   const { focused } = useComposerMotion();
   const sandbox = thread?.sandboxProfile;
+  const roles = useThreadRoleScope(thread);
+  // @roles written while roles were on, in a thread where they are off now: the gateway would refuse them.
+  const rolesOff = !roles && hasRoleMentions(message.value.mentions);
 
   const primary =
     state.queueOnly || sandbox || user?.composer?.runningDelivery === ui.MessageDelivery.QUEUE
@@ -66,6 +70,7 @@ export function MessageComposer({
     <>
       {state.unavailable && !message.persistent?.pendingSend && <UnavailableModel state={state} />}
       <UsageWarning usage={state.usage} />
+      {rolesOff && <Notice>{ROLE_MENTIONS_OFF}</Notice>}
       <PasteTarget draft={message.files}>
         <ComposerBox
           drafts={message.persistent && <DraftActions draft={message.persistent} disabled={disabled || busy} />}
@@ -76,6 +81,7 @@ export function MessageComposer({
           onChange={message.setText}
           badges={message.badges}
           triggers
+          roleHints={Boolean(roles)}
           shellUnavailable={sandbox ? sandboxShellUnavailable : undefined}
           onSend={() => send(thread?.status === "running" ? primary : ui.MessageDelivery.QUEUE, state.override)}
           onAlternate={
@@ -92,7 +98,7 @@ export function MessageComposer({
           stopDisabled={stopDisabled}
           running={thread?.status === "running"}
           canSend={!state.unavailable || Boolean(message.persistent?.pendingSend)}
-          disabled={disabled || Boolean(message.files.blocker)}
+          disabled={disabled || Boolean(message.files.blocker) || rolesOff}
           busy={busy}
           readonly={Boolean(message.persistent?.pendingSend)}
           files={message.files.ids.length + quotes.quotes.length}

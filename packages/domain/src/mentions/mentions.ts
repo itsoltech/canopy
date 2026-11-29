@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { isEntityId } from "../computers.ts";
 import { issueNotes, validIssueSnapshot } from "./issues.ts";
+import { PROJECT_AGENT_ROLE_SLUG } from "../project-agent-role-slug.ts";
 import { MentionKind, MentionSchema, Provider, type Mention } from "@canopy/contracts";
 
 /**
@@ -27,6 +28,7 @@ export const MENTION_TRIGGERS = {
   connector: "@",
   issue: "#",
   attachment: "[",
+  agentRole: "@",
 } as const;
 
 export const MAX_MENTIONS = 50;
@@ -56,6 +58,8 @@ export function mentionKindName(kind: MentionKind): MentionKindName | undefined 
       return "issue";
     case MentionKind.ATTACHMENT:
       return "attachment";
+    case MentionKind.AGENT_ROLE:
+      return "agentRole";
     default:
       return undefined;
   }
@@ -71,7 +75,9 @@ export function mentionPlaceholder(mention: Pick<Mention, "kind" | "name" | "lab
 
   if (kind === "issue" && mention.issue?.provider === "github") return mention.name;
 
-  return `${MENTION_TRIGGERS[kind]}${kind === "thread" || kind === "bot" || kind === "connector" ? mention.label || mention.name : mention.name}`;
+  const named = kind === "thread" || kind === "bot" || kind === "connector" || kind === "agentRole";
+
+  return `${MENTION_TRIGGERS[kind]}${named ? mention.label || mention.name : mention.name}`;
 }
 
 /** What a chip shows: the display name, a file's last path segment, a thread's title. */
@@ -139,6 +145,13 @@ export function checkMentions(text: string, mentions: readonly Mention[]): Menti
     if (kind === "bot" && !UUID.test(m.name)) throw new MentionError(`"${m.name}" is not a bot id`);
 
     if (kind === "connector" && !UUID.test(m.name)) throw new MentionError("invalid connector account id");
+
+    if (
+      kind === "agentRole" &&
+      (!PROJECT_AGENT_ROLE_SLUG.test(m.name) ||
+        ![mentionPlaceholder(m), `@${m.name}`].includes(text.slice(m.start, m.end)))
+    )
+      throw new MentionError("invalid agent role mention");
 
     if (kind === "issue") {
       const marker = text.slice(m.start, m.end);
@@ -290,6 +303,14 @@ function shifted(m: Mention, by: number): Mention {
 /** Platform note lines for what the provider has no native input for. */
 function mentionNotes(provider: Provider, mentions: readonly Mention[], invoked: Mention | undefined): string[] {
   const lines = issueNotes(mentions);
+  const roles = unique(mentions.filter((m) => m.kind === MentionKind.AGENT_ROLE));
+
+  if (roles.length)
+    lines.push(
+      "[canopy] The user explicitly selected these project roles for delegation. Delegate the relevant work to each selected role with spawn_thread, passing its slug as role.",
+      ...roles.map((role) => `- ${role.name}`),
+    );
+
   const threads = mentions.filter((m) => m.kind === MentionKind.THREAD);
 
   if (threads.length > 0) {

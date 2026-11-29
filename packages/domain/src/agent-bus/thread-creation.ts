@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { isEntityId } from "../computers.ts";
 import { SPAWN_PERMISSION_MODES } from "../permission-modes.ts";
+import { PROJECT_AGENT_ROLE_SLUG } from "../project-agent-role-slug.ts";
 
 export const Prompt = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100_000));
 
@@ -68,6 +69,12 @@ const executionFields = {
 };
 
 export const SpawnThread = Schema.Struct({
+  role: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(PROJECT_AGENT_ROLE_SLUG)).annotate({
+      description:
+        "Project subagent role slug from list_agents or the user's role mention. Starts a fresh session with the role's instructions and execution defaults.",
+    }),
+  ),
   workspace_mode: Schema.optionalKey(
     Schema.Literals(["checkout", "new_worktree", "inherit_parent", "default"]).annotate({
       description:

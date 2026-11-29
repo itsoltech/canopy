@@ -14,6 +14,7 @@ export interface SpawnModel {
   readonly id: string;
   /** The model an alias resolves to (Claude "opus" -> claude-opus-5-5); empty when the same. */
   readonly resolvedModel?: string;
+  readonly aliases?: readonly string[];
   readonly label: string;
   /** Empty = the model takes no effort (or it is not known). */
   readonly efforts: readonly string[];
@@ -86,7 +87,7 @@ export function resolveSpawnTarget(
   let chosen: SpawnInstance | undefined;
 
   if (args.provider !== undefined) {
-    const found = findInstance(args.provider.trim().toLowerCase(), own, instances);
+    const found = findInstance(args.provider.trim(), own, instances);
 
     if (Result.isFailure(found)) return fail(found.failure);
     chosen = found.success;
@@ -98,7 +99,7 @@ export function resolveSpawnTarget(
     const instance = instances?.find((i) => i.harness === own.harness && i.id === own.instance);
     const model = args.model ?? caller.model;
     const effort = args.effort ?? caller.effort;
-    const info = instance && findModel(instance, model);
+    const info = instance && findSpawnModel(instance, model);
 
     const inheritedTier =
       args.model === undefined || model === caller.model || info?.serviceTiers?.includes(caller.serviceTier ?? "")
@@ -129,7 +130,7 @@ export function resolveSpawnTarget(
     return fail(
       `${agentKey({ harness: instance.harness, instance: instance.id })} is not available on this worker${instance.detail ? `: ${instance.detail}` : ""}`,
     );
-  const info = findModel(instance, args.model ?? "");
+  const info = findSpawnModel(instance, args.model ?? "");
   const model = args.model ?? info?.id ?? "";
   const problem = modelProblem(instance, model, args.effort ?? "");
 
@@ -166,11 +167,15 @@ function findInstance(
   own: { harness: Harness; instance: string },
   instances: readonly SpawnInstance[] | undefined,
 ): Result.Result<SpawnInstance, string> {
-  const [first = "", second] = wanted.split(/[/:]/, 2);
+  const [raw = "", second, extra] = wanted.split(/[/:]/);
+  const first = raw.toLowerCase();
+  const unavailable = `no provider "${wanted}" on this worker; call list_agents for the ones you can start`;
+
+  if (extra !== undefined) return Result.fail(unavailable);
 
   const isOwn =
     second === undefined
-      ? first === own.harness || first === own.instance
+      ? first === own.harness || raw === own.instance || first === own.instance
       : first === own.harness && second === own.instance;
 
   if (isOwn)
@@ -188,13 +193,12 @@ function findInstance(
     return Result.fail(
       `the worker has not reported its providers yet: omit provider to start a copy of yourself (${agentKey(own)})`,
     );
-  const unknown = `no provider "${wanted}" on this worker; call list_agents for the ones you can start`;
 
   const found = (instance: SpawnInstance | undefined) =>
-    instance === undefined ? Result.fail(unknown) : Result.succeed(instance);
+    instance === undefined ? Result.fail(unavailable) : Result.succeed(instance);
 
   if (second !== undefined) {
-    if (!isHarness(first)) return Result.fail(unknown);
+    if (!isHarness(first)) return Result.fail(unavailable);
 
     return found(instances.find((i) => i.harness === first && i.id === second));
   }
@@ -207,7 +211,8 @@ function findInstance(
     );
   }
 
-  const byId = instances.filter((i) => i.id === first);
+  const exact = instances.filter((i) => i.id === raw);
+  const byId = exact.length ? exact : instances.filter((i) => i.id === first);
 
   if (byId.length > 1)
     return Result.fail(
@@ -217,17 +222,20 @@ function findInstance(
   return found(byId[0]);
 }
 
-function findModel(instance: SpawnInstance, model: string): SpawnModel | undefined {
+export function findSpawnModel(instance: SpawnInstance, model: string): SpawnModel | undefined {
   const models = instance.models ?? [];
 
-  return model ? models.find((m) => m.id === model || m.resolvedModel === model) : models.find((m) => m.isDefault);
+  return model
+    ? (models.find((m) => m.id === model) ??
+        models.find((m) => m.resolvedModel === model || m.aliases?.includes(model)))
+    : models.find((m) => m.isDefault);
 }
 
 /** Lenient where the catalog cannot tell: none reported, an incomplete or empty one, a model without effort data. */
 function modelProblem(instance: SpawnInstance, model: string, effort: string): string | undefined {
   if (!instance.models || !instance.complete || instance.models.length === 0) return undefined;
   const key = agentKey({ harness: instance.harness, instance: instance.id });
-  const info = findModel(instance, model);
+  const info = findSpawnModel(instance, model);
 
   if (model && !info) return `${key} does not offer the model "${model}"; call list_agents for its models`;
 
