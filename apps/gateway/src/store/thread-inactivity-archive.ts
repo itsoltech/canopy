@@ -22,6 +22,10 @@ function protectedThread(sql: SqlClient.SqlClient) {
       AND NOT d.sent AND d.expires_at > statement_timestamp())
     OR EXISTS (SELECT 1 FROM thread_provider_switches p WHERE p.thread_id=t.id AND p.state='preparing')
     OR EXISTS (SELECT 1 FROM import_items i WHERE i.thread_id=t.id AND i.status IN ('pending','importing'))
+    OR EXISTS (SELECT 1 FROM computer_agent_calls c
+      WHERE c.owner_user_id=t.owner_user_id AND c.actor_id=t.id AND c.actor_kind='thread'
+        AND c.direction='outgoing' AND c.parent_link AND NOT c.detached
+        AND (c.target_id IS NOT NULL OR c.result IS NULL))
     OR coalesce(r.marked_unread, false)
     OR EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status IN ('completed','failed','interrupted')
       AND u.last_seq > coalesce(r.seen_seq, 0))

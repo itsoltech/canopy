@@ -559,6 +559,8 @@ Szkic zapisany na innym połączonym komputerze pozostaje dostępny po archiwiza
 Pracujące wątki,
 niedokończone cele, oczekujące interakcje, aktywne obserwowanie CI, zaplanowana praca
 i operacje w toku również odraczają archiwizację.
+Powiązany wątek boczny na innym komputerze chroni rodzica tak długo, jak istnieje
+to powiązanie.
 
 Gateway sprawdza warunki przy starcie i co minutę, także bez otwartego klienta,
 oraz ponownie po zablokowaniu ustawień i wątków. Każdy połączony komputer

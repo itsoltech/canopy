@@ -205,6 +205,24 @@ describe.skipIf(!dockerAvailable)("inactivity archive", () => {
     expect((await archive(parent)).ids.sort()).toEqual(family);
   });
 
+  test("an attached side thread on another computer protects its local parent", async () => {
+    const parent = await idleThread("Parent");
+    const callId = Bun.randomUUIDv7();
+    await setDays(7);
+    await ageSetting();
+    expect(await candidates()).toEqual([parent]);
+
+    await sql(
+      (db) => db`INSERT INTO computer_agent_calls
+        (owner_user_id, peer_node_id, call_id, direction, actor_id, actor_kind,
+         target_id, target_kind, operation, hops, parent_link)
+        VALUES (${gateway.userId}::uuid, 'peer-fixture', ${callId}::uuid, 'outgoing', ${parent}::uuid, 'thread',
+          ${Bun.randomUUIDv7()}::uuid, 'thread', 'spawn', 1, true)`,
+    );
+    expect(await candidates()).toEqual([]);
+    expect(await archive(parent)).toEqual({ ids: [], commands: [] });
+  });
+
   test("recent event recording and turn completion each restart an idle thread's timer", async () => {
     const quiet = await idleThread("No recent activity");
     const withEvent = await idleThread("Recently recorded event");
