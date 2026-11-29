@@ -18,7 +18,20 @@ export const idField = (name: string) =>
 /** Catalog profiles and installation attempts keep their original IDs across linked calls. */
 const opaqueId = (desc: DescMessage, message: Message, name: string) =>
   (name === "id" && desc.typeName === "canopy.worker.v1.AcpRegistryAgent") ||
-  (name === "agent_id" && desc.typeName === "canopy.ui.v1.InstallAcpRegistryAgentRequest") ||
+  (name === "agent_id" &&
+    [
+      "canopy.ui.v1.InstallAcpRegistryAgentRequest",
+      "canopy.worker.v1.CliTool",
+      "canopy.ui.v1.WorkerInstance",
+      "canopy.ui.v1.ProviderInstance",
+    ].includes(desc.typeName)) ||
+  (name === "tool_id" &&
+    [
+      "canopy.ui.v1.InstallCliRequest",
+      "canopy.ui.v1.CliLatest",
+      "canopy.worker.v1.CliTool",
+      "canopy.worker.v1.CliInstallProgress",
+    ].includes(desc.typeName)) ||
   (["provider_thread_id", "provider_binding_id"].includes(name) && desc.typeName === "canopy.ui.v1.Thread") ||
   (["expected_provider_thread_id", "expected_provider_binding_id"].includes(name) &&
     desc.typeName === "canopy.ui.v1.SwitchThreadProviderRequest") ||

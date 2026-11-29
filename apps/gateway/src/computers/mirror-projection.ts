@@ -13,6 +13,7 @@ import {
   ui,
 } from "@canopy/contracts";
 
+import { linkedCliTool, type LinkedCliAccess } from "./cli-access.ts";
 import { linkedMessage } from "./remote.ts";
 
 import { ThreadMirror } from "./mirror.ts";
@@ -119,9 +120,10 @@ function pickerInstance(instance: ui.WorkerInstance) {
     id: instance.id,
     label: instance.label,
     accentColor: instance.accentColor,
+    agentId: instance.agentId,
     enabled: instance.enabled,
     available: instance.available,
-    detail: instance.detail,
+    detail: instance.harness === Provider.ACP ? publicAcpDetail(instance.available) : instance.detail,
     favorites: instance.favorites,
     kind: instance.kind,
     status: status && {
@@ -130,7 +132,7 @@ function pickerInstance(instance: ui.WorkerInstance) {
       explicit: status.explicit,
       reported: status.reported,
       available: status.available,
-      detail: status.detail,
+      detail: publicAcpDetail(status.available),
       version: status.version,
       synced: status.synced,
       kind: status.kind,
@@ -140,25 +142,44 @@ function pickerInstance(instance: ui.WorkerInstance) {
   });
 }
 
-function shareWorker(worker: ui.Worker): ui.Worker {
+function publicAcpDetail(available: boolean) {
+  return available ? "" : "Check this ACP agent on its home computer.";
+}
+
+export function shareWorker(worker: ui.Worker, cliAccess: LinkedCliAccess): ui.Worker {
   return {
     ...worker,
+    providers: worker.providers.map((p) =>
+      p.provider === Provider.ACP ? { ...p, detail: publicAcpDetail(p.available) } : p,
+    ),
+    profiles: worker.profiles.map((p) => (p.providers.includes(Provider.ACP) ? pickerProfile(p) : p)),
+    cliTools: worker.cliTools.map((t) => linkedCliTool(t, cliAccess)),
     providerInstances: worker.providerInstances.map((i) => (i.harness === Provider.ACP ? pickerInstance(i) : i)),
   };
 }
 
 /** The unary overview, the initial stream snapshot, and later worker changes use the same wire projection. */
-export function shareAcpOverview(message: Message) {
-  if (isMessage(message, ui.GetOverviewResponseSchema)) {
-    message.workers = message.workers.map(shareWorker);
+export function shareAcpOverview(message: Message, cliAccess: LinkedCliAccess) {
+  const project = (w: ui.Worker) => shareWorker(w, cliAccess);
+
+  if (isMessage(message, ui.CheckCliUpdatesResponseSchema)) {
+    message.latest = message.latest.flatMap((t) =>
+      t.provider !== Provider.ACP
+        ? [t]
+        : cliAccess.keyed
+          ? [{ ...t, error: t.error ? "The worker could not check this release." : "" }]
+          : [],
+    );
+  } else if (isMessage(message, ui.GetOverviewResponseSchema)) {
+    message.workers = message.workers.map(project);
   } else if (isMessage(message, ui.OverviewUpdateSchema)) {
     const change = message.change;
 
-    if (change.case === "worker") change.value = shareWorker(change.value);
+    if (change.case === "worker") change.value = project(change.value);
 
     if ((change.case === "mobileSnapshot" || change.case === "computerSnapshot") && change.value.overview) {
       const overview = change.value.overview;
-      overview.workers = overview.workers.map(shareWorker);
+      overview.workers = overview.workers.map(project);
     }
   }
 }
@@ -180,7 +201,7 @@ export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewRespo
         provider: provider.provider,
         available: provider.available,
         version: provider.version,
-        detail: provider.detail,
+        detail: provider.provider === Provider.ACP ? publicAcpDetail(provider.available) : provider.detail,
       })),
       profiles: w.profiles.map(pickerProfile),
       lastSeenAt: w.lastSeenAt,
@@ -192,7 +213,7 @@ export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewRespo
       effectiveCliUpdateCheckMinutes: w.effectiveCliUpdateCheckMinutes,
       cliUpdatesCheckedAt: w.cliUpdatesCheckedAt,
       cliUpdatesNextCheckAt: w.cliUpdatesNextCheckAt,
-      cliTools: w.cliTools,
+      cliTools: w.cliTools.map((t) => linkedCliTool(t, { keyed: false, upgradeOnly: true })),
       agentTools: w.agentTools.map((item) => ({
         tool: item.tool,
         enabled: item.enabled,
@@ -242,6 +263,14 @@ export function enrichMirroredWorker(worker: ui.Worker, known: ui.Worker, live: 
   }
 
   if (!live) return;
+
+  if (sameConfig) {
+    // The mirror omits ACP install authority. Only a current live response can restore it.
+    worker.cliTools = [
+      ...worker.cliTools.filter((i) => i.tool?.provider !== Provider.ACP && i.tool?.provider !== Provider.ANTIGRAVITY),
+      ...known.cliTools.filter((i) => i.tool?.provider === Provider.ACP || i.tool?.provider === Provider.ANTIGRAVITY),
+    ];
+  }
 
   if (!worker.agentTools.length) worker.agentTools = known.agentTools;
   else

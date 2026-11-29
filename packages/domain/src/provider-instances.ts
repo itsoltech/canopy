@@ -11,6 +11,12 @@ import { harnessName } from "./harnesses.ts";
 
 export { harnessName } from "./harnesses.ts";
 
+export function threadAcpInstance(thread: ui.Thread, worker: ui.Worker | undefined) {
+  if (thread.provider !== Provider.ACP || !worker || worker.id !== thread.workerId) return undefined;
+
+  return worker.providerInstances.find((item) => item.harness === Provider.ACP && item.id === thread.providerProfileId);
+}
+
 /**
  * How a provider instance reads in Settings → Providers on every client (web: InstanceRow/InstanceDetail, mobile:
  * ProviderSettings). Pure text and tones; no requests.

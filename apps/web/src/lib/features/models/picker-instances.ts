@@ -12,6 +12,7 @@ export interface PickerInstance {
   readonly profileId: string;
   readonly name: string;
   readonly accent: string;
+  readonly agentId?: string | undefined;
   /** Another instance of the provider exists: show the instance's accent and name. */
   readonly shared: boolean;
 }
@@ -28,6 +29,7 @@ export function pickerInstances(options: readonly ModelOption[]): PickerInstance
     profileId: o.profileId,
     name: o.profileName,
     accent: o.accent,
+    agentId: o.agentId,
     shared:
       o.provider === "ACP" || o.sharedProvider || firsts.some((other) => other !== o && other.provider === o.provider),
   }));

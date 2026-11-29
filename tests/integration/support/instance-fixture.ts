@@ -4,6 +4,7 @@ import { Provider, ProviderProfileKind } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import {
+  ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
@@ -41,7 +42,7 @@ function isolateProviderEnv(): () => void {
 export async function startInstanceFixture(
   bots = false,
   gatewayOptions: Parameters<typeof startTestGateway>[0] = {},
-  workerOptions: Pick<WorkerHostOptions, "shellTimeoutMs" | "botDownloads"> = {},
+  workerOptions: Pick<WorkerHostOptions, "shellTimeoutMs" | "botDownloads" | "acpRegistry"> = {},
   shellCapability = true,
   steerAttachments = true,
 ) {
@@ -95,6 +96,7 @@ export async function startInstanceFixture(
 
   const capabilities = [
     ACP_THREADS_CAPABILITY,
+    ...(workerOptions.acpRegistry ? [ACP_CLI_UPDATES_CAPABILITY, "cli_install", "cli_install_upgrade_only"] : []),
     "thread_lifecycle_v1",
     "thread_provider_switch_v1",
     "full_access",

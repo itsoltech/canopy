@@ -36,6 +36,7 @@ export function wantedRuntimes(ctx: HostContext): Map<string, WantedRuntime> {
         provider,
         profile,
         executableRevision: status.executableRevision,
+        ...(harness === "acp" && { cliRevision: ctx.state.cli.acpRuntimeRevision(profile.id) }),
         nativeTools: config.nativeTools,
         login: ctx.state.loginGenerations.get(`${harness}/${profile.id}`) ?? 0,
       });

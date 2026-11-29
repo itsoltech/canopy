@@ -45,7 +45,11 @@ export function instanceReads(sql: SqlClient.SqlClient) {
 
   const workers = (userId?: string) =>
     sql<WorkerRow>`
-            SELECT w.id, w.name, w.owner_user_id, w.capabilities @> '{"acpAgents":true}'::jsonb AS acp_agents, c.version, c.applied_version, c.applied_at, c.apply_report
+            SELECT w.id, w.name, w.owner_user_id, w.capabilities @> '{"acpAgents":true}'::jsonb AS acp_agents,
+              CASE WHEN w.capabilities @> '{"acpCliUpdates":true}'::jsonb AND w.capabilities#>>'{cliTools,configVersion}'=c.version::text AND c.config->'acp'->>'enabled'='true'
+                AND coalesce(c.config->'acp'->>'deviceLogin','') NOT IN ('DEVICE_LOGIN_NONE','2')
+                THEN jsonb_path_query_array(w.capabilities,'$.cliTools.tools[*] ? (@.provider == "PROVIDER_ACP" && @.agentId != "" && (@.method == "CLI_INSTALL_METHOD_ACP_REGISTRY" || (@.updateSource != "" && @.version != "")))')
+                ELSE '[]'::jsonb END AS acp_identities, c.version, c.applied_version, c.applied_at, c.apply_report
               FROM workers w LEFT JOIN worker_configs c ON c.worker_id = w.id
              WHERE w.archived_at IS NULL AND w.revoked_at IS NULL
                AND (${userId ?? null}::uuid IS NULL OR w.owner_user_id IS NULL OR w.owner_user_id=${userId ?? null}::uuid)

@@ -1947,7 +1947,10 @@ message ListModels {
 // Ponowne sprawdzenie dostawców i instancji bieżącej konfiguracji (wersje CLI, dostępność, logowanie), bez nowej
 // wersji. Worker wysyła ConfigApplied z tą samą wersją i nowym raportem, potem odpowiada CommandResult
 // (capability "probe_providers").
-message ProbeProviders {}
+message ProbeProviders {
+  // Explicit owner check, including the version sources of configured ACP tools.
+  bool check_cli_updates = 1;
+}
 
 // Logowanie instancji z own_login przez API harnessu (capability "codex_device_login": Codex app-server
 // account/login/start z kodem urządzenia). Worker czeka w tle na zakończenie i wysyła wtedy ConfigApplied.
@@ -2126,6 +2129,10 @@ enum CliInstallMethod {
   CLI_INSTALL_METHOD_PNPM = 11;
   // Globalny pakiet Yarn (…/yarn/global/node_modules).
   CLI_INSTALL_METHOD_YARN = 12;
+  // A versioned ACP installation in this worker's data directory.
+  CLI_INSTALL_METHOD_ACP_REGISTRY = 13;
+  // The executable belongs to an installed uv tool.
+  CLI_INSTALL_METHOD_UV = 14;
 }
 
 // Inna kopia tego samego CLI znaleziona na urządzeniu (worker jej nie używa).
@@ -2178,6 +2185,17 @@ message CliTool {
   // Empty is an older worker that only admits one install at a time.
   // Equal nonempty values must not install concurrently (including rollback).
   string install_resource = 13;
+  // Worker-scoped update target within Provider.ACP. Empty for a built-in CLI.
+  string tool_id = 14;
+  // Known product or registry entry, independent of the instance's display name.
+  string agent_id = 15;
+  string label = 16;
+  // The worker checks the release source that corresponds to this ACP installation.
+  string latest_version = 17;
+  string latest_error = 18;
+  google.protobuf.Timestamp latest_checked_at = 19;
+  // Opaque identity of the selected update source, stable across an in-place update.
+  string update_source = 20;
 }
 
 // Wysyłany po połączeniu, po ProbeProviders, po instalacji i rzadko okresowo; zastępuje poprzedni.
@@ -2186,6 +2204,10 @@ message CliToolsReport {
   string os = 2;   // linux | darwin | win32
   string arch = 3; // x64 | arm64
   google.protobuf.Timestamp checked_at = 4;
+  // Effective WorkerConfig used for discovery of profile-scoped ACP tools.
+  uint64 config_version = 5;
+  // Some publishers ship separate Linux musl and glibc release manifests.
+  bool linux_musl = 6;
 }
 
 message AcpRegistryAgent {
@@ -2218,6 +2240,10 @@ message InstallCli {
   string install_id = 3;
   // Przy cli_install_upgrade_only: jeśli bieżąca wersja osiągnęła już dokładny cel, nie uruchamiaj instalatora.
   bool upgrade_only = 4;
+  // Required for Provider.ACP. Echoed from the selected row, with cli_acp_updates_v1.
+  string tool_id = 5;
+  // Match the source seen by the owner before starting a keyed update.
+  string expected_source = 6;
 }
 
 // Zredagowane linie wyjścia trwającej instalacji (porcjami).
@@ -2225,6 +2251,7 @@ message CliInstallProgress {
   string install_id = 1;
   Provider provider = 2;
   repeated string lines = 3;
+  string tool_id = 4;
 }
 
 // ---------- Git worktrees (docs/worktrees.md) ----------

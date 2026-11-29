@@ -14,7 +14,7 @@ import { tempDir } from "@canopy/testing";
 import { ConfiguredAcpThreads } from "./configured.ts";
 import { cliFixture, localModel } from "./fixtures/local-cli.ts";
 
-for (const cli of ["vibe", "qwen"] as const) {
+for (const cli of ["vibe", "qwen", "fx"] as const) {
   const executable = process.env[`CANOPY_${cli.toUpperCase()}_EXECUTABLE`];
   test.skipIf(process.env["CANOPY_LIVE"] !== "1" || !executable)(
     `${cli} asks before a native write in new and restored sessions`,
@@ -61,17 +61,24 @@ for (const cli of ["vibe", "qwen"] as const) {
           expect(models).toContainEqual(expect.objectContaining({ id: "alternate" }));
           expect(models.find((m) => m.id === "alternate")?.efforts).toBeUndefined();
           expect(await config.text()).toBe(before);
-        } else {
+        } else if (cli === "qwen") {
           args.push("--allowed-tools", "write_file");
           await expect(threads.create(spec)).rejects.toThrow("Remove --allowed-tools");
           args.splice(-2);
+        } else {
+          // fx tags both its provider and its model as category=model. Discovery must stay on the local route.
+          expect((await threads.listModels("local")).models.map(({ id }) => id).sort()).toEqual(["first", "second"]);
+          spec.model = "second";
+          args.push("--auto");
+          await expect(threads.create(spec)).rejects.toThrow("Remove automatic or full-access arguments");
+          args.pop();
         }
 
         spec.providerThreadId = await threads.create(spec);
         const marker = join(cwd, "marker.txt");
 
         for (const turn of ["deny", "allow"]) {
-          model.call("write_file", { [cli === "vibe" ? "path" : "file_path"]: marker, content: "approved" });
+          model.call("write_file", { [cli === "qwen" ? "file_path" : "path"]: marker, content: "approved" });
           await threads.startTurn(spec, turn, create(UserInputSchema, { text: turn }));
           expect(permissions).toContain(turn);
 
@@ -79,6 +86,15 @@ for (const cli of ["vibe", "qwen"] as const) {
             expect(existsSync(marker)).toBe(false);
             await threads.unload(spec.threadId);
           } else expect(await Bun.file(marker).text()).toBe("approved");
+        }
+
+        if (cli === "fx") {
+          expect(model.selections.has("second/")).toBe(true);
+          expect(model.messages.at(-1)).toContain("deny");
+          expect(await Bun.file(join(root, ".fx", "settings.json")).json()).toMatchObject({
+            permission_mode: "full-access",
+            provider: "local",
+          });
         }
       } finally {
         await threads.close();

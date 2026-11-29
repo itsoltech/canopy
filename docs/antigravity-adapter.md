@@ -1,5 +1,9 @@
 # Antigravity CLI przez ACP
 
+Status (2026-11-29). W **Settings → Workers → Agent CLIs** właściciel może
+zainstalować Antigravity i aktualizować natywne CLI na wybranym workerze.
+Dostępność w kanałach wynika z [promocji wydań](release.md).
+
 Aktualizacja (2026-11-28). Przy zmianie instancji lub dostawcy na Antigravity
 worker otwiera nową sesję przez `session/new` i wybiera ustawienia docelowego
 procesu ACP. Do pierwszej wiadomości dołącza widoczną historię wybraną przez
@@ -14,9 +18,16 @@ Canopy ustawienia izolacji i zgód. Dostępność w kanałach wynika z [promocji
 
 ## Uruchomienie na workerze
 
-1. Zainstaluj Antigravity CLI na komputerze workera. Sprawdź `agy --version` i `agy acp --help`. Worker wyszukuje `agy` w PATH i obsługuje ścieżkę wskazaną dla instancji. Do ręcznej aktualizacji służy `agy update`. [Pobieranie CLI](https://antigravity.google/download#antigravity-cli)
+1. Wybierz **Install** przy Antigravity w Agent CLIs lub użyj instalatora Google na komputerze workera. Na Linuksie i macOS trafia on domyślnie do `~/.local/bin/agy`, a w Windows do `%LOCALAPPDATA%\agy\bin\agy.exe`. Worker wyszukuje `agy` w PATH i obsługuje ścieżkę wskazaną dla instancji. Dostępność ACP można sprawdzić przez `agy --version` i `agy acp --help`. [Pobieranie CLI](https://antigravity.google/download#antigravity-cli)
 2. Zaloguj się na tym komputerze przez `agy acp --login` jako użytkownik systemowy, który uruchamia worker. Możesz też ustawić sekretną zmienną `GEMINI_API_KEY` natywnej instancji. Przy wyłączonym logowaniu urządzenia wymagany jest klucz. [Logowanie do ACP](https://antigravity.google/docs/ide/extensions/acp/#authentication)
 3. Wybierz Antigravity i model przy tworzeniu wątku. Wbudowaną instancję `antigravity/native` można włączyć dla wybranego workera w Settings → Providers. Worker odczytuje modele i poziomy rozumowania z opcji sesji ACP bez wysyłania promptu.
+
+Wersja oferowana w Agent CLIs pochodzi z manifestu Google dla systemu
+i architektury workera. Dla rozpoznanej binarki w domyślnej lokalizacji
+**Update** uruchamia `agy update` przez jej pełną ścieżkę, a potem sprawdza
+wersję. Gdy Google wyda nowszą wersję w czasie oczekiwania, ponów sprawdzenie.
+Skrypty pośredniczące, kopie w innych katalogach i instalacje zarządzane przez
+obraz kontenera aktualizuje ich właściciel. [Instalator dla Linuksa i macOS](https://antigravity.google/cli/install.sh) · [Instalator dla Windows](https://antigravity.google/cli/install.ps1)
 
 Jeśli terminal jest już zalogowany, odśwież konto przy instancji Antigravity.
 Gdy lista modeli była niedostępna przed logowaniem, worker pobierze ją ponownie

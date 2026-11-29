@@ -1,12 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
-import { ui } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
 import { type GatewayCore } from "../core/core.ts";
 import { workerGuard } from "../core/worker-administration.ts";
 import { workerInstall } from "../updates/install.ts";
 import { updatesSnapshot } from "../updates/center-composition.ts";
 import { guard } from "./ui-errors.ts";
 import { checkLinkedUpdates, requestComputerUpdate } from "../updates/linked.ts";
+import { linkedCliAccess } from "../computers/cli-access.ts";
+import { linkedWorkerSetting, requireSoftwareOwner, softwareOwner } from "./ui-acp-registry.ts";
 import { serviceIdentity } from "./auth.ts";
 import { dismissUpdateFailure, requestOwnAppUpdate } from "../updates/app.ts";
 import { manageUpdateRun } from "../updates/center-actions.ts";
@@ -184,9 +186,30 @@ export function workersHandlers(
         return create(ui.WorkerOperationResponseSchema);
       }),
 
-    installCli: (request) => guard(() => core.installCli(request)),
+    ...cliHandlers(core),
+  };
+}
 
-    checkCliUpdates: (request) => guard(() => core.checkCliUpdates(request)),
+function cliHandlers(
+  core: GatewayCore,
+): Pick<UiHandlers, "installCli" | "checkCliUpdates" | "setWorkerCliUpdateSettings"> {
+  return {
+    installCli: (request, context) =>
+      guard(() => {
+        if (request.provider === Provider.ACP || request.provider === Provider.ANTIGRAVITY)
+          requireSoftwareOwner(core, context, "manage CLI updates");
+
+        return core.installCli(request, context.signal);
+      }),
+
+    checkCliUpdates: (request, context) =>
+      guard(() => {
+        const canCheckAcp = context.values.get(linkedWorkerSetting)
+          ? linkedCliAccess(core.computers, context.requestHeader.get("canopy-linked-peer") ?? "").keyed
+          : !!softwareOwner(core, context);
+
+        return core.checkCliUpdates(request, canCheckAcp, context.signal);
+      }),
     setWorkerCliUpdateSettings: (request) =>
       guard(async () => {
         await core.setWorkerCliUpdateSettings(request);

@@ -208,7 +208,8 @@ export function SettingChoice<T extends string | number>({
 }) {
   // Mount the native picker on demand and retain it through its dismissal animation.
   const [open, setOpen] = useState<boolean>();
-  const label = options.find((option) => option.value === value)?.label ?? String(value);
+  const selected = options.find((option) => option.value === value);
+  const label = selected?.label ?? String(value);
 
   const picker = open !== undefined && (
     <PickerSheet
@@ -243,6 +244,7 @@ export function SettingChoice<T extends string | number>({
       accessory={accessory}
       expanded={!!open}
       value={label}
+      leading={selected?.leading}
       onPress={() => setOpen(true)}
       disabled={disabled}
     >

@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { publicBotAddress } from "../bots/download.ts";
+import { parsePiAcpVersion, validAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { envListProblems } from "@canopy/domain";
 import { secureReleaseUrl } from "@canopy/domain/release/http";
 import { z } from "zod";
@@ -11,6 +12,7 @@ export interface RegistryHost {
   npm: string | null;
   uv: string | null;
   python: string | null;
+  bzip2?: string | null;
 }
 
 const reservedFilename = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
@@ -24,7 +26,14 @@ export const registryId = z
 export const registryVersion = z
   .string()
   .max(64)
-  .regex(/^\d+\.\d+\.\d+$/);
+  .regex(/^\d+\.\d+\.\d+$/)
+  .refine((version) => validAcpVersion("", version));
+
+export function validRegistryPin(id: string, version: string) {
+  return id === "pi"
+    ? version.length <= 128 && Boolean(parsePiAcpVersion(version))
+    : registryVersion.safeParse(version).success;
+}
 
 const literal = z.string().refine((value) => !/[\0\r\n]/.test(value));
 
@@ -66,10 +75,12 @@ export type Distribution =
   | (Launch & {
       kind: "binary";
       archive: string;
-      format: "zip" | "tgz" | "raw";
+      format: "zip" | "tgz" | "tbz2" | "raw";
       cmd: string;
       sha256?: string | undefined;
+      manager?: "oh-my-pi";
     })
+  | (Launch & { kind: "pi"; adapter: string; engine: string })
   | (Launch & { kind: "npx" | "uvx"; name: string });
 
 const binary = z.object({
@@ -84,7 +95,7 @@ const binary = z.object({
 
 const distributionPackage = z.object({ package: z.string().max(256), ...launchFields });
 
-const agent = z.object({
+export const registryAgent = z.object({
   id: registryId,
   name: z.string().trim().min(1).max(160),
   version: registryVersion,
@@ -104,7 +115,7 @@ const registry = z.object({
   agents: z.array(z.unknown()).max(2048),
 });
 
-export type Agent = z.infer<typeof agent>;
+export type Agent = z.infer<typeof registryAgent>;
 
 export type RegistryEntry = Pick<Agent, "id" | "name" | "version" | "description">;
 
@@ -116,7 +127,7 @@ export function parseIndex(body: Buffer): Agent[] {
   const ids = new Set<string>();
 
   for (const item of document.data.agents) {
-    const parsed = agent.safeParse(item);
+    const parsed = registryAgent.safeParse(item);
 
     if (!parsed.success) continue;
 
@@ -149,7 +160,7 @@ export function registryHttpsUrl(value: string) {
   return url;
 }
 
-function binaryDistribution(manifest: Agent, target: string): Distribution | undefined {
+function binaryDistribution(manifest: Agent, target: string, bzip2: boolean): Distribution | undefined {
   const result = binary.safeParse(manifest.distribution.binary?.[target]);
 
   if (!result.success || !usableEnv(result.data)) return undefined;
@@ -176,9 +187,11 @@ function binaryDistribution(manifest: Agent, target: string): Distribution | und
     ? "zip"
     : /\.(?:tar\.gz|tgz)$/.test(filename)
       ? "tgz"
-      : !filename.replace(manifest.version, "").includes(".") || /\.(?:exe|bin)$/.test(filename)
-        ? "raw"
-        : undefined;
+      : bzip2 && /\.(?:tar\.bz2|tbz2)$/.test(filename)
+        ? "tbz2"
+        : !filename.replace(manifest.version, "").includes(".") || /\.(?:exe|bin)$/.test(filename)
+          ? "raw"
+          : undefined;
 
   if (windows && format === "raw" && !/\.(?:exe|com)$/i.test(child)) return undefined;
 
@@ -202,7 +215,7 @@ function packageDistribution(manifest: Agent, kind: "npx" | "uvx"): Distribution
 
 export function selectDistribution(manifest: Agent, host: RegistryHost): Distribution | undefined {
   return (
-    (host.target && binaryDistribution(manifest, host.target)) ||
+    (host.target && binaryDistribution(manifest, host.target, Boolean(host.bzip2))) ||
     (host.npm && packageDistribution(manifest, "npx")) ||
     (host.uv && host.python && packageDistribution(manifest, "uvx")) ||
     undefined

@@ -1,5 +1,6 @@
 import { DeviceLogin, type ProviderConfig } from "@canopy/contracts";
 import { resolveAcpExecutable, validAcpExecutable } from "../cli-tools/acp-executable.ts";
+import { managedAcpProfile } from "../acp-registry/managed.ts";
 import type { ProfileStatus, ProviderProfileConfig } from "../providers/profiles.ts";
 import type { ProviderRuntime } from "./remote.ts";
 
@@ -50,13 +51,18 @@ export function inspectAcpProfile(
   status: ProfileStatus,
   runtime: ProviderRuntime,
   path: string | undefined,
+  dataDir?: string,
 ): ProfileStatus {
   const { config, resolved } = status;
 
   if (!resolved) return status;
 
   if (!runtime.enabled) return { config, problem: runtime.problem ?? "ACP agents are disabled." };
-  const found = resolveAcpExecutable(resolved.runtime.executablePath ?? "", path);
+  const saved = resolved.runtime.executablePath ?? "";
+  const managed = dataDir ? managedAcpProfile(dataDir, saved) : undefined;
+
+  if (managed && "problem" in managed) return { config, problem: managed.problem };
+  const found = resolveAcpExecutable(managed?.executablePath ?? saved, path);
 
   if (!found) return { config, problem: "The configured ACP agent executable was not found or is not executable." };
 
@@ -64,5 +70,6 @@ export function inspectAcpProfile(
     config,
     resolved: { ...resolved, runtime: { ...resolved.runtime, executablePath: found.executable } },
     executableRevision: found.revision,
+    ...(managed && { version: managed.version }),
   };
 }

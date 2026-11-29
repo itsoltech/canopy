@@ -27,7 +27,11 @@ export function ComposerControls({
     <>
       <ComposerPill
         icon="cpu-chip"
-        leading={thread ? <ProviderIcon provider={section?.provider ?? thread.provider} /> : undefined}
+        leading={
+          thread ? (
+            <ProviderIcon provider={section?.provider ?? thread.provider} agentId={section?.agentId} />
+          ) : undefined
+        }
         title={
           showProfile && section && current
             ? `${section.profileName} · ${current.name}`

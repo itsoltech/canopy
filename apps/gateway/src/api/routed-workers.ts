@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ScalarType, type DescMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
+import { isMessage, ScalarType, type DescMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { reflect } from "@bufbuild/protobuf/reflect";
 import { Provider, ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
@@ -11,7 +11,8 @@ import type { GatewayCore } from "../core/core.ts";
 import { ConfigIds } from "./routed-config.ts";
 import { PLAIN, single, unaryTimeout } from "./routed-context.ts";
 import { forward, peerOf } from "./routed-home.ts";
-import { requireRegistryOwner } from "./ui-acp-registry.ts";
+import { keyedCliInstall } from "../computers/cli-access.ts";
+import { requireSoftwareOwner } from "./ui-acp-registry.ts";
 
 /**
  * Worker settings edited from another computer (docs/linked-computers.md, "Rekordy workerów i edycja zdalna").
@@ -69,11 +70,13 @@ export async function auditWorkerEdit(
   method: string,
   node: string,
   workers: readonly string[],
+  request?: Message,
 ) {
   const store = core.computers?.store;
 
   if (!store || READ_ONLY.has(method)) return;
   const plain = workers.map((id) => splitId(id).id);
+  const cli = request && isMessage(request, ui.InstallCliRequestSchema) ? request : undefined;
 
   await store.query(
     `INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
@@ -83,7 +86,12 @@ export async function auditWorkerEdit(
       store.owner,
       `computer.config.worker.${direction}`,
       plain.find((id) => PLAIN.test(id)) ?? null,
-      JSON.stringify({ method, node, workers: plain }),
+      JSON.stringify({
+        method,
+        node,
+        workers: plain,
+        ...(cli?.toolId && { toolId: cli.toolId, installId: cli.installId, provider: "acp" }),
+      }),
     ],
   );
 }
@@ -106,7 +114,10 @@ export async function sendWorkerSetting(
   ref: string,
   context: HandlerContext,
 ): Promise<Message> {
-  if (ACP_REGISTRY_METHODS.has(method.name)) requireRegistryOwner(core, context);
+  if (ACP_REGISTRY_METHODS.has(method.name)) requireSoftwareOwner(core, context, "access the ACP registry");
+
+  if (keyedCliInstall(method, request) || method.name === "CheckCliUpdates")
+    requireSoftwareOwner(core, context, "manage CLI updates");
   const { signal } = context;
   const node = await peerOf(core, ref, method, request);
   await refuseWithoutConfig(core, node);
@@ -123,7 +134,7 @@ export async function sendWorkerSetting(
     forward(core, node, method, request, AbortSignal.any([signal, AbortSignal.timeout(unaryTimeout(method))])),
   );
 
-  await auditWorkerEdit(core, "sent", method.name, node, workerIdsOf(method.input, request));
+  await auditWorkerEdit(core, "sent", method.name, node, workerIdsOf(method.input, request), request);
 
   // The home's instance answers under this computer's id for it.
   if (method.name === "SetInstanceWorker") {
@@ -176,5 +187,5 @@ export async function receiveWorkerSetting(
 export async function receivedWorkerSetting(core: GatewayCore, method: DescMethod, request: Message, peer: string) {
   if (READ_ONLY.has(method.name)) return;
   await core.computers?.config?.publishWorkers().catch(() => false);
-  await auditWorkerEdit(core, "received", method.name, peer, workerIdsOf(method.input, request));
+  await auditWorkerEdit(core, "received", method.name, peer, workerIdsOf(method.input, request), request);
 }

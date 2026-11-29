@@ -6,7 +6,7 @@ import { acpSessionRoot } from "../../config/homes.ts";
 import { safeAcpPath, validAcpExecutable } from "../../cli-tools/acp-executable.ts";
 import type { ResolvedProfile } from "../profiles.ts";
 import type { AcpThreadOptions } from "./thread-types.ts";
-import { copilotAsk, openCodeAsk } from "./cli-permissions.ts";
+import { copilotAsk, fxAsk, openCodeAsk } from "./cli-permissions.ts";
 
 // A configurable program receives OS and device-login locations. Provider credentials and
 // agent-specific startup overrides must come from the selected instance.
@@ -80,7 +80,10 @@ export function configuredLaunch(
   return {
     agentName: profile.displayName || profile.id,
     executable,
-    args,
+    args:
+      program === "fx" && args[0] === "acp" && mode === PermissionMode.ASK && threadId !== undefined
+        ? fxAsk(args)
+        : args,
     cwd,
     env,
     preferV2: true,

@@ -1,3 +1,4 @@
+import { linkedCliAccess } from "../computers/cli-access.ts";
 import { shareAcpOverview } from "../computers/mirror-projection.ts";
 import { moduleStreamSignal, requireModuleWork } from "./module-work.ts";
 import { clone, create, isMessage } from "@bufbuild/protobuf";
@@ -289,7 +290,7 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
           create(method.output, await unary(own[method.localName]!, request, context)),
         );
 
-        if (peerNodeId) shareAcpOverview(response);
+        if (peerNodeId) shareAcpOverview(response, linkedCliAccess(core?.computers, peerNodeId));
 
         if (core && peerNodeId) await auditHomeAction(core, "received", method, response, peerNodeId);
         await ids?.map(method.output, response, "toGlobal");
@@ -301,7 +302,7 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
           // Hub subscribers share messages; id mapping must only change this peer's copy.
           const response = clone(method.output, message);
 
-          if (peerNodeId) shareAcpOverview(response);
+          if (peerNodeId) shareAcpOverview(response, linkedCliAccess(core?.computers, peerNodeId));
           await ids?.map(method.output, response, "toGlobal");
           yield response;
 

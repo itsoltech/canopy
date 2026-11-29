@@ -1,16 +1,15 @@
 import { trackGeneration } from "./text-generation.ts";
 import { applyLinkSecretDelivery } from "./session.ts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
-import {
-  Provider,
-  type AgentToolResult,
-  type BlobChunk,
-  type Command,
-  type InteractionResponse,
-  type ThreadEvent,
-  type ThreadLifecycle,
-  type ThreadSecretDelivery,
-  type WorkerConfig,
+import type {
+  AgentToolResult,
+  BlobChunk,
+  Command,
+  InteractionResponse,
+  ThreadEvent,
+  ThreadLifecycle,
+  ThreadSecretDelivery,
+  WorkerConfig,
 } from "@canopy/contracts";
 import { applyWorkerConfig, type AppliedConfig, prepareSystemProbe } from "../config/remote.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
@@ -30,10 +29,10 @@ import {
   type WorkerHostOptions,
 } from "./host-types.ts";
 import { HostState } from "./host-state.ts";
+import { WorkerCliUsage } from "./cli-usage.ts";
 import { HostContext } from "./host-context.ts";
 import { HeadTracker } from "../git/heads.ts";
 import { recoverWorker } from "./recovery.ts";
-import { UpdateCheckTimer } from "@canopy/domain/update-checks";
 import { WorkspaceCopies } from "../workspace-copy/index.ts";
 import { ThreadTransfers } from "../thread-transfer/index.ts";
 import { fileTransferOutput, threadTransferHost } from "./thread-transfer-host.ts";
@@ -77,10 +76,10 @@ export class WorkerHost {
   readonly #previewCleanup: WorkerPreviewCleanup;
   readonly #copies: WorkspaceCopies;
   readonly #transfers: ThreadTransfers;
-  readonly #cliChecks: UpdateCheckTimer;
   readonly #commands = new Map<string, Promise<CommandResultInit | undefined>>();
   readonly secrets: HostState["secrets"];
   readonly cli: CliTools;
+  readonly #cliUsage: WorkerCliUsage;
   readonly environment: WorkerAgentEnvironment;
   readonly #ctx: HostContext;
   get updateDraining(): boolean {
@@ -98,8 +97,8 @@ export class WorkerHost {
   }
   constructor(options: WorkerHostOptions) {
     this.#copies = new WorkspaceCopies(options.dataDir);
-    this.#cliChecks = new UpdateCheckTimer(options.cliCheckClock);
     const state = new HostState(options);
+    this.#cliUsage = new WorkerCliUsage(state);
     this.#previewCleanup = new WorkerPreviewCleanup(state);
     this.#ctx = new HostContext(state, {
       applyConfig: (message) => this.storage.use(() => this.#applyConfig(message, true)),
@@ -119,6 +118,8 @@ export class WorkerHost {
     this.cli = this.#ctx.state.cli = new CliTools({
       dataDir: options.dataDir,
       probe: options.cliProbe ?? systemCliProbe(installKind() === "docker"),
+      registry: state.acpRegistry,
+      ...(options.cliCheckClock && { checkClock: options.cliCheckClock }),
       configured: () =>
         Object.fromEntries(
           CLIS.flatMap(({ name }) => {
@@ -129,7 +130,7 @@ export class WorkerHost {
         ),
       send: (report) => this.#ctx.ops.send({ case: "cliTools", value: report }),
       progress: (progress) => this.#ctx.ops.send({ case: "cliInstallProgress", value: progress }),
-      busy: (provider) => this.#busy(provider),
+      busy: (provider, profile) => this.#cliUsage.busy(provider, profile),
       installed: async () => {
         if (this.#ctx.state.received) await this.#ctx.ops.probe();
       },
@@ -163,16 +164,6 @@ export class WorkerHost {
       this.#ctx.state.generations.size === 0 &&
       (await this.#ctx.state.options.runtime.runPromise(Journal.use((j) => j.openBackgroundTasks()))).length === 0
     );
-  }
-
-  /** Running turns of a provider on this worker, and its turns being admitted. */
-  #busy(provider: Provider): number {
-    let running = this.#ctx.state.admittingBy.get(provider) ?? 0;
-
-    for (const key of this.#ctx.state.running)
-      if (this.#ctx.state.threadProviders.get(key.split("/")[0] ?? "") === provider) running++;
-
-    return running;
   }
 
   attach(link: GatewayLink): void {
@@ -295,10 +286,15 @@ export class WorkerHost {
 
     if (result.applied) {
       state.received = message;
-      this.#cliChecks.start(message.cliUpdateCheckMinutes ?? 360, this.#cliChecks.clock.now(), async () => {
-        await this.cli.report().catch(() => undefined);
-      });
       state.config = result.config;
+
+      const hasAcpProfiles = this.cli.configure(
+        message.version,
+        result.config.profiles,
+        message.cliUpdateCheckMinutes ?? 360,
+      );
+
+      if (!refresh && (state.link || hasAcpProfiles)) void this.cli.report().catch(() => undefined);
       migrateCodexLogins(result.config, state.options.dataDir, state.deviceHomes.codex);
       this.environment.refresh();
       await this.#ctx.ops.reconcileRuntimes();
@@ -387,11 +383,11 @@ export class WorkerHost {
 
     if (admission) this.#ctx.state.admitting++;
 
-    if (provider) this.#ctx.state.admittingBy.set(provider, (this.#ctx.state.admittingBy.get(provider) ?? 0) + 1);
+    const profile = provider ? this.#cliUsage.begin(provider, command) : undefined;
 
     try {
       // A CLI being installed: its new work waits for the install to end (docs/provider-cli.md).
-      if (provider) await this.#ctx.state.cli.settled(provider);
+      if (provider) await this.#ctx.state.cli.settled(provider, profile);
       requireSandboxSupport(command, this.#ctx.state.config?.profiles);
 
       if (current && !current())
@@ -432,7 +428,7 @@ export class WorkerHost {
     } finally {
       if (admission) this.#ctx.state.admitting--;
 
-      if (provider) this.#ctx.state.admittingBy.set(provider, (this.#ctx.state.admittingBy.get(provider) ?? 1) - 1);
+      if (provider) this.#cliUsage.end(provider, profile);
     }
   }
 
@@ -455,7 +451,7 @@ export class WorkerHost {
     await this.#ctx.state.accounts.close();
     this.#ctx.ops.wakeRuntimes();
     await this.#ctx.state.runtimeReconcile;
-    this.#cliChecks.stop();
+    await this.cli.close();
     this.environment.stop();
     this.#ctx.state.heads.close();
 

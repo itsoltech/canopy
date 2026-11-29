@@ -31,6 +31,7 @@ export interface ModelSection {
   key: string;
   title: string;
   profileName: string;
+  agentId?: string;
   provider: Provider;
   profileId: string;
   choices: ModelChoice[];
@@ -115,6 +116,7 @@ export function modelSections(
           own && (only.profileId || showProfile)
             ? `${providerName(only.provider)} · ${instanceLabel(own)}`
             : providerName(only.provider),
+        agentId: own?.agentId ?? "",
         profileName: own ? instanceLabel(own) : only.profileId || "Device login",
         ...only,
         choices: listed(only.provider, only.profileId),
@@ -134,6 +136,7 @@ export function modelSections(
       provider,
       profileId: profileValue(instance.id),
       profileName: instanceLabel(instance),
+      agentId: instance.agentId,
       choices: listed(provider, profileValue(instance.id)),
     }));
   });

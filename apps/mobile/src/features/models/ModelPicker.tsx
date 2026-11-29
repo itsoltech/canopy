@@ -23,7 +23,7 @@ export function ModelPickerSheet<T extends PickerModel>({
 }: {
   visible: boolean;
   onClose: () => void;
-  sections: { key: string; title: string; choices: T[] }[];
+  sections: { key: string; title: string; choices: T[]; agentId?: string }[];
   /** `ModelChoice.key` of the current model. */
   value: string | undefined;
   onSelect: (choice: T) => void;
@@ -88,7 +88,7 @@ export function ModelPickerSheet<T extends PickerModel>({
           wrapLabel: showProfile,
           accessibilityLabel: showProfile ? `${c.name}, ${section.title}` : undefined,
           badge: c.isDefault && c.model ? "Default" : undefined,
-          leading: <ProviderIcon provider={c.provider} size={18} />,
+          leading: <ProviderIcon provider={c.provider} agentId={section.agentId} size={18} />,
           keywords: `${c.model} ${section.title}`,
         })),
       }))}

@@ -31,7 +31,7 @@ export function InstanceMark({ instance }: { instance: ui.ProviderInstance }) {
         borderColor: instance.accentColor || "transparent",
       }}
     >
-      <ProviderIcon provider={instance.harness} size={16} />
+      <ProviderIcon provider={instance.harness} agentId={instance.agentId} size={16} />
     </View>
   );
 }

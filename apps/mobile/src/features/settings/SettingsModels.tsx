@@ -4,6 +4,7 @@ import { Provider, type ui } from "@canopy/contracts";
 import { useOverview } from "../../state/overview";
 import { ModelPickerSheet, EffortPickerSheet } from "../models/ModelPicker";
 import { modelSections, providerName, profileValue, type ModelSection, type ModelChoice } from "../models/catalog";
+import { ProviderIcon } from "../../ui/ProviderIcon";
 import { SelectField } from "../../ui/Picker";
 import { ResourceState, useSettingsResource } from "./resource";
 import { SettingChoice, SettingsRowScope } from "./SettingsGroup";
@@ -78,6 +79,7 @@ export function SettingsModel({
   );
 
   const choice = group?.choices.find((c) => c.model === value.model);
+  const name = choice?.name || value.model || "Default model";
 
   const instance = available
     .flatMap((worker) => worker.providerInstances)
@@ -90,7 +92,8 @@ export function SettingsModel({
       <SelectField
         label="Model"
         hideLabel={hideLabel}
-        value={choice?.name || value.model || "Default model"}
+        leading={group && <ProviderIcon provider={group.provider} agentId={group.agentId} />}
+        value={value.provider === Provider.ACP && group ? `${group.profileName} · ${name}` : name}
         disabled={disabled}
         onPress={() => setPicker("model")}
       />

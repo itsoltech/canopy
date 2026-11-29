@@ -42,6 +42,7 @@ export interface ModelOption {
   readonly profileName: string;
   /** The instance's accent color (#rrggbb, "" = none), a marker in the picker. */
   readonly accent: string;
+  readonly agentId?: string | undefined;
   /** The worker has another instance of this provider: labels name the instance ("Claude Opus 5.5 · Proxy"). */
   readonly sharedProvider: boolean;
   /** Place among the instance's favorites (undefined = not a favorite). */
@@ -149,6 +150,7 @@ const catalogEntry = (list: ProfileModels | undefined, model: string): ModelInfo
 interface InstanceMeta {
   readonly name: string;
   readonly accent: string;
+  readonly agentId?: string | undefined;
   readonly favorites: readonly string[];
   readonly shared: boolean;
 }
@@ -174,6 +176,7 @@ function fromCatalog(
     profileId,
     profileName: meta.name,
     accent: meta.accent,
+    agentId: meta.agentId,
     sharedProvider: meta.shared,
     favoriteIndex: favoriteIndexOf(meta, info.id, info.aliases),
     model: info.id,
@@ -209,6 +212,7 @@ function standIn(
     profileId,
     profileName: meta.name,
     accent: meta.accent,
+    agentId: meta.agentId,
     sharedProvider: meta.shared,
     favoriteIndex: favoriteIndexOf(meta, model),
     model,
@@ -236,10 +240,11 @@ export function modelOption(
   model: string,
   catalog: ui.WorkerModels | undefined,
   origin: ModelOption["origin"] = "custom",
+  instance?: Pick<ui.WorkerInstance, "agentId" | "accentColor">,
 ): ModelOption {
   const list = profileCatalog(catalog, provider, profileId);
   const info = catalogEntry(list, model);
-  const meta = plainMeta(profileName);
+  const meta = { ...plainMeta(profileName), agentId: instance?.agentId, accent: instance?.accentColor ?? "" };
 
   if (!info || !list) return standIn(provider, profileId, meta, model, origin, list);
   const option = fromCatalog(provider, profileId, meta, info, list);
@@ -305,6 +310,7 @@ export function modelOptions(sources: ModelSources): ModelOption[] {
     const meta = (i: ui.WorkerInstance): InstanceMeta => ({
       name: instanceLabel(i),
       accent: i.accentColor,
+      agentId: i.agentId,
       favorites: i.favorites,
       shared: provider === "ACP" || instances.some((other) => other.id !== i.id),
     });
@@ -370,15 +376,18 @@ export function threadModelOptions(
       ? []
       : modelOptions({ ...sources, only: { provider, profileId } });
 
+  const instance = instanceOf(sources.worker, provider, profileId);
+
   const current =
     findOption(options, provider, profileId, thread.model) ??
     modelOption(
       provider,
       profileId,
-      instanceOf(sources.worker, provider, profileId)?.label || profileId || "native",
+      instance?.label || profileId || "native",
       thread.model,
       sources.catalog,
       "recent",
+      instance,
     );
 
   return { options, current };

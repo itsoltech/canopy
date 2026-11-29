@@ -3,6 +3,7 @@ import type { ui } from "@canopy/contracts";
 import type { ThreadRowPlace } from "@canopy/domain/git-heads";
 import type { ThreadPullRequestBadge } from "@canopy/domain/github-pr";
 import { threadRowMarks } from "@canopy/ui/thread-row";
+import { threadAcpInstance } from "@canopy/domain/provider-instances";
 import { Icon } from "../../ui/Icon";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { styles, useColors } from "../../ui/theme";
@@ -71,7 +72,12 @@ export function SidebarThreadMeta({
           draft={groupedProject}
           compact={groupedProject}
         />
-        <ProviderIcon provider={thread.provider} size={threadRowMarks.icon} opacity={threadRowMarks.providerOpacity} />
+        <ProviderIcon
+          provider={thread.provider}
+          agentId={threadAcpInstance(thread, worker)?.agentId}
+          size={threadRowMarks.icon}
+          opacity={threadRowMarks.providerOpacity}
+        />
       </View>
     </View>
   );

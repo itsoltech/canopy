@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). W **Settings → Providers → Add** gotowe polecenia ACP mają logotypy. **Use installed command** używa programu z workera. **Install on worker** sprawdza dokładny wpis wybranego agenta, pokazuje wersję i po instalacji wypełnia formularz przypisany do tego workera. Logotyp i nazwa profilu wracają przy wyborze modelu. **Agent CLI updates** w **App updates → Status** oraz **Workers → Agent CLIs** pozwala sprawdzić i zaktualizować wskazane instalacje. [CLI dostawców](provider-cli.md)
+
 Status (2026-11-28). W **Settings → Providers** akcja **Add** umożliwia dodanie profilu **ACP agent**. Wybór OpenCode lub innego gotowego polecenia wypełnia program i argumenty. Każdy argument ma osobne pole. Własny program można przypisać do wybranych własnych workerów, a wersję z rejestru zainstalować na konkretnym workerze. W wątku tego profilu dostępne są **Ask first** i **Full access**. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28). Arkusz **Answer questions** przyjmuje również odpowiedzi
@@ -65,7 +67,7 @@ pod opis, kiedy brakuje miejsca. Obramowanie ma minimum 32 dp wysokości,
 tekst domyślnie 14 dp, a pole dotyku co najmniej 48 × 48 dp.
 Ekran parowania pokazuje ikonę i nazwę aplikacji w jednym wierszu.
 W App updates przycisk „Check for updates” pozostaje w nagłówku „Canopy versions”.
-„Update all” i „Retry failed” pojawiają się przy podsumowaniu aktualizacji. Gdy brakuje
+„Update Canopy” i „Retry failed” pojawiają się przy podsumowaniu aktualizacji. Gdy brakuje
 szerokości, przycisk przechodzi pod podsumowanie.
 Akcje na ekranach ustawień korzystają z tego samego rozmiaru co pola wyboru.
 W rozwiniętej karcie workera import wątków i sprawdzanie aktualizacji są obok siebie
@@ -202,7 +204,7 @@ Uchwyt na tej krawędzi zmienia szerokość sidebara i zapisuje ją lokalnie.
 Pasek wątków ma osobne przyciski sortowania i filtrowania po projekcie.
 Po nich są „Add project” i „New thread”, w tej samej kolejności co w web i desktop.
 Usunięcie otwartego bota z paska bocznego lub jego ustawień zamyka jego rozmowę.
-Licznik i akcja Update all na telefonie wynikają z planu instalacji Canopy.
+Licznik i akcja **Update Canopy** na telefonie wynikają z planu instalacji Canopy.
 Komunikat o restarcie znika po potwierdzeniu powrotu gatewaya lub wersji docelowej.
 Stan gotowości binarnego gatewaya kończy także zapowiedź restartu bez zmiany wersji.
 Zmiana wątku nie przedłuża wyświetlania wyniku.
@@ -1423,7 +1425,7 @@ Ten sam rejestr niewysłanej pracy blokuje żądanie przed potwierdzeniem oraz p
 wysłaniem. Komputer używa istniejącego journalu `RemoteAppUpdate`, czeka na idle,
 ogłasza przerwę gatewaya i raportuje wynik po restarcie. Starsza aplikacja lub
 gateway bez capability pokazuje instrukcję jednorazowej aktualizacji w oknie komputera.
-App updates pokazuje licznik dostępnych aktualizacji i przycisk Update all dla kroków, które
+App updates pokazuje licznik dostępnych aktualizacji i przycisk **Update Canopy** dla kroków, które
 Canopy może wykonać. Podczas startu i zamykania gatewaya ekran pokazuje bieżący
 stan, wstrzymuje akcje instalacji i sam odświeża odczyt.
 Wiersz workera dostarczanego z aplikacją desktopową korzysta
@@ -1432,11 +1434,10 @@ Jeśli aktualizacje wymagają ręcznej instalacji, nagłówek pokazuje
 „Manual updates available”. Wiersz zachowuje zainstalowaną wersję i znany cel.
 Instrukcja instalacji lub rozwijany powód błędu pojawia się pod wersjami.
 Aktualizacja telefonu ma osobną akcję w swoim wierszu. Gdy plan opróżni się
-przed wysłaniem Update all, aplikacja odświeża stan po odpowiedzi gatewaya.
+przed wysłaniem **Update Canopy**, aplikacja odświeża stan po odpowiedzi gatewaya.
 App updates pokazuje postęp i szczegóły przebiegu oraz pozwala ponowić błędne kroki.
-W Workers można sprawdzić wersje CLI dostawców i zmienić harmonogram ich sprawdzania.
-Instalacja konkretnego CLI pozostaje przy jego workerze. Restart własnej
-aplikacji komputera w ramach Update all wymaga takiego samego potwierdzenia jak
+W **Workers → Agent CLIs** można zmienić harmonogram sprawdzania i przejść do raportów konkretnego workera. Wiersz pokazuje nazwę profilu, znak agenta, metodę instalacji i wersje. Szczegóły błędu i wyjście instalatora są rozwijane osobno dla każdej instalacji. **Update all** przy nazwie agenta obejmuje dostępne instalacje tego produktu. **Update all CLIs** przekazuje dokładny identyfikator workera, profilu ACP, źródła i docelową wersję z każdego wybranego raportu. Obie akcje zbiorcze obejmują natywny CLI tylko wtedy, gdy trasa obsługuje aktualizację wyłącznie do nowszej wersji. Na starszym workerze można użyć pojedynczego **Update**. Dla Pi ekran rozpisuje wersje silnika i adaptera. Restart własnej
+aplikacji komputera w ramach **Update Canopy** wymaga takiego samego potwierdzenia jak
 indywidualna aktualizacja. To zmiana JS/TS bez nowych modułów,
 uprawnień ani konfiguracji natywnej; fingerprinty pozostają granicą zgodności OTA.
 

@@ -19,14 +19,16 @@ export const CLI_LATEST_SOURCES: Readonly<Record<CliKey, string>> = {
   codex: "https://registry.npmjs.org/-/package/@openai/codex/dist-tags",
   // The official installer's stable channel (https://x.ai/cli/install.sh).
   grok: "https://x.ai/cli/stable",
+  antigravity: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
 };
 
-export type CliKey = "claude" | "codex" | "grok";
+export type CliKey = "claude" | "codex" | "grok" | "antigravity";
 
 export const KEYS: readonly [CliKey, Provider][] = [
   ["claude", Provider.CLAUDE],
   ["codex", Provider.CODEX],
   ["grok", Provider.GROK],
+  ["antigravity", Provider.ANTIGRAVITY],
 ];
 
 export const keyOf = (provider: Provider) => KEYS.find(([, p]) => p === provider)?.[0];
@@ -38,6 +40,21 @@ export const FETCH_TIMEOUT_MS = 15_000;
 export const BODY_LIMIT = 256 * 1024;
 
 export const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+export interface CliPlatform {
+  os: string;
+  arch: string;
+  linux_musl: boolean;
+}
+
+export function antigravityPlatform(platform: CliPlatform) {
+  const os = platform.os === "win32" ? "windows" : platform.os;
+  const arch = platform.arch === "x64" ? "amd64" : platform.arch;
+
+  if (!["linux", "darwin", "windows"].includes(os) || !["amd64", "arm64"].includes(arch)) return "";
+
+  return `${os}_${arch}${os === "linux" && platform.linux_musl ? "_musl" : ""}`;
+}
 
 export interface CliLatestOptions {
   /** Test-only: other source URLs (a local server); never read from the environment. */
@@ -58,7 +75,10 @@ export class CliLatestSource {
   readonly #latest = new Map<CliKey, Latest>();
   #refreshing: Promise<boolean> | undefined;
 
-  constructor(options: CliLatestOptions = {}) {
+  constructor(
+    options: CliLatestOptions = {},
+    readonly platform?: CliPlatform,
+  ) {
     this.#options = options;
   }
 
@@ -108,7 +128,18 @@ export class CliLatestSource {
   async #check(key: CliKey): Promise<{ version: string; error: string }> {
     try {
       const allowHttp = this.#options.allowHttpForTests === true;
-      const url = secureUrl(this.#options.sources?.[key] ?? CLI_LATEST_SOURCES[key], allowHttp);
+      const override = this.#options.sources?.[key];
+      let source = override ?? CLI_LATEST_SOURCES[key];
+
+      // A fixture may supply a literal URL or a directory of platform manifests.
+      if (key === "antigravity" && this.platform && (!override || override.endsWith("/"))) {
+        const platform = antigravityPlatform(this.platform);
+
+        if (!platform) return { version: "", error: "No Antigravity release manifest for this worker platform" };
+        source = new URL(`${platform}.json`, source).href;
+      }
+
+      const url = secureUrl(source, allowHttp);
 
       const response = await fetch(url, {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -123,9 +154,10 @@ export class CliLatestSource {
       if (body.length > BODY_LIMIT) return { version: "", error: `${url.host} sent an unexpected answer` };
       let version = body.trim().split("\n")[0]?.trim() ?? "";
 
-      if (body.trimStart().startsWith("{")) {
+      if (key === "antigravity" || body.trimStart().startsWith("{")) {
         const tags = Schema.decodeUnknownSync(Schema.JsonObject)(JSON.parse(body));
-        version = Predicate.isString(tags["latest"]) ? tags["latest"] : "";
+        const value = tags[key === "antigravity" ? "version" : "latest"];
+        version = Predicate.isString(value) ? value : "";
       }
 
       return SEMVER.test(version) ? { version, error: "" } : { version: "", error: `${url.host} sent no version` };

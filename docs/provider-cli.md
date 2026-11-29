@@ -1,16 +1,11 @@
 # CLI dostawców: wykrywanie, instalacja i aktualizacja
 
-Aktualizacja (2026-11-28). Dla OpenCode, GitHub Copilot CLI i innych programów ACP można zapisać lokalne polecenie w profilu lub zainstalować wybraną dystrybucję z oficjalnego rejestru na własnym workerze. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
+Stan na 2026-11-29. Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
 
-Aktualizacja (2026-11-24): worker wykrywa Google Antigravity CLI jako `agy`.
-Instalację i pierwsze logowanie opisuje [adapter Antigravity](antigravity-adapter.md).
-
-Status: opis zaimplementowanego kodu (2026-11-25), w tym zarządzania CLI w Agent CLIs
-na workerze i skrótów z Providers z zachowaniem zakresu, ponawiania aktualizacji pakietu Groka
-w mise, gdy launcher nadal używa poprzedniej binarki, osobnego zarządzania CLI w ustawieniach,
-aktualizacji globalnych instalacji mise oraz uruchamiania skryptów CLI
-z katalogów ze spacjami na Windows oraz aktualizacji natywnych instalacji Claude Code
-i Codex Standalone na Windows z zachowaniem systemowej zmiennej `OS` w Canopy Desktop.
+Skrót z Providers otwiera Agent CLIs dla wybranego workera albo całego konta.
+Worker aktualizuje globalne instalacje mise i pozwala ponowić aktualizację Groka,
+gdy launcher nadal używa poprzedniej binarki. Na Windows obsługuje skrypty
+w katalogach ze spacjami oraz natywne instalacje Claude Code i Codex Standalone.
 Stan trwającej instalacji pochodzi z bieżącego łącza workera, a powtórzenie akcji
 dla tej samej wersji korzysta z wyniku aktywnej próby.
 Dostępność w nightly, beta i stable wynika z promocji opisanych w [release.md](release.md).
@@ -19,14 +14,16 @@ Odczyt statusu konta przez oficjalne CLI, jego ograniczenia oraz zasady
 prywatności opisuje [provider-accounts.md](provider-accounts.md).
 
 CLI dostawców instaluje się osobno na maszynie workera. Dotyczy to również
-Canopy Desktop i obrazów Docker. Dla Claude Code (`claude`), Codexa (`codex`)
-i Groka (`grok`) Canopy pokazuje zainstalowaną wersję, sposób instalacji i dostępną
+Canopy Desktop i obrazów Docker. Dla Claude Code (`claude`), Codexa (`codex`),
+Groka (`grok`) i Antigravity (`agy`) Canopy pokazuje zainstalowaną wersję, sposób instalacji i dostępną
 aktualizację. Właściciel może uruchomić instalację lub aktualizację dla jednego
-workera albo wybrać „Update all” dla dostawcy. Antigravity (`agy`) instaluje się
-ręcznie z dystrybucji Google i aktualizuje poleceniem `agy update`.
+workera albo wybrać „Update all” dla dostawcy. Instalację i pierwsze logowanie do Antigravity
+opisuje [adapter Antigravity](antigravity-adapter.md).
 
-Licznik, „Update all” i ponowienie w panelu aktualizacji Canopy obejmują wyłącznie aplikacje,
-gateway i workery Canopy. W web i Electronie Settings → Workers → Agent CLIs zawiera akcję zbiorczą dla
+W popoverze Updates w web i Electronie oraz w App updates na telefonie sekcja aktualizacji agentów
+pozwala sprawdzić wydania, uruchomić jedno **Update** lub wybrać **Update all CLIs**.
+Przycisk **Update all** w sekcji Canopy obejmuje aplikacje, gateway i workery.
+W web i Electronie Settings → Workers → Agent CLIs zawiera akcję zbiorczą dla
 każdego dostawcy na workerach tego gatewaya, częstotliwość sprawdzania na koncie
 i skróty do poszczególnych workerów. W Settings → Providers odnośnik Manage agent CLIs
 prowadzi do tego tematu lub do wybranego workera, zgodnie z zakresem.
@@ -41,6 +38,24 @@ Kod: `apps/worker/src/cli-tools/*` (wykrywanie, przepisy, instalator), `apps/gat
 opcjonalny `provider-cli.live.test.ts` (`CANOPY_LIVE=1`, tylko odczyt najnowszych wersji).
 
 ## Kontrakt
+
+### Narzędzie przypisane do profilu ACP
+
+Worker z capability `cli_acp_updates_v1` raportuje osobny cel aktualizacji dla rozpoznanej instalacji ACP. `tool_id` wskazuje cel na danym workerze, `agent_id` identyfikuje produkt, a `label` pochodzi z konfiguracji instancji. Nazwa wyświetlana użytkownikowi może się zmienić. Źródło aktualizacji wynika z instalacji na maszynie workera. Sama nazwa instancji ani jej logo nie pozwalają instalować pakietów.
+
+Wiersz zawiera ostatni wynik sprawdzenia wydania oraz `update_source`. Żądanie aktualizacji przekazuje ten sam identyfikator jako `expected_source`. Po zmianie polecenia właściciel dostaje wynik dla nowej konfiguracji. Wysłanie żądania ze starszego wiersza wymaga ponownego wyboru. Wersjonowane instalacje ACP na różnych workerach aktualizuje się niezależnie.
+
+Tura blokuje aktualizację swojej instalacji i profili korzystających z tego samego pliku lub zasobu instalatora. Podczas aktualizacji nowe tury tych profili czekają na zakończenie instalacji i odświeżenie runtime’u. Niezależne profile mogą przyjmować tury w tym czasie.
+
+Po zastosowaniu konfiguracji i po ponownym połączeniu worker wykrywa lokalne instalacje. Przy ścieżce bezwzględnej sprawdza wpis rejestru albo zgodność programu i argumentów z presetem oraz dane jego pakietu lub binarki. Własne polecenie pozostaje widoczne pod nazwą profilu. Worker pyta wydawcę o wersję na żądanie właściciela lub w wybranym odstępie. Na dysku zachowuje ostatnią poprawną wersję i czas ostatniej próby dla każdego źródła. Po restarcie przy włączonym harmonogramie sprawdza nowe i zaległe źródła w tle. Pozostałe czekają do terminu wynikającego z zapisanej próby.
+
+W zarządzanej instalacji pierwotna ścieżka z profilu identyfikuje instalację także po ponownym uruchomieniu workera. Nowe wydanie jest przygotowywane w oddzielnym katalogu. Następna tura uruchamia je i wznawia sesję przez ACP, jeśli agent obsługuje jej wznowienie. Sekcja Agent CLIs korzysta z częstotliwości sprawdzania ustawionej dla workera. Wybór **Never (manual only)** pozwala sprawdzać wersje na żądanie. [Dystrybucje ACP](acp-registry.md)
+
+Trwająca tura blokuje aktualizację używanej instalacji i profili, które ją współdzielą. Inny agent korzystający z osobnej instalacji może w tym czasie przejść na nowe wydanie.
+
+Pi z katalogu ma dwa numery wersji. Canopy pokazuje wersję silnika Pi i adaptera OpenMA. W protokole dokładne wydanie ma postać `<adapter>+pi.<silnik>`. Aktualizacja jednego składnika może pozostawić drugi w tej samej wersji. Worker wymaga zgodnej pary. Dla Oh My Pi i Vercel fx źródłem wersji i sum kontrolnych są wydania producentów.
+
+### Raport i polecenia
 
 Addytywnie w `worker/v1` (blok 800), za capability workera **`cli_install`**:
 
@@ -70,10 +85,12 @@ Gateway przekazuje go workerowi bez zmian. Raporty instalatora mają id tej same
 przez routing połączonych komputerów, a id workera nadal wskazuje jego dom.
 Potwierdzenie startu nie jest wynikiem instalacji; brak potwierdzenia nie dowodzi niepowodzenia.
 `InstallCliRequest.upgrade_only` jest przekazywane do workera z capability `cli_install_upgrade_only`.
+Pole `WorkerCliTool.upgrade_only_supported` potwierdza obsługę na całej trasie do workera.
+Klienci uwzględniają takie wiersze w aktualizacjach zbiorczych. Na starszych workerach
+właściciel może nadal wybrać pojedyncze **Update** dla natywnego CLI.
 Worker odczytuje bieżącą wersję przed uruchomieniem instalatora. Jeżeli osiągnęła cel,
 odświeża raport i zwraca `CLI_ALREADY_CURRENT`, a gateway potwierdza żądanie bez nowej próby.
-Jeżeli nie może odczytać wersji, odmawia startu. Starszy worker wymaga aktualizacji dla
-trybu `upgrade_only`; indywidualne polecenia obsługuje dalej.
+Jeżeli nie może odczytać wersji, odmawia startu.
 
 ## Wykrywanie na workerze
 
@@ -182,6 +199,7 @@ Bez ciągłego odpytywania.
 | Claude Code | `https://downloads.claude.ai/claude-code-releases/latest` (wskaźnik kanału natywnego instalatora) |
 | Codex | `https://registry.npmjs.org/-/package/@openai/codex/dist-tags` → `latest` |
 | Grok | `https://x.ai/cli/stable` (kanał stable oficjalnego instalatora) |
+| Antigravity | Manifest aktualizatora Google dla systemu i architektury workera. |
 
 Settings → Workers → Agent CLIs ustawia częstotliwość konta w web i Electronie (`UserSettings.cli_updates.interval_minutes`),
 a Agent CLIs przy workerze opcjonalne nadpisanie (`SetWorkerCliUpdateSettings`, kontrola wersji konfiguracji).
@@ -198,6 +216,10 @@ updates: …”; nic nie blokuje. Adresy można podmienić wyłącznie opcją `G
 `allowHttpForTests`), nigdy zmienną środowiskową.
 
 ## Przepisy
+
+**Antigravity.** Przy pierwszej instalacji worker uruchamia instalator Google. Dla rozpoznanej natywnej binarki używa jej polecenia `agy update` i sprawdza wynik na tej samej instalacji. Przed żądaniem o dokładną wersję porównuje cel z manifestem Google dla tej platformy. [Szczegóły adaptera](antigravity-adapter.md)
+
+**Profile ACP.** Zarządzane pobrania aktualizują się w katalogu danych workera. Dla wcześniej zainstalowanego programu worker sprawdza jego źródło. Rozpoznane pakiety globalne npm i Bun aktualizuje w ich dotychczasowej instalacji. Dla instalacji zewnętrznej bez obsługiwanego sposobu aktualizacji panel podaje status lub polecenie dla jej menedżera.
 
 Stałe, per dostawca i metoda (`apps/worker/src/cli-tools/recipes.ts`). Z UI przychodzi tylko dostawca i wersja,
 sprawdzana na gatewayu i ponownie na workerze (`X.Y.Z[-pre]` albo `latest`). Bez `sudo`, bez łańcuchów powłoki:

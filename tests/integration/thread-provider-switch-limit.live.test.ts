@@ -35,7 +35,7 @@ function exhaustedCodex(receipt: string) {
     async fetch(request) {
       const path = new URL(request.url).pathname;
 
-      if (path === "/latest") return new Response("0.0.0");
+      if (path === "/latest") return Response.json({ latest: "0.0.0", version: "0.0.0" });
 
       if (request.method === "GET" && path.endsWith("/models"))
         return Response.json({ data: [{ id: codexModel, object: "model", owned_by: "openai" }], models: [] });
@@ -240,7 +240,10 @@ test.skipIf(
 
     try {
       gw = await startTestGateway({
-        cliLatest: { sources: { claude: latest, codex: latest, grok: latest }, allowHttpForTests: true },
+        cliLatest: {
+          sources: { claude: latest, codex: latest, grok: latest, antigravity: latest },
+          allowHttpForTests: true,
+        },
       });
       const worker = await gw.addWorker("Local CLI switch");
       await useLiveProxy(gw, worker.workerId, { url: source.server.url.href, key: "fixture", allowedRoots: [cwd] });

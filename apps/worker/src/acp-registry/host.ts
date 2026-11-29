@@ -42,6 +42,7 @@ export function registryHost(): RegistryHost {
     target: target ?? undefined,
     npm: which("node") && which(windows ? "npm.cmd" : "npm"),
     uv: which("uv"),
+    bzip2: which(windows ? "bzip2.exe" : "bzip2"),
     python: which(windows ? "python" : "python3"),
   };
 }

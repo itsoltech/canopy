@@ -1,56 +1,98 @@
 import { Text } from "react-native";
 import type { ui } from "@canopy/contracts";
+import {
+  cliInstalled,
+  installedCliVersion,
+  cliIsCurrent,
+  cliInstallRequest,
+  cliLabel,
+  cliProduct,
+  cliRowKey,
+  cliVersion,
+  methodLabel,
+} from "@canopy/domain/release/cli-updates";
 import { Button } from "../../ui/components";
+import { ProviderIcon } from "../../ui/ProviderIcon";
 import { styles, useColors, useTypography } from "../../ui/theme";
-import { providerName } from "../models/catalog";
-import { SettingsRow, SettingsActions } from "./SettingsGroup";
+import { SettingsRow } from "./SettingsGroup";
 import { SettingsDisclosure } from "./SettingsDisclosure";
+import { CliProblem } from "./CliProblem";
+import type { useCliActions } from "./useCliActions";
 
 export function WorkerCliRow({
-  workerId,
+  worker,
   item,
+  actions,
   disabled,
-  onInstall,
+  quick = false,
+  individualOnly = false,
 }: {
-  workerId: string;
+  worker: ui.Worker;
   item: ui.WorkerCliTool;
+  actions: ReturnType<typeof useCliActions>;
   disabled: boolean;
-  onInstall: () => void;
+  quick?: boolean;
+  individualOnly?: boolean;
 }) {
   const c = useColors();
   const type = useTypography();
-  const installing = item.tool?.install?.state === "running";
-  const manual = !item.action && item.tool?.manualCommand;
+  const tool = item.tool;
+
+  if (!tool) return null;
+  const installing = tool.install?.state === "running";
+  const manual = !item.action && tool.manualCommand;
+  const key = cliRowKey(worker.id, tool);
+  const label = cliLabel(tool.provider, tool.label);
+  const result = actions.outcomes[key];
+  const target = item.latest?.version && cliVersion(tool.agentId, item.latest.version);
+  const version = installedCliVersion(tool);
+  const failed = tool.install?.state === "failed";
+  const verb = item.action === "install" ? "Install" : "Update";
 
   return (
     <SettingsRow
       inlineControl="wrap"
-      title={`${providerName(item.tool?.provider ?? 0)} · ${item.tool?.version || "Not installed"}`}
+      title={label}
+      leading={<ProviderIcon provider={tool.provider} agentId={tool.agentId} size={18} />}
       description={[
-        item.tool?.path,
-        item.tool?.detail,
-        item.managedBy,
+        quick && worker.name,
+        cliProduct(tool),
+        cliInstalled(tool) && methodLabel(tool.method),
+        individualOnly && "Update individually",
+        item.updateAvailable && target ? `${version} → ${target}` : version,
+        installing && (cliInstalled(tool) ? "Updating…" : "Installing…"),
+        !quick && !failed && !installing && cliIsCurrent(item) && "Up to date",
+        failed && !tool.install?.error && "Install failed. Check this CLI on the worker.",
+        !quick && tool.path,
+        !quick && tool.detail,
+        item.managedBy && `Managed by ${item.managedBy}`,
         item.blockedReason,
-        item.latest?.error,
-        item.tool?.versionError,
-        item.tool?.install?.error,
       ]
         .filter(Boolean)
         .join(" · ")}
       control={
         item.action ? (
-          <SettingsActions>
-            <Button
-              title={item.action === "install" ? "Install" : "Update"}
-              disabled={disabled || !!item.blockedReason || installing}
-              busy={installing}
-              onPress={onInstall}
-            />
-          </SettingsActions>
+          <Button
+            title={verb}
+            label={`${verb} ${label} on ${worker.name}`}
+            disabled={disabled || !cliInstallRequest(worker, item)}
+            busy={installing || !!result?.busy}
+            onPress={() => void actions.install(worker, item)}
+          />
         ) : undefined
       }
     >
-      {manual ? (
+      <CliProblem message="Could not start the installer. Check this CLI and retry." detail={result?.detail} />
+      <CliProblem
+        message="Could not read the installed version. Check the command on this worker."
+        detail={tool.versionError}
+      />
+      <CliProblem message="Could not check the latest version. Try checking again." detail={item.latest?.error} />
+      <CliProblem
+        message="Installation failed. Review the details and retry."
+        detail={failed ? tool.install?.error : undefined}
+      />
+      {!quick && manual ? (
         <Text
           selectable
           accessibilityLabel="Run on this computer"
@@ -59,12 +101,9 @@ export function WorkerCliRow({
           {manual}
         </Text>
       ) : null}
-      {!!item.tool?.alternatives.length && (
-        <SettingsDisclosure
-          viewKey={`cli-copies:${workerId}:${item.tool.provider}`}
-          title={`Other copies (${item.tool.alternatives.length})`}
-        >
-          {item.tool.alternatives.map((alternative) => (
+      {!quick && !!tool.alternatives.length && (
+        <SettingsDisclosure viewKey={`cli-copies:${key}`} title={`Other copies (${tool.alternatives.length})`}>
+          {tool.alternatives.map((alternative) => (
             <Text key={alternative.path} selectable style={[styles.workMeta, { color: c.muted }]}>
               {alternative.path}
               {alternative.version ? ` · ${alternative.version}` : ""}
@@ -72,9 +111,9 @@ export function WorkerCliRow({
           ))}
         </SettingsDisclosure>
       )}
-      {!!item.log.length && (
+      {!quick && !!item.log.length && (
         <SettingsDisclosure
-          viewKey={`cli-log:${workerId}:${item.tool?.provider}`}
+          viewKey={`cli-log:${key}`}
           title={installing ? "Installer output" : "Last installer output"}
           initiallyOpen={installing}
         >

@@ -8,7 +8,10 @@
   let {
     instance,
     class: className,
-  }: { instance: Pick<ui.ProviderInstance, "harness" | "accentColor">; class?: ClassValue } = $props();
+  }: {
+    instance: Pick<ui.ProviderInstance, "harness" | "accentColor"> & { agentId?: string | undefined };
+    class?: ClassValue;
+  } = $props();
 </script>
 
 <span
@@ -17,7 +20,7 @@
     className,
   ]}
 >
-  <ProviderIcon provider={harnessKey(instance.harness)} />
+  <ProviderIcon agentId={instance.agentId} provider={harnessKey(instance.harness)} />
   {#if instance.accentColor}
     <span
       class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950"

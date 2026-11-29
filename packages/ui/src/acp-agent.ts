@@ -10,12 +10,28 @@ export const argumentRows = (args: readonly string[]): ArgumentRow[] =>
   args.map((value) => ({ key: ++nextKey, value }));
 
 export interface AcpCommand {
+  /** Presentation only. The gateway derives the saved identity from the worker configuration. */
+  id?: string;
   name: string;
   command: string;
   args: readonly string[];
   env?: readonly { name: string; value: string }[];
   /** Registry installs are local to the selected worker. */
   workerId?: string;
+}
+
+/** A name search can return other bridges. A preset offers only its preferred registry IDs, in order. */
+export async function registryAgentsForPreset<T extends { id: string }>(
+  ids: readonly string[],
+  list: (query: string) => Promise<T[]>,
+): Promise<T[]> {
+  for (const id of ids) {
+    const match = (await list(id)).find((agent) => agent.id === id);
+
+    if (match) return [match];
+  }
+
+  return [];
 }
 
 export const canAssignAcp = (worker: { owned: boolean; nodeId: string }): boolean => worker.owned && !worker.nodeId;

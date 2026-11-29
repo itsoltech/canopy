@@ -69,9 +69,7 @@
   {@const project = overview.project(thread.projectId)}
   {@const worker = overview.worker(thread.workerId)}
   {@const provider = providerKeyOf(thread.provider)}
-  {@const instance = providerKeyOf(thread.provider)
-    ? instanceOf(worker, providerKeyOf(thread.provider)!, thread.providerProfileId)
-    : undefined}
+  {@const instance = provider ? instanceOf(worker, provider, thread.providerProfileId) : undefined}
   {@const permissionMode = composerChoices(thread, []).permissionMode}
   {@const permission = permissionLook(permissionMode)}
   {@const goal = thread.goalStatus ? goalLook(thread.goalStatus) : undefined}
@@ -132,10 +130,11 @@
         </SummaryRow>
       {/if}
       <SummaryRow>
-        {#snippet mark()}{#if provider}<ProviderIcon {provider} class="size-4 opacity-70" />{:else}<Icon
-              name="cpu-chip"
-              class={muted}
-            />{/if}{/snippet}
+        {#snippet mark()}{#if provider}<ProviderIcon
+              {provider}
+              agentId={instance?.agentId}
+              class="size-4 opacity-70"
+            />{:else}<Icon name="cpu-chip" class={muted} />{/if}{/snippet}
         <span class="truncate"
           >{providerLabel(thread.provider)}{thread.model ? ` ${thread.model}` : ""}{thread.effort
             ? ` · ${effortLevel(thread.effort).label}`

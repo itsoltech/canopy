@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
-import { CliInstallMethod, CliToolsReportSchema, Provider, ui, update } from "@canopy/contracts";
+import { CliInstallMethod, CliToolsReportSchema, Provider, ProviderProfileKind, ui, update } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import {
   REMOTE_APP_UPDATE,
@@ -10,7 +10,11 @@ import {
   CONFIG_SYNC,
   qualifyId,
 } from "@canopy/domain/computers";
-import { CLI_INSTALL_UPGRADE_ONLY_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  ACP_THREADS_CAPABILITY,
+  ACP_CLI_UPDATES_CAPABILITY,
+  CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { remoteServe, sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { LocalDesktopControl } from "../../apps/desktop/src/local-control.ts";
@@ -28,7 +32,12 @@ afterEach(async () => {
 }, 30_000);
 
 async function gateway(storage?: NonNullable<Parameters<typeof startTestGateway>[0]>["storage"]) {
-  const registry = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("2.0.0") });
+  const registry = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => Response.json({ latest: "2.0.0", version: "2.0.0" }),
+  });
+
   cleanups.push(() => {
     registry.stop(true);
   });
@@ -36,10 +45,25 @@ async function gateway(storage?: NonNullable<Parameters<typeof startTestGateway>
   const gateway = await startTestGateway({
     ...(storage && { storage }),
     role: "desktop",
-    worker: { hello: { capabilities: ["cli_install", CLI_INSTALL_UPGRADE_ONLY_CAPABILITY, "desktop_bundled"] } },
+    worker: {
+      hello: {
+        capabilities: [
+          "cli_install",
+          ACP_THREADS_CAPABILITY,
+          ACP_CLI_UPDATES_CAPABILITY,
+          CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
+          "desktop_bundled",
+        ],
+      },
+    },
     updates: { kind: "desktop", version: "2.0.0", source: { fetch: async () => Response.json([]) } },
     cliLatest: {
-      sources: { claude: `${registry.url}`, codex: `${registry.url}`, grok: `${registry.url}` },
+      sources: {
+        claude: `${registry.url}`,
+        codex: `${registry.url}`,
+        grok: `${registry.url}`,
+        antigravity: `${registry.url}`,
+      },
       allowHttpForTests: true,
     },
   });
@@ -90,7 +114,7 @@ async function linkGateways(a: TestGateway, b: TestGateway, name = "Linked compu
         REMOTE_THREADS,
         REMOTE_APP_UPDATE,
         CONFIG_SYNC,
-        ...(gateway === a || peerSupportsGuard ? [REMOTE_CLI_UPGRADE_ONLY] : []),
+        ...(gateway === a || peerSupportsGuard ? [REMOTE_CLI_UPGRADE_ONLY, ACP_CLI_UPDATES_CAPABILITY] : []),
       ],
     });
 
@@ -229,8 +253,28 @@ describe.skipIf(!dockerAvailable)("Update all across linked computers with fake 
     await clis(b, ["1.0.0", "2.0.0"]);
     const nodeId = await linkGateways(a, b, "Older computer", false);
     const request = { workerId: qualifyId(b.workerId, nodeId), provider: Provider.CLAUDE, version: "2.0.0" };
+    expect(
+      (await b.api.getOverview({})).workers.find((w) => w.id === b.workerId)?.cliTools[0]?.upgradeOnlySupported,
+    ).toBe(true);
+
+    const remoteTool = await eventually(async () => {
+      refreshComputerUpdates(a.core, nodeId);
+
+      return (await a.api.getUpdates({})).computers
+        .find((c) => c.nodeId === nodeId)
+        ?.updates?.cliWorkers.find((w) => w.id === request.workerId)?.cliTools[0];
+    }, Boolean);
+
+    expect(remoteTool?.upgradeOnlySupported).toBe(false);
     expect(await failure(a.api.installCli({ ...request, upgradeOnly: true }))).toContain(
       "Update Canopy on this computer",
+    );
+    expect(b.worker.commands.filter((command) => command.case === "installCli")).toHaveLength(0);
+
+    const acp = { ...request, provider: Provider.ACP, toolId: "reviewer", expectedSource: "worker-source" };
+    expect(await failure(a.api.installCli(acp))).toContain("Update both computers");
+    expect(await failure(a.api.installCli({ ...request, provider: Provider.ANTIGRAVITY }))).toContain(
+      "Update both computers",
     );
     expect(b.worker.commands.filter((command) => command.case === "installCli")).toHaveLength(0);
 
@@ -286,6 +330,7 @@ describe.skipIf(!dockerAvailable)("Update all across linked computers with fake 
 
     const running = await eventually(report, (worker) => worker?.cliTools[0]?.tool?.install?.state === "running");
     expect(running?.nodeId).toBe(nodeId);
+    expect(running?.cliTools[0]?.upgradeOnlySupported).toBe(true);
     expect(running?.cliTools[0]?.tool?.install?.installId).toBe(installId);
     await clis(b, ["2.0.0", "2.0.0"], "succeeded");
     const finished = await eventually(report, (worker) => worker?.cliTools[0]?.tool?.install?.state === "succeeded");
@@ -294,6 +339,179 @@ describe.skipIf(!dockerAvailable)("Update all across linked computers with fake 
       install: { installId, state: "succeeded" },
     });
     expect(a.worker.commands.filter((command) => command.case === "installCli")).toHaveLength(0);
+  }, 60_000);
+
+  test("linked ACP installs preserve the selected worker profile and source while private reports stay at home", async () => {
+    const a = await gateway();
+    const b = await gateway();
+    const nodeId = await linkGateways(a, b);
+    const workerId = qualifyId(b.workerId, nodeId);
+    const id = crypto.randomUUID();
+    const path = "/private/agent-distributions/receipt/bin/bridge";
+
+    const selected = {
+      toolId: id,
+      provider: Provider.ACP,
+      agentId: "pi",
+      label: "Writer",
+      version: "0.1.0+pi.1.0.0",
+      latestVersion: "0.1.0+pi.2.0.0",
+      updateSource: "a".repeat(64),
+      installResource: `prefix:${path}`,
+      method: CliInstallMethod.ACP_REGISTRY,
+      installable: true,
+      path,
+      resolvedPath: `${path}/active`,
+      manualCommand: `${path} update`,
+      versionError: path,
+      detail: path,
+      alternatives: [{ path }],
+    };
+
+    const other = {
+      ...selected,
+      toolId: "second",
+      latestError: path,
+      agentId: "opencode",
+      label: "Another profile",
+      version: "1.0.0",
+      latestVersion: "2.0.0",
+      updateSource: "b".repeat(64),
+    };
+
+    const createProfile = async (profileId: string, command: string, args: string[]) =>
+      b.api.saveProviderInstance({
+        create: true,
+        harness: Provider.ACP,
+        id: profileId,
+        label: "Misleading product name",
+        kind: ProviderProfileKind.NATIVE,
+        runtime: { binaryPath: command, launchArgs: args },
+        workerIds: [b.workerId],
+      });
+
+    await createProfile(id, path, []);
+    await createProfile("second", "opencode", ["acp"]);
+    const host = async () => (await b.api.getOverview({})).workers.find((w) => w.id === b.workerId)!;
+
+    const config = await eventually(
+      host,
+      (w) => w.configVersion === w.appliedVersion && w.providerInstances.some((i) => i.id === "second" && i.enabled),
+    );
+
+    expect(config.providerInstances.find((i) => i.id === id)?.agentId).toBe("");
+    expect(config.providerInstances.find((i) => i.id === "second")?.agentId).toBe("opencode");
+    const installId = crypto.randomUUID();
+
+    const tools = [
+      other,
+      { ...selected, install: { installId, state: "failed", error: path } },
+      { ...selected, toolId: "unassigned" },
+    ];
+
+    b.worker.link.send({ case: "cliTools", value: { configVersion: config.configVersion, tools } });
+    b.worker.link.send({
+      case: "cliInstallProgress",
+      value: { provider: Provider.ACP, toolId: id, installId, lines: [path] },
+    });
+    b.worker.link.send({
+      case: "cliInstallProgress",
+      value: { provider: Provider.ACP, toolId: "second", installId, lines: ["unrelated log"] },
+    });
+
+    const atHome = await eventually(
+      host,
+      (w) => w.cliTools.find((item) => item.tool?.toolId === id)?.log.includes(path) === true,
+    );
+
+    expect(atHome.cliTools.map((i) => i.tool?.toolId)).toEqual(["second", id]);
+    expect(atHome.cliTools[1]?.log).toEqual([path]);
+    expect(atHome.providerInstances.find((i) => i.id === id)?.agentId).toBe("pi");
+    expect((await b.api.listProviderInstances({})).instances.find((i) => i.id === id)?.agentId).toBe("pi");
+
+    const remote = async () => {
+      refreshComputerUpdates(a.core, nodeId);
+
+      return (await a.api.getUpdates({})).computers
+        .find((c) => c.nodeId === nodeId)
+        ?.updates?.cliWorkers.find((w) => w.id === workerId);
+    };
+
+    const view = await eventually(
+      remote,
+      (w) => w?.cliTools.some((i) => i.tool?.toolId === id && i.action === "update") === true,
+    );
+
+    expect(view?.cliTools.find((i) => i.tool?.toolId === id)).toMatchObject({
+      tool: { agentId: "pi", path: "", updateSource: selected.updateSource },
+      log: [],
+      latest: { toolId: id, version: selected.latestVersion },
+      blockedReason: "",
+      upgradeOnlySupported: true,
+    });
+    expect(view && toJsonString(ui.WorkerSchema, view)).not.toContain(path);
+
+    const checked = await a.api.checkCliUpdates({ workerId });
+    expect(checked.latest.find((t) => t.toolId === "second")?.error).toBe("The worker could not check this release.");
+    expect(toJsonString(ui.CheckCliUpdatesResponseSchema, checked)).not.toContain(path);
+
+    const rpc = {
+      workerId,
+      provider: Provider.ACP,
+      toolId: id,
+      expectedSource: selected.updateSource,
+      installId,
+      upgradeOnly: true,
+      version: selected.latestVersion,
+    };
+
+    expect(await failure(a.api.installCli({ ...rpc, expectedSource: other.updateSource }))).toContain("source changed");
+    expect(await failure(a.api.installCli({ ...rpc, allWorkers: true }))).toContain("each ACP CLI");
+    expect((await a.api.installCli(rpc)).started).toEqual([b.workerId]);
+    expect(b.worker.commands.filter((c) => c.case === "installCli")).toMatchObject([
+      {
+        value: {
+          toolId: id,
+          expectedSource: selected.updateSource,
+          provider: Provider.ACP,
+          version: selected.latestVersion,
+          installId,
+        },
+      },
+    ]);
+
+    const audit = await b.core.computers!.store.query<{ details: Record<string, string> }>(
+      "SELECT details FROM audit_log WHERE action='worker.cli.install' AND target_id=$1::uuid",
+      [b.workerId],
+    );
+
+    expect(audit.map((e) => e.details)).toMatchObject([{ provider: "acp", agentId: "pi", toolId: id, installId }]);
+    expect(JSON.stringify(audit)).not.toContain(path);
+    const checks = await b.api.checkCliUpdates({ workerId: b.workerId });
+    expect(checks.latest.filter((x) => x.provider === Provider.ACP).map((x) => [x.toolId, x.version])).toEqual([
+      ["second", "2.0.0"],
+      [id, selected.latestVersion],
+    ]);
+    expect(b.worker.commands.findLast((c) => c.case === "probeProviders")).toMatchObject({
+      value: { checkCliUpdates: true },
+    });
+    await a.api.manageComputer({ action: "share_config", nodeId, enabled: false });
+    const after = await eventually(remote, (w) => w?.cliTools.find((i) => i.tool?.toolId === id)?.action === "");
+    expect(after?.cliTools.find((i) => i.tool?.toolId === id)?.tool?.updateSource).toBe("");
+    expect(after?.cliTools.find((i) => i.tool?.toolId === id)?.upgradeOnlySupported).toBe(false);
+    expect(await failure(a.api.installCli(rpc))).toContain("Share configuration");
+    // Retaining the profile id and absolute path cannot reuse a receipt for an old configuration revision.
+    await b.api.setInstanceWorker({
+      harness: Provider.ACP,
+      id,
+      workerId: b.workerId,
+      overrides: { launchArgsSet: true, launchArgs: ["new-store"] },
+    });
+    const changed = await eventually(host, (w) => w.configVersion > config.configVersion);
+    expect(changed.cliTools.find((i) => i.tool?.toolId === id)).toBeUndefined();
+    expect(changed.providerInstances.find((i) => i.id === id)?.agentId).toBe("");
+    expect(await failure(b.api.installCli({ ...rpc, workerId: b.workerId }))).toContain("check for updates");
+    expect(b.worker.commands.filter((c) => c.case === "installCli")).toHaveLength(1);
   }, 60_000);
 
   test("linked apps overlap, the local app resumes after a restart, and no CLI installer is called", async () => {
