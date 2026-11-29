@@ -2,6 +2,7 @@ import { projectTools } from "./projects.ts";
 import { workerTools } from "./workers.ts";
 import { providerTools } from "./providers.ts";
 import { threadTools } from "./threads.ts";
+import { archiveThreads } from "./archive-threads.ts";
 import { scheduleTools } from "./schedules.ts";
 import { settingsTools } from "./settings.ts";
 import { createBotTool } from "./create-bot.ts";
@@ -27,6 +28,7 @@ export const areaTools = [
   ...workerTools,
   ...providerTools,
   ...threadTools,
+  archiveThreads,
   canopyReleaseVersions,
   canopySettingsGuide,
   ...accountPreferenceTools,

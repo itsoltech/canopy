@@ -44,6 +44,8 @@ const requireReopenableWorktrees = (sql: SqlClient.SqlClient, ids: string[]) =>
       return yield* Effect.fail(new Invalid("Worktree cleanup is in progress. Wait for it to finish, then retry."));
   });
 
+export const ARCHIVE_SIDE_THREADS = "The selection is missing active side threads. Review the list and try again.";
+
 /** All lifecycle transitions lock the same thread rows as the turn queue. Interrupts go into the durable
  * outbox before a thread is hidden, including an offline worker. Restoring never restarts work. */
 export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
@@ -57,7 +59,13 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = EXCLUDED.seen_seq, marked_unread = EXCLUDED.marked_unread, seen_at = now()`;
         }),
       ),
-    setThreadArchived: (userId: string, threadId: string, archived: boolean, reason: "user" | "merge" = "user") =>
+    setThreadArchived: (
+      userId: string,
+      threadId: string,
+      archived: boolean,
+      reason: "user" | "merge" = "user",
+      approvedIds?: ReadonlySet<string>,
+    ) =>
       sql.withTransaction(
         Effect.gen(function* () {
           if (reason === "merge") {
@@ -89,6 +97,9 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         ORDER BY id FOR NO KEY UPDATE`;
 
           const ids = [threadId, ...children.map((child) => child.id)];
+
+          if (approvedIds && ids.some((id) => !approvedIds.has(id)))
+            return yield* Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS));
 
           if (!archived) yield* requireReopenableWorktrees(sql, ids);
 

@@ -6,6 +6,7 @@ export const threadToolNames = new Set([
   "read_thread",
   "interrupt_thread",
   "archive_thread",
+  "archive_threads",
   "delete_thread",
   "fork_thread",
   "set_goal",
