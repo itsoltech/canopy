@@ -8,7 +8,18 @@ import type { RequestHandler } from "./$types";
 /** Project thread defaults (override the user's); a stale `expectedVersion` is a 409. */
 export const PUT: RequestHandler = async ({ request, params }) => {
   const body = await readMessage(request, ui.UpdateProjectSettingsRequestSchema);
-  const response = await call((api) => api.updateProjectSettings({ ...body, projectId: params.projectId }));
 
-  return json(encode(ui.UpdateProjectSettingsResponseSchema, response));
+  try {
+    const response = await call((api) =>
+      api.updateProjectSettings(
+        { ...body, projectId: params.projectId },
+        body.threadSuggestions ? { signal: request.signal } : undefined,
+      ),
+    );
+
+    return json(encode(ui.UpdateProjectSettingsResponseSchema, response));
+  } catch (cause) {
+    if (body.threadSuggestions && request.signal.aborted) return new Response(null, { status: 499 });
+    throw cause;
+  }
 };

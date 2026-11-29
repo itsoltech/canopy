@@ -63,6 +63,7 @@ const threadWork = new Set<string>([
   "revealThreadFile",
   "searchFiles",
   "searchIssues",
+  "getNewThreadSuggestion",
   "listMentionCatalog",
   "writeThreadFile",
   "deleteThreadFile",

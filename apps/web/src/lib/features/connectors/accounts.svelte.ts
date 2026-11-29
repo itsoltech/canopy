@@ -12,14 +12,17 @@ export interface ConnectorAccounts {
 const isConnectorRead = (key: string) => key === "ListConnectors" || key.startsWith("ListConnectors:");
 
 /**
- * A bot's or thread's connector access, shared by every component of the tab that shows the same scope (one
+ * Connector access, shared by every component of the tab that shows the same scope (one
  * request). `connectorsChanged` from any device (AppShell) and this tab's "connectors-changed" read it again.
  */
-export function useConnectorAccounts(scope: () => { botId: string } | { threadId: string } | undefined) {
+export function useConnectorAccounts(scope: () => { botId: string } | { threadId: string } | "all" | undefined) {
   const read = $derived.by(() => {
     const current = scope();
 
     if (!current) return undefined;
+
+    if (current === "all") return new SharedRead(queries, "ListConnectors", () => listConnectors());
+
     const query = new URLSearchParams(current).toString();
 
     return new SharedRead(queries, `ListConnectors:${query}`, () => listConnectors(`?${query}`));

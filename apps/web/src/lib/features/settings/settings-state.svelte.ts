@@ -14,15 +14,10 @@ import { devicePreferences } from "./device-preferences.svelte.ts";
 import { appearanceState } from "./appearance-state.svelte.ts";
 import type { WebAppearance } from "./theme-customization.ts";
 import { userSchemas, type UserSection } from "./user-settings-sections.ts";
+import { settingsConflictHandler, type SettingsNotice } from "./settings-conflict.ts";
 import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 import { userTimeZone } from "#lib/shared/ui/date-time.ts";
-
-/** Shown next to the settings: a write that hit a change from elsewhere, or one that failed. */
-export interface SettingsNotice {
-  readonly tone: "info" | "error";
-  readonly text: string;
-}
 
 interface ServerSettings {
   user: ui.UserSettings;
@@ -57,6 +52,10 @@ export class SettingsState {
   saving = $state(0);
   #queue: Promise<void> = Promise.resolve();
   #timezoneSynced = false;
+  #retryAfterConflict = settingsConflictHandler(
+    () => this.reload(),
+    (notice) => (this.notice = notice),
+  );
   /** What the gateway last confirmed (without changes still being written). */
   #server: ServerSettings = {
     user: create(ui.UserSettingsSchema),
@@ -352,17 +351,56 @@ export class SettingsState {
 
     show();
 
+    return this.#writeProject(
+      projectId,
+      ui.ThreadDefaultsSchema,
+      (known) => known?.threadDefaults,
+      () => {
+        show();
+
+        return { threadDefaults: withoutAgentRolesFlag(next) };
+      },
+    );
+  }
+
+  updateProjectSuggestions(
+    projectId: string,
+    change: Partial<Omit<ui.ThreadSuggestionSettings, "$typeName">>,
+    onSaveError?: (message: string) => void,
+  ): Promise<void> {
+    return this.#writeProject(
+      projectId,
+      ui.ThreadSuggestionSettingsSchema,
+      (known) => known?.threadSuggestions,
+      (current) => ({
+        threadSuggestions: { ...current, ...change },
+      }),
+      onSaveError,
+    );
+  }
+
+  dismissNotice(): void {
+    this.notice = undefined;
+  }
+
+  #writeProject<D extends DescMessage>(
+    projectId: string,
+    schema: D,
+    section: (settings: ui.ProjectSettings | undefined) => MessageShape<D> | undefined,
+    patch: (
+      current: MessageShape<D>,
+    ) => Partial<Pick<ui.UpdateProjectSettingsRequest, "threadDefaults" | "threadSuggestions">>,
+    onSaveError?: (message: string) => void,
+  ): Promise<void> {
     return this.#enqueue(async () => {
-      const confirmed = () => this.#server.projects.get(projectId)?.threadDefaults ?? create(ui.ThreadDefaultsSchema);
+      const confirmed = () => section(this.#server.projects.get(projectId)) ?? create(schema);
       const before = confirmed();
 
       for (let attempt = 0; ; attempt++) {
-        show();
-
         try {
           const body = create(ui.UpdateProjectSettingsRequestSchema, {
+            ...patch(confirmed()),
             projectId,
-            threadDefaults: withoutAgentRolesFlag(next),
             expectedVersion: this.#server.projects.get(projectId)?.version ?? 0n,
           });
 
@@ -374,18 +412,21 @@ export class SettingsState {
 
           const saved = decode(ui.UpdateProjectSettingsResponseSchema, response).settings;
 
-          if (saved) this.#confirmProject(saved);
+          if (saved && saved.version > (this.#server.projects.get(projectId)?.version ?? 0n))
+            this.#confirmProject(saved);
 
           return;
         } catch (cause) {
-          if (!(await this.#retryAfterConflict(cause, attempt, confirmed, before, ui.ThreadDefaultsSchema))) return;
+          if (onSaveError && cause instanceof HttpError && [400, 502, 503, 504].includes(cause.status)) {
+            onSaveError(cause.message);
+
+            return;
+          }
+
+          if (!(await this.#retryAfterConflict(cause, attempt, confirmed, before, schema))) return;
         }
       }
     });
-  }
-
-  dismissNotice(): void {
-    this.notice = undefined;
   }
 
   #writeUser<S extends UserSection>(
@@ -448,46 +489,6 @@ export class SettingsState {
         }
       }
     });
-  }
-
-  /**
-   * After a failed write: on the first conflict reload and say so when the section itself changed
-   * elsewhere (`section` = what the gateway has now, `before` = what it had when the write started;
-   * true = try again); otherwise report the failure and show what the gateway has.
-   */
-  async #retryAfterConflict<D extends DescMessage>(
-    cause: unknown,
-    attempt: number,
-    section: () => MessageShape<D>,
-    before: MessageShape<D>,
-    schema: D,
-    silent = false,
-  ): Promise<boolean> {
-    const conflict = cause instanceof HttpError && cause.status === 409;
-
-    try {
-      await this.reload();
-    } catch {
-      // keep what is shown; the stream or the next write catches up
-    }
-
-    if (conflict && attempt === 0) {
-      if (!silent && !equals(schema, section(), before))
-        this.notice = {
-          tone: "info",
-          text: "These settings were just changed on another device. Your change was applied on top.",
-        };
-
-      return true;
-    }
-
-    if (!silent)
-      this.notice = {
-        tone: "error",
-        text: `Could not save the change: ${cause instanceof Error ? cause.message : "unknown error"}`,
-      };
-
-    return false;
   }
 
   #enqueue(job: () => Promise<void>): Promise<void> {

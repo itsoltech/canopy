@@ -87,6 +87,35 @@ link GitHub, kompozytor pokazuje go raz. Przy wysyłce gateway ponownie sprawdza
 dostęp do repozytorium lub grant konektora użytego przy wyborze. Ewentualną zmianę zgłoszenia agent wykonuje osobnym
 wywołaniem narzędzia przyznanego projektowi, zgodnie z uprawnieniami wątku.
 
+## Źródła sugestii nowego wątku
+
+Status (2026-11-29). Gateway obsługuje odczyt `GetNewThreadSuggestion` na żądanie
+kompozytora web i desktop. Ustawienie źródeł jest lokalne dla gatewaya projektu
+i domyślnie puste. [Ekran nowego wątku](threads.md#sugestia-nowego-wątku).
+
+GitHub używa zapisanej lokalnie informacji o dostępie do dokładnego repozytorium
+workspace’u. Używa wybranego konta GitHub albo jedynego konta użytkownika z dostępem
+do repozytorium. Linear wymaga dostępu projektu do wskazanego konta oraz identyfikatora
+projektu Linear. Przy zapisie zmienionego konta lub identyfikatora gateway sprawdza
+ten jeden projekt przez `get_project`. Zapis odrzuca niedostępny identyfikator
+i ponownie sprawdza grant oraz rewizję konta przed zatwierdzeniem ustawienia.
+Przekroczenie czasu lub awaria transportu pozwala ponowić zapis z tymi samymi
+danymi. Jawny brak projektu kieruje użytkownika do sprawdzenia UUID i dostępu.
+Tylko odpowiedź z żądanym UUID potwierdza wybór. Gdy narzędzie zwróci pustą
+treść, obiekt bez identyfikatora, inny UUID lub niejednoznaczny błąd, gateway
+zachowuje dotychczasowe ustawienia. Formularz podpowiada sprawdzenie UUID
+i dostępu konta oraz pozwala ponowić zapis. Linear nie dokumentuje formatu
+odpowiedzi `get_project` dla brakującego projektu. [Dokumentacja Linear MCP](https://linear.app/docs/mcp)
+Anulowanie kończy weryfikację także podczas oczekiwania na odczyt grantu.
+Kompozytor używa narzędzia odczytu z filtrami projektu i bieżącego użytkownika.
+Każde źródło zwraca do dziesięciu kandydatów.
+
+Nie ma harmonogramu ani tury modelu. Gateway współdzieli odczyty w toku i trzyma
+wybraną sugestię w ograniczonym cache’u w pamięci. Wynik jest świeży przez 10 minut.
+Przed zwrotem sprawdza bieżące ustawienie i dostęp do źródła. Wynik ma tytuł, link,
+identyfikator i metadane wyboru. Opisy zgłoszeń i odpowiedzi narzędzi nie trafiają do
+cache’u sugestii ani do kompozytora.
+
 ## Decyzje
 
 Typ konektora opisuje usługę, konto opisuje nazwaną autoryzację (np. „personal”,

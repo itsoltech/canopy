@@ -19,7 +19,7 @@ import {
   type EditorControls,
   type EditorValue,
 } from "./editor.ts";
-import type { MentionData } from "./kinds.ts";
+import { escape, type MentionData } from "./kinds.ts";
 import { citationHtml } from "#lib/features/quotes/inline.ts";
 
 /**
@@ -51,7 +51,7 @@ export class ChipEdits {
       get root() {
         return root();
       },
-      insertChips: (chips, point) => this.insertChips(chips, point),
+      insertChips: (chips, point, prefix) => this.insertChips(chips, point, prefix),
       removeChips: (which) => this.removeChips(which),
       insertQuote: (quote) => {
         const node = root();
@@ -103,7 +103,7 @@ export class ChipEdits {
   }
 
   /** Chips at the caret (`point`: where they were dropped), apart from the text before them and each other. */
-  insertChips(chips: readonly MentionData[], point?: { readonly x: number; readonly y: number }): void {
+  insertChips(chips: readonly MentionData[], point?: { readonly x: number; readonly y: number }, prefix = ""): void {
     const root = this.root();
 
     if (!root || chips.length === 0) return;
@@ -116,7 +116,7 @@ export class ChipEdits {
     const before = textBeforeCaret(root);
     const touching = before === undefined ? chipBeforeCaret(root) !== undefined : /\S$/.test(before);
     const html = chips.map((chip) => marked(this.html(chip))).join("&nbsp;");
-    this.insertMarked(`${touching ? "&nbsp;" : ""}${html}&nbsp;`);
+    this.insertMarked(`${touching ? "&nbsp;" : ""}${escape(prefix)}${html}&nbsp;`);
   }
 
   removeChips(which: (mention: MentionData) => boolean): void {

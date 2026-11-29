@@ -8,6 +8,7 @@ import { PLAIN } from "./routed-context.ts";
 import { Invalid } from "../store/errors.ts";
 import { guard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
+import { moduleStreamSignal } from "./module-work.ts";
 
 export function attachmentsHandlers(
   core: GatewayCore,
@@ -20,6 +21,7 @@ export function attachmentsHandlers(
   | "listThreadArtifacts"
   | "listMentionCatalog"
   | "searchIssues"
+  | "getNewThreadSuggestion"
   | "searchFiles"
   | "searchThreads"
 > {
@@ -55,6 +57,14 @@ export function attachmentsHandlers(
     searchFiles: (request) => guard(() => core.searchFiles(request)),
 
     searchIssues: (request, context) => guard(() => core.connectors.searchIssues(request, context.signal, core.github)),
+
+    getNewThreadSuggestion: (request, context) =>
+      guard(() =>
+        core.connectors.threadSuggestions.read(
+          request.workspaceId,
+          moduleStreamSignal(core, "getNewThreadSuggestion", context.signal),
+        ),
+      ),
 
     searchThreads: (request) => guard(() => core.searchThreads(request)),
   };

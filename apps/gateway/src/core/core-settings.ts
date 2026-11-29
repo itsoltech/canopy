@@ -2,6 +2,7 @@ import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/har
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { storedSidebarWidth } from "@canopy/domain";
 import { SettingsStore } from "../store/index.ts";
@@ -18,6 +19,7 @@ import { coreConfigsChanged } from "./core-providers.ts";
 import { SqlClient } from "effect/sql";
 import { isEntityId, nodeRef, splitId } from "@canopy/domain/computers";
 import { checkAdvisor } from "./thread-advisor.ts";
+import { uuid } from "../agent-environment/composition.ts";
 
 /** Defaults must point at the user's own workspace (in the project, for project settings). */
 export async function coreCheckThreadDefaults(
@@ -105,7 +107,7 @@ type UserSettingsOptions = {
 export interface CoreSettingsMethods {
   settings(): Promise<ui.GetSettingsResponse>;
   updateUserSettings(request: ui.UpdateUserSettingsRequest, options?: UserSettingsOptions): Promise<ui.UserSettings>;
-  updateProjectSettings(request: ui.UpdateProjectSettingsRequest): Promise<ui.ProjectSettings>;
+  updateProjectSettings(request: ui.UpdateProjectSettingsRequest, signal?: AbortSignal): Promise<ui.ProjectSettings>;
 }
 
 /** Refresh only local workers that inherit the account's CLI update interval. */
@@ -237,6 +239,7 @@ export const coreSettingsMethods: CoreSettingsMethods = {
   async updateProjectSettings(
     this: GatewayCore,
     request: ui.UpdateProjectSettingsRequest,
+    signal?: AbortSignal,
   ): Promise<ui.ProjectSettings> {
     if (
       request.clearAgentRolesEnabled &&
@@ -246,6 +249,22 @@ export const coreSettingsMethods: CoreSettingsMethods = {
 
     if (request.threadDefaults) await coreCheckThreadDefaults(this, request.threadDefaults, request.projectId);
     const enabled = request.clearAgentRolesEnabled ? null : request.agentRolesEnabled;
+    const suggestions = request.threadSuggestions;
+
+    if (
+      suggestions &&
+      (!uuid(request.projectId) ||
+        ((suggestions.linearAccountId || suggestions.linearProjectId) &&
+          !(uuid(suggestions.linearAccountId) && uuid(suggestions.linearProjectId))))
+    )
+      throw new InvalidError("Choose a Linear account and enter a Linear project ID.");
+
+    const suggestionAccountRevision = suggestions?.linearAccountId
+      ? await this.connectors.threadSuggestions.verify(request.projectId, suggestions, request.expectedVersion, signal)
+      : undefined;
+
+    if (suggestions && signal?.aborted)
+      throw new ConnectError("Saving thread suggestions was cancelled.", Code.Canceled);
 
     const settings = await coreSettings(this, (s) =>
       s.updateProject({
@@ -253,6 +272,8 @@ export const coreSettingsMethods: CoreSettingsMethods = {
         projectId: request.projectId,
         ...(request.threadDefaults && { threadDefaults: request.threadDefaults }),
         ...(enabled !== undefined && { agentRolesEnabled: enabled }),
+        ...(suggestions && { threadSuggestions: suggestions }),
+        ...(suggestionAccountRevision && { suggestionAccountRevision }),
         expectedVersion: request.expectedVersion,
       }),
     );
