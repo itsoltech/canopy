@@ -357,7 +357,7 @@
       <form
         method="POST"
         action="?/createThread"
-        class="grid gap-3"
+        class="grid gap-3 [anchor-name:--conversation-composer]"
         use:enhance={({ cancel, formData }) => {
           cancel();
           if (blockedReason || busy || saved.preparing || (shellUnavailable && saved.text.startsWith("!"))) return;

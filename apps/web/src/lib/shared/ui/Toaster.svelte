@@ -7,12 +7,16 @@
   import { dismiss, toasts } from "./toast.svelte.ts";
 
   /**
-   * A polite live region in the bottom-right, clear of the desktop's drag strips. Only the cards take
-   * pointer events. A toast rises in (`t-toast`) and leaves a little faster.
+   * A polite live region. Only the cards take pointer events, clear of the desktop's drag strips and
+   * above the composer in narrow conversation views.
    */
   provideDensity("overlay");
 
-  let { children, inDialog = false }: { children?: Snippet; inDialog?: boolean } = $props();
+  let {
+    children,
+    inDialog = false,
+    placement,
+  }: { children?: Snippet; inDialog?: boolean; placement?: "conversation" | "thread" | undefined } = $props();
 </script>
 
 <div
@@ -24,6 +28,7 @@
   <div
     class="grid"
     data-dialog-toasts={inDialog || undefined}
+    data-conversation-toasts={placement}
     class:window-toasts={!inDialog}
     role="status"
     aria-live="polite"
@@ -59,7 +64,9 @@
           <p class="min-w-0 wrap-anywhere" class:font-medium={Boolean(entry.description)}>{entry.text}</p>
         </div>
         {#if entry.description}
-          <p class="col-span-2 col-start-2 row-start-2 min-w-0 wrap-anywhere text-zinc-600 dark:text-zinc-400">
+          <p
+            class="toast-description col-span-2 col-start-2 row-start-2 min-w-0 wrap-anywhere text-zinc-600 dark:text-zinc-400"
+          >
             {entry.description}
           </p>
         {/if}
@@ -91,6 +98,40 @@
 </div>
 
 <style>
+  @media (width < 64rem) {
+    .window-toasts[data-conversation-toasts] {
+      position: fixed;
+      top: calc(
+        max(3rem, var(--window-titlebar-height, 0px), env(safe-area-inset-top)) + var(--toast-header-gap, 1rem)
+      );
+      bottom: calc(anchor(--conversation-composer top, 0px) + max(0.5rem, var(--distance-medium, 0px)));
+      right: inherit;
+      left: inherit;
+      width: inherit;
+      grid-template-rows: minmax(0, 1fr);
+
+      .t-toast {
+        align-self: start;
+        max-height: 100%;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+
+      .toast-description {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        line-clamp: 3;
+        overflow: hidden;
+      }
+    }
+
+    /* The thread has a separate row for its details button below the top bar. */
+    .window-toasts[data-conversation-toasts="thread"] {
+      --toast-header-gap: 4rem;
+    }
+  }
+
   /* The main document is inert behind a native modal. Keep one copy of these messages visible. */
   :global(body:has(dialog:modal [data-dialog-toasts])) .window-toasts {
     display: none;

@@ -130,7 +130,7 @@
     <form
       method="POST"
       action="?/createSideThread"
-      class="grid min-w-0 grid-cols-1 gap-3"
+      class="grid min-w-0 grid-cols-1 gap-3 [anchor-name:--conversation-composer]"
       use:enhance={async ({ cancel, formData, controller }) => {
         if (busy || saved.preparing || closed || !option || draft.blocker) return cancel();
         const composer = saved;
