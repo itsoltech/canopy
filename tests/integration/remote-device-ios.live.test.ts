@@ -107,11 +107,11 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
       startNativeHost(gw, join(root, "b"), sim.set, cleanup),
     );
 
-    await timed("Boot private simulator", sim.boot);
     await gw.api.setAgentToolEnabled({ workerId: host.workerId, tool, enabled: true });
     await gw.api.setAgentToolEnabled({ workerId: host.workerId, tool, deviceSharing: { projectIds: [projectId] } });
     const turn = await deviceTurn(gw, { projectId, workspaceId: workspace!.id }, PermissionMode.FULL_ACCESS);
     cleanup.defer(turn.stop);
+    await timed("Boot private simulator", sim.boot);
 
     const call = async (name: string, args: JsonObject = {}) => {
       const reply = await turn.call(name, args, AbortSignal.timeout(120_000));
@@ -176,8 +176,10 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
     expect(color.r).toBeGreaterThan(200);
     expect(color.g).toBeLessThan(50);
     expect(color.b).toBeGreaterThan(200);
-    expect(parseObject(await call("release_device"))["released"]).toBe(true);
-    expect(await available()).toMatchObject({ id, busy: false, booted: true });
+    await timed("Release simulator and observe availability", async () => {
+      expect(parseObject(await call("release_device"))["released"]).toBe(true);
+      expect(await available()).toMatchObject({ id, busy: false, booted: true });
+    });
   },
   13 * 60_000,
 );

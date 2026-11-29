@@ -26,7 +26,10 @@ export async function createIosSimulator(dir: string, cleanup: AsyncDisposableSt
 
   const simctl = async (...args: string[]) =>
     (
-      await exec("xcrun", ["simctl", "--set", set, ...args], { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 })
+      await exec("xcrun", ["simctl", "--set", set, ...args], {
+        timeout: args[0] === "bootstatus" ? 360_000 : 240_000,
+        maxBuffer: 4 * 1024 * 1024,
+      })
     ).stdout.trim();
 
   const catalog = Schema.decodeUnknownSync(runtimes)(await simctl("list", "runtimes", "--json"));
@@ -36,10 +39,18 @@ export async function createIosSimulator(dir: string, cleanup: AsyncDisposableSt
     (r) => r.isAvailable && r.identifier.includes(".iOS-") && r.supportedDeviceTypes?.some(iphone),
   );
 
-  const type = runtime?.supportedDeviceTypes?.find(iphone);
+  const types = runtime?.supportedDeviceTypes ?? [];
+
+  // A compact iPhone leaves memory for the gateway and PostgreSQL on a hosted runner.
+  const type =
+    types.find((item) => item.name === "iPhone SE (3rd generation)") ??
+    types.find((item) => /^iPhone \d+e$/.test(item.name)) ??
+    types.find(iphone);
 
   if (!runtime || !type)
     throw new Error("Install an available iOS Simulator runtime supporting an iPhone in the selected Xcode.");
+
+  console.info(`[iOS] Creating ${type.name} with ${runtime.identifier}`);
 
   const id = Schema.decodeSync(Schema.String.check(Schema.isUUID()))(
     await simctl("create", "Canopy Device Test", type.identifier, runtime.identifier),

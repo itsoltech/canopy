@@ -49,7 +49,10 @@ export async function nativePostgres(dir: string): Promise<TestPostgres> {
   try {
     await exec("pg_ctl", ["-D", data, "-l", join(dir, "postgres.log"), "-w", "-t", "25", "start"], { timeout: 30_000 });
 
-    return { layer: testDatabase(port, "postgres"), poolLayer: testDatabasePool(port, "postgres"), stop };
+    // Keep sessions across cold simulator startup so the first Device RPC can reuse an authenticated connection.
+    const pool = { minConnections: 4, connectTimeout: "60 seconds" } as const;
+
+    return { layer: testDatabase(port, "postgres", pool), poolLayer: testDatabasePool(port, "postgres", pool), stop };
   } catch (error) {
     await stop();
     throw error;
