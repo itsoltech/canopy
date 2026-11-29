@@ -46,7 +46,7 @@
 </script>
 
 <header
-  class={["flex h-12 shrink-0 items-center gap-2 px-2 sm:px-4", className]}
+  class={["flex h-12 shrink-0 items-center gap-2 px-2 sm:px-4", titlebar && "[anchor-name:--toast-header]", className]}
   data-window-titlebar={titlebar || undefined}
 >
   <IconButton icon="bars-3" label="Open menu" class="lg:hidden" onclick={() => shell.openMenu()} />

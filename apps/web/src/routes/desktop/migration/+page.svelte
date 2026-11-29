@@ -188,7 +188,7 @@
 <div class="fixed inset-x-0 top-0 hidden h-12 desktop:block" data-window-drag></div>
 <main class="isolate min-h-dvh bg-canvas pt-[max(3rem,var(--window-safe-top))] pb-10 text-ink">
   <div class="mx-auto grid w-full max-w-3xl min-w-0 gap-6 px-5 text-base/6 sm:px-8 sm:text-sm/6">
-    <header class="grid gap-3">
+    <header class="grid gap-3 [anchor-name:--toast-header]">
       {#if canLeave && mounted}
         <div>
           <ButtonLink href={running ? "/settings/desktop" : "/desktop"} variant="ghost" icon="arrow-left"

@@ -170,7 +170,9 @@
           : "t-modal bg-white text-zinc-950 backdrop:bg-zinc-950/40 backdrop:backdrop-blur-[2px] sm:m-auto sm:h-[min(var(--window-safe-height)-3rem,60rem)] sm:w-[min(100vw-3rem,76rem)] sm:rounded-2xl sm:shadow-2xl sm:ring-1 sm:ring-zinc-950/10 dark:bg-zinc-950 dark:text-white dark:backdrop:bg-black/70 dark:sm:shadow-none dark:sm:ring-white/10",
       ]}
 >
-  {#if activePreview}{@render activePreview.controls(exitPreview)}{/if}
+  {#if activePreview}
+    <div class="[anchor-name:--settings-toast-header]">{@render activePreview.controls(exitPreview)}</div>
+  {/if}
   <div class="flex h-full" hidden={!!activePreview}>
     {#if !focused}
       <div
@@ -181,7 +183,7 @@
     {/if}
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       {#if focused}
-        <div class="border-b border-divider" data-window-drag>
+        <div class="border-b border-divider [anchor-name:--settings-toast-header]" data-window-drag>
           <div class="mx-auto flex min-h-12 max-w-(--settings-content-width) items-center px-4 sm:px-6">
             <Button variant="ghost" icon="arrow-left" data-autofocus onclick={onclose}>Back</Button>
             <SettingsBreadcrumb focused bind:query />
@@ -189,7 +191,7 @@
         </div>
       {:else}
         <div
-          class="flex min-h-11 shrink-0 items-center gap-2 border-b border-zinc-950/5 pr-2 pl-4 dark:border-white/8"
+          class="flex min-h-11 shrink-0 items-center gap-2 border-b border-zinc-950/5 pr-2 pl-4 [anchor-name:--settings-toast-header] dark:border-white/8"
           data-window-drag
         >
           <SettingsBreadcrumb class="flex-1" bind:query />
