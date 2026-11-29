@@ -1,6 +1,5 @@
 <script lang="ts">
   import { compactModelName } from "@canopy/domain/model-name";
-  import PickerLabel from "./PickerLabel.svelte";
   import AccentDot from "./AccentDot.svelte";
   import EffortLabel from "./EffortLabel.svelte";
   import type { ui } from "@canopy/contracts";
@@ -111,6 +110,7 @@
   let section = $state<string>();
   let expandedLegacy = $state<ReadonlyMap<string, boolean>>(new Map());
   const selected = $derived(options.find((o) => o.key === value));
+  const pillName = $derived(selected ? (adaptive ? compactModelName(selected.name) : selected.name) : "Choose a model");
   const instances = $derived(pickerInstances(options));
   const favoriteOptions = $derived(favorites.among(options));
   const instanceOf = (o: ModelOption) => instances.find((i) => i.key === instanceKeyOf(o));
@@ -319,10 +319,7 @@
             "truncate text-zinc-800 dark:text-zinc-200",
             adaptive && selected && "@max-[7rem]/model-effort:hidden",
           ]}
-          ><PickerLabel
-            label={selected?.name ?? "Choose a model"}
-            compact={adaptive && selected ? compactModelName(selected.name) : undefined}
-          />{#if selectedInstance}<span class="text-zinc-500 dark:text-zinc-400"
+          >{pillName}{#if selectedInstance}<span class="text-zinc-500 dark:text-zinc-400"
               >&nbsp;· {selectedInstance.profileName}</span
             >{/if}</span
         >
