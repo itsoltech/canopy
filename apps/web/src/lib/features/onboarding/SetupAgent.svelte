@@ -59,7 +59,7 @@
       <li
         class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
       >
-        <InstanceMark instance={{ harness, accentColor: instance?.accentColor ?? "" }} />
+        <InstanceMark instance={{ harness, agentId: instance?.agentId, accentColor: instance?.accentColor ?? "" }} />
         <div class="min-w-0">
           <p class="text-base/6 font-medium text-zinc-950 sm:text-sm/6 dark:text-white">{name}</p>
           <p class="flex items-baseline gap-1.5 text-sm/5 text-zinc-600 dark:text-zinc-400" role="status">

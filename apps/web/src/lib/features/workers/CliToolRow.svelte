@@ -1,36 +1,45 @@
 <script lang="ts">
-  import { CliInstallMethod, type ui } from "@canopy/contracts";
+  import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import CodeBlock from "#lib/shared/ui/CodeBlock.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
-  import ActionNote from "./ActionNote.svelte";
+  import CliProblem from "./CliProblem.svelte";
+  import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
+  import { providerKeyOf } from "#lib/features/threads/providers.ts";
+  import {
+    cliInstalled,
+    cliInstallRequest,
+    cliProduct,
+    cliRowKey,
+    installedCliVersion,
+  } from "@canopy/domain/release/cli-updates";
   import CliAlternatives from "./CliAlternatives.svelte";
   import CliStateBadge from "./CliStateBadge.svelte";
   import InlineCommand from "./InlineCommand.svelte";
-  import { cliActions, cliLabel, methodLabel, sentence, versionProblem } from "./cli-tools.svelte.ts";
+  import { cliActions, cliLabel, methodLabel, sentence } from "./cli-tools.svelte.ts";
   import { cliManagedExternally } from "@canopy/domain/release/update-actions";
   import { cliExternalInstructions } from "./cli-update-instructions.ts";
 
   /** One provider CLI on a worker: version and install method, update state, and the one action allowed. */
   let {
-    workerId,
+    worker,
     item,
     disabled = false,
     class: className,
-  }: { workerId: string; item: ui.WorkerCliTool; disabled?: boolean; class?: ClassValue } = $props();
+  }: { worker: ui.Worker; item: ui.WorkerCliTool; disabled?: boolean; class?: ClassValue } = $props();
 
   const actions = cliActions();
   const tool = $derived(item.tool!);
-  const key = $derived(`${workerId}/${tool.provider}`);
+  const key = $derived(cliRowKey(worker.id, tool));
+  const provider = $derived(providerKeyOf(tool.provider));
+  const request = $derived(cliInstallRequest(worker, item));
   const installing = $derived(tool.install?.state === "running");
   const external = $derived(cliManagedExternally(item));
 
-  const installed = $derived(
-    tool.method !== CliInstallMethod.NOT_INSTALLED && tool.method !== CliInstallMethod.UNSPECIFIED,
-  );
+  const installed = $derived(cliInstalled(tool));
 
-  const where = $derived([methodLabel(tool.method), tool.path].filter(Boolean).join(" · "));
+  const where = $derived([cliProduct(tool), methodLabel(tool.method), tool.path].filter(Boolean).join(" · "));
 
   /** A command to run on the machine instead: a package manager's, or an installer this platform has no recipe for. */
   const manual = $derived(
@@ -43,10 +52,11 @@
     <!-- Stacked on phones, the copy still takes the full width so the path truncates instead of overflowing. -->
     <div class="min-w-0 flex-1 self-stretch sm:self-auto">
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <p class="text-base/6 font-medium text-zinc-950 sm:text-sm/6 dark:text-white">
-          {cliLabel(tool.provider)}
+        {#if provider}<ProviderIcon {provider} agentId={tool.agentId} />{/if}
+        <p class="break-anywhere min-w-0 text-base/6 font-medium text-ink sm:text-sm/6">
+          {cliLabel(tool.provider, tool.label)}
           <span class="font-mono font-normal text-zinc-500 tabular-nums dark:text-zinc-400"
-            >{installed ? tool.version || "version unknown" : "Not installed"}</span
+            >{installedCliVersion(tool)}</span
           >
         </p>
         <CliStateBadge {item} />
@@ -57,12 +67,11 @@
         >
           {where}
         </p>{/if}
-      {#if installed && tool.versionError}<p class="text-sm/5 text-pretty break-words text-zinc-500 dark:text-zinc-400">
-          {versionProblem(tool)}. Fix it on the computer, then check for updates.
-        </p>{/if}
-      {#if item.latest?.error}<p class="text-sm/5 text-zinc-500 dark:text-zinc-400">
-          Couldn't check for updates: {item.latest.error}.
-        </p>{/if}
+      <CliProblem
+        message="Could not read the installed version. Check the command on this worker."
+        detail={tool.versionError}
+      />
+      <CliProblem message="Could not check the latest version. Try checking again." detail={item.latest?.error} />
     </div>
     {#if item.action && !external}
       <div class="flex shrink-0 items-center gap-3">
@@ -73,8 +82,8 @@
           size="sm"
           icon={item.action === "install" ? "plus" : "arrow-up"}
           loading={installing || actions.pending[key]}
-          disabled={disabled || Boolean(item.blockedReason) || installing}
-          onclick={() => void actions.install(workerId, tool.provider)}
+          disabled={disabled || !request}
+          onclick={() => void actions.install(worker, item)}
         >
           {item.action === "install" ? "Install" : "Update"}
         </Button>
@@ -82,6 +91,7 @@
     {/if}
   </div>
 
+  {#if !item.action && item.blockedReason}<p class="text-sm/5 text-muted">{item.blockedReason}</p>{/if}
   {#if item.managedBy && !item.action}
     <p class="text-sm/5 text-pretty text-zinc-500 dark:text-zinc-400">
       Managed by {item.managedBy}{manual ? " — update it there:" : "."}{#if !manual && tool.detail}
@@ -95,9 +105,10 @@
   {#if manual}<InlineCommand text={manual} />{/if}
   <CliAlternatives alternatives={tool.alternatives} />
 
-  <ActionNote
-    error={actions.errors[key] ||
-      (tool.install?.state === "failed" && tool.install.error ? `${tool.install.error}.` : "")}
+  <CliProblem message="Could not start the installer. Check this CLI and retry." detail={actions.errors[key]} />
+  <CliProblem
+    message="Installation failed. Review the details and retry."
+    detail={tool.install?.state === "failed" ? tool.install.error : undefined}
   />
 
   {#if item.log.length > 0}
@@ -106,7 +117,7 @@
       <CodeBlock
         class="mt-2 max-h-64"
         text={item.log.join("\n")}
-        label={`${cliLabel(tool.provider)} installer output`}
+        label={`${cliLabel(tool.provider, tool.label)} installer output`}
       />
     </Disclosure>
   {/if}

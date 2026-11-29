@@ -5,6 +5,7 @@ import { useGlobalSearchParams, usePathname } from "expo-router";
 import { useLayout } from "../../state/layout";
 import type { ui } from "@canopy/contracts";
 import { threadRowMarks } from "@canopy/ui/thread-row";
+import { threadAcpInstance } from "@canopy/domain/provider-instances";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { useOverview } from "../../state/overview";
 import { styles, useColors } from "../../ui/theme";
@@ -240,6 +241,7 @@ function SidebarThreadContent({
             <SidebarThreadMarks thread={thread} pullRequests={pullRequests} draft compact />
             <ProviderIcon
               provider={thread.provider}
+              agentId={threadAcpInstance(thread, worker)?.agentId}
               size={threadRowMarks.icon}
               opacity={threadRowMarks.providerOpacity}
             />

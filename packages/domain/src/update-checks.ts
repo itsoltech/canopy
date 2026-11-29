@@ -1,4 +1,5 @@
-import type { ui } from "@canopy/contracts";
+import { toJson } from "@bufbuild/protobuf";
+import { ui } from "@canopy/contracts";
 
 /** Shared update-check policy and labels. Zero means manual checks only. */
 export const updateCheckChoices = [
@@ -63,8 +64,13 @@ export class UpdateCheckTimer {
   }
 }
 
-/** What the update center shows of a worker: presence, versions and CLI updates (not its running turns). */
+/** Refresh the update center when a visible worker or CLI report changes. */
 export const workerUpdateSignature = (worker: ui.Worker) =>
-  `${worker.online}:${worker.version}:${worker.cliTools
-    .map((t) => `${t.tool?.provider}:${t.tool?.version}:${t.updateAvailable}:${t.action}`)
-    .join(",")}`;
+  JSON.stringify([
+    worker.name,
+    worker.online,
+    worker.owned,
+    worker.nodeId,
+    worker.version,
+    worker.cliTools.map((item) => toJson(ui.WorkerCliToolSchema, item)),
+  ]);

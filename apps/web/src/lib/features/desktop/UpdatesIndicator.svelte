@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { hasCliUpdates } from "#lib/features/workers/cli-tools.svelte.ts";
   import { onMount, untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import SidebarFooterPopover from "#lib/features/navigation/SidebarFooterPopover.svelte";
@@ -14,6 +16,8 @@
   let { panel, class: className }: { panel: FooterPopover; class?: ClassValue } = $props();
   const updates = new DesktopUpdatesState();
   const center = updateCenter;
+  const overview = useOverview();
+  const cliAvailable = $derived(hasCliUpdates(overview.workers));
   const status = $derived(updates.status);
 
   const summary = $derived(
@@ -39,8 +43,8 @@
   const headline = $derived(updatesHeadline(center, updates, phase === "checking"));
 
   // Something waits for the user: an update to install or a download to restart into.
-  const attention = $derived(!busy && !failed && (phase === "available" || phase === "ready"));
-  const label = $derived(`Open app updates. ${headline.text}`);
+  const attention = $derived(!busy && !failed && (phase === "available" || phase === "ready" || cliAvailable));
+  const label = $derived(`Open app updates. ${headline.text}${cliAvailable ? " Agent CLI updates available." : ""}`);
 
   onMount(() => updates.connect());
 
@@ -78,5 +82,5 @@
         ></span>{/if}
     </div>
   {/snippet}
-  <CompactUpdates updates={center} app={updates} onclose={panel.close} />
+  <CompactUpdates updates={center} app={updates} workers={overview.workers} onclose={panel.close} />
 </SidebarFooterPopover>

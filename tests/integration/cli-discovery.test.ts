@@ -5,12 +5,13 @@
  * classify them; the CLI report and the applied configuration must agree. Nothing real is installed or run.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { CliInstallMethod, InstallCliSchema, Provider, WorkerConfigSchema } from "@canopy/contracts";
 import { processGovernor } from "@canopy/process-governor";
 import { tempDir } from "@canopy/testing";
+import { checkAntigravityTarget } from "../../apps/worker/src/cli-tools/antigravity-install.ts";
 import { CLIS, deviceCliProbe, discoverCli, type CliProbe } from "../../apps/worker/src/cli-tools/discovery.ts";
 import { CliTools } from "../../apps/worker/src/cli-tools/index.ts";
 import { withNodeOnPath } from "../../apps/worker/src/cli-tools/locations.ts";
@@ -18,6 +19,7 @@ import { classify } from "../../apps/worker/src/cli-tools/managers.ts";
 import { planRecipe } from "../../apps/worker/src/cli-tools/recipes.ts";
 import { mergeShellEnv, readShellEnv } from "../../apps/worker/src/cli-tools/shell-env.ts";
 import { applyWorkerConfig, prepareSystemProbe } from "../../apps/worker/src/config/remote.ts";
+import { resolveProfiles } from "../../apps/worker/src/providers/profiles.ts";
 import { eventually } from "./support/gateway.ts";
 
 const root = tempDir("canopy-cli-discovery-");
@@ -112,7 +114,7 @@ describe("native Windows CLI updates", () => {
 });
 
 describe("agent CLIs from any package manager", () => {
-  test("finds agy in its native location, respects a configured executable, and offers manual installation", async () => {
+  test("installs agy from Google and updates only the selected native binary in place", async () => {
     const { home, probe } = device();
     const native = join(home, ".local", "bin", "agy");
     const custom = join(home, "custom", "agent");
@@ -121,11 +123,20 @@ describe("agent CLIs from any package manager", () => {
     const missing = await discoverCli(antigravity, undefined, probe());
     expect(missing).toMatchObject({ path: "", method: CliInstallMethod.NOT_INSTALLED });
     expect(planRecipe(missing, "latest", probe())).toMatchObject({
-      manualCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      recipe: { kind: "script", url: "https://antigravity.google/cli/install.sh", args: [] },
     });
-    expect(planRecipe(missing, "latest", { ...probe(), platform: "win32" }).manualCommand).toBe(
-      "irm https://antigravity.google/cli/install.ps1 | iex",
-    );
+    expect(
+      planRecipe(missing, "latest", {
+        ...probe(),
+        platform: "win32",
+        env: { LOCALAPPDATA: join(home, "AppData/Local") },
+      }).recipe,
+    ).toEqual({
+      kind: "script",
+      shell: "powershell",
+      url: "https://antigravity.google/cli/install.ps1",
+      args: [],
+    });
 
     file(
       native,
@@ -133,13 +144,29 @@ describe("agent CLIs from any package manager", () => {
     );
     file(custom, '#!/bin/sh\n[ "$1" = "--version" ] && echo "agy 1.5.17"\n');
     const found = await discoverCli(antigravity, undefined, probe());
-    expect(found).toMatchObject({ path: native, version: "1.5.16", method: CliInstallMethod.NATIVE });
+    expect(found).toMatchObject({ path: native, version: "1.5.16", method: CliInstallMethod.OTHER });
     expect(planRecipe(found, "1.5.18", probe()).recipe).toBeUndefined();
     const wire = create(WorkerConfigSchema, { antigravity: { enabled: true, executablePath: custom } });
     const applied = applyWorkerConfig(wire, await prepareSystemProbe(wire, probe()));
 
     if (!applied.applied) throw new Error("expected applied");
     expect(applied.config.antigravity).toMatchObject({ enabled: true, executable: custom, version: "1.5.17" });
+
+    const nativeMarker = "antigravity-cli-auto-updater-974169037036.us-central1.run.app\0AGY_CLI_DISABLE_AUTO_UPDATE";
+    writeFileSync(native, Buffer.concat([Buffer.from("7f454c46", "hex"), Buffer.from(nativeMarker)]));
+
+    const discoverSelected = () =>
+      discoverCli(antigravity, native, { ...probe(), version: async () => ({ line: "1.5.20" }) });
+
+    const selected = await discoverSelected();
+    expect(planRecipe(selected, "1.5.21", probe()).recipe).toEqual({ kind: "run", argv: [native, "update"] });
+    await expect(
+      checkAntigravityTarget(selected, "latest", probe(), () => discoverCli(antigravity, custom, probe())),
+    ).rejects.toThrow("selection changed");
+    file(native, "#!/bin/sh\nexit 1\n");
+    await expect(checkAntigravityTarget(selected, "latest", probe(), discoverSelected)).rejects.toThrow(
+      "installation changed",
+    );
   });
 
   test("bun: found in ~/.bun/bin when PATH lacks it, updated with bun add -g", async () => {
@@ -344,6 +371,104 @@ describe("login shell environment", () => {
 });
 
 describe("one source of truth", () => {
+  test("an absolute ACP executable identifies the installed package only when its declared entry point matches", async () => {
+    const { home, probe } = device(["~/global/bin"]);
+    const selected = join(home, "global/bin/opencode");
+    const unrelated = join(home, "custom/bin/opencode");
+
+    const setPackage = (name: string) => {
+      const pkg = join(home, "global/lib/node_modules", name);
+      file(join(pkg, "package.json"), JSON.stringify({ name, version: "1.2.3", bin: { opencode: "./cli.js" } }));
+      file(join(pkg, "cli.js"), "#!/bin/sh\nexit 1\n");
+
+      if (existsSync(selected)) unlinkSync(selected);
+      link(join(pkg, "cli.js"), selected);
+    };
+
+    setPackage("@opencode/cli");
+    file(join(home, "global/bin/npm"), "#!/bin/sh\nexit 1\n");
+    file(unrelated, "#!/bin/sh\nexit 1\n");
+    const versionProbes: string[] = [];
+
+    const tools = new CliTools({
+      dataDir: home,
+      probe: {
+        ...probe(),
+        locate: () => [],
+        version: async (path) => {
+          versionProbes.push(path);
+
+          return { line: "Unrelated program 1.2.3" };
+        },
+      },
+      configured: () => ({}),
+      busy: () => 0,
+      send: () => {},
+      progress: () => {},
+      installed: async () => {},
+      log: () => {},
+    });
+
+    tools.configure(
+      4n,
+      resolveProfiles(
+        [
+          { id: "recognized", executablePath: selected },
+          { id: "unrelated", executablePath: unrelated },
+        ].map(({ id, executablePath }) => ({
+          id,
+          kind: "native",
+          providers: ["acp"],
+          runtime: { executablePath, launchArgs: ["acp"] },
+        })),
+        ["acp"],
+      ),
+      0,
+    );
+
+    try {
+      const report = await tools.report();
+      const recognized = report.tools?.find((entry) => entry.toolId === "recognized");
+      expect(recognized).toMatchObject({
+        path: selected,
+        method: CliInstallMethod.NPM,
+        agentId: "opencode",
+        version: "1.2.3",
+        installable: true,
+        updateSource: expect.stringMatching(/^[0-9a-f]{64}$/),
+        installResource: expect.stringMatching(/^prefix:[0-9a-f]{64}$/),
+      });
+
+      if (!recognized?.updateSource) throw new Error("Missing OpenCode package source");
+      setPackage("opencode-ai");
+      await expect(
+        tools.start(
+          create(InstallCliSchema, {
+            provider: Provider.ACP,
+            toolId: "recognized",
+            installId: crypto.randomUUID(),
+            expectedSource: recognized.updateSource,
+            version: "2.0.0",
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "CLI_SOURCE_CHANGED" });
+      const switched = (await tools.report()).tools?.find((entry) => entry.toolId === "recognized");
+      expect(switched).toMatchObject({ agentId: "opencode", version: "1.2.3", installable: true });
+      expect(switched?.updateSource).not.toBe(recognized.updateSource);
+      expect(report.tools?.find((entry) => entry.toolId === "unrelated")).toMatchObject({
+        path: unrelated,
+        method: CliInstallMethod.OTHER,
+        agentId: "",
+        version: "",
+        installable: false,
+        updateSource: "",
+      });
+      expect(versionProbes).toEqual([]);
+    } finally {
+      await tools.close();
+    }
+  });
+
   test.each([false, true])("real worker installers share only equal npm prefixes (shared=%s)", async (shared) => {
     const { home, env, probe } = device();
     const configured: Partial<Record<"claude" | "codex" | "grok", string>> = {};

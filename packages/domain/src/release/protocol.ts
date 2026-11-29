@@ -7,6 +7,9 @@ export const ANTIGRAVITY_ACP_CAPABILITY = "antigravity_acp_v1";
 /** Per-instance ACP commands and owner-operated registry installation. */
 export const ACP_THREADS_CAPABILITY = "generic_acp_v1";
 
+/** Worker-scoped updates for configured ACP tools and the native Antigravity CLI. */
+export const ACP_CLI_UPDATES_CAPABILITY = "cli_acp_updates_v1";
+
 /** Read the files of a selected device skill for library review. */
 export const AGENT_LOCAL_SKILL_IMPORT_CAPABILITY = "agent_local_skill_import_v1";
 

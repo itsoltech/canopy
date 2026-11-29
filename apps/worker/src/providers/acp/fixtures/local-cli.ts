@@ -107,7 +107,30 @@ export function localModel() {
   };
 }
 
-export function cliFixture(root: string, cli: "opencode" | "copilot" | "vibe" | "qwen", url: string) {
+function configureFx(home: string, url: string) {
+  const dir = join(home, ".fx");
+  mkdirSync(dir);
+  const limits = { context_window: 65536, max_output_tokens: 8192, supports_tool_use: true };
+  writeFileSync(
+    join(dir, "settings.json"),
+    JSON.stringify({
+      provider: "local",
+      permission_mode: "full-access",
+      auto_upgrade: false,
+      providers: {
+        local: {
+          protocol: "openai-chat-completions",
+          base_url: url,
+          auth: { type: "none" },
+          model_metadata: { first: limits, second: limits },
+        },
+      },
+      models: { local: "first" },
+    }),
+  );
+}
+
+export function cliFixture(root: string, cli: "opencode" | "copilot" | "vibe" | "qwen" | "fx", url: string) {
   const home = realpathSync(root);
   const cwd = join(home, "workspace");
   mkdirSync(cwd);
@@ -129,6 +152,12 @@ export function cliFixture(root: string, cli: "opencode" | "copilot" | "vibe" | 
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: join(home, "gitconfig"),
   };
+
+  if (cli === "fx") {
+    configureFx(home, url);
+
+    return { cwd, args: ["acp"], env: { ...env, FX_AUTO_UPGRADE: "0", FX_SOUND: "0" } };
+  }
 
   if (cli === "vibe") {
     const dir = join(home, ".vibe");

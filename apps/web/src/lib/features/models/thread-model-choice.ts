@@ -48,6 +48,8 @@ export function threadModelChoice(
         instance ? instanceLabel(instance) : profileId || "Device login",
         draft.model,
         catalog,
+        "custom",
+        instance,
       ),
     );
   }

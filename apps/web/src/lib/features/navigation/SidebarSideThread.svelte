@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
+  import { threadAcpInstance } from "@canopy/domain/provider-instances";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { sideMark } from "#lib/features/threads/thread-tree.ts";
   import ThreadActivityMark from "#lib/features/threads/ThreadActivityMark.svelte";
@@ -28,6 +30,12 @@
 
   const mark = $derived(sideMark(thread));
   const provider = $derived(providerKeyOf(thread.provider));
+  const overview = useOverview();
+
+  const agentId = $derived(
+    provider === "ACP" ? threadAcpInstance(thread, overview.worker(thread.workerId))?.agentId : undefined,
+  );
+
   const when = $derived(thread.archivedAt ?? thread.lastActivityAt ?? thread.createdAt);
 </script>
 
@@ -42,13 +50,13 @@
     className,
   ]}
 >
-  {#if previous && provider}<ProviderIcon {provider} class="size-3.5 opacity-70" />
+  {#if previous && provider}<ProviderIcon {provider} {agentId} class="size-3.5 opacity-70" />
   {:else if snoozed}<Icon name={mark.icon} class={["size-3.5", mark.iconClass]} />
   {:else}
     <ThreadActivityMark {thread} size="sm" class="sidebar-row-activity-small">
       {#snippet idle()}
         <!-- An agent's side thread (subagent) shows what it runs on; forks and your own side threads their kind. -->
-        {#if thread.spawnedByAgent && provider}<ProviderIcon {provider} class="size-3.5" />{:else}<Icon
+        {#if thread.spawnedByAgent && provider}<ProviderIcon {provider} {agentId} class="size-3.5" />{:else}<Icon
             name={mark.icon}
             class={["size-3.5", mark.iconClass]}
           />{/if}

@@ -4,6 +4,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_APP_UPDATE } from "@canopy/domain/computers";
 import { pairingRequiredReason } from "@canopy/domain/computer-presence";
+import { linkedCliAccess } from "../computers/cli-access.ts";
+import { shareWorker } from "../computers/mirror-projection.ts";
 import { linkedMessage, methodNamed } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { single } from "../api/routed-context.ts";
@@ -40,6 +42,11 @@ export async function ownUpdates(core: GatewayCore): Promise<ui.UpdatesSnapshot>
   value.run = undefined;
 
   return value;
+}
+
+function shareCliSnapshot(snapshot: ui.UpdatesSnapshot, core: GatewayCore, peer: string) {
+  const allowed = linkedCliAccess(core.computers, peer);
+  snapshot.cliWorkers = snapshot.cliWorkers.map((w) => shareWorker(w, allowed));
 }
 
 /** The home's side: the caller is a directly linked computer of this owner; the home checks everything again. */
@@ -83,6 +90,7 @@ export async function serveComputerUpdates(
   }
 
   const snapshot = await ownUpdates(core);
+  shareCliSnapshot(snapshot, core, nodeId);
   await ids.map(ui.UpdatesSnapshotSchema, snapshot, "toGlobal");
 
   return snapshot;
@@ -124,6 +132,8 @@ export async function linkedUpdates(core: GatewayCore): Promise<ui.ComputerUpdat
           PEER_READ_TIMEOUT_MS,
           reachable,
         );
+
+        if (item.updates) shareCliSnapshot(item.updates, core, peer.nodeId);
         item.readState = reachable ? computers.reads.state(peer.nodeId, method, request) : "unavailable";
         // A computer that announced its own update restart is expected to be away: its row says so calmly.
         const restarting = ["updating", "restarting"].includes(peer.status);
@@ -202,6 +212,7 @@ export async function requestComputerUpdate(
     ),
   );
 
+  shareCliSnapshot(snapshot, core, nodeId);
   // The action's authoritative result replaces cached history, including a read already in flight.
   const read = methodNamed("GetComputerUpdates")!;
   computers.reads.forget(nodeId, new Set([read.name]));

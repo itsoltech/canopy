@@ -16,15 +16,20 @@ import type { UiHandlers } from "./ui-service.ts";
 /** Set by the worker's home after an authenticated peer passes its configuration and ownership checks. */
 export const linkedWorkerSetting = createContextKey(false);
 
-export function requireRegistryOwner(core: GatewayCore, context: HandlerContext) {
+export function softwareOwner(core: GatewayCore, context: HandlerContext) {
   const owner = core[coreState].options.userId;
 
-  if (
-    !context.values.get(serviceIdentity) &&
-    context.values.get(mobileIdentity)?.userId !== owner &&
-    !context.values.get(linkedWorkerSetting)
-  )
-    throw new ConnectError("Use a paired device or web session to access the ACP registry.", Code.PermissionDenied);
+  return context.values.get(serviceIdentity) ||
+    context.values.get(mobileIdentity)?.userId === owner ||
+    context.values.get(linkedWorkerSetting)
+    ? owner
+    : undefined;
+}
+
+export function requireSoftwareOwner(core: GatewayCore, context: HandlerContext, action: string) {
+  const owner = softwareOwner(core, context);
+
+  if (!owner) throw new ConnectError(`Use a paired device or web session to ${action}.`, Code.PermissionDenied);
 
   return owner;
 }
@@ -32,7 +37,7 @@ export function requireRegistryOwner(core: GatewayCore, context: HandlerContext)
 type RegistryCommand = Extract<CommandInit, { case: "listAcpRegistryAgents" | "installAcpRegistryAgent" }>;
 
 async function registryCommand(core: GatewayCore, workerId: string, command: RegistryCommand, context: HandlerContext) {
-  const owner = requireRegistryOwner(core, context);
+  const owner = requireSoftwareOwner(core, context, "access the ACP registry");
 
   if (!isUuid(workerId) || !(await coreRun(core, (s) => s.ownsWorker(workerId, owner))))
     throw new ConnectError("Computer not found. Choose one of your computers.", Code.NotFound);

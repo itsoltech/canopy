@@ -1,6 +1,6 @@
 import { clone } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
-import { ItemSchema, ItemStatus, type Item } from "@canopy/contracts";
+import { ItemSchema, ItemStatus, Provider, type Item } from "@canopy/contracts";
 import { Cause, Effect, Exit, Predicate } from "effect";
 import { isHarness } from "@canopy/domain/harnesses";
 import { classifyFailure } from "@canopy/domain";
@@ -27,6 +27,9 @@ import type { HostContext } from "./host-context.ts";
 export class ProviderRuntimes {
   constructor(readonly ctx: HostContext) {}
   async runAcp<A>(instance: string, use: (threads: AcpThreads) => Promise<A>, current = false): Promise<A> {
+    // A profile may be rebound between command admission and acquiring its runtime. Interrupts use the running snapshot.
+    if (!current && instance.startsWith("acp/")) await this.ctx.state.cli.settled(Provider.ACP, instance.slice(4));
+
     return this.useRuntime(instance, current, async () => {
       const handle = this.ctx.state.acp.get(instance);
 

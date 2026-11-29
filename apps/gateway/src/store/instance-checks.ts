@@ -20,6 +20,7 @@ import {
 import { Invalid, NotFound } from "./store.ts";
 import type { ProxyApi } from "./proxies.ts";
 import type { ProxyManagementApi } from "./proxy-management.ts";
+import { instanceAgentId, type ReportedAcpIdentity } from "./instance-branding.ts";
 import { isCredentialEnv } from "./credential-env.ts";
 
 /** The change started from an older definition, or an instance in use cannot be deleted. */
@@ -39,6 +40,7 @@ export const ACCENT = /^#[0-9a-f]{6}$/;
 
 export interface WorkerRow {
   acp_agents: boolean;
+  acp_identities: readonly ReportedAcpIdentity[];
   owner_user_id: string | null;
   id: string;
   name: string;
@@ -162,6 +164,7 @@ export const toUi = (
     harness: provider,
     id: row.id,
     label: row.label,
+    agentId: instanceAgentId(row, rows, workerRows),
     kind: row.kind === "endpoint" ? ProviderProfileKind.CLIPROXYAPI : ProviderProfileKind.NATIVE,
     baseUrl: row.base_url,
     proxyId: row.proxy_id ?? "",

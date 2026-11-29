@@ -2658,6 +2658,8 @@ message ProviderInstance {
   repeated InstanceOnWorker workers = 15;
   google.protobuf.Timestamp updated_at = 16;
   string proxy_id = 17;
+  // Recognized ACP product for display. An empty ID uses the generic agent mark.
+  string agent_id = 18;
 }
 
 // Instancja w Worker.provider_instances: to, czego potrzebują pickery.
@@ -2676,6 +2678,7 @@ message WorkerInstance {
   InstanceOnWorker status = 11;
   canopy.worker.v1.ProviderUsageSnapshot usage = 12;
   bool own_login = 13;
+  string agent_id = 14;
 }
 
 message ListProviderInstancesRequest {}
@@ -2932,6 +2935,7 @@ message CliLatest {
   // Nie udało się sprawdzić (UI: "Couldn't check for updates"); version może być z poprzedniego sprawdzenia.
   string error = 3;
   google.protobuf.Timestamp checked_at = 4;
+  string tool_id = 5;
 }
 
 // CLI na workerze z tym, co UI może z nim zrobić. Decyzje egzekwuje gateway (InstallCli), nie UI.
@@ -2950,6 +2954,8 @@ message WorkerCliTool {
   uint32 running_turns = 7;
   // Ostatnie zredagowane linie trwającej albo ostatniej instalacji (od startu gatewaya).
   repeated string log = 8;
+  // The online worker and route can re-check an exact target before updating.
+  bool upgrade_only_supported = 9;
 }
 
 message ListAcpRegistryAgentsRequest {
@@ -2977,6 +2983,9 @@ message InstallCliRequest {
   string install_id = 5;
   // Update all checks the installed version on the worker before applying this exact target.
   bool upgrade_only = 6;
+  // Worker-reported update target for a configured ACP CLI.
+  string tool_id = 7;
+  string expected_source = 8;
 }
 
 message InstallCliResponse {

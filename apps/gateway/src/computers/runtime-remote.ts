@@ -16,6 +16,7 @@ import {
   THREAD_MIRROR,
 } from "@canopy/domain/computers";
 
+import { keyedCliInstall, supportsCliInstall } from "./cli-access.ts";
 import { ACP_REGISTRY_METHODS, botFeature, linkedMessage } from "./remote-policy.ts";
 
 import { RELAY_METHODS, relayCallback } from "./relay.ts";
@@ -205,12 +206,14 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
     signal: AbortSignal,
   ): AsyncGenerator<Message> {
     if (this.reads.blocked(nodeId)) throw await this.unavailable(nodeId);
+    const keyed = keyedCliInstall(method, request);
     const guardedCli = method.name === "InstallCli" && linkedMessage(ui.InstallCliRequestSchema, request).upgradeOnly;
     const indirect = this.relay.entries.get(nodeId);
 
     if (indirect) {
       if (
         guardedCli ||
+        keyed ||
         fileHighlightDraft(method, request) ||
         !RELAY_METHODS.has(method.name) ||
         (indirect.relay_role === "origin" && !relayCallback(method, request))
@@ -245,16 +248,26 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
 
     const registry = ACP_REGISTRY_METHODS.has(method.name);
 
-    if (method.parent.typeName === link.ConfigSyncService.typeName || registry) {
-      const connections = this[computersState].active.get(nodeId);
-      const connection = [...(connections ?? [])].find((c) => configAllowed(this, nodeId, c));
+    if (method.parent.typeName === link.ConfigSyncService.typeName || registry || keyed) {
+      const configured = [...(this[computersState].active.get(nodeId) ?? [])].filter((c) =>
+        configAllowed(this, nodeId, c),
+      );
+
+      if (!configured.length) throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
+
+      const connection = keyed
+        ? configured.find((c) => supportsCliInstall(this, c, guardedCli))
+        : registry
+          ? configured.find((c) => c.capabilities?.has(ACP_THREADS_CAPABILITY))
+          : configured[0];
+
       const grant = connection?.configAccess?.signal;
 
       if (!connection?.remote || !grant)
-        throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
-
-      if (registry && !connection.capabilities?.has(ACP_THREADS_CAPABILITY))
-        throw new ConnectError("Update the linked computer to use the ACP registry.", Code.FailedPrecondition);
+        throw new ConnectError(
+          keyed ? "Update both computers to manage this CLI." : "Update the linked computer to use the ACP registry.",
+          Code.FailedPrecondition,
+        );
       const admitted = AbortSignal.any([signal, grant]);
 
       for await (const response of connection.remote.call(method, request, admitted)) {
@@ -268,7 +281,8 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
     }
 
     const remote = guardedCli
-      ? computersChannel(this, nodeId, REMOTE_CLI_UPGRADE_ONLY)
+      ? this.hello().capabilities.includes(REMOTE_CLI_UPGRADE_ONLY) &&
+        computersChannel(this, nodeId, REMOTE_CLI_UPGRADE_ONLY)
       : computersChannel(this, nodeId, method.name === "GetUsageBuckets" ? USAGE_STATS : REMOTE_THREADS);
 
     if (!remote && guardedCli && computersChannel(this, nodeId))

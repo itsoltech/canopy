@@ -5,6 +5,7 @@ import { ProcessTimeoutError, processKey, runProcess } from "@canopy/process-gov
 import { locate, type Location } from "./locations.ts";
 import { classify, readHead, type ClassifyContext } from "./managers.ts";
 import type { Env } from "./shell-env.ts";
+import { antigravityRevision } from "./antigravity-install.ts";
 import { MISE_GROK_NPM_TOOL, miseSupportsToolOption, miseTool, singleGlobalMiseVersion } from "./mise.ts";
 
 /**
@@ -99,6 +100,7 @@ export interface DiscoveredCli {
   readonly resolvedPath: string;
   readonly version: string;
   readonly configuredPath: boolean;
+  readonly nativeRevision?: string;
   /** NPM: the global prefix the package lives under; MISE/ASDF/HOMEBREW: the tool name there. */
   readonly owner?: string;
   readonly miseGlobal?: boolean;
@@ -237,6 +239,12 @@ export async function discoverCli(
 
   if (!resolvedPath) return { ...found, method: CliInstallMethod.OTHER };
   let { method, owner } = classify(spec, path, resolvedPath, classifyContext(probe));
+
+  if (spec.name === "antigravity" && method === CliInstallMethod.NATIVE) {
+    const nativeRevision = await antigravityRevision(resolvedPath, probe.platform);
+
+    return nativeRevision ? { ...found, method, nativeRevision } : { ...found, method: CliInstallMethod.OTHER };
+  }
 
   // A shim hides the tool: ask mise which install it runs (a fixed argv, no shell).
   if (method === CliInstallMethod.MISE && !owner && probe.miseWhich) {

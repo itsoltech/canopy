@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-11-29). W popoverze Updates w web i Electronie oraz w App updates na telefonie właściciel może sprawdzić aktualizacje agentów i wybrać wydanie zgłoszone przez konkretnego workera. Wiersz pokazuje nazwę agenta oraz wersję CLI. Przycisk **Update all CLIs** uruchamia dostępne aktualizacje narzędzi. Harmonogram automatycznej aktualizacji Canopy dotyczy aplikacji, gatewaya i workerów. [Aktualizacje agentów](provider-cli.md)
+
 Aktualizacja (2026-11-28): zakładka Releases pokazuje notatki do każdej wersji Canopy tylko raz.
 
 Aktualizacja (2026-11-27): opcjonalne automatyczne Update all, gdy praca właściciela jest wolna
@@ -106,7 +108,7 @@ Na iOS i Androidzie trzecia ikona stopki paska bocznego otwiera Settings → App
 Sygnalizuje dostępne aktualizacje, trwającą operację lub błąd. W ustawieniach widać
 gateway albo aplikację komputera, połączone komputery, przypisane do nich workery
 oraz stan OTA telefonu. `Update all` aktualizuje Canopy na dostępnych komputerach.
-Instalację i aktualizację CLI użytkownik zleca osobno w ustawieniach. Indywidualne akcje korzystają
+W sekcji Agent CLI updates właściciel może sprawdzić wydania i uruchomić aktualizację wybranego CLI. Indywidualne akcje korzystają
 z istniejących API sprawdzających właściciela. Gateway ogłasza zmiany centrum przez
 `OverviewUpdate.updates_changed` (829): stan i sprawdzenia aktualizatora oraz raporty aktualizacji
 workerów, zebrane w paczki po 250 ms; zmiana połączonego komputera odświeża od razu jego
@@ -261,7 +263,7 @@ Check now (`computer_check`) pyta wybrany komputer o jego feed.
 Komputer offline, bez kanału aplikacji lub bez obsługi zdalnej aktualizacji pokazuje
 powód ograniczenia. Kanał i częstotliwość sprawdzania zmienia się na tamtym komputerze.
 Przejścia z Workers oraz dawny adres `/settings/workers#topic-updates` prowadzą
-do Status. Agent CLI instaluje się w szczegółach jego workera.
+do Status. Agent CLI instaluje się w szczegółach jego workera. Aktualizację można też uruchomić z wiersza narzędzia w popoverze Updates.
 [CLI dostawców](provider-cli.md)
 
 **Update preferences** grupuje lokalny kanał i częstotliwość sprawdzania aplikacji

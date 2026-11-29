@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { ACP_AGENT_PRESETS } from "@canopy/domain/acp-agents";
 import { argumentRows, type AcpCommand } from "@canopy/ui/acp-agent";
-import { AcpRegistry } from "./AcpRegistry";
+import { AcpCommandPicker } from "./AcpCommandPicker";
+import { ProviderIcon } from "../../ui/ProviderIcon";
 import { Button, Notice } from "../../ui/components";
 import { providerName } from "../models/catalog";
 import { ProviderConfiguration, ProviderIdentity } from "./ProviderForm";
-import { SettingChoice, SettingOptions, SettingsActions, SettingsGroup } from "./SettingsGroup";
+import { SettingsRow, SettingOptions, SettingsActions, SettingsGroup } from "./SettingsGroup";
 import { ResourceState } from "./resource";
 import { useProviderForm } from "./useProviderForm";
 
@@ -26,10 +27,12 @@ function useAddProvider({ initialWorkerId, instances, onSaved }: AddProviderProp
   const [step, setStep] = useState(0);
   const draft = useProviderForm({ harness, initialWorkerId, onSaved });
   const [source, setSource] = useState("custom");
+  const [displayCommand, setDisplayCommand] = useState<AcpCommand>();
   const [installedWorker, setInstalledWorker] = useState("");
   const acp = harness === Provider.ACP;
 
   function fillCommand(command?: AcpCommand) {
+    setDisplayCommand(command);
     setInstalledWorker(command?.workerId ?? "");
     draft.setId(undefined);
     draft.setLabel(command?.name ?? "");
@@ -119,6 +122,7 @@ function useAddProvider({ initialWorkerId, instances, onSaved }: AddProviderProp
     setStep,
     draft,
     source,
+    displayCommand,
     setSource,
     harness,
     chooseHarness,
@@ -138,6 +142,7 @@ export function AddProvider(props: AddProviderProps) {
     setStep,
     draft,
     source,
+    displayCommand,
     setSource,
     harness,
     chooseHarness,
@@ -148,31 +153,27 @@ export function AddProvider(props: AddProviderProps) {
     canAdvance,
   } = useAddProvider(props);
 
+  const preset = ACP_AGENT_PRESETS.find((p) => p.id === source);
+
   return (
     <ResourceState resource={draft.resource}>
+      {acp && step > 0 && (
+        <SettingsRow
+          title={displayCommand?.name || "Custom command"}
+          leading={<ProviderIcon provider={Provider.ACP} agentId={displayCommand?.id} />}
+        />
+      )}
       {step === 0 ? (
         <SettingsGroup title="Provider">
           <SettingOptions title="Agent" value={harness} options={agents} onChange={chooseHarness} />
           {acp && (
-            <SettingChoice
-              title="Agent command"
-              description="Choose an installed agent or install one from the registry."
-              value={source}
-              options={[
-                { value: "custom", label: "Custom command" },
-                ...ACP_AGENT_PRESETS.map((p) => ({ value: p.id, label: p.name })),
-                { value: "registry", label: "Install from registry…" },
-              ]}
-              onChange={(id) => {
-                if (id !== source) {
-                  setSource(id);
-                  fillCommand(ACP_AGENT_PRESETS.find((p) => p.id === id));
-                }
-              }}
+            <AcpCommandPicker
+              source={source}
+              workers={draft.ownedWorkers}
+              scope={initialWorkerId}
+              onSource={setSource}
+              onCommand={fillCommand}
             />
-          )}
-          {acp && source === "registry" && (
-            <AcpRegistry workers={draft.ownedWorkers} scope={initialWorkerId} onInstalled={fillCommand} />
           )}
         </SettingsGroup>
       ) : step === 1 ? (
@@ -187,7 +188,15 @@ export function AddProvider(props: AddProviderProps) {
         {step > 0 && <Button title="Back" disabled={draft.resource.busy} onPress={() => setStep(step - 1)} />}
         {step < 2 ? (
           (step !== 0 || !acp || source !== "registry" || installedWorker) && (
-            <Button title="Continue" variant="primary" disabled={!canAdvance} onPress={() => setStep(step + 1)} />
+            <Button
+              title={step === 0 && preset ? "Use installed command" : "Continue"}
+              variant="primary"
+              disabled={!canAdvance}
+              onPress={() => {
+                if (step === 0 && preset && installedWorker) fillCommand(preset);
+                setStep(step + 1);
+              }}
+            />
           )
         ) : (
           <Button

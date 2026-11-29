@@ -7,12 +7,12 @@ import { Provider } from "@canopy/contracts";
 import { CliLatestSource } from "@canopy/gateway/core/cli-tools";
 
 test.skipIf(process.env["CANOPY_LIVE"] !== "1")(
-  "latest Claude Code, Codex and Grok versions from their official sources",
+  "latest Claude Code, Codex, Grok and Antigravity versions from their official sources",
   async () => {
     const source = new CliLatestSource();
     await source.refresh();
 
-    for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
+    for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK, Provider.ANTIGRAVITY]) {
       const latest = source.get(provider);
       console.info(`${Provider[provider]}: ${latest?.version} ${latest?.error}`);
       expect(latest?.error).toBe("");

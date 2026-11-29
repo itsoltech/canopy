@@ -10,6 +10,7 @@ import {
   WorkerConfigSchema,
   type CommandResult,
   type ConfigApplied,
+  type CliToolsReport,
   type CloneProgress,
   type QueryProgress,
   type GatewayMessage,
@@ -61,6 +62,8 @@ export class WorkerConnection {
   storageCleanupPending: { requestId: string; keys: Map<string, string>; sentAt: number } | undefined;
   networkRouteStatus: NetworkRouteStatus | undefined;
   sandboxConfigReport: ConfigApplied | undefined;
+  /** A manual probe ACK may arrive before the core has persisted its preceding report. */
+  latestCliTools: CliToolsReport | undefined;
   /** Worker messages after the handshake. CommandResults matched by sendCommand() are not repeated here. */
   readonly messages: AsyncIterable<WorkerMessage>;
   /** Resolves when the stream ends, for any reason. */
@@ -124,6 +127,10 @@ export class WorkerConnection {
     if (!this.#outbound.push(gatewayMessage(payload))) {
       throw new ConnectError(`worker ${this.workerId} is offline`, Code.Unavailable);
     }
+  }
+
+  acceptsAcpCli(profile: string): boolean {
+    return this.#acpProfiles.get(profile) === true;
   }
 
   sendConfig(config: MessageInitShape<typeof WorkerConfigSchema>, deliver = true): void {
@@ -266,6 +273,8 @@ export class WorkerConnection {
       if (text && event.threadId !== this.#previousTextThread) this.#firstText.add(event);
       this.#previousTextThread = text ? event.threadId : "";
     } else this.#previousTextThread = "";
+
+    if (message.payload.case === "cliTools") this.latestCliTools = message.payload.value;
 
     if (message.payload.case === "configApplied") {
       const report = this.#configuration.report(message.payload.value);

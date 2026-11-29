@@ -721,7 +721,11 @@ export async function startTestGateway(
   const cliRegistry =
     options.cliLatest || process.env["CANOPY_LIVE"] === "1"
       ? undefined
-      : Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("0.0.0") });
+      : Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch: () => Response.json({ latest: "0.0.0", version: "0.0.0" }),
+        });
 
   const core = new GatewayCore({
     ...(options.role && { role: options.role }),
@@ -738,7 +742,12 @@ export async function startTestGateway(
     ...(options.diagnosticsStorage && { diagnosticsStorage: options.diagnosticsStorage }),
     ...(cliRegistry && {
       cliLatest: {
-        sources: { claude: cliRegistry.url.href, codex: cliRegistry.url.href, grok: cliRegistry.url.href },
+        sources: {
+          claude: cliRegistry.url.href,
+          codex: cliRegistry.url.href,
+          grok: cliRegistry.url.href,
+          antigravity: cliRegistry.url.href,
+        },
         allowHttpForTests: true,
       },
     }),

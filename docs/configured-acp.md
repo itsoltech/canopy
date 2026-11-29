@@ -1,15 +1,16 @@
 # Profile agentów ACP
 
-Status (2026-11-28). Worker uruchamia zwykłe wątki z natywną instancją ACP.
-Na Linuksie sprawdzono OpenCode, GitHub Copilot CLI, Mistral Vibe i Qwen Code
-z lokalnym serwerem modelu oraz inicjalizację Cursora. Agent oficjalnego SDK
+Status (2026-11-29). Worker uruchamia zwykłe wątki z natywną instancją ACP.
+Canopy oferuje również gotowe profile Pi, Oh My Pi i Vercel fx z instalacją
+i sprawdzaniem aktualizacji na workerze. Agent oficjalnego SDK
 potwierdził obsługę ACP v2 Preview. Dostępność
 w kanałach określa [proces promocji](release.md).
 
 ## Uruchomienie
 
-W **Settings → Providers → Add → ACP agent** wybierz gotowe polecenie dla OpenCode,
-GitHub Copilot CLI, Cursora, Mistral Vibe lub Qwen Code. Możesz też podać własny
+W **Settings → Providers → Add → ACP agent** wybierz gotowe polecenie. Formularz
+oferuje m.in. OpenCode, GitHub Copilot CLI, Cursora, Mistral Vibe, Qwen Code,
+Pi, Oh My Pi i Vercel fx. Możesz też podać własny
 program obsługujący ACP przez stdio. Dla OpenCode 2.x polecenie to `opencode`
 z jednym argumentem `acp`. Dla GitHub Copilot CLI to `copilot` z argumentami
 `--acp` i `--stdio` w osobnych polach.
@@ -20,6 +21,19 @@ Wskaż własny worker z zainstalowanym CLI. Jeśli potrzebujesz instalacji, wybi
 wersję z rejestru i własny worker online. Po instalacji formularz zawiera gotowe
 polecenie dla tego workera. Nadaj instancji nazwę i zapisz ją przez **Add instance**.
 Tę nazwę zobaczysz przy wyborze agenta wątku. [Instalacja z ACP Registry](acp-registry.md)
+
+Trzy źródła utrzymywane przez Canopy korzystają z wydań wskazanych przez wydawców.
+
+| Profil | Uruchomienie i instalacja |
+| --- | --- |
+| Pi | Polecenie ręczne to `openma-pi-acp`. Dla instalacji zarządzanej worker pobiera z npm adapter `@openma/pi-acp` oraz `@earendil-works/pi-coding-agent` zgodny z jego deklaracją `peerDependencies`. Wersja np. `0.1.9+pi.1.7.0` identyfikuje oba składniki. Worker sprawdza oba zainstalowane pakiety. Lokalny launcher przekazuje OpenMA ścieżkę silnika z tej samej instalacji przy każdym starcie, także po aktualizacji samego silnika. Instalacja wymaga Node i npm zgodnych z pakietami. OpenMA 0.1.9 i Pi 1.7.0 deklarują Node od 22.19. Osobny publiczny wpis `pi-acp` pochodzi od innego autora i ma własne możliwości. [OpenMA 0.1.9](https://github.com/openma-ai/pi-acp/blob/v0.1.9/README.md) |
+| Oh My Pi | Samodzielny program `omp` z argumentem `acp`. Worker wybiera binarkę wydawcy dla macOS, Windows lub Linuksa (glibc lub musl), dla x86-64 lub ARM64. Sprawdza pozycję pliku w `SHA256SUMS.txt` wydania i zapisuje znacznik zarządzanej instalacji rozpoznawany przez OMP. [Wydanie 19.3.0](https://github.com/can1357/oh-my-pi/releases/tag/v19.3.0) |
+| Vercel fx | `fx acp`. W instalacji zarządzanej argumenty początkowe to `acp --permission-mode ask`, a `FX_AUTO_UPGRADE=0` wyłącza aktualizator fx. Wydanie 0.0.18 zawiera archiwa macOS i Linuksa dla x86-64 i ARM64, z osobnym plikiem SHA-256 dla każdego archiwum. Na Windows ta dystrybucja jest niedostępna. [Wydanie 0.0.18](https://github.com/vercel-labs/fx/releases/tag/v0.0.18) |
+
+Przy sprawdzaniu wersji OMP i fx worker odczytuje docelowy tag z publicznego
+odnośnika `releases/latest` wydawcy. Instalacja weryfikuje nazwę pliku i SHA-256
+z wydania przypiętego do tagu. Ustawienia aktualizacji i warunki przełączenia
+istniejącego profilu opisują [Aktualizacje CLI](provider-cli.md).
 
 Program i pełna lista argumentów są ustawieniami właściciela workera. Worker
 rozwiązuje ścieżkę programu poza katalogiem projektu i przekazuje argumenty
@@ -54,6 +68,11 @@ zgłosił dla danego modelu. Pusty katalog pozwala uruchomić sesję z wyborem
 domyślnym CLI. Jawny wybór niedostępnego modelu, wysiłku lub szybkości
 powoduje błąd przed wysłaniem promptu. Ustawienia projektu mogą zmienić wybór
 dostępny w rzeczywistej sesji względem sondy.
+
+fx oznacza zarówno dostawcę, jak i model kategorią ACP `model`. Worker
+odczytuje selektor modelu po identyfikatorze. Pokazuje modele aktywnego dostawcy
+i wybiera model na jego trasie także po wznowieniu. Dostawcę można ustawić
+w konfiguracji fx lub argumentem `--provider` w profilu.
 
 Przyznane narzędzia Canopy, pamięci, konektorów i automatyzacji trafiają
 do sesji przez prywatne mosty HTTP MCP na loopbacku. Dla agenta obsługującego
@@ -123,11 +142,30 @@ oraz uprawnienia zapisane w CLI również decydują o wysyłaniu żądań.
 Dla obu agentów nierozpoznana aktywna polityka lub brak potwierdzenia wyboru
 przerywa otwarcie sesji Ask first.
 
+**Pi z OpenMA.** Pi może bez pytania wykonywać własne operacje zapisu i polecenia
+shell. Profil i rozszerzenia Pi decydują, które działania wymagają zgody.
+Canopy obsługuje żądania `session/request_permission` przesłane przez adapter.
+
+**Oh My Pi.** Domyślna polityka OMP 19.3.0 przekazuje przez ACP m.in. żądania
+dla poleceń shell i destrukcyjnych operacji plikowych. Zwykły `write` wykonał
+się bez żądania zgody. OMP ma też natywną politykę `--approval-mode always-ask`.
+Z tą flagą zwykły zapis został odrzucony bez karty, również po wznowieniu.
+OMP obsługuje takie ogólne potwierdzenia przez formularze ACP, których klient
+Canopy obecnie nie ogłasza. Własne reguły OMP i jawne tryby automatycznej
+akceptacji mogą zmienić zachowanie. [Polityka OMP dla sesji ACP](https://github.com/can1357/oh-my-pi/blob/v19.3.0/docs/approval-mode.md#acp-sessions)
+
+**Vercel fx.** Dla polecenia `fx acp` w Ask first worker dodaje
+`--permission-mode ask`, jeśli właściciel nie wybrał tej polityki w argumentach.
+Odrzuca sprzeczne opcje, m.in. `--auto`, `--full-access` i `--yolo`.
+Przy nowej i wznowionej sesji zgłaszającej się jako fx worker sprawdza zwrócony
+tryb. Ustawienia zapisane w `~/.fx/settings.json` pozostają pod kontrolą fx.
+Uprawnienia do konkretnych operacji wynikają także z reguł samego CLI.
+
 ## Weryfikacja
 
 Testy uruchomiono na Linuksie x64, bez kont użytkownika, z oddzielnymi HOME,
-XDG i projektem testowym. Wszystkie pięć CLI zainstalowano z rejestru.
-Każde wynegocjowało ACP v1. Testy tur korzystały z lokalnego serwera modelu.
+XDG i projektem testowym. OpenCode, Copilot, Vibe, Qwen i Cursor zainstalowano
+z publicznego ACP Registry. Każdy wynegocjował ACP v1. Testy tur korzystały z lokalnego serwera modelu.
 Copilot korzystał z lokalnego dostawcy BYOK i `COPILOT_OFFLINE=true`.
 
 | Obserwacja w adapterze workera | OpenCode 2.4.2 | Copilot CLI 1.0.117 |
@@ -149,6 +187,22 @@ jednorazowa zgoda pozwoliła zapisać plik. Sonda modeli Vibe zachowała zawarto
 uruchamia `bun run check:tmp ./apps/worker/src/providers/acp/configured-policy.live.test.ts`
 z `CANOPY_LIVE=1` i `CANOPY_VIBE_EXECUTABLE` lub `CANOPY_QWEN_EXECUTABLE`.
 Cursor 2026.11.22 zgłosił metodę `cursor_login` i zażądał logowania przy otwarciu sesji.
+
+Z dystrybucji Canopy na Linuksie x64 uruchomiono również trzy programy poniżej.
+Każdy wynegocjował ACP v1.
+
+| Program | Wynik sprawdzenia |
+| --- | --- |
+| Pi z OpenMA | Po instalacji przez npm handshake zwrócił adapter 0.1.9 i silnik 1.7.0. Czysty profil bez modelu zwrócił błąd uwierzytelnienia przy `session/new`. Przy lokalnym dostawcy sonda pokazała model `local/first`. Pi wykonał natywne `read` i przekazał zawartość pliku do endpointu modelu. Po restarcie druga tura zachowała ID sesji i pierwszą wiadomość. OpenMA w osobnej próbie przekazał narzędzia MCP HTTP i stdio. |
+| OMP 19.3.0 | Odmowa wykonania polecenia powłoki w domyślnym trybie zatrzymała zapis. Nowy proces wznowił rozmowę i po jednorazowej zgodzie zapisał plik. Zwykłe narzędzie `write` zapisało plik bez karty. W osobnym sprawdzeniu OMP pobrał przez HTTP MCP listę narzędzi z nowego adresu po odtworzeniu sesji. |
+| fx 0.0.18 | Sonda odczytała dwa modele lokalnego dostawcy. Endpoint otrzymał drugi, jawnie wybrany model. Choć na urządzeniu zapisano `full-access`, odmowa w Ask first zatrzymała `write_file`. Po wznowieniu jednorazowa zgoda pozwoliła zapisać plik. Profil natywny zachował wcześniejszy tryb. W osobnej próbie fx wywołał w Canopy `list_threads` przez MCP. |
+
+Próbę fx uruchamia ten sam test `configured-policy.live.test.ts` z ustawieniami
+`CANOPY_LIVE=1` i `CANOPY_FX_EXECUTABLE` wskazującym bezwzględną ścieżkę binarki.
+
+Przy aktualizacji publicznych dystrybucji na Linuksie x64 zainicjalizowano przez ACP
+OMP 19.3.0 po przejściu z 19.2.0, fx 0.0.18 po przejściu z 0.0.17 oraz
+Pi 1.7.0 po aktualizacji samego silnika z 1.6.0.
 
 Próby z rzeczywistymi CLI objęły Linux x64 i lokalne endpointy. Testy protokołu
 obejmują także [agenta oficjalnego SDK](acp-protocol.md) i skryptowane procesy

@@ -14,6 +14,7 @@ import { CliInstallMethod } from "@canopy/contracts";
 import { processGovernor, killProcessTree } from "@canopy/process-governor";
 import type { DiscoveredCli } from "./discovery.ts";
 import { planRecipe, type Recipe, type RecipeTools } from "./recipes.ts";
+import { checkAntigravityTarget } from "./antigravity-install.ts";
 
 /**
  * Runs one fixed recipe (recipes.ts) and makes sure a working CLI is left behind (docs/provider-cli.md): the new
@@ -157,9 +158,11 @@ async function run(
   env: Record<string, string>,
   timeoutMs: number,
   line: (text: string) => void,
+  beforeStart?: () => Promise<void>,
 ): Promise<number | null> {
   return processGovernor.run({ kind: "install" }, async () => {
     processGovernor.invalidate();
+    await beforeStart?.();
 
     const child = Bun.spawn([...argv], {
       cwd,
@@ -189,6 +192,76 @@ async function run(
   });
 }
 
+function recipeRunner(
+  input: InstallInput,
+  env: Record<string, string>,
+  scriptDir: string,
+  emit: (line: string) => void,
+) {
+  const { before, target, tools } = input;
+
+  return async (recipe: Recipe, timeoutMs: number): Promise<string | undefined> => {
+    let argv: readonly string[];
+    let powershellEnv: Record<string, string> | undefined;
+    let scriptName: string | undefined;
+    let script: string | undefined;
+
+    if (recipe.kind === "script") {
+      const powershell = recipe.shell === "powershell";
+      scriptName = powershell ? "install.ps1" : "install.sh";
+
+      const url =
+        powershell || before.spec.name === "antigravity"
+          ? new URL(recipe.url)
+          : scriptUrl(recipe.url, before.spec.name, input.env ?? process.env);
+
+      emit(`Downloading the official installer from ${url.origin}`);
+      script = await downloadScript(url, scriptDir, scriptName);
+      argv = powershell
+        ? [
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script,
+            ...recipe.args,
+          ]
+        : ["bash", script, ...recipe.args];
+
+      if (powershell && before.spec.name === "codex") {
+        powershellEnv = Object.fromEntries(
+          Object.entries(env).filter(
+            ([key]) => !/^CODEX_(?:INSTALL_|NON_INTERACTIVE$|UPDATE_FROM_RELEASE$)/i.test(key),
+          ),
+        );
+        powershellEnv["CODEX_NON_INTERACTIVE"] = "1";
+      }
+    } else argv = recipe.argv;
+    emit(`$ ${argv.map((arg) => (arg === script ? scriptName : arg)).join(" ")}`);
+    const commandEnv = powershellEnv ?? { ...env, ...(recipe.kind === "run" && recipe.env) };
+    const google = before.spec.name === "antigravity";
+
+    const code = await run(
+      argv,
+      tools.home,
+      google
+        ? Object.fromEntries(Object.entries(commandEnv).filter(([key]) => !/^(AGY_|ANTIGRAVITY_)/i.test(key)))
+        : commandEnv,
+      timeoutMs,
+      emit,
+      google ? () => checkAntigravityTarget(before, target, tools, input.rediscover) : undefined,
+    );
+
+    if (code === null) return `the installer did not finish within ${Math.round(timeoutMs / 60_000)} minutes`;
+
+    if (code !== 0) return `the installer exited with code ${code}`;
+
+    return undefined;
+  };
+}
+
 export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
   const { before, target, tools } = input;
   const { env, secrets } = installEnv(input.env ?? process.env);
@@ -209,7 +282,12 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
   let launcher: string | undefined;
 
   try {
-    if (before.method !== CliInstallMethod.MISE && before.path && lstatSync(before.path).isSymbolicLink())
+    if (
+      before.method !== CliInstallMethod.MISE &&
+      before.spec.name !== "antigravity" &&
+      before.path &&
+      lstatSync(before.path).isSymbolicLink()
+    )
       launcher = readlinkSync(before.path);
   } catch {
     launcher = undefined;
@@ -217,50 +295,7 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
 
   const scriptDir = join(input.workDir, Bun.randomUUIDv7());
 
-  const execute = async (recipe: Recipe, timeoutMs: number): Promise<string | undefined> => {
-    let argv: readonly string[];
-    let powershellEnv: Record<string, string> | undefined;
-    let scriptName: string | undefined;
-    let script: string | undefined;
-
-    if (recipe.kind === "script") {
-      const powershell = recipe.shell === "powershell";
-      scriptName = powershell ? "install.ps1" : "install.sh";
-      const url = powershell ? new URL(recipe.url) : scriptUrl(recipe.url, before.spec.name, input.env ?? process.env);
-      emit(`Downloading the official installer from ${url.origin}`);
-      script = await downloadScript(url, scriptDir, scriptName);
-      argv = powershell
-        ? [
-            "powershell.exe",
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            script,
-            ...recipe.args,
-          ]
-        : ["bash", script, ...recipe.args];
-
-      if (powershell) {
-        powershellEnv = Object.fromEntries(
-          Object.entries(env).filter(
-            ([key]) => !/^CODEX_(?:INSTALL_|NON_INTERACTIVE$|UPDATE_FROM_RELEASE$)/i.test(key),
-          ),
-        );
-        powershellEnv["CODEX_NON_INTERACTIVE"] = "1";
-      }
-    } else argv = recipe.argv;
-    emit(`$ ${argv.map((arg) => (arg === script ? scriptName : arg)).join(" ")}`);
-    const commandEnv = powershellEnv ?? { ...env, ...(recipe.kind === "run" && recipe.env) };
-    const code = await run(argv, tools.home, commandEnv, timeoutMs, emit);
-
-    if (code === null) return `the installer did not finish within ${Math.round(timeoutMs / 60_000)} minutes`;
-
-    if (code !== 0) return `the installer exited with code ${code}`;
-
-    return undefined;
-  };
+  const execute = recipeRunner(input, env, scriptDir, emit);
 
   let failure: string | undefined;
 
@@ -276,6 +311,11 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
 
   if (!failure) {
     if (!after.path) failure = `${before.spec.label} was not found after the install`;
+    else if (
+      before.spec.name === "antigravity" &&
+      (!after.nativeRevision || (before.path && after.resolvedPath !== before.resolvedPath))
+    )
+      failure = "The selected Antigravity binary could not be verified after the update";
     else if (!after.version) failure = `${after.path} does not run (--version failed)`;
     else if (target !== "latest" && after.version !== target) failure = `expected ${target}, found ${after.version}`;
   }

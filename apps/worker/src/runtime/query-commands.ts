@@ -18,12 +18,15 @@ export class QueryCommands {
     return { models: await this.ctx.ops.listModels(kind.value.provider, kind.value.profileId) };
   }
 
-  async probeProviders(): Promise<CommandOutput> {
+  async probeProviders(checkCliUpdates: boolean): Promise<CommandOutput> {
     this.ctx.state.accounts.invalidate();
     // A CLI installed since the worker started may have changed the user's shell profile.
     await refreshShellEnv();
     await this.ctx.ops.probe();
-    void this.ctx.state.cli.report().catch(() => undefined);
+    const cli = this.ctx.state.cli;
+
+    if (checkCliUpdates) await cli.checkUpdates();
+    else void cli.report().catch(() => undefined);
 
     return {};
   }

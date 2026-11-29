@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import type { AcpRegistryAgent, ui } from "@canopy/contracts";
-import { canInstallAcp, type AcpCommand } from "@canopy/ui/acp-agent";
+import { Provider, type AcpRegistryAgent, type ui } from "@canopy/contracts";
+import type { AcpAgentPreset } from "@canopy/domain/acp-agents";
+import { cliVersion } from "@canopy/domain/release/cli-updates";
+import { ProviderIcon } from "../../ui/ProviderIcon";
+import { canInstallAcp, registryAgentsForPreset, type AcpCommand } from "@canopy/ui/acp-agent";
 import { useSession } from "../../state/session";
 import { Button, Field, Notice } from "../../ui/components";
-import { SettingsDisclosure } from "./SettingsDisclosure";
+import { CliProblem } from "./CliProblem";
 import { SettingChoice, SettingsGroup } from "./SettingsGroup";
 
 interface RegistryProps {
   workers: readonly ui.Worker[];
   scope: string;
+  preset?: AcpAgentPreset | undefined;
   onInstalled: (command: AcpCommand) => void;
 }
 
-function useRegistry({ workers, scope, onInstalled }: RegistryProps) {
+function useRegistry({ workers, scope, preset, onInstalled }: RegistryProps) {
   const { client } = useSession();
   const eligible = workers.filter(canInstallAcp);
 
@@ -46,17 +50,22 @@ function useRegistry({ workers, scope, onInstalled }: RegistryProps) {
     setBusy("search");
 
     try {
-      const response = await client.api.listAcpRegistryAgents(
-        { workerId, query },
-        { timeoutMs: 45_000, signal: controller.signal },
-      );
+      const list = async (query: string) =>
+        (await client.api.listAcpRegistryAgents({ workerId, query }, { timeoutMs: 45_000, signal: controller.signal }))
+          .agents;
 
-      if (!controller.signal.aborted) setResults(response.agents);
+      const rows = preset ? await registryAgentsForPreset(preset.registryIds, list) : await list(query);
+
+      if (!controller.signal.aborted) {
+        setResults(rows);
+
+        if (preset) setSelected(rows[0]?.id ?? "");
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setDetail(cause instanceof Error ? cause.message : "");
 
       if (!controller.signal.aborted)
-        setFailure("Could not search the registry. Check the worker’s connection and try again.");
+        setFailure("Could not look up available agents. Check the worker’s connection and try again.");
     } finally {
       pending.current = undefined;
 
@@ -79,7 +88,8 @@ function useRegistry({ workers, scope, onInstalled }: RegistryProps) {
 
       if (!controller.signal.aborted)
         onInstalled({
-          name: agent.name,
+          id: agent.id,
+          name: preset?.name ?? agent.name,
           command: result.executablePath,
           args: result.launchArgs,
           env: result.env,
@@ -134,10 +144,11 @@ export function AcpRegistry(props: RegistryProps) {
     install,
   } = useRegistry(props);
 
-  if (!eligible.length) return <Notice>Connect one of your workers with ACP support to search the registry.</Notice>;
+  if (!eligible.length)
+    return <Notice>Connect one of your workers with ACP support to browse available agents.</Notice>;
 
   return (
-    <SettingsGroup title="ACP registry">
+    <SettingsGroup title="Available agents">
       <SettingChoice
         title="Install on worker"
         value={worker?.id ?? ""}
@@ -148,45 +159,59 @@ export function AcpRegistry(props: RegistryProps) {
           clear();
         }}
       />
-      <Field
-        label="Search registry"
-        value={query}
-        onChangeText={(text) => {
-          setQuery(text);
-          clear();
-        }}
-        placeholder="Agent name"
-        editable={!busy}
-      />
-      <Button title="Search" disabled={!worker || !!busy} busy={busy === "search"} onPress={() => void search()} />
-      {results?.length ? (
-        <SettingChoice
-          title="Agent"
-          value={selected}
-          options={[
-            { value: "", label: "Choose an agent" },
-            ...results.map((a) => ({ value: a.id, label: a.name, badge: a.version, description: a.description })),
-          ]}
-          onChange={setSelected}
-          disabled={!!busy}
+      {!props.preset && (
+        <Field
+          label="Search agents"
+          value={query}
+          onChangeText={(text) => {
+            setQuery(text);
+            clear();
+          }}
+          placeholder="Agent name"
+          editable={!busy}
         />
+      )}
+      <Button
+        title={props.preset ? "Check availability" : "Search"}
+        disabled={!worker || !!busy}
+        busy={busy === "search"}
+        onPress={() => void search()}
+      />
+      {results?.length ? (
+        !props.preset && (
+          <SettingChoice
+            title="Agent"
+            value={selected}
+            options={[
+              { value: "", label: "Choose an agent" },
+              ...results.map((a) => ({
+                value: a.id,
+                label: a.name,
+                badge: cliVersion(a.id, a.version),
+                description: a.description,
+                leading: <ProviderIcon provider={Provider.ACP} agentId={a.id} size={18} />,
+              })),
+            ]}
+            onChange={setSelected}
+            disabled={!!busy}
+          />
+        )
       ) : results ? (
-        <Notice>No agents found. Try another name.</Notice>
+        <Notice>
+          {props.preset
+            ? "No version available for this worker. Use a command already installed here."
+            : "No agents found. Try another name."}
+        </Notice>
       ) : null}
       {agent && worker && (
         <>
           <Notice>
-            Installs {agent.name} {agent.version} on {worker.name}.
+            Installs {cliVersion(agent.id, agent.version, props.preset?.name ?? agent.name)} on {worker.name}.
           </Notice>
           <Button title="Install agent" disabled={!!busy} busy={busy === "install"} onPress={() => void install()} />
         </>
       )}
-      {!!failure && <Notice error>{failure}</Notice>}
-      {!!failure && !!detail && (
-        <SettingsDisclosure title="Show details">
-          <Notice>{detail}</Notice>
-        </SettingsDisclosure>
-      )}
+      <CliProblem message={failure} detail={detail} visible={!!failure} />
     </SettingsGroup>
   );
 }

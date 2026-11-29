@@ -17,11 +17,13 @@
     updates,
     request = { action: "update_all" },
     variant = "secondary",
+    allLabel = "Update all",
     class: className,
   }: {
     updates: UpdatesState;
     request?: MessageInitShape<typeof ui.ManageUpdatesRequestSchema>;
     variant?: ButtonVariant;
+    allLabel?: string;
     class?: ClassValue;
   } = $props();
 
@@ -49,7 +51,7 @@
           ? "Retry failed"
           : retry
             ? "Retry"
-            : "Update all",
+            : allLabel,
   );
 
   function act() {

@@ -105,6 +105,8 @@
 
     return {
       ...modelOption(base.provider, base.profileId, base.name, model, catalog),
+      agentId: base.agentId,
+      accent: base.accent,
       origin: "custom" as const,
     };
   });
@@ -255,7 +257,11 @@
     >
       {#if selected}<span
           class={["relative shrink-0", adaptive && "@min-[9rem]/model-controls:@max-[16rem]/model-controls:hidden"]}
-          ><ProviderIcon provider={selected.provider} class="size-3.5" />{#if selectedInstance}<AccentDot
+          ><ProviderIcon
+            provider={selected.provider}
+            agentId={selected.agentId}
+            class="size-3.5"
+          />{#if selectedInstance}<AccentDot
               accent={selectedInstance.accent}
               class="absolute -right-0.5 -bottom-0.5 size-1.5 ring-1 ring-surface"
             />{/if}</span

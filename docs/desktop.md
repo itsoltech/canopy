@@ -1,5 +1,7 @@
 # Canopy Desktop
 
+Status (2026-11-29). Popover aktualizacji pokazuje osobną sekcję **Agent CLIs**. **Check** pobiera wersje CLI, **Update** aktualizuje instalację wskazaną przy nazwie profilu i workera. Znaki agentów odpowiadają liście w **Settings → Providers** i wyborowi modeli w rozmowie. [Profile ACP](configured-acp.md)
+
 Status (2026-11-28): przycisk **Full screen** w odtwarzaczu filmu i skrót **F**
 przełączają odtwarzacz między rozmową a pełnym ekranem.
 
@@ -12,7 +14,7 @@ ekrany startowe oraz elementy powłoki korzystające z palety Desktopu.
 Status (2026-11-26): menu kontekstowe pola wiadomości korzysta z aktywnej palety Canopy.
 
 Status (2026-11-26): popover aktualizacji w stopce paska bocznego oferuje sprawdzanie,
-instalację, ponawianie i restart. Odnośnik **Settings** otwiera pełny widok statusu aktualizacji.
+instalację, ponawianie i restart. Odnośnik **View details** otwiera pełny widok statusu aktualizacji.
 
 Status (2026-11-27): eksperymentalny **Activity notch** w Canopy Desktop na macOS
 i Windows działa również przy aktywnym oknie Canopy. Ma trzy położenia: **Notch**
@@ -1554,12 +1556,9 @@ zachowuje zrzuty. Smoke Linux nie potwierdza natywnego menu ani adaptera macOS.
 
 ## Automatyczne aktualizacje desktopu
 
-Najechanie na wskaźnik aktualizacji w stopce paska bocznego lub kliknięcie go otwiera
-popover. **Check now** sprawdza aktualizacje, wiersze zawierają akcje dla pojedynczych
-instalacji, a stopka udostępnia **Update all**, **Retry failed** albo **Restart to update**
-zależnie od stanu. Podczas pobierania wiersz uruchomionej aplikacji pokazuje wersję
-i postęp. Odnośnik **Settings** prowadzi do **App updates → Status**, gdzie są pełne
-wyniki aktualizacji i informacje o publikacji paczki dla danej platformy.
+Najechanie na wskaźnik aktualizacji w stopce paska bocznego otwiera popover. **Check now** sprawdza aktualizacje Canopy, a stopka udostępnia **Update Canopy**, **Retry failed** albo **Restart to update** zależnie od stanu. Podczas pobierania wiersz uruchomionej aplikacji pokazuje wersję i postęp. Kliknięcie wskaźnika lub odnośnika **View details** otwiera **App updates → Status**.
+
+Sekcja **Agent CLIs** pokazuje nazwę profilu, workera, metodę instalacji i dostępne wersje. **Update all CLIs** dotyczy dostępnych aktualizacji CLI z tej listy. Każde żądanie ACP jest przypisane do źródła zgłoszonego przez konkretny profil na jednym workerze. Szczegóły instalatora i harmonogram są dostępne w **Settings → Workers → Agent CLIs**.
 Animacja sprawdzania uwzględnia systemową preferencję ograniczonego ruchu.
 
 W **Update preferences** użytkownik wybiera kanał desktopu (Stable, Beta lub Nightly)
