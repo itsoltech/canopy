@@ -1,7 +1,7 @@
 import { lockedOwnerModule } from "./module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { Invalid, NotFound } from "./store.ts";
+import { Invalid, NotFound, type Fx } from "./errors.ts";
 import { configLock } from "../config-sync/persistence.ts";
 import { mergeArchiveAllowed, mergeArchiveIdle } from "./thread-merge-archive.ts";
 import { stopThreadResources, type Dispatch } from "./thread-cleanup.ts";
@@ -44,6 +44,21 @@ const requireReopenableWorktrees = (sql: SqlClient.SqlClient, ids: string[]) =>
       return yield* Effect.fail(new Invalid("Worktree cleanup is in progress. Wait for it to finish, then retry."));
   });
 
+export const archiveChildren = (
+  sql: SqlClient.SqlClient,
+  userId: string,
+  threadId: string,
+  archived: boolean,
+  lock: boolean,
+) =>
+  sql<{ id: string }>`SELECT id FROM threads
+    WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
+      AND (CASE WHEN ${archived} THEN archived_at IS NULL
+        ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
+    ORDER BY id ${lock ? sql`FOR NO KEY UPDATE` : sql``}`;
+
+export type AuthorizeArchive = (sql: SqlClient.SqlClient, ids: string[]) => Fx<void>;
+
 /** All lifecycle transitions lock the same thread rows as the turn queue. Interrupts go into the durable
  * outbox before a thread is hidden, including an offline worker. Restoring never restarts work. */
 export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
@@ -57,7 +72,13 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = EXCLUDED.seen_seq, marked_unread = EXCLUDED.marked_unread, seen_at = now()`;
         }),
       ),
-    setThreadArchived: (userId: string, threadId: string, archived: boolean, reason: "user" | "merge" = "user") =>
+    setThreadArchived: (
+      userId: string,
+      threadId: string,
+      archived: boolean,
+      reason: "user" | "merge" = "user",
+      authorize?: AuthorizeArchive,
+    ) =>
       sql.withTransaction(
         Effect.gen(function* () {
           if (reason === "merge") {
@@ -70,7 +91,11 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           if (reason === "merge" && !(yield* mergeArchiveAllowed(sql, userId, threadId)).length)
             return { ids: [], commands: [] };
 
-          if (Boolean(row.archived_at) === archived) return { ids: [threadId], commands: [] };
+          if (Boolean(row.archived_at) === archived) {
+            if (authorize) yield* authorize(sql, [threadId]);
+
+            return { ids: [threadId], commands: [] };
+          }
 
           if (
             !archived &&
@@ -80,15 +105,10 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           )
             return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
 
-          const children = row.parent_thread_id
-            ? []
-            : yield* sql<{ id: string }>`SELECT id FROM threads
-        WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
-          AND (CASE WHEN ${archived} THEN archived_at IS NULL
-            ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
-        ORDER BY id FOR NO KEY UPDATE`;
-
+          const children = row.parent_thread_id ? [] : yield* archiveChildren(sql, userId, threadId, archived, true);
           const ids = [threadId, ...children.map((child) => child.id)];
+
+          if (authorize) yield* authorize(sql, ids);
 
           if (!archived) yield* requireReopenableWorktrees(sql, ids);
 

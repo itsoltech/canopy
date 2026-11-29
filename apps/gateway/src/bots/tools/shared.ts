@@ -7,7 +7,7 @@ import { Invalid } from "../../store/store.ts";
 import type { GatewayCore, GatewayCoreOptions } from "../../core/core.ts";
 import { requiredString } from "../store.ts";
 import { isJsonArray, isJsonObject } from "../json.ts";
-import type { BotTurn, StoredCall, ToolResult, ToolSpec } from "../types.ts";
+import type { BotTurn, PreparedBotTool, StoredCall, ToolResult, ToolSpec } from "../types.ts";
 
 export type { ToolResult };
 
@@ -43,7 +43,7 @@ export interface PlatformTool {
   phrase(args: JsonObject): string;
   execute(context: ToolContext): Promise<ToolResult>;
   /** Before any approval card: reject malformed calls (the model gets the error, the user no card) and/or word the card. */
-  prepare?(context: ToolContext): Promise<{ prompt?: string; requireApproval?: boolean } | undefined>;
+  prepare?(context: ToolContext): Promise<PreparedBotTool | undefined>;
 }
 
 export function define(

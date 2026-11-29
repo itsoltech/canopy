@@ -39,11 +39,6 @@ export interface CoreBotThreadsMethods {
     call: StoredCall,
     request: ui.UpdateThreadRequest,
   ): Promise<{ thread_id: string; title: string; model: string; effort: string }>;
-  archiveBotThread(
-    turn: BotTurn,
-    call: StoredCall,
-    threadId: string,
-  ): Promise<{ thread_id: string; archived: boolean }>;
 }
 
 export const coreBotThreadsMethods: CoreBotThreadsMethods = {
@@ -177,36 +172,5 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
 
       return { thread_id: thread.id, title: thread.title, model: thread.model, effort: thread.effort };
     });
-  },
-
-  async archiveBotThread(this: GatewayCore, turn: BotTurn, call: StoredCall, threadId: string) {
-    const user = this[coreState].options.userId;
-
-    const result = await this[coreState].options.runtime.runPromise(
-      BotStore.use((bots) =>
-        bots.action(
-          turn,
-          call,
-          GatewayStore.use((store) =>
-            Effect.gen(function* () {
-              const changed = yield* store.setThreadArchived(user, threadId, true);
-
-              return {
-                thread_id: threadId,
-                archived: true,
-                ids: changed.ids,
-                workers: changed.commands.map((c) => c.workerId),
-              };
-            }),
-          ),
-        ),
-      ),
-    );
-
-    for (const worker of result.workers) await coreRedeliver(this, worker);
-
-    for (const id of result.ids) await coreBroadcastThread(this, id);
-
-    return { thread_id: threadId, archived: true };
   },
 };

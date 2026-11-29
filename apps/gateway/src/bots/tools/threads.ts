@@ -5,6 +5,7 @@ import { Match, Result } from "effect";
 import { Invalid, NotFound } from "../../store/store.ts";
 import { isJsonArray, isJsonObject } from "../json.ts";
 import { readThreadPage, threadPageFields, wantsThreadPage } from "./read-thread-page.ts";
+import { archiveThreadTool } from "./thread-archive.ts";
 import {
   define,
   bool,
@@ -274,17 +275,7 @@ export const threadTools = [
         return { interrupted: true };
       }),
   ),
-  define(
-    "archive_thread",
-    "Threads: archive (default) or unarchive a thread with the UI's cascade rules. Archiving interrupts work and cancels queued turns/schedules. Requires approval.",
-    object({ thread_id: str, archived: bool }, ["thread_id"]),
-    (a) => threadPhrase(a["archived"] === false ? "Restoring" : "Archiving")(a),
-    ({ core, string, args, action }) =>
-      action(async () =>
-        json(ui.ThreadSchema, await core.setThreadArchived(string("thread_id"), args["archived"] !== false)),
-      ),
-    "approval",
-  ),
+  archiveThreadTool,
   define(
     "delete_thread",
     "Threads: soft delete a thread and its children using the UI lifecycle; stops work and cancels schedules. Requires approval. Does not delete worker files.",
