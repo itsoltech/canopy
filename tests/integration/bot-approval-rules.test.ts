@@ -184,7 +184,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
       project_id: suite.projectId,
       workspace_id: suite.workspaceId,
       provider: "codex",
-      provider_instance: "bots-test",
+      provider_instance: "native",
       model: "gpt-6.1-sol",
       prompt: "Fixture",
       title,
