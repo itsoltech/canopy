@@ -11,7 +11,7 @@ import { ComposerPill, ComposerPillViewport } from "./ComposerBox";
 
 type Pick = "model" | "effort" | "speed";
 
-type Pill = ComponentProps<typeof ComposerPill> & { kind: Pick | "role" | "advisor"; compactTitle?: string };
+type Pill = ComponentProps<typeof ComposerPill> & { kind: Pick | "role" | "advisor" };
 
 /** A new thread's agent role, measured with the model controls it sits before. */
 export type RolePill = Omit<ComponentProps<typeof ComposerPill>, "icon">;
@@ -48,8 +48,7 @@ export function ComposerModelBar({
       kind: "model",
       icon: "cpu-chip",
       leading: model.provider ? <ProviderIcon provider={model.provider} agentId={model.agentId} /> : undefined,
-      title: withProfile(model.name),
-      compactTitle: withProfile(compactModelName(model.name)),
+      title: withProfile(compactModelName(model.name)),
       accessibilityLabel: model.accessibilityLabel ?? withProfile(model.name),
       loadingWidth: 128,
       loading: model.loading,
@@ -58,12 +57,10 @@ export function ComposerModelBar({
   }
 
   if (effort) {
-    const title = displayEffort(effort.value);
     pills.push({
       kind: "effort",
       icon: "light-bulb",
-      title,
-      compactTitle: compactEffortName(title),
+      title: compactEffortName(displayEffort(effort.value)),
       accessibilityLabel: `Reasoning effort: ${effortLabel(effort.value)}`,
       loadingWidth: 72,
       loading: effort.loading,
@@ -84,7 +81,7 @@ export function ComposerModelBar({
 
   if (advisor) pills.push({ kind: "advisor", icon: "chat-bubble-left-right", ...advisor });
 
-  // Re-measure the full row only when its intrinsic size can change.
+  // Re-measure the row only when its intrinsic size can change.
   const key = JSON.stringify([fontScale, ...pills.map((p) => [p.kind, p.title, p.loading])]);
 
   return <FittedPills key={key} pills={pills} fontScale={fontScale} />;
@@ -92,9 +89,9 @@ export function ComposerModelBar({
 
 function FittedPills({ pills, fontScale }: { pills: Pill[]; fontScale: number }) {
   const available = useContext(ComposerPillViewport);
-  const [fullWidth, setFullWidth] = useState(0);
+  const [naturalWidth, setNaturalWidth] = useState(0);
   const [widths, setWidths] = useState({ role: 0, effort: 0, speed: 0, advisor: 0 });
-  const compact = available > 0 && fullWidth > available;
+  const constrained = available > 0 && naturalWidth > available;
   const gap = 4;
   const optionWidth = Math.max(140 * fontScale, available / Math.max(1, pills.length));
   const remaining = available - widths.role - widths.effort - widths.speed - widths.advisor - (pills.length - 1) * gap;
@@ -103,10 +100,10 @@ function FittedPills({ pills, fontScale }: { pills: Pill[]; fontScale: number })
 
   return (
     <View
-      onLayout={compact ? undefined : ({ nativeEvent }) => setFullWidth(nativeEvent.layout.width)}
+      onLayout={constrained ? undefined : ({ nativeEvent }) => setNaturalWidth(nativeEvent.layout.width)}
       style={[styles.row, { gap }]}
     >
-      {pills.map(({ kind, compactTitle, ...pill }) => (
+      {pills.map(({ kind, ...pill }) => (
         <View
           key={kind}
           onLayout={
@@ -117,9 +114,9 @@ function FittedPills({ pills, fontScale }: { pills: Pill[]; fontScale: number })
                   setWidths((previous) => (previous[kind] === width ? previous : { ...previous, [kind]: width }));
                 }
           }
-          style={compact && { maxWidth: kind === "model" ? modelWidth : optionWidth }}
+          style={constrained && { maxWidth: kind === "model" ? modelWidth : optionWidth }}
         >
-          <ComposerPill {...pill} title={(compact && compactTitle) || pill.title} toolbar />
+          <ComposerPill {...pill} toolbar />
         </View>
       ))}
     </View>

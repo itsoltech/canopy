@@ -1,6 +1,5 @@
 <script lang="ts">
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
-  import PickerLabel from "./PickerLabel.svelte";
 
   let {
     label,
@@ -34,7 +33,7 @@
     </span>
   {:else}
     <span class="min-w-0 overflow-x-clip text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]"
-      ><PickerLabel {label} {compact} /></span
+      >{compact ?? label}</span
     >
   {/if}
 </span>

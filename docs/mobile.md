@@ -34,9 +34,9 @@ Status (2026-11-29). W **Settings → Providers → Add** gotowe polecenia ACP m
 
 Status (2026-11-29). W **Agent tools** można odczytać urządzenia workera i udostępnić je wybranym projektom. Ręczny Preview potrafi wybrać urządzenie z innego workera tego samego gatewaya. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
 
-Status (2026-11-29). Pasek modelu i wysiłku dobiera etykiety do miejsca obok
-przycisku wysyłania. Przy tworzeniu wątku, także bocznego, i podczas rozmowy
-czytniki ekranu podają pełne nazwy modelu i wysiłku.
+Status (2026-11-29). Pasek kompozytora używa skróconych etykiet modelu i poziomu
+rozumowania przy każdej szerokości. Przy tworzeniu wątku, także bocznego, i podczas
+rozmowy czytniki ekranu podają pełne nazwy.
 
 Status (2026-11-28). W **Settings → Providers** akcja **Add** umożliwia dodanie profilu **ACP agent**. Wybór OpenCode lub innego gotowego polecenia wypełnia program i argumenty. Każdy argument ma osobne pole. Własny program można przypisać do wybranych własnych workerów, a wersję z rejestru zainstalować na konkretnym workerze. W wątku tego profilu dostępne są **Ask first** i **Full access**. [Profile ACP](configured-acp.md)
 
@@ -2417,9 +2417,9 @@ odrzuca, a karta pokazuje „This request expired. No answer was sent.”. Picke
 pokazuje same nazwy, bez opisów modeli.
 Kompozytor oferuje wysyłanie, stop, wybór modelu/effort i permissions. Okrągły przycisk
 załączania jest przypięty do lewej krawędzi, poza przewijanym paskiem modelu i effort.
-Pasek wyrównuje kontrolki do prawej i mierzy, czy pełne etykiety mieszczą się obok
-załączania i wysyłania. Gdy brakuje miejsca, np. po pojawieniu się przycisku Steer/Queue,
-`GPT-6.2-Astra` wyświetla się jako `6.2 Astra`, a `Extra high` jako `XHigh`.
+Pasek wyrównuje kontrolki do prawej i używa skróconych etykiet, np. `6.2 Astra` dla
+`GPT-6.2-Astra` i `XHigh` dla `Extra high`. Dostępne miejsce obok załączania i wysyłania
+wyznacza szerokość kontrolek.
 Wybrany widok słupkowy nadal pokazuje poziom wysiłku słupkami. Dłuższe nazwy
 mają wielokropek, a czytnik ekranu odczytuje je w całości. W najwęższych
 układach można przewijać same kontrolki.
