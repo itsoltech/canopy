@@ -1,9 +1,7 @@
 import { Provider, type ui } from "@canopy/contracts";
-import { ComposerPill } from "./ComposerBox";
-import { ProviderIcon } from "../../ui/ProviderIcon";
-import { useEffortLabel } from "../settings/display";
+import { ComposerModelBar } from "./ComposerModelBar";
 import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
-import { SpeedIcon, SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
+import { SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { PermissionPickerSheet } from "./permissions";
 import type { useComposerSettings } from "./useComposerSettings";
 
@@ -15,7 +13,6 @@ export function ComposerControls({
   thread: ui.Thread | undefined;
 }) {
   const { setPicker, current, effort, serviceTier } = state;
-  const effortLabel = useEffortLabel();
   const section = state.section;
 
   const showProfile =
@@ -24,45 +21,28 @@ export function ComposerControls({
     state.sections.some((other) => other.provider === section?.provider && other.key !== section.key);
 
   return (
-    <>
-      <ComposerPill
-        icon="cpu-chip"
-        leading={
-          thread ? (
-            <ProviderIcon provider={section?.provider ?? thread.provider} agentId={section?.agentId} />
-          ) : undefined
-        }
-        title={
-          showProfile && section && current
-            ? `${section.profileName} · ${current.name}`
-            : current?.name || "Choose model"
-        }
-        accessibilityLabel={current && section ? `${current.name}, ${section.title}` : "Choose model"}
-        loadingWidth={128}
-        loading={
-          !thread || (!state.unavailable && !current && !state.sections.some((section) => section.choices.length))
-        }
-        onPress={() => setPicker("model")}
-      />
-      {(!current && !state.unavailable) || current?.efforts.length ? (
-        <ComposerPill
-          icon="light-bulb"
-          title={effortLabel(effort)}
-          loadingWidth={72}
-          loading={!current}
-          onPress={() => setPicker("effort")}
-        />
-      ) : null}
-      {current?.serviceTiers.length || (section?.provider !== Provider.ACP && state.hasConfiguredSpeed) ? (
-        <ComposerPill
-          icon="bolt"
-          leading={<SpeedIcon value={effectiveSpeed(current, serviceTier, state.inheritedServiceTier)} />}
-          title={speedLabel(current, serviceTier, state.inheritedServiceTier)}
-          accessibilityLabel={`Speed: ${speedLabel(current, serviceTier, state.inheritedServiceTier)}`}
-          onPress={() => setPicker("speed")}
-        />
-      ) : null}
-    </>
+    <ComposerModelBar
+      model={{
+        name: current?.name || "Choose model",
+        profile: showProfile && current ? section?.profileName : undefined,
+        provider: thread && (section?.provider ?? thread.provider),
+        agentId: section?.agentId,
+        accessibilityLabel: current && section ? `${current.name}, ${section.title}` : undefined,
+        loading: !thread || (!state.unavailable && !current && !state.sections.some((s) => s.choices.length)),
+      }}
+      effort={
+        (!current && !state.unavailable) || current?.efforts.length ? { value: effort, loading: !current } : undefined
+      }
+      speed={
+        current?.serviceTiers.length || (section?.provider !== Provider.ACP && state.hasConfiguredSpeed)
+          ? {
+              value: effectiveSpeed(current, serviceTier, state.inheritedServiceTier),
+              label: speedLabel(current, serviceTier, state.inheritedServiceTier),
+            }
+          : undefined
+      }
+      onPick={setPicker}
+    />
   );
 }
 

@@ -23,6 +23,10 @@ Status (2026-11-29). W **Settings → Providers → Add** gotowe polecenia ACP m
 
 Status (2026-11-29). W **Agent tools** można odczytać urządzenia workera i udostępnić je wybranym projektom. Ręczny Preview potrafi wybrać urządzenie z innego workera tego samego gatewaya. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
 
+Status (2026-11-29). Pasek modelu i wysiłku dobiera etykiety do miejsca obok
+przycisku wysyłania. Przy tworzeniu wątku, także bocznego, i podczas rozmowy
+czytniki ekranu podają pełne nazwy modelu i wysiłku.
+
 Status (2026-11-28). W **Settings → Providers** akcja **Add** umożliwia dodanie profilu **ACP agent**. Wybór OpenCode lub innego gotowego polecenia wypełnia program i argumenty. Każdy argument ma osobne pole. Własny program można przypisać do wybranych własnych workerów, a wersję z rejestru zainstalować na konkretnym workerze. W wątku tego profilu dostępne są **Ask first** i **Full access**. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28). Arkusz **Answer questions** przyjmuje również odpowiedzi
@@ -2402,9 +2406,12 @@ odrzuca, a karta pokazuje „This request expired. No answer was sent.”. Picke
 pokazuje same nazwy, bez opisów modeli.
 Kompozytor oferuje wysyłanie, stop, wybór modelu/effort i permissions. Okrągły przycisk
 załączania jest przypięty do lewej krawędzi, poza przewijanym paskiem modelu i effort.
-Pigułki mają szerokość treści i wyrównanie do prawej, więc zmiany katalogu rosną w lewo,
-bez przesuwania przycisku wysyłania. Długie etykiety są skracane; dopiero nadmiar treści
-przewija same pigułki, bez sprężynowania i dodatkowego paddingu w obszarze przewijania.
+Pasek wyrównuje kontrolki do prawej i mierzy, czy pełne etykiety mieszczą się obok
+załączania i wysyłania. Gdy brakuje miejsca, np. po pojawieniu się przycisku Steer/Queue,
+`GPT-6.2-Astra` wyświetla się jako `6.2 Astra`, a `Extra high` jako `XHigh`.
+Wybrany widok słupkowy nadal pokazuje poziom wysiłku słupkami. Dłuższe nazwy
+mają wielokropek, a czytnik ekranu odczytuje je w całości. W najwęższych
+układach można przewijać same kontrolki.
 Tryb shell nadal zastępuje te kontrolki komunikatem. W czacie bota załączanie pozostaje
 po lewej stronie pola, bez pigułek modelu. Okrągły przycisk
 wysyłania ma kolor `action` jak w web; puste pole podczas tury zamienia go w stop. Gdy tura trwa

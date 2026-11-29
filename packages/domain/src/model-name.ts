@@ -26,6 +26,18 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
 
 export const effortDisplayName = (id: string): string => (id === "xhigh" ? "Extra high" : capitalize(id));
 
+/** Compact picker names omit the GPT or Claude prefix, e.g. "GPT-6.2-Astra" → "6.2 Astra". */
+export function compactModelName(name: string): string {
+  const gpt = /^gpt-(\d.*)$/i.exec(name);
+
+  if (gpt) return gpt[1]!.replaceAll("-", " ");
+  const claude = /^claude (\S.*)$/i.exec(name);
+
+  return claude ? claude[1]! : name;
+}
+
+export const compactEffortName = (label: string): string => (/^extra high$/i.test(label) ? "XHigh" : label);
+
 /** Use the catalog names captured at dispatch, even when a worker later renames or removes a model. */
 export function modelChangeLabel(change: ModelChange): string {
   const modelName = (model: string, name: string) => (name && name !== model ? name : modelDisplayName(model));

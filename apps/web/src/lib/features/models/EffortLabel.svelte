@@ -1,12 +1,20 @@
 <script lang="ts">
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import PickerLabel from "./PickerLabel.svelte";
 
   let {
     label,
+    compact,
     rank = 0,
     total = 5,
     display,
-  }: { label: string; rank?: number; total?: number; display?: "name" | "bars" } = $props();
+  }: {
+    label: string;
+    compact?: string | undefined;
+    rank?: number;
+    total?: number;
+    display?: "name" | "bars";
+  } = $props();
 
   const barCount = $derived(Math.max(total, 1));
   const barHeight = (index: number) => 5 + index * 2;
@@ -25,6 +33,8 @@
         ></span>{/each}
     </span>
   {:else}
-    <span class="[text-box:trim-both_cap_alphabetic]">{label}</span>
+    <span class="min-w-0 overflow-x-clip text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]"
+      ><PickerLabel {label} {compact} /></span
+    >
   {/if}
 </span>

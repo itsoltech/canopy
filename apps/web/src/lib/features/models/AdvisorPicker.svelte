@@ -7,7 +7,8 @@
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import AdvisorReview from "./AdvisorReview.svelte";
   import { advisorConfig, advisorName, advisorOff, advisorOn, advisorOptionOf, advisorOptions } from "./advisor.ts";
-  import { shortModelName, type ModelOption } from "./catalog.ts";
+  import { compactModelName } from "@canopy/domain/model-name";
+  import type { ModelOption } from "./catalog.ts";
   import { useModelCatalog } from "./model-catalog.svelte.ts";
   import ModelPicker from "./ModelPicker.svelte";
 
@@ -124,7 +125,7 @@
           ]}
         />
         <span class={["truncate", adaptive && "@max-[22rem]/model-controls:hidden"]}
-          >{advisorOn(effective) ? shortModelName(name) : advisorCopy.label}</span
+          >{advisorOn(effective) ? compactModelName(name) : advisorCopy.label}</span
         >
       </PillButton>
     {:else}
