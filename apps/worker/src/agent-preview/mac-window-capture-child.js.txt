@@ -49,3 +49,5 @@ for await (const request of Bun.stdin.stream()) {
   for (let i = 0; i < 4; i++) header.writeUInt32LE(dimensions[i], 8 + 4 * i);
   await write(Buffer.concat([header, title.subarray(0, titleBytes), jpeg.subarray(0, size)]));
 }
+// replayd checks consent after a frame by resolving this process. Leaving at once makes macOS ask again.
+await Bun.sleep(1000);

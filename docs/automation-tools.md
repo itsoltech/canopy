@@ -678,6 +678,12 @@ Desktop żąda do 12 klatek na sekundę, Browser i Device do 4. Worker rozpoczyn
 następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na
 odczyt obrazu. Na macOS może przechwytywać treść konkretnego, nawet zasłoniętego
 okna przez ScreenCaptureKit, z istniejącym uprawnieniem do nagrywania ekranu.
+macOS sprawdza zgodę na przechwytywanie z pominięciem systemowego wyboru okna
+dopiero po klatce, rozpoznając proces, który ją wykonał. Proces zakończony zaraz
+po klatce nie daje się rozpoznać, więc system ponownie pokazuje pytanie o zgodę
+i nie zapisuje odpowiedzi. Dlatego zatrzymanie podglądu zamyka wejście procesu
+przechwytującego zamiast go zabijać: proces kończy bieżącą klatkę i wychodzi
+sekundę po ostatniej. Wymuszone zakończenie następuje dopiero po 4 s.
 Jeśli ten mechanizm jest niedostępny, używa zrzutów Agent Desktop dla tego
 samego celu. Obie ścieżki sprawdzają okno, PID i tożsamość instancji procesu.
 Nowy odbiorca dostaje aktualny obraz z narzędzia lub świeży zrzut potwierdzonego

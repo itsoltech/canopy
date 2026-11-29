@@ -19,6 +19,11 @@ interface MacWindowFrame {
   windowAligned: boolean;
 }
 
+// macOS checks direct-capture consent only after a frame, by resolving the capturing process. A helper that
+// exits right after a frame cannot be resolved, so replayd shows its consent alert again and keeps no answer.
+// The helper waits before exiting after its last frame; this bounds its slowest capture plus that wait.
+const HELPER_EXIT_MS = 4000;
+
 export interface MacWindowCapture {
   next(signal: AbortSignal): Promise<MacWindowFrame | undefined>;
   close(): Promise<void>;
@@ -78,6 +83,7 @@ class WindowCapture implements MacWindowCapture {
   readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
   readonly #lifetime: AbortSignal;
   readonly #released: Promise<void>;
+  readonly #stopped = Promise.withResolvers<undefined>();
   #buffer: Uint8Array = new Uint8Array();
   #closed = false;
   #pending: Promise<MacWindowFrame> | undefined;
@@ -99,7 +105,13 @@ class WindowCapture implements MacWindowCapture {
     if (this.#closed) return;
     this.#closed = true;
     this.#lifetime.removeEventListener("abort", this.#stop);
-    this.#child.kill("SIGKILL");
+    this.#stopped.resolve(undefined);
+    // Ending input lets the helper finish an outstanding frame and leave once macOS has checked it.
+    const kill = setTimeout(() => this.#child.kill("SIGKILL"), HELPER_EXIT_MS);
+    void this.#child.exited.finally(() => clearTimeout(kill));
+    Promise.resolve()
+      .then(() => this.#child.stdin.end())
+      .catch(() => this.#child.kill("SIGKILL"));
   };
 
   async close(): Promise<void> {
@@ -137,11 +149,12 @@ class WindowCapture implements MacWindowCapture {
     const timer = setTimeout(this.#stop, timeout);
 
     try {
-      const result = await read();
+      // A stopped helper may still deliver its outstanding frame; callers do not wait for it.
+      const result = await Promise.race([read(), this.#stopped.promise]);
 
       return this.#closed ? undefined : result;
     } catch {
-      await this.close();
+      this.#stop();
 
       return undefined;
     } finally {
