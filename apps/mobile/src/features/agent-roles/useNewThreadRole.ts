@@ -87,8 +87,8 @@ export function useNewThreadRole({
       : undefined
     : role
       ? role.launchError || noEffort || (preset && !confirmed ? preset : undefined)
-      : value && read.loaded && read.data
-        ? `This workspace has no “${value}” role. Choose another role.`
+      : value
+        ? (unchecked(read) ?? `This workspace has no “${value}” role. Choose another role.`)
         : undefined;
 
   /** Picks a role; true when its model needs your choice. */
@@ -138,7 +138,10 @@ export function useNewThreadRole({
     value,
     role,
     /** What CreateThread gets: an older gateway, which lists no roles, gets none. */
-    requested: enabled && read.data ? value : "",
+    // The slug goes with the request; the problem above keeps Send off until the role is checked.
+    requested: enabled ? value : "",
+    /** The project's roles were listed (an older gateway lists none). */
+    listed: read.loaded && Boolean(read.data),
     /** The model or effort differs from the chosen role's. */
     overridden,
     /** A preset this worker cannot honour, shown before the thread starts until you choose yourself. */
@@ -149,6 +152,8 @@ export function useNewThreadRole({
     fix,
     loading: read.loading && !read.loaded,
     error: read.error,
+    /** Reads the project's roles again after a failure. */
+    retry: () => void read.reload(),
     choose,
     reset: () => {
       if (role) choose(role);
@@ -159,3 +164,17 @@ export function useNewThreadRole({
 }
 
 export type NewThreadRole = ReturnType<typeof useNewThreadRole>;
+
+/**
+ * Why a chosen role is not among the listed ones. A restored draft never starts as an ordinary thread or on another
+ * model while its role is unknown: Send waits for the list, and "No role" stays available.
+ */
+function unchecked(read: { loaded: boolean; error: string; data: ui.GetProjectAgentRolesResponse | null | undefined }) {
+  if (read.error) return "Could not load the project's agent roles. Try again, or choose No role to send.";
+
+  if (!read.loaded) return "Loading the project's agent roles…";
+
+  if (!read.data) return "This gateway does not support agent roles. Choose No role to send.";
+
+  return undefined;
+}

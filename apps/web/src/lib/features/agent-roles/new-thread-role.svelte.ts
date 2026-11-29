@@ -3,7 +3,7 @@ import type { DraftChoices } from "#lib/features/drafts/draft-content.ts";
 import type { ModelOption } from "#lib/features/models/catalog.ts";
 import type { RoleScope } from "./api.ts";
 import { useAgentRoles } from "./role-catalog.svelte.ts";
-import { roleAgent, type RoleAgent } from "./roles.ts";
+import { roleAgent, roleName, type RoleAgent } from "./roles.ts";
 import { ROLE_CHOICE_OFF } from "./enabled.ts";
 
 /** What the new-thread page lends the role: its draft choices, offered models and current pick. */
@@ -91,8 +91,12 @@ export class NewThreadRole {
     // A draft that chose a role before roles were turned off: never send it without one, never drop it silently.
     if (this.slug && !this.#host.enabled()) return { text: ROLE_CHOICE_OFF, chooseModel: false };
 
-    if (this.slug && this.catalog.loaded && !this.role)
-      return { text: `This workspace has no “${this.slug}” role. Choose another role.`, chooseModel: false };
+    if (this.slug) {
+      const unverified = this.#unverified();
+
+      if (unverified) return { text: unverified, chooseModel: false };
+    }
+
     const agent = this.agent;
 
     if (!agent || this.deliberate) return undefined;
@@ -106,6 +110,27 @@ export class NewThreadRole {
     return agent.option.efforts.length > 0
       ? { text: `${agent.effortProblem} Choose an effort for this thread.`, chooseModel: false }
       : { text: `${agent.effortProblem} Choose another model for this thread.`, chooseModel: true };
+  }
+
+  /**
+   * A chosen role (also one restored from a draft) sends only once this checkout's roles are read and it can start
+   * here: until then its model and effort are unknown. "No role" always sends.
+   */
+  #unverified(): string | undefined {
+    if (!this.#host.scope()) return "Agent roles are unavailable for this workspace. Choose No role to send.";
+
+    if (!this.catalog.loaded)
+      return this.catalog.error
+        ? `Could not load agent roles: ${this.catalog.error.replace(/\.?$/, ".")} Choose No role to send without it.`
+        : "Loading agent roles…";
+
+    const role = this.role;
+
+    if (!role) return `This workspace has no “${this.slug}” role. Choose another role.`;
+
+    if (role.launchError) return `${roleName(role)} cannot start: ${role.launchError} Choose another role.`;
+
+    return role.mainAgent ? undefined : `${roleName(role)} cannot start a thread. Choose another role.`;
   }
 
   /** A model or effort the user picked in the composer. */

@@ -70,7 +70,7 @@ export function AgentRolePickerSheet({
       note={
         !role.enabled
           ? "Agent roles are off in this project."
-          : role.roles.length
+          : role.roles.length || !role.listed
             ? undefined
             : "No roles in this project."
       }
@@ -95,11 +95,19 @@ function RoleFooter({ role, close, fix }: { role: NewThreadRole; close: () => vo
   const c = useColors();
   const line = { paddingHorizontal: 16, paddingVertical: 8 };
 
-  if (role.error) return <Text style={[styles.overlayMeta, line, { color: c.warning }]}>{role.error}</Text>;
+  if (role.error)
+    return (
+      <View style={[styles.row, line, { gap: 8 }]}>
+        <Text accessibilityLiveRegion="polite" style={[styles.overlayMeta, { color: c.warning, flex: 1 }]}>
+          {role.error}
+        </Text>
+        <Button size="sm" variant="ghost" title="Try again" onPress={role.retry} />
+      </View>
+    );
 
   if (role.loading) return <Text style={[styles.overlayMeta, line, { color: c.muted }]}>Loading roles…</Text>;
 
-  if (role.role && role.problem && !role.role.launchError)
+  if (role.problem && !role.role?.launchError)
     return (
       <View style={[styles.row, line, { gap: 8 }]}>
         <Text accessibilityLiveRegion="polite" style={[styles.overlayMeta, { color: c.warning, flex: 1 }]}>
