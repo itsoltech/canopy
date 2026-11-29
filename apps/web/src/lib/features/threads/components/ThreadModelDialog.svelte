@@ -85,11 +85,7 @@
   }
 </script>
 
-<Dialog
-  bind:open
-  title="Model settings"
-  description="Changes apply to future turns in this thread."
->
+<Dialog bind:open title="Model settings" description="Changes apply to future turns in this thread.">
   <form class="grid gap-4" onsubmit={save}>
     <div class="grid gap-2">
       <p class="text-base/6 font-medium text-zinc-950 sm:text-sm/6 dark:text-white">Main model</p>
