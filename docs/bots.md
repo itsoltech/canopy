@@ -1,5 +1,8 @@
 # Boty
 
+Status (2026-11-29). W wysłanej wiadomości na czacie bota komentarz użytkownika
+do cytatu jest widoczny obok znacznika cytatu w web, desktopie, iOS i Androidzie.
+
 Status (2026-11-29). Web i desktop udostępniają szeroki podgląd pojedynczej
 wiadomości w rozmowie, gdy tabela lub kod skorzystają z dodatkowej szerokości.
 
@@ -2155,7 +2158,8 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   chipami z awatarem w ich kolorze (`BotChip`, `mentions.ts`). W Twoich wiadomościach chipy
   wynikają ze strukturalnych ID i zakresów, nie ze zgadywania nazwy. `CitationChip` pokazuje
   cytaty w tekście. W Twoich wiadomościach etykieta, ikona i obrys fokusu używają
-  koloru tekstu dymku. Pełny fragment, komentarz i źródło są w podglądzie. `MessageQuotes`
+  koloru tekstu dymku. Komentarz jest widoczny w dymku zaraz po znaczniku,
+  a pełny cytowany fragment i źródło są w podglądzie. `MessageQuotes`
   zachowuje bloki starszych klientów bez zakresów nad treścią.
   Pod każdą zapisaną wiadomością z dostępnym czasem wysłania widać datę i godzinę
   w lokalnej strefie czasowej. Godzina uwzględnia ustawienie **Time format**.
