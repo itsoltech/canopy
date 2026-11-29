@@ -4,6 +4,10 @@ Status (2026-11-29). Pasek modelu i wysiłku dobiera etykiety do miejsca obok
 przycisku wysyłania. Przy tworzeniu wątku, także bocznego, i podczas rozmowy
 czytniki ekranu podają pełne nazwy modelu i wysiłku.
 
+Status (2026-11-29). W czatach botów i wątkach wysłana wiadomość pokazuje
+komentarz użytkownika tuż po znaczniku cytatu. Dotknięcie znacznika otwiera
+pełny podgląd cytatu.
+
 Status (2026-11-29). Dotknięcie wątku rozpoczyna nawigację także wtedy, gdy
 historia wymaga odczytu z dysku. Po powrocie do listy klient rozlicza i zapisuje
 opuszczony widok w czasie bezczynności. Wiersz przygotowuje menu akcji przy

@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
+  import MessageMarkdown from "#lib/features/messages/MessageMarkdown.svelte";
   import type { Snippet } from "svelte";
   import { MentionKind, type UserMessage, type ui } from "@canopy/contracts";
   import { hasPlatformNote } from "@canopy/domain";
@@ -148,7 +148,7 @@
     {:else if message.text.trim() || details || quotes.length > 0}
       <div
         class={[
-          "max-w-[min(85%,42rem)] rounded-2xl rounded-br-md bg-zinc-100 theme-message-padding text-base/6 break-words text-zinc-950 sm:text-sm/6 dark:bg-white/10 dark:text-white",
+          "relative max-w-[min(85%,42rem)] rounded-2xl rounded-br-md bg-zinc-100 theme-message-padding text-base/6 break-words text-zinc-950 sm:text-sm/6 dark:bg-white/10 dark:text-white",
           pending && "opacity-70",
         ]}
       >
@@ -171,8 +171,10 @@
 {#snippet content()}
   {#if looseQuotes.length > 0}<MessageQuotes quotes={looseQuotes} class={[message.text.trim() && "mb-2"]} />{/if}
   {#if message.text.trim()}
-    <Markdown
+    <MessageMarkdown
       text={body}
+      {pending}
+      inBubble
       breaks
       elements={inline.length ? { ranges: inline, render: chip } : undefined}
       class="text-inherit dark:text-inherit [&_.mention-chip]:mx-px"

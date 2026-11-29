@@ -1,5 +1,11 @@
 # Boty
 
+Status (2026-11-29). W wysłanej wiadomości na czacie bota komentarz użytkownika
+do cytatu jest widoczny obok znacznika cytatu w web, desktopie, iOS i Androidzie.
+
+Status (2026-11-29). Web i desktop udostępniają szeroki podgląd pojedynczej
+wiadomości w rozmowie, gdy tabela lub kod skorzystają z dodatkowej szerokości.
+
 Status (2026-11-28): lista Bots rozróżnia pracę bota od pracy uruchomionych
 przez niego wątków. Liczniki są w jego szczegółach, w sekcji [Delegated threads](#aktywność-zleconych-wątków).
 Dostępność w kanałach określa [promocja wydań](release.md).
@@ -2099,6 +2105,13 @@ Kod: `apps/web/src/lib/features/bots`, trasy `routes/bots/[botId]` i
 `routes/bots/[botId]/exchanges/[exchangeId]`. Rozmowa wygląda jak komunikator, bez narzędzi,
 JSON i składanych logów pracy.
 
+Przy zakończonej wiadomości z szeroką tabelą lub kodem pojawia się akcja
+**Open wide preview**, jeśli okno daje treści co najmniej 2 rem dodatkowej
+szerokości. Aplikacja mierzy również tabele, które mieszczą się w dymku dzięki
+zawijaniu tekstu. Podgląd otwiera pojedynczą wiadomość w dialogu nad rozmową
+i zamyka się przyciskiem **Close** lub klawiszem Escape. Zmiana rozmiaru okna
+aktualizuje dostępność akcji.
+
 Menu wiersza i przypiętego kafelka, menu rozmowy oraz ustawienia bota mają akcję
 **Delete bot** obok **Archive bot** lub **Unarchive bot**. Wspólne potwierdzenie opisuje
 zniknięcie bota i rozmowy oraz zatrzymanie pracy, rutyn i przypomnień.
@@ -2145,7 +2158,8 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   chipami z awatarem w ich kolorze (`BotChip`, `mentions.ts`). W Twoich wiadomościach chipy
   wynikają ze strukturalnych ID i zakresów, nie ze zgadywania nazwy. `CitationChip` pokazuje
   cytaty w tekście. W Twoich wiadomościach etykieta, ikona i obrys fokusu używają
-  koloru tekstu dymku. Pełny fragment, komentarz i źródło są w podglądzie. `MessageQuotes`
+  koloru tekstu dymku. Komentarz jest widoczny w dymku zaraz po znaczniku,
+  a pełny cytowany fragment i źródło są w podglądzie. `MessageQuotes`
   zachowuje bloki starszych klientów bez zakresów nad treścią.
   Pod każdą zapisaną wiadomością z dostępnym czasem wysłania widać datę i godzinę
   w lokalnej strefie czasowej. Godzina uwzględnia ustawienie **Time format**.

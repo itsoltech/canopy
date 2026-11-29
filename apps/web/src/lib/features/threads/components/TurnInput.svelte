@@ -5,7 +5,7 @@
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
-  import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
+  import MessageMarkdown from "#lib/features/messages/MessageMarkdown.svelte";
   import { useThreadDirectory } from "../thread-directory.ts";
   import { openingAgentMessage, turnOrigin } from "@canopy/domain/turn-origin";
   import BackgroundNoteRow from "./BackgroundNoteRow.svelte";
@@ -87,7 +87,7 @@
     metadata={turn.hops > 0 ? hops : undefined}
   >
     {#if turn.attachments.length > 0}<MessageAttachments attachments={turn.attachments} />{/if}
-    <Markdown text={parts.message} breaks class="text-inherit dark:text-inherit" />
+    <MessageMarkdown text={parts.message} inBubble breaks class="text-inherit dark:text-inherit" />
   </CompactAgentMessage>
 {:else if origin.kind === "user"}
   <!-- With attachments, mentions or quotes the agent got a platform note (file paths, threads, the quoted passages) or a
@@ -167,12 +167,17 @@
         label={origin.kind === "report" ? "Show the whole report" : undefined}
         class="min-w-0"
       >
-        <Markdown text={parts.message || "(no message)"} breaks class="text-inherit dark:text-inherit" />
+        <MessageMarkdown
+          text={parts.message || "(no message)"}
+          inBubble
+          breaks
+          class="text-inherit dark:text-inherit"
+        />
       </ReceivedAgentMessage>
     {:else}
       <div
         class={[
-          "max-w-[min(85%,42rem)] min-w-0 rounded-2xl rounded-br-md theme-message-padding text-base/6 break-words ring-1 ring-inset sm:text-sm/6",
+          "relative max-w-[min(85%,42rem)] min-w-0 rounded-2xl rounded-br-md theme-message-padding text-base/6 break-words ring-1 ring-inset sm:text-sm/6",
           tone === "amber"
             ? "bg-amber-50 text-amber-950 ring-amber-600/15 dark:bg-amber-400/10 dark:text-amber-50 dark:ring-amber-400/20"
             : tone === "sky"
@@ -183,7 +188,7 @@
         {#if origin.kind === "question"}
           <p>The agent here answers it; you can answer in the side thread instead.</p>
         {:else}
-          <Markdown text={parts.message} breaks class="text-inherit dark:text-inherit" />
+          <MessageMarkdown text={parts.message} inBubble breaks class="text-inherit dark:text-inherit" />
         {/if}
         <!-- What the platform added for the agent (notes on mentions, quotes, files, the source) stays out of
              sight; only a side thread's question shows its request, since the bubble does not carry it. -->

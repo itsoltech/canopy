@@ -23,6 +23,7 @@
   import MessageRow from "./MessageRow.svelte";
   import MessageQuotes from "#lib/features/quotes/MessageQuotes.svelte";
   import CitationChip from "#lib/features/quotes/CitationChip.svelte";
+  import WideMessagePreview from "#lib/features/messages/WideMessagePreview.svelte";
 
   /**
    * One message in a run. Bots write markdown (safe renderer) on soft grey, other bots named in it become
@@ -74,6 +75,7 @@
   let touchMenuOpen = $state(false);
   const reactionTriggerId = $props.id();
   let pickerOpen = $state(false);
+  let previewSource = $state<HTMLDivElement>();
   const activeReactions = $derived(botReactionOptions.filter(({ emoji }) => message.reactions?.includes(emoji)));
 
   const reactionPill = $derived([
@@ -150,6 +152,29 @@
     />{:else if found?.bot}<BotChip bot={found.bot} />{/if}
 {/snippet}
 
+{#snippet agentText()}
+  <Markdown
+    text={message.text}
+    class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width)"
+    elements={inline.length > 0 ? { ranges: inline, render: mention } : undefined}
+  />
+{/snippet}
+
+{#snippet supplementalContent()}
+  {#if message.links && message.links.length > 0}
+    <ul role="list" class={["flex max-w-full flex-wrap gap-1.5", end && "justify-end"]}>
+      {#each message.links as link (link.url)}
+        <li class="max-w-full min-w-0"><LinkChip {link} /></li>
+      {/each}
+    </ul>
+  {/if}
+  {#if message.attachments?.length}<MessageAttachments
+      attachments={message.attachments}
+      align={end ? "end" : "start"}
+      class="w-full"
+    />{/if}
+{/snippet}
+
 <MessageRow {sender} {side} {mine} showAvatar={last} {showName} {gutter} class={["group/message", className]}>
   {#if message.replyTo}
     <p
@@ -165,7 +190,7 @@
       >
     </p>
   {/if}
-  <div class={["flex max-w-full min-w-0 items-center gap-1", !mine && "w-full", end && "flex-row-reverse"]}>
+  <div class={["relative flex max-w-full min-w-0 items-center gap-1", !mine && "w-full", end && "flex-row-reverse"]}>
     <DropdownMenu label="Message actions" bind:open={touchMenuOpen} placement={end ? "bottom-end" : "bottom-start"}>
       {#snippet trigger(props)}
         <div
@@ -197,13 +222,10 @@
                 index === 0 ? 0 : inline[index - 1]!.end,
                 found.start,
               )}{@render mention(index)}{/each}{message.text.slice(inline.at(-1)?.end ?? 0)}{:else}<div
+              bind:this={previewSource}
               data-quote-kind="agent_message"
             >
-              <Markdown
-                text={message.text}
-                class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width)"
-                elements={inline.length > 0 ? { ranges: inline, render: mention } : undefined}
-              />
+              {@render agentText()}
             </div>{/if}
         </div>
       {/snippet}
@@ -219,19 +241,17 @@
       text={message.text}
       {more}
     />
+    {#if !mine && !streaming}
+      <WideMessagePreview source={previewSource} text={message.text}>
+        <div class="grid min-w-0 gap-3">
+          {#if looseQuotes.length}<MessageQuotes quotes={looseQuotes} />{/if}
+          {@render agentText()}
+          {@render supplementalContent()}
+        </div>
+      </WideMessagePreview>
+    {/if}
   </div>
-  {#if message.links && message.links.length > 0}
-    <ul role="list" class={["flex max-w-full flex-wrap gap-1.5", end && "justify-end"]}>
-      {#each message.links as link (link.url)}
-        <li class="max-w-full min-w-0"><LinkChip {link} /></li>
-      {/each}
-    </ul>
-  {/if}
-  {#if message.attachments?.length}<MessageAttachments
-      attachments={message.attachments}
-      align={end ? "end" : "start"}
-      class="w-full"
-    />{/if}
+  {@render supplementalContent()}
   {#if activeReactions.length}
     <ul
       role="list"

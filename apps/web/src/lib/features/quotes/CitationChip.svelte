@@ -16,6 +16,7 @@
   }: { quote: ui.Quote; inverted?: boolean; class?: ClassValue } = $props();
 
   const revealSource = useCitationSource();
+  const comment = $derived(quote.comment.trim());
 
   async function reveal() {
     if (!(await revealSource(quote)))
@@ -44,5 +45,5 @@
       <span class="truncate">{citationTokenLabel(quote)}</span>
     </button>
   {/snippet}
-  <CitationPreview {quote} />
-</HoverCard>
+  <CitationPreview {quote} showComment={false} />
+</HoverCard>{#if comment}<span class="wrap-anywhere whitespace-pre-wrap">{" "}{comment}</span>{/if}
