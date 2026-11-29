@@ -1,5 +1,6 @@
 import { fail } from "@sveltejs/kit";
-import { PermissionMode, Provider, ui } from "@canopy/contracts";
+import { AdvisorConfigSchema, PermissionMode, Provider, ui, type AdvisorConfig } from "@canopy/contracts";
+import { supportsAdvisor } from "@canopy/domain/harnesses";
 import { mentionsFromWire } from "#lib/features/mentions/wire.ts";
 import { isProviderKey, providerKeyOf } from "../providers.ts";
 import { isPermissionModeName } from "../labels.ts";
@@ -13,6 +14,15 @@ const WORKSPACE_MODES = ["CHECKOUT", "NEW_WORKTREE", "EXISTING_WORKTREE"] as con
 
 const isWorkspaceModeName = (value: string): value is (typeof WORKSPACE_MODES)[number] =>
   WORKSPACE_MODES.some((mode) => mode === value);
+
+/** The draft's advisor: absent = inherit the defaults; an empty model = explicitly off. */
+function draftAdvisor(advisor: AdvisorConfig | undefined): AdvisorConfig | undefined | "unsupported" {
+  if (!advisor) return undefined;
+
+  if (!advisor.model) return create(AdvisorConfigSchema);
+
+  return supportsAdvisor(advisor.provider) ? advisor : "unsupported";
+}
 
 /**
  * Parses the same fields for form actions and background thread creation jobs.
@@ -85,7 +95,14 @@ export function parseThreadForm(form: FormData, action: string, target: { projec
     }
   }
 
+  // A side thread keeps its parent's advisor; only the new-thread composer chooses one.
+  const advisor = parent ? undefined : draftAdvisor(content.advisor);
+
+  if (advisor === "unsupported")
+    return fail(400, { action, error: "This advisor is not available. Choose another one." });
+
   return create(ui.CreateThreadRequestSchema, {
+    advisor,
     projectId,
     workspaceId,
     title: text(form, "title"),

@@ -16,6 +16,8 @@ import { botModuleChanged } from "./bot-module-runtime.ts";
 import { reconcileThreadModule } from "./thread-module-runtime.ts";
 import { coreConfigsChanged } from "./core-providers.ts";
 import { SqlClient } from "effect/sql";
+import { isEntityId, nodeRef, splitId } from "@canopy/domain/computers";
+import { checkAdvisor } from "./thread-advisor.ts";
 
 /** Defaults must point at the user's own workspace (in the project, for project settings). */
 export async function coreCheckThreadDefaults(
@@ -38,11 +40,35 @@ export async function coreCheckThreadDefaults(
   if (new Set(defaults.models.map((m) => m.provider)).size !== defaults.models.length)
     throw new InvalidError("one model per provider");
 
+  if (defaults.advisorProjects && projectId) throw new InvalidError("Set advisor project scope in Settings → Threads.");
+
+  if (defaults.advisorProjects?.projectIds.some((id) => !isEntityId(id)))
+    throw new InvalidError("Choose valid projects for the advisor.");
+
+  checkAdvisor(defaults.advisor);
+
   if (!defaults.workspaceId) return;
   const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
   const workspace = projects.flatMap((p) => p.workspaces).find((w) => w.id === defaults.workspaceId);
 
   if (!workspace || (projectId && workspace.projectId !== projectId)) throw new InvalidError("workspace not found");
+}
+
+function localAdvisorScope(core: GatewayCore, defaults: ui.ThreadDefaults) {
+  const scope = defaults.advisorProjects;
+
+  if (!scope) return defaults;
+
+  const home = core.computers && nodeRef(core.computers.hello().nodeId);
+
+  const ids = scope.projectIds.map((value) => {
+    const ref = value.toLowerCase();
+    const { id, node } = splitId(ref);
+
+    return node === home ? id : ref;
+  });
+
+  return { ...defaults, advisorProjects: { ...scope, projectIds: [...new Set(ids)].sort() } };
 }
 
 export function coreSettings<A, E>(
@@ -173,7 +199,7 @@ export const coreSettingsMethods: CoreSettingsMethods = {
         }),
         ...(options?.appearancePreference && { appearancePreference: options.appearancePreference }),
         ...(request.timezone !== undefined && { timezone: request.timezone }),
-        ...(request.threadDefaults && { threadDefaults: request.threadDefaults }),
+        ...(request.threadDefaults && { threadDefaults: localAdvisorScope(this, request.threadDefaults) }),
         ...(request.modelFavorites && { modelFavorites: request.modelFavorites }),
         ...(request.composer && { composer: request.composer }),
         ...(request.general && { general: request.general }),

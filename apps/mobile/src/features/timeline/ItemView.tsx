@@ -8,6 +8,7 @@ import type { ItemNode } from "./item-nodes";
 import { useColors } from "../../ui/theme";
 import { AgentMessageView } from "./AgentMessageView";
 import { ItemChildren } from "./ItemFrame";
+import { AdvisorConsultationView } from "./items/AdvisorConsultationView";
 import { AgentBusCallView } from "./items/AgentBusCallView";
 import { BackgroundTaskView } from "./items/BackgroundTaskView";
 import { ChecklistView } from "./items/ChecklistView";
@@ -130,6 +131,9 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       break;
     case "interactionPrompt":
       view = <InteractionPromptView prompt={content.value} status={item.status} />;
+      break;
+    case "advisorConsultation":
+      view = <AdvisorConsultationView consultation={content.value} status={item.status} />;
       break;
     case "providerItem":
       view = <ProviderItemView item={content.value} status={item.status} />;

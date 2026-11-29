@@ -38,7 +38,7 @@ import {
 import { PLATFORM_SERVER } from "@canopy/domain";
 import type { JsonObject } from "@canopy/domain";
 import { Match, Schema } from "effect";
-import { isString, jsonObject } from "../json.ts";
+import { decodeJson, isString, jsonObject, jsonString } from "../json.ts";
 import type { ThreadEventInit } from "../../journal/index.ts";
 
 /**
@@ -211,7 +211,13 @@ export class ClaudeEventMapper {
 
         if (isString(content)) return [event(undefined)];
 
-        return atLeastOne(this.#toolResults(decodeBlocks(content)), event);
+        return atLeastOne(
+          this.#toolResults(
+            decodeBlocks(content),
+            jsonString(jsonObject(decodeJson(message.tool_use_result ?? null))?.["plan"]),
+          ),
+          event,
+        );
       }
 
       case "result": {
@@ -401,7 +407,7 @@ export class ClaudeEventMapper {
     return [{ case: "itemCompleted", value: { item: { itemId: last.itemId, status: ItemStatus.COMPLETED, content } } }];
   }
 
-  #toolResults(blocks: readonly Block[]): NonNullable<ThreadEventInit["body"]>[] {
+  #toolResults(blocks: readonly Block[], plan: string): NonNullable<ThreadEventInit["body"]>[] {
     return blocks.flatMap((block): NonNullable<ThreadEventInit["body"]>[] => {
       if (block["type"] !== "tool_result") return [];
       const id = String(block["tool_use_id"]);
@@ -417,7 +423,7 @@ export class ClaudeEventMapper {
         itemId: id,
         parentItemId: started.parentItemId,
         status: failed ? ItemStatus.FAILED : ItemStatus.COMPLETED,
-        content: withOutput(started.content, output, failed),
+        content: withOutput(started.content, output, failed, plan),
       };
 
       return [{ case: "itemCompleted", value: { item } }];

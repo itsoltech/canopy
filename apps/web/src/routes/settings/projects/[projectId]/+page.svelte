@@ -6,6 +6,8 @@
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import SettingsHeading from "#lib/features/settings/SettingsHeading.svelte";
   import ThreadDefaultsFields from "#lib/features/settings/ThreadDefaultsFields.svelte";
+  import AdvisorDefaultsFields from "#lib/features/settings/AdvisorDefaultsFields.svelte";
+  import { advisorCopy } from "@canopy/ui/advisor";
   import ProjectWorkers from "#lib/features/workspaces/ProjectWorkers.svelte";
   import ProjectWorktreeDefaults from "#lib/features/worktrees/ProjectWorktreeDefaults.svelte";
   import AutoArchiveSettings from "#lib/features/settings/AutoArchiveSettings.svelte";
@@ -116,6 +118,14 @@
         value={settings.projectDefaults(project.id)}
         workspaces={[{ project, workspaces: project.workspaces }]}
         inherited={settings.threadDefaults}
+        onchange={(next) => settings.updateProjectDefaults(project.id, next)}
+      />
+    </SettingsGroup>
+    <SettingsGroup title={advisorCopy.label} description={advisorCopy.projectGroupHint}>
+      <AdvisorDefaultsFields
+        value={settings.projectDefaults(project.id)}
+        inherited={settings.threadDefaults}
+        placement={{ id: project.id, kind: project.kind }}
         onchange={(next) => settings.updateProjectDefaults(project.id, next)}
       />
     </SettingsGroup>

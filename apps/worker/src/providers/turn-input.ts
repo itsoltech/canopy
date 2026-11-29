@@ -20,6 +20,8 @@ export interface TurnSettings {
   readonly habitContext?: string;
   /** Historical messages supplied once by the gateway after a provider switch. */
   readonly priorContext?: string;
+  /** Automatic advice from earlier work, privately attached to a normal turn. */
+  readonly advisorNote?: string;
   /** Synchronous fence checked after async preparation, immediately before provider submission. */
   readonly canSubmit?: () => boolean;
 }

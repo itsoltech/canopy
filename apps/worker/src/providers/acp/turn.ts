@@ -61,6 +61,8 @@ export async function runAcpTurn(
       entry.client.capabilities?.agentCapabilities?.promptCapabilities?.image === true,
     );
 
+    if (settings?.advisorNote) prompt.unshift({ type: "text", text: settings.advisorNote });
+
     if (settings?.priorContext) prompt.unshift({ type: "text", text: settings.priorContext });
 
     if (settings?.habitContext) prompt.push({ type: "text", text: settings.habitContext });

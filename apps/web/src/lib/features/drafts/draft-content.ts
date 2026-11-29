@@ -4,7 +4,15 @@ import { hasComposerContent, mergeComposerContent } from "@canopy/domain/compose
 
 export type DraftChoices = Pick<
   ui.ComposerDraftContent,
-  "model" | "effort" | "serviceTier" | "permissionMode" | "provider" | "providerProfileId" | "sandboxProfile"
+  | "model"
+  | "effort"
+  | "serviceTier"
+  | "permissionMode"
+  | "provider"
+  | "providerProfileId"
+  | "sandboxProfile"
+  // A new thread's advisor: absent = the defaults, an empty model = off.
+  | "advisor"
 >;
 
 export function draftChoices(content: ui.ComposerDraftContent | undefined): DraftChoices {
@@ -16,6 +24,7 @@ export function draftChoices(content: ui.ComposerDraftContent | undefined): Draf
     provider: content?.provider ?? 0,
     providerProfileId: content?.providerProfileId ?? "",
     sandboxProfile: content?.sandboxProfile,
+    advisor: content?.advisor,
   };
 }
 

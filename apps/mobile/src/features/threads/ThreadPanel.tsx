@@ -15,6 +15,7 @@ import { useComputerHome } from "../computers/presence";
 import { useSession } from "../../state/session";
 import { ThreadPullRequests } from "../github/ThreadPullRequests";
 import { ThreadAutoArchive } from "./ThreadAutoArchive";
+import { ThreadAdvisor } from "./ThreadAdvisor";
 import { ThreadPanelSection } from "./ThreadPanelSection";
 import { ThreadSchedules } from "./ThreadSchedules";
 import { sandboxProfileLabel } from "./sandbox";
@@ -127,6 +128,7 @@ export function ThreadPanel({
           {visible && (
             <View style={{ minWidth: 0 }}>
               <ThreadPullRequests thread={thread} onClose={onClose} />
+              <ThreadAdvisor key={`advisor-${thread.id}`} thread={thread} disabled={stale || removed} />
               <ThreadAutoArchive key={thread.id} thread={thread} disabled={stale || removed} />
             </View>
           )}

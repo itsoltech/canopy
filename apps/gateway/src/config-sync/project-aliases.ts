@@ -1,4 +1,5 @@
-import type { DescMessage, Message } from "@bufbuild/protobuf";
+import { isMessage, type DescMessage, type Message } from "@bufbuild/protobuf";
+import { ui } from "@canopy/contracts";
 import { reflect } from "@bufbuild/protobuf/reflect";
 import { splitId } from "@canopy/domain/computers";
 import { Effect } from "effect";
@@ -56,7 +57,16 @@ export function mapProjectIds(desc: DescMessage, message: Message, map: (id: str
   mapIds(
     desc,
     message,
-    (id, field) => (field === "project_id" || field === "project_ids" ? map(id) : id),
+    (id, field, d, m) => {
+      if (d.typeName === "canopy.ui.v1.AdvisorProjects" || (field !== "project_id" && field !== "project_ids"))
+        return id;
+
+      const mapped = map(id);
+
+      if (mapped !== id && isMessage(m, ui.WorkspaceSchema) && !m.homeProjectId) m.homeProjectId = id;
+
+      return mapped;
+    },
     (d, m) => {
       if (d.typeName !== "canopy.ui.v1.Project") return;
       const record = reflect(d, m);

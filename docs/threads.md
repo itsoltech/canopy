@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-11-29). Doradca może odpowiadać na pytania agenta i przeglądać plan
+lub zmiany. Można wybrać go dla wszystkich projektów, wskazanych projektów albo
+jednego wątku. [Doradca wątku](#doradca-wątku)
+
 Status (2026-11-28). Kontynuacja po usunięciu worktree uruchamia skonfigurowanego
 agenta ACP w nowej sesji i nowym katalogu. [Kontynuacja po usunięciu worktree](#kontynuacja-po-usunięciu-worktree)
 
@@ -112,6 +116,49 @@ kompozytora pokazuje liczbę szkiców innych urządzeń dla jego pełnego celu. 
 zwarty panel bez modala; nie pojawia się, gdy nie ma szkiców. Szkice innych wątków
 pozostają widoczne przez znaczniki w sidebarze. Szczegóły i zabezpieczenia:
 [ui-api.md](ui-api.md#szkice-kompozytora-i-przekazywanie-między-urządzeniami).
+
+## Doradca wątku
+
+**Advisor** określa model, do którego agent prowadzący wątek może skierować
+pytanie. Użytkownik może wybrać inny model i profil niż te, na których pracuje
+główny agent. Ustawienie **Off** wyłącza konsultacje. Wybór modelu pozwala
+agentowi zasięgać rady w razie potrzeby. Automatyczny przegląd planu i zmian
+włącza się osobno.
+
+W **Settings → Threads → New threads** karta **Advisor** zawiera model doradcy,
+automatyczny przegląd i wybór projektów. **Restore defaults** na karcie **New threads**
+przywraca ogólne ustawienia wątków i zachowuje wybór doradcy oraz jego zakres.
+**All projects** obejmuje także przyszłe projekty i wątki prowadzone w **No project**.
+Przy **Selected projects** oba ustawienia obowiązują
+w zaznaczonych projektach. **No project** można zaznaczyć osobno. Pusta lista
+oznacza, że żaden projekt nie dziedziczy doradcy użytkownika.
+
+Ustawienia projektu mają pierwszeństwo. Przykładowo, żeby korzystać z doradcy
+wszędzie poza jednym projektem, wybierz **All projects**, a w ustawieniach wątków
+tego projektu na karcie **Advisor** wybierz **Off**. Projekt może też mieć własny
+model i tryb przeglądu.
+**Use my default** przywraca dziedziczenie zgodnie z aktualnym zakresem.
+
+Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. Można go zmienić
+w kompozytorze przed wysłaniem pierwszej wiadomości lub później w ustawieniach
+modelu wątku. Wątki boczne i forki dziedziczą zapisany wybór wątku źródłowego.
+Historia zachowuje model, który faktycznie uczestniczył w konsultacji.
+
+Narzędzie `ask_advisor` zwraca odpowiedź bezpośrednio agentowi, który zadał
+pytanie. Przegląd automatyczny dotyczy opublikowanego planu albo zmian
+w plikach zgłoszonych przez adapter w danej turze. Doradca dostaje cel zadania
+i odpowiedni fragment planu lub zmian. Zwykłe wiadomości i aktualizacje listy
+zadań same w sobie nie uruchamiają przeglądu. Konsultację wykonuje worker
+w osobnej sesji generowania tekstu, bez narzędzi. Jako doradcę można wybrać
+model dostępnego profilu Claude, Codex albo Grok.
+
+W historii można rozwinąć konsultację, żeby przeczytać pytanie i odpowiedź.
+Przy przeglądzie automatycznym wpis pokazuje fragment planu albo nazwy plików
+objętych przeglądem. Worker współdzieli trwającą lub gotową konsultację
+dotyczącą tego samego materiału, zadania i pytania do tego samego doradcy.
+Główny agent otrzymuje automatyczną uwagę przy rozpoczęciu następnej zwykłej
+tury. Sama uwaga nie wznawia zakończonej pracy. Decyzja o wykorzystaniu rady
+należy do agenta prowadzącego wątek.
 
 ## Nowy wątek boczny w webie
 

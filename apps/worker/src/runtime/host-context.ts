@@ -1,3 +1,4 @@
+import { Advisors } from "./advisors.ts";
 import { HostState } from "./host-state.ts";
 import type { ConfigAppliedInit } from "./host-types.ts";
 import type { PreviewLocalSkill, SkillArtifact, WorkerConfig, ThreadEvent } from "@canopy/contracts";
@@ -86,11 +87,13 @@ export type HostOperations = HostHooks &
 export class HostContext {
   readonly ops: HostOperations;
   readonly remoteDevices: RemoteDeviceExecutor;
+  readonly advisors: Advisors;
   constructor(
     readonly state: HostState,
     hooks: HostHooks,
   ) {
     this.remoteDevices = new RemoteDeviceExecutor(this);
+    this.advisors = new Advisors(this);
     const catalog = new HostCatalog(this);
     const files = new HostFiles(this);
     const codex = new CodexRuntimes(this);

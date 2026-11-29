@@ -7,6 +7,7 @@ import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { checkedQuotes } from "../core/quotes.ts";
 import { AttachmentStore, toUiAttachment } from "../store/attachments.ts";
+import { advisorProblem } from "../store/thread-advisor.ts";
 import { toUiQuote } from "../store/quotes.ts";
 import { validateDraftSandbox } from "./sandbox.ts";
 import { splitId } from "@canopy/domain/computers";
@@ -72,6 +73,9 @@ export function validateDraft(sql: SqlClient.SqlClient, owner: string, draft: ui
     }
 
     const sandboxProfile = yield* validateDraftSandbox(content.sandboxProfile, target.threadId);
+    const problem = advisorProblem(content.advisor);
+
+    if (problem) return yield* Effect.fail(new Invalid(problem));
 
     const checked = yield* Effect.try({
       try: () => {

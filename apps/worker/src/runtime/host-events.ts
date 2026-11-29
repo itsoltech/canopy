@@ -1,3 +1,4 @@
+import { ASK_ADVISOR } from "../providers/advisor-tool.ts";
 import { isAbsolute } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -79,6 +80,7 @@ export class HostEvents {
   publish(event: ThreadEvent): void {
     const { markdownImages: images, secrets } = this.ctx.state;
     const { body, threadId, turnId } = event;
+    this.ctx.advisors.observe(event);
 
     // Image uploads may delay publication of turn_finished, but the harness turn has already ended.
     if (body.case === "turnStarted") secrets.beginProjectTurn(threadId, turnId);
@@ -154,6 +156,7 @@ export class HostEvents {
 
   interact(request: InteractionRequest, signal?: AbortSignal): Promise<InteractionResponse> {
     request = safeInteractionRequest(request);
+    this.ctx.advisors.observeInteraction(request);
     workerDiagnostics.turns.human(request.threadId, request.turnId);
     let completed = false;
 
@@ -250,6 +253,9 @@ export class HostEvents {
         create(AgentToolResultSchema, { callId: call.callId, isError: true, content: "Thread closed" }),
       );
     const { link, toolCalls, secrets } = this.ctx.state;
+
+    if (call.toolName === ASK_ADVISOR && !call.connectorAccountId && !call.botId)
+      return this.ctx.advisors.call(call, signal);
     const mediaPublication = isMediaPublication(call);
     const automation = liveAutomationTool(call);
     const projectSecret = isProjectSecretCall(call);

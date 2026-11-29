@@ -1,3 +1,5 @@
+import { ASK_ADVISOR } from "../providers/advisor-tool.ts";
+import { isPlatformServer } from "@canopy/domain";
 import { ItemDeltaField } from "@canopy/contracts";
 import { Match, Predicate } from "effect";
 import type { ThreadEventInit } from "../journal/journal.ts";
@@ -110,6 +112,16 @@ export function secretEventRedactor(
     const key = `${threadId}/${itemId}`;
     const buffered = buffers.get(key);
     const item = body?.case === "itemStarted" || body?.case === "itemCompleted" ? body.value.item : undefined;
+    const content = item?.content;
+
+    if (
+      (content?.case === "toolCall" &&
+        content.value.name === ASK_ADVISOR &&
+        (isPlatformServer(content.value.server) || content.value.server === "canopy_connectors")) ||
+      (content?.case === "agentBusCall" && content.value.toolName === ASK_ADVISOR)
+    )
+      return { ...event, body: { case: undefined }, rawJson: "" };
+
     const origin = item?.content?.case === "backgroundTask" ? item.content.value.startedInTurnId : undefined;
     const turnId = origin || (itemId ? backgroundTurn(threadId, itemId) : undefined) || event.turnId;
 

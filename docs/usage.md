@@ -1,5 +1,10 @@
 # Statystyki zużycia tokenów i kosztów
 
+Status (2026-11-29). Konsultacje doradcy zasilają istniejący raport jako praca
+wątku. Gateway przypisuje zużycie do modelu i dostawcy konsultacji. Osobny
+identyfikator licznika pozwala poprawnie rozliczyć także przypadek, w którym
+oba modele są takie same. [Doradca wątku](threads.md#doradca-wątku)
+
 Aktualizacja (2026-11-25): raporty tokenów Antigravity z odpowiedzi ACP
 `session/prompt` zawierają szacunki według cenników API Google i Anthropic
 dla rozpoznanych modeli. [Adapter Antigravity](antigravity-adapter.md)

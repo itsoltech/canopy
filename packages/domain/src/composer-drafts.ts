@@ -50,6 +50,7 @@ export function mergeComposerContent(local: ui.ComposerDraftContent, incoming: u
     effort: local.effort ?? (sameInstance ? incoming.effort : undefined),
     serviceTier: local.serviceTier ?? (sameInstance ? incoming.serviceTier : undefined),
     permissionMode: local.permissionMode ?? incoming.permissionMode,
+    advisor: local.advisor ?? incoming.advisor,
     provider: local.provider || incoming.provider,
     providerProfileId: local.provider ? local.providerProfileId : incoming.providerProfileId,
     clientRequestId: incoming.clientRequestId,
