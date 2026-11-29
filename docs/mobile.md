@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). W **Settings → Threads → Archiving** można włączyć
+archiwizację bezczynnych wątków i zapisać liczbę dni. Gateway stosuje
+to ustawienie konta także bez otwartej aplikacji.
+[Okres bezczynności](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
+
 Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
 doradcę oraz włączyć automatyczne przeglądy. W **Settings → Threads → New threads**
 karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zaznaczyć projekty z listy.

@@ -425,6 +425,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     this.githubDetection.start();
     this.proxyAccounts.start();
     this.snoozes.start();
+    this.inactivityArchive.start();
   },
 
   async stopSweep(this: GatewayCore): Promise<void> {
@@ -444,6 +445,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       "thread transfers": () => this.threadTransfers.stop(),
       "PR check watches": () => this.checkWatches.stop(),
       "thread snoozes": () => this.snoozes.stop(),
+      "inactive thread archive": () => this.inactivityArchive.stop(),
       GitHub: async () => {
         try {
           await closeGatewayStep("GitHub PR detection", () => this.githubDetection.stop());

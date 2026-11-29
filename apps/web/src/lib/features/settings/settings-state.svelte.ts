@@ -13,6 +13,7 @@ import { deviceSidebarSettings, type DeviceSidebarValues } from "@canopy/domain/
 import { devicePreferences } from "./device-preferences.svelte.ts";
 import { appearanceState } from "./appearance-state.svelte.ts";
 import type { WebAppearance } from "./theme-customization.ts";
+import { userSchemas, type UserSection } from "./user-settings-sections.ts";
 import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 import { userTimeZone } from "#lib/shared/ui/date-time.ts";
@@ -22,23 +23,6 @@ export interface SettingsNotice {
   readonly tone: "info" | "error";
   readonly text: string;
 }
-
-const userSchemas = {
-  modules: ui.ModuleSettingsSchema,
-  threadDefaults: ui.ThreadDefaultsSchema,
-  modelFavorites: ui.ModelFavoritesSchema,
-  composer: ui.ComposerSettingsSchema,
-  textGeneration: ui.TextGenerationSettingsSchema,
-  sidebar: ui.SidebarSettingsSchema,
-  general: ui.GeneralSettingsSchema,
-  threadRetention: ui.ThreadRetentionSettingsSchema,
-  cliUpdates: ui.CliUpdateSettingsSchema,
-  appUpdates: ui.AppUpdateSettingsSchema,
-  agentToolDefaults: AgentToolSessionDefaultsSchema,
-  sandboxProfiles: ui.SandboxProfilesSchema,
-} as const;
-
-type UserSection = keyof typeof userSchemas;
 
 interface ServerSettings {
   user: ui.UserSettings;
@@ -215,6 +199,14 @@ export class SettingsState {
     await this.#writeUser("threadRetention", () => create(ui.ThreadRetentionSettingsSchema, { archivedThreadDays }));
 
     return this.#server.user.threadRetention?.archivedThreadDays === archivedThreadDays;
+  }
+
+  async updateThreadAutoArchive(inactiveThreadDays: number): Promise<boolean> {
+    await this.#writeUser("threadAutoArchive", () =>
+      create(ui.ThreadAutoArchiveSettingsSchema, { inactiveThreadDays }),
+    );
+
+    return (this.#server.user.threadAutoArchive?.inactiveThreadDays ?? 0) === inactiveThreadDays;
   }
 
   updateSidebar(change: Partial<DeviceSidebarValues>): void {

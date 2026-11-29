@@ -9,6 +9,7 @@ import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { GatewayStore, NotFound, type ThreadRow } from "../store/index.ts";
 import { coreDeliver, coreDispatch } from "./core-commands.ts";
+import type { ArchiveReason } from "../store/thread-lifecycle.ts";
 import { coreState, InvalidError, TTL } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
@@ -181,7 +182,7 @@ export async function coreArchiveThread(
   hostContext: GatewayCore,
   threadId: string,
   archived: boolean,
-  reason: "user" | "merge" = "user",
+  reason: ArchiveReason = "user",
 ): Promise<void> {
   const { ids, commands } = await coreRun(hostContext, (s) =>
     s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason),

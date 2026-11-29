@@ -4,7 +4,10 @@ import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "./store.ts";
 import { configLock } from "../config-sync/persistence.ts";
 import { mergeArchiveAllowed, mergeArchiveIdle } from "./thread-merge-archive.ts";
+import { inactiveArchiveAllowed, lockInactiveArchiveFamily } from "./thread-inactivity-archive.ts";
 import { stopThreadResources, type Dispatch } from "./thread-cleanup.ts";
+
+export type ArchiveReason = "user" | "merge" | "inactivity";
 
 interface Owned {
   id: string;
@@ -57,13 +60,16 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = EXCLUDED.seen_seq, marked_unread = EXCLUDED.marked_unread, seen_at = now()`;
         }),
       ),
-    setThreadArchived: (userId: string, threadId: string, archived: boolean, reason: "user" | "merge" = "user") =>
+    setThreadArchived: (userId: string, threadId: string, archived: boolean, reason: ArchiveReason = "user") =>
       sql.withTransaction(
         Effect.gen(function* () {
-          if (reason === "merge") {
+          if (reason !== "user") {
             if (!(yield* lockedOwnerModule(sql, userId, "threads"))) return { ids: [], commands: [] };
             yield* configLock(sql, userId);
           }
+
+          if (reason === "inactivity" && !(yield* lockInactiveArchiveFamily(sql, userId, threadId)))
+            return { ids: [], commands: [] };
 
           const row = yield* owned(sql, userId, threadId);
 
@@ -93,11 +99,16 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           if (!archived) yield* requireReopenableWorktrees(sql, ids);
 
           if (reason === "merge" && !(yield* mergeArchiveIdle(sql, ids))) return { ids: [], commands: [] };
+
+          if (reason === "inactivity" && !(yield* inactiveArchiveAllowed(sql, userId, threadId)).length)
+            return { ids: [], commands: [] };
+
           const commands = archived ? yield* stopThreadResources(sql, dispatch, ids) : [];
           yield* sql`UPDATE threads SET status = CASE WHEN ${archived} THEN 'archived'
           WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
           WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END,
         archived_at = CASE WHEN ${archived} THEN coalesce(archived_at, now()) ELSE NULL END,
+        inactivity_archive_reopened_at = CASE WHEN ${archived} THEN inactivity_archive_reopened_at ELSE clock_timestamp() END,
         auto_archive_on_merge = CASE WHEN ${!archived && row.archived_by === "merge"} THEN false ELSE auto_archive_on_merge END,
         archived_by = CASE WHEN ${archived} THEN CASE WHEN id = ${threadId}::uuid THEN ${reason} ELSE 'cascade' END ELSE NULL END,
         archived_by_thread_id = CASE WHEN ${archived} AND id <> ${threadId}::uuid THEN ${threadId}::uuid ELSE NULL END
@@ -107,6 +118,11 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
             yield* sql`INSERT INTO audit_log (id,actor_user_id,action,target_type,target_id,details)
               VALUES (${Bun.randomUUIDv7()}::uuid,${userId}::uuid,'thread.auto_archive_on_merge','thread',${threadId}::uuid,
                 '{"source":"system","reason":"all linked pull requests merged"}'::jsonb)`;
+
+          if (reason === "inactivity")
+            yield* sql`INSERT INTO audit_log (id,actor_user_id,action,target_type,target_id,details)
+              VALUES (${Bun.randomUUIDv7()}::uuid,${userId}::uuid,'thread.auto_archive_inactivity','thread',${threadId}::uuid,
+                '{"source":"system","reason":"inactivity"}'::jsonb)`;
 
           return { ids, commands };
         }),
@@ -161,6 +177,7 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           );
 
           const rows = yield* sql<{ id: string }>`UPDATE threads SET deleted_at = NULL, deletion_batch_id = NULL,
+        inactivity_archive_reopened_at = clock_timestamp(),
         status = CASE WHEN archived_at IS NOT NULL THEN 'archived'
           WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
           WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END

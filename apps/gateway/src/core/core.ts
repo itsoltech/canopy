@@ -88,6 +88,7 @@ import { coreWorktreeLifecycleMethods, type CoreWorktreeLifecycleMethods } from 
 import { WorktreeCleanupSchedule } from "../worktrees/cleanup-schedule.ts";
 import { updateTurnPermissions } from "./live-turn-permissions.ts";
 import { ThreadSnoozes } from "./thread-snoozes.ts";
+import { ThreadInactivityArchive } from "./thread-inactivity-archive.ts";
 import {
   getProjectAgentRoles,
   type ProjectRoleQueryOptions,
@@ -104,6 +105,7 @@ export class GatewayCore {
   readonly usage = new ProviderUsage(this);
   readonly proxyAccounts = new ProxyAccountsMonitor(this);
   readonly snoozes = new ThreadSnoozes(this);
+  readonly inactivityArchive = new ThreadInactivityArchive(this);
   readonly role: GatewayRole;
   readonly offerOnboarding: boolean;
   readonly [coreState] = new GatewayCoreState();

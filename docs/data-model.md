@@ -1,5 +1,9 @@
 # Model danych (PostgreSQL)
 
+Status (2026-11-29). Migracja `0239_thread_inactivity_archive` zapisuje początek
+okresu ochronnego po zmianie automatycznej archiwizacji lub przywróceniu wątku.
+[Okres bezczynności](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
+
 Status (2026-11-28). Migracja `0237_acp_agents` dodaje harness `acp` z nazwanymi instancjami właściciela. Wątek zapisuje jawny `provider_profile_id`. Indeks `threads_acp_session` obejmuje worker, profil i natywny identyfikator sesji, dzięki czemu dwa różne programy mogą niezależnie nadać swoim rozmowom ten sam identyfikator. [Profile agentów ACP](configured-acp.md)
 
 Status (2026-11-28). Migracja `0236_thread_provider_switches` zapisuje wykonawcę przy starcie tury. Tabela
@@ -555,6 +559,12 @@ bez wcześniejszych niezależnych archiwizacji. Operacja blokuje rodzica i obję
 przerwania w outboxie i anuluje ich pracę w tej samej transakcji. Indeks częściowy
 `threads_archived_owner(owner_user_id, archived_at DESC, id DESC)` obsługuje kursorowe strony archiwum.
 Ustawienie `sidebar.archived_expanded` przechowuje rozwinięcie sekcji; nie wymaga migracji danych JSON.
+
+Migracja `0239_thread_inactivity_archive` rozszerza `threads.archived_by` o
+`inactivity` oraz zapisuje ostatnie przywrócenie w `threads.inactivity_archive_reopened_at`.
+Ustawienie konta `threadAutoArchive.inactiveThreadDays` pozostaje w JSON.
+`user_settings.inactivity_archive_changed_at` wyznacza lokalny początek
+okresu ochronnego po zmianie liczby dni. Ta data nie jest replikowana.
 
 Migracja `0150_thread_retention` dodaje trwałe oznaczenie usunięcia historii
 archiwalnego wątku. `user_settings.settings.threadRetention.archivedThreadDays`

@@ -19,6 +19,7 @@ import { AccountConfigNotices } from "./AccountConfigNotices";
 import { SandboxProfilesSettings } from "./SandboxProfilesSettings";
 import { AutoArchiveSetting, PullRequestNotificationSetting } from "./PullRequestSettings";
 import { Button } from "../../ui/components";
+import { ThreadAutoArchiveSettings } from "./ThreadAutoArchiveSettings";
 import { ThreadRetentionSettings } from "./ThreadRetentionSettings";
 import { ThreadDisplaySettings } from "./ThreadDisplaySettings";
 import { ConfirmationSettings, ThreadListSettings } from "./ThreadListSettings";
@@ -106,6 +107,8 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
                 <SettingsGroup title="Pull requests">
                   <AutoArchiveSetting {...pullRequests} />
                 </SettingsGroup>
+                <ThreadAutoArchiveSettings settings={settings} />
+                <AccountConfigNotices sections={["threadAutoArchive"]} />
                 <ThreadRetentionSettings settings={settings} />
                 <AccountConfigNotices sections={["threadRetention"]} />
               </>
