@@ -8,7 +8,7 @@ import {
   type DeviceArtifactManifest,
   type WorkspaceCopyChunk,
 } from "@canopy/contracts";
-import { parseObject, str } from "@canopy/domain/json";
+import { objectOf, parseObject, str } from "@canopy/domain/json";
 import { AsyncChannel } from "@canopy/transport";
 import {
   chmodSync,
@@ -17,6 +17,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   renameSync,
   symlinkSync,
@@ -181,6 +182,36 @@ test("invalid offset, frame hash, manifest digest or traversing paths cannot pub
   }
 });
 
+test("a damaged staged frame is rejected before the source sends any of its bytes", async () => {
+  const f = fixture();
+  const token = crypto.randomUUID();
+  const length = 1024 ** 2;
+  writeFileSync(join(f.cwd, "multi.apk"), Buffer.alloc(length + 33, 7));
+
+  try {
+    await f.op(token, { case: "exportSource", value: "multi.apk" });
+    const area = join(f.dataDir, "device-artifacts");
+
+    const entry = readdirSync(area, { recursive: true, encoding: "utf8" }).find((path) =>
+      path.endsWith(join(token, "payload.apk")),
+    );
+
+    if (!entry) throw new Error("No private snapshot found");
+    writeFileSync(join(area, entry), Buffer.alloc(length + 33, 8));
+    await expect(
+      f.op(token, {
+        case: "readBatch",
+        value: {
+          token,
+          reads: [{ token, path: "payload.apk", offset: 0n, maxBytes: length }],
+        },
+      }),
+    ).rejects.toThrow("integrity");
+  } finally {
+    await f.close();
+  }
+});
+
 test("a recording transfers only its private capture files and the stop call must own the original lease", async () => {
   const f = fixture();
   const startToken = crypto.randomUUID();
@@ -279,7 +310,7 @@ test("an install and a capture on one WorkerLink transfer no data frames and loc
 
     const response = parseObject(screenshot)["structuredContent"];
     expect(response).toBeDefined();
-    const returned = parseObject(JSON.stringify(response));
+    const returned = objectOf(response);
     expect(readFileSync(str(returned["path"]), "utf8")).toBe("private capture");
     expect(frames).toEqual([]);
     expect(localReceives).toHaveLength(2);
