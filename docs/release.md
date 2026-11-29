@@ -1,6 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
+Aktualizacja (2026-11-29). Raport Push CI wskazuje nieudane kroki i odróżnia brak logu od braku błędu testu w logu.
+Natywne CI instaluje przypiętego Electrona z cache przed uruchomieniem testu.
+Smoke binarek ponawia przerwany transfer artefaktu i wymaga zgodnej sumy kontrolnej.
 Aktualizacja (2026-11-27): Push CI recovery raz ponawia nieudane joby testowe na chronionych gałęziach
 i zgłasza testy, które przeszły po ponowieniu, w issue **Flaky tests in Push CI**.
 Aktualizacja (2026-11-26): Pages przebudowuje stronę OAuth także po zmianach logotypu i tokenów wyglądu.
@@ -357,8 +360,10 @@ joby pierwszej próby Push CI na `dev`, `next` lub `main`, jeśli wszystkie nale
 shardy `Tests`, `push-native`, `binary-smoke` albo `artifact-smoke`. Błąd statycznych checków,
 buildów, anulowany job albo druga nieudana próba zostają czerwone do decyzji maintainera.
 Gdy ponowienie przejdzie, workflow dopisuje komentarz do otwartego issue **Flaky tests in Push CI**
-(albo zakłada nowe): SHA, link do pierwszej próby, nieudane joby i nazwy testów z linii `(fail)` Buna.
-Każdy wpis to test do naprawy; zamknięcie issue po poprawkach sprawia, że kolejny flaky test otworzy nowe.
+(albo zakłada nowe). Komentarz podaje SHA, link do pierwszej próby, nieudane joby i ich pierwsze nieudane kroki.
+Z pobranego logu odczytuje unikalne nazwy testów z linii `(fail)` Buna.
+Jeśli pobranie logu się nie uda, komentarz podaje ten stan osobno.
+Po naprawieniu zgłoszonych przyczyn zamknij issue. Następny udany retry otworzy nowe.
 
 PR zmieniający wyłącznie Markdown lub obrazy dokumentacji w `docs/` (PNG/JPEG/WebP/GIF/SVG)
 pomija testy i buildy; statyczne checki nadal działają.
