@@ -1,33 +1,23 @@
 import { Stack } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppearance } from "../../state/appearance";
 import { useSession } from "../../state/session";
 import { useColors } from "../../ui/theme";
 import { useLayout } from "../../state/layout";
-import { View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useReducedMotion } from "../../ui/motion";
-import { PaneInsets } from "../../ui/ScreenFrame";
 import { ScreenActivity } from "../../ui/ScreenActivity";
-import { SidebarColumn } from "./SidebarColumn";
+import { SidebarLayout } from "./SidebarLayout";
 
 /** Wide windows keep the thread list beside the stack (collapsible); phones navigate list → thread. */
 export default function MainNavigation() {
-  const c = useColors();
   const { session } = useSession();
   const { wide, sidebarOpen } = useLayout();
-  const insets = useSafeAreaInsets();
   const split = wide && Boolean(session);
 
   return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: c.background }}>
-      {split && <SidebarColumn open={sidebarOpen} leftInset={insets.left} rightInset={insets.right} />}
-      <PaneInsets.Provider value={{ left: split ? 0 : insets.left, right: insets.right }}>
-        <View style={{ flex: 1, overflow: "hidden" }}>
-          <Screens />
-        </View>
-      </PaneInsets.Provider>
-    </View>
+    <SidebarLayout split={split} open={split && sidebarOpen}>
+      <Screens />
+    </SidebarLayout>
   );
 }
 
