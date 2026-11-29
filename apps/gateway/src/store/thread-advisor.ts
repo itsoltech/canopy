@@ -1,5 +1,6 @@
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
-import { AdvisorConfigSchema, type AdvisorConfig } from "@canopy/contracts";
+import { AdvisorConfigSchema, ui, type AdvisorConfig } from "@canopy/contracts";
+import { userAdvisorForProject } from "@canopy/domain/new-thread-choices";
 import { supportsAdvisor } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -41,7 +42,7 @@ export const storeAdvisor = (value?: AdvisorConfig) =>
 export function creationAdvisor(
   sql: SqlClient.SqlClient,
   owner: string,
-  project: string,
+  placement: { id: string; kind: string },
   requested?: AdvisorConfig,
   source?: Pick<ThreadRow, "settings">,
 ) {
@@ -50,14 +51,19 @@ export function creationAdvisor(
 
     if (source) return source.settings.advisor ?? storeAdvisor();
 
-    const [row] = yield* sql<{ advisor: JsonValue | null }>`
-      SELECT coalesce(
+    const [row] = yield* sql<{ project_advisor: JsonValue | null; user_defaults: JsonValue | null }>`
+      SELECT
         (SELECT p.settings #> '{threadDefaults,advisor}' FROM project_settings p
          JOIN projects owned ON owned.id=p.project_id
-         WHERE p.project_id=${project}::uuid AND owned.owner_user_id=${owner}::uuid),
-        (SELECT u.settings #> '{threadDefaults,advisor}' FROM user_settings u WHERE u.user_id=${owner}::uuid)
-      ) AS advisor`;
+         WHERE p.project_id=${placement.id}::uuid AND owned.owner_user_id=${owner}::uuid) AS project_advisor,
+        (SELECT u.settings -> 'threadDefaults' FROM user_settings u WHERE u.user_id=${owner}::uuid) AS user_defaults`;
 
-    return row?.advisor ?? storeAdvisor();
+    if (row?.project_advisor != null) return row.project_advisor;
+
+    const defaults = row?.user_defaults
+      ? fromJson(ui.ThreadDefaultsSchema, row.user_defaults, { ignoreUnknownFields: true })
+      : undefined;
+
+    return storeAdvisor(userAdvisorForProject(defaults, placement));
   });
 }

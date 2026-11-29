@@ -25,6 +25,8 @@ import { TurnActivitySettings } from "./TurnActivitySettings";
 import { SettingsTopics } from "./SettingsTopics";
 import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
 import { useAdvisorSections } from "../advisor/useAdvisorSections";
+import { AdvisorScopeRows } from "../advisor/AdvisorScopeRows";
+import { advisorOn } from "../advisor/advisor";
 
 type Settings = ReturnType<typeof useAppearance>;
 
@@ -175,6 +177,13 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
             disabled={disabled}
             onChange={(advisor) => void save({ advisor })}
           />
+          {advisorOn(defaults.advisor) && (
+            <AdvisorScopeRows
+              value={defaults.advisorProjects}
+              disabled={disabled}
+              onChange={(advisorProjects) => void save({ advisorProjects })}
+            />
+          )}
           <SettingSelectRow
             title="Permissions"
             description="New threads use this approval policy unless the project overrides it."

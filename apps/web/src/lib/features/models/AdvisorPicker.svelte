@@ -62,11 +62,15 @@
   });
 
   const name = $derived(advisorName(effective, option));
+
+  // The default's own name, also while this value overrides it.
+  const inheritedName = $derived(advisorName(inherited, advisorOptionOf(inherited, options, worker, catalog)));
+
   const inheriting = $derived(!!inheritLabel && !value);
   const text = $derived(inheriting ? `${inheritLabel} (${name || advisorCopy.off})` : name || advisorCopy.off);
 
   const choices = $derived([
-    ...(inheritLabel ? [{ key: "inherit", label: inheritLabel, detail: name || advisorCopy.off }] : []),
+    ...(inheritLabel ? [{ key: "inherit", label: inheritLabel, detail: inheritedName || advisorCopy.off }] : []),
     { key: "off", label: advisorCopy.off, detail: advisorCopy.offDetail },
   ]);
 

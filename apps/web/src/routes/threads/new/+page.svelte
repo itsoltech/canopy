@@ -38,6 +38,7 @@
   import { setupAgentModels } from "#lib/features/onboarding/setup-agent.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
   import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
+  import { advisorPlacement } from "#lib/features/models/advisor.ts";
   import { advisorCopy } from "@canopy/ui/advisor";
   import type { AdvisorConfig } from "@canopy/contracts";
   import PermissionPicker from "#lib/features/threads/components/PermissionPicker.svelte";
@@ -212,6 +213,15 @@
 
   // The advisor follows the defaults (Settings → Threads, the project's) until you choose one here; the choice stays
   // with the new-thread draft and goes with its content (`composerContent.advisor`).
+  // Your advisor applies where the thread will run (its workspace's project), within its project scope.
+  const advisorDefault = $derived(
+    effectiveDefaults(
+      settings.threadDefaults,
+      project ? settings.projectDefaults(project.id) : undefined,
+      advisorPlacement(project, workspace),
+    ).advisor,
+  );
+
   const pickAdvisor = (advisor: AdvisorConfig | undefined) => {
     if (!saved.locked) saved.choices = { ...saved.choices, advisor };
   };
@@ -445,7 +455,7 @@
                     adaptive
                     {options}
                     value={saved.choices.advisor}
-                    inherited={defaults.advisor}
+                    inherited={advisorDefault}
                     inheritLabel={advisorCopy.inherit}
                     {workerId}
                     {worker}

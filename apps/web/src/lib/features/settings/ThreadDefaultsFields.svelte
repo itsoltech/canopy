@@ -26,6 +26,8 @@
   import { modelOptions } from "#lib/features/models/catalog.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import Switch from "#lib/shared/ui/Switch.svelte";
+  import { userAdvisorForProject } from "@canopy/domain/new-thread-choices";
+  import AdvisorScopeRow from "./AdvisorScopeRow.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import PreferenceRow from "./PreferenceRow.svelte";
   import { effectiveDefaults, modelFor, withModel } from "./thread-defaults.ts";
@@ -40,12 +42,15 @@
     value,
     workspaces,
     inherited,
+    placement,
     onchange,
   }: {
     value: ui.ThreadDefaults;
     /** Workspaces to choose from, grouped by project. */
     workspaces: readonly { project: ui.Project; workspaces: readonly ui.Workspace[] }[];
     inherited?: ui.ThreadDefaults | undefined;
+    /** The project these defaults belong to: your advisor applies there only within its project scope. */
+    placement?: { id: string; kind: string } | undefined;
     onchange: (next: ui.ThreadDefaults) => void;
   } = $props();
 
@@ -213,7 +218,7 @@
       <AdvisorPicker
         options={advisorChoices}
         value={value.advisor}
-        inherited={inherited?.advisor}
+        inherited={inherited && userAdvisorForProject(inherited, placement)}
         inheritLabel={inherited ? advisorCopy.inherit : undefined}
         onchange={(advisor) => set({ advisor })}
       />
@@ -237,6 +242,9 @@
       />
     {/snippet}
   </PreferenceRow>
+  {#if !inherited}
+    <AdvisorScopeRow value={value.advisorProjects} onchange={(advisorProjects) => set({ advisorProjects })} />
+  {/if}
 {/if}
 <PreferenceRow
   title="Permissions"

@@ -18,7 +18,7 @@ export const ambiguousProjectOrigin = (fields: Fields, origin: string, except = 
 
 export const DEFAULT_FIELDS = new Set(
   ui.ThreadDefaultsSchema.fields
-    .filter((f) => f.localName !== "workspaceId")
+    .filter((f) => f.localName !== "workspaceId" && f.localName !== "advisorProjects")
     .map((f) => `threadDefaults.${f.localName}`),
 );
 
@@ -41,6 +41,7 @@ export function projectSettingsValues(stored: SettingsJson): SettingsJson {
   };
 
   delete defaults["workspaceId"];
+  delete defaults["advisorProjects"];
 
   return flatten({ threadDefaults: defaults });
 }

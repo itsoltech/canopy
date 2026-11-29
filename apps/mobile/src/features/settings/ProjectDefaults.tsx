@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
+import { effectiveThreadDefaults, userAdvisorForProject } from "@canopy/domain/new-thread-choices";
 import { useOverview } from "../../state/overview";
 import { useAppearance } from "../../state/appearance";
 import { Button } from "../../ui/components";
@@ -161,7 +161,7 @@ function ProjectAdvisor({
   return (
     <AdvisorSettingRows
       value={value.advisor}
-      inherited={inherited?.advisor}
+      inherited={userAdvisorForProject(inherited, { id: project.id, kind: project.kind })}
       inheritable
       sections={useAdvisorSections(projectWorkers)}
       disabled={busy}

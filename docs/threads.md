@@ -1,7 +1,8 @@
 # Projekty, wątki i wątki boczne
 
-Status (2026-11-29). Wątek może korzystać z osobnego modelu do konsultacji
-i do automatycznego przeglądu planu lub zmian. [Doradca wątku](#doradca-wątku)
+Status (2026-11-29). Doradca może odpowiadać na pytania agenta i przeglądać plan
+lub zmiany. Można wybrać go dla wszystkich projektów, wskazanych projektów albo
+jednego wątku. [Doradca wątku](#doradca-wątku)
 
 Status (2026-11-28). Kontynuacja po usunięciu worktree uruchamia skonfigurowanego
 agenta ACP w nowej sesji i nowym katalogu. [Kontynuacja po usunięciu worktree](#kontynuacja-po-usunięciu-worktree)
@@ -124,10 +125,21 @@ główny agent. Ustawienie **Off** wyłącza konsultacje. Wybór modelu pozwala
 agentowi zasięgać rady w razie potrzeby. Automatyczny przegląd planu i zmian
 włącza się osobno.
 
-Nowy wątek dziedziczy wybór z projektu albo z ustawień użytkownika. Jawne
-**Off** w projekcie wyłącza doradcę także wtedy, gdy użytkownik ma własnego
-doradcę domyślnego. W istniejącym wątku wybór można zmienić w ustawieniach
-modelu. Historia zachowuje model, który faktycznie uczestniczył w konsultacji.
+W **Settings → Threads** użytkownik ustawia model doradcy i automatyczny przegląd
+dla nowych wątków. **All projects** obejmuje także przyszłe projekty i wątki
+prowadzone w **No project**. Przy **Selected projects** oba ustawienia obowiązują
+w zaznaczonych projektach. **No project** można zaznaczyć osobno. Pusta lista
+oznacza, że żaden projekt nie dziedziczy doradcy użytkownika.
+
+Ustawienia projektu mają pierwszeństwo. Przykładowo, żeby korzystać z doradcy
+wszędzie poza jednym projektem, wybierz **All projects**, a w tym projekcie
+ustaw **Off**. Projekt może też mieć własny model i tryb przeglądu.
+**Use my default** przywraca dziedziczenie zgodnie z aktualnym zakresem.
+
+Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. Można go zmienić
+w kompozytorze przed wysłaniem pierwszej wiadomości lub później w ustawieniach
+modelu wątku. Wątki boczne i forki dziedziczą zapisany wybór wątku źródłowego.
+Historia zachowuje model, który faktycznie uczestniczył w konsultacji.
 
 Narzędzie `ask_advisor` zwraca odpowiedź bezpośrednio agentowi, który zadał
 pytanie. Przegląd automatyczny dotyczy opublikowanego planu albo zmian

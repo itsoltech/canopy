@@ -1,8 +1,125 @@
 import { expect, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { AdvisorConfigSchema, Provider, TurnOutcome, UsageScope, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { eventually, startTestGateway } from "./support/gateway.ts";
+import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+
+async function advisorPlacement(gw: TestGateway, name: string) {
+  const project = (await gw.api.createProject({ name })).project!;
+
+  const workspace = (await gw.api.createWorkspace({ projectId: project.id, workerId: gw.workerId, rootPath: "/repo" }))
+    .workspace!;
+
+  return { projectId: project.id, workspaceId: workspace.id };
+}
+
+test.skipIf(!dockerAvailable)(
+  "personal advisor scope filters new thread snapshots while per-thread and project overrides win",
+  async () => {
+    const gw = await startTestGateway();
+
+    const personal = create(AdvisorConfigSchema, {
+      provider: Provider.CODEX,
+      providerProfileId: "native",
+      model: "gpt-5.5",
+      automaticReview: true,
+    });
+
+    const custom = create(AdvisorConfigSchema, {
+      provider: Provider.CODEX,
+      providerProfileId: "native",
+      model: "gpt-6.1-sol",
+    });
+
+    const off = create(AdvisorConfigSchema);
+
+    try {
+      const a = await advisorPlacement(gw, "Scope A");
+      const b = await advisorPlacement(gw, "Scope B");
+
+      const overview = await eventually(
+        () => gw.api.getOverview({}),
+        (view) => view.projects.some((project) => project.kind === "scratch" && project.workspaces.length > 0),
+      );
+
+      const scratch = overview.projects.find((project) => project.kind === "scratch")!;
+      const noProject = { projectId: scratch.id, workspaceId: scratch.workspaces[0]!.id };
+      let user = (await gw.api.getSettings({})).user!;
+
+      const scope = async (selection?: MessageInitShape<typeof ui.AdvisorProjectsSchema>) => {
+        const response = await gw.api.updateUserSettings({
+          expectedVersion: user.version,
+          threadDefaults: { advisor: personal, advisorProjects: selection },
+        });
+
+        user = response.settings!;
+      };
+
+      const start = async (
+        placement: { projectId: string; workspaceId: string },
+        extra: MessageInitShape<typeof ui.CreateThreadRequestSchema> = {},
+      ) =>
+        (await gw.api.createThread({ ...placement, provider: Provider.CODEX, title: "Advisor scope", ...extra }))
+          .thread!;
+
+      // The pre-scope wire shape still applies to existing and future placements.
+      await scope();
+      const original = await start(a, { initialMessage: "Fork source" });
+      expect(original.advisor).toEqual(personal);
+      expect((await start(b)).advisor).toEqual(personal);
+      expect((await start(noProject)).advisor).toEqual(personal);
+
+      await scope({ projectIds: [a.projectId] });
+      const c = await advisorPlacement(gw, "Scope C");
+      expect((await start(a)).advisor).toEqual(personal);
+      const outside = await start(b);
+      expect(outside.advisor).toEqual(off);
+      expect((await start(c)).advisor).toEqual(off);
+      expect((await start(noProject)).advisor).toEqual(off);
+      expect((await start(c, { advisor: custom })).advisor).toEqual(custom);
+      expect((await start(a, { advisor: {} })).advisor).toEqual(off);
+
+      await scope({});
+      expect((await gw.api.getSettings({})).user?.threadDefaults?.advisorProjects).toEqual(
+        create(ui.AdvisorProjectsSchema),
+      );
+      expect((await start(a)).advisor).toEqual(off);
+      expect((await start(noProject)).advisor).toEqual(off);
+
+      await scope({ noProject: true });
+      expect((await start(noProject)).advisor).toEqual(personal);
+      expect((await start(a)).advisor).toEqual(off);
+      await eventually(
+        () => gw.api.getThread({ threadId: original.id }),
+        (response) => response.thread?.lastTurnStatus === "completed",
+      );
+      const fork = await start(a, { parentThreadId: original.id, fork: true });
+      expect(fork.advisor).toEqual(personal);
+
+      await scope({ projectIds: [a.projectId] });
+      expect(
+        await failure(
+          gw.api.updateProjectSettings({ projectId: a.projectId, threadDefaults: { advisorProjects: {} } }),
+        ),
+      ).toContain("advisor project scope");
+      await gw.api.updateProjectSettings({ projectId: a.projectId, threadDefaults: { advisor: {} } });
+      await gw.api.updateProjectSettings({ projectId: b.projectId, threadDefaults: { advisor: custom } });
+      expect((await start(a)).advisor).toEqual(off);
+      expect((await start(b)).advisor).toEqual(custom);
+
+      await scope();
+      const stored = (await gw.api.getSettings({})).user?.threadDefaults;
+      expect(stored?.advisorProjects).toBeUndefined();
+      expect((await start(c)).advisor).toEqual(personal);
+      expect((await start(noProject)).advisor).toEqual(personal);
+      expect((await gw.api.getThread({ threadId: original.id })).thread?.advisor).toEqual(personal);
+      expect((await gw.api.getThread({ threadId: outside.id })).thread?.advisor).toEqual(off);
+    } finally {
+      await gw.close();
+    }
+  },
+  60_000,
+);
 
 test.skipIf(!dockerAvailable)(
   "advisor settings resolve at creation and survive every thread read and the WorkerLink",

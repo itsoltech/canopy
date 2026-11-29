@@ -98,3 +98,16 @@ export function consultationKind(trigger: AdvisorTrigger): AdvisorConsultationKi
       ? "diff"
       : "requested";
 }
+
+/**
+ * Where a new thread will run, for your advisor's project scope: the workspace's home project (before linked
+ * computers' records are grouped), else the chosen project; scratch threads count as "No project".
+ */
+export function advisorPlacement(
+  project: Pick<ui.Project, "id" | "kind"> | undefined,
+  workspace: Pick<ui.Workspace, "projectId" | "homeProjectId"> | undefined,
+): { id: string; kind: string } | undefined {
+  if (!project) return undefined;
+
+  return { id: workspace ? workspace.homeProjectId || workspace.projectId : "", kind: project.kind };
+}

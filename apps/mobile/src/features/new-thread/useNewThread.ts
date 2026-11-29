@@ -130,7 +130,12 @@ export function useNewThread() {
     worker,
     sections,
     advisor: persistent?.choices.advisor,
-    inheritedAdvisor: defaults.advisor,
+    // Your advisor applies where the thread will run (its workspace's home project), within its project scope.
+    inheritedAdvisor: effectiveThreadDefaults(
+      userDefaults,
+      project ? settings.projectDefaults(project.id) : undefined,
+      project && { id: workspace ? workspace.homeProjectId || workspace.projectId : "", kind: project.kind },
+    ).advisor,
     advisorSections: advisorSections(sections),
     setAdvisor: (advisor: AdvisorConfig | undefined) => persistent?.setChoices({ advisor }),
     selected,

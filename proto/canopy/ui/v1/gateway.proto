@@ -769,6 +769,8 @@ message Workspace {
   string label = 5;
   // Normalized git origin identity reported by its worker; empty = unknown/no origin.
   string git_origin = 216;
+  // Concrete project at this workspace's home, kept when project_id is mapped to a shared local project.
+  string home_project_id = 217;
 }
 
 message Agent {
@@ -2163,6 +2165,8 @@ message AppearanceSettings {
 // Wartości startowe nowego wątku. Puste pole = bez preferencji.
 message ThreadDefaults {
   canopy.worker.v1.AdvisorConfig advisor = 11;
+  // User settings only. Absent applies the personal advisor everywhere; present applies only to the selection.
+  AdvisorProjects advisor_projects = 12;
   string workspace_id = 1;
   canopy.worker.v1.Provider provider = 2;
   // Pusty albo "native" = profil natywny.
@@ -2182,6 +2186,11 @@ message ThreadDefaults {
   optional bool auto_archive_on_merge = 9;
   // User: absent = true. Project: absent inherits the user policy.
   optional bool notify_on_linked_pull_requests = 10;
+}
+
+message AdvisorProjects {
+  repeated string project_ids = 1;
+  bool no_project = 2;
 }
 
 message ProviderModel {

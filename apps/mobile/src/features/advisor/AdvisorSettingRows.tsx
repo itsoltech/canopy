@@ -32,13 +32,15 @@ export function AdvisorSettingRows({
   const chosen = advisorChoice(effective, sections);
   const name = advisorName(effective, chosen) || advisorCopy.off;
   const inheriting = inheritable && !value;
+  // The default's own name, also while this value overrides it.
+  const inheritedName = advisorName(inherited, advisorChoice(inherited, sections)) || advisorCopy.off;
 
   return (
     <>
       <SettingSelectRow
         title={advisorCopy.label}
         description={advisorCopy.hint}
-        value={inheriting ? `${advisorCopy.inherit} (${name})` : name}
+        value={inheriting ? `${advisorCopy.inherit} (${inheritedName})` : name}
         leading={advisorOn(effective) ? <ProviderIcon provider={effective.provider} size={16} /> : undefined}
         expanded={open}
         onPress={() => setOpen(true)}
@@ -61,7 +63,7 @@ export function AdvisorSettingRows({
         showProfile={sections.length > 1}
         value={value ? chosen?.key : undefined}
         choices={[
-          ...(inheritable ? [{ key: "inherit", label: advisorCopy.inherit, description: name }] : []),
+          ...(inheritable ? [{ key: "inherit", label: advisorCopy.inherit, description: inheritedName }] : []),
           { key: "off", label: advisorCopy.off, description: advisorCopy.offDetail },
         ]}
         choice={inheriting ? "inherit" : !advisorOn(value) ? "off" : undefined}

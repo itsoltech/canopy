@@ -116,6 +116,7 @@
         value={settings.projectDefaults(project.id)}
         workspaces={[{ project, workspaces: project.workspaces }]}
         inherited={settings.threadDefaults}
+        placement={{ id: project.id, kind: project.kind }}
         onchange={(next) => settings.updateProjectDefaults(project.id, next)}
       />
     </SettingsGroup>

@@ -111,6 +111,7 @@ appear only as the literal name used by an external tool).
 | device | a phone or tablet paired with Canopy | phone app, client |
 | Access ID | identifier of an individual grant in Settings → Devices when pairing details match | device ID, computer ID |
 | project | a set of directories (workspaces) on workers | repo, repository |
+| No project | the choice for threads that run in a private scratch directory on a worker | unassigned project, scratch project |
 | workspace | a project's directory on one worker | folder, path |
 | directory | a directory on disk | folder (exception: a "skill folder" picked in the file manager) |
 | worktree | a git worktree, managed by Canopy or created outside it | branch copy, checkout |

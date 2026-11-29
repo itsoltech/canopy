@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { computerLink, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { AdvisorConfigSchema, computerLink, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
-import { nodeRef } from "@canopy/domain/computers";
+import { nodeRef, qualifyId } from "@canopy/domain/computers";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -152,6 +152,56 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     );
 
     expect(records).not.toContain(pa.workspace.id);
+  }, 30_000);
+
+  test("a synced advisor scope distinguishes concrete home projects of one shared project", async () => {
+    await saveDefaults(a, pa.project.id, { workspaceId: pa.workspace.id, provider: Provider.CODEX });
+    await wait(async () => (await defaults(b, pb.project.id))?.threadDefaults?.advisor === undefined);
+
+    const advisor = create(AdvisorConfigSchema, {
+      provider: Provider.CODEX,
+      providerProfileId: "native",
+      model: "gpt-5.5",
+    });
+
+    const show = async () => {
+      const overview = await a.gateway.api.getOverview({});
+
+      return overview.projects.find((project) => project.id === pa.project.id);
+    };
+
+    const remoteWorkspace = qualifyId(pb.workspace.id, b.node);
+    await wait(async () => (await show())?.workspaces.some((workspace) => workspace.id === remoteWorkspace) ?? false);
+    const workspace = (await show())?.workspaces.find((entry) => entry.id === remoteWorkspace);
+    const homeProject = qualifyId(pb.project.id, b.node);
+
+    expect(workspace).toMatchObject({ projectId: pa.project.id, homeProjectId: homeProject });
+    const before = (await a.settings()).threadDefaults;
+
+    try {
+      await a.update({ threadDefaults: { advisor, advisorProjects: { projectIds: [homeProject] } } });
+      await wait(
+        async () => (await b.settings()).threadDefaults?.advisorProjects?.projectIds.includes(pb.project.id) ?? false,
+      );
+      expect((await a.settings()).threadDefaults?.advisorProjects?.projectIds).toEqual([homeProject]);
+      expect((await b.settings()).threadDefaults?.advisorProjects?.projectIds).toEqual([pb.project.id]);
+
+      const createOn = async (workspaceId: string) =>
+        (await a.gateway.api.createThread({ projectId: pa.project.id, workspaceId, provider: Provider.CODEX })).thread;
+
+      expect((await createOn(pa.workspace.id))?.advisor).toEqual(create(AdvisorConfigSchema));
+      expect((await createOn(remoteWorkspace))?.advisor).toEqual(advisor);
+
+      await a.update({ threadDefaults: { advisor, advisorProjects: {} } });
+      await wait(async () => (await b.settings()).threadDefaults?.advisorProjects?.projectIds.length === 0);
+      expect((await createOn(remoteWorkspace))?.advisor).toEqual(create(AdvisorConfigSchema));
+
+      await a.update({ threadDefaults: { advisor } });
+      await wait(async () => (await b.settings()).threadDefaults?.advisorProjects === undefined);
+      expect((await createOn(remoteWorkspace))?.advisor).toEqual(advisor);
+    } finally {
+      await a.update({ threadDefaults: before ?? {} });
+    }
   }, 30_000);
 
   test("local ACP choices keep account and project defaults independent while common fields converge", async () => {

@@ -1,7 +1,7 @@
 import { create, fromJson, toJson, type DescMessage, type JsonValue } from "@bufbuild/protobuf";
 import { AgentToolSessionDefaultsSchema, ui } from "@canopy/contracts";
 import { enabledModules } from "@canopy/domain";
-import { nodeRef, splitId } from "@canopy/domain/computers";
+import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { Predicate, Schema } from "effect";
 
 export type SettingsJson = Record<string, JsonValue>;
@@ -39,6 +39,15 @@ const SECTIONS = {
 } satisfies Record<string, DescMessage>;
 
 const ADVISOR_DEFAULT = "threadDefaults.advisor";
+const ADVISOR_SCOPE = "threadDefaults.advisorProjects";
+const ATOMIC_SETTINGS = new Set([ADVISOR_DEFAULT, ADVISOR_SCOPE]);
+
+function mapAdvisorScope(value: JsonValue, map: (id: string) => string) {
+  const scope = readObject(value);
+  const ids = strings(scope["projectIds"] ?? []);
+
+  return { ...scope, projectIds: [...new Set(ids.map(map))].sort() };
+}
 
 const PINS = new Set(["sidebar.pinnedThreadIds", "sidebar.pinnedBotIds"]);
 
@@ -48,7 +57,7 @@ export function flatten(value: SettingsJson, prefix = "") {
   for (const [key, child] of Object.entries(value)) {
     const path = prefix ? `${prefix}.${key}` : key;
 
-    if (object(child) && path !== ADVISOR_DEFAULT) Object.assign(result, flatten(child, path));
+    if (object(child) && !ATOMIC_SETTINGS.has(path)) Object.assign(result, flatten(child, path));
     else result[path] = child;
   }
 
@@ -62,6 +71,7 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
       "general.confirmDelete": null,
       "cliUpdates.intervalMinutes": null,
       [ADVISOR_DEFAULT]: null,
+      [ADVISOR_SCOPE]: null,
       "threadDefaults.useLastAgent": null,
       "threadDefaults.autoArchiveOnMerge": null,
       "threadDefaults.notifyOnLinkedPullRequests": null,
@@ -90,6 +100,10 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
 
     Object.assign(result, flatten(json, section));
   }
+
+  const advisorScope = result[ADVISOR_SCOPE];
+
+  if (advisorScope != null) result[ADVISOR_SCOPE] = mapAdvisorScope(advisorScope, (id) => qualifyId(id, self));
 
   for (const field of PINS) {
     result[field] = strings(result[field] ?? []).map((value) => {
@@ -125,6 +139,12 @@ export function materializeSettings(stored: SettingsJson, values: SettingsJson, 
 
     if (field === "modules.enabled" && value === null) target[key] = enabledModules();
     else if (value === null) delete target[key];
+    else if (field === ADVISOR_SCOPE)
+      target[key] = mapAdvisorScope(value, (ref) => {
+        const { id, node } = splitId(ref);
+
+        return node === nodeRef(self) ? id : ref;
+      });
     else if (PINS.has(field))
       target[key] = strings(value).map((ref) => {
         const [id, home] = ref.split("@");

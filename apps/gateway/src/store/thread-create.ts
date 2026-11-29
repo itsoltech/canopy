@@ -339,7 +339,8 @@ export function threadCreation(
             return yield* Effect.fail(new Invalid("Sandbox profiles require Full auto."));
 
           const source = parent ?? forkPlacement;
-          const advisor = yield* creationAdvisor(sql, ownerUserId, workspace.project_id, request.advisor, source);
+          const placement = { id: workspace.project_id, kind: workspace.project_kind };
+          const advisor = yield* creationAdvisor(sql, ownerUserId, placement, request.advisor, source);
           const settings = creationSettings(request, access, advisor, handoff, sandboxProfile);
 
           yield* sql`

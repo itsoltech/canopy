@@ -1,5 +1,13 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-29). W **Settings → Threads** web, desktop i mobile zapisują
+zakres osobistego doradcy w `ThreadDefaults.advisor_projects`. Brak pola obejmuje
+wszystkie projekty. Obecność pola ogranicza dziedziczenie do `project_ids`
+i osobnego wyboru `no_project`. Zaznaczenie projektu wspólnego dla kilku
+połączonych komputerów zapisuje identyfikatory projektów, które lista grupuje
+pod jego nazwą. Przy tworzeniu wątku gateway stosuje zakres do projektu
+wybranego workspace’u. [Doradca wątku](threads.md#doradca-wątku)
+
 Status (2026-11-29). Settings pokazuje urządzenia wykryte na workerze i granty projektów. Podgląd wątku obsługuje wybór celu na innym workerze tego samego gatewaya. [Współdzielone urządzenia](automation-tools.md#urządzenia-innego-workera)
 
 Status (2026-11-29). Wybór programu ACP, zapisany profil, wybór modelu i lista aktualizacji pokazują znak agenta. Nazwa i akcent identyfikują instancję. **Use installed command** wypełnia formularz poleceniem z katalogu. **Install on worker** sprawdza dostępność na wybranym własnym workerze i pokazuje wersję do zatwierdzenia. **Browse agents** otwiera wyszukiwanie. Po instalacji profil pozostaje przypisany do tego workera. Wydania Pi instalowane przez Canopy pokazują wersje silnika i adaptera OpenMA. [Profile ACP](configured-acp.md)

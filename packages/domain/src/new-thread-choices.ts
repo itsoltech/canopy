@@ -1,11 +1,31 @@
 import { create } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { PermissionMode, Provider, ui } from "@canopy/contracts";
+import { PermissionMode, Provider, ui, type AdvisorConfig } from "@canopy/contracts";
+
+type AdvisorPlacement = { id: string; kind: string };
+
+/** A personal advisor scope applies to the actual project where a new thread will run. */
+export function userAdvisorForProject(
+  user: ui.ThreadDefaults | undefined,
+  placement?: AdvisorPlacement,
+): AdvisorConfig | undefined {
+  const scope = user?.advisorProjects;
+
+  if (!scope) return user?.advisor;
+
+  if (!placement) return;
+
+  const included =
+    placement.kind === "scratch" ? scope.noProject : Boolean(placement.id) && scope.projectIds.includes(placement.id);
+
+  return included ? user?.advisor : undefined;
+}
 
 /** Resolve the agent as one choice; workspace and permissions inherit independently. */
 export function effectiveThreadDefaults(
   user: ui.ThreadDefaults | undefined,
   project?: ui.ThreadDefaults,
+  placement?: AdvisorPlacement,
 ): ui.ThreadDefaults {
   const fixedProject =
     !!project &&
@@ -17,7 +37,7 @@ export function effectiveThreadDefaults(
 
   return create(ui.ThreadDefaultsSchema, {
     workspaceId: project?.workspaceId || defaults.workspaceId,
-    advisor: project?.advisor ?? defaults.advisor,
+    advisor: project?.advisor ?? userAdvisorForProject(user, placement),
     provider: agent.provider,
     providerProfileId: agent.providerProfileId,
     models: agent.models,

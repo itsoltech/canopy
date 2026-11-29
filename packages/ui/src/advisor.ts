@@ -13,6 +13,15 @@ export const advisorCopy = {
   reviewHint: "Each review includes the task and the relevant plan or diff.",
   reviewTitle: "Automatic review",
   pick: "Choose an advisor",
+  scopeTitle: "Advisor projects",
+  scopeHint: "New threads in these projects use this advisor unless the project sets its own.",
+  scopeAll: "All projects",
+  scopeSelected: "Selected projects",
+  scopeChoose: "Choose projects",
+  scopeSearch: "Find a project",
+  scopeNone: "No project",
+  scopeEmpty: "No projects selected.",
+  scopeUnavailable: "Unavailable project",
 } as const;
 
 export type AdvisorConsultationKind = "requested" | "plan" | "diff";
@@ -34,4 +43,41 @@ export function advisorConsultationCopy(kind: AdvisorConsultationKind): AdvisorC
     return { lead: "Automatic diff review ·", running: "Reviewing the changes ·", material: "Reviewed" };
 
   return { lead: "Asked", running: "Asking", material: "Question" };
+}
+
+/** The project scope of the personal advisor, as both clients edit it (ui.AdvisorProjects). */
+export interface AdvisorScope {
+  readonly projectIds: readonly string[];
+  readonly noProject: boolean;
+}
+
+/** A project as the checkbox list groups it: the records of one project across linked computers. */
+export interface AdvisorScopeProject {
+  readonly projectIds: readonly string[];
+  readonly workspaces: readonly { readonly projectId: string; readonly homeProjectId?: string }[];
+}
+
+/** Every real project ID the grouped project stands for (its records and its workspaces' home projects). */
+export function scopeProjectIds(project: AdvisorScopeProject): string[] {
+  return [...new Set([...project.projectIds, ...project.workspaces.map((w) => w.homeProjectId || w.projectId)])].filter(
+    Boolean,
+  );
+}
+
+export const scopeIncludes = (scope: AdvisorScope, project: AdvisorScopeProject): boolean =>
+  scopeProjectIds(project).some((id) => scope.projectIds.includes(id));
+
+/** The scope with the project checked or unchecked; other IDs (unknown or unavailable projects) stay. */
+export function toggleScope(scope: AdvisorScope, project: AdvisorScopeProject, checked: boolean): AdvisorScope {
+  const ids = scopeProjectIds(project);
+  const rest = scope.projectIds.filter((id) => !ids.includes(id));
+
+  return { projectIds: checked ? [...rest, ...ids] : rest, noProject: scope.noProject };
+}
+
+/** IDs no listed project stands for (removed, or on a computer that is not linked now). */
+export function unknownScopeIds(scope: AdvisorScope, projects: readonly AdvisorScopeProject[]): string[] {
+  const known = new Set(projects.flatMap(scopeProjectIds));
+
+  return scope.projectIds.filter((id) => !known.has(id));
 }

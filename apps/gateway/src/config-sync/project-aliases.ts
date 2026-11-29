@@ -56,7 +56,10 @@ export function mapProjectIds(desc: DescMessage, message: Message, map: (id: str
   mapIds(
     desc,
     message,
-    (id, field) => (field === "project_id" || field === "project_ids" ? map(id) : id),
+    (id, field, d) =>
+      d.typeName !== "canopy.ui.v1.AdvisorProjects" && (field === "project_id" || field === "project_ids")
+        ? map(id)
+        : id,
     (d, m) => {
       if (d.typeName !== "canopy.ui.v1.Project") return;
       const record = reflect(d, m);

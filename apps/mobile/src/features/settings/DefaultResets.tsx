@@ -29,6 +29,10 @@ export function DefaultResets({
       changed: inherited ? value.advisor !== undefined : !!value.advisor?.model,
       patch: { advisor: undefined },
     },
+    "Advisor projects": {
+      changed: !inherited && value.advisorProjects !== undefined,
+      patch: { advisorProjects: undefined },
+    },
     Permissions: {
       changed:
         value.permissionMode !== PermissionMode.UNSPECIFIED &&
