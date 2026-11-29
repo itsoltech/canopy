@@ -1,6 +1,8 @@
 # Środowisko agentów
 
-Status (2026-11-28): web i desktop rozstrzygają konflikt skilla z poziomu biblioteki.
+Status (2026-11-29). W web i Electronie wykryta zmiana źródła skilla pojawia się w App updates. Ikona oka z podpowiedzią **Review update to…** otwiera zakładkę Skills i przegląd zmian wybranego skilla. **Apply update and sync** zapisuje zatwierdzoną wersję i zleca synchronizację z przypisanymi komputerami.
+
+Aktualizacja (2026-11-28): web i desktop rozstrzygają konflikt skilla z poziomu biblioteki.
 Jeden wybór obejmuje wskazane komputery i lokalizacje danego skilla.
 Worker sprząta też puste katalogi po własnych plikach przy aktualizacji i wycofaniu
 przypisania. Skill z podkatalogami można potem ponownie zainstalować.

@@ -3,7 +3,7 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "text" | "danger
 
 import type { Density } from "./density.ts";
 
-export type ButtonSize = "md" | "sm";
+export type ButtonSize = "md" | "sm" | "xs";
 
 /** Size of a button without an explicit `size` (docs/ui-scale.md): overlays use the compact one. */
 export const defaultButtonSize = (density: Density): ButtonSize => (density === "overlay" ? "sm" : "md");
@@ -37,6 +37,12 @@ const sizes: Record<ButtonSize, { text: string; plain: string; icon: string; inl
     icon: "py-1.5 pr-2.5 pl-2 sm:py-1",
     inline: "py-1.5 sm:py-1",
   },
+  xs: {
+    text: "gap-1 rounded-md text-(length:--type-caption)/4",
+    plain: "px-2 py-1",
+    icon: "py-1 pr-2 pl-1.5",
+    inline: "py-1",
+  },
 };
 
 export function buttonClasses(variant: ButtonVariant, size: ButtonSize, withIcon: boolean): string {
@@ -57,6 +63,7 @@ const iconPadding = {
   md: "rounded-lg p-2.5 sm:p-2",
   sm: "rounded-md p-2 sm:p-1.5",
   overlay: "rounded-md p-2 sm:p-[0.4375rem]",
+  xs: "size-6 rounded-md",
 } as const;
 
 export function iconButtonClasses(variant: ButtonVariant, size: ButtonSize, density: Density = "standard"): string {

@@ -5,6 +5,8 @@
   import { homeAppComputer } from "@canopy/domain/release/update-actions";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
+  import Spinner from "#lib/shared/ui/Spinner.svelte";
+  import { rise } from "#lib/shared/ui/motion.ts";
   import type { ButtonVariant } from "#lib/shared/ui/button.ts";
   import AppUpdateConfirmation from "./AppUpdateConfirmation.svelte";
   import type { UpdatesState } from "./updates.svelte.ts";
@@ -42,17 +44,9 @@
         : snapshot?.appUpdateSupported && appUpdateAvailable(snapshot.app),
   );
 
-  const label = $derived(
-    starting
-      ? "Starting…"
-      : running
-        ? "Updating…"
-        : request.action === "retry_failed"
-          ? "Retry failed"
-          : retry
-            ? "Retry"
-            : allLabel,
-  );
+  const idleLabel = $derived(request.action === "retry_failed" ? "Retry failed" : retry ? "Retry" : allLabel);
+  const busy = $derived(running || starting);
+  const label = $derived(starting ? "Starting…" : running ? "Updating…" : idleLabel);
 
   function act() {
     if (updates.gatewayTransition) return;
@@ -66,10 +60,19 @@
   <Button
     size="sm"
     {variant}
-    loading={running || starting}
-    disabled={!!updates.pending || !updates.writable}
+    aria-label={label}
+    aria-busy={busy || undefined}
+    disabled={busy || !!updates.pending || !updates.writable}
     onclick={act}
-    class={className}>{label}</Button
+    class={className}
   >
+    <span class="inline-grid place-items-center *:col-start-1 *:row-start-1" aria-hidden="true">
+      <span class="invisible">{idleLabel}</span>
+      <span class="invisible pl-5">Updating…</span>
+      {#key label}<span class="inline-flex items-center gap-1" in:rise out:rise>
+          {#if busy}<Spinner />{/if}{label}
+        </span>{/key}
+    </span>
+  </Button>
 {/if}
 {#if local}<AppUpdateConfirmation bind:open={confirming} computer={local} {updates} {request} />{/if}

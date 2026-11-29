@@ -58,8 +58,13 @@ export function workersHandlers(
   | "watchAppControl"
   | "reportAppControl"
 > {
-  const snapshot = async () => {
-    const value = await updatesSnapshot(core);
+  const snapshot = async (planned?: ui.UpdatesSnapshot) => {
+    const [value, skillUpdates] = await Promise.all([
+      planned ?? updatesSnapshot(core),
+      core.environment.sources.db.pendingUpdates(),
+    ]);
+
+    value.skillUpdates = skillUpdates;
     value.run = await core.updateCenter.status(value);
 
     return value;
@@ -69,19 +74,14 @@ export function workersHandlers(
     workerSsh: (request, context) => core.workerSsh.run(request, context.signal),
     fetchWorkerInstall: (request, context) => workerInstall(core.updates, request, context.signal),
 
-    getUpdates: snapshot,
+    getUpdates: () => snapshot(),
 
     manageUpdates: async (request, context) => {
       if (await dismissUpdateFailure(core, request)) return snapshot();
 
       const bulk = await manageUpdateRun(core, request);
 
-      if (bulk) {
-        if (!bulk.planned) return snapshot();
-        bulk.planned.run = await core.updateCenter.status(bulk.planned);
-
-        return bulk.planned;
-      }
+      if (bulk) return snapshot(bulk.planned);
 
       // One linked computer's app checks its own feed; it installs nothing, so Update all may be running.
       if (request.action === "computer_check") {

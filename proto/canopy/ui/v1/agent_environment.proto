@@ -293,3 +293,8 @@ message ResolveEnvironmentDriftRequest {
   string observed_checksum = 4;
   uint64 expected_revision = 5;
 }
+message SkillUpdate {
+  string id = 1;
+  string name = 2;
+  uint64 version = 3; // Currently selected library version.
+}

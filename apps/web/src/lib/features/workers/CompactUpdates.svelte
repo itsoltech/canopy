@@ -12,6 +12,7 @@
   import UpdateActionButton from "./UpdateActionButton.svelte";
   import UpdateCheckButton from "./UpdateCheckButton.svelte";
   import UpdateProgress from "./UpdateProgress.svelte";
+  import SkillUpdatesSummary from "./SkillUpdatesSummary.svelte";
   import UpdateRows from "./UpdateRows.svelte";
 
   let {
@@ -74,6 +75,7 @@
   <div class="min-h-0 scroll-py-1 scroll-stable overflow-y-auto overscroll-contain px-3">
     <UpdateRows {updates} {app} compact {restartInFooter} />
     <CliUpdatesSummary workers={workers ?? snapshot?.cliWorkers ?? []} {updates} compact />
+    {#if snapshot}<SkillUpdatesSummary skills={snapshot.skillUpdates} compact {onclose} />{/if}
   </div>
   <footer class="flex min-h-11 shrink-0 items-center gap-3 border-t border-divider px-3 py-1 text-xs/4 text-muted">
     <div class="flex min-w-0 flex-wrap items-center gap-x-3">
