@@ -20,7 +20,7 @@ import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } f
 import { forkPoint } from "../store/thread-create.ts";
 import { providerOf } from "../store/instance-config.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
-import type { AuthorizeArchive } from "../store/thread-lifecycle.ts";
+import type { ArchiveReason, AuthorizeArchive } from "../store/thread-lifecycle.ts";
 
 /**
  * The worker's last report (ConfigApplied) must offer the provider and the profile for it. A worker that
@@ -182,7 +182,7 @@ export async function coreArchiveThread(
   hostContext: GatewayCore,
   threadId: string,
   archived: boolean,
-  reason: "user" | "merge" = "user",
+  reason: ArchiveReason = "user",
   authorize?: AuthorizeArchive,
 ): Promise<void> {
   const { ids, commands } = await coreRun(hostContext, (s) =>

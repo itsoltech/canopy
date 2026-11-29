@@ -2230,6 +2230,7 @@ message UserSettings {
   ModuleSettings modules = 904;
   SandboxProfiles sandbox_profiles = 905;
   AppUpdateSettings app_updates = 906;
+  ThreadAutoArchiveSettings thread_auto_archive = 908;
 }
 
 // Kept by this gateway only; linked computers do not sync it.
@@ -2245,6 +2246,11 @@ message SandboxProfiles {
 message ThreadRetentionSettings {
   // 0 = disabled; otherwise 1–36500 full days since archiving. Deletion is permanent.
   uint32 archived_thread_days = 1;
+}
+
+message ThreadAutoArchiveSettings {
+  // 0 = disabled; otherwise 1–36500 full days of inactivity before archiving.
+  uint32 inactive_thread_days = 1;
 }
 
 message CliUpdateSettings {
@@ -2332,6 +2338,7 @@ message UpdateUserSettingsRequest {
   AppUpdateSettings app_updates = 906;
   // Changes only this thread default, leaving the rest of the section untouched.
   optional bool agent_roles_enabled = 907;
+  ThreadAutoArchiveSettings thread_auto_archive = 908;
 }
 
 message UpdateUserSettingsResponse {
