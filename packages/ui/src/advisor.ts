@@ -5,6 +5,11 @@
  */
 export const advisorCopy = {
   label: "Advisor",
+  groupHint: "A second model that your main model can ask for advice in new threads.",
+  projectGroupHint: "Use your default advisor or choose one for this project.",
+  modelTitle: "Model",
+  modelLabel: "Advisor model",
+  scopeRowTitle: "Projects",
   hint: "Your main model can ask this model for a second opinion.",
   off: "Off",
   offDetail: "No second opinion",

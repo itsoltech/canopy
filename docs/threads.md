@@ -125,15 +125,18 @@ główny agent. Ustawienie **Off** wyłącza konsultacje. Wybór modelu pozwala
 agentowi zasięgać rady w razie potrzeby. Automatyczny przegląd planu i zmian
 włącza się osobno.
 
-W **Settings → Threads** użytkownik ustawia model doradcy i automatyczny przegląd
-dla nowych wątków. **All projects** obejmuje także przyszłe projekty i wątki
-prowadzone w **No project**. Przy **Selected projects** oba ustawienia obowiązują
+W **Settings → Threads → New threads** karta **Advisor** zawiera model doradcy,
+automatyczny przegląd i wybór projektów. **Restore defaults** na karcie **New threads**
+przywraca ogólne ustawienia wątków i zachowuje wybór doradcy oraz jego zakres.
+**All projects** obejmuje także przyszłe projekty i wątki prowadzone w **No project**.
+Przy **Selected projects** oba ustawienia obowiązują
 w zaznaczonych projektach. **No project** można zaznaczyć osobno. Pusta lista
 oznacza, że żaden projekt nie dziedziczy doradcy użytkownika.
 
 Ustawienia projektu mają pierwszeństwo. Przykładowo, żeby korzystać z doradcy
-wszędzie poza jednym projektem, wybierz **All projects**, a w tym projekcie
-ustaw **Off**. Projekt może też mieć własny model i tryb przeglądu.
+wszędzie poza jednym projektem, wybierz **All projects**, a w ustawieniach wątków
+tego projektu na karcie **Advisor** wybierz **Off**. Projekt może też mieć własny
+model i tryb przeglądu.
 **Use my default** przywraca dziedziczenie zgodnie z aktualnym zakresem.
 
 Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. Można go zmienić

@@ -28,6 +28,7 @@
     adaptive = false,
     disabled = false,
     id,
+    label,
     onchange,
     class: className,
   }: {
@@ -43,6 +44,8 @@
     adaptive?: boolean;
     disabled?: boolean;
     id?: string | undefined;
+    /** Accessible name of the field trigger where no visible label names it ("Advisor model"). */
+    label?: string | undefined;
     /** Undefined = inherit. */
     onchange: (next: AdvisorConfig | undefined) => void;
     class?: ClassValue;
@@ -125,7 +128,15 @@
         >
       </PillButton>
     {:else}
-      <PickerTrigger {...props} {id} {disabled} {text} icon="chevron-up-down" class={["w-full", className]} />
+      <PickerTrigger
+        {...props}
+        {id}
+        {disabled}
+        {text}
+        aria-label={label ? `${label}: ${text}` : undefined}
+        icon="chevron-up-down"
+        class={["w-full", className]}
+      />
     {/if}
   {/snippet}
 </ModelPicker>

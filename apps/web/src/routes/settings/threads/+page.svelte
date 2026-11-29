@@ -7,6 +7,8 @@
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import ThreadDefaultsFields from "#lib/features/settings/ThreadDefaultsFields.svelte";
+  import AdvisorDefaultsFields from "#lib/features/settings/AdvisorDefaultsFields.svelte";
+  import { advisorCopy } from "@canopy/ui/advisor";
   import ThreadListSettings from "#lib/features/settings/ThreadListSettings.svelte";
   import AccountConfigNotices from "#lib/features/computers/AccountConfigNotices.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -55,6 +57,9 @@
               subagentPermissionMode: settings.threadDefaults.subagentPermissionMode,
               autoArchiveOnMerge: settings.threadDefaults.autoArchiveOnMerge,
               notifyOnLinkedPullRequests: settings.threadDefaults.notifyOnLinkedPullRequests,
+              // The advisor has its own group below; restoring these leaves it as it is.
+              advisor: settings.threadDefaults.advisor,
+              advisorProjects: settings.threadDefaults.advisorProjects,
             }),
           )}>Restore defaults</Button
       >
@@ -64,6 +69,9 @@
       {workspaces}
       onchange={(next) => settings.updateThreadDefaults(next)}
     />
+  </SettingsGroup>
+  <SettingsGroup title={advisorCopy.label} description={advisorCopy.groupHint}>
+    <AdvisorDefaultsFields value={settings.threadDefaults} onchange={(next) => settings.updateThreadDefaults(next)} />
   </SettingsGroup>
 {/snippet}
 

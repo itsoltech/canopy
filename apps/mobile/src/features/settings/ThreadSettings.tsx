@@ -27,6 +27,7 @@ import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
 import { useAdvisorSections } from "../advisor/useAdvisorSections";
 import { AdvisorScopeRows } from "../advisor/AdvisorScopeRows";
 import { advisorOn } from "../advisor/advisor";
+import { advisorCopy } from "@canopy/ui/advisor";
 
 type Settings = ReturnType<typeof useAppearance>;
 
@@ -143,6 +144,9 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
                     subagentPermissionMode: defaults.subagentPermissionMode,
                     autoArchiveOnMerge: defaults.autoArchiveOnMerge,
                     notifyOnLinkedPullRequests: defaults.notifyOnLinkedPullRequests,
+                    // The advisor has its own group below; restoring these leaves it as it is.
+                    advisor: defaults.advisor,
+                    advisorProjects: defaults.advisorProjects,
                   }),
                 })
               }
@@ -171,19 +175,6 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
           {!useLastAgent && !!defaults.provider && (
             <DefaultModels disabled={disabled} value={defaults} onChange={save} />
           )}
-          <AdvisorSettingRows
-            value={defaults.advisor}
-            sections={advisorSections}
-            disabled={disabled}
-            onChange={(advisor) => void save({ advisor })}
-          />
-          {advisorOn(defaults.advisor) && (
-            <AdvisorScopeRows
-              value={defaults.advisorProjects}
-              disabled={disabled}
-              onChange={(advisorProjects) => void save({ advisorProjects })}
-            />
-          )}
           <SettingSelectRow
             title="Permissions"
             description="New threads use this approval policy unless the project overrides it."
@@ -195,6 +186,21 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
           />
         </SettingsGroup>
       </DefaultResets>
+      <SettingsGroup title={advisorCopy.label} description={advisorCopy.groupHint}>
+        <AdvisorSettingRows
+          value={defaults.advisor}
+          sections={advisorSections}
+          disabled={disabled}
+          onChange={(advisor) => void save({ advisor })}
+        />
+        {advisorOn(defaults.advisor) && (
+          <AdvisorScopeRows
+            value={defaults.advisorProjects}
+            disabled={disabled}
+            onChange={(advisorProjects) => void save({ advisorProjects })}
+          />
+        )}
+      </SettingsGroup>
       <DefaultWorkspacePicker
         projects={available}
         visible={picker === "workspace"}

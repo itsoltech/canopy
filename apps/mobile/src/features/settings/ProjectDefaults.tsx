@@ -13,6 +13,7 @@ import { DefaultResets } from "./DefaultResets";
 import { availablePermission, PermissionPickerSheet, permissionLabel } from "../threads/permissions";
 import { useWorkerOptions } from "../computers/worker-options";
 import { AdvisorSettingRows } from "../advisor/AdvisorSettingRows";
+import { advisorCopy } from "@canopy/ui/advisor";
 import { useAdvisorSections } from "../advisor/useAdvisorSections";
 
 export type ProjectResource = ReturnType<typeof useSettingsResource<ui.GetSettingsResponse>>;
@@ -93,7 +94,6 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
           {value.useLastAgent !== true && !!value.provider && (
             <DefaultModels disabled={resource.busy} value={value} onChange={save} />
           )}
-          <ProjectAdvisor project={project} value={value} inherited={inherited} busy={resource.busy} save={save} />
           <SettingSelectRow
             title="Permissions"
             description="New threads of this project use this approval policy."
@@ -117,6 +117,8 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
                 api.updateProjectSettings({
                   projectId: project.id,
                   threadDefaults: create(ui.ThreadDefaultsSchema, {
+                    // The advisor has its own group below; restoring these leaves it as it is.
+                    advisor: value.advisor,
                     autoArchiveOnMerge: value.autoArchiveOnMerge,
                     notifyOnLinkedPullRequests: value.notifyOnLinkedPullRequests,
                   }),
@@ -127,6 +129,9 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
           />
         </SettingsGroup>
       </DefaultResets>
+      <SettingsGroup title={advisorCopy.label} description={advisorCopy.projectGroupHint}>
+        <ProjectAdvisor project={project} value={value} inherited={inherited} busy={resource.busy} save={save} />
+      </SettingsGroup>
       <PullRequestSettings
         value={value}
         inherited={inherited ?? create(ui.ThreadDefaultsSchema)}

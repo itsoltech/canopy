@@ -25,14 +25,6 @@ export function DefaultResets({
       changed: value.provider !== Provider.UNSPECIFIED || value.useLastAgent !== undefined,
       patch: { provider: Provider.UNSPECIFIED, providerProfileId: "", useLastAgent: undefined },
     },
-    Advisor: {
-      changed: inherited ? value.advisor !== undefined : !!value.advisor?.model,
-      patch: { advisor: undefined },
-    },
-    "Advisor projects": {
-      changed: !inherited && value.advisorProjects !== undefined,
-      patch: { advisorProjects: undefined },
-    },
     Permissions: {
       changed:
         value.permissionMode !== PermissionMode.UNSPECIFIED &&

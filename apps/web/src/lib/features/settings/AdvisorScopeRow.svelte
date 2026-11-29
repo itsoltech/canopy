@@ -34,7 +34,8 @@
 </script>
 
 <PreferenceRow
-  title={advisorCopy.scopeTitle}
+  title={advisorCopy.scopeRowTitle}
+  resetLabel="Reset advisor projects to all projects"
   description={advisorCopy.scopeHint}
   changed={value !== undefined}
   onreset={() => onchange(undefined)}

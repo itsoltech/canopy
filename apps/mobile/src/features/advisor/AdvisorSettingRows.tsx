@@ -5,10 +5,11 @@ import { ProviderIcon } from "../../ui/ProviderIcon";
 import { ModelPickerSheet } from "../models/ModelPicker";
 import type { ModelSection } from "../models/catalog";
 import { SettingSelectRow, SettingToggle } from "../settings/SettingsGroup";
+import { ResetSetting } from "../settings/ResetSetting";
 import { advisorChoice, advisorConfig, advisorName, advisorOn } from "./advisor";
 
 /**
- * The advisor and its automatic review as settings rows (web: AdvisorPicker + AdvisorReview). `value` undefined =
+ * The advisor's model and automatic review as rows of its own "Advisor" group (web: AdvisorPicker + AdvisorReview). `value` undefined =
  * inherit `inherited` when `inheritable` (a project's defaults), else off.
  */
 export function AdvisorSettingRows({
@@ -38,8 +39,16 @@ export function AdvisorSettingRows({
   return (
     <>
       <SettingSelectRow
-        title={advisorCopy.label}
-        description={advisorCopy.hint}
+        title={advisorCopy.modelTitle}
+        label={advisorCopy.modelLabel}
+        accessory={
+          <ResetSetting
+            label="Reset advisor model to default"
+            changed={inheritable ? value !== undefined : advisorOn(value)}
+            disabled={disabled}
+            onReset={() => onChange(undefined)}
+          />
+        }
         value={inheriting ? `${advisorCopy.inherit} (${inheritedName})` : name}
         leading={advisorOn(effective) ? <ProviderIcon provider={effective.provider} size={16} /> : undefined}
         expanded={open}
@@ -48,8 +57,16 @@ export function AdvisorSettingRows({
       />
       {advisorOn(value) && (
         <SettingToggle
-          title={advisorCopy.review}
+          title={advisorCopy.reviewTitle}
           description={advisorCopy.reviewHint}
+          accessory={
+            <ResetSetting
+              label="Reset automatic review to off"
+              changed={value.automaticReview}
+              disabled={disabled}
+              onReset={() => onChange({ ...value, automaticReview: false })}
+            />
+          }
           value={value.automaticReview}
           disabled={disabled}
           onChange={(automaticReview) => onChange({ ...value, automaticReview })}

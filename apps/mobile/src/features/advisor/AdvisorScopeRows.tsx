@@ -5,6 +5,7 @@ import { advisorCopy, scopeIncludes, toggleScope, unknownScopeIds, type AdvisorS
 import { useOverview } from "../../state/overview";
 import { PickerSheet } from "../../ui/Picker";
 import { SettingChoice, SettingSelectRow } from "../settings/SettingsGroup";
+import { ResetSetting } from "../settings/ResetSetting";
 
 /** Same membership, whatever the order of IDs. */
 function sameScope(a: AdvisorScope, b: AdvisorScope): boolean {
@@ -87,8 +88,16 @@ export function AdvisorScopeRows({
   return (
     <>
       <SettingChoice
-        title={advisorCopy.scopeTitle}
+        title={advisorCopy.scopeRowTitle}
         description={advisorCopy.scopeHint}
+        accessory={
+          <ResetSetting
+            label="Reset advisor projects to all projects"
+            changed={value !== undefined}
+            disabled={disabled}
+            onReset={() => onChange(undefined)}
+          />
+        }
         disabled={disabled}
         value={value ? "selected" : "all"}
         onChange={(mode) => onChange(mode === "all" ? undefined : (value ?? create(ui.AdvisorProjectsSchema)))}

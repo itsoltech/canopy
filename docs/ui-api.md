@@ -1,7 +1,8 @@
 # API dla UI i architektura frontendu
 
-Status (2026-11-29). W **Settings → Threads** web, desktop i mobile zapisują
-zakres osobistego doradcy w `ThreadDefaults.advisor_projects`. Brak pola obejmuje
+Status (2026-11-29). Web, desktop i mobile pokazują ustawienia doradcy na osobnej
+karcie **Advisor** w **New threads** i w ustawieniach wątków projektu. Karta
+w **New threads** zapisuje zakres osobistego doradcy w `ThreadDefaults.advisor_projects`. Brak pola obejmuje
 wszystkie projekty. Obecność pola ogranicza dziedziczenie do `project_ids`
 i osobnego wyboru `no_project`. Zaznaczenie projektu wspólnego dla kilku
 połączonych komputerów zapisuje identyfikatory projektów, które lista grupuje
