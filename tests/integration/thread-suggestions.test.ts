@@ -182,11 +182,14 @@ describe.skipIf(!dockerAvailable)("new thread suggestions", () => {
     expect((await suggest()).issue).toBeUndefined();
     expect(githubReads).toHaveLength(0);
     expect(linear.calls).toHaveLength(0);
+
     const unavailableProject = "ec56c309-ebc7-4b36-9762-d8d9a83ae586";
+
     const unavailable = await configure({ linearAccountId: account.id, linearProjectId: unavailableProject }).then(
       () => undefined,
       (cause) => ConnectError.from(cause),
     );
+
     expect(unavailable?.code).toBe(Code.Unavailable);
     expect(unavailable?.rawMessage).toContain("Check the project UUID and account access. Try saving again.");
     expect((await suggest()).issue).toBeUndefined();
