@@ -629,4 +629,57 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     await expectArchived([first.id], false);
     await expectArchived([second.id], true);
   }, 15_000);
+
+  test("a side thread restoring during execution invalidates the approved list atomically", async () => {
+    const bot = await add("Concurrent side restore");
+    const first = await archiveFixture("First in batch");
+    const main = await archiveFixture("Main in batch");
+    const side = await archiveFixture("Archived side to restore", main.id);
+    const { api, runtime, userId } = suite.gw;
+    await api.setThreadArchived({ threadId: side.id, archived: true });
+    const card = (await requestArchive(bot.id, [first.id, main.id])).approvals[0]!;
+    const restored = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+
+    const restoring = runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* GatewayStore.use((s) => s.setThreadArchived(userId, side.id, false));
+            restored.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
+            yield* Effect.promise(() => release.promise);
+          }),
+        ),
+      ),
+    );
+
+    void restoring.catch(restored.reject);
+
+    try {
+      const pid = await restored.promise;
+      await api.answerBotApproval({ approvalId: card.id, approve: true });
+
+      const waiting = await eventually(
+        () =>
+          runtime.runPromise(
+            SqlClient.SqlClient.use(
+              (sql) =>
+                sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+                AND ${pid}::integer = ANY(pg_blocking_pids(pid)) AND strpos(query, 'FOR NO KEY UPDATE') > 0
+                AND strpos(query, 'parent_thread_id') > 0`,
+            ),
+          ),
+        (rows) => rows.length > 0,
+      );
+
+      expect(waiting).not.toHaveLength(0);
+    } finally {
+      release.resolve();
+      await restoring;
+      await settled(bot.id);
+    }
+
+    expect((await read(bot.id)).messages.at(-1)?.text).toContain("missing active side threads");
+    await expectArchived([first.id, main.id, side.id], false);
+  }, 20_000);
 });

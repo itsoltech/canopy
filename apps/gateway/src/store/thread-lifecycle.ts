@@ -88,15 +88,22 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           )
             return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
 
+          // In an approved batch an archived child can become active while its restore is committing.
+          // Lock its row before deciding whether it belongs to the cascade.
+          const lockArchivedChildren = archived && approvedIds !== undefined;
+
           const children = row.parent_thread_id
             ? []
-            : yield* sql<{ id: string }>`SELECT id FROM threads
+            : yield* sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
         WHERE parent_thread_id = ${threadId}::uuid AND owner_user_id = ${userId}::uuid AND deleted_at IS NULL
-          AND (CASE WHEN ${archived} THEN archived_at IS NULL
+          AND (CASE WHEN ${archived} THEN (${lockArchivedChildren} OR archived_at IS NULL)
             ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId}::uuid END)
         ORDER BY id FOR NO KEY UPDATE`;
 
-          const ids = [threadId, ...children.map((child) => child.id)];
+          const ids = [
+            threadId,
+            ...children.filter((child) => !archived || !child.archived_at).map((child) => child.id),
+          ];
 
           if (approvedIds && ids.some((id) => !approvedIds.has(id)))
             return yield* Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS));
