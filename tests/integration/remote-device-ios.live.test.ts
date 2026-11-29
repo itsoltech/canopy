@@ -8,7 +8,14 @@ import { objectsOf, parseObject, str, type JsonObject } from "@canopy/domain/jso
 import { tempDirs } from "@canopy/testing";
 import sharp from "sharp";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
-import { buildSimulatorApp, bundleId, createIosSimulator } from "./support/ios-simulator.ts";
+import {
+  buildSimulatorApp,
+  bundleId,
+  createIosSimulator,
+  diagnoseIosDiscovery,
+  iosSimulatorEnvironment,
+  type IosSimulatorEnvironment,
+} from "./support/ios-simulator.ts";
 import { nativePostgres } from "./support/native-postgres.ts";
 import { deviceTurn } from "./support/remote-device-turn.ts";
 import { deviceInfo, deviceWorker } from "./support/remote-device-worker.ts";
@@ -28,20 +35,8 @@ async function timed<T>(name: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function startNativeHost(gw: TestGateway, dir: string, set: string, cleanup: AsyncDisposableStack) {
-  const env = {
-    HOME: dir,
-    PATH: process.env["PATH"],
-    TMPDIR: process.env["TMPDIR"],
-    DEVELOPER_DIR: process.env["DEVELOPER_DIR"],
-    AGENT_DEVICE_STATE_DIR: join(dir, "state"),
-    AGENT_DEVICE_DAEMON_TRANSPORT: "socket",
-    AGENT_DEVICE_IOS_SIMULATOR_DEVICE_SET: set,
-    AGENT_DEVICE_IOS_RUNNER_LEASE_DIR: join(dir, "runner-leases"),
-    npm_config_cache: join(dir, "npm-cache"),
-  };
-
-  const executable = join(dir, "agent-tools", "agent-device", version, "bin", "agent-device");
+async function startNativeHost(gw: TestGateway, env: IosSimulatorEnvironment, cleanup: AsyncDisposableStack) {
+  const executable = join(env.HOME, "agent-tools", "agent-device", version, "bin", "agent-device");
   cleanup.defer(async () => {
     if (existsSync(executable))
       await exec(executable, ["daemon", "stop", "--clean", "--state-dir", env.AGENT_DEVICE_STATE_DIR], {
@@ -49,11 +44,11 @@ async function startNativeHost(gw: TestGateway, dir: string, set: string, cleanu
         timeout: 30_000,
       });
   });
-  const host = await deviceWorker(gw, dir, "iOS host", { cliEnv: env });
+  const host = await deviceWorker(gw, env.HOME, "iOS host", { cliEnv: env });
   cleanup.defer(host.close);
   await installDevice(gw, host.workerId, executable);
 
-  return host;
+  return { host, executable };
 }
 
 async function installDevice(gw: TestGateway, workerId: string, executable: string) {
@@ -99,12 +94,13 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
 
     const projectId = (await gw.api.createProject({ name: "iOS test" })).project!.id;
     const rootPath = join(source.dir, "project");
-    await timed("Compile simulator app", () => buildSimulatorApp(rootPath));
+    const env = iosSimulatorEnvironment(join(root, "b"));
+    await timed("Compile simulator app", () => buildSimulatorApp(rootPath, env));
     const { workspace } = await gw.api.createWorkspace({ projectId, workerId: source.workerId, rootPath });
-    const sim = await createIosSimulator(root, cleanup);
+    const sim = await createIosSimulator(env, cleanup);
 
-    const host = await timed("Start Device host and install pinned CLI", () =>
-      startNativeHost(gw, join(root, "b"), sim.set, cleanup),
+    const { host, executable } = await timed("Start Device host and install pinned CLI", () =>
+      startNativeHost(gw, env, cleanup),
     );
 
     await gw.api.setAgentToolEnabled({ workerId: host.workerId, tool, enabled: true });
@@ -113,8 +109,8 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
     cleanup.defer(turn.stop);
     await timed("Boot private simulator", sim.boot);
 
-    const call = async (name: string, args: JsonObject = {}) => {
-      const reply = await turn.call(name, args, AbortSignal.timeout(120_000));
+    const call = async (name: string, args: JsonObject = {}, timeoutMs = 120_000) => {
+      const reply = await turn.call(name, args, AbortSignal.timeout(timeoutMs));
       const text = reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 
       if (reply.isError) throw new Error(`${name}: ${text}`);
@@ -122,7 +118,11 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
       return text;
     };
 
-    const devices = async () => objectsOf(parseObject(await call("devices", { platform: "ios" }))["devices"]);
+    const inventoryCallMs = 150_000;
+
+    const devices = async () =>
+      objectsOf(parseObject(await call("devices", { platform: "ios" }, inventoryCallMs))["devices"]);
+
     const expectedId = `${host.workerId}:${sim.id}`.toLowerCase();
 
     const available = () =>
@@ -136,19 +136,17 @@ test.skipIf(process.env["CANOPY_LIVE_REMOTE_IOS"] !== "1")(
         180_000,
       );
 
-    const device = await timed("Discover available simulator from the thread", available);
+    const device = await timed("Discover available simulator from the thread", available).catch(() => null);
 
-    if (!device) {
-      const report = await deviceInfo(gw, host.workerId);
-      const inventory = report?.deviceInventory;
-      throw new Error(
-        `Simulator missing from thread catalog. Host reported ${inventory?.devices.length ?? 0} targets. ${inventory?.detail || report?.detail || "No inventory details."}`,
-      );
+    if (device?.["booted"] !== true || device["busy"] !== false) {
+      const thread = device === null ? "call-failed" : device ? "unavailable" : "missing";
+      const details = await diagnoseIosDiscovery(env, executable, version, sim.id);
+      throw new Error(`Simulator discovery failed (thread=${thread}, ${details}).`);
     }
 
     const id = str(device["id"]);
     expect(device).toMatchObject({ worker: "iOS host", local: false, kind: "simulator", booted: true, busy: false });
-    await call("acquire_device", { device: id, boot: false });
+    await call("acquire_device", { device: id, boot: false, timeoutMs: inventoryCallMs }, inventoryCallMs + 10_000);
     const receivedBeforeInstall = host.host.receivedBytes;
     await timed("Transfer and install app", () => call("install", { appPath: "Probe.app" }));
     expect(host.host.receivedBytes - receivedBeforeInstall).toBe(

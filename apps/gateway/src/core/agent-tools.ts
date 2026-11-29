@@ -6,7 +6,8 @@ import {
   type AgentToolProgress,
   type AgentToolsReport,
 } from "@canopy/contracts";
-import { isShareablePhysicalDevice } from "@canopy/domain/device-inventory";
+import { DEVICE_INVENTORY_PROBE_MS, isShareablePhysicalDevice } from "@canopy/domain/device-inventory";
+import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -397,7 +398,12 @@ export class AgentTools {
         rows.slice(offset, offset + 4).map(async (row) => {
           try {
             const connection = this.#connection(row.id);
-            const result = await connection.sendCommand({ case: "probeAgentTools", value: {} }, 30_000);
+
+            const timeoutMs = connection.hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY)
+              ? DEVICE_INVENTORY_PROBE_MS + 30_000
+              : 30_000;
+
+            const result = await connection.sendCommand({ case: "probeAgentTools", value: {} }, timeoutMs);
 
             if (!result.ok || !result.agentTools)
               return void skipped.push(`${row.id}: ${result.errorMessage || "probe failed"}`);

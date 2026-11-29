@@ -2,6 +2,9 @@ import { create } from "@bufbuild/protobuf";
 import { DeviceInventorySchema, type DeviceInventory, type RemoteDeviceTarget } from "@canopy/contracts";
 
 export const MAX_DEVICE_TARGETS = 64;
+
+/** Includes local daemon startup, the native devices request (90s in 0.21.37) and the session list. */
+export const DEVICE_INVENTORY_PROBE_MS = 120_000;
 export const DEVICE_DISCOVERY_FAILED = "Could not read devices. Refresh to try again.";
 const partial = "Some devices could not be listed.";
 const platforms = new Set(["ios", "macos", "android", "harmonyos", "vega", "linux", "web"]);

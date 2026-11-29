@@ -1,4 +1,5 @@
 import type { DeviceSessionDefaults } from "@canopy/contracts";
+import { DEVICE_INVENTORY_PROBE_MS } from "@canopy/domain/device-inventory";
 import { z } from "zod";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
@@ -164,7 +165,7 @@ export function managedDeviceMcp(
 
       const device = await pool.acquire(
         session,
-        { ...selection(params.arguments), boot: false, wait: false, timeoutMs: 15_000 },
+        { ...selection(params.arguments), boot: false, wait: false, timeoutMs: DEVICE_INVENTORY_PROBE_MS },
         signal,
       );
 

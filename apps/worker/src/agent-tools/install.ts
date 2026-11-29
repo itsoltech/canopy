@@ -84,7 +84,7 @@ async function install(input: AgentToolInstallInput): Promise<void> {
     const path = toolCandidates(spec, env, platform, dataDir, () => null)[0];
 
     if (!path) throw new Error(`${spec.label} was not found in its managed prefix after installation`);
-    const version = await agentToolVersion(path, input.env, undefined, platform);
+    const version = await agentToolVersion(spec, path, input.env, undefined, platform);
 
     if ("error" in version) throw new Error(`Could not check ${spec.label} version: ${version.error}`);
     const reported = reportedAgentToolVersion(version.line);

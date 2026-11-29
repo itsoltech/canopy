@@ -1,10 +1,15 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { type AgentToolInfo, type DeviceInventory } from "@canopy/contracts";
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
-import { safeDeviceInventory } from "@canopy/domain/device-inventory";
+import {
+  DEVICE_DISCOVERY_FAILED,
+  DEVICE_INVENTORY_PROBE_MS,
+  safeDeviceInventory,
+} from "@canopy/domain/device-inventory";
 import type { WorkerConnection } from "../worker-link/index.ts";
 
 const maxAgeMs = 30_000;
+const failedAgeMs = 5_000;
 
 interface LiveDeviceReport {
   inventory?: DeviceInventory;
@@ -32,11 +37,8 @@ export class DeviceInventories {
     const state = this.#reports.get(connection) ?? { until: 0 };
     this.#reports.set(connection, state);
 
+    // A status-only update can precede cold discovery. A previous observation on this link keeps its own expiry.
     if (inventory) this.#remember(state, inventory);
-    else {
-      delete state.inventory;
-      state.until = 0;
-    }
   }
 
   pinned(connection: WorkerConnection): boolean {
@@ -58,7 +60,8 @@ export class DeviceInventories {
 
     if (state.inventory?.checkedAt && timestampMs(state.inventory.checkedAt) > observed) return;
     state.inventory = safeDeviceInventory(value);
-    state.until = Math.min(now, observed) + maxAgeMs;
+    state.until =
+      Math.min(now, observed) + (state.inventory.detail === DEVICE_DISCOVERY_FAILED ? failedAgeMs : maxAgeMs);
   }
 
   async refresh(connection: WorkerConnection): Promise<void> {
@@ -66,7 +69,7 @@ export class DeviceInventories {
 
     if (!connection.isOpen || !state || Date.now() < state.until) return;
     state.pending ??= connection
-      .sendCommand({ case: "remoteDevice", value: { action: "inventory" } }, 18_000)
+      .sendCommand({ case: "remoteDevice", value: { action: "inventory" } }, DEVICE_INVENTORY_PROBE_MS + 10_000)
       .then((result) => {
         if (result.ok && result.remoteDevice?.inventory) this.#remember(state, result.remoteDevice.inventory);
       })

@@ -1,6 +1,6 @@
 # Narzędzia automatyzacji agentów
 
-Status (2026-11-29). Agent Device obsługuje testy iOS i Android na urządzeniach udostępnionych przez inny worker tego samego właściciela. Wybór celu, instalacja, gesty i Preview korzystają ze wspólnej rezerwacji. [Urządzenia innego workera](#urządzenia-innego-workera)
+Status (2026-11-29). Agent Device obsługuje testy iOS i Android na urządzeniach udostępnionych przez inny worker tego samego właściciela. Agent widzi, gdzie działa aplikacja i jak zinterpretować jej `localhost`. Wybór celu, instalacja, gesty i Preview korzystają ze wspólnej rezerwacji. [Urządzenia innego workera](#urządzenia-innego-workera)
 
 Aktualizacja (2026-11-28). Interaktywny Preview w web/desktop ma jeden pasek
 narzędzi, obraz od krawędzi do krawędzi panelu i cienki pasek stanu z rozmiarem
@@ -430,7 +430,11 @@ Przykładowo wątek na Linuksie z lokalnym Androidem może zainstalować aplikac
 2. W **Share with projects** wybierz projekt wątku albo **No project**. Ten grant udostępnia symulatory i emulatory. Aby udostępnić fizyczny telefon, zaznacz go również w **Share physical devices**. Zapis grantu sprawdza właściciela i rewizję wyboru.
 3. W kolejnej turze agent korzysta ze zwykłego MCP `agent_device`. `devices` pokazuje dostępne cele, a `acquire_device` przyjmuje m.in. `platform: "ios"`. Przy jednakowych nazwach lub identyfikatorach można wskazać pełny identyfikator zwrócony przez katalog. Bez wcześniejszej rezerwacji instalacja dobiera platformę po rozszerzeniu buildu. Wśród dostępnych, zgodnych celów o tej samej gotowości pierwszeństwo ma urządzenie na workerze wątku. Kolejne operacje używają jednej rezerwacji aż do `release_device`, jej wygaśnięcia lub cofnięcia dostępu.
 
+W wyniku zdalnej rezerwacji MCP podaje w tekście odpowiedzi pole `executionContext` z nazwą i identyfikatorem workera, flagą `local: false` i wskazówką sieciową. Agent dostaje ten kontekst także przy instalacji lub otwarciu aplikacji na automatycznie wybranym zdalnym celu. Gdy serwer deweloperski nasłuchuje na `localhost:3000` na Linuksie, aplikacja na symulatorze drugiego komputera używa własnego środowiska sieciowego. Połączenie wymaga tunelu do tego portu albo skonfigurowania serwera tak, aby nasłuchiwał na adresie osiągalnym z aplikacji.
+
 Grant fizycznego telefonu dotyczy jego identyfikatora na wybranym workerze. Android widoczny przez sieciowy adres ADB (np. `host:port`) lub nazwę usługi bezprzewodowego debugowania jest dostępny do testów lokalnych. Taki adres może później wskazywać inny telefon. Do udostępnienia go innym workerom podłącz telefon przez USB i wybierz jego numer seryjny. Wcześniej zapisany adres sieciowy można usunąć w ustawieniach.
+
+Przy zimnym starcie narzędzi mobilnych worker ma do dwóch minut na odczyt urządzeń i sesji. Równoczesne żądania na tym samym workerze współdzielą sondę. Gateway może używać udanego odczytu z bieżącego połączenia przez 30 sekund, a po błędzie ponowić próbę po pięciu sekundach.
 
 Worker z urządzeniem sprawdza przy rezerwacji identyfikator, platformę i rodzaj celu we własnej puli. W tej samej puli rezerwują urządzenia wątki lokalne. Referencje elementów ze `snapshot` działają w kolejnych wywołaniach natywnej sesji. Tryb uprawnień tury obejmuje każde wywołanie. Archiwizacja, cofanie wątku, zmiana grantu lub utrata któregoś połączenia unieważniają dostęp. Ręczny Preview może wybrać wolne, uruchomione urządzenie lub dołączyć do rezerwacji. Mini Preview, wejście i potwierdzenia klatek podążają za konkretną rezerwacją, także gdy dwa workery raportują to samo natywne ID.
 

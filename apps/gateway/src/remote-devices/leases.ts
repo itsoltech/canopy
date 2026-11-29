@@ -1,6 +1,6 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AgentToolSessionDefaults, RemoteDeviceCommandSchema, RemoteDeviceTarget } from "@canopy/contracts";
-import { validDeviceId } from "@canopy/domain/device-inventory";
+import { DEVICE_INVENTORY_PROBE_MS, validDeviceId } from "@canopy/domain/device-inventory";
 import type { GatewayCore } from "../core/core.ts";
 import { checkDeviceTarget, currentLink, type DeviceScope } from "./access.ts";
 import { DeviceRefusal, DeviceUncertain } from "./errors.ts";
@@ -147,7 +147,7 @@ export class DeviceLeases {
           ...(options.defaults && { agentToolDefaults: options.defaults }),
         },
         signal,
-        (options.timeoutMs || 15_000) + 5_000,
+        (options.timeoutMs || DEVICE_INVENTORY_PROBE_MS) + 5_000,
       );
 
       const actual = reply.device;

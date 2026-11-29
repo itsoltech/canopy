@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { isJsonArray, isJsonObject, objectOf, objectsOf, parseObject, str, type JsonObject } from "@canopy/domain/json";
 import { Schema } from "effect";
 
 const exec = promisify(execFile);
@@ -20,13 +21,33 @@ const runtimes = Schema.fromJsonString(
   }),
 );
 
-export async function createIosSimulator(dir: string, cleanup: AsyncDisposableStack) {
-  const set = join(dir, "simulators");
+export function iosSimulatorEnvironment(home: string) {
+  const tmp = join(home, "tmp");
+  mkdirSync(tmp, { recursive: true, mode: 0o700 });
+
+  return {
+    HOME: home,
+    PATH: process.env["PATH"],
+    TMPDIR: tmp,
+    DEVELOPER_DIR: process.env["DEVELOPER_DIR"],
+    AGENT_DEVICE_STATE_DIR: join(home, "state"),
+    AGENT_DEVICE_DAEMON_TRANSPORT: "socket",
+    AGENT_DEVICE_IOS_SIMULATOR_DEVICE_SET: join(home, "simulators"),
+    AGENT_DEVICE_IOS_RUNNER_LEASE_DIR: join(home, "runner-leases"),
+    npm_config_cache: join(home, "npm-cache"),
+  };
+}
+
+export type IosSimulatorEnvironment = ReturnType<typeof iosSimulatorEnvironment>;
+
+export async function createIosSimulator(env: IosSimulatorEnvironment, cleanup: AsyncDisposableStack) {
+  const set = env.AGENT_DEVICE_IOS_SIMULATOR_DEVICE_SET;
   mkdirSync(set, { mode: 0o700 });
 
   const simctl = async (...args: string[]) =>
     (
       await exec("xcrun", ["simctl", "--set", set, ...args], {
+        env,
         timeout: args[0] === "bootstatus" ? 360_000 : 240_000,
         maxBuffer: 4 * 1024 * 1024,
       })
@@ -50,8 +71,6 @@ export async function createIosSimulator(dir: string, cleanup: AsyncDisposableSt
   if (!runtime || !type)
     throw new Error("Install an available iOS Simulator runtime supporting an iPhone in the selected Xcode.");
 
-  console.info(`[iOS] Creating ${type.name} with ${runtime.identifier}`);
-
   const id = Schema.decodeSync(Schema.String.check(Schema.isUUID()))(
     await simctl("create", "Canopy Device Test", type.identifier, runtime.identifier),
   );
@@ -66,7 +85,6 @@ export async function createIosSimulator(dir: string, cleanup: AsyncDisposableSt
 
   return {
     id,
-    set,
     async boot() {
       await simctl("boot", id);
       booted = true;
@@ -77,6 +95,7 @@ export async function createIosSimulator(dir: string, cleanup: AsyncDisposableSt
 
       return (
         await exec("plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", join(app, "Info.plist")], {
+          env,
           timeout: 15_000,
         })
       ).stdout.trim();
@@ -84,8 +103,87 @@ export async function createIosSimulator(dir: string, cleanup: AsyncDisposableSt
   };
 }
 
+/** Run only on failed discovery. Project subprocess output locally before the test reports it. */
+export async function diagnoseIosDiscovery(
+  env: IosSimulatorEnvironment,
+  executable: string,
+  version: string,
+  id: string,
+) {
+  const deadline = AbortSignal.timeout(35_000);
+  const results: string[] = [];
+
+  const probe = async (
+    label: string,
+    file: string,
+    args: string[],
+    limit: number,
+    project: (stdout: string) => string,
+  ) => {
+    if (deadline.aborted) {
+      results.push(`${label}=budget-exhausted`);
+
+      return;
+    }
+
+    const started = performance.now();
+    const signal = AbortSignal.any([deadline, AbortSignal.timeout(limit)]);
+
+    const value = await new Promise<string>((resolve) => {
+      execFile(file, args, { env, signal, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+        if (signal.aborted) return resolve("timeout");
+
+        if (!error) return resolve(project(stdout));
+        const code = str(objectOf(parseObject(stdout)["error"])["code"]);
+
+        if (["DAEMON_UNAVAILABLE", "TOOL_MISSING", "COMMAND_FAILED", "INVALID_ARGS"].includes(code))
+          return resolve(code);
+        resolve(Number.isInteger(error.code) ? `exit-${error.code}` : "failed");
+      });
+    });
+
+    results.push(`${label}=${value}(${Math.round(performance.now() - started)}ms)`);
+  };
+
+  const targetState = (devices: JsonObject[], key: string) => {
+    const device = devices.find((item) => str(item[key]).toLowerCase() === id.toLowerCase());
+
+    if (!device) return "missing";
+
+    return device["state"] === "Booted" || device["booted"] === true ? "booted" : "present";
+  };
+
+  const control = ["--json", "--daemon-transport", "socket", "--session", "canopy-device-pool"];
+  await probe("version", executable, ["--version"], 4_000, (s) =>
+    s.trim().split(/\s+/).includes(version) ? "pinned" : "mismatch",
+  );
+  await probe(
+    "simctl",
+    "xcrun",
+    ["simctl", "--set", env.AGENT_DEVICE_IOS_SIMULATOR_DEVICE_SET, "list", "-j"],
+    8_000,
+    (s) => {
+      const devices = parseObject(s)["devices"];
+
+      return isJsonObject(devices) ? targetState(Object.values(devices).flatMap(objectsOf), "udid") : "invalid";
+    },
+  );
+  await probe("devices", executable, [...control, "devices"], 16_000, (s) => {
+    const devices = objectOf(parseObject(s)["data"])["devices"];
+
+    return isJsonArray(devices) ? targetState(objectsOf(devices), "id") : "invalid";
+  });
+  await probe("sessions", executable, [...control, "session", "list"], 6_000, (s) => {
+    const sessions = objectOf(parseObject(s)["data"])["sessions"];
+
+    return isJsonArray(sessions) ? `count-${sessions.length}` : "invalid";
+  });
+
+  return results.join(", ");
+}
+
 /** A simulator-only bundle with a known screen color. No Xcode project, signing identity or provisioning profile. */
-export async function buildSimulatorApp(workspace: string) {
+export async function buildSimulatorApp(workspace: string, env: IosSimulatorEnvironment) {
   const app = join(workspace, "Probe.app");
   mkdirSync(app, { recursive: true });
   const source = join(workspace, "main.m");
@@ -144,6 +242,6 @@ int main(int argc, char **argv) {
       "-o",
       join(app, "Probe"),
     ],
-    { timeout: 60_000 },
+    { env, timeout: 60_000 },
   );
 }

@@ -1,5 +1,5 @@
 import type { RemoteDeviceCommand } from "@canopy/contracts";
-import { validDeviceId } from "@canopy/domain/device-inventory";
+import { DEVICE_INVENTORY_PROBE_MS, validDeviceId } from "@canopy/domain/device-inventory";
 import type { Device } from "../agent-tools/device-pool.ts";
 import { abortable, requestDeadline } from "../agent-tools-mcp/protocol.ts";
 import type { AutomationStdio } from "../agent-tools-mcp/stdio.ts";
@@ -133,7 +133,7 @@ export class RemoteDeviceExecutor {
       throw new CommandError("REMOTE_DEVICE_DISCONNECTED", "The device host connection changed.", false);
 
     if (command.action === "inventory") {
-      const deadline = requestDeadline([connection.controller.signal], 45_000);
+      const deadline = requestDeadline([connection.controller.signal], DEVICE_INVENTORY_PROBE_MS + 5_000);
 
       try {
         const inventory = await abortable(this.ctx.state.agentTools.deviceInventory(deadline.signal), deadline.signal);

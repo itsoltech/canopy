@@ -1,4 +1,5 @@
 import type { DeviceSessionDefaults, RunAgentTool } from "@canopy/contracts";
+import { DEVICE_INVENTORY_PROBE_MS } from "@canopy/domain/device-inventory";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import { DevicePool } from "./device-pool.ts";
 import { createDeviceBackend } from "./device-backend.ts";
@@ -110,7 +111,7 @@ export class DeviceAutomation {
         platform: target.platform,
         kind: target.kind,
         boot,
-        timeoutMs: timeoutMs || 15_000,
+        timeoutMs: timeoutMs || DEVICE_INVENTORY_PROBE_MS,
         wait: timeoutMs > 0,
       },
       signal,
@@ -139,7 +140,7 @@ export class DeviceAutomation {
         ...(scope.deviceId && { deviceId: scope.deviceId }),
         boot: false,
         wait: false,
-        timeoutMs: 15_000,
+        timeoutMs: DEVICE_INVENTORY_PROBE_MS,
       },
       signal,
     );

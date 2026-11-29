@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { timestampFromMs, timestampNow } from "@bufbuild/protobuf/wkt";
 import { AgentTool, type DeviceInventory, type ui } from "@canopy/contracts";
 import { sharingChoices } from "@canopy/domain/agent-tool-settings";
+import { DEVICE_DISCOVERY_FAILED } from "@canopy/domain/device-inventory";
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -170,12 +171,37 @@ export async function expectDeviceSharing(gateway: TestGateway) {
       const stale = await eventually(view, (tool) => tool?.tool?.detail === "Replacement inventory");
       expect(stale?.tool?.detail).toBe("Replacement inventory");
       expect(stale?.tool?.deviceInventory).toBeUndefined();
+      replacement.link.send({
+        case: "agentToolsReport",
+        value: {
+          tools: [
+            {
+              tool: AgentTool.DEVICE,
+              version: "0.21.37",
+              installed: true,
+              detail: "Transient discovery failure",
+              deviceInventory: { checkedAt: timestampFromMs(Date.now() - 8_000), detail: DEVICE_DISCOVERY_FAILED },
+            },
+          ],
+        },
+      });
+      const failed = await eventually(view, (tool) => tool?.tool?.detail === "Transient discovery failure");
+      expect(failed?.tool?.detail).toBe("Transient discovery failure");
       replacement.handlers.set("remoteDevice", (cmd, reply) => {
         expect("action" in cmd && cmd.action).toBe("inventory");
         reply(true, { remoteDevice: { inventory: { checkedAt: timestampNow(), devices: [sim, phone] } } });
       });
       const refreshed = await listDeviceHosts(gateway.core, origin.workerId, project.id, true);
       expect(ids(refreshed[0]?.inventory)).toEqual([sim.id, phone.id]);
+      replacement.link.send({
+        case: "agentToolsReport",
+        value: {
+          tools: [{ tool: AgentTool.DEVICE, version: "0.21.37", installed: true, detail: "Refreshing inventory" }],
+        },
+      });
+      const probing = await eventually(view, (tool) => tool?.tool?.detail === "Refreshing inventory");
+      expect(probing?.tool?.detail).toBe("Refreshing inventory");
+      expect(ids(probing?.tool?.deviceInventory)).toEqual([sim.id, phone.id]);
     } finally {
       replacement.link.close();
     }
