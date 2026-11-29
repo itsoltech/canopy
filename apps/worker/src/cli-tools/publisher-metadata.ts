@@ -21,8 +21,8 @@ export async function publisherJson<T>(
   return schema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
 }
 
-export async function latestNpm(name: string, signal: AbortSignal) {
+export async function latestNpm(name: string, signal: AbortSignal, open: RegistryDownload) {
   const url = `https://registry.npmjs.org/-/package/${name}/dist-tags`;
 
-  return (await publisherJson(url, z.object({ latest: releaseVersion }), signal)).latest;
+  return (await publisherJson(url, z.object({ latest: releaseVersion }), signal, undefined, open)).latest;
 }

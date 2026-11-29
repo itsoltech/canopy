@@ -1,7 +1,7 @@
 import { ACP_REGISTRY_INSTALL_TIMEOUT_MS, ACP_REGISTRY_LIST_TIMEOUT_MS } from "@canopy/domain/acp-agents";
 import { abortable } from "../agent-tools/device-pool-state.ts";
 import { serializeAgentTool } from "../agent-tools/queue.ts";
-import { curatedAcpIds, resolveCuratedAcp } from "./curated.ts";
+import { curatedAcpIds, resolveCuratedAcp, resolvePi } from "./curated.ts";
 import { downloadBytes, openDownload, registryUrl, type RegistryDownload } from "./download.ts";
 import { registryHost } from "./host.ts";
 import { install } from "./install.ts";
@@ -88,6 +88,13 @@ export class AcpRegistry {
   }
 
   #curatedSource(id: string, host: RegistryHost, signal: AbortSignal, mode: ReadMode) {
+    const piWithoutNpm = id === "pi" && !host.npm;
+
+    // A manually installed Pi pair can check its publisher metadata. The catalog still needs a usable installer.
+    if (piWithoutNpm && mode === "browse") return Promise.resolve(undefined);
+
+    if (piWithoutNpm && mode === "install")
+      throw new RegistryError("Install Node.js and npm on this worker to install or update Pi from the ACP Registry.");
     const before = this.#curated.get(id);
     const platform = JSON.stringify([host.target, host.npm]);
 
@@ -97,7 +104,11 @@ export class AcpRegistry {
         const cache = this.#curated.get(id);
 
         if (cache?.host === platform && reusable(cache, before, mode)) return cache.value;
-        const value = await resolveCuratedAcp(id, host, this.open, signal);
+
+        const value = piWithoutNpm
+          ? await resolvePi(this.open, signal)
+          : await resolveCuratedAcp(id, host, this.open, signal);
+
         signal.throwIfAborted();
         this.#curated.set(id, { value, expires: Date.now() + cacheMs, host: platform });
 

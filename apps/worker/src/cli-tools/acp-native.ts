@@ -1,12 +1,15 @@
 import { CliInstallMethod } from "@canopy/contracts";
 import { ACP_AGENT_PRESETS } from "@canopy/domain/acp-agents";
 import { basename, isAbsolute } from "node:path";
+import { AcpRegistry } from "../acp-registry/registry.ts";
 import type { CliProbe } from "./discovery.ts";
 import { nativeNpmTool, presetNpmPackages } from "./acp-native-npm.ts";
 import { nativeBinaryTool } from "./acp-native-binary.ts";
 import { nativeCursor } from "./acp-native-cursor.ts";
 import { nativeVibe } from "./acp-native-vibe.ts";
 import { classify } from "./managers.ts";
+
+export type NativeAcpRegistry = Pick<AcpRegistry, "latest"> & Partial<Pick<AcpRegistry, "open" | "host">>;
 
 export interface NativeAcpTool {
   version: string;
@@ -41,6 +44,7 @@ export async function inspectNativeAcp(
   executablePath: string,
   probe: CliProbe,
   piPackageDir?: string,
+  registry: NativeAcpRegistry = new AcpRegistry(),
 ): Promise<NativeAcpTool | undefined> {
   const preset = ACP_AGENT_PRESETS.find((item) => item.id === agentId);
   const executableName = basename(executablePath);
@@ -55,11 +59,11 @@ export async function inspectNativeAcp(
   const resolved = probe.realpath(executablePath);
 
   if (!resolved) return;
-  const packageTool = await nativeNpmTool(agentId, preset.command, executablePath, probe, piPackageDir);
+  const packageTool = await nativeNpmTool(agentId, preset.command, executablePath, probe, registry, piPackageDir);
 
   const binary =
     !packageTool && (agentId === "oh-my-pi" || agentId === "vercel-fx")
-      ? await nativeBinaryTool(agentId, executablePath, resolved, probe)
+      ? await nativeBinaryTool(agentId, executablePath, resolved, probe, registry)
       : undefined;
 
   const python =

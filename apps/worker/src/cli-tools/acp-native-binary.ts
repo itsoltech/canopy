@@ -10,7 +10,7 @@ import { openDownload, type RegistryDownload } from "../acp-registry/download.ts
 import { registryHost } from "../acp-registry/host.ts";
 import { downloadBinary } from "../acp-registry/install.ts";
 import type { Distribution } from "../acp-registry/manifest.ts";
-import type { NativeAcpTool } from "./acp-native.ts";
+import type { NativeAcpRegistry, NativeAcpTool } from "./acp-native.ts";
 import { compiledHeader } from "./antigravity-install.ts";
 import type { CliProbe } from "./discovery.ts";
 
@@ -119,14 +119,15 @@ export async function nativeBinaryTool(
   exe: string,
   resolved: string,
   probe: CliProbe,
-  get: RegistryDownload = openDownload,
-  target = registryHost().target,
+  registry: NativeAcpRegistry,
 ): Promise<NativeAcpTool | undefined> {
   const initial = await binaryVersion(id, resolved, probe.platform).catch(() => undefined);
+  const target = (registry.host ?? registryHost)().target;
+  const get = registry.open ?? openDownload;
 
   if (!initial || !target) return;
 
-  const read = async (signal: AbortSignal, version?: string) => {
+  const read = async (signal: AbortSignal, version: string) => {
     const result = await releaseBinary(id, target, get, signal, version);
 
     if (!result?.dist.sha256) throw new Error("No verified release for this executable is available on this platform.");
@@ -134,7 +135,7 @@ export async function nativeBinaryTool(
     return result;
   };
 
-  const latest = async (signal: AbortSignal) => (await read(signal)).entry.version;
+  const latest = (signal: AbortSignal) => registry.latest(id, signal);
   const directory = nativeDirectory(id, probe);
   const publisherName = id === "oh-my-pi" ? (probe.platform === "win32" ? "omp.exe" : "omp") : "fx";
   const info = await lstat(resolved);

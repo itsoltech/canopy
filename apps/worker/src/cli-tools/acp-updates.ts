@@ -146,9 +146,13 @@ export class AcpClis {
 
     if (!preset) return unknown;
 
-    const native = await inspectNativeAcp(preset.id, executable, this.options.probe, profile.piPackageDir).catch(
-      () => undefined,
-    );
+    const native = await inspectNativeAcp(
+      preset.id,
+      executable,
+      this.options.probe,
+      profile.piPackageDir,
+      this.#registry,
+    ).catch(() => undefined);
 
     if (!native || (!canonical && (!native.latest || !validAcpVersion(preset.id, native.version)))) return unknown;
 

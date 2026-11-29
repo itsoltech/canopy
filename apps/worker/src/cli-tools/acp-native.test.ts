@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { CliInstallMethod } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import type { RegistryDownload } from "../acp-registry/download.ts";
-import { nativeBinaryTool } from "./acp-native-binary.ts";
-import { nativeNpmTool } from "./acp-native-npm.ts";
+import { AcpRegistry } from "../acp-registry/registry.ts";
+import { resolveProfiles } from "../providers/profiles.ts";
+import { AcpClis } from "./acp-updates.ts";
 import { inspectNativeAcp } from "./acp-native.ts";
 import type { CliProbe } from "./discovery.ts";
 
@@ -148,15 +149,29 @@ test("pairs the OpenMA adapter with the explicit engine from the same prefix", a
     };
   };
 
-  const bridge = await nativeNpmTool("pi", "openma-pi-acp", exe, device, undefined, source);
+  const workerRegistry = new AcpRegistry(source, () => ({ target: undefined, npm: null, uv: null, python: null }));
+  const checked: string[] = [];
+
+  const registry = {
+    open: source,
+    latest: (id: string, signal: AbortSignal) => {
+      checked.push(id);
+
+      return workerRegistry.latest(id, signal);
+    },
+  };
+
+  const bridge = await inspectNativeAcp("pi", exe, device, undefined, registry);
 
   if (!bridge?.update) throw new Error("Missing adapter updater");
   await expect(bridge.update("0.1.10", signal, () => {})).rejects.toThrow("changes its supported Pi versions");
 
-  const selected = await nativeNpmTool("pi", "openma-pi-acp", exe, device, engine, source);
+  expect(checked).toEqual([]);
+  const selected = await inspectNativeAcp("pi", exe, device, engine, registry);
 
   if (!selected?.update) throw new Error("Missing updater for the selected Pi pair");
   expect(await selected.latest?.(signal)).toBe("0.1.10+pi.1.7.0");
+  expect(checked).toEqual(["pi"]);
   await expect(selected.update("0.1.10+pi.2.0.0", signal, () => {})).rejects.toThrow("compatible Pi");
   expect(existsSync(log)).toBe(false);
   await selected.update("0.1.10+pi.1.7.0", signal, () => {});
@@ -215,21 +230,33 @@ test.each(["oh-my-pi", "vercel-fx"] as const)(
     const open: RegistryDownload = async (url) => {
       const bytes = files.get(url);
 
-      if (!bytes && url !== releases + "/latest") throw new Error("Unexpected publisher URL: " + url);
+      if (!bytes) throw new Error("Unexpected publisher URL: " + url);
 
       return {
         status: 200,
         headers: new Headers(),
-        finalUrl: bytes ? url : releases + "/tag/v1.0.1",
+        finalUrl: url,
         body: (async function* () {
-          if (bytes) yield bytes;
+          yield bytes;
         })(),
         close() {},
       };
     };
 
     put(exe, Buffer.concat([binary("1.0.0"), Buffer.from("modified")]));
-    const selected = () => nativeBinaryTool(id, exe, exe, device, open, "linux-x86_64");
+
+    const registry = {
+      open,
+      host: () => ({ target: "linux-x86_64", npm: null, uv: null, python: null }),
+      latest: async (agentId: string, cancellation?: AbortSignal) => {
+        expect(agentId).toBe(id);
+        expect(cancellation).toBe(signal);
+
+        return "1.0.2";
+      },
+    };
+
+    const selected = () => inspectNativeAcp(id, exe, device, undefined, registry);
     const changed = await selected();
 
     if (!changed?.update) throw new Error("Missing native updater");
@@ -237,7 +264,7 @@ test.each(["oh-my-pi", "vercel-fx"] as const)(
     expect(readFileSync(exe)).toEqual(Buffer.concat([binary("1.0.0"), Buffer.from("modified")]));
     put(exe, binary("1.0.0"));
     const installed = await selected();
-    expect(await installed?.latest?.(signal)).toBe("1.0.1");
+    expect(await installed?.latest?.(signal)).toBe("1.0.2");
 
     if (!installed?.update) throw new Error("Missing native updater");
     const url = releases + "/download/v1.0.1/" + asset;
@@ -355,4 +382,63 @@ test("an npm prefix with only a Volta shim available cannot install into Volta's
   });
   expect(tool?.update).toBeUndefined();
   expect(tool?.detail).toContain("npm executable");
+});
+
+test("the worker checks its native Oh My Pi binary and npm profile against their respective release sources", async () => {
+  const home = temp("canopy-native-omp-npm-");
+  const prefix = join(home, "prefix");
+  const exe = join(prefix, "bin", "omp");
+  select(pkg(prefix, "@oh-my-pi/pi-coding-agent", "omp", "19.0.0"), exe);
+  const binary = join(home, ".local", "bin", "omp");
+  put(binary, Buffer.from("\u007fELF--user-agent=omp/19.0.0\0---- Bun! ----"));
+
+  const open: RegistryDownload = async (url, cancellation) => {
+    expect(url).toBe("https://registry.npmjs.org/-/package/@oh-my-pi/pi-coding-agent/dist-tags");
+    expect(cancellation.aborted).toBe(false);
+
+    return {
+      status: 200,
+      headers: new Headers(),
+      close() {},
+      body: (async function* () {
+        yield Buffer.from('{"latest":"19.1.0"}');
+      })(),
+    };
+  };
+
+  const registry = {
+    open,
+    host: () => ({ target: "linux-x86_64", npm: null, uv: null, python: null }),
+    latest: async (id: string) => {
+      expect(id).toBe("oh-my-pi");
+
+      return "20.0.0";
+    },
+    update: async () => {
+      throw new Error("Unexpected managed install");
+    },
+  };
+
+  const worker = new AcpClis({ dataDir: home, probe: probe(home), registry }, Date.now);
+  worker.configure(
+    resolveProfiles(
+      [exe, binary].map((executablePath, index) => ({
+        id: "omp-" + index,
+        providers: ["acp"],
+        kind: "native",
+        runtime: { executablePath, launchArgs: ["acp"] },
+      })),
+      ["acp"],
+    ),
+  );
+
+  try {
+    await worker.checkUpdates();
+    expect(await worker.entries()).toMatchObject([
+      { toolId: "omp-0", path: exe, method: CliInstallMethod.NPM, version: "19.0.0", latestVersion: "19.1.0" },
+      { toolId: "omp-1", path: binary, method: CliInstallMethod.NATIVE, version: "19.0.0", latestVersion: "20.0.0" },
+    ]);
+  } finally {
+    worker.close();
+  }
 });

@@ -147,7 +147,15 @@ console.log(JSON.stringify([engine.name, engine.version, process.argv.slice(2, s
         throw new RegistryHttpError(404);
       };
 
-      const registry = new AcpRegistry(open, () => ({ target: undefined, npm: manager, uv: null, python: null }));
+      let packageManager: string | null = manager;
+
+      const registry = new AcpRegistry(open, () => ({
+        target: undefined,
+        npm: packageManager,
+        uv: null,
+        python: null,
+      }));
+
       const initial = await registry.install(root, "pi", "0.1.9+pi.1.6.0");
       expect(initial.launchArgs).toEqual([]);
 
@@ -168,8 +176,12 @@ console.log(JSON.stringify([engine.name, engine.version, process.argv.slice(2, s
 
       expect(await launch(initial.executablePath)).toEqual([piEngine, "1.6.0", ["--model", "choice with spaces"]]);
       offerNewEngine = true;
+      packageManager = null;
       const version = await registry.latest("pi");
       expect(version).toBe("0.1.9+pi.1.7.0");
+      await expect(registry.update(root, initial.executablePath, version)).rejects.toThrow("Install Node.js and npm");
+      expect(inspectManagedAcp(root, initial.executablePath)?.version).toBe("0.1.9+pi.1.6.0");
+      packageManager = manager;
       await registry.update(root, initial.executablePath, version);
       const active = inspectManagedAcp(root, initial.executablePath);
       expect(active?.version).toBe(version);

@@ -435,7 +435,7 @@ test("latest checks the exact ID beyond the first page and refreshes the worker'
   expect(await f.registry.latest("tail")).toBe("2.0.0");
   entries[100] = agent("tail", { binary: { "linux-aarch64": { archive: asset, cmd: "agent" } } }, "3.0.0");
   await expect(f.registry.latest("tail")).rejects.toThrow("supported distribution");
-  await expect(f.registry.latest("pi")).rejects.toThrow("no longer in the ACP Registry");
+  expect(await f.registry.list("pi")).toEqual([]);
 });
 
 async function published(version: string, fields: { args?: string[]; env?: Record<string, string> } = {}) {
@@ -738,5 +738,9 @@ test("an unavailable official index leaves Pi discoverable and selecting its sta
   const dir = temp("acp-registry-curated-pin-");
   await expect(registry.install(dir, "pi", "1.0.0+pi.2.0.0")).rejects.toThrow("no longer in the ACP Registry");
   expect(await registry.latest("pi")).toBe("1.0.0+pi.2.0.1");
+  const withoutNpm = new AcpRegistry(open, () => host);
+  expect(await withoutNpm.latest("pi")).toBe("1.0.0+pi.2.0.1");
+  expect(await withoutNpm.list("OpenMA")).toEqual([]);
+  await expect(withoutNpm.install(dir, "pi", "1.0.0+pi.2.0.1")).rejects.toThrow("Install Node.js and npm");
   expect(await readdir(dir)).toEqual([]);
 });

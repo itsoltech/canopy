@@ -7,11 +7,11 @@ import { ACP_REGISTRY_INSTALL_TIMEOUT_MS } from "@canopy/domain/acp-agents";
 import { parsePiAcpVersion, isAcpUpdate } from "@canopy/domain/acp-agent-versions";
 import { runProcess } from "@canopy/process-governor";
 import { z } from "zod";
-import { piAdapter, piEngine, resolvePi } from "../acp-registry/curated.ts";
+import { piAdapter, piEngine } from "../acp-registry/curated.ts";
 import { openDownload, type RegistryDownload } from "../acp-registry/download.ts";
 import { packageEnvironment } from "../acp-registry/packages.ts";
 import { relativeFile } from "../acp-registry/manifest.ts";
-import type { NativeAcpTool } from "./acp-native.ts";
+import type { NativeAcpRegistry, NativeAcpTool } from "./acp-native.ts";
 import type { CliProbe } from "./discovery.ts";
 import { latestNpm, publisherJson, releaseVersion } from "./publisher-metadata.ts";
 
@@ -288,10 +288,11 @@ export async function nativeNpmTool(
   command: string,
   exe: string,
   probe: CliProbe,
+  registry: NativeAcpRegistry,
   piDir?: string,
-  open: RegistryDownload = openDownload,
 ): Promise<NativeAcpTool | undefined> {
   const names = presetNpmPackages.get(id);
+  const open = registry.open ?? openDownload;
 
   if (!names) return;
 
@@ -303,8 +304,7 @@ export async function nativeNpmTool(
       if (!installed) continue;
       const pair = id === "pi" && parsePiAcpVersion(installed.version);
 
-      const latest = async (signal: AbortSignal) =>
-        pair ? (await resolvePi(open, signal)).entry.version : latestNpm(name, signal);
+      const latest = (signal: AbortSignal) => (pair ? registry.latest(id, signal) : latestNpm(name, signal, open));
 
       const tool: NativeAcpTool = {
         method: where.method,
