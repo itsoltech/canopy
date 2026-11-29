@@ -1,6 +1,7 @@
+import { useLayoutEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, type DerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useColors } from "../../ui/theme";
 
@@ -9,15 +10,17 @@ const DRAG_THRESHOLD = 5;
 const ACCESSIBILITY_STEP = 16;
 
 export function SidebarResizeHandle({
-  edge,
-  size,
+  enabled,
+  startInset,
+  direction,
   value,
   min,
   max,
   onResize,
 }: {
-  edge: SharedValue<number>;
-  size: SharedValue<number>;
+  enabled: DerivedValue<boolean>;
+  startInset: number;
+  direction: 1 | -1;
   value: number;
   min: number;
   max: number;
@@ -25,8 +28,13 @@ export function SidebarResizeHandle({
   onResize: (width: number) => void;
 }) {
   const c = useColors();
+  const preview = useSharedValue(value);
   const startWidth = useSharedValue(value);
   const dragging = useSharedValue(false);
+
+  useLayoutEffect(() => {
+    preview.set(value);
+  }, [preview, value]);
 
   const clampWidth = (width: number) => {
     "worklet";
@@ -35,28 +43,32 @@ export function SidebarResizeHandle({
   };
 
   const drag = usePanGesture({
+    enabled,
     activeOffsetX: [-DRAG_THRESHOLD, DRAG_THRESHOLD],
     failOffsetY: [-12, 12],
     maxPointers: 1,
     onActivate: () => {
       "worklet";
-      startWidth.set(size.get());
+      startWidth.set(preview.get());
       dragging.set(true);
     },
     onUpdate: ({ translationX }) => {
       "worklet";
-      size.set(clampWidth(startWidth.get() + translationX));
+      preview.set(clampWidth(startWidth.get() + direction * translationX));
     },
-    onDeactivate: ({ canceled }) => {
+    onDeactivate: ({ canceled, translationX }) => {
       "worklet";
       dragging.set(false);
 
-      if (canceled) size.set(value);
-      else if (size.get() !== startWidth.get()) scheduleOnRN(onResize, size.get());
+      const width = canceled ? value : clampWidth(startWidth.get() + direction * translationX);
+      preview.set(width);
+
+      if (!canceled && width !== startWidth.get()) scheduleOnRN(onResize, width);
     },
   });
 
   const reset = useTapGesture({
+    enabled,
     numberOfTaps: 2,
     maxDistance: DRAG_THRESHOLD,
     onActivate: () => {
@@ -66,11 +78,18 @@ export function SidebarResizeHandle({
   });
 
   const gesture = useCompetingGestures(drag, reset);
-  const target = useAnimatedStyle(() => ({ left: edge.get() - TARGET_SIZE / 2 }));
+
+  const target = useAnimatedStyle(() => ({
+    opacity: enabled.get() ? 1 : 0,
+    transform: [{ translateX: direction * preview.get() }],
+  }));
+
+  const guide = useAnimatedStyle(() => ({ opacity: dragging.get() ? 1 : 0 }));
   const grip = useAnimatedStyle(() => ({ backgroundColor: dragging.get() ? c.accent : c.muted }));
 
   return (
-    <Animated.View pointerEvents="box-none" style={[styles.target, target]}>
+    <Animated.View pointerEvents="box-none" style={[styles.target, { start: startInset - TARGET_SIZE / 2 }, target]}>
+      <Animated.View pointerEvents="none" style={[styles.guide, { backgroundColor: c.accent }, guide]} />
       <GestureDetector gesture={gesture}>
         <View
           accessible
@@ -103,11 +122,13 @@ const styles = StyleSheet.create({
   target: {
     position: "absolute",
     zIndex: 1,
-    top: "50%",
-    marginTop: -TARGET_SIZE / 2,
+    top: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
     width: TARGET_SIZE,
-    height: TARGET_SIZE,
   },
-  touchArea: { flex: 1, alignItems: "center", justifyContent: "center" },
+  guide: { position: "absolute", top: 0, bottom: 0, width: 2 },
+  touchArea: { width: TARGET_SIZE, height: TARGET_SIZE, alignItems: "center", justifyContent: "center" },
   grip: { width: 4, height: 28, borderRadius: 2 },
 });

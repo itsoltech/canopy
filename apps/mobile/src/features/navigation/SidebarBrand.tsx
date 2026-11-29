@@ -2,7 +2,7 @@ import { contextType, palette } from "@canopy/ui";
 import { sidebarIdentity } from "@canopy/ui/sidebar-art";
 import { StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
-import { useContentInsets } from "../../ui/ScreenFrame";
+import { useContentStyleInsets } from "../../ui/ScreenFrame";
 import { SvgXml } from "react-native-svg";
 import { AppIcon, mobileApp } from "../../ui/AppIcon";
 import { styles, useColors, useTypography } from "../../ui/theme";
@@ -45,7 +45,7 @@ export function SidebarBackdrop({
   collapsed: DerivedValue<number>;
 }) {
   const { dark } = useColors();
-  const insets = useContentInsets();
+  const insets = useContentStyleInsets();
 
   const clip = useAnimatedStyle(() => ({
     height: insets.top + controlsHeight - collapsed.get(),

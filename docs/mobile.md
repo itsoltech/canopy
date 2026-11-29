@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-11-29). Na telefonie w poziomie i na tablecie zwijanie i rozwijanie
+sidebara przesuwa listę i rozmowę razem. Podczas przeciągania uchwytu pionowa linia
+wskazuje nową szerokość. Obie kolumny dopasowują treść po puszczeniu uchwytu.
+
 Status (2026-11-29). W **Settings → Providers → Add** gotowe polecenia ACP mają logotypy. **Use installed command** używa programu z workera. **Install on worker** sprawdza dokładny wpis wybranego agenta, pokazuje wersję i po instalacji wypełnia formularz przypisany do tego workera. Logotyp i nazwa profilu wracają przy wyborze modelu. **Agent CLI updates** w **App updates → Status** oraz **Workers → Agent CLIs** pozwala sprawdzić i zaktualizować wskazane instalacje. [CLI dostawców](provider-cli.md)
 
 Status (2026-11-28). W **Settings → Providers** akcja **Add** umożliwia dodanie profilu **ACP agent**. Wybór OpenCode lub innego gotowego polecenia wypełnia program i argumenty. Każdy argument ma osobne pole. Własny program można przypisać do wybranych własnych workerów, a wersję z rejestru zainstalować na konkretnym workerze. W wątku tego profilu dostępne są **Ask first** i **Full access**. [Profile ACP](configured-acp.md)
@@ -1950,17 +1954,19 @@ Na wąskim oknie sidebar jest natywnym ekranem listy (stos lista → wątek); we
 otwiera go jako drawer. Od 600 dp szerokości okna (klasa large screen Androida: tablety,
 rozłożony foldable, telefon w poziomie) lista zostaje obok otwartego wątku lub czatu, jak
 w desktopowym web. Zaznacza otwarty wątek i chowa się przyciskiem listy w nagłówku.
-Domyślna szerokość to 260–320 dp zależnie od okna. Przeciągnięcie uchwytu na wspólnej
-krawędzi zmienia szerokość na bieżąco, a puszczenie zapisuje wybraną wartość dla tego
-parowania. Dwukrotne stuknięcie przywraca domyślną szerokość. Uchwyt udostępnia
-czytnikom ekranu akcje zmniejszania, zwiększania i przywracania domyślnej
-szerokości sidebara. Minimum to 260 dp, a górny limit
+Domyślna szerokość to 260–320 dp zależnie od okna. Podczas przeciągania uchwytu
+pionowa linia podąża za palcem, a tekst w obu kolumnach zachowuje układ.
+Puszczenie uchwytu ustawia nową szerokość i zapisuje ją dla tego parowania.
+Anulowanie gestu cofa linię do krawędzi panelu. Dwukrotne stuknięcie przywraca
+domyślną szerokość. Uchwyt udostępnia czytnikom ekranu akcje zmniejszania,
+zwiększania i przywracania domyślnej szerokości sidebara. Minimum to 260 dp, a górny limit
 wynosi 45% użytecznej szerokości okna, co najmniej 260 dp i najwyżej 560 dp.
 Przejściowy limit w mniejszym oknie zachowuje zapisaną preferencję na większe okno.
 Składanie, obrót i zmiana rozmiaru okna przełączają układ od razu po przekroczeniu
 progu. Ręczne zwinięcie i rozwinięcie przesuwają wspólną krawędź sidebara i rozmowy
-w tym samym tempie. Lista zachowuje swoją szerokość podczas animacji. Przy ograniczeniu
-ruchu obie kolumny przechodzą od razu do docelowego układu.
+w tym samym tempie. Rozmowa odzyskuje pełną szerokość na początku zwijania,
+a zwęża się na końcu rozwijania. Przy ograniczeniu ruchu obie kolumny przechodzą
+od razu do docelowego układu.
 `ui/ScreenFrame.tsx` stosuje insets do kontrolek. Po schowaniu nazwy Canopy pasek stanu i przypięte kontrolki mają jednolite tło
 sidebara. Na telefonie i w bocznej kolumnie tabletu przewinięcie listy chowa nazwę Canopy.
 Przełącznik Threads/Bots, wyszukiwarka z przyciskami (w tym Create bot w Bots) i widoczny
@@ -1973,9 +1979,10 @@ Timeline wątku i bota ma odwrócone końce: górny inset jest na najstarszym ko
 a dolny rezerwuje rzeczywistą wysokość kompozytora wątku lub bota
 i oddzielny inset safe area. Tło kompozytora sięga pod
 home indicator; pod klawiaturą inset zastępuje jej rzeczywisty overlap.
-W podziale na kolumny lewy inset zostaje po lewej stronie okna, a główny panel
-dostaje prawy. Lewy inset powiększa szerokość otwartego sidebara i pozostaje
-marginesem po jego zwinięciu, więc rozmowa od razu zatrzymuje się na bezpiecznej krawędzi.
+W podziale na kolumny każda kolumna dostaje inset swojej zewnętrznej krawędzi.
+Inset sidebara powiększa jego szerokość i pozostaje marginesem po zwinięciu.
+W układzie od prawej do lewej sidebar wysuwa się z prawej krawędzi, a uchwyt
+przesunięty w lewo zwiększa jego szerokość.
 Settings stosuje tę samą regułę do własnych kolumn:
 nawigacja ma 256 dp użytecznej szerokości, a długie etykiety przy większym rozmiarze tekstu
 kończą się wielokropkiem. W obu układach brak wyboru otwiera General. Nagłówek
@@ -2973,9 +2980,9 @@ Zastąpienie całego okna bez wspólnych kluczy również nie animuje historii. 
 tur tylko się rozjaśniają, jak `t-rise` w web. Wysokość przy ręcznym przełączeniu zmienia
 `TimelineDisclosure` wewnątrz komórki z kotwicą foldu (`feed-anchor.tsx`).
 
-Ruch nie zmienia układu długich treści klatka po klatce. Panel boczny na szerokim oknie wjeżdża
-i odjeżdża (`translateX` i przezroczystość), a kolumna bierze szerokość przed wjazdem i oddaje ją
-po odjeździe: ekran obok układa się raz, a nie w każdej klatce (długi wątek przelicza wtedy cały tekst).
+Na szerokim oknie Reanimated przesuwa obie kolumny jednym `translateX` i zmienia
+przezroczystość sidebara. Zewnętrzny widok przycina rozmowę do krawędzi okna.
+Jej szerokość zależy od tego, czy panel jest całkowicie otwarty.
 Przejścia układu (`layout`) mają tylko krótkie listy i wiersze listy wątków; wiersze list wirtualnych
 nie mają animacji wyjścia, bo wirtualizacja też je odmontowuje.
 Przełączenie Working lub Snoozed od razu aktualizuje układ wirtualnej listy, a chevron

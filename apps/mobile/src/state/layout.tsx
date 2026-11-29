@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useWindowDimensions } from "react-native";
+import { useSafeAreaFrame } from "react-native-safe-area-context";
 import { router, usePathname, type Href } from "expo-router";
 import type { ModuleId } from "@canopy/domain";
 import { useAppearance } from "./appearance";
@@ -17,7 +17,7 @@ import { mobileThreadTapped } from "../features/settings/client-diagnostics";
 export const WIDE_LAYOUT = 600;
 
 function useLayoutState() {
-  const { width } = useWindowDimensions();
+  const { width } = useSafeAreaFrame();
   const device = useDevicePreferences();
   const sidebarOpen = !device.view.sidebarCollapsed;
   const { threadCache } = useSession();
@@ -43,6 +43,7 @@ function useLayoutState() {
 
   return {
     wide,
+    windowWidth: width,
     ...moduleSelection,
     sidebarOpen: wide && sidebarOpen,
     toggleSidebar() {

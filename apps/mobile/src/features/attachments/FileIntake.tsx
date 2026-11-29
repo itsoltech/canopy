@@ -4,7 +4,7 @@ import { Platform, Text, View, type NativeSyntheticEvent, type StyleProp, type V
 import Animated from "react-native-reanimated";
 import { Icon } from "../../ui/Icon";
 import { useMotion } from "../../ui/motion";
-import { useContentInsets } from "../../ui/ScreenFrame";
+import { useContentStyleInsets } from "../../ui/ScreenFrame";
 import { styles, useColors } from "../../ui/theme";
 import type { IntakeFile, useAttachmentDraft } from "./useAttachmentDraft";
 
@@ -98,7 +98,7 @@ function DropOverlay() {
   const c = useColors();
   const { rise, pop } = useMotion();
   // Inside the floating header and the safe area, so the frame shows whole.
-  const insets = useContentInsets();
+  const insets = useContentStyleInsets();
 
   return (
     <Animated.View
