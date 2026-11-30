@@ -39,12 +39,13 @@ export function useNewThread() {
   const online = (workerId: string) => presence(overview.workers.find((w) => w.id === workerId)).online;
   const userDefaults = settings.user?.threadDefaults;
 
-  const { project, workspace, defaults, pickProject, pickWorkspace } = useThreadPlacement({
+  const { project, workspace, defaults, pickProject, pickWorkspace, holdPlacement } = useThreadPlacement({
     overview,
     settings,
     persistent,
     online,
     initialLoading,
+    hasInput: Boolean(message.value.text || message.files.files.length || persistent?.choices.model),
   });
 
   const permission = persistent?.choices.permissionMode;
@@ -56,7 +57,9 @@ export function useNewThread() {
   const workspaceDraft = useWorkspaceDraft(
     project?.kind === "scratch" ? undefined : workspace,
     workerPresence.online,
+    worker?.worktrees ?? false,
     workspace && observedCheckoutHead(workspace, overview.threads),
+    holdPlacement,
   );
 
   const choices = sections.flatMap((s) => s.choices);
@@ -93,6 +96,7 @@ export function useNewThread() {
     workspace,
     worker,
     reason: workerPresence.reason,
+    workspaceBlocker: workspaceDraft.startingBlocker,
     selected,
     message,
     role,
@@ -190,6 +194,7 @@ function newThreadBlocker({
   workspace,
   worker,
   reason,
+  workspaceBlocker,
   selected,
   message,
   role,
@@ -199,6 +204,7 @@ function newThreadBlocker({
   workspace: ui.Workspace | undefined;
   worker: ui.Worker | undefined;
   reason: string | undefined;
+  workspaceBlocker: string | undefined;
   selected: ModelChoice | undefined;
   message: ReturnType<typeof usePersistentMessage>;
   role: NewThreadRole;
@@ -223,6 +229,7 @@ function newThreadBlocker({
   if (!selected) return `${worker.name} reports no available agents. Check the worker in Settings.`;
 
   return (
+    workspaceBlocker ??
     message.files.blocker ??
     (role.blocks ? role.problem : undefined) ??
     (!role.scope && hasRoleMentions(message.value.mentions) ? ROLE_MENTIONS_OFF : undefined)

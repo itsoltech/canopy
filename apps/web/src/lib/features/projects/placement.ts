@@ -14,15 +14,21 @@ function recentThreads(threads: Iterable<ui.Thread>): ui.Thread[] {
   return [...threads].filter((t) => !t.parentThreadId && !t.spawnedByAgent).sort((a, b) => created(b) - created(a));
 }
 
+export function projectForWorkspace(projects: readonly ProjectChoice[], workspaceId: string | undefined) {
+  if (workspaceId)
+    return projects.find((project) => project.workspaces.some((workspace) => workspace.id === workspaceId));
+
+  return undefined;
+}
+
 /**
  * Project of a new thread: the requested one (`?project=`), the project of your default workspace, the
- * last project you chose here, the project you last started a thread in, No project, then a project on a worker or the first project.
+ * project you last started a thread in, No project, then a project on a worker or the first project.
  */
 export function defaultProject(input: {
   projects: readonly ProjectChoice[];
   threads: Iterable<ui.Thread>;
   requested?: string | undefined;
-  recentProjectId?: string | undefined;
   /** Your default workspace (Settings → Threads). */
   defaultWorkspaceId?: string | undefined;
 }): ProjectChoice | undefined {
@@ -31,8 +37,7 @@ export function defaultProject(input: {
 
   return (
     byId(requested) ??
-    (defaultWorkspaceId ? projects.find((p) => p.workspaces.some((w) => w.id === defaultWorkspaceId)) : undefined) ??
-    byId(input.recentProjectId) ??
+    projectForWorkspace(projects, defaultWorkspaceId) ??
     recentThreads(input.threads)
       .map((t) => byId(t.projectId))
       .find((p) => p !== undefined) ??

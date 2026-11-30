@@ -22,19 +22,22 @@
 
   const overview = useOverview();
   const capabilities = useGatewayCapabilities();
-  const worktree = $derived(place.choice.kind === "existing" ? place.choice.worktree : undefined);
+  const worktree = $derived(place.choice?.kind === "existing" ? place.choice.worktree : undefined);
   const worktreeId = $derived(worktree?.id ?? "");
 
   const reason = $derived(
-    !place.ready || !worker?.online
-      ? "Reconnect this computer to switch branches."
-      : !worker.workspaceBranchSwitch
-        ? "Update this computer to switch branches."
-        : worker.nodeId && !overview.computer(worker.nodeId)?.capabilities.includes("remote_workspace_branch_switch_v1")
-          ? "Update the home computer to switch branches."
-          : capabilities?.methods && !capabilities.methods.includes("SwitchWorkspaceBranch")
-            ? "Update Canopy to switch branches."
-            : worktree?.unavailableReason || "",
+    overview.connection !== "live"
+      ? "Reconnect to the gateway to switch branches."
+      : !place.ready || !worker?.online
+        ? "Reconnect this computer to switch branches."
+        : !worker.workspaceBranchSwitch
+          ? "Update this computer to switch branches."
+          : worker.nodeId &&
+              !overview.computer(worker.nodeId)?.capabilities.includes("remote_workspace_branch_switch_v1")
+            ? "Update the home computer to switch branches."
+            : capabilities?.methods && !capabilities.methods.includes("SwitchWorkspaceBranch")
+              ? "Update Canopy to switch branches."
+              : worktree?.unavailableReason || "",
   );
 </script>
 

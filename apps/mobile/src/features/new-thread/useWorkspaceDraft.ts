@@ -20,7 +20,13 @@ interface Picks {
  * Show the workspace's last Git read immediately. Reopening the composer or picker checks it again while the
  * worker is online. Until you pick, the worktree settings' default mode (project × computer) decides.
  */
-export function useWorkspaceDraft(workspace: ui.Workspace | undefined, online: boolean, checkoutHead?: ui.GitHead) {
+export function useWorkspaceDraft(
+  workspace: ui.Workspace | undefined,
+  online: boolean,
+  supportsWorktrees: boolean,
+  checkoutHead: ui.GitHead | undefined,
+  holdPlacement: () => void,
+) {
   const { client } = useSession();
   const workspaceKey = workspace ? JSON.stringify([workspace.id, workspace.workerId, workspace.rootPath]) : "";
   const [picks, setPicks] = useState<Picks>();
@@ -41,10 +47,27 @@ export function useWorkspaceDraft(workspace: ui.Workspace | undefined, online: b
   const knownBranch =
     checkoutHead && (!query.loaded || (available && checkoutHead.detachedCommit)) ? headLabel(checkoutHead) : "";
 
-  const choice: WorkspaceChoice = !available
-    ? { kind: "checkout" }
-    : (own?.choice ??
-      (refs?.settings?.defaultMode === ui.WorkspaceMode.NEW_WORKTREE ? { kind: "new" } : { kind: "checkout" }));
+  const picked = own?.choice;
+  const worktrees = available ? (refs?.worktrees ?? []) : [];
+
+  const selectedWorktree =
+    picked?.kind === "existing"
+      ? worktrees.find((w) => w.id === picked.worktree.id && !w.unavailableReason && !w.removedAt)
+      : undefined;
+
+  const worktreeUnavailable =
+    query.loaded &&
+    picked?.kind !== undefined &&
+    picked.kind !== "checkout" &&
+    (!available || (picked.kind === "existing" && !selectedWorktree));
+
+  const waiting = canRead && !query.loaded && (query.loading || !query.error);
+
+  const choice: WorkspaceChoice =
+    picked ??
+    (available && refs?.settings?.defaultMode === ui.WorkspaceMode.NEW_WORKTREE
+      ? { kind: "new" }
+      : { kind: "checkout" });
 
   const baseRef = own?.baseRef || gitRefs?.defaultBranch || "";
 
@@ -52,24 +75,36 @@ export function useWorkspaceDraft(workspace: ui.Workspace | undefined, online: b
     workspaceKey,
     available,
     canPick: available && online,
-    loading:
-      canRead && !query.loaded && (query.loading || !query.error) && Boolean(workspace?.gitOrigin || knownBranch),
+    loading: waiting && Boolean(workspace?.gitOrigin || knownBranch),
+    startingBlocker: worktreeUnavailable
+      ? available
+        ? "This worktree is unavailable. Choose another workspace."
+        : "This worktree is unavailable. Choose another worker."
+      : waiting && (supportsWorktrees || workspace?.gitOrigin || knownBranch)
+        ? "Loading workspace options…"
+        : undefined,
     refresh() {
       if (canRead && !query.loading) void query.reload().catch(() => {});
     },
     gitRefs,
-    worktrees: available ? (refs?.worktrees ?? []) : [],
+    worktrees,
     choice,
     baseRef,
     /** The branch shown next to the workspace pill (editable only for a new worktree). */
     branch:
       choice.kind === "existing"
-        ? headLabel(choice.worktree)
+        ? headLabel(selectedWorktree ?? choice.worktree)
         : choice.kind === "new"
           ? baseRef
           : gitRefs?.currentBranch || knownBranch,
-    choose: (next: WorkspaceChoice) => setPicks({ ...own, workspaceKey, choice: next }),
-    chooseBase: (ref: string) => setPicks({ ...own, workspaceKey, baseRef: ref }),
+    choose(next: WorkspaceChoice) {
+      holdPlacement();
+      setPicks({ ...own, workspaceKey, choice: next });
+    },
+    chooseBase(ref: string) {
+      holdPlacement();
+      setPicks({ ...own, workspaceKey, baseRef: ref });
+    },
     /** CreateThread's workspace fields. */
     form:
       choice.kind === "new"

@@ -5,7 +5,7 @@
   import { page } from "$app/state";
   import { Provider, PermissionMode, ui } from "@canopy/contracts";
   import { toJsonString } from "@bufbuild/protobuf";
-  import { newThreadDraftTarget } from "@canopy/domain/composer-drafts";
+  import { hasComposerContent, newThreadDraftTarget } from "@canopy/domain/composer-drafts";
   import { splitId } from "@canopy/domain/computers";
   import { headLabel } from "@canopy/domain/git-heads";
   import { onMount, untrack } from "svelte";
@@ -57,6 +57,7 @@
   import { sandboxShellUnavailable } from "#lib/features/threads/sandbox-profiles.ts";
   import { availablePermissionMode, fullAutoAvailable, permissionKey } from "#lib/features/threads/labels.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
@@ -83,7 +84,12 @@
   const saved = $derived(webDrafts.get(newThreadDraftTarget, () => limitsOf(settings.attachmentLimits)));
   const pending = $derived(new URLSearchParams(saved.pendingForm));
   const pendingRequestId = $derived(pending.get("clientRequestId"));
-  const placement = useNewThreadPlacement(() => pending);
+
+  const placement = useNewThreadPlacement(
+    () => pending,
+    () => hasComposerContent(saved.content(), saved.files.files.length) || Object.values(saved.choices).some(Boolean),
+  );
+
   const project = $derived(placement.project);
   const workspace = $derived(placement.workspace);
   const defaults = $derived(placement.defaults);
@@ -104,19 +110,22 @@
 
   // Checkout, new worktree or a previous one, and the base ref (docs/worktrees.md): when the worker offers worktrees.
   const place = new WorkspaceDraft(() =>
-    placement.scope && workspace && project?.kind !== "scratch" && (!worker?.online || worker.worktrees)
+    workspace && project?.kind !== "scratch"
       ? {
-          scope: placement.scope,
+          scope: placement.gitScope,
           workspace,
+          search: page.url.search,
           ready: Boolean(worker?.online && worker.worktrees && overview.connection === "live" && !unavailable),
+          unsupported: Boolean(worker?.online && !worker.worktrees),
           worktreeId: placement.linkedWorktree,
         }
       : undefined,
   );
 
+  const workspaceForm = $derived(place.form);
+
   const observedBranch = $derived.by(() => {
-    if (!workspace || project?.kind === "scratch" || placement.linkedWorktree || place.gitRefs?.currentBranch)
-      return "";
+    if (!workspace || project?.kind === "scratch" || place.hasWorktreeTarget || place.gitRefs?.currentBranch) return "";
 
     if (place.refs && !place.gitRefs) return "";
     const observed = observedCheckoutHead(workspace, overview.agentChoiceThreads);
@@ -290,7 +299,7 @@
     if (!workspace || project?.kind === "scratch" || !worker?.online) return undefined;
     const choice = place.choice;
 
-    return { workspaceId: workspace.id, worktreeId: choice.kind === "existing" ? choice.worktree.id : "" };
+    return { workspaceId: workspace.id, worktreeId: choice?.kind === "existing" ? choice.worktree.id : "" };
   });
 
   const rolesOn = $derived(
@@ -320,7 +329,7 @@
             workspaceId: workspace.id,
             provider: Provider[selected.provider],
             providerProfileId: selected.profileId,
-            cwd: choice.kind === "existing" ? choice.worktree.path : "",
+            cwd: choice?.kind === "existing" ? choice.worktree.path : "",
           }
         : undefined;
     },
@@ -365,7 +374,7 @@
 
     if (overview.connection !== "live") return "gateway-offline" as const;
 
-    if (place.loading) return "workspace-loading" as const;
+    if (place.loading || !workspaceForm) return "workspace-options" as const;
 
     if (!selected) return "no-agent" as const;
 
@@ -389,13 +398,13 @@
   );
 
   const workspaceNote = $derived(
-    place.loading ? "Loading workspace options…" : place.error ? place.error : place.refs?.detail || undefined,
+    place.loading ? "Loading workspace options…" : place.error || place.refs?.detail || undefined,
   );
 
   const placementNote = $derived(
     placement.missingWorkspace
       ? "This workspace is unavailable. Choose another worker."
-      : (place.worktreeUnavailable && place.ready) || (placement.linkedWorktree && worker?.online && !worker.worktrees)
+      : place.worktreeUnavailable
         ? "This worktree is unavailable. Choose another workspace or start from the project header."
         : undefined,
   );
@@ -405,7 +414,7 @@
       ? "Switching branch…"
       : (placementNote ??
           workerNote ??
-          (place.loading ? workspaceNote : undefined) ??
+          (blocker === "workspace-options" ? (workspaceNote ?? "Workspace options are unavailable.") : undefined) ??
           sandboxRefusal ??
           role.problem?.text ??
           (!rolesOn && hasRoleMentions(saved.mentions) ? ROLE_MENTIONS_OFF : undefined) ??
@@ -458,15 +467,21 @@
         class="grid gap-3 [anchor-name:--conversation-composer]"
         use:enhance={({ cancel, formData }) => {
           cancel();
-          if (blockedReason || busy || saved.preparing || (shellUnavailable && saved.text.startsWith("!"))) return;
+          if (blocker || blockedReason || busy || saved.preparing || (shellUnavailable && saved.text.startsWith("!")))
+            return;
           if (selectedProvider === Provider.ACP && saved.choices.sandboxProfile) {
             saved.selectSandboxPermissions(PermissionMode[permissionMode], undefined);
             formData.set("composerContent", toJsonString(ui.ComposerDraftContentSchema, saved.outgoing()));
           }
           busy = true;
-          void threadCreations.start(saved, formData).catch(() => {
-            busy = false;
-          });
+          const projectId = workspace?.projectId ?? project?.id;
+          void threadCreations
+            .start(saved, formData, () => {
+              if (projectId) placement.remember(projectId);
+            })
+            .catch(() => {
+              busy = false;
+            });
         }}
       >
         <input type="hidden" name="projectId" value={workspace?.projectId ?? project.id} />
@@ -485,9 +500,9 @@
         <input type="hidden" name="permissionMode" value={permissionMode} />
         <input type="hidden" name="sandboxProfileId" value={sandboxProfileId} />
         <input type="hidden" name="agentRole" value={role.slug} />
-        <input type="hidden" name="workspaceMode" value={place.form.workspaceMode} />
-        <input type="hidden" name="baseRef" value={place.form.baseRef} />
-        <input type="hidden" name="worktreeId" value={place.form.worktreeId} />
+        <input type="hidden" name="workspaceMode" value={workspaceForm?.workspaceMode ?? ""} />
+        <input type="hidden" name="baseRef" value={workspaceForm?.baseRef ?? ""} />
+        <input type="hidden" name="worktreeId" value={workspaceForm?.worktreeId ?? ""} />
         {#each draft.ids as id (id)}<input type="hidden" name="attachmentId" value={id} />{/each}
         {#if form?.error}<Alert tone="error">{form.error}</Alert>{/if}
         {#if placementNote}<Alert tone="warning">{placementNote}</Alert>{/if}
@@ -611,17 +626,24 @@
                       text={workspaceNote}
                       warning={Boolean(place.error)}
                     />{/if}
+                  {#if place.error && !workspaceForm && !place.loading}
+                    <Button size="xs" variant="ghost" onclick={() => void place.refresh()}>Retry</Button>
+                  {/if}
                 </div>
               {/snippet}
               {#snippet workspaceControl()}
-                {#if place.gitRefs || observedBranch}
+                {#if place.loading}
+                  <Skeleton class="ml-2 h-4 w-24 max-w-full" />
+                {:else if place.gitRefs}
                   <WorkspacePicker
                     choice={place.choice}
                     worktrees={place.worktrees}
                     disabled={!place.ready || !place.gitRefs}
                     onopen={() => void place.refresh()}
                     onselect={(choice) => {
-                      if (!branchBusy) place.choose(choice);
+                      if (branchBusy) return;
+                      placement.freeze();
+                      place.choose(choice);
                     }}
                     class="w-full max-w-full"
                     note={workspaceNote}
@@ -630,21 +652,27 @@
                 {/if}
               {/snippet}
               {#snippet branchControl()}
-                {#if place.gitRefs && place.choice.kind === "new"}
+                {#if place.gitRefs && place.choice?.kind === "new"}
                   <RefPicker
                     refs={place.gitRefs}
                     branch={place.branch}
                     editable={place.ready}
-                    onselect={(ref) => place.chooseBase(ref.name)}
+                    onselect={(ref) => {
+                      placement.freeze();
+                      place.chooseBase(ref.name);
+                    }}
                     class="w-full max-w-full"
                   />
-                {:else if place.gitRefs && workspace}
+                {:else if place.gitRefs && workspace && place.choice}
                   <WorkspaceBranch
                     {place}
                     {workspace}
                     {worker}
                     {observedBranch}
-                    onbusy={(value) => (branchBusy = value)}
+                    onbusy={(value) => {
+                      if (value) placement.freeze();
+                      branchBusy = value;
+                    }}
                   />
                 {:else if observedBranch}
                   <RefPicker branch={observedBranch} editable={false} />

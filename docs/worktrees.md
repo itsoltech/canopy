@@ -649,11 +649,16 @@ Odczyt jest odświeżany w tle po otwarciu kompozytora lub pickera i po powrocie
 workera online. Przejściowy błąd zachowuje ostatni wynik, a po utracie dostępu
 klient usuwa poprzednie dane dla tego workspace'u. Gdy cache jest pusty, kompozytor
 może od razu pokazać gałąź zaobserwowaną w wątku z dokładnie tego checkoutu.
+W trakcie pierwszego odczytu pozycja trybu workspace'u pozostaje pusta. Jeśli
+wskazanego worktree brakuje w zapamiętanym wyniku, kompozytor czeka na nowy
+odczyt. Wysłanie jest zablokowane do potwierdzenia wskazanego worktree lub zmiany
+wyboru. Zapis ustawień worktree i aktualizacja rekordów workerów przez synchronizację
+usuwają zapamiętane wyniki Git, aby kompozytor odczytał nowe ustawienia dziedziczone.
 W wąskim kompozytorze selektor uprawnień zajmuje tylko potrzebne miejsce, a
 długa nazwa gałęzi zachowuje pełną wartość w podpowiedzi i nazwie dostępności.
-Edycja wyboru i przełączanie gałęzi wymagają odczytu opcji, workera online
-z capability `worktrees` i katalogu w repo Git. Tryb domyślny pochodzi z
-efektywnych ustawień (projekt × komputer).
+Edycja wyboru i przełączanie gałęzi wymagają odczytu opcji, połączenia z gatewayem
+i workerem z capability `worktrees` oraz katalogu w repo Git. Tryb domyślny
+pochodzi z efektywnych ustawień (projekt × komputer).
 
 ### Wątek
 

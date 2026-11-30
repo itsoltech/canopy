@@ -69,6 +69,8 @@
   import { receiveThreadHeads } from "#lib/features/threads/warming.ts";
   import FirstRunIntro from "#lib/features/onboarding/FirstRunIntro.svelte";
   import { firstRunView } from "#lib/features/onboarding/first-run.ts";
+  import { connectRecentThreadProject } from "#lib/features/projects/recent-thread-project.ts";
+  import { forgetWorkspaceRefs } from "#lib/features/worktrees/refs-cache.ts";
 
   let { children }: { children: Snippet } = $props();
   let usageOpen = $state(false);
@@ -199,7 +201,11 @@
   $effect(() => {
     const scope = capabilities.clientPreferencesScope;
 
-    if (scope) untrack(() => webDrafts.connect(scope));
+    if (scope)
+      untrack(() => {
+        connectRecentThreadProject(scope);
+        webDrafts.connect(scope);
+      });
   });
 
   $effect(() => {
@@ -248,7 +254,13 @@
   // Shared reads (worker records, agent environment, …) follow the stream's events and its gaps.
   const invalidation = new OverviewInvalidation(queries, bffReadKey);
 
-  $effect(() => overview.subscribe((update) => invalidation.apply(update)));
+  $effect(() =>
+    overview.subscribe((update) => {
+      invalidation.apply(update);
+
+      if (update.change.case === "workerRecordsChanged") forgetWorkspaceRefs();
+    }),
+  );
 
   $effect(() => {
     const resyncs = overview.resyncs;

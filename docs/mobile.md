@@ -511,6 +511,9 @@ Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
 workera i katalogu. Otwarcie kompozytora lub pickera sprawdza bieżący stan w tle.
 Przed pierwszym odczytem aplikacja może pokazać HEAD znany z wątku w tym checkoutcie.
 Gdy worker jest offline, zapisane opcje checkoutu i gałęzi są widoczne tylko do odczytu.
+Zapis ustawień worktree na telefonie usuwa ich poprzedni odczyt z pamięci. Przy
+pierwszym odczycie w znanym repo Git wysłanie czeka na opcje checkoutu. Jeśli
+wybrane worktree zniknie z listy, wybierz inny workspace przed wysłaniem.
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych
@@ -2513,6 +2516,8 @@ projektu nad Settings → Threads (`domain/new-thread-choices`). Przy otwieraniu
 projektu domyślny workspace z ustawień ma pierwszeństwo przed projektem wybranym ostatnio
 w pickerze lub przy wysłaniu nowego wątku na tym urządzeniu. Po ustaleniu położenia
 otwarty formularz zachowuje projekt i workspace także podczas aktualizacji listy wątków.
+Jeśli zapisany wybór dociera później z połączonego komputera, kompozytor może go
+przywrócić do chwili wpisania wiadomości lub ręcznego wyboru miejsca.
 Ustawienie agenta
 „Last used” jest domyślne dla nowego konta; istniejący jawny wybór agenta pozostaje stały.
 Stały agent projektu je zastępuje, a projekt

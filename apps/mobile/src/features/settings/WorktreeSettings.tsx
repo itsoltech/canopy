@@ -15,6 +15,7 @@ import { splitId } from "@canopy/domain/computers";
 import { useWorkerRecordOptions } from "../computers/worker-options";
 import { SettingsTopics } from "./SettingsTopics";
 import { WorktreeList } from "./WorktreeList";
+import { useSaveWorktreeSettings } from "./save-worktree-settings";
 
 import { createSettingsViewState } from "./SettingsScroll";
 
@@ -36,6 +37,7 @@ function useSelectedScope() {
 
 export function WorktreeSettings() {
   const { projects } = useOverview();
+  const saveSettings = useSaveWorktreeSettings();
   const records = useSettingsResource("ListWorkerRecords", (api) => api.listWorkerRecords({}));
   const workerOptions = useWorkerRecordOptions(records.data?.records ?? []);
   const [{ projectId, workerId, worktreeId: focused }, setScope] = useSelectedScope();
@@ -63,7 +65,7 @@ export function WorktreeSettings() {
     !!(
       response &&
       (await resource.run((api) =>
-        api.updateWorktreeSettings({
+        saveSettings(api, {
           ...scope,
           expectedVersion: response.version,
           settings: create(ui.WorktreeSettingsSchema, {
@@ -115,7 +117,7 @@ export function WorktreeSettings() {
             disabled={resource.busy}
             onPress={() =>
               void resource.run((api) =>
-                api.updateWorktreeSettings({
+                saveSettings(api, {
                   ...scope,
                   expectedVersion: response.version,
                   settings: create(ui.WorktreeSettingsSchema),

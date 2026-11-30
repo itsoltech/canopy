@@ -2,7 +2,8 @@
 
 Status (2026-11-30). Web i desktop zachowują projekt i worker otwartego formularza
 **New thread** podczas aktualizacji listy wątków, ustawień i dostępności komputerów.
-Jawny wybór projektu w pickerze jest zapamiętywany w profilu klienta dla danego gatewaya.
+Klient zapamiętuje projekt wybrany w pickerze albo użyty przy lokalnym przygotowaniu
+wysłania pierwszej wiadomości, w profilu klienta dla danego gatewaya.
 
 Status (2026-11-29). W web i desktop akcja **New thread** przy wyszukiwarce wątków
 ustawia fokus w polu wiadomości, gdy formularz jest gotowy. [Wiersz wątku](#wiersz-wątku)
@@ -488,10 +489,14 @@ worktree przestanie być dostępny, kompozytor wymaga innego wyboru przed wysła
 Bez skrótu do konkretnego projektu kompozytor sprawdza kolejno ustawienie
 **Project and worker**, projekt ostatnio wybrany w pickerze i projekt ostatnio
 rozpoczętego wątku. Gdy żaden nie jest dostępny, używa zwykłego wyboru zastępczego
-z listy projektów. W wybranym projekcie preferuje jego ustawienia, następnie
-ustawienia użytkownika albo ostatnio używany workspace. Gdy wybrany projekt lub
-workspace zniknie w czasie pisania, formularz czeka na jego powrót lub zmianę
-wyboru. Worker offline pozostaje wybrany, a wysłanie czeka na ponowne połączenie.
+z listy projektów. Początkowo brakujący domyślny workspace lub ostatnio wybrany
+projekt może pojawić się z opóźnieniem, dopóki użytkownik nie zmieni wyboru ani
+nie zacznie pisać. W wybranym projekcie kompozytor preferuje jego ustawienia,
+następnie ustawienia użytkownika albo ostatnio używany workspace. Samo otwarcie
+skrótu do projektu nie zapisuje tej preferencji. Gdy wybrany projekt lub workspace
+zniknie w czasie pisania, formularz czeka na jego powrót lub zmianę wyboru.
+Utrata połączenia z gatewayem lub workerem blokuje wysłanie do czasu powrotu
+połączenia. Formularz zachowuje wybrany projekt i worker.
 
 Pod aktywnymi wątkami znajduje się zwijana sekcja „Archived · N” z chevronem. Licznik obejmuje
 główne wiersze pasujące do filtra projektów i wyszukiwania. Stan rozwinięcia zapisuje się w gateway

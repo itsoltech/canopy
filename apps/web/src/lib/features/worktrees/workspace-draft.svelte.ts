@@ -1,9 +1,11 @@
 import { create } from "@bufbuild/protobuf";
+import { untrack } from "svelte";
 import { ui, type GitRefs } from "@canopy/contracts";
 import { listGitRefs } from "./api.ts";
 import { headLabel } from "@canopy/domain/git-heads";
 import { HttpError } from "#lib/shared/http.ts";
 import { queries, SharedRead } from "#lib/shared/queries.svelte.ts";
+import { workspaceRefsPrefix } from "./refs-cache.ts";
 
 /** Where a new thread works (docs/worktrees.md): the checkout, a new worktree or an earlier one. */
 export type WorkspaceChoice =
@@ -34,13 +36,15 @@ interface Picks {
 interface WorkspaceTarget {
   readonly scope: string;
   readonly workspace: ui.Workspace;
+  readonly search: string;
   readonly ready: boolean;
+  readonly unsupported: boolean;
   /** A link can request an existing worktree, or the current checkout with an empty ID. */
   readonly worktreeId: string | null;
 }
 
 function refsKey({ scope, workspace }: WorkspaceTarget): string {
-  return `ListGitRefs:${JSON.stringify([
+  return `${workspaceRefsPrefix}${JSON.stringify([
     scope,
     workspace.id,
     workspace.homeProjectId || workspace.projectId,
@@ -74,15 +78,26 @@ export class WorkspaceDraft {
     return target ? refsKey(target) : "";
   });
   #workspaceId = $derived.by(() => this.target()?.workspace.id ?? "");
+  #pickKey = $derived.by(() => JSON.stringify([this.target()?.scope, this.#workspaceId, this.target()?.search]));
   #ready = $derived.by(() => Boolean(this.target()?.ready));
+  #unsupported = $derived.by(() => Boolean(this.target()?.unsupported));
   #read = $derived.by(() => {
     const workspaceId = this.#workspaceId;
 
-    return this.#key ? new SharedRead(queries, this.#key, (signal) => readRefs(workspaceId, signal), 0) : undefined;
+    return this.#key ? new SharedRead(queries, this.#key, (signal) => readRefs(workspaceId, signal), -1) : undefined;
   });
   #snapshot = $derived(this.#ready ? this.#read?.snapshot : queries.snapshot<ui.ListGitRefsResponse>(this.#key));
 
-  constructor(private readonly target: () => WorkspaceTarget | undefined) {}
+  constructor(private readonly target: () => WorkspaceTarget | undefined) {
+    const linked = $derived(this.target()?.worktreeId);
+
+    $effect.pre(() => {
+      const key = this.#key;
+
+      // Same-page links keep the workspace's cache subscription. Check an exact link even when it changes only the ID.
+      if (this.#ready && linked) untrack(() => void this.refresh(key));
+    });
+  }
 
   get key(): string {
     return this.#key;
@@ -93,11 +108,16 @@ export class WorkspaceDraft {
   }
 
   get refs(): ui.ListGitRefsResponse | undefined {
-    return this.#snapshot?.data;
+    return this.#unsupported ? undefined : this.#snapshot?.data;
   }
 
   get loading(): boolean {
-    return this.#ready && !this.#snapshot?.loaded && (!this.#snapshot?.error || this.#snapshot.loading);
+    if (!this.#ready) return false;
+    const snapshot = this.#snapshot;
+
+    return snapshot?.loaded
+      ? Boolean(snapshot.loading && this.hasWorktreeTarget && !this.choice)
+      : !snapshot?.error || snapshot.loading;
   }
 
   get error(): string | undefined {
@@ -128,38 +148,57 @@ export class WorkspaceDraft {
   }
 
   #own(): Picks | undefined {
-    return this.#picks?.key === this.#key ? this.#picks : undefined;
+    return this.#picks?.key === this.#pickKey ? this.#picks : undefined;
   }
 
   #worktree(id: string): ui.ThreadWorktree | undefined {
     return this.worktrees.find((worktree) => worktree.id === id && !worktree.unavailableReason && !worktree.removedAt);
   }
 
-  get worktreeUnavailable(): boolean {
+  get #targetWorktreeId(): string | null | undefined {
     const picked = this.#own()?.choice;
-    const id = picked ? (picked.kind === "existing" ? picked.worktree.id : "") : this.target()?.worktreeId;
 
-    return Boolean(id && !this.loading && !this.#worktree(id));
+    return picked ? (picked.kind === "existing" ? picked.worktree.id : null) : this.target()?.worktreeId;
   }
 
-  get choice(): WorkspaceChoice {
-    if (!this.available) return { kind: "checkout" };
-    const picked = this.#own()?.choice;
+  get hasWorktreeTarget(): boolean {
+    return Boolean(this.#targetWorktreeId || this.#own()?.choice?.kind === "new");
+  }
 
-    if (picked && picked.kind !== "existing") return picked;
-    const linked = picked?.worktree.id ?? this.target()?.worktreeId ?? null;
+  get worktreeUnavailable(): boolean {
+    return (
+      this.hasWorktreeTarget &&
+      !this.choice &&
+      (this.#unsupported || Boolean(this.#ready && this.#snapshot?.loaded && !this.loading && !this.#snapshot.error))
+    );
+  }
 
-    if (linked !== null) {
-      const worktree = linked ? this.#worktree(linked) : undefined;
+  get choice(): WorkspaceChoice | undefined {
+    const linked = this.#targetWorktreeId;
 
-      return worktree ? { kind: "existing", worktree } : { kind: "checkout" };
+    if (linked) {
+      const worktree = this.#worktree(linked);
+
+      return worktree && { kind: "existing", worktree };
     }
 
-    return this.refs?.settings?.defaultMode === ui.WorkspaceMode.NEW_WORKTREE ? { kind: "new" } : { kind: "checkout" };
+    const picked = this.#own()?.choice;
+
+    if (picked?.kind === "new") return this.available ? picked : undefined;
+
+    if (!this.target() || this.#unsupported || picked?.kind === "checkout" || linked === "")
+      return { kind: "checkout" };
+    const refs = this.refs;
+
+    if (!refs?.supported && !refs?.settings) return undefined;
+
+    return this.available && refs.settings?.defaultMode === ui.WorkspaceMode.NEW_WORKTREE
+      ? { kind: "new" }
+      : { kind: "checkout" };
   }
 
   choose(choice: WorkspaceChoice): void {
-    if (this.#ready) this.#picks = { ...this.#own(), key: this.#key, choice };
+    if (this.#ready) this.#picks = { ...this.#own(), key: this.#pickKey, choice };
   }
 
   /** The base of a new worktree (default: the repository's default branch). */
@@ -168,7 +207,7 @@ export class WorkspaceDraft {
   }
 
   chooseBase(ref: string): void {
-    if (this.#ready) this.#picks = { ...this.#own(), key: this.#key, baseRef: ref };
+    if (this.#ready) this.#picks = { ...this.#own(), key: this.#pickKey, baseRef: ref };
   }
 
   reset(): void {
@@ -197,16 +236,18 @@ export class WorkspaceDraft {
   get branch(): string {
     const choice = this.choice;
 
-    if (choice.kind === "existing") return headLabel(choice.worktree);
+    if (choice?.kind === "existing") return headLabel(choice.worktree);
 
-    if (choice.kind === "new") return this.baseRef;
+    if (choice?.kind === "new") return this.baseRef;
 
-    return this.gitRefs?.currentBranch ?? "";
+    return choice ? (this.gitRefs?.currentBranch ?? "") : "";
   }
 
   /** CreateThread's fields as form values. */
-  get form(): WorkspaceForm {
+  get form(): WorkspaceForm | undefined {
     const choice = this.choice;
+
+    if (!choice) return undefined;
 
     if (choice.kind === "new") return { workspaceMode: "NEW_WORKTREE", baseRef: this.baseRef, worktreeId: "" };
 

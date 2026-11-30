@@ -6,8 +6,13 @@ import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabiliti
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
 import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
 import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
-import { defaultProject, defaultWorkspace } from "./placement.ts";
+import { defaultProject, defaultWorkspace, projectForWorkspace } from "./placement.ts";
 import { recentThreadProject, rememberThreadProject } from "./recent-thread-project.ts";
+
+interface PreferredPlacement {
+  readonly defaultWorkspaceId: string;
+  readonly recentProjectId: string | undefined;
+}
 
 interface Placement {
   scope: string;
@@ -15,26 +20,70 @@ interface Placement {
   projectId: string;
   workspaceId?: string;
   manual?: boolean;
+  awaiting?: PreferredPlacement | undefined;
 }
 
-export function useNewThreadPlacement(pending: () => URLSearchParams) {
+function pinTo(scope: string, projectId: string, workspaceId: string | undefined): Placement {
+  return { scope, search: page.url.search, projectId, ...(workspaceId && { workspaceId }) };
+}
+
+function preferredProject(projects: readonly ProjectChoice[], preference: PreferredPlacement) {
+  const configured = projectForWorkspace(projects, preference.defaultWorkspaceId);
+
+  if (configured) return { project: configured };
+  const recentId = preference.recentProjectId;
+  const recent = projects.find((project) => recentId && project.projectIds.includes(recentId));
+  const awaiting = { ...preference, recentProjectId: recent ? undefined : recentId };
+
+  return {
+    project: recent,
+    awaiting: awaiting.defaultWorkspaceId || awaiting.recentProjectId ? awaiting : undefined,
+  };
+}
+
+function gatewayScope() {
+  const capabilities = useGatewayCapabilities();
+  const scope = $derived(capabilities?.clientPreferencesScope ?? "");
+  let initial = $state<string>();
+  let openedWithoutScope = $state(false);
+
+  const waiting = $derived(
+    !scope && (initial !== undefined || (!capabilities?.methods && capabilities?.state !== "unavailable")),
+  );
+
+  $effect.pre(() => {
+    if (scope && initial === undefined) initial = scope;
+    else if (!waiting && !scope) openedWithoutScope = true;
+  });
+
+  return {
+    get scope() {
+      return scope;
+    },
+    get waiting() {
+      return waiting;
+    },
+    // Until negotiation the tab still has one authenticated BFF. Keep its first reads and picks when it recovers.
+    get gitScope() {
+      return openedWithoutScope && (!scope || scope === initial) ? "" : scope;
+    },
+    matches(pinned: string) {
+      return pinned === scope || (!pinned && openedWithoutScope && scope === initial);
+    },
+  };
+}
+
+export function useNewThreadPlacement(pending: () => URLSearchParams, interacted: () => boolean) {
   const overview = useOverview();
   const settings = useSettings();
-  const capabilities = useGatewayCapabilities();
+  const gateway = gatewayScope();
   const pendingRequestId = $derived(pending().get("clientRequestId"));
-
-  const scope = $derived(capabilities?.clientPreferencesScope ?? "");
-  const waitingForScope = $derived(!scope && capabilities?.state !== "unavailable");
-  let negotiatedScope = $state(false);
 
   // Sidebar links can select the project alone or an exact checkout.
   let placement = $state.raw<Placement>();
 
   const pinned = $derived(
-    placement?.search === page.url.search &&
-      (placement.scope === scope || (!negotiatedScope && !placement.scope && placement.manual))
-      ? placement
-      : undefined,
+    placement?.search === page.url.search && gateway.matches(placement.scope) ? placement : undefined,
   );
 
   const requested = $derived(pinned?.manual ? null : page.url.searchParams.get("project"));
@@ -48,24 +97,35 @@ export function useNewThreadPlacement(pending: () => URLSearchParams) {
         : page.url.searchParams.get("worktree"),
   );
 
+  const first = $derived.by(() => {
+    if (pinned || gateway.waiting || requested || requestedWorkspace || pendingRequestId) return undefined;
+
+    return preferredProject(overview.projectChoices, {
+      defaultWorkspaceId: settings.threadDefaults.workspaceId,
+      recentProjectId: recentThreadProject(gateway.scope),
+    });
+  });
+
+  const pinnedProject = $derived(pinned && overview.projectChoice(pinned.projectId));
+
+  const late = $derived(
+    pinned?.awaiting && pinnedProject && !interacted()
+      ? preferredProject(overview.projectChoices, pinned.awaiting)
+      : undefined,
+  );
+
   const project = $derived.by(() => {
-    if (waitingForScope) return undefined;
+    if (gateway.waiting) return undefined;
 
     if (pendingRequestId) return overview.projectChoice(pending().get("projectId") ?? "");
 
-    if (pinned) return overview.projectChoice(pinned.projectId);
+    if (pinned) return late?.project ?? pinnedProject;
 
     if (requested) return overview.projectChoice(requested);
 
-    if (requestedWorkspace)
-      return overview.projectChoices.find((choice) => choice.workspaces.some((item) => item.id === requestedWorkspace));
+    if (requestedWorkspace) return projectForWorkspace(overview.projectChoices, requestedWorkspace);
 
-    return defaultProject({
-      projects: overview.projectChoices,
-      threads: overview.threads.values(),
-      defaultWorkspaceId: settings.threadDefaults.workspaceId,
-      recentProjectId: scope ? recentThreadProject(scope) : undefined,
-    });
+    return first?.project ?? defaultProject({ projects: overview.projectChoices, threads: overview.threads.values() });
   });
 
   const defaults = $derived(
@@ -75,69 +135,53 @@ export function useNewThreadPlacement(pending: () => URLSearchParams) {
   const workspace = $derived.by(() => {
     if (!project) return undefined;
 
-    const pinnedWorkspace = pinned && project.projectIds.includes(pinned.projectId) ? pinned.workspaceId : undefined;
-    const targetWorkspace = pending().get("workspaceId") ?? pinnedWorkspace ?? requestedWorkspace;
-    const pick = project.workspaces.find((w) => w.id === targetWorkspace);
+    const targetWorkspace =
+      pending().get("workspaceId") ?? (!late?.project ? pinned?.workspaceId : undefined) ?? requestedWorkspace;
 
-    if (targetWorkspace || pendingRequestId || linkedWorktree !== null) return pick;
+    if (targetWorkspace || pendingRequestId || linkedWorktree !== null)
+      return project.workspaces.find((item) => item.id === targetWorkspace);
 
     return defaultWorkspace({
       project,
       threads: overview.threads.values(),
-      defaultWorkspaceId: defaults.workspaceId,
+      defaultWorkspaceId: late?.project
+        ? settings.projectDefaults(project.id).workspaceId || (pinned?.awaiting?.defaultWorkspaceId ?? "")
+        : defaults.workspaceId,
       online: (id) => overview.worker(id)?.online ?? false,
     });
   });
 
-  // Resolve defaults once per form. Overview updates still change availability and the available options.
   $effect.pre(() => {
-    if (scope && !negotiatedScope) {
-      if (pinned?.manual && !pinned.scope) {
-        rememberThreadProject(scope, pinned.projectId);
-        placement = { ...pinned, scope };
-      }
+    const scope = gateway.scope;
+    const current = pinned;
 
-      negotiatedScope = true;
+    if (current && (current.scope !== scope || (current.awaiting && (!pinnedProject || interacted())))) {
+      placement = { ...current, scope, awaiting: pinnedProject && !interacted() ? current.awaiting : undefined };
+
+      return;
     }
 
     if ((scope && (webDrafts.scope !== scope || !webDrafts.ready)) || pendingRequestId || !project) return;
-    const selected = pinned && project.projectIds.includes(pinned.projectId) ? pinned : undefined;
 
-    if (selected && (selected.workspaceId || !workspace)) return;
+    if (current && !late?.project && (current.workspaceId || !workspace)) return;
 
     placement = {
-      scope,
-      search: page.url.search,
-      projectId: selected?.projectId ?? requested ?? project.id,
-      ...(workspace && { workspaceId: workspace.id }),
-      ...(selected?.manual && { manual: true }),
+      ...pinTo(scope, late?.project?.id ?? current?.projectId ?? requested ?? project.id, workspace?.id),
+      ...(current?.manual && { manual: true }),
+      awaiting: interacted() ? undefined : (late?.project ? late : (first ?? current))?.awaiting,
     };
   });
 
-  const pickProject = (next: ProjectChoice) => {
-    const sameProject = project?.id === next.id;
-
-    if (scope) rememberThreadProject(scope, next.id);
-    placement = {
-      scope,
-      search: page.url.search,
-      projectId: next.id,
-      ...(sameProject && workspace && { workspaceId: workspace.id }),
-      manual: true,
-    };
-  };
-
-  const pickWorkspace = (next: ui.Workspace) => {
-    if (!project) return;
-    placement = { scope, search: page.url.search, projectId: project.id, workspaceId: next.id, manual: true };
-  };
+  function select(projectId: string, workspaceId: string | undefined) {
+    placement = { ...pinTo(gateway.scope, projectId, workspaceId), manual: true };
+  }
 
   return {
-    get scope() {
-      return scope;
+    get gitScope() {
+      return gateway.gitScope;
     },
     get waitingForScope() {
-      return waitingForScope;
+      return gateway.waiting;
     },
     get project() {
       return project;
@@ -157,8 +201,19 @@ export function useNewThreadPlacement(pending: () => URLSearchParams) {
     get missingWorkspace() {
       return Boolean(project && !workspace && (requestedWorkspace || pinned?.workspaceId || linkedWorktree !== null));
     },
-    pickProject,
-    pickWorkspace,
+    pickProject(next: ProjectChoice) {
+      rememberThreadProject(gateway.scope, next.id);
+      select(next.id, project?.id === next.id ? workspace?.id : undefined);
+    },
+    pickWorkspace(next: ui.Workspace) {
+      if (project) select(project.id, next.id);
+    },
+    remember(projectId: string) {
+      rememberThreadProject(gateway.scope, projectId);
+    },
+    freeze() {
+      if (pinned?.awaiting) placement = { ...pinned, awaiting: undefined };
+    },
     reset: () => (placement = undefined),
   };
 }

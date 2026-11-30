@@ -50,7 +50,7 @@
           class={[
             "grid min-h-(--control-chrome) min-w-0 items-center gap-1 max-sm:min-h-(--control-touch) @min-[44rem]/context:flex pointer-coarse:min-h-(--control-touch)",
             stackPlacement
-              ? "grid-cols-[auto_minmax(0,1fr)] @min-[44rem]/context:flex-1"
+              ? "grid-cols-[auto_minmax(0,1fr)] @min-[34rem]/context:grid-cols-[fit-content(min(45%,16rem))_minmax(0,1fr)] @min-[44rem]/context:flex-1"
               : "grid-cols-[min(7rem,50%)_minmax(0,1fr)] @min-[34rem]/context:grid-cols-2",
           ]}
         >
