@@ -1,10 +1,11 @@
 # Wdrożenie
 
 Canopy to PostgreSQL + gateway + web (BFF i SPA) oraz workery na maszynach,
-które uruchamiają agentów. W nightly web jest wbudowany w gateway; obecne stable i beta
-uruchamiają osobną usługę web. Ten dokument opisuje kod na `dev`; poniższe instrukcje
+które uruchamiają agentów. Od stable v0.4.0 gateway zawiera również web. Ten dokument opisuje kod na `dev`; poniższe instrukcje
 pobierania domyślnie wybierają stable. Wersje i kanały: [release.md](release.md). Wszystko pochodzi z
 `ghcr.io/itsoltech/canopy-*` albo z GitHub Releases `itsoltech/canopy`.
+
+Status (2026-11-30). Serwer linuksowy można zainstalować z binarki i uruchomić przez systemd. [Instalacja bez Dockera](#gateway-z-wbudowanym-web-jedna-binarka)
 
 Aktualizacja (2026-11-30). Na Windows gateway ponawia zmianę nazwy katalogu z rozpakowanym webem,
 jeśli system chwilowo blokuje tę operację. Po wyczerpaniu prób zgłasza ostatni błąd zmiany nazwy.
@@ -90,14 +91,12 @@ Pliki wdrożenia muszą pochodzić z tej samej gałęzi co wybrany kanał obraz�
 
 | Kanał | Compose i `.env.example` | `CANOPY_TAG` | Web |
 | --- | --- | --- | --- |
-| stable | [`main/deploy`](https://github.com/itsoltech/canopy/tree/main/deploy) | `latest` lub `stable` | obecnie osobna usługa `canopy-web` |
-| beta | [`next/deploy`](https://github.com/itsoltech/canopy/tree/next/deploy) | `beta` | obecnie osobna usługa `canopy-web` |
+| stable | [`main/deploy`](https://github.com/itsoltech/canopy/tree/main/deploy) | `latest` lub `stable` | wbudowany w `canopy-gateway` |
+| beta | [`next/deploy`](https://github.com/itsoltech/canopy/tree/next/deploy) | `beta` | wbudowany w `canopy-gateway` |
 | nightly | [`dev/deploy`](https://github.com/itsoltech/canopy/tree/dev/deploy) | `nightly` | wbudowany w `canopy-gateway` |
 | konkretne wydanie | ten sam tag wydania | ten sam tag | zgodnie z plikami tego wydania |
 
-Wbudowany web trafi do beta i stable przez promocję. Samo ustawienie `CANOPY_TAG=nightly`
-w starym Compose nie zastępuje migracji pliku. Tak samo Compose z `dev` nie pasuje
-do starszego obrazu `latest`, który nie zawiera web.
+Przy aktualizacji wydania z osobnym webem pobierz także plik Compose z wybranego wydania.
 
 ## Docker Compose (jeden host)
 
@@ -165,10 +164,9 @@ Udostępniaj go w prywatnej sieci z ograniczonym dostępem (np. ACL Tailscale) a
 przez proxy z uwierzytelnianiem. TLS szyfruje połączenie; nie ogranicza dostępu.
 Dotyczy to osobnego i wbudowanego web.
 
-**Przejście z osobnego obrazu `canopy-web` na wydanie z wbudowanym web (obecnie nightly).**
+**Przejście z osobnego obrazu `canopy-web` na wydanie z wbudowanym web.**
 W tym wariancie obraz `canopy-gateway` serwuje web i nie używa osobnego obrazu `canopy-web`.
-Stable/beta nadal korzystają ze swojego osobnego obrazu web; poniższe kroki dotyczą
-dopiero przejścia na wydanie z wbudowanym web. W istniejącym `docker-compose.yml`:
+W istniejącym `docker-compose.yml`:
 
 1. Usuń usługę `web`.
 2. Przenieś jej port do usługi `gateway`: `- "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"`.
@@ -246,9 +244,9 @@ następcy. Pozostaw zapas miejsca na oba indeksy podczas przebudowy i obserwuj
 `pg_stat_progress_create_index`; długie transakcje mogą opóźniać zakończenie.
 
 Domyślnie web i port procesu gatewaya są wystawione tylko na `127.0.0.1`.
-W stable/beta port web publikuje osobna usługa `web`, która dostaje `GATEWAY_URL`,
+W starszych wydaniach port web publikuje osobna usługa `web`, która dostaje `GATEWAY_URL`,
 `GATEWAY_SERVICE_TOKEN`, `PROTOCOL_HEADER`, `HOST_HEADER` i `BODY_SIZE_LIMIT`.
-`CANOPY_WEB*` z poniższego opisu dotyczy nightly z wbudowanym web:
+`CANOPY_WEB*` z poniższego opisu dotyczy wydań z wbudowanym web:
 
 - **web** (`WEB_PORT`, 3000, w kontenerze gatewaya): obraz `canopy-gateway` uruchamia wbudowany web
   tak jak binarka ([niżej](#gateway-z-wbudowanym-web-jedna-binarka)); `CANOPY_WEB=off` daje gateway
@@ -448,7 +446,7 @@ Przy pierwszym starcie binarka rozpakowuje bibliotekę sharp/libvips do `~/.cach
 
 ### Gateway z wbudowanym web (jedna binarka)
 
-**Dostępność: nightly; do beta/stable trafi przez promocję.** Poniższe zmienne
+**Dostępność w stable od v0.4.0.** Poniższe zmienne
 `CANOPY_WEB*` i procedura przejścia dotyczą wydania z wbudowanym web. Binarki
 starszych wydań wymagają osobnego BFF.
 
@@ -517,12 +515,13 @@ binarki musi być zapisywalny dla użytkownika usługi (bez symlinku do pliku):
 
 ```sh
 sudo useradd --system --home /var/lib/canopy --shell /usr/sbin/nologin canopy
-TAG=v0.3.0-nightly.1   # dokładne wydanie; kanał wybierasz później w aplikacji
-curl -fLO https://github.com/itsoltech/canopy/releases/download/$TAG/canopy-gateway-linux-x64
+TAG=v0.11.0   # przykład; wybierz dokładny tag z GitHub Releases
+ARCH=x64      # arm64 dla serwera ARM
+curl -fLO "https://github.com/itsoltech/canopy/releases/download/$TAG/canopy-gateway-linux-$ARCH"
 curl -fLO https://github.com/itsoltech/canopy/releases/download/$TAG/checksums.txt
 sha256sum -c --ignore-missing checksums.txt
 sudo install -d -o canopy -g canopy /opt/canopy/bin
-sudo install -o canopy -g canopy -m 0755 canopy-gateway-linux-x64 /opt/canopy/bin/canopy-gateway
+sudo install -o canopy -g canopy -m 0755 "canopy-gateway-linux-$ARCH" /opt/canopy/bin/canopy-gateway
 sudo install -d -m 0700 /etc/canopy
 ```
 
@@ -530,11 +529,14 @@ sudo install -d -m 0700 /etc/canopy
 
 ```sh
 CANOPY_DATABASE_URL=postgres://canopy:…@127.0.0.1:5432/canopy
-CANOPY_UI_SERVICE_TOKEN=…        # openssl rand -hex 32; web dostaje go automatycznie
-CANOPY_SECRETS_KEY=…             # openssl rand -base64 32; kopia razem z backupem bazy
-CANOPY_HOST=0.0.0.0              # port gRPC dla workerów (i BFF)
+# Wygeneruj przez openssl rand -hex 32.
+CANOPY_UI_SERVICE_TOKEN=…
+# Wygeneruj przez openssl rand -base64 32 i zachowaj kopię z backupem bazy.
+CANOPY_SECRETS_KEY=…
+CANOPY_HOST=127.0.0.1
 CANOPY_PORT=7443
-CANOPY_UPDATE_CHANNEL=nightly    # kanał początkowy; potem zmieniasz go w aplikacji
+# Dopasuj do kanału zainstalowanego wydania.
+CANOPY_UPDATE_CHANNEL=stable
 # Web (wartości domyślne):
 # CANOPY_WEB=on
 # CANOPY_WEB_HOST=127.0.0.1

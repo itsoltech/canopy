@@ -74,6 +74,9 @@
       {#if item.sharedSkills}
         · ~/.agents/skills{/if}
     </p>
+    {#if item.sourceDirectory}
+      <p class="text-sm text-muted sm:text-xs"><TruncatedText text={item.sourceDirectory} /></p>
+    {/if}
     {#if item.detail && kinds.has(item.kind)}
       <p class="text-sm text-zinc-500 sm:text-xs dark:text-zinc-400"><TruncatedText text={item.detail} /></p>
     {/if}

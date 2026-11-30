@@ -3,7 +3,7 @@ import { ui, type ImportThreadSummary } from "@canopy/contracts";
 import type { GatewayCore } from "../core/core.ts";
 import { InvalidError } from "../core/core-context.ts";
 import { isWithinWorkspace, pathStyle } from "../store/paths.ts";
-import { historyReason, matches, suggestion, type CandidateContext } from "./candidates.ts";
+import { hasReadableHistory, historyReason, matches, suggestion, type CandidateContext } from "./candidates.ts";
 import { storedSnapshot, type ImportTargetJson, type NewItem } from "./store.ts";
 
 /**
@@ -24,12 +24,12 @@ export function selected(threads: readonly ImportThreadSummary[], selection: ui.
   if (selection.allMatching) {
     const excluded = new Set(selection.excluded);
 
-    return threads.filter((t) => matches(t, selection.filter) && !excluded.has(t.sourceKey));
+    return threads.filter((t) => hasReadableHistory(t) && matches(t, selection.filter) && !excluded.has(t.sourceKey));
   }
 
   const included = new Set(selection.included);
 
-  return threads.filter((t) => included.has(t.sourceKey));
+  return threads.filter((t) => hasReadableHistory(t) && included.has(t.sourceKey));
 }
 
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
@@ -105,12 +105,13 @@ export function newItems(
   threads: readonly ImportThreadSummary[],
   targets: ReadonlyMap<string, Omit<ImportTargetJson, "mode"> | "skip">,
   mode: "continue" | "history",
+  duplicateClaudeSessions: ReadonlySet<string>,
 ): NewItem[] {
   return threads.flatMap((t) => {
     const target = targets.get(t.cwd);
 
     if (!target || target === "skip") return [];
-    const native = mode === "continue" && !historyReason(t) && target.cwd === t.cwd;
+    const native = mode === "continue" && !historyReason(t, duplicateClaudeSessions) && target.cwd === t.cwd;
 
     return [
       {

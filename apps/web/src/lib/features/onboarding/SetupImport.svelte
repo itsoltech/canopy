@@ -43,7 +43,9 @@
     <p class="text-base/6 text-muted sm:text-sm/6">
       {#if worker && available}
         Choose threads, skills and instructions from the agents on “{worker.name}”, including skills in
-        <code>~/.agents/skills</code>. You can also import later in Settings → Import.
+        <code>~/.agents/skills</code>.
+        {#if worker.customImportDirectories}Add other Claude directories in the preview.{/if}
+        You can also import later in Settings → Import.
       {:else if worker?.online && !worker.owned}
         Choose a worker you own to preview its agent history and skills.
       {:else if worker?.online}

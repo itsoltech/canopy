@@ -4,6 +4,7 @@ import { CommandError } from "../runtime/host-types.ts";
 import { indexClaude, MalformedSessionError, type ClaudeIndex } from "./claude-index.ts";
 import { readClaudePage, type PageResult } from "./claude-history.ts";
 import { readAntigravityPage } from "./antigravity-history.ts";
+import { readT3Page } from "./t3-history.ts";
 import { readPiPage } from "./pi-history.ts";
 import { readCodexPage } from "./codex-history.ts";
 import { grokHistoryFile, readGrokPage } from "./grok-history.ts";
@@ -27,6 +28,8 @@ let cached: { key: string; index: ClaudeIndex } | undefined;
 
 export function readImportPage(service: WorkerImport, command: ReadImportPage): ImportPage {
   const cli = service.agentCliOf(command.sourceKey);
+
+  if (cli === "t3") return readT3Page(service, command);
   const source = resolve(service, command.sourceKey, cli === "grok" ? "directory" : "file");
   const end = Number(command.snapshot?.size ?? 0n);
   const file: SourceFile = { root: source.root.path, path: source.path };

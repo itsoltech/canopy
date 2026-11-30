@@ -82,7 +82,15 @@ export class ImportState {
     };
   }
 
-  async runScan(source: "manual" | "preview" | "cached" = "manual"): Promise<void> {
+  async runScan({
+    source = "manual",
+    version,
+    directories,
+  }: {
+    source?: "manual" | "preview" | "cached";
+    version?: bigint;
+    directories?: MessageInitShape<typeof ui.ImportDirectoryUpdateSchema> | undefined;
+  } = {}): Promise<void> {
     if (!this.workerId || this.scanning || this.starting) return;
     const request = ++this.#scanRequest;
     this.scanning = true;
@@ -90,10 +98,10 @@ export class ImportState {
     this.#clearScan();
 
     try {
-      let scan = source === "manual" ? undefined : await reusableSuggestionScan(this.workerId);
+      let scan = source === "manual" ? undefined : await reusableSuggestionScan(this.workerId, version);
 
       if (request !== this.#scanRequest || (!scan && source === "cached")) return;
-      scan ??= await scanImport(this.workerId);
+      scan ??= await scanImport(this.workerId, directories);
 
       if (request === this.#scanRequest) await this.#showScan(scan);
     } catch (error) {

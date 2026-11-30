@@ -99,6 +99,7 @@ export const LIBRARY_PLACES: Readonly<Record<AgentCli, Place>> = {
     login: ["auth.json"],
     memory: (root) => existsSync(join(root, "memory")),
   },
+  t3: { instructions: [] },
   antigravity: { instructions: [], rules: "rules" },
   pi: {
     instructions: [

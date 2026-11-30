@@ -90,6 +90,9 @@ export function planLibrary(
 
   if (planned.filter((p) => p.name === "permissions").length > 1)
     throw new InvalidError("Choose one permission mode for new threads.");
+  const models = planned.flatMap((p) => (p.kind === "setting" && p.name === "model" ? [p.agentCli] : []));
+
+  if (new Set(models).size !== models.length) throw new InvalidError("Choose one default model per agent.");
   const skills = planned.flatMap((p) => (SKILLS.has(p.kind) ? [p.name] : []));
   const twice = skills.find((name, index) => skills.indexOf(name) !== index);
 

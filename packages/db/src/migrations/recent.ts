@@ -19,6 +19,7 @@ import acpAgents from "./0237_acp_agents.sql" with { type: "text" };
 import cliImportAgents from "./0238_cli_import_agents.sql" with { type: "text" };
 import threadInactivityArchive from "./0239_thread_inactivity_archive.sql" with { type: "text" };
 import advisorReviewFollowup from "./0240_advisor_review_followup.sql" with { type: "text" };
+import t3HistoryImport from "./0241_t3_history_import.sql" with { type: "text" };
 import { sqlFile } from "./run.ts";
 
 /** Applied after 0219, in migration order; kept apart so the main map stays within its size limit. */
@@ -44,4 +45,5 @@ export const recentMigrations = {
   "0238_cli_import_agents": sqlFile(cliImportAgents),
   "0239_thread_inactivity_archive": sqlFile(threadInactivityArchive),
   "0240_advisor_review_followup": sqlFile(advisorReviewFollowup),
+  "0241_t3_history_import": sqlFile(t3HistoryImport),
 };

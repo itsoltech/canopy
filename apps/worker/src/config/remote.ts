@@ -108,6 +108,7 @@ export interface ProviderRuntime {
 export interface AppliedConfig extends Readonly<Record<Harness, ProviderRuntime>> {
   readonly version: bigint;
   readonly profiles: readonly ProfileStatus[];
+  readonly importClaudeConfigDirs?: readonly string[];
   readonly nativeTools: NativeToolPolicy;
   readonly limits: {
     readonly maxRunningTurns: number;
@@ -282,6 +283,7 @@ export function applyWorkerConfig(
       version: config.version,
       ...runtimes,
       profiles,
+      importClaudeConfigDirs: config.importClaudeConfigDirs,
       nativeTools: {
         nativeSubagents: config.nativeTools?.subagents ?? false,
         nativeScheduling: config.nativeTools?.scheduling ?? false,

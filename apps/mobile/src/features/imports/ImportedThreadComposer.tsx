@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
 import type { ui } from "@canopy/contracts";
-import { agentCliName } from "@canopy/domain/import-look";
+import { agentCliName, continueImportLabel } from "@canopy/domain/import-look";
 import { useSession } from "../../state/session";
 import { Button, Notice } from "../../ui/components";
 import { styles, useColors } from "../../ui/theme";
@@ -55,7 +55,7 @@ function ImportHistory({ thread, disabled }: { thread: ui.Thread; disabled: bool
       </Text>
       <Notice>A new thread continues this work with a summary of its history.</Notice>
       <Button
-        title="Continue in a new thread"
+        title={continueImportLabel(thread.import?.agentCli)}
         variant="primary"
         busy={busy}
         disabled={disabled || !online}

@@ -14,6 +14,7 @@ import {
 } from "@canopy/contracts";
 import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
+import { t3ImportHome } from "../import/scan-t3.ts";
 import { piImportHomes } from "../import/pi-homes.ts";
 import { defaultAntigravityHome } from "../config/homes.ts";
 import { deviceClaudeHome } from "../providers/claude/home.ts";
@@ -188,11 +189,12 @@ export class HostState {
       antigravity: defaultAntigravityHome(),
       gemini: dirname(defaultAntigravityHome()),
       ...piImportHomes(homedir(), process.env),
+      t3: t3ImportHome(homedir(), process.env),
       grok: process.env["GROK_HOME"] || join(homedir(), ".grok"),
       ...(process.env["GROK_AUTH_PATH"] && { grokAuthPath: process.env["GROK_AUTH_PATH"] }),
       agents: join(homedir(), ".agents", "skills"),
       // Claude keeps `.claude.json` beside its default home (`~`); with CLAUDE_CONFIG_DIR it is inside that.
-      ...(claude === join(homedir(), ".claude") && { claudeAccount: homedir() }),
+      claudeAccount: homedir(),
     };
     this.worktreeRoots = options.worktreeRoots ?? resolveWorktreeRoots({ dataDir: options.dataDir, home: "" });
     this.files = new AttachmentFiles(options.dataDir);
@@ -211,7 +213,7 @@ export class HostState {
         grok: this.deviceHomes.grok ?? join(homedir(), ".grok"),
         // `~/.agents` of the device (its `skills/` is deviceHomes.agents); none when the homes are given (tests).
         ...(this.deviceHomes.agents && { agents: dirname(this.deviceHomes.agents) }),
-        ...(this.deviceHomes.claudeAccount && { claudeAccount: this.deviceHomes.claudeAccount }),
+        ...(!options.deviceHomes && { claudeDefault: join(homedir(), ".claude") }),
       }),
       config: () => this.config,
     });

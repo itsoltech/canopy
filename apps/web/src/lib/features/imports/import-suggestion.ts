@@ -36,10 +36,18 @@ export function suggestionScan(workerId: string): Promise<ui.ScanImportResponse 
 }
 
 /** Reuses a scan already requested by the suggestion without starting a new one. */
-export async function reusableSuggestionScan(workerId: string): Promise<ui.ScanImportResponse | undefined> {
+export async function reusableSuggestionScan(
+  workerId: string,
+  version?: bigint,
+): Promise<ui.ScanImportResponse | undefined> {
   const scan = await scans.get(workerId);
 
-  if (scan?.workerId !== workerId || !scan.scannedAt) return undefined;
+  if (
+    scan?.workerId !== workerId ||
+    !scan.scannedAt ||
+    (version !== undefined && scan.workerConfigVersion > 0n && scan.workerConfigVersion !== version)
+  )
+    return undefined;
   const age = Date.now() - timestampMs(scan.scannedAt);
 
   return age >= 0 && age < SCAN_TTL_MS ? scan : undefined;

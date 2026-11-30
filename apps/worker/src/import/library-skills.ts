@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { lstatSync } from "node:fs";
+import { join, posix } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { SkillFileSchema, type SkillArtifact, type SkillFile } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
@@ -11,14 +12,15 @@ import {
   validateSkillFiles,
 } from "@canopy/domain/skill-artifact";
 import { isJsonObject, jsonString } from "../providers/json.ts";
+import { readLocalSkillFiles } from "../agent-environment/skill-preview.ts";
 import { maskableText } from "./library-text.ts";
 import { maskText, type Masker } from "./masking.ts";
 import { directoryEntries, readRange, readSourceText, sourceStat, type SourceFile } from "./read.ts";
-import type { ImportRootPath } from "./source-key.ts";
+import { confinedPath, type ImportRootPath } from "./source-key.ts";
 
 /**
  * Skills of the CLI homes as library skills (docs/import.md, "Skille i pluginy"): every skill directory is read
- * through the confined reader (regular files only, no links), masked like any imported text, and validated with the
+ * through the confined reader (top-level links may point inside known skill directories), masked and validated with the
  * library's own rules, so the scan's digest is the checksum the library will store. Claude commands and Codex
  * prompts become skills on request: one generated SKILL.md each.
  */
@@ -33,11 +35,29 @@ export interface SkillRead {
 const LIMITS = "The skill is larger than the limits: 1,000 files, 1 MiB per file, 25 MiB in total.";
 
 /** A skill directory `rel` of the root, masked and validated. */
-export function readSkill(root: ImportRootPath, rel: string, masker: Masker, singleFile = false): SkillRead {
+export function readSkill(
+  root: ImportRootPath,
+  rel: string,
+  masker: Masker,
+  skillDirectories: ReadonlyMap<string, string>,
+): SkillRead {
   const files: SkillFile[] = [];
   let total = 0;
   let secrets = 0;
   let problem = "";
+
+  const addText = (path: string, raw: Buffer, executable: boolean) => {
+    // Only text Canopy can mask leaves the worker: a file in another encoding or a binary one could carry a
+    // credential the masking cannot see, so the skill is not imported (fail closed).
+    if (!maskableText(raw)) {
+      problem = `${path} is not UTF-8 text, so Canopy can't check it for secrets. Add the skill in Agent environment.`;
+
+      return;
+    }
+
+    const content = Buffer.from(maskText(raw.toString("utf8"), masker, () => (secrets += 1)));
+    files.push(create(SkillFileSchema, { path, content, executable }));
+  };
 
   const addFile = (file: SourceFile, path: string) => {
     const stat = sourceStat(file);
@@ -49,18 +69,7 @@ export function readSkill(root: ImportRootPath, rel: string, masker: Masker, sin
       return;
     }
 
-    const raw = readRange(file, 0, stat.size);
-
-    // Only text Canopy can mask leaves the worker: a file in another encoding or a binary one could carry a
-    // credential the masking cannot see, so the skill is not imported (fail closed).
-    if (!maskableText(raw)) {
-      problem = `${path} is not UTF-8 text, so Canopy can't check it for secrets. Add the skill in Agent environment.`;
-
-      return;
-    }
-
-    const content = Buffer.from(maskText(raw.toString("utf8"), masker, () => (secrets += 1)));
-    files.push(create(SkillFileSchema, { path, content, executable: (stat.mode & 0o111) !== 0 }));
+    addText(path, readRange(file, 0, stat.size), (stat.mode & 0o111) !== 0);
   };
 
   const walk = (dir: string, prefix: string) => {
@@ -75,8 +84,24 @@ export function readSkill(root: ImportRootPath, rel: string, masker: Masker, sin
   };
 
   try {
-    if (singleFile) addFile({ root: root.path, path: join(root.path, rel) }, "SKILL.md");
-    else walk(rel, "");
+    const parent = posix.dirname(rel);
+
+    if (parent !== ".") confinedPath(root, parent, "directory");
+    const path = join(root.path, rel);
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+
+    if (entry?.isSymbolicLink() && parent !== ".") {
+      for (const file of readLocalSkillFiles(path, skillDirectories)) {
+        addText(file.path, Buffer.from(file.content), file.executable);
+
+        if (problem) break;
+      }
+    } else if (entry?.isFile() && root.agentCli === "pi" && /^skills\/[^/]+\.md$/.test(rel)) {
+      addFile({ root: root.path, path }, "SKILL.md");
+    } else {
+      confinedPath(root, rel, "directory");
+      walk(rel, "");
+    }
   } catch (cause) {
     return { files: [], problem: cause instanceof Error ? cause.message : "The skill can't be read.", secrets };
   }

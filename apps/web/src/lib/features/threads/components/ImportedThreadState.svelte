@@ -6,7 +6,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import { continueImportedThread } from "#lib/features/imports/api.ts";
-  import { agentCliName } from "#lib/features/imports/labels.ts";
+  import { agentCliName, continueImportLabel } from "@canopy/domain/import-look";
 
   /** Where the composer was: a thread imported from an agent CLI as history (docs/import.md) takes no turns. */
   let { thread, class: className }: { thread: ui.Thread; class?: ClassValue } = $props();
@@ -48,7 +48,7 @@
   </div>
   <div class="flex flex-wrap gap-2">
     <Button size="sm" variant="primary" icon="arrow-turn-down-right" loading={starting} onclick={continueHere}>
-      Continue in a new thread
+      {continueImportLabel(thread.import?.agentCli)}
     </Button>
     <ButtonLink size="sm" href="/settings/import" icon="arrow-down-tray">Imports</ButtonLink>
   </div>

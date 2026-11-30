@@ -23,6 +23,7 @@ export interface CandidateContext {
   readonly workspaces: readonly WorkspaceRow[];
   readonly imports: ReadonlyMap<string, KnownSourceRow>;
   readonly nativeThreads: ReadonlyMap<string, string>;
+  readonly duplicateClaudeSessions: ReadonlySet<string>;
 }
 
 /** Share of the source size Canopy stores: bookkeeping records (request caches, token counts) are skipped. */
@@ -36,8 +37,14 @@ export function sourceIdentity(rootId: string, cli: string, nativeId: string): s
   return `${rootId}:${cli}:${nativeId}`;
 }
 
-export const isAcpImport = (cli: string) => cli === "pi" || cli === "oh-my-pi";
 const nativeClis = new Set(["claude", "codex", "grok"]);
+
+/** T3 owns the transcript itself. A new Codex thread can use its handoff without adopting a provider session. */
+export function importProvider(cli: string): string {
+  if (cli === "pi" || cli === "oh-my-pi") return "acp";
+
+  return cli === "t3" ? "codex" : cli;
+}
 
 export function matches(summary: ImportThreadSummary, filter: ui.ImportCandidateFilter | undefined): boolean {
   if (!filter) return !summary.subagent;
@@ -90,8 +97,20 @@ export function suggestion(cwd: string, exists: boolean, context: CandidateConte
   return create(ui.ImportTargetSchema, { kind: exists ? "create_project" : "missing", cwd });
 }
 
+export function hasReadableHistory(summary: ImportThreadSummary): boolean {
+  return summary.agentCli !== "t3" || summary.bytes > 0n;
+}
+
 /** Why a thread can only be history after import; empty when it can continue where it left off. */
-export function historyReason(summary: ImportThreadSummary): string {
+export function historyReason(summary: ImportThreadSummary, duplicates: ReadonlySet<string>): string {
+  if (summary.agentCli === "claude" && duplicates.has(summary.nativeId))
+    return "Another Claude directory uses the same session ID.";
+
+  if (summary.agentCli === "t3" && summary.format === "partial-fork")
+    return summary.bytes > 0n
+      ? "Only messages written in this fork are available to import."
+      : "This fork has no messages of its own, and its inherited history is unavailable.";
+
   if (summary.format === "empty") return "Nothing to import";
 
   if (summary.subagent) return "Subagent thread";
@@ -129,6 +148,8 @@ export function candidateStatus(summary: ImportThreadSummary, context: Candidate
 
   if (previous) return canAppend(summary, previous) ? "has_new_turns" : "imported";
 
+  if (!hasReadableHistory(summary)) return "unavailable";
+
   return context.nativeThreads.has(`${summary.agentCli}:${summary.nativeId}`) ? "in_canopy" : "new";
 }
 
@@ -137,11 +158,16 @@ export function selectable(status: string): boolean {
   return status === "new" || status === "has_new_turns";
 }
 
-export function candidate(summary: ImportThreadSummary, context: CandidateContext): ui.ImportCandidate {
-  const reason = historyReason(summary);
+export function candidate(
+  summary: ImportThreadSummary,
+  context: CandidateContext,
+  sourceDirectory = "",
+): ui.ImportCandidate {
+  const reason = historyReason(summary, context.duplicateClaudeSessions);
 
   return create(ui.ImportCandidateSchema, {
     sourceKey: summary.sourceKey,
+    sourceDirectory,
     agentCli: summary.agentCli,
     nativeId: summary.nativeId,
     title: summary.title,

@@ -65,6 +65,7 @@ export function ImportThreadChoices({
           description={[
             agentCliName(thread.agentCli),
             thread.cwd,
+            thread.sourceDirectory,
             thread.reason,
             thread.status === "imported" || thread.status === "in_canopy" ? "Already imported" : "",
             thread.flaggedSecrets ? "Secrets masked" : "",

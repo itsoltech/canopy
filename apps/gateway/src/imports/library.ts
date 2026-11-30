@@ -95,8 +95,24 @@ export function libraryCandidates(
   const permissions = new Set(items.flatMap((i) => (i.name === "permissions" && !i.reason ? [i.value] : [])));
   const settings = items.filter((i) => i.kind === "setting" || i.kind === "instruction");
 
+  const models = Map.groupBy(
+    settings.filter((item) => item.name === "model" && !item.reason),
+    (item) => item.agentCli,
+  );
+
+  const choices = settings.map((item) => {
+    const choice = settingOrInstruction(item, context, live, permissions);
+
+    if (item.name === "model" && (models.get(item.agentCli)?.length ?? 0) > 1 && choice.status === "new") {
+      choice.suggested = false;
+      choice.warnings.push("Several directories specify a default model. Choose one.");
+    }
+
+    return choice;
+  });
+
   return [
-    ...settings.map((item) => settingOrInstruction(item, context, live, permissions)),
+    ...choices,
     ...skillCandidates(items, context, live),
     ...marketplaceCandidates(items, context, live),
     ...pluginCandidates(items),

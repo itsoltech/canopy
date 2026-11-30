@@ -63,8 +63,8 @@
   {#if !codex && value && value.mode !== ProviderConfigurationMode.ISOLATED}
     <Field
       layout="row"
-      label="Configuration source"
-      description="Empty uses the worker's detected Claude configuration directory."
+      label="Configuration source (CLAUDE_CONFIG_DIR)"
+      description="Leave empty to use the Claude directory detected on this worker."
     >
       <Input
         name="{prefix}-configuration-source"

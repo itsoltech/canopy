@@ -1,3 +1,4 @@
+import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
 import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
@@ -70,6 +71,9 @@ export async function coreWorkers(hostContext: GatewayCore): Promise<ui.Worker[]
       for (const instance of worker.providerInstances)
         if (instance.harness === Provider.ANTIGRAVITY) instance.available = false;
     }
+
+    worker.customImportDirectories =
+      worker.owned && !!connection?.isOpen && connection.hello.capabilities.includes(IMPORT_DIRECTORIES_CAPABILITY);
 
     if (connection?.isOpen) worker.acpAgents = connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY);
 

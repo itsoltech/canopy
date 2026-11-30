@@ -1,6 +1,6 @@
 # Onboarding Canopy — specyfikacja MVP
 
-Status (2026-12-03): w webie i we wspólnym widoku desktopu działa pełnoekranowe wprowadzenie dla nowych instalacji z podglądem importu z CLI, **Set up Canopy**, pierwszy wątek z przykładem, wyszukiwanie katalogów Git i informacje o prywatności. Plan kolejnych etapów obejmuje bibliotekę Explore Canopy, przykłady projektowe i publiczny Quickstart. Dostępność wydań opisuje [release.md](release.md).
+Status (2026-11-30): w webie i we wspólnym widoku desktopu działa pełnoekranowe wprowadzenie dla nowych instalacji z podglądem importu z CLI, **Set up Canopy**, pierwszy wątek z przykładem, wybór wielu repozytoriów Git, import z dodatkowych katalogów Claude i informacje o prywatności. Plan kolejnych etapów obejmuje bibliotekę Explore Canopy, przykłady projektowe i publiczny Quickstart. Dostępność wydań opisuje [release.md](release.md).
 
 Po otwarciu Canopy użytkownik może uzyskać pierwszy wynik na przykładowych danych albo zacząć od własnego projektu. Gdy brakuje konfiguracji, aplikacja pokazuje następny krok i po jego wykonaniu przywraca wybrane zadanie. Biblioteka **Explore Canopy** pozwala odkrywać kolejne zastosowania w dowolnym momencie.
 
@@ -22,7 +22,7 @@ Automatyczne powitanie wymaga zgody gatewaya (`ClientCapabilities.offer_onboardi
 | Odnośnik (plan) | Explore Canopy | Otwiera bibliotekę przykładów. |
 | Odnośnik | Skip introduction | Otwiera zwykły **New thread** i zapamiętuje wybór. |
 
-Pod akcjami powitania sekcja **Import from your agents** wskazuje skille z `~/.agents/skills` i miejsce powrotu (**Settings → Import**). Przycisk **Preview import** dla połączonego workera właściciela otwiera wybór wątków, skilli, instrukcji i ustawień. Można przejrzeć samą bibliotekę bez historii wątków. Skan rozpoczyna się po otwarciu podglądu. Powrót do powitania przed zatwierdzeniem pomija import. Przy braku workera wprowadzenie podpowiada, który komputer podłączyć. Po zaimportowaniu historii **New thread** działa w zwykłym trybie. Przy włączonym wyłącznie module Bots aplikacja otwiera jego stronę główną, a **Set up Canopy** można otworzyć z palety poleceń. [Nowy wątek](threads.md#no-project--rozmowy-na-maszynie) · [Import](import.md) · [Ustawienia](settings-map.md)
+Pod akcjami powitania sekcja **Import from your agents** wskazuje skille z `~/.agents/skills` i miejsce powrotu (**Settings → Import**). Przycisk **Preview import** dla połączonego workera właściciela otwiera wybór wątków, skilli, instrukcji i ustawień. W podglądzie można wskazać dodatkowe katalogi `CLAUDE_CONFIG_DIR` na tym workerze i ponowić skan. Można też przejrzeć samą bibliotekę bez historii wątków. Skan rozpoczyna się po otwarciu podglądu. Powrót do powitania przed zatwierdzeniem pomija import. Przy braku workera wprowadzenie podpowiada, który komputer podłączyć. Po zaimportowaniu historii **New thread** działa w zwykłym trybie. Przy włączonym wyłącznie module Bots aplikacja otwiera jego stronę główną, a **Set up Canopy** można otworzyć z palety poleceń. [Nowy wątek](threads.md#no-project--rozmowy-na-maszynie) · [Import](import.md) · [Ustawienia](settings-map.md)
 
 ### Konfiguracja krok po kroku
 
@@ -44,7 +44,7 @@ Jedna dostępna instancja wystarcza, by przejść do zadania. **Try sample task*
 
 ### Wyszukiwanie projektów Git
 
-**Find Git repositories** prowadzi do wyboru katalogu na nazwanym workerze. Tekst `Choose a directory to find the Git repositories inside it.` zapowiada listę bezpośrednich podkatalogów oznaczonych jako Git w istniejącym odczycie katalogu. Lista pokazuje nazwę i ścieżkę, a dla już dodanych pozycji stan **Already added** na podstawie workera i ścieżki. Użytkownik wybiera pozycję i zatwierdza ją standardowym **Add directory**. Z pustej listy `No Git repositories in this directory.` można wrócić akcją **Choose directory** albo dodać wskazany katalog jako zwykły projekt. Także dla repozytorium głębiej w drzewie użytkownik może przejść do jego katalogu nadrzędnego. [Przeglądarka katalogów](ui-api.md) · [Tożsamość projektu](linked-computers.md#tożsamość-projektu-według-git-origin)
+**Find Git repositories** prowadzi do wyboru katalogu na nazwanym workerze. Tekst `Choose a directory to find the Git repositories inside it.` zapowiada listę bezpośrednich podkatalogów oznaczonych jako Git w istniejącym odczycie katalogu. Lista pokazuje nazwę i ścieżkę, a dla już dodanych pozycji stan **Already added** na podstawie workera i ścieżki. Użytkownik zaznacza repozytoria pojedynczo lub przez **Select all** i zatwierdza je przyciskiem **Add selected**. Po częściowym błędzie wiersze dodane w tym skanie mają stan **Added**. Przycisk **Add selected** ponawia dodawanie pozostałych zaznaczonych katalogów. Ten sam wybór jest dostępny z **Add project → Find Git repositories**. Z pustej listy `No Git repositories in this directory.` można wrócić akcją **Choose directory** albo dodać wskazany katalog jako zwykły projekt. Także dla repozytorium głębiej w drzewie użytkownik może przejść do jego katalogu nadrzędnego. [Przeglądarka katalogów](ui-api.md) · [Tożsamość projektu](linked-computers.md#tożsamość-projektu-według-git-origin)
 
 ## 2. Biblioteka i szczegóły przykładu
 

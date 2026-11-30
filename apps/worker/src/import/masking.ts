@@ -53,6 +53,7 @@ const SECRET_FILES: Readonly<Record<ImportRootPath["agentCli"], readonly SecretF
   // agy keeps its device login in the keychain or antigravity-oauth-token.
   // Its credential store is private to the CLI.
   antigravity: [{ name: "settings.json", login: false }],
+  t3: [{ name: "settings.json", login: false }],
   pi: [
     { name: "auth.json", login: true },
     { name: "models.json", login: false },

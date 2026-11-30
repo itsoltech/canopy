@@ -1,3 +1,4 @@
+import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
 import {
   ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
@@ -156,6 +157,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "cli_import_v1",
     // cli_import_library_v1: the scan also lists settings and library items, and reads them on request.
     "cli_import_library_v1",
+    IMPORT_DIRECTORIES_CAPABILITY,
     // full_access: PERMISSION_MODE_FULL_ACCESS runs unsandboxed; not announced when worker.json turns it off.
     ...(options.fullAccess ? ["full_access"] : []),
   ];

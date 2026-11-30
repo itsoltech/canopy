@@ -191,9 +191,11 @@
   }
 
   function workerStep(worker: ui.Worker): Step {
-    return flow.findGit
-      ? { kind: "git-directory", worker, parent: "", listing: new DirectoryListing(worker.id) }
-      : { kind: "source", worker };
+    return flow.findGit ? scanDirectory(worker) : { kind: "source", worker };
+  }
+
+  function scanDirectory(worker: ui.Worker): Step {
+    return { kind: "git-directory", worker, parent: "", listing: new DirectoryListing(worker.id) };
   }
 
   function push(next: Step | CopyStep) {
@@ -212,6 +214,8 @@
 
   function chooseSource(worker: ui.Worker, choice: SourceChoice) {
     const source = choice.kind;
+
+    if (source === "find-git") return push(scanDirectory(worker));
     copySource = choice.workspace;
     push(
       source === "url" || source === "github"
@@ -239,6 +243,36 @@
     }
   }
 
+  async function saveProject(request: ReturnType<typeof addRequest> & { projectId?: string | undefined }) {
+    return decode(
+      ui.AddProjectResponseSchema,
+      await requestJson("POST", "/api/projects", request, CLONE_RPC_TIMEOUT_MS),
+    );
+  }
+
+  async function finish(results: readonly ui.AddProjectResponse[]) {
+    busy = false;
+    flow.open = false;
+    const [result] = results;
+
+    if (!result) return;
+
+    if (results.length > 1) {
+      toast(`Added ${results.length} directories`);
+
+      return;
+    }
+
+    const project = result.project;
+    const name = (project && overview.projectChoice(project.id)?.name) ?? project?.name ?? "the project";
+    toast(result.attached ? `Added to “${name}” as a new workspace` : `“${name}” added`);
+
+    // Settings stay with each computer's own record: open this computer's one, if the project has it here.
+    const local = project && overview.projectChoice(project.id)?.projectIds.find((id) => !id.includes("~"));
+
+    if (flow.openProject && local) await goto(`/settings/projects/${encodeURIComponent(local)}`);
+  }
+
   async function add(worker: ui.Worker, source: SourceKind, url: string, target: { dir: string; name: string }) {
     busy = true;
     error = undefined;
@@ -256,21 +290,9 @@
               }),
               worker.cloneProgress,
             )
-          : decode(
-              ui.AddProjectResponseSchema,
-              await requestJson("POST", "/api/projects", request, CLONE_RPC_TIMEOUT_MS),
-            );
+          : await saveProject(request);
 
-      const project = response.project;
-      const name = (project && overview.projectChoice(project.id)?.name) ?? project?.name ?? "the project";
-      busy = false;
-      flow.open = false;
-      toast(response.attached ? `Added to “${name}” as a new workspace` : `“${name}” added`);
-
-      // Settings stay with each computer's own record: open this computer's one, if the project has it here.
-      const local = project && overview.projectChoice(project.id)?.projectIds.find((id) => !id.includes("~"));
-
-      if (flow.openProject && local) await goto(`/settings/projects/${encodeURIComponent(local)}`);
+      await finish([response]);
     } catch (cause) {
       busy = false;
       error = clone.cancelled ? "Cloning cancelled." : cause instanceof Error ? cause.message : String(cause);
@@ -351,9 +373,9 @@
             {worker}
             {listing}
             {parent}
-            {busy}
-            {error}
-            onsubmit={(dir) => add(worker, "directory", "", { dir, name: "" })}
+            bind:busy
+            onadd={(directoryPath) => saveProject({ workerId: worker.id, directoryPath })}
+            ondone={finish}
             onback={back}
             onclose={close}
           />

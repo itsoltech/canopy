@@ -1,6 +1,6 @@
 # Import z CLI agentów
 
-Status (2026-11-29). Podgląd w webie i desktopie grupuje dane według rodzaju i źródła. Worker odczytuje również historię, skille i instrukcje Antigravity, Pi i Oh My Pi. Wspólny katalog `~/.agents/skills` ma własny filtr.
+Status (2026-11-30). Import obejmuje historię T3 Code, dodatkowe katalogi Claude wybrane w podglądzie i skille podłączone dowiązaniami z rozpoznanych katalogów skilli workera.
 
 Aktualizacja (2026-11-28). Import Claude zachowuje dostępne pomiary zajętości
 kontekstu przy kompaktowaniu, również gdy kolejne zdarzenie dostarcza podsumowanie.
@@ -17,7 +17,7 @@ Status: zaimplementowane (2026-11-21), w tym ponowne użycie skanu z sugestii w 
 importu po wyłączeniu modułu Threads i wznowienie od kursora.
 
 W **Settings → Import** (grupa **Workspace**) można przenieść do Canopy wątki z Claude Code,
-Codexa, Groka, Antigravity, Pi i Oh My Pi. Sposób kontynuacji zależy od źródła i dostępnej instancji. Wybór źródeł działa w webie, desktopie
+Codexa, Groka, Antigravity, Pi, Oh My Pi oraz T3 Code. Sposób kontynuacji zależy od źródła i dostępnej instancji. Wybór źródeł działa w webie, desktopie
 i na sparowanym telefonie; pliki zawsze czyta worker komputera (sekcja „Wejścia i telefon”).
 
 Pierwsze pięć etapów importu wątków (stos A) obejmowało:
@@ -65,6 +65,13 @@ Formaty sprawdzone dla Claude Code 2.1.291–2.1.319, Codexa 0.162–0.166, Grok
 | Antigravity CLI | `~/.gemini/antigravity-cli/brain/<UUID>/.system_generated/logs/transcript_full.jsonl` | Pełny transkrypt tekstowy z agy 1.5.20. Jeśli CLI zachowało tylko bazę rozmów, skan nie znajdzie w niej historii. |
 | Pi | `~/.pi/agent/sessions/` | Sesje JSONL z drzewem wpisów. Import obejmuje aktywną gałąź. |
 | Oh My Pi | `~/.omp/agent/sessions/` | Sesje JSONL w katalogu sesji używanym przez CLI, z uwzględnieniem profilu i lokalizacji XDG. |
+| T3 Code | `~/.t3/userdata/statev2.sqlite` lub `state.sqlite` w tym samym katalogu | Lokalne wątki i wiadomości aplikacji, także gdy worker nie znajduje odpowiadającego pliku sesji CLI. |
+
+T3 Code pojawia się jako osobne źródło. Worker uwzględnia także `T3CODE_HOME` w swoim środowisku. Gdy oba pliki bazy zawierają ten sam identyfikator wątku, pierwszeństwo ma zapis w `statev2.sqlite`. Podczas migracji T3 worker sięga po pełny transkrypt w starszych tabelach, jeśli w nowych jest jeszcze tylko podgląd. Wybierz **All time** w filtrze ostatniej aktywności, żeby zobaczyć także starsze rozmowy.
+
+Import obejmuje tekst wiadomości użytkownika i agenta. W rozwidleniach utworzonych z przebiegu T3 worker odtwarza historię do miejsca podziału, jeśli baza pozwala ustalić, które wiadomości odziedziczył wątek. Gdy brakuje tych danych, podgląd podaje powód i pozwala wybrać tylko wiadomości zapisane bezpośrednio w rozwidleniu. Rozwidlenie bez dostępnych wiadomości widać na liście z wyłączonym wyborem. Worker odtwarza do 16 poziomów rozwidleń i do 20 000 przebiegów z każdego wątku nadrzędnego. Załączniki i przebieg wywołań narzędzi pozostają w T3.
+
+Wątek trafia do Canopy jako historia. **Continue in a new Codex thread** rozpoczyna nowy wątek z fragmentem zaimportowanej rozmowy. Aby pobrać późniejsze zmiany rozmowy, usuń jej poprzedni import i ponów skan.
 
 Pi i Oh My Pi pozwalają wskazać własny katalog sesji. Jeśli oba programy wskazują ten sam katalog, worker rozpoznaje wpisy Oh My Pi na podstawie formatu. Starsza sesja zgodna z Pi bez wyróżników Oh My Pi pojawi się raz jako Pi. Skille i instrukcje pochodzą z katalogu konfiguracji agenta, również wtedy, gdy historia leży gdzie indziej.
 
@@ -72,7 +79,7 @@ Wątki z Antigravity, Pi i Oh My Pi trafiają do Canopy jako historia. Dla Antig
 
 Nazwa katalogu Claude jest stratna (każdy znak spoza `[A-Za-z0-9]` to `-`), więc `cwd` pochodzi z wpisów.
 Pliki do 8 MB skan czyta w całości (dokładna liczba tur), większe tylko w 64 KiB początku i 256 KiB końca.
-Plików SQLite CLI (`state_5.sqlite`, `thread_history_1.sqlite`, `session_search.sqlite`) Canopy nie otwiera:
+Plików SQLite Codexa i Groka (`state_5.sqlite`, `thread_history_1.sqlite`, `session_search.sqlite`) Canopy nie otwiera:
 pierwszy to indeks rolloutów, ostatni zawiera pełny tekst rozmów.
 
 Pochodzenie wątku (`origin`): `cli` (terminal), `exec` (skrypt, `claude -p`, `codex exec`), `sdk` (aplikacja
@@ -90,6 +97,11 @@ sprawdzony (`newer`) albo nieznany format importuje się najpierw jako historia.
    (`?worker=<id>&preview=1`) otwiera podgląd dla wskazanego, własnego workera online z obsługą importu.
    Wykorzystuje świeży skan sugestii albo uruchamia jeden skan. Starszy link tylko z `worker` wykorzystuje gotowy skan,
    jeśli ten nadal jest aktualny. Gateway przechowuje wynik przez 30 minut. **Scan again** ponawia odczyt.
+   W **Additional Claude directories (CLAUDE_CONFIG_DIR)** wpisz po jednym katalogu konta w wierszu i wybierz **Save and scan**.
+   Dodatkowe ścieżki pozostają w konfiguracji importu tego workera. Worker rozwija `~/` i pomija powtórzenia po realpath.
+   Przy wielu źródłach Claude podgląd wskazuje katalog konkretnej pozycji. Usunięcie ścieżki z listy i zapisanie wyboru
+   wyłącza to dodatkowe źródło w kolejnych skanach. Gdy dwa konta mają sesję Claude o tym samym identyfikatorze,
+   możesz zaimportować obie historie. Worker zachowuje każdą pod osobnym kluczem źródła.
 3. **Przegląd.** Podgląd web/desktop pokazuje zwinięte grupy **Threads**, **Skills**, **Instructions** i **Other settings**
    z liczbą zaznaczeń. Widać tylko grupy, w których skan znalazł dane. **Source directories** rozwija katalogi,
    wersje CLI i stan odczytu. Błąd listy lub częściowy skan pozostawia dostęp do pozycji odczytanych poprawnie.
@@ -266,8 +278,8 @@ wybiera pozycje, a przebieg stosuje je przed wątkami (są szybkie). Starszy wor
 
 - **Klucze.** Każda pozycja ma własny podpisany `source_key`: plik w stałym miejscu domu CLI (`CLAUDE.md`,
   `AGENTS.md`, `AGENTS.override.md`) albo ustawienie w pliku (`settings.json#model`). Worker czyta przez klucz
-  wyłącznie pliki instrukcji, katalogi skilli i pliki komend (`ReadImportLibraryItem`, przez ten sam czytnik bez dowiązań co wątki), z digestem
-  ze skanu: zmieniony plik to błąd. Klucz ustawienia albo sesji nie czyta nic. Tekst wychodzi zamaskowany.
+  wyłącznie pliki instrukcji, katalogi skilli i pliki komend (`ReadImportLibraryItem`). Cel dowiązania skilla musi spełniać warunki z sekcji „Skille i pluginy”.
+  Worker ponownie oblicza sumę kontrolną i odrzuca zmiany treści od czasu skanu. Klucz ustawienia albo sesji nie czyta nic. Tekst wychodzi zamaskowany.
 - **Ustawienia.** Model nowych wątków per dostawca (`ThreadDefaults.models`): Claude `model`, Codex `model`
   (z aktywnego `profile`), Grok `model`/`[model] default`; tylko gdy model jest w katalogu własnej instancji
   workera (inaczej „… is not available on …”). Uprawnienia nowych wątków (`ThreadDefaults.permission_mode`, jedna
@@ -280,7 +292,7 @@ wybiera pozycje, a przebieg stosuje je przed wątkami (są szybkie). Starszy wor
   `danger-full-access` i `approval_policy = never` bez sandboxa nie ustawiają nic** („An import never sets Full
   access.”), a gateway odrzuca Full access niezależnie od źródła. Gdy CLI proponują różne tryby, żaden nie jest
   zaznaczony („The CLIs differ here. Choose one.”), a wybór jednego odznacza drugi; gateway przyjmuje najwyżej
-  jeden. Effort nie ma domyślnej wartości w Canopy: pozycja jest pokazana z powodem.
+  jeden. Gdy kilka katalogów Claude zawiera domyślny model, użytkownik wybiera jeden z nich. Effort nie ma domyślnej wartości w Canopy: pozycja jest pokazana z powodem.
 - **Instrukcje.** `~/.claude/CLAUDE.md` i `~/.codex/AGENTS.override.md` (pierwszeństwo) albo `AGENTS.md` stają
   się dokumentem instrukcji „<CLI> <plik> (<worker>)” w Agent environment: jeden fragment, przypisany tylko do
   workera źródłowego, **tylko do domów platformy Canopy** (`platform_home`), nigdy do plików CLI urządzenia.
@@ -306,7 +318,7 @@ wybiera pozycje, a przebieg stosuje je przed wątkami (są szybkie). Starszy wor
   `done` z powodem; kolejne Undo („Remove imported items” jest wtedy znowu dostępne) próbuje tylko takich pozycji. Ta sama pozycja (korzeń, CLI, rodzaj, nazwa, digest)
   jest importowana raz, dopóki żyje (indeks `import_library_source`); skan pokazuje ją jako *Imported* albo
   *Same in Canopy*.
-- **UI.** W webie i desktopie rozwiń grupę z podglądu, żeby przejrzeć znalezione pozycje. W bibliotece możesz wyszukać nazwę i wybrać źródło, np. `~/.agents/skills`. Wspólny skill zachowuje to oznaczenie po scaleniu identycznych kopii. Pozycje już zaimportowane lub pominięte mają osobne rozwinięcie. Konflikty pozwalają zastąpić istniejącą pozycję lub zachować obie. Wynik próby i cofnięcie operacji są dostępne w **Import activity**.
+- **UI.** W webie i desktopie rozwiń grupę z podglądu, żeby przejrzeć znalezione pozycje. W bibliotece możesz wyszukać nazwę i wybrać źródło, np. `~/.agents/skills`. Sekcja **Source directories** pokazuje też wspólny katalog `~/.agents`, gdy jest pusty lub nie istnieje. Wspólny skill zachowuje swoje oznaczenie po scaleniu identycznych kopii. Pozycje już zaimportowane lub pominięte mają osobne rozwinięcie. Konflikty pozwalają zastąpić istniejącą pozycję lub zachować obie. Wynik próby i cofnięcie operacji są dostępne w **Import activity**.
 
 ## Skille i pluginy
 
@@ -314,7 +326,10 @@ Etap 7 dokłada do skanu biblioteki (`ImportLibraryItem.kind`: `skill`, `command
 
 - **Skille.** Katalogi `skills/<nazwa>/` w domach obsługiwanych CLI, globalne katalogi skilli Antigravity (w tym `~/.gemini/config/skills`) oraz `~/.agents/skills/` urządzenia (Codex
   czyta je wspólnie; pochodzenie z `~/.agents/.skill-lock.json` jest pokazywane, ale lock nie zapisuje commitu,
-  więc skill przychodzi jako pliki). Worker czyta skill tym samym czytnikiem bez dowiązań (tylko zwykłe pliki),
+  więc skill przychodzi jako pliki). Dowiązanie z katalogu skilli może wskazywać konkretny katalog wewnątrz innego
+  rozpoznanego katalogu skilli, np. `~/.claude/skills/review` → `~/.agents/skills/review`. Worker ponownie sprawdza
+  cel przy imporcie. Niedostępny lub niedozwolony cel ma w podglądzie powód pominięcia.
+  Worker czyta zwykłe pliki skilla,
   maskuje pliki tekstowe (plik, który nie jest tekstem UTF-8 albo zawiera NUL lub binarne znaki sterujące,
   wyklucza cały skill z powodem wskazującym plik; dotyczy to także UTF-16 bez BOM i odczytu przez klucz: maskowanie czyta
   tekst, więc taki plik mógłby przenieść sekret; fail closed), sortuje je i sprawdza regułami biblioteki (`validateSkillFiles`: `SKILL.md` z `name`
@@ -525,10 +540,12 @@ z outboxa ani journala ([protocol.md](protocol.md#komendy-gateway--worker)).
 
 | Komenda | Wynik | Etap |
 |---|---|---|
-| `ScanImportSources { agent_clis }` | `CommandResult.import_scan`: `ImportRoot[]`, `ImportThreadSummary[]`, `truncated`, `skipped` | 1 |
+| `ScanImportSources { agent_clis, config_version? }` | `CommandResult.import_scan`: `ImportRoot[]`, `ImportThreadSummary[]`, `truncated`, `skipped` | 1 |
 | `ReadImportPage { source_key, snapshot, cursor, thread_id, max_bytes }` | `CommandResult.import_page`: `ImportedTurn[]`, `next_cursor`, `done`, `warnings`, `skipped_lines`, `bytes_read`, `title` | 2 |
 | `AdoptImportedSession { source_key, snapshot, profile_id, replace }` | `CommandResult.imported_session_id` | 3 |
 | `RemoveImportedCopy { agent_cli, profile_id, session_id }` | — | 3 |
+
+Zapis dodatkowych katalogów Claude wymaga capability `cli_import_directories_v1`. Gateway sprawdza właściciela i oczekiwaną wersję konfiguracji. Worker wykonuje skan dla wskazanej wersji.
 
 UI API (`proto/canopy/ui/v1/cli_import.proto`): `ScanImport`, `ListImportCandidates`, `StartImport`,
 `ListImportRuns`, `GetImportRun`, `CancelImportRun`, `ResumeImportRun`, `UndoImportRun`, `ContinueImportedThread`. `ui.Thread.import`
@@ -606,26 +623,28 @@ Migracja `0093_cli_imports`:
   (`pending | importing | done | failed`) na właściciela i workera.
 - `thread_imports`: wątek, pozycja, CLI, `native_id`, `mode` (`native | history`), wersja CLI źródła.
 
-Migracja `0238_cli_import_agents` dopuszcza nowe identyfikatory źródeł. Pi i Oh My Pi mogą mieć historię ACP przed skonfigurowaniem instancji. Powiązanie wątku z wpisem importu tego samego źródła ogranicza ten wyjątek do historii.
+Migracja `0241_t3_history_import` dopuszcza źródło `t3` w trybie historii.
+Migracja `0238_cli_import_agents` dopuszcza identyfikatory źródeł Antigravity, Pi i Oh My Pi. Pi i Oh My Pi mogą mieć historię ACP przed skonfigurowaniem instancji. Powiązanie wątku z wpisem importu tego samego źródła ogranicza ten wyjątek do historii.
 
 ## Bezpieczeństwo
 
 - **Właściciel.** Skan i lista tylko dla workera, którego `owner_user_id` to bieżący użytkownik; współdzielony
   worker (bez właściciela) jest odrzucany.
-- **Ścieżki.** Gateway nie wysyła ścieżek. Korzenie wyznacza worker: domy CLI urządzenia
+- **Ścieżki.** Worker wyznacza korzenie: domy CLI urządzenia
   (domy i katalogi sesji opisane w sekcji „Formaty”, w tym `CLAUDE_CONFIG_DIR`, `CODEX_HOME` i `GROK_HOME`), `home_path` instancji
-  i `userConfiguration.sourcePath` Claude (z rozwinięciem `~` na workerze),
+  oraz `userConfiguration.sourcePath` i dodatkowe katalogi Claude zapisane przez właściciela (z rozwinięciem `~` na workerze),
   po realpath i bez duplikatów. Wątek wskazuje `source_key`: id korzenia, ścieżka względna i HMAC kluczem
   `<data_dir>/import/key` (0600), który nie opuszcza workera. Przy każdym odczycie worker sprawdza podpis,
-  korzeń, brak `..` i dowiązań symbolicznych na drodze oraz rodzaj wpisu (plik albo katalog).
+  korzeń i rodzaj wpisu. Pliki sesji pozostają wewnątrz korzenia po sprawdzeniu każdego elementu ścieżki. Dla T3 podpis wiąże nazwę bazy, format i identyfikator wątku. Dla dowiązanego katalogu skilla worker sprawdza także jego cel.
   Te same korzenie chronią natywne sesje przed purge jeszcze przed powstaniem manifestu kopii.
   Niepoprawny korzeń blokuje kasowanie natywnej historii, ale nie skan pozostałych źródeł;
   lista oznacza go jako niedostępny.
-- **Każdy odczyt w korzeniu.** Dotyczy też plików pomocniczych (katalogi projektów i sesji, `summary.json`,
-  indeksy): żaden katalog pod korzeniem ani sam plik nie może być dowiązaniem, a plik musi być zwykłym plikiem
+- **Odczyt plików sesji CLI.** Przy odczycie plików i indeksów sesji przez czytnik plikowy (np. `summary.json`)
+  żaden katalog pod korzeniem ani sam plik nie może być dowiązaniem, a plik musi być zwykłym plikiem
   (FIFO czy urządzenie pod znaną nazwą jest odrzucane przed otwarciem); plik otwiera się z `O_NOFOLLOW | O_NONBLOCK`,
   a po otwarciu worker sprawdza, że ścieżka nadal wskazuje ten sam i-węzeł bez dowiązań, a deskryptor
   (`/proc/self/fd` na Linuksie) leży w korzeniu. Dowiązanie podłożone albo podmienione w trakcie nie czyta nic.
+- **Baza T3.** Worker otwiera bazę SQLite tylko do odczytu. Sprawdza zwykłe pliki bazy i dziennika WAL oraz ich tożsamość przy odczycie. Przy pobieraniu strony porównuje sumę kontrolną transkryptu z podglądem. Odczyt dowiązanych skilli opisuje sekcja „Skille i pluginy”.
 - **Tylko odczyt.** Deskryptor otwierany do odczytu, bez blokad CLI (`*.lock`) i bez uruchamiania CLI na
   katalogach użytkownika. Test porównuje treść i czasy modyfikacji drzewa przed i po skanie.
 - **Maskowanie** (`masking.ts`, `secret-matcher.ts`). Przed wysłaniem czegokolwiek z workera:
@@ -697,6 +716,7 @@ Migracja `0238_cli_import_agents` dopuszcza nowe identyfikatory źródeł. Pi i 
   brak treści rozmowy w wyniku, maskowanie (sekret z `auth.json` innego CLI i format `sk-ant-`), przypadki
   syntetyczne (urwane i niepoprawne linie, pusty plik, nowsza wersja, brak katalogu, dowiązanie do pliku
   spoza korzenia, katalog Groka z samym `summary.json`), podrabiane i obce `source_key`.
+- **T3 Code** (`apps/worker/src/import/t3-history.test.ts`, `tests/integration/import-t3.test.ts`). Testy odtwarzają obie generacje tabel SQLite, aktywny WAL i rozwidlenia. Integracja obejmuje ponowienie importu, kontynuację w Codexie i cofnięcie importu. [Migracja historii w T3 Code](https://github.com/pingdotgg/t3code/blob/d8b9253d14f965855b58b7ab20401e836a942f18/docs/user/thread-migration.md)
 - **Maskowanie** (`apps/worker/src/import/masking.test.ts`): sekret w każdym kodowaniu JSON (raz, dwa razy,
   `\uXXXX`, pary surogatów, `\/`) w komendach i diffach, całe pole ukryte, gdy sekret jest tylko w widoku
   zdekodowanym, PEM bez końca, limit wartości, tytuły i podglądy trzech CLI maskowane przed łączeniem białych

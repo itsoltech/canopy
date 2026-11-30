@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Aktualizacja (2026-11-30). Właściciel może w podglądzie importu zapisać dodatkowe katalogi Claude na danym workerze. Pole `WorkerConfig.import_claude_config_dirs` dotyczy źródeł odczytywanych przez importer. [Import](import.md#przepływ)
+
 Aktualizacja (2026-11-29). Gotowe profile ACP, w tym Pi, Oh My Pi i Vercel fx, można przypisać do własnych workerów. Profil zapisuje polecenie, listę argumentów i zmienne środowiskowe. Na wybranym workerze można użyć już zainstalowanego programu albo pobrać wydanie z obsługiwanego źródła. Właściciel sprawdza i uruchamia aktualizacje w Agent CLIs. [Konfiguracja i uprawnienia](configured-acp.md) · [Instalacja](acp-registry.md) · [Aktualizacje](provider-cli.md)
 
 Aktualizacja (2026-11-25): w przeglądarce i aplikacji desktopowej **Settings → Workers → Agent CLIs**

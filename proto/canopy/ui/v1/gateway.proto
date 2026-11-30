@@ -741,6 +741,9 @@ message Worker {
   bool owned = 875;
   // The worker accepts configured ACP instances and explicit registry installations.
   bool acp_agents = 876;
+  // The owner can configure additional Claude import directories on this worker.
+  bool custom_import_directories = 877;
+  repeated string import_claude_config_dirs = 878;
   optional uint32 cli_update_check_minutes = 900; // nadpisanie; brak = konto
   uint32 effective_cli_update_check_minutes = 901;
   google.protobuf.Timestamp cli_updates_checked_at = 902;

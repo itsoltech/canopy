@@ -271,7 +271,10 @@ export class CommandHandlers {
 
     if (kind.case === "scanImportSources") {
       // Older gateways sent an empty list and can only store the three original source types.
-      const sources = kind.value.agentClis;
+      const { agentClis: sources, configVersion } = kind.value;
+
+      if (configVersion !== undefined && configVersion !== this.ctx.state.config?.version)
+        throw new CommandError("IMPORT_CONFIG_CHANGED", "The worker configuration changed. Scan again.", true);
 
       const importScan = await this.ctx.state.imports.scan(sources.length ? sources : ["claude", "codex", "grok"]);
 

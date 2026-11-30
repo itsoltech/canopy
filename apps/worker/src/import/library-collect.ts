@@ -7,6 +7,24 @@ import type { Masker } from "./masking.ts";
 import { directoryEntries } from "./read.ts";
 import type { ImportRootPath } from "./source-key.ts";
 
+export interface LibraryRoot extends ImportRootPath {
+  readonly kind: "home" | "agents" | "account" | "gemini";
+}
+
+/** A CLI can link a skill from a different CLI, including one outside the current scan filter. */
+export function librarySkillDirectories(roots: readonly LibraryRoot[]): ReadonlyMap<string, string> {
+  const directories = new Map<string, string>();
+
+  for (const root of roots) {
+    if (root.kind === "account") continue;
+    directories.set(join(root.path, "skills"), root.agentCli);
+
+    if (root.kind === "gemini") directories.set(join(root.path, "config/skills"), root.agentCli);
+  }
+
+  return directories;
+}
+
 /**
  * Everything the library scan lists for one root (docs/import.md, "Ustawienia i biblioteka", "Skille i pluginy"):
  * settings and instructions, skills, commands and prompts (as skills, chosen by the owner), marketplaces and
@@ -14,20 +32,21 @@ import type { ImportRootPath } from "./source-key.ts";
  * `~/.claude.json` (`account`) its MCP servers only.
  */
 export function collectLibrary(
-  root: ImportRootPath,
+  root: LibraryRoot,
   key: Buffer,
   masker: Masker,
-  kind: "home" | "agents" | "account" | "gemini" = "home",
+  skillDirectories: ReadonlyMap<string, string>,
 ): LibraryItemInit[] {
+  const { kind } = root;
   const item = itemMaker(root, key, masker);
 
   if (kind === "account") return connectors(root, item);
   const agents = kind === "agents";
   const origins = agents ? skillOrigins(readConfig(root, ".skill-lock.json")) : undefined;
   const items = agents ? [] : scanLibrary(root, key, masker, kind === "gemini");
-  items.push(...skills(root, masker, item, "skills", origins));
+  items.push(...skills(root, masker, item, "skills", skillDirectories, origins));
 
-  if (kind === "gemini") items.push(...skills(root, masker, item, "config/skills"));
+  if (kind === "gemini") items.push(...skills(root, masker, item, "config/skills", skillDirectories));
 
   if (agents || kind === "gemini") return items;
   items.push(...commands(root, masker, item), ...connectors(root, item));
@@ -76,24 +95,23 @@ function secretsWarning(read: SkillRead): string[] {
 }
 
 /** Pi also discovers nested skill folders and standalone Markdown skills directly under skills/. */
-function* skillPaths(root: ImportRootPath, dir: string): Generator<{ rel: string; singleFile: boolean }> {
+function* skillPaths(root: ImportRootPath, dir: string): Generator<string> {
   const entries = directoryEntries({ root: root.path, path: join(root.path, dir) });
   const pi = root.agentCli === "pi";
 
   if (pi && entries.some((entry) => entry.isFile() && entry.name === "SKILL.md")) {
-    yield { rel: dir, singleFile: false };
+    yield dir;
 
     return;
   }
 
   for (const entry of entries) {
-    if (entry.name.startsWith(".")) continue;
+    if (entry.name.startsWith(".") || (pi && entry.name === "node_modules")) continue;
     const rel = `${dir}/${entry.name}`;
 
-    if (entry.isDirectory()) {
-      if (!pi) yield { rel, singleFile: false };
-      else if (entry.name !== "node_modules") yield* skillPaths(root, rel);
-    } else if (pi && dir === "skills" && entry.isFile() && entry.name.endsWith(".md")) yield { rel, singleFile: true };
+    if (entry.isSymbolicLink() || (!pi && entry.isDirectory())) yield rel;
+    else if (entry.isDirectory()) yield* skillPaths(root, rel);
+    else if (pi && dir === "skills" && entry.isFile() && entry.name.endsWith(".md")) yield rel;
   }
 }
 
@@ -102,10 +120,11 @@ function skills(
   masker: Masker,
   item: MakeItem,
   base: string,
+  skillDirectories: ReadonlyMap<string, string>,
   origins?: ReadonlyMap<string, string>,
 ): LibraryItemInit[] {
-  return Array.from(skillPaths(root, base), ({ rel, singleFile }) => {
-    const read = readSkill(root, rel, masker, singleFile);
+  return Array.from(skillPaths(root, base), (rel) => {
+    const read = readSkill(root, rel, masker, skillDirectories);
     const name = basename(rel);
 
     return item(rel, {

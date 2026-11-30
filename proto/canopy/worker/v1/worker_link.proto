@@ -332,6 +332,8 @@ message WorkerConfig {
   repeated ProviderProfileConfig profiles = 5;
   NativeToolsConfig native_tools = 6;
   WorkerLimits limits = 7;
+  // Additional read-only Claude configuration directories for CLI import on this worker.
+  repeated string import_claude_config_dirs = 901;
   optional uint32 cli_update_check_minutes = 900; // efektywne z gatewaya; brak = 360; 0 = nigdy
 }
 

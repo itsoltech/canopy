@@ -9,8 +9,10 @@ import "google/protobuf/timestamp.proto";
 // ze swojej konfiguracji; gateway nigdy nie wysyła ścieżek, tylko podpisane source_key.
 
 message ScanImportSources {
-  // claude | codex | grok | antigravity | pi | oh-my-pi. Puste = trzy pierwsze (starsze gatewaye).
+  // claude | codex | grok | antigravity | pi | oh-my-pi | t3. Puste = trzy pierwsze (starsze gatewaye).
   repeated string agent_clis = 1;
+  // When specified, scan only with this applied worker configuration.
+  optional uint64 config_version = 2;
 }
 
 // Katalog CLI na workerze (urządzenie albo home_path instancji), po realpath i bez duplikatów.
@@ -58,7 +60,7 @@ message ImportThreadSummary {
   // cli | sdk | ide | exec | app | unknown
   string origin = 13;
   string cli_version = 14;
-  // supported | newer | unknown | empty
+  // supported | newer | unknown | empty | partial-fork (T3 Code)
   string format = 15;
   string parent_native_id = 16;
   bool subagent = 17;

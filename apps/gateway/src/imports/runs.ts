@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ui, type ImportThreadSummary } from "@canopy/contracts";
+import { ui, type ImportScan, type ImportThreadSummary } from "@canopy/contracts";
 import { describeError, InvalidError, violates } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import type { CliImports } from "./index.ts";
@@ -52,7 +52,14 @@ export class ImportRuns {
 
     const mode = request.mode === "history" ? "history" : "continue";
 
-    const { planned, alreadyImported } = await this.#planThreads(worker, chosen, request, mode, library.length > 0);
+    const { planned, alreadyImported } = await this.#planThreads(
+      worker,
+      stored.scan,
+      chosen,
+      request,
+      mode,
+      library.length > 0,
+    );
 
     const id = Bun.randomUUIDv7();
 
@@ -88,6 +95,7 @@ export class ImportRuns {
   /** Thread items of a run: new threads with their targets, and threads the CLI added turns to. */
   async #planThreads(
     worker: ui.Worker,
+    scan: ImportScan,
     chosen: readonly ImportThreadSummary[],
     request: ui.StartImportRequest,
     mode: "continue" | "history",
@@ -98,7 +106,7 @@ export class ImportRuns {
     const ownerId = this.#ownerId();
     await this.#imports.sql((sql) => releaseDeleted(sql, ownerId, workerId));
 
-    const context = await this.#imports.context(worker);
+    const context = await this.#imports.context(worker, scan);
     const fresh = chosen.filter((t) => candidateStatus(t, context) === "new");
 
     // Imported, untouched in Canopy, and the CLI added turns since: the same thread gets them.
@@ -121,7 +129,7 @@ export class ImportRuns {
       this.#scratch(workerId),
     );
 
-    const planned: NewItem[] = [...newItems(fresh, targets, mode), ...grown];
+    const planned: NewItem[] = [...newItems(fresh, targets, mode, context.duplicateClaudeSessions), ...grown];
 
     if (planned.length === 0 && !withLibrary)
       throw new InvalidError("Every chosen directory is skipped. Choose a target for one.");

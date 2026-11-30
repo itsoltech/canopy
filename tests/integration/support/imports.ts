@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { GatewayStore } from "@canopy/gateway/store";
+import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
 import { ACP_THREADS_CAPABILITY, CODEX_CLI_HOME_CAPABILITY } from "@canopy/domain/release/protocol";
 import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
@@ -33,6 +34,8 @@ export async function importFixture(
     grok?: boolean;
     /** Isolated Pi, OMP and Antigravity import homes, with ACP executables resolved inside dir. */
     historyAgents?: boolean;
+    /** T3 Code's userdata directory for history import. */
+    t3Home?: string;
     /** Settings and library files of the CLIs (fixtures/library). */
     library?: boolean;
   } = {},
@@ -91,6 +94,7 @@ export async function importFixture(
       claude: join(home, ".claude"),
       codex: join(home, ".codex"),
       grok: join(home, ".grok"),
+      ...(options.t3Home && { t3: options.t3Home }),
       ...((options.historyAgents || options.library) && {
         antigravity: join(home, ".gemini", "antigravity-cli"),
         pi: join(home, ".pi", "agent"),
@@ -136,6 +140,7 @@ export async function importFixture(
         capabilities: [
           "cli_import_v1",
           "cli_import_library_v1",
+          IMPORT_DIRECTORIES_CAPABILITY,
           CODEX_CLI_HOME_CAPABILITY,
           ...(options.historyAgents ? [ACP_THREADS_CAPABILITY] : []),
         ],

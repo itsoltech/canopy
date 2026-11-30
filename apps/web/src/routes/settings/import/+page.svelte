@@ -21,7 +21,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Select from "#lib/shared/ui/Select.svelte";
+  import ImportScanForm from "#lib/features/imports/ImportScanForm.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
 
@@ -85,7 +85,7 @@
       untrack(() => imports.selectWorker(worker.id));
 
       if (!preview && worker.online && !worker.revokedAt && worker.cliImport)
-        untrack(() => void imports.runScan("cached"));
+        untrack(() => void imports.runScan({ source: "cached", version: worker.configVersion }));
     } else {
       appliedWorker = null;
 
@@ -106,7 +106,7 @@
         manualChoiceFor !== id &&
         canPreviewImport(selected)
       )
-        void imports.runScan("preview");
+        void imports.runScan({ source: "preview", version: selected.configVersion });
     });
   });
 
@@ -154,28 +154,9 @@
 
 {#snippet newImport()}
   <SettingsGroup title="Scan a worker">
-    <div class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
-      <div class="min-w-0 sm:w-72">
-        <Select
-          name="importWorker"
-          aria-label="Worker"
-          placeholder="Choose a worker"
-          {options}
-          value={imports.workerId}
-          disabled={imports.starting}
-          onchange={pickWorker}
-        />
-      </div>
-      <Button
-        variant={imports.scan ? "secondary" : "primary"}
-        icon="magnifying-glass"
-        loading={imports.scanning || awaitingPreview}
-        disabled={cannotScan || imports.starting}
-        onclick={() => void imports.runScan()}
-      >
-        {imports.scan || imports.error ? "Scan again" : "Scan"}
-      </Button>
-    </div>
+    {#key imports.workerId}
+      <ImportScanForm {imports} worker={selected} {options} {pickWorker} {awaitingPreview} {cannotScan} />
+    {/key}
     {#if workers.length === 0}
       <p class="px-4 pb-3 text-base/6 text-muted sm:text-sm/6">Add a worker in Settings → Workers to scan its files.</p>
     {:else if !selected && !workers.some((worker) => worker.online)}
@@ -206,7 +187,10 @@
   </SettingsGroup>
 
   {#if imports.error && !imports.scan}
-    <ImportProblem message="Could not scan this worker. Check its connection and scan again." detail={imports.error} />
+    <ImportProblem
+      message="Could not scan this worker. Check its directories and connection, then scan again."
+      detail={imports.error}
+    />
   {/if}
 
   {#if imports.scanning || awaitingPreview}
