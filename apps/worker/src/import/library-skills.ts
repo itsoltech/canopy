@@ -1,5 +1,5 @@
 import { lstatSync } from "node:fs";
-import { join, posix } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { SkillFileSchema, type SkillArtifact, type SkillFile } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
@@ -12,7 +12,9 @@ import {
   validateSkillFiles,
 } from "@canopy/domain/skill-artifact";
 import { isJsonObject, jsonString } from "../providers/json.ts";
+import { withSkillDirectory } from "../agent-environment/skill-directory.ts";
 import { readLocalSkillFiles } from "../agent-environment/skill-preview.ts";
+import { resolveSkillLink, skillFolderBinding, type SkillDirectories } from "./skill-directories.ts";
 import { maskableText } from "./library-text.ts";
 import { maskText, type Masker } from "./masking.ts";
 import { directoryEntries, readRange, readSourceText, sourceStat, type SourceFile } from "./read.ts";
@@ -28,6 +30,7 @@ import { confinedPath, type ImportRootPath } from "./source-key.ts";
 export interface SkillRead {
   readonly files: SkillFile[];
   readonly artifact?: SkillArtifact;
+  readonly binding?: string;
   readonly problem: string;
   readonly secrets: number;
 }
@@ -39,12 +42,14 @@ export function readSkill(
   root: ImportRootPath,
   rel: string,
   masker: Masker,
-  skillDirectories: ReadonlyMap<string, string>,
+  skillDirectories: SkillDirectories,
+  expectedBinding?: string,
 ): SkillRead {
   const files: SkillFile[] = [];
   let total = 0;
   let secrets = 0;
   let problem = "";
+  let binding = "";
 
   const addText = (path: string, raw: Buffer, executable: boolean) => {
     // Only text Canopy can mask leaves the worker: a file in another encoding or a binary one could carry a
@@ -84,24 +89,54 @@ export function readSkill(
   };
 
   try {
-    const parent = posix.dirname(rel);
+    const base = rel.startsWith("config/skills/") ? "config/skills" : "skills";
+    const origin = join(root.path, base);
+    const folder = skillDirectories.get(origin);
 
-    if (parent !== ".") confinedPath(root, parent, "directory");
-    const path = join(root.path, rel);
+    if (folder?.origin !== origin) throw new Error("The skill directory is no longer available.");
+    const used = new Set([folder]);
+    const path = join(folder.path, rel.slice(base.length + 1));
     const entry = lstatSync(path, { throwIfNoEntry: false });
 
-    if (entry?.isSymbolicLink() && parent !== ".") {
-      for (const file of readLocalSkillFiles(path, skillDirectories)) {
+    if (!entry) throw new Error("The skill is no longer available. Scan again.");
+    const standalone = root.agentCli === "pi" && /^skills\/[^/]+\.md$/.test(rel);
+
+    if (!entry.isSymbolicLink() && expectedBinding !== undefined) skillFolderBinding(used, expectedBinding);
+
+    if (folder.identity && standalone && entry.isFile()) {
+      const file = withSkillDirectory(dirname(path), (parent) => {
+        const name = basename(path);
+        const entry = parent.entry(name);
+
+        if (entry?.kind === "file") return parent.readFile(name, entry, SKILL_FILE_BYTES);
+
+        return undefined;
+      });
+
+      if (!file) throw new Error("The skill file changed. Scan again.");
+      addText("SKILL.md", file.content, file.executable);
+    } else if (folder.identity || entry.isSymbolicLink()) {
+      for (const file of readLocalSkillFiles(path, skillDirectories, {
+        resolveLink: (target) => {
+          const physical = resolveSkillLink(target, skillDirectories, used);
+
+          if (expectedBinding !== undefined) skillFolderBinding(used, expectedBinding);
+
+          return physical;
+        },
+      })) {
         addText(file.path, Buffer.from(file.content), file.executable);
 
         if (problem) break;
       }
-    } else if (entry?.isFile() && root.agentCli === "pi" && /^skills\/[^/]+\.md$/.test(rel)) {
-      addFile({ root: root.path, path }, "SKILL.md");
+    } else if (standalone && entry.isFile()) {
+      addFile({ root: root.path, path: confinedPath(root, rel, "file") }, "SKILL.md");
     } else {
       confinedPath(root, rel, "directory");
       walk(rel, "");
     }
+
+    binding = skillFolderBinding(used, expectedBinding);
   } catch (cause) {
     return { files: [], problem: cause instanceof Error ? cause.message : "The skill can't be read.", secrets };
   }
@@ -110,7 +145,7 @@ export function readSkill(
   // A stable order whatever the directory listing gives.
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
-  return validated(files, secrets);
+  return { ...validated(files, secrets), binding };
 }
 
 function validated(files: SkillFile[], secrets: number): SkillRead {

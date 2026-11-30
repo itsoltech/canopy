@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ImportScanSchema, ReadImportLibraryItemSchema, ReadImportSecretSchema } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
+import { CommandError } from "../runtime/host-types.ts";
 import { installFixtureHome, installLibraryFixture, treeFingerprint } from "./fixtures/install.ts";
 import { URL_BOUNDARIES } from "./fixtures/url-boundaries.ts";
 import { readImportLibraryItem } from "./library-read.ts";
@@ -340,6 +350,72 @@ test("a filtered scan reads linked shared skills, verifies their checksum and co
   symlinkSync(relative(parent, chained), alias, "dir");
   expect(() => read(service, skill.sourceKey)).toThrow("inside a known device skill directory");
 });
+
+function linkDotfileSkills(home: string) {
+  const agents = join(home, ".agents");
+  const shared = join(agents, "skills");
+  const dotfiles = join(home, "dotfiles");
+  const target = join(dotfiles, "skills");
+  mkdirSync(dotfiles);
+  renameSync(shared, target);
+  symlinkSync(relative(agents, target), shared, "dir");
+
+  return { shared, target };
+}
+
+test("linked dotfiles skills keep their shared source and refuse the old key after retargeting", async () => {
+  const { service, home } = setup();
+  const { shared, target } = linkDotfileSkills(home);
+  const invalid = join(target, "linked-manifest");
+  mkdirSync(invalid);
+  symlinkSync(join(target, "shared-notes", "SKILL.md"), join(invalid, "SKILL.md"));
+  const { library } = await service.scan([]);
+  const skill = library.find((item) => item.sharedSkills && item.name === "shared-notes")!;
+  expect(skill).toMatchObject({ kind: "skill", source: "https://github.com/fixture/skills.git", files: 1, reason: "" });
+  expect(skill.digest).toBeTruthy();
+  const [file] = read(service, skill.sourceKey, skill.digest).files;
+  expect(file?.path).toBe("SKILL.md");
+  expect(Buffer.from(file!.content).toString()).toContain("Shared fixture skill.");
+  const broken = library.find((item) => item.sharedSkills && item.name === "linked-manifest")!;
+  expect(broken).toMatchObject({ files: 0, digest: "" });
+  expect(broken.reason).toBeTruthy();
+  expect(() => read(service, broken.sourceKey)).toThrow(CommandError);
+
+  const replacement = join(home, "other-skills");
+  cpSync(target, replacement, { recursive: true });
+  expect(read(service, skill.sourceKey).digest).toBe(skill.digest);
+  rmSync(shared);
+  symlinkSync(replacement, shared, "dir");
+  expect(() => read(service, skill.sourceKey, skill.digest)).toThrow("changed since the scan");
+  expect(() => read(service, skill.sourceKey)).toThrow("changed since the scan");
+  const rescanned = (await service.scan([])).library.find((item) => item.sharedSkills && item.name === "shared-notes")!;
+  expect(read(service, rescanned.sourceKey, rescanned.digest).digest).toBe(skill.digest);
+});
+
+test.each(["entry", "directory"])(
+  "a filtered Claude scan reads linked dotfiles skills through the %s link",
+  async (via) => {
+    const { service, home } = setup();
+    const { shared } = linkDotfileSkills(home);
+    const claude = join(home, ".claude");
+    const skills = join(claude, "skills");
+
+    if (via === "entry") {
+      symlinkSync(relative(skills, join(shared, "shared-notes")), join(skills, "linked"), "dir");
+    } else {
+      rmSync(skills, { recursive: true });
+      symlinkSync(relative(claude, shared), skills, "dir");
+    }
+
+    const { library } = await service.scan(["claude"]);
+    const skill = library.find((item) => item.agentCli === "claude" && item.name === "shared-notes")!;
+    expect(skill).toMatchObject({ kind: "skill", reason: "", files: 1 });
+    expect(skill.digest).toBeTruthy();
+    const [file] = read(service, skill.sourceKey, skill.digest).files;
+    expect(file?.path).toBe("SKILL.md");
+    expect(Buffer.from(file!.content).toString()).toContain("Shared fixture skill.");
+  },
+);
 
 test("source directories report the shared skills home when empty or missing", async () => {
   const { service, home } = setup();

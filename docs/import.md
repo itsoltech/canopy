@@ -1,6 +1,6 @@
 # Import z CLI agentów
 
-Status (2026-11-30). Import obejmuje projekty, historię i wybrane ustawienia T3 Code, dodatkowe katalogi Claude wybrane w podglądzie i skille podłączone dowiązaniami z rozpoznanych katalogów skilli workera.
+Status (2026-11-30). Import obejmuje projekty, historię i wybrane ustawienia T3 Code, dodatkowe katalogi Claude wybrane w podglądzie i skille z dowiązanych katalogów, w tym wspólny folder skilli w repozytorium dotfiles.
 
 Aktualizacja (2026-11-28). Import Claude zachowuje dostępne pomiary zajętości
 kontekstu przy kompaktowaniu, również gdy kolejne zdarzenie dostarcza podsumowanie.
@@ -343,9 +343,12 @@ Etap 7 dokłada do skanu biblioteki (`ImportLibraryItem.kind`: `skill`, `command
   więc skill przychodzi jako pliki). Dowiązanie z katalogu skilli może wskazywać konkretny katalog wewnątrz innego
   rozpoznanego katalogu skilli, np. `~/.claude/skills/review` → `~/.agents/skills/review`. Worker ponownie sprawdza
   cel przy imporcie. Niedostępny lub niedozwolony cel ma w podglądzie powód pominięcia.
-  Skan pomija zawartość dowiązania zastępującego cały katalog `skills/`. Jeśli np. `~/.claude/skills` wskazuje
-  zwykły katalog `~/.agents/skills`, pełny skan odczyta skille ze wspólnej lokalizacji. Jeśli z kolei samo
-  `~/.agents/skills` wskazuje katalog w repozytorium dotfiles, skan tego repozytorium przez dowiązanie pominie.
+  Cały katalog skilli może być dowiązaniem, np. `~/.agents/skills` → `~/dotfiles/skills`. W podglądzie skille
+  zachowują oznaczenie wspólnego źródła. Skan ograniczony do Claude znajdzie je również wtedy, gdy
+  `~/.claude/skills` wskazuje ten wspólny katalog lub gdy prowadzi do niego link do pojedynczego skilla.
+  Worker wiąże podpisany klucz skilla z katalogiem docelowym. Po zmianie celu trzeba ponowić skan, nawet gdy
+  nowy katalog zawiera identyczne pliki. W dowiązanym katalogu każdy skill wymaga zwykłego pliku `SKILL.md`
+  (Pi obsługuje także samodzielny plik Markdown).
   Worker czyta zwykłe pliki skilla,
   maskuje pliki tekstowe (plik, który nie jest tekstem UTF-8 albo zawiera NUL lub binarne znaki sterujące,
   wyklucza cały skill z powodem wskazującym plik; dotyczy to także UTF-16 bez BOM i odczytu przez klucz: maskowanie czyta

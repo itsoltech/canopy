@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { appendFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { create, toJson } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
@@ -139,7 +139,12 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     ]);
 
     for (const [path, content] of files) writeFileSync(path, content);
-    const shared = join(f.home, ".agents", "skills", "shared-notes");
+    const sharedRoot = join(f.home, ".agents", "skills");
+    const dotfiles = join(f.home, "dotfiles");
+    mkdirSync(dotfiles);
+    renameSync(sharedRoot, join(dotfiles, "skills"));
+    symlinkSync(relative(join(f.home, ".agents"), join(dotfiles, "skills")), sharedRoot, "dir");
+    const shared = join(sharedRoot, "shared-notes");
 
     for (const parent of [join(pi, "skills"), join(f.home, ".claude", "skills")])
       symlinkSync(relative(parent, shared), join(parent, "shared-notes"), "dir");

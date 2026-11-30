@@ -1,30 +1,13 @@
 import { t3Library } from "./t3-library.ts";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { claudeServers, codexServers, MCP_FILES, serverDigest, serverFragment } from "./library-mcp.ts";
 import { pluginFacts } from "./library-plugins.ts";
 import { itemMaker, readConfig, scanLibrary, sha256, type LibraryItemInit, type MakeItem } from "./library-scan.ts";
 import { readCommand, readSkill, shortDescription, skillOrigins, type SkillRead } from "./library-skills.ts";
+import type { SkillDirectories, LibraryRoot, SkillFolder } from "./skill-directories.ts";
 import type { Masker } from "./masking.ts";
 import { directoryEntries } from "./read.ts";
 import type { ImportRootPath } from "./source-key.ts";
-
-export interface LibraryRoot extends ImportRootPath {
-  readonly kind: "home" | "agents" | "account" | "gemini";
-}
-
-/** A CLI can link a skill from a different CLI, including one outside the current scan filter. */
-export function librarySkillDirectories(roots: readonly LibraryRoot[]): ReadonlyMap<string, string> {
-  const directories = new Map<string, string>();
-
-  for (const root of roots) {
-    if (root.kind === "account" || root.agentCli === "t3") continue;
-    directories.set(join(root.path, "skills"), root.agentCli);
-
-    if (root.kind === "gemini") directories.set(join(root.path, "config/skills"), root.agentCli);
-  }
-
-  return directories;
-}
 
 /**
  * Everything the library scan lists for one root (docs/import.md, "Ustawienia i biblioteka", "Skille i pluginy"):
@@ -36,7 +19,7 @@ export function collectLibrary(
   root: LibraryRoot,
   key: Buffer,
   masker: Masker,
-  skillDirectories: ReadonlyMap<string, string>,
+  skillDirectories: SkillDirectories,
 ): LibraryItemInit[] {
   const { kind } = root;
 
@@ -98,8 +81,12 @@ function secretsWarning(read: SkillRead): string[] {
 }
 
 /** Pi also discovers nested skill folders and standalone Markdown skills directly under skills/. */
-function* skillPaths(root: ImportRootPath, dir: string): Generator<string> {
-  const entries = directoryEntries({ root: root.path, path: join(root.path, dir) });
+function* skillPaths(root: ImportRootPath, dir: string, folder: SkillFolder, sub = ""): Generator<string> {
+  const entries = directoryEntries({
+    root: folder.identity ? dirname(folder.path) : root.path,
+    path: join(folder.path, sub),
+  });
+
   const pi = root.agentCli === "pi";
 
   if (pi && entries.some((entry) => entry.isFile() && entry.name === "SKILL.md")) {
@@ -113,7 +100,7 @@ function* skillPaths(root: ImportRootPath, dir: string): Generator<string> {
     const rel = `${dir}/${entry.name}`;
 
     if (entry.isSymbolicLink() || (!pi && entry.isDirectory())) yield rel;
-    else if (entry.isDirectory()) yield* skillPaths(root, rel);
+    else if (entry.isDirectory()) yield* skillPaths(root, rel, folder, join(sub, entry.name));
     else if (pi && dir === "skills" && entry.isFile() && entry.name.endsWith(".md")) yield rel;
   }
 }
@@ -123,25 +110,33 @@ function skills(
   masker: Masker,
   item: MakeItem,
   base: string,
-  skillDirectories: ReadonlyMap<string, string>,
+  skillDirectories: SkillDirectories,
   origins?: ReadonlyMap<string, string>,
 ): LibraryItemInit[] {
-  return Array.from(skillPaths(root, base), (rel) => {
+  const folder = skillDirectories.get(join(root.path, base));
+
+  if (!folder || folder.origin !== join(root.path, base)) return [];
+
+  return Array.from(skillPaths(root, base, folder), (rel) => {
     const read = readSkill(root, rel, masker, skillDirectories);
     const name = basename(rel);
 
-    return item(rel, {
-      kind: "skill",
-      name: read.artifact?.name || name,
-      detail: shortDescription(read.artifact),
-      digest: read.artifact?.checksum ?? "",
-      bytes: BigInt(read.files.reduce((sum, f) => sum + f.content.length, 0)),
-      files: read.files.length,
-      source: origins?.get(name) ?? "",
-      sharedSkills: origins !== undefined,
-      reason: read.problem,
-      warnings: secretsWarning(read),
-    });
+    return item(
+      rel,
+      {
+        kind: "skill",
+        name: read.artifact?.name || name,
+        detail: shortDescription(read.artifact),
+        digest: read.artifact?.checksum ?? "",
+        bytes: BigInt(read.files.reduce((sum, f) => sum + f.content.length, 0)),
+        files: read.files.length,
+        source: origins?.get(name) ?? "",
+        sharedSkills: origins !== undefined,
+        reason: read.problem,
+        warnings: secretsWarning(read),
+      },
+      read.binding,
+    );
   });
 }
 

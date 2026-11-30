@@ -11,10 +11,12 @@ import {
 import { inspectSkillCopy, SKILL_INVENTORY_ENTRY_LIMIT } from "./skill-archive.ts";
 import { copyChanged, withSkillDirectory, type SkillDirectory } from "./skill-directory.ts";
 
+type SkillRoots = Pick<ReadonlySet<string>, "keys" | "has">;
+
 const linkRefused = () => new Error("A linked skill must point to a folder inside a known device skill directory.");
 const inventoryBudget = () => ({ remaining: SKILL_INVENTORY_ENTRY_LIMIT });
 
-function requireSkillPath(path: string, roots: ReadonlyMap<string, string>): string {
+function requireSkillPath(path: string, roots: SkillRoots): string {
   for (const known of roots.keys()) {
     const child = relative(known, path);
 
@@ -24,7 +26,7 @@ function requireSkillPath(path: string, roots: ReadonlyMap<string, string>): str
   throw linkRefused();
 }
 
-function linkedPath(root: SkillDirectory, name: string, roots: ReadonlyMap<string, string>): string {
+function linkedPath(root: SkillDirectory, name: string): string {
   const link = root.readLink(name);
   const parts = link.split(process.platform === "win32" ? /[\\/]/ : "/").filter((part) => part && part !== ".");
   const firstName = parts.findIndex((part) => part !== "..");
@@ -41,7 +43,7 @@ function linkedPath(root: SkillDirectory, name: string, roots: ReadonlyMap<strin
 
   if (process.platform === "win32" && target.slice(parse(target).root.length).includes(":")) throw linkRefused();
 
-  return requireSkillPath(target, roots);
+  return target;
 }
 
 interface LocalSource {
@@ -50,19 +52,33 @@ interface LocalSource {
   readonly token: string;
 }
 
+function hasManifest(parent: SkillDirectory, name: string) {
+  const skill = parent.child(name);
+
+  try {
+    return skill.entry("SKILL.md")?.kind === "file";
+  } finally {
+    skill.close();
+  }
+}
+
 function withLocalSkillLink<T>(
   root: SkillDirectory,
   name: string,
   targetId: string,
   linkToken: string,
-  roots: ReadonlyMap<string, string>,
+  roots: SkillRoots,
   use: (source: LocalSource) => T,
+  resolveLink?: (path: string) => string,
 ): T {
-  const path = linkedPath(root, name, roots);
+  const target = linkedPath(root, name);
+  const path = resolveLink ? resolveLink(target) : requireSkillPath(target, roots);
   const leaf = basename(path);
 
   const result = withSkillDirectory(dirname(path), (parent) => {
     if (parent.entry(leaf)?.kind !== "directory") throw linkRefused();
+
+    if (resolveLink && !hasManifest(parent, leaf)) throw new Error("The skill needs a regular SKILL.md file.");
     const source = inspectSkillCopy(parent, leaf, targetId, inventoryBudget());
 
     if (source.kind !== "directory" || inspectSkillCopy(root, name, targetId, { remaining: 1 }).token !== linkToken)
@@ -125,13 +141,8 @@ export function captureSkillDirectory(path: string) {
   const withCurrentSource = <T>(use: (source: LocalSource) => T) =>
     withSkillDirectory(origin, (parent) => {
       if (parent.entry(name)?.kind !== "directory") return undefined;
-      const child = parent.child(name);
 
-      try {
-        if (child.entry("SKILL.md")?.kind !== "file") return undefined;
-      } finally {
-        child.close();
-      }
+      if (!hasManifest(parent, name)) return undefined;
 
       const current = inspectSkillCopy(parent, name, path, inventoryBudget());
 
@@ -147,27 +158,33 @@ export function captureSkillDirectory(path: string) {
 
 /** Read a skill or its top-level link under a worker-discovered skill folder. Recheck the
  * original entry and target after reading. The import flow masks the returned files before validation. */
-export function readLocalSkillFiles(path: string, roots: ReadonlyMap<string, string>, status?: EnvironmentSkillStatus) {
+export function readLocalSkillFiles(
+  path: string,
+  roots: SkillRoots,
+  { status, resolveLink }: { status?: EnvironmentSkillStatus; resolveLink?: (path: string) => string } = {},
+) {
   const localName = basename(path);
   const targetId = status?.targetId ?? path;
-  const origin = dirname(requireSkillPath(path, roots));
+  const origin = dirname(resolveLink && roots.has(path) ? path : requireSkillPath(path, roots));
 
   const withCurrentSource = <T>(use: (source: LocalSource) => T) =>
     withSkillDirectory(origin, (root) => {
+      if (resolveLink && root.entry(localName)?.kind === "directory" && !hasManifest(root, localName))
+        throw new Error("The skill needs a regular SKILL.md file.");
       const current = inspectSkillCopy(root, localName, targetId, inventoryBudget());
 
       if (status && current.token !== status.archiveToken) throw copyChanged();
 
       return current.kind === "link"
-        ? withLocalSkillLink(root, localName, targetId, current.token, roots, use)
+        ? withLocalSkillLink(root, localName, targetId, current.token, roots, use, resolveLink)
         : use({ parent: root, name: localName, token: current.token });
     });
 
   return readSkillSnapshot(targetId, withCurrentSource);
 }
 
-export function previewLocalSkillCopy(status: EnvironmentSkillStatus, roots: ReadonlyMap<string, string>) {
+export function previewLocalSkillCopy(status: EnvironmentSkillStatus, roots: SkillRoots) {
   if (!roots.has(dirname(status.path)) || status.localName !== basename(status.path)) throw copyChanged();
 
-  return validateSkillFiles(readLocalSkillFiles(status.path, roots, status));
+  return validateSkillFiles(readLocalSkillFiles(status.path, roots, { status }));
 }

@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ImportLibraryContentSchema, type ImportLibraryContent, type ReadImportLibraryItem } from "@canopy/contracts";
 import { CommandError } from "../runtime/host-types.ts";
-import { librarySkillDirectories } from "./library-collect.ts";
+import { librarySkillDirectories } from "./skill-directories.ts";
 import { libraryPlace, sha256 } from "./library-scan.ts";
 import { readInstructionFile } from "./library-text.ts";
 import { readCommand, readSkill } from "./library-skills.ts";
@@ -20,7 +20,7 @@ export function readImportLibraryItem(service: WorkerImport, request: ReadImport
   const masker = service.masker(service.roots().roots);
 
   try {
-    const { root, rel } = verifySourceKey(service.key, roots, request.sourceKey);
+    const { root, rel, binding } = verifySourceKey(service.key, roots, request.sourceKey);
     const place = libraryPlace(root.agentCli, rel);
 
     if (!place || place === "mcp") throw new SourceKeyError("the source is not a library item");
@@ -30,7 +30,7 @@ export function readImportLibraryItem(service: WorkerImport, request: ReadImport
 
       const read =
         place === "skill"
-          ? readSkill(root, rel, masker, librarySkillDirectories(roots))
+          ? readSkill(root, rel, masker, librarySkillDirectories(roots), binding)
           : readCommand(root, rel, masker);
 
       if (!read.artifact) throw new CommandError("IMPORT_SOURCE", read.problem || "the skill is not valid", false);

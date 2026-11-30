@@ -6,7 +6,8 @@ import { ImportScanSchema, type ImportRootSchema, type ImportProject, type Impor
 import { importAgentClis } from "@canopy/domain/import-look";
 import type { AppliedConfig } from "../config/remote.ts";
 import { providerConfigurationPath } from "../providers/claude/configuration-homes.ts";
-import { collectLibrary, librarySkillDirectories, type LibraryRoot } from "./library-collect.ts";
+import { collectLibrary } from "./library-collect.ts";
+import { librarySkillDirectories, type LibraryRoot } from "./skill-directories.ts";
 import type { LibraryItemInit } from "./library-scan.ts";
 import { loadMasker, type Masker } from "./masking.ts";
 import { scanClaude } from "./scan-claude.ts";
