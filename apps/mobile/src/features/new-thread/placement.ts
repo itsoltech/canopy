@@ -21,7 +21,7 @@ export function defaultProject(
   projects: ProjectChoice[],
   threads: ui.Thread[],
   defaultWorkspaceId: string,
-  lastProjectId: string | undefined,
+  lastProjectId?: string,
 ) {
   return (
     (defaultWorkspaceId ? projects.find((p) => p.workspaces.some((w) => w.id === defaultWorkspaceId)) : undefined) ??

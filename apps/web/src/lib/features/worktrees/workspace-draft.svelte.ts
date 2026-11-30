@@ -5,7 +5,7 @@ import { listGitRefs } from "./api.ts";
 import { headLabel } from "@canopy/domain/git-heads";
 import { HttpError } from "#lib/shared/http.ts";
 import { queries, SharedRead } from "#lib/shared/queries.svelte.ts";
-import { workspaceRefsPrefix } from "./refs-cache.ts";
+import { linkedWorktreeOptions, revalidateWorktreeLink, workspaceRefsPrefix } from "./refs-cache.ts";
 
 /** Where a new thread works (docs/worktrees.md): the checkout, a new worktree or an earlier one. */
 export type WorkspaceChoice =
@@ -87,15 +87,20 @@ export class WorkspaceDraft {
     return this.#key ? new SharedRead(queries, this.#key, (signal) => readRefs(workspaceId, signal), -1) : undefined;
   });
   #snapshot = $derived(this.#ready ? this.#read?.snapshot : queries.snapshot<ui.ListGitRefsResponse>(this.#key));
+  #linkedOptions = $derived.by(() => {
+    const id = this.#targetWorktreeId;
+
+    return id ? linkedWorktreeOptions(this.#unsupported ? undefined : this.#snapshot, id) : undefined;
+  });
 
   constructor(private readonly target: () => WorkspaceTarget | undefined) {
     const linked = $derived(this.target()?.worktreeId);
 
     $effect.pre(() => {
-      const key = this.#key;
+      const read = this.#read;
 
       // Same-page links keep the workspace's cache subscription. Check an exact link even when it changes only the ID.
-      if (this.#ready && linked) untrack(() => void this.refresh(key));
+      if (this.#ready && linked && read) untrack(() => void revalidateWorktreeLink(read, linked).catch(() => {}));
     });
   }
 
@@ -113,6 +118,8 @@ export class WorkspaceDraft {
 
   get loading(): boolean {
     if (!this.#ready) return false;
+
+    if (this.#linkedOptions) return this.#linkedOptions.loading;
     const snapshot = this.#snapshot;
 
     return snapshot?.loaded
@@ -151,10 +158,6 @@ export class WorkspaceDraft {
     return this.#picks?.key === this.#pickKey ? this.#picks : undefined;
   }
 
-  #worktree(id: string): ui.ThreadWorktree | undefined {
-    return this.worktrees.find((worktree) => worktree.id === id && !worktree.unavailableReason && !worktree.removedAt);
-  }
-
   get #targetWorktreeId(): string | null | undefined {
     const picked = this.#own()?.choice;
 
@@ -177,7 +180,7 @@ export class WorkspaceDraft {
     const linked = this.#targetWorktreeId;
 
     if (linked) {
-      const worktree = this.#worktree(linked);
+      const worktree = this.#linkedOptions?.worktree;
 
       return worktree && { kind: "existing", worktree };
     }

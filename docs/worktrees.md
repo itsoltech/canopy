@@ -1,5 +1,9 @@
 # Worktrees (git)
 
+Status (2026-11-30). Link do istniejącego worktree w kompozytorze web i desktopu
+zleca kolejny odczyt Git, jeśli trwający odczyt mógł zacząć się przed utworzeniem
+wskazanego worktree.
+
 Status (2026-11-30). Ponowne otwarcie kompozytora w web i desktopie od razu pokazuje
 ostatnio odczytane opcje Git danego workspace'u i odświeża je w tle.
 
@@ -651,7 +655,8 @@ klient usuwa poprzednie dane dla tego workspace'u. Gdy cache jest pusty, kompozy
 może od razu pokazać gałąź zaobserwowaną w wątku z dokładnie tego checkoutu.
 W trakcie pierwszego odczytu pozycja trybu workspace'u pozostaje pusta. Jeśli
 wskazanego worktree brakuje w zapamiętanym wyniku, kompozytor czeka na nowy
-odczyt. Wysłanie jest zablokowane do potwierdzenia wskazanego worktree lub zmiany
+odczyt. Jeśli wcześniejszy odczyt jest już w toku, po nim następuje kolejny.
+Wysłanie jest zablokowane do potwierdzenia wskazanego worktree lub zmiany
 wyboru. Zapis ustawień worktree i aktualizacja rekordów workerów przez synchronizację
 usuwają zapamiętane wyniki Git, aby kompozytor odczytał nowe ustawienia dziedziczone.
 W wąskim kompozytorze selektor uprawnień zajmuje tylko potrzebne miejsce, a
