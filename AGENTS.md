@@ -25,11 +25,9 @@ Short rules for agents working in this repository. Details live in `docs/` (most
   - `next`: **beta**.
   - `main`: **stable**.
 - Branch off `dev` and open PRs into `dev`. Never push to `next`/`main`, never create tags; scheduled promotion/release workflows own these operations, with maintainer overrides via Promote.
-- A `fix`/`perf`/revert correcting behaviour that an earlier merged change introduced must link it in the commit/PR body: `Fixes: #68` (original PR) or `Refs: <sha>`; reverts keep `This reverts commit <sha>`. Automatic promotion holds the linked change **and everything merged after it** until the fix has soaked, capped at one day for each channel from the held change's eligibility (details in `docs/release.md`), so:
-  - link only the PR whose behaviour the fix actually corrects (the change that introduced the bug), not PRs that merely touched the same code or gave context;
-  - don't link from `test`, `ci`, `docs`, `refactor` or `chore` commits, and don't link for pre-existing behaviour no recent change introduced;
-  - for context-only mentions write `Related: #68` (not parsed, holds nothing).
-  Changed-line blame is only a fallback for unlinked fixes.
+- When a `fix` or `perf` must delay promotion of an earlier merged change, add `Blocks-Promotion: #68` (original PR) or `Blocks-Promotion: <sha>` on its own line in the fix's PR or commit body. Use it only for the change that introduced the bug. Reverts keep `This reverts commit <sha>`.
+  - The hold covers the original change and later commits for up to 4 hours after the original becomes eligible for beta or stable. For urgent issues that must stop releases until resolved, use `release-blocker`. See [Release policy](docs/release.md#promocja-i-okres-stabilizacji-burn-in).
+  - Ordinary references such as `Fixes: #68`, `Refs: <sha>` and `Related: #68` have no effect on promotion.
 - Merges are **squash merges**: one Angular commit per feature. The PR title becomes the commit.
 - When you open a ready (non-draft) PR into `dev`, enable auto-merge right away (`gh pr merge <number> --auto --squash`): required CI checks still gate it. Never on drafts or stacked PRs; a stack merges at once (below).
 - `dev` only gets complete, working features: it feeds beta and stable. A plan with several stages ships as **stacked PRs** (`gh stack`, extension `github/gh-stack`):

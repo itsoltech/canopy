@@ -1,6 +1,8 @@
 # Wydania: wersje, CI, artefakty
 
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
+Aktualizacja (2026-11-30). Blokady od poprawek wymagają stopki `Blocks-Promotion`
+lub standardowej wiadomości revertu i wygasają po 4 godzinach od kwalifikacji blokowanej zmiany.
 Aktualizacja (2026-11-29). Raport Push CI wskazuje nieudane kroki i odróżnia brak logu od braku błędu testu w logu.
 Natywne CI instaluje przypiętego Electrona z cache przed uruchomieniem testu.
 Smoke binarek ponawia przerwany transfer artefaktu i wymaga zgodnej sumy kontrolnej.
@@ -1019,26 +1021,24 @@ Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawd
    z `release.published_at` i `manifest.json.updated_at`. Dopisanie desktopu do manifestu
    zaczyna obserwację tej bety ponownie. Poprawka na `next` tworzy następną betę. Automat
    czeka na jej publikację, udany Release i pełny okres obserwacji nowego SHA.
-2. **Poprawki i hold.** Każdy `fix`/`perf`/revert po cutoffie może zatrzymać powiązaną zmianę
-   w `(target, C]`. Cofamy cutoff przed najwcześniejszą taką zmianę, potem powtarzamy sprawdzenie
-   do punktu stałego. Etykieta `promotion-hold` na scalonym PR zatrzymuje jego squash i cały suffix.
-   Ponownie sprawdzamy również poprawki wykluczone przez hold lub wybór starszego zielonego CI,
-   nawet jeżeli są już starsze niż soak, z uwzględnieniem limitu automatycznych holdów.
-   Stable sprawdza dodatkowo poprawki na dev, których nie ma jeszcze w next: znana naprawa
-   bety zatrzymuje stable, dopóki nie wejdzie do bety i nie przejdzie jej burn-in, z limitem opisanym poniżej.
-   Commity tylko na `dev` są sygnałami o poprawkach. Kandydat stable pochodzi z `next`.
-   Jeżeli funkcja i poprawka są już po soak i obie mieszczą się w cutoffie, idą razem.
-   Automatyczny hold z powiązania (jawny link, revert lub blame) wygasa, gdy od kwalifikacji czasowej
-   wstrzymanej zmiany (`since`) minęło **więcej niż 24 h**. Dla bety kwalifikacja następuje
-   6 h od daty commitera, a dla stable po okresie obserwacji najwcześniejszej gotowej bety
-   zawierającej zmianę. Kolejne poprawki i ich
-   łańcuchy nie przesuwają tego początku. Po wygaśnięciu zmiana może wejść bez oczekującej
-   naprawy; naprawa wejdzie w późniejszej promocji. Limity skryptu można nadpisać przez env
-   `DEV_NEXT_HOLD_CAP_DAYS` i `NEXT_MAIN_HOLD_CAP_DAYS` (całkowite 0–365 dni).
-   Nigdy nie wygasają: etykieta `promotion-hold`, otwarte `release-blocker`, pauza
-   `AUTO_PROMOTION=off`, wymaganie udanego Release dokładnie dla C, sam burn-in bety ani
-   wymóg wspólnej promocji oryginału i jego revertu, gdy oba są w czasowym cutoffie C0.
-   Ręczny Promote i override zachowują dotychczasowe zasady.
+2. **Poprawki i hold.** `fix` lub `perf` z odwołaniem `Blocks-Promotion` oraz revert
+   mogą zatrzymać wskazaną zmianę w `(target, C]`. Cofamy cutoff przed najwcześniejszą
+   taką zmianę i ponownie sprawdzamy wykluczone poprawki, także po wyborze starszego
+   zielonego CI. Etykieta `promotion-hold` na scalonym PR zatrzymuje jego squash i wszystkie
+   późniejsze commity. Jeżeli oryginał i poprawka mieszczą się w cutoffie, idą razem.
+   Dla stable sprawdzamy także poprawki na `dev`, których nie ma jeszcze w `next`.
+   Zatrzymują one promocję istniejącej bety, jeśli wskazują zawartą w niej zmianę.
+   Aby uwzględnić poprawkę w stable, trzeba najpierw opublikować betę na SHA z poprawką
+   i odczekać jej okres obserwacji.
+   Blokada od poprawki wygasa po **4 h od kwalifikacji czasowej wskazanej zmiany**,
+   zarówno w automacie, jak i w ręcznym Promote. Dla bety kwalifikacja następuje po
+   6 h od daty commitera, a dla stable po okresie obserwacji najwcześniejszej gotowej bety,
+   która zawiera zmianę. Każdy commit ma własny termin, którego kolejne powiązane poprawki
+   nie przesuwają. Po upływie blokady najbliższy cykl może promować kandydata bez poprawki.
+   Etykieta `promotion-hold`, otwarte zgłoszenie `release-blocker` i pauza `AUTO_PROMOTION=off`
+   obowiązują do odwołania. Wymagania okresu obserwacji, gotowości Release dla C i wspólnej
+   promocji oryginału oraz revertu, gdy oba mieszczą się w czasowym cutoffie C0,
+   obowiązują niezależnie od limitu blokad od poprawek.
 3. **Gotowość C.** Najnowszy przebieg Release **dokładnie dla C** na gałęzi źródłowej musi być
    zakończony sukcesem. Późniejszy zielony commit nie dowodzi poprawności wcześniejszego drzewa.
    Promocja do bety wybiera SHA z opublikowanym nightly otwartej serii. Oczekujące zmiany,
@@ -1063,8 +1063,8 @@ Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawd
    skrypt nie wykonuje dispatchu po udanym pushu. Poprawka scalona do `next` uruchamia Release bety.
    `C == target`, brak bootstrapu stable lub zakres bez zmiany wersji oznacza no-op; docs-only
    nie tworzy bety. Każdy przebieg zapisuje C0, C, wersję oczekiwaną, listę włączoną i wykluczoną
-   oraz przyczyny hold w job summary, w tym pominięte blokady jako `hold expired after 1 d: <reason>`
-   przy domyślnym limicie. Prognoza wersji korzysta z tego samego analyzera Angular
+   oraz przyczyny i terminy blokad w job summary, w tym wygasłe blokady jako
+   `hold expired after 4 h: <reason>`. Prognoza wersji korzysta z tego samego analyzera Angular
    i granicy wynikającej z publicznych prereleases w historii kandydata.
    Release wyznacza wersję ponownie. Issue `Promotion history: <path>` przechowuje historię planów
    przed pushem (nie stanowi dowodu udanej publikacji; dowodem jest przebieg Release).
@@ -1072,7 +1072,7 @@ Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawd
    pełnego raportu w przebiegu promocji. Pozostałe miejsce mieści potwierdzenie pushu.
 5. **Brak postępu.** Jeśli nadal aktywny hold lub `release-blocker` zatrzymuje zmianę przez co najmniej
    **7 dni od jej kwalifikacji czasowej**, tworzymy/aktualizujemy `Promotion stalled: <path>`
-   z SHA i powodem (konkretna poprawka oraz PR/SHA/pliki albo etykieta/bloker). Wygasłe holdy
+   z SHA i powodem (konkretna poprawka oraz PR/SHA albo etykieta/bloker). Wygasłe holdy
    nie wywołują tego alertu; etykiet i blokerów nie obchodzimy automatycznie.
 
 **Publikacja stable.** Release weryfikuje zgodność SHA z najnowszą publiczną betą dla tej wersji bazowej
@@ -1093,57 +1093,23 @@ filtruje lokalnie, aby nie obciąć historii na limicie 1000 wyników filtrowane
 Actions. Artefakt rewizji pobiera tylko dla dispatchów z zaufanych gałęzi wydania.
 Dla rozważanego kandydata może pobrać joby Release, by sprawdzić bramkę CI i publikację.
 Obsługuje również historyczne przebiegi z testami smoke w Release.
-Recheck ponownie odczytuje publikacje, PR-y, CI i blokery. Wykorzystuje wyłącznie niezmienne
-dane git z pierwszego odczytu; zmianę jawnych linków w body PR uwzględnia także w atrybucji.
-Pusty zakres nie pobiera publikacji, PR-ów ani przebiegów. Limit workflow pozostaje 10 minut.
+Recheck ponownie odczytuje publikacje, PR-y, CI i blokery oraz używa ponownie niezmiennych
+danych git z pierwszego odczytu. Limit workflow wynosi 10 minut.
 
-**Konwencja linkowania.** Poprawiając wcześniejszą scaloną zmianę, autor `fix`/`perf`/revert
-podaje oryginalny PR lub SHA squasha w osobnej linii body PR/commita i zachowuje ją w squashu:
+**Oznaczanie blokującej poprawki.** Dodaj osobną linię w treści commita lub opisie PR-a.
 
 ```text
 fix(worker): handle reconnect after suspend
 
-Fixes: #68
+Blocks-Promotion: #68
 ```
 
-Alternatywy: `Refs: abc1234567890`, `Refs: #68`, `Refs #68`, `follow-up to #68`.
-Szablon PR udostępnia `Fixes an earlier change: #68`. Revert zachowuje
-`This reverts commit abc1234567890.`. Akceptujemy SHA hex 7–40 znaków (preferowane pełne)
-i słowa GitHuba `fix`/`fixes`/`fixed`, `close`/`closes`/`closed`,
-`resolve`/`resolves`/`resolved`, z opcjonalnym dwukropkiem, np. `Fixes #68`.
-Link musi zajmować osobną linię; przypadkowe numery PR i hashe w zdaniu nie wiążą zmian.
-Numery odnoszą się do PR-ów tego repozytorium. Jawny link ustala powiązanie bez ograniczenia wieku
-i plików; automatyczny hold nadal podlega opisanemu wyżej limitowi.
-
-**Heurystyka awaryjna (SZZ).** Przy braku jawnego linku przypisujemy zmienione/usunięte
-linie do commitów, które je wprowadziły. `git diff -w --ignore-blank-lines -U0 F^ F`
-wyznacza zakresy pre-image; `git blame --porcelain -w -M -C -L start,end F^ -- <file>`
-sprawdza tylko te zakresy, ignorując whitespace i śledząc przeniesienia/kopie linii.
-Blame pomija też rewizje wymienione w wersji `.git-blame-ignore-revs` z `F^`, żeby
-repozytoryjne formatowanie z przełamaniem linii nie przejmowało autorstwa naprawianego kodu.
-Brakujące rewizje sprzed squasha pomija po cichym sprawdzeniu ich istnienia; pełny checkout
-(`fetch-depth: 0` w obu workflowach) nie przywraca obiektów, które nigdy nie trafiły do historii.
-Zmiana samego whitespace nie tworzy powiązania. Dla hunków będących wyłącznie dopiskiem
-sprawdzamy bezpośrednią linię przed i po wstawieniu: obie muszą wskazywać ten sam commit.
-Na początku/końcu pliku wystarcza jedyny istniejący sąsiad. Przy różnych właścicielach,
-nowym lub pustym pliku nie przypisujemy dopisku do nikogo. Powiązanie zatrzymuje promocję
-tylko dla oryginału w `(target, C]`, gdy poprawka trafiła na gałąź 0–7 dni po nim;
-blame wskazujący już wydany commit lub commit poza prefiksem nie zatrzymuje prefiksu.
-Blame nie wskazuje commitów `docs`, `test`, `ci`, `chore` ani `style`: nie zmieniają one
-działania wydania, więc nie mogą być zmianą, którą poprawka naprawia (jawny link nadal działa).
-Raport pokazuje SHA właściciela, plik i numery linii sprzed poprawki. Pomijamy:
-
-- `packages/contracts/src/gen/**`, `packages/codex-protocol/src/gen/**`;
-- `packages/db/src/migrations/index.ts`, `packages/db/test/schema.test.ts`;
-- `docs/**` oraz `AGENTS.md`, `CLAUDE.md`, `README.md`, `CONTRIBUTING.md` w katalogu głównym;
-- pliki o nazwach `bun.lock`, `bun.lockb`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`,
-  `pnpm-lock.yaml`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`, `uv.lock` w dowolnym katalogu;
-- nazwy `CHANGELOG`, `CHANGES`, `HISTORY`, `RELEASE-NOTES` (bez względu na wielkość liter),
-  również z sufiksem po kropce/myślniku. Migracje SQL i źródłowe proto nadal wiążą zmiany.
-
-Dotknięcie tego samego pliku nie wystarcza do powiązania. Blame jest przybliżeniem przyczyny
-błędu: naprawa może dotyczyć logiki w innym miejscu albo mieć niejednoznaczny kontekst dopisku.
-Jawne stopki pozostają podstawową konwencją i mają pierwszeństwo przed atrybucją linii.
+Stopka wskazuje PR z tego repozytorium albo SHA squasha, np. `Blocks-Promotion: abc1234567890`.
+Akceptuje 7–40 znaków hex. Revert zachowuje standardową linię `This reverts commit <sha>.`.
+`Fixes`, `Refs`, `Related` i wcześniejsza linia szablonu `Fixes an earlier change` nie blokują
+promocji. Automat nie wyciąga powiązań z edytowanych linii ani z `git blame`.
+Aby wstrzymać wydania niezależnie od limitu 4 h, użyj otwartego zgłoszenia z etykietą
+`release-blocker`.
 
 Automat korzysta z wyniku CI po pushu, które obejmuje testy updatera i uruchomienie
 binariów na czterech celach serwerowych. Release potwierdza ten wynik dla wydawanego SHA
@@ -1156,9 +1122,10 @@ self-update/rollback na realnej instalacji pozostają opcjonalne.
 przewidywanie następnego terminu w dry-runie zmienia wyłącznie czas na tym samym snapshotcie
 historii/CI/etykiet: podaje próg soak, najbliższy cykl o :17 UTC i SHA. Nie zakłada przyszłego
 powodzenia CI ani nie gwarantuje publikacji, jeśli stan repozytorium się zmieni. Parametr
-`override=true` pozwala maintainerowi pominąć soak, pauzę i `promotion-hold`; nie pomija
-powiązanych wykluczonych poprawek, zielonego CI, ukończonej bety na SHA kandydata stable,
-aktywnej linii beta, blockerów ani FF.
+`override=true` pozwala maintainerowi pominąć soak, pauzę i `promotion-hold`.
+Termin wygaśnięcia blokady od poprawki jest nadal liczony od końca zwykłego okresu
+obserwacji. Promote weryfikuje też zielone CI, ukończoną betę na SHA kandydata stable,
+aktywną linię beta, blokery i fast-forward.
 Stare wejścia `live_smoke`/`update_smoke` zachowano dla kompatybilności dispatchu, ale nie są
 już bramkami. Zmienne `AUTO_PROMOTE_DEV_TO_NEXT` i `NIGHTLY_SMOKE_SHA` nie są używane.
 Odczyt lokalny: `GITHUB_REPOSITORY=itsoltech/canopy bun scripts/promote.ts --automatic --dry-run`.
