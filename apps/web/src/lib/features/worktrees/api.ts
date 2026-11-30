@@ -2,6 +2,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
+import { forgetWorkspaceRefs } from "./refs-cache.ts";
 
 /** Browser side of git worktrees (docs/worktrees.md): BFF routes under /api/worktrees. */
 
@@ -19,7 +20,10 @@ export async function saveWorktreeSettings(
 ): Promise<ui.WorktreeSettingsResponse> {
   const body = encode(ui.UpdateWorktreeSettingsRequestSchema, create(ui.UpdateWorktreeSettingsRequestSchema, request));
 
-  return decode(ui.WorktreeSettingsResponseSchema, await requestJson("PUT", "/api/worktrees/settings", body));
+  const saved = decode(ui.WorktreeSettingsResponseSchema, await requestJson("PUT", "/api/worktrees/settings", body));
+  forgetWorkspaceRefs();
+
+  return saved;
 }
 
 export async function listGitRefs(workspaceId: string, signal?: AbortSignal): Promise<ui.ListGitRefsResponse> {

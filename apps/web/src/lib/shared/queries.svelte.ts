@@ -17,8 +17,9 @@ export class SharedRead<T> {
     private readonly queries: QueryCache,
     readonly key: string,
     private readonly fetch: QueryFetch<T>,
+    maxAgeMs?: number,
   ) {
-    this.#subscribe = createSubscriber((update) => queries.watch(key, fetch, update));
+    this.#subscribe = createSubscriber((update) => queries.watch(key, fetch, update, maxAgeMs));
   }
 
   get snapshot(): QuerySnapshot<T> {

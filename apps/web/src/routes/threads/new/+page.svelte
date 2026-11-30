@@ -5,8 +5,9 @@
   import { page } from "$app/state";
   import { Provider, PermissionMode, ui } from "@canopy/contracts";
   import { toJsonString } from "@bufbuild/protobuf";
-  import { newThreadDraftTarget } from "@canopy/domain/composer-drafts";
+  import { hasComposerContent, newThreadDraftTarget } from "@canopy/domain/composer-drafts";
   import { splitId } from "@canopy/domain/computers";
+  import { headLabel } from "@canopy/domain/git-heads";
   import { onMount, untrack } from "svelte";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
@@ -24,7 +25,8 @@
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
-  import { defaultProject, defaultWorkspace } from "#lib/features/projects/placement.ts";
+  import { observedCheckoutHead } from "#lib/features/projects/placement.ts";
+  import { useNewThreadPlacement } from "#lib/features/projects/new-thread-placement.svelte.ts";
   import ProjectPicker from "#lib/features/projects/ProjectPicker.svelte";
   import WorkerPicker from "#lib/features/projects/WorkerPicker.svelte";
   import ComposerBox from "#lib/features/threads/components/ComposerBox.svelte";
@@ -55,9 +57,11 @@
   import { sandboxShellUnavailable } from "#lib/features/threads/sandbox-profiles.ts";
   import { availablePermissionMode, fullAutoAvailable, permissionKey } from "#lib/features/threads/labels.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
+  import Skeleton from "#lib/shared/ui/Skeleton.svelte";
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
   import RefPicker from "#lib/features/worktrees/RefPicker.svelte";
   import WorkspacePicker from "#lib/features/worktrees/WorkspacePicker.svelte";
@@ -81,51 +85,14 @@
   const pending = $derived(new URLSearchParams(saved.pendingForm));
   const pendingRequestId = $derived(pending.get("clientRequestId"));
 
-  // Sidebar links can select the project alone or an exact checkout.
-  const requested = $derived(page.url.searchParams.get("project") ?? "");
-  let picks = $state<{ projectId?: string; workspaceId?: string }>();
-
-  const linkedWorktree = $derived(
-    pendingRequestId ? pending.get("worktreeId") || null : picks ? null : page.url.searchParams.get("worktree"),
+  const placement = useNewThreadPlacement(
+    () => pending,
+    () => hasComposerContent(saved.content(), saved.files.files.length) || Object.values(saved.choices).some(Boolean),
   );
 
-  const project = $derived(
-    overview.projectChoice(pending.get("projectId") ?? picks?.projectId ?? "") ??
-      defaultProject({
-        projects: overview.projectChoices,
-        threads: overview.threads.values(),
-        requested,
-        defaultWorkspaceId: settings.threadDefaults.workspaceId,
-      }),
-  );
-
-  const defaults = $derived(
-    effectiveDefaults(settings.threadDefaults, project ? settings.projectDefaults(project.id) : undefined),
-  );
-
-  const workspace = $derived.by(() => {
-    if (!project) return undefined;
-
-    const requestedWorkspace =
-      pending.get("workspaceId") ?? picks?.workspaceId ?? page.url.searchParams.get("workspace");
-
-    const pick = project.workspaces.find((w) => w.id === requestedWorkspace);
-
-    if (pendingRequestId || linkedWorktree !== null) return pick;
-
-    const online = (id: string) => overview.worker(id)?.online ?? false;
-
-    return (
-      pick ??
-      defaultWorkspace({
-        project,
-        threads: overview.threads.values(),
-        defaultWorkspaceId: defaults.workspaceId,
-        online,
-      })
-    );
-  });
-
+  const project = $derived(placement.project);
+  const workspace = $derived(placement.workspace);
+  const defaults = $derived(placement.defaults);
   const worker = $derived(overview.worker(workspace?.workerId ?? ""));
   const unavailable = $derived(worker?.nodeId ? awayReason(overview.computer(worker.nodeId)) : undefined);
   const suggestionProject = $derived(overview.project(workspace?.homeProjectId || workspace?.projectId || ""));
@@ -145,17 +112,33 @@
   const place = new WorkspaceDraft(() =>
     workspace && project?.kind !== "scratch"
       ? {
-          workspaceId: workspace.id,
-          ready: Boolean(worker?.online && worker.worktrees),
-          worktreeId: linkedWorktree,
+          scope: placement.gitScope,
+          workspace,
+          search: page.url.search,
+          ready: Boolean(worker?.online && worker.worktrees && overview.connection === "live" && !unavailable),
+          unsupported: Boolean(worker?.online && !worker.worktrees),
+          worktreeId: placement.linkedWorktree,
         }
       : undefined,
   );
 
+  const workspaceForm = $derived(place.form);
+
+  const observedBranch = $derived.by(() => {
+    if (!workspace || project?.kind === "scratch" || place.hasWorktreeTarget || place.gitRefs?.currentBranch) return "";
+
+    if (place.refs && !place.gitRefs) return "";
+    const observed = observedCheckoutHead(workspace, overview.agentChoiceThreads);
+
+    return observed && (!place.refs || observed.detachedCommit) ? headLabel(observed) : "";
+  });
+
   onNavigate(({ from, to, type }) => {
     if (to?.route.id === "/threads/new" && (type === "link" || from?.url.search !== to.url.search)) {
-      picks = undefined;
-      place.reset();
+      return () => {
+        placement.reset();
+        place.reset();
+      };
     }
   });
 
@@ -185,11 +168,11 @@
   });
 
   const pickProject = (next: ProjectChoice) => {
-    if (!branchBusy && !saved.locked) picks = { projectId: next.id };
+    if (!branchBusy && !saved.locked) placement.pickProject(next);
   };
 
   const pickWorkspace = (next: ui.Workspace) => {
-    if (!branchBusy && !saved.locked) picks = { projectId: project?.id, workspaceId: next.id };
+    if (!branchBusy && !saved.locked) placement.pickWorkspace(next);
   };
 
   // Model options (provider × profile × model) from the worker's catalog. Until you pick one: the defaults'
@@ -316,7 +299,7 @@
     if (!workspace || project?.kind === "scratch" || !worker?.online) return undefined;
     const choice = place.choice;
 
-    return { workspaceId: workspace.id, worktreeId: choice.kind === "existing" ? choice.worktree.id : "" };
+    return { workspaceId: workspace.id, worktreeId: choice?.kind === "existing" ? choice.worktree.id : "" };
   });
 
   const rolesOn = $derived(
@@ -346,7 +329,7 @@
             workspaceId: workspace.id,
             provider: Provider[selected.provider],
             providerProfileId: selected.profileId,
-            cwd: choice.kind === "existing" ? choice.worktree.path : "",
+            cwd: choice?.kind === "existing" ? choice.worktree.path : "",
           }
         : undefined;
     },
@@ -389,7 +372,9 @@
 
     if (unavailable || !worker?.online) return "offline" as const;
 
-    if (place.loading) return "workspace-loading" as const;
+    if (overview.connection !== "live") return "gateway-offline" as const;
+
+    if (place.loading || !workspaceForm) return "workspace-options" as const;
 
     if (!selected) return "no-agent" as const;
 
@@ -397,7 +382,7 @@
   });
 
   const workerNote = $derived(
-    blocker === "no-worker"
+    blocker === "no-worker" && !placement.missingWorkspace
       ? project?.kind === "scratch"
         ? "Choose a worker with an allowed directory to start a scratch thread. Configure a worker in Settings."
         : `${project?.name} is not on any worker yet, so there is nowhere to run the thread. Add it to a worker in project settings.`
@@ -405,19 +390,19 @@
         ? unavailable
           ? `${unavailable} Choose another worker to send.`
           : `${worker?.name ?? "This worker"} is offline. Start it or choose another worker to send.`
-        : blocker === "no-agent"
-          ? `${worker?.name} reports no available agents. Check the worker in Settings.`
-          : undefined,
+        : blocker === "gateway-offline"
+          ? "Reconnect to the gateway to send."
+          : blocker === "no-agent"
+            ? `${worker?.name} reports no available agents. Check the worker in Settings.`
+            : undefined,
   );
 
-  const workspaceNote = $derived(
-    place.loading ? "Loading workspace options…" : place.error ? place.error : place.refs?.detail || undefined,
-  );
+  const workspaceNote = $derived(place.loading ? undefined : place.error || place.refs?.detail || undefined);
 
   const placementNote = $derived(
-    linkedWorktree !== null && !workspace
-      ? "This workspace is no longer in the project. Choose another computer."
-      : place.linkedWorktreeUnavailable && worker?.online
+    placement.missingWorkspace
+      ? "This workspace is unavailable. Choose another worker."
+      : place.worktreeUnavailable
         ? "This worktree is unavailable. Choose another workspace or start from the project header."
         : undefined,
   );
@@ -427,7 +412,9 @@
       ? "Switching branch…"
       : (placementNote ??
           workerNote ??
-          (place.loading ? workspaceNote : undefined) ??
+          (blocker === "workspace-options" && !place.loading
+            ? (workspaceNote ?? "Workspace options are unavailable.")
+            : undefined) ??
           sandboxRefusal ??
           role.problem?.text ??
           (!rolesOn && hasRoleMentions(saved.mentions) ? ROLE_MENTIONS_OFF : undefined) ??
@@ -441,26 +428,32 @@
 
 <div class="relative flex h-full flex-col" {@attach intake.zone}>
   <TopBar>
-    <Crumb current={false}
-      >{#snippet mark()}<ProjectMark
-          name={project?.name ?? "No project"}
-          kind={project?.kind}
-          color={project?.color}
-          imageBase64={project?.imageBase64}
-        />{/snippet}{project?.name ?? "No project"}</Crumb
-    >
+    {#if project}<Crumb current={false}
+        >{#snippet mark()}<ProjectMark
+            name={project.name}
+            kind={project.kind}
+            color={project.color}
+            imageBase64={project.imageBase64}
+          />{/snippet}{project.name}</Crumb
+      >{/if}
     <Crumb>New thread</Crumb>
   </TopBar>
 
   <CenteredContent bottomClass="composer-bottom" class="max-w-(--chat-width)">
-    <NewThreadHeading
-      hasProject={Boolean(project)}
-      suggestion={suggestions.current}
-      onuse={useSuggestion}
-      class={project ? "mb-12 sm:mb-10" : "mb-8"}
-    />
+    {#if !placement.waitingForScope}<NewThreadHeading
+        hasProject={Boolean(project || (placement.hasTarget && overview.projectChoices.length))}
+        suggestion={suggestions.current}
+        onuse={useSuggestion}
+        class={project ? "mb-12 sm:mb-10" : "mb-8"}
+      />{/if}
 
-    {#if !project}
+    {#if placement.waitingForScope}
+      <div role="status" aria-label="Loading application"><Skeleton class="h-32 w-full" /></div>
+    {:else if !project && overview.projectChoices.length && placement.hasTarget}
+      <div class="mx-auto w-fit max-w-full">
+        <ProjectPicker projects={overview.projectChoices} value={undefined} onselect={pickProject} />
+      </div>
+    {:else if !project}
       <div class="grid justify-items-center gap-4 text-center">
         <p class="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
           Add a project directory on a worker to start a thread.
@@ -474,15 +467,21 @@
         class="grid gap-3 [anchor-name:--conversation-composer]"
         use:enhance={({ cancel, formData }) => {
           cancel();
-          if (blockedReason || busy || saved.preparing || (shellUnavailable && saved.text.startsWith("!"))) return;
+          if (blocker || blockedReason || busy || saved.preparing || (shellUnavailable && saved.text.startsWith("!")))
+            return;
           if (selectedProvider === Provider.ACP && saved.choices.sandboxProfile) {
             saved.selectSandboxPermissions(PermissionMode[permissionMode], undefined);
             formData.set("composerContent", toJsonString(ui.ComposerDraftContentSchema, saved.outgoing()));
           }
           busy = true;
-          void threadCreations.start(saved, formData).catch(() => {
-            busy = false;
-          });
+          const projectId = workspace?.projectId ?? project?.id;
+          void threadCreations
+            .start(saved, formData, () => {
+              if (projectId) placement.remember(projectId);
+            })
+            .catch(() => {
+              busy = false;
+            });
         }}
       >
         <input type="hidden" name="projectId" value={workspace?.projectId ?? project.id} />
@@ -501,9 +500,9 @@
         <input type="hidden" name="permissionMode" value={permissionMode} />
         <input type="hidden" name="sandboxProfileId" value={sandboxProfileId} />
         <input type="hidden" name="agentRole" value={role.slug} />
-        <input type="hidden" name="workspaceMode" value={place.form.workspaceMode} />
-        <input type="hidden" name="baseRef" value={place.form.baseRef} />
-        <input type="hidden" name="worktreeId" value={place.form.worktreeId} />
+        <input type="hidden" name="workspaceMode" value={workspaceForm?.workspaceMode ?? ""} />
+        <input type="hidden" name="baseRef" value={workspaceForm?.baseRef ?? ""} />
+        <input type="hidden" name="worktreeId" value={workspaceForm?.worktreeId ?? ""} />
         {#each draft.ids as id (id)}<input type="hidden" name="attachmentId" value={id} />{/each}
         {#if form?.error}<Alert tone="error">{form.error}</Alert>{/if}
         {#if placementNote}<Alert tone="warning">{placementNote}</Alert>{/if}
@@ -600,7 +599,9 @@
           {/snippet}
           {#snippet meta()}
             <ComposerContextRow
-              hasWorkspace={Boolean(place.gitRefs || (worker?.worktrees && project.kind !== "scratch"))}
+              hasWorkspace={Boolean(
+                observedBranch || place.gitRefs || (worker?.worktrees && project.kind !== "scratch"),
+              )}
               stackPlacement
             >
               {#snippet projectControl()}
@@ -620,39 +621,62 @@
                     warning={workerNote}
                     class="min-w-0 flex-1"
                   />
-                  {#if workspaceNote && !place.gitRefs}<HintIcon
-                      label="Workspace information"
-                      text={workspaceNote}
-                      warning={Boolean(place.error)}
-                    />{/if}
                 </div>
               {/snippet}
               {#snippet workspaceControl()}
-                {#if place.gitRefs}
+                {#if place.loading}
+                  <div class="ml-2 w-24 max-w-full" role="status" aria-label="Workspace options" aria-busy="true">
+                    <Skeleton class="h-4 w-full" />
+                  </div>
+                {:else if place.gitRefs}
                   <WorkspacePicker
                     choice={place.choice}
                     worktrees={place.worktrees}
+                    disabled={!place.ready || !place.gitRefs}
                     onopen={() => void place.refresh()}
                     onselect={(choice) => {
-                      if (!branchBusy) place.choose(choice);
+                      if (branchBusy) return;
+                      placement.freeze();
+                      place.choose(choice);
                     }}
                     class="w-full max-w-full"
                     note={workspaceNote}
                     warning={Boolean(place.error)}
                   />
+                {:else if workspaceNote}
+                  <div class="flex min-w-0 items-center">
+                    <HintIcon label="Workspace information" text={workspaceNote} warning={Boolean(place.error)} />
+                    {#if place.error && !workspaceForm}
+                      <Button size="xs" variant="ghost" onclick={() => void place.refresh()}>Retry</Button>
+                    {/if}
+                  </div>
                 {/if}
               {/snippet}
               {#snippet branchControl()}
-                {#if place.gitRefs && place.choice.kind === "new"}
+                {#if place.gitRefs && place.choice?.kind === "new"}
                   <RefPicker
                     refs={place.gitRefs}
                     branch={place.branch}
-                    editable={place.choice.kind === "new"}
-                    onselect={(ref) => place.chooseBase(ref.name)}
+                    editable={place.ready}
+                    onselect={(ref) => {
+                      placement.freeze();
+                      place.chooseBase(ref.name);
+                    }}
                     class="w-full max-w-full"
                   />
-                {:else if place.gitRefs && workspace}
-                  <WorkspaceBranch {place} {workspace} {worker} onbusy={(value) => (branchBusy = value)} />
+                {:else if place.gitRefs && workspace && place.choice}
+                  <WorkspaceBranch
+                    {place}
+                    {workspace}
+                    {worker}
+                    {observedBranch}
+                    onbusy={(value) => {
+                      if (value) placement.freeze();
+                      branchBusy = value;
+                    }}
+                  />
+                {:else if observedBranch}
+                  <RefPicker branch={observedBranch} editable={false} />
                 {/if}
               {/snippet}
               {#snippet permissionControl()}
@@ -680,6 +704,7 @@
         <DraftMoveNotice draft={saved} />
       </form>
     {/if}
+    {#if !project}<PendingDraft draft={saved} />{/if}
   </CenteredContent>
   <ImportSuggestion />
   <FileDropOverlay {intake} />

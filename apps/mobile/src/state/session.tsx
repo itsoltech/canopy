@@ -82,6 +82,7 @@ function useSessionState() {
   useDraftWatch(client, drafts, active, epoch);
 
   const modelCatalog = useMemo(() => new ModelCatalogCache(client?.api), [client]);
+  const threadPlacement = useRememberedThreadProject(session, persistence);
   // Reads shared by every screen of this pairing; a new pairing or unpair fences the old one's requests.
   const { queries, searches } = useSessionQueries(client);
 
@@ -115,6 +116,7 @@ function useSessionState() {
     rememberModules: useCallback((id: string, order: string) => persistence.rememberModules(id, order), [persistence]),
     rememberMobilePush: persistence.rememberMobilePush,
     threadCreations,
+    ...threadPlacement,
     drafts,
     session,
     client,
@@ -160,6 +162,20 @@ function useSessionState() {
       setError("");
     },
     ...removal,
+  };
+}
+
+function useRememberedThreadProject(session: DeviceSession | null, persistence: SessionPersistence) {
+  const [choice, setChoice] = useState<{ deviceId: string; projectId: string }>();
+  const deviceId = session?.deviceId;
+
+  return {
+    lastThreadProjectId: choice?.deviceId === deviceId ? choice?.projectId : session?.lastThreadProjectId,
+    rememberThreadProject(projectId: string) {
+      if (!deviceId) return;
+      setChoice({ deviceId, projectId });
+      void persistence.rememberThreadProject(deviceId, projectId).catch(() => {});
+    },
   };
 }
 

@@ -6,6 +6,7 @@ import { PickerSheet } from "../../ui/Picker";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
 import { composerGeometry } from "../composer/geometry";
+import { Skeleton } from "../../ui/Skeleton";
 import { ComposerPill } from "../threads/ComposerBox";
 import type { WorkspaceChoice, WorkspaceDraft } from "./useWorkspaceDraft";
 
@@ -27,12 +28,15 @@ export function WorkspacePills({ draft }: { draft: WorkspaceDraft }) {
   // Git discovery can show or hide these controls after the centered composer has been laid out.
   return (
     <View style={[styles.row, { gap: 0, paddingHorizontal: 6, height }]}>
-      {draft.available && <WorkspaceControls draft={draft} />}
+      {(draft.available || draft.loading || Boolean(draft.branch)) && (
+        <WorkspaceControls key={`${draft.workspaceKey}:${draft.canPick}`} draft={draft} />
+      )}
     </View>
   );
 }
 
 const pillSlot = { flexShrink: 1, minWidth: 0 };
+const workspaceSlot = { width: 148, maxWidth: "50%" } as const;
 
 function WorkspaceControls({ draft }: { draft: WorkspaceDraft }) {
   const c = useColors();
@@ -42,19 +46,36 @@ function WorkspaceControls({ draft }: { draft: WorkspaceDraft }) {
 
   return (
     <>
-      <View style={pillSlot}>
-        <ComposerPill
-          icon={choiceIcon(draft.choice)}
-          title={choiceLabel(draft.choice)}
-          onPress={() => {
-            draft.refresh();
-            setPicker("workspace");
-          }}
-        />
+      <View
+        style={workspaceSlot}
+        accessible={draft.loading}
+        accessibilityLabel={draft.loading ? "Workspace options" : undefined}
+        accessibilityState={{ busy: draft.loading }}
+      >
+        {draft.loading ? (
+          <Skeleton style={{ width: "100%", height: composerGeometry.secondary }} />
+        ) : draft.available ? (
+          <ComposerPill
+            icon={choiceIcon(draft.choice)}
+            title={choiceLabel(draft.choice)}
+            disabled={!draft.canPick}
+            onPress={() => {
+              draft.refresh();
+              setPicker("workspace");
+            }}
+          />
+        ) : null}
       </View>
-      {draft.choice.kind === "new" ? (
+      {draft.choice.kind === "new" && draft.canPick ? (
         <View style={pillSlot}>
-          <ComposerPill icon="git-fork" title={draft.branch || "Default branch"} onPress={() => setPicker("ref")} />
+          <ComposerPill
+            icon="git-fork"
+            title={draft.branch || "Default branch"}
+            onPress={() => {
+              draft.refresh();
+              setPicker("ref");
+            }}
+          />
         </View>
       ) : draft.branch ? (
         // The checkout's or the worktree's branch only shows: switching it here could change other threads' files.
