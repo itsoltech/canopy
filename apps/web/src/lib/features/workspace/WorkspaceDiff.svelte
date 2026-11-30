@@ -68,6 +68,14 @@
   });
 
   $effect(() => {
+    const pages = diff.pages;
+    const targets = diffPageTargets(rows);
+    void pages.revision;
+
+    untrack(() => pages.highlight(targets));
+  });
+
+  $effect(() => {
     const element = scroller;
     const snapshot = diff.snapshotId;
     void layout;
@@ -172,6 +180,7 @@
     >
       <div class="relative min-w-full" style:height={`${physicalHeight}px`}>
         {#each rows as row (row.index)}
+          {@const { line, tokens } = diff.pages.row(row.file.path, row.offset)}
           <div
             class={["absolute", row.offset === -1 ? "" : "min-w-full"]}
             style:left={`${row.offset === -1 ? horizontalLeft : 0}px`}
@@ -182,7 +191,8 @@
             <DiffRow
               file={row.file}
               offset={row.offset}
-              line={diff.pages.line(row.file.path, row.offset)}
+              {line}
+              {tokens}
               oncomment={(side, line, source) => comment(row.file.path, side, line, source)}
             />
           </div>
