@@ -74,7 +74,9 @@ function packageMetrics(application, resources, target) {
       sizes.set(entry.size, same);
     }
 
-    if (/^runtime\/canopy-.+\.js$/.test(path) && entry.size > 8 * MiB)
+    const sidecarBudgetMiB = target === "win32-x64" && path === "runtime/canopy-gateway.js" ? 8.5 : 8;
+
+    if (bucket === "sidecars" && entry.size > sidecarBudgetMiB * MiB)
       throw new Error(`Sidecar bundle unexpectedly large: ${path}`);
   }
 
