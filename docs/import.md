@@ -343,6 +343,9 @@ Etap 7 dokłada do skanu biblioteki (`ImportLibraryItem.kind`: `skill`, `command
   więc skill przychodzi jako pliki). Dowiązanie z katalogu skilli może wskazywać konkretny katalog wewnątrz innego
   rozpoznanego katalogu skilli, np. `~/.claude/skills/review` → `~/.agents/skills/review`. Worker ponownie sprawdza
   cel przy imporcie. Niedostępny lub niedozwolony cel ma w podglądzie powód pominięcia.
+  Skan pomija zawartość dowiązania zastępującego cały katalog `skills/`. Jeśli np. `~/.claude/skills` wskazuje
+  zwykły katalog `~/.agents/skills`, pełny skan odczyta skille ze wspólnej lokalizacji. Jeśli z kolei samo
+  `~/.agents/skills` wskazuje katalog w repozytorium dotfiles, skan tego repozytorium przez dowiązanie pominie.
   Worker czyta zwykłe pliki skilla,
   maskuje pliki tekstowe (plik, który nie jest tekstem UTF-8 albo zawiera NUL lub binarne znaki sterujące,
   wyklucza cały skill z powodem wskazującym plik; dotyczy to także UTF-16 bez BOM i odczytu przez klucz: maskowanie czyta
