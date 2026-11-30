@@ -11,8 +11,8 @@ import {
 } from "@canopy/domain";
 import { harnessOf, providerOf } from "@canopy/domain/harnesses";
 import { ownWorkspace } from "../worktrees/core-worktrees.ts";
-import { getCheckoutProjectAgentRoles, getProjectAgentRoles } from "../project-agent-roles/catalog.ts";
-import { projectAgentRolesEnabled, requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
+import { getProjectAgentRoles } from "../project-agent-roles/catalog.ts";
+import { requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
 import { projectAgentToolPolicyProblem } from "../worker-link/harness-commands.ts";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { canDelegateWithAgentRole, type ThreadAgentRoleSnapshot } from "../store/thread-agent-role.ts";
@@ -42,7 +42,7 @@ function runnableRole(catalogue: ui.GetProjectAgentRolesResponse, slug: string, 
   if (!role) {
     const issue = catalogue.issues.find((item) => item.slug === slug);
 
-    throw new InvalidError(issue?.message || `Project role "${slug}" is no longer available in this checkout.`);
+    throw new InvalidError(issue?.message || `Project role "${slug}" is no longer available in this project.`);
   }
 
   if (!role[use] || role.launchError)
@@ -147,31 +147,7 @@ export async function prepareCreationAgentRole(core: GatewayCore, request: ui.Cr
 
   if (parent && (parent.owner_user_id !== core[coreState].options.userId || parent.workspace_id !== workspace.id))
     throw new InvalidError("The parent thread must belong to this project workspace.");
-  const inherited = parent && (!request.workspaceMode || request.workspaceMode === ui.WorkspaceMode.INHERIT_PARENT);
-
-  const scope = {
-    workspaceId: workspace.id,
-    ...(inherited && { threadId: parent?.id }),
-    ...([ui.WorkspaceMode.EXISTING_WORKTREE, ui.WorkspaceMode.NEW_WORKTREE].includes(request.workspaceMode) && {
-      worktreeId: request.worktreeId,
-    }),
-  };
-
-  const options = { slug: request.agentRole };
-
-  const catalogue =
-    request.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-      ? await getCheckoutProjectAgentRoles(
-          core,
-          {
-            projectId: project.id,
-            workerId: workspace.workerId,
-            checkout: request.cwd,
-          },
-          options,
-        )
-      : await getProjectAgentRoles(core, scope, options);
-
+  const catalogue = await getProjectAgentRoles(core, { projectId: project.id }, { slug: request.agentRole });
   const role = runnableRole(catalogue, request.agentRole, parent ? "subagent" : "mainAgent");
   const instances = await coreSpawnInstances(core, workspace.workerId);
   const explicit = harnessOf(request.provider);
@@ -223,14 +199,10 @@ function canDelegate(row: ThreadRow) {
 }
 
 export async function cataloguedSubagentRoles(core: GatewayCore, caller: ThreadRow) {
-  if (!canDelegate(caller) || !(await projectAgentRolesEnabled(core, caller.project_id))) return {};
+  if (!canDelegate(caller)) return {};
 
   try {
-    const catalogue = await getProjectAgentRoles(
-      core,
-      { workspaceId: caller.workspace_id ?? "", threadId: caller.id },
-      { metadataOnly: true },
-    );
+    const catalogue = await getProjectAgentRoles(core, { projectId: caller.project_id }, { metadataOnly: true });
 
     const roles = catalogue.roles
       .filter((role) => role.subagent && !role.launchError)
@@ -260,30 +232,13 @@ export async function resolveSubagentRole(
   caller: ThreadRow,
   args: AgentBusArgs["spawn_thread"],
   base: SpawnTarget,
-  placement?: ui.CreateThreadRequest,
 ) {
   if (!args.role) return;
 
   if (!canDelegate(caller)) throw new BusRefusal("This thread cannot delegate to project roles.");
 
   try {
-    await requireProjectAgentRoles(core, caller.project_id);
-    const options = { slug: args.role };
-    const inherit = !placement?.workspaceMode || placement.workspaceMode === ui.WorkspaceMode.INHERIT_PARENT;
-
-    const catalogue =
-      placement?.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-        ? await getCheckoutProjectAgentRoles(
-            core,
-            { projectId: caller.project_id, workerId: caller.worker_id ?? "", checkout: placement.cwd },
-            options,
-          )
-        : await getProjectAgentRoles(
-            core,
-            { workspaceId: caller.workspace_id ?? "", ...(inherit && { threadId: caller.id }) },
-            options,
-          );
-
+    const catalogue = await getProjectAgentRoles(core, { projectId: caller.project_id }, { slug: args.role });
     const role = runnableRole(catalogue, args.role, "subagent");
     const target = resolvedRoleTarget(role, args, base, await coreSpawnInstances(core, caller.worker_id));
     assertProjectAgentToolPolicy(core, caller.worker_id, providerOf(target.harness), role.agentToolPolicy);
@@ -301,7 +256,6 @@ export interface RoleMentionScope {
   id?: string;
   projectId?: string;
   workspaceId?: string;
-  worktreeId?: string;
   noRoleDelegation?: boolean;
 }
 
@@ -326,15 +280,7 @@ export async function agentRoleMentions(
   if (scope.noRoleDelegation || (thread && !canDelegate(thread)))
     throw new InvalidError("This thread cannot delegate to project roles.");
 
-  const catalogue = await getProjectAgentRoles(
-    core,
-    {
-      threadId: scope.id ?? "",
-      workspaceId: scope.workspaceId ?? "",
-      worktreeId: scope.worktreeId ?? "",
-    },
-    { metadataOnly: true },
-  );
+  const catalogue = await getProjectAgentRoles(core, { projectId }, { metadataOnly: true });
 
   return new Map(
     mentions.map((mention) => {

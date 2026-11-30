@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status (2026-11-30). Komputery z włączonym **Share configuration** współdzielą role agentów projektu.
+Na każdym workerze wspólnego projektu nowy wątek korzysta z katalogu jego gatewaya.
+[Synchronizacja ról](#role-agentów-projektu)
+
 Status (2026-11-29): edycja zakresu projektów bota na połączonym komputerze wymaga
 obsługi `bot_project_scope_v1` przez jego dom. Przeniesienie bota z wybranymi
 projektami zachowuje wskazania do ich komputerów i wymaga tej samej obsługi na celu.
@@ -3028,6 +3032,33 @@ W Settings → Projects nie ma etykiet zakresu. „Workspaces” pokazuje worker
 komputerów pozostają przy domu; ustawienia workerów edytuje się zdalnie. Polityka konta i projektu jest wspólna bez `location`, a
 zakres z workerem pozostaje lokalny. Protokół i UI 0050 nie działają po migracji 0075; deklaracje proto
 pozostają zarezerwowane dla zgodności kontraktu.
+
+### Role agentów projektu
+
+Po włączeniu **Share configuration** po obu stronach każdy gateway zapisuje role przy swoim
+lokalnym projekcie. Rekord `project_role` ma klucz złożony z globalnego ID projektu i sluga.
+Scalenie projektów po origin przenosi również ich role. Projekty o tej samej nazwie bez wspólnej
+tożsamości zachowują odrębne katalogi. Wyłączenie współdzielenia zatrzymuje wymianę zmian.
+Następne połączenie z włączoną synchronizacją wznawia ją z zapisanego kursora.
+
+Utworzenie, import, edycja i usunięcie wersjonują cały dokument jednego sluga. Usunięcie
+zostawia znacznik, dzięki któremu późniejszy odczyt dawnych plików z workera nie przywróci roli.
+Jawna edycja ma pierwszeństwo przed automatycznym przejęciem dawnego pliku. Zmiany różnych
+ról zachowują się niezależnie. Równoczesne jawne edycje tej samej roli rozstrzyga zegar HLC,
+a pominiętą wersję można przywrócić z historii współdzielonej konfiguracji.
+
+Gateway przesyła oryginalny Markdown przez pole `secret` strumienia konfiguracji.
+Każdy dokument ma limit 64 KiB. Odbiorca sprawdza jego SHA-256 i frontmatter oraz zapisuje
+rolę i kursor w jednej transakcji. Treść wersji jest zaszyfrowana w `config_secrets` i w historii
+konfliktów lokalnym kluczem odbiorcy. Powiadomienia nie zawierają treści definicji.
+Starszy gateway obsługujący wspólną konfigurację może zachować i przekazać rekord
+jako nieznany. Po aktualizacji odtwarza katalog z zapisanych rekordów.
+
+Nadpisania w YAML, również nieobsługiwane, pozostają w źródłowym dokumencie.
+Przy odczycie roli gateway rozpoznaje lokalny profil dostawcy według współdzielonej tożsamości
+instancji. Własne polecenie ACP pozostaje przypisane do komputera, na którym wybrano profil.
+Próba uruchomienia roli bez odpowiedniej instancji zwraca błąd. Włączenie ról projektu nadal
+określa, czy można z nich skorzystać.
 
 ### Środowisko agentów
 

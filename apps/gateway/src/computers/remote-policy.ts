@@ -5,7 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { bots, github, computerLink as link, ui } from "@canopy/contracts";
 import { BOT_PROJECT_SCOPE, REMOTE_BOTS, REMOTE_BOT_COMPOSER, REMOTE_THREAD_PANEL } from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY, PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol";
-import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH } from "./capabilities.ts";
+import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH, PROJECT_ROLE_CATALOG } from "./capabilities.ts";
 import {
   GITHUB_ACCOUNTS,
   GITHUB_PR,
@@ -120,7 +120,21 @@ export function botFeature(method: { name: string }, request: Message): string |
 
   if (ACP_REGISTRY_METHODS.has(method.name)) return ACP_THREADS_CAPABILITY;
 
-  if (PROJECT_AGENT_ROLE_METHODS.has(method.name)) return PROJECT_AGENT_ROLES_CAPABILITY;
+  if (method.name === "DeleteProjectAgentRole") return PROJECT_ROLE_CATALOG;
+
+  if (PROJECT_AGENT_ROLE_METHODS.has(method.name)) {
+    if (isMessage(request, ui.GetProjectAgentRolesRequestSchema))
+      return request.projectId || request.slug || request.metadataOnly
+        ? PROJECT_ROLE_CATALOG
+        : PROJECT_AGENT_ROLES_CAPABILITY;
+
+    const projectScoped =
+      (isMessage(request, ui.SaveProjectAgentRoleRequestSchema) ||
+        isMessage(request, ui.ImportProjectAgentRoleRequestSchema)) &&
+      request.projectId;
+
+    return projectScoped ? PROJECT_ROLE_CATALOG : PROJECT_AGENT_ROLES_CAPABILITY;
+  }
 
   if (method.name === "GetThreadPanel") return REMOTE_THREAD_PANEL;
 
@@ -167,6 +181,7 @@ export function botFeature(method: { name: string }, request: Message): string |
 export const SERVED = new Set([
   ...ACP_REGISTRY_METHODS,
   ...PROJECT_AGENT_ROLE_METHODS,
+  "DeleteProjectAgentRole",
   "RerunPullRequestChecks",
   "CancelPullRequestCheckRun",
   ...GITHUB_METADATA_METHODS,

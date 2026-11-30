@@ -2,6 +2,11 @@
 
 Status (2026-11-30). Skan importu T3 przesyła inwentarz projektów i zachowane metadane źródła. Gateway zamawia pliki wiadomości przez `ReadImportPage.include_attachments`. Worker przesyła sprawdzone pliki w `ImportedTurn.attachments` lub zapisuje wzmiankę o pominięciu, gdy starszy gateway ich nie zamawia. [Import T3 Code](import.md#t3-code)
 
+Status (2026-11-30). Worker z `project_agent_role_documents_v1` zwraca gatewayowi
+strony oryginalnych plików Markdown przez nietrwałe polecenie `ProjectAgentRolesOperation.read_documents`.
+Gateway wykorzystuje je do przeniesienia dotychczasowych definicji do bazy projektu.
+Nowe wątki dostają instrukcje już zapisanej roli w `ThreadSpec`. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-29). `ThreadSpec.advisor` przekazuje workerowi wybrany model,
 profil dostawcy i tryb automatycznego przeglądu. Gateway zapisuje
 `AdvisorConsultation` jako wpis historii wątku. Pole `trigger` odróżnia pytanie

@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { isHarness } from "@canopy/domain/harnesses";
-import { PROJECT_AGENT_ROLE_SLUG } from "@canopy/domain/project-agent-role-slug";
+import { isHarness } from "./harnesses.ts";
+import { PROJECT_AGENT_ROLE_SLUG } from "./project-agent-role-slug.ts";
 import { Predicate, Schema } from "effect";
 import { Buffer, isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";

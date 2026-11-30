@@ -8,7 +8,8 @@ import { SqlClient } from "effect/sql";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { wireItem } from "./merge.ts";
 import { SCHEMAS } from "./receive.ts";
-import { outgoingSecrets } from "./secrets.ts";
+import { outgoingSecrets, versionKey } from "./secrets.ts";
+import { isRoleValue, ROLE_KIND } from "./project-role-values.ts";
 import type { ClockRow, ConfigRow } from "./persistence.ts";
 
 export async function* watchConfig(sync: ConfigSync, cursor: string, signal: AbortSignal, allowed: () => boolean) {
@@ -55,11 +56,25 @@ export async function* watchConfig(sync: ConfigSync, cursor: string, signal: Abo
         ),
       );
 
+      // A newer commit can replace a document between the metadata and ciphertext reads. Its new
+      // revision follows this checkpoint. Never publish an incomplete old version to an opaque relay.
+      const ready = rows.filter((row) => {
+        if (row.kind !== ROLE_KIND || row.schema_version !== 1) return true;
+        const field = row.fields["document"];
+
+        return (
+          !field ||
+          !isRoleValue(field.value) ||
+          !field.value.hash ||
+          secrets.has(versionKey(row.kind, row.global_id, "document", field.hlc))
+        );
+      });
+
       signal.throwIfAborted();
 
       if (!allowed()) throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
       yield create(link.ConfigUpdateSchema, {
-        items: rows.map((row) => wireItem(row, secrets)),
+        items: ready.map((row) => wireItem(row, secrets)),
         checkpoint: next,
         reset,
       });

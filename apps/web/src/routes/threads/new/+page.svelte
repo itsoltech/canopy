@@ -293,14 +293,9 @@
     saved.selectSandboxPermissions(PermissionMode.FULL_AUTO, profile);
   }
 
-  // Project roles of the checkout the thread starts in (docs/ui-api.md, "Role agentów"). Choosing one sets the
-  // model and effort it names; changing them afterwards applies to this thread only.
-  const roleScope = $derived.by(() => {
-    if (!workspace || project?.kind === "scratch" || !worker?.online) return undefined;
-    const choice = place.choice;
-
-    return { workspaceId: workspace.id, worktreeId: choice?.kind === "existing" ? choice.worktree.id : "" };
-  });
+  // A merged project choice may include a workspace from another home gateway.
+  const roleProjectId = $derived(workspace?.homeProjectId || workspace?.projectId || project?.id);
+  const roleScope = $derived(project?.kind === "project" && roleProjectId ? { projectId: roleProjectId } : undefined);
 
   const rolesOn = $derived(
     project?.kind === "project" && agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(project.id)),
@@ -308,6 +303,7 @@
 
   const role = new NewThreadRole({
     enabled: () => rolesOn,
+    locked: () => busy || saved.locked,
     scope: () => roleScope,
     choices: () => saved.choices,
     setChoices: (next) => (saved.choices = next),
@@ -536,24 +532,24 @@
         >
           {#snippet drafts()}<DraftActions draft={saved} disabled={busy} />{/snippet}
           {#snippet controls()}
+            <AgentRolePicker
+              roles={role.roles}
+              value={role.slug}
+              {options}
+              current={selected}
+              overridden={role.overridden}
+              notice={role.problem?.text}
+              manageHref={project.kind === "project" && !project.nodeId
+                ? `/settings/projects/${project.id}#roles`
+                : undefined}
+              loading={role.catalog.loading}
+              error={role.catalog.error}
+              onselect={(next) => role.select(next)}
+              onreset={() => role.reset()}
+              onchoosemodel={selected && role.problem?.chooseModel ? () => (modelOpen = true) : undefined}
+              class="max-w-40"
+            />
             {#if workspace && selected}
-              <AgentRolePicker
-                roles={role.roles}
-                value={role.slug}
-                {options}
-                current={selected}
-                overridden={role.overridden}
-                notice={role.problem?.text}
-                manageHref={project.kind === "project" && !project.nodeId
-                  ? `/settings/projects/${project.id}#roles`
-                  : undefined}
-                loading={role.catalog.loading}
-                error={role.catalog.error}
-                onselect={(next) => role.select(next)}
-                onreset={() => role.reset()}
-                onchoosemodel={role.problem?.chooseModel ? () => (modelOpen = true) : undefined}
-                class="max-w-40"
-              />
               <ModelControls
                 adaptive
                 {options}

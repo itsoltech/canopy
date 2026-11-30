@@ -1,6 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import { problemOf } from "#lib/features/mentions/sources.svelte.ts";
-import { listAgentRoles, roleScopeKey, type RoleScope } from "./api.ts";
+import { roleCatalogRead, type RoleScope } from "./api.ts";
 
 export interface RoleCatalogState {
   readonly roles: readonly ui.ProjectAgentRole[];
@@ -11,52 +10,26 @@ export interface RoleCatalogState {
   readonly error: string | undefined;
 }
 
-const empty: RoleCatalogState = { roles: [], issues: [], loaded: false, loading: false, error: undefined };
-
-/**
- * The roles of one checkout for a component (call during its initialisation): listed when the scope changes and
- * shared with the tab's other readers of that checkout. No scope (no worker yet): no roles.
- */
+/** Composers and settings share the project's metadata read and refresh together after edits. */
 export function useAgentRoles(scope: () => RoleScope | undefined) {
-  let state = $state.raw<RoleCatalogState>(empty);
-  let current = "";
-
-  async function load(refresh = false) {
+  const read = $derived.by(() => {
     const target = scope();
 
-    if (!target) {
-      current = "";
-      state = empty;
-
-      return;
-    }
-
-    const key = roleScopeKey(target);
-    const changed = key !== current;
-    current = key;
-    state = { ...(changed ? empty : state), loading: true, error: undefined };
-
-    try {
-      const response = await listAgentRoles(target, refresh);
-
-      if (key === current)
-        state = { roles: response.roles, issues: response.issues, loaded: true, loading: false, error: undefined };
-    } catch (cause) {
-      if (key === current) state = { ...state, loading: false, error: problemOf(cause) };
-    }
-  }
-
-  $effect(() => {
-    const target = scope();
-    const key = target ? roleScopeKey(target) : "";
-
-    if (key !== current) void load();
+    return target && roleCatalogRead(target);
   });
 
   return {
-    get state() {
-      return state;
+    get state(): RoleCatalogState {
+      const snapshot = read?.snapshot;
+
+      return {
+        roles: snapshot?.data?.roles ?? [],
+        issues: snapshot?.data?.issues ?? [],
+        loaded: snapshot?.loaded ?? false,
+        loading: snapshot?.loading ?? false,
+        error: snapshot?.error || undefined,
+      };
     },
-    reload: () => load(true),
+    reload: () => read?.reload().catch(() => {}),
   };
 }

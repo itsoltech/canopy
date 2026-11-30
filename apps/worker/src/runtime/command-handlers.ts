@@ -221,7 +221,7 @@ export class CommandHandlers {
     if (kind.case === "projectAgentRoles") {
       this.ctx.ops.checkCwd(kind.value.checkout);
 
-      return { projectAgentRoles: runProjectAgentRoles(kind.value) };
+      return runProjectAgentRoles(kind.value);
     }
 
     if (kind.case === "getProviderAccounts")

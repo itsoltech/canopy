@@ -637,7 +637,7 @@ Migracja `0093_cli_imports`:
   (`pending | importing | done | failed`) na właściciela i workera.
 - `thread_imports`: wątek, pozycja, CLI, `native_id`, `mode` (`native | history`), wersja CLI źródła.
 
-Migracja `0241_t3_history_import` dopuszcza źródło `t3` w trybie historii.
+Migracja `0242_t3_history_import` dopuszcza źródło `t3` w trybie historii. Migracja `0243_t3_import_metadata` zapisuje źródłowego agenta i gałąź oraz dopuszcza ustawienia T3 w bibliotece.
 Migracja `0238_cli_import_agents` dopuszcza identyfikatory źródeł Antigravity, Pi i Oh My Pi. Pi i Oh My Pi mogą mieć historię ACP przed skonfigurowaniem instancji. Powiązanie wątku z wpisem importu tego samego źródła ogranicza ten wyjątek do historii.
 
 ## Bezpieczeństwo

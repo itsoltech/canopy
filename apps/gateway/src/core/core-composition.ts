@@ -110,7 +110,7 @@ export function createCoreBus(core: GatewayCore): AgentBus {
 
       return { ...placement, ...roles };
     },
-    resolveSubagentRole: (caller, args, base, placement) => resolveSubagentRole(core, caller, args, base, placement),
+    resolveSubagentRole: (caller, args, base) => resolveSubagentRole(core, caller, args, base),
     prepareWorkspace: async (caller, args) => (await prepareSpawnWorkspace(core, caller, args)).request,
     switchWorktree: (source, caller, args, hops) =>
       withTurnPermissionMutation(core[coreState].options.runtime, caller.id, () =>

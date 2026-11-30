@@ -146,8 +146,13 @@
   {/snippet}
   {#snippet roles()}
     <SettingsGroup>
-      {#if project.nodeId}
-        <!-- A linked computer's own project: its settings and role files are managed on that computer. -->
+      {#if capabilities?.supportsMethod("DeleteProjectAgentRole") === false}
+        <SettingsRow
+          title="Project roles unavailable"
+          description="Update Canopy on your gateway to manage project roles."
+        />
+      {:else if project.nodeId}
+        <!-- A linked computer's own project: its settings and roles are managed on that computer. -->
         <SettingsRow
           title="Agent roles"
           description="This project belongs to another computer. Manage its agent roles in Canopy on that computer."
@@ -156,7 +161,7 @@
         <AgentRolesSetting projectId={project.id} />
       {/if}
     </SettingsGroup>
-    {#if !project.nodeId && agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(project.id))}
+    {#if capabilities?.methods?.includes("DeleteProjectAgentRole") && !project.nodeId && agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(project.id))}
       {#key project.id}<ProjectAgentRoles {project} />{/key}
     {/if}
   {/snippet}

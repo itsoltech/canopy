@@ -223,6 +223,26 @@ const repoData: ImportTable[] = [
   { name: "thread_imports", filter: `${owned} AND ${thread()}` },
   { name: "worktrees", filter: `${owned} AND ${project()} AND ${worker()}` },
   {
+    name: "project_agent_roles",
+    filter: project(),
+    sinceMigration: 241,
+    matchAfterRebase: true,
+    merge: {
+      owner: "EXISTS (SELECT FROM public.projects p WHERE p.id=d.project_id AND p.owner_user_id=$2::uuid)",
+      match: "d.project_id=s.project_id AND d.slug=s.slug",
+      update: ["revision", "markdown", "frontmatter_bytes", "provider_binding", "adopted_revision"],
+    },
+  },
+  {
+    name: "project_agent_role_legacy_sources",
+    sinceMigration: 241,
+    filter: `EXISTS (SELECT FROM public.project_workspaces w JOIN public.projects p ON p.id=w.project_id
+      JOIN public.workers h ON h.id=w.worker_id AND h.owner_user_id=p.owner_user_id
+      WHERE w.id=s.workspace_id AND p.owner_user_id=$1::uuid AND (s.worktree_id IS NULL OR EXISTS (
+        SELECT FROM public.worktrees t WHERE t.id=s.worktree_id AND t.workspace_id=w.id
+          AND t.project_id=p.id AND t.owner_user_id=p.owner_user_id AND t.worker_id=h.id)))`,
+  },
+  {
     name: "worktree_settings",
     filter: owned,
     matchAfterRebase: true,

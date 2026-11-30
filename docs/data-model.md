@@ -1,5 +1,8 @@
 # Model danych (PostgreSQL)
 
+Status (2026-11-30). Definicje ról agentów należą do projektu. Gateway przechowuje
+ich Markdown i sprawdza rewizję przy zapisie. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-29). Migracja `0239_thread_inactivity_archive` zapisuje początek
 okresu ochronnego po zmianie automatycznej archiwizacji lub przywróceniu wątku.
 [Okres bezczynności](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
