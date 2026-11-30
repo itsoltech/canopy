@@ -6,6 +6,9 @@ uruchamiają osobną usługę web. Ten dokument opisuje kod na `dev`; poniższe 
 pobierania domyślnie wybierają stable. Wersje i kanały: [release.md](release.md). Wszystko pochodzi z
 `ghcr.io/itsoltech/canopy-*` albo z GitHub Releases `itsoltech/canopy`.
 
+Aktualizacja (2026-11-30). Na Windows gateway ponawia zmianę nazwy katalogu z rozpakowanym webem,
+jeśli system chwilowo blokuje tę operację. Po wyczerpaniu prób zgłasza błąd systemowy.
+
 Aktualizacja (2026-11-24): web/desktop udostępnia ustawienia relaya mobilnych powiadomień w zakładce **Push relay**.
 
 Status (2026-11-24): pipeline wydań buduje gateway i worker dla Maców z Intelem (`darwin-x64`).
