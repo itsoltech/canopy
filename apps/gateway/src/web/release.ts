@@ -108,17 +108,24 @@ async function publishRelease(partial: string, directory: string): Promise<void>
 }
 
 /** Unpacks next to the target so only a complete release becomes visible. */
-async function extract(archive: EmbeddedWebArchive, base: string, directory: string): Promise<void> {
+async function extract(
+  archive: EmbeddedWebArchive,
+  base: string,
+  directory: string,
+  log: (message: string) => void,
+): Promise<void> {
   const partial = join(base, `.partial-${crypto.randomUUID()}`);
+  await mkdir(partial, { mode: 0o755 });
 
   try {
-    await mkdir(partial, { mode: 0o755 });
     await unpackWeb(await Bun.file(archive.file).bytes(), partial);
     await Bun.write(join(partial, COMPLETE), JSON.stringify({ version: archive.version }));
 
     await publishRelease(partial, directory);
   } finally {
-    await rm(partial, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 5 : 0 });
+    await rm(partial, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 5 : 0 }).catch(
+      (cause: unknown) => log(`web: could not remove staging directory ${partial}: ${String(cause)}`),
+    );
   }
 }
 
@@ -141,7 +148,7 @@ export async function prepareWebRelease(
   const base = await root(configured, log);
   const directory = join(base, `${archive.version.replace(/[^\w.+-]/g, "_")}-${archive.key}`);
 
-  if (!existsSync(join(directory, COMPLETE))) await extract(archive, base, directory);
+  if (!existsSync(join(directory, COMPLETE))) await extract(archive, base, directory, log);
   await touchWebRelease(directory);
   const others = (await completed(base)).filter((release) => release.directory !== directory);
   const previous = others.slice(0, WEB_RELEASES_KEPT - 1).map((release) => release.directory);
