@@ -74,6 +74,10 @@
 
   const name = $derived(advisorName(effective, option));
 
+  const advisorLabel = $derived(
+    `Advisor: ${name || "off"}${advisorOn(effective) && effective.automaticReview ? ", reviews plans and changes automatically" : ""}`,
+  );
+
   // The default's own name, also while this value overrides it.
   const inheritedName = $derived(advisorName(inherited, advisorOptionOf(inherited, options, worker, catalog)));
 
@@ -128,9 +132,8 @@
         {disabled}
         class={["pl-1.5", className]}
         chevronClass={adaptive ? "@max-[16rem]/model-controls:hidden" : undefined}
-        aria-label="Advisor: {name || 'off'}{advisorOn(effective) && effective.automaticReview
-          ? ', reviews plans and changes automatically'
-          : ''}"
+        aria-label={advisorLabel}
+        title={advisorOn(effective) ? advisorLabel : undefined}
       >
         <Icon
           name="chat-bubble-left-right"

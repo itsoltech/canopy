@@ -3,11 +3,9 @@ import { autoPosition, type Placement } from "./floating.ts";
 import { hotkeyKeys, isApple } from "./hotkeys.ts";
 
 /**
- * Tooltip as an attachment: a short label in the top layer, shown after a hover delay (instantly while
- * another tooltip was just open), at once on keyboard focus, hidden on leave, blur, Escape or press.
- * Touch screens use a long press, or tap for dedicated help icons. It fades and scales in, leaves at
- * once, and shows without the appear while moving between neighbours (motion.css `t-tt`). It describes the element
- * (`aria-describedby`) unless the text already is its accessible name (`aria-label`).
+ * One tooltip at a time, shown after sustained hover or immediately on keyboard focus. Leave, blur,
+ * Escape or a mouse press dismiss it. Touch uses a long press, or tap for dedicated help icons.
+ * It describes the element (`aria-describedby`) unless the text already is its accessible name (`aria-label`).
  *
  *   <button aria-label="Send" {@attach tooltip("Send", { hotkey: "Enter" })}>…</button>
  */
@@ -15,15 +13,15 @@ export interface TooltipOptions {
   readonly placement?: Placement;
   /** Shortcut shown after the text (`"Mod+Enter"`). */
   readonly hotkey?: string | undefined;
-  /** Hover delay, ms. */
-  readonly delay?: number;
+  /** Whether the trigger currently needs a tooltip, checked before showing it. */
+  readonly when?: (node: HTMLElement) => boolean;
   /** The element expands a region that is no menu (a sidebar): `aria-expanded` does not hide the tooltip. */
   readonly region?: boolean;
   /** Dedicated help icons open on tap; picker triggers keep long press. */
   readonly touch?: "press" | "tap";
 }
 
-let lastHidden = 0;
+let closeActive: (() => void) | undefined;
 
 // Focus shows a tooltip only when the keyboard moved it (not when a closing menu hands focus back after a click).
 let keyboardLast = false;
@@ -32,17 +30,24 @@ let modalityTracked = false;
 function trackModality() {
   if (modalityTracked) return;
   modalityTracked = true;
-  document.addEventListener("keydown", () => (keyboardLast = true), true);
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      keyboardLast = true;
+
+      if (event.key === "Escape") closeActive?.();
+    },
+    true,
+  );
   document.addEventListener("pointerdown", () => (keyboardLast = false), true);
 }
 
-const HOVER_DELAY_MS = 80;
-const WARM_MS = 400;
+const HOVER_DELAY_MS = 600;
 let counter = 0;
 
 export function tooltip(
   text: string | undefined,
-  { placement = "top", hotkey, delay, region = false, touch = "press" }: TooltipOptions = {},
+  { placement = "top", hotkey, when, region = false, touch = "press" }: TooltipOptions = {},
 ): Attachment<HTMLElement> {
   return (node) => {
     if (!text) return;
@@ -74,11 +79,12 @@ export function tooltip(
       clearTimeout(timer);
 
       // Not over its own open menu or popover.
-      if (!node.isConnected || (!region && node.getAttribute("aria-expanded") === "true")) return;
+      if (!node.isConnected || (!region && node.closest('[aria-expanded="true"]')) || when?.(node) === false) return;
 
       if (!tip.matches(":popover-open")) {
-        tip.toggleAttribute("data-warm", Date.now() - lastHidden < WARM_MS);
+        closeActive?.();
         tip.showPopover();
+        closeActive = hide;
       }
 
       stopPosition?.();
@@ -90,10 +96,9 @@ export function tooltip(
       stopPosition?.();
       stopPosition = undefined;
 
-      if (tip.matches(":popover-open")) {
-        tip.hidePopover();
-        lastHidden = Date.now();
-      }
+      if (closeActive === hide) closeActive = undefined;
+
+      if (tip.matches(":popover-open")) tip.hidePopover();
     };
 
     const later = (ms: number, run: () => void) => {
@@ -102,7 +107,7 @@ export function tooltip(
     };
 
     const onpointerenter = (event: PointerEvent) => {
-      if (event.pointerType === "mouse") later(Date.now() - lastHidden < WARM_MS ? 0 : (delay ?? HOVER_DELAY_MS), show);
+      if (event.pointerType === "mouse") later(HOVER_DELAY_MS, show);
     };
 
     const onpointerleave = (event: PointerEvent) => {
@@ -113,7 +118,6 @@ export function tooltip(
     const onpointerdown = (event: PointerEvent) => {
       if (event.pointerType === "mouse") {
         hide();
-        clearTimeout(timer);
 
         return;
       }
@@ -144,10 +148,6 @@ export function tooltip(
       if (keyboardLast && node.matches(":focus-visible")) show();
     };
 
-    const onkeydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && tip.matches(":popover-open")) hide();
-    };
-
     node.addEventListener("pointerenter", onpointerenter);
     node.addEventListener("pointerleave", onpointerleave);
     node.addEventListener("pointerdown", onpointerdown);
@@ -155,7 +155,6 @@ export function tooltip(
     node.addEventListener("pointercancel", hide);
     node.addEventListener("focus", onfocus);
     node.addEventListener("blur", hide);
-    node.addEventListener("keydown", onkeydown);
 
     // Only a tip a tap opened closes on a press elsewhere: lists hold a tooltip per row, so the others do not
     // listen to every press in the document.
@@ -173,7 +172,6 @@ export function tooltip(
       node.removeEventListener("pointercancel", hide);
       node.removeEventListener("focus", onfocus);
       node.removeEventListener("blur", hide);
-      node.removeEventListener("keydown", onkeydown);
       document.removeEventListener("pointerdown", outside);
     };
   };

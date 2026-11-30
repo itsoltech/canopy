@@ -1,5 +1,8 @@
 # Worktrees (git)
 
+Status (2026-11-30). Picker worktree w kompozytorze web i desktopu pokazuje pełną
+ścieżkę w jednej podpowiedzi przypisanej do skróconej lub uciętej ścieżki w wierszu.
+
 Status (2026-11-28): przy sprzątaniu worktree gateway może potwierdzić scalenie
 przez konto GitHub z dostępem do repozytorium przyznanym temu projektowi. Po odczycie
 weryfikuje grant oraz tożsamość repozytorium. [Dostęp GitHub](github.md#dostęp-projektu-i-bota-do-repozytorium)
@@ -168,8 +171,9 @@ Lista kompozytora (web i mobile) oraz Settings → Worktrees łączy rejestr z r
 listą git na workerze workspace'u. Nie wymaga wcześniejszego utworzenia worktree przez Canopy.
 Bieżący checkout workspace'u pozostaje pozycją „Current checkout” i nie występuje drugi raz.
 Każda pozycja pokazuje gałąź albo odłączony HEAD, ścieżkę oraz pochodzenie
-„Managed by Canopy” / „Created outside Canopy”. Pełna ścieżka w web ma tooltip;
-długie wartości są obcinane w pickerze i zawijane w ustawieniach.
+„Managed by Canopy” / „Created outside Canopy”. Gdy ścieżka w pickerze web lub
+desktopu jest skrócona albo ucięta, najechanie na nią pokazuje pełną wartość.
+W ustawieniach długie wartości zawijają się.
 
 **Odkrywanie jest tylko odczytem.** Worker z capability `git_worktree_discovery` wykonuje
 `git worktree list --porcelain -z`; format NUL zachowuje spacje, cudzysłowy i znaki nowej linii

@@ -247,7 +247,7 @@
 }
 
 /* --- Tooltip (17): the hover delay is the intent delay (tooltip.ts); fade + scale in on --duration-quick,
- * out at once. Moving to a neighbour while warm (`data-warm`) shows it without a second appear. */
+ * out at once. */
 .t-tt {
   transform-origin: var(--float-origin, center bottom);
 }
@@ -261,9 +261,6 @@
     opacity: 0;
     scale: var(--scale-small);
   }
-}
-.t-tt[data-warm]:popover-open {
-  transition: none;
 }
 :where(html:not([data-motion="full"])) {
   .t-tt:popover-open {
