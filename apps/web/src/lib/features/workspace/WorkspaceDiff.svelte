@@ -28,6 +28,7 @@
   let top = $state(0);
   let physicalTop = $state(0);
   let direction = $state(1);
+  let selecting = $state(false);
   const totalHeight = $derived(layout.rows * rowHeight + Math.max(0, height - rowHeight));
   const physicalHeight = $derived(Math.min(8_000_000, totalHeight));
   const ratio = $derived(Math.max(1, (totalHeight - height) / Math.max(1, physicalHeight - height)));
@@ -69,10 +70,10 @@
 
   $effect(() => {
     const pages = diff.pages;
-    const targets = diffPageTargets(rows);
+    const targets = selecting ? [] : diffPageTargets(rows);
     void pages.revision;
 
-    untrack(() => pages.highlight(targets));
+    untrack(() => pages.highlight(targets, () => !trackSelection()));
   });
 
   $effect(() => {
@@ -110,6 +111,14 @@
     if (path) untrack(() => (diff.activePath = path));
   });
 
+  function trackSelection(): boolean {
+    const element = scroller;
+    const selection = element?.ownerDocument.getSelection();
+    selecting = !!(element && selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(element));
+
+    return selecting;
+  }
+
   function comment(path: string, side: DiffComment["side"], line: number, source: string) {
     if (
       !diff.review.draft.comments.some(
@@ -121,6 +130,8 @@
     diff.review.open = true;
   }
 </script>
+
+<svelte:document onselectionchange={trackSelection} />
 
 <div class={["density-chrome flex h-full min-h-0 min-w-0 flex-col bg-surface", className]}>
   <span class="invisible absolute h-7 pointer-coarse:h-10" bind:clientHeight={rowHeight}></span>

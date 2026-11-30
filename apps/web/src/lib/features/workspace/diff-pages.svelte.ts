@@ -45,7 +45,7 @@ export class DiffPages {
     return { line: lines?.[index], tokens: lines ? this.#highlights.get(lines)?.[index] : undefined };
   }
 
-  highlight(targets: readonly DiffPageTarget[]): void {
+  highlight(targets: readonly DiffPageTarget[], canPublish: () => boolean): void {
     const wanted = new Map<ThreadDiffLine[], string>();
 
     for (const target of targets) {
@@ -56,10 +56,10 @@ export class DiffPages {
 
     this.#highlightWanted = wanted;
 
-    if (!this.#highlighting) void this.#highlightVisible();
+    if (!this.#highlighting) void this.#highlightVisible(canPublish);
   }
 
-  async #highlightVisible(): Promise<void> {
+  async #highlightVisible(canPublish: () => boolean): Promise<void> {
     this.#highlighting = true;
 
     try {
@@ -70,6 +70,8 @@ export class DiffPages {
         const [lines, path] = candidate;
         const wanted = () => this.#highlightWanted.has(lines);
         const tokens = await highlightDiffPage(path, lines, wanted);
+
+        if (!canPublish()) return;
 
         if (!tokens || !wanted()) continue;
         this.#highlights.set(lines, tokens);

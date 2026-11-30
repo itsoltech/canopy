@@ -430,7 +430,8 @@ metadanych mają jawny opis zamiast pustego diffu.
 Czytnik koloruje składnię Shiki dla stron w oknie renderowania. Stan gramatyki
 jest osobny dla starej i nowej strony oraz zaczyna się od nowa na granicy
 fragmentu diffu lub strony. Praca przebiega porcjami i przerywa się po przewinięciu
-poza stronę. Kod pojawia się od razu, a nieznane języki i wiersze przekraczające
+poza stronę. Czytnik czeka z pokazaniem nowych kolorów do wyczyszczenia zaznaczenia
+tekstu. Kod pojawia się od razu, a nieznane języki i wiersze przekraczające
 budżet kolorowania pozostają zwykłym tekstem. Znaki +/− oznaczają zmiany także
 bez koloru.
 

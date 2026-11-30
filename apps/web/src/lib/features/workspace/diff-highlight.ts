@@ -6,6 +6,7 @@ const SLICE_MS = 6;
 const LINE_TIME_LIMIT_MS = 12;
 const MAX_LINE_CHARS = 2000;
 const MAX_PAGE_TOKENS = 2048;
+const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 export type DiffPageTokens = readonly (readonly CodeToken[] | undefined)[];
 
@@ -20,6 +21,11 @@ export async function highlightDiffPage(
   if (!language) return [];
 
   try {
+    // Let input and rendering run between pages even with cached grammars.
+    await yieldToBrowser();
+
+    if (!wanted()) return undefined;
+
     const tokenize = await (
       await import("#lib/shared/ui/code/highlighter.ts")
     ).tokenizer(language, {
@@ -61,7 +67,7 @@ export async function highlightDiffPage(
       }
 
       if (performance.now() >= deadline) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        await yieldToBrowser();
         deadline = performance.now() + SLICE_MS;
       }
     }
