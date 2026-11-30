@@ -117,7 +117,7 @@ describe.skipIf(!dockerAvailable)("CLI import: discovery and preview", () => {
   test("saves additional Claude homes on the worker, reads the selected account and preserves its source on rescan", async () => {
     const sessionId = crypto.randomUUID();
 
-    const profiles = ["work", "personal"].map((name) => {
+    function writeProfile(name: "work" | "personal") {
       const home = join(dir, name);
       const project = join(home, "projects", "-profile");
       mkdirSync(project, { recursive: true });
@@ -137,9 +137,11 @@ describe.skipIf(!dockerAvailable)("CLI import: discovery and preview", () => {
       );
 
       return home;
-    });
+    }
 
-    const [work, personal] = profiles;
+    const work = writeProfile("work");
+    const personal = writeProfile("personal");
+    const profiles = [work, personal];
     const before = profiles.map(treeFingerprint);
     const workerId = f.workerId;
     const initial = await f.gw.api.scanImport({ workerId });
@@ -152,7 +154,7 @@ describe.skipIf(!dockerAvailable)("CLI import: discovery and preview", () => {
     const missing = join(dir, "missing-account");
 
     const saved = await update(
-      [work!, `~/${relative(homedir(), personal!)}`, personal!, missing],
+      [work, `~/${relative(homedir(), personal)}`, personal, missing],
       initial.workerConfigVersion,
     );
 
