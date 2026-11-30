@@ -1,5 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import * as fs from "node:fs/promises";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
@@ -7,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readUpdateRecord, stageBinaryUpdate } from "@canopy/updater";
 import { packWeb } from "../../apps/gateway/src/web/archive.ts";
+import { prepareWebRelease } from "../../apps/gateway/src/web/release.ts";
 import { embeddedWebPlugin } from "../../scripts/build-binaries.ts";
 
 /**
@@ -200,6 +202,35 @@ async function start(env: Record<string, string> = {}, port?: number) {
 
   return { proc, url, port, binaryPath, stage, serving, resident, events, until };
 }
+
+test("release preparation reports the failed rename when staging cleanup also fails", async () => {
+  const root = await mkdtemp(join(tmpdir(), "canopy-web-cleanup-"));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const version = "1.0.0";
+  const archive = { file: join(root, "web.zst"), version, key: "fixture" };
+  await writeFile(archive.file, await packWeb(root, version));
+  const cache = join(root, "cache");
+  const destination = join(cache, `${version}-fixture`);
+  await mkdir(cache);
+  await writeFile(destination, "blocks the directory rename");
+  const logs: string[] = [];
+  const remove = fs.rm;
+
+  const cleanup = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+    if (String(path).startsWith(join(cache, ".partial-"))) throw new Error("staging directory is locked");
+
+    return remove(path, options);
+  });
+
+  try {
+    await expect(prepareWebRelease(archive, cache, (line) => logs.push(line))).rejects.toMatchObject({
+      syscall: "rename",
+    });
+    expect(logs.join("\n")).toContain("staging directory is locked");
+  } finally {
+    cleanup.mockRestore();
+  }
+});
 
 describe.skipIf(process.platform === "win32")("binary gateway with embedded web", () => {
   beforeAll(async () => {

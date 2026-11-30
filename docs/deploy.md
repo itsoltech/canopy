@@ -7,7 +7,8 @@ pobierania domyślnie wybierają stable. Wersje i kanały: [release.md](release.
 `ghcr.io/itsoltech/canopy-*` albo z GitHub Releases `itsoltech/canopy`.
 
 Aktualizacja (2026-11-30). Na Windows gateway ponawia zmianę nazwy katalogu z rozpakowanym webem,
-jeśli system chwilowo blokuje tę operację. Po wyczerpaniu prób zgłasza błąd systemowy.
+jeśli system chwilowo blokuje tę operację. Po wyczerpaniu prób zgłasza ostatni błąd zmiany nazwy.
+Błąd usuwania katalogu tymczasowego zapisuje osobno w logu.
 
 Aktualizacja (2026-11-24): web/desktop udostępnia ustawienia relaya mobilnych powiadomień w zakładce **Push relay**.
 
