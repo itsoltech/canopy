@@ -674,7 +674,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     });
   }
 
-  test("Slack cannot queue or steer work in an owner-created project thread", async () => {
+  test("Slack cannot queue or steer work after project access is revoked", async () => {
     const f = await external();
 
     const thread = (
@@ -686,16 +686,31 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       })
     ).thread!;
 
-    const args = { thread_id: thread.id, text: "Check the login logs", delivery: "queue" };
+    const { api } = suite.gw;
+    const bot = (await api.getBot({ botId: f.turn.bot_id })).bot!;
+    await api.updateBot({
+      botId: bot.id,
+      configuration: bot.configuration,
+      projectScope: { allProjects: false, projectIds: [] },
+    });
 
-    const call = await suite.current.bots.run((s) =>
-      s.planCall(f.turn, "send", { name: "send_message", source: "platform", parameters: {}, description: "" }, args),
-    );
+    for (const delivery of ["queue", "steer"]) {
+      const args = { thread_id: thread.id, text: "Check the login logs", delivery };
 
-    for (const delivery of ["queue", "steer"])
-      await expect(suite.current.sendBotThreadMessage(f.turn, call, thread.id, args.text, delivery)).rejects.toThrow(
-        "Choose a thread",
+      const call = await suite.current.bots.run((s) =>
+        s.planCall(
+          f.turn,
+          delivery,
+          { name: "send_message", source: "platform", parameters: {}, description: "" },
+          args,
+        ),
       );
+
+      await expect(suite.current.sendBotThreadMessage(f.turn, call, thread.id, args.text, delivery)).rejects.toThrow(
+        "This project is outside the bot’s access",
+      );
+    }
+
     expect(await query("SELECT id FROM turns WHERE thread_id=$1", [thread.id])).toEqual([]);
     await suite.current.bots.run((s) => s.finish(f.turn, "completed", ""));
   });
