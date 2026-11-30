@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-11-30). **New thread** pamięta wybrany projekt na sparowanym urządzeniu
+i zachowuje projekt oraz workspace podczas odświeżania listy wątków. Ostatni odczyt
+Git pokazuje checkout i gałąź od razu przy kolejnym otwarciu.
+
 Status (2026-11-29). W nowym wątku, wątku bocznym i podczas rozmowy kontrolki
 kompozytora zawijają się do kolejnego wiersza. Dotknięcie poziomu rozumowania
 rozwija przycisk w panel z suwakiem dla wybranego modelu.
@@ -503,6 +507,10 @@ potwierdzi start bez identyfikatora, klient udostępnia `Open threads`.
 Ekran nowego wątku od otwarcia rezerwuje pod kompozytorem jeden wiersz na worktree
 i gałąź. Kompozytor zachowuje położenie podczas odczytu Git i po nim, także gdy
 opcje są niedostępne. Długie nazwy skracają się w obrębie wiersza.
+Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
+workera i katalogu. Otwarcie kompozytora lub pickera sprawdza bieżący stan w tle.
+Przed pierwszym odczytem aplikacja może pokazać HEAD znany z wątku w tym checkoutcie.
+Gdy worker jest offline, zapisane opcje checkoutu i gałęzi są widoczne tylko do odczytu.
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych
@@ -2501,7 +2509,11 @@ pozostaje w szkicu. [Zmiana dostawcy w wątku](thread-provider-switching.md)
 
 New thread to jeden ekran jak w web: kompozytor z modelem, effort i plikami, pod nim projekt,
 worker (offline z notą, która blokuje wysyłkę) i uprawnienia. Wartości startowe biorą domyślne
-projektu nad Settings → Threads (`domain/new-thread-choices`). Ustawienie agenta
+projektu nad Settings → Threads (`domain/new-thread-choices`). Przy otwieraniu bez wskazania
+projektu domyślny workspace z ustawień ma pierwszeństwo przed projektem wybranym ostatnio
+w pickerze lub przy wysłaniu nowego wątku na tym urządzeniu. Po ustaleniu położenia
+otwarty formularz zachowuje projekt i workspace także podczas aktualizacji listy wątków.
+Ustawienie agenta
 „Last used” jest domyślne dla nowego konta; istniejący jawny wybór agenta pozostaje stały.
 Stały agent projektu je zastępuje, a projekt
 może też jawnie wybrać ostatniego agenta albo odziedziczyć ustawienie konta.

@@ -27,7 +27,9 @@ export function WorkspacePills({ draft }: { draft: WorkspaceDraft }) {
   // Git discovery can show or hide these controls after the centered composer has been laid out.
   return (
     <View style={[styles.row, { gap: 0, paddingHorizontal: 6, height }]}>
-      {draft.available && <WorkspaceControls draft={draft} />}
+      {(draft.available || draft.loading || Boolean(draft.branch)) && (
+        <WorkspaceControls key={`${draft.workspaceKey}:${draft.canPick}`} draft={draft} />
+      )}
     </View>
   );
 }
@@ -42,19 +44,31 @@ function WorkspaceControls({ draft }: { draft: WorkspaceDraft }) {
 
   return (
     <>
-      <View style={pillSlot}>
-        <ComposerPill
-          icon={choiceIcon(draft.choice)}
-          title={choiceLabel(draft.choice)}
-          onPress={() => {
-            draft.refresh();
-            setPicker("workspace");
-          }}
-        />
-      </View>
-      {draft.choice.kind === "new" ? (
+      {(draft.available || draft.loading) && (
         <View style={pillSlot}>
-          <ComposerPill icon="git-fork" title={draft.branch || "Default branch"} onPress={() => setPicker("ref")} />
+          <ComposerPill
+            icon={choiceIcon(draft.choice)}
+            title={choiceLabel(draft.choice)}
+            disabled={!draft.canPick}
+            loading={draft.loading || undefined}
+            loadingWidth={120}
+            onPress={() => {
+              draft.refresh();
+              setPicker("workspace");
+            }}
+          />
+        </View>
+      )}
+      {draft.choice.kind === "new" && draft.canPick ? (
+        <View style={pillSlot}>
+          <ComposerPill
+            icon="git-fork"
+            title={draft.branch || "Default branch"}
+            onPress={() => {
+              draft.refresh();
+              setPicker("ref");
+            }}
+          />
         </View>
       ) : draft.branch ? (
         // The checkout's or the worktree's branch only shows: switching it here could change other threads' files.

@@ -1,6 +1,9 @@
+import { create } from "@bufbuild/protobuf";
 import { ui, type GitRefs } from "@canopy/contracts";
 import { listGitRefs } from "./api.ts";
 import { headLabel } from "@canopy/domain/git-heads";
+import { HttpError } from "#lib/shared/http.ts";
+import { queries, SharedRead } from "#lib/shared/queries.svelte.ts";
 
 /** Where a new thread works (docs/worktrees.md): the checkout, a new worktree or an earlier one. */
 export type WorkspaceChoice =
@@ -23,79 +26,92 @@ export function choiceIcon(choice: WorkspaceChoice): "folder-open" | "square-2-s
 }
 
 interface Picks {
-  readonly workspaceId: string;
+  readonly key: string;
   readonly choice?: WorkspaceChoice;
   readonly baseRef?: string;
 }
 
 interface WorkspaceTarget {
-  readonly workspaceId: string;
+  readonly scope: string;
+  readonly workspace: ui.Workspace;
   readonly ready: boolean;
   /** A link can request an existing worktree, or the current checkout with an empty ID. */
   readonly worktreeId: string | null;
 }
 
+function refsKey({ scope, workspace }: WorkspaceTarget): string {
+  return `ListGitRefs:${JSON.stringify([
+    scope,
+    workspace.id,
+    workspace.homeProjectId || workspace.projectId,
+    workspace.workerId,
+    workspace.rootPath,
+    workspace.gitOrigin,
+  ])}`;
+}
+
+async function readRefs(workspaceId: string, signal: AbortSignal): Promise<ui.ListGitRefsResponse> {
+  try {
+    return await listGitRefs(workspaceId, signal);
+  } catch (cause) {
+    // Removal or an access change invalidates the last successful listing. A transient failure keeps it.
+    if (cause instanceof HttpError && [400, 401, 403, 404].includes(cause.status))
+      return create(ui.ListGitRefsResponseSchema, { detail: cause.message });
+    throw cause;
+  }
+}
+
 /**
- * The new-thread composer's workspace and base ref. Refs and earlier worktrees load per workspace while its worker
- * is online and offers worktrees; picks reset when the workspace or link changes. The link takes precedence over
- * the worktree settings (project × computer) until you pick.
+ * The new-thread composer's workspace and base ref. The last Git listing remains visible while an online worker
+ * refreshes it. Picks are scoped to the workspace and reset on a new link. The link takes precedence over worktree
+ * settings (project × computer) until you pick.
  */
 export class WorkspaceDraft {
-  refs = $state.raw<ui.ListGitRefsResponse | undefined>(undefined);
-  loading = $state(false);
-  error = $state<string | undefined>(undefined);
   #picks = $state.raw<Picks>();
-  #target: () => WorkspaceTarget | undefined;
-  #readyWorkspace = $derived.by(() => {
-    const target = this.#target();
+  #key = $derived.by(() => {
+    const target = this.target();
 
-    return target?.ready ? target.workspaceId : "";
+    return target ? refsKey(target) : "";
   });
-  #loaded = "";
-  #readAbort?: AbortController;
+  #workspaceId = $derived.by(() => this.target()?.workspace.id ?? "");
+  #ready = $derived.by(() => Boolean(this.target()?.ready));
+  #read = $derived.by(() => {
+    const workspaceId = this.#workspaceId;
 
-  constructor(target: () => WorkspaceTarget | undefined) {
-    this.#target = target;
-    $effect(() => {
-      const workspaceId = this.#readyWorkspace;
-      this.#loaded = workspaceId;
-      this.refs = undefined;
-      this.error = undefined;
-      this.loading = Boolean(workspaceId);
+    return this.#key ? new SharedRead(queries, this.#key, (signal) => readRefs(workspaceId, signal), 0) : undefined;
+  });
+  #snapshot = $derived(this.#ready ? this.#read?.snapshot : queries.snapshot<ui.ListGitRefsResponse>(this.#key));
 
-      if (!workspaceId) return;
-      void this.#read(workspaceId, true);
+  constructor(private readonly target: () => WorkspaceTarget | undefined) {}
 
-      return () => this.#readAbort?.abort();
-    });
+  get key(): string {
+    return this.#key;
+  }
+
+  get ready(): boolean {
+    return this.#ready;
+  }
+
+  get refs(): ui.ListGitRefsResponse | undefined {
+    return this.#snapshot?.data;
+  }
+
+  get loading(): boolean {
+    return this.#ready && !this.#snapshot?.loaded && (!this.#snapshot?.error || this.#snapshot.loading);
+  }
+
+  get error(): string | undefined {
+    const snapshot = this.#snapshot;
+
+    if (this.#ready && snapshot?.error)
+      return snapshot.loaded ? "Could not refresh worktrees. Reopen the picker to retry." : snapshot.error;
+
+    return undefined;
   }
 
   /** Opening the picker re-reads Git; keep the current choices visible while refreshing. */
-  async refresh(): Promise<void> {
-    if (this.#loaded && !this.loading) await this.#read(this.#loaded, false);
-  }
-
-  async #read(workspaceId: string, initial: boolean): Promise<void> {
-    this.#readAbort?.abort();
-    const { signal } = (this.#readAbort = new AbortController());
-
-    try {
-      const refs = await listGitRefs(workspaceId, signal);
-
-      if (!signal.aborted) {
-        this.refs = refs;
-        this.error = undefined;
-      }
-    } catch (cause) {
-      if (!signal.aborted)
-        this.error = initial
-          ? cause instanceof Error
-            ? cause.message
-            : "Refs are unavailable"
-          : "Could not refresh worktrees. Reopen the picker to retry.";
-    } finally {
-      if (initial && !signal.aborted) this.loading = false;
-    }
+  async refresh(key = this.#key): Promise<void> {
+    if (key === this.#key && this.#ready && !this.#snapshot?.loading) await this.#read?.reload().catch(() => {});
   }
 
   /** Worktrees can be made here: a worker that supports them and a git repository. */
@@ -112,30 +128,29 @@ export class WorkspaceDraft {
   }
 
   #own(): Picks | undefined {
-    return this.#picks?.workspaceId === this.#loaded ? this.#picks : undefined;
+    return this.#picks?.key === this.#key ? this.#picks : undefined;
   }
 
-  #linkedWorktree(id: string): ui.ThreadWorktree | undefined {
-    if (this.#target()?.workspaceId !== this.#loaded) return undefined;
-
+  #worktree(id: string): ui.ThreadWorktree | undefined {
     return this.worktrees.find((worktree) => worktree.id === id && !worktree.unavailableReason && !worktree.removedAt);
   }
 
-  get linkedWorktreeUnavailable(): boolean {
-    const id = this.#target()?.worktreeId;
+  get worktreeUnavailable(): boolean {
+    const picked = this.#own()?.choice;
+    const id = picked ? (picked.kind === "existing" ? picked.worktree.id : "") : this.target()?.worktreeId;
 
-    return Boolean(id && !this.loading && !this.#own()?.choice && !this.#linkedWorktree(id));
+    return Boolean(id && !this.loading && !this.#worktree(id));
   }
 
   get choice(): WorkspaceChoice {
     if (!this.available) return { kind: "checkout" };
     const picked = this.#own()?.choice;
 
-    if (picked) return picked;
-    const linked = this.#target()?.worktreeId ?? null;
+    if (picked && picked.kind !== "existing") return picked;
+    const linked = picked?.worktree.id ?? this.target()?.worktreeId ?? null;
 
     if (linked !== null) {
-      const worktree = linked ? this.#linkedWorktree(linked) : undefined;
+      const worktree = linked ? this.#worktree(linked) : undefined;
 
       return worktree ? { kind: "existing", worktree } : { kind: "checkout" };
     }
@@ -144,7 +159,7 @@ export class WorkspaceDraft {
   }
 
   choose(choice: WorkspaceChoice): void {
-    this.#picks = { ...this.#own(), workspaceId: this.#loaded, choice };
+    if (this.#ready) this.#picks = { ...this.#own(), key: this.#key, choice };
   }
 
   /** The base of a new worktree (default: the repository's default branch). */
@@ -153,7 +168,7 @@ export class WorkspaceDraft {
   }
 
   chooseBase(ref: string): void {
-    this.#picks = { ...this.#own(), workspaceId: this.#loaded, baseRef: ref };
+    if (this.#ready) this.#picks = { ...this.#own(), key: this.#key, baseRef: ref };
   }
 
   reset(): void {
@@ -161,15 +176,21 @@ export class WorkspaceDraft {
   }
 
   /** Apply the confirmed HEAD immediately, even if refreshing discovery subsequently fails. */
-  acceptBranch(refs: GitRefs, worktreeId: string): void {
-    if (!worktreeId && this.refs) this.refs = { ...this.refs, refs };
-    const choice = this.choice;
+  acceptBranch(key: string, refs: GitRefs, worktreeId: string): void {
+    const current = queries.snapshot<ui.ListGitRefsResponse>(key).data;
 
-    if (choice.kind === "existing" && choice.worktree.id === worktreeId)
-      this.choose({
-        kind: "existing",
-        worktree: { ...choice.worktree, branch: refs.currentBranch, detachedCommit: "" },
-      });
+    if (!current?.supported) return;
+    queries.set(
+      key,
+      worktreeId
+        ? {
+            ...current,
+            worktrees: current.worktrees.map((worktree) =>
+              worktree.id === worktreeId ? { ...worktree, branch: refs.currentBranch, detachedCommit: "" } : worktree,
+            ),
+          }
+        : { ...current, refs },
+    );
   }
 
   /** The selected checkout's current branch, or the base of a new worktree. */

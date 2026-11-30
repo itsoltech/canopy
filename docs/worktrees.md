@@ -1,5 +1,8 @@
 # Worktrees (git)
 
+Status (2026-11-30). Ponowne otwarcie kompozytora w web i desktopie od razu pokazuje
+ostatnio odczytane opcje Git danego workspace'u i odświeża je w tle.
+
 Status (2026-11-30). Picker worktree w kompozytorze web i desktopu pokazuje pełną
 ścieżkę w jednej podpowiedzi przypisanej do skróconej lub uciętej ścieżki w wierszu.
 
@@ -640,8 +643,17 @@ Starsze wersje pokazują powód aktualizacji. Lokalizacja wątku pozostaje niezm
 Po sukcesie picker od razu pokazuje nową gałąź, a istniejące wątki checkoutu dostają aktualizację HEAD
 oraz komunikat i notatkę dla następnej tury agenta.
 
-Picker pokazuje się tylko dla workera online z capability `worktrees` i workspace'u w repo git. Domyślny
-tryb pochodzi z efektywnych ustawień (projekt × komputer).
+Kompozytor web/desktop zachowuje ostatni odczyt Git w ograniczonym cache karty,
+według zakresu gatewaya i tożsamości workspace'u, w tym workera i katalogu.
+Odczyt jest odświeżany w tle po otwarciu kompozytora lub pickera i po powrocie
+workera online. Przejściowy błąd zachowuje ostatni wynik, a po utracie dostępu
+klient usuwa poprzednie dane dla tego workspace'u. Gdy cache jest pusty, kompozytor
+może od razu pokazać gałąź zaobserwowaną w wątku z dokładnie tego checkoutu.
+W wąskim kompozytorze selektor uprawnień zajmuje tylko potrzebne miejsce, a
+długa nazwa gałęzi zachowuje pełną wartość w podpowiedzi i nazwie dostępności.
+Edycja wyboru i przełączanie gałęzi wymagają odczytu opcji, workera online
+z capability `worktrees` i katalogu w repo Git. Tryb domyślny pochodzi z
+efektywnych ustawień (projekt × komputer).
 
 ### Wątek
 

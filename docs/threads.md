@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-11-30). Web i desktop zachowują projekt i worker otwartego formularza
+**New thread** podczas aktualizacji listy wątków, ustawień i dostępności komputerów.
+Jawny wybór projektu w pickerze jest zapamiętywany w profilu klienta dla danego gatewaya.
+
 Status (2026-11-29). W web i desktop akcja **New thread** przy wyszukiwarce wątków
 ustawia fokus w polu wiadomości, gdy formularz jest gotowy. [Wiersz wątku](#wiersz-wątku)
 
@@ -480,6 +484,14 @@ ruchu zmiana pozycji jest natychmiastowa. Ikona przy nagłówku
 worktree wybiera także komputer i dokładny katalog grupy: bieżący checkout albo
 istniejący worktree. Wysłanie pierwszej wiadomości tworzy wątek. Jeśli wskazany
 worktree przestanie być dostępny, kompozytor wymaga innego wyboru przed wysłaniem.
+
+Bez skrótu do konkretnego projektu kompozytor sprawdza kolejno ustawienie
+**Project and worker**, projekt ostatnio wybrany w pickerze i projekt ostatnio
+rozpoczętego wątku. Gdy żaden nie jest dostępny, używa zwykłego wyboru zastępczego
+z listy projektów. W wybranym projekcie preferuje jego ustawienia, następnie
+ustawienia użytkownika albo ostatnio używany workspace. Gdy wybrany projekt lub
+workspace zniknie w czasie pisania, formularz czeka na jego powrót lub zmianę
+wyboru. Worker offline pozostaje wybrany, a wysłanie czeka na ponowne połączenie.
 
 Pod aktywnymi wątkami znajduje się zwijana sekcja „Archived · N” z chevronem. Licznik obejmuje
 główne wiersze pasujące do filtra projektów i wyszukiwania. Stan rozwinięcia zapisuje się w gateway

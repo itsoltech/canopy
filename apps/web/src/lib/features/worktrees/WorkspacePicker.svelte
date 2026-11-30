@@ -1,5 +1,6 @@
 <script lang="ts">
   import { headLabel, shortWorktreePath } from "@canopy/domain/git-heads";
+  import { untrack } from "svelte";
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -22,11 +23,13 @@
     class: className,
     note,
     warning = false,
+    disabled = false,
     onopen,
   }: {
     class?: ClassValue;
     note?: string | undefined;
     warning?: boolean;
+    disabled?: boolean;
     choice: WorkspaceChoice;
     worktrees: readonly ui.ThreadWorktree[];
     onselect: (choice: WorkspaceChoice) => void;
@@ -60,7 +63,8 @@
   let open = $state(false);
 
   $effect(() => {
-    if (open) onopen?.();
+    if (disabled) open = false;
+    else if (open) untrack(() => onopen?.());
   });
 
   const label = $derived(
@@ -93,7 +97,7 @@
     link={{ href: "/settings/worktrees", label: "Worktree settings" }}
   >
     {#snippet trigger(props)}
-      <PillButton {...props} class="min-w-0 flex-1" aria-label="Workspace: {label}">
+      <PillButton {...props} {disabled} class="min-w-0 flex-1" aria-label="Workspace: {label}">
         <Icon name={choiceIcon(choice)} class="size-3.5 shrink-0" />
         {#key choice.kind}<span class="min-w-0 text-zinc-800 dark:text-zinc-200" in:swap>
             <TruncatedText text={label} class="@max-[34rem]/context:hidden" />

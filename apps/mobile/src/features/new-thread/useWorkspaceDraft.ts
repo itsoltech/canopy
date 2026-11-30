@@ -1,7 +1,8 @@
 import { headLabel } from "@canopy/domain/git-heads";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
+import { useSharedQuery } from "../../state/queries";
 
 /** Where a new thread works (docs/worktrees.md): the checkout, a new worktree or an earlier one. */
 export type WorkspaceChoice =
@@ -10,44 +11,35 @@ export type WorkspaceChoice =
   | { readonly kind: "existing"; readonly worktree: ui.ThreadWorktree };
 
 interface Picks {
-  readonly workspaceId: string;
+  readonly workspaceKey: string;
   readonly choice?: WorkspaceChoice;
   readonly baseRef?: string;
 }
 
 /**
- * The new thread's workspace and base ref, as on the web: refs and earlier worktrees load for the workspace while its
- * worker is online and offers worktrees; picks reset when the workspace changes. Until you pick, the worktree
- * settings' default mode (project × computer) decides.
+ * Show the workspace's last Git read immediately. Reopening the composer or picker checks it again while the
+ * worker is online. Until you pick, the worktree settings' default mode (project × computer) decides.
  */
-export function useWorkspaceDraft(workspaceId: string | undefined, ready: boolean) {
+export function useWorkspaceDraft(workspace: ui.Workspace | undefined, online: boolean, checkoutHead?: ui.GitHead) {
   const { client } = useSession();
-  const key = ready && workspaceId ? workspaceId : "";
-  const [loaded, setLoaded] = useState<{ workspaceId: string; refs: ui.ListGitRefsResponse }>();
-  const [picks, setPicks] = useState<Picks>({ workspaceId: "" });
-  const [refreshKey, setRefreshKey] = useState(0);
+  const workspaceKey = workspace ? JSON.stringify([workspace.id, workspace.workerId, workspace.rootPath]) : "";
+  const [picks, setPicks] = useState<Picks>();
+  const canRead = Boolean(client && workspace && online);
 
-  useEffect(() => {
-    let active = true;
+  const query = useSharedQuery(
+    `ListGitRefs:${workspaceKey}`,
+    (signal) => client!.api.listGitRefs({ workspaceId: workspace!.id }, { signal }),
+    canRead,
+    0,
+  );
 
-    if (client && key)
-      void client.api
-        .listGitRefs({ workspaceId: key })
-        .then((refs) => {
-          if (active) setLoaded({ workspaceId: key, refs });
-        })
-        // Without refs the thread works in the checkout, as before worktrees.
-        .catch(() => undefined);
-
-    return () => {
-      active = false;
-    };
-  }, [client, key, refreshKey]);
-
-  const refs = loaded?.workspaceId === key ? loaded.refs : undefined;
-  const available = Boolean(key && refs?.supported && refs.refs?.isRepo);
+  const refs = query.data;
+  const available = Boolean(refs?.supported && refs.refs?.isRepo);
   const gitRefs = available ? refs?.refs : undefined;
-  const own = picks.workspaceId === key ? picks : undefined;
+  const own = picks?.workspaceKey === workspaceKey ? picks : undefined;
+
+  const knownBranch =
+    checkoutHead && (!query.loaded || (available && checkoutHead.detachedCommit)) ? headLabel(checkoutHead) : "";
 
   const choice: WorkspaceChoice = !available
     ? { kind: "checkout" }
@@ -57,8 +49,14 @@ export function useWorkspaceDraft(workspaceId: string | undefined, ready: boolea
   const baseRef = own?.baseRef || gitRefs?.defaultBranch || "";
 
   return {
+    workspaceKey,
     available,
-    refresh: () => setRefreshKey((value) => value + 1),
+    canPick: available && online,
+    loading:
+      canRead && !query.loaded && (query.loading || !query.error) && Boolean(workspace?.gitOrigin || knownBranch),
+    refresh() {
+      if (canRead && !query.loading) void query.reload().catch(() => {});
+    },
     gitRefs,
     worktrees: available ? (refs?.worktrees ?? []) : [],
     choice,
@@ -69,9 +67,9 @@ export function useWorkspaceDraft(workspaceId: string | undefined, ready: boolea
         ? headLabel(choice.worktree)
         : choice.kind === "new"
           ? baseRef
-          : gitRefs?.currentBranch,
-    choose: (next: WorkspaceChoice) => setPicks({ ...own, workspaceId: key, choice: next }),
-    chooseBase: (ref: string) => setPicks({ ...own, workspaceId: key, baseRef: ref }),
+          : gitRefs?.currentBranch || knownBranch,
+    choose: (next: WorkspaceChoice) => setPicks({ ...own, workspaceKey, choice: next }),
+    chooseBase: (ref: string) => setPicks({ ...own, workspaceKey, baseRef: ref }),
     /** CreateThread's workspace fields. */
     form:
       choice.kind === "new"

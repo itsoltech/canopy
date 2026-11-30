@@ -250,6 +250,7 @@ export function ComposerPill({
   toolbar,
   triggerRef,
   expanded,
+  disabled = false,
 }: {
   icon: Parameters<typeof Icon>[0]["name"];
   title: string;
@@ -263,6 +264,7 @@ export function ComposerPill({
   toolbar?: boolean;
   triggerRef?: RefObject<ComponentRef<typeof View> | null>;
   expanded?: boolean;
+  disabled?: boolean;
 }) {
   const c = useColors();
   const tone = danger ? c.danger : warning ? c.warning : c.muted;
@@ -272,8 +274,9 @@ export function ComposerPill({
       <Pressable
         ref={triggerRef}
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        accessibilityState={{ expanded, disabled }}
         accessibilityLabel={accessibilityLabel}
+        disabled={disabled}
         onPress={onPress}
         style={({ pressed }) => ({
           minHeight: composerGeometry.secondary,
@@ -293,7 +296,7 @@ export function ComposerPill({
         >
           {title}
         </Text>
-        <Icon name="chevron-down" size={12} />
+        <Icon name="chevron-down" size={12} color={disabled ? "transparent" : undefined} />
       </Pressable>
     </Skeleton>
   );

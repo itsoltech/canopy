@@ -8,6 +8,7 @@ export interface DeviceSession extends MobileConnection {
   gatewayUrl: string;
   deviceId: string;
   deviceName: string;
+  lastThreadProjectId?: string;
   moduleOrder?: string;
   mobilePush?: MobilePushPreference;
   token: string;
@@ -19,6 +20,7 @@ function isDeviceSession(value: unknown): value is DeviceSession {
   return (
     !!value &&
     typeof value === "object" &&
+    (!("lastThreadProjectId" in value) || typeof value.lastThreadProjectId === "string") &&
     (!("moduleOrder" in value) || typeof value.moduleOrder === "string") &&
     (!("mobilePush" in value) || value.mobilePush === "on" || value.mobilePush === "off") &&
     "gatewayUrl" in value &&
@@ -103,6 +105,17 @@ export class SessionPersistence {
 
       if (!current || current.deviceId !== deviceId || current.moduleOrder === moduleOrder) return;
       const next = { ...current, moduleOrder };
+      await saveSession(next);
+      this.#current = next;
+    });
+  }
+
+  rememberThreadProject(deviceId: string, lastThreadProjectId: string) {
+    return this.#serial(async () => {
+      const current = this.#current;
+
+      if (!current || current.deviceId !== deviceId || current.lastThreadProjectId === lastThreadProjectId) return;
+      const next = { ...current, lastThreadProjectId };
       await saveSession(next);
       this.#current = next;
     });

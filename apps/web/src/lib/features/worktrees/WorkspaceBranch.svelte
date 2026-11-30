@@ -10,11 +10,13 @@
     place,
     workspace,
     worker,
+    observedBranch,
     onbusy,
   }: {
     place: WorkspaceDraft;
     workspace: ui.Workspace;
     worker: ui.Worker | undefined;
+    observedBranch: string;
     onbusy: (busy: boolean) => void;
   } = $props();
 
@@ -24,7 +26,7 @@
   const worktreeId = $derived(worktree?.id ?? "");
 
   const reason = $derived(
-    !worker?.online
+    !place.ready || !worker?.online
       ? "Reconnect this computer to switch branches."
       : !worker.workspaceBranchSwitch
         ? "Update this computer to switch branches."
@@ -39,22 +41,24 @@
 {#key `${workspace.id}/${worktreeId}`}
   <BranchSwitcher
     pill
-    label={place.branch || "Unknown branch"}
+    label={place.branch || observedBranch || "Unknown branch"}
     currentBranch={worktree?.branch ?? place.gitRefs?.currentBranch ?? ""}
     detached={Boolean(worktree?.detachedCommit)}
     {reason}
     {onbusy}
     load={() => workspaceBranches(workspace.id, worktreeId)}
     onswitch={async (ref, stashChanges) => {
+      const key = place.key;
+      const checkout = worktreeId;
       const result = await switchWorkspaceBranch({
         workspaceId: workspace.id,
-        worktreeId,
+        worktreeId: checkout,
         branch: ref.name,
         remote: ref.remote,
         stashChanges,
       });
-      if (result.refs) place.acceptBranch(result.refs, worktreeId);
-      await place.refresh();
+      if (result.refs) place.acceptBranch(key, result.refs, checkout);
+      await place.refresh(key);
       return result.detail;
     }}
     class="w-full max-w-full"

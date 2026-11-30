@@ -99,7 +99,7 @@ export function NewThreadScreen() {
                 <ComposerPill
                   icon="folder-open"
                   leading={project ? <ProjectMark project={project} /> : undefined}
-                  title={project?.name ?? "No project"}
+                  title={project?.name ?? "Choose a project"}
                   onPress={() => setPicker("project")}
                 />
                 <ComposerPill
