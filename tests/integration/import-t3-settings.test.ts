@@ -2,10 +2,19 @@ import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { toJsonString } from "@bufbuild/protobuf";
-import { ui, PermissionMode, Provider, ProviderConfigurationMode, ProviderProfileKind } from "@canopy/contracts";
+import { create, toJsonString } from "@bufbuild/protobuf";
+import {
+  ui,
+  ProfileModelsSchema,
+  AdvisorConfigSchema,
+  PermissionMode,
+  Provider,
+  ProviderConfigurationMode,
+  ProviderProfileKind,
+} from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
+import { coreSaveModels } from "../../apps/gateway/src/core/core-models.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
@@ -35,6 +44,10 @@ test.skipIf(!dockerAvailable)(
             },
           },
           managed: { driver: "codex", config: { setupMode: "managed" } },
+          cloud: {
+            driver: "antigravity",
+            config: { enabled: true, authMethod: "agent-platform", gcpProject: "billing-project" },
+          },
           creds: { driver: "codex", environment: [{ name: "OPENAI_API_KEY", value: secret, sensitive: true }] },
         },
         favorites: [{ provider: "work", model: "claude-next" }],
@@ -57,11 +70,12 @@ test.skipIf(!dockerAvailable)(
     {
       using db = new Database(join(source, "statev2.sqlite"), { create: true });
       db.exec(
-        "CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY,title TEXT,workspace_root TEXT,default_model_selection_json TEXT,deleted_at TEXT)",
+        "CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY,title TEXT,workspace_root TEXT,default_model_selection_json TEXT,scripts_json TEXT,deleted_at TEXT)",
       );
-      db.query("INSERT INTO projection_projects VALUES('queues','Queues',?,?,NULL)").run(
+      db.query("INSERT INTO projection_projects VALUES('queues','Queues',?,?,?,NULL)").run(
         cwd,
         JSON.stringify({ provider: "codex", model: "project-model" }),
+        JSON.stringify([{ command: secret }]),
       );
     }
 
@@ -70,13 +84,15 @@ test.skipIf(!dockerAvailable)(
     try {
       const { api } = f.gw;
       const second = await f.gw.addWorker("Other computer");
-      const { scanId } = await api.scanImport({ workerId: f.workerId, agentClis: ["t3"] });
+      const { scanId } = await api.scanImport({ workerId: f.workerId });
       const preview = async () => (await api.listImportLibrary({ scanId })).items;
       const before = await preview();
       expect(before.find((i) => i.name === "Queues · Default agent and model")?.status).toBe("unavailable");
       expect(before.find((i) => i.name === "Provider account · managed")?.reason).toContain("managed sign-in");
+      expect(before.find((i) => i.name === "Provider account · cloud")?.reason).toContain("Google Cloud");
       expect(before.find((i) => i.name === "Provider account · creds")?.status).toBe("unavailable");
       expect(before.find((i) => i.name === "Permissions of new threads")?.status).toBe("unavailable");
+      expect(before.find((i) => i.name === "Queues · Other T3 settings")?.reason).toContain("defaultProjectScripts");
       expect(before.every((i) => !i.suggested)).toBe(true);
       expect(before.map((i) => toJsonString(ui.ImportLibraryCandidateSchema, i)).join("")).not.toContain(secret);
       const project = (await api.createProject({ name: "Canopy queues" })).project!;
@@ -149,7 +165,7 @@ test.skipIf(!dockerAvailable)(
       });
       await api.updateUserSettings({
         expectedVersion: stored.user!.version,
-        textGeneration: { ...stored.user!.textGeneration, threadTitleInstructions: "Later edit" },
+        textGeneration: { ...stored.user!.textGeneration!, threadTitleInstructions: "Later edit" },
       });
       await api.undoImportRun({ runId: run.id });
       expect((await api.getSettings({})).user?.textGeneration).toMatchObject({
@@ -163,7 +179,7 @@ test.skipIf(!dockerAvailable)(
       const user = (await api.getSettings({})).user!;
       await api.updateUserSettings({
         expectedVersion: user.version,
-        textGeneration: { ...user.textGeneration, threadTitleInstructions: "Concurrent change" },
+        textGeneration: { ...user.textGeneration!, threadTitleInstructions: "Concurrent change" },
       });
       expect(
         await failure(api.startImport({ scanId, library: [{ key: collision.key, action: collision.actions[0]! }] })),
@@ -181,6 +197,8 @@ test.skipIf(!dockerAvailable)(
         );
 
         expect(finished.library[0]?.status).toBe("done");
+
+        return run.id;
       }
 
       await importAccount();
@@ -197,7 +215,39 @@ test.skipIf(!dockerAvailable)(
       expect(await failure(api.startImport({ scanId, library: [model] }))).toContain("Scan again");
       await api.deleteProviderInstance({ harness: account.harness, id: account.id });
       expect((await preview()).find((i) => i.name === "Provider account · Research")?.status).toBe("new");
-      await importAccount();
+      const restored = await importAccount();
+      await coreSaveModels(f.gw.core, f.workerId, 1n, [
+        create(ProfileModelsSchema, {
+          provider: Provider.CODEX,
+          profileId: "native",
+          models: [{ id: "another-model" }],
+        }),
+        create(ProfileModelsSchema, {
+          provider: Provider.CLAUDE,
+          profileId: account.id,
+          models: [{ id: "base-model" }],
+        }),
+      ]);
+      const catalogPreview = await preview();
+      expect(catalogPreview.find((i) => i.name === "Queues · Default agent and model")?.reason).toContain(
+        "project-model",
+      );
+      expect(catalogPreview.find((i) => i.name === "Default agent and model")?.status).toBe("new");
+      const latest = (await api.getSettings({})).user!;
+      await api.updateUserSettings({
+        expectedVersion: latest.version,
+        threadDefaults: {
+          ...latest.threadDefaults!,
+          advisor: create(AdvisorConfigSchema, {
+            provider: Provider.CLAUDE,
+            providerProfileId: account.id,
+            model: "claude-next",
+          }),
+        },
+      });
+      await api.undoImportRun({ runId: restored });
+      expect((await api.getImportRun({ runId: restored, items: true })).library[0]?.status).toBe("kept");
+      expect((await api.listProviderInstances({})).instances.some((i) => i.id === account.id)).toBe(true);
     } finally {
       await f.close();
     }

@@ -25,6 +25,13 @@ function modelChoice(source: JsonObject, key: string, accounts: Accounts, direct
   const name = generation ? "Text generation model" : "Default agent and model";
   const choice = jsonObject(source[key]);
   const id = jsonString(choice?.["instanceId"] ?? choice?.["provider"]);
+
+  if (generation && Object.hasOwn(jsonObject(source["textGenerators"]) ?? {}, id))
+    return {
+      key,
+      name,
+      reason: "This selection uses a T3 text generation endpoint. Configure its connection in Canopy.",
+    };
   const account = accounts.get(id);
   const projectAccounts = jsonObject(source["providerInstances"]);
 
@@ -188,11 +195,16 @@ function* projectFacts(
 
         if (row.deleted) continue;
         const entry = jsonObject(overrides[row.id]) ?? {};
-        const legacy = settings["projectSettingsFolded"] === true || !row.model ? undefined : parseLine(row.model);
+        const unfold = settings["projectSettingsFolded"] !== true;
+
+        const legacy =
+          unfold && row.model && row.model.trim() !== "null" ? (parseLine(row.model) ?? "unreadable") : undefined;
 
         const fields = {
           ...(legacy && { defaultModelSelection: legacy }),
-          ...(settings["projectSettingsFolded"] !== true && row.envMode && { defaultThreadEnvMode: row.envMode }),
+          ...(unfold && row.envMode && { defaultThreadEnvMode: row.envMode }),
+          ...(unfold && row.hasScripts && { defaultProjectScripts: true }),
+          ...(unfold && row.hasAutoPull && { defaultAutoPull: true }),
           ...entry,
         };
 

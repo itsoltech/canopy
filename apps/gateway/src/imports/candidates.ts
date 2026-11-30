@@ -2,6 +2,8 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ui, type ImportProject, type ImportThreadSummary } from "@canopy/contracts";
 import { agentCliName } from "@canopy/domain/import-look";
+import { acpAgentBrand } from "@canopy/domain/acp-agents";
+import { isSkillHarness } from "@canopy/domain/harnesses";
 import { isWithinWorkspace, pathKey, pathStyle } from "../store/paths.ts";
 import type { KnownSourceRow } from "./store.ts";
 
@@ -43,9 +45,9 @@ const nativeClis = new Set(["claude", "codex", "grok"]);
 /** Old T3 scans recorded no agent. Only explicit source identities override their original Codex fallback. */
 export function importProvider(cli: string, sourceAgent?: string): string {
   if (cli === "t3") {
-    if (sourceAgent && ["opencode", "pi", "vercel-fx", "kiro"].includes(sourceAgent)) return "acp";
+    if (acpAgentBrand(sourceAgent)) return "acp";
 
-    return sourceAgent && ["claude", "grok", "antigravity"].includes(sourceAgent) ? sourceAgent : "codex";
+    return sourceAgent && isSkillHarness(sourceAgent) ? sourceAgent : "codex";
   }
 
   if (cli === "pi" || cli === "oh-my-pi") return "acp";

@@ -31,7 +31,16 @@ export function* t3ProjectRows(source: T3Database) {
   const has = (name: string) => fields.some((f) => f.name === name);
 
   const rows = source.db.query<
-    { id: string; title: string; path: string; model: string | null; envMode: string | null; deleted: number },
+    {
+      id: string;
+      title: string;
+      path: string;
+      model: string | null;
+      envMode: string | null;
+      hasScripts: number;
+      hasAutoPull: number;
+      deleted: number;
+    },
     []
   >(
     `SELECT project_id AS id,
@@ -46,6 +55,8 @@ export function* t3ProjectRows(source: T3Database) {
            ? "CASE WHEN default_thread_env_mode IN ('local','worktree') THEN default_thread_env_mode END"
            : "NULL"
        } AS envMode,
+       ${has("scripts_json") ? "coalesce(trim(scripts_json),'') NOT IN ('','[]')" : "0"} AS hasScripts,
+       ${has("auto_pull") ? "auto_pull IS NOT NULL" : "0"} AS hasAutoPull,
        CASE WHEN length(CAST(workspace_root AS BLOB)) <= 32768 THEN coalesce(workspace_root,'') ELSE '' END AS path,
        ${has("deleted_at") ? "deleted_at IS NOT NULL" : "0"} AS deleted FROM projection_projects
        WHERE length(CAST(project_id AS BLOB)) BETWEEN 1 AND 1024 ORDER BY project_id`,

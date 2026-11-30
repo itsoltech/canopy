@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { clone, create } from "@bufbuild/protobuf";
-import { PermissionMode, Provider, ui, type ImportLibraryItem } from "@canopy/contracts";
+import { PermissionMode, Provider, ui, type ImportLibraryItem, type ProfileModels } from "@canopy/contracts";
 import { HARNESS_NAMES, providerOf } from "@canopy/domain/harnesses";
 import { parseT3Setting, type T3Preference, type T3Setting } from "@canopy/domain/t3-settings";
+import { modelProblem } from "../store/models.ts";
 import type { SqlClient } from "effect/sql";
 import { MODE_LABELS, type LibraryContext } from "./library.ts";
 import { previewWorktree, worktreeLabel } from "./t3-worktree-settings.ts";
@@ -30,6 +31,7 @@ export function projectFor(rows: readonly { root_path: string; project_id: strin
 
 export interface T3LibraryContext {
   worker: ui.Worker;
+  profiles: readonly ProfileModels[];
   settings: ui.GetSettingsResponse;
   accounts: readonly {
     id: string;
@@ -45,6 +47,14 @@ export interface T3LibraryContext {
 
 export function instanceFor(workerId: string, rootId: string, setting: T3Setting) {
   return "instance" in setting && setting.instance ? t3InstanceId(workerId, rootId, setting.instance) : "native";
+}
+
+export function t3ModelProblem(profiles: readonly ProfileModels[], setting: T3Preference, profile: string) {
+  if (setting.type !== "model" && setting.type !== "generation") return undefined;
+  const provider = providerOf(setting.harness);
+  const catalog = profiles.find((p) => p.provider === provider && (p.profileId || "native") === profile);
+
+  return modelProblem(catalog, provider, profile, setting.model, setting.effort);
 }
 
 export const permission = {
@@ -195,6 +205,10 @@ export function t3Candidate(item: ImportLibraryItem, context: LibraryContext): u
       warnings: [...base.warnings, `Applies on ${scope.worker.name}.`],
     });
   }
+
+  const problem = t3ModelProblem(scope.profiles, setting, profile);
+
+  if (problem) return skip(problem);
 
   const stored = projectId
     ? scope.settings.projects.find((p) => p.projectId === projectId)?.threadDefaults

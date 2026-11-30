@@ -8,7 +8,7 @@ import { hasProjection, t3Threads, type Projection, type T3Thread } from "./t3-p
 
 import { t3Directory, readT3Projects } from "./t3-projects.ts";
 import { t3Transcript } from "./t3-transcript.ts";
-import { t3Agent, t3ModelId, t3ProviderAgents } from "./t3-provider.ts";
+import { t3ModelId, t3ProviderAgents } from "./t3-provider.ts";
 
 export function t3ImportHome(home: string, env: Readonly<NodeJS.ProcessEnv>) {
   const override = env["T3CODE_HOME"]?.trim();
@@ -24,7 +24,7 @@ function t3SourcePath(root: ImportRootPath, store: T3Store, version: Projection,
 export function* scanT3(root: ImportRootPath, context: ScanContext, projects: ImportProject[]): Generator<SummaryInit> {
   // The old database may still exist after upgrade. The newest projection owns each ID, including deletions.
   const seen = new Set<string>();
-  const agents = t3ProviderAgents(root);
+  const resolveAgent = t3ProviderAgents(root);
   const inventory = new Map<string, ImportProject | null>();
   const directories = new Set<string>();
 
@@ -68,9 +68,7 @@ export function* scanT3(root: ImportRootPath, context: ScanContext, projects: Im
                 thread,
                 digest,
                 project,
-                thread.driver && thread.driverInstance === thread.instance
-                  ? t3Agent(thread.driver)
-                  : (agents.get(thread.instance) ?? ""),
+                resolveAgent(thread.instance, thread.driverInstance === thread.instance ? thread.driver : ""),
               );
           } catch {
             context.skipped++;

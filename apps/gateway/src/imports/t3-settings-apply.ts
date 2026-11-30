@@ -14,6 +14,7 @@ import {
   instanceFor,
   projectFor,
   t3Replace,
+  t3ModelProblem,
   t3Workspaces,
 } from "./t3-settings.ts";
 import { t3Accounts } from "./t3-account-receipts.ts";
@@ -121,6 +122,13 @@ export function saveT3Setting(core: GatewayCore, row: LibraryRow, undo = false) 
 
         if (!original || !instance.workers.some((w) => w.workerId === row.worker_id && w.enabled))
           throw new Error("Import and enable the provider account on the source computer first.");
+      }
+
+      if (setting.type === "model" || setting.type === "generation") {
+        const catalogs = await core.listModels(create(ui.ListModelsRequestSchema, { workerId: row.worker_id }));
+        const problem = t3ModelProblem(catalogs[0]?.profiles ?? [], setting, profile);
+
+        if (problem) throw new Error(problem);
       }
 
       changePreference(setting, profile, d, g);

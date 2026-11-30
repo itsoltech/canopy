@@ -65,6 +65,15 @@ function accountFact(id: string, source: JsonObject, favorites: string[], prefer
   if (config["setupMode"] === "managed")
     return skipped("This account uses T3 managed sign-in. Connect the account in Settings → Providers.");
 
+  if (
+    harness === "antigravity" &&
+    ((config["authMethod"] && config["authMethod"] !== "oauth-personal") ||
+      config["apiKey"] ||
+      config["gcpProject"] ||
+      config["gcpLocation"])
+  )
+    return skipped("This Antigravity account needs a key or Google Cloud configuration. Connect it in Providers.");
+
   if (source["usageAccess"] === "denied")
     return skipped("This account denies access to local usage and sign-in information.");
 

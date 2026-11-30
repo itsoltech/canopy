@@ -27,6 +27,7 @@ function fixture() {
       providerInstances: {
         codex: { driver: "codex", environment: [{ name: "API_TOKEN", value: secret, sensitive: true }] },
         work: { driver: "claudeAgent" },
+        research: { driver: "acpRegistry", config: { agentId: "gemini", source: "registry" } },
       },
     }),
   );
@@ -82,6 +83,10 @@ test("imports current and lazy legacy projections, keeping one thread across sto
     const add = legacy(old, root);
 
     for (const id of ["old-only", "migrating", "gone"]) add(id);
+    old.exec(
+      "CREATE TABLE projection_thread_sessions (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, provider_name TEXT)",
+    );
+    old.exec("INSERT INTO projection_thread_sessions VALUES ('old-only', 'research', 'acpRegistry')");
   }
 
   {
@@ -125,6 +130,10 @@ test("imports current and lazy legacy projections, keeping one thread across sto
   const scan = await service.scan(["t3"]);
   expect(scan.skipped).toBe(0);
   expect(scan.threads.map((t) => t.nativeId).sort()).toEqual(["migrating", "new", "old-only"]);
+  expect(scan.threads.find((t) => t.nativeId === "old-only")).toMatchObject({
+    sourceAgent: "gemini",
+    sourceInstance: "research",
+  });
   const entry = scan.threads.find((t) => t.nativeId === "new")!;
   expect(entry).toMatchObject({ archived: true, title: "Inspect " + MASK, cwd: root, gitBranch: "fix", turns: 2 });
   expect(entry).toMatchObject({ sourceAgent: "claude", sourceModel: "sonnet", sourceInstance: "work" });

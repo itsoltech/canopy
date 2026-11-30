@@ -1,3 +1,4 @@
+import { acpAgentBrand } from "@canopy/domain/acp-agents";
 import { jsonObject, jsonString } from "../providers/json.ts";
 import { readConfig } from "./library-scan.ts";
 import type { ImportRootPath } from "./source-key.ts";
@@ -21,14 +22,28 @@ export function t3Agent(driver: string) {
 export function t3ProviderAgents(root: ImportRootPath) {
   const settings = readConfig(root, "settings.json");
   const instances = jsonObject(settings?.["providerInstances"]);
-  const resolved = new Map(agents);
+  const resolved = new Map<string, { driver: string; agent: string }>();
 
   for (const [id, config] of Object.entries(instances ?? {})) {
-    const driver = jsonString(jsonObject(config)?.["driver"]);
-    resolved.set(id, t3Agent(driver));
+    const definition = jsonObject(config);
+    const driver = jsonString(definition?.["driver"]);
+    const options = jsonObject(definition?.["config"]);
+    const registry = jsonString(options?.["agentId"]);
+    const registrySource = options?.["source"] ?? "registry";
+
+    const agent =
+      driver === "acpRegistry" && registrySource === "registry" && acpAgentBrand(registry) ? registry : t3Agent(driver);
+
+    resolved.set(id, { driver, agent });
   }
 
-  return resolved;
+  return (instance: string, driver: string) => {
+    const configured = resolved.get(instance);
+
+    if (driver && driver !== configured?.driver) return t3Agent(driver);
+
+    return configured?.agent ?? t3Agent(instance);
+  };
 }
 
 export function t3ModelId(model: string) {

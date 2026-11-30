@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
+import { coreForPickers } from "../core/core-models.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import { coreConfigsChanged, coreWorkers } from "../core/core-providers.ts";
 import {
@@ -260,7 +261,9 @@ export class CliImports {
     const native = (catalogs[0]?.profiles ?? []).filter((p) => !p.profileId || p.profileId === "native");
 
     return {
-      ...(t3Data && { t3: { worker, settings, ...t3Data } }),
+      ...(t3Data && {
+        t3: { worker, settings, profiles: (await coreForPickers(this.#core, catalogs))[0]?.profiles ?? [], ...t3Data },
+      }),
       workerName: worker.name,
       defaults: settings.user?.threadDefaults ?? create(ui.ThreadDefaultsSchema),
       catalogs: new Map(native.map((p) => [p.provider, p.models])),
