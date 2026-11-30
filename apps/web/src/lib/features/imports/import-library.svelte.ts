@@ -1,17 +1,11 @@
 import type { ui } from "@canopy/contracts";
 import { listImportLibrary } from "./api.ts";
-import { suggestedImportKeys } from "@canopy/domain/import-look";
+import { exclusiveImportChoice, suggestedImportKeys } from "@canopy/domain/import-look";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ui as contracts } from "@canopy/contracts";
 
 /** Kinds that become library skills (a skill name is one skill). */
 const SKILLS: ReadonlySet<string> = new Set(["skill", "command"]);
-
-function exclusiveChoice(item: ui.ImportLibraryCandidate): string | undefined {
-  if (SKILLS.has(item.kind)) return `skill:${item.name}`;
-
-  return item.kind === "setting" && item.name === "Permissions of new threads" ? "permissions" : undefined;
-}
 
 const errorText = (cause: unknown) =>
   cause instanceof Error ? cause.message : "Could not load settings from this scan. Scan again.";
@@ -32,7 +26,7 @@ export class ImportLibraryState {
   selector = $state(create(contracts.EnvironmentSelectorSchema, { everyone: true }));
   #request = 0;
 
-  async load(scanId: string): Promise<void> {
+  async load(scanId: string, keepSelection = false): Promise<void> {
     const request = ++this.#request;
     this.loading = true;
     this.error = "";
@@ -42,9 +36,28 @@ export class ImportLibraryState {
 
       if (request !== this.#request) return;
       this.items = items;
-      this.chosen = new Map();
-      this.selectSuggestions(this.suggestions(items));
-      this.secrets = new Map();
+
+      if (keepSelection) {
+        const chosen = new Map<string, string>();
+
+        for (const item of items) {
+          const action = this.chosen.get(item.key);
+
+          if (
+            action &&
+            ((item.status === "new" && action === "import") ||
+              (item.status === "conflict" && item.actions.includes(action)))
+          )
+            chosen.set(item.key, action);
+        }
+
+        this.chosen = chosen;
+        this.secrets = new Map([...this.secrets].filter(([key]) => chosen.has(key)));
+      } else {
+        this.chosen = new Map();
+        this.selectSuggestions(this.suggestions(items));
+        this.secrets = new Map();
+      }
     } catch (error) {
       if (request !== this.#request) return;
       this.items = [];
@@ -69,11 +82,11 @@ export class ImportLibraryState {
   /** New items only, without replacing an explicit choice of permission mode or skill version. */
   suggestions(matches: readonly ui.ImportLibraryCandidate[]): string[] {
     const candidates = new Set(suggestedImportKeys(matches));
-    const taken = new Set(this.items.filter((item) => this.isChosen(item.key)).map(exclusiveChoice));
+    const taken = new Set(this.items.filter((item) => this.isChosen(item.key)).map(exclusiveImportChoice));
 
     return matches.flatMap((item) => {
       if (!candidates.has(item.key) || this.isChosen(item.key)) return [];
-      const choice = exclusiveChoice(item);
+      const choice = exclusiveImportChoice(item);
 
       if (choice && taken.has(choice)) return [];
 
@@ -113,11 +126,11 @@ export class ImportLibraryState {
     if (on) next.set(item.key, item.status === "conflict" ? (item.actions[0] ?? "replace") : "import");
     else next.delete(item.key);
 
-    const choice = exclusiveChoice(item);
+    const choice = exclusiveImportChoice(item);
 
     if (on && choice)
       for (const other of this.items)
-        if (other.key !== item.key && exclusiveChoice(other) === choice) next.delete(other.key);
+        if (other.key !== item.key && exclusiveImportChoice(other) === choice) next.delete(other.key);
     this.chosen = next;
   }
 

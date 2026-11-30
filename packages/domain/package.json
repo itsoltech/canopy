@@ -180,6 +180,7 @@
     "./work-summary": "./src/work-summary.ts",
     "./status-look": "./src/status-look.ts",
     "./import-look": "./src/import-look.ts",
+    "./t3-settings": "./src/t3-settings.ts",
     "./format": "./src/format.ts",
     "./bot-chat": "./src/bot-chat/index.ts",
     "./bot-reactions": "./src/bot-reactions.ts",

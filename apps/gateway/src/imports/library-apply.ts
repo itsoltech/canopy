@@ -1,3 +1,4 @@
+import { saveT3Setting } from "./t3-settings-apply.ts";
 import { clone, create, fromJson, toJson } from "@bufbuild/protobuf";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
 import { INSTRUCTION_DOCUMENT_NAME_LENGTH } from "@canopy/domain/agent-environment";
@@ -51,6 +52,8 @@ export class LibraryApply {
 
   /** Makes the change; the item becomes done with its receipt in the same transaction. */
   async apply(row: LibraryRow): Promise<void> {
+    if (row.agent_cli === "t3" && row.kind === "setting") return saveT3Setting(this.#core, row);
+
     if (row.kind === "instruction") return this.#document(row);
 
     if (row.kind === "skill" || row.kind === "command") return applySkill(this.#core, row);
@@ -67,6 +70,8 @@ export class LibraryApply {
    * the restore. An item whose change is already gone is undone without a change.
    */
   async undo(row: LibraryRow): Promise<void> {
+    if (row.agent_cli === "t3" && row.kind === "setting") return saveT3Setting(this.#core, row, true);
+
     if (row.kind === "instruction") return this.#undoDocument(row);
 
     if (row.kind === "skill" || row.kind === "command") return undoSkill(this.#core, row);

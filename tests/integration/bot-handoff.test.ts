@@ -11,6 +11,7 @@ import { eventually, startTestGateway, type TestGateway } from "./support/gatewa
 
 const reply = (text: string) => ({ text, calls: [] });
 const hidden = (i: ModelInput) => i.instructions.includes("Prepare a concise but complete handoff");
+const botClock = () => new Date("2026-11-30T12:00:00Z");
 
 describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configuration barrier", () => {
   let gw: TestGateway;
@@ -24,6 +25,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
       userId: gw.userId,
       instanceId: Bun.randomUUIDv7(),
       botModel: (i) => model(i),
+      botClock,
     });
 
   const query = <A extends object>(text: string, values: unknown[] = []) =>
@@ -69,7 +71,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
   };
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ botClock });
 
     for (const provider of [Provider.CODEX, Provider.GROK])
       await gw.api.saveProviderInstance({
@@ -253,7 +255,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
           cron: "*/15 * * * *",
           timezone: "UTC",
         },
-        new Date(),
+        botClock(),
       ),
     );
 
@@ -298,7 +300,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
           cron: "*/15 * * * *",
           timezone: "UTC",
         },
-        new Date(),
+        botClock(),
       ),
     );
     const callId = Bun.randomUUIDv7();

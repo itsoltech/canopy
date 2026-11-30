@@ -1,14 +1,15 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { connectors, ImportRootSchema, Provider, ui, type ImportScan } from "@canopy/contracts";
-import { importAgentClis } from "@canopy/domain/import-look";
+import { IMPORT_DIRECTORIES_CAPABILITY, importAgentClis } from "@canopy/domain/import-look";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
+import { coreForPickers } from "../core/core-models.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
-import { coreWorkers } from "../core/core-providers.ts";
+import { coreConfigsChanged, coreWorkers } from "../core/core-providers.ts";
 import {
   byActivity,
   candidate,
@@ -21,7 +22,11 @@ import {
   sourceIdentity,
   type WorkspaceRow,
 } from "./candidates.ts";
+import { importDirectoryPaths, claudeSourceDirectories, duplicateClaudeSessions } from "./directories.ts";
 import { CLI_IMPORT_LIBRARY, libraryCandidates, type LibraryContext } from "./library.ts";
+import { t3Accounts } from "./t3-account-receipts.ts";
+import { t3WorktreeScopes } from "./t3-worktree-settings.ts";
+import { t3Workspaces } from "./t3-settings.ts";
 import { liveLibraryItems } from "./library-store.ts";
 import { ImportRunner } from "./runner.ts";
 import { ImportRuns } from "./runs.ts";
@@ -100,26 +105,75 @@ export class CliImports {
   async scan(request: ui.ScanImportRequest): Promise<ui.ScanImportResponse> {
     const worker = await this.worker(request.workerId);
 
+    let version = worker.configVersion;
+
+    if (request.directories) {
+      if (!worker.customImportDirectories)
+        throw new UnavailableError("Update this worker to add Claude configuration directories.");
+      const paths = importDirectoryPaths(request.directories.claudeConfigDirs, worker.os);
+      const expected = request.directories.expectedConfigVersion;
+
+      const [updated] = await this.sql(
+        (sql) => sql<{ version: bigint }>`
+        UPDATE worker_configs c SET config = jsonb_set(c.config, '{importClaudeConfigDirs}', ${JSON.stringify(paths)}::jsonb),
+          version = c.version + 1, updated_at = now(), updated_by = ${this.#userId}::uuid
+        FROM workers w WHERE w.id = c.worker_id AND w.id = ${worker.id}::uuid AND w.owner_user_id = ${this.#userId}::uuid
+          AND w.revoked_at IS NULL AND w.archived_at IS NULL AND c.version = ${expected}
+        RETURNING c.version`,
+      );
+
+      if (!updated) throw new InvalidError("The worker configuration changed. Review the directories and scan again.");
+      version = BigInt(updated.version);
+      await coreConfigsChanged(this.#core, [worker.id]);
+    }
+
+    const connection = this.#core.link.connections.get(worker.id);
+    const customDirectories = connection?.hello.capabilities.includes(IMPORT_DIRECTORIES_CAPABILITY);
+
+    if (request.directories && !customDirectories)
+      throw new UnavailableError("The worker connection changed. Reconnect the updated worker and scan again.");
+
     const result = await coreWorkerQuery(
       this.#core,
       worker.id,
-      { case: "scanImportSources", value: { agentClis: [...importAgentClis] } },
+      {
+        case: "scanImportSources",
+        value: {
+          agentClis: [...importAgentClis],
+          ...(customDirectories && version > 0n && { configVersion: version }),
+        },
+      },
       SCAN_TIMEOUT_MS,
     );
 
     if (!result.importScan) throw new UnavailableError("The worker did not return a scan");
     restoreSharedSkillRoots(result.importScan);
+    const sources = overview(result.importScan);
+
+    if (!customDirectories)
+      for (const path of worker.importClaudeConfigDirs)
+        if (!sources.some((source) => source.agentCli === "claude" && source.rootPath === path))
+          sources.push(
+            create(ui.ImportOverviewSchema, {
+              agentCli: "claude",
+              rootPath: path,
+              problem: "Update this worker to scan this directory.",
+            }),
+          );
+
     const id = crypto.randomUUID();
     this.#prune();
     this.#scans.set(id, { id, workerId: worker.id, at: Date.now(), scan: result.importScan });
 
     return create(ui.ScanImportResponseSchema, {
       scanId: id,
+      workerConfigVersion: version,
       workerId: worker.id,
-      overview: overview(result.importScan),
+      overview: sources,
       truncated: result.importScan.truncated,
       scannedAt: timestampFromMs(Date.now()),
       skipped: result.importScan.skipped,
+      projects: result.importScan.projects,
     });
   }
 
@@ -146,13 +200,17 @@ export class CliImports {
     const stored = this.stored(request.scanId);
     // Ownership is checked again: the worker may have been removed or given away since the scan.
     const worker = await this.worker(stored.workerId);
-    const context = await this.context(worker);
+    const context = await this.context(worker, stored.scan);
     const matching = stored.scan.threads.filter((s) => matches(s, request.filter)).sort(byActivity);
     const limit = Math.min(request.limit || 200, 1000);
     const importable = matching.filter((s) => selectable(candidateStatus(s, context)));
 
+    const directories = claudeSourceDirectories(stored.scan);
+
     return create(ui.ListImportCandidatesResponseSchema, {
-      candidates: matching.slice(request.offset, request.offset + limit).map((s) => candidate(s, context)),
+      candidates: matching
+        .slice(request.offset, request.offset + limit)
+        .map((s) => candidate(s, context, directories.get(s.rootId))),
       total: matching.length,
       totalBytes: matching.reduce((sum, s) => sum + s.bytes, 0n),
       groups: groups(matching, context),
@@ -167,9 +225,13 @@ export class CliImports {
     const stored = this.stored(request.scanId);
     const context = await this.libraryContext(stored);
 
-    return create(ui.ListImportLibraryResponseSchema, {
-      items: libraryCandidates(stored.scan.library, context),
-    });
+    const candidates = libraryCandidates(stored.scan.library, context);
+    const directories = claudeSourceDirectories(stored.scan);
+    const byKey = new Map(stored.scan.library.map((item) => [item.sourceKey, item.rootId]));
+
+    for (const item of candidates) item.sourceDirectory = directories.get(byKey.get(item.key) ?? "") ?? "";
+
+    return create(ui.ListImportLibraryResponseSchema, { items: candidates });
   }
 
   async libraryContext(stored: StoredScan): Promise<LibraryContext> {
@@ -178,18 +240,30 @@ export class CliImports {
     if (!this.#core.link.connections.get(worker.id)?.hello.capabilities.includes(CLI_IMPORT_LIBRARY))
       throw new UnavailableError(`Update the worker on ${worker.name} to import its settings.`);
 
-    const [settings, catalogs, environment, live, accounts] = await Promise.all([
+    const [settings, catalogs, environment, live, accounts, t3Data] = await Promise.all([
       this.#core.settings(),
       this.#core.listModels(create(ui.ListModelsRequestSchema, { workerId: worker.id, unfiltered: true })),
       this.#core.environment.snapshot(),
       this.sql((sql) => liveLibraryItems(sql, this.#userId, worker.id)),
       this.#core.connectors.list(create(connectors.ListConnectorsRequestSchema, {})),
+      stored.scan.library.some((i) => i.agentCli === "t3")
+        ? this.sql((sql) =>
+            Effect.all({
+              accounts: t3Accounts(sql, this.#userId, worker.id),
+              workspaces: t3Workspaces(sql, this.#userId, worker.id),
+              worktrees: t3WorktreeScopes(sql, this.#userId, worker.id),
+            }),
+          )
+        : undefined,
     ]);
 
     // The worker's own instance (native profile) per provider.
     const native = (catalogs[0]?.profiles ?? []).filter((p) => !p.profileId || p.profileId === "native");
 
     return {
+      ...(t3Data && {
+        t3: { worker, settings, profiles: (await coreForPickers(this.#core, catalogs))[0]?.profiles ?? [], ...t3Data },
+      }),
       workerName: worker.name,
       defaults: settings.user?.threadDefaults ?? create(ui.ThreadDefaultsSchema),
       catalogs: new Map(native.map((p) => [p.provider, p.models])),
@@ -201,7 +275,7 @@ export class CliImports {
     };
   }
 
-  async context(worker: ui.Worker): Promise<CandidateContext> {
+  async context(worker: ui.Worker, scan: ImportScan): Promise<CandidateContext> {
     const userId = this.#userId;
     const workerId = worker.id;
 
@@ -226,17 +300,26 @@ export class CliImports {
 
     const nativeThreads = new Map<string, string>();
 
+    const importedClaudeThreads = new Set(
+      imports.filter((i) => i.agent_cli === "claude").map((i) => `${i.thread_id}:${i.native_id}`),
+    );
+
     for (const t of threads) {
       const cli = t.provider === "acp" ? agents.get(t.provider_profile_id ?? "") : t.provider;
+
+      // Imported Claude copies have a known source root. A different account can have the same session ID.
+      if (cli === "claude" && importedClaudeThreads.has(`${t.id}:${t.provider_thread_id}`)) continue;
 
       if (cli) nativeThreads.set(`${cli}:${t.provider_thread_id}`, t.id);
     }
 
     return {
       os: worker.os,
+      projects: new Map(scan.projects.filter((p) => p.directory).map((p) => [p.directory, p])),
       workspaces,
       imports: new Map(imports.map((i) => [sourceIdentity(i.root_id, i.agent_cli, i.native_id), i])),
       nativeThreads,
+      duplicateClaudeSessions: duplicateClaudeSessions(scan, imports),
     };
   }
 

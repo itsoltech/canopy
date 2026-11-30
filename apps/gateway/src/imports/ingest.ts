@@ -5,7 +5,8 @@ import type { SqlClient } from "effect/sql";
 import { applyItem, insertEvent } from "../store/ingest-events.ts";
 import { modelChangeEvent } from "../store/turn-model-change.ts";
 import { pathStyle, scratchCwd } from "../store/paths.ts";
-import { isAcpImport } from "./candidates.ts";
+import { bindImportFiles, type ImportedFiles } from "./attachments.ts";
+import { importProvider } from "./candidates.ts";
 import { importTransaction } from "./locks.ts";
 import type { ItemRow } from "./store.ts";
 import { fenceItem } from "./transitions.ts";
@@ -38,11 +39,12 @@ const createThread = (sql: SqlClient.SqlClient, item: ItemRow, startedAt: Date |
   Effect.gen(function* () {
     const id = Bun.randomUUIDv7();
     const title = item.title || "Imported thread";
-    const acp = isAcpImport(item.agent_cli);
+    const provider = importProvider(item.agent_cli, item.target.sourceAgent);
+    const snooze = item.target.snoozedUntil ?? null;
     let cwd = item.target.cwd;
 
-    if (!item.cwd) {
-      // Some CLI transcripts omit the directory. Use this thread's private scratch path on the source worker.
+    if (!cwd) {
+      // T3 histories placed outside projects and CLI transcripts without a directory use private scratch.
       const [scratch] = yield* sql<{
         root_path: string;
         os: string;
@@ -56,16 +58,18 @@ const createThread = (sql: SqlClient.SqlClient, item: ItemRow, startedAt: Date |
     }
 
     yield* sql`
-      INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, depth, runtime, provider, worker_id,
-                           workspace_id, cwd, settings, status, title, title_source, created_at, imported_acp_agent)
-      VALUES (${id}::uuid, ${item.target.projectId}::uuid, ${item.owner_user_id}::uuid, 'main', ${id}::uuid, 0, 'worker',
-              ${acp ? "acp" : item.agent_cli}, ${item.worker_id}::uuid, ${item.target.workspaceId}::uuid, ${cwd},
-              ${JSON.stringify({ permissionMode: "ASK" })}::jsonb, 'idle', ${title.slice(0, 200)},
-              ${item.title ? "user" : "provisional"}, coalesce(${startedAt}::timestamptz, now()), ${acp ? item.agent_cli : null})`;
+      INSERT INTO threads (worktree_id, id, project_id, owner_user_id, kind, root_thread_id, depth, runtime, provider, worker_id,
+                           workspace_id, cwd, settings, status, title, title_source, created_at, imported_acp_agent, snoozed, snoozed_until)
+      VALUES (${item.target.worktreeId ?? null}::uuid, ${id}::uuid, ${item.target.projectId}::uuid, ${item.owner_user_id}::uuid, 'main', ${id}::uuid, 0, 'worker',
+              ${provider}, ${item.worker_id}::uuid, ${item.target.workspaceId}::uuid, ${cwd},
+              ${JSON.stringify({ permissionMode: "ASK", model: item.target.sourceModel })}::jsonb, 'idle', ${title.slice(0, 200)},
+              ${item.title ? "user" : "provisional"}, coalesce(${item.target.sourceCreatedAt ?? startedAt}::timestamptz, now()),
+              ${provider === "acp" ? item.agent_cli : null}, coalesce(${snooze}::timestamptz > now(), false),
+              CASE WHEN ${snooze}::timestamptz > now() THEN ${snooze}::timestamptz END)`;
     yield* sql`
-      INSERT INTO thread_imports (thread_id, owner_user_id, item_id, agent_cli, native_id, mode, source_cli_version)
+      INSERT INTO thread_imports (thread_id, owner_user_id, item_id, agent_cli, native_id, mode, source_cli_version, source_agent, source_branch)
       VALUES (${id}::uuid, ${item.owner_user_id}::uuid, ${item.id}::uuid, ${item.agent_cli}, ${item.native_id},
-              ${item.target.mode}, ${item.target.cliVersion ?? ""})`;
+              ${item.target.mode}, ${item.target.cliVersion ?? ""}, ${item.target.sourceAgent || null}, ${item.target.sourceBranch || null})`;
     yield* sql`UPDATE import_items SET thread_id = ${id}::uuid, status = 'importing', updated_at = now() WHERE id = ${item.id}::uuid`;
 
     return id;
@@ -82,7 +86,13 @@ function turnEnd(turn: ImportedTurn) {
   }
 }
 
-export const ingestPage = (sql: SqlClient.SqlClient, item: ItemRow, threadId: string, page: ImportPage) =>
+export const ingestPage = (
+  sql: SqlClient.SqlClient,
+  item: ItemRow,
+  threadId: string,
+  page: ImportPage,
+  files?: ImportedFiles,
+) =>
   importTransaction(sql, { items: [item.id], threads: [threadId] }, (locks) =>
     Effect.gen(function* () {
       // A cancelled or undone run writes nothing more, even for a page that was on its way.
@@ -122,7 +132,13 @@ export const ingestPage = (sql: SqlClient.SqlClient, item: ItemRow, threadId: st
         ordinal += 1;
         added += 1;
 
-        for (const event of turn.events) {
+        const attachments = files?.get(turn.turnId);
+
+        const events = attachments
+          ? yield* bindImportFiles(sql, turn, threadId, item.owner_user_id, attachments)
+          : turn.events;
+
+        for (const event of events) {
           seq += 1n;
           yield* insertEvent(sql, threadId, seq, event, "worker");
           yield* applyItem(sql, threadId, seq, event);
@@ -131,7 +147,8 @@ export const ingestPage = (sql: SqlClient.SqlClient, item: ItemRow, threadId: st
 
       // The thread started when its CLI session did (the sidebar sorts it into the past, not to the top).
       yield* sql`UPDATE threads SET last_seq = ${seq}, updated_at = now(),
-                        created_at = least(created_at, coalesce((SELECT min(started_at) FROM turns WHERE thread_id = ${threadId}::uuid), created_at))
+                        created_at = coalesce(${item.target.sourceCreatedAt ?? null}::timestamptz,
+                          least(created_at, (SELECT min(started_at) FROM turns WHERE thread_id = ${threadId}::uuid)))
                   WHERE id = ${threadId}::uuid`;
 
       if (page.title)

@@ -39,7 +39,7 @@
     const { id } = worker;
 
     void suggestionScan(id).then((scan) => {
-      if (current) text = scan ? suggestionText(scan.overview) : undefined;
+      if (current) text = scan ? suggestionText(scan) : undefined;
     });
 
     return () => {

@@ -2328,6 +2328,8 @@ zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
 
+Status (2026-11-30). Od migracji `0243` konsolidacja zachowuje nazwę agenta i gałąź zapisaną w historii zaimportowanej z T3 Code. Na komputerze docelowym można odczytać taki wątek również bez skonfigurowanej instancji ACP.
+
 Status (2026-11-29). Przy schemacie od migracji `0238` konsolidacja zachowuje źródło historii zaimportowanej z Pi lub Oh My Pi. Wątek pozostaje dostępny do odczytu również bez skonfigurowanej instancji ACP.
 
 Status (2026-11-26): konsolidacja z migracją `0220` zachowuje oś Slacka,

@@ -89,6 +89,9 @@ jobs:
         run: bun test ./tests/integration/connector-oauth-egress.test.ts
       - name: Inventory and archive device skills on the native filesystem
         run: bun test ./tests/integration/device-skill-inventory.test.ts
+      - name: Import linked skills and skill directories on macOS
+        if: runner.os == 'macOS'
+        run: bun test ./apps/worker/src/import/library.test.ts -t "a filtered scan reads linked shared skills|linked dotfiles skills"
       - name: Transfer Device builds and captures through native filesystem handles
         run: bun test ./tests/integration/device-artifacts.test.ts ./tests/integration/device-artifact-ipa.test.ts
       - name: Test a shared iOS simulator through two WorkerLinks

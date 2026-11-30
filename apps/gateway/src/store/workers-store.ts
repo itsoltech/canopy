@@ -63,6 +63,7 @@ interface WorkerListRow {
   revoked_at: Date | null;
   profile_names: Record<string, string>;
   config_version: bigint | null;
+  import_claude_config_dirs: string[] | null;
   applied_version: bigint | null;
   apply_report: JsonValue | null;
 }
@@ -102,6 +103,7 @@ function listedWorker(r: WorkerListRow, online: ReadonlySet<string>) {
     fullAccess: r.capabilities?.fullAccess === true,
     acpAgents: r.capabilities?.acpAgents === true,
     claudeLivePermissions: r.capabilities?.claudeLivePermissions === true,
+    importClaudeConfigDirs: r.owned ? (r.import_claude_config_dirs ?? []) : [],
     configVersion: r.config_version ? BigInt(r.config_version) : 0n,
     appliedVersion: r.applied_version ? BigInt(r.applied_version) : 0n,
     configIssues: report?.issues ?? [],
@@ -252,6 +254,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
                          'acpAgents',w.capabilities->'acpAgents',
                          'claudeLivePermissions',w.capabilities->'claudeLivePermissions') AS capabilities, w.last_seen_at, w.revoked_at,
                        coalesce(c.profile_names,'{}'::jsonb) AS profile_names,
+                       c.config->'importClaudeConfigDirs' AS import_claude_config_dirs,
                        c.version AS config_version, c.applied_version, c.apply_report
                   FROM workers w LEFT JOIN worker_configs c ON c.worker_id = w.id
                  WHERE w.archived_at IS NULL

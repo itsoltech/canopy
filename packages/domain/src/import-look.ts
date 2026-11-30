@@ -1,9 +1,31 @@
 import type { StatusLook } from "./status-look.ts";
 import type { ui } from "@canopy/contracts";
+import { acpAgentBrand } from "./acp-agents.ts";
 
-/** Suggested new items start selected; conflicts and secret copies require an explicit choice. */
-export const suggestedImportKeys = (items: readonly ui.ImportLibraryCandidate[]) =>
-  items.flatMap((item) => (item.suggested && item.status === "new" ? [item.key] : []));
+/** Items that would change the same destination in the library or thread defaults. */
+export function exclusiveImportChoice(item: ui.ImportLibraryCandidate): string | undefined {
+  if (item.kind === "skill" || item.kind === "command") return `skill:${item.name}`;
+
+  if (item.kind === "setting") return `setting:${item.name}`;
+
+  return undefined;
+}
+
+/** Suggested new items start selected once per destination. */
+export function suggestedImportKeys(items: readonly ui.ImportLibraryCandidate[]): string[] {
+  const used = new Set<string>();
+
+  return items.flatMap((item) => {
+    if (!item.suggested || item.status !== "new") return [];
+    const choice = exclusiveImportChoice(item);
+
+    if (choice && used.has(choice)) return [];
+
+    if (choice) used.add(choice);
+
+    return [item.key];
+  });
+}
 
 /** Words and tones of CLI imports (docs/import.md, docs/copy.md), shared by the web app and the phone app. */
 
@@ -26,7 +48,9 @@ const ITEMS = new Map([
   ["kept", "Kept: changed since"],
 ]);
 
-export const importAgentClis = ["claude", "codex", "grok", "antigravity", "pi", "oh-my-pi"] as const;
+export const IMPORT_DIRECTORIES_CAPABILITY = "cli_import_directories_v1";
+
+export const importAgentClis = ["claude", "codex", "grok", "antigravity", "pi", "oh-my-pi", "t3"] as const;
 
 export type ImportAgentCli = (typeof importAgentClis)[number];
 
@@ -37,6 +61,7 @@ const CLIS = new Map([
   ["antigravity", "Antigravity"],
   ["pi", "Pi"],
   ["oh-my-pi", "Oh My Pi"],
+  ["t3", "T3 Code"],
 ]);
 
 /** An import run's status (`ui.ImportRun.status`). */
@@ -50,7 +75,13 @@ export function importItemLabel(status: string): string {
 }
 
 export function agentCliName(agentCli: string): string {
-  return CLIS.get(agentCli) ?? agentCli;
+  return CLIS.get(agentCli) ?? acpAgentBrand(agentCli)?.name ?? agentCli;
+}
+
+export function continueImportLabel(receipt: ui.ThreadImport | undefined): string {
+  return receipt?.agentCli === "t3"
+    ? `Continue in a new ${agentCliName(receipt.sourceAgent || "codex")} thread`
+    : "Continue in a new thread";
 }
 
 /** Match the gateway's terminal states; failed restores remain done and can be removed again. */

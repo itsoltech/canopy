@@ -172,6 +172,7 @@ export interface WorkerHostOptions {
     readonly pi?: string;
     readonly "oh-my-pi"?: string;
     readonly piSessions?: string;
+    readonly t3?: string;
     readonly ompSessions?: string;
     readonly grokAuthPath?: string;
     readonly agents?: string;

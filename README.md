@@ -55,7 +55,7 @@ This README and the guides describe the development branch (`dev`). New features
 A worker runs your agents. The gateway sends it tasks and stores your thread history.
 
 - **On this computer** · Install the [desktop app](#desktop-app) and choose **Local**.
-- **On a server or connected machines** · Set up Canopy with [Docker Compose](#server-with-docker-compose). Then [add a worker](#add-a-worker) where your code lives.
+- **On a server or connected machines** · Run the [Linux gateway binary](#linux-server-without-docker) or use [Docker Compose](#server-with-docker-compose). Then [add a worker](#add-a-worker) where your code lives.
 - **Connect to an existing setup** · Choose **Remote** in the [desktop app](#desktop-app) or pair the [mobile app](#mobile-app).
 
 ### Desktop app
@@ -63,6 +63,13 @@ A worker runs your agents. The gateway sends it tasks and stores your thread his
 1. Download and run the installer for **macOS**, **Linux x64**, or **Windows x64**. On macOS, choose `darwin-arm64.dmg` for Apple Silicon or `darwin-x64.dmg` for Intel. Older releases only include the Apple Silicon DMG. [Latest stable release](https://github.com/itsoltech/canopy/releases/latest) · [All releases](https://github.com/itsoltech/canopy/releases)
 2. Open Canopy. Choose **Local** to start a gateway and worker on this computer. Choose **Remote** and use a desktop invitation to pair with an existing gateway. [Desktop pairing](docs/desktop-remote-frontend.md#parowanie-i-bezpieczeństwo)
 3. Open **Set up Canopy** and choose a worker. Install your agent's CLI there if needed. Sign in or configure a compatible model endpoint. Try the sample task or start a project thread. [First-run setup](docs/onboarding.md#konfiguracja-krok-po-kroku) · [Agent CLI setup](docs/provider-cli.md)
+
+### Linux server without Docker
+
+1. Prepare a PostgreSQL database for Canopy and a login that can run its migrations.
+2. Download the gateway for your CPU (`canopy-gateway-linux-x64` or `canopy-gateway-linux-arm64`) and `checksums.txt` from the same release. The gateway includes the web app in stable releases from v0.4.0. [Latest stable release](https://github.com/itsoltech/canopy/releases/latest)
+3. Verify the checksum, configure the database URL and secrets, and start the gateway with systemd. [Gateway configuration and systemd unit](docs/deploy.md#gateway-z-wbudowanym-web-jedna-binarka)
+4. Open `http://127.0.0.1:3000` on the server. For access from another computer, use an SSH tunnel or an authenticated reverse proxy. [Web access](docs/deploy.md#dostęp-do-web-reverse-proxy-i-tailscale)
 
 ### Server with Docker Compose
 

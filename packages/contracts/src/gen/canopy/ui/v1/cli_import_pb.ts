@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
-import type { ImportSecretSlot } from "../../worker/v1/cli_import_pb.ts";
+import type { ImportProject, ImportSecretSlot } from "../../worker/v1/cli_import_pb.ts";
 import { file_canopy_worker_v1_cli_import } from "../../worker/v1/cli_import_pb.ts";
 import type { EnvironmentSelector } from "./agent_environment_pb.ts";
 import { file_canopy_ui_v1_agent_environment } from "./agent_environment_pb.ts";
@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/cli_import.proto.
  */
 export const file_canopy_ui_v1_cli_import: GenFile = /*@__PURE__*/
-  fileDesc("Ch1jYW5vcHkvdWkvdjEvY2xpX2ltcG9ydC5wcm90bxIMY2Fub3B5LnVpLnYxIiYKEVNjYW5JbXBvcnRSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCSL6AQoOSW1wb3J0T3ZlcnZpZXcSEQoJYWdlbnRfY2xpGAEgASgJEg8KB3RocmVhZHMYAiABKA0SDQoFYnl0ZXMYAyABKAQSKgoGb2xkZXN0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIqCgZuZXdlc3QYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhMKC2RpcmVjdG9yaWVzGAYgASgNEhEKCXJvb3RfcGF0aBgHIAEoCRITCgtjbGlfdmVyc2lvbhgIIAEoCRIPCgdwcm9ibGVtGAkgASgJEg8KB2xpYnJhcnkYCiABKA0ivAEKElNjYW5JbXBvcnRSZXNwb25zZRIPCgdzY2FuX2lkGAEgASgJEhEKCXdvcmtlcl9pZBgCIAEoCRIuCghvdmVydmlldxgDIAMoCzIcLmNhbm9weS51aS52MS5JbXBvcnRPdmVydmlldxIRCgl0cnVuY2F0ZWQYBCABKAgSLgoKc2Nhbm5lZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc2tpcHBlZBgGIAEoDSLQAQoVSW1wb3J0Q2FuZGlkYXRlRmlsdGVyEhIKCmFnZW50X2NsaXMYASADKAkSKQoFc2luY2UYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKBXVudGlsGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglkaXJlY3RvcnkYBCABKAkSDgoGc2VhcmNoGAUgASgJEg8KB29yaWdpbnMYBiADKAkSGQoRaW5jbHVkZV9zdWJhZ2VudHMYByABKAgiggEKG0xpc3RJbXBvcnRDYW5kaWRhdGVzUmVxdWVzdBIPCgdzY2FuX2lkGAEgASgJEjMKBmZpbHRlchgCIAEoCzIjLmNhbm9weS51aS52MS5JbXBvcnRDYW5kaWRhdGVGaWx0ZXISDgoGb2Zmc2V0GAMgASgNEg0KBWxpbWl0GAQgASgNImkKDEltcG9ydFRhcmdldBIMCgRraW5kGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkSFAoMd29ya3NwYWNlX2lkGAMgASgJEhQKDHByb2plY3RfbmFtZRgEIAEoCRILCgNjd2QYBSABKAkiygMKD0ltcG9ydENhbmRpZGF0ZRISCgpzb3VyY2Vfa2V5GAEgASgJEhEKCWFnZW50X2NsaRgCIAEoCRIRCgluYXRpdmVfaWQYAyABKAkSDQoFdGl0bGUYBCABKAkSDwoHcHJldmlldxgFIAEoCRILCgNjd2QYBiABKAkSEgoKY3dkX2V4aXN0cxgHIAEoCBIuCgpzdGFydGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVieXRlcxgKIAEoBBINCgV0dXJucxgLIAEoDRIOCgZvcmlnaW4YDCABKAkSEwoLY2xpX3ZlcnNpb24YDSABKAkSDgoGc3RhdHVzGA4gASgJEhUKDWNvbnRpbnVlX21vZGUYDyABKAkSDgoGcmVhc29uGBAgASgJEhAKCHN1YmFnZW50GBEgASgIEhcKD2ZsYWdnZWRfc2VjcmV0cxgSIAEoDRIRCgl0aHJlYWRfaWQYEyABKAkSEgoKZ2l0X2JyYW5jaBgUIAEoCRIQCghhcmNoaXZlZBgVIAEoCCKJAQoUSW1wb3J0RGlyZWN0b3J5R3JvdXASEQoJZGlyZWN0b3J5GAEgASgJEg8KB3RocmVhZHMYAiABKA0SDQoFYnl0ZXMYAyABKAQSDgoGZXhpc3RzGAQgASgIEi4KCnN1Z2dlc3Rpb24YBSABKAsyGi5jYW5vcHkudWkudjEuSW1wb3J0VGFyZ2V0IvoBChxMaXN0SW1wb3J0Q2FuZGlkYXRlc1Jlc3BvbnNlEjEKCmNhbmRpZGF0ZXMYASADKAsyHS5jYW5vcHkudWkudjEuSW1wb3J0Q2FuZGlkYXRlEg0KBXRvdGFsGAIgASgNEhMKC3RvdGFsX2J5dGVzGAMgASgEEjIKBmdyb3VwcxgEIAMoCzIiLmNhbm9weS51aS52MS5JbXBvcnREaXJlY3RvcnlHcm91cBIXCg9lc3RpbWF0ZWRfYnl0ZXMYBSABKAQSEgoKaW1wb3J0YWJsZRgGIAEoDRIiChppbXBvcnRhYmxlX2VzdGltYXRlZF9ieXRlcxgHIAEoBCKAAQoPSW1wb3J0U2VsZWN0aW9uEhQKDGFsbF9tYXRjaGluZxgBIAEoCBIzCgZmaWx0ZXIYAiABKAsyIy5jYW5vcHkudWkudjEuSW1wb3J0Q2FuZGlkYXRlRmlsdGVyEhAKCGluY2x1ZGVkGAMgAygJEhAKCGV4Y2x1ZGVkGAQgAygJIk4KDUltcG9ydE1hcHBpbmcSEQoJZGlyZWN0b3J5GAEgASgJEioKBnRhcmdldBgCIAEoCzIaLmNhbm9weS51aS52MS5JbXBvcnRUYXJnZXQiyAEKElN0YXJ0SW1wb3J0UmVxdWVzdBIPCgdzY2FuX2lkGAEgASgJEjAKCXNlbGVjdGlvbhgCIAEoCzIdLmNhbm9weS51aS52MS5JbXBvcnRTZWxlY3Rpb24SLQoIbWFwcGluZ3MYAyADKAsyGy5jYW5vcHkudWkudjEuSW1wb3J0TWFwcGluZxIMCgRtb2RlGAQgASgJEjIKB2xpYnJhcnkYBSADKAsyIS5jYW5vcHkudWkudjEuSW1wb3J0TGlicmFyeUNob2ljZSLaAQoKSW1wb3J0SXRlbRIKCgJpZBgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSDQoFdGl0bGUYAyABKAkSDgoGc3RhdHVzGAQgASgJEhEKCXRocmVhZF9pZBgFIAEoCRINCgVlcnJvchgGIAEoCRINCgV0dXJucxgHIAEoDRITCgtieXRlc190b3RhbBgIIAEoBBISCgpieXRlc19kb25lGAkgASgEEhAKCHdhcm5pbmdzGAogAygJEgsKA2N3ZBgLIAEoCRIVCg1jb250aW51ZV9tb2RlGAwgASgJIr4DCglJbXBvcnRSdW4SCgoCaWQYASABKAkSEQoJd29ya2VyX2lkGAIgASgJEhMKC3dvcmtlcl9uYW1lGAMgASgJEg4KBnN0YXR1cxgEIAEoCRIMCgRtb2RlGAUgASgJEi4KCmNyZWF0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgV0b3RhbBgIIAEoDRIMCgRkb25lGAkgASgNEg4KBmZhaWxlZBgKIAEoDRIRCgljYW5jZWxsZWQYCyABKA0SGAoQYWxyZWFkeV9pbXBvcnRlZBgMIAEoDRITCgtieXRlc190b3RhbBgNIAEoBBISCgpieXRlc19kb25lGA4gASgEEg0KBWVycm9yGA8gASgJEg8KB2N1cnJlbnQYECABKAkSJwoFaXRlbXMYESADKAsyGC5jYW5vcHkudWkudjEuSW1wb3J0SXRlbRIyCgdsaWJyYXJ5GBIgAygLMiEuY2Fub3B5LnVpLnYxLkltcG9ydExpYnJhcnlSZXN1bHQiFwoVTGlzdEltcG9ydFJ1bnNSZXF1ZXN0Ij8KFkxpc3RJbXBvcnRSdW5zUmVzcG9uc2USJQoEcnVucxgBIAMoCzIXLmNhbm9weS51aS52MS5JbXBvcnRSdW4iNAoTR2V0SW1wb3J0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkSDQoFaXRlbXMYAiABKAgiIgoQSW1wb3J0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiMgodQ29udGludWVJbXBvcnRlZFRocmVhZFJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJIisKGExpc3RJbXBvcnRMaWJyYXJ5UmVxdWVzdBIPCgdzY2FuX2lkGAEgASgJIoIDChZJbXBvcnRMaWJyYXJ5Q2FuZGlkYXRlEgsKA2tleRgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSDAoEa2luZBgDIAEoCRIMCgRuYW1lGAQgASgJEg8KB2N1cnJlbnQYBSABKAkSEAoIcHJvcG9zZWQYBiABKAkSDgoGc3RhdHVzGAcgASgJEg4KBnJlYXNvbhgIIAEoCRIQCgh3YXJuaW5ncxgJIAMoCRIRCglzdWdnZXN0ZWQYCiABKAgSDwoHYWN0aW9ucxgLIAMoCRIOCgZkZXRhaWwYDCABKAkSDQoFYnl0ZXMYDSABKAQSEgoKYWdlbnRfY2xpcxgOIAMoCRINCgVmaWxlcxgPIAEoDRIRCgl0cmFuc3BvcnQYECABKAkSMQoFc2xvdHMYESADKAsyIi5jYW5vcHkud29ya2VyLnYxLkltcG9ydFNlY3JldFNsb3QSFQoNc2hhcmVkX3NraWxscxgSIAEoCBIUCgxsaWJyYXJ5X29ubHkYEyABKAgiUAoZTGlzdEltcG9ydExpYnJhcnlSZXNwb25zZRIzCgVpdGVtcxgBIAMoCzIkLmNhbm9weS51aS52MS5JbXBvcnRMaWJyYXJ5Q2FuZGlkYXRlIn4KE0ltcG9ydExpYnJhcnlDaG9pY2USCwoDa2V5GAEgASgJEg4KBmFjdGlvbhgCIAEoCRIPCgdzZWNyZXRzGAMgAygJEjkKDnNraWxsX3NlbGVjdG9yGAQgASgLMiEuY2Fub3B5LnVpLnYxLkVudmlyb25tZW50U2VsZWN0b3IifwoTSW1wb3J0TGlicmFyeVJlc3VsdBIKCgJpZBgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSDAoEa2luZBgDIAEoCRIMCgRuYW1lGAQgASgJEg4KBnN0YXR1cxgFIAEoCRINCgVlcnJvchgGIAEoCRIOCgZkZXRhaWwYByABKAliBnByb3RvMw", [file_canopy_worker_v1_cli_import, file_canopy_ui_v1_agent_environment, file_google_protobuf_timestamp]);
+  fileDesc("Ch1jYW5vcHkvdWkvdjEvY2xpX2ltcG9ydC5wcm90bxIMY2Fub3B5LnVpLnYxImAKEVNjYW5JbXBvcnRSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRI4CgtkaXJlY3RvcmllcxgCIAEoCzIjLmNhbm9weS51aS52MS5JbXBvcnREaXJlY3RvcnlVcGRhdGUiVAoVSW1wb3J0RGlyZWN0b3J5VXBkYXRlEhoKEmNsYXVkZV9jb25maWdfZGlycxgBIAMoCRIfChdleHBlY3RlZF9jb25maWdfdmVyc2lvbhgCIAEoBCL6AQoOSW1wb3J0T3ZlcnZpZXcSEQoJYWdlbnRfY2xpGAEgASgJEg8KB3RocmVhZHMYAiABKA0SDQoFYnl0ZXMYAyABKAQSKgoGb2xkZXN0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIqCgZuZXdlc3QYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhMKC2RpcmVjdG9yaWVzGAYgASgNEhEKCXJvb3RfcGF0aBgHIAEoCRITCgtjbGlfdmVyc2lvbhgIIAEoCRIPCgdwcm9ibGVtGAkgASgJEg8KB2xpYnJhcnkYCiABKA0ijgIKElNjYW5JbXBvcnRSZXNwb25zZRIPCgdzY2FuX2lkGAEgASgJEhEKCXdvcmtlcl9pZBgCIAEoCRIuCghvdmVydmlldxgDIAMoCzIcLmNhbm9weS51aS52MS5JbXBvcnRPdmVydmlldxIRCgl0cnVuY2F0ZWQYBCABKAgSLgoKc2Nhbm5lZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc2tpcHBlZBgGIAEoDRIdChV3b3JrZXJfY29uZmlnX3ZlcnNpb24YByABKAQSMQoIcHJvamVjdHMYCCADKAsyHy5jYW5vcHkud29ya2VyLnYxLkltcG9ydFByb2plY3Qi0AEKFUltcG9ydENhbmRpZGF0ZUZpbHRlchISCgphZ2VudF9jbGlzGAEgAygJEikKBXNpbmNlGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJZGlyZWN0b3J5GAQgASgJEg4KBnNlYXJjaBgFIAEoCRIPCgdvcmlnaW5zGAYgAygJEhkKEWluY2x1ZGVfc3ViYWdlbnRzGAcgASgIIoIBChtMaXN0SW1wb3J0Q2FuZGlkYXRlc1JlcXVlc3QSDwoHc2Nhbl9pZBgBIAEoCRIzCgZmaWx0ZXIYAiABKAsyIy5jYW5vcHkudWkudjEuSW1wb3J0Q2FuZGlkYXRlRmlsdGVyEg4KBm9mZnNldBgDIAEoDRINCgVsaW1pdBgEIAEoDSJpCgxJbXBvcnRUYXJnZXQSDAoEa2luZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEhQKDHdvcmtzcGFjZV9pZBgDIAEoCRIUCgxwcm9qZWN0X25hbWUYBCABKAkSCwoDY3dkGAUgASgJIuQDCg9JbXBvcnRDYW5kaWRhdGUSEgoKc291cmNlX2tleRgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSEQoJbmF0aXZlX2lkGAMgASgJEg0KBXRpdGxlGAQgASgJEg8KB3ByZXZpZXcYBSABKAkSCwoDY3dkGAYgASgJEhIKCmN3ZF9leGlzdHMYByABKAgSLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYnl0ZXMYCiABKAQSDQoFdHVybnMYCyABKA0SDgoGb3JpZ2luGAwgASgJEhMKC2NsaV92ZXJzaW9uGA0gASgJEg4KBnN0YXR1cxgOIAEoCRIVCg1jb250aW51ZV9tb2RlGA8gASgJEg4KBnJlYXNvbhgQIAEoCRIQCghzdWJhZ2VudBgRIAEoCBIXCg9mbGFnZ2VkX3NlY3JldHMYEiABKA0SEQoJdGhyZWFkX2lkGBMgASgJEhIKCmdpdF9icmFuY2gYFCABKAkSEAoIYXJjaGl2ZWQYFSABKAgSGAoQc291cmNlX2RpcmVjdG9yeRgWIAEoCSKrAQoUSW1wb3J0RGlyZWN0b3J5R3JvdXASEQoJZGlyZWN0b3J5GAEgASgJEg8KB3RocmVhZHMYAiABKA0SDQoFYnl0ZXMYAyABKAQSDgoGZXhpc3RzGAQgASgIEi4KCnN1Z2dlc3Rpb24YBSABKAsyGi5jYW5vcHkudWkudjEuSW1wb3J0VGFyZ2V0EiAKGHNvdXJjZV9wcm9qZWN0X2RpcmVjdG9yeRgGIAEoCSL6AQocTGlzdEltcG9ydENhbmRpZGF0ZXNSZXNwb25zZRIxCgpjYW5kaWRhdGVzGAEgAygLMh0uY2Fub3B5LnVpLnYxLkltcG9ydENhbmRpZGF0ZRINCgV0b3RhbBgCIAEoDRITCgt0b3RhbF9ieXRlcxgDIAEoBBIyCgZncm91cHMYBCADKAsyIi5jYW5vcHkudWkudjEuSW1wb3J0RGlyZWN0b3J5R3JvdXASFwoPZXN0aW1hdGVkX2J5dGVzGAUgASgEEhIKCmltcG9ydGFibGUYBiABKA0SIgoaaW1wb3J0YWJsZV9lc3RpbWF0ZWRfYnl0ZXMYByABKAQigAEKD0ltcG9ydFNlbGVjdGlvbhIUCgxhbGxfbWF0Y2hpbmcYASABKAgSMwoGZmlsdGVyGAIgASgLMiMuY2Fub3B5LnVpLnYxLkltcG9ydENhbmRpZGF0ZUZpbHRlchIQCghpbmNsdWRlZBgDIAMoCRIQCghleGNsdWRlZBgEIAMoCSJOCg1JbXBvcnRNYXBwaW5nEhEKCWRpcmVjdG9yeRgBIAEoCRIqCgZ0YXJnZXQYAiABKAsyGi5jYW5vcHkudWkudjEuSW1wb3J0VGFyZ2V0Iu4BChJTdGFydEltcG9ydFJlcXVlc3QSDwoHc2Nhbl9pZBgBIAEoCRIwCglzZWxlY3Rpb24YAiABKAsyHS5jYW5vcHkudWkudjEuSW1wb3J0U2VsZWN0aW9uEi0KCG1hcHBpbmdzGAMgAygLMhsuY2Fub3B5LnVpLnYxLkltcG9ydE1hcHBpbmcSDAoEbW9kZRgEIAEoCRIyCgdsaWJyYXJ5GAUgAygLMiEuY2Fub3B5LnVpLnYxLkltcG9ydExpYnJhcnlDaG9pY2USJAocZXhjbHVkZWRfcHJvamVjdF9kaXJlY3RvcmllcxgGIAMoCSLaAQoKSW1wb3J0SXRlbRIKCgJpZBgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSDQoFdGl0bGUYAyABKAkSDgoGc3RhdHVzGAQgASgJEhEKCXRocmVhZF9pZBgFIAEoCRINCgVlcnJvchgGIAEoCRINCgV0dXJucxgHIAEoDRITCgtieXRlc190b3RhbBgIIAEoBBISCgpieXRlc19kb25lGAkgASgEEhAKCHdhcm5pbmdzGAogAygJEgsKA2N3ZBgLIAEoCRIVCg1jb250aW51ZV9tb2RlGAwgASgJIr4DCglJbXBvcnRSdW4SCgoCaWQYASABKAkSEQoJd29ya2VyX2lkGAIgASgJEhMKC3dvcmtlcl9uYW1lGAMgASgJEg4KBnN0YXR1cxgEIAEoCRIMCgRtb2RlGAUgASgJEi4KCmNyZWF0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgV0b3RhbBgIIAEoDRIMCgRkb25lGAkgASgNEg4KBmZhaWxlZBgKIAEoDRIRCgljYW5jZWxsZWQYCyABKA0SGAoQYWxyZWFkeV9pbXBvcnRlZBgMIAEoDRITCgtieXRlc190b3RhbBgNIAEoBBISCgpieXRlc19kb25lGA4gASgEEg0KBWVycm9yGA8gASgJEg8KB2N1cnJlbnQYECABKAkSJwoFaXRlbXMYESADKAsyGC5jYW5vcHkudWkudjEuSW1wb3J0SXRlbRIyCgdsaWJyYXJ5GBIgAygLMiEuY2Fub3B5LnVpLnYxLkltcG9ydExpYnJhcnlSZXN1bHQiFwoVTGlzdEltcG9ydFJ1bnNSZXF1ZXN0Ij8KFkxpc3RJbXBvcnRSdW5zUmVzcG9uc2USJQoEcnVucxgBIAMoCzIXLmNhbm9weS51aS52MS5JbXBvcnRSdW4iNAoTR2V0SW1wb3J0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkSDQoFaXRlbXMYAiABKAgiIgoQSW1wb3J0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiMgodQ29udGludWVJbXBvcnRlZFRocmVhZFJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJIisKGExpc3RJbXBvcnRMaWJyYXJ5UmVxdWVzdBIPCgdzY2FuX2lkGAEgASgJIpwDChZJbXBvcnRMaWJyYXJ5Q2FuZGlkYXRlEgsKA2tleRgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSDAoEa2luZBgDIAEoCRIMCgRuYW1lGAQgASgJEg8KB2N1cnJlbnQYBSABKAkSEAoIcHJvcG9zZWQYBiABKAkSDgoGc3RhdHVzGAcgASgJEg4KBnJlYXNvbhgIIAEoCRIQCgh3YXJuaW5ncxgJIAMoCRIRCglzdWdnZXN0ZWQYCiABKAgSDwoHYWN0aW9ucxgLIAMoCRIOCgZkZXRhaWwYDCABKAkSDQoFYnl0ZXMYDSABKAQSEgoKYWdlbnRfY2xpcxgOIAMoCRINCgVmaWxlcxgPIAEoDRIRCgl0cmFuc3BvcnQYECABKAkSMQoFc2xvdHMYESADKAsyIi5jYW5vcHkud29ya2VyLnYxLkltcG9ydFNlY3JldFNsb3QSFQoNc2hhcmVkX3NraWxscxgSIAEoCBIUCgxsaWJyYXJ5X29ubHkYEyABKAgSGAoQc291cmNlX2RpcmVjdG9yeRgUIAEoCSJQChlMaXN0SW1wb3J0TGlicmFyeVJlc3BvbnNlEjMKBWl0ZW1zGAEgAygLMiQuY2Fub3B5LnVpLnYxLkltcG9ydExpYnJhcnlDYW5kaWRhdGUifgoTSW1wb3J0TGlicmFyeUNob2ljZRILCgNrZXkYASABKAkSDgoGYWN0aW9uGAIgASgJEg8KB3NlY3JldHMYAyADKAkSOQoOc2tpbGxfc2VsZWN0b3IYBCABKAsyIS5jYW5vcHkudWkudjEuRW52aXJvbm1lbnRTZWxlY3RvciJ/ChNJbXBvcnRMaWJyYXJ5UmVzdWx0EgoKAmlkGAEgASgJEhEKCWFnZW50X2NsaRgCIAEoCRIMCgRraW5kGAMgASgJEgwKBG5hbWUYBCABKAkSDgoGc3RhdHVzGAUgASgJEg0KBWVycm9yGAYgASgJEg4KBmRldGFpbBgHIAEoCWIGcHJvdG8z", [file_canopy_worker_v1_cli_import, file_canopy_ui_v1_agent_environment, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message canopy.ui.v1.ScanImportRequest
@@ -26,6 +26,13 @@ export type ScanImportRequest = Message<"canopy.ui.v1.ScanImportRequest"> & {
    * @generated from field: string worker_id = 1;
    */
   workerId: string;
+
+  /**
+   * Explicit Save and scan. Omission scans with the existing configuration.
+   *
+   * @generated from field: canopy.ui.v1.ImportDirectoryUpdate directories = 2;
+   */
+  directories?: ImportDirectoryUpdate | undefined;
 };
 
 /**
@@ -34,6 +41,28 @@ export type ScanImportRequest = Message<"canopy.ui.v1.ScanImportRequest"> & {
  */
 export const ScanImportRequestSchema: GenMessage<ScanImportRequest> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_cli_import, 0);
+
+/**
+ * @generated from message canopy.ui.v1.ImportDirectoryUpdate
+ */
+export type ImportDirectoryUpdate = Message<"canopy.ui.v1.ImportDirectoryUpdate"> & {
+  /**
+   * @generated from field: repeated string claude_config_dirs = 1;
+   */
+  claudeConfigDirs: string[];
+
+  /**
+   * @generated from field: uint64 expected_config_version = 2;
+   */
+  expectedConfigVersion: bigint;
+};
+
+/**
+ * Describes the message canopy.ui.v1.ImportDirectoryUpdate.
+ * Use `create(ImportDirectoryUpdateSchema)` to create a new message.
+ */
+export const ImportDirectoryUpdateSchema: GenMessage<ImportDirectoryUpdate> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_cli_import, 1);
 
 /**
  * Podsumowanie jednego CLI na workerze.
@@ -99,7 +128,7 @@ export type ImportOverview = Message<"canopy.ui.v1.ImportOverview"> & {
  * Use `create(ImportOverviewSchema)` to create a new message.
  */
 export const ImportOverviewSchema: GenMessage<ImportOverview> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 1);
+  messageDesc(file_canopy_ui_v1_cli_import, 2);
 
 /**
  * @generated from message canopy.ui.v1.ScanImportResponse
@@ -136,6 +165,16 @@ export type ScanImportResponse = Message<"canopy.ui.v1.ScanImportResponse"> & {
    * @generated from field: uint32 skipped = 6;
    */
   skipped: number;
+
+  /**
+   * @generated from field: uint64 worker_config_version = 7;
+   */
+  workerConfigVersion: bigint;
+
+  /**
+   * @generated from field: repeated canopy.worker.v1.ImportProject projects = 8;
+   */
+  projects: ImportProject[];
 };
 
 /**
@@ -143,14 +182,14 @@ export type ScanImportResponse = Message<"canopy.ui.v1.ScanImportResponse"> & {
  * Use `create(ScanImportResponseSchema)` to create a new message.
  */
 export const ScanImportResponseSchema: GenMessage<ScanImportResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 2);
+  messageDesc(file_canopy_ui_v1_cli_import, 3);
 
 /**
  * @generated from message canopy.ui.v1.ImportCandidateFilter
  */
 export type ImportCandidateFilter = Message<"canopy.ui.v1.ImportCandidateFilter"> & {
   /**
-   * claude | codex | grok | antigravity | pi | oh-my-pi. Puste = wszystkie.
+   * claude | codex | grok | antigravity | pi | oh-my-pi | t3. Puste = wszystkie.
    *
    * @generated from field: repeated string agent_clis = 1;
    */
@@ -198,7 +237,7 @@ export type ImportCandidateFilter = Message<"canopy.ui.v1.ImportCandidateFilter"
  * Use `create(ImportCandidateFilterSchema)` to create a new message.
  */
 export const ImportCandidateFilterSchema: GenMessage<ImportCandidateFilter> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 3);
+  messageDesc(file_canopy_ui_v1_cli_import, 4);
 
 /**
  * @generated from message canopy.ui.v1.ListImportCandidatesRequest
@@ -232,7 +271,7 @@ export type ListImportCandidatesRequest = Message<"canopy.ui.v1.ListImportCandid
  * Use `create(ListImportCandidatesRequestSchema)` to create a new message.
  */
 export const ListImportCandidatesRequestSchema: GenMessage<ListImportCandidatesRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 4);
+  messageDesc(file_canopy_ui_v1_cli_import, 5);
 
 /**
  * Dokąd trafi katalog źródłowy.
@@ -241,7 +280,7 @@ export const ListImportCandidatesRequestSchema: GenMessage<ListImportCandidatesR
  */
 export type ImportTarget = Message<"canopy.ui.v1.ImportTarget"> & {
   /**
-   * workspace | create_project | no_project | missing
+   * workspace | create_project | no_project | missing | per_thread (mixed directory suggestion only)
    *
    * @generated from field: string kind = 1;
    */
@@ -275,7 +314,7 @@ export type ImportTarget = Message<"canopy.ui.v1.ImportTarget"> & {
  * Use `create(ImportTargetSchema)` to create a new message.
  */
 export const ImportTargetSchema: GenMessage<ImportTarget> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 5);
+  messageDesc(file_canopy_ui_v1_cli_import, 6);
 
 /**
  * @generated from message canopy.ui.v1.ImportCandidate
@@ -347,7 +386,7 @@ export type ImportCandidate = Message<"canopy.ui.v1.ImportCandidate"> & {
   cliVersion: string;
 
   /**
-   * new | imported | has_new_turns | in_canopy
+   * new | imported | has_new_turns | in_canopy | unavailable
    *
    * @generated from field: string status = 14;
    */
@@ -393,6 +432,13 @@ export type ImportCandidate = Message<"canopy.ui.v1.ImportCandidate"> & {
    * @generated from field: bool archived = 21;
    */
   archived: boolean;
+
+  /**
+   * Source when choosing among several Claude directories.
+   *
+   * @generated from field: string source_directory = 22;
+   */
+  sourceDirectory: string;
 };
 
 /**
@@ -400,7 +446,7 @@ export type ImportCandidate = Message<"canopy.ui.v1.ImportCandidate"> & {
  * Use `create(ImportCandidateSchema)` to create a new message.
  */
 export const ImportCandidateSchema: GenMessage<ImportCandidate> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 6);
+  messageDesc(file_canopy_ui_v1_cli_import, 7);
 
 /**
  * @generated from message canopy.ui.v1.ImportDirectoryGroup
@@ -430,6 +476,11 @@ export type ImportDirectoryGroup = Message<"canopy.ui.v1.ImportDirectoryGroup"> 
    * @generated from field: canopy.ui.v1.ImportTarget suggestion = 5;
    */
   suggestion?: ImportTarget | undefined;
+
+  /**
+   * @generated from field: string source_project_directory = 6;
+   */
+  sourceProjectDirectory: string;
 };
 
 /**
@@ -437,7 +488,7 @@ export type ImportDirectoryGroup = Message<"canopy.ui.v1.ImportDirectoryGroup"> 
  * Use `create(ImportDirectoryGroupSchema)` to create a new message.
  */
 export const ImportDirectoryGroupSchema: GenMessage<ImportDirectoryGroup> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 7);
+  messageDesc(file_canopy_ui_v1_cli_import, 8);
 
 /**
  * @generated from message canopy.ui.v1.ListImportCandidatesResponse
@@ -490,7 +541,7 @@ export type ListImportCandidatesResponse = Message<"canopy.ui.v1.ListImportCandi
  * Use `create(ListImportCandidatesResponseSchema)` to create a new message.
  */
 export const ListImportCandidatesResponseSchema: GenMessage<ListImportCandidatesResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 8);
+  messageDesc(file_canopy_ui_v1_cli_import, 9);
 
 /**
  * Co importować: wszystko, co pasuje do filtra, poza `excluded`, albo dokładnie `included`.
@@ -524,7 +575,7 @@ export type ImportSelection = Message<"canopy.ui.v1.ImportSelection"> & {
  * Use `create(ImportSelectionSchema)` to create a new message.
  */
 export const ImportSelectionSchema: GenMessage<ImportSelection> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 9);
+  messageDesc(file_canopy_ui_v1_cli_import, 10);
 
 /**
  * Cel katalogu źródłowego; kind: workspace | create_project | no_project | skip.
@@ -548,7 +599,7 @@ export type ImportMapping = Message<"canopy.ui.v1.ImportMapping"> & {
  * Use `create(ImportMappingSchema)` to create a new message.
  */
 export const ImportMappingSchema: GenMessage<ImportMapping> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 10);
+  messageDesc(file_canopy_ui_v1_cli_import, 11);
 
 /**
  * @generated from message canopy.ui.v1.StartImportRequest
@@ -584,6 +635,13 @@ export type StartImportRequest = Message<"canopy.ui.v1.StartImportRequest"> & {
    * @generated from field: repeated canopy.ui.v1.ImportLibraryChoice library = 5;
    */
   library: ImportLibraryChoice[];
+
+  /**
+   * Unchecked source projects are never created by an implicit thread mapping.
+   *
+   * @generated from field: repeated string excluded_project_directories = 6;
+   */
+  excludedProjectDirectories: string[];
 };
 
 /**
@@ -591,7 +649,7 @@ export type StartImportRequest = Message<"canopy.ui.v1.StartImportRequest"> & {
  * Use `create(StartImportRequestSchema)` to create a new message.
  */
 export const StartImportRequestSchema: GenMessage<StartImportRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 11);
+  messageDesc(file_canopy_ui_v1_cli_import, 12);
 
 /**
  * @generated from message canopy.ui.v1.ImportItem
@@ -667,7 +725,7 @@ export type ImportItem = Message<"canopy.ui.v1.ImportItem"> & {
  * Use `create(ImportItemSchema)` to create a new message.
  */
 export const ImportItemSchema: GenMessage<ImportItem> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 12);
+  messageDesc(file_canopy_ui_v1_cli_import, 13);
 
 /**
  * @generated from message canopy.ui.v1.ImportRun
@@ -779,7 +837,7 @@ export type ImportRun = Message<"canopy.ui.v1.ImportRun"> & {
  * Use `create(ImportRunSchema)` to create a new message.
  */
 export const ImportRunSchema: GenMessage<ImportRun> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 13);
+  messageDesc(file_canopy_ui_v1_cli_import, 14);
 
 /**
  * @generated from message canopy.ui.v1.ListImportRunsRequest
@@ -792,7 +850,7 @@ export type ListImportRunsRequest = Message<"canopy.ui.v1.ListImportRunsRequest"
  * Use `create(ListImportRunsRequestSchema)` to create a new message.
  */
 export const ListImportRunsRequestSchema: GenMessage<ListImportRunsRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 14);
+  messageDesc(file_canopy_ui_v1_cli_import, 15);
 
 /**
  * @generated from message canopy.ui.v1.ListImportRunsResponse
@@ -809,7 +867,7 @@ export type ListImportRunsResponse = Message<"canopy.ui.v1.ListImportRunsRespons
  * Use `create(ListImportRunsResponseSchema)` to create a new message.
  */
 export const ListImportRunsResponseSchema: GenMessage<ListImportRunsResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 15);
+  messageDesc(file_canopy_ui_v1_cli_import, 16);
 
 /**
  * @generated from message canopy.ui.v1.GetImportRunRequest
@@ -831,7 +889,7 @@ export type GetImportRunRequest = Message<"canopy.ui.v1.GetImportRunRequest"> & 
  * Use `create(GetImportRunRequestSchema)` to create a new message.
  */
 export const GetImportRunRequestSchema: GenMessage<GetImportRunRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 16);
+  messageDesc(file_canopy_ui_v1_cli_import, 17);
 
 /**
  * @generated from message canopy.ui.v1.ImportRunRequest
@@ -848,7 +906,7 @@ export type ImportRunRequest = Message<"canopy.ui.v1.ImportRunRequest"> & {
  * Use `create(ImportRunRequestSchema)` to create a new message.
  */
 export const ImportRunRequestSchema: GenMessage<ImportRunRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 17);
+  messageDesc(file_canopy_ui_v1_cli_import, 18);
 
 /**
  * Nowy wątek w miejscu zaimportowanego: pierwsza wiadomość dostaje notatkę z jego historią (bez modelu).
@@ -867,7 +925,7 @@ export type ContinueImportedThreadRequest = Message<"canopy.ui.v1.ContinueImport
  * Use `create(ContinueImportedThreadRequestSchema)` to create a new message.
  */
 export const ContinueImportedThreadRequestSchema: GenMessage<ContinueImportedThreadRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 18);
+  messageDesc(file_canopy_ui_v1_cli_import, 19);
 
 /**
  * @generated from message canopy.ui.v1.ListImportLibraryRequest
@@ -884,7 +942,7 @@ export type ListImportLibraryRequest = Message<"canopy.ui.v1.ListImportLibraryRe
  * Use `create(ListImportLibraryRequestSchema)` to create a new message.
  */
 export const ListImportLibraryRequestSchema: GenMessage<ListImportLibraryRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 19);
+  messageDesc(file_canopy_ui_v1_cli_import, 20);
 
 /**
  * Pozycja z CLI porównana ze stanem Canopy.
@@ -1010,6 +1068,13 @@ export type ImportLibraryCandidate = Message<"canopy.ui.v1.ImportLibraryCandidat
    * @generated from field: bool library_only = 19;
    */
   libraryOnly: boolean;
+
+  /**
+   * Directory from which this candidate will be read when choosing among Claude homes.
+   *
+   * @generated from field: string source_directory = 20;
+   */
+  sourceDirectory: string;
 };
 
 /**
@@ -1017,7 +1082,7 @@ export type ImportLibraryCandidate = Message<"canopy.ui.v1.ImportLibraryCandidat
  * Use `create(ImportLibraryCandidateSchema)` to create a new message.
  */
 export const ImportLibraryCandidateSchema: GenMessage<ImportLibraryCandidate> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 20);
+  messageDesc(file_canopy_ui_v1_cli_import, 21);
 
 /**
  * @generated from message canopy.ui.v1.ListImportLibraryResponse
@@ -1034,7 +1099,7 @@ export type ListImportLibraryResponse = Message<"canopy.ui.v1.ListImportLibraryR
  * Use `create(ListImportLibraryResponseSchema)` to create a new message.
  */
 export const ListImportLibraryResponseSchema: GenMessage<ListImportLibraryResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 21);
+  messageDesc(file_canopy_ui_v1_cli_import, 22);
 
 /**
  * action: import (nowa pozycja) | replace | keep_both
@@ -1072,7 +1137,7 @@ export type ImportLibraryChoice = Message<"canopy.ui.v1.ImportLibraryChoice"> & 
  * Use `create(ImportLibraryChoiceSchema)` to create a new message.
  */
 export const ImportLibraryChoiceSchema: GenMessage<ImportLibraryChoice> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 22);
+  messageDesc(file_canopy_ui_v1_cli_import, 23);
 
 /**
  * @generated from message canopy.ui.v1.ImportLibraryResult
@@ -1123,5 +1188,5 @@ export type ImportLibraryResult = Message<"canopy.ui.v1.ImportLibraryResult"> & 
  * Use `create(ImportLibraryResultSchema)` to create a new message.
  */
 export const ImportLibraryResultSchema: GenMessage<ImportLibraryResult> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_cli_import, 23);
+  messageDesc(file_canopy_ui_v1_cli_import, 24);
 

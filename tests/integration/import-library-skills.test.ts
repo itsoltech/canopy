@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { appendFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { create, toJson } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -139,12 +139,20 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     ]);
 
     for (const [path, content] of files) writeFileSync(path, content);
-    cpSync(join(f.home, ".agents", "skills", "shared-notes"), join(pi, "skills", "shared-notes"), { recursive: true });
+    const sharedRoot = join(f.home, ".agents", "skills");
+    const dotfiles = join(f.home, "dotfiles");
+    mkdirSync(dotfiles);
+    renameSync(sharedRoot, join(dotfiles, "skills"));
+    symlinkSync(relative(join(f.home, ".agents"), join(dotfiles, "skills")), sharedRoot, "dir");
+    const shared = join(sharedRoot, "shared-notes");
+
+    for (const parent of [join(pi, "skills"), join(f.home, ".claude", "skills")])
+      symlinkSync(relative(parent, shared), join(parent, "shared-notes"), "dir");
 
     const { scanId, items, of } = await library();
     const notes = of("skill", "shared-notes");
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({ sharedSkills: true, agentClis: ["codex", "pi"] });
+    expect(notes[0]).toMatchObject({ sharedSkills: true, agentCli: "claude", agentClis: ["claude", "codex", "pi"] });
     expect(notes[0]?.detail).toContain("fixture/skills.git");
 
     const documents = items.filter(
@@ -220,7 +228,7 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
       harnesses: ["antigravity"],
       selector: { workerIds: [f.workerId] },
     });
-    expect(saved.skills.find((s) => s.name === "shared-notes")?.harnesses).toEqual(["codex"]);
+    expect(saved.skills.find((s) => s.name === "shared-notes")?.harnesses).toEqual(["claude", "codex"]);
     await f.gw.api.undoImportRun({ runId: run.id });
     const after = await environment();
     expect(after.skills).toHaveLength(0);

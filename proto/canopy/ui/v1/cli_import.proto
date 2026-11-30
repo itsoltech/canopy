@@ -9,6 +9,13 @@ import "google/protobuf/timestamp.proto";
 
 message ScanImportRequest {
   string worker_id = 1;
+  // Explicit Save and scan. Omission scans with the existing configuration.
+  ImportDirectoryUpdate directories = 2;
+}
+
+message ImportDirectoryUpdate {
+  repeated string claude_config_dirs = 1;
+  uint64 expected_config_version = 2;
 }
 
 // Podsumowanie jednego CLI na workerze.
@@ -34,10 +41,12 @@ message ScanImportResponse {
   bool truncated = 4;
   google.protobuf.Timestamp scanned_at = 5;
   uint32 skipped = 6;
+  uint64 worker_config_version = 7;
+  repeated canopy.worker.v1.ImportProject projects = 8;
 }
 
 message ImportCandidateFilter {
-  // claude | codex | grok | antigravity | pi | oh-my-pi. Puste = wszystkie.
+  // claude | codex | grok | antigravity | pi | oh-my-pi | t3. Puste = wszystkie.
   repeated string agent_clis = 1;
   google.protobuf.Timestamp since = 2;
   google.protobuf.Timestamp until = 3;
@@ -60,7 +69,7 @@ message ListImportCandidatesRequest {
 
 // Dokąd trafi katalog źródłowy.
 message ImportTarget {
-  // workspace | create_project | no_project | missing
+  // workspace | create_project | no_project | missing | per_thread (mixed directory suggestion only)
   string kind = 1;
   string project_id = 2;
   string workspace_id = 3;
@@ -83,7 +92,7 @@ message ImportCandidate {
   uint32 turns = 11;
   string origin = 12;
   string cli_version = 13;
-  // new | imported | has_new_turns | in_canopy
+  // new | imported | has_new_turns | in_canopy | unavailable
   string status = 14;
   // native | history: co będzie możliwe po imporcie.
   string continue_mode = 15;
@@ -95,6 +104,8 @@ message ImportCandidate {
   string thread_id = 19;
   string git_branch = 20;
   bool archived = 21;
+  // Source when choosing among several Claude directories.
+  string source_directory = 22;
 }
 
 message ImportDirectoryGroup {
@@ -103,6 +114,7 @@ message ImportDirectoryGroup {
   uint64 bytes = 3;
   bool exists = 4;
   ImportTarget suggestion = 5;
+  string source_project_directory = 6;
 }
 
 message ListImportCandidatesResponse {
@@ -143,6 +155,8 @@ message StartImportRequest {
   string mode = 4;
   // Wybrane ustawienia i pozycje biblioteki; wątki mogą być wtedy puste.
   repeated ImportLibraryChoice library = 5;
+  // Unchecked source projects are never created by an implicit thread mapping.
+  repeated string excluded_project_directories = 6;
 }
 
 message ImportItem {
@@ -247,6 +261,8 @@ message ImportLibraryCandidate {
   bool shared_skills = 18;
   // Import zapisze pozycję w bibliotece bez przypisania do agentów i komputerów.
   bool library_only = 19;
+  // Directory from which this candidate will be read when choosing among Claude homes.
+  string source_directory = 20;
 }
 
 message ListImportLibraryResponse {

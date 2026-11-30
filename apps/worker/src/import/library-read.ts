@@ -1,11 +1,11 @@
-import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ImportLibraryContentSchema, type ImportLibraryContent, type ReadImportLibraryItem } from "@canopy/contracts";
 import { CommandError } from "../runtime/host-types.ts";
+import { librarySkillDirectories } from "./skill-directories.ts";
 import { libraryPlace, sha256 } from "./library-scan.ts";
 import { readInstructionFile } from "./library-text.ts";
 import { readCommand, readSkill } from "./library-skills.ts";
-import { ConfinementError, sourceExists } from "./read.ts";
+import { ConfinementError } from "./read.ts";
 import type { WorkerImport } from "./service.ts";
 import { confinedPath, SourceKeyError, verifySourceKey } from "./source-key.ts";
 import { maskText } from "./masking.ts";
@@ -20,21 +20,18 @@ export function readImportLibraryItem(service: WorkerImport, request: ReadImport
   const masker = service.masker(service.roots().roots);
 
   try {
-    const { root, rel } = verifySourceKey(service.key, roots, request.sourceKey);
+    const { root, rel, binding } = verifySourceKey(service.key, roots, request.sourceKey);
     const place = libraryPlace(root.agentCli, rel);
 
     if (!place || place === "mcp") throw new SourceKeyError("the source is not a library item");
 
-    // Only a Markdown child directly under Pi's skills/ may be a standalone skill file.
-    const singleFile =
-      root.agentCli === "pi" &&
-      /^skills\/[^/]+\.md$/.test(rel) &&
-      sourceExists({ root: root.path, path: join(root.path, rel) });
-
-    const path = confinedPath(root, rel, place === "skill" && !singleFile ? "directory" : "file");
-
     if (place !== "file") {
-      const read = place === "skill" ? readSkill(root, rel, masker, singleFile) : readCommand(root, rel, masker);
+      if (place === "command") confinedPath(root, rel, "file");
+
+      const read =
+        place === "skill"
+          ? readSkill(root, rel, masker, librarySkillDirectories(roots), binding)
+          : readCommand(root, rel, masker);
 
       if (!read.artifact) throw new CommandError("IMPORT_SOURCE", read.problem || "the skill is not valid", false);
 
@@ -44,7 +41,7 @@ export function readImportLibraryItem(service: WorkerImport, request: ReadImport
       return create(ImportLibraryContentSchema, { digest: read.artifact.checksum, files: read.files });
     }
 
-    const file = readInstructionFile({ root: root.path, path });
+    const file = readInstructionFile({ root: root.path, path: confinedPath(root, rel, "file") });
 
     if (!file || file.reason)
       throw new CommandError("IMPORT_SOURCE", file?.reason || "The file cannot be read.", false);

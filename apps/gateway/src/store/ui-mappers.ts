@@ -182,6 +182,8 @@ export function toUiThread(row: ThreadRow): ui.Thread {
         agentCli: row.imported.agent_cli,
         mode: row.imported.mode,
         importedAt: timestampFromDate(new Date(row.imported.imported_at)),
+        sourceAgent: row.imported.source_agent ?? "",
+        sourceBranch: row.imported.source_branch ?? "",
       },
     }),
     ...(row.checkout_head && {

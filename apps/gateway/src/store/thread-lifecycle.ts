@@ -124,6 +124,7 @@ function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
 
         const commands = archived ? yield* stopThreadResources(sql, dispatch, ids) : [];
         yield* sql`UPDATE threads SET status = CASE WHEN ${archived} THEN 'archived'
+        WHEN EXISTS (SELECT 1 FROM thread_imports ti WHERE ti.thread_id = threads.id AND ti.mode='history') THEN 'idle'
         WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
         WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END,
       archived_at = CASE WHEN ${archived} THEN coalesce(archived_at, now()) ELSE NULL END,
@@ -218,6 +219,7 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           const rows = yield* sql<{ id: string }>`UPDATE threads SET deleted_at = NULL, deletion_batch_id = NULL,
         inactivity_archive_reopened_at = clock_timestamp(),
         status = CASE WHEN archived_at IS NOT NULL THEN 'archived'
+          WHEN EXISTS (SELECT 1 FROM thread_imports ti WHERE ti.thread_id = threads.id AND ti.mode='history') THEN 'idle'
           WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
           WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END
         WHERE id = ANY(${restored.map((thread) => thread.id)}::uuid[]) RETURNING id`;

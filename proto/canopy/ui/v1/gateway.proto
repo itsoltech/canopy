@@ -742,6 +742,9 @@ message Worker {
   bool owned = 875;
   // The worker accepts configured ACP instances and explicit registry installations.
   bool acp_agents = 876;
+  // The owner can configure additional Claude import directories on this worker.
+  bool custom_import_directories = 877;
+  repeated string import_claude_config_dirs = 878;
   optional uint32 cli_update_check_minutes = 900; // nadpisanie; brak = konto
   uint32 effective_cli_update_check_minutes = 901;
   google.protobuf.Timestamp cli_updates_checked_at = 902;
@@ -959,6 +962,9 @@ message ThreadImport {
   // native: dalsze tury wznawiają kopię sesji CLI; history: tylko do odczytu.
   string mode = 2;
   google.protobuf.Timestamp imported_at = 3;
+  // Historical metadata from the source. The branch does not describe the current checkout.
+  string source_agent = 4;
+  string source_branch = 5;
 }
 
 // Wątek agenta, od którego przyszło wejście tury albo steer (zadanie, wiadomość, raport): do oznaczenia wiadomości
@@ -1474,6 +1480,8 @@ message AddProjectRequest {
   }
   // Nonempty: attach explicitly to this existing project instead of matching by origin.
   string project_id = 5;
+  // Directory import: name a new project or reuse the existing workspace at its root.
+  optional string display_name = 6;
 }
 
 message GetWorkspaceCloneSourceRequest {
