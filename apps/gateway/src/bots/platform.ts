@@ -145,7 +145,9 @@ export async function prepareBotTool(
     const ids = forwardingIds(call.arguments);
     localForwardTarget(call.arguments, ids);
     const access = await authorizeBotThreadCall(core, turn, call, "prepare");
-    const thread = access?.restrictedThread;
+    const thread = access && "restrictedThread" in access ? access.restrictedThread : undefined;
+    const separateAudience = access && "projectControl" in access;
+    const privateStatus = "Messaging a thread";
     const title = thread?.title.replace(/\s+/g, " ").trim();
 
     const prompt = thread
@@ -156,11 +158,19 @@ export async function prepareBotTool(
           `Delivery: ${call.arguments["delivery"] === "steer" ? "Send to active turn" : "Queue"}`,
           `Message: ${context(core, options, turn, call).string("text")}`,
         ].join("\n")
-      : approvalPrompt(call.tool, call.arguments, await describeBotTool(core, call.tool, call.arguments));
+      : approvalPrompt(
+          call.tool,
+          call.arguments,
+          separateAudience ? privateStatus : await describeBotTool(core, call.tool, call.arguments),
+        );
 
     const forwarding = await forwardingApproval(core, turn, ids, prompt);
 
-    return thread ? { prompt: forwarding?.prompt ?? prompt, restrictedThreadId: thread.id } : forwarding;
+    if (thread) return { prompt: forwarding?.prompt ?? prompt, restrictedThreadId: thread.id };
+
+    if (separateAudience) return { ...forwarding, prompt: forwarding?.prompt ?? prompt, statusPhrase: privateStatus };
+
+    return forwarding;
   }
 
   const registered = areaTool.get(call.tool.name);
@@ -261,7 +271,8 @@ export async function botPlatform(
     await authorizeBotProjectCall(core, turn, call, projectScope);
 
     if (["start_thread", "send_message"].includes(call.tool.name)) localForwardTarget(args, forwardingIds(args));
-    const questionId = (await authorizeBotThreadCall(core, turn, call))?.questionId;
+    const access = await authorizeBotThreadCall(core, turn, call);
+    const questionId = access && "questionId" in access ? access.questionId : undefined;
 
     if (questionId && call.tool.name === "read_thread") {
       const questions = await core[coreState].actions.run(

@@ -11,6 +11,8 @@ import { requireAgentModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { BOT_PROJECT_UNAVAILABLE } from "../bots/project-scope.ts";
 import { linkedThreadInBotScope, threadProjectArgs } from "./bot-delivery-origin.ts";
+import { SqlClient } from "effect/sql";
+import { hasSendOnlyBotInput } from "../bots/report-origin.ts";
 
 type Origin = Pick<BotTurn, "bot_id" | "conversation_id" | "routine_id" | "routine_title">;
 
@@ -32,6 +34,14 @@ export async function messageLinkedDelegatingBot(
   )
     return fail(missing);
   await requireAgentModules(host, "thread", "bot");
+
+  const sendOnly = await host.scope.run(
+    SqlClient.SqlClient.use(
+      (sql) => sql`SELECT 1 WHERE ${hasSendOnlyBotInput(sql, sql`${caller.id}::uuid`, sql`${request.turnId}::uuid`)}`,
+    ),
+  );
+
+  if (sendOnly.length) return fail("This turn includes a message with no return route.");
   const parent = splitId(caller.remote_parent_ref);
 
   const watches = await host.query<{

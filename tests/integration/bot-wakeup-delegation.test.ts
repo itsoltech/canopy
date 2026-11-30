@@ -92,7 +92,12 @@ describe.skipIf(!dockerAvailable)("thread delegation across bot wakeups", () => 
     const sendTo = (threadId: string, text: string) => call("send_message", { thread_id: threadId, text });
     const unknown = Bun.randomUUIDv7();
     scripts.set("Independent check", [list(), get(first.id), get(unknown), sendTo(first.id, "Unrelated check")]);
-    expect(await wake(bot.id, "Independent check")).toEqual([[], denied, denied, denied]);
+    expect(await wake(bot.id, "Independent check")).toEqual([
+      [],
+      denied,
+      denied,
+      expect.objectContaining({ thread_id: first.id, delivery: "queue", completion: "unavailable" }),
+    ]);
 
     const finished = await eventually(
       () => suite.current.getThread(first.id),
@@ -114,7 +119,9 @@ describe.skipIf(!dockerAvailable)("thread delegation across bot wakeups", () => 
     const secondResults = await wake(bot.id, "Second check");
     expect(secondResults[0]).toMatchObject([{ id: first.id }]);
     expect(secondResults[1]).toMatchObject({ id: first.id });
-    expect(secondResults[2]).toMatchObject({ turns: [{ from_thread_id: first.id }] });
+    expect(secondResults[2]).toMatchObject({
+      turns: expect.arrayContaining([expect.objectContaining({ from_thread_id: first.id })]),
+    });
     expect(secondResults[3]).toMatchObject({ thread_id: first.id, delivery: "queue" });
 
     const delivered = await eventually(

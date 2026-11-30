@@ -10,6 +10,8 @@ import { isUuid } from "../store/agent-bus-queries.ts";
 import { Invalid } from "../store/errors.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
+import { canSendToProjectThread } from "./bot-project-thread-control.ts";
+import { forwardingIds } from "./bot-files.ts";
 
 export const THREAD_AUDIENCE_ERROR = "Choose a thread delegated from this conversation, or start a new thread here.";
 
@@ -105,6 +107,11 @@ export async function requireThreadAudience(
   writing: boolean,
 ) {
   if (!audiences.length && !writing) return;
+
+  if (!(await matchesThreadAudience(core, id, audiences))) throw new Invalid(THREAD_AUDIENCE_ERROR);
+}
+
+async function matchesThreadAudience(core: GatewayCore, id: string, audiences: readonly string[]) {
   const { actions, options } = core[coreState];
 
   const rows = await actions.run(
@@ -115,10 +122,10 @@ export async function requireThreadAudience(
     ),
   );
 
-  if (!rows.length) throw new Invalid(THREAD_AUDIENCE_ERROR);
+  return rows.length > 0;
 }
 
-/** An owner turn can request a one-time send to a local thread with a separate audience. */
+/** Project-scope sends can cross audiences without granting a route back into the source conversation. */
 export async function authorizeBotThreadMessage(
   core: GatewayCore,
   turn: BotTurn,
@@ -127,7 +134,15 @@ export async function authorizeBotThreadMessage(
   audiences: readonly string[],
   mode: "prepare" | "execute",
 ) {
-  if (audiences.length) return requireThreadAudience(core, id, audiences, true);
+  const projectTextOnly = !forwardingIds(call.arguments).length;
+
+  if (audiences.length) {
+    if (await matchesThreadAudience(core, id, audiences)) return;
+
+    if (projectTextOnly && (await canSendToProjectThread(core, turn, id))) return { projectControl: true as const };
+    throw new Invalid(THREAD_AUDIENCE_ERROR);
+  }
+
   const { actions, options } = core[coreState];
 
   const [target] = await actions.run(
@@ -146,9 +161,11 @@ export async function authorizeBotThreadMessage(
 
   if (!target.restricted) return;
 
+  if (projectTextOnly && (await canSendToProjectThread(core, turn, id))) return { projectControl: true as const };
+
   if (mode === "execute" && !target.approved) throw new Invalid("Sending to this thread needs your approval.");
 
-  return { id: target.id, title: target.title };
+  return { restrictedThread: { id: target.id, title: target.title } };
 }
 
 /** A private callback can answer its delivered question without opening the watched thread's transcript. */
@@ -352,9 +369,9 @@ export async function authorizeBotThreadCall(
     if (splitId(ref).node) continue;
 
     if (name === "send_message") {
-      const restrictedThread = await authorizeBotThreadMessage(core, turn, call, ref, audiences, mode);
+      const access = await authorizeBotThreadMessage(core, turn, call, ref, audiences, mode);
 
-      if (restrictedThread) return { restrictedThread };
+      if (access) return access;
     } else await requireThreadAudience(core, ref, audiences, writing);
   }
 

@@ -19,19 +19,23 @@ export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
   const { owned, changed } = core;
 
   return {
-    watchThread: (turn: BotTurn, call: StoredCall, threadId: string, turnId: string) =>
+    watchThread: (turn: BotTurn, call: StoredCall, threadId: string, turnId: string, notify = true) =>
       Effect.gen(function* () {
         const hop = nextHop(turn.hops);
         const replyHop = nextReplyHop(turn.hops);
         yield* sql`UPDATE turns SET trigger = 'bot', author_user_id = NULL, bot_call_id = ${call.id}::uuid, hops = ${hop} WHERE id = ${turnId}::uuid AND status = 'queued'`;
+
+        if (!notify) return;
         yield* sql`INSERT INTO bot_thread_watches(call_id, bot_id, target_thread_id, target_turn_id, hops)
         VALUES (${call.id}::uuid, ${turn.bot_id}::uuid, ${threadId}::uuid, ${turnId}::uuid, ${replyHop}) ON CONFLICT(call_id) DO NOTHING`;
       }),
-    watchSteer: (turn: BotTurn, call: StoredCall, threadId: string, steerId: string) =>
+    watchSteer: (turn: BotTurn, call: StoredCall, threadId: string, steerId: string, notify = true) =>
       Effect.gen(function* () {
         const hops = nextHop(turn.hops);
         const replyHops = nextReplyHop(turn.hops);
         yield* sql`UPDATE turn_steers SET bot_call_id = ${call.id}::uuid, author_user_id = NULL, hops = ${hops} WHERE id = ${steerId}::uuid`;
+
+        if (!notify) return;
         yield* sql`INSERT INTO bot_thread_watches(call_id, bot_id, target_thread_id, target_steer_id, hops)
         VALUES (${call.id}::uuid, ${turn.bot_id}::uuid, ${threadId}::uuid, ${steerId}::uuid, ${replyHops}) ON CONFLICT(call_id) DO NOTHING`;
       }),

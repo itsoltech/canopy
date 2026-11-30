@@ -708,6 +708,10 @@ ani zmieniać itemów `visual`: takie zdarzenia trafiają do kwarantanny.
 po reconnect. Gateway autoryzuje bota/workera i zapisuje anulowanie wywołania oraz
 `expired` na oczekującej karcie atomowo z blokadami decyzji i efektów.
 
+Status (2026-11-30). Gateway ustawia `AgentToolResult.is_error` dla błędu
+narzędzia platformowego bota, zachowując szczegóły błędu w wyniku JSON.
+Odrzucony `send_message` dociera do harnessu jako błąd narzędzia.
+
 Status (2026-11-18): dostarczanie załączników z wyników narzędzi connectorów
 zaimplementowane w kodzie. Dostępność zależy od promocji wydań.
 `AgentToolResult.attachments = 5` zawiera referencje `InputAttachment` dla workera

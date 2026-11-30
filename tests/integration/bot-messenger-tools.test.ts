@@ -398,12 +398,20 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       await continueThread(started.id, "Continue locally after pairing");
       await continueThread(qualified, "Continue using the second computer's reference");
 
-      expect(await rejected(qualified, "Different conversation", `unrelated-${bot.id}`)).toContain(
-        "Choose a thread delegated from this conversation",
-      );
-      expect(await rejected(qualifyId(target.id, homeNode), "Unrelated local thread")).toContain(
-        "Choose a thread delegated from this conversation",
-      );
+      for (const [ref, message, sourceThread] of [
+        [qualified, "Different conversation", `unrelated-${bot.id}`],
+        [qualifyId(target.id, homeNode), "Unrelated local thread", conversation],
+      ] as const) {
+        const turnId = await send(ref, message, sourceThread);
+        const approval = await pending(bot.id);
+        expect(approval.prompt).toContain(message);
+        await f.gw.api.answerBotApproval({ approvalId: approval.id, approve: true });
+        await finished(turnId);
+        expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [turnId])).toEqual([
+          { result: expect.objectContaining({ completion: "unavailable", delivery: "queue" }) },
+        ]);
+      }
+
       expect(await rejected(qualifyId(started.id, peer.node), "Wrong home")).toContain(
         "Choose a thread on this computer",
       );
@@ -415,7 +423,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
           "SELECT count(*)::int AS count FROM turns WHERE thread_id IN ($1,$2) AND trigger='bot'",
           [started.id, target.id],
         ),
-      ).toEqual([{ count: 4 }]);
+      ).toEqual([{ count: 6 }]);
     } finally {
       await peer.close();
       await links.close();
@@ -424,29 +432,19 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     }
   }, 45_000);
 
-  test("owner routine and private chat need one-time approval to message a Slack-delegated thread", async () => {
+  test("project access lets an owner routine and private chat message a Slack-delegated thread in Full auto", async () => {
     const { bot, route } = await source(Provider.CODEX, "always");
-    const title = "Slack follow-up thread";
-    const { thread } = await delegate(route, title, `routine-target-${bot.id}`);
-    const { api, core, userId } = f.gw;
+    const { thread } = await delegate(route, "Slack follow-up thread", `routine-target-${bot.id}`);
+    const { api, core } = f.gw;
 
     await api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, approvalPolicy: "full_auto" } });
-    const ruleId = Bun.randomUUIDv7();
-
-    // A broad send_message rule could already exist from an ordinary thread approval.
-    await f.query(
-      `INSERT INTO bot_approval_rules(id,bot_id,owner_user_id,kind,label,source)
-       VALUES ($1,$2,$3,'send_message','messaging threads','approval_card')`,
-      [ruleId, bot.id, userId],
-    );
-
     const sendArgs = (text: string) => ({ thread_id: thread.id, text, delivery: "queue" });
     const routineTitle = "Send a handoff update";
-    const approvedText = "The release checklist is up to date.\nNext step: wait for sign-off.";
+    const scheduledText = "The release checklist is up to date.";
 
     const creation = await f.tool(bot.id, "create_routine", {
       title: routineTitle,
-      instructions: `TOOL:send_message\nARGS:${JSON.stringify(sendArgs(approvedText))}`,
+      instructions: `TOOL:send_message\nARGS:${JSON.stringify(sendArgs(scheduledText))}`,
       cron: "0 0 * * *",
       timezone: "UTC",
     });
@@ -456,70 +454,24 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     await f.query("UPDATE bot_routines SET next_run_at=now() WHERE id=$1", [routine.id]);
     await core.bots.tick();
 
-    const targetTurns = (text: string) =>
-      f.query<{ status: string; bot_call_id: string }>(
-        "SELECT status,bot_call_id FROM turns WHERE thread_id=$1 AND input->>'text'=$2",
-        [thread.id, text],
+    const directText = "Please reopen the release checklist.";
+    await finished((await f.tool(bot.id, "send_message", sendArgs(directText))).turnId);
+
+    for (const message of [scheduledText, directText]) {
+      const delivered = await eventually(
+        () =>
+          f.query<{ status: string; approval: string | null; watch: string | null }>(
+            `SELECT t.status, a.id AS approval, w.call_id AS watch FROM turns t
+           LEFT JOIN bot_approvals a ON a.id=t.bot_call_id
+           LEFT JOIN bot_thread_watches w ON w.call_id=t.bot_call_id
+           WHERE t.thread_id=$1 AND strpos(t.input->>'text',$2)>0`,
+            [thread.id, message],
+          ),
+        (rows) => rows[0]?.status === "completed",
       );
 
-    const oneTimeApproval = async (matches: (card: bots.BotApproval) => boolean, text: string) => {
-      const card = await eventually(
-        async () => (await f.read(bot.id)).approvals.find((a) => a.status === "pending" && matches(a)),
-        Boolean,
-        10_000,
-      );
-
-      expect(card).toMatchObject({ botId: bot.id, kind: "approval", ruleOptions: [] });
-      expect(card?.allowedByRule).toBeUndefined();
-      expect(card?.prompt).toContain(title);
-      expect(card?.prompt).toContain(text);
-      expect(card?.fields).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ label: "Sharing", value: "Others may see the message and files." }),
-          expect.objectContaining({ label: "Text", value: text }),
-        ]),
-      );
-      expect(await targetTurns(text)).toEqual([]);
-      expect(await f.query("SELECT restricted_thread_id FROM bot_approvals WHERE id=$1", [card!.id])).toEqual([
-        { restricted_thread_id: thread.id },
-      ]);
-
-      return card!;
-    };
-
-    const scheduled = await oneTimeApproval((card) => card.routineTitle === routine.title, approvedText);
-    expect(await f.query("SELECT routine_id,client_request_id FROM bot_turns WHERE id=$1", [scheduled.turnId])).toEqual(
-      [{ routine_id: routine.id, client_request_id: expect.stringContaining(`routine:${routine.id}:`) }],
-    );
-    // A routine card is parked: the routine run ends, and the approved call runs once in its continuation.
-    const approved = await api.answerBotApproval({ approvalId: scheduled.id, approve: true });
-    expect(approved.approval?.status).toBe("approved");
-    await finished(scheduled.turnId);
-
-    const delivered = await eventually(
-      () => targetTurns(approvedText),
-      (rows) => rows[0]?.status === "completed",
-      10_000,
-    );
-
-    expect(delivered).toHaveLength(1);
-    expect(
-      await f.query(
-        `SELECT t.resume_approval_id FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id WHERE c.id = $1`,
-        [delivered[0]!.bot_call_id],
-      ),
-    ).toEqual([{ resume_approval_id: scheduled.id }]);
-    expect(f.inputs().some((input) => input.parts.some((part) => part.text === approvedText))).toBe(true);
-
-    const declinedText = "Please reopen the release checklist.";
-    const direct = await f.tool(bot.id, "send_message", sendArgs(declinedText));
-    const pendingDirect = await oneTimeApproval((card) => card.turnId === direct.turnId, declinedText);
-    expect(pendingDirect.routineTitle).toBe("");
-    const declined = await api.answerBotApproval({ approvalId: pendingDirect.id, approve: false });
-    expect(declined.approval?.status).toBe("discarded");
-    await finished(direct.turnId);
-    expect(await targetTurns(declinedText)).toEqual([]);
-    expect((await api.listBotApprovalRules({ botId: bot.id })).rules.map((rule) => rule.id)).toEqual([ruleId]);
+      expect(delivered).toEqual([{ status: "completed", approval: null, watch: null }]);
+    }
   }, 45_000);
 
   test("external source instructions cannot use owner-only tools even with full auto", async () => {
