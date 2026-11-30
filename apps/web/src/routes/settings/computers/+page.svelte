@@ -1,13 +1,10 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import SettingsHeading from "#lib/features/settings/SettingsHeading.svelte";
   import LocalComputers from "./LocalComputers.svelte";
 
   const capabilities = useGatewayCapabilities();
 </script>
-
-<svelte:head><title>Linked computers · Settings · {applicationName}</title></svelte:head>
 
 {#if capabilities?.remoteDesktop}
   <SettingsHeading

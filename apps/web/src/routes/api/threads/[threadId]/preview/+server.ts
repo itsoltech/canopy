@@ -14,12 +14,14 @@ export const GET: RequestHandler = async ({ params, request }) => {
     return json({}, { status: 404 });
 
   const overview = await call(() => session.overview.overview());
+  const project = overview.projects.find((entry) => entry.id === thread.projectId);
   const worker = overview.workers.find((entry) => entry.id === thread.workerId);
   const computer = overview.computers.find((entry) => entry.nodeId === thread.nodeId);
 
   return json(
     {
       thread: encode(ui.ThreadSchema, thread),
+      ...(project?.kind === "project" && { projectName: project.name }),
       sharedDevice: !thread.nodeId && canPreviewSharedDevice(worker, overview, thread.projectId),
       ...(worker && { worker: encode(ui.WorkerSchema, worker) }),
       ...(computer && { computer: encode(ui.LinkedComputerSchema, computer) }),

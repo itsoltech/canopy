@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import { onMount, untrack } from "svelte";
@@ -180,9 +180,9 @@
     window.dispatchEvent(new Event("bots-changed"));
     await goto(`/bots/${response.bot!.id}`);
   }
-</script>
 
-<svelte:head><title>Bots · {applicationName}</title></svelte:head>
+  usePageTitle(() => ["Bots"]);
+</script>
 
 <div class="flex h-full flex-col">
   <TopBar><Crumb>Bots</Crumb></TopBar>

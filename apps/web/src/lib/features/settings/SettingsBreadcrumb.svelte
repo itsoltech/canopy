@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
+  import { windowTitle } from "#lib/application-name.ts";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { workerRecords } from "#lib/features/workers/worker-records.svelte.ts";
+  import { settingsOverlay } from "./settings-overlay.svelte.ts";
   import { useSettingsRoute } from "./settings-route.ts";
   import { useSettingsSections } from "./settings-sections.svelte.ts";
   import SettingsSectionMenu from "./SettingsSectionMenu.svelte";
@@ -13,18 +16,34 @@
    */
   let {
     class: className,
+    open,
     focused = false,
     query = $bindable(),
-  }: { class?: ClassValue; focused?: boolean; query: string } = $props();
+  }: { class?: ClassValue; open: boolean; focused?: boolean; query: string } = $props();
 
   const overview = useOverview();
+  const records = workerRecords(overview);
   const route = useSettingsRoute();
   const sections = useSettingsSections();
 
   const section = $derived(sections.current);
-  const project = $derived(route.params.projectId ? overview.project(route.params.projectId) : undefined);
-  const worker = $derived(route.params.workerId ? overview.worker(route.params.workerId) : undefined);
-  const leaf = $derived(project?.name ?? worker?.name);
+
+  const leaf = $derived.by(() => {
+    const { projectId, workerId } = route.params;
+
+    if (projectId) return overview.project(projectId)?.name ?? "Project";
+
+    if (workerId) return overview.worker(workerId)?.name ?? records.record(workerId)?.name ?? "Worker";
+
+    return undefined;
+  });
+
+  $effect(() => {
+    if (!open) return;
+    settingsOverlay.title = windowTitle("Settings", section?.label, leaf);
+
+    return () => (settingsOverlay.title = undefined);
+  });
 </script>
 
 {#if !focused}

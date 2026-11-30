@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
@@ -436,9 +436,10 @@
       stopping = false;
     }
   }
+
+  usePageTitle(() => [config.name || "Bot"]);
 </script>
 
-<svelte:head><title>{config.name || "Bot"} · {applicationName}</title></svelte:head>
 <Dialog
   bind:open={ruleDialog}
   title="Allowed actions"

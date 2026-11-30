@@ -17,8 +17,11 @@
   import { applyAppearance, applyDesktopAppearance } from "#lib/features/settings/appearance.ts";
   import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
   import type { LayoutProps } from "./$types";
+  import { providePageTitle } from "#lib/page-title.svelte.ts";
+  import { settingsOverlay } from "#lib/features/settings/settings-overlay.svelte.ts";
 
   let { children }: LayoutProps = $props();
+  const pageTitle = providePageTitle();
   let lastSettings = "/settings";
   const desktopStandalone = $derived(page.url.pathname === "/desktop" || page.url.pathname === "/desktop/migration");
   const previewWindow = $derived(page.route.id === "/threads/[threadId]/preview");
@@ -105,6 +108,8 @@
     return unsubscribe;
   });
 </script>
+
+<svelte:head><title>{settingsOverlay.title ?? pageTitle()}</title></svelte:head>
 
 {#if desktopStandalone || previewWindow}
   {@render children()}

@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-30). Karta przeglądarki i okno desktopowe pokazują nazwę aplikacji, projektu i otwartego wątku, np. `Canopy - Atlas - Plan wydania`. Wątek poza projektem ma krótszy tytuł, np. `Canopy - Plan wydania`. Zmiana nazwy projektu lub wątku aktualizuje tytuł. Po otwarciu ustawień pojawia się nazwa sekcji, np. `Canopy - Settings - Appearance`. Zamknięcie ustawień przywraca aktualny tytuł strony.
+
 Status (2026-11-30). Wspólne tooltipy (`tooltip`) w web i desktopie otwierają się
 pojedynczo po 600 ms najechania. Sąsiednia kontrolka ma własne opóźnienie.
 W kompozytorze pełne nazwy projektu, workspace’u i gałęzi pozostają

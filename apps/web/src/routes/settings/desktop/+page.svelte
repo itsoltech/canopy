@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import { onMount } from "svelte";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -32,7 +31,6 @@
   });
 </script>
 
-<svelte:head><title>Desktop · Settings · {applicationName}</title></svelte:head>
 {#if desktop.status}
   {@const current = desktop.status}
   <SettingsTopics

@@ -1,7 +1,6 @@
 <script lang="ts">
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import SettingsHeading from "#lib/features/settings/SettingsHeading.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { onMount, tick, untrack } from "svelte";
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
   import ImportCategory from "#lib/features/imports/ImportCategory.svelte";
@@ -139,8 +138,6 @@
   const hasChoices = $derived(imports.hasThreads || hasLibrary);
   const cannotScan = $derived(!selected || !selected.online || !!selected.revokedAt || !selected.cliImport);
 </script>
-
-<svelte:head><title>Import · Settings · {applicationName}</title></svelte:head>
 
 <SettingsHeading
   title="Import"

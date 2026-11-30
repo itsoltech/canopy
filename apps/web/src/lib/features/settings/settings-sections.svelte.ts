@@ -3,7 +3,7 @@ import { memorySettingsPath, pendingHabitCount } from "#lib/features/memory/habi
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
 import { hasCliUpdates } from "#lib/features/workers/cli-tools.svelte.ts";
 import { useSettings } from "./settings-state.svelte.ts";
-import { webSettingsSections } from "./sections.ts";
+import { rendererSettingsNavigation, webSettingsSections } from "./sections.ts";
 import { useSettingsRoute } from "./settings-route.ts";
 
 /**
@@ -26,7 +26,11 @@ export function useSettingsSections() {
       return sections;
     },
     get current() {
-      return sections.find((section) => isActive(section.href));
+      // A direct link can open a section that is hidden from this client's navigation.
+      return (
+        sections.find((section) => isActive(section.href)) ??
+        rendererSettingsNavigation("desktop", settings.enabledModules).find((section) => isActive(section.href))
+      );
     },
     get habitCount() {
       return sections.some((section) => section.href === memorySettingsPath)

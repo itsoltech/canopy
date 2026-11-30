@@ -1,10 +1,10 @@
 <script lang="ts">
+  import { projectNameForTitle, usePageTitle } from "#lib/page-title.svelte.ts";
   import { canGenerateTitle } from "#lib/features/threads/title-actions.ts";
   import { supportsSessionFork } from "@canopy/domain/harnesses";
   import { threadCreationHandoff, finishCreationHandoff } from "#lib/features/threads/thread-creation.svelte.ts";
   import ThreadStartingScene from "#lib/features/threads/components/ThreadStartingScene.svelte";
   import { rememberThreadPlacement } from "#lib/features/threads/thread-placement.svelte.ts";
-  import { applicationName } from "#lib/application-name.ts";
   import { InteractionKind, ItemStatus, ui } from "@canopy/contracts";
   import { tick, untrack } from "svelte";
   import { page } from "$app/state";
@@ -510,9 +510,9 @@
 
   // Files pasted anywhere in the thread (outside a text field) or dropped on it attach to its composer.
   const intake = provideFileIntake(new FileIntake());
-</script>
 
-<svelte:head><title>{thread?.title ?? "Thread"} · {applicationName}</title></svelte:head>
+  usePageTitle(() => [projectNameForTitle(project), thread?.title || "Thread"]);
+</script>
 
 <div class="relative h-full min-h-0">
   {#if handoff}{#key handoff}

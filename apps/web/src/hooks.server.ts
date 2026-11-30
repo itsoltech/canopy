@@ -28,7 +28,7 @@ export const handle: Handle = async ({ event, resolve }) => {
       const attributes = documentAttributes(appearance);
       const channel = (await identity) ?? buildIdentity;
       attributes.set("%canopy.client%", desktopOrigin ? "desktop" : "web");
-      attributes.set("%canopy.applicationName%", channel.displayName);
+      attributes.set("%canopy.applicationName%", desktopOrigin ? buildIdentity.displayName : channel.displayName);
       attributes.set("%canopy.channelAssets%", channel.assets);
 
       return html.replace(/%canopy\.\w+%/g, (placeholder) => attributes.get(placeholder) ?? "");

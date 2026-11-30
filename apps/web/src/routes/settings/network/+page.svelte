@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -65,7 +64,6 @@
   }
 </script>
 
-<svelte:head><title>Network access · Settings · {applicationName}</title></svelte:head>
 <SettingsTopics
   label="Network access settings"
   topics={[

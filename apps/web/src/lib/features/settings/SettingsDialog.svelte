@@ -186,7 +186,7 @@
         <div class="border-b border-divider [anchor-name:--settings-toast-header]" data-window-drag>
           <div class="mx-auto flex min-h-12 max-w-(--settings-content-width) items-center px-4 sm:px-6">
             <Button variant="ghost" icon="arrow-left" data-autofocus onclick={onclose}>Back</Button>
-            <SettingsBreadcrumb focused bind:query />
+            <SettingsBreadcrumb {open} focused bind:query />
           </div>
         </div>
       {:else}
@@ -194,7 +194,7 @@
           class="flex min-h-11 shrink-0 items-center gap-2 border-b border-zinc-950/5 pr-2 pl-4 [anchor-name:--settings-toast-header] dark:border-white/8"
           data-window-drag
         >
-          <SettingsBreadcrumb class="flex-1" bind:query />
+          <SettingsBreadcrumb {open} class="flex-1" bind:query />
           <IconButton icon="x-mark" label="Close settings" onclick={onclose} />
         </div>
       {/if}

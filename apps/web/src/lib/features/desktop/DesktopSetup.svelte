@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { applicationIcon, applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
+  import { applicationIcon } from "#lib/application-name.ts";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import {
@@ -127,9 +128,10 @@
       busy = false;
     }
   }
+
+  usePageTitle(() => [startup ? "Starting" : "Setup"]);
 </script>
 
-<svelte:head><title>{startup ? `Starting ${applicationName}` : `Set up ${applicationName}`}</title></svelte:head>
 <svelte:window
   onkeydown={(event) => {
     if (event.key !== "Escape" || event.defaultPrevented || !canGoBack || busy) return;

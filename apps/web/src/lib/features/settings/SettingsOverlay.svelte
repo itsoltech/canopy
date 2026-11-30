@@ -72,20 +72,6 @@
   const redirect = $derived(shown && settingsRedirect(shown.url, settings.enabledModules));
   const entry = $derived(shown?.key ? overlay.pages.get(shown.key) : undefined);
 
-  // Settings pages set the document title (and nothing sets it back): keep the page's own while closed.
-  $effect(() => {
-    const record = () => !untrack(() => view) && (overlay.pageTitle = document.title);
-    record();
-    const observer = new MutationObserver(record);
-    observer.observe(document.head, { subtree: true, childList: true, characterData: true });
-
-    return () => observer.disconnect();
-  });
-
-  $effect(() => {
-    if (!view && overlay.pageTitle !== undefined) document.title = overlay.pageTitle;
-  });
-
   $effect(() => {
     if (!redirect && key && !overlay.pages.has(key)) untrack(() => void overlay.ensure(key));
   });

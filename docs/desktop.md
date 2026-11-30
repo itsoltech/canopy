@@ -1,5 +1,7 @@
 # Canopy Desktop
 
+Status (2026-11-30). W systemowym przełączniku okien tytuł otwartego wątku ma postać `Canopy - Projekt - Nazwa wątku` i zmienia się po przejściu do innego widoku. W wydaniach Beta i Nightly prefiks zawiera kanał zainstalowanej aplikacji, również po połączeniu ze zdalnym gatewayem. [Tytuły widoków](ui-api.md)
+
 Status (2026-11-29). Popover aktualizacji pokazuje osobną sekcję **Agent CLIs**. **Check** pobiera wersje CLI, **Update** aktualizuje instalację wskazaną przy nazwie profilu i workera. Znaki agentów odpowiadają liście w **Settings → Providers** i wyborowi modeli w rozmowie. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28): przycisk **Full screen** w odtwarzaczu filmu i skrót **F**

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import type { ProjectChoice } from "@canopy/domain/projects";
   import ConfigNotices from "#lib/features/computers/ConfigNotices.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -37,8 +36,6 @@
 
   const localId = (project: ProjectChoice) => project.projectIds.find((id) => !id.includes("~"));
 </script>
-
-<svelte:head><title>Projects · Settings · {applicationName}</title></svelte:head>
 
 <SettingsGroup title="Projects">
   {#snippet actions()}
