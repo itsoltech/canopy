@@ -1,6 +1,7 @@
 import { ui, type ImportLibraryItem } from "@canopy/contracts";
 import { InvalidError } from "../core/core-context.ts";
-import { choosable } from "./library.ts";
+import { orderT3Plan, t3Target } from "./t3-settings-plan.ts";
+import { choosable, type LibraryContext } from "./library.ts";
 import type { NewLibraryItem } from "./library-store.ts";
 import { unsafeConnectorUrl, unsafeMarketplaceSource } from "./library-kinds.ts";
 import { toJson } from "@bufbuild/protobuf";
@@ -36,6 +37,7 @@ export function planLibrary(
   scanned: readonly ImportLibraryItem[],
   candidates: readonly ui.ImportLibraryCandidate[],
   choices: readonly ui.ImportLibraryChoice[],
+  context: LibraryContext,
 ): NewLibraryItem[] {
   const allowed = choosable(candidates);
   const items = new Map(scanned.map((i) => [i.sourceKey, i]));
@@ -80,11 +82,13 @@ export function planLibrary(
       sourceKey: item.sourceKey,
       value: valueOf(item, candidate, choice.secrets),
       label: candidate.name,
-      action,
+      action: item.agentCli === "t3" && conflict ? "replace" : action,
       target:
-        choice.skillSelector && action !== "replace"
-          ? { selector: toJson(ui.EnvironmentSelectorSchema, choice.skillSelector) }
-          : {},
+        item.agentCli === "t3"
+          ? t3Target(item, context)
+          : choice.skillSelector && action !== "replace"
+            ? { selector: toJson(ui.EnvironmentSelectorSchema, choice.skillSelector) }
+            : {},
     };
   });
 
@@ -98,5 +102,5 @@ export function planLibrary(
 
   if (twice) throw new InvalidError(`Choose one version of ${twice}.`);
 
-  return planned;
+  return orderT3Plan(planned, context);
 }

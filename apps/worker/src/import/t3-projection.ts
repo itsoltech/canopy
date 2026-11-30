@@ -10,7 +10,7 @@ const TABLES = {
 export interface T3Thread {
   id: string;
   title: string;
-  cwd: string;
+  worktree: string;
   branch: string;
   parent: string;
   subagent: number;
@@ -24,18 +24,15 @@ export interface T3Thread {
   legacyHistory: number;
   created: string;
   updated: string;
-  archived: number;
+  archived: string | null;
+  snoozedUntil: string | null;
+  instance: string;
+  driver: string;
+  driverInstance: string;
+  modelInstance: string;
+  model: string;
   deleted: number;
   legacy: number;
-}
-
-export interface T3Message {
-  id: string;
-  role: string;
-  text: string | null;
-  created: string;
-  updated: string;
-  streaming: number;
 }
 
 export function hasProjection(source: T3Database, version: Projection) {
@@ -73,10 +70,38 @@ export function t3Threads(source: T3Database, version: Projection, id?: string) 
       : "NULL";
 
   const field = (name: string, v1: string) => (v2 ? `json_extract(t.payload_json,'$.${name}')` : v1);
+  const column = (name: string) => (fields.includes(name) ? `t.${name}` : "NULL");
+  const sessionTable = v2 ? "orchestration_v2_projection_provider_threads" : "projection_thread_sessions";
+  const sessions = tables.has(sessionTable) ? columns(sessionTable) : [];
+
+  const joinSession =
+    sessions.includes("thread_id") &&
+    (!v2 || (fields.includes("active_provider_thread_id") && sessions.includes("provider_thread_id")))
+      ? `LEFT JOIN ${sessionTable} s ON s.thread_id=t.thread_id${v2 ? " AND s.provider_thread_id=t.active_provider_thread_id" : ""}`
+      : "";
+
+  const sessionField = (name: string) => (joinSession && sessions.includes(name) ? `s.${name}` : "NULL");
+  const driver = v2 ? sessionField("driver") : sessionField("provider_name");
+  const driverInstance = `coalesce(${sessionField("provider_instance_id")},${driver},'')`;
+
+  // Pre-migration v1 stores only a model on the thread. Its session, when present, identifies the driver.
+  const selection = v2 ? field("modelSelection", "NULL") : column("model_selection_json");
+
+  const chosen = (name: string) => `CASE WHEN json_valid(${selection}) THEN json_extract(${selection},'$.${name}') END`;
+
+  const modelInstance = `coalesce(${chosen("instanceId")},${chosen("provider")},'')`;
+
+  const instance = v2
+    ? `coalesce(${field("providerInstanceId", "NULL")},${column("provider_instance_id")},${column("default_provider")},${modelInstance})`
+    : `coalesce(nullif(${modelInstance},''),${driverInstance})`;
 
   const sql = `SELECT t.thread_id AS id, t.title,
-      coalesce(nullif(${field("worktreePath", "t.worktree_path")},''), p.workspace_root,'') AS cwd,
+      coalesce(${field("worktreePath", "t.worktree_path")},'') AS worktree,
       coalesce(${field("branch", "t.branch")},'') AS branch,
+      ${instance} AS instance, ${modelInstance} AS modelInstance,
+      coalesce(${driver},'') AS driver, ${driverInstance} AS driverInstance,
+      ${field("snoozedUntil", column("snoozed_until"))} AS snoozedUntil,
+      coalesce(${chosen("model")},${column("model")},'') AS model,
       coalesce(${field("lineage.parentThreadId", "NULL")},'') AS parent,
       (${field("lineage.relationshipToParent", "NULL")} IS 'subagent') AS subagent,
       t.project_id AS project, (p.project_id IS NOT NULL ${projectDeleted ? "AND p.deleted_at IS NULL" : ""}) AS accessibleProject,
@@ -86,37 +111,10 @@ export function t3Threads(source: T3Database, version: Projection, id?: string) 
       ${membership} AS forkRuns, ${field("lineage.sideChat", "NULL")} IS 1 AS sideChat,
       ${field("historyOrigin", "NULL")} IS 'v1_import' AS legacyHistory,
       t.created_at AS created,t.updated_at AS updated, (t.deleted_at IS NOT NULL ${projectDeleted ? "OR p.deleted_at IS NOT NULL" : ""}) AS deleted,
-      ${fields.includes("archived_at") ? "t.archived_at IS NOT NULL" : "0"} AS archived, ${legacy} AS legacy
-    FROM ${threads} t LEFT JOIN projection_projects p ON p.project_id=t.project_id`;
+      ${fields.includes("archived_at") ? "t.archived_at" : field("archivedAt", "NULL")} AS archived, ${legacy} AS legacy
+    FROM ${threads} t LEFT JOIN projection_projects p ON p.project_id=t.project_id ${joinSession}`;
 
   if (id !== undefined) return db.query<T3Thread, [string]>(sql + " WHERE t.thread_id=?").all(id);
 
   return db.query<T3Thread, []>(sql).iterate();
-}
-
-export function t3LocalMessages(source: T3Database, version: Projection, thread: T3Thread) {
-  const v2 = version === "v2" && !thread.legacy;
-  const { messages } = TABLES[v2 ? "v2" : "v1"];
-  const column = v2 ? "payload_json" : "text";
-  const text = v2 ? "json_extract(payload_json,'$.text')" : "text";
-
-  const visible =
-    v2 &&
-    source.tables.has("orchestration_v2_projection_runs") &&
-    source.tables.has("orchestration_v2_projection_turn_items")
-      ? `AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
-        WHERE r.run_id=m.run_id AND r.thread_id=m.thread_id AND (r.status='rolled_back' OR (
-          m.role='user' AND (r.status='queued' OR (r.status='cancelled' AND json_extract(r.payload_json,'$.startedAt') IS NULL))
-          AND EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items i WHERE i.thread_id=m.thread_id
-            AND i.run_id=m.run_id AND i.type='user_message' AND json_extract(i.payload_json,'$.messageId')=m.message_id
-            AND json_extract(i.payload_json,'$.inputIntent')='queued_turn'))))`
-      : "";
-
-  const sql = `SELECT json_array('local',message_id) AS id,role,
-      CASE WHEN length(CAST(${column} AS BLOB)) <= 16777216 THEN ${text} END AS text,
-      created_at AS created,updated_at AS updated,${v2 ? "streaming" : "is_streaming"} AS streaming
-    FROM ${messages} m WHERE thread_id=? AND role IN ('user','assistant') ${visible}
-    ORDER BY created_at,message_id`;
-
-  return source.db.query<T3Message, [string]>(sql).iterate(thread.id);
 }

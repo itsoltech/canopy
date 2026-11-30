@@ -1,11 +1,14 @@
+import type { ImportProject } from "@canopy/contracts";
 import { join, resolve } from "node:path";
 import { maskText } from "./masking.ts";
-import { previewOf, summary, timeMs, type ScanContext, type SummaryInit } from "./scan-types.ts";
+import { previewOf, summary, timeMs, timestamp, type ScanContext, type SummaryInit } from "./scan-types.ts";
 import type { ImportRootPath } from "./source-key.ts";
 import { openT3, t3Stores, type T3Store } from "./t3-database.ts";
 import { hasProjection, t3Threads, type Projection, type T3Thread } from "./t3-projection.ts";
 
+import { t3Directory, readT3Projects } from "./t3-projects.ts";
 import { t3Transcript } from "./t3-transcript.ts";
+import { t3Agent, t3ModelId, t3ProviderAgents } from "./t3-provider.ts";
 
 export function t3ImportHome(home: string, env: Readonly<NodeJS.ProcessEnv>) {
   const override = env["T3CODE_HOME"]?.trim();
@@ -18,9 +21,12 @@ function t3SourcePath(root: ImportRootPath, store: T3Store, version: Projection,
   return join(root.path, store, version, Buffer.from(id).toString("base64url"));
 }
 
-export function* scanT3(root: ImportRootPath, context: ScanContext): Generator<SummaryInit> {
+export function* scanT3(root: ImportRootPath, context: ScanContext, projects: ImportProject[]): Generator<SummaryInit> {
   // The old database may still exist after upgrade. The newest projection owns each ID, including deletions.
   const seen = new Set<string>();
+  const agents = t3ProviderAgents(root);
+  const inventory = new Map<string, ImportProject | null>();
+  const directories = new Set<string>();
 
   for (const store of t3Stores) {
     if (context.full()) return;
@@ -30,9 +36,11 @@ export function* scanT3(root: ImportRootPath, context: ScanContext): Generator<S
 
       if (!source) continue;
 
+      if (!readT3Projects(source, context, inventory, directories, projects)) return;
+
       const versions = (["v2", "v1"] as const).filter((version) => hasProjection(source, version));
 
-      if (!versions.length) context.skipped++;
+      if (!versions.length && !source.tables.has("projection_projects")) context.skipped++;
 
       for (const version of versions) {
         for (const thread of t3Threads(source, version)) {
@@ -41,7 +49,9 @@ export function* scanT3(root: ImportRootPath, context: ScanContext): Generator<S
           if (seen.has(thread.id)) continue;
           seen.add(thread.id);
 
-          if (thread.deleted) continue;
+          const project = inventory.get(thread.project);
+
+          if (thread.deleted || project === null) continue;
 
           try {
             const digest = t3Transcript(source, version, thread, context.full);
@@ -50,7 +60,18 @@ export function* scanT3(root: ImportRootPath, context: ScanContext): Generator<S
             source.check();
 
             if (digest.snapshot.size > 0n || thread.forkType)
-              yield summarize(root, store, version, context, thread, digest);
+              yield summarize(
+                root,
+                store,
+                version,
+                context,
+                thread,
+                digest,
+                project,
+                thread.driver && thread.driverInstance === thread.instance
+                  ? t3Agent(thread.driver)
+                  : (agents.get(thread.instance) ?? ""),
+              );
           } catch {
             context.skipped++;
           }
@@ -69,6 +90,8 @@ function summarize(
   context: ScanContext,
   thread: T3Thread,
   data: NonNullable<ReturnType<typeof t3Transcript>>,
+  project: ImportProject | undefined,
+  sourceAgent: string,
 ) {
   let flagged = 0;
 
@@ -84,10 +107,25 @@ function summarize(
 
   const updatedMs = timeMs(thread.updated);
 
+  const sourceInstance =
+    sourceAgent && /^[a-z][a-z0-9_-]{0,63}$/i.test(thread.instance) && mask(thread.instance) === thread.instance
+      ? thread.instance
+      : "";
+
+  const sourceModel =
+    sourceAgent && (!thread.modelInstance || thread.modelInstance === thread.instance)
+      ? t3ModelId(mask(thread.model))
+      : "";
+
+  const place =
+    project && thread.worktree
+      ? t3Directory(thread.worktree, context.masker)
+      : (project ?? { directory: "", available: false });
+
   const entry = summary(root, context, {
     path: t3SourcePath(root, store, version, thread.id),
     nativeId: thread.id,
-    cwd: mask(thread.cwd),
+    cwd: place.directory,
     parentNativeId: mask(thread.parent),
     subagent: !!thread.subagent,
     gitBranch: mask(thread.branch),
@@ -106,5 +144,15 @@ function summarize(
     bytes: Number(data.snapshot.size),
   });
 
-  return data.partial ? { ...entry, format: "partial-fork" } : entry;
+  return {
+    ...entry,
+    sourceAgent,
+    sourceInstance,
+    sourceModel,
+    archivedAt: timestamp(timeMs(thread.archived)),
+    snoozedUntil: timestamp(timeMs(thread.snoozedUntil)),
+    cwdExists: place.available && !!project?.available,
+    sourceProjectDirectory: project?.directory ?? "",
+    ...(data.partial && { format: "partial-fork" }),
+  };
 }

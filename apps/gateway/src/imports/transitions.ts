@@ -176,7 +176,13 @@ export const finishItem = (
         yield* sql`UPDATE thread_imports SET mode = 'native' WHERE thread_id = ${adopted.threadId}::uuid`;
       }
 
-      yield* sql`UPDATE import_items SET status = 'done', error = NULL, updated_at = now() WHERE id = ${itemId}::uuid`;
+      // Archived threads reject new turns. Restore the source archive after the final page is durable.
+      yield* sql`WITH finished AS (
+          UPDATE import_items SET status='done', error=NULL, updated_at=now() WHERE id=${itemId}::uuid
+          RETURNING thread_id, agent_cli, target
+        ) UPDATE threads t SET status='archived', archived_at=(i.target->>'archivedAt')::timestamptz
+        FROM finished i WHERE t.id=i.thread_id AND i.agent_cli='t3'
+          AND i.target->>'archivedAt' IS NOT NULL AND t.archived_at IS NULL`;
 
       return true;
     }),

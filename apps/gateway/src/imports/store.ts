@@ -19,9 +19,17 @@ import { insertLibraryItems, toUiLibrary, type LibraryRow, type NewLibraryItem }
 export const ImportTargetJson = Schema.Struct({
   projectId: Schema.String,
   workspaceId: Schema.String,
+  worktreeId: Schema.optional(Schema.String),
   cwd: Schema.String,
   mode: Schema.Literals(["native", "history"]),
   cliVersion: Schema.optional(Schema.String),
+  sourceAgent: Schema.optional(Schema.String),
+  sourceModel: Schema.optional(Schema.String),
+  sourceInstance: Schema.optional(Schema.String),
+  sourceBranch: Schema.optional(Schema.String),
+  archivedAt: Schema.optional(Schema.String),
+  sourceCreatedAt: Schema.optional(Schema.String),
+  snoozedUntil: Schema.optional(Schema.String),
 });
 
 export type ImportTargetJson = typeof ImportTargetJson.Type;

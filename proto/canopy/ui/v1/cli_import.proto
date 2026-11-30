@@ -42,6 +42,7 @@ message ScanImportResponse {
   google.protobuf.Timestamp scanned_at = 5;
   uint32 skipped = 6;
   uint64 worker_config_version = 7;
+  repeated canopy.worker.v1.ImportProject projects = 8;
 }
 
 message ImportCandidateFilter {
@@ -68,7 +69,7 @@ message ListImportCandidatesRequest {
 
 // Dokąd trafi katalog źródłowy.
 message ImportTarget {
-  // workspace | create_project | no_project | missing
+  // workspace | create_project | no_project | missing | per_thread (mixed directory suggestion only)
   string kind = 1;
   string project_id = 2;
   string workspace_id = 3;
@@ -113,6 +114,7 @@ message ImportDirectoryGroup {
   uint64 bytes = 3;
   bool exists = 4;
   ImportTarget suggestion = 5;
+  string source_project_directory = 6;
 }
 
 message ListImportCandidatesResponse {
@@ -153,6 +155,8 @@ message StartImportRequest {
   string mode = 4;
   // Wybrane ustawienia i pozycje biblioteki; wątki mogą być wtedy puste.
   repeated ImportLibraryChoice library = 5;
+  // Unchecked source projects are never created by an implicit thread mapping.
+  repeated string excluded_project_directories = 6;
 }
 
 message ImportItem {

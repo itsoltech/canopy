@@ -961,6 +961,9 @@ message ThreadImport {
   // native: dalsze tury wznawiają kopię sesji CLI; history: tylko do odczytu.
   string mode = 2;
   google.protobuf.Timestamp imported_at = 3;
+  // Historical metadata from the source. The branch does not describe the current checkout.
+  string source_agent = 4;
+  string source_branch = 5;
 }
 
 // Wątek agenta, od którego przyszło wejście tury albo steer (zadanie, wiadomość, raport): do oznaczenia wiadomości
@@ -1476,6 +1479,8 @@ message AddProjectRequest {
   }
   // Nonempty: attach explicitly to this existing project instead of matching by origin.
   string project_id = 5;
+  // Directory import: name a new project or reuse the existing workspace at its root.
+  optional string display_name = 6;
 }
 
 message GetWorkspaceCloneSourceRequest {

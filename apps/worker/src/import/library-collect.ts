@@ -1,3 +1,4 @@
+import { t3Library } from "./t3-library.ts";
 import { basename, join } from "node:path";
 import { claudeServers, codexServers, MCP_FILES, serverDigest, serverFragment } from "./library-mcp.ts";
 import { pluginFacts } from "./library-plugins.ts";
@@ -16,7 +17,7 @@ export function librarySkillDirectories(roots: readonly LibraryRoot[]): Readonly
   const directories = new Map<string, string>();
 
   for (const root of roots) {
-    if (root.kind === "account") continue;
+    if (root.kind === "account" || root.agentCli === "t3") continue;
     directories.set(join(root.path, "skills"), root.agentCli);
 
     if (root.kind === "gemini") directories.set(join(root.path, "config/skills"), root.agentCli);
@@ -38,6 +39,8 @@ export function collectLibrary(
   skillDirectories: ReadonlyMap<string, string>,
 ): LibraryItemInit[] {
   const { kind } = root;
+
+  if (root.agentCli === "t3") return t3Library(root, key, masker);
   const item = itemMaker(root, key, masker);
 
   if (kind === "account") return connectors(root, item);

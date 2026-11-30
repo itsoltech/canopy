@@ -70,7 +70,7 @@ export function openT3(root: string, name: T3Store) {
 
     check();
 
-    return { db, tables, check, [Symbol.dispose]: () => db.close() };
+    return { root, db, tables, check, [Symbol.dispose]: () => db.close() };
   } catch (error) {
     db.close();
     throw error;

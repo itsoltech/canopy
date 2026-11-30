@@ -67,7 +67,9 @@
       <TruncatedText text={item.name} class="min-w-0 text-zinc-950 dark:text-white" />
       {#if kinds.get(item.kind)}<Badge compact tone="sky">{kinds.get(item.kind)}</Badge>{/if}
       {#if statuses.get(item.status)}<Badge compact>{statuses.get(item.status)}</Badge>{/if}
-      {#if item.status === "conflict"}<Badge compact tone="amber">Name taken</Badge>{/if}
+      {#if item.status === "conflict"}<Badge compact tone="amber"
+          >{item.agentCli === "t3" ? "Existing setting" : "Name taken"}</Badge
+        >{/if}
     </label>
     <p class="text-sm text-muted sm:text-xs">
       {(item.agentClis.length ? item.agentClis : [item.agentCli]).map(agentCliName).join(", ")}

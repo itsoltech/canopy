@@ -66,7 +66,7 @@ export function ImportLibraryChoices({
               disabled={disabled}
               options={item.actions.map((action) => ({
                 value: action,
-                label: action === "replace" ? "Replace existing" : "Keep both",
+                label: action === "replace" || action.startsWith("replace-") ? "Replace existing" : "Keep both",
               }))}
               onChange={(action) => onChange({ ...choices, [item.key]: { ...choices[item.key]!, action } })}
             />

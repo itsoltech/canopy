@@ -15,6 +15,7 @@
     pickWorker,
     awaitingPreview,
     cannotScan,
+    addingProjects,
   }: {
     imports: ImportState;
     worker: ui.Worker | undefined;
@@ -22,6 +23,7 @@
     pickWorker: (id: string) => void;
     awaitingPreview: boolean;
     cannotScan: boolean;
+    addingProjects: boolean;
   } = $props();
 
   let draft = $state<string>();
@@ -39,7 +41,7 @@
 
   const changed = $derived(!!worker?.customImportDirectories && paths.join("\n") !== saved);
   const conflict = $derived(changed && original !== saved);
-  const busy = $derived(imports.scanning || imports.starting || awaitingPreview);
+  const busy = $derived(imports.scanning || imports.starting || awaitingPreview || addingProjects);
 
   function edit(value: string) {
     if (draft === undefined || !changed) original = saved;
@@ -66,7 +68,7 @@
       placeholder="Choose a worker"
       {options}
       value={imports.workerId}
-      disabled={imports.starting}
+      disabled={imports.starting || addingProjects}
       onchange={pickWorker}
     />
   </div>
@@ -103,7 +105,7 @@
       variant={imports.scan && !changed ? "secondary" : "primary"}
       icon="magnifying-glass"
       loading={imports.scanning || awaitingPreview}
-      disabled={cannotScan || imports.starting || conflict}
+      disabled={cannotScan || imports.starting || addingProjects || conflict}
       onclick={scan}
     >
       {changed ? "Save and scan" : imports.scan || imports.error ? "Scan again" : "Scan"}

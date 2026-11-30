@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-11-30). Podgląd importu na sparowanym telefonie pozwala dodać projekty T3 Code z własnego workera, również puste, a następnie wybrać rozmowy i ustawienia. [Import](import.md#t3-code)
+
 Status (2026-11-30). **New thread** pamięta wybrany projekt na sparowanym urządzeniu
 i zachowuje projekt oraz workspace podczas odświeżania listy wątków. Ostatni odczyt
 Git pokazuje checkout i gałąź od razu przy kolejnym otwarciu.

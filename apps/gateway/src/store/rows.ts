@@ -128,7 +128,13 @@ export interface ThreadRow {
   /** Joined for a thread without a worktree: the workspace checkout's live HEAD (checkout_heads). */
   checkout_head?: { branch: string; detached_commit: string } | null;
   /** Joined: the thread came from a CLI import (thread_imports, docs/import.md). */
-  imported?: { agent_cli: string; mode: string; imported_at: string } | null;
+  imported?: {
+    agent_cli: string;
+    mode: string;
+    imported_at: string;
+    source_agent?: string | null;
+    source_branch?: string | null;
+  } | null;
 }
 
 export interface UnseenTurnColumns {

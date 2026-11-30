@@ -1,10 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { ui, type ImportScan, type ImportThreadSummary } from "@canopy/contracts";
-import { describeError, InvalidError, violates } from "../core/core-context.ts";
+import { requireThreadModule } from "../core/thread-module-runtime.ts";
+import { coreState, describeError, InvalidError, violates } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import type { CliImports } from "./index.ts";
 import { ThreadContinued } from "./append.ts";
 import { canAppend, candidateStatus, previousImport } from "./candidates.ts";
+import { releaseMissingT3Accounts } from "./t3-account-receipts.ts";
+import { libraryCandidates } from "./library.ts";
 import { planLibrary } from "./library-plan.ts";
 import { LibraryApply } from "./library-apply.ts";
 import { libraryItems, libraryItemsOf, setLibraryStatus } from "./library-store.ts";
@@ -39,42 +42,47 @@ export class ImportRuns {
     if (chosen.length === 0 && request.library.length === 0)
       throw new InvalidError("Choose at least one thread or setting to import.");
 
-    const library =
-      request.library.length > 0
-        ? planLibrary(
-            stored.scan.library,
-            await this.#imports
-              .listLibrary(create(ui.ListImportLibraryRequestSchema, { scanId: stored.id }))
-              .then((r) => r.items),
-            request.library,
-          )
-        : [];
+    const context = request.library.length ? await this.#imports.libraryContext(stored) : undefined;
+
+    const library = context
+      ? planLibrary(stored.scan.library, libraryCandidates(stored.scan.library, context), request.library, context)
+      : [];
 
     const mode = request.mode === "history" ? "history" : "continue";
 
-    const { planned, alreadyImported } = await this.#planThreads(
-      worker,
-      stored.scan,
-      chosen,
-      request,
-      mode,
-      library.length > 0,
-    );
-
     const id = Bun.randomUUIDv7();
+    const core = this.#imports.core;
+
+    if (chosen.length) await this.#imports.sql((sql) => releaseDeleted(sql, ownerId, worker.id));
 
     try {
-      await this.#imports.sql((sql) =>
-        createRun(sql, {
-          id,
-          ownerId,
-          workerId: worker.id,
+      // Implicit project/worktree creation belongs to this admission. A rejected mapping or racing run
+      // must roll it back with the run. Module admission precedes config and import row locks.
+      await core[coreState].actions.transaction(async () => {
+        await requireThreadModule(core);
+
+        const { planned, alreadyImported } = await this.#planThreads(
+          worker,
+          stored.scan,
+          chosen,
+          request,
           mode,
-          alreadyImported,
-          items: planned,
-          library,
-        }),
-      );
+          library.length > 0,
+        );
+
+        await this.#imports.sql((sql) => releaseMissingT3Accounts(sql, ownerId, worker.id, library));
+        await this.#imports.sql((sql) =>
+          createRun(sql, {
+            id,
+            ownerId,
+            workerId: worker.id,
+            mode,
+            alreadyImported,
+            items: planned,
+            library,
+          }),
+        );
+      });
     } catch (cause) {
       if (violates(cause, "import_runs_active"))
         throw new InvalidError(`An import is already running on ${worker.name}. Wait for it, or cancel it.`);
@@ -103,8 +111,6 @@ export class ImportRuns {
   ): Promise<{ planned: NewItem[]; alreadyImported: number }> {
     if (chosen.length === 0) return { planned: [], alreadyImported: 0 };
     const workerId = worker.id;
-    const ownerId = this.#ownerId();
-    await this.#imports.sql((sql) => releaseDeleted(sql, ownerId, workerId));
 
     const context = await this.#imports.context(worker, scan);
     const fresh = chosen.filter((t) => candidateStatus(t, context) === "new");
@@ -123,9 +129,7 @@ export class ImportRuns {
       throw new InvalidError("These threads are already imported.");
     }
 
-    const directories = new Map(fresh.map((t) => [t.cwd, t.cwdExists]));
-
-    const targets = await directoryTargets(this.#imports.core, workerId, directories, request.mappings, context, () =>
+    const targets = await directoryTargets(this.#imports.core, workerId, fresh, request, context, () =>
       this.#scratch(workerId),
     );
 

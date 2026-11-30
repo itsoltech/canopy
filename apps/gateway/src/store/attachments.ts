@@ -116,6 +116,30 @@ const readBlob = (
     return { data, mimeType: row.mime_type, totalSize: BigInt(row.size_bytes) };
   });
 
+/** Used within the caller's transaction, including imports that bind a file and advance the page cursor together. */
+export function insertAttachment(
+  sql: SqlClient.SqlClient,
+  input: NewAttachment,
+  binding?: { threadId: string; turnId: string },
+) {
+  return Effect.gen(function* () {
+    const putBlob = blobWriter(sql);
+    yield* putBlob(input.sha256, input.data, input.mimeType);
+
+    if (input.thumbnail) yield* putBlob(input.thumbnail.sha256, input.thumbnail.data, "image/webp");
+
+    const rows = yield* sql<AttachmentRow>`
+      INSERT INTO attachments (id, owner_user_id, sha256, thumb_sha256, name, mime_type, kind, size_bytes, width, height,
+                               duration_ms, thread_id, turn_id)
+      VALUES (${Bun.randomUUIDv7()}::uuid, ${input.ownerUserId}::uuid, ${input.sha256}, ${input.thumbnail?.sha256 ?? null},
+              ${input.name}, ${input.mimeType}, ${input.kind}, ${input.data.length}, ${input.width ?? null},
+              ${input.height ?? null}, ${input.durationMs ?? null}, ${binding?.threadId ?? null}::uuid, ${binding?.turnId ?? null}::uuid)
+      RETURNING *`;
+
+    return rows[0]!;
+  });
+}
+
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {
@@ -153,22 +177,7 @@ export class AttachmentStore extends Context.Service<
         putBlob,
         stagePreview: (input) => stagePreview(sql, input),
 
-        create: (input) =>
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* putBlob(input.sha256, input.data, input.mimeType);
-
-              if (input.thumbnail) yield* putBlob(input.thumbnail.sha256, input.thumbnail.data, "image/webp");
-
-              const rows = yield* sql<AttachmentRow>`
-                INSERT INTO attachments (id, owner_user_id, sha256, thumb_sha256, name, mime_type, kind, size_bytes, width, height, duration_ms)
-                VALUES (${Bun.randomUUIDv7()}::uuid, ${input.ownerUserId}::uuid, ${input.sha256}, ${input.thumbnail?.sha256 ?? null}, ${input.name},
-                        ${input.mimeType}, ${input.kind}, ${input.data.length}, ${input.width ?? null}, ${input.height ?? null}, ${input.durationMs ?? null})
-                RETURNING *`;
-
-              return rows[0]!;
-            }),
-          ),
+        create: (input) => sql.withTransaction(insertAttachment(sql, input)),
 
         owned: (ownerUserId, attachmentId) =>
           UUID.test(attachmentId)

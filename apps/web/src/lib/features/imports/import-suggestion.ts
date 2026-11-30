@@ -61,12 +61,18 @@ export function dismissSuggestion(): void {
   localStorage.setItem(DISMISSED, "dismissed");
 }
 
-/** Sentence parts around the worker name; undefined when the worker has no threads to import. */
-export function suggestionText(overview: readonly ui.ImportOverview[]) {
+/** Sentence parts around the worker name in the first-run import suggestion. */
+export function suggestionText(scan: ui.ScanImportResponse) {
+  const overview = scan.overview;
   const found = overview.filter((o) => o.threads > 0);
   const total = found.reduce((sum, o) => sum + o.threads, 0);
 
-  if (total === 0) return undefined;
+  if (total === 0) {
+    const projects = scan.projects.filter((project) => project.available).length;
+
+    return projects ? { prefix: "T3 Code on", suffix: `has ${counted(projects, "project")}.` } : undefined;
+  }
+
   const names = [...new Set(found.map((o) => agentCliName(o.agentCli)))];
   const clis = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
 

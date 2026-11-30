@@ -85,7 +85,8 @@ export const threadSelect = (where: string, extraColumns = "", metadata = false)
                     FROM worktrees wt WHERE wt.id = t.worktree_id) AS worktree,
                  (SELECT json_build_object('branch', h.branch, 'detached_commit', h.detached_commit)
                     FROM checkout_heads h WHERE t.worktree_id IS NULL AND h.workspace_id = t.workspace_id) AS checkout_head,
-                 (SELECT json_build_object('agent_cli', ti.agent_cli, 'mode', ti.mode, 'imported_at', ti.imported_at)
+                 (SELECT json_build_object('agent_cli', ti.agent_cli, 'mode', ti.mode, 'imported_at', ti.imported_at,
+                                           'source_agent', ti.source_agent, 'source_branch', ti.source_branch)
                     FROM thread_imports ti WHERE ti.thread_id = t.id) AS imported
             FROM threads t CROSS JOIN LATERAL (
               SELECT count(*) FILTER (WHERE ${BLOCKING_THREAD_INTERACTION}) AS pending_interactions,

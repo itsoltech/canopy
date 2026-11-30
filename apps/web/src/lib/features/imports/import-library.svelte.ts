@@ -26,7 +26,7 @@ export class ImportLibraryState {
   selector = $state(create(contracts.EnvironmentSelectorSchema, { everyone: true }));
   #request = 0;
 
-  async load(scanId: string): Promise<void> {
+  async load(scanId: string, keepSelection = false): Promise<void> {
     const request = ++this.#request;
     this.loading = true;
     this.error = "";
@@ -36,9 +36,28 @@ export class ImportLibraryState {
 
       if (request !== this.#request) return;
       this.items = items;
-      this.chosen = new Map();
-      this.selectSuggestions(this.suggestions(items));
-      this.secrets = new Map();
+
+      if (keepSelection) {
+        const chosen = new Map<string, string>();
+
+        for (const item of items) {
+          const action = this.chosen.get(item.key);
+
+          if (
+            action &&
+            ((item.status === "new" && action === "import") ||
+              (item.status === "conflict" && item.actions.includes(action)))
+          )
+            chosen.set(item.key, action);
+        }
+
+        this.chosen = chosen;
+        this.secrets = new Map([...this.secrets].filter(([key]) => chosen.has(key)));
+      } else {
+        this.chosen = new Map();
+        this.selectSuggestions(this.suggestions(items));
+        this.secrets = new Map();
+      }
     } catch (error) {
       if (request !== this.#request) return;
       this.items = [];

@@ -1,6 +1,6 @@
 # Konfiguracja workerów
 
-Aktualizacja (2026-11-30). Właściciel może w podglądzie importu zapisać dodatkowe katalogi Claude na danym workerze. Pole `WorkerConfig.import_claude_config_dirs` dotyczy źródeł odczytywanych przez importer. [Import](import.md#przepływ)
+Aktualizacja (2026-11-30). Właściciel może w podglądzie importu zapisać dodatkowe katalogi Claude na danym workerze. Pole `WorkerConfig.import_claude_config_dirs` dotyczy źródeł odczytywanych przez importer. Osobny wybór konta dostawcy z T3 Code w podglądzie tworzy profil przypisany do źródłowego workera. Profil Claude lub Codexa może korzystać ze wskazanego lokalnego katalogu logowania. [Import](import.md#przepływ)
 
 Aktualizacja (2026-11-29). Gotowe profile ACP, w tym Pi, Oh My Pi i Vercel fx, można przypisać do własnych workerów. Profil zapisuje polecenie, listę argumentów i zmienne środowiskowe. Na wybranym workerze można użyć już zainstalowanego programu albo pobrać wydanie z obsługiwanego źródła. Właściciel sprawdza i uruchamia aktualizacje w Agent CLIs. [Konfiguracja i uprawnienia](configured-acp.md) · [Instalacja](acp-registry.md) · [Aktualizacje](provider-cli.md)
 

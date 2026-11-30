@@ -6,6 +6,7 @@ import { coreLog } from "../core/core-broadcast.ts";
 import { coreState, describeError, UnavailableError } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import { ownerModule } from "../store/module-access.ts";
+import { prepareImportFiles } from "./attachments.ts";
 import { ensureThread, ingestPage } from "./ingest.ts";
 import { LibraryApply } from "./library-apply.ts";
 import { failLibraryItem, nextLibraryItem, type LibraryRow } from "./library-store.ts";
@@ -183,6 +184,7 @@ export class ImportRunner {
             cursor,
             threadId,
             maxBytes: this.pageBytes,
+            includeAttachments: item.agent_cli === "t3",
           },
         },
         PAGE_TIMEOUT_MS,
@@ -191,7 +193,13 @@ export class ImportRunner {
       const page = result.importPage;
 
       if (!page) throw new Error("the worker did not return a page");
-      await this.#sql((sql) => ingestPage(sql, item, threadId, page));
+
+      const files =
+        item.agent_cli === "t3" && page.turns.some((turn) => turn.attachments.length)
+          ? await prepareImportFiles(page, await this.#core.attachmentLimits)
+          : undefined;
+
+      await this.#sql((sql) => ingestPage(sql, item, threadId, page, files));
       cursor = page.nextCursor;
 
       if (page.done) {

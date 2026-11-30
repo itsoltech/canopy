@@ -236,4 +236,5 @@ export const expectedSchemaMigrations = [
   "239_thread_inactivity_archive",
   "240_advisor_review_followup",
   "241_t3_history_import",
+  "242_t3_import_metadata",
 ];

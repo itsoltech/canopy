@@ -5,6 +5,7 @@ import { agentCliName as cliName } from "@canopy/domain/import-look";
 import { harnesses as instructionHarnesses } from "../agent-environment/composition.ts";
 import { importName } from "@canopy/domain/import-name";
 import { connectorCandidates, marketplaceCandidates, pluginCandidates, skillCandidates } from "./library-kinds.ts";
+import { t3Candidate, type T3LibraryContext } from "./t3-settings.ts";
 import type { LibraryRow } from "./library-store.ts";
 
 /**
@@ -37,6 +38,7 @@ export const MODE_LABELS = new Map([
 ]);
 
 export interface LibraryContext {
+  readonly t3?: T3LibraryContext;
   readonly workerName: string;
   readonly defaults: ui.ThreadDefaults;
   /** Models of the worker's own instance per provider; absent = no catalog reported yet. */
@@ -126,6 +128,8 @@ function settingOrInstruction(
   live: ReadonlySet<string>,
   permissions: ReadonlySet<string>,
 ): ui.ImportLibraryCandidate {
+  if (item.agentCli === "t3") return t3Candidate(item, context);
+
   if (item.kind === "instruction") return instruction(item, context, live);
 
   if (item.name === "model") return model(item, context);

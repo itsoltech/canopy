@@ -2621,6 +2621,8 @@ message ReadImportPage {
   string thread_id = 4;
   // Miękki limit rozmiaru strony; zawsze co najmniej jedna cała tura.
   uint32 max_bytes = 5;
+  // Only gateways that bind imported files accept bytes from the device.
+  bool include_attachments = 6;
 }
 
 message ImportedTurn {
@@ -2637,6 +2639,21 @@ message ImportedTurn {
   // item_completed z pełnym stanem, w kolejności osi czasu.
   repeated ThreadEvent events = 8;
   string model = 9;
+  repeated ImportedAttachment attachments = 10;
+}
+
+// Confined, masked text files and metadata-free raster images. The gateway creates
+// attachment IDs and binds them to the imported turn in its page transaction.
+message ImportedAttachment {
+  string name = 1;
+  string mime_type = 2;
+  bytes data = 3;
+  // Empty for the user's prompt, otherwise the assistant message this image belongs to.
+  string item_id = 4;
+  // Source bytes count toward the owner's limits even when encoding reduces their size.
+  uint32 source_size = 5;
+  // Local read/decoding or policy refusal. Carries no file bytes.
+  string omission = 6;
 }
 
 message ImportPage {

@@ -1,12 +1,12 @@
 import { Schema } from "effect";
 import type { T3Database } from "./t3-database.ts";
-import { t3Threads, type T3Message, type T3Thread } from "./t3-projection.ts";
+import { t3Threads, type T3Thread } from "./t3-projection.ts";
 
 const runIds = Schema.decodeUnknownSync(Schema.Array(Schema.String));
 const MAX_ANCESTORS = 16;
 const MAX_RUNS = 20_000;
 
-interface Segment {
+export interface ForkSegment {
   threadId: string;
   runs: string;
   runless: boolean;
@@ -18,8 +18,8 @@ interface RunRow {
 
 /** T3's visible fork prefix is the parent's inherited prefix followed by its own items through the selected run.
  * Side chats show only their own messages. An unresolved edge drops the inherited prefix as a whole. */
-export function t3ForkHistory(source: T3Database, thread: T3Thread): Segment[] | undefined {
-  const segments: Segment[] = [];
+export function t3ForkHistory(source: T3Database, thread: T3Thread): ForkSegment[] | undefined {
+  const segments: ForkSegment[] = [];
   const seen = new Set([thread.id]);
   let child = thread;
 
@@ -85,7 +85,7 @@ function nativeOrUnrecordedTransfer(source: T3Database, child: T3Thread) {
   );
 }
 
-function forkSegment(source: T3Database, child: T3Thread, parent: T3Thread): Segment | undefined {
+function forkSegment(source: T3Database, child: T3Thread, parent: T3Thread): ForkSegment | undefined {
   const { db, tables } = source;
 
   if (!tables.has("orchestration_v2_projection_runs") || !tables.has("orchestration_v2_projection_turn_items")) return;
@@ -115,24 +115,4 @@ function forkSegment(source: T3Database, child: T3Thread, parent: T3Thread): Seg
   if (runs.length > MAX_RUNS) return;
 
   return { threadId: parent.id, runs: JSON.stringify(runs.map((r) => r.id)), runless: !!parent.legacyHistory };
-}
-
-export function inheritedMessages(source: T3Database, segment: Segment) {
-  // Turn items carry the order and the visibility of the message, including retained but undelivered queued input.
-  // A runless item belongs to a migrated V1 transcript only. All ordinary items belong to a run in the same parent.
-  const sql = `SELECT json_array(i.thread_id,i.turn_item_id,'inherited') AS id, CASE i.type WHEN 'user_message' THEN 'user' ELSE 'assistant' END AS role,
-      CASE WHEN length(CAST(i.payload_json AS BLOB)) <= 16777216 THEN json_extract(i.payload_json,'$.text') END AS text,
-      coalesce(json_extract(i.payload_json,'$.startedAt'),i.updated_at) AS created,
-      i.updated_at AS updated,json_extract(i.payload_json,'$.streaming') IS 1 AS streaming
-    FROM orchestration_v2_projection_turn_items i LEFT JOIN orchestration_v2_projection_runs r
-      ON r.thread_id=i.thread_id AND r.run_id=i.run_id
-    WHERE i.thread_id=? AND i.type IN ('user_message','assistant_message')
-      AND ((i.run_id IS NULL AND ?=1) OR r.run_id IN (SELECT value FROM json_each(?)))
-      AND NOT (i.type='user_message' AND json_extract(i.payload_json,'$.inputIntent') IS 'queued_turn'
-        AND (r.status IS 'queued' OR (r.status IN ('cancelled','rolled_back') AND json_extract(r.payload_json,'$.startedAt') IS NULL)))
-    ORDER BY i.ordinal,i.turn_item_id`;
-
-  return source.db
-    .query<T3Message, [string, number, string]>(sql)
-    .iterate(segment.threadId, Number(segment.runless), segment.runs);
 }

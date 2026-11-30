@@ -66,7 +66,6 @@ export class ImportState {
     this.scanning = false;
     this.starting = false;
     this.error = "";
-    this.targets = new Map();
     this.#clearScan();
   }
 
@@ -115,6 +114,7 @@ export class ImportState {
     this.#request++;
     this.scan = undefined;
     this.hasThreads = undefined;
+    this.targets = new Map();
     this.threadsError = "";
     this.#listedFilter = undefined;
     this.agentClis = [];
@@ -283,6 +283,8 @@ export class ImportState {
           choice ? [{ directory, target: targetOf(choice) }] : [],
         ),
         mode: this.mode,
+        // The separate Add action registers projects. Here only an explicit directory mapping may create one.
+        excludedProjectDirectories: scan.projects.map((project) => project.directory),
       });
 
       if (this.scan === scan) {

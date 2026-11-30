@@ -1,5 +1,6 @@
 import type { StatusLook } from "./status-look.ts";
 import type { ui } from "@canopy/contracts";
+import { acpAgentBrand } from "./acp-agents.ts";
 
 /** Items that would change the same destination in the library or thread defaults. */
 export function exclusiveImportChoice(item: ui.ImportLibraryCandidate): string | undefined {
@@ -74,12 +75,13 @@ export function importItemLabel(status: string): string {
 }
 
 export function agentCliName(agentCli: string): string {
-  return CLIS.get(agentCli) ?? agentCli;
+  return CLIS.get(agentCli) ?? acpAgentBrand(agentCli)?.name ?? agentCli;
 }
 
-/** T3 stores conversations from multiple agents. The gateway starts its continuation with Codex. */
-export function continueImportLabel(agentCli: string | undefined): string {
-  return agentCli === "t3" ? "Continue in a new Codex thread" : "Continue in a new thread";
+export function continueImportLabel(receipt: ui.ThreadImport | undefined): string {
+  return receipt?.agentCli === "t3"
+    ? `Continue in a new ${agentCliName(receipt.sourceAgent || "codex")} thread`
+    : "Continue in a new thread";
 }
 
 /** Match the gateway's terminal states; failed restores remain done and can be removed again. */

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ImportPageSchema, ReadImportPageSchema } from "@canopy/contracts";
+import type { JsonObject } from "@canopy/domain";
 import { tempDirs } from "@canopy/testing";
 import { mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +26,7 @@ function fixture() {
     JSON.stringify({
       providerInstances: {
         codex: { driver: "codex", environment: [{ name: "API_TOKEN", value: secret, sensitive: true }] },
+        work: { driver: "claudeAgent" },
       },
     }),
   );
@@ -93,9 +95,22 @@ test("imports current and lazy legacy projections, keeping one thread across sto
       updated,
       updated,
       null,
-      JSON.stringify({ branch: "fix", worktreePath: root }),
+      JSON.stringify({
+        branch: "fix",
+        worktreePath: root,
+        providerInstanceId: "work",
+        modelSelection: { instanceId: "work", model: "sonnet" },
+      }),
     );
-    add.run("migrating", "Renamed", created, updated, null, null, "{}");
+    add.run(
+      "migrating",
+      "Renamed",
+      created,
+      updated,
+      null,
+      null,
+      JSON.stringify({ modelSelection: { instanceId: "unknown", model: "claude" } }),
+    );
     add.run("gone", "Deleted", created, updated, null, updated, "{}");
     db.run("INSERT INTO orchestration_v2_legacy_imports VALUES('migrating',NULL)");
     message("migrating", "last-only", "user", "Latest prompt", updated);
@@ -112,8 +127,9 @@ test("imports current and lazy legacy projections, keeping one thread across sto
   expect(scan.threads.map((t) => t.nativeId).sort()).toEqual(["migrating", "new", "old-only"]);
   const entry = scan.threads.find((t) => t.nativeId === "new")!;
   expect(entry).toMatchObject({ archived: true, title: "Inspect " + MASK, cwd: root, gitBranch: "fix", turns: 2 });
+  expect(entry).toMatchObject({ sourceAgent: "claude", sourceModel: "sonnet", sourceInstance: "work" });
   const old = scan.threads.find((t) => t.nativeId === "migrating")!;
-  expect(old).toMatchObject({ title: "Renamed", turns: 2, cwd: root });
+  expect(old).toMatchObject({ title: "Renamed", turns: 2, cwd: root, sourceAgent: "", sourceModel: "" });
   const threadId = crypto.randomUUID();
 
   const read = (item: typeof entry, cursor = "") =>
@@ -147,6 +163,13 @@ test("imports current and lazy legacy projections, keeping one thread across sto
   expect(last.turns.map((turn) => turn.prompt)).toEqual(["Follow up"]);
   expect(toJsonString(ImportPageSchema, last)).not.toContain("Internal event");
   expect(last.bytesRead).toBe(entry.bytes);
+  expect(read(entry, last.nextCursor)).toMatchObject({
+    done: true,
+    turns: [],
+    nextCursor: last.nextCursor,
+    bytesRead: entry.bytes,
+  });
+  expect(() => read(entry, String(Number(last.nextCursor) + 1))).toThrow("not valid for this thread");
 
   {
     using db = new Database(v2);
@@ -370,4 +393,303 @@ test("a fork reads its inherited timeline through the named parent run, includin
   }
 
   expect(() => read("leaf", first.nextCursor)).toThrow("source changed since the scan");
+});
+
+test("T3 tool results, nested steps and steer messages retain their run and change the fork snapshot only within its prefix", async () => {
+  const { service, root, v2 } = fixture();
+  {
+    using db = new Database(v2, { create: true });
+    legacy(db, root);
+    const { add, message } = current(db);
+    add.run("rich", "Parent", created, updated, null, null, "{}");
+    add.run(
+      "branch",
+      "Copy",
+      created,
+      updated,
+      null,
+      null,
+      JSON.stringify({
+        forkedFrom: { type: "run", threadId: "rich", runId: "first" },
+        lineage: { relationshipToParent: "fork", parentThreadId: "rich" },
+      }),
+    );
+    db.exec(`ALTER TABLE orchestration_v2_projection_threads ADD COLUMN fork_run_ids_json TEXT;
+      UPDATE orchestration_v2_projection_threads SET fork_run_ids_json='["first"]' WHERE thread_id='branch';
+      CREATE TABLE orchestration_v2_projection_context_transfers(source_thread_id,target_thread_id,type,status,payload_json);
+      CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY,thread_id,ordinal,status,completed_at,payload_json);
+      CREATE TABLE orchestration_v2_projection_subagents(subagent_id TEXT PRIMARY KEY,thread_id,run_id,payload_json);
+      CREATE TABLE orchestration_v2_projection_checkpoints(checkpoint_id TEXT PRIMARY KEY,thread_id,run_id,payload_json);
+      INSERT INTO orchestration_v2_projection_subagents VALUES('sub','rich','first','{"prompt":"Investigate","result":"Fixed"}');
+      INSERT INTO orchestration_v2_projection_checkpoints VALUES('point','rich','latest','{"files":[{"path":"other-run-file"}]}');
+      CREATE TABLE orchestration_v2_projection_run_attempts(attempt_id TEXT PRIMARY KEY,thread_id,run_id,root_node_id,status);
+      CREATE TABLE orchestration_v2_projection_provider_turns(provider_turn_id TEXT PRIMARY KEY,thread_id,run_attempt_id,node_id,ordinal,payload_json);
+      INSERT INTO orchestration_v2_projection_run_attempts VALUES('attempt','rich','first','root','completed');
+      CREATE TABLE orchestration_v2_projection_turn_items(turn_item_id TEXT PRIMARY KEY,thread_id,run_id,node_id,ordinal,type,status,
+        updated_at,parent_item_id,provider_turn_id,payload_json);`);
+    const run = db.query("INSERT INTO orchestration_v2_projection_runs VALUES(?,'rich',?,?,?,?)");
+    run.run(
+      "first",
+      1,
+      "failed",
+      updated,
+      JSON.stringify({
+        startedAt: created,
+        modelSelection: { model: "model-a" },
+        activeAttemptId: "attempt",
+        output: { value: { result: "CI checked" } },
+      }),
+    );
+    run.run("latest", 2, "completed", updated, "{}");
+    const native = db.query("INSERT INTO orchestration_v2_projection_provider_turns VALUES(?,'rich','attempt',?,?,?)");
+    native.run(
+      "native-observed",
+      "root",
+      1,
+      JSON.stringify({
+        model: "model-observed",
+        nativeTurnRef: { nativeId: "upstream-turn" },
+        turnTokenUsage: { usageScope: "main_agent", usageStatus: "complete", inputTokens: 162, outputTokens: 20 },
+      }),
+    );
+    native.run(
+      "native-child",
+      "child",
+      2,
+      JSON.stringify({ model: "child-model", nativeTurnRef: { nativeId: "other-turn" } }),
+    );
+    message("rich", "msg", "user", "Inspect the logs", created);
+    db.exec("UPDATE orchestration_v2_projection_messages SET run_id='first' WHERE message_id='msg'");
+
+    const put = db.query(
+      "INSERT INTO orchestration_v2_projection_turn_items VALUES(?,'rich',?,'root',?,?,?,?,?,'native-turn',?)",
+    );
+
+    let ordinal = 0;
+
+    const item = (
+      id: string,
+      type: string,
+      body: JsonObject,
+      parent: string | null = null,
+      status = "completed",
+      runId = "first",
+    ) => put.run(id, runId, ++ordinal, type, status, updated, parent, JSON.stringify(body));
+
+    item("i-msg", "user_message", { messageId: "msg", text: "", textOmitted: true, inputIntent: "turn_start" });
+    item("later", "dynamic_tool", { toolName: "late-tool", output: "Outside snapshot" }, null, "completed", "latest");
+    item("reason", "reasoning", { text: "Check both failures" });
+    item("tool", "dynamic_tool", { toolName: "logs", input: { query: secret }, output: { matches: 3 } });
+    item(
+      "cmd",
+      "command_execution",
+      { input: "check", output: "status " + secret, exitCode: 1, startedAt: created, completedAt: updated },
+      "tool",
+      "failed",
+    );
+    item("edit", "file_change", {
+      fileName: "new.ts",
+      changes: [{ oldPath: "old.ts", path: "new.ts", operation: "move" }],
+      diffStr: "-old\n+new",
+    });
+    item("plan", "proposed_plan", { markdown: "## Diagnosis" });
+    item("tasks", "todo_list", { explanation: "Follow up", steps: [{ text: "Inspect", status: "running" }] });
+    item("steer", "user_message", {
+      messageId: "steer-id",
+      text: "Check only CI",
+      inputIntent: "steer",
+      modelSwitch: { from: { model: "model-a" }, to: { model: "model-b" } },
+    });
+    item("reply", "assistant_message", { messageId: "reply-id", text: "Found one failure", phase: "final_answer" });
+    item("error", "error", { failure: { class: "provider_error", message: "Run failed" } }, null, "failed");
+    item("secret", "secret_request", { label: "Service login", secretStatus: "saved", value: "private-card-value" });
+    item("agent", "subagent", { subagentId: "sub", driver: "codex", promptOmitted: true, resultOmitted: true });
+    item("point-card", "checkpoint", { checkpointId: "point", filesOmitted: true, files: [] });
+  }
+
+  const scan = await service.scan(["t3"]);
+  const thread = scan.threads.find((t) => t.nativeId === "branch")!;
+  expect(thread.turns).toBe(1);
+  const target = crypto.randomUUID();
+
+  const read = (entry: typeof thread, cursor = "") =>
+    readImportPage(
+      service,
+      create(ReadImportPageSchema, {
+        sourceKey: entry.sourceKey,
+        snapshot: entry.snapshot,
+        threadId: target,
+        cursor,
+        maxBytes: 1,
+      }),
+    );
+
+  const main = scan.threads.find((t) => t.nativeId === "rich")!;
+  expect(main.turns).toBe(2);
+  const page = read(thread);
+  const first = page.turns[0]!;
+  expect(first).toMatchObject({
+    prompt: "Inspect the logs",
+    model: "model-observed",
+    providerTurnRef: "upstream-turn",
+    status: "failed",
+    error: "Run failed",
+  });
+  const items = first.events.flatMap((e) => (e.body.case === "itemCompleted" ? [e.body.value.item!] : []));
+  expect(items.map((i) => i.content.case)).toEqual([
+    "reasoning",
+    "toolCall",
+    "commandExecution",
+    "fileChange",
+    "plan",
+    "plan",
+    "providerItem",
+    "userMessage",
+    "agentMessage",
+    "providerItem",
+    "providerItem",
+    "subagent",
+    "providerItem",
+    "providerItem",
+    "providerItem",
+  ]);
+  expect(items[1]?.content.value).toMatchObject({
+    inputJson: JSON.stringify({ query: MASK }),
+    output: '{"matches":3}',
+  });
+  expect(items[2]?.parentItemId).toBe(items[1]?.itemId);
+  expect(items[2]?.content.value).toMatchObject({
+    command: "check",
+    output: "status " + MASK,
+    exitCode: 1,
+    durationMs: 60000n,
+  });
+  expect(items[3]?.content.value).toMatchObject({
+    changes: [{ path: "old.ts", kind: "move", movePath: "new.ts", diff: "-old\n+new" }],
+  });
+  expect(items[5]?.content.value).toMatchObject({ steps: [{ text: "Inspect", status: "in_progress" }] });
+  expect(items[6]?.content.value).toMatchObject({ type: "t3.model_switch" });
+  expect(items[8]?.content.value).toMatchObject({ text: "Found one failure", phase: "final_answer" });
+  const json = toJsonString(ImportPageSchema, page);
+  expect(json).not.toContain("private-card-value");
+  expect(json).not.toContain("other-run-file");
+  expect(items.find((i) => i.content.case === "subagent")?.content.value).toMatchObject({
+    prompt: "Investigate",
+    result: "Fixed",
+  });
+  expect(items.at(-2)?.content.value).toMatchObject({
+    type: "t3.run_output",
+    json: '{"value":{"result":"CI checked"}}',
+  });
+  const ended = first.events.at(-1)?.body;
+  expect(ended?.case === "turnFinished" && ended.value.usage).toMatchObject({ inputTokens: 162n, outputTokens: 20n });
+  expect(json).not.toContain(secret);
+  expect(json).not.toContain("Outside snapshot");
+  const prefix = read(main);
+  expect(read(main, prefix.nextCursor).turns[0]?.prompt).toBe("");
+  expect(() => read(main, "2")).toThrow("turn boundary");
+  {
+    using db = new Database(v2);
+    db.run(
+      "UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.output','Revised') WHERE turn_item_id='later'",
+    );
+  }
+
+  expect(read(thread).turns[0]?.turnId).toBe(first.turnId);
+  {
+    using db = new Database(v2);
+    db.run(
+      "UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.output.matches',4) WHERE turn_item_id='tool'",
+    );
+  }
+
+  expect(() => read(thread)).toThrow("source changed since the scan");
+});
+
+test("legacy T3 joins tool lifecycles, saved plans, reasoning and checkpoints to the source turn", async () => {
+  const { service, root, v1 } = fixture();
+  {
+    using db = new Database(v1, { create: true });
+    legacy(db, root)("older");
+    db.exec(`DELETE FROM projection_thread_messages WHERE message_id='older-2';
+      ALTER TABLE projection_thread_messages ADD COLUMN turn_id TEXT;
+      CREATE TABLE projection_thread_activities(activity_id TEXT PRIMARY KEY,thread_id,turn_id,tone,kind,summary,payload_json,created_at,sequence);
+      CREATE TABLE projection_thread_proposed_plans(plan_id TEXT PRIMARY KEY,thread_id,turn_id,plan_markdown,created_at,updated_at);
+      CREATE TABLE projection_turns(row_id INTEGER PRIMARY KEY,thread_id,turn_id,pending_message_id,assistant_message_id,state,requested_at,started_at,completed_at,checkpoint_ref,checkpoint_status,checkpoint_files_json);`);
+    db.query(
+      "INSERT INTO projection_turns VALUES(1,'older','old-turn','older-1','reply','completed',?,?,?,'ref','ready',?)",
+    ).run(
+      created,
+      created,
+      updated,
+      JSON.stringify([{ path: "src/lib.ts", kind: "modified", additions: 3, deletions: 1 }]),
+    );
+    const work = "2026-11-22T08:00:20.000Z";
+    db.query(
+      "INSERT INTO projection_thread_messages VALUES('why','older','reasoning','Look for the lost commit',0,?,?,'old-turn')",
+    ).run(work, work);
+
+    const activity = db.query(
+      "INSERT INTO projection_thread_activities VALUES(?,'older','old-turn','tool',?,'Search log',?,?,?)",
+    );
+
+    activity.run(
+      "start",
+      "tool.started",
+      JSON.stringify({
+        toolCallId: "log",
+        itemType: "mcp_tool_call",
+        data: { item: { tool: "search", server: "local", arguments: { query: secret } } },
+      }),
+      work,
+      1,
+    );
+    activity.run(
+      "end",
+      "tool.completed",
+      JSON.stringify({
+        toolCallId: "log",
+        itemType: "mcp_tool_call",
+        data: {
+          item: { tool: "search", server: "local", result: { content: "4 matches" } },
+        },
+      }),
+      work,
+      2,
+    );
+    db.query("INSERT INTO projection_thread_proposed_plans VALUES('plan','older','old-turn','## Restore',?,?)").run(
+      work,
+      work,
+    );
+    db.query(
+      "INSERT INTO projection_thread_messages VALUES('reply','older','assistant','Restored.',0,?,?,'old-turn')",
+    ).run(updated, updated);
+  }
+
+  const entry = (await service.scan(["t3"])).threads[0]!;
+  expect(entry.turns).toBe(1);
+
+  const page = readImportPage(
+    service,
+    create(ReadImportPageSchema, {
+      sourceKey: entry.sourceKey,
+      snapshot: entry.snapshot,
+      threadId: crypto.randomUUID(),
+    }),
+  );
+
+  expect(page.turns[0]).toMatchObject({ prompt: "Older prompt", providerTurnRef: "old-turn", status: "completed" });
+
+  const items = page.turns[0]!.events.flatMap((e) =>
+    e.body.case === "itemCompleted" ? [e.body.value.item!.content] : [],
+  );
+
+  expect(items.map((c) => c.case)).toEqual(["reasoning", "toolCall", "plan", "agentMessage", "providerItem"]);
+  expect(items[1]?.value).toMatchObject({
+    name: "search",
+    server: "local",
+    inputJson: JSON.stringify({ query: MASK }),
+    output: '{"content":"4 matches"}',
+  });
+  expect(items[4]?.value).toMatchObject({ type: "t3.checkpoint", json: expect.stringContaining("src/lib.ts") });
 });

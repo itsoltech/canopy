@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { ImportScanSchema, type ImportRootSchema, type ImportScan } from "@canopy/contracts";
+import { ImportScanSchema, type ImportRootSchema, type ImportProject, type ImportScan } from "@canopy/contracts";
 import { importAgentClis } from "@canopy/domain/import-look";
 import type { AppliedConfig } from "../config/remote.ts";
 import { providerConfigurationPath } from "../providers/claude/configuration-homes.ts";
@@ -28,7 +28,6 @@ const SCANNERS = {
   codex: scanCodex,
   grok: scanGrok,
   antigravity: scanAntigravity,
-  t3: scanT3,
 };
 
 export interface ImportHomes {
@@ -182,7 +181,7 @@ export class WorkerImport {
     const homes = this.#homes();
     const home = homes[cli];
 
-    if (cli === "t3") return purpose === "history" && home ? [{ path: home, expand: false }] : [];
+    if (cli === "t3") return home ? [{ path: home, expand: false }] : [];
 
     if (cli === "pi" || cli === "oh-my-pi") {
       const sessions = cli === "pi" ? homes.piSessions : homes.ompSessions;
@@ -304,6 +303,7 @@ export class WorkerImport {
     // Secrets of every CLI home count: a Codex token may appear in a Claude session.
     const masker = this.masker(this.roots().roots);
     const threads: SummaryInit[] = [];
+    const projects: ImportProject[] = [];
     const library = this.#scanLibrary(agentClis, masker, listed);
 
     let truncated = false;
@@ -331,8 +331,8 @@ export class WorkerImport {
         masker,
         exists,
         skipped: 0,
-        full: () => {
-          const full = threads.length >= SCAN_LIMITS.maxThreads || now() > deadline;
+        full: (sourceLimitReached = false) => {
+          const full = sourceLimitReached || threads.length >= SCAN_LIMITS.maxThreads || now() > deadline;
           truncated ||= full;
 
           return full;
@@ -342,7 +342,9 @@ export class WorkerImport {
       const found =
         root.agentCli === "pi" || root.agentCli === "oh-my-pi"
           ? scanPi(root, context, samePiSessions)
-          : SCANNERS[root.agentCli](root, context);
+          : root.agentCli === "t3"
+            ? scanT3(root, context, projects)
+            : SCANNERS[root.agentCli](root, context);
 
       for (const thread of found) {
         threads.push(thread);
@@ -354,7 +356,7 @@ export class WorkerImport {
       skipped += context.skipped;
     }
 
-    return create(ImportScanSchema, { roots: listed, threads, truncated, skipped, library });
+    return create(ImportScanSchema, { roots: listed, threads, truncated, skipped, library, projects });
   }
 }
 

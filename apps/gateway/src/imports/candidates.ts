@@ -1,8 +1,8 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { ui, type ImportThreadSummary } from "@canopy/contracts";
+import { ui, type ImportProject, type ImportThreadSummary } from "@canopy/contracts";
 import { agentCliName } from "@canopy/domain/import-look";
-import { isWithinWorkspace, pathStyle } from "../store/paths.ts";
+import { isWithinWorkspace, pathKey, pathStyle } from "../store/paths.ts";
 import type { KnownSourceRow } from "./store.ts";
 
 /**
@@ -20,6 +20,7 @@ export interface WorkspaceRow {
 
 export interface CandidateContext {
   readonly os: string;
+  readonly projects: ReadonlyMap<string, ImportProject>;
   readonly workspaces: readonly WorkspaceRow[];
   readonly imports: ReadonlyMap<string, KnownSourceRow>;
   readonly nativeThreads: ReadonlyMap<string, string>;
@@ -39,11 +40,17 @@ export function sourceIdentity(rootId: string, cli: string, nativeId: string): s
 
 const nativeClis = new Set(["claude", "codex", "grok"]);
 
-/** T3 owns the transcript itself. A new Codex thread can use its handoff without adopting a provider session. */
-export function importProvider(cli: string): string {
+/** Old T3 scans recorded no agent. Only explicit source identities override their original Codex fallback. */
+export function importProvider(cli: string, sourceAgent?: string): string {
+  if (cli === "t3") {
+    if (sourceAgent && ["opencode", "pi", "vercel-fx", "kiro"].includes(sourceAgent)) return "acp";
+
+    return sourceAgent && ["claude", "grok", "antigravity"].includes(sourceAgent) ? sourceAgent : "codex";
+  }
+
   if (cli === "pi" || cli === "oh-my-pi") return "acp";
 
-  return cli === "t3" ? "codex" : cli;
+  return cli;
 }
 
 export function matches(summary: ImportThreadSummary, filter: ui.ImportCandidateFilter | undefined): boolean {
@@ -82,8 +89,21 @@ export function workspaceFor(cwd: string, context: CandidateContext): WorkspaceR
     .sort((a, b) => b.root_path.length - a.root_path.length)[0];
 }
 
-export function suggestion(cwd: string, exists: boolean, context: CandidateContext): ui.ImportTarget {
-  const workspace = exists ? workspaceFor(cwd, context) : undefined;
+export function suggestion(
+  cwd: string,
+  exists: boolean,
+  context: CandidateContext,
+  sourceProjectDirectory: string,
+): ui.ImportTarget {
+  const project = context.projects.get(sourceProjectDirectory);
+
+  if (!exists || (project && !project.available)) return create(ui.ImportTargetSchema, { kind: "missing", cwd });
+  // A nested project or an external worktree belongs to its source checkout, even inside another workspace.
+  const keyOf = (path: string) => pathKey(path, pathStyle(context.os, path), context.os);
+
+  const workspace = project
+    ? context.workspaces.find((w) => keyOf(w.root_path) === keyOf(project.directory))
+    : workspaceFor(cwd, context);
 
   if (workspace)
     return create(ui.ImportTargetSchema, {
@@ -94,7 +114,7 @@ export function suggestion(cwd: string, exists: boolean, context: CandidateConte
       cwd,
     });
 
-  return create(ui.ImportTargetSchema, { kind: exists ? "create_project" : "missing", cwd });
+  return create(ui.ImportTargetSchema, { kind: "create_project", projectName: project?.name ?? "", cwd });
 }
 
 export function hasReadableHistory(summary: ImportThreadSummary): boolean {
@@ -198,10 +218,24 @@ export function groups(
   summaries: readonly ImportThreadSummary[],
   context: CandidateContext,
 ): MessageInitShape<typeof ui.ImportDirectoryGroupSchema>[] {
-  const byDirectory = new Map<string, { threads: number; bytes: bigint; exists: boolean }>();
+  const byDirectory = new Map<
+    string,
+    { threads: number; bytes: bigint; exists: boolean; sourceProjectDirectory: string; mixed: boolean }
+  >();
 
   for (const s of summaries) {
-    const group = byDirectory.get(s.cwd) ?? { threads: 0, bytes: 0n, exists: s.cwdExists };
+    const sourceProjectDirectory = s.sourceProjectDirectory;
+
+    const group = byDirectory.get(s.cwd) ?? {
+      threads: 0,
+      bytes: 0n,
+      exists: s.cwdExists,
+      sourceProjectDirectory,
+      mixed: false,
+    };
+
+    if (group.exists !== s.cwdExists || group.sourceProjectDirectory !== sourceProjectDirectory) group.mixed = true;
+    group.exists ||= s.cwdExists;
     group.threads += 1;
     group.bytes += s.bytes;
     byDirectory.set(s.cwd, group);
@@ -214,7 +248,10 @@ export function groups(
       threads: g.threads,
       bytes: g.bytes,
       exists: g.exists,
-      suggestion: suggestion(directory, g.exists, context),
+      sourceProjectDirectory: g.mixed ? "" : g.sourceProjectDirectory,
+      suggestion: g.mixed
+        ? create(ui.ImportTargetSchema, { kind: "per_thread" })
+        : suggestion(directory, g.exists, context, g.sourceProjectDirectory),
     }));
 }
 

@@ -69,6 +69,21 @@ message ImportThreadSummary {
   string git_branch = 19;
   ImportSnapshot snapshot = 20;
   bool archived = 21;
+  // T3's configured agent, mapped to a known harness or ACP agent identity. Never a Canopy profile id.
+  string source_agent = 30;
+  string source_model = 31;
+  google.protobuf.Timestamp archived_at = 32;
+  // Source-side identity for matching an explicitly imported T3 account receipt.
+  string source_instance = 33;
+  google.protobuf.Timestamp snoozed_until = 34;
+  // Project checkout from the T3 inventory; cwd may name a separate worktree.
+  string source_project_directory = 22;
+}
+
+message ImportProject {
+  string name = 1;
+  string directory = 2;
+  bool available = 3;
 }
 
 message ImportScan {
@@ -80,6 +95,7 @@ message ImportScan {
   uint32 skipped = 4;
   // Ustawienia i biblioteka CLI (cli_import_library_v1); starszy worker zostawia puste.
   repeated ImportLibraryItem library = 5;
+  repeated ImportProject projects = 6;
 }
 
 // ---------- Ustawienia i biblioteka (stos B, capability cli_import_library_v1) ----------

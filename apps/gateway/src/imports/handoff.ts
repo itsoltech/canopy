@@ -6,9 +6,12 @@ import { coreRun } from "../core/core-broadcast.ts";
 import { coreState, InvalidError } from "../core/core-context.ts";
 import { createThreadWithHandoff } from "../core/create-thread.ts";
 import { coreInstances } from "../core/core-providers.ts";
+import { coreProfileModels } from "../core/core-models.ts";
+import { modelProblem } from "../store/models.ts";
 import { providerOf } from "../store/instance-config.ts";
 import type { ThreadRow } from "../store/rows.ts";
 import type { CliImports } from "./index.ts";
+import { t3InstanceId } from "./t3-settings.ts";
 
 /**
  * Seeded continue (docs/import.md, "Kontynuacja"): a new thread in the imported thread's place whose agent starts
@@ -43,7 +46,11 @@ export async function continueImportedThread(imports: CliImports, threadId: stri
       sql<{ path: string }>`
         SELECT DISTINCT c->>'path' AS path FROM thread_items i, jsonb_array_elements(i.content->'fileChange'->'changes') c
          WHERE i.thread_id = ${threadId}::uuid AND i.type = 'file_change' LIMIT 60`,
-      sql<{ cwd: string }>`SELECT i.cwd FROM thread_imports ti JOIN import_items i ON i.id=ti.item_id
+      sql<{
+        cwd: string;
+        root_id: string;
+        source_instance: string | null;
+      }>`SELECT i.cwd,i.root_id,i.target->>'sourceInstance' AS source_instance FROM thread_imports ti JOIN import_items i ON i.id=ti.item_id
         WHERE ti.thread_id=${threadId}::uuid AND ti.owner_user_id=${thread.owner_user_id}::uuid`,
     ]),
   );
@@ -55,7 +62,7 @@ export async function continueImportedThread(imports: CliImports, threadId: stri
   );
 
   return create(ui.GetThreadResponseSchema, {
-    thread: await createContinuation(imports, thread, thread.imported.agent_cli, note),
+    thread: await createContinuation(imports, thread, thread.imported, note, source[0]),
   });
 }
 
@@ -97,37 +104,87 @@ export function importHandoffNote(
   ].join("\n\n");
 }
 
-function createContinuation(imports: CliImports, thread: ThreadRow, agentCli: string, note: string) {
+function createContinuation(
+  imports: CliImports,
+  thread: ThreadRow,
+  receipt: NonNullable<ThreadRow["imported"]>,
+  note: string,
+  source?: { root_id: string; source_instance: string | null },
+) {
   const provider = providerOf(thread.provider);
+  const agentCli = receipt.source_agent || receipt.agent_cli;
 
-  const start = (profileId: string) =>
-    createThreadWithHandoff(
+  const start = async (profileId: string) => {
+    let model = receipt.source_agent ? thread.settings.model || "" : "";
+
+    if (model) {
+      const { models } = await coreProfileModels(imports.core, {
+        workspaceId: thread.workspace_id ?? "",
+        provider,
+        profileId,
+      });
+
+      if (modelProblem(models, provider, profileId, model, "")) model = "";
+    }
+
+    return createThreadWithHandoff(
       imports.core,
       create(ui.CreateThreadRequestSchema, {
         projectId: thread.project_id,
         workspaceId: thread.workspace_id ?? "",
-        workspaceMode: ui.WorkspaceMode.CHECKOUT,
+        workspaceMode: thread.worktree_id ? ui.WorkspaceMode.EXISTING_WORKTREE : ui.WorkspaceMode.CHECKOUT,
+        worktreeId: thread.worktree_id ?? "",
         provider,
         providerProfileId: profileId,
+        model,
         ...(thread.project_kind !== "scratch" && thread.cwd && { cwd: thread.cwd }),
         title: `${thread.title} (continued)`.slice(0, 200),
       }),
       note,
     );
+  };
 
-  if (provider !== Provider.ACP || thread.provider_profile_id) return start(thread.provider_profile_id ?? "");
+  const t3Source = receipt.agent_cli === "t3" && receipt.source_agent;
+
+  if (!t3Source && (provider !== Provider.ACP || thread.provider_profile_id))
+    return start(thread.provider_profile_id ?? "");
 
   return imports.core[coreState].actions.transaction(async () => {
     // Instance and worker assignment changes lock the instance row. Keep its identity stable through creation.
     await imports.sql(
-      (sql) => sql`SELECT id FROM provider_instances WHERE harness='acp' AND created_by=${thread.owner_user_id}::uuid
+      (
+        sql,
+      ) => sql`SELECT id FROM provider_instances WHERE harness=${thread.provider} AND created_by=${thread.owner_user_id}::uuid
       ORDER BY id FOR SHARE`,
     );
     const workers = await coreInstances(imports.core, (s) => s.workerInstances(thread.owner_user_id));
 
     const matching = (workers.get(thread.worker_id ?? "") ?? []).filter(
-      (p) => p.harness === Provider.ACP && p.agentId === agentCli && p.enabled && p.available,
+      (p) =>
+        p.harness === provider && (provider !== Provider.ACP || p.agentId === agentCli) && p.enabled && p.available,
     );
+
+    if (t3Source && source?.source_instance && thread.worker_id) {
+      const { source_instance: instance, root_id: root } = source;
+      const profile = t3InstanceId(thread.worker_id, root, instance);
+
+      const applied = await imports.sql(
+        (sql) => sql<{ original: boolean }>`SELECT EXISTS (
+          SELECT 1 FROM provider_instances p WHERE p.harness=${thread.provider} AND p.id=${profile}
+            AND p.created_by=l.owner_user_id AND extract(epoch FROM p.created_at)::text=l.target->>'createdAt'
+        ) AS original FROM import_library_items l WHERE
+        owner_user_id=${thread.owner_user_id}::uuid AND worker_id=${thread.worker_id}::uuid AND root_id=${root}
+        AND agent_cli='t3' AND kind='setting' AND status='done' AND target->>'harness'=${thread.provider}
+        AND target->>'sourceInstance'=${instance} AND target->>'instanceId'=${profile} LIMIT 1`,
+      );
+
+      if (applied.length) {
+        if (applied[0]?.original && matching.some((p) => p.id === profile)) return start(profile);
+        throw new InvalidError("Enable the imported provider account on this worker to continue the conversation.");
+      }
+    }
+
+    if (provider !== Provider.ACP && matching.some((p) => p.id === "native")) return start("native");
 
     if (matching.length !== 1)
       throw new InvalidError(

@@ -142,6 +142,7 @@ export async function importFixture(
           "cli_import_library_v1",
           IMPORT_DIRECTORIES_CAPABILITY,
           CODEX_CLI_HOME_CAPABILITY,
+          ...(options.t3Home ? ["git_worktree_discovery"] : []),
           ...(options.historyAgents ? [ACP_THREADS_CAPABILITY] : []),
         ],
         scratchRoot: join(data, "scratch"),

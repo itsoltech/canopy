@@ -23,6 +23,9 @@ import {
 } from "./candidates.ts";
 import { importDirectoryPaths, claudeSourceDirectories, duplicateClaudeSessions } from "./directories.ts";
 import { CLI_IMPORT_LIBRARY, libraryCandidates, type LibraryContext } from "./library.ts";
+import { t3Accounts } from "./t3-account-receipts.ts";
+import { t3WorktreeScopes } from "./t3-worktree-settings.ts";
+import { t3Workspaces } from "./t3-settings.ts";
 import { liveLibraryItems } from "./library-store.ts";
 import { ImportRunner } from "./runner.ts";
 import { ImportRuns } from "./runs.ts";
@@ -169,6 +172,7 @@ export class CliImports {
       truncated: result.importScan.truncated,
       scannedAt: timestampFromMs(Date.now()),
       skipped: result.importScan.skipped,
+      projects: result.importScan.projects,
     });
   }
 
@@ -235,18 +239,28 @@ export class CliImports {
     if (!this.#core.link.connections.get(worker.id)?.hello.capabilities.includes(CLI_IMPORT_LIBRARY))
       throw new UnavailableError(`Update the worker on ${worker.name} to import its settings.`);
 
-    const [settings, catalogs, environment, live, accounts] = await Promise.all([
+    const [settings, catalogs, environment, live, accounts, t3Data] = await Promise.all([
       this.#core.settings(),
       this.#core.listModels(create(ui.ListModelsRequestSchema, { workerId: worker.id, unfiltered: true })),
       this.#core.environment.snapshot(),
       this.sql((sql) => liveLibraryItems(sql, this.#userId, worker.id)),
       this.#core.connectors.list(create(connectors.ListConnectorsRequestSchema, {})),
+      stored.scan.library.some((i) => i.agentCli === "t3")
+        ? this.sql((sql) =>
+            Effect.all({
+              accounts: t3Accounts(sql, this.#userId, worker.id),
+              workspaces: t3Workspaces(sql, this.#userId, worker.id),
+              worktrees: t3WorktreeScopes(sql, this.#userId, worker.id),
+            }),
+          )
+        : undefined,
     ]);
 
     // The worker's own instance (native profile) per provider.
     const native = (catalogs[0]?.profiles ?? []).filter((p) => !p.profileId || p.profileId === "native");
 
     return {
+      ...(t3Data && { t3: { worker, settings, ...t3Data } }),
       workerName: worker.name,
       defaults: settings.user?.threadDefaults ?? create(ui.ThreadDefaultsSchema),
       catalogs: new Map(native.map((p) => [p.provider, p.models])),
@@ -298,6 +312,7 @@ export class CliImports {
 
     return {
       os: worker.os,
+      projects: new Map(scan.projects.filter((p) => p.directory).map((p) => [p.directory, p])),
       workspaces,
       imports: new Map(imports.map((i) => [sourceIdentity(i.root_id, i.agent_cli, i.native_id), i])),
       nativeThreads,
