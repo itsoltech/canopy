@@ -1,5 +1,11 @@
 # API dla UI i architektura frontendu
 
+Status (2026-11-30). Wspólne tooltipy (`tooltip`) w web i desktopie otwierają się
+pojedynczo po 600 ms najechania. Sąsiednia kontrolka ma własne opóźnienie.
+W kompozytorze pełne nazwy projektu, workspace’u i gałęzi pozostają
+dostępne po skróceniu lub ucięciu ich etykiet. Fokus z klawiatury od razu pokazuje
+podpowiedzi przypisane do kontrolek.
+
 Status (2026-11-29). Kompozytor web i desktop pokazuje zapisany wybór doradcy
 również po uruchomieniu wątku. Zapisuje go przez `UpdateThread` i pokazuje stan
 ostatniej wczytanej konsultacji z historii wątku. [Doradca wątku](threads.md#doradca-wątku)

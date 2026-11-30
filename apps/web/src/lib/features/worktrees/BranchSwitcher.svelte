@@ -177,14 +177,14 @@
           aria-label="Switch branch: {label}"
           aria-disabled={Boolean(reason) || busy}
           aria-busy={busy}
-          {title}
+          title={hint || blocked ? title : undefined}
           onclick={(event) => {
             if (!reason && !busy) props.onclick(event);
           }}
           class="w-full max-w-full"
         >
           <Icon name={busy ? "arrow-path" : "git-fork"} class={["shrink-0", busy && "motion-safe:animate-spin"]} />
-          <RefLabel value={label} />
+          <RefLabel value={label} hint={!hint && !blocked} />
         </PillButton>
       {:else}
         <button

@@ -111,6 +111,11 @@
   let expandedLegacy = $state<ReadonlyMap<string, boolean>>(new Map());
   const selected = $derived(options.find((o) => o.key === value));
   const pillName = $derived(selected ? (adaptive ? compactModelName(selected.name) : selected.name) : "Choose a model");
+
+  const modelLabel = $derived(
+    `Model: ${selected ? `${selected.name} · ${selected.profileName} · ${selected.model}` : "none"}${effort ? `, ${effort} effort` : ""}`,
+  );
+
   const instances = $derived(pickerInstances(options));
   const favoriteOptions = $derived(favorites.among(options));
   const instanceOf = (o: ModelOption) => instances.find((i) => i.key === instanceKeyOf(o));
@@ -299,9 +304,8 @@
         {...props}
         class={["pl-1.5", className]}
         chevronClass={adaptive ? "@max-[16rem]/model-effort:hidden" : undefined}
-        aria-label="Model: {selected?.name ?? 'none'}{selected
-          ? ` · ${selected.profileName} · ${selected.model}`
-          : ''}{effort ? `, ${effort} effort` : ''}"
+        aria-label={modelLabel}
+        title={selected ? modelLabel : undefined}
       >
         {#if selected}<span
             class={["relative shrink-0", adaptive && "@min-[7rem]/model-effort:@max-[16rem]/model-effort:hidden"]}

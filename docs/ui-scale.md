@@ -81,7 +81,8 @@ W kompozytorze model i wysiłek dzielą miejsce pozostałe po kontrolkach prędk
 i doradcy. Etykiety przycisków używają skróconych nazw, np. `6.2 Astra` i `XHigh`.
 Poniżej 16 rem znikają strzałki i dodatkowe ikony,
 poniżej 8 rem wysiłek przechodzi na paski, a poniżej 7 rem znak dostawcy zastępuje nazwę modelu.
-Pełne nazwy pozostają w aria-label i podpowiedziach. Poza composerem pickery
+Pełne nazwy są dostępne w aria-label i w otwartym pickerze. Podpowiedź modelu podaje
+też profil i identyfikator modelu, a podpowiedź pasków podaje nazwę wysiłku. Poza composerem pickery
 zachowują dotychczasowy wygląd. Poniżej 24 rem szerokości composera odstęp paska
 maleje do 4 px, Steer/Queue pokazuje ikonę i menu, Text składa licznik i limit w dwie
 linie, a Bar skraca pasek. Gdy dodatkowe kontrolki nadal nie mieszczą się obok
@@ -143,6 +144,8 @@ kontekstu (np. `sm` w nagłówku dialogu).
 - **Nakładki**: wszystko, co otwiera się nad stroną i znika po wyborze. Zawsze kompaktowe: mniejszy
   tekst, niższe wiersze, mniejsze odstępy, ikony i kontrolki.
 - **Tooltipy i podpisy**: krótkie podpowiedzi i etykiety pomocnicze, zawsze 12 px.
+  `PillButton` pokazuje podpowiedź tylko po przekazaniu `title`. Użyj go do podania
+  dodatkowej informacji lub objaśnienia ikony. Do uciętej etykiety użyj `TruncatedText`.
 
 Na telefonie nakładki z `sheet` otwierają się jako dolny arkusz. Zostają przy tekście nakładki
 (15 / 13), ale wiersze mają co najmniej 40 px (menu 44 px przy dotyku), a pola 16 px.
