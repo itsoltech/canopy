@@ -424,7 +424,7 @@ function createInitialTurn(
 }
 
 /** Only internal callers can supply a platform handoff; public requests carry no settings object. */
-export function creationSettings(
+function creationSettings(
   request: ui.CreateThreadRequest,
   access: { permissionMode: string; permissionModeNote?: string },
   options: {

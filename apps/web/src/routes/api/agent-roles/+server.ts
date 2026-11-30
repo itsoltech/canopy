@@ -6,8 +6,7 @@ import { encode } from "#lib/shared/wire.ts";
 import type { RequestHandler } from "./$types";
 
 /**
- * Project agent roles of a checkout (docs/ui-api.md, "Role agentów"): a read of a workspace, a worktree or a
- * thread's folder. POST only because the request is a protobuf message.
+ * Lists roles in the requested project. POST carries the protobuf request.
  */
 export const POST: RequestHandler = async ({ request }) => {
   const body = await readMessage(request, ui.GetProjectAgentRolesRequestSchema);
@@ -17,9 +16,16 @@ export const POST: RequestHandler = async ({ request }) => {
   });
 };
 
-/** Creates or edits one role file. The worker checks the revision, so a stale edit is refused. */
+/** Creates or edits one project role at its expected revision. */
 export const PUT: RequestHandler = async ({ request }) => {
   const body = await readMessage(request, ui.SaveProjectAgentRoleRequestSchema);
 
   return json(encode(ui.ProjectAgentRoleSchema, await call((api) => api.saveProjectAgentRole(body))));
+};
+
+export const DELETE: RequestHandler = async ({ request }) => {
+  const body = await readMessage(request, ui.DeleteProjectAgentRoleRequestSchema);
+  await call((api) => api.deleteProjectAgentRole(body));
+
+  return json({});
 };

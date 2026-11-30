@@ -6,6 +6,7 @@ import { canonicalId, recordOf } from "./provider-apply.ts";
 import { alive } from "./provider-records.ts";
 import { instanceIdentity, PROVIDER_KINDS, proxyIdentity, valuesOf } from "./provider-values.ts";
 import { currentSecret } from "./secrets.ts";
+import { PROJECT_KINDS } from "./project-values.ts";
 import { placeProject } from "./project-identity.ts";
 import { placeEnvironment } from "./environment-identity.ts";
 import { ENVIRONMENT_KINDS } from "./environment-values.ts";
@@ -126,8 +127,7 @@ export function place(
   plain: ReadonlyMap<string, string>,
 ): Effect.Effect<Placement, SqlError.SqlError | ConnectError> {
   return Effect.gen(function* () {
-    if (["project", "project_settings", "worktree_policy"].includes(incoming.kind))
-      return yield* placeProject(sql, owner, incoming);
+    if (PROJECT_KINDS.has(incoming.kind)) return yield* placeProject(sql, owner, incoming);
 
     if (ENVIRONMENT_KINDS.has(incoming.kind)) return yield* placeEnvironment(sql, owner, incoming);
 

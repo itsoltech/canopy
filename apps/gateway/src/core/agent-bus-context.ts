@@ -47,7 +47,6 @@ export interface BusHost {
     caller: ThreadRow,
     args: AgentBusArgs["spawn_thread"],
     base: SpawnTarget,
-    placement?: ui.CreateThreadRequest,
   ): Promise<{ role: ThreadAgentRoleSnapshot; target: SpawnTarget } | undefined>;
   prepareWorkspace?(caller: ThreadRow, args: AgentBusArgs["spawn_thread"]): Promise<ui.CreateThreadRequest>;
   switchWorktree(

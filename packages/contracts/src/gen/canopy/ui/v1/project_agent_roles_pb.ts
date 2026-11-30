@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/project_agent_roles.proto.
  */
 export const file_canopy_ui_v1_project_agent_roles: GenFile = /*@__PURE__*/
-  fileDesc("CiZjYW5vcHkvdWkvdjEvcHJvamVjdF9hZ2VudF9yb2xlcy5wcm90bxIMY2Fub3B5LnVpLnYxIqcCChBQcm9qZWN0QWdlbnRSb2xlEgwKBHNsdWcYASABKAkSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIUCgxpbnN0cnVjdGlvbnMYBCABKAkSEAoIcHJvdmlkZXIYBSABKAkSDQoFbW9kZWwYBiABKAkSDgoGZWZmb3J0GAcgASgJEhIKCm1haW5fYWdlbnQYCCABKAgSEAoIc3ViYWdlbnQYCSABKAgSDAoEcGF0aBgKIAEoCRIUCgxsYXVuY2hfZXJyb3IYCyABKAkSEAoIcmV2aXNpb24YDCABKAkSPwoRYWdlbnRfdG9vbF9wb2xpY3kYDSABKAsyJC5jYW5vcHkudWkudjEuUHJvamVjdEFnZW50VG9vbFBvbGljeSJkChZQcm9qZWN0QWdlbnRUb29sUG9saWN5Eg0KBXRvb2xzGAEgAygJEhgKEGRpc2FsbG93ZWRfdG9vbHMYAiADKAkSDgoGc2tpbGxzGAMgAygJEhEKCWhhc190b29scxgEIAEoCCJEChVQcm9qZWN0QWdlbnRSb2xlSXNzdWUSDAoEcGF0aBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgwKBHNsdWcYAyABKAkiWwobR2V0UHJvamVjdEFnZW50Um9sZXNSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCgl0aHJlYWRfaWQYAiABKAkSEwoLd29ya3RyZWVfaWQYAyABKAkiggEKHEdldFByb2plY3RBZ2VudFJvbGVzUmVzcG9uc2USLQoFcm9sZXMYASADKAsyHi5jYW5vcHkudWkudjEuUHJvamVjdEFnZW50Um9sZRIzCgZpc3N1ZXMYAiADKAsyIy5jYW5vcHkudWkudjEuUHJvamVjdEFnZW50Um9sZUlzc3VlIokBChtTYXZlUHJvamVjdEFnZW50Um9sZVJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXRocmVhZF9pZBgCIAEoCRITCgt3b3JrdHJlZV9pZBgDIAEoCRIsCgRyb2xlGAQgASgLMh4uY2Fub3B5LnVpLnYxLlByb2plY3RBZ2VudFJvbGUifQodSW1wb3J0UHJvamVjdEFnZW50Um9sZVJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXRocmVhZF9pZBgCIAEoCRITCgt3b3JrdHJlZV9pZBgDIAEoCRIMCgRzbHVnGAQgASgJEhAKCG1hcmtkb3duGAUgASgJYgZwcm90bzM");
+  fileDesc("CiZjYW5vcHkvdWkvdjEvcHJvamVjdF9hZ2VudF9yb2xlcy5wcm90bxIMY2Fub3B5LnVpLnYxIqcCChBQcm9qZWN0QWdlbnRSb2xlEgwKBHNsdWcYASABKAkSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIUCgxpbnN0cnVjdGlvbnMYBCABKAkSEAoIcHJvdmlkZXIYBSABKAkSDQoFbW9kZWwYBiABKAkSDgoGZWZmb3J0GAcgASgJEhIKCm1haW5fYWdlbnQYCCABKAgSEAoIc3ViYWdlbnQYCSABKAgSDAoEcGF0aBgKIAEoCRIUCgxsYXVuY2hfZXJyb3IYCyABKAkSEAoIcmV2aXNpb24YDCABKAkSPwoRYWdlbnRfdG9vbF9wb2xpY3kYDSABKAsyJC5jYW5vcHkudWkudjEuUHJvamVjdEFnZW50VG9vbFBvbGljeSJkChZQcm9qZWN0QWdlbnRUb29sUG9saWN5Eg0KBXRvb2xzGAEgAygJEhgKEGRpc2FsbG93ZWRfdG9vbHMYAiADKAkSDgoGc2tpbGxzGAMgAygJEhEKCWhhc190b29scxgEIAEoCCJEChVQcm9qZWN0QWdlbnRSb2xlSXNzdWUSDAoEcGF0aBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgwKBHNsdWcYAyABKAkilAEKG0dldFByb2plY3RBZ2VudFJvbGVzUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJdGhyZWFkX2lkGAIgASgJEhMKC3dvcmt0cmVlX2lkGAMgASgJEhIKCnByb2plY3RfaWQYBCABKAkSFQoNbWV0YWRhdGFfb25seRgFIAEoCBIMCgRzbHVnGAYgASgJIoIBChxHZXRQcm9qZWN0QWdlbnRSb2xlc1Jlc3BvbnNlEi0KBXJvbGVzGAEgAygLMh4uY2Fub3B5LnVpLnYxLlByb2plY3RBZ2VudFJvbGUSMwoGaXNzdWVzGAIgAygLMiMuY2Fub3B5LnVpLnYxLlByb2plY3RBZ2VudFJvbGVJc3N1ZSKdAQobU2F2ZVByb2plY3RBZ2VudFJvbGVSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCgl0aHJlYWRfaWQYAiABKAkSEwoLd29ya3RyZWVfaWQYAyABKAkSLAoEcm9sZRgEIAEoCzIeLmNhbm9weS51aS52MS5Qcm9qZWN0QWdlbnRSb2xlEhIKCnByb2plY3RfaWQYBSABKAkikQEKHUltcG9ydFByb2plY3RBZ2VudFJvbGVSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCgl0aHJlYWRfaWQYAiABKAkSEwoLd29ya3RyZWVfaWQYAyABKAkSDAoEc2x1ZxgEIAEoCRIQCghtYXJrZG93bhgFIAEoCRISCgpwcm9qZWN0X2lkGAYgASgJIlMKHURlbGV0ZVByb2plY3RBZ2VudFJvbGVSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSDAoEc2x1ZxgCIAEoCRIQCghyZXZpc2lvbhgDIAEoCWIGcHJvdG8z");
 
 /**
  * @generated from message canopy.ui.v1.ProjectAgentRole
@@ -64,7 +64,7 @@ export type ProjectAgentRole = Message<"canopy.ui.v1.ProjectAgentRole"> & {
   subagent: boolean;
 
   /**
-   * Checkout-relative source. The worker derives the path and never trusts it on input.
+   * Checkout-relative source in a legacy worker catalog. Empty for project definitions.
    *
    * @generated from field: string path = 10;
    */
@@ -176,6 +176,25 @@ export type GetProjectAgentRolesRequest = Message<"canopy.ui.v1.GetProjectAgentR
    * @generated from field: string worktree_id = 3;
    */
   worktreeId: string;
+
+  /**
+   * @generated from field: string project_id = 4;
+   */
+  projectId: string;
+
+  /**
+   * Omit instructions and edit revisions when listing roles for selection.
+   *
+   * @generated from field: bool metadata_only = 5;
+   */
+  metadataOnly: boolean;
+
+  /**
+   * Empty lists the catalog. An exact slug reads one definition for editing.
+   *
+   * @generated from field: string slug = 6;
+   */
+  slug: string;
 };
 
 /**
@@ -230,6 +249,11 @@ export type SaveProjectAgentRoleRequest = Message<"canopy.ui.v1.SaveProjectAgent
    * @generated from field: canopy.ui.v1.ProjectAgentRole role = 4;
    */
   role?: ProjectAgentRole | undefined;
+
+  /**
+   * @generated from field: string project_id = 5;
+   */
+  projectId: string;
 };
 
 /**
@@ -269,6 +293,11 @@ export type ImportProjectAgentRoleRequest = Message<"canopy.ui.v1.ImportProjectA
    * @generated from field: string markdown = 5;
    */
   markdown: string;
+
+  /**
+   * @generated from field: string project_id = 6;
+   */
+  projectId: string;
 };
 
 /**
@@ -277,4 +306,31 @@ export type ImportProjectAgentRoleRequest = Message<"canopy.ui.v1.ImportProjectA
  */
 export const ImportProjectAgentRoleRequestSchema: GenMessage<ImportProjectAgentRoleRequest> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_project_agent_roles, 6);
+
+/**
+ * @generated from message canopy.ui.v1.DeleteProjectAgentRoleRequest
+ */
+export type DeleteProjectAgentRoleRequest = Message<"canopy.ui.v1.DeleteProjectAgentRoleRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: string slug = 2;
+   */
+  slug: string;
+
+  /**
+   * @generated from field: string revision = 3;
+   */
+  revision: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.DeleteProjectAgentRoleRequest.
+ * Use `create(DeleteProjectAgentRoleRequestSchema)` to create a new message.
+ */
+export const DeleteProjectAgentRoleRequestSchema: GenMessage<DeleteProjectAgentRoleRequest> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_project_agent_roles, 7);
 

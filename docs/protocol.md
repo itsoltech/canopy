@@ -1,5 +1,10 @@
 # Protokół gateway ↔ worker
 
+Status (2026-11-30). Worker z `project_agent_role_documents_v1` zwraca gatewayowi
+strony oryginalnych plików Markdown przez nietrwałe polecenie `ProjectAgentRolesOperation.read_documents`.
+Gateway wykorzystuje je do przeniesienia dotychczasowych definicji do bazy projektu.
+Nowe wątki dostają instrukcje już zapisanej roli w `ThreadSpec`. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-29). `ThreadSpec.advisor` przekazuje workerowi wybrany model,
 profil dostawcy i tryb automatycznego przeglądu. Gateway zapisuje
 `AdvisorConsultation` jako wpis historii wątku. Pole `trigger` odróżnia pytanie

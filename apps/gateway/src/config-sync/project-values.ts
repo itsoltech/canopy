@@ -5,7 +5,7 @@ import { flatten, type SettingsJson } from "./settings.ts";
 import { normalizeGitOrigin } from "@canopy/domain/projects";
 import type { Fields } from "./persistence.ts";
 
-export const PROJECT_KINDS = new Set(["project", "project_settings", "worktree_policy"]);
+export const PROJECT_KINDS = new Set(["project", "project_settings", "worktree_policy", "project_role"]);
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const knownProjectOrigin = (value: string) => !!value && normalizeGitOrigin(`https://${value}`) === value;

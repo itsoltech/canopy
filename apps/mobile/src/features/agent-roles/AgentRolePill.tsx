@@ -6,7 +6,7 @@ import { roleName, slugName } from "./roles";
 import type { NewThreadRole } from "./useNewThreadRole";
 
 /**
- * The new thread's role pill, before its model in the composer's model bar. None while the checkout has no thread
+ * The new thread's role pill, before its model in the composer's model bar. None while the project has no thread
  * roles and none is chosen.
  */
 export function useAgentRolePill(role: NewThreadRole, onPress: () => void): RolePill | undefined {

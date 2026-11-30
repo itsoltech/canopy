@@ -95,6 +95,9 @@ export const THREAD_FILES_CAPABILITY = "thread_files_v1";
 /** Project-checkout agent definitions and owner-scoped editing on an online computer. */
 export const PROJECT_AGENT_ROLES_CAPABILITY = "project_agent_roles_v1";
 
+/** Paged original Markdown for adopting pre-upgrade project roles. */
+export const PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY = "project_agent_role_documents_v1";
+
 /** Explicit local desktop action: select a thread file in the native file manager. */
 export const THREAD_FILE_REVEAL_CAPABILITY = "thread_file_reveal_v1";
 

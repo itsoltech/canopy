@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-11-30). Wybór roli nowego wątku i sugestie `@` korzystają ze wspólnego
+katalogu projektu na wszystkich jego workerach. [Role projektu](agent-bus.md#role-projektu)
+
 Status (2026-11-30). **New thread** pamięta wybrany projekt na sparowanym urządzeniu
 i zachowuje projekt oraz workspace podczas odświeżania listy wątków. Ostatni odczyt
 Git pokazuje checkout i gałąź od razu przy kolejnym otwarciu.

@@ -33,7 +33,7 @@ Status (2026-11-29). Web i desktop animują nowe linie wiadomości agenta także
 
 Status (2026-11-29). Settings pokazuje urządzenia wykryte na workerze i granty projektów. Podgląd wątku obsługuje wybór celu na innym workerze tego samego gatewaya. [Współdzielone urządzenia](automation-tools.md#urządzenia-innego-workera)
 
-Status (2026-11-29). Ustawienia projektu udostępniają definicje ról z checkoutu na workerze. Użytkownik może wybrać rolę nowego wątku lub wskazać subagenta przez `@`. [Role projektu](agent-bus.md#role-projektu)
+Status (2026-11-30). Ustawienia projektu udostępniają wspólny katalog ról dla wszystkich jego workerów. Użytkownik może wybrać rolę nowego wątku lub wskazać subagenta przez `@`. [Role projektu](agent-bus.md#role-projektu)
 
 Status (2026-11-29). Wybór programu ACP, zapisany profil, wybór modelu i lista aktualizacji pokazują znak agenta. Nazwa i akcent identyfikują instancję. **Use installed command** wypełnia formularz poleceniem z katalogu. **Install on worker** sprawdza dostępność na wybranym własnym workerze i pokazuje wersję do zatwierdzenia. **Browse agents** otwiera wyszukiwanie. Po instalacji profil pozostaje przypisany do tego workera. Wydania Pi instalowane przez Canopy pokazują wersje silnika i adaptera OpenMA. [Profile ACP](configured-acp.md)
 
@@ -2751,13 +2751,17 @@ Domyślny przełącznik właściciela w **Settings → Threads → Sandbox and s
 jest wyłączony. Projekt może dziedziczyć wybór właściciela
 albo mieć własne ustawienie, również przeciwne do globalnego. Po wyłączeniu ról
 `@` nadal wyszukuje pliki, a agent może delegować zadania bez wskazywania roli.
-Lista odpowiada katalogowi roboczemu na wybranym workerze. Użytkownik może
-zapisać definicję jako Markdown lub zaimportować pliki z katalogu `agents/`
-pluginu. Pliki trafiają do checkoutu i podlegają zwykłym operacjom Git.
-`GetProjectAgentRoles` zwraca definicje i problemy odczytu z ich ścieżkami.
-`SaveProjectAgentRole` przy edycji przyjmuje rewizję odczytanego pliku;
-równoczesna zmiana wymaga ponownego odczytu. `ImportProjectAgentRole`
-przyjmuje jeden dokument Markdown. BFF udostępnia te operacje pod
+Użytkownik może dodawać i edytować role także wtedy, gdy projekt nie ma jeszcze
+workspace’u lub jego workery są offline. Zapisana rola jest dostępna w każdym
+workspace projektu. Import przyjmuje również pliki Markdown z katalogu `agents/` pluginu.
+
+`GetProjectAgentRoles`, `SaveProjectAgentRole` i `ImportProjectAgentRole`
+przyjmują identyfikator projektu. Gateway obsługuje również wcześniejsze żądania
+z identyfikatorem workspace’u lub wątku. Odczyt zwraca role oraz problemy
+napotkane przy przenoszeniu wcześniejszych definicji. Listy wyboru pobierają
+metadane ról, a edytor pobiera pełną definicję po jej identyfikatorze. Zapis wymaga aktualnej
+rewizji edytowanej roli. Usunięcie przez `DeleteProjectAgentRole` również sprawdza
+rewizję. Rozpoczęte już wątki zachowują przyjęte instrukcje. BFF udostępnia te operacje pod
 `/api/agent-roles` i `/api/agent-roles/import`.
 
 Rola wybrana obok modelu w **New thread** ustawia sposób pracy nowego
@@ -2776,7 +2780,7 @@ Podsumowanie mieści się w dotychczasowej wysokości pola, a pierwsza linia szk
 placeholder skraca się w pozostałym miejscu. Kliknięcie rozwija pole i ustawia fokus
 w edytorze. Rozwinięcie pozostaje nakładką nad osią czasu, ze stałą rezerwą zwiniętego pola.
 
-Komendy, skille, pluginy, pliki, role agentów, inne wątki, zgłoszenia i pull requesty są wstawiane w tekst wiadomości jako chipy. Wyzwalacze w kompozytorze to `/` dla komend, `$` dla skilli i pluginów, `@` dla plików i ról agentów z checkoutu oraz `#` dla wątków, zgłoszeń i pull requestów. Te same pozycje są w menu „+” obok „Attach files”.
+Komendy, skille, pluginy, pliki, role agentów, inne wątki, zgłoszenia i pull requesty są wstawiane w tekst wiadomości jako chipy. Wyzwalacze w kompozytorze to `/` dla komend, `$` dla skilli i pluginów, `@` dla plików z checkoutu i ról agentów projektu oraz `#` dla wątków, zgłoszeń i pull requestów. Te same pozycje są w menu „+” obok „Attach files”.
 
 Kompozytor łączy wyniki `SearchThreads` z `SearchIssues` dla wybranego wątku
 lub workspace. Pole `include_pull_requests` włącza dodatkowe wyniki GitHub oznaczone

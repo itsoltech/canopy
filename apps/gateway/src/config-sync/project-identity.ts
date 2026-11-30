@@ -6,6 +6,7 @@ import { canonicalId, recordOf } from "./provider-apply.ts";
 import { alive } from "./provider-records.ts";
 import { type ConfigRow } from "./persistence.ts";
 import { joinProjectRecords, moveProjectChildren } from "./project-rekey.ts";
+import { ROLE_KIND, roleKey } from "./project-role-values.ts";
 import { ambiguousProjectOrigin, knownProjectOrigin, UUID } from "./project-values.ts";
 
 function origin(row: ConfigRow) {
@@ -28,6 +29,20 @@ export function placeProject(
   incoming: ConfigRow,
 ): Effect.Effect<Placement, SqlError.SqlError | ConnectError> {
   return Effect.gen(function* () {
+    if (incoming.kind === ROLE_KIND) {
+      const scope = roleKey(incoming.global_id);
+
+      const id = scope
+        ? `${yield* canonicalId(sql, owner, "project", scope.project)}:${scope.slug}`
+        : incoming.global_id;
+
+      return {
+        item: { ...incoming, global_id: id },
+        current: yield* recordOf(sql, owner, ROLE_KIND, id),
+        moved: false,
+      };
+    }
+
     const id =
       incoming.global_id === "account" && incoming.kind === "worktree_policy"
         ? "account"

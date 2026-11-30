@@ -10,6 +10,9 @@ import { clockParts, compareClock, nextClock } from "./clock.ts";
 import { configLock, emptyRecord, maxClock, saveRecord, type ConfigRow } from "./persistence.ts";
 import { recordProviders } from "./provider-records.ts";
 import { recoverProviderInstances } from "./provider-apply.ts";
+import { seedProjectRoles } from "./project-role-records.ts";
+import { applyWaitingRoles } from "./project-role-apply.ts";
+import { recoverAliasedRoles } from "./project-rekey.ts";
 import { recordProjects } from "./project-records.ts";
 import { recordEnvironment } from "./environment-records.ts";
 import { recordConnectors } from "./connector-records.ts";
@@ -89,6 +92,9 @@ export class ConfigSync {
 
         if (!recover) yield* recordProviders(sql);
         yield* recordProjects(sql);
+        yield* recoverAliasedRoles(sql, store.owner);
+        yield* applyWaitingRoles(sql, store.owner, store.key, true);
+        yield* seedProjectRoles(sql, store.owner, store.key);
         yield* recordConnectors(sql, store.key);
         yield* recordEnvironment(sql);
         yield* recordWorkers(sql, store.owner, self());
@@ -140,6 +146,8 @@ export class ConfigSync {
             for (const item of incoming) yield* receiveItem(context, item, outcome);
 
             if (outcome.projects) {
+              yield* applyWaitingRoles(sql, store.owner, store.key);
+
               const waiting = yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${store.owner}::uuid
                 AND kind IN ('project_settings','worktree_policy') AND schema_version=1`;
 
@@ -176,7 +184,7 @@ export class ConfigSync {
 
     if (result.providers) await host.providersChanged?.(result.workers);
 
-    if (result.projects) await host.projectsChanged?.();
+    if (result.projects || result.roles) await host.projectsChanged?.();
 
     if (result.connectors) await host.connectorsChanged?.();
 

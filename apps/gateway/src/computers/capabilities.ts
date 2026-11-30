@@ -27,3 +27,6 @@ export const MIRROR_PAUSED = {
 export const LINKED_DRAFT_SANDBOX_SNAPSHOT = "gateway_draft_sandbox_snapshot_v1";
 export const LINKED_SANDBOX_PROFILES = "gateway_sandbox_profiles_v1";
 export const LINKED_SCHEDULE_SANDBOX_PROFILES = "gateway_schedule_sandbox_profiles_v1";
+
+/** Agent role requests may address the home project without a worker or thread. */
+export const PROJECT_ROLE_CATALOG = "project_role_catalog_v1";

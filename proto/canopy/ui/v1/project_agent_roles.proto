@@ -13,7 +13,7 @@ message ProjectAgentRole {
   string effort = 7;
   bool main_agent = 8;
   bool subagent = 9;
-  // Checkout-relative source. The worker derives the path and never trusts it on input.
+  // Checkout-relative source in a legacy worker catalog. Empty for project definitions.
   string path = 10;
   // An unsupported role requirement. A role with a nonempty launch_error cannot run.
   string launch_error = 11;
@@ -40,6 +40,11 @@ message GetProjectAgentRolesRequest {
   string workspace_id = 1;
   string thread_id = 2;
   string worktree_id = 3;
+  string project_id = 4;
+  // Omit instructions and edit revisions when listing roles for selection.
+  bool metadata_only = 5;
+  // Empty lists the catalog. An exact slug reads one definition for editing.
+  string slug = 6;
 }
 
 message GetProjectAgentRolesResponse {
@@ -52,6 +57,7 @@ message SaveProjectAgentRoleRequest {
   string thread_id = 2;
   string worktree_id = 3;
   ProjectAgentRole role = 4;
+  string project_id = 5;
 }
 
 message ImportProjectAgentRoleRequest {
@@ -61,4 +67,11 @@ message ImportProjectAgentRoleRequest {
   // If empty, derive it from the imported definition's name.
   string slug = 4;
   string markdown = 5;
+  string project_id = 6;
+}
+
+message DeleteProjectAgentRoleRequest {
+  string project_id = 1;
+  string slug = 2;
+  string revision = 3;
 }

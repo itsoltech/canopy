@@ -1,17 +1,31 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { GatewayCore } from "../core/core.ts";
 import { InvalidError, UnavailableError } from "../core/core-context.ts";
-import { importProjectAgentRole, saveProjectAgentRole } from "../project-agent-roles/catalog.ts";
+import {
+  deleteProjectAgentRole,
+  importProjectAgentRole,
+  saveProjectAgentRole,
+} from "../project-agent-roles/catalog.ts";
 import { Invalid, NotFound } from "../store/index.ts";
 import { unwrap } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
 export function projectAgentRolesHandlers(
   core: GatewayCore,
-): Pick<UiHandlers, "getProjectAgentRoles" | "saveProjectAgentRole" | "importProjectAgentRole"> {
+): Pick<
+  UiHandlers,
+  "getProjectAgentRoles" | "saveProjectAgentRole" | "importProjectAgentRole" | "deleteProjectAgentRole"
+> {
   return {
+    deleteProjectAgentRole: (request) => roleGuard(() => deleteProjectAgentRole(core, request)),
     getProjectAgentRoles: (request, context) =>
-      roleGuard(() => core.getProjectAgentRoles(request, { signal: context.signal })),
+      roleGuard(() =>
+        core.getProjectAgentRoles(request, {
+          signal: context.signal,
+          metadataOnly: request.metadataOnly,
+          slug: request.slug,
+        }),
+      ),
     saveProjectAgentRole: (request, context) => roleGuard(() => saveProjectAgentRole(core, request, context.signal)),
     importProjectAgentRole: (request, context) =>
       roleGuard(() => importProjectAgentRole(core, request, context.signal)),

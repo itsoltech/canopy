@@ -39,6 +39,7 @@ service GatewayService {
   rpc GetProjectAgentRoles(GetProjectAgentRolesRequest) returns (GetProjectAgentRolesResponse);
   rpc SaveProjectAgentRole(SaveProjectAgentRoleRequest) returns (ProjectAgentRole);
   rpc ImportProjectAgentRole(ImportProjectAgentRoleRequest) returns (ProjectAgentRole);
+  rpc DeleteProjectAgentRole(DeleteProjectAgentRoleRequest) returns (google.protobuf.Empty);
   rpc ListMemoryNotes(ListMemoryNotesRequest) returns (ListMemoryNotesResponse);
   rpc UpdateMemoryNote(UpdateMemoryNoteRequest) returns (MemoryNote);
   rpc DeleteMemoryNote(DeleteMemoryNoteRequest) returns (google.protobuf.Empty);

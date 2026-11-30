@@ -104,10 +104,6 @@ const spawn = (
       if (!canDelegateWithAgentRole(parent.settings))
         return yield* Effect.fail(new Invalid("This role's tool restrictions disable delegation."));
 
-      if (role && (parent.cwd !== caller.cwd || parent.worktree_id !== caller.worktree_id))
-        return yield* Effect.fail(
-          new Invalid("The parent switched worktrees. Retry delegation from its current checkout."),
-        );
       const notify = args.notify ?? true;
       yield* insertCall(sql, { source, tool: "spawn_thread", args, status: "completed", hops, notify });
       const id = Bun.randomUUIDv7();

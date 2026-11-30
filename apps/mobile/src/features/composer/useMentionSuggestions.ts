@@ -61,7 +61,7 @@ const SEARCH_MAX_AGE_MS = 8000;
 /**
  * What the mention list offers for a trigger (docs/ui-api.md, "Wzmianki"): "/" commands and "$" skills and plugins
  * from the thread's catalog (listed once), "@" the project's agent roles and files searched as you type.
- * `roles`: the checkout whose roles "@" offers; none where the agent does not delegate to roles.
+ * `roles`: the project whose roles "@" offers; none where the agent does not delegate to roles.
  */
 export function useMentionSuggestions(
   scope: ui.MentionScope | undefined,
@@ -171,9 +171,12 @@ export function useMentionSuggestions(
   // Roles come first and never wait for the file search; a failed role read leaves files usable.
   const agents = wantsRoles ? roleOptions(roles.data?.roles ?? [], trigger.query) : [];
 
+  const files = ready ? found.options : agents.length ? [] : previous;
+  const pendingRoles = wantsRoles && !roles.loaded && roles.loading;
+
   return {
-    options: [...agents, ...(ready ? found.options : previous)],
-    loading: !ready,
-    error: ready ? found.error : undefined,
+    options: [...agents, ...files],
+    loading: !agents.length && (!ready || (!files.length && pendingRoles)),
+    error: (ready && found.error) || (wantsRoles && roles.error) || undefined,
   };
 }

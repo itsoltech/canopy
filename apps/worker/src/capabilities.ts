@@ -28,6 +28,7 @@ import {
   WORKSPACE_COPY_LEGACY_CAPABILITY,
   SKILL_INSTALLER_CAPABILITY,
   PROJECT_AGENT_ROLES_CAPABILITY,
+  PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { PROJECT_LOGINS } from "@canopy/domain/project-logins";
@@ -129,6 +130,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     // thread_files_v1: read, write, delete and open a thread's files (ReadFile and the others).
     "thread_files_v1",
     PROJECT_AGENT_ROLES_CAPABILITY,
+    PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY,
     THREAD_FILE_REVEAL_CAPABILITY,
     "thread_image_replies_v1",
     "thread_file_preview_v1",
