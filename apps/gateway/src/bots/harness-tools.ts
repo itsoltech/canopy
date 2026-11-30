@@ -16,6 +16,7 @@ import { connectorResultFields } from "./mcp-result.ts";
 
 const decodeArgs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 const isJson = Schema.is(Schema.Json);
+const isPlatformError = Schema.is(Schema.Struct({ error: Schema.String }));
 
 /** Uses the existing bot executors; MCP never bypasses approvals or the turn lease. */
 export class HarnessTools {
@@ -145,7 +146,7 @@ export class HarnessTools {
                 ...connectorResultFields(result),
                 isError: failed(result),
               })
-            : reply(JSON.stringify(result ?? null));
+            : reply(JSON.stringify(result ?? null), !call.connectorAccountId && isPlatformError(result));
 
         answer.attachments = slackDownloadAttachments(result, call.toolName);
 

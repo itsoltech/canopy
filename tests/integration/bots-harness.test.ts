@@ -140,6 +140,30 @@ describe("bots through official worker harnesses", () => {
     }, 15_000);
   }
 
+  test("a denied send_message reaches the bot harness as an MCP tool error", async () => {
+    const bot = await add(Provider.CLAUDE, "full_auto");
+    const args = { thread_id: crypto.randomUUID(), text: "Send to the missing thread", delivery: "queue" };
+    await send(bot.id, `TOOL:send_message\nARGS:${JSON.stringify(args)}`);
+
+    const completed = await settled(bot.id);
+    const reply = completed.messages.at(-1)?.text ?? "";
+    expect(reply).toStartWith("TOOL_RESULT:");
+    expect(JSON.parse(reply.slice("TOOL_RESULT:".length))).toMatchObject({
+      result: {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              error: "Choose a thread delegated from this conversation, or start a new thread here.",
+            }),
+          },
+        ],
+      },
+    });
+    expect(completed.approvals).toHaveLength(0);
+  }, 15_000);
+
   test("Grok with native id and Proxy connection runs through the pinned worker harness", async () => {
     await f.save(Provider.GROK, "bot-proxy", ProviderProfileKind.CLIPROXYAPI);
 
