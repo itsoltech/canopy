@@ -75,14 +75,12 @@ export function useWorkspaceDraft(
     workspaceKey,
     available,
     canPick: available && online,
-    loading: waiting && Boolean(workspace?.gitOrigin || knownBranch),
-    startingBlocker: worktreeUnavailable
+    loading: waiting && Boolean(supportsWorktrees || workspace?.gitOrigin || knownBranch),
+    unavailableReason: worktreeUnavailable
       ? available
         ? "This worktree is unavailable. Choose another workspace."
         : "This worktree is unavailable. Choose another worker."
-      : waiting && (supportsWorktrees || workspace?.gitOrigin || knownBranch)
-        ? "Loading workspace options…"
-        : undefined,
+      : undefined,
     refresh() {
       if (canRead && !query.loading) void query.reload().catch(() => {});
     },

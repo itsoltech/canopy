@@ -6,6 +6,7 @@ import { PickerSheet } from "../../ui/Picker";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
 import { composerGeometry } from "../composer/geometry";
+import { Skeleton } from "../../ui/Skeleton";
 import { ComposerPill } from "../threads/ComposerBox";
 import type { WorkspaceChoice, WorkspaceDraft } from "./useWorkspaceDraft";
 
@@ -35,6 +36,7 @@ export function WorkspacePills({ draft }: { draft: WorkspaceDraft }) {
 }
 
 const pillSlot = { flexShrink: 1, minWidth: 0 };
+const workspaceSlot = { width: 148, maxWidth: "50%" } as const;
 
 function WorkspaceControls({ draft }: { draft: WorkspaceDraft }) {
   const c = useColors();
@@ -44,21 +46,26 @@ function WorkspaceControls({ draft }: { draft: WorkspaceDraft }) {
 
   return (
     <>
-      {(draft.available || draft.loading) && (
-        <View style={pillSlot}>
+      <View
+        style={workspaceSlot}
+        accessible={draft.loading}
+        accessibilityLabel={draft.loading ? "Workspace options" : undefined}
+        accessibilityState={{ busy: draft.loading }}
+      >
+        {draft.loading ? (
+          <Skeleton style={{ width: "100%", height: composerGeometry.secondary }} />
+        ) : draft.available ? (
           <ComposerPill
             icon={choiceIcon(draft.choice)}
             title={choiceLabel(draft.choice)}
             disabled={!draft.canPick}
-            loading={draft.loading || undefined}
-            loadingWidth={120}
             onPress={() => {
               draft.refresh();
               setPicker("workspace");
             }}
           />
-        </View>
-      )}
+        ) : null}
+      </View>
       {draft.choice.kind === "new" && draft.canPick ? (
         <View style={pillSlot}>
           <ComposerPill

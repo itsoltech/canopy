@@ -48,28 +48,16 @@
       {#if hasWorkspace && workspaceControl}
         <div
           class={[
-            "grid min-h-(--control-chrome) min-w-0 items-center gap-1 max-sm:min-h-(--control-touch) @min-[44rem]/context:flex pointer-coarse:min-h-(--control-touch)",
+            "grid min-h-(--control-chrome) min-w-0 items-center gap-1 max-sm:min-h-(--control-touch) pointer-coarse:min-h-(--control-touch)",
             stackPlacement
-              ? "grid-cols-[auto_minmax(0,1fr)] @min-[34rem]/context:grid-cols-[fit-content(min(45%,16rem))_minmax(0,1fr)] @min-[44rem]/context:flex-1"
-              : "grid-cols-[min(7rem,50%)_minmax(0,1fr)] @min-[34rem]/context:grid-cols-2",
+              ? "grid-cols-[min(7rem,45%)_minmax(0,1fr)] @min-[34rem]/context:grid-cols-[min(11rem,45%)_minmax(0,1fr)] @min-[44rem]/context:flex-1 @min-[44rem]/context:grid-cols-[min(10rem,45%)_minmax(0,1fr)]"
+              : "grid-cols-[min(7rem,50%)_minmax(0,1fr)] @min-[34rem]/context:grid-cols-2 @min-[44rem]/context:flex",
           ]}
         >
-          <div
-            class={[
-              "min-w-0 @max-[34rem]/context:max-w-28 @min-[44rem]/context:max-w-40",
-              stackPlacement && "@min-[44rem]/context:shrink-0",
-            ]}
-          >
+          <div class="min-w-0 @max-[34rem]/context:max-w-28 @min-[44rem]/context:max-w-40">
             {@render workspaceControl()}
           </div>
-          <div
-            class={[
-              "min-w-0",
-              stackPlacement
-                ? "@min-[44rem]/context:max-w-64 @min-[44rem]/context:flex-1"
-                : "@min-[44rem]/context:max-w-56",
-            ]}
-          >
+          <div class={["min-w-0", stackPlacement ? "@min-[44rem]/context:max-w-64" : "@min-[44rem]/context:max-w-56"]}>
             {@render branchControl?.()}
           </div>
         </div>

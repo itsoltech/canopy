@@ -77,7 +77,7 @@ export function NewThreadScreen() {
                       triggers
                       roleHints={Boolean(state.role.scope)}
                       onSend={() => void state.create()}
-                      disabled={state.initialLoading || Boolean(blocker)}
+                      disabled={state.sendBlocked}
                       busy={state.busy}
                       readonly={Boolean(message.persistent?.pendingCreate)}
                       files={message.files.ids.length}
@@ -127,7 +127,7 @@ export function NewThreadScreen() {
               )}
             </SkeletonScope>
             {!state.initialLoading && blocker && blocker !== message.files.blocker ? <Notice>{blocker}</Notice> : null}
-            {!state.initialLoading && !blocker && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
+            {!state.sendBlocked && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
             {error ? <Notice error>{error}</Notice> : null}
           </ScreenScroll>
         </DropZone>

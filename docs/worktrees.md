@@ -2,7 +2,7 @@
 
 Status (2026-11-30). Link do istniejącego worktree w kompozytorze web i desktopu
 zleca kolejny odczyt Git, jeśli trwający odczyt mógł zacząć się przed utworzeniem
-wskazanego worktree.
+wskazanego worktree. Przy oczekiwaniu w miejscu pickera widać szkielet kontrolki.
 
 Status (2026-11-30). Ponowne otwarcie kompozytora w web i desktopie od razu pokazuje
 ostatnio odczytane opcje Git danego workspace'u i odświeża je w tle.

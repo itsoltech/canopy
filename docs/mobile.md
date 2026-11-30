@@ -511,9 +511,10 @@ Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
 workera i katalogu. Otwarcie kompozytora lub pickera sprawdza bieżący stan w tle.
 Przed pierwszym odczytem aplikacja może pokazać HEAD znany z wątku w tym checkoutcie.
 Gdy worker jest offline, zapisane opcje checkoutu i gałęzi są widoczne tylko do odczytu.
-Zapis ustawień worktree na telefonie usuwa ich poprzedni odczyt z pamięci. Przy
-pierwszym odczycie w znanym repo Git wysłanie czeka na opcje checkoutu. Jeśli
-wybrane worktree zniknie z listy, wybierz inny workspace przed wysłaniem.
+Zapis ustawień worktree na telefonie usuwa ich poprzedni odczyt z pamięci.
+Przy pierwszym odczycie w znanym repo Git w miejscu pickera widać szkielet
+kontrolki, a wysłanie czeka na opcje checkoutu. Jeśli wybrane worktree zniknie
+z listy, wybierz inny workspace przed wysłaniem.
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych

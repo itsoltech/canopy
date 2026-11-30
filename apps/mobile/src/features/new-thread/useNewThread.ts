@@ -96,7 +96,7 @@ export function useNewThread() {
     workspace,
     worker,
     reason: workerPresence.reason,
-    workspaceBlocker: workspaceDraft.startingBlocker,
+    workspaceBlocker: workspaceDraft.unavailableReason,
     selected,
     message,
     role,
@@ -121,7 +121,8 @@ export function useNewThread() {
         })
       : undefined;
 
-  const { busy, error, create } = useNewThreadSubmit(request, message, !!blocker || initialLoading, project);
+  const sendBlocked = initialLoading || workspaceDraft.loading || Boolean(blocker);
+  const { busy, error, create } = useNewThreadSubmit(request, message, sendBlocked, project);
 
   return {
     projects,
@@ -152,6 +153,7 @@ export function useNewThread() {
     /** The worker's presence, with its computer when that is a linked one. */
     workerPresence,
     busy,
+    sendBlocked,
     initialLoading,
     error,
     blocker,

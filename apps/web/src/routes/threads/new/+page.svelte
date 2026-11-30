@@ -397,9 +397,7 @@
             : undefined,
   );
 
-  const workspaceNote = $derived(
-    place.loading ? "Loading workspace options…" : place.error || place.refs?.detail || undefined,
-  );
+  const workspaceNote = $derived(place.loading ? undefined : place.error || place.refs?.detail || undefined);
 
   const placementNote = $derived(
     placement.missingWorkspace
@@ -414,7 +412,9 @@
       ? "Switching branch…"
       : (placementNote ??
           workerNote ??
-          (blocker === "workspace-options" ? (workspaceNote ?? "Workspace options are unavailable.") : undefined) ??
+          (blocker === "workspace-options" && !place.loading
+            ? (workspaceNote ?? "Workspace options are unavailable.")
+            : undefined) ??
           sandboxRefusal ??
           role.problem?.text ??
           (!rolesOn && hasRoleMentions(saved.mentions) ? ROLE_MENTIONS_OFF : undefined) ??
@@ -621,19 +621,13 @@
                     warning={workerNote}
                     class="min-w-0 flex-1"
                   />
-                  {#if workspaceNote && !place.gitRefs}<HintIcon
-                      label="Workspace information"
-                      text={workspaceNote}
-                      warning={Boolean(place.error)}
-                    />{/if}
-                  {#if place.error && !workspaceForm && !place.loading}
-                    <Button size="xs" variant="ghost" onclick={() => void place.refresh()}>Retry</Button>
-                  {/if}
                 </div>
               {/snippet}
               {#snippet workspaceControl()}
                 {#if place.loading}
-                  <Skeleton class="ml-2 h-4 w-24 max-w-full" />
+                  <div class="ml-2 w-24 max-w-full" role="status" aria-label="Workspace options" aria-busy="true">
+                    <Skeleton class="h-4 w-full" />
+                  </div>
                 {:else if place.gitRefs}
                   <WorkspacePicker
                     choice={place.choice}
@@ -649,6 +643,13 @@
                     note={workspaceNote}
                     warning={Boolean(place.error)}
                   />
+                {:else if workspaceNote}
+                  <div class="flex min-w-0 items-center">
+                    <HintIcon label="Workspace information" text={workspaceNote} warning={Boolean(place.error)} />
+                    {#if place.error && !workspaceForm}
+                      <Button size="xs" variant="ghost" onclick={() => void place.refresh()}>Retry</Button>
+                    {/if}
+                  </div>
                 {/if}
               {/snippet}
               {#snippet branchControl()}
