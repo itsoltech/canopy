@@ -1,14 +1,11 @@
 import { createHash } from "node:crypto";
 import { toBinary } from "@bufbuild/protobuf";
 import { ui, type SandboxProfileBinding } from "@canopy/contracts";
-import { harnessOf } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { toConnectError } from "../api/ui-errors.ts";
 import type { ThreadRow } from "../store/index.ts";
 import type { ThreadAgentRoleSnapshot } from "../store/thread-agent-role.ts";
-import { creationSettings } from "../store/thread-create.ts";
-import { permissionModeName } from "../store/ui-mappers.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -81,27 +78,8 @@ export async function reserveWorktreeThread(
 }
 
 /** Called inside the transaction that also records the first message and the worker outbox command. */
-export async function finishWorktreePlacement(
-  core: GatewayCore,
-  pending: ThreadRow,
-  request: ui.CreateThreadRequest,
-  role?: ThreadAgentRoleSnapshot,
-  sandbox?: SandboxProfileBinding,
-) {
+export async function finishWorktreePlacement(core: GatewayCore, pending: ThreadRow, request: ui.CreateThreadRequest) {
   const { actions } = core[coreState];
-  const provider = role ? harnessOf(request.provider) : undefined;
-
-  const profileId =
-    request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null;
-
-  // The reservation already captured independent settings such as the advisor.
-  const settings =
-    role &&
-    creationSettings(
-      request,
-      { permissionMode: permissionModeName(request.permissionMode) || "ASK" },
-      { sandboxProfile: sandbox, agentRole: role },
-    );
 
   const updated = await actions.run(
     Effect.gen(function* () {
@@ -117,9 +95,7 @@ export async function finishWorktreePlacement(
       if (!workspace.length) return [];
 
       return yield* sql`UPDATE threads SET cwd=${request.cwd}, worktree_id=${request.worktreeId}::uuid,
-          preparation_fingerprint=NULL, status_detail=NULL, provider=coalesce(${provider ?? null},provider),
-          provider_profile_id=CASE WHEN ${Boolean(role)} THEN ${profileId} ELSE provider_profile_id END,
-          settings=settings || coalesce(${settings ?? null}::jsonb,'{}'::jsonb)
+          preparation_fingerprint=NULL, status_detail=NULL
         WHERE id=${pending.id}::uuid AND owner_user_id=${pending.owner_user_id}::uuid
           AND preparation_fingerprint=${pending.preparation_fingerprint} AND status='creating'
           AND archived_at IS NULL AND deleted_at IS NULL RETURNING id`;

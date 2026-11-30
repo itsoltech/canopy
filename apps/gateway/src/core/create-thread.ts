@@ -1,6 +1,6 @@
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
-import { MentionKind, PermissionMode, Provider, ui, type SandboxProfileBinding } from "@canopy/contracts";
+import { MentionKind, PermissionMode, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { corePrepareWorkspace, resolveWorkspaceMode, type PreparedWorkspace } from "../worktrees/core-worktrees.ts";
@@ -150,7 +150,6 @@ async function prepareInitialMessage(core: GatewayCore, request: ui.CreateThread
     {
       projectId: request.projectId,
       workspaceId: request.workspaceId,
-      worktreeId: request.worktreeId,
       noRoleDelegation: Boolean(request.parentThreadId || request.sandboxProfileId || !ownerInput),
       cwd: request.cwd || workspace?.rootPath || "",
     },
@@ -218,7 +217,7 @@ async function startPreparedThread(
       options.ownerInput && !options.automated && !message?.shell && !!request.initialMessage.trim();
 
     const row = pending
-      ? await finishWorktreePlacement(core, pending, request, role, sandboxProfile)
+      ? await finishWorktreePlacement(core, pending, request)
       : await coreRun(core, (s) =>
           s.createThread(
             userId,
@@ -332,24 +331,16 @@ async function createOnce(
   if (scoped.agentRole || hasProjectRoleMention(scoped.initialMentions))
     await requireProjectAgentRoles(core, scoped.projectId);
 
-  const roleNeedsCheckout = scoped.agentRole && scoped.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE;
-  const execution = roleNeedsCheckout ? undefined : await resolveCreationRole(core, scoped, options.automated);
-  const asked = execution?.request ?? scoped;
-  let sandbox = execution && (await checkCreationInput(core, asked));
+  const { request: asked, role } = await resolveCreationRole(core, scoped, options.automated);
+  const sandbox = await checkCreationInput(core, asked);
 
   const pending =
     fingerprint && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-      ? await reserveWorktreeThread(
-          core,
-          roleNeedsCheckout ? roleWorktreePlaceholder(asked) : asked,
-          fingerprint,
-          sandbox,
-          roleNeedsCheckout ? { agentRole: asked.agentRole } : undefined,
-        )
+      ? await reserveWorktreeThread(core, asked, fingerprint, sandbox, role)
       : undefined;
 
   try {
-    let prepared =
+    const prepared =
       options.initialTurn && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
         ? await prepareAgentStartWorktree(core, asked)
         : await corePrepareWorkspace(core, asked, progress);
@@ -361,20 +352,13 @@ async function createOnce(
       progress?.("create_worktree", "skipped");
     }
 
-    const resolved = execution ?? (await resolveCreationRole(core, prepared.request, options.automated));
-
-    if (!execution) {
-      sandbox = await checkCreationInput(core, resolved.request);
-      prepared = { ...prepared, request: resolved.request };
-    }
-
     progress?.("prepare_message", "running");
     const message = await prepareInitialMessage(core, prepared.request, options.ownerInput);
 
     if (
-      resolved.role &&
+      role &&
       message?.mentions.some((mention) => mention.kind === MentionKind.AGENT_ROLE) &&
-      !canDelegateWithAgentRole(resolved.role)
+      !canDelegateWithAgentRole(role)
     )
       throw new InvalidError("This agent role cannot delegate to other project roles.");
 
@@ -384,22 +368,11 @@ async function createOnce(
     progress?.("prepare_message", "completed");
     progress?.("start_thread", "running");
 
-    return await startPreparedThread(core, prepared, message, options, pending, sandbox, resolved.role);
+    return await startPreparedThread(core, prepared, message, options, pending, sandbox, role);
   } catch (error) {
     if (pending) await failWorktreePreparation(core, pending, error);
     throw error;
   }
-}
-
-function roleWorktreePlaceholder(request: ui.CreateThreadRequest): ui.CreateThreadRequest {
-  return {
-    ...request,
-    provider: Provider.CODEX,
-    providerProfileId: "",
-    permissionMode: PermissionMode.ASK,
-    sandboxProfileId: "",
-    sandboxProfileDigest: "",
-  };
 }
 
 async function checkCreationInput(core: GatewayCore, request: ui.CreateThreadRequest) {

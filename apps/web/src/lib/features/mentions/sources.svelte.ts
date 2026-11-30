@@ -104,7 +104,7 @@ export class MentionSources implements MentionSourceSet {
 
   /**
    * `scope`: the worker side (thread or new thread); `threadId`: the current thread (not offered under "#");
-   * `roleScope`: the checkout whose agent roles "@" offers; only composers where roles are on pass one.
+   * `roleScope`: the project whose agent roles "@" offers; only composers where roles are on pass one.
    */
   constructor(
     scope: () => MentionScope | undefined,
@@ -271,7 +271,7 @@ export class MentionSources implements MentionSourceSet {
       }));
   }
 
-  /** Roles first (listed once per checkout, filtered here), then the file search; either may fail alone. */
+  /** Roles first (listed once per project, filtered here), then the file search; either may fail alone. */
   #rolesAndFiles(query: string, run: number): void {
     let roles: MentionOption[] | undefined;
     let files: MentionOption[] | undefined;
@@ -339,7 +339,10 @@ export class MentionSources implements MentionSourceSet {
   async #files(query: string): Promise<MentionOption[]> {
     const scope = this.#scope();
 
-    if (!scope) throw new Error("Choose a worker to mention files from its folder");
+    if (!scope) {
+      if (this.offersRoles) return [];
+      throw new Error("Choose a worker to mention files from its folder");
+    }
 
     // Reopening the picker with the same text reuses a search of the last few seconds.
     const { result } = await searches.read(

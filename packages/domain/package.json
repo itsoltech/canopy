@@ -12,6 +12,7 @@
     "./memory-tools": "./src/memory-tools.ts",
     "./project-logins": "./src/project-logins.ts",
     "./project-agent-role-slug": "./src/project-agent-role-slug.ts",
+    "./project-agent-role-markdown": "./src/project-agent-role-markdown.ts",
     "./one-time-codes": "./src/one-time-codes.ts",
     "./bot-triggers": "./src/bot-triggers/index.ts",
     "./reflection-models": "./src/reflection-models.ts",

@@ -108,6 +108,7 @@
   const catalogs = useModelCatalog();
 
   const settings = useSettings();
+  const overview = useOverview();
   const directory = useThreadDirectory();
 
   const mine = $derived(saved.choices);
@@ -157,7 +158,11 @@
     });
   });
 
-  const rolesOn = $derived(agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(thread.projectId)));
+  const rolesOn = $derived(
+    thread.projectId &&
+      overview?.project(thread.projectId)?.kind !== "scratch" &&
+      agentRolesEnabled(settings.threadDefaults, settings.projectDefaults(thread.projectId)),
+  );
 
   // The thread's worker, provider and folder (a side thread has its own); "#" offers every thread but this one.
   const sources = new MentionSources(
@@ -167,7 +172,9 @@
     // Only a main thread delegates to project roles, while the project has them on; side and sandboxed threads do not.
     () =>
       rolesOn && thread.runtime === "worker" && thread.workerId && !thread.parentThreadId && !thread.sandboxProfile
-        ? { threadId: thread.id }
+        ? thread.nodeId
+          ? { threadId: thread.id }
+          : { projectId: thread.projectId }
         : undefined,
   );
 
@@ -212,7 +219,6 @@
   let savingAdvisor = $state(false);
   const draftSwapBlocked = $derived(saved.locked || Boolean(draft.blocker) || Boolean(rewind?.().busy));
   let waiting = $state(false);
-  const overview = useOverview();
 
   $effect(() => registerUnsentWork(() => !!saved.text.length || !!draft.attached.length || !!quotes.length || sending));
 

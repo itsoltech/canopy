@@ -9,6 +9,9 @@ import { isolatedGatewayTransport } from "./gateway-transport.ts";
 
 /** How long a successful negotiation is reused without a failing call (ms). */
 const READY_MS = 60_000;
+
+// A gateway that predates project catalogues ignores projectId on these existing methods.
+const projectRoleMethods = new Set(["GetProjectAgentRoles", "SaveProjectAgentRole", "ImportProjectAgentRole"]);
 const RENEGOTIATE = new Set([Code.Unavailable, Code.Unimplemented, Code.Unauthenticated]);
 
 export interface GatewayCompatibility {
@@ -135,7 +138,10 @@ export function desktopGateway(routesJson: string, token: string) {
           ),
       );
 
-    if (!info.methods.includes(name))
+    if (
+      !info.methods.includes(name) ||
+      (projectRoleMethods.has(name) && !info.methods.includes("DeleteProjectAgentRole"))
+    )
       throw new ConnectError("Update Canopy on your gateway to use this feature", Code.Unimplemented);
   }
 

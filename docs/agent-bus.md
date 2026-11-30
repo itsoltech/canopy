@@ -1,6 +1,6 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
-Status (2026-11-29). Po włączeniu ról projektu główny agent może użyć `spawn_thread.role`. Role są domyślnie wyłączone. [Role projektu](#role-projektu)
+Status (2026-11-30). Gateway przechowuje wspólne role projektu dla wszystkich jego workerów. Po włączeniu ról główny agent może użyć `spawn_thread.role`. [Role projektu](#role-projektu)
 
 Status (2026-11-28). Przy wywołaniu `spawn_thread` lub `start_thread` na połączonym
 komputerze wątek ACP musi wskazać agenta docelowego. `list_agents` z parametrem
@@ -440,8 +440,15 @@ włączyć role albo je wyłączyć. Gdy role są wyłączone, `spawn_thread` na
 zwykłe zadania i doraźne instrukcje. Ustawienie dotyczy nowych odwołań do ról.
 Wątki uruchomione wcześniej korzystają z zapisanego zestawu instrukcji.
 
-Worker szuka ról w `.agents/agents/` względem katalogu roboczego projektu.
-Plik `code-reviewer.md` albo `code-reviewer/agent.md` definiuje jedną rolę.
+Gateway przechowuje definicje w bazie projektu. Wszystkie jego workery i worktree
+korzystają z tych samych ról. Role można tworzyć w ustawieniach projektu lub importować z Markdown.
+Przy pierwszym dostępie po aktualizacji gateway pobiera dotychczasowe pliki
+`.agents/agents/<slug>.md` i `.agents/agents/<slug>/agent.md` z zarejestrowanych
+workspace’ów i worktree. Katalog niedostępnego workera może przejąć przy kolejnym dostępie
+po jego ponownym połączeniu lub aktualizacji. Oryginalne pliki pozostają na dysku.
+Gdy różne definicje mają ten sam identyfikator, gateway zachowuje wcześniej zapisaną
+wersję i wskazuje plik, który można zaimportować pod innym identyfikatorem.
+
 Nagłówek YAML opisuje jej zastosowanie i ustawienia uruchomienia, a treść
 Markdown zawiera instrukcje dla wykonawcy. Tak wygląda definicja reviewera.
 
@@ -491,13 +498,14 @@ narzędzia wbudowane. Rola z taką listą nie może wywołać narzędzia MCP
 `ask_advisor`. Automatyczne przeglądy nadal wynikają z ustawień doradcy
 wybranych przez właściciela. [Doradca wątku](threads.md#doradca-wątku)
 
-Gateway rozwiązuje rolę w docelowym katalogu roboczym, również po przygotowaniu
-nowego worktree. Przy utworzeniu wątku utrwala identyfikator, instrukcje
-i ograniczenia roli. Zmiana pliku dotyczy kolejnych uruchomień. Wznowienie
+Przy utworzeniu wątku gateway pobiera rolę z projektu, sprawdza możliwości wybranego
+workera i utrwala identyfikator, instrukcje oraz ograniczenia roli.
+Edycja roli w projekcie dotyczy kolejnych uruchomień. Wznowienie
 i kontynuacja po usunięciu worktree korzystają z zapisanej definicji.
 
 Użytkownik może rozpocząć wątek z rolą na połączonym komputerze, którego
-gateway obsługuje role. Może również forkować własny wątek z zachowaniem
+gateway obsługuje role. Jeśli oba gatewaye udostępniają konfigurację, definicje ról wspólnego projektu
+synchronizują się między nimi. Użytkownik może również forkować własny wątek z zachowaniem
 utrwalonej roli. Delegacja przez `spawn_thread.role` uruchamia nową sesję
 na komputerze rodzica. Gateway odrzuca połączenie nazwanej roli z natywnym
 forkiem oraz transfer istniejącego wątku z rolą do innego gatewaya.

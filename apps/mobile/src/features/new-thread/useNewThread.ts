@@ -71,11 +71,12 @@ export function useNewThread() {
     persistent?.choices,
   );
 
+  const roleProjectId =
+    project?.kind === "project" ? workspace?.homeProjectId || workspace?.projectId || project.id : undefined;
+
   const role = useNewThreadRole({
-    enabled: defaults.agentRolesEnabled === true,
-    workspace,
-    worktreeId: workspaceDraft.form.worktreeId,
-    online: workerPresence.online,
+    enabled: Boolean(roleProjectId && defaults.agentRolesEnabled),
+    projectId: roleProjectId,
     persistent,
     sections,
     selected,

@@ -1000,6 +1000,7 @@ message CommandResult {
   SkillArtifact local_skill_preview = 241;
   ThreadTransferResult thread_transfer = 242;
   canopy.ui.v1.GetProjectAgentRolesResponse project_agent_roles = 243;
+  ProjectAgentRoleDocumentPage project_agent_role_documents = 244;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.

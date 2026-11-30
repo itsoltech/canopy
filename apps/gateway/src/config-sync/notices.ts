@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { lockModuleChanges } from "../store/module-access.ts";
 import type { ModuleChange } from "../store/module-transitions.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
@@ -15,6 +16,8 @@ import { applyInstance, applyProxy } from "./provider-apply.ts";
 import { PROVIDER_KINDS, secretField } from "./provider-values.ts";
 import { syncWorkers } from "./receive.ts";
 import { applyProject, applyProjectConfiguration } from "./project-apply.ts";
+import { isRoleValue, ROLE_KIND } from "./project-role-values.ts";
+import { applyProjectRole } from "./project-role-apply.ts";
 import { PROJECT_KINDS } from "./project-values.ts";
 import { ENVIRONMENT_KINDS } from "./environment-values.ts";
 import { applyEnvironment } from "./environment-apply.ts";
@@ -141,16 +144,19 @@ export async function configNotices(sync: ConfigSync) {
       field: grouped(r) ? "deleted" : together ? "connection" : r.field,
       nodeName: r.node_name,
       changedAtMs: BigInt(new Date(r.superseded_at).getTime()),
-      value: grouped(r)
-        ? JSON.stringify(nameOf(lost))
-        : together
-          ? JSON.stringify(Object.fromEntries(fields.map((g) => [g.field, shown(g)])))
-          : r.secret || secretField(r.kind, r.field, r.value)
-            ? "A different key"
-            : JSON.stringify(r.value),
+      value:
+        r.kind === ROLE_KIND
+          ? JSON.stringify("A different project role definition")
+          : grouped(r)
+            ? JSON.stringify(nameOf(lost))
+            : together
+              ? JSON.stringify(Object.fromEntries(fields.map((g) => [g.field, shown(g)])))
+              : r.secret || secretField(r.kind, r.field, r.value)
+                ? "A different key"
+                : JSON.stringify(r.value),
       reason: r.reason,
       localId: present ? (r.local_id ?? "") : "",
-      itemName: nameOf(r.item) || nameOf(lost),
+      itemName: r.kind === ROLE_KIND ? "Project role" : nameOf(r.item) || nameOf(lost),
       ownValue: r.node_id === sync.self(),
     });
   });
@@ -172,6 +178,14 @@ function restore(sync: ConfigSync, row: ConfigRow, history: readonly HistoryRow[
       const seen = ancestry.prev;
 
       let value = h.value;
+
+      if (row.kind === ROLE_KIND) {
+        if (row.schema_version !== 1 || !isRoleValue(value))
+          return yield* Effect.fail(
+            new ConnectError("Update Canopy before restoring this role.", Code.FailedPrecondition),
+          );
+        value = { ...value, revision: randomBytes(32).toString("hex") };
+      }
 
       if (row.kind === "connector" && h.reason === "deleted") {
         if (h.field === "projectAccess")
@@ -207,6 +221,7 @@ function restore(sync: ConfigSync, row: ConfigRow, history: readonly HistoryRow[
     if (row.kind === "settings") settings = yield* applySettings(sql, store.owner, row, self(), host);
     else if (row.kind === "proxy") yield* applyProxy(sql, store.owner, store.key, row);
     else if (row.kind === "instance") yield* applyInstance(sql, store.owner, row);
+    else if (row.kind === ROLE_KIND) yield* applyProjectRole(sql, store.owner, store.key, row);
     else if (row.kind === "project") yield* applyProject(sql, store.owner, row);
     else if (CONNECTOR_KINDS.has(row.kind)) yield* applyConnector(sql, store.owner, store.key, row);
     else if (ENVIRONMENT_KINDS.has(row.kind)) {
