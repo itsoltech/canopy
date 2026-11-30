@@ -1,5 +1,8 @@
 # Boty
 
+Status (2026-11-30). Dostęp bota do projektu obejmuje wysyłanie wiadomości
+tekstowych do jego lokalnych wątków także między rozmowami. [Wysyłanie wiadomości do wątków projektu](#wysyłanie-wiadomości-do-wątków-projektu)
+
 Status (2026-11-29). W prywatnym czacie właściciel może polecić botowi wysłanie
 wiadomości lub odpowiedzi w wątku subskrybowanego kanału przez konto Slack Bot
 skonfigurowane w Messages. Wysyłka korzysta z tokenu bota i zgody właściciela.
@@ -250,7 +253,7 @@ odbiera dostęp do wszystkich projektów. **No project** można wybrać osobno.
 Dom bota sprawdza zapisany zakres przed odczytem, przygotowaniem zgody oraz przy
 wykonaniu akcji. Filtr obejmuje m.in. listy, bezpośrednie identyfikatory wątków i
 ich interakcji, ustawienia projektu, harmonogramy i nowe dane dostarczane z
-delegowanych wątków. Dotychczasowa izolacja rozmów i reguły zgód nadal obowiązują.
+delegowanych wątków. Izolacja odczytu rozmów i niezależne reguły zgód nadal obowiązują.
 Przy zawężeniu zakresu historia rozmowy zachowuje dane już udostępnione botowi.
 Bot z wybranymi projektami odczytuje katalogi workspace’ów z `list_projects`.
 Ogólne przeglądanie systemu plików workera przez `list_directory` wymaga trybu
@@ -267,14 +270,25 @@ sprawdza każdy wątek na liście i odrzuca całą operację, jeśli któryś pr
 poza zakresem. Dodatkowe warunki, np. sprawdzenie założyciela wątku, należą do
 danej akcji.
 
-`send_message` w prywatnej turze właściciela lub w zaplanowanym wystąpieniu jego
-rutyny kieruje zwykłe wysyłki do wątków według polityki zgód bota. Do niezarchiwizowanego
-lokalnego wątku o odrębnym zakresie, np. delegowanego ze Slacka lub oznaczonego
-przez migrację starszych delegacji, może wysłać wiadomość po zgodzie właściciela
-na konkretny wątek, treść i załączniki. Karta jest wymagana także w Full auto
-i przy stałej regule dla `send_message`. Odbiorcy z dostępem do historii wątku
-mogą zobaczyć wysłaną treść. Rozmowy zewnętrzne i automatyczne kontynuacje nadal
-korzystają z zakresu swojej delegacji.
+### Wysyłanie wiadomości do wątków projektu
+
+**Bot settings → Permissions → Project access** pozwala botowi wysyłać wiadomości
+tekstowe przez `queue` i `steer` do wątków dostępnych lokalnych projektów.
+Dotyczy to również ustawienia **All projects**, wątków innego bota oraz izolowanych
+tur po automatycznym raporcie. Gateway sprawdza rzeczywisty projekt celu przed
+przygotowaniem zgody i ponownie w transakcji wysyłki. Cofnięcie dostępu blokuje
+kolejne wysyłki, w tym akcje czekające na wykonanie po zgodzie właściciela.
+
+Przy wysyłce tekstu w ramach projektu osobny zakres odbiorców nie wymaga
+dodatkowej zgody. Nadal obowiązują polityka zgód bota i globalny budżet kroków
+łańcucha automatycznego. Przekazywanie załączników oraz wątki **No project**
+zachowują dotychczasowe reguły zakresu delegacji i zgód.
+
+Wysyłka między zakresami zwraca potwierdzenie akcji z `completion: "unavailable"`.
+Gateway zachowuje pochodzenie wiadomości w wątku docelowym. Nadawca nie otrzymuje
+pytań ani raportu z tej wysyłki. Dostęp do historii, plików i pamięci nadal wynika
+z dotychczasowych reguł. Wysyłka do wątku na innym komputerze zachowuje walidację
+po stronie komputera docelowego.
 
 W wątku uruchomionym przez bota agent może wywołać `message_delegating_bot({text, attachment_paths?})`,
 gdy potrzebuje przekazać pytanie, ustalenie lub wynik. Gateway ustala odbiorcę
@@ -1839,7 +1853,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `get_thread` | Stan, miejsce, model, effort, permission | R |
 | `read_thread` | Ostatnie 100 wiadomości, widoczne turn ids (również odziedziczone) i oczekujące interakcje | R |
 | `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C; A dla jawnego `accept_edits`/`full_auto` |
-| `send_message` | Kolejka lub steer z fallbackiem, watch zakończenia | P lub A przy wysyłce do lokalnego wątku o odrębnym zakresie |
+| `send_message` | Kolejka lub steer z fallbackiem, watch zakończenia dla wysyłek w zakresie delegacji | P, z zachowaniem zgód na przekazywanie plików i wysyłkę do wątków **No project** |
 | `rename_thread` | Jawny tytuł | P |
 | `set_thread_model` | Model i effort | A |
 | `interrupt_thread` | Przerwanie aktywnej tury przez outbox workera | P |
@@ -2063,7 +2077,7 @@ wracają łączem, zachowując `hops`; odpowiedź narzędzia na pytanie nadal wy
 Wynik pochodzący z rutyny wraca jako jej ukryte wykonanie na domu, bez przenoszenia crona.
 Identyfikator wątku skopiowany z widoku drugiego komputera może wskazywać dom bota.
 `send_message` bez załączników kieruje wtedy wiadomość lokalnie i stosuje te same reguły
-właściciela i zakresu rozmowy co dla identyfikatora bez przyrostka.
+właściciela, projektu i rozmowy co dla identyfikatora bez przyrostka.
 
 Rozmowy (włącznie z kartami, rutynami i przypomnieniami) są pełnymi, atomowo podmienianymi
 lustrami do odczytu offline. Zatwierdzona lista z lustra jest też fallbackiem online, gdy

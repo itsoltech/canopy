@@ -1,5 +1,16 @@
 import type { SqlClient, Statement } from "effect/sql";
 
+/** A send admitted across audiences by project access has no return route, including explicit callbacks. */
+export function hasSendOnlyBotInput(sql: SqlClient.SqlClient, thread: Statement.Fragment, turn: Statement.Fragment) {
+  return sql`EXISTS (
+    SELECT 1 FROM bot_tool_calls c WHERE c.result->>'completion'='unavailable' AND c.id IN (
+      SELECT u.bot_call_id FROM turns u WHERE u.thread_id=${thread} AND u.id=${turn}
+      UNION ALL SELECT s.bot_call_id FROM turn_steers s WHERE s.thread_id=${thread} AND s.turn_id=${turn}
+        AND s.status IN ('pending','accepted','delivered')
+    )
+  )`;
+}
+
 /** Include the initial input, steers and earlier delivery batches. A turn has one shared transcript. */
 export function canReportBotTurn(
   sql: SqlClient.SqlClient,

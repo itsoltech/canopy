@@ -33,7 +33,14 @@ export interface CoreBotThreadsMethods {
     threadId: string,
     text: string,
     delivery: string,
-  ): Promise<{ thread_id: string; turn_id: string; steer_id: string; delivery: string; worker_id: string }>;
+  ): Promise<{
+    thread_id: string;
+    turn_id: string;
+    steer_id: string;
+    delivery: string;
+    worker_id?: string;
+    completion?: "unavailable";
+  }>;
   updateBotThread(
     turn: BotTurn,
     call: StoredCall,
@@ -116,7 +123,7 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
     if (delivery !== "queue" && delivery !== "steer") throw new InvalidError("delivery must be queue or steer");
 
     const result = await this.botAction(turn, call, async () => {
-      await authorizeBotThreadMessage(
+      const access = await authorizeBotThreadMessage(
         this,
         turn,
         call,
@@ -124,13 +131,19 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
         await botThreadAudiences(this, turn, true),
         "execute",
       );
+
+      const separateAudience = access && "projectControl" in access;
       const thread = await this.getThread(threadId);
       const attachmentIds = await copyConversationFiles(this, turn, call);
+
+      const prompt = separateAudience
+        ? `[canopy] Message from a bot in a separate conversation. Continue in this thread. No reply is routed to the sender.\n\n${text}`
+        : delegationPrompt(turn, text);
 
       const sent = await this.sendMessage(
         create(ui.SendMessageRequestSchema, {
           threadId,
-          text: delegationPrompt(turn, text),
+          text: prompt,
           attachmentIds,
           clientRequestId: call.id,
           delivery: delivery === "steer" ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
@@ -143,23 +156,25 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
       await this[coreState].actions.run(
         BotStore.use((bots) =>
           sent.steer
-            ? bots.watchSteer(turn, call, threadId, sent.steer.id)
-            : bots.watchThread(turn, call, threadId, target),
+            ? bots.watchSteer(turn, call, threadId, sent.steer.id, !separateAudience)
+            : bots.watchThread(turn, call, threadId, target, !separateAudience),
         ),
       );
-      await forwardedNotice(this, turn, call, thread.title);
+
+      if (!separateAudience) await forwardedNotice(this, turn, call, thread.title);
 
       return {
         thread_id: threadId,
         turn_id: target,
         steer_id: sent.steer?.id ?? "",
         delivery: sent.steer ? "steer" : "queue",
-        worker_id: thread.workerId,
+        ...(separateAudience ? { completion: "unavailable" as const } : { worker_id: thread.workerId }),
       };
     });
 
     if (result.delivery === "steer") {
-      await coreRedeliver(this, result.worker_id);
+      const worker = "worker_id" in result ? result.worker_id : (await this.getThread(threadId)).workerId;
+      await coreRedeliver(this, worker);
       await corePublishSteer(this, result.steer_id);
     } else await this.botThreadQueued(threadId);
 

@@ -76,7 +76,9 @@ export async function runToolCall(
 
       const phrase =
         result === undefined
-          ? ((await ctx.options.describeTool?.(tool, call.arguments)) ?? statusPhrase(tool, call.arguments))
+          ? (prepared?.statusPhrase ??
+            (await ctx.options.describeTool?.(tool, call.arguments)) ??
+            statusPhrase(tool, call.arguments))
           : statusPhrase(tool);
 
       if (

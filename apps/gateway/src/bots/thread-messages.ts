@@ -6,7 +6,7 @@ import type { CallSource } from "../store/agent-bus-types.ts";
 import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "../store/module-access.ts";
 import { Invalid } from "../store/store.ts";
 import { DISPATCHED } from "../store/turn-select.ts";
-import { canReportBotTurn } from "./report-origin.ts";
+import { canReportBotTurn, hasSendOnlyBotInput } from "./report-origin.ts";
 import { originOf } from "./routines.ts";
 import type { BotCore } from "./store-queue.ts";
 import { botThreadNoticeTitle } from "./thread-notice.ts";
@@ -63,13 +63,17 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
       hops: number;
       title: string;
       project_id: string;
-    }>`SELECT u.hops, t.title, t.project_id FROM threads t JOIN turns u ON u.thread_id=t.id
+      send_only: boolean;
+    }>`SELECT u.hops, t.title, t.project_id, ${hasSendOnlyBotInput(sql, sql`t.id`, sql`u.id`)} AS send_only
+      FROM threads t JOIN turns u ON u.thread_id=t.id
       WHERE t.id=${source.threadId}::uuid AND t.owner_user_id=${owner}::uuid AND u.id=${turnRef(sql, source)}
       AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
       AND u.rewind_id IS NULL AND (u.status='running' OR (u.status='queued' AND ${sql.literal(DISPATCHED)}))
       FOR UPDATE OF t, u`)[0];
 
     if (!turn) return yield* Effect.fail(new Invalid("Only the current turn can message its delegating bot."));
+
+    if (turn.send_only) return yield* Effect.fail(new Invalid("This turn includes a message with no return route."));
     const scope = yield* readBotProjectIds(sql, owner, creator.bot_id);
 
     if (!projectInBotScope(scope, turn.project_id)) return yield* Effect.fail(new Invalid(BOT_PROJECT_UNAVAILABLE));
