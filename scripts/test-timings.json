@@ -363,7 +363,6 @@
     "scripts/mobile-release.test.ts": 1069,
     "scripts/mobile-version.test.ts": 69,
     "scripts/promote.test.ts": 4655,
-    "scripts/promotion-attribution.test.ts": 543,
     "scripts/promotion-data.test.ts": 19,
     "scripts/promotion-policy.test.ts": 6,
     "scripts/promotion-release-state.test.ts": 2792,

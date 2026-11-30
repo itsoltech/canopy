@@ -1,7 +1,7 @@
 /** Read-only forecast using the same Angular analyzer as Release; never invokes semantic-release or push. */
 import { gt, inc } from "semver";
 import { analyzeCommits } from "./release-analyzer.mjs";
-import { promotionHoldCap, selectPromotion } from "./promotion-policy.ts";
+import { selectPromotion } from "./promotion-policy.ts";
 import {
   closedBetaCores,
   latestBetaTag,
@@ -75,8 +75,7 @@ export async function forecastPromotionWindow(input, plan, git) {
     (commit) => (input.path === "dev-next" ? commit.landedAt : (commit.release?.readyAt ?? Infinity)) + input.soakMs,
   );
 
-  // Expiry is strict (> cap), so the first eligible instant is one millisecond past the boundary.
-  thresholds.push(...plan.holds.map((hold) => hold.since + promotionHoldCap(input) + 1));
+  thresholds.push(...plan.holds.flatMap((hold) => (hold.expiresAt === undefined ? [] : [hold.expiresAt])));
 
   const times = [...new Set(thresholds)].filter((at) => Number.isFinite(at) && at > input.now).sort((a, b) => a - b);
 

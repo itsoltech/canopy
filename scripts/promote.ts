@@ -10,9 +10,8 @@ import {
 import {
   DAY,
   DEV_NEXT_SOAK_MS,
-  HOLD_CAP_DAYS,
+  FOLLOWUP_HOLD_MS,
   HOUR,
-  promotionHoldCap,
   selectPromotion,
   type PromotionInput,
   type PromotionPlan,
@@ -21,9 +20,8 @@ import { forecastPromotion, forecastPromotionWindow } from "./promotion-version.
 import { finishPromotion, preparePromotion, promotionIssueSummary, resumePromotion } from "./promotion-journal.ts";
 import { recoverPendingRelease } from "./promotion-recovery.ts";
 
-export function burnInDays(value: string, policy = "Burn-in"): number {
-  if (!/^\d+$/.test(value) || Number(value) > 365)
-    throw new Error(`${policy} must be an integer between 0 and 365 days`);
+export function burnInDays(value: string): number {
+  if (!/^\d+$/.test(value) || Number(value) > 365) throw new Error("Burn-in must be an integer between 0 and 365 days");
 
   return Number(value);
 }
@@ -34,7 +32,7 @@ export function promotionSummary(input: PromotionInput, plan: PromotionPlan, ver
 
   const lines = [
     `### Promotion ${source} → ${target}`,
-    `- Soak: ${input.soakMs / HOUR} h; evaluated at ${new Date(input.now).toISOString()}`,
+    `- Soak: ${input.soakMs / HOUR} h${input.skipSoak ? " (skipped by override)" : ""}; evaluated at ${new Date(input.now).toISOString()}`,
     `- Target: ${input.target}`,
     ...(input.activeBeta ? [`- Active public beta: ${input.activeBeta.tag} (${input.activeBeta.sha})`] : []),
     ...(input.nightlyFloor ? [`- Minimum public nightly version: ${input.nightlyFloor}`] : []),
@@ -52,12 +50,16 @@ export function promotionSummary(input: PromotionInput, plan: PromotionPlan, ver
     ...plan.included.map((commit) => `- ${commit.sha} ${commit.message.split("\n")[0]}`),
     "",
     "Held commits (each holds the entire suffix):",
-    ...plan.holds.map((hold) => `- ${hold.sha}: ${hold.reason}; eligible since ${new Date(hold.since).toISOString()}`),
+    ...plan.holds.map((hold) => {
+      const expiry = hold.expiresAt === undefined ? "" : `; expires at ${new Date(hold.expiresAt).toISOString()}`;
+
+      return `- ${hold.sha}: ${hold.reason}; eligible since ${new Date(hold.since).toISOString()}${expiry}`;
+    }),
     "",
-    "Expired automatic holds (skipped):",
+    "Expired follow-up holds (skipped):",
     ...plan.expiredHolds.map(
       (hold) =>
-        `- ${hold.sha}: hold expired after ${promotionHoldCap(input) / DAY} d: ${hold.reason}; eligible since ${new Date(hold.since).toISOString()}`,
+        `- ${hold.sha}: hold expired after ${FOLLOWUP_HOLD_MS / HOUR} h: ${hold.reason}; eligible since ${new Date(hold.since).toISOString()}`,
     ),
     "",
     "Excluded suffix:",
@@ -70,16 +72,6 @@ export function promotionSummary(input: PromotionInput, plan: PromotionPlan, ver
   ];
 
   return `${lines.join("\n")}\n`;
-}
-
-function attributionSummary(input: PromotionInput): string {
-  const rows = [...input.commits, ...(input.pendingFixes ?? [])].flatMap((commit) =>
-    commit.attributions.map(
-      (item) => `- ${commit.sha} → ${item.sha}: ${item.file}:${item.lines.join(",")} (${item.kind})`,
-    ),
-  );
-
-  return `\nLine attribution (fallback only; owners outside the candidate range cannot hold it):\n${rows.join("\n")}\n`;
 }
 
 function updateStarvationIssue(repo: string, path: string, summary: string, adapters: PromotionAdapters): void {
@@ -97,8 +89,6 @@ export interface PromotionOptions {
   paused: boolean;
   override: boolean;
   burnIn: number;
-  /** Omitted by manual Promote, which retains uncapped relationship holds. */
-  holdCapDays?: number;
 }
 
 function evaluatePromotion(repo: string, input: PromotionInput, adapters: PromotionAdapters): PromotionPlan {
@@ -127,12 +117,10 @@ export async function runPromotion(
   );
 
   input.paused = options.paused && !options.override;
-  input.holdCapMs = (options.holdCapDays ?? Infinity) * DAY;
+  input.skipSoak = options.override;
 
   // Override bypasses timing and PR holds. The active beta line, CI, publication, blockers, follow-ups and FF still apply.
   if (options.override) {
-    input.soakMs = 0;
-
     for (const commit of input.commits) commit.prs = commit.prs.map((pr) => ({ ...pr, hold: false }));
   }
 
@@ -152,14 +140,10 @@ export async function runPromotion(
     : "";
 
   const summary = promotionSummary(input, plan, version) + schedule;
-  // Full blame evidence can exceed an issue's 65,536-character body limit. Keep it in the log/job summary;
-  // the durable issue retains the decision, included/excluded commits and relevant hold reasons.
-  const attribution = attributionSummary(input);
   console.log(summary);
-  console.log(attribution);
   const summaryPath = process.env["GITHUB_STEP_SUMMARY"];
 
-  if (summaryPath) appendFileSync(summaryPath, summary + attribution);
+  if (summaryPath) appendFileSync(summaryPath, summary);
 
   if (options.dryRun) return { input, plan, version, next };
 
@@ -202,7 +186,7 @@ export async function runPromotion(
   adapters.git("merge-base", "--is-ancestor", plan.sha, `origin/${source}`);
   const rechecked = await loadPromotion(repo, path, input.soakMs, adapters, now, input);
   rechecked.paused = input.paused;
-  rechecked.holdCapMs = input.holdCapMs;
+  rechecked.skipSoak = options.override;
 
   if (options.override)
     for (const commit of rechecked.commits) commit.prs = commit.prs.map((pr) => ({ ...pr, hold: false }));
@@ -260,17 +244,7 @@ if (import.meta.main) {
 
   for (const path of paths) {
     try {
-      const variable = path === "dev-next" ? "DEV_NEXT_HOLD_CAP_DAYS" : "NEXT_MAIN_HOLD_CAP_DAYS";
-
-      await runPromotion(
-        repo,
-        path,
-        {
-          ...options,
-          holdCapDays: automatic ? burnInDays(process.env[variable] || String(HOLD_CAP_DAYS), "Hold cap") : Infinity,
-        },
-        { git, api, pages, releaseRevision },
-      );
+      await runPromotion(repo, path, options, { git, api, pages, releaseRevision });
     } catch (error) {
       failed = true;
       const message = `Promotion ${path} failed: ${error instanceof Error ? error.message : error}\n`;
