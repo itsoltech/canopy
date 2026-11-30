@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import type { Snippet } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { applicationName } from "#lib/application-name.ts";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import SetupFrame from "./SetupFrame.svelte";
 
@@ -18,9 +18,9 @@
     event.preventDefault();
     history.back();
   }
-</script>
 
-<svelte:head><title>{title} · {applicationName}</title></svelte:head>
+  usePageTitle(() => [title]);
+</script>
 
 <SetupFrame>
   <div>

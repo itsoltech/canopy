@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectNameForTitle, usePageTitle } from "#lib/page-title.svelte.ts";
   import { supportsSessionFork } from "@canopy/domain/harnesses";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import { enhance } from "$app/forms";
@@ -102,6 +103,8 @@
     event.preventDefault();
     void goto(href);
   }
+
+  usePageTitle(() => [projectNameForTitle(project), main.title, "New side thread"]);
 </script>
 
 <svelte:window {onkeydown} />

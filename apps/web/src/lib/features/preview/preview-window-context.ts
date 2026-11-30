@@ -1,11 +1,18 @@
 import { ui } from "@canopy/contracts";
 import { HttpError, requestJson } from "#lib/shared/http.ts";
-import { isJsonObject } from "#lib/shared/json.ts";
+import { isJsonObject, str } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
 
 export type PreviewWindowContext =
   | { state: "connecting" | "offline" | "unavailable" }
-  | { state: "ready"; thread: ui.Thread; worker?: ui.Worker; computer?: ui.LinkedComputer; sharedDevice: boolean };
+  | {
+      state: "ready";
+      thread: ui.Thread;
+      projectName: string;
+      worker?: ui.Worker;
+      computer?: ui.LinkedComputer;
+      sharedDevice: boolean;
+    };
 
 async function readContext(threadId: string, signal: AbortSignal): Promise<PreviewWindowContext> {
   try {
@@ -22,6 +29,7 @@ async function readContext(threadId: string, signal: AbortSignal): Promise<Previ
     return {
       state: "ready",
       thread: decode(ui.ThreadSchema, value["thread"]),
+      projectName: str(value["projectName"]),
       sharedDevice: value["sharedDevice"] === true,
       ...(value["worker"] && { worker: decode(ui.WorkerSchema, value["worker"]) }),
       ...(value["computer"] && { computer: decode(ui.LinkedComputerSchema, value["computer"]) }),

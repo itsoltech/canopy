@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { goto } from "$app/navigation";
   import ChatView from "#lib/features/bots/components/ChatView.svelte";
   import { botParticipant, exchangeEntries } from "#lib/features/bots/live.ts";
@@ -52,9 +52,10 @@
 
   const entries = $derived(exchangeEntries(messages));
   const close = () => goto(`/bots/${params.botId}`);
+
+  usePageTitle(() => [pair.map((b) => b.name).join(" ⇄ ")]);
 </script>
 
-<svelte:head><title>{pair.map((b) => b.name).join(" ⇄ ")} · {applicationName}</title></svelte:head>
 <svelte:window
   onkeydown={(event) => {
     if (

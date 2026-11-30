@@ -1,6 +1,5 @@
 <script lang="ts">
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -56,8 +55,6 @@
     ).length,
   );
 </script>
-
-<svelte:head><title>{project?.name ?? "Project"} · Settings · {applicationName}</title></svelte:head>
 
 <SettingsHeading title={project?.name ?? "Project"}>
   {#snippet leading()}<ProjectAvatar

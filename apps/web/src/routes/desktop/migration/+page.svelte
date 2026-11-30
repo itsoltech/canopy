@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { onMount } from "svelte";
   import type {
     DesktopMigrationApproval,
@@ -182,9 +182,10 @@
 
     if (bridge && status?.canAbort) void run("abort", () => bridge.abort());
   }
+
+  usePageTitle(() => ["Gateway migration"]);
 </script>
 
-<svelte:head><title>Gateway migration · {applicationName}</title></svelte:head>
 <div class="fixed inset-x-0 top-0 hidden h-12 desktop:block" data-window-drag></div>
 <main class="isolate min-h-dvh bg-canvas pt-[max(3rem,var(--window-safe-top))] pb-10 text-ink">
   <div class="mx-auto grid w-full max-w-3xl min-w-0 gap-6 px-5 text-base/6 sm:px-8 sm:text-sm/6">

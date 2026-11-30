@@ -40,8 +40,8 @@ class SettingsOverlay {
    * page underneath is in place (before that the dialog shows the route's own content).
    */
   bridging = $state<{ readonly url: URL; readonly ready: boolean }>();
-  /** The title of the page underneath: settings pages set their own, closing puts it back. */
-  pageTitle: string | undefined;
+  /** The visible Settings view takes precedence over the still-mounted page's window title. */
+  title = $state<string>();
   #token = 0;
   #handingOver = false;
 
@@ -142,8 +142,6 @@ class SettingsOverlay {
         });
       this.bridging = { url, ready: false };
       await goto(over, { replace: true, reset: false });
-      // The page underneath has set its title; the settings page mounts again after it, with its own.
-      this.pageTitle = document.title;
       this.bridging = { url, ready: true };
       await goto(url, { shallow: true, state: { settingsOver: over }, persistState: true });
     } finally {

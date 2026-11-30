@@ -6,7 +6,6 @@
   import { habitRead, habitsTopicHash, supportsHabits } from "#lib/features/memory/habit-suggestions.svelte.ts";
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { listMemoryNotes, type MemoryFilters } from "#lib/features/memory/api.ts";
   import MemoryFilterPicker from "#lib/features/memory/MemoryFilterPicker.svelte";
   import MemoryNoteDialog from "#lib/features/memory/MemoryNoteDialog.svelte";
@@ -131,8 +130,6 @@
     void load();
   }
 </script>
-
-<svelte:head><title>Memory · Settings · {applicationName}</title></svelte:head>
 
 <SettingsTopics
   bind:this={topics}

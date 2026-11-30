@@ -2,7 +2,6 @@
   import { tick } from "svelte";
   import { motionSettingsKeywords } from "@canopy/ui/settings";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import {
     chatWidthOf,
     namesOf,
@@ -54,8 +53,6 @@
 
   useThemeProposal((proposal) => (editing = proposal));
 </script>
-
-<svelte:head><title>Appearance · Settings · {applicationName}</title></svelte:head>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
   <p class="text-sm/5 text-muted">Appearance preferences stay on this device.</p>

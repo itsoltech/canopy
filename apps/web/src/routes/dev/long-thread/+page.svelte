@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { ui } from "@canopy/contracts";
   import { create } from "@bufbuild/protobuf";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
@@ -114,9 +114,9 @@
     Object.assign(window, { __bench: result });
     running = false;
   }
-</script>
 
-<svelte:head><title>Long thread benchmark · {applicationName}</title></svelte:head>
+  usePageTitle(() => ["Long thread benchmark"]);
+</script>
 
 <div class="flex h-full min-w-0 flex-col bg-surface">
   <TopBar>

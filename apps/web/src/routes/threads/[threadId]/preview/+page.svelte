@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import { onMount, untrack } from "svelte";
   import type { AgentPreviewTarget } from "@canopy/contracts";
-  import { applicationName } from "#lib/application-name.ts";
   import { awayReason } from "#lib/features/computers/computers.ts";
   import AgentPreviewPanel from "#lib/features/preview/AgentPreviewPanel.svelte";
   import { initialPreviewChoice } from "#lib/features/preview/preview-window.ts";
@@ -34,11 +34,9 @@
   onMount(() => {
     if (page.url.hash) replaceState(page.url.pathname + page.url.search, page.state);
   });
-</script>
 
-<svelte:head>
-  <title>{thread?.title ? `${threadTitle} · Preview · ${applicationName}` : `Preview · ${applicationName}`}</title>
-</svelte:head>
+  usePageTitle(() => [context.state === "ready" ? context.projectName : undefined, thread?.title, "Preview"]);
+</script>
 
 <main class="density-chrome flex h-dvh min-w-0 flex-col bg-surface text-ink">
   <h1 class="min-w-0 shrink-0 truncate border-b border-divider px-3 py-2 text-sm font-medium" title={threadTitle}>

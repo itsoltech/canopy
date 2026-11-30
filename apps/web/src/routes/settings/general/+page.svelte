@@ -1,6 +1,5 @@
 <script lang="ts">
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import ModuleSettings from "#lib/features/settings/ModuleSettings.svelte";
   import QuitShortcutSettings from "#lib/features/desktop/QuitShortcutSettings.svelte";
@@ -20,8 +19,6 @@
     await desktopSettings?.resetDefaults();
   }
 </script>
-
-<svelte:head><title>General · Settings · {applicationName}</title></svelte:head>
 
 <SettingsTopics
   label="General settings"

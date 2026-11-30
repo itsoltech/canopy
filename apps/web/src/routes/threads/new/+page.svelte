@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { projectNameForTitle, usePageTitle } from "#lib/page-title.svelte.ts";
   import { enhance } from "$app/forms";
   import { onNavigate } from "$app/navigation";
   import { page } from "$app/state";
@@ -420,11 +420,11 @@
           (!rolesOn && hasRoleMentions(saved.mentions) ? ROLE_MENTIONS_OFF : undefined) ??
           draft.blocker),
   );
+
+  usePageTitle(() => [projectNameForTitle(project), "New thread"]);
 </script>
 
 <DraftPersistence draft={saved} />
-
-<svelte:head><title>New thread · {applicationName}</title></svelte:head>
 
 <div class="relative flex h-full flex-col" {@attach intake.zone}>
   <TopBar>

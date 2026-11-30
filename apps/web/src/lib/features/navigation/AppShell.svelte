@@ -1,6 +1,5 @@
 <script lang="ts">
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
-  import { applicationName } from "#lib/application-name.ts";
   import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
   import WorkspaceExit from "#lib/features/workspace/WorkspaceExit.svelte";
   import { beforeNavigate, goto, onNavigate } from "$app/navigation";
@@ -357,10 +356,6 @@
     if (settings.loaded && !redirect) sectionMemory.visit(page.url);
   });
 </script>
-
-<svelte:head>
-  <title>{applicationName}</title>
-</svelte:head>
 
 <svelte:window bind:innerWidth={sidebar.viewport} />
 {#if threadsEnabled}<ThreadActionDialogs />{/if}

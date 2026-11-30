@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Schema } from "effect";
   import { onMount } from "svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { bodyJson } from "#lib/shared/json.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -65,8 +64,6 @@
     return () => request.abort();
   });
 </script>
-
-<svelte:head><title>Open-source licenses · Settings · {applicationName}</title></svelte:head>
 
 {#snippet packageSummary(entry: PackageLicense)}
   <span class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-base/5">

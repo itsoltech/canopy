@@ -121,9 +121,8 @@ export function createDesktopWindow(options: WindowOptions) {
     target.show();
     options.placement?.restore(target);
   });
-  target.on("page-title-updated", (event) => {
-    event.preventDefault();
-    target.setTitle(options.productName);
+  target.on("page-title-updated", (event, _title, explicitSet) => {
+    if (!explicitSet) event.preventDefault();
   });
   const contentId = target.webContents.id;
   target.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
