@@ -28,6 +28,7 @@
   let top = $state(0);
   let physicalTop = $state(0);
   let direction = $state(1);
+  let selecting = $state(false);
   const totalHeight = $derived(layout.rows * rowHeight + Math.max(0, height - rowHeight));
   const physicalHeight = $derived(Math.min(8_000_000, totalHeight));
   const ratio = $derived(Math.max(1, (totalHeight - height) / Math.max(1, physicalHeight - height)));
@@ -68,6 +69,14 @@
   });
 
   $effect(() => {
+    const pages = diff.pages;
+    const targets = selecting ? [] : diffPageTargets(rows);
+    void pages.revision;
+
+    untrack(() => pages.highlight(targets, () => !trackSelection()));
+  });
+
+  $effect(() => {
     const element = scroller;
     const snapshot = diff.snapshotId;
     void layout;
@@ -102,6 +111,14 @@
     if (path) untrack(() => (diff.activePath = path));
   });
 
+  function trackSelection(): boolean {
+    const element = scroller;
+    const selection = element?.ownerDocument.getSelection();
+    selecting = !!(element && selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(element));
+
+    return selecting;
+  }
+
   function comment(path: string, side: DiffComment["side"], line: number, source: string) {
     if (
       !diff.review.draft.comments.some(
@@ -113,6 +130,8 @@
     diff.review.open = true;
   }
 </script>
+
+<svelte:document onselectionchange={trackSelection} />
 
 <div class={["density-chrome flex h-full min-h-0 min-w-0 flex-col bg-surface", className]}>
   <span class="invisible absolute h-7 pointer-coarse:h-10" bind:clientHeight={rowHeight}></span>
@@ -172,6 +191,7 @@
     >
       <div class="relative min-w-full" style:height={`${physicalHeight}px`}>
         {#each rows as row (row.index)}
+          {@const { line, tokens } = diff.pages.row(row.file.path, row.offset)}
           <div
             class={["absolute", row.offset === -1 ? "" : "min-w-full"]}
             style:left={`${row.offset === -1 ? horizontalLeft : 0}px`}
@@ -182,7 +202,8 @@
             <DiffRow
               file={row.file}
               offset={row.offset}
-              line={diff.pages.line(row.file.path, row.offset)}
+              {line}
+              {tokens}
               oncomment={(side, line, source) => comment(row.file.path, side, line, source)}
             />
           </div>

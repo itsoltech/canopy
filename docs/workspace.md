@@ -1,5 +1,9 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-11-30). Karta lokalnych zmian Git w web i desktop ma wyraźniejsze
+tło dodanych i usuniętych linii w obu motywach, zgodne z paletą w Settings → Diffs,
+oraz kolorowanie składni rozpoznanych plików.
+
 Status (2026-11-29). W wąskim widoku wątku na webie i desktopie otwarcie lub zwinięcie mini Preview pod przyciskiem Thread details zachowuje położenie górnego gradientu rozmowy.
 
 Status (2026-11-28). Sekcja **Artifacts** w Thread details na webie i desktopie otwiera opublikowane obrazy, galerie, nagrania i interaktywne karty z całego bieżącego wątku. **Show all** płynnie rozwija listę wraz z polem wyszukiwania, a **Show fewer** zwija ją do trzech pozycji.
@@ -422,6 +426,14 @@ przewijania jest skalowana do wysokości obsługiwanej przez przeglądarkę.
 Dzięki temu miliony wierszy nie tworzą milionów
 węzłów DOM ani jednego wielkiego odczytu do przeglądarki. Binaria i zmiany samych
 metadanych mają jawny opis zamiast pustego diffu.
+
+Czytnik koloruje składnię Shiki dla stron w oknie renderowania. Stan gramatyki
+jest osobny dla starej i nowej strony oraz zaczyna się od nowa na granicy
+fragmentu diffu lub strony. Praca przebiega porcjami i przerywa się po przewinięciu
+poza stronę. Czytnik czeka z pokazaniem nowych kolorów do wyczyszczenia zaznaczenia
+tekstu. Kod pojawia się od razu, a nieznane języki i wiersze przekraczające
+budżet kolorowania pozostają zwykłym tekstem. Znaki +/− oznaczają zmiany także
+bez koloru.
 
 Odczyty odnoszą się do nietrwałej migawki zmian na workerze. `Refresh changes` tworzy
 nową migawkę, zamiast mieszać strony ze zmieniających się plików. Brak repozytorium,

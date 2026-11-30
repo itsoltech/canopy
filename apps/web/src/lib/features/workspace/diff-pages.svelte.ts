@@ -1,5 +1,6 @@
 import { HttpError } from "#lib/shared/http.ts";
 import { readThreadDiff, ThreadDiffError, type ThreadDiffFile, type ThreadDiffLine } from "./diff-api.ts";
+import { highlightDiffPage, type DiffPageTokens } from "./diff-highlight.ts";
 
 export const DIFF_PAGE_LINES = 128;
 const MAX_PAGES = 128;
@@ -17,7 +18,11 @@ const pageKey = (target: DiffPageTarget) => `${target.path}\0${target.offset}`;
 export class DiffPages {
   revision = $state(0);
   error = $state("");
+  #highlightRevision = $state(0);
   #cache = new Map<string, { lines: ThreadDiffLine[]; bytes: number }>();
+  #highlights = new WeakMap<ThreadDiffLine[], DiffPageTokens>();
+  #highlightWanted = new Map<ThreadDiffLine[], string>();
+  #highlighting = false;
   #running = new Map<string, AbortController>();
   #wanted = new Map<string, DiffPageTarget>();
   #failed = new Set<string>();
@@ -30,11 +35,52 @@ export class DiffPages {
     readonly accessEnded: () => void,
   ) {}
 
-  line(path: string, offset: number): ThreadDiffLine | undefined {
+  row(path: string, offset: number) {
     void this.revision;
+    void this.#highlightRevision;
     const start = Math.floor(offset / DIFF_PAGE_LINES) * DIFF_PAGE_LINES;
+    const lines = this.#cache.get(`${path}\0${start}`)?.lines;
+    const index = offset - start;
 
-    return this.#cache.get(`${path}\0${start}`)?.lines[offset - start];
+    return { line: lines?.[index], tokens: lines ? this.#highlights.get(lines)?.[index] : undefined };
+  }
+
+  highlight(targets: readonly DiffPageTarget[], canPublish: () => boolean): void {
+    const wanted = new Map<ThreadDiffLine[], string>();
+
+    for (const target of targets) {
+      const page = this.#cache.get(pageKey(target));
+
+      if (page) wanted.set(page.lines, target.path);
+    }
+
+    this.#highlightWanted = wanted;
+
+    if (!this.#highlighting) void this.#highlightVisible(canPublish);
+  }
+
+  async #highlightVisible(canPublish: () => boolean): Promise<void> {
+    this.#highlighting = true;
+
+    try {
+      for (;;) {
+        const candidate = [...this.#highlightWanted].find(([lines]) => !this.#highlights.has(lines));
+
+        if (!candidate) return;
+        const [lines, path] = candidate;
+        const wanted = () => this.#highlightWanted.has(lines);
+        const tokens = await highlightDiffPage(path, lines, wanted);
+
+        if (!canPublish()) return;
+
+        if (!tokens || !wanted()) continue;
+        this.#highlights.set(lines, tokens);
+
+        if (tokens.length) this.#highlightRevision++;
+      }
+    } finally {
+      this.#highlighting = false;
+    }
   }
 
   window(snapshot: string, targets: DiffPageTarget[]): void {
@@ -152,6 +198,7 @@ export class DiffPages {
 
   clear(): void {
     this.#generation++;
+    this.#highlightWanted.clear();
 
     for (const controller of this.#running.values()) controller.abort();
     this.#running.clear();
