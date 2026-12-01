@@ -1,6 +1,6 @@
 # Canopy Desktop
 
-Status (2026-12-01). Podczas pakowania Desktop limit rozmiaru sidecara gatewaya wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
+Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. Podczas pakowania limit rozmiaru sidecara wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
 
 Status (2026-12-01). Paczki budowane z tej gałęzi domyślnie używają SQLite w trybie Local.
 Paczki macOS dostarczają własną bibliotekę SQLite obok Bun, z obsługą zapytań i FTS5 wymaganych przez gateway.
