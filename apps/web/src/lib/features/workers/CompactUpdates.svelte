@@ -50,7 +50,10 @@
   );
 </script>
 
-<section class={["flex max-h-[min(70dvh,32rem)] min-h-0 flex-col", className]} aria-label="Updates">
+<section
+  class={["flex max-h-[min(70dvh,var(--float-available-height,32rem),32rem)] min-h-0 flex-col", className]}
+  aria-label="Updates"
+>
   <header class="relative flex shrink-0 items-center gap-2 border-b border-divider px-3 py-2">
     <div class="min-w-0 flex-1">
       <h2 class="text-sm/5 font-semibold">App updates</h2>

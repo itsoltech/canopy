@@ -20,7 +20,7 @@
     label,
     class: className,
     panelClass = "w-[min(18rem,calc(100vw-1rem))]",
-    maxHeight,
+    scrollable = true,
     trigger: triggerButton,
     children,
   }: {
@@ -28,7 +28,7 @@
     label: string;
     class?: ClassValue;
     panelClass?: string;
-    maxHeight?: string;
+    scrollable?: boolean;
     trigger: Snippet<[FooterTriggerProps]>;
     children: Snippet;
   } = $props();
@@ -43,7 +43,7 @@
     placement="top-start"
     focusOnOpen={false}
     morph={false}
-    {maxHeight}
+    {scrollable}
     class={[panelClass, panel.superseded && "sidebar-footer-popover-superseded"]}
   >
     {#snippet trigger(props)}
