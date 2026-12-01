@@ -23,10 +23,16 @@
            V-12 H18 Z"
       />
     </g>
-    <g transform="translate(119 15) rotate(-13 14 16)">
-      <path d="M4 23 Q12 2 24 3 Q28 10 29 22 Z" fill="#a64843" />
-      <path d="M3 21 Q16 18 30 21 L30 26 Q16 23 3 26 Z" fill="#f5f2eb" />
-      <circle cx="24" cy="3" r="3" fill="#f5f2eb" />
+    <g {transform} class="lights">
+      <path class="wire" d="M77 34 C95 47 122 48 146 37 M73 55 C99 66 126 62 151 52" />
+      <circle class="bulb warm" cx="82" cy="37" r="2" />
+      <circle class="bulb red" cx="100" cy="44" r="2" />
+      <circle class="bulb green" cx="121" cy="44" r="2" />
+      <circle class="bulb warm" cx="141" cy="39" r="2" />
+      <circle class="bulb green" cx="80" cy="58" r="2" />
+      <circle class="bulb warm" cx="102" cy="63" r="2" />
+      <circle class="bulb red" cx="126" cy="60" r="2" />
+      <circle class="bulb warm" cx="148" cy="54" r="2" />
     </g>
   </svg>
 {/if}
@@ -38,5 +44,36 @@
     stroke-width: 0.85;
     stroke-opacity: 0.32;
     stroke-linejoin: round;
+  }
+
+  .wire {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 0.8;
+    stroke-opacity: 0.38;
+  }
+
+  .bulb {
+    stroke: color-mix(in srgb, var(--theme-surface) 70%, transparent);
+    stroke-width: 0.65;
+    opacity: 0.82;
+  }
+
+  .warm {
+    color: #e6b866;
+    fill: currentColor;
+  }
+  .red {
+    color: #c97769;
+    fill: currentColor;
+  }
+  .green {
+    color: #85b599;
+    fill: currentColor;
+  }
+
+  :global(.dark) .bulb {
+    opacity: 0.95;
+    filter: drop-shadow(0 0 2px currentColor);
   }
 </style>
