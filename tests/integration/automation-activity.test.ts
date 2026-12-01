@@ -9,6 +9,7 @@ import { LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/p
 import { GatewayStore } from "@canopy/gateway/store";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { expireLocalAutomationLeases } from "../../apps/gateway/src/core/automation-permissions.ts";
+import { watchSequenceThread } from "../../apps/gateway/src/core/sequence-thread-watch.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { configComputer, pairConfig } from "./support/config-sync.ts";
 
@@ -163,6 +164,39 @@ describe.skipIf(!dockerAvailable)("ephemeral approved automation activity over W
     gateway = await startTestGateway({ watchProbeMs: 50, worker: { hello: { capabilities: ["agent_tools_v1"] } } });
   }, 60_000);
   afterAll(async () => gateway?.close());
+
+  test("a live watch keeps a call admitted while its initial snapshot is being delivered", async () => {
+    const scope = await running(gateway);
+    const abort = new AbortController();
+
+    const updates = watchSequenceThread(
+      gateway.core,
+      create(ui.WatchThreadRequestSchema, { threadId: scope.threadId, sequence: true }),
+      abort.signal,
+    );
+
+    try {
+      expect((await updates.next()).value?.change.case).toBe("snapshot");
+      const callId = crypto.randomUUID();
+      expect((await authorize(gateway, scope, AgentTool.BROWSER, "browser_snapshot", {}, callId)).isError).toBe(false);
+
+      for await (const { change } of updates) {
+        if (change.case === "automationActivity") {
+          expect(change.value.id).toBe(callId);
+
+          return;
+        }
+
+        if (change.case === "batch" && change.value.caughtUp) break;
+      }
+
+      throw new Error("Initial catch-up lost the live automation call");
+    } finally {
+      abort.abort();
+      await updates.return();
+      gateway.worker.finish(scope.threadId, scope.turnId);
+    }
+  });
 
   test("approved calls expose only proven selectors, once, without changing the durable snapshot", async () => {
     const scope = await running(gateway);

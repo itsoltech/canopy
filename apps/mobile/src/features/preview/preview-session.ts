@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { base64Encode } from "@bufbuild/protobuf/wire";
 import {
   AgentPreviewInputSchema,
+  AgentTool,
   ui,
   type AgentPreviewEvent,
   type AgentPreviewInput,
@@ -14,11 +15,16 @@ import { confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
 
 type PreviewApi = Pick<ReturnType<typeof mobileClient>["api"], "watchAgentPreview" | "sendAgentPreviewInput">;
 
+export type PreviewFrame = Pick<
+  AgentPreviewEvent,
+  "previewId" | "targetId" | "frameId" | "width" | "height" | "mode" | "cursor"
+> & { firstFrameId: bigint };
+
 export interface PreviewSnapshot {
   state: string;
   detail: string;
   notice: string;
-  frame?: AgentPreviewEvent | undefined;
+  frame?: PreviewFrame | undefined;
   uri?: string | undefined;
   targets: AgentPreviewTarget[];
   targetId: string;
@@ -109,7 +115,11 @@ export class NativePreviewSession {
     const snapshot = { ...this.#snapshot, state: event.state, detail: event.detail };
 
     if (event.state === "ready" || event.state === "frame") {
-      if (event.state === "ready" && (!event.targetId || snapshot.targetId !== event.targetId)) {
+      // A Browser frame can arrive before the first tabs message gives the page an ID.
+      const browser = this.scope.tool === AgentTool.BROWSER;
+      const changedTarget = snapshot.targetId !== event.targetId && (!browser || Boolean(snapshot.targetId));
+
+      if (changedTarget || (event.state === "ready" && !event.targetId && !browser)) {
         snapshot.frame = undefined;
         snapshot.uri = undefined;
       }
@@ -143,12 +153,26 @@ export class NativePreviewSession {
         return;
       }
 
-      snapshot.frame = event;
+      const { previewId, targetId, frameId, width, height, mode, cursor } = event;
+      snapshot.frame = {
+        previewId,
+        targetId,
+        frameId,
+        width,
+        height,
+        mode,
+        cursor,
+        firstFrameId: snapshot.frame?.firstFrameId ?? frameId,
+      };
       snapshot.uri = `data:${event.mimeType};base64,${base64Encode(event.data)}`;
     }
 
     this.#snapshot = snapshot;
     this.changed(snapshot);
+  }
+
+  imageFailed(frame: PreviewFrame): void {
+    if (this.#snapshot.frame === frame) this.#fail("Could not display the preview image. Retry to reconnect.");
   }
 
   #release(): void {

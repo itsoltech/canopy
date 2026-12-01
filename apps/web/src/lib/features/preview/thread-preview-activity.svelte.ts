@@ -40,9 +40,9 @@ function work(item: Item, tool: AgentTool) {
 
     if (servers.get(server) === tool) return "visual";
 
-    // A Codex exec/wait can enclose any mix of native tools, including a Desktop call.
+    // The enclosing Codex call can span consecutive visual operations on the same watch.
     if ((!server || server === "functions") && ["exec", "wait", "functions.exec", "functions.wait"].includes(name))
-      return "container";
+      return undefined;
   }
 
   switch (content.case) {
@@ -85,9 +85,9 @@ function lastUse(use: TurnUse, snapshot: ui.ThreadSnapshot) {
 
     if (kind === "visual" && running && entry.item.itemId === last.legacyItem) visualRunning = true;
 
+    // Work already running when the visual call started is not a switch away from that call.
     if (
-      (kind === "other" && running) ||
-      (kind === "container" && running && entry.firstSeq > last.start) ||
+      (kind === "other" && running && entry.firstSeq > last.start) ||
       (kind && kind !== "visual" && entry.firstSeq > use.after)
     )
       otherWork = true;
@@ -114,20 +114,20 @@ export class ThreadPreviewActivity {
     this.current = undefined;
   }
 
-  apply(snapshot: ui.ThreadSnapshot, update: ui.ThreadUpdate): void {
+  apply(snapshot: ui.ThreadSnapshot, update: ui.ThreadUpdate, previous?: ui.ThreadSnapshot): void {
     const change = update.change;
 
+    if (previous?.syncCursor && previous.syncCursor.epoch !== snapshot.syncCursor?.epoch) this.clear();
+
     if (change.case === "automationActivityReset") this.#reset(change.value);
-
-    if (change.case === "event" && change.value.event?.body.case === "turnFinished")
+    else if (change.case === "event" && change.value.event?.body.case === "turnFinished")
       this.#end(change.value.event.turnId);
-
-    if (change.case === "automationActivity" || change.case === "automationActivityFinished") {
+    else if (change.case === "automationActivity" || change.case === "automationActivityFinished") {
       const activity = change.value;
 
       if (snapshot.thread && snapshot.thread.workerId !== activity.workerId) return;
       this.#receive(activity, change.case === "automationActivityFinished", snapshot);
-    }
+    } else if (snapshot === previous) return;
 
     if (!this.#turns.size) {
       this.current = undefined;

@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-01, kod źródłowy). Mini Preview w webie i desktopie zachowuje
+subskrypcję podczas synchronizacji historii wątku. Po szybkim wywołaniu
+narzędzia pokazuje stan połączenia aż do nadejścia obrazu.
+
 Status (2026-12-01, kod źródłowy). W menu **Bot actions** webu i desktopu właściciel wybiera **Summarize conversation**.
 Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
 od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
@@ -796,11 +800,16 @@ wyłącznie z żywego watcha bieżącego wątku. `AutomaticPreview` uwzględnia
 trwające wywołania, turę i workera. Zakończenie tury lub przejście agenta do
 innej pracy bez podglądu usuwa miniaturę. Po ponownym połączeniu dopiero
 bieżąca aktywność pozwala ponownie otworzyć Mini.
+Gateway buforuje nowe sygnały aktywności także podczas odczytu i wysyłania
+pierwszego snapshotu do obserwatora. Kolejne partie historii w tym samym
+połączeniu zachowują przyjętą aktywność. Zmiana epoki historii ją usuwa.
 
 `AgentPreviewMini` wyświetla obraz tylko do odczytu. Desktop odświeża
 potwierdzone okno do 12 razy na sekundę. Gdy narzędzie zwraca zrzut,
 Mini może pokazać dokładnie ten obraz. Browser i Device mają limit 4 klatek
 na sekundę. Kolejne operacje w tym samym zakresie zachowują subskrypcję.
+Samo zakończenie wywołania nie wstrzymuje odbioru klatek. Jeśli worker
+jeszcze nie przysłał obrazu, Mini nadal pokazuje stan oczekiwania.
 Minimizacja pozostaje w pamięci sesji klienta per wątek. Otwarcie Mini
 w sidebarze przekazuje potwierdzony cel do ręcznego Preview i przenosi fokus
 na jego pasek narzędzi. Zrzut bez powiązanego okna pozostaje tylko do odczytu.
@@ -1655,6 +1664,9 @@ zamiast pozwalać BFF odbierać i kolejno buforować następne klatki. Domyślne
 `false` zachowuje dotychczasowy odbiór mobile i starszych klientów.
 Jeśli cel Desktop/Device zmieni się przed dekodowaniem obrazu, klient potwierdza
 odrzucenie starej klatki, aby nie blokowała pierwszej klatki nowego celu.
+Web i desktop ponawiają przerwany strumień Preview z rosnącym odstępem,
+do trzech prób. Każda próba otwiera nową subskrypcję i ponownie sprawdza
+dostęp. Oczekujące wejście i klatki należą do poprzedniej subskrypcji.
 Device może otworzyć katalog przed Ready po sprawdzeniu instalacji dokładnej
 wersji `0.21.37`, grantu i braku trwającej instalacji; Browser/Desktop oraz
 wywołania modelu/MCP/`RunAgentTool` nadal wymagają Ready.

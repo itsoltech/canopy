@@ -489,10 +489,15 @@ test("a viewer joining a live window starts with the current model image even af
       .toBuffer();
 
     f.start("first", true);
+    await f.screenshot(probe.id);
+    await eventually(() => Boolean(f.frame("first")?.followingAgent));
+    const observed = f.events.length;
     await f.inlineScreenshot(source, probe.id);
-    await eventually(() => Boolean(f.frame("first")?.agentObservation));
-    const mark = f.events.length;
     f.ack(f.frame("first")!);
+    await eventually(() => Boolean(f.frame("first", observed)?.agentObservation));
+    expect(f.ready("first", observed)).toBe(false);
+    const mark = f.events.length;
+    f.ack(f.frame("first", observed)!);
     await eventually(() => Boolean(f.frame("first", mark)?.followingAgent));
     expect((await pixel(f.frame("first", mark)!))[2]).toBeLessThan(5);
 
@@ -508,6 +513,7 @@ test("a viewer joining a live window starts with the current model image even af
     f.ack(f.frame("first", mark)!);
     await eventually(() => Boolean(f.frame("first", unavailable)?.agentObservation));
     expect(Buffer.from(f.frame("first", unavailable)!.data)).toEqual(source);
+    expect(f.ready("first", unavailable)).toBe(false);
   } finally {
     await f.close();
   }

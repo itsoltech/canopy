@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-01, kod źródłowy). Preview zachowuje obraz przy uzupełnianiu danych
+karty Browser i podczas ładowania następnej klatki na telefonie.
+
 Status (2026-12-01, kod źródłowy). W panelu **Bot details** właściciel wybiera **Summarize conversation**.
 Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
 od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
@@ -730,9 +733,17 @@ również przed pierwszą klatką i przy błędzie. Akcje zdalne uaktywniają si
 połączeniu. Krótkie komunikaty pojawiają się w obrębie obrazu i nie zmieniają
 jego rozmiaru. Błąd i szczegóły przewijają się wewnątrz tego samego obszaru.
 
-Subskrypcja ma maks. 5 klatek/s, przechowuje tylko bieżącą klatkę w pamięci
-i kończy się po zamknięciu Preview, zmianie zakresu, utracie dostępu lub przejściu
-aplikacji w tło. Kolejka wejścia ma ograniczone partie, wykonuje je sekwencyjnie
+Telefon wyświetla ostatni poprawnie wczytany obraz, dopóki kolejna klatka tego samego
+celu nie jest gotowa. W tym czasie do dekodowania czeka tylko najnowsza otrzymana
+klatka. Kursor i wymiary dotyku odpowiadają wyświetlonemu obrazowi. Pierwsza
+lista kart Browser może nadać wyświetlanej stronie identyfikator już po nadejściu
+obrazu. Zmiana znanej karty lub celu usuwa obraz i przywraca dopasowanie.
+
+Subskrypcja ma maks. 5 klatek/s i kończy się po zamknięciu Preview, zmianie zakresu, utracie dostępu lub przejściu
+aplikacji w tło. Zmiana typu połączenia, powrót sieci lub ręczne ponowienie
+połączenia otwierają nowy strumień. Sama zmiana dostępności publicznego internetu
+pozwala wznowić podgląd po błędzie, a działający podgląd zachowuje połączenie.
+Kolejka wejścia ma ograniczone partie, wykonuje je sekwencyjnie
 i nie odtwarza ich po zerwaniu łącza. Retry preview otwiera nową subskrypcję.
 Instalację i granty narzędzi ustawia się w Settings → Workers na web/desktop.
 Automatyczny mini Preview pod podsumowaniem i zmiana wymiarów viewportu pozostają

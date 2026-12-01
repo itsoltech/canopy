@@ -47,8 +47,8 @@
   const session = new PreviewSession();
   let root = $state<HTMLElement>();
   let foreground = $state(false);
-  let visible = $state(false);
-  let connected = $state(false);
+  let visible = $state<boolean>();
+  let connected = $state<boolean>();
   let retry = $state(0);
   let stopWatch: (() => void) | undefined;
   let watchedScope = $state("");
@@ -90,6 +90,8 @@
   const status = $derived.by(() => {
     if (offline || !worker?.online) return { title: "Computer offline", detail: "Reconnect this computer to resume." };
 
+    if (connected === undefined) return { title: "Connecting…", detail: "" };
+
     if (!connected) return { title: "You’re offline", detail: "Reconnect to resume this preview." };
 
     if (installing) return { title: "Installing tool…", detail: "" };
@@ -101,13 +103,15 @@
 
     if (!leased && !item?.enabled) return { title: "Access needed", detail: "Open Preview to allow agent access." };
 
-    if (!watching) return { title: "Preview paused", detail: "Open Preview to watch this tool." };
+    if (!active || !foreground || visible === false) return { title: "Preview paused", detail: "" };
+
+    if (!visible || !currentSession) return { title: "Connecting…", detail: "" };
+
+    if (session.state === "reconnecting") return { title: "Reconnecting…", detail: "" };
 
     if (session.state === "unconfirmed") return { title: "Agent view unavailable", detail: session.detail };
 
     if (failed) return { title: "Preview disconnected", detail: "Check the connection, then retry." };
-
-    if (settled) return { title: "Preview paused", detail: "" };
 
     if (session.state === "ready" && !frame) {
       if (followAgent) return { title: "Waiting for the agent’s view…", detail: "" };
@@ -241,7 +245,7 @@
           style:width={`min(100cqw, ${(100 * frame.width) / frame.height}cqh)`}
           style:aspect-ratio={`${frame.width} / ${frame.height}`}
         >
-          {#key frame.agentObservation ? frame : frame.targetId}
+          {#key frame.agentObservation && !frame.targetId ? frame : frame.targetId}
             <PreviewFrame
               {frame}
               aria-label={lastImage
@@ -257,7 +261,7 @@
         </div>
       {:else}
         <div class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-5 text-center" role="status">
-          {#if watching && !settled && !failed && !status.detail}<Spinner class="mb-1 text-muted" />{/if}
+          {#if watching && !failed && !status.detail}<Spinner class="mb-1 text-muted" />{/if}
           <p class="text-sm/5 font-medium">{status.title}</p>
           {#if status.detail}<p class="max-w-60 text-sm/5 text-muted sm:text-xs/5">{status.detail}</p>{/if}
           {#if watching && failed}<div class="mt-1">

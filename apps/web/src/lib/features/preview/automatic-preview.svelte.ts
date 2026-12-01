@@ -23,7 +23,9 @@ export class AutomaticPreview {
     const thread = view.thread;
     const current = view.previewActivity.current;
 
-    return view.connection === "live" &&
+    // Admissions come only from the live watch, which clears them on disconnect. The
+    // same watch can deliver several history batches before its cursor catches up.
+    return (view.connection === "live" || view.connection === "syncing") &&
       thread &&
       !thread.archivedAt &&
       !thread.deletedAt &&

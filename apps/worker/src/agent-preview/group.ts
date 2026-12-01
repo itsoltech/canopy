@@ -6,7 +6,7 @@ import { followDesktopPreview } from "./desktop-follow-preview.ts";
 import { FrameDemand } from "./frame-demand.ts";
 import { PreviewRuntime } from "./runtime.ts";
 import { PreviewInputQueue } from "./input-queue.ts";
-import { PreviewWatch, previewMetadata } from "./watch.ts";
+import { PreviewWatch, previewMetadata, refreshPreviewFrame } from "./watch.ts";
 import type { PreviewBackend, PreviewUpdate } from "./types.ts";
 
 function cancellable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -90,7 +90,6 @@ export class PreviewGroup {
       emit: (update: PreviewUpdate, stillCurrent?: () => boolean) => {
         if (signal.aborted || (stillCurrent && !stillCurrent())) return;
         const bounded = previewMetadata(update);
-        const targetChanged = bounded.targetId !== undefined && bounded.targetId !== this.#metadata.targetId;
 
         if (this.#followAgent) {
           // Keep the model's current image for late joiners even after other viewers receive live frames.
@@ -98,17 +97,11 @@ export class PreviewGroup {
             this.#frame = bounded.agentObservation ? bounded : undefined;
             this.#frameCurrent = this.#frame && stillCurrent;
           }
-        } else {
-          if (targetChanged || (scope.tool !== AgentTool.BROWSER && !bounded.targetId)) this.#frame = undefined;
-
-          if (bounded.state === "error" || bounded.state === "closed") this.#frame = undefined;
-          else if (
-            bounded.state === "frame" &&
-            bounded.data?.byteLength &&
-            (scope.tool === AgentTool.BROWSER || bounded.targetId)
-          )
-            this.#frame = bounded;
-        }
+        } else if (bounded.state === "frame") {
+          this.#frame =
+            bounded.data?.byteLength && (scope.tool === AgentTool.BROWSER || bounded.targetId) ? bounded : undefined;
+          this.#frameCurrent = stillCurrent;
+        } else this.#frame = refreshPreviewFrame(this.#frame, bounded, this.#frameCurrent);
 
         const {
           data: _data,
@@ -119,7 +112,11 @@ export class PreviewGroup {
         } = bounded;
 
         if (!this.#followAgent || bounded.state !== "frame")
-          this.#metadata = { ...this.#metadata, ...metadata, state: "ready" };
+          this.#metadata = {
+            ...this.#metadata,
+            ...metadata,
+            state: bounded.state === "connecting" ? "connecting" : "ready",
+          };
 
         for (const watch of this.watches.values()) watch.offer(bounded, this.#currentCursor, stillCurrent);
 

@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-01, kod źródłowy). Gateway zachowuje kolejność klatek
+i aktualizacji celu w Preview. Gdy cel się zmieni, potwierdza odrzucenie
+oczekującej klatki poprzedniego celu, żeby worker mógł wysłać następną.
+
 Status (2026-12-01). `RunBotTurn.shared_session` (19) pozwala workerowi wznowić
 sesję tego samego bota po przejściu między Canopy, Slackiem, Telegramem
 i Discordem. [Sesja i kontekst](bots-harness.md#sesja-i-kontekst)
@@ -509,6 +513,9 @@ wiąże go z udzieloną autoryzacją i publikuje `automation_activity_finished`
 utracie łącza. Pusta wartość czyści aktywności danego odbiorcy po przepełnieniu
 bufora. W obu przypadkach dalsze zdarzenia transkryptu płyną zwykłą drogą.
 Przy starszym workerze klient korzysta z dostępnych zdarzeń tury.
+
+Gateway rejestruje odbiorcę sygnałów przed odczytem pierwszego okna historii.
+Wywołanie zatwierdzone w czasie wysyłania snapshotu dociera do niego po snapshocie.
 
 Aktywność jest wyłącznie fan-outem na żywo: nie wchodzi do `ThreadSnapshot`,
 transkryptu, journala, replayu ani lustra i nie jest zwracana przez catch-up

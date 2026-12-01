@@ -204,7 +204,7 @@ export class ThreadState {
   apply(update: ui.ThreadUpdate): void {
     const previous = this.#snapshot;
     this.#snapshot = applyThreadUpdate(previous, update);
-    this.previewActivity.apply(this.#snapshot, update);
+    this.previewActivity.apply(this.#snapshot, update, previous);
 
     if (this.loaded && update.change.case === "batch") {
       if (this.#snapshot === previous) return;

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ async function until(check: () => boolean): Promise<void> {
   }
 }
 
-function fixture(enabled: boolean, connected = true, viewport = { width: 512, height: 256 }) {
+function fixture(enabled: boolean, connected = true, viewport = { width: 512, height: 256 }, initialTabs = true) {
   const root = temp("canopy-browser-preview-");
   const log = join(root, "calls.jsonl");
   const state = join(root, "state.json");
@@ -62,7 +62,7 @@ function fixture(enabled: boolean, connected = true, viewport = { width: 512, he
           }),
         );
 
-        if (!current.connected) return;
+        if (!current.connected || !initialTabs) return;
         socket.send(
           JSON.stringify({
             type: "tabs",
@@ -224,7 +224,7 @@ test("stopThread waits for an already removed browser watch to release its nativ
 });
 
 test("browser group replays one bounded frame to late viewers without a repaint and clears it on tab change and close", async () => {
-  const f = fixture(true);
+  const f = fixture(true, true, undefined, false);
   const events: AgentPreviewEvent[] = [];
 
   const manager = new AgentPreviews({
@@ -252,7 +252,7 @@ test("browser group replays one bounded frame to late viewers without a repaint 
 
   try {
     start("one");
-    await until(() => events.some((update) => update.targetId === "t7" || update.state === "error"));
+    await until(() => events.some((update) => update.state === "ready" || update.state === "error"));
     expect(events.filter((update) => update.state === "error")).toEqual([]);
     f.send(
       JSON.stringify({
@@ -263,6 +263,9 @@ test("browser group replays one bounded frame to late viewers without a repaint 
       }),
     );
     await until(() => frames("one").length === 1);
+    expect(frames("one")[0]?.targetId).toBe("");
+    f.send(JSON.stringify({ type: "tabs", tabs: [{ tabId: "t7", title: "First", url: "about:blank", active: true }] }));
+    await until(() => events.some((update) => update.targetId === "t7"));
     start("two");
     await until(() => frames("two").length === 1);
     expect(frames("two")[0]).toMatchObject({ frameId: 1n, targetId: "t7", mimeType: "image/jpeg" });
@@ -290,7 +293,7 @@ test("browser group replays one bounded frame to late viewers without a repaint 
     manager.stopThread("thread");
     await until(() => f.sockets.size === 0);
     start("fresh");
-    await until(() => events.some((update) => update.previewId === "fresh" && update.targetId === "t7"));
+    await until(() => events.some((update) => update.previewId === "fresh" && update.state === "ready"));
     expect(frames("fresh")).toHaveLength(0);
   } finally {
     await manager.close();
@@ -382,6 +385,30 @@ test("native browser input shares a stream, maps CSS coordinates, paces frames a
 test("browser preview lists tabs and switches the selected tab through agent-browser", async () => {
   const f = fixture(true);
   const preview = browserPreview(f.context);
+  const measuring = Promise.withResolvers<void>();
+  const switched = Promise.withResolvers<void>();
+  const command = f.runtime.command.bind(f.runtime);
+
+  const probe = spyOn(f.runtime, "command").mockImplementation(async (args, options) => {
+    if (args[0] === "eval") {
+      measuring.resolve();
+      await switched.promise;
+    }
+
+    return command(args, options);
+  });
+
+  const jpeg = await sharp({ create: { width: 16, height: 16, channels: 3, background: "blue" } })
+    .jpeg()
+    .toBuffer();
+
+  const frame = (seq: number) =>
+    JSON.stringify({
+      type: "frame",
+      seq,
+      data: jpeg.toString("base64"),
+      metadata: { deviceWidth: 512, deviceHeight: 256 },
+    });
 
   try {
     await preview.start();
@@ -397,6 +424,8 @@ test("browser preview lists tabs and switches the selected tab through agent-bro
     );
     await until(() => f.updates.some((update) => update.targets?.length === 2));
 
+    f.send(frame(1));
+    await measuring.promise;
     await preview.input([input("tab", { text: "t8" })], "one");
     expect(f.calls().at(-1)).toEqual(["tab", "t8"]);
     f.send(
@@ -409,7 +438,14 @@ test("browser preview lists tabs and switches the selected tab through agent-bro
       }),
     );
     await until(() => f.updates.some((update) => update.targetId === "t8"));
+    switched.resolve();
+    await until(() => f.messages.some((message) => JSON.parse(message).seq === 1));
+    expect(f.updates.some((update) => update.state === "frame")).toBe(false);
+    f.send(frame(2));
+    await until(() => f.updates.some((update) => update.state === "frame" && update.targetId === "t8"));
   } finally {
+    switched.resolve();
+    probe.mockRestore();
     await preview.close();
     f.server.stop(true);
   }

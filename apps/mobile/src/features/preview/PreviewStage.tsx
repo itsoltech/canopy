@@ -17,7 +17,6 @@ export function PreviewStage({
   enabled,
   live,
   inspecting,
-  scope,
   chooseDevice,
 }: {
   preview: ReturnType<typeof useAgentPreview>;
@@ -27,7 +26,6 @@ export function PreviewStage({
   enabled: boolean;
   live: boolean;
   inspecting: boolean;
-  scope: string;
   chooseDevice?: (() => void) | undefined;
 }) {
   const c = useColors();
@@ -35,12 +33,12 @@ export function PreviewStage({
   if (allowed && !failed) {
     return (
       <PreviewCanvas
-        key={scope}
         frame={preview.frame}
         uri={preview.uri}
         enabled={live}
         inspecting={inspecting}
         input={preview.input}
+        imageFailed={preview.imageFailed}
       />
     );
   }
