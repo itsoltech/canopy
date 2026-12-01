@@ -1,8 +1,9 @@
+import { rowLock, uuidSet } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
 import { Invalid } from "../store/store.ts";
-import { type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
+import { attachmentFields, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -12,10 +13,10 @@ export function botAttachmentLimits(sql: SqlClient.SqlClient, user: string, limi
       max_file: string | null;
       max_message: string | null;
       max_files: number | null;
-    }>`SELECT settings #>> '{attachmentLimits,maxFileBytes}' AS max_file,
-        settings #>> '{attachmentLimits,maxMessageBytes}' AS max_message,
-        (settings #>> '{attachmentLimits,maxFiles}')::integer AS max_files
-      FROM user_settings WHERE user_id=${user}::uuid`)[0];
+    }>`SELECT settings->'attachmentLimits'->>'maxFileBytes' AS max_file,
+        settings->'attachmentLimits'->>'maxMessageBytes' AS max_message,
+        CAST(settings->'attachmentLimits'->>'maxFiles' AS INTEGER) AS max_files
+      FROM user_settings WHERE user_id=${user}`)[0];
 
     return settings?.max_file
       ? {
@@ -32,21 +33,21 @@ export function botImages(sql: SqlClient.SqlClient, user: string, ids: readonly 
   return Effect.gen(function* () {
     if (!ids.length) return [];
 
-    if (!ids.every((id) => UUID.test(id)) || new Set(ids).size !== ids.length)
+    if (!ids.every((id) => UUID.test(id)) || new Set(ids.map((id) => id.toLowerCase())).size !== ids.length)
       return yield* Effect.fail(new Invalid("Choose each uploaded file once."));
 
     const max = yield* botAttachmentLimits(sql, user, limits);
 
     if (ids.length > max.maxFiles) return yield* Effect.fail(new Invalid(`Attach up to ${max.maxFiles} files.`));
 
-    const rows = yield* sql<AttachmentRow>`SELECT * FROM attachments
-      WHERE owner_user_id=${user}::uuid AND id=ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+    const rows = yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a
+      WHERE owner_user_id=${user} AND id IN (${uuidSet(sql, ids)}) ORDER BY id ${rowLock(sql)}`;
 
     const byId = new Map(rows.map((r) => [r.id, r]));
     const ordered: AttachmentRow[] = [];
 
     for (const id of ids) {
-      const row = byId.get(id);
+      const row = byId.get(id.toLowerCase());
 
       if (!row || row.thread_id || row.bot_id)
         return yield* Effect.fail(new Invalid("This file is unavailable. Upload it again."));

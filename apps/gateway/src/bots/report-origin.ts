@@ -29,14 +29,20 @@ export function canReportBotTurn(
         WHERE initial.thread_id=${thread} AND initial.id=${turn}
       UNION SELECT steer.thread_id,steer.author_user_id,steer.bot_call_id,steer.linked_call_id FROM turn_steers steer
         WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
-      UNION SELECT watch.target_thread_id,NULL::uuid,watch.call_id,NULL::uuid FROM bot_thread_watches watch
+      UNION SELECT watch.target_thread_id,NULL,watch.call_id,NULL FROM bot_thread_watches watch
         WHERE watch.target_thread_id=${thread} AND watch.target_turn_id=${turn}
     ) i JOIN threads th ON th.id=i.thread_id LEFT JOIN bot_tool_calls c ON c.id=i.bot_call_id LEFT JOIN bot_turns t ON t.id=c.turn_id
-    ) SELECT 1 FROM inputs
-    HAVING bool_or(send_only) OR (count(DISTINCT (shared,bot_id,CASE WHEN NOT shared THEN conversation_id END,
-      CASE WHEN NOT shared THEN slack_context_epoch END,routine_id,linked_call_id))>1
-      AND (${requireSingleOrigin} OR bool_or(conversation_id IS NOT NULL OR linked_call_id IS NOT NULL)
-        -- A private bot steer can report on the owner's own running turn. Any other input keeps its audience.
-        OR (bool_or(shared) AND (count(DISTINCT bot_id)>1 OR NOT bool_and(owner_input OR shared)))))
+    ), origins AS (
+      SELECT shared,bot_id,CASE WHEN NOT shared THEN conversation_id END,
+        CASE WHEN NOT shared THEN slack_context_epoch END,routine_id,linked_call_id,
+        max(CASE WHEN send_only THEN 1 ELSE 0 END) AS blocked,
+        max(CASE WHEN conversation_id IS NOT NULL OR linked_call_id IS NOT NULL THEN 1 ELSE 0 END) AS routed,
+        min(CASE WHEN owner_input OR shared THEN 1 ELSE 0 END) AS owner_or_shared
+      FROM inputs GROUP BY 1,2,3,4,5,6
+    )
+    SELECT count(*) FROM origins HAVING max(blocked)=1 OR (count(*)>1 AND (
+      ${requireSingleOrigin} OR max(routed)=1
+      -- A private bot steer can report on the owner's own running turn. Any other input keeps its audience.
+      OR (max(CASE WHEN shared THEN 1 ELSE 0 END)=1 AND (count(DISTINCT bot_id)>1 OR min(owner_or_shared)=0))))
   )`;
 }

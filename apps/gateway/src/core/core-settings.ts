@@ -1,3 +1,4 @@
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { create } from "@bufbuild/protobuf";
@@ -82,10 +83,10 @@ export function coreSettings<A, E>(
 
 /** The viewing gateway may have a pin that has not reached the bot's home yet. */
 export async function coreUnpinRemoteBot(core: GatewayCore, botId: string) {
-  const { runtime, userId } = core[coreState].options;
+  const { userId } = core[coreState].options;
 
-  const settings = await runtime
-    .runPromise(
+  const settings = await core[coreState].actions
+    .run(
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         sql.withTransaction(Effect.andThen(configLock(sql, userId), unpinBot(sql, userId, botId))),
       ),
@@ -114,14 +115,14 @@ export interface CoreSettingsMethods {
 export async function coreCliDefaultsChanged(host: GatewayCore) {
   const userId = host[coreState].options.userId;
 
-  const changed = await host[coreState].options.runtime.runPromise(
+  const changed = await host[coreState].actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      return yield* sql<{ worker_id: string }>`UPDATE worker_configs c SET version = c.version + 1,
-        updated_by = ${userId}::uuid, updated_at = now() FROM workers w
-        WHERE w.id = c.worker_id AND w.owner_user_id = ${userId}::uuid
-          AND NOT (c.config ? 'cliUpdateCheckMinutes') RETURNING c.worker_id`;
+      return yield* sql<{ worker_id: string }>`UPDATE worker_configs AS c SET version = c.version + 1,
+        updated_by = ${userId}, updated_at = ${databaseNow(sql)} FROM workers w
+        WHERE w.id = c.worker_id AND w.owner_user_id = ${userId}
+          AND ${isSqlite(sql) ? sql`json_type(c.config,'$.cliUpdateCheckMinutes') IS NULL` : sql`NOT (c.config ? 'cliUpdateCheckMinutes')`} RETURNING worker_id`;
     }),
   );
 

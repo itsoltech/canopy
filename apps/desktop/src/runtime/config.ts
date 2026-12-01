@@ -13,6 +13,14 @@ export interface Secrets {
   serviceToken: string;
 }
 
+export class MissingDesktopVault extends Error {
+  constructor() {
+    super(
+      "The local database needs its original encryption key. Restore secrets.enc from your backup and reopen Canopy.",
+    );
+  }
+}
+
 export interface RuntimePaths {
   bun: string;
   gateway: string;

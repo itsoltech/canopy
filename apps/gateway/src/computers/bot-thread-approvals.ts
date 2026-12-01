@@ -34,9 +34,9 @@ export async function linkedBotThreadApprovals(host: LinkedAgents, botId: string
 async function readLinkedApprovals(host: LinkedAgents, botId: string) {
   const refs = await host.query<{ peer_node_id: string; target_id: string }>(
     `SELECT DISTINCT c.peer_node_id,c.target_id FROM computer_agent_calls c JOIN bots b ON b.id=c.actor_id
-     WHERE c.owner_user_id=$1::uuid AND b.owner_user_id=c.owner_user_id AND c.actor_kind='bot'
+     WHERE c.owner_user_id=$1 AND b.owner_user_id=c.owner_user_id AND c.actor_kind='bot'
      AND c.direction='outgoing' AND c.operation='spawn' AND c.parent_link AND NOT c.detached AND c.target_kind='thread'
-     AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL AND b.id=$2::uuid`,
+     AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL AND b.id=$2`,
     [host.owner, botId],
   );
 

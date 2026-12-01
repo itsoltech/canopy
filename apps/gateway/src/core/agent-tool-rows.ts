@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { uuidSet } from "../store/storage-sql.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { AgentToolsReportSchema, type AgentToolsReport, type DeviceSharing } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -34,10 +36,12 @@ export function agentToolRows(userId: string, ids?: readonly string[]) {
     }>`
           SELECT w.id, w.capabilities->'agentTools' AS tools, w.capabilities->'agentToolsEnabled' AS enabled,
             w.capabilities->'deviceSharing' AS policy, COALESCE(w.capabilities->>'deviceGrantRevision', ${initialDeviceRevision}) AS revision,
-            (w.capabilities->'remoteDevice' = 'true'::jsonb) IS TRUE AS supported, c.epoch::text AS epoch, c.instance_id AS instance
+            (CAST(w.capabilities->'remoteDevice' AS TEXT)='true') IS TRUE AS supported, CAST(c.epoch AS TEXT) AS epoch, c.instance_id AS instance
           FROM workers w LEFT JOIN worker_connections c ON c.worker_id=w.id
-          WHERE w.owner_user_id = ${userId}::uuid AND w.archived_at IS NULL AND w.revoked_at IS NULL
-          AND (${ids === undefined} OR w.id = ANY(${ids ?? []}::uuid[]))`;
+          WHERE w.owner_user_id = ${userId} AND w.archived_at IS NULL AND w.revoked_at IS NULL
+          ${ids ? sql`AND w.id IN (${uuidSet(sql, ids)})` : sql``}`.pipe(
+      Effect.map(jsonRows(sql, "tools", "enabled", "policy")),
+    );
 
     return new Map<string, AgentToolRow>(
       workers.map((worker) => {
@@ -58,7 +62,7 @@ export function agentToolRows(userId: string, ids?: readonly string[]) {
           {
             id,
             revision,
-            supported,
+            supported: Boolean(supported),
             epoch,
             instance,
             report,

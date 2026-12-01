@@ -1,3 +1,5 @@
+import { rowLock } from "../store/storage-sql.ts";
+import { threadRows } from "../store/thread-record.ts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { create } from "@bufbuild/protobuf";
 import { type AgentToolCall, AgentToolResultSchema } from "@canopy/contracts";
@@ -52,14 +54,16 @@ export async function threadMemoryCall(core: GatewayCore, call: AgentToolCall, c
             const [thread] = yield* sql<ThreadRow>`SELECT t.* FROM threads t
           JOIN projects p ON p.id=t.project_id AND p.owner_user_id=t.owner_user_id
           JOIN workers w ON w.id=t.worker_id JOIN worker_connections l ON l.worker_id=w.id
-          JOIN turns u ON u.thread_id=t.id AND u.id=${call.turnId}::uuid
-          WHERE t.id=${call.threadId}::uuid AND t.owner_user_id=${userId}::uuid
-            AND t.worker_id=${workerId}::uuid AND t.runtime='worker' AND t.memory_audience=''
-            AND l.instance_id=${instanceId} AND l.epoch=${registrationEpoch}::bigint
+          JOIN turns u ON u.thread_id=t.id AND u.id=${call.turnId}
+          WHERE t.id=${call.threadId} AND t.owner_user_id=${userId}
+            AND t.worker_id=${workerId} AND t.runtime='worker' AND t.memory_audience=''
+            AND l.instance_id=${instanceId} AND l.epoch=${registrationEpoch}
             AND (w.owner_user_id IS NULL OR w.owner_user_id=t.owner_user_id)
             AND w.revoked_at IS NULL AND w.archived_at IS NULL AND p.kind='project' AND p.archived_at IS NULL
             AND t.deleted_at IS NULL AND t.archived_at IS NULL AND t.rewind_pending_id IS NULL AND t.moved_to IS NULL
-            AND u.status='running' AND u.rewind_id IS NULL FOR SHARE OF t,u,w,l,p`;
+            AND u.status='running' AND u.rewind_id IS NULL ${rowLock(sql, sql`FOR SHARE OF t,u,w,l,p`)}`.pipe(
+              threadRows(sql),
+            );
 
             if (!thread) return;
 

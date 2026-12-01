@@ -1,3 +1,4 @@
+import { uuidSet } from "../store/storage-sql.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { connectors } from "@canopy/contracts";
@@ -21,10 +22,10 @@ export function connectorAccountViews(sql: SqlClient.SqlClient, sealing: ReturnT
       authKind: row.auth_kind,
       status: row.status,
       ...(row.status === "error" && row.error && { error: fromJson(connectors.ConnectorErrorSchema, row.error) }),
-      allProjects: row.all_projects,
+      allProjects: Boolean(row.all_projects),
       projectIds: projects,
-      noProject: row.no_project,
-      allBots: row.all_bots,
+      noProject: Boolean(row.no_project),
+      allBots: Boolean(row.all_bots),
       botIds: bots,
       revision: BigInt(row.revision),
       ...(row.last_used_at && { lastUsedAt: timestampFromDate(new Date(row.last_used_at)) }),
@@ -37,15 +38,15 @@ export function connectorAccountViews(sql: SqlClient.SqlClient, sealing: ReturnT
       const ids = rows.map((row) => row.id);
 
       const projects = yield* sql<{ account_id: string; id: string }>`SELECT g.account_id,
-        COALESCE(NULLIF(c.local_id,''),g.project_id::text) AS id
+        COALESCE(NULLIF(c.local_id,''),CAST(g.project_id AS TEXT)) AS id
       FROM connector_project_grants g JOIN connector_accounts a ON a.id=g.account_id
       LEFT JOIN config_items c ON c.owner_user_id=a.owner_user_id AND c.kind='project' AND c.unsupported=''
-        AND c.global_id=${canonicalGrant(sql, sql`a.owner_user_id`, sql`g.project_id::text`)}
-      WHERE g.account_id=ANY(${ids}::uuid[]) ORDER BY g.account_id,g.project_id`;
+        AND c.global_id=${canonicalGrant(sql, sql`a.owner_user_id`, sql`CAST(g.project_id AS TEXT)`)}
+      WHERE g.account_id IN (${uuidSet(sql, ids)}) ORDER BY g.account_id,g.project_id`;
 
       const bots = yield* sql<{ account_id: string; id: string }>`SELECT g.account_id,g.bot_id AS id
       FROM connector_bot_grants g JOIN bots b ON b.id=g.bot_id
-      WHERE g.account_id=ANY(${ids}::uuid[]) AND b.deleted_at IS NULL ORDER BY g.account_id,g.bot_id`;
+      WHERE g.account_id IN (${uuidSet(sql, ids)}) AND b.deleted_at IS NULL ORDER BY g.account_id,g.bot_id`;
 
       const projectGroups = Map.groupBy(projects, (grant) => grant.account_id);
       const botGroups = Map.groupBy(bots, (grant) => grant.account_id);

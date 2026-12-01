@@ -1,3 +1,5 @@
+import { rowLock } from "../store/storage-sql.ts";
+import { configRows } from "./record-query.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import { Effect, Schema } from "effect";
 import { type SqlClient } from "effect/sql";
@@ -33,20 +35,20 @@ const stringValue = Schema.is(Schema.String);
 /** The clock row serializes commits, including local settings and received batches. */
 export function configLock(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
-    yield* sql`INSERT INTO config_clock(owner_user_id) VALUES(${owner}::uuid) ON CONFLICT DO NOTHING`;
+    yield* sql`INSERT INTO config_clock(owner_user_id) VALUES(${owner}) ON CONFLICT DO NOTHING`;
 
-    return (yield* sql<ClockRow>`SELECT * FROM config_clock WHERE owner_user_id=${owner}::uuid FOR UPDATE`)[0]!;
+    return (yield* sql<ClockRow>`SELECT epoch,CAST(revision AS TEXT) AS revision,hlc FROM config_clock WHERE owner_user_id=${owner} ${rowLock(sql)}`)[0]!;
   });
 }
 
 export function saveRecord(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, hlc: string) {
   return Effect.gen(function* () {
     const clock = (yield* sql<ClockRow>`UPDATE config_clock SET revision=revision+1,hlc=${hlc}
-      WHERE owner_user_id=${owner}::uuid RETURNING *`)[0]!;
+      WHERE owner_user_id=${owner} RETURNING epoch,CAST(revision AS TEXT) AS revision,hlc`)[0]!;
 
     yield* sql`INSERT INTO config_items(owner_user_id,kind,global_id,local_id,home_node_id,identity,fields,deleted,revision,schema_version,unsupported)
-      VALUES(${owner}::uuid,${row.kind},${row.global_id},${row.local_id},${row.home_node_id},${row.identity},
-        ${JSON.stringify(row.fields)}::jsonb,${JSON.stringify(row.deleted)}::jsonb,${clock.revision}::bigint,${row.schema_version},${row.unsupported})
+      VALUES(${owner},${row.kind},${row.global_id},${row.local_id},${row.home_node_id},${row.identity},
+        ${JSON.stringify(row.fields)},${JSON.stringify(row.deleted)},${clock.revision},${row.schema_version},${row.unsupported})
       ON CONFLICT(owner_user_id,kind,global_id) DO UPDATE SET local_id=excluded.local_id,identity=excluded.identity,fields=excluded.fields,deleted=excluded.deleted,
         revision=excluded.revision,schema_version=excluded.schema_version,unsupported=excluded.unsupported`;
   });
@@ -77,19 +79,22 @@ export function configSettingsChanged(
   return Effect.gen(function* () {
     const node = (yield* sql<{
       node_id: string;
-    }>`SELECT node_id FROM computer_identity WHERE owner_user_id=${owner}::uuid`)[0];
+    }>`SELECT node_id FROM computer_identity WHERE owner_user_id=${owner}`)[0];
 
     if (!node) return;
     const clock = yield* configLock(sql, owner);
 
-    const current = (yield* sql<ConfigRow>`SELECT * FROM config_items
-      WHERE owner_user_id=${owner}::uuid AND kind='settings' AND global_id='account'`)[0];
+    const current = (yield* configRows(
+      sql,
+      sql`config_items
+      WHERE owner_user_id=${owner} AND kind='settings' AND global_id='account'`,
+    ))[0];
 
     const row = current ?? emptyRecord("settings", "account");
 
     const peers = yield* sql<{
       node_id: string;
-    }>`SELECT node_id FROM computer_peers WHERE owner_user_id=${owner}::uuid`;
+    }>`SELECT node_id FROM computer_peers WHERE owner_user_id=${owner}`;
 
     const pins = Object.entries(row.fields)
       .filter(([name]) => name.startsWith("sidebar.pinned"))

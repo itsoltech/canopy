@@ -1,3 +1,4 @@
+import { uuidSet } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { botActivityEvent } from "./activity-event.ts";
@@ -12,7 +13,7 @@ export function routineActivity(sql: SqlClient.SqlClient, turn: RoutineTurn, pha
   const routineId = turn.routine_id;
 
   return Effect.gen(function* () {
-    const [row] = yield* sql<{ kind: string }>`SELECT kind FROM bot_routines WHERE id = ${routineId}::uuid`;
+    const [row] = yield* sql<{ kind: string }>`SELECT kind FROM bot_routines WHERE id = ${routineId}`;
     const noun = row?.kind === "trigger" ? "trigger" : "routine";
     const title = turn.routine_title ? ` “${turn.routine_title}”` : "";
 
@@ -33,7 +34,7 @@ export function stoppedRoutineActivity(sql: SqlClient.SqlClient, turnIds: string
 
     const turns = yield* sql<RoutineTurn>`SELECT t.id,t.bot_id,t.routine_id,t.routine_title,t.client_request_id
       FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id AND m.message_key='activity:routine-started'
-      WHERE t.id=ANY(${turnIds}::uuid[]) AND t.routine_id IS NOT NULL`;
+      WHERE t.id IN (${uuidSet(sql, turnIds)}) AND t.routine_id IS NOT NULL`;
 
     for (const turn of turns) yield* routineActivity(sql, turn, "interrupted");
   });

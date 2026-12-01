@@ -1,3 +1,4 @@
+import { requireMigrationReview } from "./server-sqlite-migration.ts";
 import { ConnectionRecovery, type RecoverySnapshot } from "@canopy/domain/connection-recovery";
 import {
   readThreadWatchFailure,
@@ -235,6 +236,10 @@ function attachSource(
       if (handlers.active()) handlers.retry(cause instanceof ComputerAway);
     });
   });
+  source.addEventListener("server-sqlite-migration", () => {
+    if (handlers.active()) requireMigrationReview();
+  });
+
   source.addEventListener("heartbeat", () => {
     if (handlers.active()) handlers.heartbeat();
   });

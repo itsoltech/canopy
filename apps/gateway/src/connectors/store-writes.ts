@@ -1,3 +1,4 @@
+import { databaseNow } from "../store/storage-sql.ts";
 import { connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -101,18 +102,18 @@ export function connectorWrites(sql: SqlClient.SqlClient, base: ConnectorBase, k
 
           const status = replacing ? (authKind === "oauth" ? "needs_reconnect" : "connected") : old!.status;
           yield* sql`INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,credentials,status)
-        VALUES (${id}::uuid,${user}::uuid,${type.id},${name},${namespace},${url},${transport},${authKind},${seal(value)},${status})
+        VALUES (${id},${user},${type.id},${name},${namespace},${url},${transport},${authKind},${seal(value)},${status})
         ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,url=EXCLUDED.url,transport=EXCLUDED.transport,auth_kind=EXCLUDED.auth_kind,
-        credentials=EXCLUDED.credentials,legacy_headers='{}',status=EXCLUDED.status,error=CASE WHEN ${replacing} THEN NULL ELSE connector_accounts.error END,tools=CASE WHEN ${replacing || old?.name !== name} THEN '[]'::jsonb ELSE connector_accounts.tools END,
+        credentials=EXCLUDED.credentials,legacy_headers='{}',status=EXCLUDED.status,error=CASE WHEN ${replacing} THEN NULL ELSE connector_accounts.error END,tools=CASE WHEN ${replacing || old?.name !== name} THEN '[]' ELSE connector_accounts.tools END,
         slack_refresh_attempt=CASE WHEN ${replacing} THEN NULL ELSE connector_accounts.slack_refresh_attempt END,
         slack_refresh_started_at=CASE WHEN ${replacing} THEN NULL ELSE connector_accounts.slack_refresh_started_at END,
-        revision=connector_accounts.revision+1,updated_at=now()`;
+        revision=connector_accounts.revision+1,updated_at=${databaseNow(sql)}`;
 
           if (replacing && old)
             yield* sql`UPDATE messenger_accounts SET status='needs_authorization',
-            lease_until=NULL,lease_token=NULL,revision=revision+1 WHERE connector_account_id=${id}::uuid AND owner_user_id=${user}::uuid`;
+            lease_until=NULL,lease_token=NULL,revision=revision+1 WHERE connector_account_id=${id} AND owner_user_id=${user}`;
 
-          if (replacing) yield* sql`DELETE FROM connector_oauth_states WHERE account_id=${id}::uuid`;
+          if (replacing) yield* sql`DELETE FROM connector_oauth_states WHERE account_id=${id}`;
           const saved = yield* view(yield* owned(user, id));
 
           if (receipt) yield* receipt(sql, saved);
@@ -141,18 +142,17 @@ export function connectorWrites(sql: SqlClient.SqlClient, base: ConnectorBase, k
 
           for (const id of new Set(request.botIds))
             if (
-              !(yield* sql`SELECT id FROM bots WHERE id=${id}::uuid AND owner_user_id=${user}::uuid AND deleted_at IS NULL`)
-                .length
+              !(yield* sql`SELECT id FROM bots WHERE id=${id} AND owner_user_id=${user} AND deleted_at IS NULL`).length
             )
               return yield* fail("Bot not found");
           yield* sql`UPDATE connector_accounts SET all_bots=${request.allBots},
-          no_project=COALESCE(${request.noProject ?? null}::boolean,no_project),
-          revision=revision+1,updated_at=now() WHERE id=${row.id}::uuid`;
-          yield* sql`DELETE FROM connector_bot_grants WHERE account_id=${row.id}::uuid`;
+          no_project=COALESCE(${request.noProject ?? null},no_project),
+          revision=revision+1,updated_at=${databaseNow(sql)} WHERE id=${row.id}`;
+          yield* sql`DELETE FROM connector_bot_grants WHERE account_id=${row.id}`;
 
           for (const id of new Set(request.botIds))
-            yield* sql`INSERT INTO connector_bot_grants(account_id,bot_id) VALUES (${row.id}::uuid,${id}::uuid)`;
-          yield* sql`UPDATE bots SET revision=revision+1 WHERE owner_user_id=${user}::uuid`;
+            yield* sql`INSERT INTO connector_bot_grants(account_id,bot_id) VALUES (${row.id},${id})`;
+          yield* sql`UPDATE bots SET revision=revision+1 WHERE owner_user_id=${user}`;
           yield* audit({ userId: user, accountId: row.id }, "access", "updated");
 
           return yield* view(yield* owned(user, row.id));

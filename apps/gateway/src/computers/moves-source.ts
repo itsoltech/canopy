@@ -22,6 +22,7 @@ import {
   freezeBot,
   freezeThread,
   MOVE_COLUMNS,
+  moveColumnTypes,
   MoveRefused,
   moveRow,
   unfreezeSource,
@@ -48,19 +49,19 @@ export async function movesRefused(
     ref.kind === "bot"
       ? (
           await hostContext[movesState].store.query<{ t: string }>(
-            `SELECT configuration ->> 'name' AS t FROM bots WHERE id=$1::uuid AND owner_user_id=$2::uuid`,
+            `SELECT configuration ->> 'name' AS t FROM bots WHERE id=$1 AND owner_user_id=$2`,
             [ref.id, hostContext[movesState].store.owner],
           )
         )[0]?.t
       : (
           await hostContext[movesState].store.query<{ t: string }>(
-            `SELECT title AS t FROM threads WHERE id=$1::uuid AND owner_user_id=$2::uuid`,
+            `SELECT title AS t FROM threads WHERE id=$1 AND owner_user_id=$2`,
             [ref.id, hostContext[movesState].store.owner],
           )
         )[0]?.t;
 
   await hostContext[movesState].store.query(
-    `INSERT INTO computer_moves(owner_user_id,id,role,peer_node_id,kind,item_id,batch_id,title,state,error) VALUES ($1::uuid,$2::uuid,'source',$3,$4,$5::uuid,$6::uuid,$7,'aborted',$8)`,
+    `INSERT INTO computer_moves(owner_user_id,id,role,peer_node_id,kind,item_id,batch_id,title,state,error) VALUES ($1,$2,'source',$3,$4,$5,$6,$7,'aborted',$8)`,
     [hostContext[movesState].store.owner, moveId, target, ref.kind, ref.id, batchId ?? null, title ?? "", error],
   );
 }
@@ -69,9 +70,7 @@ export async function movesRefused(
 export async function movesChanged(hostContext: ComputerMoves, kind: string, id: string, family: string[] = [id]) {
   if (kind === "thread") await movesCore(hostContext).threadsChanged(family);
   else
-    await hostContext[movesState].store
-      .query("UPDATE bots SET revision=revision+1 WHERE id=$1::uuid", [id])
-      .catch(() => {});
+    await hostContext[movesState].store.query("UPDATE bots SET revision=revision+1 WHERE id=$1", [id]).catch(() => {});
 }
 
 // ------------------------------------------------------------------ source: drive one move
@@ -137,11 +136,8 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
       if (
         prepare.bot &&
         !peer?.capabilities.includes(MOVE_BOT_SKILLS) &&
-        (
-          await hostContext[movesState].store.query("SELECT 1 FROM bot_skills WHERE bot_id=$1::uuid LIMIT 1", [
-            move.item_id,
-          ])
-        ).length
+        (await hostContext[movesState].store.query("SELECT 1 FROM bot_skills WHERE bot_id=$1 LIMIT 1", [move.item_id]))
+          .length
       )
         throw new MoveRefused("Update the other computer to move this bot's learned skills.");
 
@@ -150,10 +146,9 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
         prepare.bot &&
         !peer?.capabilities.includes(MOVE_BOT_TRIGGERS) &&
         (
-          await hostContext[movesState].store.query(
-            "SELECT 1 FROM bot_routines WHERE bot_id=$1::uuid AND kind='trigger'",
-            [move.item_id],
-          )
+          await hostContext[movesState].store.query("SELECT 1 FROM bot_routines WHERE bot_id=$1 AND kind='trigger'", [
+            move.item_id,
+          ])
         ).length
       )
         throw new MoveRefused("Update the other computer to move this bot's event triggers.");
@@ -260,8 +255,8 @@ export async function movesSettle(hostContext: ComputerMoves, moveId: string) {
     decision === "commit" ? ["committed", "done"].includes(reply.state) : ["aborted", "missing"].includes(reply.state);
 
   if (confirmed)
-    await hostContext[movesState].store.query(
-      `UPDATE computer_moves SET state=$3, updated_at=now() WHERE owner_user_id=$1::uuid AND id=$2::uuid AND state=$4`,
+    await hostContext[movesState].store.dialectQuery(
+      (d) => `UPDATE computer_moves SET state=$3, updated_at=${d.now} WHERE owner_user_id=$1 AND id=$2 AND state=$4`,
       [hostContext[movesState].store.owner, moveId, decision === "commit" ? "done" : "aborted", move.state],
     );
 }
@@ -313,7 +308,7 @@ export const movesSourceMethods: MovesSourceMethods = {
         const project =
           (
             await this[movesState].store.query<{ project_id: string }>(
-              `SELECT project_id FROM threads WHERE id=$1::uuid AND owner_user_id=$2::uuid`,
+              `SELECT project_id FROM threads WHERE id=$1 AND owner_user_id=$2`,
               [ref.id, this[movesState].store.owner],
             )
           )[0]?.project_id ?? "";
@@ -357,12 +352,14 @@ export const movesSourceMethods: MovesSourceMethods = {
 
   async list(this: ComputerMoves, batchId = "", ids: string[] = []): Promise<ui.MovesSnapshot> {
     const rows = batchId
-      ? await movesRows(this, "batch_id=$2::uuid", [batchId])
+      ? await movesRows(this, () => "batch_id=$2", [batchId])
       : ids.length
-        ? await movesRows(this, "id=ANY($2::uuid[])", [ids])
+        ? await movesRows(this, (d) => `id IN (${d.set(2)})`, [ids])
         : await this[movesState].store.query<MoveRow>(
-            `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id=$1::uuid ORDER BY updated_at DESC LIMIT 100`,
+            `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id=$1 ORDER BY updated_at DESC LIMIT 100`,
             [this[movesState].store.owner],
+            undefined,
+            moveColumnTypes,
           );
 
     return create(ui.MovesSnapshotSchema, {

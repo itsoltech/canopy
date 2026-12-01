@@ -1,3 +1,4 @@
+import { uuidSet } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -38,13 +39,16 @@ async function workerResponse(environment: AgentEnvironment, workerId: string, s
       const instructions = yield* globalIds(sql, owner, "instruction");
 
       const versions = snapshot.skills.length
-        ? yield* sql<{ skill_id: string; version: bigint; content_hash: string }>`
-        SELECT skill_id,version,content_hash FROM agent_skill_versions
-        WHERE owner_user_id=${owner}::uuid AND skill_id=ANY(${snapshot.skills.map((skill) => skill.id)}::uuid[])
-        ORDER BY skill_id,version`
+        ? yield* sql<{ skill_id: string; version: string; content_hash: string }>`
+        SELECT skill_id,CAST(version AS TEXT) AS version,content_hash FROM agent_skill_versions
+        WHERE owner_user_id=${owner} AND skill_id IN (${uuidSet(
+          sql,
+          snapshot.skills.map((skill) => skill.id),
+        )})
+        ORDER BY skill_id,agent_skill_versions.version`
         : [];
 
-      const bySkill = new Map<string, { version: bigint; content_hash: string }[]>();
+      const bySkill = new Map<string, { version: string; content_hash: string }[]>();
 
       for (const row of versions) {
         const entries = bySkill.get(row.skill_id) ?? [];
@@ -173,8 +177,8 @@ export async function setWorkerEnvironmentOverride(
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql<{
-            version: bigint;
-          }>`SELECT version FROM agent_skill_versions WHERE owner_user_id=${environment.options.userId}::uuid AND skill_id=${id}::uuid AND content_hash=${change.versionHash}`;
+            version: string;
+          }>`SELECT CAST(version AS TEXT) AS version FROM agent_skill_versions WHERE owner_user_id=${environment.options.userId} AND skill_id=${id} AND content_hash=${change.versionHash}`;
         }),
       );
 

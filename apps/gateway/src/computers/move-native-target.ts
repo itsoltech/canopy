@@ -1,3 +1,4 @@
+import { computerQuery } from "./storage.ts";
 import { moveProfiles, localProfile } from "./move-profiles.ts";
 import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
 import { create } from "@bufbuild/protobuf";
@@ -88,7 +89,7 @@ async function reserve(hostContext: ComputerMoves, peer: string, moveId: string,
       throw refuse("Update the worker on this computer to continue moved threads.");
 
     const [busy] = await store.query<{ count: number }>(
-      `SELECT count(*)::int AS count FROM computer_move_files WHERE owner_user_id = $1::uuid AND peer_node_id = $2
+      `SELECT CAST(count(*) AS integer) AS count FROM computer_move_files WHERE owner_user_id = $1 AND peer_node_id = $2
         AND state IN ('receiving','applied','staged','dropping')`,
       [store.owner, peer],
     );
@@ -97,8 +98,10 @@ async function reserve(hostContext: ComputerMoves, peer: string, moveId: string,
 
     const [made] = await store.query<Reservation>(
       `INSERT INTO computer_move_files(owner_user_id, move_id, peer_node_id, token, workspace_id, worker_id, state)
-      VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5::uuid, $6::uuid, 'receiving') RETURNING ${RESERVATION_COLUMNS}`,
+      VALUES ($1, $2, $3, $4, $5, $6, 'receiving') RETURNING ${RESERVATION_COLUMNS}`,
       [store.owner, moveId, peer, Bun.randomUUIDv7(), workspaceId, workspace.workerId],
+      undefined,
+      { json: ["sessions", "worktree_attempts"] },
     );
 
     // SAFETY: INSERT … RETURNING without a conflict clause returns the inserted row or throws.
@@ -122,7 +125,7 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
   const core = movesCore(hostContext);
 
   const [staged] = await store.query<{ state: string }>(
-    `SELECT state FROM computer_moves WHERE owner_user_id=$1::uuid AND id=$2::uuid AND role='target'`,
+    `SELECT state FROM computer_moves WHERE owner_user_id=$1 AND id=$2 AND role='target'`,
     [store.owner, request.moveId],
   );
 
@@ -137,7 +140,10 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
   const row = await reserve(hostContext, peer, request.moveId, request.workspaceId);
 
   if (row.state !== "receiving") throw refuse("This move's files were already staged.");
-  await store.query(`UPDATE computer_move_files SET updated_at = now() WHERE move_id = $1::uuid`, [row.move_id]);
+  await store.dialectQuery(
+    (d) => `UPDATE computer_move_files SET updated_at = ${d.now} WHERE move_id = $1`,
+    [row.move_id],
+  );
 
   const workspace = (await coreRun(core, (s) => s.listProjects(store.owner)))
     .flatMap((p) => p.workspaces)
@@ -160,17 +166,19 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
       request.checkoutBranch,
       (attempt) =>
         store
-          .query(
-            `UPDATE computer_move_files SET worktree_attempts = worktree_attempts || $2::jsonb, updated_at = now()
-            WHERE move_id = $1::uuid`,
+          .dialectQuery(
+            (
+              d,
+            ) => `UPDATE computer_move_files SET worktree_attempts = ${d.sqlite ? "json_insert(worktree_attempts,'$[#]',json($2)->0)" : "worktree_attempts || $2::jsonb"}, updated_at = ${d.now}
+            WHERE move_id = $1`,
             [row.move_id, JSON.stringify([attempt])],
           )
           .then(() => undefined),
     );
 
-    await store.query(
-      `UPDATE computer_move_files SET worktree_id = $2::uuid, worktree_path = $3, updated_at = now()
-      WHERE move_id = $1::uuid`,
+    await store.dialectQuery(
+      (d) => `UPDATE computer_move_files SET worktree_id = $2, worktree_path = $3, updated_at = ${d.now}
+      WHERE move_id = $1`,
       [row.move_id, worktree.id, worktree.path],
     );
 
@@ -222,9 +230,9 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
       ]),
     );
 
-    await store.query(
-      `UPDATE computer_move_files SET state = 'applied', sessions = $2::jsonb, updated_at = now()
-      WHERE move_id = $1::uuid AND state = 'receiving'`,
+    await store.dialectQuery(
+      (d) => `UPDATE computer_move_files SET state = 'applied', sessions = $2, updated_at = ${d.now}
+      WHERE move_id = $1 AND state = 'receiving'`,
       [row.move_id, JSON.stringify(receipt)],
     );
 
@@ -254,7 +262,7 @@ async function claimSessions(
 
     // One set of sessions per move: a retried apply names the same ones (they stay claimed until cleanup).
     const earlier = yield* sql.unsafe<{ provider_thread_id: string }>(
-      `SELECT provider_thread_id FROM computer_move_file_sessions WHERE owner_user_id = $1::uuid AND move_id = $2::uuid`,
+      `SELECT provider_thread_id FROM computer_move_file_sessions WHERE owner_user_id = $1 AND move_id = $2`,
       [store.owner, moveId],
     );
 
@@ -264,9 +272,10 @@ async function claimSessions(
     )
       return yield* Effect.fail(new SessionTaken("The step names other sessions than before."));
 
-    const claimed = yield* sql.unsafe(
-      `INSERT INTO computer_move_file_sessions(owner_user_id, move_id, provider_thread_id)
-      SELECT $1::uuid, $2::uuid, s FROM unnest($3::text[]) s
+    const claimed = yield* computerQuery(
+      sql,
+      (d) => `INSERT INTO computer_move_file_sessions(owner_user_id, move_id, provider_thread_id)
+      SELECT $1, $2, value FROM (${d.set(3, "text")}) AS sessions WHERE true
       ON CONFLICT (owner_user_id, provider_thread_id) DO UPDATE SET move_id = EXCLUDED.move_id
         WHERE computer_move_file_sessions.move_id = EXCLUDED.move_id
       RETURNING provider_thread_id`,
@@ -276,9 +285,10 @@ async function claimSessions(
     if (claimed.length !== sessions.length)
       return yield* Effect.fail(new SessionTaken("Another move is bringing this session here."));
 
-    const owned = yield* sql.unsafe(
-      `SELECT 1 FROM threads WHERE owner_user_id = $1::uuid
-        AND (lower(provider_thread_id) = ANY($2::text[]) OR id=ANY($3::uuid[])) LIMIT 1`,
+    const owned = yield* computerQuery(
+      sql,
+      (d) => `SELECT 1 FROM threads WHERE owner_user_id = $1
+        AND (lower(provider_thread_id) IN (${d.set(2, "text")}) OR id IN (${d.set(3)})) LIMIT 1`,
       [store.owner, sessions, moved.map((s) => s.threadId)],
     );
 
@@ -348,16 +358,16 @@ export async function nativePlacement(
 
   // The worktree is still there (a move's reserved worktree is busy for cleanup until the thread owns it).
   const tree = await store.query(
-    `SELECT 1 FROM worktrees WHERE id = $1::uuid AND owner_user_id = $2::uuid AND workspace_id = $3::uuid
+    `SELECT 1 FROM worktrees WHERE id = $1 AND owner_user_id = $2 AND workspace_id = $3
       AND removed_at IS NULL AND removal_token IS NULL`,
     [native.worktreeId, store.owner, prepare.workspaceId],
   );
 
   if (!tree.length) return false;
 
-  const staged = await store.query(
-    `UPDATE computer_move_files SET state = 'staged', updated_at = now()
-    WHERE owner_user_id = $1::uuid AND move_id = $2::uuid AND state = 'applied' RETURNING move_id`,
+  const staged = await store.dialectQuery(
+    (d) => `UPDATE computer_move_files SET state = 'staged', updated_at = ${d.now}
+    WHERE owner_user_id = $1 AND move_id = $2 AND state = 'applied' RETURNING move_id`,
     [store.owner, prepare.moveId],
   );
 

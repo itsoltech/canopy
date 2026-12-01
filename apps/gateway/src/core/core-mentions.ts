@@ -250,13 +250,14 @@ export async function coreMessageMentions(
     if (m.kind === MentionKind.BOT) throw new InvalidError("bot mentions are supported in bot conversations only");
 
     if (m.kind === MentionKind.ATTACHMENT) {
-      const file = attachments.get(m.name);
+      const id = m.name.toLowerCase();
+      const file = attachments.get(id);
 
       if (!file) throw new InvalidError("a file placed in the message is not attached to it");
 
-      if (placed.has(m.name)) throw new InvalidError("a file is placed in the message more than once");
-      placed.add(m.name);
-      resolved.push(create(MentionSchema, { ...m, label: file.name, source: file.kind, path: "" }));
+      if (placed.has(id)) throw new InvalidError("a file is placed in the message more than once");
+      placed.add(id);
+      resolved.push(create(MentionSchema, { ...m, name: id, label: file.name, source: file.kind, path: "" }));
       continue;
     }
 

@@ -1,7 +1,8 @@
 # Diagnostyka wydajności
 
-Status (2026-11-19): **v1 wdrożone**: metryki RPC, procesu, DB, workerów i klientów,
+Status (2026-12-01): **v1 wdrożone**: metryki RPC, procesu, DB, workerów i klientów,
 trwałe agregaty, findings, raport, zbieranie logów i czasowy tracing.
+W wariancie SQLite zapis minut, agregatów godzinowych i znaczników postępu korzysta z jednej transakcji. Reset czyta historię stronami po osiem rekordów i zapisuje zdarzenie audytu w tej samej transakcji co zmiana liczników.
 Kolektor chroni pomiary procesu, kolejek i czasu do ACK pod obciążeniem. Raport podaje przyczyny strat w wybranym oknie i pomija statystyki bez pomiaru.
 Aktualizacja (2026-11-28). Sprawdzenie, czy kolejka może wznowić pracę po zgłoszeniu gotowości wątku, trafia do rodziny zapytań `queue.read`.
 Aktualizacja (2026-11-29). Katalog o pojemności 704 deskryptorów obejmuje również komendy WorkerLink do obsługi współdzielonego urządzenia i przesyłania plików aplikacji. Diagnostyka mierzy wykonanie tych komend bez utrwalania ich argumentów.

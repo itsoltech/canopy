@@ -10,7 +10,7 @@ import { messengerLabel } from "../messengers/provider.ts";
 import { MAX_SLACK_MESSAGE_FILES } from "../messengers/slack-events.ts";
 import { MessengerStore } from "../messengers/store.ts";
 import { inboundSlackTurnFiles, type InboundSlackFile } from "../messengers/store-inbound-files.ts";
-import type { AttachmentRow, StoredAttachment } from "../store/attachments.ts";
+import { attachmentFields, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
 import { coreAttachments } from "./core-attachments.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -44,15 +44,17 @@ function slackTurnSource(core: GatewayCore, turn: BotTurn) {
 
   return {
     files: (id?: string) =>
-      runtime.runPromise(SqlClient.SqlClient.use((sql) => inboundSlackTurnFiles(sql, userId, turn, id))),
+      core[coreState].actions.run(SqlClient.SqlClient.use((sql) => inboundSlackTurnFiles(sql, userId, turn, id))),
     credentials: (accountId: string) =>
-      runtime.runPromise(MessengerStore.use((s) => s.credentials(userId, accountId, messengerTransport))),
+      core[coreState].actions.run(MessengerStore.use((s) => s.credentials(userId, accountId, messengerTransport))),
     cached: () =>
-      runtime.runPromise(
+      core[coreState].actions.run(
         SqlClient.SqlClient.use((sql) =>
-          sql<AttachmentRow & { slack_file_id: string }>`SELECT * FROM attachments
-            WHERE bot_turn_id=${turn.id}::uuid AND bot_id=${turn.bot_id}::uuid
-              AND owner_user_id=${userId}::uuid AND slack_file_id IS NOT NULL`.pipe(
+          sql<
+            AttachmentRow & { slack_file_id: string }
+          >`SELECT ${attachmentFields(sql)},a.slack_file_id FROM attachments a
+            WHERE bot_turn_id=${turn.id} AND bot_id=${turn.bot_id}
+              AND owner_user_id=${userId} AND slack_file_id IS NOT NULL`.pipe(
             Effect.map((rows) => new Map<string, AttachmentRow>(rows.map((row) => [row.slack_file_id, row]))),
           ),
         ),

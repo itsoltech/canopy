@@ -1,3 +1,4 @@
+import { requireMigrationReview } from "#lib/shared/server-sqlite-migration.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { readThreadWatchFailure } from "@canopy/domain/thread-watch-recovery";
@@ -130,6 +131,12 @@ function handleBlock(block: string, onmessage: PreviewEventHandler): void {
     .find((line) => line.startsWith("event:"))
     ?.slice(6)
     .trim();
+
+  if (kind === "server-sqlite-migration") {
+    requireMigrationReview();
+
+    return;
+  }
 
   if (kind === "away") throw new Error("The preview connection was interrupted.");
 

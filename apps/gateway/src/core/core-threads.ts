@@ -1,3 +1,4 @@
+import { rowLock } from "../store/storage-sql.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
@@ -32,7 +33,7 @@ export async function coreCheckProvider(
   automated = false,
 ): Promise<void> {
   const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
-  const workspace = projects.flatMap((p) => p.workspaces).find((w) => w.id === request.workspaceId);
+  const workspace = projects.flatMap((p) => p.workspaces).find((w) => w.id === request.workspaceId.toLowerCase());
 
   if (!workspace) return; // the store reports the missing workspace
 
@@ -157,7 +158,7 @@ export async function coreStartThread(hostContext: GatewayCore, row: ThreadRow):
     const spec = await hostContext[coreState].actions.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`SELECT id FROM threads WHERE id=${row.id}::uuid FOR UPDATE`;
+        yield* sql`SELECT id FROM threads WHERE id=${row.id} ${rowLock(sql)}`;
 
         return yield* GatewayStore.use((s) => s.thread(row.id).pipe(Effect.map(s.threadSpec)));
       }),

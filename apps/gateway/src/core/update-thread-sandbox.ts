@@ -1,3 +1,4 @@
+import { rowLock } from "../store/storage-sql.ts";
 import { toJson, type JsonValue } from "@bufbuild/protobuf";
 import { PermissionMode, SandboxProfileBindingSchema, type ui } from "@canopy/contracts";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
@@ -21,8 +22,8 @@ function lockThread(core: GatewayCore, threadId: string) {
       Effect.flatMap(
         SqlClient.SqlClient,
         (sql) =>
-          sql`SELECT id FROM threads WHERE id=${threadId}::uuid AND owner_user_id=${core[coreState].options.userId}::uuid
-        AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE`,
+          sql`SELECT id FROM threads WHERE id=${threadId} AND owner_user_id=${core[coreState].options.userId}
+        AND archived_at IS NULL AND deleted_at IS NULL ${rowLock(sql)}`,
       ),
     )
     .then((rows) => {
@@ -36,7 +37,7 @@ function requireSettled(core: GatewayCore, threadId: string) {
       Effect.flatMap(
         SqlClient.SqlClient,
         (sql) =>
-          sql`SELECT t.id FROM threads t WHERE t.id=${threadId}::uuid AND t.runtime='worker' AND t.worker_id IS NOT NULL
+          sql`SELECT t.id FROM threads t WHERE t.id=${threadId} AND t.runtime='worker' AND t.worker_id IS NOT NULL
         AND t.status NOT IN ('creating','running') AND t.preparation_fingerprint IS NULL AND t.rewind_pending_id IS NULL
         AND t.moved_to IS NULL
         AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status IN ('queued','running'))
@@ -150,7 +151,7 @@ export async function withSandboxUpdate<A>(
       Effect.flatMap(
         SqlClient.SqlClient,
         (sql) =>
-          sql`SELECT c.id FROM worker_commands c WHERE c.id=${command.commandId}::uuid AND c.status='completed'
+          sql`SELECT c.id FROM worker_commands c WHERE c.id=${command.commandId} AND c.status='completed'
           AND NOT EXISTS (SELECT 1 FROM worker_commands newer WHERE newer.thread_id=c.thread_id
             AND newer.kind IN ('createThread','startTurn','setGoal','rewindThread','steerTurn')
             AND (newer.created_at,newer.id) > (c.created_at,c.id))`,

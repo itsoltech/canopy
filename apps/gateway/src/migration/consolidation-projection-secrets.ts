@@ -1,9 +1,13 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { databaseUrl } from "../database-credentials.ts";
+import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
+import { isSqlite } from "../store/storage-sql.ts";
+import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
+import { sqlitePath } from "./migration-database.ts";
 import { decryptSecret, loadSecretsKey } from "../store/secrets.ts";
 import {
   consolidationCatalog,
+  consolidationDatabase,
   databaseLayer,
   ident,
   keySql,
@@ -73,14 +77,14 @@ function loadEnvelopes(
   markers: ReadonlyMap<string, SecretMarker>,
 ) {
   return Effect.gen(function* () {
-    yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+    if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     yield* assertProjectionOffline(sql, manifest.operationId, true);
 
     const { ownerUserId, nodeId, ownerEmail } = manifest.source;
 
     const [identity] = yield* sql<{ matches: boolean }>`SELECT EXISTS (
-      SELECT FROM public.computer_identity i JOIN public.users u ON u.id=i.owner_user_id
-      WHERE i.node_id=${nodeId} AND u.id=${ownerUserId}::uuid AND u.email=${ownerEmail}
+      SELECT 1 FROM computer_identity i JOIN users u ON u.id=i.owner_user_id
+      WHERE i.node_id=${nodeId} AND u.id=${ownerUserId} AND u.email=${ownerEmail}
         AND u.email=${selectedOwner(env)} AND u.disabled_at IS NULL) AS matches`;
 
     const catalog = yield* consolidationCatalog(sql);
@@ -105,8 +109,8 @@ function loadEnvelopes(
 
       const [row] = yield* sql.unsafe<{ envelope: Uint8Array }>(
         `SELECT s.${column} AS envelope
-        FROM ${publicTable(table.name)} s WHERE (${table.filter}) AND ${keySql("s", table)}=$2
-          AND encode(sha256(s.${column}),'hex')=$3`,
+        FROM ${publicTable(table.name, sql)} s WHERE (${table.filter}) AND ${keySql("s", table)}=$2
+          AND ${isSqlite(sql) ? `canopy_sha256(s.${column})` : `encode(sha256(s.${column}),'hex')`}=$3`,
         [ownerUserId, marker.source_key, marker.envelope_sha256],
       );
 
@@ -144,11 +148,18 @@ export function loadApprovedConsolidationSecrets(
     )
       throw consolidationError("Approve the secrets from the matching final source projection.");
 
+    const path = sqlitePath(env);
+
+    const sqliteManifest = "sqliteSchemaVersion" in manifest.database;
+
+    if (Boolean(path) !== sqliteManifest || (path && sqliteStatus(path) !== "ready"))
+      throw consolidationError("Use the authoritative source database matching this projection.");
+    using _lease = path ? acquireSqliteLifecycle(path) : undefined;
     const markers = await approvedMarkers(directory, manifest, options.approvedSecretIds);
 
     return Effect.runPromise(
       SqlClient.SqlClient.use((sql) => sql.withTransaction(loadEnvelopes(sql, env, manifest, markers))).pipe(
-        Effect.provide(databaseLayer(databaseUrl(env), "canopy-projection-secrets")),
+        Effect.provide(databaseLayer(consolidationDatabase(env), "canopy-projection-secrets")),
       ),
     );
   });

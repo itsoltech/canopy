@@ -259,7 +259,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
       }
     })();
 
-    await gw.api.revokeMobileDevice({ id: paired.device!.id });
+    await gw.api.revokeMobileDevice({ id: paired.device!.id.toUpperCase() });
     const closed = await ended;
 
     if (closed) {

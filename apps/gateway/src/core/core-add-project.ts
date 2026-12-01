@@ -37,9 +37,10 @@ const directoryName = (path: string) =>
  */
 export async function coreAddProject(
   core: GatewayCore,
-  request: ui.AddProjectRequest,
+  input: ui.AddProjectRequest,
   observer?: CloneObserver,
 ): Promise<ui.AddProjectResponse> {
+  const request = { ...input, projectId: input.projectId.toLowerCase(), workerId: input.workerId.toLowerCase() };
   const key = `${request.projectId}:${request.workerId}`;
   const active = adding.get(core) ?? new Set<string>();
 
@@ -58,7 +59,7 @@ export async function coreAddProject(
 /** CLI transcripts may use a symlink spelling. T3 inventory directories have already been resolved on the worker. */
 export function addImportDirectory(core: GatewayCore, workerId: string, directory: string, sourceName?: string) {
   const request = create(ui.AddProjectRequestSchema, {
-    workerId,
+    workerId: workerId.toLowerCase(),
     source: { case: "directoryPath", value: directory },
     displayName: sourceName ?? directoryName(directory),
   });

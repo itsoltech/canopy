@@ -1,3 +1,6 @@
+import { isSqlite, textSet } from "../store/storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
+import { sqliteStorageBindings } from "./worker-storage-bindings.ts";
 import {
   ACP_THREADS_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
@@ -24,8 +27,22 @@ export const purgedWorkerStorage = (
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const rows = yield* sql<{ id: string; provider: string; provider_profile_id: string | null; sessions: string[] }>`
-      WITH known AS NOT MATERIALIZED (
+    const sqlite = isSqlite(sql);
+
+    // Heartbeats on a fresh or never-purged database can skip scanning all historical bindings.
+    if (
+      sqlite &&
+      !(yield* sql`SELECT 1 FROM threads WHERE owner_user_id=${owner} AND purge_completed_at IS NOT NULL
+      AND moved_to IS NULL AND (worker_id=${worker} OR id IN (
+        SELECT f.value FROM thread_transfers_committed_family f JOIN thread_transfers x ON x.id=f.id
+        WHERE ${worker} IN (x.source_worker_id,x.target_worker_id))) LIMIT 1`).length
+    )
+      return [];
+
+    const known = sqlite
+      ? sql`known AS MATERIALIZED (${sqliteStorageBindings(sql, worker, sql`t.owner_user_id=${owner} AND t.purge_completed_at IS NOT NULL AND t.moved_to IS NULL`)}),
+          live_bindings AS MATERIALIZED (${sqliteStorageBindings(sql, worker, sql`t.purge_completed_at IS NULL`)})`
+      : sql`known AS NOT MATERIALIZED (
         SELECT t.id,t.owner_user_id,t.moved_to,t.purge_completed_at,b.worker,b.provider,b.profile,b.session
         FROM threads t CROSS JOIN LATERAL (
           SELECT t.worker_id AS worker,t.provider,coalesce(nullif(t.provider_profile_id,''),'native') AS profile,t.provider_thread_id AS session
@@ -49,23 +66,30 @@ export const purgedWorkerStorage = (
         ) b WHERE t.worker_id=${worker}::uuid OR EXISTS (SELECT FROM thread_transfers x
           WHERE x.family @> ARRAY[t.id] AND x.state IN ('committed','done')
             AND ${worker}::uuid IN (x.source_worker_id,x.target_worker_id))
-      ), disposed AS MATERIALIZED (
-        SELECT * FROM known k WHERE k.owner_user_id=${owner}::uuid AND k.worker=${worker}::uuid
+      )`;
+
+    const rows = yield* sql<{ id: string; provider: string; provider_profile_id: string | null; sessions: string[] }>`
+      WITH ${known}, disposed AS MATERIALIZED (
+        SELECT * FROM known k WHERE k.owner_user_id=${owner} AND k.worker=${worker}
           AND k.purge_completed_at IS NOT NULL AND k.moved_to IS NULL AND k.profile IS NOT NULL
           AND (${supportsAntigravity} OR k.provider <> 'antigravity')
-          AND (k.provider <> 'acp' OR (${supportsAcp} AND EXISTS(SELECT FROM workers w WHERE w.id=k.worker AND w.owner_user_id=k.owner_user_id)))
-          AND (${supportsSwitch} OR NOT EXISTS (SELECT FROM thread_provider_switches s WHERE s.thread_id=k.id AND s.state='completed'))
+          AND (k.provider <> 'acp' OR (${supportsAcp} AND EXISTS(SELECT 1 FROM workers w WHERE w.id=k.worker AND w.owner_user_id=k.owner_user_id)))
+          AND (${supportsSwitch} OR NOT EXISTS (SELECT 1 FROM thread_provider_switches s WHERE s.thread_id=k.id AND s.state='completed'))
+      ), profiles AS (
+        SELECT DISTINCT id,provider,profile,purge_completed_at FROM disposed
+        WHERE (CAST(id AS text) || ':' || provider || ':' || profile) NOT IN (${textSet(sql, [...completed, ...deferred])})
       ), batch AS (
-        SELECT DISTINCT ON (id) id,provider,profile,purge_completed_at FROM disposed
-        WHERE NOT (id::text || ':' || provider || ':' || profile=ANY(${[...completed, ...deferred]}::text[]))
-        ORDER BY id,provider,profile
+        SELECT id,provider,profile,purge_completed_at,
+          row_number() OVER (PARTITION BY id ORDER BY provider,profile) AS position FROM profiles
       )
-      SELECT b.id,b.provider,b.profile AS provider_profile_id, ARRAY(
-        SELECT DISTINCT d.session FROM disposed d WHERE (d.id,d.provider,d.profile)=(b.id,b.provider,b.profile)
+      SELECT b.id,b.provider,b.profile AS provider_profile_id, ${sqlite ? sql`(SELECT json_group_array(DISTINCT d.session)` : sql`ARRAY(SELECT DISTINCT d.session`}
+        FROM disposed d WHERE (d.id,d.provider,d.profile)=(b.id,b.provider,b.profile)
           AND nullif(d.session,'') IS NOT NULL AND NOT EXISTS (
-            SELECT FROM known live WHERE live.id<>b.id AND live.purge_completed_at IS NULL
-              AND live.worker=${worker}::uuid AND (live.provider,live.session)=(d.provider,d.session))
-      ) AS sessions FROM batch b ORDER BY b.purge_completed_at,b.id LIMIT 32`;
+            SELECT 1 FROM ${sqlite ? sql`live_bindings` : sql`known`} live WHERE live.id<>b.id AND live.purge_completed_at IS NULL
+              AND live.worker=${worker} AND (live.provider,live.session)=(d.provider,d.session))
+      ) AS sessions FROM batch b WHERE position=1 ORDER BY b.purge_completed_at,b.id LIMIT 32`.pipe(
+      Effect.map(jsonRows(sql, "sessions")),
+    );
 
     return rows.map((row) => ({
       threadId: row.id,

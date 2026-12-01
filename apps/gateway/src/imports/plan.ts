@@ -1,3 +1,4 @@
+import { timestampText } from "../sql-values.ts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { ui, ImportThreadSummary } from "@canopy/contracts";
 import { addImportDirectory } from "../core/core-add-project.ts";
@@ -167,9 +168,9 @@ export function newItems(
             sourceModel: t.sourceModel,
             sourceInstance: t.sourceInstance,
             sourceBranch: t.gitBranch,
-            ...(t.startedAt && { sourceCreatedAt: timestampDate(t.startedAt).toISOString() }),
+            ...(t.startedAt && { sourceCreatedAt: timestampText(t.startedAt) }),
             ...(!t.archived && t.snoozedUntil && { snoozedUntil: timestampDate(t.snoozedUntil).toISOString() }),
-            ...(t.archived && { archivedAt: (t.archivedAt ? timestampDate(t.archivedAt) : new Date()).toISOString() }),
+            ...(t.archived && { archivedAt: t.archivedAt ? timestampText(t.archivedAt) : new Date().toISOString() }),
           }),
         },
         bytes: t.bytes,

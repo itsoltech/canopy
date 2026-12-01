@@ -268,8 +268,12 @@ export class DiagnosticsTracing {
     await actionQuery(
       this.core,
       `INSERT INTO audit_log(id,actor_user_id,action,target_type,details)
-      VALUES(gen_random_uuid(),$1::uuid,'diagnostics.tracing','computer',jsonb_build_object('result',$2::text,'lease',$3::text,'process',$4::text,'actor',$5::text,'samples',$6::int,'minutes',$7::int,'home',$8::text))`,
-      [this.core.diagnostics.options.userId, result, lease, process, actor, String(count), String(minutes), home],
+      VALUES($1,$2,'diagnostics.tracing','computer',$3)`,
+      [
+        crypto.randomUUID(),
+        this.core.diagnostics.options.userId,
+        JSON.stringify({ result, lease, process, actor, samples: count, minutes, home }),
+      ],
     );
   }
 

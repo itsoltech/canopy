@@ -1,3 +1,5 @@
+import { sqlitePath } from "./migration-database.ts";
+import { materializeSqliteProjection } from "./consolidation-sqlite-materialize.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { databaseUrl } from "../database-credentials.ts";
@@ -47,6 +49,13 @@ export function materializeConsolidationProjection(
   return projectionOperation(async () => {
     const manifest = await readProjectionManifest(directory);
     const operationId = projectionOperationId(options.operationId);
+
+    if (manifest.operationId !== operationId) throw consolidationError("The projection operation does not match.");
+    const path = sqlitePath(stagingEnv);
+
+    if (path) return materializeSqliteProjection(path, options.targetDatabaseUrl, directory, manifest);
+
+    if (!("postgresMajor" in manifest.database)) throw consolidationError("Use a matching PostgreSQL projection.");
     const stagingUrl = databaseUrl(stagingEnv);
 
     if (manifest.operationId !== operationId || stagingUrl === options.targetDatabaseUrl)
@@ -100,7 +109,7 @@ function assertTrialDatabase(sql: Database, manifest: ProjectionManifest) {
         consolidationError("Materialize the projection in a fresh, isolated migration trial database."),
       );
 
-    if (row.postgres_major < manifest.database.postgresMajor)
+    if (!("postgresMajor" in manifest.database) || row.postgres_major < manifest.database.postgresMajor)
       return yield* Effect.fail(consolidationError("The staging PostgreSQL major version is lower than the source."));
   });
 }

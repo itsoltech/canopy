@@ -1,5 +1,7 @@
 # Canopy — architektura
 
+Status (2026-12-01). Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop na gałęzi migracji domyślnie używają SQLite. Wydania nightly, beta i stable nie zawierają jeszcze tego przełączenia. [Stan migracji i weryfikacji](migracja-sqlite.md)
+
 Status: opis zaimplementowanego kodu (2026-11-18): gateway, workery, web BFF,
 trwałe statystyki tokenów i zgłoszonych kosztów,
 Canopy Desktop (tryb lokalny, zdalny, sesja dostępu do BFF i połączone komputery),
@@ -34,7 +36,8 @@ Powiązane dokumenty:
 - [connectors.md](connectors.md) — współdzielone konta zewnętrznych MCP, OAuth w gateway, granty projektów i botów oraz proxy bez poświadczeń na workerze.
 - [github.md](github.md) — konto GitHub App, device flow oraz odczyt, review, cykl PR, metadane i sterowanie CI v1.
 - [protocol.md](protocol.md) — kanał gRPC gateway ↔ worker
-- [data-model.md](data-model.md) — model danych PostgreSQL i reguły dostępu
+- [migracja-sqlite.md](migracja-sqlite.md) — postęp migracji bazy gatewaya, zakres zapytań i próby przełączenia.
+- [data-model.md](data-model.md) — model danych gatewaya i reguły dostępu
 - [worker-config.md](worker-config.md) — zdalna konfiguracja workerów (lokalnie tylko połączenie z gateway)
 - [updates.md](updates.md) — niezależny UpdateService, zgodność protokołów, mirror i rollback binarek
 - [provider-cli.md](provider-cli.md) — CLI dostawców na workerach: wykrywanie, najnowsze wersje, instalacja i aktualizacja na kliknięcie (nigdy dołączane do Canopy)
@@ -82,11 +85,11 @@ Platforma do zarządzania agentami AI dla wielu użytkowników:
 | Komponent | Gdzie działa | Odpowiedzialność |
 |---|---|---|
 | **Web UI + BFF** | przeglądarka; BFF w procesie gatewaya (serwer) albo kontrolera desktopu | SPA Svelte 5 / SvelteKit (`ssr = false`): wątki, boty, transkrypty na żywo, uprawnienia, ustawienia. adapter-node podaje powłokę z wyglądem użytkownika, wersjonowane assety oraz BFF (`/api/*`, SSE i akcje formularzy) do gRPC gateway. Gateway serwerowy (binarka i obraz) uruchamia BFF we własnym procesie; `CANOPY_WEB=off` daje gateway bez web ([deploy.md](deploy.md#gateway-z-wbudowanym-web-jedna-binarka)). |
-| **Desktop** | macOS, Linux, Windows (Electron + kontroler Bun) | Tryb lokalny: kontroler nadzoruje PostgreSQL, gateway (rola `desktop`) i worker, a BFF działa w jego procesie. Tryb zdalny: tylko lokalny BFF połączony ze zdalnym gatewayem ([desktop.md](desktop.md), [desktop-remote-frontend.md](desktop-remote-frontend.md)). |
+| **Desktop** | macOS, Linux, Windows (Electron + kontroler Bun) | Tryb lokalny: kontroler nadzoruje gateway (rola `desktop`) i worker, a BFF działa w jego procesie. Tryb zdalny: tylko lokalny BFF połączony ze zdalnym gatewayem ([desktop.md](desktop.md), [desktop-remote-frontend.md](desktop-remote-frontend.md)). |
 | **Mobile** | iOS/Android | Expo development build, Connect protobuf przez streaming `expo/fetch`, token urządzenia w SecureStore. Bez Expo web. |
 | **Gateway** | serwer centralny albo lokalny sidecar desktopu (Bun) | Jedyny punkt kontaktu klientów. Autoryzacja właściciela, API, persystencja, outbox komend do workerów, kolejka i narzędzia botów, proxy connectorów, szyna agent ↔ agent, GitHub. Nie wykonuje inferencji. |
 | **Worker** | edge device: Linux, Omarchy, macOS, Windows (Bun) | Uruchamia wątki w dozwolonych katalogach oraz ukryte sesje tur botów, przez oficjalne harnessy; wznawia i forkuje wątki. Wykonuje także przyznane narzędzia automatyzacji przez lokalny bridge MCP. Normalizuje zdarzenia i strumieniuje je do gateway. |
-| **PostgreSQL** | obok gateway | Użytkownicy, projekty, agenci, workery, wątki, tury, transkrypty, boty, outbox, audyt. |
+| **SQLite** | lokalny plik gatewaya | Użytkownicy, projekty, agenci, workery, wątki, tury, transkrypty, boty, outbox, audyt. |
 | **Dostawcy LLM** | zewnętrznie | Anthropic / OpenAI / xAI / Google. Inferencję wykonują oficjalne CLI/SDK na workerze, również dla botów. |
 
 BFF trzyma w pamięci model odczytu jednego właściciela i celu gatewaya, zasilany
@@ -95,7 +98,9 @@ gotowe projekcje wczytanych paneli i list. Cache i odczyty w toku są współdzi
 między oknami procesu; historia ma ograniczony ogon oraz strony na żądanie.
 Zmiana celu zamyka strumienie i usuwa prywatny stan. Szczegóły: [ui-api.md](ui-api.md#współdzielone-odczyty).
 
-Tylko gateway łączy się z bazą. Worker nie ma dostępu do bazy i nie przyjmuje połączeń przychodzących.
+Jedną bazę na lokalnym dysku obsługuje jeden proces gatewaya. Worker łączy się z gatewayem przez WorkerLink i prowadzi własny dziennik SQLite. Połączone komputery mają osobne bazy i synchronizują dane przez protokół Canopy.
+
+Nowy desktop tworzy plik w profilu użytkownika. Przy aktualizacji profilu z PostgreSQL kontroler może uruchomić dotychczasowy klaster na czas importu. Starsze wdrożenia Compose z wolumenem poświadczeń tylko do odczytu aktualizuje instalator uruchamiany na hoście. Dobiera on konfigurację obrazu i trwały wolumen zapisywalny przez gateway. [Uruchamianie bazy desktopu](../apps/desktop/src/runtime/local-database.ts) · [Wdrożenie serwerowe](deploy.md#sqlite-w-compose-i-systemd)
 
 Lokalne narzędzia automatyzacji są wykonywane wyłącznie przez worker. Gateway
 wykrywa gotowość, przechowuje grant per worker i właściciel oraz autoryzuje
@@ -182,7 +187,7 @@ flowchart LR
         GW["API · autoryzacja właściciela<br/>outbox komend · szyna agentów<br/>kolejka i narzędzia botów<br/>proxy connectorów · GitHub"]
     end
 
-    PG[("PostgreSQL")]
+    DB[("Plik SQLite")]
 
     subgraph Edge["Workery"]
         W["Worker"]
@@ -194,7 +199,7 @@ flowchart LR
     UI -- "HTTP: JSON / SSE" --> BFF
     BFF -- "gRPC HTTP/2" --> GW
     M -- "Connect, przypięty TLS<br/>token urządzenia" --> GW
-    GW -- "SQL" --> PG
+    GW -- "bun:sqlite" --> DB
     W -- "gRPC bidi stream<br/>połączenie inicjuje worker" --> GW
     W --- H
     H -- "HTTPS" --> LLM
@@ -212,7 +217,7 @@ flowchart LR
         NA["Network access<br/>(Compose: :24443)"]
     end
     WEB -- "gRPC, token usługi" --> GW
-    GW --> PG[("PostgreSQL")]
+    GW --> DB[("Plik SQLite")]
     P["Telefon"] -- "Connect, pin, token urządzenia" --> NA
     D["Desktop remote"] -- "gRPC, pin, token desktop" --> NA
     WR["Zdalny worker"] -- "WorkerLink, pin z enrollmentu" --> NA
@@ -231,14 +236,14 @@ flowchart LR
         subgraph C["Kontroler Bun"]
             WEB["Web BFF<br/>127.0.0.1"]
         end
-        PG[("PostgreSQL")]
+        DB[("Plik SQLite")]
         GW["Gateway (rola desktop)"]
         W["Lokalny worker"]
     end
     E -- "HTTP, sekret sesji uruchomienia" --> WEB
     WEB -- "gRPC, lokalny token usługi" --> GW
-    C -. "nadzoruje" .-> PG & GW & W
-    GW --> PG
+    C -. "nadzoruje" .-> GW & W
+    GW --> DB
     W -- "WorkerLink, loopback" --> GW
     X["Telefony, desktop remote,<br/>zdalne workery"] -- "Network access" --> GW
 ```
@@ -295,7 +300,7 @@ gateway, z którym są sparowane ([linked-computers.md](linked-computers.md)).
 | Gateway ⇄ połączony komputer | gRPC HTTP/2, wzajemny przypięty TLS 1.3, port [dostępu sieciowego](network-access.md) | oba | Settings → Network access włącza listener i określa dozwolone sieci. Gateway wykrywa adresy i ogłasza je łączem ([linked-computers.md](linked-computers.md)). |
 | Worker ↔ Gateway | gRPC, jeden strumień dwukierunkowy, HTTP/2 + TLS | **Worker** | Nowe zdalne workery używają Network access i pinu z enrollmentu. Istniejące zachowują port serwera; automatycznie przechodzą na osiągalny przypięty adres i zachowują fallback. Lokalny worker desktopu używa loopback. Szczegóły: [protocol.md](protocol.md). |
 | Worker → Gateway (aktualizacje) | osobny gRPC `canopy.update.v1.UpdateService`, ten sam port HTTP/2 | **Worker** | Zamrożony kontrakt działa także po odmowie WorkerLink. Werdykt, polecenia, postęp, mirror binarki; [updates.md](updates.md). |
-| Gateway → PostgreSQL | SQL po TLS | Gateway | Pula połączeń. Opcjonalnie `LISTEN/NOTIFY` przy wielu instancjach gateway. |
+| Gateway → lokalny plik SQLite | `bun:sqlite` przez Effect SQL | gateway | WAL, `synchronous=FULL`, transakcje zapisu z `BEGIN IMMEDIATE`. |
 | Worker → LLM | HTTPS (przez SDK/CLI) | Worker | Login CLI (Claude Code / Codex / Grok / Antigravity) zostaje na urządzeniu. Klucz proxy lub endpointu API przychodzi z gateway w `WorkerConfig` i jest trzymany tylko w pamięci workera i env procesu harnessu ([proxies.md](proxies.md)). |
 
 ### Dlaczego worker inicjuje połączenie
@@ -362,7 +367,7 @@ sequenceDiagram
     actor U as Użytkownik
     participant UI as Web UI
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite gatewaya
     participant W as Worker
 
     U->>UI: "Dodaj worker"
@@ -393,7 +398,7 @@ sequenceDiagram
     autonumber
     participant UI as Web UI
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite gatewaya
     participant W as Worker
     participant SDK as Claude SDK / Codex app-server
 
@@ -453,13 +458,13 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant UI as Web UI
-    participant GW as Gateway (dowolna instancja)
-    participant DB as PostgreSQL
+    participant GW as Gateway
+    participant DB as SQLite gatewaya
     participant W as Worker + oficjalny harness
 
     UI->>GW: SendBotMessage(bot_id, tekst, client_request_id)
     GW->>DB: insert bot_turns (queued)
-    GW->>DB: przejęcie tury: FOR UPDATE SKIP LOCKED, lease_until
+    GW->>DB: atomowe przejęcie tury, zapis tokenu i lease_until
     GW->>DB: worker_commands(RunBotTurn), bot_harness_turns
     GW->>W: RunBotTurn (historia + instrukcje + schematy MCP)
     loop delty
@@ -492,7 +497,7 @@ Szczegóły i tabele: [data-model.md](data-model.md#reguły-dostępu).
 - **Projekty i ich wątki należą do właściciela projektu**, także gdy wątek używa agenta globalnego. Użytkownicy nie widzą nawzajem swoich wątków z tym samym agentem globalnym.
 - **Workery** mają właściciela albo są współdzielone. Workspace projektu może wskazywać worker właściciela projektu albo współdzielony. Agent (globalny lub prywatny) nie ma miejsca uruchomienia; decyduje o nim wątek.
 
-Autoryzacja ma być w jednym module polityk w gateway. Każde zapytanie do bazy filtruje po użytkowniku. Postgres RLS warto rozważyć jako drugą warstwę.
+Gateway sprawdza właściciela przy każdym odczycie i zapisie danych prywatnych. Zapytania i ograniczenia bazy pilnują powiązań projektów, wątków i workerów.
 
 ## 7. Transkrypt i normalizacja zdarzeń
 
@@ -501,7 +506,7 @@ Worker zamienia natywne zdarzenia dostawców na `ThreadEvent` z ściśle typowan
 Model, mapowanie Claude/Codex i sposób ładowania na frontendzie: [transcript.md](transcript.md).
 
 Przy zapisie tekstu gateway zamienia NUL i niesparowane surogaty na U+FFFD, także
-w JSON dostawcy, ponieważ PostgreSQL nie może ich przechować. Pozostałe trwałe
+w JSON dostawcy. Ta normalizacja obowiązuje również po zmianie silnika. Pozostałe trwałe
 błędy danych nie blokują łącza: oryginalne bajty trafiają do kwarantanny, a historia
 otrzymuje ostrzeżenie. Kursor i wynik zastępczy muszą być zatwierdzone przed ACK
 ([trwałość](durability.md#31-dziennik-lokalny)).
@@ -577,7 +582,7 @@ canopy/
 ├── packages/
 │   ├── contracts/        # kod TS wygenerowany z /proto (protoc-gen-es), strict
 │   ├── transport/        # serwer/klient HTTP/2 (Connect/gRPC), AsyncChannel
-│   ├── db/               # migracje SQL i dostęp przez @effect/sql-pg
+│   ├── db/               # schemat i klient SQLite, import z PostgreSQL
 │   ├── domain/           # typy domenowe i reguły wspólne dla aplikacji
 │   ├── codex-protocol/   # typy app-server generowane z przypiętej wersji Codexa
 │   ├── acp/              # klient ACP v1 i v2 Preview przez stdio
@@ -607,9 +612,9 @@ Zasady zależności:
 - **Biblioteka gRPC w Bun:** ConnectRPC (`@connectrpc/connect` + `connect-node`) na `node:http2`. Strumień dwukierunkowy działa po h2c i TLS, także z `@grpc/grpc-js` na Node. Reguły transportu i zamykania: [protocol.md](protocol.md#transport-http2).
 - **Dystrybucja workera:** samodzielne binarki `canopy-worker-<os>-<arch>` w każdym wydaniu oraz obraz `canopy-worker`. CLI dostawców nie są dołączane; worker uruchamia zainstalowane na urządzeniu ([provider-cli.md](provider-cli.md), [release.md](release.md)).
 - **Interaktywne uprawnienia w Codexie:** zamiast Codex SDK (tylko statyczne `approvalPolicy`) używamy `codex app-server`, który wysyła prośby o zgodę jako żądania JSON-RPC. **Ryzyko:** app-server jest oznaczony jako eksperymentalny. Ograniczamy je przypięciem wersji Codexa, typami generowanymi z tej wersji (`@canopy/codex-protocol`) i zgłaszaniem wersji w `Hello.providers`.
-- **Migracje i dostęp do bazy:** czyste pliki SQL w `packages/db/src/migrations` i zapytania przez `@effect/sql-pg`, bez ORM.
+- Gateway wykonuje zapytania przez Effect SQL. Baza SQLite ma własny schemat początkowy i wersję. Importer korzysta z historii 246 migracji PostgreSQL. [Model danych](data-model.md)
 - **Framework UI:** Svelte 5 / SvelteKit z adapter-node (web i desktop), Expo (mobile).
-- **Skalowanie gateway** (z wymagania trwałości): gateway bez stanu tylko w pamięci, N ≥ 1 instancji, outbox komend w PostgreSQL i `LISTEN/NOTIFY`, fencing połączeń workerów. Otwarte decyzje trwałości: [durability.md](durability.md#11-decyzje-do-podjęcia).
+- Gateway zapisuje komendy i epoki połączeń w lokalnej bazie, a po restarcie odtwarza kolejkę. Subskrypcje UI działają w procesie gatewaya. [Trwałość](durability.md#42-outbox-komend)
 
 ### Otwarte
 

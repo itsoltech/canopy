@@ -165,7 +165,7 @@ export class ImportRunner {
 
     for (;;) {
       const active = await this.#sql(
-        (sql) => sql`SELECT 1 FROM import_runs WHERE id = ${item.run_id}::uuid AND status = 'running'
+        (sql) => sql`SELECT 1 FROM import_runs WHERE id = ${item.run_id} AND status = 'running'
           AND ${ownerModule(sql, item.owner_user_id, "threads")}`,
       );
 

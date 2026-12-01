@@ -1,10 +1,20 @@
+import { isSqlite } from "../store/storage-sql.ts";
+import { computerQuery } from "./storage.ts";
 import { toBinary, type JsonValue } from "@bufbuild/protobuf";
 
 import { computerLink as link } from "@canopy/contracts";
 
 import { Effect, Predicate } from "effect";
 
-import { botRowsJson, insertRows, MOVE_COLUMNS, threadRowJson, type MoveRow, type Sql } from "./move-payload.ts";
+import {
+  botRowsJson,
+  insertRows,
+  MOVE_COLUMNS,
+  moveColumnTypes,
+  threadRowJson,
+  type MoveRow,
+  type Sql,
+} from "./move-payload.ts";
 
 import { audit, redirect, transaction } from "./move-state.ts";
 import type { ComputerStore } from "./store.ts";
@@ -44,7 +54,8 @@ function conflicts(sql: Sql, prepare: link.MovePrepare) {
     for (const [table, column, ids] of keys) {
       if (
         ids.length &&
-        (yield* sql.unsafe(`SELECT 1 FROM ${table} WHERE ${column}=ANY($1::uuid[]) LIMIT 1`, [ids])).length
+        (yield* computerQuery(sql, (d) => `SELECT 1 FROM ${table} WHERE ${column} IN (${d.set(1)}) LIMIT 1`, [ids]))
+          .length
       )
         return true;
     }
@@ -64,11 +75,15 @@ export function stage(
   return transaction(store, (sql) =>
     Effect.gen(function* () {
       const owner = store.owner;
-      yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${`move:${owner}:${prepare.moveId}`},0))`;
 
-      const known = (yield* sql.unsafe<MoveRow>(
-        `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
+      if (!isSqlite(sql))
+        yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${`move:${owner}:${prepare.moveId}`},0))`;
+
+      const known = (yield* computerQuery<MoveRow>(
+        sql,
+        `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id = $1 AND id = $2`,
         [owner, prepare.moveId],
+        moveColumnTypes,
       ))[0];
 
       if (known) {
@@ -90,12 +105,13 @@ export function stage(
 
       const table = prepare.kind === "bot" ? "bots" : "threads";
 
-      if ((yield* sql.unsafe(`SELECT 1 FROM ${table} WHERE id = ANY($1::uuid[])`, [ids])).length) return "exists";
+      if ((yield* computerQuery(sql, (d) => `SELECT 1 FROM ${table} WHERE id IN (${d.set(1)})`, [ids])).length)
+        return "exists";
 
       if (yield* conflicts(sql, prepare)) return "conflict";
       yield* sql.unsafe(
         `INSERT INTO computer_moves(owner_user_id,id,role,peer_node_id,kind,item_id,batch_id,title,state,placement,payload,redo)
-      VALUES ($1::uuid,$2::uuid,'target',$3,$4,$5::uuid,$6::uuid,$7,'prepared',$8::jsonb,$9,$10::jsonb)`,
+      VALUES ($1,$2,'target',$3,$4,$5,$6,$7,'prepared',$8,$9,$10)`,
         [
           owner,
           prepare.moveId,
@@ -118,8 +134,10 @@ export function stage(
 export async function moveRow(store: ComputerStore, id: string) {
   return (
     await store.query<MoveRow>(
-      `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
+      `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id = $1 AND id = $2`,
       [store.owner, id],
+      undefined,
+      moveColumnTypes,
     )
   )[0];
 }
@@ -130,9 +148,12 @@ export async function decideTarget(store: ComputerStore, peer: string, moveId: s
     Effect.gen(function* () {
       const owner = store.owner;
 
-      const move = (yield* sql.unsafe<MoveRow>(
-        `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id = $1::uuid AND id = $2::uuid AND role = 'target' FOR UPDATE`,
+      const move = (yield* computerQuery<MoveRow>(
+        sql,
+        (d) =>
+          `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id = $1 AND id = $2 AND role = 'target' ${d.lock}`,
         [owner, moveId],
+        moveColumnTypes,
       ))[0];
 
       if (!move || move.peer_node_id !== peer) return decision === "abort" ? "aborted" : "missing";
@@ -140,8 +161,10 @@ export async function decideTarget(store: ComputerStore, peer: string, moveId: s
       if (move.state !== "prepared") return move.state;
 
       if (decision === "commit") {
-        yield* sql.unsafe(
-          `UPDATE computer_moves SET state = 'committed', updated_at = now() WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
+        yield* computerQuery(
+          sql,
+          (d) =>
+            `UPDATE computer_moves SET state = 'committed', updated_at = ${d.now} WHERE owner_user_id = $1 AND id = $2`,
           [owner, moveId],
         );
 
@@ -157,8 +180,10 @@ export async function decideTarget(store: ComputerStore, peer: string, moveId: s
 
 export function discard(sql: Sql, owner: string, move: MoveRow) {
   return Effect.gen(function* () {
-    yield* sql.unsafe(
-      `UPDATE computer_moves SET state = 'aborted', payload = NULL, updated_at = now() WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
+    yield* computerQuery(
+      sql,
+      (d) =>
+        `UPDATE computer_moves SET state = 'aborted', payload = NULL, updated_at = ${d.now} WHERE owner_user_id = $1 AND id = $2`,
       [owner, move.id],
     );
   });
@@ -177,10 +202,14 @@ function restoreContinuations(sql: Sql, botId: string, turns: readonly Record<st
 
   if (!links.length) return Effect.void;
 
+  if (isSqlite(sql))
+    return sql`UPDATE bot_turns AS t SET resume_approval_id=r.value->>'approval' FROM json_each(${JSON.stringify(links)}) r
+    WHERE t.id=r.value->>'turn' AND t.bot_id=${botId} AND EXISTS(SELECT 1 FROM bot_approvals a WHERE a.id=r.value->>'approval' AND a.bot_id=${botId})`;
+
   return sql.unsafe(
     `UPDATE bot_turns t SET resume_approval_id = r.approval FROM unnest($2::uuid[], $3::uuid[]) r(turn, approval)
-      WHERE t.id = r.turn AND t.bot_id = $1::uuid
-        AND EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id = r.approval AND a.bot_id = $1::uuid)`,
+      WHERE t.id = r.turn AND t.bot_id = $1
+        AND EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id = r.approval AND a.bot_id = $1)`,
     [botId, links.map((l) => l.turn), links.map((l) => l.approval)],
   );
 }
@@ -198,8 +227,9 @@ export async function applyBot(
     Effect.gen(function* () {
       const owner = store.owner;
 
-      const locked = (yield* sql.unsafe<MoveRow>(
-        `SELECT state FROM computer_moves WHERE owner_user_id = $1::uuid AND id = $2::uuid FOR UPDATE`,
+      const locked = (yield* computerQuery<MoveRow>(
+        sql,
+        (d) => `SELECT state FROM computer_moves WHERE owner_user_id = $1 AND id = $2 ${d.lock}`,
         [owner, move.id],
       ))[0];
 
@@ -238,7 +268,7 @@ export async function applyBot(
       yield* insertRows(sql, "bot_routines", ownRows(rows.routines), { strict: true });
       // Event triggers name resources of the source computer: they arrive off, until the owner points them here.
       yield* sql.unsafe(
-        `UPDATE bot_routines SET enabled = false, revision = revision + 1 WHERE bot_id = $1::uuid AND kind = 'trigger'`,
+        `UPDATE bot_routines SET enabled = false, revision = revision + 1 WHERE bot_id = $1 AND kind = 'trigger'`,
         [move.item_id],
       );
 
@@ -247,10 +277,12 @@ export async function applyBot(
       // New sequence numbers here, in the same order; the read marker follows its message.
       yield* importBotComposer(sql, owner, move.item_id, bot);
       yield* insertRows(sql, "bot_messages", rows.messages, { omit: ["seq"], order: "seq", strict: true });
-      const lastRead = Number(rows.bot.last_read_seq);
-      const read = rows.messages.filter((m) => Number(m.seq) <= lastRead).map((m) => m.id);
-      yield* sql.unsafe(
-        `UPDATE bots SET last_read_seq = coalesce((SELECT max(seq) FROM bot_messages WHERE bot_id=$1::uuid AND id = ANY($2::uuid[])), 0) WHERE id = $1::uuid`,
+      const lastRead = BigInt(rows.bot.last_read_seq);
+      const read = rows.messages.filter((m) => BigInt(m.seq) <= lastRead).map((m) => m.id);
+      yield* computerQuery(
+        sql,
+        (d) =>
+          `UPDATE bots SET last_read_seq = coalesce((SELECT max(seq) FROM bot_messages WHERE bot_id=$1 AND id IN (${d.set(2)})), 0) WHERE id = $1`,
         [move.item_id, read],
       );
       yield* insertRows(sql, "bot_tool_calls", rows.tool_calls, { strict: true });
@@ -265,8 +297,10 @@ export async function applyBot(
         homeName: self.name,
         fromNodeId: move.peer_node_id,
       });
-      yield* sql.unsafe(
-        `UPDATE computer_moves SET state = 'done', payload = NULL, error = '', updated_at = now() WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
+      yield* computerQuery(
+        sql,
+        (d) =>
+          `UPDATE computer_moves SET state = 'done', payload = NULL, error = '', updated_at = ${d.now} WHERE owner_user_id = $1 AND id = $2`,
         [owner, move.id],
       );
       yield* audit(sql, owner, "computer.move.bot.received", move.item_id, {

@@ -1,5 +1,7 @@
 import type { SqlClient } from "effect/sql";
 
+import { databaseNow } from "../store/storage-sql.ts";
+
 type Blocker = {
   kind: "thread" | "bot" | "schedule" | "worker" | "move" | "copy" | "connector" | "channel";
   id: string;
@@ -11,19 +13,19 @@ export function consolidationBlockers(sql: SqlClient.SqlClient, owner: string) {
   return sql<Blocker>`
     WITH live_threads AS (
       SELECT id,status,rewind_pending_id,runtime,worker_id,archived_at FROM threads
-        WHERE owner_user_id=${owner}::uuid AND moved_to IS NULL AND deleted_at IS NULL
+        WHERE owner_user_id=${owner} AND moved_to IS NULL AND deleted_at IS NULL
     ), live_bots AS (
       SELECT id,configuration->>'workerId' AS worker_id,archived_at FROM bots
-        WHERE owner_user_id=${owner}::uuid AND moved_to IS NULL AND deleted_at IS NULL
+        WHERE owner_user_id=${owner} AND moved_to IS NULL AND deleted_at IS NULL
     )
     SELECT 'move' AS kind,m.id,'unfinished_move' AS reason FROM computer_moves m
-      WHERE m.owner_user_id=${owner}::uuid AND m.state IN ('preparing','prepared','committed','aborting')
+      WHERE m.owner_user_id=${owner} AND m.state IN ('preparing','prepared','committed','aborting')
     UNION ALL
-    SELECT 'move',x.id,'unfinished_move' FROM thread_transfers x WHERE x.owner_user_id=${owner}::uuid
+    SELECT 'move',x.id,'unfinished_move' FROM thread_transfers x WHERE x.owner_user_id=${owner}
       AND (x.state IN ('preparing','prepared','committed') OR x.cleanup_pending)
     UNION ALL
     SELECT 'move',f.move_id,'unfinished_move' FROM computer_move_files f
-      WHERE f.owner_user_id=${owner}::uuid AND f.state <> 'done'
+      WHERE f.owner_user_id=${owner} AND f.state <> 'done'
     UNION ALL
     SELECT 'thread',t.id,'active_work' FROM live_threads t
       WHERE t.status IN ('creating','running','waiting_input') OR t.rewind_pending_id IS NOT NULL
@@ -41,34 +43,34 @@ export function consolidationBlockers(sql: SqlClient.SqlClient, owner: string) {
     UNION ALL
     SELECT 'thread',t.id,'worker_unavailable' FROM live_threads t
       WHERE t.runtime='worker' AND t.archived_at IS NULL AND NOT EXISTS (
-        SELECT 1 FROM workers w WHERE w.id=t.worker_id AND (w.owner_user_id=${owner}::uuid OR w.owner_user_id IS NULL)
+        SELECT 1 FROM workers w WHERE w.id=t.worker_id AND (w.owner_user_id=${owner} OR w.owner_user_id IS NULL)
           AND w.revoked_at IS NULL AND w.archived_at IS NULL)
     UNION ALL
     SELECT 'bot',b.id,'worker_unavailable' FROM live_bots b
       WHERE nullif(b.worker_id,'') IS NOT NULL AND b.archived_at IS NULL AND NOT EXISTS (
-        SELECT 1 FROM workers w WHERE w.id::text=b.worker_id
-          AND (w.owner_user_id=${owner}::uuid OR w.owner_user_id IS NULL) AND w.revoked_at IS NULL AND w.archived_at IS NULL)
+        SELECT 1 FROM workers w WHERE CAST(w.id AS text)=b.worker_id
+          AND (w.owner_user_id=${owner} OR w.owner_user_id IS NULL) AND w.revoked_at IS NULL AND w.archived_at IS NULL)
     UNION ALL
     SELECT 'schedule',s.id,'leased' FROM schedules s JOIN projects p ON p.id=s.project_id
-      WHERE p.owner_user_id=${owner}::uuid AND s.status='active' AND s.lease_until>now()
+      WHERE p.owner_user_id=${owner} AND s.status='active' AND s.lease_until>${databaseNow(sql)}
         AND (s.thread_id IS NULL OR EXISTS (SELECT 1 FROM live_threads t WHERE t.id=s.thread_id))
     UNION ALL
-    SELECT 'thread',t.id,'commands_pending' FROM threads t WHERE t.owner_user_id=${owner}::uuid AND EXISTS (
+    SELECT 'thread',t.id,'commands_pending' FROM threads t WHERE t.owner_user_id=${owner} AND EXISTS (
       SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.status IN ('pending','delivered')
-        AND (c.expires_at>now() OR c.kind IN ('rewindThread','unloadThread')))
+        AND (c.expires_at>${databaseNow(sql)} OR c.kind IN ('rewindThread','unloadThread')))
     UNION ALL
-    SELECT 'worker',w.id,'commands_pending' FROM workers w WHERE w.owner_user_id=${owner}::uuid AND EXISTS (
+    SELECT 'worker',w.id,'commands_pending' FROM workers w WHERE w.owner_user_id=${owner} AND EXISTS (
       SELECT 1 FROM worker_commands c WHERE c.worker_id=w.id AND c.thread_id IS NULL
-        AND c.status IN ('pending','delivered') AND c.expires_at>now())
+        AND c.status IN ('pending','delivered') AND c.expires_at>${databaseNow(sql)})
     UNION ALL
     SELECT 'copy',j.id,'active_work' FROM workspace_copy_jobs j
-      WHERE j.owner_user_id=${owner}::uuid AND j.status IN ('queued','copying','finishing','waiting')
+      WHERE j.owner_user_id=${owner} AND j.status IN ('queued','copying','finishing','waiting')
     UNION ALL
     SELECT 'channel',o.id,'active_work' FROM messenger_outbound o
       JOIN messenger_accounts a ON a.id=o.account_id
-      WHERE a.owner_user_id=${owner}::uuid AND o.status IN ('pending','sending')
+      WHERE a.owner_user_id=${owner} AND o.status IN ('pending','sending')
     UNION ALL
     SELECT 'connector',c.id,'active_work' FROM connector_executions c
-      WHERE c.owner_user_id=${owner}::uuid AND c.status='running'
+      WHERE c.owner_user_id=${owner} AND c.status='running'
     ORDER BY kind,id,reason`;
 }

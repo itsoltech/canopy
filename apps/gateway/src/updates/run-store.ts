@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -21,7 +23,9 @@ export class UpdateRunStore {
 
         return yield* sql<{
           run: JsonValue | null;
-        }>`SELECT settings->'updateRun' AS run FROM user_settings WHERE user_id = ${owner}::uuid`;
+        }>`SELECT settings->'updateRun' AS run FROM user_settings WHERE user_id = ${owner}`.pipe(
+          Effect.map(jsonRows(sql, "run")),
+        );
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
 
@@ -35,8 +39,8 @@ export class UpdateRunStore {
     await this.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}::uuid, ${value}::jsonb, 1)
-        ON CONFLICT (user_id) DO UPDATE SET settings = user_settings.settings || EXCLUDED.settings, updated_at = now()
+        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}, ${value}, 1)
+        ON CONFLICT (user_id) DO UPDATE SET settings = ${isSqlite(sql) ? sql`json_set(user_settings.settings,'$.updateRun',excluded.settings->'updateRun')` : sql`user_settings.settings || EXCLUDED.settings`}, updated_at = ${databaseNow(sql)}
         WHERE user_settings.settings->'updateRun' IS DISTINCT FROM EXCLUDED.settings->'updateRun'`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );

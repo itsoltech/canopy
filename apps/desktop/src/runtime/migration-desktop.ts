@@ -15,7 +15,7 @@ import { MigrationJournalFile, sourceFenced, type MigrationJournal } from "./mig
 import { requireApproval } from "./migration-approval.ts";
 import { migrationStatus } from "./migration-status.ts";
 import { handoffDesktopWorker } from "./migration-worker.ts";
-import { serviceEnvironment } from "./config.ts";
+import { MissingDesktopVault, serviceEnvironment } from "./config.ts";
 import type { DesktopRuntime } from "./runtime.ts";
 import { until } from "./process.ts";
 
@@ -43,10 +43,15 @@ export class DesktopGatewayMigration {
   private drainingGateway: { exited: Promise<number | null>; env: NodeJS.ProcessEnv } | undefined;
   constructor(
     private readonly runtime: DesktopRuntime,
-    private readonly secretsKey: string,
+    private readonly vaultKey: string | null,
   ) {
     this.journal = new MigrationJournalFile(runtime.directory);
     this.source = new MigrationSource(runtime.directory, runtime.paths, this.signal);
+  }
+  private get secretsKey() {
+    if (!this.vaultKey) throw new MissingDesktopVault();
+
+    return this.vaultKey;
   }
   stop() {
     this.aborter.abort();
@@ -69,7 +74,9 @@ export class DesktopGatewayMigration {
       await use();
     } catch (error) {
       this.error =
-        error instanceof MigrationMessage || error instanceof MigrationSourceError
+        error instanceof MigrationMessage ||
+        error instanceof MigrationSourceError ||
+        error instanceof MissingDesktopVault
           ? error.message
           : statusMessages[action];
       this.runtime.logs.write("desktop", `Gateway migration ${action}: ${this.error}`);
@@ -110,7 +117,8 @@ export class DesktopGatewayMigration {
     const started = performance.now();
     const database = await this.runtime.migrationDatabase(false, this.signal);
     const env = migrationEnvironment(database, this.env, this.secretsKey);
-    await migrationTools(env, database.major, this.signal);
+
+    if (database.engine === "postgres") await migrationTools(env, database.major, this.signal);
     const capacity = await this.source.capacity(env);
 
     const target = this.target(operation);

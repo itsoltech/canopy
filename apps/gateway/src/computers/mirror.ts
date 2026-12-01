@@ -1,9 +1,16 @@
+import { databaseNow, uuidSet } from "../store/storage-sql.ts";
+import { SqlClient } from "effect/sql";
 import { create, fromBinary, toBinary, type Message } from "@bufbuild/protobuf";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { setTimeout as delay } from "node:timers/promises";
-import { commitMirrorUpdate, registerMirrorGeneration, type State } from "./mirror-persistence.ts";
+import {
+  commitMirrorUpdate,
+  fenceMirrorSubscription,
+  registerMirrorGeneration,
+  type State,
+} from "./mirror-persistence.ts";
 import { mirrorJournal } from "./mirror-journal.ts";
 import { deltaFrames, mirrorThreadSnapshot, safeOverview, snapshotFrames } from "./mirror-projection.ts";
 import { linkedMessage, methodNamed, qualify, type RemoteServe } from "./remote.ts";
@@ -34,7 +41,7 @@ export class ThreadMirror {
   async state(node: string): Promise<State | undefined> {
     return (
       await this.store.query<State>(
-        "SELECT cursor,generation,overview,subscription_id FROM computer_mirror_state WHERE owner_user_id=$1::uuid AND origin_node_id=$2",
+        "SELECT cursor,generation,overview,subscription_id FROM computer_mirror_state WHERE owner_user_id=$1 AND origin_node_id=$2",
         [this.store.owner, node],
       )
     )[0];
@@ -46,7 +53,7 @@ export class ThreadMirror {
   async thread(node: string, thread: string): Promise<ui.Thread | undefined> {
     const rows = await this.store.query<{ metadata: Uint8Array }>(
       `SELECT t.thread_metadata AS metadata FROM computer_mirror_threads t JOIN computer_mirror_state s
-      USING(owner_user_id,origin_node_id,generation) WHERE t.owner_user_id=$1::uuid AND t.origin_node_id=$2 AND t.thread_id=$3::uuid`,
+      USING(owner_user_id,origin_node_id,generation) WHERE t.owner_user_id=$1 AND t.origin_node_id=$2 AND t.thread_id=$3`,
       [this.store.owner, node, thread],
     );
 
@@ -89,7 +96,7 @@ export class ThreadMirror {
 
     const rows = await this.store.query<{ metadata: Uint8Array }>(
       `SELECT t.thread_metadata AS metadata FROM computer_mirror_threads t JOIN computer_mirror_state s
-      USING(owner_user_id,origin_node_id,generation) WHERE t.owner_user_id=$1::uuid AND t.origin_node_id=$2 ORDER BY t.thread_id`,
+      USING(owner_user_id,origin_node_id,generation) WHERE t.owner_user_id=$1 AND t.origin_node_id=$2 ORDER BY t.thread_id`,
       [this.store.owner, node],
     );
 
@@ -138,10 +145,10 @@ export class ThreadMirror {
     return value;
   }
   async clearCursor(node: string) {
-    await this.store.query(
-      "UPDATE computer_mirror_state SET cursor='' WHERE owner_user_id=$1::uuid AND origin_node_id=$2",
-      [this.store.owner, node],
-    );
+    await this.store.query("UPDATE computer_mirror_state SET cursor='' WHERE owner_user_id=$1 AND origin_node_id=$2", [
+      this.store.owner,
+      node,
+    ]);
   }
 
   /** One subscription per peer. Reset frames are staged; only a checkpoint changes visible data. */
@@ -154,21 +161,7 @@ export class ThreadMirror {
   ) {
     // A revoked relay home is re-inserted as a callback-only origin in the same catalog
     // transaction that purged its mirror. A late subscription must not recreate it.
-    await this.store.query(
-      `INSERT INTO computer_mirror_state(owner_user_id,origin_node_id) SELECT $1::uuid,$2
-      WHERE EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2
-        AND (via_node_id IS NULL OR relay_role IN ('home','both')) FOR SHARE) ON CONFLICT DO NOTHING`,
-      [this.store.owner, node],
-    );
-
-    // A new consumer fences an older stream even before either reaches a checkpoint.
-    const state = (
-      await this.store.query<State>(
-        `UPDATE computer_mirror_state SET subscription_id=gen_random_uuid()
-      WHERE owner_user_id=$1::uuid AND origin_node_id=$2 RETURNING cursor,generation,overview,subscription_id`,
-        [this.store.owner, node],
-      )
-    )[0];
+    const [state] = await this.store.runtime.runPromise(fenceMirrorSubscription(this.store.owner, node));
 
     if (!state) throw new ConnectError("Thread mirror subscription superseded", Code.Aborted);
     let generation = state.generation;
@@ -279,10 +272,12 @@ export class ThreadMirror {
       }
     } finally {
       if (resetting)
-        await this.store.query(
-          `UPDATE computer_mirror_generations SET lease_until=now() WHERE owner_user_id=$1::uuid AND origin_node_id=$2
-          AND generation=$3::uuid AND subscription_id=$4::uuid`,
-          [this.store.owner, node, generation, state.subscription_id],
+        await this.store.runtime.runPromise(
+          SqlClient.SqlClient.use(
+            (sql) =>
+              sql`UPDATE computer_mirror_generations SET lease_until=${databaseNow(sql)} WHERE owner_user_id=${this.store.owner}
+          AND origin_node_id=${node} AND generation=${generation} AND subscription_id=${state.subscription_id}`,
+          ),
         );
     }
   }
@@ -295,14 +290,14 @@ export class ThreadMirror {
     heartbeatMs = PEER_WATCH_HEARTBEAT_MS,
   ): AsyncGenerator<link.MirrorUpdate> {
     const { owner } = this.store;
-    await this.store.query("INSERT INTO computer_thread_clock(owner_user_id) VALUES($1::uuid) ON CONFLICT DO NOTHING", [
+    await this.store.query("INSERT INTO computer_thread_clock(owner_user_id) VALUES($1) ON CONFLICT DO NOTHING", [
       owner,
     ]);
 
     const clock = async () =>
       (
         await this.store.query<Clock>(
-          "SELECT epoch,revision::text FROM computer_thread_clock WHERE owner_user_id=$1::uuid",
+          "SELECT epoch,CAST(revision AS TEXT) AS revision FROM computer_thread_clock WHERE owner_user_id=$1",
           [owner],
         )
       )[0]!;
@@ -352,7 +347,7 @@ export class ThreadMirror {
         yield create(link.MirrorUpdateSchema, { overview: await overview() });
 
         const ids = await this.store.query<{ id: string }>(
-          "SELECT id FROM threads WHERE owner_user_id=$1::uuid AND deleted_at IS NULL ORDER BY id",
+          "SELECT id FROM threads WHERE owner_user_id=$1 AND deleted_at IS NULL ORDER BY id",
           [owner],
         );
 
@@ -370,12 +365,17 @@ export class ThreadMirror {
         // Coalesce repeated invalidations (e.g. streaming deltas) into one projection per poll.
         // Forks inherit source items/turns: reconciliation of the source also invalidates descendants.
         const ids = changes!.threads.length
-          ? await this.store.query<{ id: string }>(
-              `WITH RECURSIVE affected(id) AS (
-          SELECT id FROM threads WHERE owner_user_id=$1::uuid AND id=ANY($2::uuid[])
-          UNION SELECT t.id FROM threads t JOIN affected a ON t.fork_source_thread_id=a.id WHERE t.owner_user_id=$1::uuid
-        ) SELECT id FROM affected`,
-              [owner, changes!.threads.filter((id) => id !== null)],
+          ? await this.store.runtime.runPromise(
+              SqlClient.SqlClient.use(
+                (sql) =>
+                  sql<{ id: string }>`WITH RECURSIVE affected(id) AS (
+              SELECT id FROM threads WHERE owner_user_id=${owner} AND id IN (${uuidSet(
+                sql,
+                changes!.threads.filter((id) => id !== null),
+              )})
+              UNION SELECT t.id FROM threads t JOIN affected a ON t.fork_source_thread_id=a.id WHERE t.owner_user_id=${owner}
+            ) SELECT id FROM affected`,
+              ),
             )
           : [];
 

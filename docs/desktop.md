@@ -2,6 +2,12 @@
 
 Status (2026-12-01). Podczas pakowania Desktop limit rozmiaru sidecara gatewaya wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
 
+Status (2026-12-01). Paczki budowane z tej gałęzi domyślnie używają SQLite w trybie Local.
+Nowy profil uruchamia się bez pobierania bazy. Profil z lokalnym PostgreSQL 18 jest importowany
+automatycznie z zachowaniem klastra, kluczy i sparowanego workera.
+Dostępność w Nightly, Beta i Stable można sprawdzić w GitHub Releases dla danego kanału.
+Desktop Remote pokazuje pełnoekranowe potwierdzenie po migracji serwera, z którym się łączy. [Migracja serwera](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+
 Status (2026-11-30). W systemowym przełączniku okien tytuł otwartego wątku ma postać `Canopy - Projekt - Nazwa wątku` i zmienia się po przejściu do innego widoku. W wydaniach Beta i Nightly prefiks zawiera kanał zainstalowanej aplikacji, również po połączeniu ze zdalnym gatewayem. [Tytuły widoków](ui-api.md)
 
 Status (2026-11-29). Popover aktualizacji pokazuje osobną sekcję **Agent CLIs**. **Check** pobiera wersje CLI, **Update** aktualizuje instalację wskazaną przy nazwie profilu i workera. Znaki agentów odpowiadają liście w **Settings → Providers** i wyborowi modeli w rozmowie. [Profile ACP](configured-acp.md)
@@ -101,7 +107,7 @@ skonfigurować własny na bieżącym gatewayu przez **Settings → Network acces
 Gateway szyfruje poświadczenie i stosuje zapis bez restartu.
 [Konfiguracja relaya](deploy.md#relay-powiadomień-push).
 Build przypina Electron 45.4.1,
-Bun 1.4.5 i PostgreSQL 18.7 dla trybu lokalnego. Opis obejmuje też ograniczenia
+Bun 1.4.5 i dystrybucję PostgreSQL 18.7 do importu starszej bazy. Opis obejmuje też ograniczenia
 prywatnej kopii aktywnego wątku przed wysłaniem jej do procesu głównego oraz przekazywania
 systemowej zmiennej `OS` do instalatora Codex Standalone na Windows,
 ręcznego kopiowania pełnego zaproszenia do parowania przy odmowie dostępu do schowka oraz selektywnego CI dla powłoki Electron, ponawiania
@@ -112,7 +118,7 @@ z postępem pobierania z innych workerów i lokalnym wskazywaniem plików w Find
 pomijania cache przy ręcznym sprawdzaniu aktualizacji, wykrywania pojedynczego procesu przez instalator Windows
 i wykluczenia własnego PID instalatora/deinstalatora z wyszukiwania i zamykania procesów,
 ręcznego odzyskiwania aktualizacji Windows
-i odmowy startu lokalnej bazy z uprawnieniami administratora, sesji dostępu do lokalnego BFF,
+i odmowy startu źródłowego PostgreSQL z uprawnieniami administratora, sesji dostępu do lokalnego BFF,
 samodzielnego okna Preview automatyzacji ze zmianą rozmiaru po powiększeniu
 podglądu i odzyskiwaniem po błędzie odczytu stanu wątku,
 podglądu bieżącej zajętości plików Canopy w Diagnostics oraz własnego HTML w rozmowie
@@ -128,8 +134,7 @@ są identyczne z plikami z buildu web. Smoke na Windows sprawdza odpowiedzi
 z BFF zainstalowanej aplikacji po aktualizacji instalacji.
 Drzewo kanału uruchomionego frontendu tworzy tło górnej części sidebara.
 Koronę widać za nagłówkiem i zakładkami. Przy dolnej krawędzi wyszukiwarki krycie rysunku spada do zera.
-Tryb Local przypina certyfikat własnego gatewaya, używa osobnej roli PostgreSQL
-i sprawdza pochodzenie żądania otwarcia pliku w aplikacji systemowej. Kreator
+Tryb Local przypina certyfikat własnego gatewaya i sprawdza pochodzenie żądania otwarcia pliku w aplikacji systemowej. Kreator
 przenoszenia gatewaya koordynuje próbę odtworzenia, blokadę lokalnego startu,
 przełączenie na Remote oraz osobne dołączenie do wspólnego serwera.
 Dostępność w nightly/beta/stable określają [zasady wydań](release.md) i GitHub Releases.
@@ -183,16 +188,14 @@ wątku z ID enrollmentu zgłoszonym przez kontroler desktopu na aktywnym kanale
 Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-wątku).
 
 1. **Runtime:** Electron main (Node) uruchamia kontroler Bun przez prywatne stdin/stdout
-   z typowanymi komunikatami JSON. Kontroler nadzoruje PostgreSQL → gateway → enrollment
-   → worker jako procesy potomne, z osobnymi grupami procesów i ograniczonym restartem
-   z backoff. Na Windows kontroler i worker dziedziczą systemową zmienną `OS`,
+   z typowanymi komunikatami JSON. Kontroler przygotowuje bazę, uruchamia gateway, rejestruje lokalnego
+   workera i uruchamia jego proces. Każda usługa ma osobną grupę procesów. Na Windows kontroler i worker dziedziczą systemową zmienną `OS`,
    z której korzysta [instalator Codex Standalone](provider-cli.md#przepisy).
    Web (adapter-node SvelteKit, UI i BFF) działa **w procesie kontrolera**
    (`runtime/web.ts`), nie jako osobny proces i nigdy z gatewaya: kontroler istnieje
    w obu trybach i żyje dłużej niż gateway, więc UI z dołączonego buildu działa offline,
    w trybie remote i podczas restartu lub aktualizacji lokalnego gatewaya. Przy zamykaniu
-   worker kończy pracę przed gatewayem, a gateway przed PostgreSQL; bezstanowy web zamyka
-   swoje połączenia od razu. Zamknięcie stdin po śmierci Electron uruchamia sprzątanie
+   worker kończy pracę przed gatewayem. Bezstanowy web zamyka swoje połączenia od razu. Zamknięcie stdin po śmierci Electron uruchamia sprzątanie
    kontrolera. Renderer ładuje zwykły origin HTTP i dokładnie ten sam build web, bez kopii
    komponentów. Kontroler wyłącza konfigurację `ORIGIN` i nadpisuje
    `X-Forwarded-Proto` wartością `http` po weryfikacji nagłówka `Host`. adapter-node
@@ -250,19 +253,10 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    `fc-list`, macOS `NSFontManager` przez systemowy JXA, Windows `InstalledFontCollection`
    przez PowerShell. Polecenia mają limit 10 s i 4 MiB wyjścia, bez shella i bez sieci.
    Wynik zawiera unikalne rodziny, bez duplikatów nazw pełnych i wariantów stylu.
-2. **Baza:** pełny PostgreSQL 18.7 z binariów `@embedded-postgres`, pobieranych tylko
-   po wybraniu trybu lokalnego. Aplikacja nie zawiera PostgreSQL. Pierwszy lokalny start
-   wymaga internetu; gotowy cache działa offline. Nie wymaga ręcznej instalacji ani
-   działającego serwera PostgreSQL na komputerze. Inna instalacja (Homebrew, Postgres.app,
-   `PATH`, serwer na 5432) nie przeszkadza: binarki są uruchamiane po ścieżce bezwzględnej,
-   środowisko usług pomija zmienne `PG*`, serwer słucha na losowym porcie `127.0.0.1`
-   bez gniazda Unix, a klaster leży we własnym katalogu danych.
-   Decyzja użytkownika wyklucza PGlite i SQLite: ten sam silnik co na serwerze zachowuje
-   transakcje, blokady, LISTEN/NOTIFY, typy i istniejące migracje bez zmian. Nie dodajemy
-   drugiego drivera Effect SQL ani wariantów zapytań. Aktualny checkout zawiera już
-   migrację mobile `0046`; desktop nie dodaje żadnej. Pakiet dystrybucyjny ma
-   oznaczenie beta; sam serwer PostgreSQL to wydanie 18.7. Zmiana głównej wersji wymaga
-   osobnej procedury eksportu/upgrade, nie automatycznego usuwania katalogu.
+2. **Baza.** Lokalny gateway przechowuje dane w `userData/gateway.sqlite`. Nowy profil
+   korzysta z modułu `bun:sqlite` i można go utworzyć offline. Kontroler
+   uruchamia źródłowy PostgreSQL tylko dla istniejącego lokalnego klastra. Szczegóły
+   importu, ponawiania i odzyskiwania opisuje [cykl życia bazy](#cykl-życia-i-katalogi).
 3. **Dane i sekrety:** wszystko pod `app.getPath('userData')`. Klucz szyfrowania gatewaya,
    token usługi BFF → gateway oraz osobne hasła administratora bazy i roli aplikacji
    powstają raz. Przy pierwszym starcie po aktualizacji aplikacja dopisuje do
@@ -274,7 +268,7 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    Secret Service/KWallet na Linuxie). Backend
    `basic_text` jest odrzucany; aplikacja wymaga działającego magazynu kluczy.
    `worker.json` zachowuje istniejący format enrollment i uprawnienia 0600.
-4. **Porty:** losowe wolne porty; Postgres, web i domyślnie gRPC na `127.0.0.1`.
+4. **Porty:** Web i domyślnie gRPC słuchają na wolnych portach `127.0.0.1`. SQLite korzysta z pliku.
    Port web jest wybierany raz i zapisywany w `web-port` w katalogu runtime, bo origin
    `http://127.0.0.1:<port>` wyznacza localStorage z preferencjami urządzenia. Zajęty
    zapisany port zastępuje nowy, również zapisany.
@@ -285,7 +279,7 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    na wszystkich interfejsach, z portem wybieranym i zapisywanym w bazie. Parowanie
    przypina certyfikat komputera; zmiany sieci odświeżają ogłaszane adresy.
    Dawny wybór interfejsu w Desktop settings został usunięty; zapisane stare ustawienia
-   nie otwierają listenera HTTP. BFF i baza pozostają na loopback.
+   nie otwierają listenera HTTP. BFF pozostaje na loopback.
    HTTPS over Tailscale jest niedostępne dla gatewaya z rolą `desktop`: gateway ani proxy
    nie dostają sekretu sesji BFF. Istniejący wpis Serve nie daje dostępu do aplikacji;
    automatyczne przejście w stan niedostępności nie zmienia tego wpisu.
@@ -728,30 +722,33 @@ Mobile nie musi zmieniać kontraktów ani konfiguracji. Root zmieniono tylko w `
 
 ## Cykl życia i katalogi
 
-`initdb` tworzy `userData/postgres/data` przy pierwszym uruchomieniu, z UTF-8,
-locale C, użytkownikiem `canopy` i uwierzytelnianiem SCRAM na TCP. Katalog danych
-i hasło nie są odnawiane przy kolejnym starcie. PostgreSQL działa jako proces
-pierwszoplanowy na losowym porcie `127.0.0.1`, bez unix socketów, z limitem
-40 połączeń (pula gatewaya oraz zapas dla inicjalizacji i kontroli zdrowia).
-Checkpoint co 15 minut (`checkpoint_timeout=15min`) zamiast domyślnych 5: strona zmieniona
-po checkpoincie trafia do WAL w całości, więc rzadsze checkpointy zmniejszają zapis na dysk.
-`max_wal_size` zostaje domyślne (1 GB), żeby odtwarzanie po awarii było krótkie. Kompresji
-WAL nie włączamy: nie każda kompilacja `@embedded-postgres` musi mieć `lz4`. `work_mem=16MB`
-(domyślnie 4 MB) pozwala zwykłym sortowaniom i złączeniom zmieścić się w pamięci, bez plików
-tymczasowych na dysku.
-Dotyczy to również Windows; nie używamy named pipes ani poleceń powłoki do ścieżek.
+Przed startem Local kontroler przekazuje ścieżkę `userData/gateway.sqlite` w
+`CANOPY_SQLITE_PATH` do `canopy-gateway migrate --sqlite-status`. Gateway sprawdza
+schemat i tożsamość bazy z osobnego pliku `gateway.sqlite.authority`. W pustym profilu
+`canopy-gateway migrate` tworzy bazę w katalogu profilu. Gateway dostaje tę samą
+ścieżkę przy każdym restarcie. Tryb Remote korzysta z poświadczenia sparowanego
+urządzenia i pozostawia lokalną bazę zamkniętą.
 
-Przed uruchomieniem gatewaya kontroler wykonuje `canopy-gateway migrate` na tej
-samej bazie, także po aktualizacji starego klastra. Jednorazowy proces otrzymuje
-poświadczenia administratora `canopy` i osobnego loginu `canopy_runtime`. Po jego
-pomyślnym zakończeniu uruchamia się gateway z `CANOPY_MIGRATE=0` i połączeniem
-roli `canopy_runtime`. Automatyczny restart procesu używa tej samej roli. Przy
-błędzie migracji kontroler zatrzymuje start, a następna próba używa tej samej
-bazy i tego samego zaszyfrowanego magazynu haseł.
+Gdy w profilu istnieje `postgres/data`, kontroler uruchamia przypięty PostgreSQL 18
+na losowym porcie loopback. Importer łączy się przy użyciu zapisanego hasła
+administratora i zachowuje identyfikatory oraz zaszyfrowane wartości. Po weryfikacji
+kopii publikuje plik SQLite w katalogu profilu. Kontroler zatrzymuje postmastera
+przed uruchomieniem gatewaya. Klaster, cache jego binariów, `secrets.enc` i dane
+workera zostają na dysku. Rozpoczęta wcześniej relokacja PostgreSQL zachowuje swój
+protokół aż do zakończenia lub wycofania operacji.
 
-Postgres sam sprawdza `postmaster.pid` po awarii i odtwarza WAL. Aplikacja nigdy
-nie kasuje pliku PID w ciemno; konflikt z żywym serwerem kończy się błędem.
-Niepełne `initdb` również zgłasza błąd zamiast usuwać istniejące dane.
+Po przerwaniu importu kolejne uruchomienie wznawia pracę z tym samym źródłem.
+Blokada systemowa serializuje kontrolery, również gdy Electron został zamknięty w trakcie
+kopiowania. Brak lub podmiana zatwierdzonej bazy zatrzymuje start. Odzyskanie danych
+wymaga odtworzenia profilu z kopii zapasowej, łącznie z plikami potwierdzającymi
+tożsamość bazy i oryginalnym `secrets.enc`. Pełną kopię profilu wykonuj po zamknięciu
+aplikacji. Wykrycie nieobsługiwanej wersji klastra zatrzymuje import przed pobraniem binariów.
+
+Utworzenie i odtworzenie bazy wymaga lokalnego systemu plików obsługującego blokady
+SQLite i dowiązania twarde, np. APFS lub NTFS. Proces zamyka plik roboczy przed
+opublikowaniem go pod docelową nazwą w tym samym katalogu. Zajęta nazwa blokuje
+publikację. Na POSIX Canopy synchronizuje także katalog. Na Windows po ponownym
+otwarciu porównuje tożsamość w pliku bazy z zapisem ukończonej operacji.
 
 ### Ekran uruchamiania
 
@@ -759,7 +756,7 @@ Kontroler odczytuje zapisany tryb z `desktop.json` przed otwarciem pierwszego ok
 Skonfigurowana aplikacja ładuje `/desktop` jako ekran startu. Ikona pochodzi
 z kanału zainstalowanej aplikacji i jest dostępna przed połączeniem z gatewayem.
 Ekran pokazuje krótki status połączenia ze zdalnym hostem lub startu usług lokalnych,
-a przy pobieraniu PostgreSQL także pasek postępu. Błędy udostępniają „Try again”
+a przy pobieraniu binariów do aktualizacji starszej bazy także pasek postępu. Błędy udostępniają „Try again”
 i „Open desktop settings”. Jeśli zapisano połączenie z gatewayem, ekran odzyskiwania
 pokazuje jego adres i udostępnia „Edit gateway address”.
 Jeśli PostgreSQL zgłosi odmowę pracy z uprawnieniami administratora, ekran od razu
@@ -795,9 +792,9 @@ otwiera istniejący lokalny formularz z zapisanym adresem. Tę samą konfiguracj
 otwierają **Open desktop settings** w szczegółach połączenia i **Change desktop mode…**
 w menu aplikacji, niezależnie od stanu połączenia.
 
-Procesy uruchamiają się w kolejności: baza → migracje/start gatewaya → enrollment
-→ worker. Lokalny BFF (w kontrolerze) służy także jako ekran konfiguracji przed uruchomieniem bazy.
-Gotowość sprawdzana jest przez SQL, gRPC i HTTP; potem co 5 sekund przez gRPC/HTTP.
+Po przygotowaniu bazy kontroler uruchamia gateway, przeprowadza enrollment i uruchamia workera.
+Lokalny BFF służy także jako ekran konfiguracji przed uruchomieniem bazy.
+Podczas startu kontroler sprawdza stan bazy przez CLI oraz gotowość gatewaya i BFF przez gRPC i HTTP.
 Kontroler wysyła status do Electron tylko przy zmianie; każde zdarzenie przebudowuje menu
 aplikacji i traya w wątku UI, który dostarcza też wejście; ten sam stan nie jest powtarzany co sekundę.
 Nadzorca sprawdza liveness co 5 sekund, z limitem 5 sekund na sondę. Gateway odpowiada
@@ -817,8 +814,7 @@ SIGTERM pozwala też gatewayowi zamknąć łącza z zapowiedzią. Po 10 sekundac
 nadzorca kończy wyłącznie własną grupę procesu. Gdy gateway nie odpowiada ani nie
 obsługuje sygnału, zapowiedź jest niemożliwa i partner widzi nieoczekiwaną utratę.
 Worker raportuje stan plikiem, ale utrata połączenia z gatewayem ani nieświeży status
-nie powodują jego zabicia; własny reconnect przywraca łącze. PostgreSQL również nie
-jest restartowany na podstawie operacji aplikacyjnych. Po wyjściu procesu nadzorca
+nie powodują jego zabicia. Worker sam ponawia połączenie. Po wyjściu procesu nadzorca
 loguje kod lub sygnał, PID i czas działania, na Windows także pełny kod procesu
 uzyskany z systemu. Lokalny gateway ponawia start z
 opóźnieniem 0,5–30 sekund aż do zamknięcia aplikacji lub zmiany konfiguracji.
@@ -838,10 +834,10 @@ go ponownie ze zniszczonego okna.
 Uruchomienie drugiej instancji w trakcie zamykania jest zapamiętywane i powoduje relaunch po
 zakończeniu sprzątania, zamiast ginąć w blokadzie jednej instancji.
 
-Zamykanie: worker → gateway → PostgreSQL, a web w kontrolerze zamyka listener i połączenia
-od razu, równolegle. POSIX używa własnych grup procesów
-(Postgres dostaje SIGINT, czyli fast shutdown); Windows zamyka stdin sidecarów
-i wykonuje `pg_ctl stop -m fast`. Po 10 sekundach dla danej usługi następuje
+Worker kończy pracę przed gatewayem, a web w kontrolerze od razu zamyka listener i połączenia.
+POSIX używa własnych grup procesów. Windows zamyka stdin sidecarów. Jeśli trwa
+import, kontroler zatrzymuje również źródłowy PostgreSQL przez SIGINT na POSIX
+lub `pg_ctl stop -m fast` na Windows. Po 10 sekundach dla danej usługi następuje
 wymuszone sprzątanie grupy lub `taskkill /PID <owned-pid> /T /F`. Nie ma wyszukiwania
 procesów po nazwie. Kontroler otrzymuje EOF po śmierci Electron i ma 30-sekundowy
 limit całego sprzątania, również podczas trwającego startu. SIGKILL całego drzewa
@@ -850,8 +846,9 @@ Przed instalacją aktualizacji main czeka na wyjście kontrolera. Na Windows tak
 35-sekundowy awaryjny limit main kończy całe własne drzewo przez `taskkill /T /F`,
 zamiast zabijać wyłącznie kontroler i pozostawiać procesy blokujące pliki aplikacji.
 
-Jedna baza naraz: Electron trzyma blokadę jednej instancji, a PostgreSQL odmawia startu
-na katalogu danych zajętym przez żywy postmaster. Gdy kontroler zginie bez sprzątania
+Electron trzyma blokadę jednej instancji, a lokalny gateway blokadę wyłącznego
+uruchomienia przy pliku SQLite. Podczas importu źródłowy PostgreSQL sprawdza, czy
+katalog danych jest zajęty przez żywy postmaster. Gdy kontroler zginie bez sprzątania
 (`kill -9`, OOM), sidecary Bun kończą się same po EOF na stdin, ale postmaster nie obserwuje
 rodzica i zostaje osierocony. Następny start (`stopOrphan` w `runtime/database.ts`) czyta PID
 z `postmaster.pid` i — tylko gdy to postgres obsługujący dokładnie ten katalog (Linux
@@ -871,7 +868,10 @@ app-shortcuts.json          # quitShortcut; zapis atomowy w main, bez gatewaya
 app-update-checks.json      # częstotliwość i ostatnie sprawdzenie aktualizacji desktopu
 web-port                    # stały port web UI, więc localStorage (preferencje urządzenia) przetrwa restart
 window-state.json           # pozycja, rozmiar, maksymalizacja, pełny ekran i ekran głównego okna
-postgres/data/              # pełny klaster PostgreSQL
+gateway.sqlite              # aktywna lokalna baza gatewaya
+gateway.sqlite.authority    # trwała tożsamość zatwierdzonej bazy
+gateway.sqlite.postgres-import # potwierdzenie importu z PostgreSQL, jeśli go wykonano
+postgres/data/              # zachowany klaster starszej instalacji
 postgres/versions/<pin>/    # zweryfikowany runtime; installed.json oznacza pełną instalację
 postgres/versions/*.download/ # częściowe pobranie do wznowienia; nigdy nie służy do startu
 local-worker/worker.json    # credential; 0600 na POSIX
@@ -888,8 +888,8 @@ prywatne środowisko kontrolera; wspólny rejestr skanuje wyłącznie znane, zar
 wpisy katalogu danych, pomijając nieznane wpisy i projekty. Wyklucza też scratch,
 worktree oraz robocze workspace botów. Dane workerów, również
 zachowanych instancji zdalnych, należą do sumy desktopu; osobnych wierszy
-workerów nie dodaje się ponownie. `postgres/data` jest mierzony na dysku,
-bez dodatkowej sumy SQL. Wersje runtime PostgreSQL są aplikacją.
+workerów nie dodaje się ponownie. Pliki SQLite i zachowany katalog `postgres/data`
+są mierzone na dysku. Wersje runtime PostgreSQL są aplikacją.
 
 W trybie remote bundlowany worker raportuje rozmiary całej aplikacji przez
 uwierzytelniony WorkerLink do wybranego gatewaya. Widzą je także klienci web/mobile
@@ -947,8 +947,8 @@ Linux i Windows zachowują natywną ramkę. Jedna instancja przypada na katalog 
 
 Kopię zapasową katalogu danych wykonuj po zamknięciu aplikacji. `secrets.enc` jest
 związany z magazynem kluczy użytkownika/OS; samo skopiowanie go na inny komputer
-nie zapewnia możliwości odszyfrowania bazy sekretów gatewaya. Przed zmianą głównej
-wersji PostgreSQL potrzebny jest eksport i jawna procedura migracji.
+nie zapewnia możliwości odszyfrowania bazy sekretów gatewaya. Do przeniesienia
+gatewaya na inny komputer służy relokacja opisana poniżej.
 
 ## Migracja gatewaya Local
 
@@ -956,14 +956,15 @@ W **Settings → Desktop** otwórz **Migrate gateway**. Operator najpierw przygo
 host zgodnie z [instrukcją wdrożenia](deploy.md), w tym adresy Network access
 używane po przełączeniu. Podaj nazwę hosta SSH, alias z konfiguracji SSH lub
 adres w formie `user@host`. Klucz hosta musi być wcześniej zaufany w OpenSSH,
-a logowanie ma działać bez interakcji. Desktop używa zainstalowanych narzędzi
-`psql` i `pg_dump` w wersji co najmniej takiej jak główna wersja lokalnego
-PostgreSQL. Zwykły start Local nie wymaga tych narzędzi.
+a logowanie ma działać bez interakcji. Relokacja SQLite wymaga zgodnej wersji Canopy i schematu na celu.
+Move tworzy podpisaną kopię przez `VACUUM INTO`, a Join wysyła dane właściciela
+do zatwierdzenia na istniejącym serwerze. Starsza relokacja PostgreSQL używa
+`psql` i `pg_dump` w wersji co najmniej takiej jak major źródła.
 
 Próba odtworzenia działa na odizolowanej bazie po stronie celu. Przy właściwym
 przełączeniu kontroler utrwala blokadę startu i czeka, aż gateway zakończy
 przyjmowanie zadań i sam zamknie się po opróżnieniu pracy. Kontroler czeka
-na wyjście lokalnego workera, sprawdza blokadę w PostgreSQL, wykonuje końcowy
+na wyjście lokalnego workera, sprawdza trwałą blokadę źródła, wykonuje końcowy
 eksport i czeka na potwierdzenie celu. Przerwana migracja jest widoczna na
 ekranie startowym. Przed zatwierdzeniem można wycofać operację po potwierdzeniu
 przez cel. Po zatwierdzeniu kontroler sprawdza stan celu i kontynuuje
@@ -985,8 +986,10 @@ gatewaya pozostaje na źródle.
 ## Build i uruchomienie
 
 Wymagania środowiska budującego: Bun **1.4.5**, Node **24 lub nowszy**, natywny host
-zgodny z docelowym OS/arch. Aplikacja zawiera jeden Bun; PostgreSQL pobiera osobno
-dla trybu lokalnego. CLI agentów instaluje się osobno: ręcznie albo przyciskiem
+zgodny z docelowym OS/arch. Domyślna paczka zawiera jeden Bun i deklaruje
+`databaseBootstrap: "sqlite-v1"` w `target.json`. Jawne ustawienie
+`CANOPY_BUILD_SQLITE_RUNTIME=0` podczas budowania służy testom zgodności
+z poprzednim bootstrapem PostgreSQL. CLI agentów instaluje się osobno: ręcznie albo przyciskiem
 w ustawieniach workera.
 Linux potrzebuje zwykłych bibliotek Electron i odblokowanego Secret Service/KWallet;
 nie stosujemy fallbacku plaintext ani `--no-sandbox`.
@@ -1098,9 +1101,10 @@ uruchamianymi jako `bun <entry>.js`; zachowują stdin i grupy procesów.
 `CANOPY_INSTALL_KIND=desktop` nadal wyłącza samodzielną podmianę workera/gatewaya.
 Nie wykonujemy drugiego `bun install --production` z zależnościami całego monorepo.
 
-### PostgreSQL pobierany dla trybu lokalnego
+### Binaria PostgreSQL do importu starszego profilu
 
-Build zapisuje pin z `bun.lock`; runtime pobiera wyłącznie tę wersję tarballa z npm,
+Build zapisuje pin z `bun.lock`. Jeśli starszy profil wymaga importu i nie ma gotowego
+cache, runtime pobiera tę wersję tarballa z npm,
 bez rozwiązywania `latest` i ponownego zaufania do metadanych rejestru. SHA-512
 jest sprawdzane przed rozpakowaniem. Ponowienie częściowego pobrania używa HTTP Range;
 serwer bez Range powoduje bezpieczne pobranie od początku. Zły hash usuwa pobranie.
@@ -1111,8 +1115,7 @@ Zamykanie aplikacji przerywa pobieranie, zachowując plik do wznowienia.
 Ekran konfiguracji pokazuje procent pobrania, weryfikację i przygotowanie, a przy
 błędzie „Try again”. Także przy przywracaniu zapisanej konfiguracji najpierw otwiera
 się ekran lokalny. Tryb remote nie czyta nawet manifestu PG i nic nie pobiera.
-Po poprawnym starcie nowej wersji i zatrzymaniu ewentualnego osieroconego postmastera
-usuwane są poprzednie, nieużywane katalogi wersji. Katalog danych pozostaje osobno.
+Import do SQLite zachowuje cache binariów źródłowego klastra.
 Inny major w `PG_VERSION` blokuje start **przed pobraniem i sprzątaniem cache**;
 dane i stare binaria zostają. Canopy nie wykonuje `pg_upgrade` ani nie usuwa klastra.
 Bez jawnej migracji i backupu użyj poprzedniej wersji aplikacji.
@@ -1258,8 +1261,8 @@ nie powoduje przejścia na unsigned.
 Builder podpisuje instalator i deinstalator NSIS, aplikację `canopy.exe`, helpery
 Electron oraz pliki `.exe` z `extraResources`, w tym `resources/runtime/bun.exe`.
 Gateway, worker, web i kontroler są bundlami JS uruchamianymi tym Bunem, a nie
-osobnymi kompilowanymi `.exe`. PostgreSQL jest pobierany dopiero w trybie lokalnym
-i nie jest częścią podpisywanej paczki.
+osobnymi kompilowanymi `.exe`. Do odczytu starszego klastra kontroler używa
+osobnej dystrybucji PostgreSQL.
 
 Po pakowaniu workflow uruchamia `verify-windows.ps1`: instalator i wszystkie
 `.exe` w `win-unpacked` muszą mieć `Get-AuthenticodeSignature.Status = Valid`
@@ -1429,8 +1432,8 @@ limity kontrolera (30 s) i main (35 s).
 Bezstanowy lokalny web w kontrolerze zamyka listener i wszystkie połączenia
 od razu, równolegle z usługami: otwarte połączenia HTTP/SSE przeglądarki nie wymagają
 oczekiwania na drain adapter-node.
-Usługi zachowują kolejność worker → gateway → PostgreSQL. Postgres nadal dostaje
-czyste fast shutdown (`SIGINT`, na Windows `pg_ctl stop -m fast`).
+Worker kończy pracę przed gatewayem. Jeśli trwa import, PostgreSQL dostaje
+fast shutdown (`SIGINT`, na Windows `pg_ctl stop -m fast`).
 
 Worker anuluje kanał aktualizacji i przerywa oczekiwanie na reconnect. Kończy runtime
 dostawców, zapisuje zatrzymanie zadań w tle, czeka do 3 s na potwierdzenie dziennika
@@ -1673,8 +1676,8 @@ potwierdza komunikat o nieudanym żądaniu.
 NSIS `CHECK_APP_RUNNING` daje procesom czas na wyjście przy `--updated`, potem
 próbuje je zamknąć; w silent ewentualne pytania mają domyślne odpowiedzi.
 Gdy nie może zamknąć aplikacji, domyślnie anuluje instalację. Nie zastępuje to
-naszego shutdown: worker i gateway zamykają stdin, Postgres dostaje
-`pg_ctl stop -m fast`, a nadzorca czeka na zamknięcie procesów i używa
+zamykania kontrolera. Worker i gateway zamykają stdin,
+a źródłowy Postgres, jeśli jest uruchomiony, dostaje `pg_ctl stop -m fast`, a nadzorca czeka na zamknięcie procesów i używa
 `taskkill /PID <owned-pid> /T /F` po limicie. Dopiero wyjście kontrolera uruchamia NSIS.
 Przypięte `app-builder-lib` 26.18.0 ma patch w `patches/`, zarejestrowany
 w `package.json` i `bun.lock`: `FIND_PROCESS` opakowuje wynik `Get-CimInstance`
@@ -1800,7 +1803,6 @@ Status błędu pozwala ponowić sprawdzenie z menu. Feed nie zawiera tokena GitH
 Jeśli końcowa walidacja/instalacja po zatrzymaniu usług zawiedzie, aplikacja pokazuje
 błąd i uruchamia ponownie bieżącą wersję zamiast zostawiać zatrzymany runtime.
 
-Aktualizacja aplikacji nie służy do automatycznej zmiany głównej wersji PostgreSQL.
 Wycofanie wadliwego wydania wymaga nowszego wydania naprawczego tego samego kanału.
 Updater zachowuje historię kodu i używa istniejącej bazy danych.
 
@@ -1840,14 +1842,17 @@ z dysku także nieotwarte wpisy botów usuniętych, zarchiwizowanych lub przenie
 ## Sprawdzanie runtime i paczek
 
 `apps/desktop/test/runtime.integration.test.ts` kopiuje finalny runtime poza repo,
-uruchamia rzeczywiste gateway/worker/DB na losowych portach (web w procesie testu
+uruchamia lokalny gateway i workera na losowych portach (web w procesie testu
 albo kontrolera) i sprawdza enrollment, trwałość po restarcie, WAL recovery, redakcję
 sekretów, odpowiedzi UI podczas restartu gatewaya, to, że logi BFF trafiają do `web.log`,
 a nie na stdout kontrolera, oraz sprzątanie grup procesów po zamknięciu i utracie stdin
 kontrolera. Wymaga wcześniejszego
-desktop builda; bez sidecarów test jest pomijany. Osobne integracje obejmują
-SHA-512 pobieranego PostgreSQL, wznowienie HTTP, anulowanie, cache offline
-i blokadę zmiany major. Tryb remote nie pobiera PostgreSQL.
+desktop builda. Podczas domyślnego buildu na natywnym runnerze dołączony Bun
+i gateway tworzą tymczasową bazę, a drugi proces sprawdza jej tożsamość.
+`database-upgrade.integration.test.ts` sprawdza import klastra PostgreSQL 18,
+odszyfrowanie oryginalnego sekretu, ponowienie po przerwaniu i ochronę przed utratą
+zatwierdzonej bazy. Osobne integracje sprawdzają SHA-512 binariów importera,
+wznowienie HTTP, cache offline oraz odmowę importu niezgodnego majora.
 
 `shutdown.integration.test.ts` i `worker-shutdown.test.ts` chronią ścieżkę
 zamykania. Fizyczny gest Hold ⌘Q, Keychain, Gatekeeper i instalacja aktualizacji

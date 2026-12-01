@@ -14,6 +14,7 @@ export async function startDatabase(options: {
   bootstrap?: { runtimePassword: string; gateway: string; bun: string };
   supervisor: Supervisor;
   env: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
 }) {
   const { directory, binaries, password, supervisor, env } = options;
   const binary = (name: string) => join(binaries, "bin", name + (process.platform === "win32" ? ".exe" : ""));
@@ -93,17 +94,23 @@ export async function startDatabase(options: {
     }),
   });
 
-  await databaseReady(child, async () => {
-    const sql = new SQL(`${base}/postgres`, { max: 1, connectionTimeout: 1 });
+  await databaseReady(
+    child,
+    async () => {
+      const sql = new SQL(`${base}/postgres`, { max: 1, connectionTimeout: 1 });
 
-    try {
-      await sql`SELECT 1`;
+      try {
+        await sql`SELECT 1`;
 
-      return true;
-    } finally {
-      await sql.close();
-    }
-  });
+        return true;
+      } finally {
+        await sql.close();
+      }
+    },
+    undefined,
+    options.signal,
+  );
+  options.signal?.throwIfAborted();
   const adminUrl = `${base}/canopy`;
   const { bootstrap } = options;
 
@@ -124,7 +131,12 @@ export async function startDatabase(options: {
     command: bootstrap.bun,
     args: [bootstrap.gateway, "migrate"],
     cwd: dirname(bootstrap.gateway),
-    env: { ...env, CANOPY_DATABASE_URL: adminUrl, CANOPY_DATABASE_RUNTIME_URL: runtimeUrl },
+    env: {
+      ...env,
+      CANOPY_GATEWAY_ROLE: "desktop",
+      CANOPY_DATABASE_URL: adminUrl,
+      CANOPY_DATABASE_RUNTIME_URL: runtimeUrl,
+    },
   });
 
   return { adminUrl, runtimeUrl };
@@ -135,7 +147,7 @@ export async function startDatabase(options: {
  * data directory, so a new one could never start. Stop it before starting ours — only if the PID in postmaster.pid
  * is a postgres serving exactly this data directory (never another process that reused the PID).
  */
-async function stopOrphan(data: string, pgCtl: string, env: NodeJS.ProcessEnv) {
+export async function stopOrphan(data: string, pgCtl: string, env: NodeJS.ProcessEnv) {
   const lock = join(data, "postmaster.pid");
 
   if (!existsSync(lock)) return;

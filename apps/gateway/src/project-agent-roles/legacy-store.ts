@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { rowLock, isSqlite } from "../store/storage-sql.ts";
 import type { ProjectAgentRoleDocumentPage, ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -24,7 +26,7 @@ function sourceScope(sql: SqlClient.SqlClient, owner: string, projectId: string)
     JOIN project_workspaces w ON w.id=s.workspace_id
     JOIN projects p ON p.id=w.project_id
     JOIN workers host ON host.id=w.worker_id
-    WHERE p.id=${projectId}::uuid AND p.owner_user_id=${owner}::uuid AND p.kind='project' AND p.archived_at IS NULL AND NOT p.config_deleted
+    WHERE p.id=${projectId} AND p.owner_user_id=${owner} AND p.kind='project' AND p.archived_at IS NULL AND NOT p.config_deleted
       AND w.archived_at IS NULL AND host.revoked_at IS NULL AND host.archived_at IS NULL
       AND (host.owner_user_id IS NULL OR host.owner_user_id=p.owner_user_id)
       AND ((s.worktree_id IS NULL AND w.root_path=s.checkout) OR EXISTS (
@@ -35,8 +37,13 @@ function sourceScope(sql: SqlClient.SqlClient, owner: string, projectId: string)
 
 export function listLegacySources(sql: SqlClient.SqlClient, owner: string, projectId: string) {
   return sql<LegacySource>`SELECT s.id,w.worker_id,host.name AS worker_name,s.checkout,(s.worktree_id IS NOT NULL) AS is_worktree,s.completed,s.cursor,s.issues
-    ${sourceScope(sql, owner, projectId)} AND (NOT s.completed OR s.issues <> '[]'::jsonb)
-    ORDER BY (s.worktree_id IS NOT NULL),w.created_at,w.id,s.id`;
+    ${sourceScope(sql, owner, projectId)} AND (NOT s.completed OR ${isSqlite(sql) ? sql`json_array_length(s.issues)>0` : sql`s.issues <> '[]'::jsonb`})
+    ORDER BY (s.worktree_id IS NOT NULL),w.created_at,w.id,s.id`.pipe(
+    Effect.map(jsonRows(sql, "issues")),
+    Effect.map((rows) =>
+      rows.map((row) => ({ ...row, completed: Boolean(row.completed), is_worktree: Boolean(row.is_worktree) })),
+    ),
+  );
 }
 
 /** A concurrent retry can read the same page. Only its first commit consumes it. */
@@ -53,9 +60,9 @@ export function adoptLegacyPage(
     Effect.gen(function* () {
       if (key) yield* configLock(sql, owner);
 
-      const active = yield* sql`SELECT s.id ${sourceScope(sql, owner, projectId)}
-        AND s.id=${source.id}::uuid AND w.worker_id=${source.worker_id}::uuid AND s.cursor=${cursor} AND NOT s.completed
-        FOR UPDATE OF s SKIP LOCKED`;
+      const active = yield* sql<{ issues: Issue[] }>`SELECT s.issues ${sourceScope(sql, owner, projectId)}
+        AND s.id=${source.id} AND w.worker_id=${source.worker_id} AND s.cursor=${cursor} AND NOT s.completed
+        ${rowLock(sql, sql`FOR UPDATE OF s SKIP LOCKED`)}`.pipe(Effect.map(jsonRows(sql, "issues")));
 
       if (!active.length) return false;
 
@@ -84,7 +91,7 @@ export function adoptLegacyPage(
       }
 
       yield* sql`UPDATE project_agent_role_legacy_sources SET completed=${!page.nextCursor},cursor=${page.nextCursor},
-        issues=issues || ${JSON.stringify(issues)}::jsonb WHERE id=${source.id}::uuid`;
+        issues=${JSON.stringify([...active[0]!.issues, ...issues])} WHERE id=${source.id}`;
 
       return true;
     }),

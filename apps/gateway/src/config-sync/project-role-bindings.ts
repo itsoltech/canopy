@@ -45,7 +45,7 @@ export function roleProviderBindings(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
     const [identity] = yield* sql<{
       node_id: string;
-    }>`SELECT node_id FROM computer_identity WHERE owner_user_id=${owner}::uuid`;
+    }>`SELECT node_id FROM computer_identity WHERE owner_user_id=${owner}`;
 
     const ids = yield* instanceIds(sql, owner, true);
 

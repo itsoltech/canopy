@@ -4,12 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dockerAvailable, startPostgres } from "@canopy/db/testing";
+import { migrations } from "@canopy/db";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, ManagedRuntime } from "effect";
-import { SqlClient } from "effect/sql";
+import { Migrator, SqlClient } from "effect/sql";
 import { generateIdentity } from "../src/computers/identity.ts";
 import { databaseUrl } from "../src/database-credentials.ts";
-import { databaseLayer } from "../src/migration/consolidation-catalog.ts";
+import { consolidationCatalog, databaseLayer } from "../src/migration/consolidation-catalog.ts";
 import {
   exportConsolidationProjection,
   loadApprovedConsolidationSecrets,
@@ -280,4 +281,44 @@ test.skipIf(!dockerAvailable || !Bun.which("psql"))(
     }
   },
   60_000,
+);
+
+test.skipIf(!dockerAvailable)(
+  "PostgreSQL consolidation recognizes each historical messenger schema and rejects a newer ledger",
+  async () => {
+    const pg = await startPostgres();
+    const runtime = ManagedRuntime.make(pg.layer);
+
+    try {
+      const catalog = SqlClient.SqlClient.use(consolidationCatalog);
+
+      for (const version of [243, 244, 245, 246]) {
+        await runtime.runPromise(
+          Migrator.make({})({
+            loader: migrations.pipe(Effect.map((list) => list.filter(([id]) => id <= version))),
+            table: "schema_migrations",
+          }),
+        );
+        const { selected } = await runtime.runPromise(catalog);
+        const routes = selected.findIndex((t) => t.name === "bot_channel_routes");
+        const history = selected.findIndex((t) => t.name === "telegram_channel_history");
+        expect(routes).toBeGreaterThanOrEqual(0);
+
+        if (version < 245) expect(history).toBe(-1);
+        else expect(history).toBeGreaterThan(routes);
+        expect(selected.find((t) => t.name === "bot_messages")?.columns.includes("messenger_body")).toBe(
+          version >= 246,
+        );
+      }
+
+      await runtime.runPromise(
+        SqlClient.SqlClient.use((sql) => sql`INSERT INTO schema_migrations(migration_id,name) VALUES(247,'future')`),
+      );
+      await expect(runtime.runPromise(catalog)).rejects.toThrow("newer migration than this release");
+    } finally {
+      await runtime.dispose();
+      await pg.stop();
+    }
+  },
+  30_000,
 );

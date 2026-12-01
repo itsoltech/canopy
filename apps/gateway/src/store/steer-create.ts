@@ -1,4 +1,5 @@
 import { bindTurnAttachments } from "./attachments.ts";
+import { rowLock } from "./storage-sql.ts";
 import { TRANSFER_BUSY } from "./errors.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -26,9 +27,9 @@ export function createSteer(sql: SqlClient.SqlClient, request: Parameters<SteerS
       const admission = yield* sql<{
         rewind_pending_id: string | null;
         transfer_pending_id: string | null;
-        last_seq: bigint;
-      }>`SELECT rewind_pending_id,transfer_pending_id,last_seq FROM threads
-        WHERE id = ${threadId}::uuid FOR UPDATE`;
+        last_seq: string;
+      }>`SELECT rewind_pending_id,transfer_pending_id,CAST(last_seq AS TEXT) AS last_seq FROM threads
+        WHERE id = ${threadId} AND owner_user_id=${userId} ${rowLock(sql)}`;
 
       const thread = admission[0];
 
@@ -44,13 +45,13 @@ export function createSteer(sql: SqlClient.SqlClient, request: Parameters<SteerS
 
       const rows = yield* sql<{ id: string }>`
         INSERT INTO turn_steers (id, thread_id, turn_id, input, author_user_id, client_request_id, model, effort, service_tier, permission_mode, linked_call_id, hops)
-        VALUES (${id}::uuid, ${threadId}::uuid, ${turnId}::uuid, ${JSON.stringify(stored)}::jsonb, ${linked ? null : userId}::uuid,
-                ${clientRequestId || null}, ${model}, ${effort}, ${serviceTier}, ${permissionMode}, ${linked?.callId ?? null}::uuid, ${linked?.hops ?? 0})
+        VALUES (${id}, ${threadId}, ${turnId}, ${JSON.stringify(stored)}, ${linked ? null : userId},
+                ${clientRequestId || null}, ${model}, ${effort}, ${serviceTier}, ${permissionMode}, ${linked?.callId ?? null}, ${linked?.hops ?? 0})
         ON CONFLICT (thread_id, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING RETURNING id`;
 
       if (!rows[0]) {
         const existing = yield* sql<{ id: string }>`SELECT id FROM turn_steers
-          WHERE thread_id = ${threadId}::uuid AND client_request_id = ${clientRequestId}`;
+          WHERE thread_id = ${threadId} AND client_request_id = ${clientRequestId}`;
 
         return existing[0]?.id ?? (yield* Effect.fail(new NotFound("steer not found")));
       }

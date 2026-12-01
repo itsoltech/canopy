@@ -1,6 +1,7 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Invalid } from "../../store/store.ts";
-import { botConfiguration } from "../store-views.ts";
+import { botConfiguration, BotStore } from "../store.ts";
+import { coreState } from "../../core/core-context.ts";
 import { define, object, str, type ToolContext } from "./shared.ts";
 
 export const BOT_FILE_TOOLS = [
@@ -19,20 +20,26 @@ export async function botFileCommand(ctx: ToolContext, operation: string) {
 }
 
 export async function botFileResponse(ctx: ToolContext, operation: string, offset = 0n) {
-  const bot = await ctx.core.bots.run((s) => s.owned(ctx.options.userId, ctx.turn.bot_id));
+  const workerId = await ctx.core[coreState].actions.run(
+    BotStore.use((store) =>
+      Effect.gen(function* () {
+        const owner = ctx.options.userId;
+        const bot = yield* store.owned(owner, ctx.turn.bot_id);
 
-  if (botConfiguration(bot).files === false || ctx.turn.handoff_configuration)
-    throw new Invalid("Files are disabled for this bot. Enable Files in bot settings.");
-  const job = await ctx.core.bots.run((s) => s.harnessTurn(ctx.turn.id));
+        if (botConfiguration(bot).files === false || ctx.turn.handoff_configuration)
+          return yield* Effect.fail(new Invalid("Files are disabled for this bot. Enable Files in bot settings."));
 
-  if (
-    !job ||
-    !(await ctx.core.bots.run((s) =>
-      s.harnessAuthorized(ctx.options.userId, job.worker_id, ctx.turn.bot_id, ctx.turn.id),
-    ))
-  )
-    throw new Invalid("This bot turn is no longer active.");
-  const connection = ctx.core.link.connections.get(job.worker_id);
+        const job = yield* store.harnessTurn(ctx.turn.id);
+
+        if (!job || !(yield* store.harnessAuthorized(owner, job.worker_id, ctx.turn.bot_id, ctx.turn.id)))
+          return yield* Effect.fail(new Invalid("This bot turn is no longer active."));
+
+        return job.worker_id;
+      }),
+    ),
+  );
+
+  const connection = ctx.core.link.connections.get(workerId);
 
   if (!connection?.isOpen || !connection.hello.capabilities.includes("bot_workspace_v1"))
     throw new Invalid("Update the bot's worker to use files, then retry.");

@@ -21,6 +21,7 @@
     "./sidebar-art": "./src/sidebar-art.ts",
     "./mascot": "./src/mascot.ts",
     "./settings": "./src/settings.ts",
+    "./server-migration": "./src/server-migration.ts",
     "./desktop": "./src/desktop.ts",
     "./fonts": "./src/fonts.ts",
     "./themes": "./src/themes.ts",

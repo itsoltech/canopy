@@ -216,8 +216,8 @@ function recordAgentStart(source: CallSource, caller: ThreadRow, args: StartArgs
       note: notify ? "You will receive a report when the first turn finishes." : "Follow the thread with get_thread.",
     };
 
-    yield* sql`UPDATE agent_bus_calls SET target_thread_id = ${row.id}::uuid, target_turn_id = ${turn.id}::uuid,
-      result = ${JSON.stringify(result)}::jsonb WHERE id = ${source.callId}::uuid`;
+    yield* sql`UPDATE agent_bus_calls SET target_thread_id = ${row.id}, target_turn_id = ${turn.id},
+      result = ${JSON.stringify(result)} WHERE id = ${source.callId}`;
   });
 }
 

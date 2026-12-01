@@ -12,17 +12,19 @@ export async function sendThreadMessageToBot(
   caller: ThreadRow,
   args: AgentBusArgs["message_delegating_bot"],
 ) {
-  const { runtime, userId, attachmentLimits } = core[coreState].options;
+  const { userId, attachmentLimits } = core[coreState].options;
 
   const send = (transfer?: ThreadFileTransfer) =>
-    runtime.runPromise(BotStore.use((s) => s.messageDelegatingBot(userId, source, args, attachmentLimits, transfer)));
+    core[coreState].actions.run(
+      BotStore.use((s) => s.messageDelegatingBot(userId, source, args, attachmentLimits, transfer)),
+    );
 
   const paths = args.attachment_paths ?? [];
 
   if (!paths.length) return send();
 
   if (new Set(paths).size !== paths.length) throw new Invalid("Attach each file once.");
-  await core.bots.run((s) => s.checkThreadFileRecipient(userId, source));
+  await core[coreState].actions.run(BotStore.use((s) => s.checkThreadFileRecipient(userId, source)));
   const hash = createHash("sha256").update(JSON.stringify(args)).digest("hex");
 
   return transferThreadFiles(core, source, caller, { media: "file", paths, hash }, send);

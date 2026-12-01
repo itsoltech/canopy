@@ -4,6 +4,7 @@ import { memoryImportTables } from "./consolidation-memory.ts";
 export interface ImportTable {
   name: string;
   filter: string;
+  sqliteFilter?: string;
   secret?: string;
   sinceMigration?: number;
   // Merge scopes are resolved against the selected target owner before rebasing its ID.
@@ -30,32 +31,32 @@ export const MESSENGER_PROVIDERS_MIGRATION = 224;
 /** Adds threads.transfer_pending_id: null whenever consolidation runs (an unfinished transfer blocks it). */
 export const THREAD_TRANSFERS_MIGRATION = 227;
 
-const owned = "s.owner_user_id=$1::uuid";
+const owned = "s.owner_user_id=$1";
 
 const thread = (column = "thread_id") =>
-  `EXISTS (SELECT 1 FROM public.threads t WHERE t.id=s.${column} AND t.owner_user_id=$1::uuid AND t.moved_to IS NULL)`;
+  `EXISTS (SELECT 1 FROM threads t WHERE t.id=s.${column} AND t.owner_user_id=$1 AND t.moved_to IS NULL)`;
 
 const bot = (column = "bot_id") =>
-  `EXISTS (SELECT 1 FROM public.bots b WHERE b.id=s.${column} AND b.owner_user_id=$1::uuid AND b.moved_to IS NULL)`;
+  `EXISTS (SELECT 1 FROM bots b WHERE b.id=s.${column} AND b.owner_user_id=$1 AND b.moved_to IS NULL)`;
 
 const worker = (column = "worker_id") =>
-  `EXISTS (SELECT 1 FROM public.workers w WHERE w.id=s.${column} AND w.owner_user_id=$1::uuid)`;
+  `EXISTS (SELECT 1 FROM workers w WHERE w.id=s.${column} AND w.owner_user_id=$1)`;
 
 const project = (column = "project_id") =>
-  `EXISTS (SELECT 1 FROM public.projects p WHERE p.id=s.${column} AND p.owner_user_id=$1::uuid)`;
+  `EXISTS (SELECT 1 FROM projects p WHERE p.id=s.${column} AND p.owner_user_id=$1)`;
 
 const botTurn = (column = "turn_id") =>
-  `EXISTS (SELECT 1 FROM public.bot_turns bt JOIN public.bots b ON b.id=bt.bot_id
-    WHERE bt.id=s.${column} AND b.owner_user_id=$1::uuid AND b.moved_to IS NULL)`;
+  `EXISTS (SELECT 1 FROM bot_turns bt JOIN bots b ON b.id=bt.bot_id
+    WHERE bt.id=s.${column} AND b.owner_user_id=$1 AND b.moved_to IS NULL)`;
 
-const schedule = `EXISTS (SELECT 1 FROM public.schedules a JOIN public.projects p ON p.id=a.project_id
-  WHERE a.id=s.schedule_id AND p.owner_user_id=$1::uuid AND (a.thread_id IS NULL OR EXISTS (
-    SELECT 1 FROM public.threads t WHERE t.id=a.thread_id AND t.owner_user_id=p.owner_user_id AND t.moved_to IS NULL)))`;
+const schedule = `EXISTS (SELECT 1 FROM schedules a JOIN projects p ON p.id=a.project_id
+  WHERE a.id=s.schedule_id AND p.owner_user_id=$1 AND (a.thread_id IS NULL OR EXISTS (
+    SELECT 1 FROM threads t WHERE t.id=a.thread_id AND t.owner_user_id=p.owner_user_id AND t.moved_to IS NULL)))`;
 
-const connector = `EXISTS (SELECT 1 FROM public.connector_accounts a WHERE a.id=s.account_id AND a.owner_user_id=$1::uuid AND a.connector_type<>'github_repository')`;
+const connector = `EXISTS (SELECT 1 FROM connector_accounts a WHERE a.id=s.account_id AND a.owner_user_id=$1 AND a.connector_type<>'github_repository')`;
 const attachment = `${owned} AND (s.thread_id IS NULL OR ${thread()}) AND (s.bot_id IS NULL OR ${bot()})`;
 
-const sameOwner = "d.owner_user_id=$2::uuid";
+const sameOwner = "d.owner_user_id=$2";
 const sameId = "d.id=s.id";
 
 const rootTables: ImportTable[] = [
@@ -67,8 +68,8 @@ const rootTables: ImportTable[] = [
       owner: sameOwner,
       match: `${sameId} OR (d.kind='scratch' AND s.kind='scratch')
         OR (d.slug=s.slug AND d.kind=s.kind AND d.archived_at IS NULL AND s.archived_at IS NULL)
-        OR EXISTS (SELECT FROM public.config_items c JOIN pg_temp.cc_project_identity i ON i.global_id=c.global_id
-          WHERE c.owner_user_id=d.owner_user_id AND c.kind='project' AND c.local_id=d.id::text AND i.id=s.id)`,
+        OR EXISTS (SELECT 1 FROM config_items c JOIN cc_project_identity i ON i.global_id=c.global_id
+          WHERE c.owner_user_id=d.owner_user_id AND c.kind='project' AND c.local_id=CAST(d.id AS TEXT) AND i.id=s.id)`,
       update: ["name", "description", "color", "image_base64", "updated_at"],
     },
   },
@@ -76,7 +77,7 @@ const rootTables: ImportTable[] = [
   { name: "project_workspaces", filter: `${project()} AND ${worker()}`, idKind: "workspace" },
   {
     name: "agents",
-    filter: "s.created_by=$1::uuid AND (s.owner_user_id=$1::uuid OR (s.owner_user_id IS NULL AND s.scope='global'))",
+    filter: "s.created_by=$1 AND (s.owner_user_id=$1 OR (s.owner_user_id IS NULL AND s.scope='global'))",
     idKind: "agent",
     merge: {
       owner: sameOwner,
@@ -105,15 +106,15 @@ const rootTables: ImportTable[] = [
   { name: "attachments", filter: attachment, idKind: "attachment" },
   {
     name: "user_settings",
-    filter: "s.user_id=$1::uuid",
-    merge: { owner: "d.user_id=$2::uuid", match: "true", update: ["settings", "version", "updated_at"] },
+    filter: "s.user_id=$1",
+    merge: { owner: "d.user_id=$2", match: "true", update: ["settings", "version", "updated_at"] },
   },
   {
     name: "project_settings",
     filter: project(),
     matchAfterRebase: true,
     merge: {
-      owner: `EXISTS (SELECT FROM public.projects p WHERE p.id=d.project_id AND p.owner_user_id=$2::uuid)`,
+      owner: `EXISTS (SELECT 1 FROM projects p WHERE p.id=d.project_id AND p.owner_user_id=$2)`,
       match: "d.project_id=s.project_id",
       update: ["settings", "version", "updated_by", "updated_at"],
     },
@@ -171,9 +172,9 @@ const rootTables: ImportTable[] = [
   { name: "proxies", filter: owned },
   {
     name: "provider_instances",
-    filter: "NOT s.built_in AND s.created_by=$1::uuid",
+    filter: "NOT s.built_in AND s.created_by=$1",
     merge: {
-      owner: "d.created_by=$2::uuid AND NOT d.built_in",
+      owner: "d.created_by=$2 AND NOT d.built_in",
       match: "d.harness=s.harness AND d.id=s.id",
       update: [
         "label",
@@ -213,10 +214,15 @@ const threadData = [
 
 const botData = ["bot_turns", "bot_routines", "bot_approvals", "bot_handoff_notes", "bot_wakeups"];
 
-const botChannel = (throughConversation = false) => `EXISTS (SELECT FROM public.bot_channel_routes r
-  ${throughConversation ? "JOIN public.bot_channel_conversations c ON c.route_id=r.id" : ""}
-  JOIN public.bots b ON b.id=r.bot_id WHERE ${throughConversation ? "c.id=s.conversation_id" : "r.id=s.route_id"}
-    AND r.owner_user_id=$1::uuid AND b.owner_user_id=r.owner_user_id AND b.moved_to IS NULL)`;
+const botChannel = (throughConversation = false) => `EXISTS (SELECT 1 FROM bot_channel_routes r
+  ${throughConversation ? "JOIN bot_channel_conversations c ON c.route_id=r.id" : ""}
+  JOIN bots b ON b.id=r.bot_id WHERE ${throughConversation ? "c.id=s.conversation_id" : "r.id=s.route_id"}
+    AND r.owner_user_id=$1 AND b.owner_user_id=r.owner_user_id AND b.moved_to IS NULL)`;
+
+const telegramHistory = (subscribed: string) => `EXISTS (SELECT 1 FROM bot_channel_routes r JOIN bots b ON b.id=r.bot_id
+  JOIN messenger_accounts a ON a.id=r.account_id WHERE r.id=s.route_id AND r.owner_user_id=$1
+  AND b.owner_user_id=r.owner_user_id AND b.moved_to IS NULL AND a.owner_user_id=r.owner_user_id
+  AND a.provider='telegram' AND r.deleted_at IS NULL AND a.deleted_at IS NULL AND ${subscribed})`;
 
 const repoData: ImportTable[] = [
   ...["import_runs", "import_items", "import_library_items"].map((name) => ({ name, filter: owned })),
@@ -228,7 +234,7 @@ const repoData: ImportTable[] = [
     sinceMigration: 241,
     matchAfterRebase: true,
     merge: {
-      owner: "EXISTS (SELECT FROM public.projects p WHERE p.id=d.project_id AND p.owner_user_id=$2::uuid)",
+      owner: "EXISTS (SELECT 1 FROM projects p WHERE p.id=d.project_id AND p.owner_user_id=$2)",
       match: "d.project_id=s.project_id AND d.slug=s.slug",
       update: ["revision", "markdown", "frontmatter_bytes", "provider_binding", "adopted_revision"],
     },
@@ -236,10 +242,10 @@ const repoData: ImportTable[] = [
   {
     name: "project_agent_role_legacy_sources",
     sinceMigration: 241,
-    filter: `EXISTS (SELECT FROM public.project_workspaces w JOIN public.projects p ON p.id=w.project_id
-      JOIN public.workers h ON h.id=w.worker_id AND h.owner_user_id=p.owner_user_id
-      WHERE w.id=s.workspace_id AND p.owner_user_id=$1::uuid AND (s.worktree_id IS NULL OR EXISTS (
-        SELECT FROM public.worktrees t WHERE t.id=s.worktree_id AND t.workspace_id=w.id
+    filter: `EXISTS (SELECT 1 FROM project_workspaces w JOIN projects p ON p.id=w.project_id
+      JOIN workers h ON h.id=w.worker_id AND h.owner_user_id=p.owner_user_id
+      WHERE w.id=s.workspace_id AND p.owner_user_id=$1 AND (s.worktree_id IS NULL OR EXISTS (
+        SELECT 1 FROM worktrees t WHERE t.id=s.worktree_id AND t.workspace_id=w.id
           AND t.project_id=p.id AND t.owner_user_id=p.owner_user_id AND t.worker_id=h.id)))`,
   },
   {
@@ -254,9 +260,9 @@ const repoData: ImportTable[] = [
   },
   {
     name: "checkout_heads",
-    filter: `EXISTS (SELECT FROM public.project_workspaces pw JOIN public.projects p ON p.id=pw.project_id
-    JOIN public.workers w ON w.id=pw.worker_id AND w.owner_user_id=p.owner_user_id
-    WHERE pw.id=s.workspace_id AND p.owner_user_id=$1::uuid)`,
+    filter: `EXISTS (SELECT 1 FROM project_workspaces pw JOIN projects p ON p.id=pw.project_id
+    JOIN workers w ON w.id=pw.worker_id AND w.owner_user_id=p.owner_user_id
+    WHERE pw.id=s.workspace_id AND p.owner_user_id=$1)`,
   },
   { name: "workspace_copies", filter: `${owned} AND ${project()} AND ${worker()}` },
   { name: "workspace_copy_presets", filter: owned },
@@ -271,11 +277,11 @@ const repoData: ImportTable[] = [
   { name: "pr_check_notes", filter: thread() },
 ];
 
-const ownedBlob = `EXISTS (SELECT FROM public.attachments a
+const ownedBlob = `EXISTS (SELECT 1 FROM attachments a
   WHERE (${attachment.replaceAll("s.", "a.")})
     AND (a.sha256=s.sha256 OR a.thumb_sha256=s.sha256))
-  OR EXISTS (SELECT FROM public.thread_blobs tb JOIN public.threads t ON t.id=tb.thread_id
-    WHERE tb.sha256=s.sha256 AND t.owner_user_id=$1::uuid AND t.moved_to IS NULL)`;
+  OR EXISTS (SELECT 1 FROM thread_blobs tb JOIN threads t ON t.id=tb.thread_id
+    WHERE tb.sha256=s.sha256 AND t.owner_user_id=$1 AND t.moved_to IS NULL)`;
 
 export const importTables: readonly ImportTable[] = [
   ...rootTables,
@@ -285,24 +291,24 @@ export const importTables: readonly ImportTable[] = [
   { name: "bot_skills", filter: bot(), sinceMigration: BOT_SKILLS_MIGRATION },
   {
     name: "bot_trigger_scopes",
-    filter: `${owned} AND EXISTS (SELECT FROM public.bot_routines r JOIN public.bots b ON b.id=r.bot_id
-      WHERE r.id=s.trigger_id AND b.owner_user_id=$1::uuid AND b.moved_to IS NULL)`,
+    filter: `${owned} AND EXISTS (SELECT 1 FROM bot_routines r JOIN bots b ON b.id=r.bot_id
+      WHERE r.id=s.trigger_id AND b.owner_user_id=$1 AND b.moved_to IS NULL)`,
     sinceMigration: BOT_TRIGGERS_MIGRATION,
   },
-  { name: "thread_reads", filter: `s.user_id=$1::uuid AND ${thread()}` },
+  { name: "thread_reads", filter: `s.user_id=$1 AND ${thread()}` },
   { name: "thread_visuals", filter: `${owned} AND ${thread()}` },
   {
     name: "goal_provider_usage",
-    filter: `EXISTS(SELECT FROM public.goals g JOIN public.threads t ON t.id=g.thread_id
-    WHERE g.id=s.goal_id AND t.owner_user_id=$1::uuid AND t.moved_to IS NULL)`,
+    filter: `EXISTS(SELECT 1 FROM goals g JOIN threads t ON t.id=g.thread_id
+    WHERE g.id=s.goal_id AND t.owner_user_id=$1 AND t.moved_to IS NULL)`,
     sinceMigration: 236,
   },
   { name: "thread_provider_switches", filter: thread(), sinceMigration: 236 },
   { name: "thread_rewinds", filter: `${owned} AND ${thread()}` },
   {
     name: "thread_rewind_turns",
-    filter: `EXISTS (SELECT FROM public.thread_rewinds r JOIN public.threads t ON t.id=r.thread_id
-    WHERE r.id=s.rewind_id AND r.owner_user_id=$1::uuid AND t.owner_user_id=r.owner_user_id AND t.moved_to IS NULL)`,
+    filter: `EXISTS (SELECT 1 FROM thread_rewinds r JOIN threads t ON t.id=r.thread_id
+    WHERE r.id=s.rewind_id AND r.owner_user_id=$1 AND t.owner_user_id=r.owner_user_id AND t.moved_to IS NULL)`,
   },
   { name: "thread_secrets", filter: thread(), secret: "ciphertext" },
   { name: "agent_bus_calls", filter: thread("source_thread_id") },
@@ -328,9 +334,9 @@ export const importTables: readonly ImportTable[] = [
   { name: "bot_thread_watches", filter: `${bot()} AND ${thread("target_thread_id")}` },
   {
     name: "bot_thread_question_deliveries",
-    filter: `EXISTS (SELECT FROM public.bot_thread_watches w JOIN public.bots b
-    ON b.id=w.bot_id JOIN public.threads t ON t.id=w.target_thread_id WHERE w.call_id=s.call_id
-    AND b.owner_user_id=$1::uuid AND t.owner_user_id=b.owner_user_id AND b.moved_to IS NULL AND t.moved_to IS NULL)`,
+    filter: `EXISTS (SELECT 1 FROM bot_thread_watches w JOIN bots b
+    ON b.id=w.bot_id JOIN threads t ON t.id=w.target_thread_id WHERE w.call_id=s.call_id
+    AND b.owner_user_id=$1 AND t.owner_user_id=b.owner_user_id AND b.moved_to IS NULL AND t.moved_to IS NULL)`,
   },
   { name: "bot_harness_turns", filter: `${bot()} AND ${worker()}` },
   { name: "bot_harness_events", filter: `${botTurn()} AND ${worker()}` },
@@ -355,19 +361,18 @@ export const importTables: readonly ImportTable[] = [
   {
     name: "telegram_channel_history",
     sinceMigration: 245,
-    filter: `EXISTS (SELECT FROM public.bot_channel_routes r JOIN public.bots b ON b.id=r.bot_id
-      JOIN public.messenger_accounts a ON a.id=r.account_id WHERE r.id=s.route_id AND r.owner_user_id=$1::uuid
-      AND b.owner_user_id=r.owner_user_id AND b.moved_to IS NULL AND a.owner_user_id=r.owner_user_id
-      AND a.provider='telegram' AND r.deleted_at IS NULL AND a.deleted_at IS NULL
-      AND s.channel_id=ANY(r.channel_ids) AND s.author_id=ANY(r.user_ids))`,
+    filter: telegramHistory("s.channel_id=ANY(r.channel_ids) AND s.author_id=ANY(r.user_ids)"),
+    sqliteFilter: telegramHistory(
+      "s.channel_id IN (SELECT value FROM json_each(r.channel_ids)) AND s.author_id IN (SELECT value FROM json_each(r.user_ids))",
+    ),
   },
   ...memoryImportTables,
   { name: "bot_channel_inputs", filter: botChannel(true) },
   { name: "bot_channel_messages", filter: botChannel(true), sequence: "id" },
   {
     name: "messenger_events",
-    filter: `EXISTS (SELECT FROM public.messenger_accounts a
-    WHERE a.id=s.account_id AND a.owner_user_id=$1::uuid)`,
+    filter: `EXISTS (SELECT 1 FROM messenger_accounts a
+    WHERE a.id=s.account_id AND a.owner_user_id=$1)`,
   },
   { name: "messenger_outbound", filter: `${botChannel(true)} AND s.status NOT IN ('pending','sending')` },
   ...[

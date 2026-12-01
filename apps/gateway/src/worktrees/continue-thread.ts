@@ -1,3 +1,5 @@
+import { rowLock } from "../store/storage-sql.ts";
+import { advisoryLock } from "../sql-values.ts";
 import { storedAdvisor } from "../store/thread-advisor.ts";
 import { create } from "@bufbuild/protobuf";
 import { AdvisorConfigSchema, PermissionMode, ui } from "@canopy/contracts";
@@ -36,8 +38,8 @@ export async function continueThreadInWorktree(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         // Serialize before preparing Git, not merely before inserting the thread (regular CreateThread).
-        yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${owner}:${requestId}`}, 9236))`;
-        yield* sql`SELECT id FROM threads WHERE id=${input.threadId}::uuid AND owner_user_id=${owner}::uuid FOR UPDATE`;
+        yield* advisoryLock(sql, `${owner}:${requestId}`, 9236);
+        yield* sql`SELECT id FROM threads WHERE id=${input.threadId.toLowerCase()} AND owner_user_id=${owner} ${rowLock(sql, sql`FOR UPDATE`)}`;
       }),
     );
     const source = await coreRun(core, (s) => s.thread(input.threadId));
@@ -120,11 +122,11 @@ async function checkSource(core: GatewayCore, source: ThreadRow): Promise<void> 
       const sql = yield* SqlClient.SqlClient;
 
       return yield* sql<{ id: string }>`SELECT id FROM worktrees
-        WHERE id=${source.worktree_id}::uuid AND owner_user_id=${source.owner_user_id}::uuid
-          AND project_id=${source.project_id}::uuid AND workspace_id=${source.workspace_id}::uuid
-          AND worker_id=${source.worker_id}::uuid AND NOT external
+        WHERE id=${source.worktree_id} AND owner_user_id=${source.owner_user_id}
+          AND project_id=${source.project_id} AND workspace_id=${source.workspace_id}
+          AND worker_id=${source.worker_id} AND NOT external
           AND EXISTS (SELECT 1 FROM project_workspaces pw WHERE pw.id=workspace_id AND pw.archived_at IS NULL)
-          AND removed_at IS NOT NULL AND removal_token IS NULL FOR SHARE`;
+          AND removed_at IS NOT NULL AND removal_token IS NULL ${rowLock(sql, sql`FOR SHARE`)}`;
     }),
   );
 

@@ -1,3 +1,4 @@
+import { matchChannelTopics } from "./channel-context-search.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { botConfiguration } from "../bots/store.ts";
@@ -14,7 +15,7 @@ import {
   retryChannelAnalysis,
   type ChannelAnalysis,
 } from "./channel-context-analysis-store.ts";
-import { channelExcerpt, formatChannelEntry, formatChannelTopic, matchChannelTopics } from "./channel-context-read.ts";
+import { channelExcerpt, formatChannelEntry, formatChannelTopic } from "./channel-context-read.ts";
 
 const resultSchema = Schema.fromJsonString(
   Schema.Struct({

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tempDir } from "@canopy/testing";
 import { readDesktopSecrets } from "../src/desktop-secrets.ts";
 
@@ -44,4 +44,34 @@ test("upgrading the vault retains all three existing credentials and persists a 
     (await readDesktopSecrets(directory, storage)).runtimeDatabasePassword === upgraded.runtimeDatabasePassword,
   ).toBe(true);
   expect(first.equals(readFileSync(path))).toBe(true);
+});
+
+test("a missing vault cannot replace the original encryption key for a database being upgraded", async () => {
+  for (const name of [
+    "postgres/data",
+    "gateway.sqlite",
+    "gateway.sqlite.authority",
+    "gateway.sqlite-wal",
+    "local-worker/worker.json",
+    "local-gateway-tls/certificate.pem",
+  ]) {
+    const directory = tempDir("canopy-vault-missing-");
+
+    mkdirSync(dirname(join(directory, name)), { recursive: true });
+
+    if (name === "postgres/data") mkdirSync(join(directory, name), { recursive: true });
+    else writeFileSync(join(directory, name), "fixture");
+
+    await expect(
+      readDesktopSecrets(directory, {
+        decryptStringAsync: () => {
+          throw new Error("Unexpected decryption");
+        },
+        encryptStringAsync: () => {
+          throw new Error("Unexpected key replacement");
+        },
+      }),
+    ).rejects.toThrow("Restore secrets.enc");
+    expect(existsSync(join(directory, "secrets.enc"))).toBe(false);
+  }
 });

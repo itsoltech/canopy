@@ -1,9 +1,10 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ui, computerLink } from "@canopy/contracts";
 import { linkedMessage } from "../computers/remote.ts";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
@@ -161,14 +162,16 @@ export class DiagnosticsActions {
 
 export function actionQuery<A extends object>(
   core: GatewayCore,
-  text: string,
+  text: string | ((sqlite: boolean) => string),
   parameters: readonly (string | Uint8Array)[],
 ) {
   return core[coreState].actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      return yield* sql.unsafe<A>(text, parameters).pipe(queryFamily("diagnostics.write"));
+      return yield* sql
+        .unsafe<A>(Predicate.isString(text) ? text : text(isSqlite(sql)), parameters)
+        .pipe(queryFamily("diagnostics.write"));
     }),
   );
 }

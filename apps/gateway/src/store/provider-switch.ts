@@ -1,3 +1,6 @@
+import { withSqliteContext } from "@canopy/db/sqlite-client";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
+import { turnRows } from "./turn-record.ts";
 import { create, toJson } from "@bufbuild/protobuf";
 import { CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { safeFailureDetail } from "@canopy/domain/failures";
@@ -12,33 +15,39 @@ import { sourceContextPending } from "./provider-context-delivery.ts";
 interface SwitchRow {
   id: string;
   source_provider: string;
-  source_profile_id: string;
-  source_session_id: string;
   target_provider: string;
   target_profile_id: string;
-  target_session_id: string;
-  through_seq: bigint;
-  native: boolean;
-  state: string;
 }
 
 function reusableTarget(sql: SqlClient.SqlClient, threadId: string, intent: ProviderSwitchIntent) {
-  return sql<{ source_session_id: string; through_seq: bigint }>`SELECT s.source_session_id,s.through_seq
+  const bindingId = isSqlite(sql)
+    ? sql`nullif(leaving.provider_switch->>'sourceBindingId','')`
+    : sql`nullif(leaving.provider_switch->>'sourceBindingId','')::uuid`;
+
+  const family = (transfer: "x" | "moved") =>
+    isSqlite(sql)
+      ? sql`EXISTS (SELECT 1 FROM thread_transfers_committed_family f WHERE f.id=${sql.literal(transfer)}.id AND f.value=s.thread_id)`
+      : sql`s.thread_id=ANY(${sql.literal(transfer)}.family)`;
+
+  return sql<{
+    source_session_id: string;
+    through_seq: string;
+  }>`SELECT s.source_session_id,CAST(s.through_seq AS TEXT) AS through_seq
     FROM thread_provider_switches s JOIN turns leaving ON leaving.id=s.id AND leaving.rewind_id IS NULL
-    LEFT JOIN thread_provider_switches incoming ON incoming.id=nullif(leaving.provider_switch->>'sourceBindingId','')::uuid
+    LEFT JOIN thread_provider_switches incoming ON incoming.id=${bindingId}
     LEFT JOIN turns entering ON entering.id=incoming.id
     LEFT JOIN turns receipt ON receipt.id=incoming.context_turn_id
-    WHERE s.thread_id=${threadId}::uuid AND s.state='completed'
+    WHERE s.thread_id=${threadId} AND s.state='completed'
       AND s.source_provider=${intent.provider} AND s.source_profile_id=${intent.profileId}
       AND (nullif(leaving.provider_switch->>'sourceBindingId','') IS NULL
         OR (incoming.context_delivered AND entering.rewind_id IS NULL AND receipt.rewind_id IS NULL)
-        OR EXISTS (SELECT 1 FROM thread_transfers x WHERE x.id=nullif(leaving.provider_switch->>'sourceBindingId','')::uuid
-          AND s.thread_id=ANY(x.family) AND x.state IN ('committed','done'))
-        OR EXISTS (SELECT 1 FROM computer_move_files f WHERE f.token=nullif(leaving.provider_switch->>'sourceBindingId','')::uuid
-          AND f.sessions->(s.thread_id::text)->>'providerBindingId'=f.token::text
-          AND f.sessions->(s.thread_id::text)->>'providerThreadId'=s.source_session_id
+        OR EXISTS (SELECT 1 FROM thread_transfers x WHERE x.id=${bindingId}
+          AND ${family("x")} AND x.state IN ('committed','done'))
+        OR EXISTS (SELECT 1 FROM computer_move_files f WHERE f.token=${bindingId}
+          AND f.sessions->CAST(s.thread_id AS TEXT)->>'providerBindingId'=CAST(f.token AS TEXT)
+          AND f.sessions->CAST(s.thread_id AS TEXT)->>'providerThreadId'=s.source_session_id
           AND f.state IN ('staged','kept','done')))
-      AND NOT EXISTS (SELECT 1 FROM thread_transfers moved WHERE s.thread_id=ANY(moved.family)
+      AND NOT EXISTS (SELECT 1 FROM thread_transfers moved WHERE ${family("moved")}
         AND moved.state IN ('committed','done') AND moved.created_at>=s.created_at)
       AND NOT EXISTS (SELECT 1 FROM thread_rewinds r WHERE r.thread_id=s.thread_id AND
         (r.completed_seq>s.through_seq OR r.restored_seq>s.through_seq))
@@ -62,15 +71,15 @@ export function prepareProviderSwitch(thread: ThreadRow, turn: TurnRow, intent: 
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const store = yield* GatewayStore;
-    const [row] = yield* sql<SwitchRow>`SELECT * FROM thread_provider_switches WHERE id=${turn.id}::uuid`;
+    const [row] = yield* sql<{ state: string }>`SELECT state FROM thread_provider_switches WHERE id=${turn.id}`;
 
     if (row?.state === "completed") return { ready: true } as const;
 
     if (row) return { ready: false } as const;
 
-    const [pending] = yield* sql`SELECT 1 FROM worker_commands WHERE thread_id=${thread.id}::uuid
+    const [pending] = yield* sql`SELECT 1 FROM worker_commands WHERE thread_id=${thread.id}
       AND kind IN ('setGoal','steerTurn','interruptTurn','createThread','rewindThread')
-      AND status IN ('pending','delivered') AND expires_at>now() LIMIT 1`;
+      AND status IN ('pending','delivered') AND expires_at>${databaseNow(sql)} LIMIT 1`;
 
     if (pending) return { ready: false } as const;
     const error = blocked(thread, intent);
@@ -120,8 +129,8 @@ export function prepareProviderSwitch(thread: ThreadRow, turn: TurnRow, intent: 
     });
 
     yield* sql`INSERT INTO thread_provider_switches(id,thread_id,command_id,source_provider,source_profile_id,source_session_id,
-      target_provider,target_profile_id,through_seq,context_after_seq) VALUES (${turn.id}::uuid,${thread.id}::uuid,${command.commandId}::uuid,
-      ${thread.provider},${intent.sourceProfileId},${source.providerThreadId},${intent.provider},${intent.profileId},${thread.last_seq},${previous?.through_seq ?? 0})`;
+      target_provider,target_profile_id,through_seq,context_after_seq) VALUES (${turn.id},${thread.id},${command.commandId},
+      ${thread.provider},${intent.sourceProfileId},${source.providerThreadId},${intent.provider},${intent.profileId},(SELECT last_seq FROM threads WHERE id=${thread.id}),${previous?.through_seq ?? 0})`;
 
     return { command } as const;
   });
@@ -143,13 +152,14 @@ export function completeProviderSwitch(
     if (!source || !target) return;
 
     const [thread] =
-      yield* sql<ThreadRow>`SELECT * FROM threads WHERE id=${source.threadId}::uuid AND owner_user_id=${scope.owner}::uuid AND worker_id=${scope.workerId}::uuid FOR UPDATE`;
+      yield* sql<ThreadRow>`SELECT * FROM threads WHERE id=${source.threadId} AND owner_user_id=${scope.owner} AND worker_id=${scope.workerId} ${rowLock(sql)}`;
 
-    const [row] = yield* sql<SwitchRow>`SELECT * FROM thread_provider_switches WHERE id=${prepare.operationId}::uuid
-      AND thread_id=${source.threadId}::uuid AND command_id=${commandId}::uuid AND state='preparing' FOR UPDATE`;
+    const [row] =
+      yield* sql<SwitchRow>`SELECT id,source_provider,target_provider,target_profile_id FROM thread_provider_switches WHERE id=${prepare.operationId}
+      AND thread_id=${source.threadId} AND command_id=${commandId} AND state='preparing' ${rowLock(sql)}`;
 
     if (!row || !thread) return;
-    const [turn] = yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${row.id}::uuid`;
+    const [turn] = yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${row.id}`.pipe(turnRows(sql));
 
     if (!turn) return;
     const intent = turn.provider_switch;
@@ -184,18 +194,30 @@ export function completeProviderSwitch(
 
     if (ok && ready) {
       yield* sql`UPDATE thread_provider_switches SET state='completed',target_session_id=${ready.providerThreadId},native=${ready.resumed},
-        through_seq=${thread.last_seq},context_after_seq=CASE WHEN ${ready.resumed} THEN context_after_seq ELSE 0 END,
-        context_delivered=${ready.resumed && row.source_provider === row.target_provider} WHERE id=${row.id}::uuid`;
-      yield* sql`SELECT set_config('canopy.thread_provider_switch',${row.id},true)`;
-      const settings = { model: turn.model ?? "", effort: turn.effort ?? "", serviceTier: turn.service_tier ?? "" };
-      yield* sql`UPDATE threads SET provider_binding_id=${row.id}::uuid,provider=${row.target_provider},provider_profile_id=nullif(${row.target_profile_id},'native'),
-        provider_thread_id=${ready.providerThreadId},context_usage=NULL,settings=settings || ${JSON.stringify(settings)}::jsonb
-        WHERE id=${thread.id}::uuid`;
+        through_seq=(SELECT last_seq FROM threads WHERE id=${thread.id}),context_after_seq=CASE WHEN ${ready.resumed} THEN context_after_seq ELSE 0 END,
+        context_delivered=${ready.resumed && row.source_provider === row.target_provider} WHERE id=${row.id}`;
+
+      const settings = JSON.stringify({
+        model: turn.model ?? "",
+        effort: turn.effort ?? "",
+        serviceTier: turn.service_tier ?? "",
+      });
+
+      const update = sql`UPDATE threads SET provider_binding_id=${row.id},provider=${row.target_provider},provider_profile_id=nullif(${row.target_profile_id},'native'),
+        provider_thread_id=${ready.providerThreadId},context_usage=NULL,settings=${isSqlite(sql) ? sql`json_patch(settings,${settings})` : sql`settings || ${settings}::jsonb`}
+        WHERE id=${thread.id}`;
+
+      if (isSqlite(sql)) yield* withSqliteContext(sql, "canopy.thread_provider_switch", row.id, update);
+      else {
+        yield* sql`SELECT set_config('canopy.thread_provider_switch',${row.id},true)`;
+        yield* update;
+      }
+
       yield* switchNativeGoal(sql, thread, row, ready.providerThreadId);
     } else {
       yield* settleFailedGoalSwitch(sql, thread.id);
       yield* store.failTurn(row.id, error, "platform", result.errorCode || "PROVIDER_SWITCH_FAILED");
-      yield* sql`UPDATE thread_provider_switches SET state='failed',error=${error} WHERE id=${row.id}::uuid`;
+      yield* sql`UPDATE thread_provider_switches SET state='failed',error=${error} WHERE id=${row.id}`;
     }
 
     return { threadId: thread.id, turnId: row.id, ok };

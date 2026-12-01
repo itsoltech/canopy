@@ -16,6 +16,7 @@ import { Result } from "effect";
 import { AgentBusStore, GatewayStore, type BusCallRow, type CallSource, type ThreadRow } from "../store/index.ts";
 import {
   busState,
+  canonicalBusCall,
   callerTarget,
   callerWithServiceTier,
   failure,
@@ -46,7 +47,7 @@ export const busRequestsMethods: BusRequestsMethods = {
     const supplied = toolSource(request);
 
     const calling = await this[busState].host
-      .run(GatewayStore.use((s) => s.thread(request.threadId)))
+      .run(GatewayStore.use((s) => s.thread(supplied.threadId)))
       .catch(() => undefined);
 
     if (
@@ -71,9 +72,8 @@ export const busRequestsMethods: BusRequestsMethods = {
 
     const stored = await this[busState].host.run(AgentBusStore.use((s) => s.storedCall(request.callId)));
 
-    if (stored && stored.source_thread_id !== calling.id) return failure(request.callId, "Call not found");
-
-    if (stored && stored.tool !== request.toolName) return failure(request.callId, "Call not found");
+    if (stored && (stored.source_thread_id !== calling.id || stored.tool !== request.toolName))
+      return failure(request.callId, "Call not found");
     const replay = await previousCallResult(this[busState].host, calling.id, request.callId, stored);
 
     if (replay) return replay;
@@ -92,7 +92,7 @@ export const busRequestsMethods: BusRequestsMethods = {
       recordRefusal(this[busState].host, source, request.toolName, reason, args);
 
     if (Result.isFailure(decoded)) return refuse(decoded.failure, safeJson(request.argumentsJson));
-    const call = decoded.success;
+    const call = canonicalBusCall(decoded.success);
     const sourceProblem = sourceToolRefusal(calling, sourceTurn, call);
 
     if (sourceProblem) return refuse(sourceProblem, call.args);
@@ -149,15 +149,8 @@ export const busRequestsMethods: BusRequestsMethods = {
     const hops = decision.hops ?? facts.callerHops + 1;
 
     try {
-      let result = await busExecute(
-        this,
-        call,
-        source,
-        caller,
-        hops,
-        spawn?.ok ? spawn.target : callerTarget(caller, sourceTurn),
-        connection,
-      );
+      const target = spawn?.ok ? spawn.target : callerTarget(caller, sourceTurn);
+      let result = await busExecute(this, call, source, caller, hops, target, connection);
 
       if (this[busState].host.extend && !(caller.memory_audience && call.tool === "list_threads"))
         result = await this[busState].host.extend(call, caller, result);
@@ -183,7 +176,8 @@ export const busRequestsMethods: BusRequestsMethods = {
         !projectLease &&
         call.tool !== "read_provider_history" &&
         again?.status === "completed" &&
-        again.source_thread_id === calling.id
+        again.source_thread_id === calling.id &&
+        again.tool === call.tool
       )
         return ok(request.callId, again.result ?? {});
 
@@ -278,9 +272,9 @@ async function bindToolSource(host: BusHost, supplied: CallSource, stored: BusCa
 
 function toolSource(request: AgentToolCall): CallSource {
   return {
-    callId: request.callId,
-    threadId: request.threadId,
-    turnId: request.turnId,
+    callId: request.callId.toLowerCase(),
+    threadId: request.threadId.toLowerCase(),
+    turnId: request.turnId.toLowerCase(),
     itemId: request.itemId,
     ...(request.expiresAt && { expiresAt: timestampDate(request.expiresAt) }),
   };

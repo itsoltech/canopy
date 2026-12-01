@@ -1,9 +1,19 @@
-import { Effect } from "effect";
+import { isSqlite } from "../store/storage-sql.ts";
+import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { clockParts, compareClock } from "./clock.ts";
 import type { ConfigRow, Field } from "./persistence.ts";
 
 export type Ancestry = { prev: string; seen: string[] };
+
+export const parseAncestry = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      prev: Schema.String,
+      seen: Schema.mutable(Schema.Array(Schema.String)),
+    }),
+  ),
+);
 
 /** A higher timestamp from another author is not evidence that it observed this version. */
 export function sawVersion(next: Field, old: Field) {
@@ -24,11 +34,14 @@ export function fieldAncestry(
   return Effect.gen(function* () {
     const current = name === "deleted" ? row.deleted : row.fields[name];
 
-    const pending = yield* sql<{
-      hlc: string;
-      ancestry: Ancestry;
-    }>`SELECT hlc,ancestry FROM config_history WHERE owner_user_id=${owner}::uuid
+    const select = sql`SELECT hlc,ancestry FROM config_history WHERE owner_user_id=${owner}
       AND kind=${row.kind} AND global_id=${row.global_id} AND field=${name} AND reason='choice' AND state='open'`;
+
+    const pending = yield* isSqlite(sql)
+      ? sql<{ hlc: string; ancestry: string }>`${select}`.pipe(
+          Effect.map((rows) => rows.map((row) => ({ ...row, ancestry: parseAncestry(row.ancestry) }))),
+        )
+      : sql<{ hlc: string; ancestry: Ancestry }>`${select}`;
 
     const byAuthor = new Map<string, string>();
     let prev = current?.hlc ?? "";

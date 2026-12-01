@@ -49,9 +49,11 @@ export async function nativeFamily(hostContext: ComputerMoves, family: readonly 
 
   if (!peer?.capabilities.includes(MOVE_NATIVE_SESSIONS)) return undefined;
 
-  const rows = await hostContext[movesState].store.query<NativeFamily>(
-    `SELECT id, provider, provider_profile_id, provider_thread_id, provider_binding_id, worker_id, cwd FROM threads
-    WHERE id = ANY($1::uuid[]) AND owner_user_id = $2::uuid ORDER BY depth, id`,
+  const rows = await hostContext[movesState].store.dialectQuery<NativeFamily>(
+    (
+      d,
+    ) => `SELECT id, provider, provider_profile_id, provider_thread_id, provider_binding_id, worker_id, cwd FROM threads
+    WHERE id IN (${d.set(1)}) AND owner_user_id = $2 ORDER BY depth, id`,
     [family, hostContext[movesState].store.owner],
   );
 

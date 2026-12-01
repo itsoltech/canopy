@@ -18,7 +18,7 @@ export const t3InstanceId = (workerId: string, rootId: string, sourceId: string)
 
 export const t3Workspaces = (sql: SqlClient.SqlClient, owner: string, worker: string) =>
   sql<{ root_path: string; project_id: string }>`SELECT pw.root_path,p.id AS project_id FROM project_workspaces pw
-    JOIN projects p ON p.id=pw.project_id WHERE p.owner_user_id=${owner}::uuid AND pw.worker_id=${worker}::uuid
+    JOIN projects p ON p.id=pw.project_id WHERE p.owner_user_id=${owner} AND pw.worker_id=${worker}
     AND pw.archived_at IS NULL AND p.archived_at IS NULL AND p.kind<>'scratch'`;
 
 export function projectFor(rows: readonly { root_path: string; project_id: string }[], os: string, directory: string) {

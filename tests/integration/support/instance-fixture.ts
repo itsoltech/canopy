@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
@@ -16,7 +17,8 @@ import { WorkerHost, serveLink, type WorkerHostOptions } from "@canopy/worker/ru
 import { ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
-import { startTestGateway, eventually, watchUntil } from "./gateway.ts";
+import { openScriptedSqliteTestGateway } from "./gateway-sqlite.ts";
+import { startTestGateway, eventually, watchUntil, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
 import { inputRecords, probeRecords } from "../fixtures/instance-probe.ts";
 
 const tempDir = tempDirs();
@@ -39,10 +41,53 @@ function isolateProviderEnv(): () => void {
   };
 }
 
-export async function startInstanceFixture(
+type GatewayOptions = Parameters<typeof startTestGateway>[0];
+
+type WorkerOptions = Pick<WorkerHostOptions, "shellTimeoutMs" | "botDownloads" | "acpRegistry">;
+
+export function startInstanceFixture(
   bots = false,
-  gatewayOptions: Parameters<typeof startTestGateway>[0] = {},
-  workerOptions: Pick<WorkerHostOptions, "shellTimeoutMs" | "botDownloads" | "acpRegistry"> = {},
+  gatewayOptions: GatewayOptions = {},
+  workerOptions: WorkerOptions = {},
+  shellCapability = true,
+  steerAttachments = true,
+) {
+  return instanceFixture(
+    async (_dir, previous?: TestGateway) => {
+      if (!previous) return startTestGateway(gatewayOptions);
+      const { pg, secretsKey, workerId, workerCredential } = previous;
+      await previous.close(true);
+
+      return startTestGateway({ ...gatewayOptions, storage: { pg, secretsKey, workerId, workerCredential } });
+    },
+    bots,
+    workerOptions,
+    shellCapability,
+    steerAttachments,
+  );
+}
+
+export function startSqliteBotFixture(gatewayOptions: GatewayOptions = {}) {
+  return instanceFixture(
+    async (dir, previous?: ScriptedTestGateway) => {
+      await previous?.close();
+
+      return openScriptedSqliteTestGateway(
+        join(dir, "gateway.sqlite"),
+        previous?.secretsKey ?? randomBytes(32),
+        gatewayOptions,
+        previous,
+      );
+    },
+    true,
+    {},
+  );
+}
+
+async function instanceFixture<Gateway extends ScriptedTestGateway>(
+  open: (dir: string, previous?: Gateway) => Promise<Gateway>,
+  bots: boolean,
+  workerOptions: WorkerOptions,
   shellCapability = true,
   steerAttachments = true,
 ) {
@@ -52,7 +97,7 @@ export async function startInstanceFixture(
   const trace = join(dir, "probe.jsonl");
   const repo = join(dir, "repo");
   mkdirSync(repo);
-  let gw = await startTestGateway(gatewayOptions);
+  let gw = await open(dir);
 
   const added = await gw.addWorker("Instance fixture");
   const executable = (harness: string) => resolve(import.meta.dir, `../fixtures/instance-${harness}.ts`);
@@ -305,15 +350,7 @@ export async function startInstanceFixture(
       link.close();
       await serving;
 
-      const storage = {
-        pg: gw.pg,
-        secretsKey: gw.secretsKey,
-        workerId: gw.workerId,
-        workerCredential: gw.workerCredential,
-      };
-
-      await gw.close(true);
-      gw = await startTestGateway({ ...gatewayOptions, storage });
+      gw = await open(dir, gw);
     },
     reconnect: async (baseUrl = gw.grpcUrl, advertisedCapabilities = capabilities) => {
       const next = await openGatewayLink({
@@ -355,4 +392,6 @@ export async function startInstanceFixture(
   };
 }
 
-export type InstanceFixture = Awaited<ReturnType<typeof startInstanceFixture>>;
+export type InstanceFixture<Gateway extends ScriptedTestGateway = TestGateway> = Awaited<
+  ReturnType<typeof instanceFixture<Gateway>>
+>;

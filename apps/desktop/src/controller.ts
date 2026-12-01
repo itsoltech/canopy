@@ -18,7 +18,7 @@ import type { MigrationJournal } from "./runtime/migration-state.ts";
 export interface ControllerArguments {
   directory?: string;
   paths?: RuntimePaths;
-  secrets?: Secrets;
+  secrets?: Secrets | null;
   webToken?: string;
   configuration?: ConfigurationInput;
   state?: string;
@@ -33,7 +33,7 @@ export interface ControllerArguments {
 }
 
 type ControllerRequest = { id: number } & (
-  | { action: "initialize"; directory: string; paths: RuntimePaths; secrets: Secrets; webToken: string }
+  | { action: "initialize"; directory: string; paths: RuntimePaths; secrets: Secrets | null; webToken: string }
   | { action: "restore"; remoteClient?: DesktopClientCredential }
   | { action: "configure"; configuration: ConfigurationInput; remoteClient?: DesktopClientCredential }
   | { action: "presence"; state: string; targetVersion?: string }
@@ -181,7 +181,7 @@ lines.on("line", (line) => {
           request.webToken,
         );
         runtime.hostWebInThisProcess();
-        migration = new DesktopGatewayMigration(runtime, request.secrets.secretsKey);
+        migration = new DesktopGatewayMigration(runtime, request.secrets?.secretsKey ?? null);
         const origin = await runtime.initialize(false);
         send({ id, result: { origin, status: runtime.status } });
       } else if (request.action === "restore" && runtime) {

@@ -1,3 +1,5 @@
+import { ServerSqliteMigration } from "./api/server-sqlite-migration.ts";
+import { gatewayDatabaseEnvironment } from "./database-path.ts";
 import { readFileSync } from "node:fs";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { startGrpcServer } from "@canopy/transport";
@@ -9,6 +11,7 @@ import { offerGatewayOnboarding } from "./store/gateway-onboarding.ts";
 import { healthcheck } from "./healthcheck.ts";
 import { ensureDevUser, gatewayRuntime, migrateDatabase, networkPort, webOrigin } from "./runtime.ts";
 import {
+  awaitsStartup,
   installKind,
   isStandalone,
   readUpdateRecord,
@@ -45,7 +48,7 @@ import { GatewayStartupHandover } from "./updates/startup-handover.ts";
 import type { Interceptor } from "@connectrpc/connect";
 import { closeGatewayStep } from "./shutdown.ts";
 
-const env = Bun.env;
+const env = gatewayDatabaseEnvironment(Bun.env);
 
 /** This machine's MagicDNS names: what Tailscale Serve sends as Host to the embedded web. */
 const tailscaleHosts = (snapshot: TailscaleSnapshot) => [snapshot.dnsName, ...snapshot.certDomains].filter(Boolean);
@@ -88,12 +91,26 @@ const embeddedWeb =
 // Web BFFs of another version, e.g. a retired canopy-web container left in an old Compose file.
 const webClients = new WebClientVersions(CANOPY_VERSION, embeddedWeb !== undefined, (m) => console.warn(m));
 
+const secretsKey = loadSecretsKey(env);
+
+if (env["CANOPY_SQLITE_PATH"]) {
+  const { prepareGatewaySqlite, preparePublishedGatewaySqlite } = await import("./sqlite-migrate.ts");
+  const prepare = (env["CANOPY_MIGRATE"] ?? "1") === "1" ? prepareGatewaySqlite : preparePublishedGatewaySqlite;
+
+  try {
+    await prepare(env, env["CANOPY_SQLITE_PATH"]);
+  } catch {
+    console.error("Could not verify or prepare the SQLite database.");
+    process.exit(1);
+  }
+}
+
 const runtime = gatewayRuntime(env);
 const logDirectory = runtimeLogDirectory("gateway", env);
 
 installLogWriter("gateway", logDirectory, [
   serviceToken,
-  databaseUrl(env),
+  env["CANOPY_SQLITE_PATH"] ? (env["CANOPY_DATABASE_URL"] ?? "") : databaseUrl(env),
   env["CANOPY_SECRETS_KEY"] ?? "",
   env["CANOPY_PUSH_RELAY_BEARER"] ?? "",
 ]);
@@ -102,7 +119,9 @@ function startupRejected(error: Error): never {
   console.error(
     error instanceof StartupFenced
       ? error.message
-      : "Could not verify the gateway relocation fence at startup. Check PostgreSQL and apply migration 0188.",
+      : env["CANOPY_SQLITE_PATH"]
+        ? "Could not acquire the SQLite gateway lock or verify the relocation fence."
+        : "Could not verify the gateway relocation fence at startup. Check PostgreSQL and apply migration 0188.",
   );
   process.exit(1);
 }
@@ -123,12 +142,12 @@ const userId = await ensureDevUser(runtime, env["CANOPY_DEV_USER_EMAIL"] ?? "dev
 await runtime.runPromise(initializeModuleExecution(userId));
 
 const role = gatewayRole(env);
-const secretsKey = loadSecretsKey(env);
 const managedPushOrigin = configuredManagedRelayOrigin(role, env);
 
 const core = new GatewayCore({
   role,
   offerOnboarding: await runtime.runPromise(offerGatewayOnboarding(CANOPY_VERSION)),
+  serverSqliteMigration: ServerSqliteMigration.open(role, env["CANOPY_SQLITE_PATH"]),
   runtime,
   relocation,
   ...(managedPushOrigin && { managedMobilePush: { origin: managedPushOrigin, secretsKey } }),
@@ -154,6 +173,7 @@ const core = new GatewayCore({
   userId,
   log: (m) => console.info(m),
   updates: {
+    sqlite: Boolean(env["CANOPY_SQLITE_PATH"]),
     ...(env["CANOPY_RELEASE_BASE_URL"] && { source: { baseUrl: env["CANOPY_RELEASE_BASE_URL"] } }),
     ...(env["CANOPY_UPDATE_CACHE_DIR"] && { cacheDir: env["CANOPY_UPDATE_CACHE_DIR"] }),
     channel: env["CANOPY_UPDATE_CHANNEL"] ?? "stable",
@@ -289,13 +309,16 @@ async function start(serviceToken: string): Promise<number | undefined> {
   console.info(`gateway ${CANOPY_VERSION} listening on ${server.url}`);
 
   // A candidate's web must answer before updates.start confirms this version.
-  const candidate = record?.state === "restarting" && record.version === CANOPY_VERSION;
+  const candidate = awaitsStartup(record) && record.version === CANOPY_VERSION;
 
   try {
     await embeddedWeb?.start(candidate);
   } catch (cause) {
     const reason = `The web app of ${CANOPY_VERSION} didn't start: ${cause instanceof Error ? cause.message : String(cause)}`;
     console.error(reason);
+
+    // After database cutover the previous binary requires fenced PostgreSQL. Let the service manager retry.
+    if (record?.state === "migrating_database") throw new Error(reason);
     await rollbackBinary(process.execPath, reason);
 
     return UPDATE_RESTART_EXIT_CODE;

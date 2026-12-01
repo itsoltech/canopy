@@ -4,15 +4,13 @@ import { syncMetrics } from "@canopy/transport";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { CoreRuntime } from "./core-context.ts";
-import { threadWatchRevision } from "../store/thread-watch-revision.ts";
+import { readWatchRevisions } from "../store/thread-watch-revision.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import { databaseMonitor } from "../diagnostics/database.ts";
 
 type Watch = { thread: string; cursor: string; send: (cursor: string) => void; fail: (error: Error) => void };
 
 type Subscription = Watch & { scanned: string; relevant: string; interval: number; next: number };
-
-type Revision = { id: string; epoch: string; revision: string; relevant: string; count: string; broad: boolean };
 
 const runtimes = new WeakMap<CoreRuntime, Map<string, ThreadWatchRevisions>>();
 const nextProbe = (interval: number) => (Math.floor(Date.now() / interval) + 1) * interval;
@@ -87,9 +85,7 @@ class ThreadWatchRevisions {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return yield* sql
-            .unsafe<Revision>(threadWatchRevision, [owner, ids, after.toString()])
-            .pipe(queryFamily("watch.revision"));
+          return yield* readWatchRevisions(sql, owner, ids, after).pipe(queryFamily("watch.revision"));
         }),
       );
 

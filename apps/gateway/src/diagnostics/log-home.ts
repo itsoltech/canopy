@@ -47,7 +47,7 @@ export class HomeLogExport {
           const sql = yield* SqlClient.SqlClient;
 
           return yield* sql<{ id: string }>`SELECT id FROM workers
-          WHERE (owner_user_id=${owner}::uuid OR owner_user_id IS NULL)
+          WHERE (owner_user_id=${owner} OR owner_user_id IS NULL)
             AND revoked_at IS NULL AND archived_at IS NULL ORDER BY id LIMIT 16`.pipe(
             queryFamily("diagnostics.history"),
           );

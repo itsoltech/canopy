@@ -2,7 +2,7 @@ import type { AgentToolCall, AgentToolResult } from "@canopy/contracts";
 import { decodeAgentBusCall } from "@canopy/domain";
 import { Result } from "effect";
 import { AgentBusStore, GatewayStore, type CallSource } from "../store/index.ts";
-import { busState, failure } from "./agent-bus-context.ts";
+import { busState, canonicalBusCall, failure } from "./agent-bus-context.ts";
 import type { AgentBus } from "./agent-bus.ts";
 
 export async function busCancel(
@@ -11,13 +11,13 @@ export async function busCancel(
   source: CallSource,
   workerId?: string,
 ): Promise<AgentToolResult> {
-  const caller = await host[busState].host.run(GatewayStore.use((s) => s.thread(request.threadId)));
+  const caller = await host[busState].host.run(GatewayStore.use((s) => s.thread(source.threadId)));
 
   if (workerId === undefined || caller.worker_id === workerId) {
     const decoded = decodeAgentBusCall(request.toolName, request.argumentsJson);
 
     if (Result.isFailure(decoded)) return failure(request.callId, "This request expired.");
-    const call = decoded.success;
+    const call = canonicalBusCall(decoded.success);
 
     if (call.tool === "wait_threads")
       await host[busState].host.run(
@@ -31,7 +31,7 @@ export async function busCancel(
         ? await host[busState].host.run(AgentBusStore.use((s) => s.askUser(source, call.args, 0, true)))
         : call.tool === "get_answers"
           ? await host[busState].host.run(
-              GatewayStore.use((s) => s.expireInteraction(call.args.question_set_id, request.threadId)),
+              GatewayStore.use((s) => s.expireInteraction(call.args.question_set_id, source.threadId)),
             )
           : undefined;
 

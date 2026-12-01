@@ -1,3 +1,5 @@
+import { fenceMirrorSubscription } from "./mirror-persistence.ts";
+import { databaseNow, rowLock } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { ThreadSyncGap, validateThreadBatch } from "@canopy/domain/thread-sync";
@@ -23,8 +25,8 @@ export class ThreadRangeStore {
 
   async cursors(node: string) {
     const rows = await this.store.query<Saved & { thread_id: string }>(
-      `SELECT thread_id,epoch,applied_seq::text,head_seq::text,visible_epoch,visible_applied_seq::text FROM thread_range_state
-      WHERE owner_user_id=$1::uuid AND origin_node_id=$2 ORDER BY thread_id`,
+      `SELECT thread_id,epoch,CAST(applied_seq AS TEXT) AS applied_seq,CAST(head_seq AS TEXT) AS head_seq,visible_epoch,CAST(visible_applied_seq AS TEXT) AS visible_applied_seq FROM thread_range_state
+      WHERE owner_user_id=$1 AND origin_node_id=$2 ORDER BY thread_id`,
       [this.store.owner, node],
     );
 
@@ -39,18 +41,38 @@ export class ThreadRangeStore {
 
   /** Fence older consumers before reading their checkpoints. Unlink cannot recreate a mirror. */
   async begin(node: string) {
-    const rows = await this.store.query<{ subscription_id: string }>(
-      `INSERT INTO computer_mirror_state(owner_user_id,origin_node_id,subscription_id)
-      SELECT $1::uuid,$2,gen_random_uuid() WHERE EXISTS(SELECT 1 FROM computer_peers
-        WHERE owner_user_id=$1::uuid AND node_id=$2 AND (via_node_id IS NULL OR relay_role IN ('home','both')) FOR SHARE)
-      ON CONFLICT(owner_user_id,origin_node_id) DO UPDATE SET subscription_id=excluded.subscription_id
-      RETURNING subscription_id`,
-      [this.store.owner, node],
-    );
+    const owner = this.store.owner;
+    const rows = await this.store.runtime.runPromise(fenceMirrorSubscription(owner, node));
 
     if (!rows[0]) throw new ConnectError("Thread mirror is no longer authorized", Code.PermissionDenied);
 
     return rows[0].subscription_id;
+  }
+
+  /** A delayed removal from the previous subscription may arrive after a new mirror is visible. */
+  removeThread(node: string, subscription: string, thread: string) {
+    const { owner, runtime } = this.store;
+
+    return runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const fence = yield* sql`SELECT 1 FROM computer_mirror_state WHERE owner_user_id=${owner}
+        AND origin_node_id=${node} AND subscription_id=${subscription} ${rowLock(sql)}`;
+
+            if (!fence.length) return;
+
+            for (const table of [
+              "computer_thread_panels",
+              "thread_range_state",
+              "thread_range_failures",
+              "computer_mirror_threads",
+            ])
+              yield* sql`DELETE FROM ${sql(table)} WHERE owner_user_id=${owner} AND origin_node_id=${node} AND thread_id=${thread}`;
+          }),
+        ),
+      ).pipe(queryFamily("mirrors.write"), queryRpc),
+    );
   }
 
   apply(node: string, subscription: string, batch: ui.ThreadSyncBatch) {
@@ -65,14 +87,14 @@ export class ThreadRangeStore {
             return yield* sql.withTransaction(
               Effect.gen(function* () {
                 const fenced = yield* sql<{ generation: string }>`SELECT generation FROM computer_mirror_state
-          WHERE owner_user_id=${owner}::uuid AND origin_node_id=${node} AND subscription_id=${subscription}::uuid FOR UPDATE`;
+          WHERE owner_user_id=${owner} AND origin_node_id=${node} AND subscription_id=${subscription} ${rowLock(sql)}`;
 
                 if (!fenced[0])
                   return yield* Effect.fail(new ConnectError("Thread subscription superseded", Code.Aborted));
 
                 const saved =
-                  (yield* sql<Saved>`SELECT epoch,visible_epoch,applied_seq::text,head_seq::text,visible_applied_seq::text FROM thread_range_state
-          WHERE owner_user_id=${owner}::uuid AND origin_node_id=${node} AND thread_id=${batch.threadId}::uuid FOR UPDATE`)[0];
+                  (yield* sql<Saved>`SELECT epoch,visible_epoch,CAST(applied_seq AS TEXT) AS applied_seq,CAST(head_seq AS TEXT) AS head_seq,CAST(visible_applied_seq AS TEXT) AS visible_applied_seq FROM thread_range_state
+          WHERE owner_user_id=${owner} AND origin_node_id=${node} AND thread_id=${batch.threadId} ${rowLock(sql)}`)[0];
 
                 const applied = saved?.epoch === batch.epoch ? BigInt(saved.applied_seq) : 0n;
 
@@ -92,8 +114,8 @@ export class ThreadRangeStore {
                 const visibleSeq = visible === batch.epoch ? batch.appliedSeq : BigInt(saved?.visible_applied_seq ?? 0);
                 yield* sql`INSERT INTO thread_range_state(owner_user_id,origin_node_id,thread_id,epoch,visible_epoch,
             applied_seq,head_seq,visible_applied_seq,subscription_id,last_synced_at)
-          VALUES(${owner}::uuid,${node},${batch.threadId}::uuid,${batch.epoch}::uuid,${visible}::uuid,
-            ${batch.appliedSeq},${batch.headSeq},${visibleSeq},${subscription}::uuid,CURRENT_TIMESTAMP)
+          VALUES(${owner},${node},${batch.threadId},${batch.epoch},${visible},
+            ${batch.appliedSeq},${batch.headSeq},${visibleSeq},${subscription},${databaseNow(sql)})
           ON CONFLICT(owner_user_id,origin_node_id,thread_id) DO UPDATE SET epoch=excluded.epoch,
             visible_epoch=excluded.visible_epoch,applied_seq=excluded.applied_seq,head_seq=excluded.head_seq,
             visible_applied_seq=excluded.visible_applied_seq,subscription_id=excluded.subscription_id,
@@ -102,8 +124,8 @@ export class ThreadRangeStore {
                 yield* writeRecentRange(sql, owner, node, batch);
 
                 if (batch.caughtUp)
-                  yield* sql`DELETE FROM thread_range_entities WHERE owner_user_id=${owner}::uuid
-          AND origin_node_id=${node} AND thread_id=${batch.threadId}::uuid AND epoch<>${batch.epoch}::uuid`;
+                  yield* sql`DELETE FROM thread_range_entities WHERE owner_user_id=${owner}
+          AND origin_node_id=${node} AND thread_id=${batch.threadId} AND epoch<>${batch.epoch}`;
 
                 if (
                   visible === batch.epoch &&
@@ -111,7 +133,7 @@ export class ThreadRangeStore {
                 )
                   yield* writeRangeHeader(sql, owner, node, fenced[0].generation, batch);
                 yield* sql`UPDATE computer_mirror_state SET cursor=${`range:${batch.epoch}:${batch.appliedSeq}`}
-          WHERE owner_user_id=${owner}::uuid AND origin_node_id=${node}`;
+          WHERE owner_user_id=${owner} AND origin_node_id=${node}`;
 
                 return create(ui.ThreadSyncCursorSchema, {
                   threadId: batch.threadId,

@@ -31,7 +31,7 @@ async function audit(core: GatewayCore, action: string, details: Record<string, 
 
   await store?.query(
     `INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-    VALUES($1::uuid,$2::uuid,$3,'computer',NULL,$4::jsonb)`,
+    VALUES($1,$2,$3,'computer',NULL,$4)`,
     [randomUUID(), store.owner, action, JSON.stringify(details)],
   );
 }

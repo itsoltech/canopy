@@ -9,9 +9,9 @@ export function usageHandlers(core: GatewayCore): Pick<UiHandlers, "getUsageStat
   return {
     getUsageStats: (request) => {
       usageWindow(request);
-      const { runtime, userId } = core[coreState].options;
+      const { userId } = core[coreState].options;
 
-      return runtime.runPromise(
+      return core[coreState].actions.run(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 

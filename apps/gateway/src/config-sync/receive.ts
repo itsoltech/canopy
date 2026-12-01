@@ -190,8 +190,7 @@ export function receiveItem(ctx: ReceiveContext, received: Received, result: Rec
         received.row.kind === "connector" &&
         uuid(received.row.global_id) &&
         (yield* sql`SELECT id FROM connector_accounts
-        WHERE owner_user_id=${owner}::uuid AND id=${received.row.global_id}::uuid AND connector_type='github_repository'`)
-          .length
+        WHERE owner_user_id=${owner} AND id=${received.row.global_id} AND connector_type='github_repository'`).length
       )
         return;
     }

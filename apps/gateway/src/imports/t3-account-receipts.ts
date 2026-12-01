@@ -1,3 +1,5 @@
+import { isSqlite } from "../store/storage-sql.ts";
+import { creationEpoch } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { configLock } from "../config-sync/persistence.ts";
@@ -17,10 +19,10 @@ export const t3Accounts = (sql: SqlClient.SqlClient, owner: string, worker: stri
     missing: boolean;
   }>`
   SELECT l.id,l.run_id,l.source_key,l.root_id,l.target->>'sourceInstance' AS instance,l.target->>'harness' AS harness,
-    coalesce(extract(epoch FROM p.created_at)::text=l.target->>'createdAt',false) AS original,p.id IS NULL AS missing
+    coalesce((${creationEpoch(sql)})=l.target->>'createdAt',false) AS original,p.id IS NULL AS missing
   FROM import_library_items l LEFT JOIN provider_instances p ON p.created_by=l.owner_user_id AND p.harness=l.target->>'harness' AND p.id=l.target->>'instanceId'
-  WHERE l.owner_user_id=${owner}::uuid AND l.worker_id=${worker}::uuid AND l.agent_cli='t3' AND l.kind='setting'
-  AND l.status='done' AND l.target ? 'instanceId'`;
+  WHERE l.owner_user_id=${owner} AND l.worker_id=${worker} AND l.agent_cli='t3' AND l.kind='setting'
+  AND l.status='done' AND ${isSqlite(sql) ? sql`json_type(l.target,'$.instanceId') IS NOT NULL` : sql`l.target ? 'instanceId'`}`;
 
 export const releaseMissingT3Accounts = (
   sql: SqlClient.SqlClient,

@@ -1,3 +1,4 @@
+import { isSqlite, databaseNow, textSet, uuidSet } from "../store/storage-sql.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import type { JsonValue } from "@canopy/domain";
 import { botMemoryAccess } from "../bots/memory.ts";
@@ -22,20 +23,24 @@ export const THREAD_AUDIENCE_ERROR = "Choose a thread delegated from this conver
  */
 function priorWakeupTurns(sql: SqlClient.SqlClient, turn: BotTurn) {
   return sql<{ turn_id: string }>`WITH RECURSIVE lineage(turn_id, source_turn_id, hops) AS (
-    SELECT NULL::uuid, ${turn.id}::uuid, ${turn.hops}::int + 1
+    SELECT ${isSqlite(sql) ? sql`NULL, ${turn.id}` : sql`CAST(NULL AS uuid), CAST(${turn.id} AS uuid)`}, CAST(${turn.hops} AS INTEGER) + 1
     UNION ALL
     SELECT t.id, c.turn_id, t.hops
     FROM lineage l
-    JOIN bot_turns t ON t.id=l.source_turn_id AND t.bot_id=${turn.bot_id}::uuid AND t.hops=l.hops-1
-    JOIN bot_wakeups w ON w.id=CASE
+    JOIN bot_turns t ON t.id=l.source_turn_id AND t.bot_id=${turn.bot_id} AND t.hops=l.hops-1
+    JOIN bot_wakeups w ON w.id=${
+      isSqlite(sql)
+        ? sql`substr(t.client_request_id,8)`
+        : sql`CASE
       WHEN starts_with(t.client_request_id,'wakeup:') AND pg_input_is_valid(substr(t.client_request_id,8),'uuid')
-      THEN substr(t.client_request_id,8)::uuid END
-      AND t.client_request_id='wakeup:' || w.id::text
+      THEN CAST(substr(t.client_request_id,8) AS uuid) END`
+    }
+      AND t.client_request_id='wakeup:' || CAST(w.id AS TEXT)
       AND w.bot_id=t.bot_id AND w.hops=t.hops AND w.hops>0 AND w.delivered
     JOIN bot_tool_calls c ON c.id=w.id AND c.tool->>'source'='platform' AND c.tool->>'name'='schedule_wakeup'
     WHERE t.conversation_id IS NULL AND t.routine_id IS NULL AND t.handoff_configuration IS NULL
       AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL
-  ) SELECT turn_id FROM lineage WHERE turn_id<>${turn.id}::uuid`;
+  ) SELECT turn_id FROM lineage WHERE turn_id<>${turn.id}`;
 }
 
 /** The lease, durable input and reply recipient determine capability even when a native bot session is reused. */
@@ -60,11 +65,11 @@ export async function botThreadAudience(core: GatewayCore, turn: BotTurn): Promi
  */
 function parkedOrigins(sql: SqlClient.SqlClient, turn: BotTurn) {
   return sql<BotTurn>`WITH RECURSIVE chain(id, depth) AS (
-    SELECT ${turn.id}::uuid, 0
+    SELECT ${isSqlite(sql) ? sql`${turn.id}` : sql`CAST(${turn.id} AS uuid)`}, 0
     UNION ALL
     SELECT a.turn_id, c.depth + 1 FROM chain c
     JOIN bot_turns t ON t.id = c.id
-    JOIN bot_approvals a ON t.client_request_id = 'parked:' || a.id::text AND a.parked AND a.bot_id = ${turn.bot_id}::uuid
+    JOIN bot_approvals a ON t.client_request_id = 'parked:' || a.id AND a.parked AND a.bot_id = ${turn.bot_id}
     JOIN bot_turns src ON src.id = a.turn_id AND src.bot_id = a.bot_id AND src.conversation_id IS NULL
       AND src.routine_id IS NULL AND src.reply_to_bot_id IS NULL
     WHERE c.depth < 16
@@ -118,8 +123,8 @@ async function matchesThreadAudience(core: GatewayCore, id: string, audiences: r
   const rows = await actions.run(
     SqlClient.SqlClient.use(
       (sql) =>
-        sql`SELECT id FROM threads WHERE id=${id}::uuid AND owner_user_id=${options.userId}::uuid
-      AND deleted_at IS NULL AND moved_to IS NULL AND memory_audience=ANY(${audiences.length ? [...audiences] : [""]}::text[])`,
+        sql`SELECT id FROM threads WHERE id=${id} AND owner_user_id=${options.userId}
+      AND deleted_at IS NULL AND moved_to IS NULL AND memory_audience IN (${textSet(sql, audiences.length ? audiences : [""])})`,
     ),
   );
 
@@ -151,10 +156,10 @@ export async function authorizeBotThreadMessage(
     SqlClient.SqlClient.use(
       (sql) => sql<{ id: string; title: string; restricted: boolean; approved: boolean }>`
       SELECT t.id, t.title, t.memory_audience<>'' AS restricted,
-        EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=${call.id}::uuid AND a.bot_id=${turn.bot_id}::uuid
-          AND a.turn_id=${turn.id}::uuid AND a.restricted_thread_id=t.id AND a.kind='approval' AND a.status='approved'
+        EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=${call.id} AND a.bot_id=${turn.bot_id}
+          AND a.turn_id=${turn.id} AND a.restricted_thread_id=t.id AND a.kind='approval' AND a.status='approved'
           AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL) AS approved
-      FROM threads t WHERE t.id=${id}::uuid AND t.owner_user_id=${options.userId}::uuid
+      FROM threads t WHERE t.id=${id} AND t.owner_user_id=${options.userId}
         AND t.deleted_at IS NULL AND t.moved_to IS NULL AND (t.memory_audience='' OR t.archived_at IS NULL)`,
     ),
   );
@@ -183,16 +188,16 @@ async function deliveredQuestion(core: GatewayCore, turn: BotTurn, call: StoredC
     SELECT d.request_id FROM bot_thread_question_deliveries d
     JOIN bot_thread_watches w ON w.call_id=d.call_id
     JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns origin ON origin.id=c.turn_id AND origin.bot_id=w.bot_id
-    JOIN threads th ON th.id=w.target_thread_id AND th.owner_user_id=${options.userId}::uuid
+    JOIN threads th ON th.id=w.target_thread_id AND th.owner_user_id=${options.userId}
     JOIN interaction_requests q ON q.id=d.request_id AND q.thread_id=th.id AND q.status='pending'
     JOIN bot_turns t ON t.bot_id=w.bot_id
     LEFT JOIN bot_messages m ON m.turn_id=t.id AND m.bot_id=t.bot_id AND m.message_key='input'
-    WHERE t.id=${turn.id}::uuid AND t.status='running' AND t.lease_token=${turn.lease_token}::uuid AND t.lease_until>now()
-      AND th.id=${id}::uuid AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
+    WHERE t.id=${turn.id} AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}
+      AND th.id=${id} AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
       AND t.conversation_id IS NULL AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL
-      AND t.client_request_id=('thread-question:' || d.call_id::text || ':' || d.request_id::text)
+      AND t.client_request_id=('thread-question:' || d.call_id || ':' || d.request_id)
       AND t.hops=w.hops AND origin.conversation_id IS NULL AND t.routine_id IS NOT DISTINCT FROM origin.routine_id
-      AND (t.routine_id IS NOT NULL OR (m.sender_id=th.id::text AND m.kind='event'))`,
+      AND (t.routine_id IS NOT NULL OR (m.sender_id=CAST(th.id AS TEXT) AND m.kind='event'))`,
     ),
   );
 
@@ -209,9 +214,7 @@ export async function triggerThreadReads(core: GatewayCore, turn: BotTurn) {
   const { actions } = core[coreState];
 
   const rows = await actions.run(
-    SqlClient.SqlClient.use(
-      (sql) => sql`SELECT 1 FROM bot_routines WHERE id=${turn.routine_id}::uuid AND kind='trigger'`,
-    ),
+    SqlClient.SqlClient.use((sql) => sql`SELECT 1 FROM bot_routines WHERE id=${turn.routine_id} AND kind='trigger'`),
   );
 
   return rows.length > 0;
@@ -266,19 +269,19 @@ async function requireTriggerThreads(core: GatewayCore, call: StoredCall) {
 function triggerTarget(sql: SqlClient.SqlClient, owner: string, key: string, ref: string) {
   switch (key) {
     case "request_id":
-      return sql`SELECT 1 FROM interaction_requests i JOIN threads t ON t.id=i.thread_id WHERE i.id=${ref}::uuid
-        AND t.owner_user_id=${owner}::uuid AND t.memory_audience NOT LIKE 'conversation:%'`;
+      return sql`SELECT 1 FROM interaction_requests i JOIN threads t ON t.id=i.thread_id WHERE i.id=${ref}
+        AND t.owner_user_id=${owner} AND t.memory_audience NOT LIKE 'conversation:%'`;
     case "schedule_id":
-      return sql`SELECT 1 FROM schedules s WHERE s.id=${ref}::uuid AND ${triggerSchedule(sql, owner)}`;
+      return sql`SELECT 1 FROM schedules s WHERE s.id=${ref} AND ${triggerSchedule(sql, owner)}`;
     default:
-      return sql`SELECT 1 FROM threads WHERE id=${ref}::uuid AND owner_user_id=${owner}::uuid
+      return sql`SELECT 1 FROM threads WHERE id=${ref} AND owner_user_id=${owner}
         AND memory_audience NOT LIKE 'conversation:%'`;
   }
 }
 
 /** A schedule `s` of the owner that neither it nor its thread works for an external conversation. */
 const triggerSchedule = (sql: SqlClient.SqlClient, owner: string) =>
-  sql`EXISTS (SELECT 1 FROM projects p WHERE p.id=s.project_id AND p.owner_user_id=${owner}::uuid)
+  sql`EXISTS (SELECT 1 FROM projects p WHERE p.id=s.project_id AND p.owner_user_id=${owner})
     AND s.memory_audience NOT LIKE 'conversation:%' AND (s.thread_id IS NULL OR EXISTS (SELECT 1 FROM threads t
       WHERE t.id=s.thread_id AND t.memory_audience NOT LIKE 'conversation:%'))`;
 
@@ -288,7 +291,7 @@ export async function triggerListableSchedules(core: GatewayCore, ids: readonly 
 
   const rows = await actions.run(
     SqlClient.SqlClient.use(
-      (sql) => sql<{ id: string }>`SELECT s.id::text FROM schedules s WHERE s.id=ANY(${ids.filter(isUuid)}::uuid[])
+      (sql) => sql<{ id: string }>`SELECT s.id FROM schedules s WHERE s.id IN (${uuidSet(sql, ids.filter(isUuid))})
         AND ${triggerSchedule(sql, options.userId)}`,
     ),
   );
@@ -302,8 +305,8 @@ export async function triggerListableThreads(core: GatewayCore, ids: readonly st
 
   const rows = await actions.run(
     SqlClient.SqlClient.use(
-      (sql) => sql<{ id: string }>`SELECT id::text FROM threads WHERE id=ANY(${ids.filter(isUuid)}::uuid[])
-        AND owner_user_id=${options.userId}::uuid AND memory_audience NOT LIKE 'conversation:%'`,
+      (sql) => sql<{ id: string }>`SELECT id FROM threads WHERE id IN (${uuidSet(sql, ids.filter(isUuid))})
+        AND owner_user_id=${options.userId} AND memory_audience NOT LIKE 'conversation:%'`,
     ),
   );
 

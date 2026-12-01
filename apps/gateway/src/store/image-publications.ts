@@ -1,3 +1,5 @@
+import { databaseNow, rowLock, secondsFromNow } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import { IMAGE_REPLY_LIMITS } from "@canopy/domain/image-replies";
 import { Effect } from "effect";
@@ -25,12 +27,12 @@ export interface ImageLease {
 /** Always acquire the execution row before attachments/timeline replication locks. */
 export function lockImageSource(sql: SqlClient.SqlClient, input: ImagePublication) {
   return Effect.gen(function* () {
-    const thread = yield* sql`SELECT id FROM threads WHERE id=${input.source.threadId}::uuid
-      AND owner_user_id=${input.ownerId}::uuid AND worker_id=${input.workerId}::uuid
-      AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE`;
+    const thread = yield* sql`SELECT id FROM threads WHERE id=${input.source.threadId}
+      AND owner_user_id=${input.ownerId} AND worker_id=${input.workerId}
+      AND deleted_at IS NULL AND archived_at IS NULL ${rowLock(sql)}`;
 
-    const turn = yield* sql`SELECT id FROM turns WHERE id=${input.source.turnId}::uuid
-      AND thread_id=${input.source.threadId}::uuid AND status='running' FOR UPDATE`;
+    const turn = yield* sql`SELECT id FROM turns WHERE id=${input.source.turnId}
+      AND thread_id=${input.source.threadId} AND status='running' ${rowLock(sql)}`;
 
     if (!thread.length || !turn.length) return yield* Effect.fail(new Invalid("This turn is no longer running."));
   });
@@ -41,10 +43,12 @@ export function reserveImages(sql: SqlClient.SqlClient, input: ImagePublication)
   return sql.withTransaction(
     Effect.gen(function* () {
       yield* lockImageSource(sql, input);
-      yield* sql`SELECT id FROM workers WHERE id=${input.workerId}::uuid FOR UPDATE`;
+      yield* sql`SELECT id FROM workers WHERE id=${input.workerId} ${rowLock(sql)}`;
 
       const completed = yield* sql<{ source_thread_id: string; result: JsonValue | null; status: string }>`
-        SELECT source_thread_id,result,status FROM agent_bus_calls WHERE id=${input.source.callId}::uuid`;
+        SELECT source_thread_id,result,status FROM agent_bus_calls WHERE id=${input.source.callId}`.pipe(
+        Effect.map(jsonRows(sql, "result")),
+      );
 
       if (completed[0]) {
         if (completed[0].source_thread_id !== input.source.threadId || completed[0].status !== "completed")
@@ -54,8 +58,8 @@ export function reserveImages(sql: SqlClient.SqlClient, input: ImagePublication)
       }
 
       const previous = yield* sql<{ thread_id: string; request_hash: string; active: boolean }>`
-        SELECT thread_id,request_hash,expires_at > now() AS active FROM thread_image_publications
-        WHERE call_id=${input.source.callId}::uuid`;
+        SELECT thread_id,request_hash,expires_at > ${databaseNow(sql)} AS active FROM thread_image_publications
+        WHERE call_id=${input.source.callId}`;
 
       if (previous[0]) {
         if (previous[0].thread_id !== input.source.threadId || previous[0].request_hash !== input.requestHash)
@@ -64,19 +68,19 @@ export function reserveImages(sql: SqlClient.SqlClient, input: ImagePublication)
         if (previous[0].active) return { wait: true } as const;
       }
 
-      yield* sql`DELETE FROM thread_image_publications WHERE state='reserved' AND expires_at<=now()
-        AND worker_id=${input.workerId}::uuid`;
+      yield* sql`DELETE FROM thread_image_publications WHERE state='reserved' AND expires_at<=${databaseNow(sql)}
+        AND worker_id=${input.workerId}`;
 
       const active = yield* sql<{ thread_id: string }>`SELECT thread_id FROM thread_image_publications
-        WHERE worker_id=${input.workerId}::uuid AND state='reserved' AND expires_at>now()`;
+        WHERE worker_id=${input.workerId} AND state='reserved' AND expires_at>${databaseNow(sql)}`;
 
       if (active.length >= 2 || active.some((row) => row.thread_id === input.source.threadId))
         return yield* Effect.fail(new Invalid("Attachments are already being prepared. Try again when they finish."));
 
       const totals = yield* sql<{ count: string; bytes: string }>`
-        SELECT coalesce(sum(image_count),0)::text AS count,coalesce(sum(size_bytes),0)::text AS bytes
-        FROM thread_image_publications WHERE turn_id=${input.source.turnId}::uuid
-          AND (state='committed' OR expires_at>now())`;
+        SELECT CAST(coalesce(sum(image_count),0) AS TEXT) AS count,CAST(coalesce(sum(size_bytes),0) AS TEXT) AS bytes
+        FROM thread_image_publications WHERE turn_id=${input.source.turnId}
+          AND (state='committed' OR expires_at>${databaseNow(sql)})`;
 
       const budget = Math.min(input.maxBytes, IMAGE_REPLY_LIMITS.turnBytes - Number(totals[0]!.bytes));
 
@@ -87,10 +91,10 @@ export function reserveImages(sql: SqlClient.SqlClient, input: ImagePublication)
 
       const token = Bun.randomUUIDv7();
 
-      const rows = yield* sql<{ expires_at: Date }>`INSERT INTO thread_image_publications
+      const rows = yield* sql<{ expires_at: Date | string }>`INSERT INTO thread_image_publications
         (call_id,thread_id,turn_id,worker_id,request_hash,lease_token,expires_at,state,image_count,size_bytes)
-        VALUES (${input.source.callId}::uuid,${input.source.threadId}::uuid,${input.source.turnId}::uuid,
-          ${input.workerId}::uuid,${input.requestHash},${token}::uuid,now()+interval '60 seconds','reserved',
+        VALUES (${input.source.callId},${input.source.threadId},${input.source.turnId},
+          ${input.workerId},${input.requestHash},${token},${secondsFromNow(sql, 60)},'reserved',
           ${input.count},${budget}) RETURNING expires_at`;
 
       return { lease: { token, budget, expiresAt: new Date(rows[0]!.expires_at) } };
@@ -104,7 +108,7 @@ export function commitThreadFileTransfer(sql: SqlClient.SqlClient, callId: strin
       return yield* Effect.fail(new Invalid("The attachment transfer exceeded its limit. Send smaller files."));
 
     const committed = yield* sql`UPDATE thread_image_publications SET state='committed',size_bytes=${bytes}
-      WHERE call_id=${callId}::uuid AND lease_token=${lease.token}::uuid AND state='reserved' AND expires_at>now()
+      WHERE call_id=${callId} AND lease_token=${lease.token} AND state='reserved' AND expires_at>${databaseNow(sql)}
       RETURNING call_id`;
 
     if (!committed.length) return yield* Effect.fail(new Invalid("The attachment transfer expired. Try again."));
@@ -112,6 +116,6 @@ export function commitThreadFileTransfer(sql: SqlClient.SqlClient, callId: strin
 }
 
 export function releaseImages(sql: SqlClient.SqlClient, callId: string, token: string) {
-  return sql`DELETE FROM thread_image_publications WHERE call_id=${callId}::uuid
-    AND lease_token=${token}::uuid AND state='reserved'`.pipe(Effect.asVoid);
+  return sql`DELETE FROM thread_image_publications WHERE call_id=${callId}
+    AND lease_token=${token} AND state='reserved'`.pipe(Effect.asVoid);
 }

@@ -1,3 +1,4 @@
+import { databaseNow } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { sharedBotTurn } from "../bots/shared-origin.ts";
@@ -8,8 +9,8 @@ import { ownerModule } from "../store/module-access.ts";
 /** Enforce the live bot, owner, lease and conversation provenance again at the point of use. */
 export function requireMessagingTurn(sql: SqlClient.SqlClient, owner: string, turn: BotTurn) {
   return sql`SELECT t.id FROM bot_turns t JOIN bots b ON b.id=t.bot_id
-    WHERE t.id=${turn.id}::uuid AND t.bot_id=${turn.bot_id}::uuid AND b.owner_user_id=${owner}::uuid
-      AND t.status='running' AND t.lease_token=${turn.lease_token}::uuid AND t.lease_until>now()
+    WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id} AND b.owner_user_id=${owner}
+      AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}
       AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
       AND ${ownerModule(sql, owner, "bots")} AND ${sharedBotTurn(sql)}`.pipe(
     Effect.flatMap((rows) =>

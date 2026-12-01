@@ -1,3 +1,4 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, PermissionMode, ui, type SandboxProfileBinding } from "@canopy/contracts";
@@ -101,7 +102,16 @@ async function completedCreation(core: GatewayCore, input: ui.CreateThreadReques
   return coreUiThread(core, previous);
 }
 
-async function checkPlacement(core: GatewayCore, input: ui.CreateThreadRequest, automated?: AutomatedAccess) {
+async function checkPlacement(core: GatewayCore, request: ui.CreateThreadRequest, automated?: AutomatedAccess) {
+  const input = {
+    ...request,
+    projectId: request.projectId.toLowerCase(),
+    workspaceId: request.workspaceId.toLowerCase(),
+    parentThreadId: request.parentThreadId.toLowerCase(),
+    forkThreadId: request.forkThreadId.toLowerCase(),
+    forkAtTurnId: request.forkAtTurnId.toLowerCase(),
+  };
+
   if (input.parentThreadId) {
     const parent = await coreRun(core, (s) => s.thread(input.parentThreadId));
 
@@ -183,7 +193,7 @@ async function annotateRemoteParent(core: GatewayCore, row: ThreadRow, parent: R
   await core[coreState].actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE threads SET remote_parent_ref=${parent.ref},remote_parent_kind=${parent.kind},interaction_route=${parent.interactions},settings=settings || ${JSON.stringify({ instructions: parent.instructions })}::jsonb WHERE id=${row.id}::uuid`;
+      yield* sql`UPDATE threads SET remote_parent_ref=${parent.ref},remote_parent_kind=${parent.kind},interaction_route=${parent.interactions},settings=${isSqlite(sql) ? sql`json_set(settings,'$.instructions',${parent.instructions})` : sql`settings || ${JSON.stringify({ instructions: parent.instructions })}::jsonb`} WHERE id=${row.id}`;
     }),
   );
   row.remote_parent_ref = parent.ref;

@@ -156,8 +156,8 @@ export async function computersReceive(
     hostContext[computersState].retry.delete(nodeId);
     computersEmit(hostContext, nodeId);
   } else if (body.case === "heartbeat") {
-    await hostContext.store.query(
-      "UPDATE computer_peers SET last_seen=now() WHERE owner_user_id=$1::uuid AND node_id=$2",
+    await hostContext.store.dialectQuery(
+      (d) => `UPDATE computer_peers SET last_seen=${d.now} WHERE owner_user_id=$1 AND node_id=$2`,
       [hostContext.store.owner, nodeId],
     );
   } else throw new ConnectError("Unsupported link message", Code.InvalidArgument);
@@ -175,7 +175,7 @@ export async function* computersAccept(
 
   if (!peer) {
     const revoked = await hostContext.store.query(
-      "SELECT node_id FROM computer_revocations WHERE owner_user_id=$1::uuid AND node_id=$2",
+      "SELECT node_id FROM computer_revocations WHERE owner_user_id=$1 AND node_id=$2",
       [hostContext.store.owner, remote.nodeId],
     );
 
@@ -282,8 +282,8 @@ async function receiveHandshake(
 
   const updateNodeId = protocol ? "" : hello.maxProtocol < local.minProtocol ? nodeId : local.nodeId;
   await hostContext.store.query(
-    `UPDATE computer_peers SET name=$3,app_version=$4,min_protocol=$5,max_protocol=$6,capabilities=$7::jsonb
-        WHERE owner_user_id=$1::uuid AND node_id=$2`,
+    `UPDATE computer_peers SET name=$3,app_version=$4,min_protocol=$5,max_protocol=$6,capabilities=$7
+        WHERE owner_user_id=$1 AND node_id=$2`,
     [
       hostContext.store.owner,
       nodeId,

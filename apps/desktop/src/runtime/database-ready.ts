@@ -2,7 +2,12 @@ import type { ChildProcess } from "node:child_process";
 import { until } from "./process.ts";
 
 /** PostgreSQL reports this before opening its SQL listener, even when --version succeeds. */
-export async function databaseReady(child: ChildProcess, check: () => Promise<boolean>, timeout = 60_000) {
+export async function databaseReady(
+  child: ChildProcess,
+  check: () => Promise<boolean>,
+  timeout = 60_000,
+  signal?: AbortSignal,
+) {
   let output = "";
 
   const receive = (chunk: Buffer) => {
@@ -15,7 +20,11 @@ export async function databaseReady(child: ChildProcess, check: () => Promise<bo
     await until(
       check,
       timeout,
-      () => true,
+      () => {
+        signal?.throwIfAborted();
+
+        return true;
+      },
       () =>
         /Execution of PostgreSQL by a user with administrative permissions is not\s+permitted\./.test(output)
           ? new Error(

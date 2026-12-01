@@ -66,36 +66,38 @@ A worker runs your agents. The gateway sends it tasks and stores your thread his
 
 ### Linux server without Docker
 
-1. Prepare a PostgreSQL database for Canopy and a login that can run its migrations.
-2. Download the gateway for your CPU (`canopy-gateway-linux-x64` or `canopy-gateway-linux-arm64`) and `checksums.txt` from the same release. The gateway includes the web app in stable releases from v0.4.0. [Latest stable release](https://github.com/itsoltech/canopy/releases/latest)
-3. Verify the checksum, configure the database URL and secrets, and start the gateway with systemd. [Gateway configuration and systemd unit](docs/deploy.md#gateway-z-wbudowanym-web-jedna-binarka)
-4. Open `http://127.0.0.1:3000` on the server. For access from another computer, use an SSH tunnel or an authenticated reverse proxy. [Web access](docs/deploy.md#dostęp-do-web-reverse-proxy-i-tailscale)
+1. Download the gateway for your CPU (`canopy-gateway-linux-x64` or `canopy-gateway-linux-arm64`) and `checksums.txt` from the same release. Verify the checksum. [Latest stable release](https://github.com/itsoltech/canopy/releases/latest)
+2. Configure the service token, encryption key and persistent state directory. Builds with SQLite create the gateway database on first start. To upgrade an existing PostgreSQL installation, keep its database URL and encryption key in the migration service environment. Earlier releases require PostgreSQL. [Gateway configuration and systemd unit](docs/deploy.md#gateway-z-wbudowanym-web-jedna-binarka)
+3. Start the gateway and open `http://127.0.0.1:3000` on the server. For access from another computer, use an SSH tunnel or an authenticated reverse proxy. [Web access](docs/deploy.md#dostęp-do-web-reverse-proxy-i-tailscale)
 
 ### Server with Docker Compose
 
-Use Docker with Compose, `curl`, and `openssl`. This example uses the stable channel.
+On Linux, use Docker Compose, Python 3.8 or later, `curl`, and `openssl`. The installer selects the database supported by the gateway image. A fresh SQLite-capable gateway runs without a PostgreSQL service. The example uses the current installer and the stable image channel.
 
 ```sh
 mkdir canopy && cd canopy
-CANOPY_REF=main
-curl -fLO "https://raw.githubusercontent.com/itsoltech/canopy/$CANOPY_REF/deploy/docker-compose.yml"
-curl -fL -o .env "https://raw.githubusercontent.com/itsoltech/canopy/$CANOPY_REF/deploy/.env.example"
+CANOPY_REF=dev  # or a release tag containing canopy-server
+base="https://raw.githubusercontent.com/itsoltech/canopy/$CANOPY_REF/deploy"
+curl -fLO "$base/docker-compose.yml"
+curl -fLO "$base/canopy-server"
+chmod +x canopy-server
+umask 077
+curl -fL -o .env "$base/.env.example"
 ```
 
-Run each command and paste its output into the matching field in `.env`. Back up `CANOPY_SECRETS_KEY`.
+Generate the two application secrets, paste them into `.env`, and back up `CANOPY_SECRETS_KEY`.
 
 ```sh
-openssl rand -hex 24     # POSTGRES_PASSWORD
 openssl rand -hex 32     # CANOPY_UI_SERVICE_TOKEN
 openssl rand -base64 32  # CANOPY_SECRETS_KEY
 ```
 
-Run `docker compose up -d`. Open `http://127.0.0.1:3000` on the server.
+Run `./canopy-server install`. Open `http://127.0.0.1:3000` on the server. For an existing installation, keep its `.env`, project name, and volumes. Run `./canopy-server update` there to pull the selected image and migrate the database when that image supports SQLite.
 
 > [!IMPORTANT]
 > Anyone who can reach the web app has owner access. For remote browser access, use a private network with access controls or a reverse proxy with authentication. [Web access setup](docs/deploy.md#dostęp-do-web-reverse-proxy-i-tailscale)
 
-Use Compose files and images from the same channel. For beta, use `CANOPY_REF=next` and `CANOPY_TAG=beta`. For nightly, use `CANOPY_REF=dev` and `CANOPY_TAG=nightly`. Set `CANOPY_REF` before downloading the files. Set `CANOPY_TAG` in `.env` before starting Compose. [Deployment guide](docs/deploy.md) · [Release channels](docs/release.md)
+Choose the image channel in `.env` with `CANOPY_TAG=stable`, `beta`, or `nightly`, or pin an exact release. Older images use PostgreSQL. [Deployment guide](docs/deploy.md) · [Release channels](docs/release.md)
 
 ### Add a worker
 

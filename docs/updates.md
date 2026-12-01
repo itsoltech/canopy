@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-12-01). Na gałęzi migracji pierwsza samoczynna aktualizacja binarki gatewaya z PostgreSQL do SQLite ma osobną fazę importu. Po udanym imporcie właściciel potwierdza w aplikacji zmianę bazy. Wydanie tej zmiany czeka na publikację. [Migracja serwera i wolumen Docker](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+
 Status (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykryte aktualizacje skilli. Popover i zakładka Status w App updates pokazują nazwę skilla i bieżącą wersję w bibliotece. Każdy wiersz ma stałe miejsce na małą ikonę akcji po prawej. Po uruchomieniu aktualizacji CLI strzałka przechodzi we wskaźnik postępu w tym samym miejscu. Wiersz skilla otwiera porównanie plików. Podpowiedź pojawia się po najechaniu lub uzyskaniu fokusu z klawiatury. Po zatwierdzeniu aktualizacji skilla lista płynnie się skraca. Przy ograniczonym ruchu od razu przyjmuje nową wysokość. [Aktualizacje skilli](agent-environment.md)
 
 W popoverze Updates w web i Electronie oraz w App updates na telefonie właściciel może sprawdzić aktualizacje agentów i wybrać wydanie zgłoszone przez konkretnego workera. Wiersz pokazuje nazwę agenta oraz wersję CLI. Przycisk **Update all CLIs** uruchamia dostępne aktualizacje narzędzi. Harmonogram automatycznej aktualizacji Canopy dotyczy aplikacji, gatewaya i workerów. [Aktualizacje agentów](provider-cli.md)
@@ -991,7 +993,7 @@ przekazania nadzoru po potwierdzeniu nowej wersji. Trwałe rezerwacje czekają n
 ponowienie sprzątania po starcie. Zasady własności opisuje sekcja
 [Rezerwacje urządzeń i emulatory](automation-tools.md#rezerwacje-urządzeń-i-emulatory).
 
-Nowy gateway potwierdza start po uruchomieniu DB, listenerów i aktualizatora,
+Przy aktualizacji samej binarki nowy gateway potwierdza start po uruchomieniu DB, listenerów i aktualizatora,
 a binarka z wbudowanym web także po odpowiedzi web (w tym samym procesie, przez jego listener)
 na `/api/health` tą samą wersją; web jest częścią tej samej binarki, więc
 jedna wymiana i jeden rollback obejmują oba. Kandydat, którego web nie wstaje, sam przywraca `.bak`
@@ -1001,6 +1003,8 @@ worker po otrzymaniu WorkerLink Welcome. Jeśli proces wcześniej wyjdzie albo
 nie potwierdzi startu w **90 sekund**, supervisor przywraca `.bak` i uruchamia
 poprzednią wersję. Potwierdzenie trafia też przez lokalne IPC do supervisora;
 raportowanie i usunięcie `.update.json` nie mogą zgubić tego sygnału.
+
+Gdy aktualizacja gatewaya obejmuje również pierwsze przejście z PostgreSQL do SQLite, nowa binarka przed importem utrwala fazę `migrating_database`. Kopiowanie i weryfikacja mogą zająć ponad 90 s. Przerwany proces startuje ponownie z wersji zdolnej dokończyć import. Po zatwierdzeniu blokady źródła wcześniejsza binarka PostgreSQL nie może już go obsługiwać. Sukces aktualizacji wymaga uruchomienia gatewaya z docelową bazą i przejścia zwykłej kontroli gotowości web, jeśli jest włączony. W instalacji z `CANOPY_MIGRATE=0` migrację wykonuje skonfigurowany krok przed startem usługi z poświadczeniami właściciela. [Konfiguracja serwera](deploy.md#sqlite-w-compose-i-systemd)
 
 Jeżeli wersja potwierdzonego dziecka różni się od wersji supervisora, supervisor
 prosi je przez IPC o przekazanie nadzoru. Pierwszy proces zaktualizowanego gatewaya
@@ -1077,9 +1081,7 @@ Skrypt zawsze weryfikuje checksum przed wykonaniem binarki; przekierowania GitHu
 | `CANOPY_INSTALL_KIND=docker` | Jawnie oznacza kontener; runtime rozpoznaje też `/.dockerenv` i `/run/.containerenv`, a poza kontenerem standalone Bun albo checkout źródeł. |
 
 Samoczynna wymiana obsługuje binarki **Linux/macOS** z zapisywalnym katalogiem
-instalacji i zwykłym executable (bez symlinków). Kontener pokazuje „Pull the new
-image tag and recreate this container”; source — aktualizację checkoutu,
-`bun install` i restart. Nie podmieniają plików uruchomieniowych.
+instalacji i zwykłym executable (bez symlinków). Gateway w Canopy Compose podaje polecenie `./canopy-server update`. Przy samodzielnym kontenerze przypomina o sprawdzeniu trwałego montowania bazy przed odtworzeniem kontenera z nowym obrazem. Instalacja ze źródeł wymaga aktualizacji checkoutu, `bun install` i restartu.
 **Windows wymaga na razie zewnętrznego instalatora/usługi** ze względu na blokadę
 uruchomionego `.exe`; worker zgłasza `managed_externally`.
 

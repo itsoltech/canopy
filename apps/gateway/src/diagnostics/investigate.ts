@@ -5,6 +5,9 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { isEntityId, splitId } from "@canopy/domain/computers";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
+import { SqlClient } from "effect/sql";
+import { Effect } from "effect";
+import { advisoryLock } from "../sql-values.ts";
 import { actionQuery } from "./actions.ts";
 
 export const INVESTIGATION_TASK =
@@ -30,11 +33,13 @@ export async function investigate(
   const owner = core[coreState].options.userId;
 
   return core[coreState].actions.transaction(async () => {
-    await actionQuery(core, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`${owner}:${clientRequestId}`]);
+    await core[coreState].actions.run(
+      Effect.flatMap(SqlClient.SqlClient, (sql) => advisoryLock(sql, `${owner}:${clientRequestId}`, 0)),
+    );
 
     const previous = await actionQuery<{ thread_id: string; request_hash: string }>(
       core,
-      "SELECT thread_id,request_hash FROM diagnostics_investigations WHERE owner_user_id=$1::uuid AND request_id=$2::uuid",
+      "SELECT thread_id,request_hash FROM diagnostics_investigations WHERE owner_user_id=$1 AND request_id=$2",
       [owner, clientRequestId],
     );
 
@@ -52,12 +57,12 @@ export async function investigate(
 
     const placement = await actionQuery(
       core,
-      `SELECT pw.id FROM project_workspaces pw
+      (sqlite) => `SELECT pw.id FROM project_workspaces pw
       JOIN projects p ON p.id=pw.project_id JOIN workers w ON w.id=pw.worker_id
-      WHERE pw.id=$1::uuid AND pw.project_id=$2::uuid AND pw.worker_id=$3::uuid
-        AND p.owner_user_id=$4::uuid AND (w.owner_user_id IS NULL OR w.owner_user_id=$4::uuid)
+      WHERE pw.id=$1 AND pw.project_id=$2 AND pw.worker_id=$3
+        AND p.owner_user_id=$4 AND (w.owner_user_id IS NULL OR w.owner_user_id=$4)
         AND p.archived_at IS NULL AND pw.archived_at IS NULL AND w.archived_at IS NULL AND w.revoked_at IS NULL
-      FOR SHARE OF p,pw,w`,
+      ${sqlite ? "" : "FOR SHARE OF p,pw,w"}`,
       [workspaceId, projectId, workerId, owner],
     );
 
@@ -95,14 +100,14 @@ export async function investigate(
     await actionQuery(
       core,
       `INSERT INTO diagnostics_investigations(owner_user_id,request_id,request_hash,thread_id)
-      VALUES($1::uuid,$2::uuid,$3,$4::uuid)`,
+      VALUES($1,$2,$3,$4)`,
       [owner, clientRequestId, digest, thread.id],
     );
     await actionQuery(
       core,
       `INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-      VALUES(gen_random_uuid(),$1::uuid,'diagnostics.attach','thread',$2,jsonb_build_object('bytes',$3::integer))`,
-      [owner, thread.id, String(Buffer.byteLength(request.report!.text))],
+      VALUES($1,$2,'diagnostics.attach','thread',$3,$4)`,
+      [crypto.randomUUID(), owner, thread.id, JSON.stringify({ bytes: Buffer.byteLength(request.report!.text) })],
     );
 
     return create(ui.DiagnosticsInvestigationSchema, { threadId: thread.id });

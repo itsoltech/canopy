@@ -80,7 +80,7 @@ export async function auditWorkerEdit(
 
   await store.query(
     `INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-    VALUES($1::uuid,$2::uuid,$3,'worker',$4::uuid,$5::jsonb)`,
+    VALUES($1,$2,$3,'worker',$4,$5)`,
     [
       randomUUID(),
       store.owner,
@@ -168,8 +168,8 @@ export async function receiveWorkerSetting(
   const owned =
     ids.every((id) => PLAIN.test(id)) &&
     (
-      await computers.store.query<{ id: string }>(
-        "SELECT id::text FROM workers WHERE owner_user_id=$1::uuid AND archived_at IS NULL AND id=ANY($2::uuid[])",
+      await computers.store.dialectQuery<{ id: string }>(
+        (d) => `SELECT id FROM workers WHERE owner_user_id=$1 AND archived_at IS NULL AND id IN (${d.set(2)})`,
         [computers.store.owner, ids],
       )
     ).length === new Set(ids).size;

@@ -1,3 +1,4 @@
+import { configRows } from "../config-sync/record-query.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
@@ -34,10 +35,14 @@ export async function workerRecordRows(core: GatewayCore): Promise<ConfigRow[]> 
   if (!computers?.config) return [];
 
   return (
-    await computers.store.query<ConfigRow>(
-      `SELECT * FROM config_items WHERE owner_user_id=$1::uuid AND kind=$2 AND home_node_id<>$3 AND unsupported=''
-      ORDER BY home_node_id,global_id`,
-      [computers.store.owner, WORKER_KIND, computers.hello().nodeId],
+    await computers.store.run(
+      SqlClient.SqlClient.use((sql) =>
+        configRows(
+          sql,
+          sql`config_items WHERE owner_user_id=${computers.store.owner} AND kind=${WORKER_KIND}
+        AND home_node_id<>${computers.hello().nodeId} AND unsupported='' ORDER BY home_node_id,global_id`,
+        ),
+      ),
     )
   ).filter((row) => row.deleted.value !== true);
 }
@@ -69,7 +74,7 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
   if (!computers || !rows.length) return create(ui.ListWorkerRecordsResponseSchema);
   const store = computers.store;
 
-  const ids = await store.runtime.runPromise(
+  const ids = await store.run(
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       Effect.all({
         instances: instanceIds(sql, store.owner),
@@ -85,9 +90,13 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
     const peer = await store.computer(node);
 
     const record = (
-      await store.query<ConfigRow>(
-        "SELECT * FROM config_items WHERE owner_user_id=$1::uuid AND kind='computer' AND global_id=$2",
-        [store.owner, node],
+      await store.run(
+        SqlClient.SqlClient.use((sql) =>
+          configRows(
+            sql,
+            sql`config_items WHERE owner_user_id=${store.owner} AND kind='computer' AND global_id=${node}`,
+          ),
+        ),
       )
     )[0];
 

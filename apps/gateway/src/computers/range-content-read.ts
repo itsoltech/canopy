@@ -1,3 +1,4 @@
+import { databaseNow } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -18,14 +19,13 @@ export function readRangeContent(runtime: CoreRuntime, owner: string, request: u
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          const row = (yield* sql<{ data: Uint8Array; size: string }>`WITH renewed AS (
-            UPDATE thread_replication_content c SET last_referenced_at=now() FROM threads t
-            WHERE c.thread_id=${request.threadId}::uuid AND c.sha256=${request.sha256}
-              AND t.id=c.thread_id AND t.owner_user_id=${owner}::uuid AND t.deleted_at IS NULL
-            RETURNING c.data
-          ) SELECT
-      substring(c.data FROM ${Number(request.offset) + 1}::integer FOR ${length}::integer) AS data,
-      octet_length(c.data)::text AS size FROM renewed c`)[0];
+          const row = (yield* sql<{
+            data: Uint8Array;
+            size: string;
+          }>`UPDATE thread_replication_content AS c SET last_referenced_at=${databaseNow(sql)}
+            WHERE c.thread_id=${request.threadId} AND c.sha256=${request.sha256}
+              AND EXISTS(SELECT 1 FROM threads t WHERE t.id=c.thread_id AND t.owner_user_id=${owner} AND t.deleted_at IS NULL)
+            RETURNING substr(data,${Number(request.offset) + 1},${length}) AS data,CAST(octet_length(data) AS TEXT) AS size`)[0];
 
           if (!row) return yield* Effect.fail(new ConnectError("Thread content not found", Code.NotFound));
 

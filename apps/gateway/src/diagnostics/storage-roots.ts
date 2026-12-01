@@ -1,4 +1,4 @@
-import { desktopStorageOptions } from "@canopy/logs/desktop-storage";
+import { desktopStorageOptions, sqliteStorageRoots } from "@canopy/logs/desktop-storage";
 import type { StorageRoot } from "@canopy/logs/storage";
 import type { InstallKind } from "@canopy/updater";
 import type { GatewayStorageOptions } from "./storage.ts";
@@ -33,6 +33,7 @@ export function gatewayStorageOptions(
 
       const roots: StorageRoot[] = [
         ...desktopRoots,
+        ...(!desktop && env["CANOPY_SQLITE_PATH"] ? sqliteStorageRoots(env["CANOPY_SQLITE_PATH"]) : []),
         { path: runtime.logs, category: "logs" },
         { path: runtime.spool(), category: "cache" },
         { path: runtime.updates(), category: "cache" },

@@ -1,3 +1,5 @@
+import { databaseNow, isSqlite, rowLock } from "../store/storage-sql.ts";
+import { goalRows } from "../store/goals.ts";
 import { GoalDirective } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -19,9 +21,8 @@ export async function resumeProviderGoal(core: GatewayCore, threadId: string) {
 
         if (!(yield* lockedOwnerModule(sql, options.userId, "threads"))) return;
 
-        const [owned] =
-          yield* sql`SELECT id FROM threads WHERE id=${threadId}::uuid AND owner_user_id=${options.userId}::uuid
-        AND deleted_at IS NULL AND archived_at IS NULL AND rewind_pending_id IS NULL AND transfer_pending_id IS NULL FOR UPDATE`;
+        const [owned] = yield* sql`SELECT id FROM threads WHERE id=${threadId} AND owner_user_id=${options.userId}
+        AND deleted_at IS NULL AND archived_at IS NULL AND rewind_pending_id IS NULL AND transfer_pending_id IS NULL ${rowLock(sql)}`;
 
         if (!owned) return;
         const store = yield* GatewayStore;
@@ -42,17 +43,19 @@ export async function resumeProviderGoal(core: GatewayCore, threadId: string) {
 
         const controlId = Bun.randomUUIDv7();
 
-        const [adjustment] = yield* sql<{ id: string; cap: bigint; exhausted: boolean }>`
-        SELECT lower.* FROM threads t CROSS JOIN LATERAL (${providerBudgetAdjustment(sql)}) lower WHERE t.id=${threadId}::uuid`;
+        const [adjustment] = yield* sql<{ id: string; cap: string; exhausted: boolean }>`
+        SELECT id,CAST(cap AS TEXT) AS cap,exhausted FROM (${providerBudgetAdjustment(sql, threadId)}) AS adjustment`;
 
         if (adjustment) {
           const thread = yield* store.thread(threadId);
-          yield* sql`UPDATE goal_provider_usage SET native_budget=${adjustment.cap},control_id=${controlId}::uuid
-          WHERE goal_id=${adjustment.id}::uuid AND binding_id=${thread.provider_binding_id!}`;
+          yield* sql`UPDATE goal_provider_usage SET native_budget=${BigInt(adjustment.cap)},control_id=${controlId}
+          WHERE goal_id=${adjustment.id} AND binding_id=${thread.provider_binding_id!}`;
 
           const [goal] =
             yield* sql<GoalRow>`UPDATE goals SET status=CASE WHEN ${adjustment.exhausted} AND status='active'
-          THEN 'budget_limited' ELSE status END,updated_at=now() WHERE id=${adjustment.id}::uuid RETURNING *`;
+          THEN 'budget_limited' ELSE status END,updated_at=${databaseNow(sql)} WHERE id=${adjustment.id} RETURNING *`.pipe(
+              goalRows(sql),
+            );
 
           return {
             goal: goal!,
@@ -63,27 +66,32 @@ export async function resumeProviderGoal(core: GatewayCore, threadId: string) {
           } as const;
         }
 
-        const [goal] = yield* sql<GoalRow>`UPDATE goals g SET provider_resume_switch_id=NULL,updated_at=now()
-        FROM threads t WHERE t.id=${threadId}::uuid AND g.thread_id=t.id AND g.provider_resume_switch_id=t.provider_binding_id
-        AND g.status='active' AND EXISTS (${providerGoalReady(sql)}) RETURNING g.*`;
+        const [goal] =
+          yield* sql<GoalRow>`UPDATE goals AS g SET provider_resume_switch_id=NULL,updated_at=${databaseNow(sql)}
+        FROM threads t WHERE t.id=${threadId} AND g.thread_id=t.id AND g.provider_resume_switch_id=t.provider_binding_id
+        AND g.status='active' AND EXISTS (${providerGoalReady(sql)}) RETURNING ${isSqlite(sql) ? sql`*` : sql`g.*`}`.pipe(
+            goalRows(sql),
+          );
 
         if (!goal) return;
         const remaining = BigInt(goal.token_budget ?? 0) - BigInt(goal.tokens_used);
 
         if (goal.token_budget !== null && remaining <= 0n) {
-          yield* sql`UPDATE goals SET status='budget_limited',last_reason=${GOAL_BUDGET_USED} WHERE id=${goal.id}::uuid`;
+          yield* sql`UPDATE goals SET status='budget_limited',last_reason=${GOAL_BUDGET_USED} WHERE id=${goal.id}`;
 
           return { noCommand: true } as const;
         }
 
         // A manual retry may be recovering an evaluator that already reported some target usage before it stopped.
-        const [bucket] = yield* sql<{ tokens_used: bigint }>`SELECT tokens_used FROM goal_provider_usage
-          WHERE goal_id=${goal.id}::uuid AND binding_id=(SELECT provider_binding_id::text FROM threads WHERE id=${threadId}::uuid)`;
+        const [bucket] = yield* sql<{
+          tokens_used: string;
+        }>`SELECT CAST(tokens_used AS TEXT) AS tokens_used FROM goal_provider_usage
+          WHERE goal_id=${goal.id} AND binding_id=(SELECT CAST(provider_binding_id AS TEXT) FROM threads WHERE id=${threadId})`;
 
         const cap = goal.token_budget === null ? null : remaining + BigInt(bucket?.tokens_used ?? 0);
         yield* sql`INSERT INTO goal_provider_usage(goal_id,binding_id,provider,profile_id,session_id,native_budget,control_id)
-        SELECT ${goal.id}::uuid,t.provider_binding_id::text,t.provider,coalesce(t.provider_profile_id,'native'),t.provider_thread_id,
-          ${cap},${controlId}::uuid FROM threads t WHERE t.id=${threadId}::uuid
+        SELECT ${goal.id},CAST(t.provider_binding_id AS TEXT),t.provider,coalesce(t.provider_profile_id,'native'),t.provider_thread_id,
+          ${cap},${controlId} FROM threads t WHERE t.id=${threadId}
         ON CONFLICT(goal_id,binding_id) DO UPDATE SET native_budget=EXCLUDED.native_budget,control_id=EXCLUDED.control_id`;
 
         return {

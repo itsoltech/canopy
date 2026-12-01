@@ -8,6 +8,8 @@ pliku można otworzyć załącznik.
 
 Status (2026-12-01). W web i desktopie „Edit message” otwiera wiadomość z kolejki w głównym kompozytorze, razem z załącznikami, wzmiankami, cytatami i ustawieniami tury. „Save” zapisuje zmiany na dotychczasowym miejscu w kolejce. Po zapisie lub anulowaniu wraca wcześniejszy szkic.
 
+Status (2026-12-01, gałąź migracji). Po imporcie z PostgreSQL serwer zgłasza oczekujące potwierdzenie w `GetClientCapabilities`. Web i Desktop Remote pokazują wtedy informację o SQLite na całym ekranie, także po otwarciu linku do wątku. **Accept and continue** wywołuje `AcknowledgeServerSqliteMigration` dla identyfikatora bieżącej instalacji. Po udanym zapisie właściciel może wrócić do wybranego widoku. [Instrukcja dla administratora](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+
 Status (2026-11-30). Karta przeglądarki i okno desktopowe pokazują nazwę aplikacji, projektu i otwartego wątku, np. `Canopy - Atlas - Plan wydania`. Wątek poza projektem ma krótszy tytuł, np. `Canopy - Plan wydania`. Zmiana nazwy projektu lub wątku aktualizuje tytuł. Po otwarciu ustawień pojawia się nazwa sekcji, np. `Canopy - Settings - Appearance`. Zamknięcie ustawień przywraca aktualny tytuł strony.
 
 Status (2026-11-30). Wspólne tooltipy (`tooltip`) w web i desktopie otwierają się

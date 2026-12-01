@@ -1,3 +1,4 @@
+import { jsonRows } from "../sql-values.ts";
 import { parseRoleDocument } from "@canopy/domain/project-agent-role-markdown";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -29,10 +30,12 @@ export function recordRoleChange(
       global_id: string;
       provider_binding: RoleDocumentValue["binding"];
     }>`SELECT i.node_id,
-      coalesce(r.global_id,p.id::text) AS global_id,d.provider_binding FROM projects p JOIN project_agent_roles d
+      coalesce(r.global_id,CAST(p.id AS text)) AS global_id,d.provider_binding FROM projects p JOIN project_agent_roles d
       ON d.project_id=p.id AND d.slug=${slug} JOIN computer_identity i USING(owner_user_id)
-      LEFT JOIN config_items r ON r.owner_user_id=p.owner_user_id AND r.kind='project' AND r.local_id=p.id::text
-      WHERE p.owner_user_id=${owner}::uuid AND p.id=${project}::uuid AND p.kind='project' AND NOT p.config_deleted`;
+      LEFT JOIN config_items r ON r.owner_user_id=p.owner_user_id AND r.kind='project' AND r.local_id=CAST(p.id AS text)
+      WHERE p.owner_user_id=${owner} AND p.id=${project} AND p.kind='project' AND NOT p.config_deleted`.pipe(
+      Effect.map(jsonRows(sql, "provider_binding")),
+    );
 
     if (!scope) return;
     const clock = yield* configLock(sql, owner);
@@ -64,8 +67,8 @@ export function recordRoleChange(
     row.local_id = `${project}:${slug}`;
     row.unsupported = "";
 
-    yield* sql`UPDATE project_agent_roles SET provider_binding=${binding && JSON.stringify(binding)}::jsonb
-      WHERE project_id=${project}::uuid AND slug=${slug}`;
+    yield* sql`UPDATE project_agent_roles SET provider_binding=${binding && JSON.stringify(binding)}
+      WHERE project_id=${project} AND slug=${slug}`;
 
     if (content) yield* storeSecret(sql, owner, row, "document", hlc, encryptSecret(key, content.toString("base64")));
     yield* pruneSecrets(sql, owner, row);
@@ -80,11 +83,11 @@ export function seedProjectRoles(sql: SqlClient.SqlClient, owner: string, key: B
 
     while (true) {
       const rows = yield* sql<DocumentRow & { project_id: string; slug: string }>`SELECT d.* FROM project_agent_roles d
-        JOIN projects p ON p.id=d.project_id WHERE p.owner_user_id=${owner}::uuid AND p.kind='project' AND NOT p.config_deleted
-        AND d.project_id::text||':'||d.slug > ${after} AND NOT EXISTS (
+        JOIN projects p ON p.id=d.project_id WHERE p.owner_user_id=${owner} AND p.kind='project' AND NOT p.config_deleted
+        AND CAST(d.project_id AS text)||':'||d.slug > ${after} AND NOT EXISTS (
           SELECT 1 FROM config_items r WHERE r.owner_user_id=p.owner_user_id AND r.kind=${ROLE_KIND}
-          AND r.local_id=d.project_id::text||':'||d.slug)
-        ORDER BY d.project_id::text||':'||d.slug LIMIT 32`;
+          AND r.local_id=CAST(d.project_id AS text)||':'||d.slug)
+        ORDER BY CAST(d.project_id AS text)||':'||d.slug LIMIT 32`;
 
       for (const row of rows) yield* recordRoleChange(sql, owner, row.project_id, row.slug, row, key);
 

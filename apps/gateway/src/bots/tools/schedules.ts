@@ -1,11 +1,12 @@
 import { triggerListableSchedules, triggerThreadReads } from "../../core/bot-thread-audience.ts";
+import { coreState } from "../../core/core-context.ts";
 import { currentBotProjectIds } from "../../core/bot-project-access.ts";
 import { projectInBotScope } from "../project-scope.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { Schema } from "effect";
-import { BotStore, type WakeupRow } from "../store.ts";
+import { botConfiguration, BotStore, type WakeupRow } from "../store.ts";
 import { Invalid, NotFound } from "../../store/store.ts";
 import { automationMode } from "../../worktrees/automation.ts";
 import { botThreadPermission } from "../thread-permission.ts";
@@ -124,7 +125,11 @@ async function configuration(c: ToolContext) {
   if (Boolean(c.optional("run_at")) === Boolean(c.optional("cron")))
     throw new Invalid("provide exactly one of run_at or cron");
   const n = c.args["new_thread"] === undefined ? undefined : decoded(NewThread, c.args["new_thread"]);
-  const bot = n ? await c.core.bots.get(c.turn.bot_id) : undefined;
+
+  const bot = n
+    ? await c.core[coreState].actions.run(BotStore.use((store) => store.owned(c.options.userId, c.turn.bot_id)))
+    : undefined;
+
   const defaults = n ? await c.core.settings() : undefined;
 
   return create(ui.CreateScheduleRequestSchema, {
@@ -150,7 +155,7 @@ async function configuration(c: ToolContext) {
         model: n.model ?? "",
         effort: n.effort ?? "",
         serviceTier: n.service_tier ?? "",
-        permissionMode: botThreadPermission(bot!.configuration!, defaults?.user?.threadDefaults?.permissionMode),
+        permissionMode: botThreadPermission(botConfiguration(bot!), defaults?.user?.threadDefaults?.permissionMode),
         title: n.title ?? "",
         workspaceMode: automationMode(n.workspace_mode ?? ""),
         baseRef: n.base_ref ?? "",

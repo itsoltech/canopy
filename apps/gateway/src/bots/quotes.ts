@@ -25,8 +25,8 @@ export function botQuotes(
       if (!quote.sourceThreadId) continue;
 
       const owned =
-        yield* sql`SELECT id FROM bots WHERE id::text=${quote.sourceThreadId} AND owner_user_id=${user}::uuid
-        UNION ALL SELECT id FROM threads WHERE ${botThreadConnection(sql, user)} AND id::text=${quote.sourceThreadId} AND owner_user_id=${user}::uuid`;
+        yield* sql`SELECT id FROM bots WHERE CAST(id AS TEXT)=${quote.sourceThreadId} AND owner_user_id=${user}
+        UNION ALL SELECT id FROM threads WHERE ${botThreadConnection(sql, user)} AND CAST(id AS TEXT)=${quote.sourceThreadId} AND owner_user_id=${user}`;
 
       if (!owned.length) return yield* Effect.fail(new Invalid("citation source not found"));
     }

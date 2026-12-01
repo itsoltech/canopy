@@ -15,6 +15,9 @@ function ownerDevice(core: GatewayCore, context: HandlerContext) {
   return identity?.userId === core[coreState].options.userId ? identity : undefined;
 }
 
+const ownerClient = (core: GatewayCore, context: HandlerContext) =>
+  context.values.get(serviceIdentity) || !!ownerDevice(core, context);
+
 function phoneIdentity(core: GatewayCore, context: HandlerContext) {
   const identity = ownerDevice(core, context);
 
@@ -53,6 +56,7 @@ export function mobileHandlers(
   | "createMobilePairing"
   | "createDesktopPairing"
   | "getClientCapabilities"
+  | "acknowledgeServerSqliteMigration"
   | "revokeMobilePairing"
   | "revokeMobileDevice"
   | "unpairMobileDevice"
@@ -64,10 +68,13 @@ export function mobileHandlers(
   | "getPushRelaySettings"
   | "updatePushRelaySettings"
 > {
+  const migration = core[coreState].options.serverSqliteMigration;
+
   return {
     getClientCapabilities: async (_request, context) =>
       create(ui.ClientCapabilitiesSchema, {
         gatewayVersion: CANOPY_VERSION,
+        serverSqliteMigration: ownerClient(core, context) ? migration?.notice : undefined,
         gatewayRole: core.role,
         linkedComputers: core.role === "desktop",
         offerOnboarding: core.offerOnboarding,
@@ -85,6 +92,17 @@ export function mobileHandlers(
         methods: ui.GatewayService.methods.map((method) => method.name),
         routes: core.mobile.networkRoutes(),
       }),
+
+    acknowledgeServerSqliteMigration: async (request, context) => {
+      if (!ownerClient(core, context))
+        throw new ConnectError("Gateway owner authentication is required", Code.PermissionDenied);
+
+      if (!migration)
+        throw new ConnectError("This gateway has no server SQLite migration to acknowledge", Code.FailedPrecondition);
+      await migration.acknowledge(request.installationId);
+
+      return {};
+    },
 
     createDesktopPairing: () => mobileGuard(() => core.mobile.create("desktop")),
     getMobileDevices: () => mobileGuard(() => core.mobile.list()),

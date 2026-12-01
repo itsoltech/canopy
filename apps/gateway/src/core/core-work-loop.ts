@@ -1,3 +1,5 @@
+import { withSqliteContext } from "@canopy/db/sqlite-client";
+import { isSqlite } from "../store/storage-sql.ts";
 import { closeGatewayStep, closeGatewaySteps } from "../shutdown.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type Command } from "@canopy/contracts";
@@ -293,18 +295,21 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
                 yield* s.setTurnSettings(turn.id, { model, effort, serviceTier, permissionMode, threadPermissionMode });
               }
 
-              if (turn.provider_switch)
-                yield* SqlClient.SqlClient.use(
-                  (sql) => sql`SELECT set_config('canopy.provider_switch_start',${turn.id},true)`,
-                );
-
-              const start = yield* s.enqueueCommand({
+              const enqueue = s.enqueueCommand({
                 workerId,
                 command,
                 threadId,
                 turnId: turn.id,
                 ttlSeconds: TTL.startTurn,
               });
+
+              const start = yield* turn.provider_switch
+                ? SqlClient.SqlClient.use((sql) =>
+                    isSqlite(sql)
+                      ? withSqliteContext(sql, "canopy.provider_switch_start", turn.id, enqueue)
+                      : Effect.andThen(sql`SELECT set_config('canopy.provider_switch_start',${turn.id},true)`, enqueue),
+                  )
+                : enqueue;
 
               return {
                 command: start,

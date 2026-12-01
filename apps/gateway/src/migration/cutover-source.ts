@@ -26,7 +26,7 @@ import {
   type CutoverTargetState,
 } from "./cutover-protocol.ts";
 import { sshConfig, sshCutover, type SshConfig } from "./cutover-ssh.ts";
-import { inspectDatabaseCapacity, type DatabaseCapacity } from "./postgres.ts";
+import { inspectDatabaseCapacity, type DatabaseCapacity } from "./migration-database.ts";
 import { abortFence, commitSourceFence, readFence, requestDrain } from "./relocation-fence.ts";
 
 const decodeConfig = Schema.decodeUnknownSync(

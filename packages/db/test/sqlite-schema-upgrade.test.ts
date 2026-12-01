@@ -1,0 +1,150 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { tempDirs } from "@canopy/testing";
+import { createSqliteSchemaV1 } from "../src/sqlite-schema/index.ts";
+import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+
+const directory = tempDirs();
+const time = "2024-01-02T03:04:05.123456Z";
+
+function connectors(db: Database, owner: string) {
+  const account = randomUUID();
+  db.query(`INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,
+    credentials,status,tools,revision) VALUES(?,?,'atlassian','Issues','issues','https://mcp.atlassian.com/v1/mcp/',
+    'sse','oauth',x'AB','connected','["one"]',9007199254740993)`).run(account, owner);
+  db.query(`INSERT INTO connector_oauth_states(state_hash,owner_user_id,account_id,browser_hash,credentials,account_revision,expires_at)
+    VALUES('state',?,?,'browser',x'AB',1,?)`).run(owner, account, time);
+}
+
+function messenger(db: Database, owner: string) {
+  const account = randomUUID(),
+    bot = randomUUID(),
+    route = randomUUID(),
+    conv = randomUUID(),
+    turn = randomUUID(),
+    input = randomUUID();
+
+  db.query(
+    "INSERT INTO messenger_accounts(id,owner_user_id,name,provider,external_id,credentials) VALUES(?,?,'Telegram','telegram','team',x'AC')",
+  ).run(account, owner);
+  db.query(
+    "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+  ).run(bot, owner);
+  db.query(
+    `INSERT INTO bot_channel_routes(id,owner_user_id,bot_id,account_id,channel_ids,user_ids) VALUES(?,?,?,?,'["-123"]','["amy","bob"]')`,
+  ).run(route, owner, bot, account);
+  db.query(
+    "INSERT INTO bot_channel_conversations(id,route_id,channel_id,thread_id,open_until) VALUES(?,?,'-123','55',?)",
+  ).run(conv, route, time);
+  db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input,conversation_id) VALUES(?,?,?,'Prompt',?)").run(
+    turn,
+    bot,
+    "messenger:" + input,
+    conv,
+  );
+  db.query(
+    "INSERT INTO bot_channel_inputs(id,conversation_id,turn_id,text,status) VALUES(?,?,?,'Group','applied')",
+  ).run(input, conv, turn);
+
+  const channel =
+    db.query(`INSERT INTO bot_channel_messages(conversation_id,message_id,source_message_id,author_id,text,
+    provider_timestamp,received_at,input_id,source_edited,state) VALUES(?,?,?,?,?,'1704164645',?,?,?,'consumed')`);
+
+  channel.run(conv, "12:0", "12", "amy", "[Message part 1/2]\nFirst", time, input, 0);
+  channel.run(conv, "12:1", "12", "amy", "[Message part 2/2]\nSecond", time, input, 0);
+  channel.run(conv, "13:0", "13", "amy", "stale edit", time, null, 1);
+  channel.run(conv, "15:0", "15", "other", "unapproved", time, null, 0);
+  db.query(`INSERT INTO bot_messages(id,seq,bot_id,turn_id,message_key,sender_id,recipient_id,text)
+    VALUES(?,9007199254740993,?,?,'input','channel','agent','Original model input')`).run(randomUUID(), bot, turn);
+  db.query(
+    "INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,'activity:sent','activity','agent','Replied on Telegram')",
+  ).run(randomUUID(), bot, turn);
+  db.query(`INSERT INTO messenger_outbound(id,account_id,conversation_id,turn_id,channel_id,thread_id,text,status)
+    VALUES(?,?,?,?,'-123','55','Sent text','sent')`).run(randomUUID(), account, conv, turn);
+
+  const batched = randomUUID(),
+    receiptTurn = randomUUID(),
+    notify = randomUUID();
+
+  db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input,conversation_id) VALUES(?,?,?,'Prompt',?)").run(
+    receiptTurn,
+    bot,
+    "messenger:" + batched,
+    conv,
+  );
+  db.query(
+    "INSERT INTO bot_channel_inputs(id,conversation_id,turn_id,text,status) VALUES(?,?,?,'Batch','applied')",
+  ).run(batched, conv, receiptTurn);
+  channel.run(conv, "21:0", "21", "amy", "First reply", time, batched, 0);
+  channel.run(conv, "22:0", "22", "bob", "Second reply", time, batched, 0);
+  db.query(
+    "INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,?,'activity','agent','Received 2 Telegram messages in group')",
+  ).run(randomUUID(), bot, receiptTurn, "activity:received:" + batched);
+  db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input) VALUES(?,?,?,'Notify')").run(
+    notify,
+    bot,
+    "messenger-notify:" + receiptTurn,
+  );
+  db.query(
+    "INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,'notify','agent','user','original')",
+  ).run(randomUUID(), bot, notify);
+
+  return { conv, bot };
+}
+
+test("v1 catalog and 0244–0246 data upgrade roll back together and retry once", () => {
+  using db = new Database(join(directory("canopy-v1-upgrade-"), "gateway.sqlite"), { create: true });
+  createSqliteSchemaV1(db);
+  const objects = db.query("SELECT name,type,tbl_name,sql FROM sqlite_schema ORDER BY name,type").values();
+  // Captured from a database created by the original v1 gateway, before it knew the v2 schema.
+  expect(createHash("sha256").update(JSON.stringify(objects)).digest("hex")).toBe(
+    "9641c5b2c060bc6561f95a88268c22b9c39b325062ae7f8128525dcc0d42749c",
+  );
+  const owner = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Original','admin')").run(owner);
+  connectors(db, owner);
+  const { conv, bot } = messenger(db, owner);
+  // Two allowed authors for one Telegram message violate the new PK. Fail after 0244 updated the account.
+  db.query(`INSERT INTO bot_channel_messages(conversation_id,message_id,source_message_id,author_id,text,provider_timestamp,received_at)
+    VALUES(?,'duplicate','12','bob','Conflicting identity','timestamp',?)`).run(conv, time);
+  const clock = () => db.query("SELECT epoch,CAST(revision AS TEXT) FROM bot_view_clock").values();
+  const original = clock();
+  expect(() => upgradeSqliteSchema(db)).toThrow("UNIQUE");
+  expect(sqliteArchiveVersion(db)).toBe(1);
+  expect(db.query("SELECT transport,CAST(revision AS TEXT),hex(credentials) FROM connector_accounts").values()).toEqual(
+    [["sse", "9007199254740993", "AB"]],
+  );
+  expect(db.query("SELECT count(*) FROM connector_oauth_states").values()).toEqual([[1]]);
+  expect(clock()).toEqual(original);
+  db.query("DELETE FROM bot_channel_messages WHERE message_id='duplicate'").run();
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(2);
+  expect(
+    db.query("SELECT url,status,credentials,tools,CAST(revision AS TEXT) FROM connector_accounts").values(),
+  ).toEqual([["https://mcp.atlassian.com/v2/mcp", "needs_reconnect", null, "[]", "9007199254740994"]]);
+  expect(db.query("SELECT count(*) FROM connector_oauth_states").values()).toEqual([[0]]);
+  expect(
+    db.query("SELECT message_id,author_id,text FROM telegram_channel_history ORDER BY message_id").values(),
+  ).toEqual([
+    [12, "amy", "FirstSecond"],
+    [21, "amy", "First reply"],
+    [22, "bob", "Second reply"],
+  ]);
+  expect(
+    db
+      .query("SELECT CAST(seq AS TEXT),recipient_id,text,messenger_body,messenger_label FROM bot_messages ORDER BY seq")
+      .values(),
+  ).toEqual([
+    ["9007199254740993", bot, "Original model input", "FirstSecond", "amy · Telegram · channel -123 · thread 55"],
+    ["9007199254740994", "channel", "Sent text", null, "Telegram"],
+    ["9007199254740995", bot, "amy · First reply\nbob · Second reply", null, "Telegram in group"],
+    ["9007199254740996", "user", "original", null, "Canopy · from Telegram · channel -123 · thread 55"],
+  ]);
+  const after = clock();
+  expect(after[0]?.[0]).not.toBe(original[0]?.[0]);
+  upgradeSqliteSchema(db);
+  expect(clock()).toEqual(after);
+  expect(db.query("SELECT received_at FROM bot_channel_messages WHERE message_id='12:0'").values()).toEqual([[time]]);
+});

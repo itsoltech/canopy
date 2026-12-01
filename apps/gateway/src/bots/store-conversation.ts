@@ -1,3 +1,4 @@
+import { approvalRows, messageRows, isSqlite, uuidSet } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { triggerStore } from "./triggers.ts";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -36,12 +37,15 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
     conversation: (user: string, id: string, cursor?: string, pageSize = 0, beforeSeq = 0n) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          if (cursor !== undefined) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+          if (cursor !== undefined && !isSqlite(sql))
+            yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
           // Legacy callers may already be inside a writable bot action. UI checkpoints use one MVCC snapshot.
           const bot = yield* owned(user, id, cursor === undefined);
 
           const checkpoint =
-            cursor !== undefined ? yield* botViewCursor(sql, user, `chat:${id}`, cursor, id) : undefined;
+            cursor !== undefined
+              ? yield* botViewCursor(sql, bot.owner_user_id, `chat:${bot.id}`, cursor, bot.id)
+              : undefined;
 
           const reset = beforeSeq > 0n && !checkpoint?.selection;
           const before = reset ? 0n : beforeSeq;
@@ -49,11 +53,13 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const limit = !selection && pageSize ? Math.min(pageSize, 100) : 0;
 
           const rows =
-            yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, t.status AS turn_status, c.result -> 'changes' AS setting_changes
+            yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status, c.result -> 'changes' AS setting_changes
         FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
-        WHERE m.bot_id = ${id}::uuid AND (m.sender_id='activity' OR ${chatPreview(sql)}) AND (${!selection} OR m.id=ANY(${selection?.ids ?? []}::uuid[])
-          OR m.turn_id=ANY(${selection?.turns ?? []}::uuid[]))
-          AND (${before === 0n} OR m.seq<${before}) ORDER BY m.seq DESC LIMIT ${limit ? limit + 1 : null}) recent ORDER BY seq`;
+        WHERE m.bot_id = ${id} AND (m.sender_id='activity' OR ${chatPreview(sql)}) AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
+          OR m.turn_id IN (${uuidSet(sql, selection?.turns ?? [])}))
+          AND (${before === 0n} OR m.seq<${before}) ORDER BY m.seq DESC ${limit ? sql`LIMIT ${limit + 1}` : sql``}) recent ORDER BY seq`.pipe(
+              messageRows(sql),
+            );
 
           const hasMore = !!limit && rows.length > limit;
           const messages = hasMore ? rows.slice(1) : rows;
@@ -78,7 +84,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             id: string;
             prompt: string;
             run_at: Date;
-          }>`SELECT id, prompt, run_at FROM bot_wakeups WHERE bot_id = ${id}::uuid AND NOT delivered AND NOT cancelled ORDER BY run_at`;
+          }>`SELECT id, prompt, run_at FROM bot_wakeups WHERE bot_id = ${id} AND NOT delivered AND NOT cancelled ORDER BY run_at`;
 
           return create(bots.BotConversationSchema, {
             bot: create(bots.BotSchema, {
@@ -94,7 +100,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             ...activity,
             revision: BigInt(bot.revision),
             cursor: checkpoint?.cursor ?? "",
-            historyBeforeSeq: messages[0]?.seq ?? 0n,
+            historyBeforeSeq: BigInt(messages[0]?.message_seq ?? messages[0]?.seq ?? 0),
             historyHasMore: hasMore,
             historyReset: reset,
             baseCursor: selection ? (cursor ?? "") : "",
@@ -113,33 +119,33 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
         }),
       ),
     exchange: (user: string, id: string) =>
-      sql<MessageRow>`SELECT m.* FROM bot_messages m JOIN bots b ON b.id = m.bot_id JOIN bot_turns t ON t.id = m.turn_id
-      WHERE m.exchange_id = ${id}::uuid AND b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND (t.reply_to_bot_id IS NOT NULL OR t.remote_recipient_ref IS NOT NULL) AND m.message_key IN ('input','answer') ORDER BY m.seq`.pipe(
-        Effect.map((r) => r.map(messageView)),
-      ),
+      sql<MessageRow>`SELECT m.*, CAST(m.seq AS TEXT) AS message_seq FROM bot_messages m JOIN bots b ON b.id = m.bot_id JOIN bot_turns t ON t.id = m.turn_id
+      WHERE m.exchange_id = ${id} AND b.owner_user_id = ${user} AND b.deleted_at IS NULL AND (t.reply_to_bot_id IS NOT NULL OR t.remote_recipient_ref IS NOT NULL) AND m.message_key IN ('input','answer') ORDER BY m.seq`
+        .pipe(messageRows(sql))
+        .pipe(Effect.map((r) => r.map(messageView))),
     history: (turn: BotTurn, currentTurnOnly = false, includeOwnerMessageIds = false, shared?: boolean) =>
       botHistory(sql, turn, currentTurnOnly, includeOwnerMessageIds, shared),
     sendToBot: (user: string, turn: BotTurn, call: StoredCall) =>
       Effect.gen(function* () {
         const target = requiredString(call.arguments, "bot_id", 100);
 
-        if (target === turn.bot_id) return yield* Effect.fail(new Invalid("choose another bot"));
+        if (target.toLowerCase() === turn.bot_id) return yield* Effect.fail(new Invalid("choose another bot"));
         const hops = nextHop(turn.hops);
         nextHop(hops); // reserve the reply's hop, like notify in the agent bus
         const sender = yield* owned(user, turn.bot_id);
         const recipient = yield* active(user, target);
         yield* enqueue(
           user,
-          target,
+          recipient.id,
           `Message from ${botConfiguration(sender).name}: ${requiredString(call.arguments, "text")}`,
           `bot:${call.id}`,
           { hops, sender: turn.bot_id, replyTo: turn.bot_id, exchangeId: call.id, event: true },
         );
         yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, exchange_id)
-        VALUES (${uuid()}::uuid, ${turn.bot_id}::uuid, ${turn.id}::uuid, ${call.id}, ${turn.bot_id}, ${target}, 'event', ${`Messaged ${botConfiguration(recipient).name}`}, ${call.id}::uuid) ON CONFLICT(turn_id, message_key) DO NOTHING`;
+        VALUES (${uuid()}, ${turn.bot_id}, ${turn.id}, ${call.id}, ${turn.bot_id}, ${recipient.id}, 'event', ${`Messaged ${botConfiguration(recipient).name}`}, ${call.id}) ON CONFLICT(turn_id, message_key) DO NOTHING`;
         yield* changed(sender.id);
 
-        return { bot_id: target, exchange_id: call.id, status: "queued" };
+        return { bot_id: recipient.id, exchange_id: call.id, status: "queued" };
       }),
   };
 }
@@ -149,17 +155,21 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
  * primary key, so PostgreSQL rescanned every tool call for each message, through a temporary file.
  */
 function selfCall(sql: SqlClient.SqlClient) {
+  if (isSqlite(sql)) return sql`c.id = CASE WHEN substr(m.message_key,1,5)='self:' THEN substr(m.message_key,6) END`;
+
   return sql`c.id = CASE WHEN m.message_key ~ '^self:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     THEN substr(m.message_key, 6)::uuid END`;
 }
 
 /** Source-labelled conversation messages appear in previews. Operational activity stays in the timeline. */
 function lastChatMessage(sql: SqlClient.SqlClient, id: string) {
-  return sql<MessageRow>`SELECT m.*, t.status AS turn_status, c.result -> 'changes' AS setting_changes
+  return sql<MessageRow>`SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status, c.result -> 'changes' AS setting_changes
     FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id
     LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
-    WHERE m.bot_id = ${id}::uuid AND ${chatPreview(sql)}
-    ORDER BY m.seq DESC LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
+    WHERE m.bot_id = ${id} AND ${chatPreview(sql)}
+    ORDER BY m.seq DESC LIMIT 1`
+    .pipe(messageRows(sql))
+    .pipe(Effect.map((rows) => rows[0]));
 }
 
 function markBotRead(sql: SqlClient.SqlClient, core: BotCore, user: string, id: string, throughSeq: bigint) {
@@ -170,7 +180,7 @@ function markBotRead(sql: SqlClient.SqlClient, core: BotCore, user: string, id: 
       if (throughSeq < 0n || throughSeq > 9223372036854775807n)
         return yield* Effect.fail(new Invalid("invalid read sequence"));
       // A stale tab can only acknowledge messages it observed, never future messages.
-      yield* sql`UPDATE bots SET last_read_seq = greatest(last_read_seq, least(${throughSeq}, coalesce((SELECT max(seq) FROM bot_messages WHERE bot_id = ${id}::uuid), 0))), revision = revision + 1 WHERE id = ${id}::uuid`;
+      yield* sql`UPDATE bots SET last_read_seq = ${isSqlite(sql) ? sql`max` : sql`greatest`}(last_read_seq, ${isSqlite(sql) ? sql`min` : sql`least`}(${throughSeq}, coalesce((SELECT max(seq) FROM bot_messages WHERE bot_id = ${id}), 0))), revision = revision + 1 WHERE id = ${id}`;
 
       const latest = yield* lastChatMessage(sql, id);
 
@@ -230,9 +240,14 @@ export function botMcp(sql: SqlClient.SqlClient, core: BotCore) {
           yield* lockModuleAdmission(sql, user);
           yield* server(user, id);
           yield* connections.disconnect(user, id);
-          yield* sql`DELETE FROM connector_bot_grants WHERE account_id=${id}::uuid`;
+          yield* sql`DELETE FROM connector_bot_grants WHERE account_id=${id}`;
           // Keep public configuration consistent with the normalized connection relation.
-          yield* sql`UPDATE bots SET configuration = jsonb_set(configuration, '{mcpServerIds}', coalesce((SELECT jsonb_agg(v) FROM jsonb_array_elements_text(coalesce(configuration -> 'mcpServerIds', '[]')) v WHERE v <> ${id}), '[]')), revision = revision + 1 WHERE owner_user_id = ${user}::uuid`;
+          yield* sql`UPDATE bots SET configuration = ${
+            isSqlite(sql)
+              ? sql`json_set(configuration,'$.mcpServerIds',
+              (SELECT json_group_array(value) FROM json_each(configuration,'$.mcpServerIds') WHERE value<>${id}))`
+              : sql`jsonb_set(configuration, '{mcpServerIds}', coalesce((SELECT jsonb_agg(v) FROM jsonb_array_elements_text(coalesce(configuration -> 'mcpServerIds', '[]')) v WHERE v <> ${id}), '[]'))`
+          }, revision = revision + 1 WHERE owner_user_id = ${user}`;
         }),
       ),
   };
@@ -254,13 +269,13 @@ function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
               (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'archive_threads') AS archive_batch,
               t.routine_title, rk.kind AS routine_kind,
               CASE WHEN a.kind = 'question' THEN c.arguments -> 'options' END AS options,
-              CASE WHEN x.id IS NOT NULL THEN concat('External task · ', initcap(ma.provider), ' account ', ma.name,
+              CASE WHEN x.id IS NOT NULL THEN concat('External task · ', upper(substr(ma.provider,1,1)) || substr(ma.provider,2), ' account ', ma.name,
                 ' · channel ', x.channel_id, ' · thread ', x.thread_id,
-                CASE WHEN a.kind = 'question' THEN E'\nYour answer goes to the bot for this external task. Keep private details out.' ELSE '' END)
+                CASE WHEN a.kind = 'question' THEN '\nYour answer goes to the bot for this external task. Keep private details out.' ELSE '' END)
               END AS source_context
         FROM bot_approvals a JOIN bot_turns t ON t.id = a.turn_id LEFT JOIN bot_tool_calls c ON c.id = a.id
         LEFT JOIN bot_routines rk ON rk.id = t.routine_id
         LEFT JOIN bot_channel_conversations x ON x.id=t.conversation_id
         LEFT JOIN bot_channel_routes r ON r.id=x.route_id LEFT JOIN messenger_accounts ma ON ma.id=r.account_id
-        WHERE a.bot_id = ${id}::uuid ORDER BY a.created_at, a.id`;
+        WHERE a.bot_id = ${id} ORDER BY a.created_at, a.id`.pipe(approvalRows(sql));
 }

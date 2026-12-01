@@ -136,7 +136,7 @@ export class EnvironmentSources {
         }
 
         for (const machine of machines) yield* desiredSkills(sql, owner, library, machine);
-        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id}::uuid AND owner_user_id = ${owner}::uuid`;
+        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id} AND owner_user_id = ${owner}`;
       }),
     );
 
@@ -266,7 +266,7 @@ export class EnvironmentSources {
         for (const machine of machines) yield* desiredSkills(sql, owner, library, machine);
         yield* saveSkillDefinition(sql, owner, saved);
         yield* audit(sql, owner, automatic ? "environment.source.auto-update" : "environment.source.update", saved.id);
-        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id}::uuid AND owner_user_id = ${owner}::uuid`;
+        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id} AND owner_user_id = ${owner}`;
       }),
     );
 

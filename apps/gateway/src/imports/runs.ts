@@ -84,13 +84,25 @@ export class ImportRuns {
         );
       });
     } catch (cause) {
-      if (violates(cause, "import_runs_active"))
+      if (violates(cause, "import_runs_active") || violates(cause, "import_runs.worker_id"))
         throw new InvalidError(`An import is already running on ${worker.name}. Wait for it, or cancel it.`);
 
-      if (violates(cause, "import_items_source"))
+      if (
+        violates(cause, "import_items_source") ||
+        violates(
+          cause,
+          "import_items.owner_user_id, import_items.worker_id, import_items.root_id, import_items.agent_cli, import_items.native_id",
+        )
+      )
         throw new InvalidError("Some of these threads are being imported already. Scan again.");
 
-      if (violates(cause, "import_library_source"))
+      if (
+        violates(cause, "import_library_source") ||
+        violates(
+          cause,
+          "import_library_items.owner_user_id, import_library_items.worker_id, import_library_items.root_id, import_library_items.agent_cli, import_library_items.kind, import_library_items.name, import_library_items.digest",
+        )
+      )
         throw new InvalidError("Some of these settings are imported already. Scan again.");
       throw cause;
     }
@@ -263,7 +275,7 @@ export class ImportRuns {
       (sql) => sql<{ agent_cli: string; provider_thread_id: string; provider_profile_id: string | null }>`
         SELECT ti.agent_cli, t.provider_thread_id, t.provider_profile_id FROM import_items i
           JOIN thread_imports ti ON ti.thread_id = i.thread_id JOIN threads t ON t.id = i.thread_id
-         WHERE i.run_id = ${runId}::uuid AND i.base IS NULL AND t.provider_thread_id IS NOT NULL
+         WHERE i.run_id = ${runId} AND i.base IS NULL AND t.provider_thread_id IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.trigger <> 'import')`,
     );
 
@@ -291,7 +303,7 @@ export class ImportRuns {
     const rows = await this.#imports.sql(
       (sql) => sql<{ id: string; project_id: string }>`
         SELECT pw.id, pw.project_id FROM project_workspaces pw JOIN projects p ON p.id = pw.project_id
-         WHERE p.kind = 'scratch' AND p.owner_user_id = ${ownerId}::uuid AND pw.worker_id = ${workerId}::uuid
+         WHERE p.kind = 'scratch' AND p.owner_user_id = ${ownerId} AND pw.worker_id = ${workerId}
            AND pw.archived_at IS NULL LIMIT 1`,
     );
 
@@ -323,5 +335,5 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function checkedId(id: string): string {
   if (!UUID.test(id)) throw new InvalidError("Import not found");
 
-  return id;
+  return id.toLowerCase();
 }

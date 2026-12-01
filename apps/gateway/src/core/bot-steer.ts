@@ -1,3 +1,4 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import { lockModuleAdmission } from "../store/module-access.ts";
 import { activeChannelTurn, lockChannelAccount } from "../messengers/conversation-access.ts";
 import { coreState } from "./core-context.ts";
@@ -13,9 +14,9 @@ const steerResult = Schema.decodeUnknownSync(
 
 /** Acceptance of this transient command still requires confirmation from the worker journal. */
 export async function deliverBotSteer(core: GatewayCore, { workerId, ...input }: BotSteerDelivery): Promise<boolean> {
-  const { runtime, userId } = core[coreState].options;
+  const { userId } = core[coreState].options;
 
-  const delivery = await runtime.runPromise(
+  const delivery = await core[coreState].actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -27,7 +28,7 @@ export async function deliverBotSteer(core: GatewayCore, { workerId, ...input }:
             return undefined;
 
           const [turn] = yield* sql<{ conversation_id: string | null }>`
-            SELECT conversation_id FROM bot_turns WHERE id=${input.turnId}::uuid`;
+            SELECT conversation_id FROM bot_turns WHERE id=${input.turnId}`;
 
           if (turn?.conversation_id) {
             yield* lockChannelAccount(sql, turn.conversation_id);
@@ -36,7 +37,7 @@ export async function deliverBotSteer(core: GatewayCore, { workerId, ...input }:
 
             const context =
               yield* sql`SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
-              WHERE c.id=${turn.conversation_id}::uuid AND r.channel_context AND c.channel_id=ANY(r.channel_ids)`;
+              WHERE c.id=${turn.conversation_id} AND r.channel_context AND ${isSqlite(sql) ? sql`c.channel_id IN (SELECT value FROM json_each(r.channel_ids))` : sql`c.channel_id=ANY(r.channel_ids)`}`;
 
             if (context.length) return undefined;
           }

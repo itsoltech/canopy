@@ -1,6 +1,7 @@
+import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
+import { wallTime, messageTimestamp } from "../sql-values.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createContextKey, type ConnectRouter } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -20,18 +21,18 @@ type DeviceRow = {
   id: string;
   name: string;
   platform: string;
-  created_at: Date;
-  last_seen_at: Date | null;
-  revoked_at: Date | null;
+  created_at: Date | string;
+  last_seen_at: Date | string | null;
+  revoked_at: Date | string | null;
   pairing_version: number;
   client_kind: string;
 };
 
 type PairingRow = {
   id: string;
-  expires_at: Date;
-  used_at: Date | null;
-  revoked_at: Date | null;
+  expires_at: Date | string;
+  used_at: Date | string | null;
+  revoked_at: Date | string | null;
   device_id: string | null;
   client_kind: string;
 };
@@ -43,19 +44,19 @@ const device = (row: DeviceRow) =>
     platform: row.platform,
     pairingVersion: row.pairing_version,
     clientKind: row.client_kind,
-    createdAt: timestampFromDate(new Date(row.created_at)),
-    ...(row.last_seen_at && { lastSeenAt: timestampFromDate(new Date(row.last_seen_at)) }),
-    ...(row.revoked_at && { revokedAt: timestampFromDate(new Date(row.revoked_at)) }),
+    createdAt: messageTimestamp(row.created_at),
+    ...(row.last_seen_at && { lastSeenAt: messageTimestamp(row.last_seen_at) }),
+    ...(row.revoked_at && { revokedAt: messageTimestamp(row.revoked_at) }),
   });
 
 const pairing = (row: PairingRow) =>
   create(ui.MobilePairingSchema, {
     id: row.id,
-    expiresAt: timestampFromDate(new Date(row.expires_at)),
+    expiresAt: messageTimestamp(row.expires_at),
     deviceId: row.device_id ?? "",
     clientKind: row.client_kind,
-    ...(row.used_at && { usedAt: timestampFromDate(new Date(row.used_at)) }),
-    ...(row.revoked_at && { revokedAt: timestampFromDate(new Date(row.revoked_at)) }),
+    ...(row.used_at && { usedAt: messageTimestamp(row.used_at) }),
+    ...(row.revoked_at && { revokedAt: messageTimestamp(row.revoked_at) }),
   });
 
 /** Keep SQL/driver diagnostics away from the pairing and bearer-secret boundary. */
@@ -76,7 +77,7 @@ export class MobileDevices {
     readonly options: {
       runtime: CoreRuntime;
       userId: string;
-      network: () => NetworkAccess | undefined;
+      network: () => Pick<NetworkAccess, "origins" | "fingerprint"> | undefined;
       publish: (update: ui.OverviewUpdate) => void;
     },
   ) {}
@@ -108,10 +109,10 @@ export class MobileDevices {
         const sql = yield* SqlClient.SqlClient;
 
         const devices =
-          yield* sql<DeviceRow>`SELECT * FROM mobile_devices WHERE owner_user_id = ${userId}::uuid ORDER BY created_at DESC`;
+          yield* sql<DeviceRow>`SELECT * FROM mobile_devices WHERE owner_user_id = ${userId} ORDER BY created_at DESC`;
 
-        const pairings = yield* sql<PairingRow>`SELECT * FROM mobile_pairings WHERE owner_user_id = ${userId}::uuid
-        AND created_at > now() - interval '1 day' ORDER BY created_at DESC LIMIT 100`;
+        const pairings = yield* sql<PairingRow>`SELECT * FROM mobile_pairings WHERE owner_user_id = ${userId}
+        AND created_at > ${secondsFromNow(sql, -86400)} ORDER BY created_at DESC LIMIT 100`;
 
         return create(ui.GetMobileDevicesResponseSchema, {
           gatewayUrl: routes.addresses[0] ?? "",
@@ -142,19 +143,19 @@ export class MobileDevices {
 
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+            yield* sql`SELECT id FROM users WHERE id = ${userId} ${rowLock(sql)}`;
 
-            const pending = yield* sql`SELECT id FROM mobile_pairings WHERE owner_user_id = ${userId}::uuid
-          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()`;
+            const pending = yield* sql`SELECT id FROM mobile_pairings WHERE owner_user_id = ${userId}
+          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${databaseNow(sql)}`;
 
             if (pending.length >= 20) return yield* Effect.fail(new Error("too many invitations"));
 
             const rows =
               yield* sql<PairingRow>`INSERT INTO mobile_pairings (id, owner_user_id, code_hash, expires_at, client_kind)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${digest(raw)}, now() + interval '10 minutes', ${kind}) RETURNING *`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${digest(raw)}, ${secondsFromNow(sql, 600)}, ${kind}) RETURNING *`;
 
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${`${kind}.pairing.create`}, 'mobile_pairing', ${rows[0]!.id}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`${kind}.pairing.create`}, 'mobile_pairing', ${rows[0]!.id})`;
 
             return rows[0]!;
           }),
@@ -209,29 +210,29 @@ export class MobileDevices {
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const rows = yield* sql<PairingRow>`SELECT * FROM mobile_pairings WHERE code_hash = ${digest(code)}
-          AND owner_user_id = ${userId}::uuid AND client_kind = ${kind}
-          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now() FOR UPDATE`;
+          AND owner_user_id = ${userId} AND client_kind = ${kind}
+          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${databaseNow(sql)} ${rowLock(sql)}`;
 
             const row = rows[0];
 
             if (!row) return undefined;
 
             const eligible =
-              yield* sql`SELECT id FROM mobile_pairings WHERE id = ${row.id}::uuid AND expires_at > clock_timestamp()`;
+              yield* sql`SELECT id FROM mobile_pairings WHERE id = ${row.id} AND expires_at > ${wallTime(sql)}`;
 
             if (!eligible.length) return undefined;
 
             const devices =
               yield* sql<DeviceRow>`INSERT INTO mobile_devices (id, owner_user_id, name, platform, token_hash, last_seen_at, pairing_version, client_kind)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${name}, ${request.platform}, ${digest(token)},
-          CASE WHEN ${kind} = 'desktop' THEN NULL ELSE now() END, 2, ${kind}) RETURNING *`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${name}, ${request.platform}, ${digest(token)},
+          CASE WHEN ${kind} = 'desktop' THEN NULL ELSE ${databaseNow(sql)} END, 2, ${kind}) RETURNING *`;
 
             const paired =
-              yield* sql<PairingRow>`UPDATE mobile_pairings SET used_at = clock_timestamp(), device_id = ${devices[0]!.id}::uuid
-          WHERE id = ${row.id}::uuid RETURNING *`;
+              yield* sql<PairingRow>`UPDATE mobile_pairings SET used_at = ${wallTime(sql)}, device_id = ${devices[0]!.id}
+          WHERE id = ${row.id} RETURNING *`;
 
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${`${kind}.pair`}, 'mobile_device', ${devices[0]!.id}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`${kind}.pair`}, 'mobile_device', ${devices[0]!.id})`;
 
             return { device: device(devices[0]!), pairing: pairing(paired[0]!) };
           }),
@@ -263,9 +264,9 @@ export class MobileDevices {
           const rows = yield* sql<{
             id: string;
             client_kind: string;
-            last_seen_at: Date | null;
+            last_seen_at: Date | string | null;
           }>`SELECT id, client_kind, last_seen_at FROM mobile_devices WHERE token_hash = ${digest(token)}
-        AND owner_user_id = ${userId}::uuid AND revoked_at IS NULL AND pairing_version = 2`;
+        AND owner_user_id = ${userId} AND revoked_at IS NULL AND pairing_version = 2`;
 
           const row = rows[0];
 
@@ -273,15 +274,15 @@ export class MobileDevices {
 
           if (row.client_kind === "desktop" && row.last_seen_at === null) {
             // Only the first authenticated request changes the device from paired to seen.
-            const [firstSeen] = yield* sql<DeviceRow>`UPDATE mobile_devices SET last_seen_at = now()
-            WHERE id = ${row.id}::uuid AND revoked_at IS NULL AND last_seen_at IS NULL
+            const [firstSeen] = yield* sql<DeviceRow>`UPDATE mobile_devices SET last_seen_at = ${databaseNow(sql)}
+            WHERE id = ${row.id} AND revoked_at IS NULL AND last_seen_at IS NULL
             RETURNING id, name, platform, created_at, last_seen_at, revoked_at, pairing_version, client_kind`;
 
             if (firstSeen)
               publish(create(ui.OverviewUpdateSchema, { change: { case: "mobileDevice", value: device(firstSeen) } }));
           } else {
-            yield* sql`UPDATE mobile_devices SET last_seen_at = now() WHERE id = ${row.id}::uuid
-            AND (last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute')`;
+            yield* sql`UPDATE mobile_devices SET last_seen_at = ${databaseNow(sql)} WHERE id = ${row.id}
+            AND (last_seen_at IS NULL OR last_seen_at < ${secondsFromNow(sql, -60)})`;
           }
 
           return { deviceId: row.id, userId, clientKind: row.client_kind };
@@ -320,21 +321,23 @@ export class MobileDevices {
           Effect.gen(function* () {
             const rows =
               kind === "device"
-                ? yield* sql<DeviceRow>`UPDATE mobile_devices SET revoked_at = coalesce(revoked_at, now()) WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid RETURNING *`
-                : yield* sql<PairingRow>`UPDATE mobile_pairings SET revoked_at = coalesce(revoked_at, now()) WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid AND used_at IS NULL RETURNING *`;
+                ? yield* sql<DeviceRow>`UPDATE mobile_devices SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${id} AND owner_user_id = ${userId} RETURNING *`
+                : yield* sql<PairingRow>`UPDATE mobile_pairings SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${id} AND owner_user_id = ${userId} AND used_at IS NULL RETURNING *`;
 
-            if (!rows.length) return undefined;
+            const [revoked] = rows;
+
+            if (!revoked) return undefined;
 
             if (kind === "device") {
-              yield* sql`DELETE FROM mobile_push_enrollments WHERE device_id = ${id}::uuid`;
-              yield* retirePushGrant(sql, userId, id);
-              yield* sql`DELETE FROM mobile_push_subscriptions WHERE device_id = ${id}::uuid`;
+              yield* sql`DELETE FROM mobile_push_enrollments WHERE device_id = ${revoked.id}`;
+              yield* retirePushGrant(sql, userId, revoked.id);
+              yield* sql`DELETE FROM mobile_push_subscriptions WHERE device_id = ${revoked.id}`;
             }
 
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${`${rows[0]!.client_kind}.${kind}.revoke`}, ${`mobile_${kind}`}, ${id}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`${revoked.client_kind}.${kind}.revoke`}, ${`mobile_${kind}`}, ${revoked.id})`;
 
-            return rows[0];
+            return revoked;
           }),
         );
       }),
@@ -343,9 +346,9 @@ export class MobileDevices {
     if (!result) throw new ConnectError("Device or pending invitation not found", Code.NotFound);
 
     if ("platform" in result) {
-      for (const controller of this.#streams.get(id) ?? [])
+      for (const controller of this.#streams.get(result.id) ?? [])
         controller.abort(new ConnectError("Device revoked", Code.Unauthenticated));
-      this.#streams.delete(id);
+      this.#streams.delete(result.id);
       this.options.publish(
         create(ui.OverviewUpdateSchema, { change: { case: "mobileDevice", value: device(result) } }),
       );

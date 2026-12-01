@@ -1,3 +1,7 @@
+import { turnRows } from "./turn-record.ts";
+import { threadRows } from "./thread-record.ts";
+import { turnLocalProfile, placementThreadColumns } from "./thread-placement-query.ts";
+import { rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "./errors.ts";
@@ -18,8 +22,10 @@ export const currentRewindBinding = (
 /** Called under the thread admission lock, also for previews. Inherited turns belong to another thread. */
 export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: string, turnId: string) =>
   Effect.gen(function* () {
-    const thread = (yield* sql<ThreadRow>`SELECT * FROM threads WHERE id=${threadId}::uuid
-      AND owner_user_id=${owner}::uuid AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE`)[0];
+    const thread = (yield* sql<ThreadRow>`SELECT ${placementThreadColumns(sql)} FROM threads s WHERE id=${threadId}
+      AND owner_user_id=${owner} AND deleted_at IS NULL AND archived_at IS NULL ${rowLock(sql, sql`FOR UPDATE`)}`.pipe(
+      threadRows(sql),
+    ))[0];
 
     if (!thread) return yield* Effect.fail(new NotFound("thread not found"));
 
@@ -32,7 +38,7 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
       SELECT u.*, u.provider='claude' AND EXISTS (
         SELECT 1 FROM turns s WHERE s.thread_id=u.thread_id AND s.worktree_switch_source_cwd IS NOT NULL
           AND (s.first_seq IS NULL OR u.first_seq IS NULL OR s.first_seq>=u.first_seq)
-      ) AS before_worktree_switch FROM turns u WHERE u.id=${turnId}::uuid AND u.thread_id=${threadId}::uuid`;
+      ) AS before_worktree_switch FROM turns u WHERE u.id=${turnId} AND u.thread_id=${threadId}`.pipe(turnRows(sql));
 
     if (thread.provider !== "codex" && thread.provider !== "claude") {
       if (target?.provider === "codex" || target?.provider === "claude")
@@ -52,23 +58,27 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
     if (target.input.shellCommand !== undefined)
       return yield* Effect.fail(new Invalid("Shell commands cannot be edited from history."));
 
-    yield* rewindBoundaries(sql, threadId, target.queued_at, target.ordinal);
+    yield* rewindBoundaries(sql, threadId, target.ordinal);
 
-    const suffix = yield* sql<TurnRow>`SELECT * FROM turns WHERE thread_id=${threadId}::uuid
-      AND ordinal>=${target.ordinal} AND rewind_id IS NULL ORDER BY ordinal`;
+    const suffix = yield* sql<TurnRow>`SELECT * FROM turns WHERE thread_id=${threadId}
+      AND ordinal>=${target.ordinal} AND rewind_id IS NULL ORDER BY ordinal`.pipe(turnRows(sql));
 
-    let previous = (yield* sql<TurnRow>`SELECT * FROM turns WHERE thread_id=${threadId}::uuid
-      AND ordinal<${target.ordinal} AND rewind_id IS NULL AND started_at IS NOT NULL ORDER BY ordinal DESC LIMIT 1`)[0];
+    let previous = (yield* sql<TurnRow>`SELECT * FROM turns WHERE thread_id=${threadId}
+      AND ordinal<${target.ordinal} AND rewind_id IS NULL AND started_at IS NOT NULL ORDER BY ordinal DESC LIMIT 1`.pipe(
+      turnRows(sql),
+    ))[0];
 
     if (!previous && thread.fork_after_turn_id)
-      previous = (yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${thread.fork_after_turn_id}::uuid`)[0];
+      previous = (yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${thread.fork_after_turn_id}`.pipe(
+        turnRows(sql),
+      ))[0];
 
     const prefix = previous ?? target;
 
     const [profiles] = yield* sql<{ prefix: string | null; checkpoint: string | null }>`SELECT
-      thread_turn_local_profile(p,${thread.worker_id}::uuid) AS prefix,
-      thread_turn_local_profile(c,${thread.worker_id}::uuid) AS checkpoint
-      FROM turns p, turns c WHERE p.id=${prefix.id}::uuid AND c.id=${target.id}::uuid`;
+      ${turnLocalProfile(sql, sql`p`, sql`${thread.worker_id}`)} AS prefix,
+      ${turnLocalProfile(sql, sql`c`, sql`${thread.worker_id}`)} AS checkpoint
+      FROM turns p, turns c WHERE p.id=${prefix.id} AND c.id=${target.id}`;
 
     const profileId = profiles?.prefix;
     const provider = prefix.provider;
@@ -99,8 +109,8 @@ export const rewindTarget = (sql: SqlClient.SqlClient, owner: string, threadId: 
       return yield* Effect.fail(new Invalid("The agent did not record this rewind point. Choose an earlier message."));
 
     const tasks =
-      (yield* sql<{ count: number }>`SELECT count(*)::int AS count FROM thread_items
-      WHERE thread_id=${threadId}::uuid AND type='background_task' AND status='in_progress'`)[0]?.count ?? 0;
+      (yield* sql<{ count: number }>`SELECT CAST(count(*) AS integer) AS count FROM thread_items
+      WHERE thread_id=${threadId} AND type='background_task' AND status='in_progress'`)[0]?.count ?? 0;
 
     return {
       thread,

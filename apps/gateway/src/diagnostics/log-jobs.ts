@@ -231,8 +231,8 @@ export class DiagnosticsLogs {
     await actionQuery(
       this.core,
       `INSERT INTO audit_log(id,actor_user_id,action,target_type,details)
-      VALUES(gen_random_uuid(),$1::uuid,'diagnostics.logs','computer',jsonb_build_object('action',$2::text,'result',$3::text,'hours',$4::int,'bytes',$5::bigint))`,
-      [this.options.userId, id, result, String(hours), String(bytes)],
+      VALUES($1,$2,'diagnostics.logs','computer',$3)`,
+      [crypto.randomUUID(), this.options.userId, JSON.stringify({ action: id, result, hours, bytes })],
     );
   }
 

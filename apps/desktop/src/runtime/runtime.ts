@@ -5,9 +5,11 @@ import type { LocalBffTarget } from "@canopy/domain/bff-target";
 import { sameDesktopConfiguration, type DesktopConfiguration, type DesktopStatus } from "@canopy/ui/desktop";
 import type { DesktopClientCredential } from "../remote-client.ts";
 import { desktopWorkerIdle, readDesktopWorkerState, startDesktopWorker } from "./worker-runtime.ts";
-import { configuration, initialStatus, serviceEnvironment } from "./config.ts";
+import { configuration, initialStatus, MissingDesktopVault, serviceEnvironment } from "./config.ts";
 import { localGatewayClient } from "./gateway-env.ts";
-import { startLocalDatabase, startLocalServices } from "./local-services.ts";
+import { startLocalServices } from "./local-services.ts";
+import { existingSqliteSource, startLocalPostgres, type LocalDatabase } from "./local-database.ts";
+import { hasSqliteState, postgresDataPath } from "./database-profile.ts";
 import { startRemoteServices } from "./remote-services.ts";
 import type { PostgresTestOptions } from "./postgres-install.ts";
 import { Logs } from "./log.ts";
@@ -31,7 +33,7 @@ export class DesktopRuntime {
   private webPort = 0;
   private workerStatusFile = "";
   private localGateway: LocalBffTarget | undefined;
-  private localDatabase: Awaited<ReturnType<typeof startLocalDatabase>> | undefined;
+  private localDatabase: LocalDatabase | undefined;
   private remoteConnection: { client: DesktopClientCredential; directory: string } | undefined;
   remoteControl() {
     return this.remoteConnection;
@@ -54,7 +56,7 @@ export class DesktopRuntime {
   constructor(
     readonly directory: string,
     readonly paths: RuntimePaths,
-    private readonly secrets: Secrets,
+    private readonly secrets: Secrets | null,
     private readonly changed: (status: DesktopStatus) => void = () => {},
     private readonly testing?: PostgresTestOptions,
     private readonly webToken = randomBytes(32).toString("hex"),
@@ -63,7 +65,7 @@ export class DesktopRuntime {
     this.logs = new Logs(join(directory, "logs"));
     this.storage = desktopStorage(directory, paths, this.env, () => this.state.workerId);
     this.health = new HealthChecks((name, message) => this.logs.write(name, message));
-    this.logs.protect(...Object.values(secrets), webToken);
+    this.logs.protect(...Object.values(secrets ?? {}), webToken);
     this.env["PATH"] = `${dirname(paths.bun)}${delimiter}${this.env["PATH"]}`;
     // Sidecars live in the signed app bundle: the app's own updater replaces them, never gateway/worker self-update.
     this.env["CANOPY_INSTALL_KIND"] = "desktop";
@@ -196,6 +198,8 @@ export class DesktopRuntime {
     }
   }
   private localOptions(signal: AbortSignal) {
+    if (!this.secrets) throw new MissingDesktopVault();
+
     return {
       directory: this.directory,
       paths: this.paths,
@@ -243,10 +247,18 @@ export class DesktopRuntime {
   }
   async migrationDatabase(offline: boolean, signal: AbortSignal) {
     if (offline) this.assertMigrationServicesStopped();
-    else if (!this.localGateway || !this.services.alive("gateway") || !this.services.alive("postgres"))
+    else if (!this.localGateway || !this.services.alive("gateway"))
       throw new Error("Start the local gateway before preparing the migration");
 
-    this.localDatabase ??= await startLocalDatabase(this.localOptions(signal), false);
+    if (this.localDatabase?.engine === "sqlite" || hasSqliteState(this.directory))
+      return existingSqliteSource(this.localOptions(signal));
+
+    if (
+      !existsSync(join(postgresDataPath(this.directory), "PG_VERSION")) ||
+      (!offline && !this.services.alive("postgres"))
+    )
+      throw new Error("The local PostgreSQL source is unavailable.");
+    this.localDatabase ??= await startLocalPostgres(this.localOptions(signal), false);
 
     return this.localDatabase;
   }

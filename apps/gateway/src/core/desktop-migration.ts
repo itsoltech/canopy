@@ -18,8 +18,8 @@ export function desktopMigrationRoutes(core: GatewayCore, router: ConnectRouter,
         const workers = await runtime.runPromise(
           SqlClient.SqlClient.use(
             (sql) => sql`SELECT id FROM workers
-            WHERE id::text = ${request.workerId} AND credential_hash = ${hash}
-            AND owner_user_id = ${userId}::uuid AND revoked_at IS NULL AND archived_at IS NULL
+            WHERE CAST(id AS TEXT) = ${request.workerId} AND credential_hash = ${hash}
+            AND owner_user_id = ${userId} AND revoked_at IS NULL AND archived_at IS NULL
             AND capabilities->'update'->>'installKind' = 'desktop'`,
           ),
         );

@@ -301,7 +301,10 @@ export async function compile(
     metafile: true,
     minify: { syntax: true, whitespace: true },
     sourcemap: "none",
-    define: { "process.env.CANOPY_VERSION": JSON.stringify(version) },
+    define: {
+      "process.env.CANOPY_VERSION": JSON.stringify(version),
+      CANOPY_SQLITE_RUNTIME_READY: JSON.stringify(process.env["CANOPY_BUILD_SQLITE_RUNTIME"] !== "0"),
+    },
     compile: { target: `bun-${target}`, outfile },
     plugins: [
       noAgentClis,

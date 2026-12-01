@@ -205,9 +205,9 @@ export function bindImportFiles(
       ];
     });
 
-    yield* sql`UPDATE turns SET input = ${JSON.stringify({ text: turn.prompt, attachments: promptFiles })}::jsonb,
+    yield* sql`UPDATE turns SET input = ${JSON.stringify({ text: turn.prompt, attachments: promptFiles })},
                last_seq=first_seq + ${events.length} - 1
-               WHERE id=${turn.turnId}::uuid AND thread_id=${threadId}::uuid`;
+               WHERE id=${turn.turnId} AND thread_id=${threadId}`;
 
     return events;
   });

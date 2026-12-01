@@ -115,6 +115,7 @@ function useSessionState() {
   return {
     rememberModules: useCallback((id: string, order: string) => persistence.rememberModules(id, order), [persistence]),
     rememberMobilePush: persistence.rememberMobilePush,
+    rememberServerMigration: persistence.rememberServerMigration,
     threadCreations,
     ...threadPlacement,
     drafts,

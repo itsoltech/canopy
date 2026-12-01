@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { tempDirs } from "@canopy/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventually, failure } from "./support/gateway.ts";
-import { git, worktreeFixture } from "./support/worktrees.ts";
+import { git, sqliteWorktreeFixture } from "./support/worktrees.ts";
 
 const scratch = tempDirs();
 
@@ -34,11 +33,11 @@ const source = [
   "",
 ].join("\n");
 
-describe.skipIf(!dockerAvailable)("the project agent role catalogue", () => {
-  let fixture: Awaited<ReturnType<typeof worktreeFixture>>;
+describe("the project agent role catalogue", () => {
+  let fixture: Awaited<ReturnType<typeof sqliteWorktreeFixture>>;
 
   beforeAll(async () => {
-    fixture = await worktreeFixture(realpathSync(scratch("canopy-agent-roles-")), {
+    fixture = await sqliteWorktreeFixture(realpathSync(scratch("canopy-agent-roles-")), {
       capabilities: [PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY],
     });
   }, 60_000);
@@ -235,7 +234,7 @@ describe.skipIf(!dockerAvailable)("the project agent role catalogue", () => {
     const id = thread.worktree!.id;
     await fixture.sql(
       (sql) => sql`INSERT INTO project_agent_role_legacy_sources(id, workspace_id, worktree_id, checkout)
-        VALUES (${id}::uuid, ${workspace.id}::uuid, ${id}::uuid, ${thread.cwd})`,
+        VALUES (${id}, ${workspace.id}, ${id}, ${thread.cwd})`,
     );
     git(repo, "worktree", "remove", thread.cwd);
 
@@ -243,10 +242,10 @@ describe.skipIf(!dockerAvailable)("the project agent role catalogue", () => {
     expect(catalogue.issues).toEqual([]);
 
     const checkpoints = await fixture.sql(
-      (sql) => sql`SELECT completed FROM project_agent_role_legacy_sources WHERE id=${id}::uuid`,
+      (sql) => sql<{ completed: number }>`SELECT completed FROM project_agent_role_legacy_sources WHERE id=${id}`,
     );
 
-    expect(checkpoints).toEqual([{ completed: true }]);
+    expect(checkpoints.map((row) => Boolean(row.completed))).toEqual([true]);
   }, 30_000);
 
   test("adopts existing checkout and worktree files after reconnect and preserves edits made offline", async () => {
@@ -278,8 +277,8 @@ describe.skipIf(!dockerAvailable)("the project agent role catalogue", () => {
     await fixture.sql(
       (sql) => sql`
       INSERT INTO project_agent_role_legacy_sources(id, workspace_id, worktree_id, checkout) VALUES
-        (${workspace.id}::uuid, ${workspace.id}::uuid, NULL, ${repo}),
-        (${worktreeId}::uuid, ${workspace.id}::uuid, ${worktreeId}::uuid, ${thread.cwd})`,
+        (${workspace.id}, ${workspace.id}, NULL, ${repo}),
+        (${worktreeId}, ${workspace.id}, ${worktreeId}, ${thread.cwd})`,
     );
     fixture.disconnect();
 
@@ -360,22 +359,22 @@ describe.skipIf(!dockerAvailable)("the project agent role catalogue", () => {
     await fixture.sql(
       (sql) => sql`
       INSERT INTO users(id,email,display_name,role)
-      VALUES(${otherOwner}::uuid,'other-role-owner@example.test','Other','user')`,
+      VALUES(${otherOwner},'other-role-owner@example.test','Other','user')`,
     );
     await fixture.sql(
       (sql) => sql`
       INSERT INTO projects(id,owner_user_id,name,slug)
-      VALUES(${otherProject}::uuid,${otherOwner}::uuid,'Foreign','foreign')`,
+      VALUES(${otherProject},${otherOwner},'Foreign','foreign')`,
     );
     await fixture.sql(
       (sql) => sql`
       INSERT INTO project_workspaces(id,project_id,worker_id,root_path)
-      VALUES(${otherWorkspace}::uuid,${otherProject}::uuid,${workerId}::uuid,${checkout})`,
+      VALUES(${otherWorkspace},${otherProject},${workerId},${checkout})`,
     );
 
     await fixture.sql(
       (sql) => sql`INSERT INTO project_settings (project_id, settings, version, updated_by)
-      VALUES (${otherProject}::uuid, '{"threadDefaults":{"agentRolesEnabled":true}}'::jsonb, 1, ${otherOwner}::uuid)`,
+      VALUES (${otherProject}, '{"threadDefaults":{"agentRolesEnabled":true}}', 1, ${otherOwner})`,
     );
 
     expect(await failure(gw.api.getProjectAgentRoles({ workspaceId: otherWorkspace }))).toContain(

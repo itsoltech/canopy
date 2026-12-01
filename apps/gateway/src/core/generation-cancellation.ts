@@ -19,9 +19,9 @@ function generationState(core: GatewayCore, lock: boolean) {
 
       const [row] = yield* sql<{ enabled: boolean; version: string }>`
       SELECT ${ownerModule(sql, owner, "threads")} AS enabled, coalesce((SELECT settings->>'threadsDisabledVersion'
-        FROM user_settings WHERE user_id = ${owner}::uuid), '0') AS version`;
+        FROM user_settings WHERE user_id = ${owner}), '0') AS version`;
 
-      return { enabled: row!.enabled, version: BigInt(row!.version) };
+      return { enabled: Boolean(row!.enabled), version: BigInt(row!.version) };
     }),
   );
 }

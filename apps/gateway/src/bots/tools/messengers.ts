@@ -3,7 +3,7 @@ import { BotStore } from "../store.ts";
 import { MessengerStore } from "../../messengers/store.ts";
 import { slackChannels } from "../../messengers/slack-channels.ts";
 import { slackChannelMembers, slackUsers } from "../../messengers/slack-members.ts";
-import { Invalid } from "../../store/errors.ts";
+import { Invalid, NotFound } from "../../store/errors.ts";
 import { SKIP_SLACK_REPLY } from "../external-instructions.ts";
 import { messengerLabel } from "../../messengers/provider.ts";
 import { bool, decoded, define, object, str, strings, type ToolContext } from "./shared.ts";
@@ -33,16 +33,18 @@ const authorized = (c: ToolContext) =>
 /** Channel and member discovery is implemented with Slack APIs only. */
 async function slackCredentials(c: ToolContext) {
   await authorized(c);
-  const accountId = c.string("account_id");
+  const accountId = c.string("account_id").toLowerCase();
   const accounts = await c.core.messengers.run((s) => s.accounts(c.options.userId));
   const account = accounts.find((candidate) => candidate.id === accountId);
 
-  if (account && account.provider !== "slack")
+  if (!account) throw new NotFound("Messenger account not found");
+
+  if (account.provider !== "slack")
     throw new Invalid(
       `Channel discovery is available only for Slack. Ask the owner for the ${messengerLabel(account.provider)} chat and user IDs.`,
     );
 
-  return c.core.messengers.run((s) => s.credentials(c.options.userId, accountId, c.options.messengerTransport));
+  return c.core.messengers.run((s) => s.credentials(c.options.userId, account.id, c.options.messengerTransport));
 }
 
 async function mutation<A, E>(c: ToolContext, run: (s: MessengerStore["Service"]) => Effect.Effect<A, E>) {

@@ -1,3 +1,4 @@
+import { isSqlite, rowLock, uuidSet } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { authorizeBotThreadCall } from "../../core/bot-thread-audience.ts";
@@ -33,9 +34,9 @@ function archiveTargets(c: ToolContext, ids: string[], lock = false) {
 
       const targets = yield* sql<Target>`SELECT t.id, t.title, t.parent_thread_id FROM threads t
         JOIN projects p ON p.id = t.project_id AND p.owner_user_id = t.owner_user_id AND p.archived_at IS NULL
-        WHERE t.owner_user_id = ${owner}::uuid AND t.id = ANY(${ids}::uuid[]) AND t.deleted_at IS NULL
+        WHERE t.owner_user_id = ${owner} AND t.id IN (${uuidSet(sql, ids)}) AND t.deleted_at IS NULL
           AND t.archived_at IS NULL AND t.moved_to IS NULL
-        ORDER BY t.depth, t.id ${lock ? sql`FOR NO KEY UPDATE OF t` : sql``}`;
+        ORDER BY t.depth, t.id ${lock ? rowLock(sql, sql`FOR NO KEY UPDATE OF t`) : sql``}`;
 
       if (targets.length !== ids.length)
         return yield* Effect.fail(
@@ -43,9 +44,9 @@ function archiveTargets(c: ToolContext, ids: string[], lock = false) {
         );
       const roots = targets.filter((t) => !t.parent_thread_id).map((t) => t.id);
 
-      const additional = yield* sql`SELECT 1 FROM threads WHERE owner_user_id = ${owner}::uuid
-        AND parent_thread_id = ANY(${roots}::uuid[]) AND deleted_at IS NULL AND archived_at IS NULL
-        AND NOT (id = ANY(${ids}::uuid[])) LIMIT 1`;
+      const additional = yield* sql`SELECT 1 FROM threads WHERE owner_user_id = ${owner}
+        AND parent_thread_id IN (${uuidSet(sql, roots)}) AND deleted_at IS NULL AND archived_at IS NULL
+        AND NOT (id IN (${uuidSet(sql, ids)})) LIMIT 1`;
 
       if (additional.length) return yield* Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS));
 
@@ -61,10 +62,14 @@ function requireBatchApproval(c: ToolContext) {
 
       const approved =
         yield* sql`SELECT 1 FROM bot_approvals a JOIN bot_tool_calls t ON t.id = a.id AND t.turn_id = a.turn_id
-        WHERE a.id = ${c.call.id}::uuid AND a.turn_id = ${c.turn.id}::uuid AND a.bot_id = ${c.turn.bot_id}::uuid
+        WHERE a.id = ${c.call.id} AND a.turn_id = ${c.turn.id} AND a.bot_id = ${c.turn.bot_id}
           AND a.kind = 'approval' AND a.status = 'approved' AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL
           AND t.tool ->> 'source' = 'platform' AND t.tool ->> 'name' = 'archive_threads'
-          AND t.arguments = ${JSON.stringify(c.args)}::jsonb`;
+          AND ${
+            isSqlite(sql)
+              ? sql`canopy_json_equal(t.arguments, ${JSON.stringify(c.args)})`
+              : sql`t.arguments = ${JSON.stringify(c.args)}`
+          }`;
 
       if (!approved.length)
         return yield* Effect.fail(new Invalid("Approve this list to archive the selected threads."));

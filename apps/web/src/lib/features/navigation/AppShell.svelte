@@ -50,10 +50,7 @@
   import type { Snippet } from "svelte";
   import { ThreadActions, provideThreadActions } from "#lib/features/threads/thread-actions.svelte.ts";
   import ThreadActionDialogs from "#lib/features/threads/components/ThreadActionDialogs.svelte";
-  import {
-    GatewayCapabilities,
-    provideGatewayCapabilities,
-  } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import GatewayCompatibility from "#lib/features/desktop/GatewayCompatibility.svelte";
   import { useDesktopStatus } from "#lib/features/desktop/desktop-status.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -95,12 +92,9 @@
     return () => window.removeEventListener("pagehide", clear);
   });
 
-  const capabilities = new GatewayCapabilities();
+  // SAFETY: the root layout provides gateway capabilities before mounting the shell.
+  const capabilities = useGatewayCapabilities()!;
   const desktop = useDesktopStatus();
-
-  provideGatewayCapabilities(capabilities);
-
-  $effect(() => capabilities.connect());
 
   // One overview per tab. Its first SSE connection fetches the current state, then follows changes.
   const overview = new OverviewState(undefined);
@@ -246,7 +240,7 @@
   $effect(() => {
     const resyncs = overview.resyncs;
 
-    if (resyncs > 1 || (resyncs > 0 && untrack(() => capabilities.state === "unavailable")))
+    if (resyncs > 1 || overview.connection === "unavailable" || (resyncs > 0 && overview.connection !== "live"))
       untrack(() => void capabilities.reload());
   });
 

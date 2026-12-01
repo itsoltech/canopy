@@ -1,3 +1,4 @@
+import { databaseNow, rowLock } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
@@ -61,20 +62,20 @@ export class WorkerSsh {
 
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+            yield* sql`SELECT id FROM users WHERE id = ${userId} ${rowLock(sql)}`;
 
             const existing =
-              yield* sql<KeyRow>`SELECT public_key, private_key FROM worker_ssh_keys WHERE owner_user_id = ${userId}::uuid`;
+              yield* sql<KeyRow>`SELECT public_key, private_key FROM worker_ssh_keys WHERE owner_user_id = ${userId}`;
 
             if (existing[0] && !rotate) return existing[0];
             const pair = ed25519KeyPair("canopy-worker-install");
             const encrypted = encryptSecret(master, pair.private);
             yield* sql`INSERT INTO worker_ssh_keys (owner_user_id, public_key, private_key, key_id)
-          VALUES (${userId}::uuid, ${pair.public}, ${encrypted}, ${SECRETS_KEY_ID})
+          VALUES (${userId}, ${pair.public}, ${encrypted}, ${SECRETS_KEY_ID})
           ON CONFLICT (owner_user_id) DO UPDATE SET public_key = excluded.public_key, private_key = excluded.private_key,
-          key_id = excluded.key_id, created_at = now()`;
+          key_id = excluded.key_id, created_at = ${databaseNow(sql)}`;
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${rotate ? "worker.ssh.key.rotate" : "worker.ssh.key.create"}, 'user', ${userId}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${rotate ? "worker.ssh.key.rotate" : "worker.ssh.key.create"}, 'user', ${userId})`;
 
             return { public_key: pair.public, private_key: encrypted };
           }),
@@ -91,15 +92,15 @@ export class WorkerSsh {
 
         if (fingerprint) {
           const inserted = yield* sql`INSERT INTO worker_ssh_hosts (owner_user_id, host, port, fingerprint)
-          VALUES (${userId}::uuid, ${target.host}, ${target.port}, ${fingerprint}) ON CONFLICT DO NOTHING RETURNING host`;
+          VALUES (${userId}, ${target.host}, ${target.port}, ${fingerprint}) ON CONFLICT DO NOTHING RETURNING host`;
 
           if (inserted.length)
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'worker.ssh.host.trust', 'user', ${userId}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, 'worker.ssh.host.trust', 'user', ${userId})`;
         }
 
         const rows = yield* sql<{ fingerprint: string }>`SELECT fingerprint FROM worker_ssh_hosts
-        WHERE owner_user_id = ${userId}::uuid AND host = ${target.host} AND port = ${target.port}`;
+        WHERE owner_user_id = ${userId} AND host = ${target.host} AND port = ${target.port}`;
 
         return rows[0]?.fingerprint;
       }),
@@ -111,7 +112,7 @@ export class WorkerSsh {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-        VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${action}, 'user', ${userId}::uuid)`;
+        VALUES (${Bun.randomUUIDv7()}, ${userId}, ${action}, 'user', ${userId})`;
       }),
     );
   }

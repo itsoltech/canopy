@@ -1,3 +1,4 @@
+import { isSqlite, databaseNow } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { connectors, ImportRootSchema, Provider, ui, type ImportScan } from "@canopy/contracts";
@@ -85,7 +86,7 @@ export class CliImports {
 
     // Only the owner's own workers: a shared worker reads someone else's CLI homes.
     const owned = await this.sql(
-      (sql) => sql`SELECT 1 FROM workers WHERE id = ${workerId}::uuid AND owner_user_id = ${userId}::uuid
+      (sql) => sql`SELECT 1 FROM workers WHERE id = ${workerId} AND owner_user_id = ${userId}
                      AND archived_at IS NULL AND revoked_at IS NULL`,
     );
 
@@ -114,12 +115,12 @@ export class CliImports {
       const expected = request.directories.expectedConfigVersion;
 
       const [updated] = await this.sql(
-        (sql) => sql<{ version: bigint }>`
-        UPDATE worker_configs c SET config = jsonb_set(c.config, '{importClaudeConfigDirs}', ${JSON.stringify(paths)}::jsonb),
-          version = c.version + 1, updated_at = now(), updated_by = ${this.#userId}::uuid
-        FROM workers w WHERE w.id = c.worker_id AND w.id = ${worker.id}::uuid AND w.owner_user_id = ${this.#userId}::uuid
+        (sql) => sql<{ version: string }>`
+        UPDATE worker_configs AS c SET config = ${isSqlite(sql) ? sql`json_set(c.config,'$.importClaudeConfigDirs',json(${JSON.stringify(paths)}))` : sql`jsonb_set(c.config,'{importClaudeConfigDirs}',${JSON.stringify(paths)}::jsonb)`},
+          version = c.version + 1, updated_at = ${databaseNow(sql)}, updated_by = ${this.#userId}
+        FROM workers w WHERE w.id = c.worker_id AND w.id = ${worker.id} AND w.owner_user_id = ${this.#userId}
           AND w.revoked_at IS NULL AND w.archived_at IS NULL AND c.version = ${expected}
-        RETURNING c.version`,
+        RETURNING CAST(version AS text) AS version`,
       );
 
       if (!updated) throw new InvalidError("The worker configuration changed. Review the directories and scan again.");
@@ -181,7 +182,7 @@ export class CliImports {
   async importing(threadId: string): Promise<boolean> {
     const rows = await this.sql(
       (sql) => sql<{ id: string }>`
-        SELECT id FROM import_items WHERE thread_id = ${threadId}::uuid AND status IN ('pending', 'importing') LIMIT 1`,
+        SELECT id FROM import_items WHERE thread_id = ${threadId} AND status IN ('pending', 'importing') LIMIT 1`,
     );
 
     return rows.length > 0;
@@ -284,11 +285,11 @@ export class CliImports {
         sql<WorkspaceRow>`
           SELECT pw.id, pw.project_id, p.name AS project_name, pw.root_path
             FROM project_workspaces pw JOIN projects p ON p.id = pw.project_id
-           WHERE pw.worker_id = ${workerId}::uuid AND p.owner_user_id = ${userId}::uuid
+           WHERE pw.worker_id = ${workerId} AND p.owner_user_id = ${userId}
              AND p.archived_at IS NULL AND pw.archived_at IS NULL AND p.kind <> 'scratch'`,
         sql<{ id: string; provider: string; provider_profile_id: string | null; provider_thread_id: string }>`
           SELECT id, provider, provider_profile_id, provider_thread_id FROM threads
-           WHERE worker_id = ${workerId}::uuid AND owner_user_id = ${userId}::uuid
+           WHERE worker_id = ${workerId} AND owner_user_id = ${userId}
              AND provider_thread_id IS NOT NULL AND deleted_at IS NULL`,
         knownSources(sql, userId, workerId),
       ]),

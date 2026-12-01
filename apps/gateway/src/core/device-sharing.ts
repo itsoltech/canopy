@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { jsonRows } from "../sql-values.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { DeviceInventorySchema, type DeviceInventory } from "@canopy/contracts";
 import { isRoutableDevice } from "@canopy/domain/device-inventory";
@@ -9,6 +11,7 @@ import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import {
   deviceGrantKey,
+  toolEnabled,
   deviceSharingProjectAccess,
   initialDeviceRevision,
   readDeviceSharing,
@@ -47,26 +50,26 @@ async function eligible(
     !source.hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY)
   )
     return [];
-  const { instanceId, userId, runtime } = core[coreState].options;
+  const { instanceId, userId } = core[coreState].options;
   const epoch = source.registrationEpoch;
 
-  const rows = await runtime.runPromise(
-    SqlClient.SqlClient.use(
-      (sql) => sql<Row>`
+  const rows = await core[coreState].actions.run(
+    SqlClient.SqlClient.use((sql) =>
+      sql<Row>`
       SELECT w.id, w.name, COALESCE(w.capabilities->>'deviceGrantRevision', ${initialDeviceRevision}) AS revision,
-        w.capabilities->'deviceSharing' AS policy, dest.epoch::text AS epoch, dest.instance_id AS instance
+        w.capabilities->'deviceSharing' AS policy, CAST(dest.epoch AS TEXT) AS epoch, dest.instance_id AS instance
       FROM workers origin JOIN worker_connections src ON src.worker_id=origin.id
       JOIN workers w ON w.owner_user_id=origin.owner_user_id
       LEFT JOIN worker_connections dest ON dest.worker_id=w.id
-      LEFT JOIN projects p ON p.id=${projectId}::uuid AND p.owner_user_id=origin.owner_user_id
+      LEFT JOIN projects p ON p.id=${projectId} AND p.owner_user_id=origin.owner_user_id
         AND p.archived_at IS NULL AND NOT p.config_deleted
-      WHERE origin.id=${sourceWorkerId}::uuid AND origin.owner_user_id=${userId}::uuid
-        AND origin.archived_at IS NULL AND origin.revoked_at IS NULL AND src.epoch=${epoch}::bigint AND src.instance_id=${instanceId}
+      WHERE origin.id=${sourceWorkerId} AND origin.owner_user_id=${userId}
+        AND origin.archived_at IS NULL AND origin.revoked_at IS NULL AND src.epoch=${epoch} AND src.instance_id=${instanceId}
         AND (${projectId === null} OR p.id IS NOT NULL) AND w.archived_at IS NULL AND w.revoked_at IS NULL
-        AND w.capabilities->'remoteDevice'='true'::jsonb AND w.capabilities->'agentToolsEnabled'->${deviceGrantKey}::text='true'::jsonb
+        AND CAST(w.capabilities->'remoteDevice' AS TEXT)='true' AND ${toolEnabled(sql, sql`w.capabilities`, deviceGrantKey)}
         AND ((w.id=origin.id AND NOT ${remoteOnly}) OR (w.id<>origin.id
           AND ${deviceSharingProjectAccess(sql, sql`w.capabilities->'deviceSharing'`, projectId === null)}))
-        ${remoteOnly ? sql`LIMIT 1` : sql`ORDER BY w.id`}`,
+        ${remoteOnly ? sql`LIMIT 1` : sql`ORDER BY w.id`}`.pipe(Effect.map(jsonRows(sql, "policy"))),
     ).pipe(queryFamily("workers.store"), queryRpc),
   );
 

@@ -19,12 +19,12 @@ export type RangeThreadHead = PublicationFailureRow & {
 
 export function rangeThreadHeads(store: RangeSourceStore) {
   return store.query<RangeThreadHead>(
-    `SELECT t.id,c.epoch,c.head_seq::text AS head,c.replay_floor_seq::text AS floor,c.change_version::text AS version,
+    `SELECT t.id,c.epoch,CAST(c.head_seq AS TEXT) AS head,CAST(c.replay_floor_seq AS TEXT) AS floor,CAST(c.change_version AS TEXT) AS version,
       f.signature AS failure_signature,f.payload AS failure_payload,f.attempts AS failure_attempts,
-      f.retry_at::text AS failure_next,f.failed_at::text AS failure_at
+      CAST(f.retry_at AS TEXT) AS failure_next,CAST(f.failed_at AS TEXT) AS failure_at
     FROM threads t LEFT JOIN thread_replication_clock c ON c.thread_id=t.id
     LEFT JOIN thread_publication_failures f ON f.thread_id=t.id
-    WHERE t.owner_user_id=$1::uuid AND t.deleted_at IS NULL ORDER BY t.id`,
+    WHERE t.owner_user_id=$1 AND t.deleted_at IS NULL ORDER BY t.id`,
     [store.owner],
     "mirrors.read",
   );
@@ -42,7 +42,7 @@ export async function rangeOverviewUpdate(serve: RemoteServe, signal: AbortSigna
 export async function rangeOverview(store: RangeSourceStore, previous?: RangeOverviewClock) {
   const clock = (
     await store.query<RangeOverviewClock>(
-      "SELECT revision::text,epoch FROM computer_thread_clock WHERE owner_user_id=$1::uuid",
+      "SELECT CAST(revision AS TEXT) AS revision,epoch FROM computer_thread_clock WHERE owner_user_id=$1",
       [store.owner],
       "mirrors.read",
     )
@@ -57,8 +57,8 @@ export async function rangeOverview(store: RangeSourceStore, previous?: RangeOve
 
   const changes = (
     await store.query<{ count: string; metadata: boolean }>(
-      `SELECT count(*)::text AS count,coalesce(bool_or(thread_id IS NULL),false) AS metadata
-      FROM computer_thread_changes WHERE owner_user_id=$1::uuid AND revision>$2::bigint AND revision<=$3::bigint`,
+      `SELECT CAST(count(*) AS TEXT) AS count,(count(*) FILTER(WHERE thread_id IS NULL)>0) AS metadata
+      FROM computer_thread_changes WHERE owner_user_id=$1 AND revision>$2 AND revision<=$3`,
       [store.owner, previous.revision, clock.revision],
       "mirrors.read",
     )
@@ -68,7 +68,7 @@ export async function rangeOverview(store: RangeSourceStore, previous?: RangeOve
   return {
     clock,
     changed:
-      changes.metadata ||
+      Boolean(changes.metadata) ||
       clock.lastUsedChoice !== previous.lastUsedChoice ||
       BigInt(changes.count) !== BigInt(clock.revision) - BigInt(previous.revision),
   };

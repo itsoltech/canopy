@@ -7,38 +7,37 @@ import { Invalid } from "../store/store.ts";
 import { SettingsConflict } from "../store/settings.ts";
 import { botQuotes } from "./quotes.ts";
 import { toUiAttachment } from "../store/attachments.ts";
+import type { BotRow } from "./types.ts";
 import type { BotAccess } from "./store-access.ts";
 import { botImages } from "./attachments.ts";
 import { toUiQuote } from "../store/quotes.ts";
 
 interface Row {
   payload: Uint8Array;
-  revision: bigint;
+  revision: string;
 }
 
 /** Bot lock serializes saves and sends. Revision checks preserve edits made on another device. */
 export function botDrafts(sql: SqlClient.SqlClient, access: BotAccess) {
-  const read = (user: string, id: string) =>
+  const read = (bot: BotRow) =>
     Effect.gen(function* () {
-      yield* access.owned(user, id);
-
-      const row = (yield* sql<Row>`SELECT payload, revision FROM bot_composer_drafts
-      WHERE bot_id=${id}::uuid AND owner_user_id=${user}::uuid`)[0];
+      const row = (yield* sql<Row>`SELECT payload, CAST(revision AS TEXT) AS revision FROM bot_composer_drafts
+      WHERE bot_id=${bot.id} AND owner_user_id=${bot.owner_user_id}`)[0];
 
       return create(bots.BotComposerDraftSchema, {
         ...(row ? fromBinary(bots.BotComposerDraftSchema, row.payload) : create(bots.BotComposerDraftSchema)),
-        botId: id,
+        botId: bot.id,
         revision: BigInt(row?.revision ?? 0),
       });
     });
 
   return {
-    draft: read,
+    draft: (user: string, id: string) => access.owned(user, id).pipe(Effect.flatMap(read)),
     saveDraft: (user: string, request: bots.SaveBotDraftRequest) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* access.active(user, request.botId, true);
-          const previous = yield* read(user, request.botId);
+          const bot = yield* access.active(user, request.botId, true);
+          const previous = yield* read(bot);
 
           // A lost save acknowledgement can be retried without creating a false revision conflict.
           if (
@@ -77,7 +76,7 @@ export function botDrafts(sql: SqlClient.SqlClient, access: BotAccess) {
 
           const saved = create(bots.BotComposerDraftSchema, {
             ...draft,
-            botId: request.botId,
+            botId: bot.id,
             mentions,
             quotes: quotes.map(toUiQuote),
             attachments: images.map(toUiAttachment),
@@ -85,7 +84,7 @@ export function botDrafts(sql: SqlClient.SqlClient, access: BotAccess) {
           });
 
           yield* sql`INSERT INTO bot_composer_drafts(bot_id, owner_user_id, payload, revision)
-        VALUES (${request.botId}::uuid, ${user}::uuid, ${toBinary(bots.BotComposerDraftSchema, saved)}, ${saved.revision})
+        VALUES (${bot.id}, ${bot.owner_user_id}, ${toBinary(bots.BotComposerDraftSchema, saved)}, ${saved.revision})
         ON CONFLICT(bot_id) DO UPDATE SET payload=excluded.payload, revision=excluded.revision`;
 
           return saved;

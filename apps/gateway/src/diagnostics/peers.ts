@@ -86,10 +86,10 @@ export class DiagnosticsPeers {
     );
     const store = this.core.computers?.store;
 
-    await store?.query(
-      `INSERT INTO diagnostics_peer_cache(owner_user_id,computer_id,payload,received_at,invalidated_at)
-      SELECT $1::uuid,$2,''::bytea,now(),now() WHERE EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2)
-      ON CONFLICT(owner_user_id,computer_id) DO UPDATE SET payload=''::bytea,invalidated_at=now()`,
+    await store?.dialectQuery(
+      (d) => `INSERT INTO diagnostics_peer_cache(owner_user_id,computer_id,payload,received_at,invalidated_at)
+      SELECT $1,$2,${d.sqlite ? "X''" : "''::bytea"},${d.now},${d.now} WHERE EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2)
+      ON CONFLICT(owner_user_id,computer_id) DO UPDATE SET payload=${d.sqlite ? "X''" : "''::bytea"},invalidated_at=${d.now}`,
       [store.owner, node],
     );
   }

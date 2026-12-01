@@ -254,8 +254,8 @@ export class LocalAppControl {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details)
-        SELECT ${Bun.randomUUIDv7()}::uuid, ${owner}::uuid, ${action}, 'computer', NULL, ${JSON.stringify(details)}::jsonb
-        WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE actor_user_id = ${owner}::uuid AND action = ${action}
+        SELECT ${Bun.randomUUIDv7()}, ${owner}, ${action}, 'computer', NULL, ${JSON.stringify(details)}
+        WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE actor_user_id = ${owner} AND action = ${action}
           AND details->>'requestId' = ${details["requestId"] ?? ""}
           AND (${action} <> 'desktop.update.outcome' OR details->>'outcome' = ${details["outcome"] ?? ""}))`;
       }),

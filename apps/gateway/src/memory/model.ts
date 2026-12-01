@@ -1,3 +1,4 @@
+import { Predicate, Schema } from "effect";
 import { Invalid } from "../store/errors.ts";
 
 export type MemoryScope =
@@ -125,14 +126,20 @@ export interface NoteRow {
   updated_at: Date;
 }
 
+const decodeAliases = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.mutable(Schema.Array(Schema.String))));
+
+export function storedAliases(value: string[] | string): string[] {
+  return Predicate.isString(value) ? decodeAliases(value) : value;
+}
+
 export function noteFromRow(row: NoteRow): MemoryNote {
   return {
     id: row.id,
     scope: scopeFromKey(row.scope_key),
     title: row.title,
     body: row.body,
-    aliases: row.aliases,
-    pinned: row.pinned,
+    aliases: storedAliases(row.aliases),
+    pinned: Boolean(row.pinned),
     revision: row.revision,
     ...(row.created_at !== null && { createdAt: new Date(row.created_at) }),
     updatedAt: new Date(row.updated_at),

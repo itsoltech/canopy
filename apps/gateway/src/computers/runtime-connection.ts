@@ -98,8 +98,8 @@ export async function computersHeartbeat(hostContext: LinkedComputers, nodeId: s
   if (connection.seen - (connection.stored ?? 0) < LAST_SEEN_WRITE_MS) return;
   connection.stored = connection.seen;
 
-  const known = await hostContext.store.query(
-    "UPDATE computer_peers SET last_seen=now() WHERE owner_user_id=$1::uuid AND node_id=$2 RETURNING node_id",
+  const known = await hostContext.store.dialectQuery(
+    (d) => `UPDATE computer_peers SET last_seen=${d.now} WHERE owner_user_id=$1 AND node_id=$2 RETURNING node_id`,
     [hostContext.store.owner, nodeId],
   );
 

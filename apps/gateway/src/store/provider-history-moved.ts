@@ -41,7 +41,7 @@ export function movedHistory(sql: SqlClient.SqlClient, segment: Segment) {
   return Effect.gen(function* () {
     const [row] = yield* sql<{
       size: number;
-    }>`SELECT octet_length(history) AS size FROM computer_moved_threads WHERE thread_id=${segment.id}::uuid`;
+    }>`SELECT length(history) AS size FROM computer_moved_threads WHERE thread_id=${segment.id}`;
 
     if (!row) return;
     // The transaction's connection lives in the Effect context; use it for every chunk.

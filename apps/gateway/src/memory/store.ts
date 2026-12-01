@@ -1,6 +1,8 @@
+import { isSqlite } from "../store/storage-sql.ts";
+import { timestampParam } from "../sql-values.ts";
 import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core-context.ts";
+
 import { Invalid } from "../store/errors.ts";
 import {
   checkedDraft,
@@ -42,16 +44,18 @@ function decodeCursor(cursor?: string) {
 }
 
 function scopeVersion(sql: SqlClient.SqlClient, owner: string, keys: string[]) {
-  return sql<{ version: string }>`SELECT coalesce(string_agg(revision::text, ',' ORDER BY scope_key), '') AS version
-    FROM agent_memory_scopes WHERE owner_user_id=${owner}::uuid AND scope_key IN ${sql.in(keys)}`;
+  return sql<{
+    version: string;
+  }>`SELECT coalesce(string_agg(CAST(revision AS text), ',' ORDER BY scope_key), '') AS version
+    FROM agent_memory_scopes WHERE owner_user_id=${owner} AND scope_key IN ${sql.in(keys)}`;
 }
 
 function snapshot(sql: SqlClient.SqlClient, owner: string, keys: string[], expected?: string) {
   type Row = ({ id: null } | NoteRow) & { version: string };
 
   return sql<Row>`SELECT clock.version,n.* FROM (${scopeVersion(sql, owner, keys)}) clock
-    LEFT JOIN agent_memory_notes n ON n.owner_user_id=${owner}::uuid AND n.scope_key IN ${sql.in(keys)}
-      AND (${expected ?? null}::text IS NULL OR clock.version=${expected ?? null}::text)`.pipe(
+    LEFT JOIN agent_memory_notes n ON n.owner_user_id=${owner} AND n.scope_key IN ${sql.in(keys)}
+      AND (CAST(${expected ?? null} AS text) IS NULL OR clock.version=CAST(${expected ?? null} AS text))`.pipe(
     Effect.map((rows) => ({
       // SAFETY: The ungrouped aggregate yields one clock row even with no notes.
       version: rows[0]!.version,
@@ -60,10 +64,14 @@ function snapshot(sql: SqlClient.SqlClient, owner: string, keys: string[], expec
   );
 }
 
+interface MemoryRuntime {
+  readonly runPromise: MemoryRunner;
+}
+
 class MemoryStore {
   readonly #indexes = new MemoryIndexCache();
 
-  constructor(readonly runtime: CoreRuntime) {}
+  constructor(readonly runtime: MemoryRuntime) {}
 
   async search(
     owner: string,
@@ -103,7 +111,7 @@ class MemoryStore {
     const rows = await this.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql<NoteRow>`
-      SELECT * FROM agent_memory_notes WHERE owner_user_id=${owner}::uuid AND pinned AND scope_key IN ${sql.in(keys)}
+      SELECT * FROM agent_memory_notes WHERE owner_user_id=${owner} AND pinned AND scope_key IN ${sql.in(keys)}
       ORDER BY updated_at DESC,id DESC LIMIT ${count}`,
       ),
     );
@@ -129,22 +137,25 @@ class MemoryStore {
             ? sql`AND scope_key=${scopeKey(scope)}`
             : sql``;
 
-        const page = cursor ? sql`AND (updated_at,id)<(${cursor.date}::timestamptz,${cursor.id}::uuid)` : sql``;
+        const page = cursor ? sql`AND (updated_at,id)<(${timestampParam(sql, cursor.date)},${cursor.id})` : sql``;
 
         const placement =
           projectId || workerId
-            ? sql`AND EXISTS (SELECT FROM agent_memory_scopes s
+            ? sql`AND EXISTS (SELECT 1 FROM agent_memory_scopes s
                 WHERE s.owner_user_id=n.owner_user_id AND s.scope_key=n.scope_key
-                  AND (${projectId}::uuid IS NULL OR s.project_id=${projectId}::uuid)
-                  AND (${workerId}::uuid IS NULL OR s.worker_id=${workerId}::uuid))`
+                  AND (CAST(${projectId} AS text) IS NULL OR s.project_id=${projectId})
+                  AND (CAST(${workerId} AS text) IS NULL OR s.worker_id=${workerId}))`
             : sql``;
 
         const match = text
-          ? sql`AND (strpos(lower(title), lower(${text})) > 0 OR strpos(lower(body), lower(${text})) > 0
-              OR EXISTS (SELECT FROM unnest(aliases) AS a(alias) WHERE strpos(lower(a.alias), lower(${text})) > 0))`
+          ? isSqlite(sql)
+            ? sql`AND (instr(canopy_lower(title),canopy_lower(${text}))>0 OR instr(canopy_lower(body),canopy_lower(${text}))>0
+                OR EXISTS (SELECT 1 FROM json_each(aliases) a WHERE instr(canopy_lower(a.value),canopy_lower(${text}))>0))`
+            : sql`AND (strpos(lower(title), lower(${text})) > 0 OR strpos(lower(body), lower(${text})) > 0
+              OR EXISTS (SELECT 1 FROM unnest(aliases) AS a(alias) WHERE strpos(lower(a.alias), lower(${text})) > 0))`
           : sql``;
 
-        return sql<NoteRow>`SELECT n.* FROM agent_memory_notes n WHERE owner_user_id=${owner}::uuid
+        return sql<NoteRow>`SELECT n.* FROM agent_memory_notes n WHERE owner_user_id=${owner}
         ${filter} ${placement} ${match} ${page}
         ORDER BY updated_at DESC,id DESC LIMIT ${limit + 1}`;
       }),
@@ -160,8 +171,8 @@ class MemoryStore {
     const rows = await this.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql<{ scope_key: string }>`SELECT s.scope_key FROM agent_memory_scopes s
-          WHERE s.owner_user_id=${owner}::uuid AND s.project_id IS NOT NULL
-            AND EXISTS (SELECT FROM agent_memory_notes n WHERE n.owner_user_id=s.owner_user_id AND n.scope_key=s.scope_key)`,
+          WHERE s.owner_user_id=${owner} AND s.project_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM agent_memory_notes n WHERE n.owner_user_id=s.owner_user_id AND n.scope_key=s.scope_key)`,
       ),
     );
 
@@ -191,9 +202,9 @@ class MemoryStore {
   }
 }
 
-const stores = new WeakMap<CoreRuntime, MemoryStore>();
+const stores = new WeakMap<MemoryRuntime, MemoryStore>();
 
-export function memoryFor(runtime: CoreRuntime) {
+export function memoryFor(runtime: MemoryRuntime) {
   let store = stores.get(runtime);
 
   if (!store) {

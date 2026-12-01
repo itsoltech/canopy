@@ -92,6 +92,17 @@ export function storageJson(value: JsonValue): JsonValue {
   return value;
 }
 
+/** Entity addresses are UUIDs. Item IDs, provider references, journal IDs and raw evidence are opaque. */
+export function canonicalEventIds(event: ThreadEvent): ThreadEvent {
+  const threadId = event.threadId.toLowerCase();
+  const turnId = event.turnId.toLowerCase();
+  const eventId = event.eventId.toLowerCase();
+
+  return threadId === event.threadId && turnId === event.turnId && eventId === event.eventId
+    ? event
+    : { ...event, threadId, turnId, eventId };
+}
+
 /** Single event persistence normalizer, shared by thread and bot ingestion, including journal replay. */
 export function storageEvent(event: ThreadEvent): ThreadEvent {
   const raw = rawJson(event.rawJson);

@@ -1,3 +1,5 @@
+import { isSqlite, databaseNow, uuidSet } from "../store/storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { JsonValue } from "@canopy/domain";
@@ -52,10 +54,25 @@ export const insertLibraryItems = (
     (json) => sql`
       INSERT INTO import_library_items (id, run_id, owner_user_id, worker_id, position, agent_cli, root_id, kind, name,
                                         digest, source_key, value, label, action, target, status)
-      SELECT x.id,${run.id}::uuid,${run.ownerId}::uuid,${run.workerId}::uuid,x.position,x.agent_cli,x.root_id,x.kind,
+      SELECT x.id,${run.id},${run.ownerId},${run.workerId},x.position,x.agent_cli,x.root_id,x.kind,
         x.name,x.digest,x.source_key,x.value,x.label,x.action,x.target,'pending'
-      FROM jsonb_to_recordset(${json}::jsonb) AS x(id uuid,position integer,agent_cli text,root_id text,kind text,
-        name text,digest text,source_key text,value text,label text,action text,target jsonb)`,
+      FROM ${
+        isSqlite(sql)
+          ? sql`(SELECT value->>'id' AS id,
+       value->>'position' AS position,
+       value->>'agent_cli' AS agent_cli,
+       value->>'root_id' AS root_id,
+       value->>'kind' AS kind,
+       value->>'name' AS name,
+       value->>'digest' AS digest,
+       value->>'source_key' AS source_key,
+       value->>'value' AS value,
+       value->>'label' AS label,
+       value->>'action' AS action,
+       value->>'target' AS target FROM json_each(${json})) x`
+          : sql`jsonb_to_recordset(${json}) AS x(id uuid,position integer,agent_cli text,root_id text,kind text,
+        name text,digest text,source_key text,value text,label text,action text,target jsonb)`
+      }`,
   );
 
 function* libraryRows(items: readonly NewLibraryItem[]) {
@@ -78,19 +95,25 @@ function* libraryRows(items: readonly NewLibraryItem[]) {
 }
 
 export const libraryItems = (sql: SqlClient.SqlClient, runId: string) =>
-  sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${runId}::uuid ORDER BY position`;
+  sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${runId} ORDER BY position`.pipe(
+    Effect.map(jsonRows(sql, "target")),
+  );
 
 export const libraryItemsOf = (sql: SqlClient.SqlClient, runIds: readonly string[]) =>
-  sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ANY(${runIds}::uuid[]) ORDER BY run_id, position`;
+  sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id IN (${uuidSet(sql, runIds)}) ORDER BY run_id, position`.pipe(
+    Effect.map(jsonRows(sql, "target")),
+  );
 
 export const nextLibraryItem = (sql: SqlClient.SqlClient, runId: string) =>
-  sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${runId}::uuid AND status = 'pending'
-                   ORDER BY position LIMIT 1`;
+  sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${runId} AND status = 'pending'
+                   ORDER BY position LIMIT 1`.pipe(Effect.map(jsonRows(sql, "target")));
 
 /** Items of this owner on a worker that are imported and live (a later import of the same value is "imported"). */
 export const liveLibraryItems = (sql: SqlClient.SqlClient, ownerId: string, workerId: string) =>
   sql<LibraryRow>`SELECT * FROM import_library_items
-                   WHERE owner_user_id = ${ownerId}::uuid AND worker_id = ${workerId}::uuid AND status = 'done'`;
+                   WHERE owner_user_id = ${ownerId} AND worker_id = ${workerId} AND status = 'done'`.pipe(
+    Effect.map(jsonRows(sql, "target")),
+  );
 
 /**
  * A library item's new state, in an importTransaction that locks its run first (locks.ts): library items belong to
@@ -107,11 +130,11 @@ export const setLibraryStatus = (
     { runs: [row.run_id] },
     () =>
       sql`UPDATE import_library_items
-             SET status = ${status}, updated_at = now(),
-                 target = coalesce(${change.target === undefined ? null : JSON.stringify(change.target)}::jsonb, target),
+             SET status = ${status}, updated_at = ${databaseNow(sql)},
+                 target = coalesce(${change.target === undefined ? null : JSON.stringify(change.target)}, target),
                  detail = coalesce(${change.detail ?? null}, detail),
                  error = ${change.error ?? null}
-           WHERE id = ${row.id}::uuid RETURNING id`,
+           WHERE id = ${row.id} RETURNING id`,
   );
 
 /**
@@ -152,7 +175,7 @@ export const failLibraryItem = (
   importTransaction(sql, { runs: [row.run_id] }, (locks) =>
     Effect.gen(function* () {
       if (locks.runs.get(row.run_id)?.status !== "running") return;
-      yield* sql`UPDATE import_library_items SET status = 'failed', error = ${error}, updated_at = now()
-                  WHERE id = ${row.id}::uuid AND status = 'pending'`;
+      yield* sql`UPDATE import_library_items SET status = 'failed', error = ${error}, updated_at = ${databaseNow(sql)}
+                  WHERE id = ${row.id} AND status = 'pending'`;
     }),
   );

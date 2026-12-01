@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dockerAvailable } from "@canopy/db/testing";
@@ -65,6 +65,18 @@ test.skipIf(!dockerAvailable)(
       expect(await migrateCli([], env)).toBe(0);
       // A mismatch should not print either password in the failure message.
       expect(readFileSync(file).equals(password)).toBe(true);
+      // A valid owner connection can coexist with a runtime that selected another schema.
+      const target = join(directory, "gateway.sqlite");
+      const runtimeUrl = new URL(url);
+      runtimeUrl.searchParams.set("options", "-c search_path=other,public");
+      expect(
+        await migrateCli([], {
+          CANOPY_DATABASE_URL: env.CANOPY_DATABASE_URL,
+          CANOPY_DATABASE_RUNTIME_URL: runtimeUrl.href,
+          CANOPY_SQLITE_PATH: target,
+        }),
+      ).toBe(1);
+      expect(existsSync(target + ".authority")).toBe(false);
       const reconnect = new SQL(url, { max: 1 });
 
       try {

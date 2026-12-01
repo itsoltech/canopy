@@ -1,3 +1,5 @@
+import { coreState } from "../core/core-context.ts";
+import { guardServerSqliteMigration } from "./server-sqlite-migration.ts";
 import { guardModuleWork } from "./module-work.ts";
 import { usageHandlers } from "./ui-usage.ts";
 import { createThreadProgress } from "../core/thread-progress.ts";
@@ -48,7 +50,10 @@ export function uiRoutes(core: GatewayCore, options?: { readMaxBytes: number }):
   return (router) =>
     router.service(
       ui.GatewayService,
-      guardModuleWork(core, withDraftDelivery(core, routed(core, uiHandlers(core)))),
+      guardServerSqliteMigration(
+        core[coreState].options.serverSqliteMigration,
+        guardModuleWork(core, withDraftDelivery(core, routed(core, uiHandlers(core)))),
+      ),
       options,
     );
 }

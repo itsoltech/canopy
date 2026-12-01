@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { create, type JsonValue } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { messageTimestamp } from "../sql-values.ts";
 import { ui } from "@canopy/contracts";
 import type { AgentBusArgs } from "@canopy/domain";
 import { THREAD_VISUALS_CAPABILITY, THREAD_HTML_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -98,6 +98,6 @@ export async function getThreadVisual(core: GatewayCore, request: ui.GetVisualRe
     visual: visualManifest(row),
     specJson: row.spec,
     versions,
-    createdAt: timestampFromDate(new Date(row.created_at)),
+    createdAt: messageTimestamp(row.created_at),
   });
 }

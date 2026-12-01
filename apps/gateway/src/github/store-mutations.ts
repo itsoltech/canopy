@@ -1,3 +1,5 @@
+import { githubRows } from "./storage.ts";
+import { databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect, type Schema } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -44,7 +46,7 @@ const missing = () => new ConnectError("Mutation not found", Code.NotFound);
 export function githubMutationsStore(sql: SqlClient.SqlClient) {
   const audit = (r: MutationRow, outcome: string) =>
     sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-      VALUES (${Bun.randomUUIDv7()}::uuid,${r.owner_user_id}::uuid,${`github.${r.action}`},${r.pull_request_id ? "github_pull_request" : "thread"},${r.pull_request_id ?? r.thread_id}::uuid,
+      VALUES (${Bun.randomUUIDv7()},${r.owner_user_id},${`github.${r.action}`},${r.pull_request_id ? "github_pull_request" : "thread"},${r.pull_request_id ?? r.thread_id},
       ${JSON.stringify({
         requestId: r.request_id,
         client: r.client_binding,
@@ -57,10 +59,12 @@ export function githubMutationsStore(sql: SqlClient.SqlClient) {
         outcome,
         upstreamId: r.upstream_id,
         parameters: r.parameters,
-      })}::jsonb)`;
+      })})`;
 
   const get = (owner: string, id: string) =>
-    sql<MutationRow>`SELECT * FROM github_mutation_receipts WHERE owner_user_id=${owner}::uuid AND request_id=${id}::uuid`;
+    sql<MutationRow>`SELECT * FROM github_mutation_receipts WHERE owner_user_id=${owner} AND request_id=${id}`.pipe(
+      githubRows(sql),
+    );
 
   return {
     ...githubCreateStore(sql, audit),
@@ -68,8 +72,10 @@ export function githubMutationsStore(sql: SqlClient.SqlClient) {
       sql.withTransaction(
         Effect.gen(function* () {
           const recovered =
-            yield* sql<MutationRow>`UPDATE github_mutation_receipts SET state='uncertain',detail=${uncertainDetail},updated_at=now()
-        WHERE owner_user_id=${owner}::uuid AND request_id=${id}::uuid AND state='in_flight' AND lease_until<now() RETURNING *`;
+            yield* sql<MutationRow>`UPDATE github_mutation_receipts SET state='uncertain',detail=${uncertainDetail},updated_at=${databaseNow(sql)}
+        WHERE owner_user_id=${owner} AND request_id=${id} AND state='in_flight' AND lease_until<${databaseNow(sql)} RETURNING *`.pipe(
+              githubRows(sql),
+            );
 
           if (recovered[0]) yield* audit(recovered[0], "uncertain");
 
@@ -88,27 +94,30 @@ export function githubMutationsStore(sql: SqlClient.SqlClient) {
           const rows = yield* sql<MutationRow>`INSERT INTO github_mutation_receipts
           (owner_user_id,request_id,account_id,pull_request_id,client_binding,fingerprint,action,access_revision,mapping_revision,
           head_sha,expected_state,resource_id,path,confirmation_id,parameters)
-          VALUES (${owner}::uuid,${r.clientRequestId}::uuid,${r.accountId}::uuid,${r.pullRequestId}::uuid,${client},${fingerprint},
-          ${r.action},${r.accessRevision}::bigint,${mapping}::bigint,${r.headSha},${r.expectedState},${r.resourceId},${r.path},${Bun.randomUUIDv7()}::uuid,${JSON.stringify({ ...reviewParameters(r), ...lifecycleParameters(r), ...metadataParameters(r), ...ciParameters(r) })}::jsonb)
-          ON CONFLICT DO NOTHING RETURNING *`;
+          VALUES (${owner},${r.clientRequestId.toLowerCase()},${r.accountId.toLowerCase()},${r.pullRequestId.toLowerCase()},${client},${fingerprint},
+          ${r.action},CAST(${r.accessRevision} AS BIGINT),CAST(${mapping} AS BIGINT),${r.headSha},${r.expectedState},${r.resourceId},${r.path},${Bun.randomUUIDv7()},${JSON.stringify({ ...reviewParameters(r), ...lifecycleParameters(r), ...metadataParameters(r), ...ciParameters(r) })})
+          ON CONFLICT DO NOTHING RETURNING *`.pipe(githubRows(sql));
 
           if (rows[0]) yield* audit(rows[0], "prepared");
 
           return rows.length ? rows : yield* get(owner, r.clientRequestId);
         }),
       ),
+    // The confirmation is an exact token. Concatenation drops the UUID column’s SQLite NOCASE collation.
     mutationClaim: (r: MutationRow, confirmation: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
           const rows =
-            yield* sql<MutationRow>`UPDATE github_mutation_receipts m SET state='in_flight',lease_until=now()+interval '60 seconds',updated_at=now()
-        WHERE m.owner_user_id=${r.owner_user_id}::uuid AND m.request_id=${r.request_id}::uuid AND m.state='prepared'
-        AND m.expires_at>now() AND (m.action NOT IN ('delete_comment','discard_review','merge','queue','auto_merge','update_branch','set_open','set_draft','create_pr','cancel_run') OR m.confirmation_id::text=${confirmation})
+            yield* sql<MutationRow>`UPDATE github_mutation_receipts AS m SET state='in_flight',lease_until=${secondsFromNow(sql, 60)},updated_at=${databaseNow(sql)}
+        WHERE m.owner_user_id=${r.owner_user_id} AND m.request_id=${r.request_id} AND m.state='prepared'
+        AND m.expires_at>${databaseNow(sql)} AND (m.action NOT IN ('delete_comment','discard_review','merge','queue','auto_merge','update_branch','set_open','set_draft','create_pr','cancel_run') OR (CAST(m.confirmation_id AS TEXT) || '')=${confirmation})
         AND (m.thread_id IS NULL OR EXISTS(SELECT 1 FROM threads t WHERE t.owner_user_id=m.owner_user_id AND t.id=m.thread_id AND t.deleted_at IS NULL))
         AND EXISTS(SELECT 1 FROM github_accounts a JOIN github_repository_accounts ra ON ra.owner_user_id=a.owner_user_id AND ra.account_id=a.id
           WHERE a.owner_user_id=m.owner_user_id AND a.id=m.account_id AND a.revision=m.access_revision AND a.status='connected'
           AND ra.revision=m.mapping_revision AND (ra.repository_id=m.repository_id OR EXISTS(SELECT 1 FROM github_pull_requests p
-          WHERE p.owner_user_id=m.owner_user_id AND p.repository_id=ra.repository_id AND p.id=m.pull_request_id))) RETURNING m.*`;
+          WHERE p.owner_user_id=m.owner_user_id AND p.repository_id=ra.repository_id AND p.id=m.pull_request_id))) RETURNING *`.pipe(
+              githubRows(sql),
+            );
 
           if (rows[0]) yield* audit(rows[0], "in_flight");
 
@@ -120,35 +129,38 @@ export function githubMutationsStore(sql: SqlClient.SqlClient) {
         Effect.gen(function* () {
           const rows =
             yield* sql<MutationRow>`UPDATE github_mutation_receipts SET state=${state},upstream_id=${upstream},detail=${detail},
-          viewer_viewed_state=${viewed},lease_until=NULL,updated_at=now() WHERE owner_user_id=${r.owner_user_id}::uuid
-          AND request_id=${r.request_id}::uuid AND state='in_flight' RETURNING *`;
+          viewer_viewed_state=${viewed},lease_until=NULL,updated_at=${databaseNow(sql)} WHERE owner_user_id=${r.owner_user_id}
+          AND request_id=${r.request_id} AND state='in_flight' RETURNING *`.pipe(githubRows(sql));
 
           if (!rows[0]) return yield* Effect.fail(missing());
           yield* audit(rows[0], state);
           // Invalidate only this PR's mutable pages. Immutable patches keep their cache.
-          yield* sql`UPDATE github_pr_cache SET expires_at=now(),etag='',generation=generation+1
-          WHERE owner_user_id=${r.owner_user_id}::uuid AND account_id=${r.account_id}::uuid
+          yield* sql`UPDATE github_pr_cache SET expires_at=${databaseNow(sql)},etag='',generation=generation+1
+          WHERE owner_user_id=${r.owner_user_id} AND account_id=${r.account_id}
           AND (cache_key LIKE ${`viewed:${r.pull_request_id}:%`} OR cache_key=${`pending-header:${r.pull_request_id}`}
-          OR cache_key=(SELECT 'summary:'||repository_id||':'||number FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id}::uuid AND id=${r.pull_request_id}::uuid)
-          OR cache_key LIKE (SELECT 'pending:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id}::uuid AND id=${r.pull_request_id}::uuid)
-          OR cache_key LIKE (SELECT 'timeline:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id}::uuid AND id=${r.pull_request_id}::uuid)
-          OR cache_key LIKE (SELECT 'reviews:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id}::uuid AND id=${r.pull_request_id}::uuid)
+          OR cache_key=(SELECT 'summary:'||repository_id||':'||number FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
+          OR cache_key LIKE (SELECT 'pending:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
+          OR cache_key LIKE (SELECT 'timeline:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
+          OR cache_key LIKE (SELECT 'reviews:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
           OR (${["rerun_checks", "cancel_run"].includes(r.action)} AND (
-            cache_key LIKE (SELECT 'checks:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id}::uuid AND id=${r.pull_request_id}::uuid)
-            OR cache_key LIKE (SELECT 'jobs:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id}::uuid AND id=${r.pull_request_id}::uuid)
-            OR cache_key LIKE (SELECT 'run:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id}::uuid AND id=${r.pull_request_id}::uuid))))`;
+            cache_key LIKE (SELECT 'checks:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
+            OR cache_key LIKE (SELECT 'jobs:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
+            OR cache_key LIKE (SELECT 'run:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id}))))`;
 
           return rows[0];
         }),
       ),
-    mutationPermission: (owner: string, account: string, repo: string) => sql<{ permissions: Record<string, string> }>`
+    mutationPermission: (owner: string, account: string, repo: string) =>
+      sql<{ permissions: Record<string, string> }>`
       SELECT i.permissions FROM github_installation_repositories r JOIN github_installations i USING(owner_user_id,account_id,installation_id)
-      WHERE r.owner_user_id=${owner}::uuid AND r.account_id=${account}::uuid AND r.repository_id=${repo} AND NOT i.suspended`,
-    mutationPace: (user: string) => sql`UPDATE github_api_budgets SET last_mutation_at=now()
-      WHERE github_user_id=${user} AND resource='graphql' AND (last_mutation_at IS NULL OR last_mutation_at<now()-interval '1 second') RETURNING github_user_id`,
+      WHERE r.owner_user_id=${owner} AND r.account_id=${account} AND r.repository_id=${repo} AND NOT i.suspended`.pipe(
+        githubRows(sql),
+      ),
+    mutationPace: (user: string) => sql`UPDATE github_api_budgets SET last_mutation_at=${databaseNow(sql)}
+      WHERE github_user_id=${user} AND resource='graphql' AND (last_mutation_at IS NULL OR last_mutation_at<${secondsFromNow(sql, -1)}) RETURNING github_user_id`,
     mutationDenied: (owner: string, client: string, pr: string, request: string, action: string) =>
       sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-        VALUES (${Bun.randomUUIDv7()}::uuid,${owner}::uuid,'github.mutation_denied',${action === "create_pr" ? "thread" : "github_pull_request"},${pr}::uuid,
-        ${JSON.stringify({ client, requestId: request, action, outcome: "denied" })}::jsonb)`,
+        VALUES (${Bun.randomUUIDv7()},${owner},'github.mutation_denied',${action === "create_pr" ? "thread" : "github_pull_request"},${pr.toLowerCase()},
+        ${JSON.stringify({ client, requestId: request, action, outcome: "denied" })})`,
   };
 }

@@ -35,11 +35,11 @@ export async function savePublicationFailure(
   const payload = toBinary(link.ThreadRangeFailureSchema, failure);
   await store.query(
     `INSERT INTO thread_publication_failures(thread_id,signature,payload,attempts,retry_at,failed_at)
-    SELECT $1::uuid,$3,$4,$5,$6,$7 FROM threads t
-      WHERE t.id=$1::uuid AND t.owner_user_id=$2::uuid AND t.deleted_at IS NULL
+    SELECT t.id,$1,$2,$3,$4,$5 FROM threads t
+      WHERE t.id=$6 AND t.owner_user_id=$7 AND t.deleted_at IS NULL
     ON CONFLICT(thread_id) DO UPDATE SET signature=excluded.signature,payload=excluded.payload,
       attempts=excluded.attempts,retry_at=excluded.retry_at,failed_at=excluded.failed_at`,
-    [thread, store.owner, signature, payload, attempts, next, now],
+    [signature, payload, attempts, next, now, thread, store.owner],
   );
 
   return {
@@ -53,8 +53,7 @@ export async function savePublicationFailure(
 
 export async function clearPublicationFailure(store: RangeSourceStore, thread: string) {
   await store.query(
-    `DELETE FROM thread_publication_failures f USING threads t
-    WHERE f.thread_id=t.id AND t.id=$1::uuid AND t.owner_user_id=$2::uuid`,
+    `DELETE FROM thread_publication_failures WHERE thread_id IN (SELECT id FROM threads WHERE id=$1 AND owner_user_id=$2)`,
     [thread, store.owner],
   );
 }

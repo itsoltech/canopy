@@ -104,7 +104,11 @@ export class LinkedComputers {
   constructor(readonly options: Options) {
     requireDesktopRole(options.network.role);
 
-    if (options.core) requireDesktopRole(options.core.role);
+    if (options.core) {
+      requireDesktopRole(options.core.role);
+      options.store.actions = options.core[coreState].actions;
+    }
+
     this.reads = new PeerReads(options.backoffNow);
     this[computersState].routes = new Routes(options.store);
     const interceptors = options.core ? [options.core.diagnostics.interceptor] : [];

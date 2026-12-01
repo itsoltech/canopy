@@ -205,10 +205,10 @@ async function sendLinkedBotMessage(
   if (!turn.routine_id)
     await host.query(
       `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text,exchange_id)
-  VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$2,$5,'event',$6,$7::uuid) ON CONFLICT(turn_id,message_key) DO NOTHING`,
-      [crypto.randomUUID(), turn.bot_id, turn.id, `linked:${callId}`, target, text(args, "text"), callId],
+  VALUES ($1,$2,$3,$4,$8,$5,'event',$6,$7) ON CONFLICT(turn_id,message_key) DO NOTHING`,
+      [crypto.randomUUID(), turn.bot_id, turn.id, `linked:${callId}`, target, text(args, "text"), callId, turn.bot_id],
     );
-  await host.query("UPDATE bots SET revision=revision+1,updated_at=now() WHERE id=$1::uuid", [turn.bot_id]);
+  await host.query((d) => `UPDATE bots SET revision=revision+1,updated_at=${d.now} WHERE id=$1`, [turn.bot_id]);
 
   return { ...record(result), bot_id: target, exchange_id: callId };
 }

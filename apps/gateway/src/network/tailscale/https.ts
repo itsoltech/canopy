@@ -243,8 +243,8 @@ export class TailscaleHttps {
   }
 
   async #save(settings: HttpsSettings) {
-    this.#settings = settings;
     await saveHttpsSettings(this.options.store, settings);
+    this.#settings = settings;
   }
 
   #serial<A>(run: () => Promise<A>): Promise<A> {

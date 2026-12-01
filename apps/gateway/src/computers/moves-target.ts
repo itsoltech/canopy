@@ -50,14 +50,17 @@ export async function movesInspection(hostContext: ComputerMoves, request: link.
     return { key, local: profile === undefined ? "" : `${harness}:${profile}` };
   });
 
-  const instances = await hostContext[movesState].store.query<{ key: string }>(
-    `SELECT harness || ':' || id AS key FROM provider_instances WHERE harness <> 'acp' AND harness || ':' || id = ANY($1::text[])
-     AND (created_by IS NULL OR created_by=$2::uuid)`,
+  const instances = await hostContext[movesState].store.dialectQuery<{ key: string }>(
+    (
+      d,
+    ) => `SELECT harness || ':' || id AS key FROM provider_instances WHERE harness <> 'acp' AND harness || ':' || id IN (${d.set(1, "text")})
+     AND (created_by IS NULL OR created_by=$2)`,
     [keys.map((k) => k.local), hostContext[movesState].store.owner],
   );
 
-  const projects = await hostContext[movesState].store.query<{ id: string }>(
-    `SELECT id::text FROM projects WHERE owner_user_id=$1::uuid AND id::text = ANY($2::text[]) AND archived_at IS NULL`,
+  const projects = await hostContext[movesState].store.dialectQuery<{ id: string }>(
+    (d) =>
+      `SELECT CAST(id AS text) AS id FROM projects WHERE owner_user_id=$1 AND CAST(id AS text) IN (${d.set(2, "text")}) AND archived_at IS NULL`,
     [hostContext[movesState].store.owner, request.projectIds.slice(0, 500)],
   );
 
@@ -141,7 +144,7 @@ export async function movesPrepare(hostContext: ComputerMoves, peer: string, pre
       await hostContext[movesState].store
         .query<{ project_id: string; worker_id: string }>(
           `SELECT w.project_id, w.worker_id FROM project_workspaces w JOIN projects p ON p.id = w.project_id
-        WHERE w.id=$1::uuid AND p.owner_user_id=$2::uuid AND w.archived_at IS NULL AND p.archived_at IS NULL`,
+        WHERE w.id=$1 AND p.owner_user_id=$2 AND w.archived_at IS NULL AND p.archived_at IS NULL`,
           [prepare.workspaceId, hostContext[movesState].store.owner],
         )
         .catch(() => [])
@@ -228,8 +231,8 @@ export async function movesApply(hostContext: ComputerMoves, moveId: string) {
       else ids = await movesApplyThread(hostContext, move, self, prepare.thread!, prepare.native);
     } catch (error) {
       // The decision is final: the staged state stays and the tick tries again.
-      await hostContext[movesState].store.query(
-        `UPDATE computer_moves SET error=$3, updated_at=now() WHERE owner_user_id=$1::uuid AND id=$2::uuid`,
+      await hostContext[movesState].store.dialectQuery(
+        (d) => `UPDATE computer_moves SET error=$3, updated_at=${d.now} WHERE owner_user_id=$1 AND id=$2`,
         [
           hostContext[movesState].store.owner,
           moveId,
@@ -265,7 +268,7 @@ export async function movesApplyThread(
 
   const workspace = (
     await hostContext[movesState].store.query<{ project_id: string; root_path: string }>(
-      `SELECT project_id, root_path FROM project_workspaces WHERE id=$1::uuid`,
+      `SELECT project_id, root_path FROM project_workspaces WHERE id=$1`,
       [move.placement.workspaceId],
     )
   )[0];

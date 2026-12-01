@@ -37,7 +37,7 @@ export function linkedComputers({ host, port, detect, tailscale, beforeListening
 
   computers.start = async () => {
     await options.store.query(
-      `INSERT INTO network_access (owner_user_id, enabled) VALUES ($1::uuid, true)
+      `INSERT INTO network_access (owner_user_id, enabled) VALUES ($1, true)
       ON CONFLICT (singleton) DO UPDATE SET enabled = true`,
       [options.store.owner],
     );

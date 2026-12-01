@@ -1,6 +1,7 @@
+import { isSqlite, readStrings, confirmedPost } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import type { AttachmentRow, StoredAttachment } from "../store/attachments.ts";
+import { attachmentFields, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
 import { storedBotImage } from "../bots/attachments.ts";
 import { activityLabel, botActivityEvent } from "../bots/activity-event.ts";
 import { messengerActivityContext } from "./activity-label.ts";
@@ -21,7 +22,7 @@ function sourceOf(sql: SqlClient.SqlClient, turnId: string) {
     JOIN bot_channel_routes r ON r.id=c.route_id AND r.bot_id=t.bot_id
     JOIN messenger_accounts a ON a.id=r.account_id AND a.owner_user_id=r.owner_user_id
     JOIN bots b ON b.id=t.bot_id AND b.owner_user_id=r.owner_user_id
-    WHERE t.id=${turnId}::uuid AND b.deleted_at IS NULL`.pipe(Effect.map(([row]) => row));
+    WHERE t.id=${turnId} AND b.deleted_at IS NULL`.pipe(Effect.map(([row]) => row));
 }
 
 const destination = (source: Source) =>
@@ -66,7 +67,7 @@ function timelineMessage(
   attachments: readonly StoredAttachment[] = [],
 ) {
   return sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text,messenger_label,attachments)
-    VALUES(gen_random_uuid(),${botId}::uuid,${turnId}::uuid,${key},'activity',${recipient},'message',${text},${label},${JSON.stringify(attachments)}::jsonb)
+    VALUES(${Bun.randomUUIDv7()},${botId},${turnId},${key},'activity',${recipient},'message',${text},${label},${JSON.stringify(attachments)})
     ON CONFLICT(turn_id,message_key) DO NOTHING`;
 }
 
@@ -95,11 +96,11 @@ export function inboundActivity(sql: SqlClient.SqlClient, turnId: string, inputI
 
     // Fragments share an immutable provider message. Show it once when its first fragment reaches the bot.
     const rows = yield* sql<{ id: string; author_id: string; author_name: string | null; body: string }>`
-      SELECT m.id,m.author_id,m.author_name,
-        coalesce((SELECT string_agg(substr(p.text,strpos(p.text,chr(10))+1),''
+      SELECT CAST(m.id AS TEXT) AS id,m.author_id,m.author_name,
+        coalesce((SELECT ${isSqlite(sql) ? sql`group_concat(substr(p.text,instr(p.text,char(10))+1),''` : sql`string_agg(substr(p.text,strpos(p.text,chr(10))+1),''`}
           ORDER BY p.id) FROM bot_channel_messages p WHERE p.conversation_id=m.conversation_id
           AND p.source_message_id=m.source_message_id HAVING count(*)>1), nullif(m.text,''),'Attachment') AS body
-      FROM bot_channel_messages m WHERE m.input_id=${inputId}::uuid AND m.message_id=m.source_message_id || ':0'
+      FROM bot_channel_messages m WHERE m.input_id=${inputId} AND m.message_id=m.source_message_id || ':0'
       ORDER BY m.received_at,m.id`;
 
     for (const row of rows) {
@@ -122,25 +123,27 @@ export function inboundActivity(sql: SqlClient.SqlClient, turnId: string, inputI
 export function recordDirectPost(sql: SqlClient.SqlClient, turnId: string, callId: string) {
   return Effect.gen(function* () {
     const [post] = yield* sql<
-      Source & { body: string; owner: string; files: string[] }
+      Source & { body: string; owner: string; files: string[] | string }
     >`SELECT t.bot_id,a.provider,a.name AS account,
       x.arguments->>'channel' AS channel,coalesce(x.arguments->>'reply_to','') AS thread,
       EXISTS(SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
         WHERE r.bot_id=t.bot_id AND r.account_id=a.id AND c.channel_id=x.arguments->>'channel' AND c.direct) AS direct,
       coalesce(x.arguments->>'message','') AS body, b.owner_user_id AS owner,
-      coalesce(x.arguments->'attachment_ids','[]'::jsonb) AS files
+      coalesce(x.arguments->'attachment_ids','[]') AS files
       FROM bot_tool_calls x JOIN bot_turns t ON t.id=x.turn_id JOIN bots b ON b.id=t.bot_id
-      JOIN messenger_accounts a ON a.id::text=lower(x.arguments->>'account_id') AND a.owner_user_id=b.owner_user_id
-      WHERE x.id=${callId}::uuid AND x.turn_id=${turnId}::uuid AND x.status='completed'
+      JOIN messenger_accounts a ON CAST(a.id AS TEXT)=lower(x.arguments->>'account_id') AND a.owner_user_id=b.owner_user_id
+      WHERE x.id=${callId} AND x.turn_id=${turnId} AND x.status='completed'
         AND x.tool->>'source'='platform' AND x.tool->>'name'='post_' || a.provider || '_message'
-        AND jsonb_typeof(x.result->'confirmation')='string' AND NOT x.result ? 'error'`;
+        AND ${confirmedPost(sql, sql`x.result`)}`;
 
     if (!post) return;
 
-    const files = post.files.length
-      ? yield* sql<AttachmentRow>`SELECT a.* FROM
-      unnest(${post.files}::uuid[]) WITH ORDINALITY AS file(id,ordinal) JOIN attachments a ON a.id=file.id
-      WHERE a.owner_user_id=${post.owner}::uuid AND a.bot_id=${post.bot_id}::uuid ORDER BY file.ordinal`
+    const ids = readStrings(post.files);
+
+    const files = ids.length
+      ? yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM
+      ${isSqlite(sql) ? sql`json_each(${JSON.stringify(ids)}) AS file` : sql`unnest(${ids}::uuid[]) WITH ORDINALITY AS file(value,key)`} JOIN attachments a ON a.id=file.value
+      WHERE a.owner_user_id=${post.owner} AND a.bot_id=${post.bot_id} ORDER BY file.key`
       : [];
 
     yield* timelineMessage(

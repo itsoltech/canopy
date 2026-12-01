@@ -1,8 +1,9 @@
+import { databaseNow, isSqlite } from "./storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ShellResultSchema, type ShellInputPrepared } from "@canopy/contracts";
 import { shellInputText } from "@canopy/domain";
 import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, Statement } from "effect/sql";
 
 export const storedShellResult = (value: JsonValue | undefined) =>
   value ? fromJson(ShellResultSchema, value) : undefined;
@@ -13,24 +14,34 @@ export const applyShellInput = (sql: SqlClient.SqlClient, threadId: string, prep
     if (!prepared.result || !prepared.inputId) return;
     const result = prepared.result;
     const text = result.status === "completed" ? shellInputText(result) : "";
-    const patch = JSON.stringify({ shellResult: toJson(ShellResultSchema, result) });
+    const shell = JSON.stringify(toJson(ShellResultSchema, result));
 
-    const turns = yield* sql<{
-      input: { branchNote?: string };
-    }>`UPDATE turns SET input = input || ${patch}::jsonb || jsonb_build_object('text',
-      CASE WHEN ${result.status}='completed' AND coalesce(input->>'note','')<>''
-        THEN (input->>'note') || E'\n\n' || ${text} ELSE ${text} END)
-    WHERE thread_id = ${threadId}::uuid AND input->>'shellInputId' = ${prepared.inputId}
-      AND (input->'shellResult'->>'status' IS NULL OR input->'shellResult'->>'status' = 'running') RETURNING input`;
+    const withResult = (message: Statement.Fragment) =>
+      isSqlite(sql)
+        ? sql`json_set(input, '$.shellResult', json(${shell}), '$.text', ${message})`
+        : sql`input || jsonb_build_object('shellResult', ${shell}::jsonb, 'text', ${message})`;
 
-    const note = turns[0]?.input.branchNote;
+    const message = sql`CASE WHEN ${result.status}='completed' AND coalesce(input->>'note','')<>''
+      THEN (input->>'note') || ${"\n\n"} || ${text} ELSE ${text} END`;
 
-    if (note && (result.status === "failed" || result.status === "interrupted"))
-      yield* sql`UPDATE threads SET settings=jsonb_set(settings, '{branchNote}', ${JSON.stringify(note)}::jsonb)
-        WHERE id=${threadId}::uuid AND NOT settings ? 'branchNote'`;
-    yield* sql`UPDATE turn_steers SET input = input || ${patch}::jsonb || jsonb_build_object('text', ${text}::text), updated_at = now(),
+    const turns = yield* sql<{ branch_note: string | null }>`
+      UPDATE turns SET input=${withResult(message)}
+      WHERE thread_id=${threadId} AND input->>'shellInputId'=${prepared.inputId}
+        AND (input->'shellResult'->>'status' IS NULL OR input->'shellResult'->>'status'='running')
+      RETURNING input->>'branchNote' AS branch_note`;
+
+    const note = turns[0]?.branch_note;
+
+    if (note && (result.status === "failed" || result.status === "interrupted")) {
+      yield* isSqlite(sql)
+        ? sql`UPDATE threads SET settings=json_insert(settings, '$.branchNote', ${note}) WHERE id=${threadId} AND json_type(settings,'$.branchNote') IS NULL`
+        : sql`UPDATE threads SET settings=jsonb_set(settings, '{branchNote}', ${JSON.stringify(note)}::jsonb)
+            WHERE id=${threadId} AND NOT settings ? 'branchNote'`;
+    }
+
+    yield* sql`UPDATE turn_steers SET input=${withResult(sql`CAST(${text} AS TEXT)`)}, updated_at = ${databaseNow(sql)},
     status = CASE WHEN ${result.status} IN ('failed', 'interrupted') THEN 'failed' ELSE status END,
     reason = CASE WHEN ${result.status} IN ('failed', 'interrupted') THEN ${result.reason} ELSE reason END
-    WHERE thread_id = ${threadId}::uuid AND input->>'shellInputId' = ${prepared.inputId}
+    WHERE thread_id = ${threadId} AND input->>'shellInputId' = ${prepared.inputId}
       AND (input->'shellResult'->>'status' IS NULL OR input->'shellResult'->>'status' = 'running')`;
   });

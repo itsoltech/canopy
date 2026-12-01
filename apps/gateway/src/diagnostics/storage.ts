@@ -1,3 +1,4 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { StorageSampler, type StorageRoot } from "@canopy/logs/storage";
@@ -62,6 +63,18 @@ export class GatewayStorage {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
+          const sqlite = isSqlite(sql);
+
+          const paths = sql<{ path: string }>`SELECT path FROM (
+            SELECT w.root_path AS path FROM project_workspaces w JOIN projects p ON p.id=w.project_id
+            WHERE p.owner_user_id=${owner}
+            UNION SELECT cwd AS path FROM threads WHERE owner_user_id=${owner} AND cwd IS NOT NULL
+            UNION SELECT path FROM worktrees WHERE owner_user_id=${owner}
+          ) paths LIMIT 4097`;
+
+          // SQLite sizes come from the database, WAL and SHM files in the sampler's roots.
+          if (sqlite) return { sqlite, database: undefined, paths: yield* paths };
+
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`SET LOCAL statement_timeout='1000ms'`;
@@ -71,14 +84,7 @@ export class GatewayStorage {
                 ? []
                 : yield* sql<{ bytes: string }>`SELECT pg_database_size(current_database())::text AS bytes`;
 
-              const paths = yield* sql<{ path: string }>`SELECT path FROM (
-                SELECT w.root_path AS path FROM project_workspaces w JOIN projects p ON p.id=w.project_id
-                WHERE p.owner_user_id=${owner}::uuid
-                UNION SELECT cwd AS path FROM threads WHERE owner_user_id=${owner}::uuid AND cwd IS NOT NULL
-                UNION SELECT path FROM worktrees WHERE owner_user_id=${owner}::uuid
-              ) paths LIMIT 4097`;
-
-              return { database: database[0]?.bytes, paths };
+              return { sqlite, database: database[0]?.bytes, paths: yield* paths };
             }),
           );
         }).pipe(Effect.timeout("3 seconds")),
@@ -98,7 +104,7 @@ export class GatewayStorage {
       const files = await this.#sampler!.refresh();
       const bytes = metadata.database && /^\d+$/.test(metadata.database) ? BigInt(metadata.database) : undefined;
 
-      if (!desktop && (bytes === undefined || bytes > BigInt(Number.MAX_SAFE_INTEGER)))
+      if (!desktop && !metadata.sqlite && (bytes === undefined || bytes > BigInt(Number.MAX_SAFE_INTEGER)))
         throw new Error("Storage size unavailable");
 
       if (!this.#closed)

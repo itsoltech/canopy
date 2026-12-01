@@ -9,7 +9,26 @@ const MAX_QUARANTINE_BYTES = 256 * 1024;
 export function sqlErrorCode(error: SqlError.SqlError): string | undefined {
   const decoded = decodeCode(error.reason.cause);
 
-  return Option.isSome(decoded) && /^[0-9A-Z]{5}$/.test(decoded.value.code) ? decoded.value.code : undefined;
+  if (Option.isSome(decoded)) {
+    const { code } = decoded.value;
+
+    if (/^[0-9A-Z]{5}$/.test(code)) return code;
+
+    switch (code) {
+      case "SQLITE_CONSTRAINT_FOREIGNKEY":
+        return "23503";
+      case "SQLITE_CONSTRAINT_NOTNULL":
+        return "23502";
+      case "SQLITE_CONSTRAINT_CHECK":
+      case "SQLITE_CONSTRAINT_TRIGGER":
+        return "23514";
+      case "SQLITE_CONSTRAINT_PRIMARYKEY":
+      case "SQLITE_CONSTRAINT_UNIQUE":
+        return "23505";
+    }
+  }
+
+  return undefined;
 }
 
 /** Invalid data and violated constraints cannot succeed by replaying the same event. */
@@ -29,16 +48,18 @@ export const quarantineEvent = (
   reason = "data_error",
 ) =>
   Effect.gen(function* () {
+    const threadId = event.threadId.toLowerCase();
+    const eventId = event.eventId.toLowerCase();
     const bytes = toBinary(ThreadEventSchema, event);
     const discarded = bytes.length > MAX_QUARANTINE_BYTES;
     yield* sql`INSERT INTO worker_event_quarantine(worker_id,journal_id,thread_id,event_id,journal_seq,sqlstate,payload,reason,payload_discarded)
-      VALUES(${workerId}::uuid,${journalId},${event.threadId}::uuid,${event.eventId}::uuid,${event.journalSeq},${code},
+      VALUES(${workerId.toLowerCase()},${journalId},${threadId},${eventId},${event.journalSeq},${code},
         ${discarded ? new Uint8Array() : bytes},${reason},${discarded})
       ON CONFLICT (event_id) DO NOTHING`;
 
     return create(ThreadEventSchema, {
-      threadId: event.threadId,
-      eventId: event.eventId,
+      threadId,
+      eventId,
       journalSeq: event.journalSeq,
       occurredAt: event.occurredAt,
       body: {

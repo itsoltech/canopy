@@ -1,6 +1,7 @@
 # Wydania: wersje, CI, artefakty
 
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
+Aktualizacja (2026-12-01). Na gałęzi migracji testy binarek i obrazu gatewaya sprawdzają SQLite. Wydania z tym formatem bazy czekają na publikację. [Stan migracji](migracja-sqlite.md)
 Aktualizacja (2026-11-30). Blokady od poprawek wymagają stopki `Blocks-Promotion`
 lub standardowej wiadomości revertu i wygasają po 4 godzinach od kwalifikacji blokowanej zmiany.
 Aktualizacja (2026-11-29). Raport Push CI wskazuje nieudane kroki i odróżnia brak logu od braku błędu testu w logu.
@@ -350,9 +351,10 @@ Push CI uruchamia smoke artefaktów dla tego samego SHA.
   darwin-x64 i windows-x64 smoke sprawdza `--version` gatewaya i workera, eksport obrazu
   w `canopy-worker self-check` i wersję zwracaną przez
   `/api/health` wbudowanego web. System przydziela wolny port na `127.0.0.1`.
-  Na linux-x64 test uruchamia również cały gateway z supervisorem i PostgreSQL.
+  Na każdym z tych systemów test tworzy bazę SQLite i sprawdza jej tożsamość po ponownym otwarciu.
+  Na linux-x64 uruchamia również cały gateway z supervisorem.
 - **Obrazy.** `artifact-smoke.yml` buduje własne obrazy równolegle z `builds`.
-  Na linux/amd64 test startuje obraz gatewaya z PostgreSQL i sprawdza dostęp do web.
+  Na linux/amd64 test startuje obraz gatewaya ze świeżą bazą SQLite i sprawdza dostęp do web.
   Relay musi odpowiedzieć przez HTTPS i odrzucić żądanie bez poświadczeń.
 
 Końcowy job **Typecheck, tests, builds** wymaga powodzenia wszystkich wybranych części.
@@ -950,7 +952,7 @@ dialogu na każdej wersji macOS. Szczegółowa tabela i lokalne obejście:
    `Verify macOS signatures and notarization`. Ich błąd blokuje publikację całego release,
    przesunięcie aliasów obrazów i promocję; binaria pozostają na drafcie.
 2. Pobierz dmg i zip z GitHuba na czystego Maca z quarantine. Uruchom app bez `xattr`,
-   sprawdź lokalny start PostgreSQL, gatewaya, workera i web oraz zamknięcie procesów.
+   sprawdź utworzenie lokalnej bazy SQLite, start gatewaya, workera i web oraz zamknięcie procesów.
    Sprawdź `codesign -d --entitlements :-` dla app, helpera i jednego `runtime/bun`.
    Usługi są plikami JS; w app nie może być PostgreSQL ani CLI agentów.
 3. Potwierdź jedną `Canopy.app`, `app.canopy.desktop`, wspólne userData i `canopy://`.
@@ -974,22 +976,21 @@ Po zmianie układu runtime i pobieraniu PostgreSQL sprawdź dodatkowo:
    jeden Bun, brak PG/CLI w app i zgodność architektury Mach-O z paczką. Framework Electron zostaje.
    Test integracyjny spakowanego runtime można uruchomić, wskazując katalog
    `Contents/Resources/runtime` przez `CANOPY_DESKTOP_RUNTIME` i wykonując
-   `bun test apps/desktop/test/runtime.integration.test.ts` z katalogu repozytorium.
-   Test pobiera pakiet PG z lokalnego rejestru HTTP i sprawdza enrollment,
-   start, stop oraz recovery bazy.
+   `bun run check:tmp ./apps/desktop/test/runtime.integration.test.ts` z katalogu repozytorium.
+   Test sprawdza rejestrację workera, start, zatrzymanie i ponowne otwarcie bazy.
 2. Na czystych Macach Intel i Apple Silicon **bez Xcode/CLT** pobierz notarized dmg/zip w przeglądarce
-   z quarantine i uruchom normalnie z Findera. Pierwszy local ma pokazać postęp,
-   pobrać przypięty npm PG i uruchomić usługi bez obchodzenia Gatekeepera. Nie używaj
+   z quarantine i uruchom normalnie z Findera. Nowy profil Local ma uruchomić usługi z SQLite.
+   Na osobnej kopii profilu PostgreSQL sprawdź automatyczny import, również gdy trzeba pobrać przypięty pakiet PG. Nie używaj
    `xattr -d`, wyłączania zabezpieczeń ani ręcznych podpisów. Zapisz ewentualny błąd
    polityki; test pod Bun w terminalu CI nie rozstrzyga śledzenia pochodzenia plików.
-3. W cache PG potwierdź względne symlinki ICU zamiast trzech kopii, jeden slice zgodny z CPU,
+3. W cache PG użytym przy imporcie potwierdź względne symlinki ICU zamiast trzech kopii, jeden slice zgodny z CPU,
    `codesign --verify --strict` wszystkich Mach-O oraz `postgres --version`.
    Zmierz osobno rozmiar app, instalatora i cache PG; oszacowania z Linuxa nie są
-   pomiarem macOS. Wyłącz sieć: ponowny lokalny start ma działać z cache.
+   pomiarem macOS. Po imporcie wyłącz sieć i sprawdź ponowny start z SQLite.
 4. Na świeżym katalogu danych remote nie może utworzyć cache ani pobierać PG.
    Brak zainstalowanego `claude` ma pokazać jasny status; własna ścieżka/PATH i login
    mają działać bez pobierania CLI. Osobno sprawdź Codex i Grok oraz zwykłe tury.
-5. Przerwij pobieranie i zamknij app: ponowienie ma wznowić instalację, bez użycia
+5. Podczas aktualizacji starszego profilu przerwij pobieranie pakietu PG i zamknij app. Ponowienie ma wznowić instalację, bez użycia
    częściowych plików i bez procesów sierot. Na kopii danych testuj major mismatch:
    odmowa startu, brak pobrania/usuwania danych i starych binariów. Po aktualizacji
    tej samej głównej wersji stare cache mają zniknąć dopiero po poprawnym starcie.

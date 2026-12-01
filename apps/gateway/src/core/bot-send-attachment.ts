@@ -81,8 +81,8 @@ async function queueReplyFile(ctx: ToolContext, row: AttachmentRow, limits: Atta
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-        VALUES (${ctx.call.id}::uuid,${ctx.options.userId}::uuid,'bot.send_attachment','bot',${ctx.turn.bot_id}::uuid,
-        ${JSON.stringify({ attachment_id: row.id, name: row.name, size_bytes: Number(row.size_bytes), mime_type: row.mime_type, conversation_id: ctx.turn.conversation_id })}::jsonb)
+        VALUES (${ctx.call.id},${ctx.options.userId},'bot.send_attachment','bot',${ctx.turn.bot_id},
+        ${JSON.stringify({ attachment_id: row.id, name: row.name, size_bytes: Number(row.size_bytes), mime_type: row.mime_type, conversation_id: ctx.turn.conversation_id })})
         ON CONFLICT(id) DO NOTHING`;
     }),
   );
@@ -119,8 +119,8 @@ export async function sendBotAttachment(ctx: ToolContext) {
 
     await actions.run(
       SqlClient.SqlClient.use(
-        (sql) => sql`UPDATE attachments SET bot_id=${ctx.turn.bot_id}::uuid, bot_turn_id=${ctx.turn.id}::uuid
-          WHERE id=${row.id}::uuid AND owner_user_id=${ctx.options.userId}::uuid AND bot_id IS NULL AND thread_id IS NULL`,
+        (sql) => sql`UPDATE attachments SET bot_id=${ctx.turn.bot_id}, bot_turn_id=${ctx.turn.id}
+          WHERE id=${row.id} AND owner_user_id=${ctx.options.userId} AND bot_id IS NULL AND thread_id IS NULL`,
       ),
     );
 
@@ -131,11 +131,11 @@ export async function sendBotAttachment(ctx: ToolContext) {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text,attachments)
-        VALUES (${Bun.randomUUIDv7()}::uuid,${ctx.turn.bot_id}::uuid,${ctx.turn.id}::uuid,${`attachment:${ctx.call.id}`},${ctx.turn.bot_id},'user','message',${caption},${JSON.stringify([storedBotImage(row)])}::jsonb)
+        VALUES (${Bun.randomUUIDv7()},${ctx.turn.bot_id},${ctx.turn.id},${`attachment:${ctx.call.id}`},${ctx.turn.bot_id},'user','message',${caption},${JSON.stringify([storedBotImage(row)])})
         ON CONFLICT(turn_id,message_key) DO NOTHING`;
         yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-        VALUES (${ctx.call.id}::uuid,${ctx.options.userId}::uuid,'bot.send_attachment','bot',${ctx.turn.bot_id}::uuid,
-        ${JSON.stringify({ attachment_id: row.id, name: row.name, size_bytes: Number(row.size_bytes), mime_type: row.mime_type })}::jsonb)
+        VALUES (${ctx.call.id},${ctx.options.userId},'bot.send_attachment','bot',${ctx.turn.bot_id},
+        ${JSON.stringify({ attachment_id: row.id, name: row.name, size_bytes: Number(row.size_bytes), mime_type: row.mime_type })})
         ON CONFLICT(id) DO NOTHING`;
         yield* BotStore.use((s) => s.changed(ctx.turn.bot_id));
       }),

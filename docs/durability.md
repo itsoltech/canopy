@@ -1,11 +1,13 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-01). Gateway na gałęzi migracji utrwala komendy, zdarzenia i kursory w lokalnym SQLite z WAL i `synchronous=FULL`. Test przez gRPC obejmuje restart gatewaya i workera, ponowienie zdarzenia i wykonanie następnej tury. Przełączenie oczekuje na wydanie. Pomiary opóźnienia ACK przy szczytowej liczbie równoczesnych zapisów są osobnym etapem. [Test restartu WorkerLink](../tests/integration/sqlite-worker-restart.test.ts) · [Stan migracji](migracja-sqlite.md)
+
 Kopia workspace'u używa nietrwałych porcji i receiptów tożsamości katalogów
 na workerze. Restart sprząta częściowy transfer, zachowując katalog po rename
-do finalizacji. Treści nie trafiają do journalu ani PostgreSQL.
+do finalizacji. Treści nie trafiają do journalu ani bazy gatewaya.
 Szczegóły: [workspace-copy.md](workspace-copy.md).
 
-Boty mają odrębną kolejkę `bot_turns` i checkpoint pętli narzędzi w PostgreSQL.
+Boty mają odrębną kolejkę `bot_turns` i checkpoint pętli narzędzi w bazie gatewaya.
 Lease z tokenem blokuje zapis starego wykonawcy; platformowe efekty i wyniki są
 atomowe. MCP przerwane awarią wraca jako `interrupted`, bez ponowienia.
 Szczegóły implementacji i testów: [bots.md](bots.md#3-wykonanie-i-odtwarzanie).
@@ -61,30 +63,30 @@ usuniętego wątku.
 ## 1. Zasady
 
 1. **Crash-only.** Poprawność nie zależy od graceful shutdown. SIGKILL, OOM albo zanik zasilania nie mogą zgubić stanu, który system już potwierdził. Graceful shutdown tylko skraca przerwę i pozwala uniknąć przerwanych tur.
-2. **Najpierw zapis, potem efekt (write-ahead).** Komenda trafia do PostgreSQL, zanim pójdzie do workera. Zdarzenie trafia do lokalnego dziennika workera, zanim pójdzie do gateway. ACK wychodzi dopiero po commicie.
+2. **Najpierw zapis, potem efekt (write-ahead).** Komenda trafia do bazy gatewaya, zanim pójdzie do workera. Zdarzenie trafia do lokalnego dziennika workera, zanim pójdzie do gateway. ACK wychodzi dopiero po commicie.
 3. **At-least-once i idempotencja na każdym styku.** Klucze: `command_id`, `(thread_id, event_id)`, `call_id`, `request_id`. Także identyfikator generowany przez UI dla każdej akcji użytkownika.
-4. **Pamięć to tylko cache.** Każdy proces po starcie odtwarza stan z trwałego nośnika: gateway z PostgreSQL, worker z SQLite i plików historii dostawcy.
-5. **Wersje N i N+1 działają razem.** Proto zmieniamy tylko addytywnie. Migracje bazy idą w trybie expand/contract. Nieznane pola i wartości enumów są tolerowane.
+4. **Pamięć to tylko cache.** Każdy proces po starcie odtwarza stan z trwałego nośnika: gateway z własnego pliku SQLite, worker ze swojego dziennika SQLite i plików historii dostawcy.
+5. **Wersje N i N+1 działają razem.** Proto zmieniamy tylko addytywnie. Nieznane pola i wartości enumów są tolerowane.
 6. **Efektów ubocznych agenta nie powtarzamy automatycznie.** Komendy shell i zmiany plików mogły się wykonać częściowo. Granicą bezpiecznego wznowienia jest tura, nie pojedyncze narzędzie.
 
 ## 2. Inwentarz stanu
 
 | Stan | Nośnik | Po restarcie |
 |---|---|---|
-| Użytkownicy, projekty, agenci, workery, wątki, tury, transkrypty | PostgreSQL | bez zmian |
-| Komendy gateway → worker | PostgreSQL `worker_commands` (outbox) | ponowne dostarczenie, worker deduplikuje po `command_id` |
+| Użytkownicy, projekty, agenci, workery, wątki, tury, transkrypty | SQLite gatewaya | bez zmian |
+| Komendy gateway → worker | SQLite gatewaya `worker_commands` (outbox) | ponowne dostarczenie, worker deduplikuje po `command_id` |
 | Zdarzenia wątków jeszcze niepotwierdzone przez gateway (także między turami) | SQLite workera `journal` | dosłanie po `Welcome`, deduplikacja po `event_id` |
 | Rejestr wątków na workerze (`thread_id` ↔ wątek dostawcy, `cwd`, profil, tura w toku, ostatnie `seq`) | SQLite workera `threads` (cache; źródłem prawdy jest `ThreadSpec` z gateway) | wznowienie albo oznaczenie tury jako przerwanej |
 | Historia wątku agenta SDK | pliki dostawcy (`~/.claude/projects`, `~/.codex/sessions`) | Claude `resume`, Codex `thread/resume`; źródło prawdy o turze, której koniec worker przegapił ([3.5](#35-rekoncyliacja-z-transkryptu-harnessu)) |
 | Tury w toku na workerze: gdzie harness je zapisuje, ich itemy otwarte i skończone, prośby o przerwanie | SQLite workera (`open_turns`, `turn_harness`, `turn_items`, `turn_interrupts`) | rekoncyliacja z transkryptu harnessu |
 | Przetworzone `command_id` | SQLite workera `processed_commands` (TTL) | deduplikacja |
-| Natywne interakcje (zgody, pytania, formularze) | PostgreSQL `interaction_requests` + pamięć procesu workera | utrata łącza nie wygasza; proces dostawcy zginął → `expired` |
+| Natywne interakcje (zgody, pytania, formularze) | SQLite gatewaya `interaction_requests` + pamięć procesu workera | utrata łącza nie wygasza; proces dostawcy zginął → `expired` |
 | Zadania w tle i subagenci w toku | itemy w `thread_items`; otwarte zadania w dzienniku workera (`background_tasks`); procesy tylko na workerze | `interrupted`: `worker_shutdown` (łagodne zatrzymanie, zapisane i wysłane przed zamknięciem łącza), `worker_lost` (awaria: zamknięte przy następnym starcie), `worker_restart` (restart runtime'u dostawcy); z czasem końca; output zostaje taki, jaki przyszedł deltami; agent dostaje notatkę o każdym końcu ([execution.md](execution.md#8-trwałość)) |
-| Cele | PostgreSQL `goals` (odbicie celu harnessu: ostatni raport w `native_state`) | gateway nie ustawia celu ponownie; Codex trzyma go w stanie wątku, cel Claude ginie z procesem ([goals.md](goals.md#6-trwałość)) |
-| Konfiguracja workera | PostgreSQL `worker_configs` (+ historia); w workerze tylko w pamięci (sekrety) | po starcie `Hello.config_version = 0`, gateway wysyła ją ponownie |
-| Harmonogramy | PostgreSQL `schedules`, odpalane przez gateway z dzierżawą | po przestoju jedna tura nadrabiająca albo pominięcie (`missed_policy`) |
-| Wywołania szyny agentów | PostgreSQL `agent_bus_calls` (wynik, powiadomienie jako outbox) + SQLite workera | ponowienie po `call_id` |
-| Tury agentów czatowych | PostgreSQL `turns` (kolejka z dzierżawą) | inna instancja przejmuje po wygaśnięciu dzierżawy |
+| Cele | SQLite gatewaya `goals` (odbicie celu harnessu: ostatni raport w `native_state`) | gateway nie ustawia celu ponownie; Codex trzyma go w stanie wątku, cel Claude ginie z procesem ([goals.md](goals.md#6-trwałość)) |
+| Konfiguracja workera | SQLite gatewaya `worker_configs` (+ historia); w workerze tylko w pamięci (sekrety) | po starcie `Hello.config_version = 0`, gateway wysyła ją ponownie |
+| Harmonogramy | SQLite gatewaya `schedules`, odpalane przez gateway z dzierżawą | po przestoju jedna tura nadrabiająca albo pominięcie (`missed_policy`) |
+| Wywołania szyny agentów | SQLite gatewaya `agent_bus_calls` (wynik, powiadomienie jako outbox) + SQLite workera | ponowienie po `call_id` |
+| Tury agentów czatowych | SQLite gatewaya `turns` (kolejka z dzierżawą) | po restarcie gateway może przejąć pracę po wygaśnięciu dzierżawy |
 | Połączenia workerów, subskrypcje UI | pamięć | odtwarzane przez ponowne połączenie |
 | Delty tekstu w locie | ulotne | pełna wiadomość jest trwała |
 
@@ -97,8 +99,7 @@ usuniętego wątku.
 `bun:sqlite` w trybie WAL z `synchronous = FULL`, żeby przetrwać zanik zasilania, nie tylko awarię procesu. `journal_seq` rośnie per wątek i nigdy się nie cofa (tabela `thread_seq`), także po potwierdzeniu wszystkich zdarzeń i restarcie. Tabele: `threads`, `journal`, `processed_commands`, `pending_interactions`, `pending_bus_calls`. Jeden plik w katalogu danych workera z uprawnieniami 0600.
 
 Granica zapisu gatewaya zastępuje NUL i niesparowane surogaty znakiem U+FFFD.
-PostgreSQL odrzuca je w `jsonb` (NUL także w `text`); ponawianie niezmienionego
-zdarzenia nie mogłoby się zakończyć. Normalizacja odbywa się przed projekcjami,
+Reguła pochodzi z okresu, gdy PostgreSQL odrzucał takie znaki w `jsonb`. Gateway stosuje ją również przy zapisie do SQLite. Normalizacja odbywa się przed projekcjami,
 także dla botów. Nie usuwa zdarzenia ani nie wymaga naprawiania SQLite użytkownika.
 
 Inne błędy danych i ograniczeń SQLSTATE `22xxx` / `23xxx` mają trwały wynik zastępczy: oryginalne bajty
@@ -277,9 +278,11 @@ Procesy dostawców w osobnym procesie, który przeżywa restart procesu workera.
 
 ## 4. Gateway
 
-### 4.1 Bez stanu tylko w pamięci, N ≥ 1 instancji
+### 4.1 Jeden gateway na lokalny plik
 
-Każda instancja może obsłużyć dowolne żądanie. Wdrożenie może zacząć się od jednej instancji. Projekt nie może tego jednak zakładać, bo aktualizacja bez przerwy to rolling update na co najmniej dwóch instancjach.
+Proces gatewaya utrzymuje wyłączną blokadę `.lifecycle` obok pliku bazy. Po jego zakończeniu nowy proces otwiera tę samą bazę. Trwałe komendy, kursory i dzierżawy pozostają na dysku. Workery buforują niepotwierdzone zdarzenia we własnych dziennikach do ponownego połączenia. [Blokada procesu](../apps/gateway/src/migration/sqlite-lifecycle.ts)
+
+Klient SQLite włącza WAL, `synchronous=FULL` i klucze obce. Transakcja `BEGIN IMMEDIATE` rezerwuje zapis przed odczytem stanu potrzebnego do przyznania dzierżawy. Warunki dotyczące właściciela, rewizji, tokenu lub epoki pozostają częścią operacji. Po błędzie transakcji zewnętrzne żądanie może dostać połączenie dopiero po wycofaniu zmian. [Klient](../packages/db/src/sqlite-client/index.ts) · [Testy współbieżności](../packages/db/test/sqlite-client.test.ts)
 
 ### 4.2 Outbox komend
 
@@ -297,30 +300,28 @@ dotychczasowy journal seq, bez resetu historii lub pełnego snapshotu.
 sequenceDiagram
     autonumber
     participant UI
-    participant GA as Gateway A (przyjmuje żądanie)
-    participant DB as PostgreSQL
-    participant GB as Gateway B (ma połączenie workera)
+    participant G as Gateway
+    participant DB as SQLite gatewaya
     participant W as Worker
 
-    UI->>GA: SendMessage(thread_id, client_request_id)
-    GA->>DB: INSERT turns + worker_commands(StartTurn) ON CONFLICT (client_request_id) DO NOTHING
-    GA->>DB: NOTIFY worker_commands, worker_id
-    GA-->>UI: przyjęte (command_id)
-    DB-->>GB: notyfikacja
-    GB->>DB: SELECT pending ... FOR UPDATE SKIP LOCKED
-    GB->>W: Command(command_id)
-    W-->>GB: CommandResult
-    GB->>DB: UPDATE worker_commands (completed | failed)
-    DB-->>UI: zdarzenie wyniku (przez subskrypcję)
+    UI->>G: SendMessage(thread_id, client_request_id)
+    G->>DB: Zapis tury i komendy StartTurn
+    DB-->>G: COMMIT
+    G-->>UI: Potwierdzenie przyjęcia
+    G->>DB: Sprawdzenie stanu komendy i zapis próby dostarczenia
+    G->>W: Command(command_id)
+    W-->>G: CommandResult
+    G->>DB: Zapis wyniku komendy
+    G-->>UI: Aktualizacja subskrypcji
 ```
 
 - Każda komenda ma `expires_at` zależne od typu. `InterruptTurn` i `UnloadThread` mają sens krótko. `CreateThread` i `StartTurn` mogą czekać na powrót workera. Przeterminowana komenda kończy się błędem widocznym w UI.
 - Po `Welcome` instancja dosyła wszystkie `pending` i `delivered` bez wyniku. Worker deduplikuje po `command_id` i odsyła zapamiętany wynik.
-- Zapis próby dostarczenia `StartTurn` i `SteerTurn` bierze współdzieloną blokadę wiersza wątku przed aktualizacją komendy. Kontrola profilu sandboxa korzysta z tej samej blokady. Archiwizacja i usunięcie zachowują tę samą kolejność, dzięki czemu mogą wygasić komendę przed dostarczeniem.
+- Przy próbie dostarczenia `StartTurn` i `SteerTurn` gateway sprawdza wątek i profil sandboxa przed aktualizacją komendy. Na SQLite transakcja zapisu wyklucza równoczesną zmianę archiwizacji lub usunięcie wątku podczas tego sprawdzenia.
 - Dostarczanie komend w tle obejmuje także zapis ACK i obsługę wyniku. Zamknięcie runtime'u gatewaya przerywa tę pracę bez nieobsłużonego odrzucenia Promise ani logu błędu przerwania. Jeśli zapis ACK nie został zatwierdzony, komenda pozostaje w outboxie i wraca po reconnect. Błędy bazy lub rozliczenia wyniku są logowane bez treści komendy.
-- **Własność połączenia:** `worker_connections(worker_id, instance_id, epoch)`. Nowe połączenie podbija `epoch`, a stara instancja zamyka swoje (fencing). Wynik komendy z nieaktualnego `epoch` jest ignorowany.
+- **Własność połączenia:** `worker_connections(worker_id, instance_id, epoch)`. Nowe połączenie podbija `epoch`, a gateway zamyka poprzednie łącze. Wynik komendy z nieaktualnego `epoch` jest ignorowany.
 
-- **Jedna tura startuje raz.** Planista tur działa z wielu miejsc naraz (koniec tury, nowa wiadomość, kilka instancji). Unikalny indeks `worker_commands_one_start` dopuszcza jeden żywy `StartTurn` na turę; przegrany przebieg uznaje, że turę wystartował ktoś inny (wcześniej dwa przebiegi mogły wystartować tę samą turę dwa razy).
+- **Jedna tura startuje raz.** Planista tur działa z wielu miejsc naraz (koniec tury, nowa wiadomość, ponowienie po połączeniu). Unikalny indeks `worker_commands_one_start` dopuszcza jeden żywy `StartTurn` na turę; przegrany przebieg uznaje, że turę wystartował ktoś inny (wcześniej dwa przebiegi mogły wystartować tę samą turę dwa razy).
 - **Kolizja z turą harnessu nie jest błędem tury.** Worker kolejkuje starty per wątek za działającą turą. Jeśli start mimo to zostanie odrzucony jako „already running” (także przez starszy worker), gateway zapisuje wynik odrzuconej komendy i jej następcę w jednej transakcji pod blokadą wątku. Nowe `command_id` omija zapamiętaną odmowę; `turn_id`, notatki, kolejność i pierwotny termin pozostają te same. Następca czeka w outboxie przed ponowieniem po sekundzie i przeżywa restart w tym oknie. Powtórzony wynik nie tworzy kolejnego następcy. Zamknięty wątek ani zakończona tura nie dostają ponowienia. Licznik diagnostyczny `Turn starts requeued` (44) i log `turn_start_requeued` nie zawierają treści wejścia ani błędu harnessu.
 
 ### 4.3 Transkrypt i zdarzenia live
@@ -332,9 +333,9 @@ sequenceDiagram
   i trwałe usunięcie historii nie cofają naliczonego zużycia. Szczegóły pokrycia
   i synchronizacji połączonych komputerów: [usage.md](usage.md).
 - `INSERT ... ON CONFLICT (thread_id, seq) DO NOTHING`, `EventAck` po commicie (już w protokole).
-- **Jeden wątek nie blokuje pozostałych.** Zdarzenia są zapisywane w transakcji na wątek (`Ingest`). Gdy zapis wątku się nie uda, ten wątek nie dostaje `EventAck`, a jego kolejne zdarzenia na tym połączeniu są pomijane (żeby nie trafiły do bazy w złej kolejności). Pozostałe wątki są zapisywane i potwierdzane. Gateway prosi workera o ponowne połączenie (`Drain`, 10 s), a worker wysyła niepotwierdzone zdarzenia ponownie ze swojego dziennika.
+- **Błąd zdarzenia dotyczy jego wątku.** Zdarzenia są zapisywane w transakcji na wątek (`Ingest`). Gdy zapis wątku się nie uda, ten wątek nie dostaje `EventAck`, a jego kolejne zdarzenia na tym połączeniu są pomijane (żeby nie trafiły do bazy w złej kolejności). Pozostałe wątki są zapisywane i potwierdzane. Gateway prosi workera o ponowne połączenie (`Drain`, 10 s), a worker wysyła niepotwierdzone zdarzenia ponownie ze swojego dziennika.
 - **Utracone `turn_finished`.** Dostawca prowadzi jedną turę naraz w wątku. Gdy zaczyna kolejną, a tura w bazie nadal jest `running` (np. po awarii dostawcy), gateway zamyka ją jako `interrupted` (`superseded`). Wcześniej ten stan łamał `turns_one_running` i zatrzymywał cały strumień workera (zdarzenie, które po każdym połączeniu psuło zapis od nowa).
-- Zdarzenia live do UI idą przez `NOTIFY` z `(thread_id, seq)`. Instancja z subskrypcją UI czyta wiersze z bazy. Działa przy N instancjach, a UI po ponownym połączeniu wznawia od swojego `seq`.
+- Gateway publikuje zatwierdzone zdarzenia do subskrybentów w swoim procesie. Po ponownym połączeniu UI może wznowić odczyt zapisanej historii od swojego `seq`.
 
 ### 4.3.1 Siatka bezpieczeństwa: settle i sweep
 
@@ -362,41 +363,41 @@ przygotowania mogą czekać na własne sloty; liczba `active` nie jest liczbą s
 
 ### 4.4 Tury agentów czatowych
 
-- Tury wątków `runtime = gateway` (`turns`) to kolejka z dzierżawą: `SELECT ... FOR UPDATE SKIP LOCKED`, `lease_until`, przedłużanie heartbeatem.
+- Tury wątków `runtime = gateway` (`turns`) są kolejką z dzierżawą. Przejęcie rezerwuje pracę do `lease_until`, a heartbeat przedłuża termin.
 - Każde wywołanie narzędzia przez agenta czatowego jest zapisywane z wynikiem, zanim tura pójdzie dalej. Powtórzona tura nie wykonuje drugi raz narzędzia, które ma zapisany wynik.
-- Po śmierci instancji dzierżawa wygasa i inna instancja powtarza turę od ostatniego zapisanego stanu. Delty z przerwanej próby są ulotne. UI dostaje zdarzenie „ponowienie tury”.
+- Po awarii dzierżawa wygasa i ponownie uruchomiony gateway może podjąć turę od ostatniego zapisanego stanu. Delty z przerwanej próby są ulotne. UI dostaje zdarzenie „ponowienie tury”.
 
 ### 4.5 Szyna agentów
 
 - `agent_bus_calls.id = call_id`. Worker po ponownym połączeniu ponawia `AgentToolCall`; gateway zwraca zapisany wynik zamiast wykonywać drugi raz (nie powstaje drugi wątek boczny).
 - Powiadomienia zwrotne to outbox (`notify_status = pending` → `delivered` z turą w wątku wywołującym). Przeżywają restart gateway.
 - `wait_threads` jest ograniczone w czasie i tylko czyta stan, więc przerwanie go niczego nie psuje.
-- Harmonogramy są w bazie, a odpalanie z dzierżawą (`FOR UPDATE SKIP LOCKED`, 60 s), więc przy kilku instancjach każdy termin odpala jedna. Po przestoju harmonogram cykliczny odpala jedną turę nadrabiającą (albo pomija zaległe przy `missed_policy = skip`), a następny termin liczy się od teraz.
-- Szczegóły: [agent-bus.md](agent-bus.md#6-trwałość).
+- Gateway atomowo rezerwuje termin harmonogramu w bazie. Przed zapisem wyniku sprawdza właściciela dzierżawy i termin wystąpienia. Po przestoju harmonogram cykliczny odpala jedną turę nadrabiającą (albo pomija zaległe przy `missed_policy = skip`), a następny termin liczy się od teraz.
+- Szczegóły: [agent-bus.md](agent-bus.md#8-trwałość).
 
 ### 4.6 Drain instancji gateway
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant O as Orkiestrator (rolling update)
+    participant O as Kontroler usługi
     participant G as Gateway (stara wersja)
     participant W as Workery
     participant UI
     participant G2 as Gateway (nowa wersja)
 
     O->>G: SIGTERM
-    G->>G: readiness = false (LB przestaje kierować ruch)
-    G->>W: Drain(reconnect_after_ms z jitterem)
-    W->>G2: ponowne połączenie przez LB
-    G->>G: przestaje brać nowe tury czatowe, kończy bieżące do terminu, potem oddaje dzierżawy
-    G->>UI: koniec strumieni (kod: reconnect)
-    UI->>G2: ponowna subskrypcja od seq
+    G->>G: Zakończenie przyjmowania nowej pracy
+    G->>W: Drain
+    G->>UI: Zakończenie strumieni
     G->>G: WorkerLink.shutdown(), server.close(grace)
-    G-->>O: exit 0
+    G-->>O: Koniec procesu, zwolnienie blokady
+    O->>G2: Start na tym samym pliku
+    W->>G2: Ponowne połączenie i dosłanie dziennika
+    UI->>G2: Wznowienie subskrypcji
 ```
 
-Przy jednej instancji kroki są te same, tylko workery i UI łączą się z nową wersją po jej starcie. Agenci na workerach pracują dalej, a zdarzenia czekają w dzienniku.
+Agenci na workerach mogą pracować podczas restartu gatewaya. Zdarzenia czekają w dzienniku workera na potwierdzenie.
 
 Gateway serwerowy i lokalny zatrzymują harmonogram sprzątania worktree i przerywają odczyt stanu
 od workera oraz sprawdzanie merge przez GitHub lub konektor. Pozostałe worktree zostaną ocenione
@@ -407,9 +408,8 @@ rozliczenie polecenia po jego identyfikatorze. Gdy zatrzymywanie zadania w tle t
 
 ### 4.6.1 Przeniesienie całej instalacji gatewaya
 
-Operacja przeniesienia zapisuje w PostgreSQL identyfikator i stan `draining`.
-Od tej chwili każdy nowy proces gatewaya sprawdza blokadę przed zmianą schematu,
-zapisem danych aplikacji i uruchomieniem nasłuchu. Cykliczne sprawdzanie blokady
+Operacja przeniesienia zapisuje w bazie gatewaya identyfikator i stan `draining`.
+Przed przyjęciem ruchu nowy proces gatewaya sprawdza stan operacji. Cykliczne sprawdzanie blokady
 zaczyna się przed otwarciem pierwszego nasłuchu i działa również podczas startu
 wbudowanego webu i aktualizatora. Wykryta blokada obowiązuje od razu. Zamykanie
 czeka na zakończenie rozpoczętych czynności startowych, a kolejki w tle ruszają
@@ -420,17 +420,11 @@ uruchamianie tur z kolejki i pobieranie kolejnych tur botów. Działające łąc
 workerów przyjmują zdarzenia i potwierdzenia. Odpowiedzi na zgody i polecenia
 zatrzymania działają także podczas opróżniania.
 
-Po utracie sesji sprawdzającej blokadę gateway wstrzymuje przyjmowanie nowej
-pracy i ponawia połączenie z PostgreSQL. Wznawia przyjmowanie po odzyskaniu
-blokady sesyjnej i potwierdzeniu, że przeniesienie nie trwa. Jeśli błąd nastąpi
-w trakcie rejestrowania zamiaru zamknięcia, gateway kończy zamykanie z zachowaną
-blokadą operacji.
+Podczas przenoszenia bazy SQLite proces utrzymuje blokadę `.lifecycle`. Po odczycie `draining` sprawdza trwające tury, zadania w tle i wysłane komendy startu. Po zakończeniu pracy przejmuje blokadę zamknięcia. Operator może zatwierdzić przeniesienie dopiero po zwolnieniu blokady procesu i ponownym sprawdzeniu identyfikatora oraz stanu operacji. [Blokada przeniesienia](../apps/gateway/src/migration/sqlite-fence-operator.ts)
 
 Gateway kończy pracę po zapisaniu wyników uruchomionych tur i zadań w tle,
 obsłużeniu poleceń w drodze i zamknięciu usług. Zapis w kolejce oraz polecenia
-niewysłane pozostają w bazie. Operator widzi stan `drained` po sprawdzeniu, że
-poza jego własną sesją nie ma aktywnych sesji ani przygotowanych transakcji
-w tej bazie, a trwały stan nie wskazuje rozpoczętej pracy. Próba dostarczenia
+niewysłane pozostają w bazie. Stan `drained` oznacza, że operator uzyskał wyłączny dostęp do zatrzymanego gatewaya i sprawdził brak aktywnej pracy. Próba dostarczenia
 `StartTurn` bez rozstrzygnięcia może opóźnić ten stan. Po awarii z pozostawioną
 aktywną pracą operator może cofnąć operację przed zatwierdzeniem źródła i
 przywrócić usługę, żeby worker mógł wznowić dostarczanie zdarzeń.
@@ -496,11 +490,11 @@ Szczegóły i ograniczenia zawartości plików: [etap 3 połączonych komputeró
 - Subskrypcje wznawiane od ostatniego `seq`.
 - Każda akcja użytkownika ma `client_request_id`. Ponowienie po zerwaniu połączenia lub podwójne kliknięcie nie dubluje komendy.
 
-## 6. PostgreSQL i migracje
+## 6. Baza gatewaya i migracja instalacji
 
-- Expand/contract: najpierw dodajemy (kolumny, tabele), wdrażamy aplikację, potem usuwamy stare. Wersje N i N+1 muszą działać na schemacie po kroku expand.
-- Migracje są osobnym krokiem wdrożenia, nie efektem startu aplikacji przy N instancjach.
-- Kopie zapasowe, PITR, RPO/RTO: do ustalenia przy projekcie infrastruktury.
+Świeża instalacja tworzy bazę SQLite. Przy aktualizacji z PostgreSQL importer sprawdza historię migracji i odczytuje spójny obraz źródła. Kopiuje dane do pliku roboczego i sprawdza rekordy, liczniki, klucze obce oraz integralność pliku. Po publikacji osobny plik `.authority` wiąże instalację z identyfikatorem bazy. Przy restarcie brak opublikowanego pliku lub podmiana jego tożsamości zatrzymuje start. Kopia źródłowa PostgreSQL i dotychczasowy klucz szyfrowania są potrzebne przy odtwarzaniu stanu sprzed przełączenia. [Bootstrap](../packages/db/src/sqlite-bootstrap/index.ts) · [Testy przerwanego importu](../packages/db/test/sqlite-import-publication.test.ts)
+
+Eksport SQLite używa `VACUUM INTO`, aby uzyskać spójne archiwum. Kopię offline wdrożenia wykonuje się po zatrzymaniu gatewaya, zachowując katalog danych, stan instalacji i klucz szyfrowania. Procedura aktualizacji zależy od sposobu uruchomienia. Starsze manifesty Compose z montowaniem tylko do odczytu wymagają instalatora na hoście. [Archiwum SQLite](../apps/gateway/src/migration/sqlite-archive.ts) · [Wdrożenie i kopie](deploy.md#sqlite-w-compose-i-systemd)
 
 ## 7. Kompatybilność wersji
 
@@ -523,7 +517,7 @@ Szczegóły i ograniczenia zawartości plików: [etap 3 połączonych komputeró
 | SIGTERM worker | drain (3.3); tury dokończone albo czysto przerwane, dziennik opróżniony | brak; przerwana tura jest oznaczona |
 | SIGKILL lub zanik zasilania workera | tura rozliczona z transkryptu harnessu po starcie ([3.5](#35-rekoncyliacja-z-transkryptu-harnessu)): koniec zapisany przez harness albo `interrupted` przez system (`worker restarted mid-turn`); itemy, których worker nie przekazał, dopisane; nic nie zostaje otwarte; kolejka rusza dalej; zdarzenia z dziennika dosłane po starcie | **reszta tury w toku** (harness ginie z workerem albo przerywa turę, gdy zamknie mu się wejście), efekty uboczne mogły zajść częściowo; „Continue” wznawia sesję |
 | Proces harnessu kończy się sam (Codex app-server, Claude Code), worker żyje | tura rozliczona z transkryptu: zapisany koniec albo `failed` przez harness (`process_exit`); następna komenda dostaje nowy proces harnessu, wątek wznawiany | reszta tury |
-| Restart PostgreSQL | gateway ponawia z backoffem, `readyz = false`; workery buforują w dzienniku | brak |
+| Niedostępny plik SQLite po przełączeniu | start zatrzymuje się przy weryfikacji tożsamości bazy. Workery buforują zdarzenia do przywrócenia dostępu | odzyskanie zapisanych danych wymaga sprawnej bazy lub jej kopii |
 | Zerwanie sieci worker ↔ gateway | ponowne połączenie, dosłanie dziennika | brak |
 | Zerwanie sieci przy oczekującej zgodzie/pytaniu | gdy ten sam proces workera nadal prowadzi turę, interakcja pozostaje `pending` bez własnego terminu; po `Welcome` worker ponawia prośbę z tym samym `request_id`, gateway zachowuje jeden item i odsyła zapisaną odpowiedź (także udzieloną offline lub utraconą w drodze), worker stosuje ją raz; sweep/settle nie wygasza interakcji działającej tury | brak przy zachowaniu procesu workera; restart procesu podlega regułom [3.4](#34-start-po-awarii) |
 | Aktualizacja CLI dostawcy na urządzeniu | nowe tury na nowej wersji (wznowienie wątku); restart Codex app-server przechodzi przez drain wątków | brak |
@@ -531,13 +525,12 @@ Szczegóły i ograniczenia zawartości plików: [etap 3 połączonych komputeró
 
 ## 10. Wpływ na dotychczasowe decyzje
 
-- „MVP: jedna instancja gateway” zmienia się na: projekt dla N ≥ 1 od początku, wdrożenie może zacząć od jednej instancji.
-- „Komendy do workera offline od razu kończą się błędem, nie kolejkujemy” zmienia się na: outbox w PostgreSQL z `expires_at` per typ.
-- **Effect:** `Scope`, finalizery i przerwania fiberów wprost wspierają drain i kolejność zamykania. `effect/workflow` i `effect/cluster` są w 4.1.1 `@stability unstable`, więc nie opieramy na nich trwałości. Ich zapisany format mógłby się zmienić między wersjami, a to uderza w wymaganie aktualizacji w trakcie działania. Zamiast tego własne, dobrze znane mechanizmy na PostgreSQL: outbox, dzierżawy z `SKIP LOCKED`, `LISTEN/NOTIFY`.
+- Gateway przechowuje komendy do workera offline w outboxie z `expires_at` zależnym od rodzaju komendy.
+- `Scope`, finalizery i przerwania fiberów Effect wspierają zamykanie usług. W Effect 4.1.1 moduły `effect/workflow` i `effect/cluster` miały status `@stability unstable`. Outbox, dzierżawy i epoki połączeń mają własny format w bazie gatewaya.
 
 ## 11. Decyzje do podjęcia
 
 1. **Polityka przerwanej tury.** Propozycja: przerwanie czyste (drain) wznawiamy automatycznie z wiadomością systemową o restarcie; przerwanie twarde (crash) czeka na decyzję użytkownika („Kontynuuj”), bo efekty uboczne mogły zajść częściowo. Ewentualnie konfigurowalne per agent. **Wdrożone:** po potwierdzonym OOM usługi gateway może raz wznowić rozmowę użytkownika ([3.4](#34-start-po-awarii)). Przy pozostałych twardych restartach użytkownik może kontynuować sesję wiadomością ([4.7](#47-stany-tury-i-wątku)).
 2. **Domyślny `drain_timeout` workera** i zachowanie „update when idle”.
-3. **Gateway: od jednej instancji czy od razu ≥ 2.**
+3. **Cele odzyskiwania.** Dopuszczalny wiek kopii zapasowej oraz czas odtworzenia serwera po utracie dysku pozostają do ustalenia.
 4. **Mechanizm aktualizacji workera:** samoaktualizacja sterowana z gateway czy menedżer pakietów systemu.

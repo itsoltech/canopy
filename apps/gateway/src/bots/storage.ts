@@ -1,0 +1,105 @@
+import { Effect, Predicate, Schema } from "effect";
+import type { SqlClient, SqlError, Statement } from "effect/sql";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
+
+export { isSqlite, databaseNow, rowLock, secondsFromNow, uuidSet } from "../store/storage-sql.ts";
+
+type Client = SqlClient.SqlClient;
+
+export function botTime(sql: Client, value: Date | string | null) {
+  return isSqlite(sql) ? sql`${value}` : sql`${value}::timestamptz`;
+}
+
+export function textSet(sql: Client, values: readonly string[]) {
+  return isSqlite(sql)
+    ? sql`SELECT value FROM json_each(${JSON.stringify(values)})`
+    : sql`SELECT unnest(${values}::text[])`;
+}
+
+export function jsonObjectFunction(sql: Client) {
+  return isSqlite(sql) ? sql`json_object` : sql`jsonb_build_object`;
+}
+
+export function positionOf(sql: Client, value: string, column: Statement.Fragment) {
+  return isSqlite(sql) ? sql`instr(${column}, ${value})` : sql`position(${value} in ${column})`;
+}
+
+const parseStoredJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+
+/** SQLite results have no column type metadata. Each projection declares its structured fields. */
+function sqliteRows(
+  sql: Client,
+  json: readonly string[],
+  flags: readonly string[] = [],
+  dates: readonly string[] = [],
+) {
+  return <R extends object>(effect: Effect.Effect<readonly R[], SqlError.SqlError>) =>
+    isSqlite(sql)
+      ? Effect.map(effect, (rows) =>
+          rows.map((row) => {
+            const result = { ...row };
+
+            for (const column of json)
+              if (Predicate.hasProperty(row, column) && row[column] != null)
+                Object.assign(result, { [column]: parseStoredJson(row[column]) });
+
+            for (const column of flags)
+              if (Predicate.hasProperty(row, column) && row[column] != null)
+                Object.assign(result, { [column]: Boolean(row[column]) });
+
+            for (const column of dates)
+              if (Predicate.hasProperty(row, column) && Predicate.isString(row[column]))
+                Object.assign(result, { [column]: new Date(row[column]) });
+
+            return result;
+          }),
+        )
+      : effect;
+}
+
+export const jsonRows = (sql: Client, ...columns: string[]) => sqliteRows(sql, columns);
+
+export const turnRows = (sql: Client) =>
+  sqliteRows(sql, ["checkpoint", "handoff_configuration"], ["reaction_input"], ["handoff_deadline"]);
+
+export const callRows = (sql: Client) => sqliteRows(sql, ["arguments", "tool", "result"], ["has_approval"]);
+
+export const botRows = (sql: Client) =>
+  sqliteRows(
+    sql,
+    ["configuration", "move_notes", "move_reconnect"],
+    [],
+    ["archived_at", "created_at", "updated_at", "deleted_at"],
+  );
+
+export const approvalRows = (sql: Client) =>
+  sqliteRows(
+    sql,
+    ["proposed_bot", "arguments", "options", "rule_options", "allowed_by_rule"],
+    ["parked", "prepared", "archive_batch", "preference_change"],
+    ["created_at", "expires_at"],
+  );
+
+export const messageRows = (sql: Client) =>
+  sqliteRows(
+    sql,
+    ["quotes", "attachments", "reactions", "mentions", "setting_changes"],
+    ["owner_message"],
+    ["created_at"],
+  );
+
+export const wakeupRows = (sql: Client) => sqliteRows(sql, [], ["delivered", "cancelled"], ["run_at"]);
+
+/** One head per bot. A live lease takes precedence over handoffs and ordinary queued inputs. */
+export function headTurnJoin(sql: Client) {
+  return sql`JOIN bot_turns t ON t.id=(SELECT q.id FROM bot_turns q
+    WHERE q.bot_id=b.id AND q.status IN ('queued','running','waiting')
+    ORDER BY CASE WHEN q.status='running' AND q.lease_until>${databaseNow(sql)} THEN 0
+      WHEN q.handoff_configuration IS NOT NULL THEN 1 ELSE 2 END, q.created_at,q.id LIMIT 1)`;
+}
+
+export function timeAfter(sql: Client, time: Statement.Fragment, seconds: Statement.Fragment) {
+  return isSqlite(sql)
+    ? sql`CASE WHEN ${time} IS NOT NULL AND ${seconds} IS NOT NULL THEN canopy_timestamp_add(${time},${seconds}*1000) END`
+    : sql`${time} + make_interval(secs => ${seconds})`;
+}

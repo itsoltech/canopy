@@ -35,7 +35,7 @@ async function ownerTurn(c: ToolContext, needsApproval = false) {
 
       if (needsApproval) {
         const approved = yield* sql`SELECT 1 FROM bot_approvals
-          WHERE id = ${call.id}::uuid AND turn_id = ${turn.id}::uuid AND bot_id = ${turn.bot_id}::uuid
+          WHERE id = ${call.id} AND turn_id = ${turn.id} AND bot_id = ${turn.bot_id}
             AND kind = 'approval' AND status = 'approved' AND allowed_by_rule IS NULL AND answered_at IS NOT NULL`;
 
         if (!approved.length) return yield* Effect.fail(new Invalid("This preference change needs your approval."));

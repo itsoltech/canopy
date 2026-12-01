@@ -1,4 +1,11 @@
+import { pathToFileURL, fileURLToPath } from "node:url";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { sqlitePath } from "./migration-database.ts";
+import { databaseUrl } from "../database-credentials.ts";
+import { isSqlite } from "../store/storage-sql.ts";
+import { sqliteCatalog, sqliteProjectedSchema } from "./consolidation-sqlite-catalog.ts";
 import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
+import { POSTGRES_BASELINE_MIGRATION } from "@canopy/db/sqlite-bootstrap";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -40,18 +47,30 @@ const catalogSignatures: readonly (readonly [migration: number, signature: strin
 
 export type Database = SqlClient.SqlClient;
 
+export function consolidationDatabase(env: NodeJS.ProcessEnv) {
+  const path = sqlitePath(env);
+
+  return path ? pathToFileURL(path).href : databaseUrl(env);
+}
+
+export const sqliteDatabaseFile = (url: string) => (url.startsWith("file:") ? fileURLToPath(url) : undefined);
+
 export const databaseLayer = (url: string, applicationName: string) =>
-  PgClient.layer({
-    url: Redacted.make(url),
-    applicationName,
-    connectTimeout: "5 seconds",
-    maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
-    startupParameters: { search_path: "pg_catalog,public" },
-  });
+  url.startsWith("file:")
+    ? sqliteLayer(fileURLToPath(url), { existing: true })
+    : PgClient.layer({
+        url: Redacted.make(url),
+        applicationName,
+        connectTimeout: "5 seconds",
+        maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
+        startupParameters: { search_path: "pg_catalog,public" },
+      });
 
 export const ident = (identifier: string) => '"' + identifier.replaceAll('"', '""') + '"';
-export const publicTable = (name: string) => "public." + ident(name);
-export const staged = (name: string) => "pg_temp." + ident("cc_" + name);
+export const publicTable = (name: string, sql?: Database) => (sql && isSqlite(sql) ? "main." : "public.") + ident(name);
+
+export const staged = (name: string, sql?: Database) =>
+  (sql && isSqlite(sql) ? "temp." : "pg_temp.") + ident("cc_" + name);
 
 interface ForeignKey {
   name: string;
@@ -71,6 +90,7 @@ interface TableColumns {
 }
 
 export interface SelectedTable extends TableColumns, ImportTable {
+  sqlite?: boolean;
   foreignKeys: ForeignKey[];
 }
 
@@ -90,6 +110,8 @@ function columns(sql: Database) {
 }
 
 export function checkProjectedSchema(sql: Database, selected: readonly SelectedTable[]) {
+  if (isSqlite(sql)) return sqliteProjectedSchema(sql, selected);
+
   return Effect.gen(function* () {
     const source = yield* columns(sql);
 
@@ -130,12 +152,19 @@ export function checkProjectedSchema(sql: Database, selected: readonly SelectedT
 
 /** Column, primary key and FK metadata is checked before creating any staging relations. */
 export function consolidationCatalog(sql: Database) {
+  if (isSqlite(sql)) return sqliteCatalog(sql);
+
   return Effect.gen(function* () {
     const [{ id } = { id: 0 }] = yield* sql<{
       id: number;
     }>`SELECT max(migration_id) AS id FROM public.schema_migrations`;
 
     if (id < 214) return yield* Effect.fail(consolidationError("Both databases must have migration 0214 or newer."));
+
+    if (id > POSTGRES_BASELINE_MIGRATION)
+      return yield* Effect.fail(
+        consolidationError("The consolidation source uses a newer migration than this release."),
+      );
 
     const tables = yield* columns(sql);
 
@@ -207,6 +236,8 @@ export function consolidationCatalog(sql: Database) {
 }
 
 export function keySql(alias: string, table: SelectedTable) {
+  if (table.sqlite) return `json_array(${table.key.map((k) => `CAST(${alias}.${ident(k)} AS TEXT)`).join(",")})`;
+
   return `jsonb_build_array(${table.key.map((key) => alias + "." + ident(key) + "::text").join(",")})::text`;
 }
 

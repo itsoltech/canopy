@@ -1,3 +1,4 @@
+import { isSqlite, databaseNow } from "./storage.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { MEMORY_GUIDANCE, MEMORY_TOOLS } from "@canopy/domain/memory-tools";
@@ -45,15 +46,20 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
         SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND ${ownerBotInput(sql)}
       ) AS owner_input, ${sharedBotTurn(sql)} AS messaging_turn,
       r.id IS NOT NULL AS routine, coalesce(r.kind = 'trigger', false) AS trigger,
-      provenance.*,
+      ${
+        isSqlite(sql)
+          ? sql`provenance.value->>'owner_followup' AS owner_followup, provenance.value->>'automation' AS automation,
+        provenance.value->>'automation_without_watch' AS automation_without_watch`
+          : sql`provenance.*`
+      },
       EXISTS (SELECT 1 FROM bot_channel_inputs i JOIN bot_messages m ON m.turn_id=i.turn_id
         WHERE i.turn_id=t.id AND i.conversation_id=t.conversation_id AND i.status='applied'
-          AND t.client_request_id='messenger:' || i.id::text
+          AND t.client_request_id='messenger:' || CAST(i.id AS TEXT)
           AND m.bot_id=t.bot_id AND m.message_key='input' AND m.sender_id='channel' AND m.kind='message') AS channel_input,
       EXISTS(SELECT 1 ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)} AND ${currentChannelEpoch(sql)}) AS external,
       EXISTS(SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
-        WHERE c.id=t.conversation_id AND r.channel_context AND c.channel_id=ANY(r.channel_ids)) AS shared_context,
-      t.slack_context_epoch::text,
+        WHERE c.id=t.conversation_id AND r.channel_context AND ${isSqlite(sql) ? sql`c.channel_id IN (SELECT value FROM json_each(r.channel_ids))` : sql`c.channel_id=ANY(r.channel_ids)`}) AS shared_context,
+      CAST(t.slack_context_epoch AS TEXT) AS slack_context_epoch,
       (t.reply_to_bot_id IS NOT NULL OR t.remote_recipient_ref IS NOT NULL OR t.exchange_id IS NOT NULL) AS relay
       FROM bot_turns t JOIN bots b ON b.id=t.bot_id
       LEFT JOIN bot_routines r ON r.id=t.routine_id AND r.bot_id=t.bot_id AND r.enabled AND r.deleted_at IS NULL
@@ -61,16 +67,16 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
           WHERE c.id=r.id AND c.tool->>'source'='platform' AND c.tool->>'name'=CASE r.kind WHEN 'trigger' THEN 'create_trigger' ELSE 'create_routine' END
             AND t.bot_id=r.bot_id AND ${ownerBotInput(sql)})
       ${botContinuationOrigin(sql)}
-      WHERE t.id=${turn.id}::uuid AND t.bot_id=${turn.bot_id}::uuid AND b.owner_user_id=${ownerId}::uuid
-        AND t.status='running' AND t.lease_token=${turn.lease_token}::uuid AND t.lease_until>now()
+      WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id} AND b.owner_user_id=${ownerId}
+        AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}
         AND t.handoff_configuration IS NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
         AND ${ownerModule(sql, ownerId, "bots")}`)[0];
 
     if (!row) return yield* Effect.fail(new Invalid("Bot turn unavailable"));
 
     const access: BotMemoryAccess = {
-      ownerInput: row.owner_input,
-      messagingTurn: row.messaging_turn,
+      ownerInput: Boolean(row.owner_input),
+      messagingTurn: Boolean(row.messaging_turn),
       skillAccess: "none",
       conversationId: row.external && !row.relay ? row.conversation_id : null,
       ownerId,
@@ -95,7 +101,7 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
             ...(row.slack_context_epoch && { slackContextEpoch: row.slack_context_epoch }),
           },
         ],
-        canWrite: row.channel_input,
+        canWrite: Boolean(row.channel_input),
       } satisfies MemoryAccess;
     }
 
@@ -103,9 +109,9 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
       return {
         ...access,
         scopes: [{ kind: "bot", botId: row.bot_id }],
-        canWrite: row.owner_input || (row.automation_without_watch && !row.trigger),
+        canWrite: Boolean(row.owner_input || (row.automation_without_watch && !row.trigger)),
         skillAccess: row.owner_input ? "manage" : row.owner_followup || row.automation ? "read" : "none",
-        trigger: row.trigger && !row.owner_input,
+        trigger: Boolean(row.trigger && !row.owner_input),
       } satisfies BotMemoryAccess;
 
     return access;

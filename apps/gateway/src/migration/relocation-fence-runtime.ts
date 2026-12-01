@@ -4,6 +4,7 @@ import { computerLink as link, ui, update, WorkerLinkService } from "@canopy/con
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Exit, Redacted, Scope } from "effect";
 import { Reactivity } from "effect/reactivity";
+import { SqliteRelocationGuard } from "./sqlite-relocation.ts";
 import { databaseUrl } from "../database-credentials.ts";
 import {
   relocationIdle,
@@ -42,13 +43,21 @@ export class RelocationRuntime {
   #requests = 0;
   #session: { scope: Scope.Closeable; client: Promise<PgClient.PgClient> } | undefined;
 
-  private constructor(private readonly url: string) {}
+  private constructor(
+    private readonly url: string,
+    private readonly sqlite?: SqliteRelocationGuard,
+  ) {}
 
   static async open(env: NodeJS.ProcessEnv) {
-    const relocation = new RelocationRuntime(databaseUrl(env));
+    const path = env["CANOPY_SQLITE_PATH"];
+
+    const relocation = path
+      ? new RelocationRuntime(path, SqliteRelocationGuard.open(path))
+      : new RelocationRuntime(databaseUrl(env));
 
     try {
-      await relocation.client(true);
+      if (relocation.sqlite) relocation.assertSqliteUnfenced(relocation.sqlite);
+      else await relocation.client(true);
       relocation.#ready = true;
 
       return relocation;
@@ -181,14 +190,21 @@ export class RelocationRuntime {
     });
   }
 
+  private assertSqliteUnfenced(guard: SqliteRelocationGuard) {
+    if (guard.readFence().length) throw new StartupFenced("Gateway startup blocked by a relocation fence");
+  }
+
   async assertReady(): Promise<void> {
     if (!this.#ready) throw new Error("The gateway relocation guard is reconnecting");
+
+    if (this.sqlite) return this.assertSqliteUnfenced(this.sqlite);
     const sql = await this.client();
 
     await Effect.runPromise(this.startupCheck(sql, true));
   }
 
   private async readFence() {
+    if (this.sqlite) return this.sqlite.readFence();
     const sql = await this.client();
 
     return Effect.runPromise(
@@ -219,6 +235,8 @@ export class RelocationRuntime {
     const id = this.#operationId;
 
     if (!id) return false;
+
+    if (this.sqlite) return this.sqlite.claimShutdown(id);
     const sql = await this.client();
 
     return Effect.runPromise(
@@ -240,7 +258,9 @@ export class RelocationRuntime {
   }
 
   async close() {
+    if (this.#closing) return;
     this.#closing = true;
+    this.sqlite?.close();
     await this.release();
   }
 

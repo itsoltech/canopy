@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { ui, update } from "@canopy/contracts";
 import { bulkUpdateSteps } from "@canopy/domain/release/update-plan";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { createGrpcClientTransport, routedPinnedTransport } from "@canopy/transport";
 import type { DesktopUpdateStatus } from "@canopy/ui/desktop";
@@ -20,7 +19,8 @@ import { RemoteDesktopControl } from "../../apps/desktop/src/remote-control.ts";
 import { RemoteAppUpdate } from "../../apps/desktop/src/remote-app-update.ts";
 import { DesktopUpdateStore } from "../../apps/gateway/src/desktop-updates/store.ts";
 import { UpdateRunStore } from "../../apps/gateway/src/updates/run-store.ts";
-import { SERVICE_TOKEN, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { SERVICE_TOKEN, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const makeTemp = tempDirs();
 
@@ -33,8 +33,10 @@ async function until(check: () => Promise<boolean>) {
   throw new Error("Desktop update did not reach the expected state");
 }
 
-describe.skipIf(!dockerAvailable)("gateway ↔ desktop app updates over pinned TLS", () => {
-  let gw: TestGateway;
+describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
+  const file = join(makeTemp("canopy-desktop-updates-"), "gateway.sqlite");
+  const key = randomBytes(32);
+  let gw: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
   const controls: RemoteDesktopControl[] = [];
@@ -66,7 +68,7 @@ describe.skipIf(!dockerAvailable)("gateway ↔ desktop app updates over pinned T
   }
 
   beforeAll(async () => {
-    gw = await startTestGateway({
+    gw = await openScriptedSqliteTestGateway(file, key, {
       updates: { version: "1.0.0", source: { fetch: async () => Response.json([]) } },
     });
     await openNetwork();
@@ -183,8 +185,13 @@ describe.skipIf(!dockerAvailable)("gateway ↔ desktop app updates over pinned T
       });
       controls.push(control);
       await coordinator.publish();
+      const previous = gw.core.desktopControl.sessions.get(client.deviceId);
       loops.push(control.run());
-      await until(async () => !!gw.core.desktopControl.sessions.get(client.deviceId)?.confirmed);
+      await until(async () => {
+        const session = gw.core.desktopControl.sessions.get(client.deviceId);
+
+        return !!session?.confirmed && session !== previous;
+      });
       await until(async () => (await state(worker.workerId))?.version === status.version);
     };
 
@@ -615,15 +622,15 @@ describe.skipIf(!dockerAvailable)("gateway ↔ desktop app updates over pinned T
     unmount();
     await network.close();
 
-    const storage = {
-      pg: gw.pg,
-      secretsKey: gw.secretsKey,
-      workerId: gw.workerId,
-      workerCredential: gw.workerCredential,
-    };
-
-    await gw.close(true);
-    gw = await startTestGateway({ storage });
+    await gw.close();
+    gw = await openScriptedSqliteTestGateway(
+      file,
+      key,
+      {
+        updates: { version: "1.0.0", source: { fetch: async () => Response.json([]) } },
+      },
+      gw,
+    );
     await openNetwork();
     expect(await state(app.workerId)).toMatchObject({ requestId, phase: "succeeded", reason: "", connected: false });
     await app.reconnect("1.2.0", "1.2.0");

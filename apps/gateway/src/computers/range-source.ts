@@ -1,3 +1,5 @@
+import { seedRange } from "./range-seed.ts";
+import { isSqlite } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -20,11 +22,13 @@ export type RangeSourceStore = Pick<ComputerStore, "owner" | "runtime" | "query"
  */
 export function readThreadRange(
   store: RangeSourceStore,
-  cursor: ui.ThreadSyncCursor,
+  requested: ui.ThreadSyncCursor,
   through = 0n,
   subscription = "",
   head?: RangeHead,
 ) {
+  const cursor = { ...requested, threadId: requested.threadId.toLowerCase() };
+
   return store.runtime
     .runPromise(
       Effect.exit(
@@ -45,9 +49,9 @@ export function readThreadRange(
                 BigInt(clock.replay_floor_seq) > 0n &&
                 (cursor.epoch !== clock.epoch || cursor.appliedSeq < BigInt(clock.replay_floor_seq))
               ) {
-                yield* sql`UPDATE thread_replication_clock SET epoch=gen_random_uuid(),head_seq=0,
-                  change_version=change_version+1 WHERE thread_id=${cursor.threadId}::uuid`;
-                yield* sql`SELECT thread_replication_seed(${cursor.threadId}::uuid)`;
+                yield* sql`UPDATE thread_replication_clock SET epoch=${crypto.randomUUID()},head_seq=0,replay_floor_seq=0,checkpoint_seq=0,
+                  change_version=change_version+1 WHERE thread_id=${cursor.threadId}`;
+                yield* seedRange(sql, cursor.threadId);
                 clock = yield* prepareRangeClock(sql, store, cursor.threadId);
               }
 
@@ -64,28 +68,30 @@ export function readThreadRange(
               const pending = rows.filter((row) => !row.payload);
               const projections = pending.length ? yield* projectRange(cursor.threadId, pending) : [];
               const sealed = new Map<bigint, SealedRecord>();
-              const writes: { seq: string; payload: string; hash: string | null }[] = [];
+              const writes: { seq: string; payload: Uint8Array; hash: string | null }[] = [];
 
               for (const projection of projections) {
                 const compact = compactRangeRecord(projection);
 
                 if (compact.content)
                   yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data)
-          VALUES(${cursor.threadId}::uuid,${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
+          VALUES(${cursor.threadId},${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
                 sealed.set(projection.seq, { record: compact.record, size: compact.data.length });
                 writes.push({
                   seq: projection.seq.toString(),
                   hash: contentHash(compact.record) ?? null,
-                  payload: Buffer.from(compact.data.buffer, compact.data.byteOffset, compact.data.byteLength).toString(
-                    "base64",
-                  ),
+                  payload: compact.data,
                 });
               }
 
-              if (writes.length)
+              if (isSqlite(sql)) {
+                for (const w of writes)
+                  yield* sql`UPDATE thread_replication_journal SET payload=${w.payload},content_sha256=${w.hash},content_indexed=true
+                    WHERE thread_id=${cursor.threadId} AND epoch=${clock.epoch} AND seq=${w.seq} AND payload IS NULL`;
+              } else if (writes.length)
                 yield* sql`UPDATE thread_replication_journal j SET payload=decode(p.payload,'base64'),content_sha256=p.hash,content_indexed=true
-        FROM jsonb_to_recordset(${JSON.stringify(writes)}::jsonb) AS p(seq bigint,payload text,hash text)
-        WHERE j.thread_id=${cursor.threadId}::uuid AND j.epoch=${clock.epoch}::uuid AND j.seq=p.seq AND j.payload IS NULL`;
+        FROM jsonb_to_recordset(${JSON.stringify(writes.map((w) => ({ ...w, payload: Buffer.from(w.payload).toString("base64") })))}::jsonb) AS p(seq bigint,payload text,hash text)
+        WHERE j.thread_id=${cursor.threadId} AND j.epoch=${clock.epoch} AND j.seq=p.seq AND j.payload IS NULL`;
 
               const batch = rangeBatch(
                 create(ui.ThreadSyncCursorSchema, {

@@ -4,6 +4,8 @@ Status (2026-12-01). W czacie bota widać również wypowiedzi przyjęte ze
 Slacka, Telegrama i Discorda oraz cel potwierdzonych wysyłek.
 [Wspólna rozmowa bota](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
 
+Status (2026-12-01, gałąź migracji). Sparowany telefon po połączeniu ze zmigrowanym serwerem pokazuje pełnoekranową informację o SQLite. Wybór **Accept and continue** zapisuje decyzję na tym serwerze i odblokowuje również pozostałe urządzenia właściciela. [Migracja serwera](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+
 Status (2026-11-30). Podgląd importu na sparowanym telefonie pozwala dodać projekty T3 Code z własnego workera, również puste, a następnie wybrać rozmowy i ustawienia. [Import](import.md#t3-code)
 
 Status (2026-11-30). Wybór roli nowego wątku i sugestie `@` korzystają ze wspólnego

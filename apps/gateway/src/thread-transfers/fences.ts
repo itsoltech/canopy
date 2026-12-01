@@ -1,3 +1,4 @@
+import { uuidSet } from "../store/storage-sql.ts";
 import { pendingHandoffMove } from "../store/provider-context-binding.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -10,41 +11,38 @@ type Sql = SqlClient.SqlClient;
 /** Why the family can't move now; empty when it can. */
 export function familyBlocker(sql: Sql, owner: string, family: readonly string[]) {
   return Effect.gen(function* () {
-    const [row] = yield* sql.unsafe<{ reason: string }>(
-      `SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND (owner_user_id <> $2::uuid OR deleted_at IS NOT NULL
+    const [row] = yield* sql<{ reason: string }>`WITH moving(id) AS (${uuidSet(sql, family)}) SELECT CASE
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id IN (SELECT id FROM moving) AND (owner_user_id <> ${owner} OR deleted_at IS NOT NULL
         OR moved_to IS NOT NULL OR runtime <> 'worker')) THEN 'This thread can''t move.'
-      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND transfer_pending_id IS NOT NULL) THEN '${TRANSFER_BUSY}'
-      WHEN EXISTS (SELECT 1 FROM thread_transfers WHERE thread_id = ANY($1::uuid[]) AND state = 'aborted' AND cleanup_pending)
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id IN (SELECT id FROM moving) AND transfer_pending_id IS NOT NULL) THEN ${TRANSFER_BUSY}
+      WHEN EXISTS (SELECT 1 FROM thread_transfers WHERE thread_id IN (SELECT id FROM moving) AND state = 'aborted' AND cleanup_pending)
         THEN 'The last move of this thread is still being undone on the workers. Try again in a moment.'
-      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND (rewind_pending_id IS NOT NULL
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id IN (SELECT id FROM moving) AND (rewind_pending_id IS NOT NULL
         OR preparation_fingerprint IS NOT NULL)) THEN 'Wait for the thread to finish preparing, then move.'
-      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[])
-        AND nullif(settings->'sandboxProfile','null'::jsonb) IS NOT NULL)
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id IN (SELECT id FROM moving)
+        AND (settings->>'sandboxProfile') IS NOT NULL)
         THEN 'Threads with a sandbox profile stay on their worker.'
-      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND provider NOT IN ('claude','codex'))
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id IN (SELECT id FROM moving) AND provider NOT IN ('claude','codex'))
         THEN 'Only Claude and Codex threads can continue in another folder.'
-      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND provider_thread_id IS NULL)
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id IN (SELECT id FROM moving) AND provider_thread_id IS NULL)
         THEN 'Send a first message before moving this thread.'
-      WHEN EXISTS (SELECT 1 FROM turns WHERE thread_id = ANY($1::uuid[]) AND status IN ('queued','running'))
+      WHEN EXISTS (SELECT 1 FROM turns WHERE thread_id IN (SELECT id FROM moving) AND status IN ('queued','running'))
         THEN 'A turn is running or queued. Wait for it to finish or stop it, then move.'
-      WHEN EXISTS (SELECT 1 FROM threads WHERE id = ANY($1::uuid[]) AND status = 'running')
+      WHEN EXISTS (SELECT 1 FROM threads WHERE id IN (SELECT id FROM moving) AND status = 'running')
         THEN 'A turn is running. Wait for it to finish or stop it, then move.'
-      WHEN EXISTS (SELECT 1 FROM interaction_requests WHERE thread_id = ANY($1::uuid[]) AND status = 'pending')
+      WHEN EXISTS (SELECT 1 FROM interaction_requests WHERE thread_id IN (SELECT id FROM moving) AND status = 'pending')
         THEN 'A question or approval is waiting for an answer.'
-      WHEN EXISTS (SELECT 1 FROM turn_steers WHERE thread_id = ANY($1::uuid[]) AND status IN ('pending','accepted'))
+      WHEN EXISTS (SELECT 1 FROM turn_steers WHERE thread_id IN (SELECT id FROM moving) AND status IN ('pending','accepted'))
         THEN 'A message is still being delivered to the running turn.'
-      WHEN EXISTS (SELECT 1 FROM thread_items WHERE thread_id = ANY($1::uuid[]) AND type = 'background_task'
+      WHEN EXISTS (SELECT 1 FROM thread_items WHERE thread_id IN (SELECT id FROM moving) AND type = 'background_task'
         AND status = 'in_progress') THEN 'A background task is still running.'
-      WHEN EXISTS (SELECT 1 FROM goals WHERE thread_id = ANY($1::uuid[]) AND status NOT IN ('achieved','cancelled'))
+      WHEN EXISTS (SELECT 1 FROM goals WHERE thread_id IN (SELECT id FROM moving) AND status NOT IN ('achieved','cancelled'))
         THEN 'Finish or clear this thread''s goal before moving it.'
-      WHEN EXISTS (SELECT 1 FROM agent_bus_calls WHERE (source_thread_id = ANY($1::uuid[]) OR target_thread_id = ANY($1::uuid[]))
+      WHEN EXISTS (SELECT 1 FROM agent_bus_calls WHERE (source_thread_id IN (SELECT id FROM moving) OR target_thread_id IN (SELECT id FROM moving))
         AND (status = 'requested' OR notify_status IN ('pending','steering'))) THEN 'Work with other agents is still in progress.'
-      WHEN EXISTS (SELECT 1 FROM worker_commands WHERE thread_id = ANY($1::uuid[]) AND status IN ('pending','delivered')
+      WHEN EXISTS (SELECT 1 FROM worker_commands WHERE thread_id IN (SELECT id FROM moving) AND status IN ('pending','delivered')
         AND kind <> 'unloadThread') THEN 'The worker still has work for this thread. Try again in a moment.'
-      ELSE '' END AS reason`,
-      [family, owner],
-    );
+      ELSE '' END AS reason`;
 
     return row?.reason || (yield* pendingHandoffMove(sql, owner, family));
   });
@@ -55,10 +53,7 @@ export function commandStatuses(ids: readonly string[]) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const rows = yield* sql.unsafe<{ status: string }>(
-      `SELECT status FROM worker_commands WHERE id = ANY($1::uuid[])`,
-      [ids],
-    );
+    const rows = yield* sql<{ status: string }>`SELECT status FROM worker_commands WHERE id IN (${uuidSet(sql, ids)})`;
 
     return rows.map((r) => r.status);
   });
@@ -69,10 +64,8 @@ export function pendingThreadCommands(family: readonly string[]) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const rows = yield* sql.unsafe(
-      `SELECT 1 FROM worker_commands WHERE thread_id = ANY($1::uuid[]) AND status IN ('pending','delivered') LIMIT 1`,
-      [family],
-    );
+    const rows =
+      yield* sql`SELECT 1 FROM worker_commands WHERE thread_id IN (${uuidSet(sql, family)}) AND status IN ('pending','delivered') LIMIT 1`;
 
     return rows.length > 0;
   });
@@ -85,14 +78,6 @@ export function canonicalPath(path: string, os: string) {
   return os === "win32" || os === "darwin" ? separated.toLowerCase() : separated;
 }
 
-const sqlCanonical = (column: string) =>
-  `CASE $4 WHEN 'win32' THEN lower(replace(${column}, '/', E'\\\\')) WHEN 'darwin' THEN lower(${column}) ELSE ${column} END`;
-
-/** `path` is `root` or inside it, both canonical for the worker's system. */
-const sqlWithin = (root: string) =>
-  `(${sqlCanonical("$3")} = ${sqlCanonical(root)} OR left(${sqlCanonical("$3")}, length(${root}) + 1) IN
-    (${sqlCanonical(root)} || '/', ${sqlCanonical(root)} || E'\\\\'))`;
-
 /**
  * Whether a move is reading the checkout holding `path` (or inside it): Canopy's own file saves, deletions and branch
  * changes there wait for its decision, since the move carries the checkout as it was exported. `os` is the worker's.
@@ -101,19 +86,18 @@ export function checkoutMoving(owner: string, workerId: string, path: string, os
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const rows = yield* sql.unsafe(
-      `SELECT 1 FROM thread_transfers WHERE owner_user_id = $1::uuid AND state IN ('preparing','prepared')
-        AND source_worker_id = $2::uuid AND ${sqlWithin("source_cwd")}
+    const rows = yield* sql<{ root: string }>`
+      SELECT source_cwd AS root FROM thread_transfers WHERE owner_user_id=${owner} AND state IN ('preparing','prepared')
+        AND source_worker_id=${workerId}
       UNION ALL
-      SELECT 1 FROM computer_moves m JOIN threads t ON t.id = m.item_id AND t.owner_user_id = m.owner_user_id
-      WHERE m.owner_user_id = $1::uuid AND m.role = 'source' AND m.state = 'preparing'
-        AND (m.placement->>'nativeFiles')::boolean AND t.worker_id = $2::uuid AND t.cwd IS NOT NULL
-        AND ${sqlWithin("t.cwd")}
-      LIMIT 1`,
-      [owner, workerId, path, os],
-    );
+      SELECT t.cwd AS root FROM computer_moves m JOIN threads t ON t.id=m.item_id AND t.owner_user_id=m.owner_user_id
+      WHERE m.owner_user_id=${owner} AND m.role='source' AND m.state='preparing'
+        AND CAST(m.placement->>'nativeFiles' AS BOOLEAN) AND t.worker_id=${workerId} AND t.cwd IS NOT NULL`;
 
-    if (rows.length) return yield* Effect.fail(new Invalid(TRANSFER_BUSY));
+    const at = canonicalPath(path, os);
+
+    if (rows.some(({ root }) => within(at, canonicalPath(root, os))))
+      return yield* Effect.fail(new Invalid(TRANSFER_BUSY));
   });
 }
 

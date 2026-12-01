@@ -53,7 +53,7 @@ const decodeIdentity = Schema.decodeUnknownSync(
   ),
 );
 
-const ownerError = "CANOPY_DEV_USER_EMAIL must select the gateway's existing database owner.";
+export const ownerError = "CANOPY_DEV_USER_EMAIL must select the gateway's existing database owner.";
 
 export function snapshotMetadata(output: string, env: NodeJS.ProcessEnv): DatabaseSnapshot {
   const [major = "", migration = "", owner, ...identities] = output.split("\n");
@@ -72,12 +72,18 @@ export function snapshotMetadata(output: string, env: NodeJS.ProcessEnv): Databa
 
   const [identityJson] = identities;
 
-  if (!identityJson)
-    return { postgresMajor, schemaMigration, nodeId: null, certificateSha256: null, encryptedKeySha256: null };
+  const identity = identityJson ? readIdentity(identityJson) : undefined;
 
-  const identity = readIdentity(identityJson);
+  if (identity && !identity.sameOwner) throw new DatabaseMigrationError(ownerError);
 
-  if (!identity.sameOwner) throw new DatabaseMigrationError(ownerError);
+  return { postgresMajor, schemaMigration, ...verifiedIdentity(identity, env) };
+}
+
+export function verifiedIdentity(
+  identity: { nodeId: string; certificate: string; privateKey: string } | undefined,
+  env: NodeJS.ProcessEnv,
+) {
+  if (!identity) return { nodeId: null, certificateSha256: null, encryptedKeySha256: null };
 
   try {
     const certificate = new X509Certificate(identity.certificate);
@@ -100,8 +106,6 @@ export function snapshotMetadata(output: string, env: NodeJS.ProcessEnv): Databa
       throw new Error();
 
     return {
-      postgresMajor,
-      schemaMigration,
       nodeId,
       certificateSha256: createHash("sha256").update(certificate.raw).digest("hex"),
       encryptedKeySha256: createHash("sha256").update(encrypted).digest("hex"),

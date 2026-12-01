@@ -1,3 +1,4 @@
+import { isSqlite, arrayValues } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn } from "../bots/types.ts";
@@ -8,28 +9,33 @@ import { requireMessagingTurn } from "./messaging-turn.ts";
 import { messengerLabel, type MessengerProvider } from "./provider.ts";
 
 export function activeBotRoutes(sql: SqlClient.SqlClient, owner: string, botId: string) {
-  return sql`r.bot_id=${botId}::uuid AND r.owner_user_id=${owner}::uuid AND a.owner_user_id=r.owner_user_id
+  return sql`r.bot_id=${botId} AND r.owner_user_id=${owner} AND a.owner_user_id=r.owner_user_id
     AND r.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL
     AND ${linkedMessengerActive(sql)} AND ${ownerModule(sql, owner, "bots")}`;
 }
 
 /** DMs use an actual provider conversation in which an enrolled participant contacted this bot. */
 function destinations(sql: SqlClient.SqlClient, owner: string, botId: string) {
-  return sql`FROM bot_channel_routes r JOIN messenger_accounts a ON a.id=r.account_id
-    CROSS JOIN LATERAL (
-      SELECT unnest(r.channel_ids) AS channel, false AS direct
-      UNION ALL
-      SELECT DISTINCT c.channel_id, true FROM bot_channel_conversations c WHERE c.route_id=r.id AND c.direct
-        AND r.direct_messages AND EXISTS (
-          SELECT 1 FROM bot_channel_messages m WHERE m.conversation_id=c.id AND NOT m.deleted
-            AND m.author_id=ANY(r.user_ids) AND (a.provider<>'telegram' OR m.author_id=c.channel_id))
-    ) d WHERE ${activeBotRoutes(sql, owner, botId)}`;
+  const channels = isSqlite(sql)
+    ? sql`json_each(r.channel_ids) AS listed`
+    : sql`unnest(r.channel_ids) AS listed(value)`;
+
+  return sql`WITH routes AS MATERIALIZED (
+    SELECT r.id,r.channel_ids,r.user_ids,r.direct_messages,a.id AS account_id,a.name AS account,a.provider,a.revision
+    FROM bot_channel_routes r JOIN messenger_accounts a ON a.id=r.account_id WHERE ${activeBotRoutes(sql, owner, botId)}
+  ), destinations AS (
+    SELECT r.id AS route_id, listed.value AS channel, false AS direct FROM routes r CROSS JOIN ${channels}
+    UNION ALL SELECT DISTINCT r.id,c.channel_id,true FROM routes r JOIN bot_channel_conversations c ON c.route_id=r.id
+      WHERE c.direct AND r.direct_messages AND EXISTS (
+        SELECT 1 FROM bot_channel_messages m WHERE m.conversation_id=c.id AND NOT m.deleted
+          AND m.author_id IN (${arrayValues(sql, sql`r.user_ids`)}) AND (r.provider<>'telegram' OR m.author_id=c.channel_id))
+  )`;
 }
 
 export function listMessagingDestinations(sql: SqlClient.SqlClient, owner: string, turn: BotTurn) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+      if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
       yield* requireMessagingTurn(sql, owner, turn);
 
       return yield* sql<{
@@ -38,8 +44,10 @@ export function listMessagingDestinations(sql: SqlClient.SqlClient, owner: strin
         provider: MessengerProvider;
         channel: string;
         direct: boolean;
-      }>`SELECT a.id AS account_id, a.name AS account, a.provider, d.channel, d.direct
-          ${destinations(sql, owner, turn.bot_id)} ORDER BY a.name, a.id, d.channel`;
+      }>`${destinations(sql, owner, turn.bot_id)} SELECT r.account_id,r.account,r.provider,d.channel,d.direct
+          FROM destinations d JOIN routes r ON r.id=d.route_id ORDER BY r.account,r.account_id,d.channel`.pipe(
+        Effect.map((rows) => rows.map((row) => ({ ...row, direct: Boolean(row.direct) }))),
+      );
     }),
   );
 }
@@ -55,8 +63,9 @@ export function postRevision(
   return Effect.gen(function* () {
     yield* requireMessagingTurn(sql, owner, turn);
 
-    const [target] = yield* sql<{ revision: string }>`SELECT a.revision::text ${destinations(sql, owner, turn.bot_id)}
-      AND a.id=${accountId}::uuid AND a.provider=${provider} AND d.channel=${channel} LIMIT 1`;
+    const [target] = yield* sql<{ revision: string }>`${destinations(sql, owner, turn.bot_id)}
+      SELECT CAST(r.revision AS TEXT) AS revision FROM destinations d JOIN routes r ON r.id=d.route_id
+      WHERE r.account_id=${accountId} AND r.provider=${provider} AND d.channel=${channel} LIMIT 1`;
 
     if (!target)
       return yield* Effect.fail(

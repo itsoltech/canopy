@@ -1,3 +1,4 @@
+import { jsonRows, rowLock } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid } from "../../store/errors.ts";
@@ -12,15 +13,15 @@ import type { ToolContext } from "./shared.ts";
 function previewTarget(sql: SqlClient.SqlClient, owner: string, turnId: string) {
   return sql<{ id: string; name: string; configuration: BotRow["configuration"] }>`
     SELECT w.id, w.name, b.configuration FROM bot_harness_turns h
-    JOIN bots b ON b.id=h.bot_id AND b.owner_user_id=${owner}::uuid
-    JOIN workers w ON w.id=h.worker_id AND w.id::text=b.configuration->>'workerId'
+    JOIN bots b ON b.id=h.bot_id AND b.owner_user_id=${owner}
+    JOIN workers w ON w.id=h.worker_id AND (w.id || '')=b.configuration->>'workerId'
     JOIN worker_configs c ON c.worker_id=w.id AND c.applied_ok AND c.applied_version=c.version
     JOIN provider_instances i ON i.harness=b.provider AND i.id=b.provider_instance
     LEFT JOIN provider_instance_workers a ON a.worker_id=w.id AND a.harness=i.harness AND a.instance_id=i.id
-    WHERE h.turn_id=${turnId}::uuid AND h.outcome IS NULL AND w.archived_at IS NULL AND w.revoked_at IS NULL
-      AND (w.owner_user_id IS NULL OR w.owner_user_id=${owner}::uuid)
-      AND (i.created_by IS NULL OR i.created_by=${owner}::uuid) AND coalesce(a.enabled,i.all_workers)
-    FOR SHARE OF w,c,i`;
+    WHERE h.turn_id=${turnId} AND h.outcome IS NULL AND w.archived_at IS NULL AND w.revoked_at IS NULL
+      AND (w.owner_user_id IS NULL OR w.owner_user_id=${owner})
+      AND (i.created_by IS NULL OR i.created_by=${owner}) AND coalesce(a.enabled,i.all_workers)
+    ${rowLock(sql, sql`FOR SHARE OF w,c,i`)}`.pipe(jsonRows(sql, "configuration"));
 }
 
 /** The isolated text generator receives the selected procedure and sample input, outside the live bot session. */

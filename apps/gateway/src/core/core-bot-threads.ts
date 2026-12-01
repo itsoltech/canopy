@@ -1,8 +1,8 @@
 import { create, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
-import { GatewayStore } from "../store/index.ts";
-import { BotStore } from "../bots/store.ts";
+import { GatewayStore, SettingsStore } from "../store/index.ts";
+import { BotStore, botConfiguration } from "../bots/store.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import { delegationPrompt } from "../bots/external-instructions.ts";
 import { coreRedeliver } from "./core-commands.ts";
@@ -57,9 +57,10 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
       if (request.forkThreadId || request.parentThreadId)
         await requireThreadAudience(this, request.forkThreadId || request.parentThreadId, [memoryAudience], true);
       const initialAttachmentIds = await copyConversationFiles(this, turn, call);
-      const bot = await this.bots.get(turn.bot_id);
-      const defaults = await this.settings();
-      const permissionMode = botThreadPermission(bot.configuration!, defaults.user?.threadDefaults?.permissionMode);
+      const { actions, options } = this[coreState];
+      const bot = await actions.run(BotStore.use((store) => store.owned(options.userId, turn.bot_id)));
+      const defaults = await actions.run(SettingsStore.use((store) => store.user(options.userId)));
+      const permissionMode = botThreadPermission(botConfiguration(bot), defaults.threadDefaults?.permissionMode);
 
       const thread = await this.createThread(
         create(ui.CreateThreadRequestSchema, {
