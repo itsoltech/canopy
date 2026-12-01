@@ -53,9 +53,10 @@
 
   const session = new PreviewSession();
   let stopWatch: (() => void) | undefined;
+  let watchingKey = "";
   let foreground = $state(false);
   let visible = $state(false);
-  let connected = $state(false);
+  let connected = $state<boolean>();
   let root = $state<HTMLDivElement>();
   let retry = $state(0);
   let expanded = $state(false);
@@ -68,7 +69,7 @@
 
   const unavailable = $derived(
     offline ||
-      (!connected
+      (connected === false
         ? "You’re offline. Reconnect to open this preview."
         : !worker?.online
           ? "Reconnect this computer to open a live preview."
@@ -93,18 +94,31 @@
 
     if (live) return { label: session.mode === "screenshots" ? "Screenshots" : "Live", tone: "emerald" };
 
+    if (session.state === "reconnecting") return { label: "Reconnecting…", tone: "neutral" };
+
     if (failed) return { label: "Disconnected", tone: "rose" };
 
     return { label: allowed ? "Connecting…" : "Not ready", tone: "neutral" };
   });
 
-  const scopeKey = $derived(previewScopeKey(threadId, worker?.id ?? "", tool, target));
+  function watchKey(value?: AgentPreviewTarget): string {
+    return JSON.stringify([
+      previewScopeKey(threadId, worker?.id ?? "", tool, value),
+      devicePreviewRequest(tool, remote, value).remoteDevice ?? false,
+      retry,
+    ]);
+  }
+
+  const requested = $derived(watchKey(target));
   const bound = $derived(session.targets.find((entry) => entry.id === session.targetId && entry.deviceLeaseId));
 
   // A manual watch can join a reservation that the agent acquired while the catalog was open.
   // Keep that identity on retry, resume, and handoff, including after a grant disappears.
   $effect(() => {
-    if (live && tool === AgentTool.DEVICE && !target?.deviceLeaseId && bound) target = bound;
+    if (live && tool === AgentTool.DEVICE && !target?.deviceLeaseId && bound && watchingKey === requested) {
+      watchingKey = watchKey(bound);
+      target = bound;
+    }
   });
 
   $effect(() => {
@@ -149,32 +163,20 @@
   onDestroy(() => stopWatch?.());
 
   $effect(() => {
-    const requested = scopeKey;
-    void retry;
-    const useSharedDevice = remote;
+    const key = requested;
 
     if (!active || !foreground || !visible || !allowed) {
-      stopWatch?.();
+      untrack(() => stopWatch?.());
       stopWatch = undefined;
+      watchingKey = "";
 
       return;
     }
 
+    if (watchingKey === key) return;
+    watchingKey = key;
     untrack(() => {
-      // Recording a lease confirmed by this watch must not interrupt its first frame or release held input.
-      if (
-        stopWatch &&
-        live &&
-        bound &&
-        target?.deviceLeaseId &&
-        previewScopeKey(threadId, worker?.id ?? "", tool, bound) === requested
-      )
-        return;
-      stopWatch = session.connect(
-        threadId,
-        previewScope(tool, target),
-        devicePreviewRequest(tool, useSharedDevice, target),
-      );
+      stopWatch = session.connect(threadId, previewScope(tool, target), devicePreviewRequest(tool, remote, target));
     });
   });
 
@@ -310,20 +312,22 @@
           </div>{/if}
       </div>
     {:else}
-      <AgentPreviewCanvas
-        event={session.frame}
-        previewId={session.previewId}
-        enabled={interactive}
-        emptyText={session.detail || "Waiting for the first live frame…"}
-        notice={session.frame ? session.notice : ""}
-        bind:fit
-        bind:focused
-        browser={tool === AgentTool.BROWSER}
-        onaddress={tool === AgentTool.BROWSER ? focusAddress : undefined}
-        oninput={(input) => session.input(input)}
-        onpaint={(frame) => session.painted(frame)}
-        onframeerror={(frame) => session.frameError(frame)}
-      />
+      {#key session.previewId}
+        <AgentPreviewCanvas
+          event={session.frame}
+          previewId={session.previewId}
+          enabled={interactive}
+          emptyText={session.detail || "Waiting for the first live frame…"}
+          notice={session.frame ? session.notice : ""}
+          bind:fit
+          bind:focused
+          browser={tool === AgentTool.BROWSER}
+          onaddress={tool === AgentTool.BROWSER ? focusAddress : undefined}
+          oninput={(input) => session.input(input)}
+          onpaint={(frame) => session.painted(frame)}
+          onframeerror={(frame) => session.frameError(frame)}
+        />
+      {/key}
     {/if}
   {:else}
     <PreviewUnavailable {worker} {tool} {item} offline={unavailable} standalone={location === "window"} />

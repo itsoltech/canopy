@@ -35,6 +35,7 @@ export function ThreadSheets({
         onClose={onClose}
       />
       <PreviewSheet
+        key={`${state.id}:${thread?.workerId ?? ""}`}
         threadId={state.id}
         worker={state.worker}
         projectId={thread && !thread.nodeId ? thread.projectId : undefined}

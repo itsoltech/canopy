@@ -17,6 +17,7 @@ export function sseResponse<T>(
   source: (signal: AbortSignal) => AsyncIterable<T>,
   encode: (value: T) => JsonValue,
   event?: (value: T) => string,
+  highWaterMark = SSE_BUFFER_BYTES,
 ): Response {
   const upstream = new AbortController();
   const abort = () => upstream.abort();
@@ -124,7 +125,7 @@ export function sseResponse<T>(
         upstream.abort();
       },
     },
-    new ByteLengthQueuingStrategy({ highWaterMark: SSE_BUFFER_BYTES }),
+    new ByteLengthQueuingStrategy({ highWaterMark }),
   );
 
   return new Response(body, {

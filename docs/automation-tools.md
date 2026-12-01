@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-01, kod źródłowy). Automatyczny Mini Preview zachowuje działający
+podgląd podczas synchronizacji historii i między kolejnymi wywołaniami narzędzia.
+Ręczny Preview ponawia przechwytywanie po przejściowym błędzie zrzutu okna lub urządzenia.
+
 Status (2026-11-29). Agent Device obsługuje testy iOS i Android na urządzeniach udostępnionych przez inny worker tego samego właściciela. Agent widzi, gdzie działa aplikacja i jak zinterpretować jej `localhost`. Wybór celu, instalacja, gesty i Preview korzystają ze wspólnej rezerwacji. [Urządzenia innego workera](#urządzenia-innego-workera)
 
 Aktualizacja (2026-11-29). Agent Device pozwala udostępnić urządzenia wszystkim obecnym i przyszłym projektom właściciela. W przeglądarce i aplikacji desktopowej lista ma ikony i wyszukiwanie oraz pozwala wybrać kilka projektów. Na szerokim ekranie pole wyboru jest po prawej stronie opisu, a na wąskim pod nim.
@@ -709,6 +713,10 @@ ostatnie wywołanie automatyzacji, a agent pracuje już np. w terminalu,
 miniatura znika. Równoległe polecenie terminala pozwala dalej oglądać wciąż
 trwającą pracę Desktop. Koniec tury lub utrata połączenia usuwa bieżącą
 aktywność. Kolejne zatwierdzone wywołanie może ponownie otworzyć Mini.
+W Codexie jedno wywołanie `functions.exec` może obejmować kilka operacji
+w przeglądarce lub na urządzeniu. Rozpoczęcie tego wywołania ani oczekiwanie
+przez `functions.wait` nie zamyka już oglądanego podglądu. Przy szybkim
+zakończeniu operacji Mini nadal czeka na pierwszą klatkę.
 
 Desktop żąda do 12 klatek na sekundę, Browser i Device do 4. Worker rozpoczyna
 następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na

@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  type ReactNode,
+} from "react";
 import { AppState } from "react-native";
 import { addNetworkStateListener, useNetworkState } from "expo-network";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -47,7 +56,6 @@ function useSessionState() {
   const [error, setError] = useState("");
   const [persistence] = useState(() => new SessionPersistence());
   const [active, setActive] = useState(AppState.currentState !== "background");
-  const [epoch, setEpoch] = useState(0);
   const network = useNetworkState();
 
   const updateBots = useCallback(
@@ -76,6 +84,8 @@ function useSessionState() {
   }, [persistence]);
 
   const client = usePairedClient(session, persistence, setError);
+  const networkChanges = useSessionConnections(client, setActive);
+  const { epoch } = networkChanges;
   const threadCreations = useThreadCreations(client?.api, drafts, active, epoch);
   const workspace = useWorkspaceStore(client, session);
   useEffect(() => (client ? startMobileDiagnostics(client.api) : undefined), [client]);
@@ -85,8 +95,6 @@ function useSessionState() {
   const threadPlacement = useRememberedThreadProject(session, persistence);
   // Reads shared by every screen of this pairing; a new pairing or unpair fences the old one's requests.
   const { queries, searches } = useSessionQueries(client);
-
-  useSessionConnections(client, setActive, setEpoch);
 
   async function clearHistory(revoked: boolean, pushKeyCleared: boolean) {
     threadCreations?.dispose();
@@ -134,9 +142,7 @@ function useSessionState() {
     ready,
     error,
     active,
-    /** Changes when the network does; live streams subscribe again. */
-    epoch,
-    reconnect: () => resetSession(client, () => setEpoch((n) => n + 1)),
+    ...networkChanges,
     // A private tailnet gateway may be reachable even when public internet probes fail.
     online: network.isConnected !== false,
     internetReachable: network.isInternetReachable === true,
@@ -296,11 +302,20 @@ function historyMessage(cleared: boolean, revoked: boolean) {
 function useSessionConnections(
   client: ReturnType<typeof routedMobileClient> | null,
   setActive: (active: boolean) => void,
-  setEpoch: (update: (n: number) => number) => void,
 ) {
+  // A working private Preview route survives changes to the public internet probe.
+  const [epochs, advanceNetwork] = useReducer(
+    (previous: { epoch: number; pathEpoch: number }, pathChanged: boolean) => ({
+      epoch: previous.epoch + 1,
+      pathEpoch: previous.pathEpoch + Number(pathChanged),
+    }),
+    { epoch: 0, pathEpoch: 0 },
+  );
+
   useEffect(() => {
     let suspended = AppState.currentState === "background";
     let path = "";
+    let reachability: boolean | undefined;
 
     const app = AppState.addEventListener("change", (next) => {
       if (next === "background") suspended = true;
@@ -315,21 +330,30 @@ function useSessionConnections(
 
     const network = addNetworkStateListener((event) => {
       // Reachability also catches Android VPN changes with identical Wi-Fi/cellular state.
-      const next = `${event.type}:${event.isConnected}:${event.isInternetReachable}`;
+      const next = `${event.type}:${event.isConnected}`;
 
-      if (path && path !== next) {
+      if (path && (path !== next || reachability !== event.isInternetReachable)) {
         client?.reset();
-        setEpoch((n) => n + 1);
+        advanceNetwork(path !== next);
       }
 
       path = next;
+      reachability = event.isInternetReachable;
     });
 
     return () => {
       app.remove();
       network.remove();
     };
-  }, [client, setActive, setEpoch]);
+  }, [client, setActive]);
+
+  return {
+    ...epochs,
+    reconnect() {
+      client?.reset();
+      advanceNetwork(true);
+    },
+  };
 }
 
 function usePairedClient(
@@ -353,11 +377,6 @@ function usePairedClient(
         : null,
     [session, persistence, setError],
   );
-}
-
-function resetSession(client: ReturnType<typeof routedMobileClient> | null, advance: () => void) {
-  client?.reset();
-  advance();
 }
 
 const Context = createContext<ReturnType<typeof useSessionState> | null>(null);

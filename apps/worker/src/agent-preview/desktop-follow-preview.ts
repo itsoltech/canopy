@@ -69,7 +69,9 @@ class DesktopFollowPreview implements PreviewBackend {
 
     if (this.#target === target && this.#observation === observation) return;
 
-    this.#clear();
+    // A first model image of the same verified window can replace live pixels without blanking the view.
+    // When a previous model image expires, slow viewers may still be showing it and need the invalidation.
+    if (this.#target !== target || this.#observation) this.#clear();
     this.#source.abort();
     this.#source = new AbortController();
 
@@ -99,10 +101,19 @@ class DesktopFollowPreview implements PreviewBackend {
 
   async #liveUnavailable(signal: AbortSignal): Promise<void> {
     if (signal.aborted || this.#displayed !== "live") return;
-    this.#clear();
 
     // A temporary capture failure does not invalidate the image already returned by the model's tool.
-    if (this.#observation) await this.#publishObservation(this.#observation, signal).catch(() => {});
+    if (this.#observation) {
+      try {
+        await this.#publishObservation(this.#observation, signal);
+
+        return;
+      } catch {
+        if (signal.aborted) return;
+      }
+    }
+
+    this.#clear();
   }
 
   async #run(): Promise<void> {

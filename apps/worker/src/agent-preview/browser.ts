@@ -37,6 +37,7 @@ class BrowserPreview implements PreviewBackend {
   #closed = false;
   #closing: Promise<void> | undefined;
   #processing = false;
+  #tabRevision = 0;
   #ack: number | undefined;
   #timer: Timer | undefined;
   #width = 0;
@@ -138,6 +139,13 @@ class BrowserPreview implements PreviewBackend {
 
         if (status.connected && status.engine && status.engine !== "chrome")
           throw new Error("Live browser preview requires a Chrome session");
+
+        if (!status.connected) {
+          this.#tabRevision++;
+          this.#width = this.#height = 0;
+          this.#metadata = { mode: "stream", targetId: "", targets: [], title: "", url: "" };
+        }
+
         this.#context.emit({
           ...this.#metadata,
           state: "ready",
@@ -163,27 +171,37 @@ class BrowserPreview implements PreviewBackend {
 
   async #frame(frame: z.infer<typeof frameMessage>): Promise<void> {
     if (this.#processing || this.#ack !== undefined) throw new Error("Browser stream ignored frame pacing");
+    const revision = this.#tabRevision;
     this.#processing = true;
 
     try {
       if (frame.data.length % 4) throw new Error("Browser stream returned invalid image encoding");
       const image = await jpegFrame(Buffer.from(frame.data, "base64"));
+
+      if (revision !== this.#tabRevision || this.#closed) return;
       const viewport = await this.#viewport.measure(this.#context.runtime, frame, image);
 
-      if (this.#closed) return;
+      if (this.#closed || revision !== this.#tabRevision) return;
       this.#width = viewport.width;
       this.#height = viewport.height;
       this.#metadata.viewportWidth = this.#width;
       this.#metadata.viewportHeight = this.#height;
-      this.#ack = frame.seq;
-      this.#context.emit({ ...this.#metadata, ...image, state: "frame" });
+      this.#context.emit({ ...this.#metadata, ...image, state: "frame" }, () => revision === this.#tabRevision);
+    } catch (error) {
+      if (revision === this.#tabRevision) throw error;
     } finally {
+      this.#ack = frame.seq;
       this.#processing = false;
     }
   }
 
   #tabs(message: z.infer<typeof tabsMessage>): void {
     const active = message.tabs.find((tab) => tab.active);
+
+    if (this.#metadata.targetId && active?.tabId !== this.#metadata.targetId) {
+      this.#tabRevision++;
+      this.#width = this.#height = 0;
+    }
 
     if (active?.tabId !== this.#metadata.targetId || active?.url !== this.#metadata.url) this.#viewport.invalidate();
     this.#metadata = {

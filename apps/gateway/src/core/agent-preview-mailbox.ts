@@ -1,9 +1,9 @@
 import type { AgentPreviewEvent } from "@canopy/contracts";
 
-/** One newest frame and one newest metadata update; producers never build a frame queue. */
+/** One newest frame and metadata, plus an intervening target change a slow consumer still needs to see. */
 export class AgentPreviewMailbox {
-  #frame: AgentPreviewEvent | undefined;
-  #metadata: AgentPreviewEvent | undefined;
+  #pending: AgentPreviewEvent[] = [];
+  #frameTarget = "";
   #wake: (() => void) | undefined;
   #closed = false;
   #cause: Error | undefined;
@@ -12,21 +12,33 @@ export class AgentPreviewMailbox {
     if (this.#closed) return;
     let discarded: bigint | undefined;
 
-    if (event.state === "frame") this.#frame = event;
-    else {
-      this.#metadata = event;
+    if (event.state === "frame") {
+      this.#pending = this.#pending.filter((pending) => pending.state !== "frame");
+      this.#frameTarget = event.targetId;
+    } else if (event.state === "ready") {
+      const metadata = this.#pending.filter((pending) => pending.state === "ready");
+      const latest = metadata.at(-1);
+      // Preserve a target change through A → B → A even when no new frame arrives between updates.
+      const intervening = latest?.targetId === event.targetId ? metadata.at(-2) : latest;
 
-      if (
-        event.state === "ready" &&
-        (this.#frame?.followingAgent || this.#frame?.agentObservation) &&
-        (!event.targetId || this.#frame.targetId !== event.targetId)
-      ) {
-        discarded = this.#frame.frameId;
-        this.#frame = undefined;
-      }
-    }
+      this.#pending = this.#pending.filter((pending) => {
+        if (pending.state !== "frame") return pending === intervening;
 
-    if (event.state === "closed" || event.state === "error") this.#frame = undefined;
+        if (this.#frameTarget ? this.#frameTarget !== event.targetId : pending.agentObservation) {
+          discarded = pending.frameId;
+
+          return false;
+        }
+
+        // A browser can announce its first tab after sending the static page's only frame.
+        this.#frameTarget = event.targetId;
+
+        return true;
+      });
+    } else if (event.state === "closed" || event.state === "error") this.#pending.length = 0;
+    else this.#pending = this.#pending.filter((pending) => pending.state === "frame");
+
+    this.#pending.push(event);
     this.#notify();
 
     return discarded;
@@ -40,14 +52,9 @@ export class AgentPreviewMailbox {
         return;
       }
 
-      const value = this.#metadata ?? this.#frame;
+      const value = this.#pending.shift();
 
-      if (value) {
-        if (this.#metadata) this.#metadata = undefined;
-        else this.#frame = undefined;
-
-        return value;
-      }
+      if (value) return value;
 
       await new Promise<void>((resolve) => (this.#wake = resolve));
     }
@@ -57,7 +64,7 @@ export class AgentPreviewMailbox {
     if (this.#closed) return;
     this.#closed = true;
     this.#cause = cause;
-    this.#frame = this.#metadata = undefined;
+    this.#pending.length = 0;
     this.#notify();
   }
 

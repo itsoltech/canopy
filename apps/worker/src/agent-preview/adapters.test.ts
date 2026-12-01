@@ -55,8 +55,16 @@ test("shared screenshot viewers capture once, gate on exact ACK, and stopThread 
     manager.accept(create(AgentPreviewCommandSchema, { kind: { case: "ack", value: { previewId: id, frameId } } }));
 
   try {
+    // The target is present, but its first native capture fails. Keep both the watch and target usable.
+    f.update({ windowImages: { "window-1": join(f.dir, "unavailable.png") } });
     start("one");
+    const captures = () => f.calls().filter((call) => call.command === "screenshot" && call.event === "start");
+    await eventually(() => captures().length > 0);
+    f.update({ windowImages: {} });
     await eventually(() => events.filter((update) => update.state === "frame").length === 1);
+    expect(events.some((update) => update.state === "error" || update.state === "closed")).toBe(false);
+    const firstCaptureCount = captures().length;
+    expect(firstCaptureCount).toBeGreaterThan(1);
     start("two");
     await eventually(() => events.filter((update) => update.state === "frame").length === 2, 250);
     const frames = events.filter((update) => update.state === "frame");
@@ -64,7 +72,7 @@ test("shared screenshot viewers capture once, gate on exact ACK, and stopThread 
       [1600, 800, 1200, 600],
       [1600, 800, 1200, 600],
     ]);
-    expect(f.calls().filter((call) => call.command === "screenshot" && call.event === "start")).toHaveLength(1);
+    expect(captures()).toHaveLength(firstCaptureCount);
     ack("one", 0n);
     ack("one", 99n);
     await new Promise<void>((resolve) => setTimeout(resolve, 550));
@@ -74,14 +82,11 @@ test("shared screenshot viewers capture once, gate on exact ACK, and stopThread 
       () => events.filter((update) => update.previewId === "one" && update.state === "frame").length === 2,
     );
     expect(events.filter((update) => update.previewId === "two" && update.state === "frame")).toHaveLength(1);
-    const screenshotCalls = f.calls().filter((call) => call.command === "screenshot" && call.event === "start");
-    const path = screenshotCalls[0]?.args.at(-1) ?? "";
+    const path = captures()[0]?.args.at(-1) ?? "";
     expect(existsSync(path)).toBe(false);
     f.update({ screenshotDelay: 5000 });
     ack("one", 2n);
-    await eventually(
-      () => f.calls().filter((call) => call.command === "screenshot" && call.event === "start").length === 3,
-    );
+    await eventually(() => captures().length === firstCaptureCount + 2);
     const stoppedAt = Date.now();
     await manager.stopThread("thread");
     expect(Date.now() - stoppedAt).toBeLessThan(1500);

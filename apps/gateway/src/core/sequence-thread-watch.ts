@@ -81,6 +81,13 @@ async function* sequenceView(
   if (cursor && cursor.threadId !== input.threadId)
     throw new ConnectError("Thread cursor identity mismatch", Code.InvalidArgument);
 
+  if (paging) {
+    const snapshot = await ranges.window(input);
+    yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
+
+    return;
+  }
+
   const clock = (
     await store.query<{ epoch: string; head: string; floor: string }>(
       `SELECT c.epoch,CAST(c.head_seq AS text) AS head,CAST(c.replay_floor_seq AS text) AS floor FROM thread_replication_clock c
@@ -89,21 +96,7 @@ async function* sequenceView(
     )
   )[0];
 
-  if (
-    !cursor ||
-    !clock ||
-    cursor.epoch !== clock.epoch ||
-    cursor.appliedSeq > BigInt(clock.head) ||
-    cursor.appliedSeq < BigInt(clock.floor) ||
-    paging
-  ) {
-    const snapshot = await ranges.window(input);
-    cursor = snapshot.syncCursor!;
-    yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
-
-    if (paging) return;
-  }
-
+  // A live admission can arrive while the first history window is being read or delivered.
   const metadata = sequenceMetadata(core, input.threadId);
   const close = () => metadata.close();
   signal.addEventListener("abort", close, { once: true });
@@ -111,6 +104,18 @@ async function* sequenceView(
   let controlsAt = Date.now();
 
   try {
+    if (
+      !cursor ||
+      !clock ||
+      cursor.epoch !== clock.epoch ||
+      cursor.appliedSeq > BigInt(clock.head) ||
+      cursor.appliedSeq < BigInt(clock.floor)
+    ) {
+      const snapshot = await ranges.window(input);
+      cursor = snapshot.syncCursor!;
+      yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
+    }
+
     yield await sequenceControls(core, input.threadId);
 
     while (!signal.aborted) {
