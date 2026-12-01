@@ -38,7 +38,7 @@ export function FailureNotice({
   const type = useTypography();
   const rose = useTone("rose").text;
   const [open, setOpen] = useState(false);
-  const failure = failurePresentation(message, classification || code, proxy);
+  const failure = failurePresentation(message, code, proxy, classification);
 
   const details = safeFailureDetail(
     [source && `Source: ${source}`, code && `Code: ${code}`, message].filter(Boolean).join("\n"),

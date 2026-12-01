@@ -49,7 +49,7 @@
     historical?: boolean;
   } = $props();
 
-  const failure = $derived(failurePresentation(message, classification || code, proxy));
+  const failure = $derived(failurePresentation(message, code, proxy, classification));
 
   const details = $derived(
     safeFailureDetail([source && `Source: ${source}`, code && `Code: ${code}`, message].filter(Boolean).join("\n")),

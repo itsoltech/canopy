@@ -147,11 +147,15 @@
 
   let continuing = $state<"idle" | "sending" | "sent" | "error">("idle");
 
-  // One key per footer: a retry after a network error does not queue the continuation twice.
-  const continueRequest = crypto.randomUUID();
+  const retryOptions = $derived(!historical && turn.status === "failed" ? directory.retryOptions : undefined);
 
   async function continueTurn() {
-    if (directory.sendBlockedReason || continuing === "sending" || continuing === "sent") return;
+    if (
+      (turn.status === "failed" ? !retryOptions : directory.sendBlockedReason) ||
+      continuing === "sending" ||
+      continuing === "sent"
+    )
+      return;
     continuing = "sending";
 
     try {
@@ -160,7 +164,8 @@
         turn.status === "failed"
           ? "Continue"
           : `Continue where you left off. Your previous turn was interrupted by the system (${reason || "unknown reason"}), not by me. Check what was already done before repeating anything with side effects.`,
-        continueRequest,
+        crypto.randomUUID(),
+        retryOptions,
       );
       continuing = "sent";
     } catch {
@@ -187,13 +192,11 @@
       {proxy}
       {providerHref}
       retrying={continuing === "sending"}
-      retryDisabled={continuing === "sent" || needsSignIn}
+      retryDisabled={continuing === "sent" || !retryOptions || (needsSignIn && !retryOptions.providerSwitch)}
       onsignin={canSignIn && !login.code ? () => (confirming = signInTarget) : undefined}
       signingIn={login.busy}
       signInLabel={canSignIn && !login.code ? signInLabel : "Open provider settings"}
-      onretry={!directory.readOnly && !directory.sendBlockedReason && !turn.inherited && thread?.status === "idle"
-        ? continueTurn
-        : undefined}
+      onretry={!directory.readOnly && !turn.inherited && thread?.status === "idle" ? continueTurn : undefined}
       onchangemodel={!directory.readOnly && !turn.inherited && thread ? () => (modelOpen = true) : undefined}
     >
       {#snippet continuation()}

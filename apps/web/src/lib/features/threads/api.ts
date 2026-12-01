@@ -16,6 +16,24 @@ const threadPath = (threadId: string) => `/api/threads/${encodeURIComponent(thre
 /** queue: the next turn; steer: into the running turn (without one the gateway queues it too). */
 export type Delivery = "queue" | "steer";
 
+export interface MessageOptions {
+  model?: string;
+  effort?: string;
+  serviceTier?: string;
+  permissionMode?: PermissionModeKey;
+  replySuggestionItemId?: string;
+  providerSwitch?: Pick<
+    ui.SwitchThreadProviderRequest,
+    | "provider"
+    | "providerProfileId"
+    | "expectedProvider"
+    | "expectedProviderProfileId"
+    | "expectedProviderThreadId"
+    | "expectedProviderBindingId"
+    | "continueTurnId"
+  >;
+}
+
 /**
  * A message: `turn` when it became a turn (queued, also a steer without a running turn), `steer` when it
  * joins the running turn. `model` / `effort` / `permissionMode`: this turn only (unset = the thread's defaults; a
@@ -25,23 +43,7 @@ export async function sendMessage(
   threadId: string,
   text: string,
   clientRequestId: string,
-  turn: {
-    model?: string;
-    effort?: string;
-    serviceTier?: string;
-    permissionMode?: PermissionModeKey;
-    replySuggestionItemId?: string;
-    providerSwitch?: Pick<
-      ui.SwitchThreadProviderRequest,
-      | "provider"
-      | "providerProfileId"
-      | "expectedProvider"
-      | "expectedProviderProfileId"
-      | "expectedProviderThreadId"
-      | "expectedProviderBindingId"
-      | "continueTurnId"
-    >;
-  } = {},
+  turn: MessageOptions = {},
   delivery: Delivery = "queue",
   attachmentIds: readonly string[] = [],
   mentions: readonly Mention[] = [],
