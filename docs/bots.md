@@ -2442,6 +2442,16 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   shimmer („Typing…”, „Searching Notion”); zmiana frazy to text swap. Gdy czeka na Ciebie,
   linia jest spokojna. Nagłówek pokazuje tylko awatar, nazwę i model. Żywe maskotki dostają
   stan z rozmowy (`stateForStatus`, błąd, nowa wiadomość jako `event`).
+  Lista boczna i przypięte kafle przekazują `working`, gdy bot wykonuje turę.
+  Stany przechodzą płynnie, bo każdy kanał mimiki dąży do celu w każdej klatce
+  (`expression.ts`). W spoczynku maskotka oddycha, mruga, rozgląda się i przechyla
+  głowę za wzrokiem. Przy pracy ciało sprężyście zwija się w środkową kropkę
+  trzykropkowego loadera w kształcie i kolorze bota, a fala przechodzi przez kropki.
+  Przy pisaniu maskotka kiwa się i wodzi oczami wzdłuż linii, przy czekaniu patrzy
+  na pole wiadomości i lekko się kołysze, a po błędzie przymyka oczy i opada.
+  Koniec tury (`done` albo powrót z pracy do spoczynku) wyskakuje z loadera
+  z podskokiem, sprężystym lądowaniem i zamkniętymi oczami ∩ ∩. Małe awatary,
+  ograniczony ruch i wyłączone **Animated mascots** pokazują statyczny rysunek.
 - **Akcje wiadomości**: Reply i Copy pojawiają się obok dymka po
   najechaniu lub fokusie; na dotyku długie przytrzymanie otwiera menu. Reakcje pominięto —
   nie ma ich w API. Reply dodaje token z widocznym tekstem wiadomości w miejscu kursora,

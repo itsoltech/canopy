@@ -64,7 +64,7 @@
     >
       <span class="relative flex">
         {#if conversation.kind === "direct" && conversation.bots[0]}
-          <BotAvatar participant={conversation.bots[0]} size="lg" badge="pinned" />
+          <BotAvatar participant={conversation.bots[0]} size="lg" badge="pinned" state={working ? "working" : "idle"} />
         {:else}
           <AvatarStack participants={conversation.bots} layout="square" size="lg" />
           <AvatarBadge kind="pinned" size="lg" />
