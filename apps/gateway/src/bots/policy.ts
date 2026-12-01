@@ -12,8 +12,13 @@ import { BOT_FILE_TOOLS } from "./tools/workspace.ts";
 import { areaTool, areaTools } from "./tools/index.ts";
 import { accountPreferenceTools } from "./tools/account-preferences.ts";
 import { proposeCanopyTheme } from "./tools/theme-proposal.ts";
+import { textOnlyOwnerMessage } from "./tools/routines.ts";
+import { textOnlySubscriptionPost } from "./tools/subscription-post.ts";
 import { readSlackChannelHistory } from "./tools/slack-history.ts";
+import { readTelegramChannelHistory } from "./tools/telegram-history.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
+import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
+import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
 import { alwaysAsk } from "./approval-rules.ts";
 import { Invalid } from "../store/errors.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
@@ -46,6 +51,7 @@ const EXTERNAL_WORK_TOOLS = new Set([
   "download_file",
   "send_attachment",
   "ask_user",
+  "message_user",
   SKIP_SLACK_REPLY,
 ]);
 
@@ -62,11 +68,15 @@ const BACKGROUND_DENIED = new Set([
 
 const accountPreferenceNames = new Set(accountPreferenceTools.map(({ spec }) => spec.name));
 
-const ownerInputTools = new Set([
-  "react_to_message",
-  proposeCanopyTheme.spec.name,
+const ownerInputTools = new Set(["react_to_message", proposeCanopyTheme.spec.name]);
+
+const messagingTools = new Set([
   readSlackChannelHistory.spec.name,
+  readTelegramChannelHistory.spec.name,
+  "list_messenger_destinations",
   SLACK_SUBSCRIPTION_POST_TOOL,
+  TELEGRAM_SUBSCRIPTION_POST_TOOL,
+  DISCORD_SUBSCRIPTION_POST_TOOL,
 ]);
 
 export async function currentBotTools(
@@ -83,18 +93,26 @@ export async function currentBotTools(
 
   const platform = catalog.filter(
     (tool) =>
-      (!turn.conversation_id || EXTERNAL_WORK_TOOLS.has(tool.name)) &&
+      (messagingTools.has(tool.name)
+        ? memory.messagingTurn
+        : !turn.conversation_id || EXTERNAL_WORK_TOOLS.has(tool.name)) &&
       (tool.name !== SKIP_SLACK_REPLY || !!turn.conversation_id) &&
       skillToolAvailable(tool.name, memory.skillAccess) &&
       (!ownerInputTools.has(tool.name) || memory.ownerInput) &&
       (!accountPreferenceNames.has(tool.name) || !turn.routine_id) &&
       (config.files !== false || !BOT_FILE_TOOLS.includes(tool.name)) &&
       (config.webAccess !== false || tool.name !== "get_canopy_release_versions") &&
-      (turn.routine_id ? !BACKGROUND_DENIED.has(tool.name) : tool.name !== "message_user"),
+      (!turn.routine_id || !BACKGROUND_DENIED.has(tool.name)) &&
+      (tool.name !== "message_user" || (turn.conversation_id ? memory.messagingTurn : !!turn.routine_id)),
   );
 
   return [
-    ...platform,
+    ...platform.map((tool) => {
+      if (tool.name === "message_user" && (config.files === false || turn.routine_id))
+        return { ...tool, ...textOnlyOwnerMessage };
+
+      return config.files === false ? textOnlySubscriptionPost(tool) : tool;
+    }),
     ...botMemoryTools(memory),
     ...(await options.connectors.botTools(turn.bot_id, turn, config.files !== false)),
   ];

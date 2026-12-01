@@ -6,14 +6,8 @@ import { type AttachmentRow, type StoredAttachment } from "../store/attachments.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Shared upload storage, revalidated under the sending transaction before binding to a bot turn. */
-export function botImages(sql: SqlClient.SqlClient, user: string, ids: readonly string[], limits?: AttachmentLimits) {
+export function botAttachmentLimits(sql: SqlClient.SqlClient, user: string, limits?: AttachmentLimits) {
   return Effect.gen(function* () {
-    if (!ids.length) return [];
-
-    if (!ids.every((id) => UUID.test(id)) || new Set(ids).size !== ids.length)
-      return yield* Effect.fail(new Invalid("Choose each uploaded file once."));
-
     const settings = (yield* sql<{
       max_file: string | null;
       max_message: string | null;
@@ -23,13 +17,25 @@ export function botImages(sql: SqlClient.SqlClient, user: string, ids: readonly 
         (settings #>> '{attachmentLimits,maxFiles}')::integer AS max_files
       FROM user_settings WHERE user_id=${user}::uuid`)[0];
 
-    const max = settings?.max_file
+    return settings?.max_file
       ? {
           maxFileBytes: Number(settings.max_file),
           maxMessageBytes: Number(settings.max_message),
           maxFiles: Number(settings.max_files),
         }
       : (limits ?? DEFAULT_ATTACHMENT_LIMITS);
+  });
+}
+
+/** Shared upload storage, revalidated under the sending transaction before binding to a bot turn. */
+export function botImages(sql: SqlClient.SqlClient, user: string, ids: readonly string[], limits?: AttachmentLimits) {
+  return Effect.gen(function* () {
+    if (!ids.length) return [];
+
+    if (!ids.every((id) => UUID.test(id)) || new Set(ids).size !== ids.length)
+      return yield* Effect.fail(new Invalid("Choose each uploaded file once."));
+
+    const max = yield* botAttachmentLimits(sql, user, limits);
 
     if (ids.length > max.maxFiles) return yield* Effect.fail(new Invalid(`Attach up to ${max.maxFiles} files.`));
 

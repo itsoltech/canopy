@@ -1,5 +1,11 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-01). Właściciel widzi rozmowę ze swoim botem w Canopy razem
+z wiadomościami przyjętymi ze Slacka, Telegrama i Discorda. Etykieta wiadomości
+wskazuje nadawcę i źródło albo potwierdzone miejsce wysyłki. Przy wysłanym
+pliku można otworzyć załącznik.
+[Wspólna rozmowa](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
+
 Status (2026-12-01). W web i desktopie „Edit message” otwiera wiadomość z kolejki w głównym kompozytorze, razem z załącznikami, wzmiankami, cytatami i ustawieniami tury. „Save” zapisuje zmiany na dotychczasowym miejscu w kolejce. Po zapisie lub anulowaniu wraca wcześniejszy szkic.
 
 Status (2026-11-30). Karta przeglądarki i okno desktopowe pokazują nazwę aplikacji, projektu i otwartego wątku, np. `Canopy - Atlas - Plan wydania`. Wątek poza projektem ma krótszy tytuł, np. `Canopy - Plan wydania`. Zmiana nazwy projektu lub wątku aktualizuje tytuł. Po otwarciu ustawień pojawia się nazwa sekcji, np. `Canopy - Settings - Appearance`. Zamknięcie ustawień przywraca aktualny tytuł strony.
@@ -1789,8 +1795,13 @@ opisuje pochodzenie widocznej karty. Szczegóły ukrytych tur: [bots.md](bots.md
 
 `BotConversation.status_line` opisuje także pracę w tle. Klient wyświetla go pod
 osią czasu, a dostępność przycisku Stop ustala osobno na podstawie `working`.
-Wpisy o odbiorze ze Slacka i przebiegu rutyny przechodzą przez zwykłą paginację
-i przyrostowe aktualizacje historii jako zdarzenia nadawcy `activity`.
+Przyjęte wypowiedzi z komunikatorów i potwierdzone wysyłki przechodzą przez
+zwykłą paginację oraz przyrostowe aktualizacje historii. Pole
+`BotMessage.messenger_label` (456) podaje autora i źródło lub miejsce publikacji.
+Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
+`message_user` z komunikatora korzystają z `BotMessage.attachments`. Dzięki
+temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.
+Przebieg rutyny jest nadal prezentowany jako zdarzenie nadawcy `activity`.
 
 `Bot.unread_count` (561) i `last_read_seq` (562) obejmują widoczne wiadomości bota
 do użytkownika, w tym jawne `message_user`; ukryte wykonania nie zwiększają licznika.
@@ -4222,9 +4233,8 @@ podsumowań w Notion albo delegowania pracy do wątku. Bot może też zarządza�
 trasami i ich instrukcjami na prośbę właściciela w prywatnej rozmowie.
 
 Rozmowy komunikatora używają zwykłego katalogu narzędzi przyznanych botowi;
-istniejące granty i zasady zatwierdzania nadal obowiązują. Kanał ani trasa nie
-nadają osobnego zestawu uprawnień do narzędzi. Każda rozmowa ma odrębną historię,
-bez dołączania prywatnej rozmowy właściciela. Ustawienia właściciela i administracja
-komunikatorami pozostają prywatne; wiadomość z komunikatora nie może ich zmienić.
+istniejące granty i zasady zatwierdzania nadal obowiązują. Kanał i trasa określają źródło oraz domyślną dostawę odpowiedzi. Wiadomości
+z Canopy i komunikatorów mają wspólną historię dla danego bota. Zmiana ustawień
+i administracja komunikatorami wymagają prywatnej wiadomości właściciela.
 Zdalne boty pokazują nazwę domu i kierują do zarządzania na tym komputerze.
 Setup aplikacji jest opisany w [connectors.md](connectors.md#slack-jako-komunikator-bota).

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { JsonObject } from "@canopy/domain";
-import { create } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { bots, CommandSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -588,13 +588,16 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       [trigger.id, lease],
     );
 
+    const frame = (commandId: string, botId: string) =>
+      create(CommandSchema, { commandId, kind: { case: "runBotTurn", value: { turnId: turn!.id, botId } } });
+
     const write = async () => {
       const command = crypto.randomUUID();
       await query(
         `WITH c AS (INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at)
-           VALUES ($4::uuid, $3::uuid, 'runBotTurn', '\\x00'::bytea, now() + interval '1 day'))
+           VALUES ($4::uuid, $3::uuid, 'runBotTurn', $5::bytea, now() + interval '1 day'))
          INSERT INTO bot_harness_turns(turn_id, bot_id, worker_id, command_id) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
-        [turn!.id, id, gw.workerId, command],
+        [turn!.id, id, gw.workerId, command, toBinary(CommandSchema, frame(command, id))],
       );
 
       return command;
@@ -725,24 +728,20 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       return status(command);
     };
 
-    const pending = crypto.randomUUID();
-    await query(
-      `INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at)
-       VALUES ($1::uuid, $2::uuid, 'runBotTurn', '\\x00'::bytea, now() + interval '1 day')`,
-      [pending, gw.workerId],
-    );
+    const pending = await write();
     expect(await refuse(pending, String(BigInt(epoch) - 1n))).toBe("pending");
 
-    // Any bot command handed to the link counts as attempted, even while its ACK is still outstanding.
-    const command = create(CommandSchema, {
-      commandId: pending,
-      kind: { case: "runBotTurn", value: { turnId: crypto.randomUUID() } },
-    });
+    const send = (botId: string) =>
+      gw.runtime.runPromise(GatewayStore.use((s) => s.sendPending(frame(pending, botId), () => true)));
 
-    await gw.runtime.runPromise(GatewayStore.use((s) => s.sendPending(command, () => undefined)));
+    expect(await send("")).toBeUndefined();
+    expect(await status(pending)).toBe("pending");
+    // A matching command handed to the link counts as attempted, even while its ACK is outstanding.
+    expect(await send(id)).toBe(true);
     expect(await refuse(pending, epoch)).toBe("delivered");
     await query("UPDATE worker_commands SET status = 'pending', delivered_epoch = NULL WHERE id = $1::uuid", [pending]);
     expect(await refuse(pending, epoch)).toBe("failed");
+    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1::uuid", [turn!.id]);
     await query("DELETE FROM worker_commands WHERE id = $1::uuid", [pending]);
 
     if (saved) await link(saved.journal, saved.presence);

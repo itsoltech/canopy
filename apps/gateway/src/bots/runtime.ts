@@ -1,6 +1,7 @@
 import { botModelContext, botModelReply, endSupersededTrigger, TriggerSuperseded } from "./runtime-reply.ts";
 import { create } from "@bufbuild/protobuf";
 import { bots, type ui } from "@canopy/contracts";
+import { BotHistoryChanged } from "./harness-admission.ts";
 import { classifyFailure, ProviderFailure, safeFailureDetail, type JsonObject } from "@canopy/domain";
 import { botApprovalContext } from "./approval-context.ts";
 import { Effect, Schema } from "effect";
@@ -181,13 +182,8 @@ export class BotsRuntime {
         return;
       }
 
-      const { config, tools, isolatedInput, slackContextKey, memory, guidance, messages } = await botModelContext(
-        this,
-        this.#options,
-        turn,
-        abort,
-      );
-
+      const { input, guidance, messages } = await botModelContext(this, this.#options, turn, abort);
+      const config = input.configuration;
       const step = { options: this.#options, run: this.run.bind(this) };
 
       for (;;) {
@@ -205,7 +201,7 @@ export class BotsRuntime {
 
             if (turn.conversation_id && !(await this.run((s) => s.originEnabled(turn))))
               throw new Invalid("External conversation is unavailable");
-            const result = await runToolCall(step, turn, abort, tools, requested);
+            const result = await runToolCall(step, turn, abort, input.tools, requested);
 
             if (result === WAITING) return;
 
@@ -225,19 +221,13 @@ export class BotsRuntime {
         await this.run((s) => s.status(turn, "Typing…"));
 
         const reply = await this.#reply(turn.bot_id, {
-          configuration: config,
-          turn,
-          isolatedInput,
-          memoryContext: memory,
-          slackContextKey,
+          ...input,
           // A snapshot: model implementations may keep their input, and the loop appends to its own list.
           messages: [...messages],
-          tools,
-          signal: abort.signal,
           instructions: [
             turn.conversation_id
               ? `You are ${config.name}.\n${config.instructions}\n\n${externalInstructions(await this.run((s) => s.conversationContext(turn)))}\n\n${botApprovalContext(config)} Current time: ${this.now().toISOString()}. Web access is ${config.webAccess === false ? "disabled" : "enabled"}. Conversation files are ${config.files === false ? "disabled" : "enabled"}.`
-              : await turnInstructions(step, turn, config, () => this.now(), isolatedInput),
+              : await turnInstructions(step, turn, config, () => this.now(), input.isolatedInput),
             guidance,
           ]
             .filter(Boolean)
@@ -259,6 +249,7 @@ export class BotsRuntime {
       }
     } catch (error) {
       if (abort.signal.aborted && this.#stopped) await this.run((s) => s.release(turn));
+      else if (error instanceof BotHistoryChanged) await this.run((s) => s.refreshBotHistory(turn));
       else if (error instanceof TriggerSuperseded) await endSupersededTrigger(this, turn, error);
       else if (turn.handoff_configuration) throw error;
       else {

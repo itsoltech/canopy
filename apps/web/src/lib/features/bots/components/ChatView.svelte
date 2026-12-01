@@ -219,7 +219,10 @@
         threadId: conversation.id,
         kind: "agent_message_markdown",
         language: "",
-        author: conversation.bots.find((b) => b.id === message.senderId)?.name || "Agent",
+        author:
+          message.senderId === "channel"
+            ? (message.messengerLabel ?? "Messenger")
+            : conversation.bots.find((b) => b.id === message.senderId)?.name || "Agent",
         time: message.at?.toLocaleString() ?? "",
       },
     });

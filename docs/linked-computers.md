@@ -1,5 +1,8 @@
 # Połączone komputery
 
+Status (2026-12-01). Lustro czatu bota obejmuje wiadomości z jego wspólnej
+rozmowy w Canopy, na Slacku, Telegramie i Discordzie. [Kanały komunikatorów botów](#kanały-komunikatorów-botów)
+
 Status (2026-12-01). Edycja plików lub ustawień wiadomości w kolejce zdalnego wątku wymaga `queued_prompt_edit_v1` na komputerze wątku. Nowe załączniki trafiają tam wraz z odpowiadającymi im wzmiankami. Starszy komputer nadal przyjmuje dotychczasową edycję tekstu.
 
 Status (2026-11-30). Komputery z włączonym **Share configuration** współdzielą role agentów projektu.
@@ -105,13 +108,13 @@ nowy dom. [Usypianie wątków](threads.md#usypianie)
 
 ## Kanały komunikatorów botów
 
-Konta i trasy komunikatorów botów są zarządzane wyłącznie na ich domu.
-Przenoszenie bota zachowuje prywatną rozmowę i celowo wysłane do niej
-powiadomienia, ale nie przenosi kont Slack, ich sekretów ani historii
-zewnętrznych rozmów. Ta historia pozostaje w źródłowym gatewayu; bot przeniesiony
-nie odbiera tam nowych zdarzeń. Na nowym domu właściciel osobno konfiguruje
-Messengers i przypisuje kanały. Mirror prywatnego czatu nie zawiera treści
-zewnętrznych rozmów poza świadomie wysłanym powiadomieniem.
+Dom bota zarządza jego kontami i trasami komunikatorów. Lustro rozmowy
+pokazuje właścicielowi ten sam widok wiadomości co dom, również z etykietami
+źródeł zewnętrznych. Przy przeniesieniu bota konta, sekrety, trasy i tury
+powiązane z komunikatorami pozostają w źródłowym gatewayu. Transfer obejmuje
+wiadomości tur bota bez przypisanej trasy, w tym rozmowę właściciela w Canopy.
+Aby wznowić odbiór na nowym komputerze, właściciel podłącza tam konta
+w Messengers i przypisuje kanały.
 
 Gdy bot uruchomił wątek na połączonym komputerze, `message_delegating_bot`
 przesyła wiadomość zwrotną przez łącze do domu bota. Dom wątku sprawdza,
@@ -2329,6 +2332,12 @@ się do opróżniania. Po cofnięciu blokady to samo łącze może znów przyjmo
 zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
+
+Status (2026-12-01). Od migracji `0245` konsolidacja przenosi również indeks
+wiadomości grup i kanałów Telegrama. Obejmuje wpisy wybranego właściciela
+z aktywnych tras dla subskrybowanych czatów i dozwolonych autorów.
+Od migracji `0246` zachowuje też etykiety źródła i celu wiadomości we wspólnej
+rozmowie bota.
 
 Status (2026-11-30). Od migracji `0243` konsolidacja zachowuje nazwę agenta i gałąź zapisaną w historii zaimportowanej z T3 Code. Na komputerze docelowym można odczytać taki wątek również bez skonfigurowanej instancji ACP.
 

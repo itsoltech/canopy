@@ -395,7 +395,7 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     await api.answerBotApproval({ approvalId: second!.id, approve: true });
 
     const blocked = await f.settled(bot.id);
-    expect(blocked.messages.at(-1)?.text).toContain("Choose a channel from your active Slack subscriptions.");
+    expect(blocked.messages.at(-1)?.text).toContain("Choose a destination from your active Slack subscriptions.");
     expect(posts).toHaveLength(postsBefore + 2);
   }, 30_000);
 });

@@ -57,6 +57,63 @@ test("external conversations isolate session history and files from the private 
   expect(() => botSession(create(RunBotTurnSchema, { ...input, conversationId: linkedId }), options)).toThrow();
 });
 
+test("shared bot inference follows the accepted transcript across sources while files and scoped tool results retain their source", () => {
+  const options = { dataDir: tempDir("canopy-bot-shared-"), sourceHome: "", linkLogin: false };
+  const botId = crypto.randomUUID();
+  const channel = crypto.randomUUID();
+
+  const tools = [
+    { name: "start_thread" },
+    { name: "memory_search" },
+    { name: "read_telegram_channel_history" },
+    { name: "read_slack_channel_history" },
+  ];
+
+  const open = (source: string, parentCursor: string, cursor: string, recalled = false) =>
+    botSession(
+      create(RunBotTurnSchema, {
+        botId,
+        turnId: crypto.randomUUID(),
+        conversationId: source,
+        provider: Provider.CODEX,
+        instructions: source ? "Reply in the current channel" : "Answer the Canopy owner",
+        tools: source ? tools : [...tools, { name: "update_settings" }],
+        sharedSession: { configurationKey: "settings", parentCursor, cursor, sourceScopedContext: recalled },
+      }),
+      options,
+    );
+
+  const owner = open("", "initial", "owner");
+  owner.workspace.write("draft.md", Buffer.from("owner draft"));
+  owner.save("provider-session");
+  owner.usedTool("start_thread", false);
+  owner.complete();
+  const external = open(channel, "owner", "external");
+  expect(external.id).toBe("provider-session");
+  expect(external.cwd).toBe(owner.cwd);
+  expect(external.workspace.list()).toEqual([]);
+  external.save(external.id);
+  external.complete();
+  expect(open("", "owner", "stale").id).toBe("");
+  const recalled = open("", "external", "notes", true);
+  expect(recalled.id).toBe("provider-session");
+  recalled.save(recalled.id);
+  recalled.complete();
+  expect(open(channel, "notes", "another").id).toBe("");
+  const ordinary = open("", "notes", "same-source");
+  expect(ordinary.id).toBe("provider-session");
+  ordinary.save(ordinary.id);
+  expect(open("", "same-source", "interrupted").id).toBe("");
+
+  for (const history of ["read_telegram_channel_history", "read_slack_channel_history"]) {
+    const reader = open(channel, "initial", "passive-history");
+    reader.save("history-reader");
+    reader.usedTool(history, false);
+    reader.complete();
+    expect(open(channel, "passive-history", "after-change").id).toBe("");
+  }
+});
+
 test("external workspace retention skips live conversations and removes expired files", () => {
   const root = tempDir("canopy-bot-conversation-retention-");
 

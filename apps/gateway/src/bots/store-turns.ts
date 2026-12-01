@@ -18,6 +18,9 @@ import { authorizeThreadAction } from "./thread-access.ts";
 import { checkBotProjectMutation } from "./project-targets.ts";
 import { activeChannelTurn, lockChannelAccount } from "../messengers/conversation-access.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
+import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
+import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
+import { recordDirectPost } from "../messengers/store-activity.ts";
 import { canonicalJson } from "../store/instance-config.ts";
 import { currentTriggerTurn } from "./trigger-current.ts";
 import { continueParked, PARKED_TTL_MS, parkedRow, parksInteractions, parksTool, withParkedNote } from "./parked.ts";
@@ -55,6 +58,33 @@ function admitPlatformAction(
   });
 }
 
+function saveRemoteResult(
+  sql: SqlClient.SqlClient,
+  core: BotCore,
+  turn: BotTurn,
+  call: StoredCall,
+  result: ToolResult,
+) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      yield* core.fenced(turn);
+      // A platform action may have committed before its post-commit dispatch failed.
+      // Its durable result wins over a later transport error or stale executor result.
+      yield* sql`UPDATE bot_tool_calls SET status = 'completed', result = ${JSON.stringify(result)}::jsonb WHERE id = ${call.id}::uuid AND status NOT IN ('completed','interrupted')`;
+
+      if (
+        call.tool.source === "platform" &&
+        [SLACK_SUBSCRIPTION_POST_TOOL, DISCORD_SUBSCRIPTION_POST_TOOL, TELEGRAM_SUBSCRIPTION_POST_TOOL].includes(
+          call.tool.name,
+        )
+      )
+        yield* recordDirectPost(sql, turn.id, call.id);
+
+      return (yield* sql<StoredCall>`SELECT * FROM bot_tool_calls WHERE id = ${call.id}::uuid`)[0]!.result;
+    }),
+  );
+}
+
 function startRemoteCall(
   sql: SqlClient.SqlClient,
   core: BotCore,
@@ -83,7 +113,7 @@ function interruptRemoteCalls(sql: SqlClient.SqlClient, turnId: string) {
     result='{"error":"interrupted: gateway restarted during remote call; outcome unknown; do not retry without user confirmation"}'::jsonb
     WHERE turn_id=${turnId}::uuid AND status='running'
       AND (tool->>'source'='mcp' OR linked_remote
-        OR (tool->>'source'='platform' AND tool->>'name' IN ('preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL})))`;
+        OR (tool->>'source'='platform' AND tool->>'name' IN ('preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL}, ${TELEGRAM_SUBSCRIPTION_POST_TOOL}, ${DISCORD_SUBSCRIPTION_POST_TOOL})))`;
 }
 
 type WorkerStatus = "Waiting for a worker" | "Typing…";
@@ -229,16 +259,7 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
     remoteStarted: (turn: BotTurn, call: StoredCall, linked = false, projectScope?: readonly string[]) =>
       startRemoteCall(sql, core, turn, call, linked, projectScope),
     remoteResult: (turn: BotTurn, call: StoredCall, result: ToolResult) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* fenced(turn);
-          // A platform action may have committed before its post-commit dispatch failed.
-          // Its durable result wins over a later transport error or stale executor result.
-          yield* sql`UPDATE bot_tool_calls SET status = 'completed', result = ${JSON.stringify(result)}::jsonb WHERE id = ${call.id}::uuid AND status NOT IN ('completed','interrupted')`;
-
-          return (yield* sql<StoredCall>`SELECT * FROM bot_tool_calls WHERE id = ${call.id}::uuid`)[0]!.result;
-        }),
-      ),
+      saveRemoteResult(sql, core, turn, call, result),
     interrupt: (user: string, id: string) => interruptBot(sql, core, user, id),
     retry: (user: string, id: string) =>
       sql.withTransaction(

@@ -2,16 +2,34 @@ import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { canReportBotTurn } from "./report-origin.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
-import type { RoutineOrigin } from "./routines.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
+import type { BotTurn } from "./types.ts";
 
-/** Under the bot row lock, check the durable input even if its watch was processed in an earlier batch. */
-export const hasThreadReport = (sql: SqlClient.SqlClient, botId: string, turnId: string, origin: RoutineOrigin) =>
-  sql`SELECT 1 FROM bot_thread_watches w JOIN bot_turns queued
-    ON queued.bot_id=w.bot_id AND queued.client_request_id='thread:' || w.call_id::text AND queued.hops=w.hops
-    WHERE w.target_turn_id=${turnId}::uuid AND w.bot_id=${botId}::uuid AND w.delivered
-      AND queued.conversation_id IS NOT DISTINCT FROM ${origin.conversationId ?? null}::uuid
-      AND queued.routine_id IS NOT DISTINCT FROM ${origin.routineId ?? null}::uuid
+/** Queue keys retain the selected physical route. Under the bot lock, a report or question is visible once per audience. */
+export function hasThreadNotice(
+  sql: SqlClient.SqlClient,
+  botId: string,
+  turnId: string,
+  source: (BotTurn & { shared: boolean }) | undefined,
+  requestId?: string,
+) {
+  const request = requestId
+    ? sql`'thread-question:' || w.call_id::text || ':' || ${requestId}`
+    : sql`'thread:' || w.call_id::text`;
+
+  const delivered = requestId
+    ? sql`EXISTS(SELECT 1 FROM bot_thread_question_deliveries d WHERE d.call_id=w.call_id AND d.request_id=${requestId}::uuid)`
+    : sql`w.delivered`;
+
+  return sql`SELECT 1 FROM bot_thread_watches w JOIN bot_turns queued
+    ON queued.bot_id=w.bot_id AND queued.client_request_id=${request} AND queued.hops=w.hops
+    JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=w.bot_id
+    WHERE w.target_turn_id=${turnId}::uuid AND w.bot_id=${botId}::uuid AND ${delivered}
+      AND (CASE WHEN ${source?.shared ?? false} THEN ${sharedBotTurn(sql)}
+        ELSE t.conversation_id IS NOT DISTINCT FROM ${source?.conversation_id ?? null}::uuid
+          AND t.routine_id IS NOT DISTINCT FROM ${source?.routine_id ?? null}::uuid END)
     LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+}
 
 /** An unchanged pending watch needs attention only at its next deadline. */
 export function watchNeedsCheck(sql: SqlClient.SqlClient) {

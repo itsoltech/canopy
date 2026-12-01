@@ -221,10 +221,10 @@
             />{/if}{#if mine}{#each inline as found, index (found.start)}{message.text.slice(
                 index === 0 ? 0 : inline[index - 1]!.end,
                 found.start,
-              )}{@render mention(index)}{/each}{message.text.slice(inline.at(-1)?.end ?? 0)}{:else}<div
-              bind:this={previewSource}
-              data-quote-kind="agent_message"
-            >
+              )}{@render mention(index)}{/each}{message.text.slice(
+              inline.at(-1)?.end ?? 0,
+            )}{:else if message.senderId === "channel"}<span class="whitespace-pre-wrap">{message.text}</span
+            >{:else}<div bind:this={previewSource} data-quote-kind="agent_message">
               {@render agentText()}
             </div>{/if}
         </div>

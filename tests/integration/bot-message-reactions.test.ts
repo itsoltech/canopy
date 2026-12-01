@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { Schema } from "effect";
 import { eventually, failure } from "./support/gateway.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 
@@ -136,9 +137,20 @@ describe.skipIf(!dockerAvailable)("private bot message reactions", () => {
     await f.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, files: false } });
     await f.send(bot.id, "Which message did you acknowledge?");
     await f.settled(bot.id);
-    const history = f.inputs().at(-1)?.parts[0]?.text?.split("\n\nCurrent input:\n")[0];
-    expect(history).toContain(
-      JSON.stringify({ role: "user", message_id: target.id, bot_reactions: ["👍"], text: target.text }),
+    const [head] = f.inputs().at(-1)!.parts[0]!.text!.split("\n\nCurrent input:\n");
+
+    const history = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.JsonObject)))(
+      head!.slice(head!.indexOf("\n") + 1),
+    );
+
+    expect(history).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        message_id: target.id,
+        bot_reactions: ["👍"],
+        text: target.text,
+        source: { sender: "user", provider: "canopy" },
+      }),
     );
   }, 30_000);
 });

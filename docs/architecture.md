@@ -7,6 +7,9 @@ interaktywny i automatyczny mini podgląd automatyzacji w wątku oraz aplikacja 
 z ręcznym Preview Browser/Desktop/Device oraz kanały botów Slack przez Socket Mode
 z trwałym buforem wiadomości, aktualizacjami aktywnej tury i konfiguracją
 nasłuchiwania przez prywatną rozmowę z botem.
+Aktualizacja (2026-12-01). Bot prowadzi jedną rozmowę w Canopy oraz przez
+Slack, Telegram i Discord. Gateway zapisuje źródło wiadomości i sprawdza
+adresata każdej bezpośredniej wysyłki. [Wątki i boty](#4-wątki-i-boty)
 Aktualizacja (2026-11-29). Wątek może testować aplikację na urządzeniu innego workera podłączonego do jego gatewaya. Gateway autoryzuje oba końce operacji i przekazuje build oraz wyniki między workerami. [Udostępnianie urządzeń](automation-tools.md#urządzenia-innego-workera)
 Aktualizacja (2026-11-28): wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania.
 Aktualizacja (2026-11-29). OpenCode, GitHub Copilot CLI, Pi, Oh My Pi, Vercel fx i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Worker instaluje wersjonowane dystrybucje i na żądanie właściciela przełącza dany profil na nowe wydanie. Grok i Antigravity używają dedykowanych adapterów v1. [Profile ACP](configured-acp.md) · [Aktualizacje CLI](provider-cli.md)
@@ -306,7 +309,7 @@ Edge device zwykle stoi za NAT-em, ma dynamiczne IP lub jest laptopem. Gateway n
 | Runtime | Worker na edge device | Ukryta sesja harnessu na workerze z ustawienia Runs on; kolejka tur, rozmowa i narzędzia w gatewayu |
 | Silnik | Claude Agent SDK, Codex app-server, Grok, Antigravity i konfigurowalne CLI przez ACP | Claude, Codex lub Grok z narzędziami platformy przez Canopy MCP |
 | Pliki i shell | Tak, w `cwd` wątku (w dozwolonych katalogach workera) | Brak dostępu do projektów i plików użytkownika workera. Przełącznik Files ogranicza narzędzia plikowe do prywatnego scratch rozmowy (200 MiB) i daje `download_file` oraz wysyłanie plików jako załączników; Web access włącza natywne narzędzia sieciowe harnessu ([bots.md](bots.md#dostęp-do-sieci-i-izolowane-pliki)) |
-| Miejsce uruchomienia | wątek przypisany do workera i workspace’u, z możliwością zmiany worktree | Runs on + izolowany home i scratch per rozmowa; zmiana Runs on nie przenosi scratch |
+| Miejsce uruchomienia | wątek przypisany do workera i workspace’u, z możliwością zmiany worktree | Runs on wybiera workera. Wspólna rozmowa ma własny home harnessu, a źródło tury wskazuje scratch. Zmiana workera nie przenosi scratch |
 | Poświadczenia | Login CLI na workerze albo klucz proxy z `WorkerConfig` | Login instancji lub proxy obsługiwane przez harness; brak credentiali w kontekście bota |
 | Transkrypt | `thread_events` + projekcja `thread_items` | Journal workera → `bot_harness_events` → `bot_messages` w rozmowie bota |
 
@@ -316,28 +319,24 @@ Boty mają własne tabele (`bots`, `bot_turns`, `bot_messages`, `bot_harness_*` 
 a nie projekt ani wątek; ich rozmowa nie trafia do `thread_events`. Szczegóły:
 [bots.md](bots.md), [bots-harness.md](bots-harness.md).
 
-Slack korzysta z jednej aplikacji i konta w Connectors dla MCP i komunikatora.
-Osobne zgody OAuth dają token użytkownika do MCP i odnawiany token bota
-do wiadomości; subskrypcja kanału pozostaje niezależna od grantów narzędzi.
-Wyłączenie powiązanego konta odcina także działania tur zewnętrznych i outbox.
-Gateway odbiera zdarzenia Slack przez wychodzące połączenie Socket Mode, zapisuje je przed ACK
-i grupuje wiadomości bez inferencji. Właściciel przypisuje konto do bota,
-wybiera kanały i nadawców oraz odpowiedź na Slacku albo powiadomienie w Canopy.
-Może też zlecić botowi konfigurację w prywatnej rozmowie: bot rozpoznaje kanały
-i uczestników oraz zapisuje instrukcje reakcji. Te instrukcje są trwałe i wracają
-z kontekstem źródła; nie powstaje osobna mapa narzędzi dla każdego kanału.
-Kolejne paczki tej samej rozmowy trafiają do aktywnej tury przez nietrwały
-`SteerBotTurn`; dopiero potwierdzenie konsumpcji w journalu oznacza dostarczenie.
-Brak obsługi lub potwierdzenia zachowuje wiadomości do kolejnej tury.
+Wiadomość w Canopy oraz przyjęte wiadomości ze Slacka, Telegrama i Discorda
+trafiają do wspólnej rozmowy bota. Gateway zachowuje nadawcę i źródło każdej
+tury. Dzięki temu model może podjąć ten sam temat z innego kanału, a gateway
+wie, gdzie dostarczyć odpowiedź. W trybie `reply` wysyła ją do źródła, w trybie
+`notify` przekazuje podsumowanie właścicielowi w Canopy. Bot może też jawnie
+wybrać inny dostępny cel i wysłać do niego wiadomość lub załączniki po zgodzie
+na dane konto i rozmowę. Uprawnienia do notatek, załączników i administracji zależą od
+pochodzenia tury oraz aktualnych grantów. [Rozmowy przez komunikatory](bots.md#rozmowy-przez-komunikatory)
 
-Każda rozmowa zewnętrzna ma osobną historię, home harnessu i scratch; nie dostaje
-prywatnej historii ani handoffu bota. Bot dobiera zwykłe przyznane narzędzia
-connectorów i pracy z wątkami; obowiązują jego ustawienia Web access, Files,
-granty i zgody. Zmiana ustawień właściciela i nasłuchiwania wymaga prywatnej
-rozmowy właściciela. Wynik zleconego wątku wraca do rozmowy źródłowej, także gdy
-przyjdzie później lub po restarcie. Sekrety Slacka pozostają zaszyfrowane
-w gatewayu, a lease konta wybiera jednego odbiorcę zdarzeń. Inferencję nadal
-wykonuje worker; idle kanału i buforowanie nie zużywają tokenów modelu.
+Slack odbiera zdarzenia przez Socket Mode, Telegram przez `getUpdates`,
+a Discord przez WebSocket. Konto Slack Bot może używać samodzielnej aplikacji
+albo aplikacji konta Slack User z osobną zgodą OAuth bota. Sekrety pozostają
+w gatewayu. Właściciel przypisuje konta i trasy do bota, wybiera kanały,
+nadawców, sposób dostarczania i instrukcje. Może skonfigurować nasłuchiwanie
+w prywatnej wiadomości w Canopy. Gateway buforuje dopuszczone wiadomości bez
+inferencji. Partię z tego samego źródła może dołączyć przez nietrwały
+`SteerBotTurn`. Potwierdzenie w journalu oznacza przyjęcie przez harness.
+Pozostałe wejścia czekają w kolejce bota na własną turę.
 
 Wątki używają komend workera; boty mają osobną trwałą komendę `RunBotTurn`, bez
 sztucznego projektu lub wątku. Gateway wykonuje narzędzia i autoryzuje efekty;

@@ -9,6 +9,7 @@ import { messengerDispatch } from "./store-dispatch.ts";
 import { messengerOutbound } from "./store-outbound.ts";
 import { messengerOutboundFiles } from "./store-outbound-files.ts";
 import { botSubscriptions } from "./store-bot-subscriptions.ts";
+import { readTelegramHistory } from "./telegram-history-store.ts";
 
 export * from "./types.ts";
 
@@ -23,6 +24,13 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
     ...botSubscriptions(sql, routes),
     readHistory: (owner: string, turn: BotTurn, selection: HistorySelection) =>
       readMessengerHistory(sql, owner, turn, selection),
+    readTelegramHistory: (
+      owner: string,
+      turn: BotTurn,
+      accountId: string,
+      channelId: string,
+      beforeMessageId?: string,
+    ) => readTelegramHistory(sql, owner, turn, accountId, channelId, beforeMessageId),
     ingest: messengerIngest(sql, accounts),
     ...messengerDispatch(sql),
     ...messengerOutbound(sql, accounts),

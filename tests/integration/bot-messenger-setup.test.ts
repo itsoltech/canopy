@@ -453,6 +453,33 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     }
   });
 
+  test("a Slack request can read another subscribed channel until its source is removed", async () => {
+    const f = await historyFixture();
+    const turn = await f.start("COPS", "400.1", "Check the product release plan");
+
+    const read = (channel_id: string) =>
+      call(turn, "read_slack_channel_history", { account_id: f.account.id, channel_id, cursor: "older+/=" });
+
+    try {
+      expect(await read("CPRODUCT")).toMatchObject({
+        messages: [{ user_id: "UOWNER", text: "Release plan" }],
+      });
+      await expect(read("CUNRELATED")).rejects.toThrow("active Slack subscriptions");
+      const [route] = await messenger((s) => s.routes(gw.userId, f.bot.id));
+      await messenger((s) => s.saveRoute(gw.userId, { ...route!, userIds: ["UCOLLEAGUE"] }));
+      await expect(botStore((s) => s.memoryAccess(gw.userId, turn))).rejects.toThrow(
+        "External conversation is unavailable",
+      );
+      await expect(read("CPRODUCT")).rejects.toThrow("active conversation");
+      await messenger((s) => s.saveRoute(gw.userId, { ...route!, channelIds: ["CPRODUCT"] }));
+      const before = requests.length;
+      await expect(read("CPRODUCT")).rejects.toThrow("active conversation");
+      expect(requests).toHaveLength(before);
+    } finally {
+      await finish(turn);
+    }
+  });
+
   test("private history excludes other bots and channels removed from the subscription", async () => {
     const f = await historyFixture();
     const external = await f.start("COPS", "300.1", "Private incident report");
@@ -616,6 +643,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
   test("persisted provenance denies forged owner context, background, handoff, bot, exchange and external administration", async () => {
     const f = await fixture();
     const args = subscription(f.account.id);
+    const telegramArgs = { account_id: f.account.id, channel_id: "-100200" };
 
     try {
       await expect(call(f.turn, "save_messenger_subscription", args, undefined, Bun.randomUUIDv7())).rejects.toThrow(
@@ -669,6 +697,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       const routines = await botStore((s) => s.routines(gw.userId, f.bot.id));
       await query("UPDATE bot_turns SET routine_id=$1 WHERE id=$2", [routines[0]!.id, f.turn.id]);
       await expect(call(f.turn, "read_messenger_history")).rejects.toThrow("private message");
+      await expect(call(f.turn, "read_telegram_channel_history", telegramArgs)).rejects.toThrow("active conversation");
       await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
       await expect(call(f.turn, "get_canopy_preference", { setting_id: "appearance.color_scheme" })).rejects.toThrow(
         "private owner message",
@@ -701,6 +730,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       for (const name of [
         "read_messenger_history",
         "read_slack_channel_history",
+        "read_telegram_channel_history",
         "list_messenger_accounts",
         "list_messenger_subscriptions",
         "list_messenger_channels",
@@ -711,6 +741,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       ]) {
         const input = Match.value(name).pipe(
           Match.when("save_messenger_subscription", () => args),
+          Match.when("read_telegram_channel_history", () => telegramArgs),
           Match.when("stop_messenger_subscription", () => ({ subscription_id: route.id })),
           Match.when("list_messenger_channels", () => ({ account_id: f.account.id })),
           Match.whenOr("list_messenger_channel_members", "read_slack_channel_history", () => ({
@@ -721,7 +752,12 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           Match.orElse(() => ({})),
         );
 
-        await expect(call({ ...f.turn, conversation_id: null }, name, input)).rejects.toThrow("private message");
+        const reason =
+          name === "read_slack_channel_history" || name === "read_telegram_channel_history"
+            ? "active conversation"
+            : "private message";
+
+        await expect(call({ ...f.turn, conversation_id: null }, name, input)).rejects.toThrow(reason);
       }
 
       const forgedPrivateTurn = { ...f.turn, conversation_id: null };

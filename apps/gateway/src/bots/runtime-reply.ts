@@ -1,3 +1,5 @@
+import { SqlClient } from "effect/sql";
+import { botConversationAccessKey } from "./conversation-access-key.ts";
 import { Provider } from "@canopy/contracts";
 import { botApprovalContext } from "./approval-context.ts";
 import type { BotModel, BotTurn, ModelInput } from "./types.ts";
@@ -25,16 +27,26 @@ export async function botModelContext(
 ) {
   // A continuation of an approved parked card runs that call before the model reads its input.
   turn.input = await runParkedApproval(runtime, options, turn, abort);
+  const access = await runtime.run((s) => s.memoryAccess(options.userId, turn));
+
+  const conversationAccessKey = access.messagingTurn
+    ? await options.runtime.runPromise(
+        SqlClient.SqlClient.use((sql) => botConversationAccessKey(sql, options.userId, turn.bot_id)),
+      )
+    : undefined;
+
   const row = await runtime.run((s) => s.owned(options.userId, turn.bot_id));
   const config = botConfiguration(row);
-
-  const access = await runtime.run((s) => s.memoryAccess(options.userId, turn));
   const tools = await currentBotTools(options, config, turn, access);
 
   // Rebuild agent messages and unverified continuations without any private history or saved native tool results.
   // Triggers get their verified skill tools but only their event batch as conversation history.
+  const sharedConversation = access.messagingTurn;
+
   const isolatedInput =
-    !turn.conversation_id && (access.skillAccess === "none" || !!access.trigger) && !turn.reaction_input;
+    !sharedConversation &&
+    (Boolean(turn.conversation_id) || access.skillAccess === "none" || !!access.trigger) &&
+    !turn.reaction_input;
 
   const channel = await runtime.run((s) =>
     s.slackTurnContext(options.userId, turn, Boolean(options.model || !options.harness)),
@@ -47,15 +59,32 @@ export async function botModelContext(
   const slackContextKey = channel.enabled ? turn.id : (turn.slack_context_epoch?.toString() ?? "");
   const guidance = [botMemoryGuidance(access, turn), skillGuidance(access.skillAccess)].filter(Boolean).join("\n\n");
 
+  const currentSteps = turn.checkpoint.slice(turn.checkpoint.findLastIndex((message) => message.role === "user") + 1);
   const saved = isolatedInput ? isolatedBotCheckpoint(turn.checkpoint) : turn.checkpoint;
 
-  const messages = [
-    ...(saved.length
-      ? saved
-      : await runtime.run((s) => s.history(turn, isolatedInput || channel.enabled, access.ownerInput))),
-  ];
+  // A pre-upgrade checkpoint can carry one source's history. Rebuild the prefix from durable messages,
+  // then resume only the current turn's already-recorded calls and results.
+  const messages = sharedConversation
+    ? [...(await runtime.run((s) => s.history(turn, false, access.ownerInput, true))), ...currentSteps]
+    : saved.length
+      ? [...saved]
+      : await runtime.run((s) => s.history(turn, isolatedInput || channel.enabled, access.ownerInput, false));
 
-  return { config, tools, isolatedInput, slackContextKey, memory, guidance, messages };
+  return {
+    input: {
+      configuration: config,
+      tools,
+      turn,
+      isolatedInput,
+      sharedConversation,
+      ...(conversationAccessKey !== undefined && { conversationAccessKey }),
+      slackContextKey,
+      memoryContext: memory,
+      signal: abort.signal,
+    },
+    guidance,
+    messages,
+  };
 }
 
 /** Compose model identity and only the internal handoff authorized for this recipient. */
@@ -84,6 +113,7 @@ export async function botModelReply(
 
   return model({
     ...input,
+    sourceScopedContext: Boolean(handoff || (input.memoryContext && input.slackContextKey !== input.turn?.id)),
     instructions: `${input.instructions}\n\n${privateContext}\n\n${identity} ${instance} Earlier messages may have been written by other models. When asked which model is answering, report this current model id and provider; do not infer your identity from conversation history.`,
   });
 }

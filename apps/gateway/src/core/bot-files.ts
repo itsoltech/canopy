@@ -6,6 +6,7 @@ import type { GatewayCore } from "./core.ts";
 import { coreState } from "./core-context.ts";
 import { BotStore } from "../bots/store.ts";
 import { botMemoryAccess } from "../bots/memory.ts";
+import { availableBotFile, botFileTurns, copyBotFile } from "./bot-share-file.ts";
 import { Invalid } from "../store/store.ts";
 import type { AttachmentRow } from "../store/attachments.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
@@ -17,7 +18,7 @@ export function forwardingIds(args: JsonObject): readonly string[] {
   );
 }
 
-/** Both listing and forwarding resolve sent files in this owner's bot conversation only. */
+/** Listing and forwarding share admission checks for sent files and source-scoped connector downloads. */
 export async function conversationFiles(core: GatewayCore, turn: BotTurn, ids?: readonly string[]) {
   const owner = core[coreState].options.userId;
   await core.bots.get(turn.bot_id);
@@ -26,23 +27,17 @@ export async function conversationFiles(core: GatewayCore, turn: BotTurn, ids?: 
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      const history =
-        Boolean(turn.conversation_id) ||
-        (yield* botMemoryAccess(sql, owner, turn).pipe(
-          // An event trigger reads its event, never files from the owner's private chat.
-          Effect.map((access) => access.scopes.length > 0 && !access.trigger),
-          Effect.catchIf(
-            (error) => error instanceof Invalid,
-            () => Effect.succeed(false),
-          ),
-        ));
+      const access = yield* botMemoryAccess(sql, owner, turn);
+      const history = Boolean(access.conversationId) || (access.scopes.length > 0 && !access.trigger);
+      const scopedHistory = sql`${history} AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id`;
 
       const rows = yield* sql<AttachmentRow>`SELECT a.* FROM attachments a JOIN bots b ON b.id=a.bot_id
         JOIN bot_turns t ON t.id=a.bot_turn_id AND t.bot_id=b.id
+        JOIN bot_turns current_turn ON current_turn.id=${turn.id}::uuid AND current_turn.bot_id=t.bot_id
       WHERE a.owner_user_id=${owner}::uuid AND b.owner_user_id=${owner}::uuid
         AND b.id=${turn.bot_id}::uuid AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-        AND (${history} OR t.id=${turn.id}::uuid)
-        AND t.conversation_id IS NOT DISTINCT FROM ${turn.conversation_id ?? null}::uuid ORDER BY a.id`;
+        AND a.thread_id IS NULL AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)}
+        AND ${availableBotFile(sql, access.messagingTurn)} ORDER BY a.id`;
 
       if (ids === undefined) return rows;
       const byId = new Map(rows.map((r) => [r.id, r]));
@@ -84,24 +79,13 @@ export async function copyConversationFiles(core: GatewayCore, turn: BotTurn, ca
   localForwardTarget(call.arguments, ids);
 
   if (!ids.length) return [];
-  const rows = await conversationFiles(core, turn, ids);
+  const files = await conversationFiles(core, turn, ids);
 
-  return core[coreState].actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const copies: string[] = [];
-
-      for (const row of rows) {
-        const id = Bun.randomUUIDv7();
-        yield* sql`INSERT INTO attachments(id, owner_user_id, sha256, thumb_sha256, name, mime_type, kind, size_bytes, width, height)
-        SELECT ${id}::uuid, owner_user_id, sha256, thumb_sha256, name, mime_type, kind, size_bytes, width, height
-        FROM attachments WHERE id=${row.id}::uuid AND bot_id=${turn.bot_id}::uuid AND owner_user_id=${core[coreState].options.userId}::uuid`;
-        copies.push(id);
-      }
-
-      return copies;
-    }),
+  const copies = await core[coreState].actions.run(
+    SqlClient.SqlClient.use((sql) => Effect.forEach(files, (file) => copyBotFile(sql, file))),
   );
+
+  return copies.map((file) => file.id);
 }
 
 export async function forwardedNotice(core: GatewayCore, turn: BotTurn, call: StoredCall, title: string) {

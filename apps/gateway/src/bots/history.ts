@@ -1,4 +1,7 @@
+import { sharedBotHistory } from "./shared-history.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
 import { Effect } from "effect";
+import { Invalid } from "../store/errors.ts";
 import type { SqlClient } from "effect/sql";
 import { modelInput, storedMentions } from "./mentions.ts";
 import type { MessageRow } from "./store-views.ts";
@@ -11,7 +14,7 @@ type HistoryRow = Pick<MessageRow, "mentions" | "quotes" | "attachments" | "crea
 };
 
 /** A confirmed reaction steer belongs to the receiving turn. Its queued fallback owns its own input. */
-export function botHistory(
+function scopedBotHistory(
   sql: SqlClient.SqlClient,
   turn: BotTurn,
   currentTurnOnly: boolean,
@@ -48,4 +51,34 @@ export function botHistory(
       ...(turn.routine_id || turn.handoff_configuration ? [{ role: "user" as const, text: turn.input }] : []),
     ]),
   );
+}
+
+export function botHistory(
+  sql: SqlClient.SqlClient,
+  turn: BotTurn,
+  currentTurnOnly: boolean,
+  includeOwnerMessageIds: boolean,
+  shared?: boolean,
+) {
+  return Effect.gen(function* () {
+    if (!currentTurnOnly) {
+      const useShared =
+        shared ??
+        (Boolean(turn.handoff_configuration) ||
+          (yield* sql`SELECT 1 FROM bot_turns t
+        WHERE t.id=${turn.id}::uuid AND t.bot_id=${turn.bot_id}::uuid AND ${sharedBotTurn(sql)}`).length > 0);
+
+      if (useShared) {
+        const messages = yield* sharedBotHistory(sql, turn, includeOwnerMessageIds);
+
+        if (turn.handoff_configuration) messages.push({ role: "user", text: turn.input });
+        else if (!messages.some((message) => message.turnId === turn.id && message.role === "user"))
+          return yield* Effect.fail(new Invalid("Bot conversation input is unavailable"));
+
+        return messages;
+      }
+    }
+
+    return yield* scopedBotHistory(sql, turn, currentTurnOnly, includeOwnerMessageIds);
+  });
 }

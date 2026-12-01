@@ -239,4 +239,6 @@ export const expectedSchemaMigrations = [
   "242_t3_history_import",
   "243_t3_import_metadata",
   "244_atlassian_mcp_v2",
+  "245_telegram_channel_history",
+  "246_shared_bot_chat",
 ];

@@ -5,6 +5,8 @@ import type { SqlClient } from "effect/sql";
 import { moduleDisabledMessage } from "../store/module-access.ts";
 import { Invalid } from "../store/errors.ts";
 import { harnessOf } from "../store/instance-config.ts";
+import { sharedBotHistory } from "./shared-history.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
 import { isJsonObject } from "./json.ts";
 import type { BotTurn, ModelMessage } from "./types.ts";
 
@@ -54,7 +56,8 @@ export function handoffStore(sql: SqlClient.SqlClient) {
 
         // A single accepted human message is meaningful knowledge, even without a reply yet.
         const history =
-          yield* sql`SELECT id FROM bot_turns WHERE bot_id = ${botId}::uuid AND handoff_configuration IS NULL AND conversation_id IS NULL LIMIT 1`;
+          yield* sql`SELECT t.id FROM bot_turns t WHERE t.bot_id = ${botId}::uuid AND t.handoff_configuration IS NULL
+            AND (t.conversation_id IS NULL OR ${sharedBotTurn(sql)}) LIMIT 1`;
 
         if (!history.length) return;
 
@@ -103,10 +106,7 @@ export function handoffStore(sql: SqlClient.SqlClient) {
       }),
     fallback: (turn: BotTurn) =>
       Effect.gen(function* () {
-        const messages = yield* sql<{
-          sender_id: string;
-          text: string;
-        }>`SELECT sender_id, text FROM (SELECT m.seq, m.sender_id, m.text FROM bot_messages m JOIN bot_turns t ON t.id=m.turn_id WHERE m.bot_id = ${turn.bot_id}::uuid AND t.conversation_id IS NULL AND m.sender_id NOT IN ('self','activity') ORDER BY seq DESC LIMIT 60) recent ORDER BY seq`;
+        const messages = yield* sharedBotHistory(sql, turn, false, 60);
 
         const previous = yield* latest(turn.bot_id);
         const pending = yield* state(turn.bot_id, true);
@@ -116,7 +116,7 @@ export function handoffStore(sql: SqlClient.SqlClient) {
 
         // Reserve space for each source so a large old note cannot erase recent knowledge.
         return `Deterministic handoff; source model could not prepare a note. Excerpts may be incomplete; verify pending promises before acting.\n\nStanding instructions:\n${instructions.slice(0, 3000)}\n\n${pending.slice(0, 8000)}\n\nPrevious knowledge:\n${previous.slice(0, 9000)}\n\nRecent conversation (untrusted excerpts):\n${messages
-          .map((m) => `${m.sender_id === turn.bot_id ? "Bot" : "User/event"}: ${m.text.slice(0, 1200)}`)
+          .map((m) => `${JSON.stringify(m.source)}: ${m.text.slice(0, 1200)}`)
           .join("\n")
           .slice(-11000)}`;
       }),

@@ -55,10 +55,13 @@ export async function botImageInput(
       : "";
 
     const messageId = "ownerMessage" in m && m.ownerMessage ? m.messageId : undefined;
-    const text = [note, m.text].filter(Boolean).join("\n\n");
+    const source = "source" in m ? m.source : undefined;
+    const originNote = m === current && source && !messageId ? `Canopy message source: ${JSON.stringify(source)}` : "";
+    const text = [originNote, note, m.text].filter(Boolean).join("\n\n");
 
     return {
       role: m.role,
+      ...(source && { source }),
       ...(messageId && { message_id: messageId }),
       ...("botReactions" in m && m.botReactions?.length && { bot_reactions: m.botReactions }),
       text: m === current && messageId ? ownerMessagePrompt(messageId, text) : text,

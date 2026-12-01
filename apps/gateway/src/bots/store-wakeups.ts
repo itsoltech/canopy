@@ -11,7 +11,7 @@ import { deliverThreadQuestions, deliverySources } from "./thread-questions.ts";
 import { turnReport } from "../store/turn-report.ts";
 import { canReportBotTurn } from "./report-origin.ts";
 import { botThreadNoticeTitle, threadNotice } from "./thread-notice.ts";
-import { hasThreadReport, noUnscopedInteractionInput, watchCompletion, watchNeedsCheck } from "./watch-completion.ts";
+import { hasThreadNotice, noUnscopedInteractionInput, watchCompletion, watchNeedsCheck } from "./watch-completion.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 /** Watches of threads and steers, wakeups and reminders. */
@@ -85,7 +85,7 @@ function resolveWatchedSteers(sql: SqlClient.SqlClient, owner: string) {
       target_turn_id: string;
     }>`SELECT w.call_id, CASE WHEN s.status = 'delivered' THEN s.turn_id ELSE s.queued_turn_id END AS target_turn_id
         FROM bot_thread_watches w JOIN turn_steers s ON w.target_steer_id = s.id JOIN bots b ON b.id = w.bot_id
-        WHERE b.owner_user_id=${owner}::uuid AND NOT w.delivered AND w.target_turn_id IS NULL AND s.status IN ('delivered','queued') AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL ORDER BY w.call_id LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
+        WHERE b.owner_user_id=${owner}::uuid AND NOT w.delivered AND w.target_turn_id IS NULL AND s.status IN ('delivered','queued') AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL ORDER BY w.call_id DESC LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
 
     for (const steer of steers)
       yield* sql`UPDATE bot_thread_watches SET target_turn_id = ${steer.target_turn_id}::uuid WHERE call_id = ${steer.call_id}::uuid`;
@@ -129,7 +129,7 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
         ${watchCompletion(sql)}
         WHERE b.owner_user_id=${owner}::uuid AND NOT w.delivered AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
           AND th.owner_user_id = b.owner_user_id AND t.status IN ('completed','failed','interrupted','cancelled')
-          AND ${watchNeedsCheck(sql)} ORDER BY w.call_id LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
+          AND ${watchNeedsCheck(sql)} ORDER BY w.call_id DESC LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
 
           const finished: (typeof watches)[number][] = [];
 
@@ -168,7 +168,7 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
               text !== undefined &&
               (source?.origin_enabled ?? true) &&
               (yield* core.originEnabled(source)) &&
-              !(yield* hasThreadReport(sql, watch.bot_id, watch.target_turn_id, origin))
+              !(yield* hasThreadNotice(sql, watch.bot_id, watch.target_turn_id, source))
             ) {
               const title = botThreadNoticeTitle(watch.title);
               const { message, failure } = turnReport(watch.status, watch.error, text, 80_000);

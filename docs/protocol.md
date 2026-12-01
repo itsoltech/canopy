@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-01). `RunBotTurn.shared_session` (19) pozwala workerowi wznowić
+sesję tego samego bota po przejściu między Canopy, Slackiem, Telegramem
+i Discordem. [Sesja i kontekst](bots-harness.md#sesja-i-kontekst)
+
 Status (2026-11-30). Skan importu T3 przesyła inwentarz projektów i zachowane metadane źródła. Gateway zamawia pliki wiadomości przez `ReadImportPage.include_attachments`. Worker przesyła sprawdzone pliki w `ImportedTurn.attachments` lub zapisuje wzmiankę o pominięciu, gdy starszy gateway ich nie zamawia. [Import T3 Code](import.md#t3-code)
 
 Status (2026-11-30). Worker z `project_agent_role_documents_v1` zwraca gatewayowi
@@ -776,12 +780,21 @@ oddzielnie od wątków projektowych. `AgentToolCall.bot_id` kieruje MCP do wykon
 botów w gateway; gateway sprawdza właściciela, przypięcie workera, turę i zgody.
 Starsze workery nie dostają tych komend. [Projekt i trwałość](bots-harness.md).
 
-Status (2026-11-17): izolacja rozmów zewnętrznych i wejścia do aktywnej tury
-zaimplementowane w workerze; dostępność wynika z promocji wydań.
-`bot_conversations_v1` dodaje `RunBotTurn.conversation_id = 16` (UUID);
-puste pole zachowuje prywatną sesję. Home i workspace są izolowane per
-bot–rozmowa, natomiast journal i autoryzacja narzędzi nadal używają `bot_id`.
-Gateway nie może wysłać zewnętrznej rozmowy do starszego workera ignorującego pole.
+`RunBotTurn.conversation_id` (17, capability `bot_conversations_v1`) wskazuje
+workspace plików. Puste pole wybiera workspace bota w Canopy. UUID rozmowy
+komunikatora wskazuje jej własny workspace, a UUID tury może izolować np.
+wymianę z innym botem. Journal i autoryzacja narzędzi używają `bot_id` i
+`turn_id`. Gateway sprawdza obsługę izolacji przed wysłaniem takiej komendy.
+
+Dla wspólnej rozmowy opcjonalne `RunBotTurn.shared_session` przenosi klucz
+konfiguracji i kursory historii przed bieżącą turą i z jej uwzględnieniem.
+Pole `source_scoped_context` wskazuje, że kontekst tury zawiera dane
+przeznaczone dla jej źródła. Worker sprawdza klucz konfiguracji, kursor,
+zakres zapamiętanych danych i dostępność narzędzi użytych w sesji.
+Przy odbudowie dostaje dopuszczoną historię wypowiedzi ze źródłami
+w `history_json`.
+Starszy worker, który obsługuje rozmowy botów, ale pomija nowe pole, dostaje
+osobny `configuration_key` na turę i odtwarza kontekst z tej samej historii.
 
 `bot_steer_v1` dodaje nietrwałe `Command.steer_bot_turn = 833`:
 `SteerBotTurn {bot_id=1, turn_id=2, input_id=3, text=4}`. To jednorazowe,

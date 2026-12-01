@@ -6,7 +6,7 @@ import { harnessBots } from "./support/harness-bots.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 
 test.skipIf(!dockerAvailable)(
-  "Telegram replies thread to the mention, continue on a reply to the bot and keep DMs separate",
+  "Telegram queues alongside Canopy and delivers group replies and DMs to their original chats",
   async () => {
     const telegram = telegramMessengerFixture();
     let clockOffset = 0;
@@ -78,9 +78,23 @@ test.skipIf(!dockerAvailable)(
         ),
       ).toBe("connected");
 
+      const ownerTurn = await f.send(bot.id, "HOLD:deploy checking the release from Canopy");
+      expect(await eventually(() => f.gw.core.bots.run((s) => s.harnessTurn(ownerTurn.turnId)), Boolean)).toBeDefined();
       const mention = telegram.emit({ chat: -100200, from: 42, text: "is the deploy done?", mention: true });
-      await eventually(async () => telegram.acknowledged(mention.updateId), Boolean);
+      expect(await eventually(async () => telegram.acknowledged(mention.updateId), Boolean)).toBe(true);
       await flush();
+
+      const queued = await eventually(
+        () =>
+          f.query<{ status: string }>("SELECT status FROM bot_turns WHERE bot_id=$1 AND conversation_id IS NOT NULL", [
+            bot.id,
+          ]),
+        (rows) => rows.length === 1,
+      );
+
+      expect(queued).toEqual([{ status: "queued" }]);
+      expect(telegram.sent).toHaveLength(0);
+      await f.release("deploy");
       await eventually(
         async () => telegram.sent.length,
         (n) => n === 1,
@@ -147,7 +161,14 @@ test.skipIf(!dockerAvailable)(
       expect(await f.query("SELECT id FROM bot_channel_messages WHERE author_id='43'")).toEqual([]);
 
       const chat = await f.read(bot.id);
-      expect(chat.messages.some((m) => m.text.startsWith("Replied on Telegram · Fixture Telegram"))).toBe(true);
+      expect(chat.messages).toContainEqual(
+        expect.objectContaining({
+          senderId: bot.id,
+          recipientId: "channel",
+          messengerLabel: expect.stringContaining("-100200"),
+          text: "FIXTURE_OK",
+        }),
+      );
     } finally {
       await f.close();
       await telegram.close();
@@ -170,10 +191,12 @@ test.skipIf(!dockerAvailable)(
     const reply = async (count: number) => {
       clockOffset += 4000;
       await f.gw.core.messengers.tick();
-      await eventually(
-        async () => telegram.sent.length,
-        (n) => n === count,
-      );
+      expect(
+        await eventually(
+          async () => telegram.sent.length,
+          (n) => n === count,
+        ),
+      ).toBe(count);
     };
 
     try {
@@ -241,7 +264,7 @@ test.skipIf(!dockerAvailable)(
 );
 
 test.skipIf(!dockerAvailable)(
-  "a document sent to the bot reaches the bot turn as an attachment",
+  "a Telegram document reaches the bot and remains shareable in Canopy until the sender removes it",
   async () => {
     const telegram = telegramMessengerFixture();
     const content = "Fixture content read from the Telegram document";
@@ -297,9 +320,43 @@ test.skipIf(!dockerAvailable)(
       expect(prompt).toContain("summarize this");
       expect(prompt).toContain(content);
       expect(prompt).not.toContain("attachments were unavailable");
-      expect(await f.query("SELECT slack_file_id, name FROM attachments WHERE bot_id=$1", [bot.id])).toEqual([
-        { slack_file_id: `DOC${sent.updateId}fixturefile/report.txt`, name: "report.txt" },
-      ]);
+
+      const [file] = await f.query<{ id: string; slack_file_id: string; name: string }>(
+        "SELECT id,slack_file_id,name FROM attachments WHERE bot_id=$1",
+        [bot.id],
+      );
+
+      expect(file).toMatchObject({ slack_file_id: `DOC${sent.updateId}fixturefile/report.txt`, name: "report.txt" });
+
+      const listFiles = async () => {
+        const { turnId } = await f.tool(bot.id, "list_attachments");
+
+        const rows = await eventually(
+          () =>
+            f.query<{ result: { id: string }[] }>(
+              "SELECT result FROM bot_tool_calls WHERE turn_id=$1 AND tool->>'name'='list_attachments' AND status='completed'",
+              [turnId],
+            ),
+          (r) => r.length > 0,
+        );
+
+        return rows[0]?.result;
+      };
+
+      expect(await listFiles()).toMatchObject([{ id: file!.id, name: "report.txt" }]);
+      const edit = telegram.emit({ chat: -100200, from: 42, edit: sent.messageId, text: "Document withdrawn." });
+      expect(await eventually(async () => telegram.acknowledged(edit.updateId), Boolean)).toBe(true);
+      expect(await listFiles()).toEqual([]);
+      const { turnId } = await f.tool(bot.id, "send_attachment", { attachment_id: file!.id });
+      expect(
+        await eventually(
+          () =>
+            f.query<{ result: object }>("SELECT result FROM bot_tool_calls WHERE turn_id=$1 AND status='completed'", [
+              turnId,
+            ]),
+          (rows) => rows.length > 0,
+        ),
+      ).toMatchObject([{ result: { error: "This file is unavailable in the current conversation." } }]);
     } finally {
       await f.close();
       await telegram.close();

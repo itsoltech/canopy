@@ -60,6 +60,7 @@ export function messengerRoutes(sql: SqlClient.SqlClient, accounts: MessengerAcc
           yield* sql`SELECT id FROM messenger_accounts WHERE id=${input.accountId}::uuid FOR UPDATE`;
           const adapter = messengerAdapter(account.provider);
           const label = messengerLabel(account.provider);
+          const historyOnlyGroups = account.provider === "telegram" && !input.mentions && !input.observe;
           let channelContext = adapter.channelContext && (input.channelContext ?? true);
 
           if (input.id) {
@@ -87,7 +88,7 @@ export function messengerRoutes(sql: SqlClient.SqlClient, accounts: MessengerAcc
             (!input.mentions &&
               !input.observe &&
               !input.directMessages &&
-              !(channelContext && input.channelIds.length)) ||
+              !((channelContext || historyOnlyGroups) && input.channelIds.length)) ||
             !["reply", "notify"].includes(input.delivery)
           )
             return yield* Effect.fail(new Invalid("Choose channels or direct messages and valid routing settings"));
@@ -103,7 +104,8 @@ export function messengerRoutes(sql: SqlClient.SqlClient, accounts: MessengerAcc
             const overlap = yield* sql`SELECT r.id FROM bot_channel_routes r JOIN bots b ON b.id=r.bot_id
           WHERE r.account_id=${input.accountId}::uuid AND r.deleted_at IS NULL AND (b.deleted_at IS NULL OR b.moved_to IS NOT NULL)
           AND r.delivery='reply' AND r.id<>${id}::uuid
-          AND (r.channel_ids && ${input.channelIds}::text[] OR (r.direct_messages AND ${input.directMessages}))`;
+          AND ((${!historyOnlyGroups} AND (${account.provider !== "telegram"} OR r.mentions OR r.observe)
+            AND r.channel_ids && ${input.channelIds}::text[]) OR (r.direct_messages AND ${input.directMessages}))`;
 
             if (overlap.length)
               return yield* Effect.fail(
@@ -122,9 +124,15 @@ export function messengerRoutes(sql: SqlClient.SqlClient, accounts: MessengerAcc
           channel_context=excluded.channel_context RETURNING *`;
 
           yield* sql`UPDATE bot_channel_messages m SET deleted=true FROM bot_channel_conversations c
-            WHERE m.conversation_id=c.id AND c.route_id=${id}::uuid AND m.state='buffered'
-            AND (NOT (m.author_id=ANY(${input.userIds}::text[])) OR NOT (
-              c.channel_id=ANY(${input.channelIds}::text[]) OR (${input.directMessages} AND c.direct)))`;
+            WHERE m.conversation_id=c.id AND c.route_id=${id}::uuid AND NOT m.deleted
+              AND ((m.state='buffered' AND (NOT (m.author_id=ANY(${input.userIds}::text[])) OR NOT (
+                c.channel_id=ANY(${input.channelIds}::text[]) OR (${input.directMessages} AND c.direct))))
+                OR (${historyOnlyGroups} AND NOT c.direct AND m.state IN ('buffered','attempted')))`;
+
+          if (historyOnlyGroups)
+            yield* sql`UPDATE bot_turns t SET status='interrupted',finished_at=now()
+              FROM bot_channel_conversations c WHERE t.conversation_id=c.id AND c.route_id=${id}::uuid
+                AND NOT c.direct AND t.status='queued' AND starts_with(t.client_request_id,'messenger:')`;
 
           return routeView(rows[0]!);
         }),

@@ -20,6 +20,8 @@ const INACTIVITY_ARCHIVE_MIGRATION = 239;
 
 // Newest first. Only reviewed columns and foreign keys may enter a consolidation projection.
 const catalogSignatures: readonly (readonly [migration: number, signature: string])[] = [
+  [246, "1c861e76e09051e1ff1aaaa15de08e046fc2570560bbbf8fed40b247d9f6b3ae"],
+  [245, "ed97696b17ec745f9d480d567a62280a9f0185a32e25314a65ef5831cbd7c7b9"],
   [243, "26363fb3ba2fb14124b83d0b7d176dc3fbe0570d13a15df88c95b785bdb597c1"],
   [241, "73c5c1419c8dd80c59fb6a4071d38d6348bb39fc25309baca41479d2ecb537f8"],
   [INACTIVITY_ARCHIVE_MIGRATION, "bb805befbda847cea62b62d76dd4880c69c2f7101ce572f7bd9336e203f36cbd"],

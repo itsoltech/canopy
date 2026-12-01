@@ -23,7 +23,7 @@ async function refusedMessage(
   );
 
   expect(notices.messages.some((m) => m.text.includes("The reply was not sent"))).toBe(true);
-  expect(notices.messages.some((m) => m.text.startsWith("Replied on Slack") && m.text.endsWith("thread 300.1"))).toBe(
+  expect(notices.messages.some((m) => m.recipientId === "channel" && m.messengerLabel.endsWith("thread 300.1"))).toBe(
     false,
   );
   slack.emit("event-after-refused", "<@UAPP> another question", "400.1", "400.1");
@@ -46,8 +46,10 @@ async function refusedMessage(
   const chat = await f.read(botId);
   expect(chat.messages).toContainEqual(
     expect.objectContaining({
-      senderId: "activity",
-      text: "Replied on Slack · Fixture Slack · channel CGENERAL · thread 400.1",
+      senderId: botId,
+      recipientId: "channel",
+      text: "FIXTURE_OK",
+      messengerLabel: "Slack · Fixture Slack · channel CGENERAL · thread 400.1",
     }),
   );
 }
@@ -58,7 +60,7 @@ async function changedInstructions(
   route: ui.BotMessengerRoute,
   advance: () => void,
 ) {
-  const before = f.records().findLast((r) => r.event === "turn" && r.home.includes("/conversations/"))!;
+  const before = f.records().findLast((r) => r.event === "turn" && r.home.includes("/shared/"))!;
   await f.gw.api.saveBotMessengerRoute({ route: { ...route, instructions: "Answer with the revised instructions." } });
   slack.emit("event-revised", "Continue after the instruction change", "100.4", "100.1");
   expect(await eventually(async () => slack.acknowledged.has("event-revised"), Boolean)).toBe(true);
@@ -70,21 +72,21 @@ async function changedInstructions(
       (n) => n === 2,
     ),
   ).toBe(2);
-  const after = f.records().findLast((r) => r.event === "turn" && r.home.includes("/conversations/"))!;
+  const after = f.records().findLast((r) => r.event === "turn" && r.home.includes("/shared/"))!;
 
   expect(after.home).toBe(before.home);
-  expect(after.session).not.toBe(before.session);
+  expect(after.session).toBe(before.session);
   expect(
     f
       .inputs()
       .at(-1)!
       .parts.map((p) => p.text ?? "")
       .join("\n"),
-  ).toContain("Only Safari");
+  ).toContain("Continue after the instruction change");
 }
 
 test.skipIf(!dockerAvailable)(
-  "Socket Mode buffers messages, steers a live harness and keeps conversations private",
+  "Socket Mode buffers messages, steers a live harness and resumes the same provider conversation across sources",
   async () => {
     const slack = slackMessengerFixture();
     let clockOffset = 0;
@@ -181,7 +183,16 @@ test.skipIf(!dockerAvailable)(
 
       expect(initial).toContain("HOLD:messenger");
       expect(initial).toContain("on production");
-      expect(initial).not.toContain("PRIVATE_OWNER_CONTEXT");
+      expect(initial).toContain('"channel_id":"CGENERAL"');
+
+      const sharedSessions = () =>
+        f
+          .records()
+          .filter((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))
+          .map((r) => r.session);
+
+      expect(sharedSessions()).toHaveLength(2);
+      expect(new Set(sharedSessions()).size).toBe(1);
 
       const active = await f.read(bot.id);
       const listed = async () => (await f.gw.api.listBots({})).bots.find((row) => row.id === bot.id);
@@ -190,7 +201,10 @@ test.skipIf(!dockerAvailable)(
       expect(await eventually(listed, (row) => row?.executing === true)).toMatchObject({ executing: true });
       expect(active.statusLine).toContain("Slack");
       expect(active.streamingText).toBe("");
-      expect(active.messages.some((m) => m.senderId === "activity" && m.text.includes("2 Slack messages"))).toBe(true);
+      expect(active.messages.filter((m) => m.senderId === "channel").map((m) => m.text)).toEqual([
+        expect.stringContaining("HOLD:messenger"),
+        "on production",
+      ]);
 
       slack.emit("event-3", "Only Safari is affected", "100.3");
       await eventually(async () => slack.acknowledged.has("event-3"), Boolean);
@@ -235,9 +249,11 @@ test.skipIf(!dockerAvailable)(
 
       expect(await listed()).toMatchObject({ executing: false });
       expect(privateChat.messages.some((m) => m.text === "PRIVATE_FOLLOWUP_WHILE_SLACK_IS_RUNNING")).toBe(true);
-      expect(
-        privateChat.messages.some((m) => m.text.includes("HOLD:messenger") || m.text.includes("Only Safari")),
-      ).toBe(false);
+      expect(privateChat.messages.filter((m) => m.senderId === "channel").map((m) => m.text)).toEqual([
+        expect.stringContaining("HOLD:messenger"),
+        "on production",
+        "Only Safari is affected",
+      ]);
 
       await changedInstructions(f, slack, route, () => {
         clockOffset += 4000;
@@ -259,8 +275,8 @@ test.skipIf(!dockerAvailable)(
         .join("\n");
 
       expect(separate).toContain("a separate question");
-      expect(separate).not.toContain("Only Safari");
-      expect(separate).not.toContain("PRIVATE_OWNER_CONTEXT");
+      expect(separate).toContain('"thread_id":"200.1"');
+      expect(new Set(sharedSessions()).size).toBe(1);
       await refusedMessage(f, slack, bot.id, () => {
         clockOffset += 4000;
       });

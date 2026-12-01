@@ -1,10 +1,11 @@
 import { SqlClient } from "effect/sql";
+import { messageBotOwner } from "../../core/bot-message-user.ts";
 import { requireOwnerBotTurn } from "../owner-turn.ts";
 import { bots } from "@canopy/contracts";
 import { Effect, Schema } from "effect";
 import { BotStore } from "../store.ts";
 import type { RoutinePatch } from "../routines.ts";
-import { bool, decoded, define, json, object, str, type ToolContext } from "./shared.ts";
+import { bool, decoded, define, json, object, str, strings, type ToolContext } from "./shared.ts";
 
 const fields = { title: str, instructions: str, cron: str, timezone: str };
 
@@ -27,6 +28,12 @@ function action<A>(
 ) {
   return c.options.runtime.runPromise(BotStore.use((s) => s.action(c.turn, c.call, run(s))));
 }
+
+export const textOnlyOwnerMessage = {
+  description:
+    "Send a text message to the owner in Canopy when the task calls for notifying them. During routines your other assistant text stays internal.",
+  parameters: object({ text: str }, ["text"]),
+};
 
 export const routineTools = [
   define(
@@ -93,9 +100,9 @@ export const routineTools = [
   ),
   define(
     "message_user",
-    "Routines: deliberately send a visible message to the user from a background run. Use only when warranted by their notification preferences. Your other assistant text is internal and invisible. Do not send a routine progress report or 'nothing to report'.",
-    object({ text: str }, ["text"]),
+    "Send a message to the owner in Canopy. From a messenger conversation, provide text, attachment_ids from list_attachments, or both. Background runs can send text only. Use when the task calls for notifying the owner. During routines your other assistant text stays internal.",
+    object({ text: str, attachment_ids: strings }),
     "Sending you a message",
-    (c) => action(c, (s) => s.messageUser(c.turn, c.call)),
+    messageBotOwner,
   ),
 ];

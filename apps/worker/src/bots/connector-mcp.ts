@@ -11,6 +11,7 @@ export function botConnectorMcp(
   worker: Pick<HostOperations, "callTool" | "fetchBlob">,
   input: RunBotTurn,
   turnSignal: AbortSignal,
+  usedTool?: (name: string, attachments: boolean) => void,
 ) {
   const results = input.provider === Provider.CLAUDE && input.tools.length ? claudeToolResults() : undefined;
 
@@ -28,6 +29,7 @@ export function botConnectorMcp(
       const result = await worker.callTool(create(AgentToolCallSchema, { ...call, botId: input.botId }), active);
 
       active.throwIfAborted();
+      usedTool?.(call.toolName, result.attachments.length > 0);
 
       return results ? results.format(result) : result;
     },

@@ -1,3 +1,4 @@
+import { sharedBotTurn } from "./shared-origin.ts";
 import type { SqlClient, Statement } from "effect/sql";
 
 /** A send admitted across audiences by project access has no return route, including explicit callbacks. */
@@ -19,15 +20,23 @@ export function canReportBotTurn(
   requireSingleOrigin = false,
 ) {
   return sql`NOT EXISTS (
-    SELECT 1 FROM (
-      SELECT initial.bot_call_id,initial.linked_call_id FROM turns initial
+    WITH inputs AS MATERIALIZED (SELECT c.result->>'completion'='unavailable' AS send_only, i.linked_call_id,
+      t.bot_id,t.conversation_id,t.slack_context_epoch,t.routine_id,
+      coalesce(i.author_user_id=th.owner_user_id,false) AS owner_input,
+      CASE WHEN t.id IS NULL THEN false ELSE ${sharedBotTurn(sql)} END AS shared
+    FROM (
+      SELECT initial.thread_id,initial.author_user_id,initial.bot_call_id,initial.linked_call_id FROM turns initial
         WHERE initial.thread_id=${thread} AND initial.id=${turn}
-      UNION ALL SELECT steer.bot_call_id,steer.linked_call_id FROM turn_steers steer
+      UNION SELECT steer.thread_id,steer.author_user_id,steer.bot_call_id,steer.linked_call_id FROM turn_steers steer
         WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
-      UNION ALL SELECT watch.call_id,NULL::uuid FROM bot_thread_watches watch
+      UNION SELECT watch.target_thread_id,NULL::uuid,watch.call_id,NULL::uuid FROM bot_thread_watches watch
         WHERE watch.target_thread_id=${thread} AND watch.target_turn_id=${turn}
-    ) i LEFT JOIN bot_tool_calls c ON c.id=i.bot_call_id LEFT JOIN bot_turns b ON b.id=c.turn_id
-    HAVING (${requireSingleOrigin} OR bool_or(b.conversation_id IS NOT NULL OR i.linked_call_id IS NOT NULL))
-      AND count(DISTINCT (b.bot_id,b.conversation_id,b.slack_context_epoch,b.routine_id,i.linked_call_id))>1
+    ) i JOIN threads th ON th.id=i.thread_id LEFT JOIN bot_tool_calls c ON c.id=i.bot_call_id LEFT JOIN bot_turns t ON t.id=c.turn_id
+    ) SELECT 1 FROM inputs
+    HAVING bool_or(send_only) OR (count(DISTINCT (shared,bot_id,CASE WHEN NOT shared THEN conversation_id END,
+      CASE WHEN NOT shared THEN slack_context_epoch END,routine_id,linked_call_id))>1
+      AND (${requireSingleOrigin} OR bool_or(conversation_id IS NOT NULL OR linked_call_id IS NOT NULL)
+        -- A private bot steer can report on the owner's own running turn. Any other input keeps its audience.
+        OR (bool_or(shared) AND (count(DISTINCT bot_id)>1 OR NOT bool_and(owner_input OR shared)))))
   )`;
 }

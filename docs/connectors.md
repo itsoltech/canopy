@@ -2,6 +2,10 @@
 
 Status (2026-12-01). Wbudowany konektor Atlassian korzysta z MCP v2. Po aktualizacji gatewaya istniejące konta Atlassian z domyślnym adresem v1 zachowują przypisania i wymagają ponownego logowania.
 
+Status (2026-12-01). Bot może wysłać tekst i załączniki z Canopy lub komunikatora na Slack,
+Telegram i Discord przez aktywną subskrypcję. Właściciel zatwierdza wysyłkę
+dla konta i rozmowy docelowej. [Wspólna rozmowa i adres odpowiedzi](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
+
 Status (2026-11-29). Konto Slack Bot z Messages obsługuje wysyłkę tekstu
 na polecenie z prywatnego czatu. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
 
@@ -453,34 +457,40 @@ pobranych bajtów. Odczyt z konektora wymaga capability `agent_tool_attachments_
 
 ### Bezpośrednia wysyłka w Slacku
 
-W prywatnym czacie właściciel może polecić botowi wysłanie tekstu przez konto
-Slack Bot przypisane temu botowi w Messages. `post_slack_message` przyjmuje konto
-i kanał z aktywnej subskrypcji bota, także w trybie `notify`. Ta ścieżka działa
+W Canopy, na Slacku, Telegramie i Discordzie można polecić botowi wysłanie
+wiadomości z tekstem lub plikami przez konto Slack Bot przypisane mu w Messages. Bot odczytuje dostępne
+cele przez `list_messenger_destinations`, a w `post_slack_message` podaje konto
+i wybraną rozmowę. Cel może korzystać także z trasy `notify`. Ta ścieżka działa
 z samodzielnym kontem Slack Bot bez Slack User i Slack MCP. Gateway sprawdza
-subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki. Po
-utracie potwierdzenia wysyłki sprawdź rozmowę w Slacku przed ponowieniem.
+subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki.
+W przypadku plików sprawdza uprawnienia ponownie po przesłaniu ich bajtów do
+Slacka, tuż przed udostępnieniem w rozmowie. Po utracie potwierdzenia wysyłki
+sprawdź rozmowę w Slacku przed ponowieniem.
 
 Konto Slack Bot powiązane z aplikacją Slack User udostępnia też narzędzie
 `canopy_post_slack` botom i wątkom objętym grantem konta Slack User. Ta ścieżka
 działa w kanałach dostępnych dla aplikacji także bez subskrypcji.
 
-W obu ścieżkach gateway wywołuje `chat.postMessage` z tokenem bota. Aplikacja
+W obu ścieżkach gateway wysyła sam tekst przez `chat.postMessage` z tokenem bota. Aplikacja
 Slack potrzebuje dostępu do rozmowy i zakresu `chat:write`. Narzędzia przyjmują
 tekst w Markdownie do 4000 znaków. Opcjonalne `reply_to` przyjmuje znacznik czasu
 pierwszej wiadomości w istniejącym wątku.
 
-W `canopy_post_slack` bot z włączonym **Files** może podać `attachment_ids` z bieżącej rozmowy i pominąć tekst,
-gdy wysyła same pliki. Dotyczy to również plików dołączonych do wiadomości od delegowanego
+Z włączonym **Files** bot może użyć `attachment_ids` w `post_slack_message`
+oraz `canopy_post_slack` i pominąć tekst, gdy wysyła same pliki. Dotyczy to
+również plików dołączonych do wiadomości od delegowanego
 wątku. Karta zgody pokazuje nazwy plików i miejsce wysyłki. Obowiązują limity właściciela
 oraz limit 10 plików i 50 MiB łącznie. Gateway przesyła pliki z uprawnieniem bota
-`files:write` i udostępnia je razem w podanym kanale lub wątku. Wysyłkę samych plików
-potwierdza po udostępnieniu ich przez Slacka.
+`files:write` i udostępnia je razem w podanym kanale lub wątku. Przy jawnej
+wysyłce z tekstem dołącza jego sformatowane bloki do tego samego wywołania
+`files.completeUploadExternal`. Narzędzie potwierdza wysyłkę po otrzymaniu
+od Slacka identyfikatorów wszystkich wskazanych plików.
 
 Gateway zamienia pogrubienia, kursywę, linki, listy i kod na elementy Slack rich text.
 Jawne `<@USER_ID>` w treści tworzy wzmiankę o konkretnej osobie. W kodzie, cytatach
 i etykietach linków pozostaje tekstem. Wzmianki grupowe i ogólnokanałowe pozostają
 tekstem, a automatyczne podglądy linków są wyłączone.
-Link do wysłanej wiadomości pojawia się po potwierdzeniu przez Slacka.
+Po potwierdzonej wysyłce samego tekstu bot otrzymuje link do wiadomości.
 Narzędzia Slack MCP do szkiców i wysyłki jako użytkownik zachowują własny proces
 przeglądu treści.
 
@@ -489,7 +499,8 @@ danego konta i rozmowy Slack. Reguła obejmuje kolejne posty i odpowiedzi tego
 bota w tej rozmowie. Dla `canopy_post_slack` obejmuje również rutyny i wysyłkę
 po zakończeniu pracy zleconej agentowi. Gdy brakuje pasującej zgody, gateway
 pokazuje kartę także w trybie Full auto. Regułę można usunąć w **Allowed actions**.
-Narzędzie nie jest dostępne w turach z komunikatorów ani w wymianach między botami.
+Ścieżka konektora `canopy_post_slack` wymaga grantu Slack User i odpowiedniego
+pochodzenia tury. Do wysyłki z komunikatora służy `post_slack_message`.
 Zwykłe wątki agentów stosują swój tryb uprawnień do zapisu w connectorze.
 Odebranie dostępu w wybranej ścieżce albo odłączenie konta Slack Bot blokuje nowe wysyłki.
 
@@ -732,7 +743,7 @@ Odczyt wiadomości na żądanie korzysta z `conversations.history` dla kanału
 i `conversations.replies` dla wątku. Gateway używa tokenu konta Slack Bot
 i zakresu `channels:history` (kanał publiczny) lub `groups:history` (prywatny).
 Oba zakresy zawiera manifest bota. Wystarcza instalacja Slack Bot z dostępem do
-kanału. [Zakres odczytu w prywatnym czacie](bots.md#odczyt-kanału-slack)
+kanału. [Odczyt kanału Slack](bots.md#odczyt-kanału-slack)
 
 Trasa wybiera konto, dozwolone identyfikatory użytkowników i kanałów, wiadomości
 prywatne, wzmianki oraz opcjonalne monitorowanie kanałów. Lista użytkowników
@@ -743,7 +754,7 @@ instrukcji właściciela, czy tura wymaga wiadomości. Tryb dostarczenia kieruje
 wybraną odpowiedź do Slacka (Reply in Slack) albo jako powiadomienie do właściciela
 w Canopy (Notify me in Canopy).
 Odpowiedzi wysyłane do Slacka mają to samo formatowanie co bezpośrednia wysyłka.
-Zewnętrzna rozmowa nie otrzymuje automatycznie prywatnej historii właściciela.
+Rozmowa w Canopy i tury z komunikatorów mają wspólną historię wypowiedzi.
 Bot wybiera działania zgodnie z instrukcjami, korzystając ze swoich zwykłych
 przyznanych narzędzi i obowiązujących zasad zatwierdzania. Kanał nie otrzymuje
 osobnego przypisania narzędzi. Zarządzanie kontami i nasłuchiwaniem wymaga

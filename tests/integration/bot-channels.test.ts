@@ -1,3 +1,4 @@
+import { verifyMessengerPages } from "./support/bot-chat-history.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -141,10 +142,10 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
 
     const messages = async () => (await botRun((s) => s.conversation(owner, botId))).messages;
 
-    const receipts = async () =>
-      (await messages()).filter((m) => m.senderId === "activity" && m.text.startsWith("Received "));
+    const receipts = async () => (await messages()).filter((m) => m.senderId === "channel");
 
-    const chatMessages = async () => (await messages()).filter((m) => m.senderId !== "activity");
+    const chatMessages = async () =>
+      (await messages()).filter((m) => m.senderId === "user" || (m.recipientId === "user" && m.kind === "message"));
 
     return { botId, account, route, lease, now, at, event, ingest, dispatch, turns, receipts, chatMessages };
   };
@@ -251,7 +252,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     ).toBe(secondBot);
   });
 
-  test("receipt clocks, restart recovery, root thread followups and external/private history stay isolated", async () => {
+  test("restart and paging preserve the ordered conversation across messenger threads and Canopy", async () => {
     const f = await fixture();
     const privateId = await botRun((s) => s.enqueue(owner, f.botId, "PRIVATE OWNER SECRET", Bun.randomUUIDv7()));
     const privateTurn = (await botRun((s) => s.claim(owner)))!;
@@ -277,38 +278,37 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     const history = await botRun((s) => s.history(external));
     expect(JSON.stringify(history)).toContain("Same author fragment");
     expect(JSON.stringify(history)).toContain("Reply inside canonical thread");
-    expect(JSON.stringify(history)).not.toContain("PRIVATE");
+    expect(JSON.stringify(history)).toContain("PRIVATE OWNER SECRET");
     expect(JSON.stringify(history)).not.toContain("Other author unrelated root");
     expect((await f.chatMessages()).map((m) => m.text)).toEqual(["PRIVATE OWNER SECRET", "PRIVATE ANSWER"]);
-    const [receipt] = await f.receipts();
-    expect(receipt).toMatchObject({
-      kind: "event",
-      text: "Received 3 Slack messages · Workspace · channel C123 · thread 1700.000001",
-    });
-    expect(JSON.stringify(history)).not.toContain(receipt!.text);
     await botRun((s) => s.finish(external, "completed", "EXTERNAL ANSWER"));
     const listed = (await botRun((s) => s.list(owner))).find((bot) => bot.id === f.botId);
-    expect(listed?.lastMessage?.text).toBe("PRIVATE ANSWER");
+    expect(listed?.lastMessage?.text).toBe("Reply inside canonical thread");
     const outgoing = await run((s) => s.outbound(owner, f.lease, f.at(6000)));
     expect(outgoing.map((reply) => reply.threadId)).toEqual(["1700.000001"]);
     expect(await run((s) => s.outbound(owner, f.lease, f.at(6000)))).toEqual([]);
+    expect(listed?.lastUnreadMessage?.text).toBe("PRIVATE ANSWER");
+    const page = (cursor: string, before = 0n) => botRun((s) => s.conversation(owner, f.botId, cursor, 2, before));
+    const previous = await page("");
     await run((s) => s.settleOutbound(owner, f.lease, outgoing[0]!.id, { sent: true }, f.at(6000)));
+    await runtime.dispose();
+    runtime = services(db, key);
+    await verifyMessengerPages(f.botId, previous, page);
     expect(await run((s) => s.outbound(owner, f.lease, f.at(7000)))).toEqual([]);
     await f.ingest("unrelated-thread", "SECOND CONVERSATION", 8000, { threadId: "1800.000001" });
     await f.dispatch(11_000);
     const second = (await botRun((s) => s.claim(owner)))!;
     const secondHistory = JSON.stringify(await botRun((s) => s.history(second)));
     expect(secondHistory).toContain("SECOND CONVERSATION");
-    expect(secondHistory).not.toContain("EXTERNAL ANSWER");
-    expect(secondHistory).not.toContain("Mention root");
+    expect(secondHistory).toContain("EXTERNAL ANSWER");
+    expect(secondHistory).toContain("Mention root");
     await botRun((s) => s.finish(second, "completed", ""));
     await botRun((s) => s.enqueue(owner, f.botId, "Private after channel work", Bun.randomUUIDv7()));
     const laterPrivate = (await botRun((s) => s.claim(owner)))!;
     const privateHistory = JSON.stringify(await botRun((s) => s.history(laterPrivate)));
     expect(privateHistory).toContain("PRIVATE OWNER SECRET");
-    expect(privateHistory).not.toContain(receipt!.text);
-    expect(privateHistory).not.toContain("SECOND CONVERSATION");
-    expect(privateHistory).not.toContain("EXTERNAL ANSWER");
+    expect(privateHistory).toContain("SECOND CONVERSATION");
+    expect(privateHistory).toContain("EXTERNAL ANSWER");
     expect(await botRun((s) => s.handoffContext(laterPrivate))).not.toContain("SECOND CONVERSATION");
     await botRun((s) => s.finish(laterPrivate, "completed", ""));
   });
@@ -385,9 +385,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     expect(await f.turns()).toHaveLength(0);
     await f.dispatch(10_000);
     const turn = (await botRun((s) => s.claim(owner)))!;
-    expect((await f.receipts()).map((m) => m.text)).toEqual([
-      "Received 5 Slack messages · Workspace · channel C123 · thread 1700.000001",
-    ]);
+    expect((await f.receipts()).map((m) => m.text)).toEqual(["body-0", "edited body", "body-3", "body-4", "body-5"]);
     expect(turn.input).toContain("edited body");
     expect(turn.input).not.toContain("body-2");
     expect(turn.input.match(/body-0/g)).toHaveLength(1);
@@ -496,7 +494,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     ]);
 
     expect(statuses.every((row) => row.status === "uncertain")).toBe(true);
-    expect(await f.receipts()).toHaveLength(1);
+    expect((await f.receipts()).map((m) => m.text)).toEqual([text]);
     const notes = await f.chatMessages();
     expect(notes).toHaveLength(pending.length);
     expect(notes.every((message) => message.text.includes("Check Slack before resending"))).toBe(true);

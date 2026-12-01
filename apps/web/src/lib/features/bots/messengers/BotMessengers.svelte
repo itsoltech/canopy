@@ -114,7 +114,7 @@
               · {messengerStatus(account)}{/if}
           </p>
           <p class="text-sm break-words text-zinc-500 select-text dark:text-zinc-400">
-            Allowed users: {route.userIds.join(", ")}
+            Allowed authors: {route.userIds.join(", ")}
           </p>
           <div class="flex flex-wrap gap-2">
             <Button

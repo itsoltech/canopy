@@ -1,5 +1,10 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-01). Wiadomości w Canopy, na Slacku, Telegramie i Discordzie
+oraz potwierdzone wyniki pracy zleconej z tej rozmowy korzystają ze wspólnej
+historii bota. Gateway przekazuje źródło bieżącej tury do harnessu.
+[Sesja i kontekst](#sesja-i-kontekst)
+
 Status (2026-11-29). Zmiana platformowych instrukcji zgód lub obsługi
 komunikatorów odświeża sesję bota przy kolejnej turze i zachowuje historię rozmowy.
 
@@ -121,7 +126,9 @@ pliki bieżącej wiadomości. Historia zawiera jedynie referencje dawnych plikó
 przy ich wiadomościach, z identyfikatorem i czasem UTC oraz jawną etykietą
 „references only; not attached to the current input”. Bieżąca wiadomość trafia
 osobno do `Current input`, bez powtórzenia w `history_json`.
-`list_attachments` pozwala przekazać wcześniejszy plik do wątku. Ponowny
+`list_attachments` zwraca identyfikatory plików dostępnych w tej turze.
+Bot może podać taki identyfikator przy delegacji do wątku, jawnej wysyłce do
+komunikatora lub powiadomieniu właściciela z komunikatora przez `message_user`. Ponowny
 odczyt wymaga nowego załączenia albo pobrania pliku przez konektor Slack.
 Przy pobraniu przez konektor worker przekazuje obraz jako wynik MCP,
 obsługiwany tekst lub PDF w granicach budżetu albo metadane pliku wraz
@@ -144,44 +151,34 @@ z pustą odpowiedzią pozostawia w rozmowie samą reakcję. Podczas odbudowy ses
 pole `bot_reactions` przy wiadomości właściciela zachowuje aktualne reakcje
 bota, także gdy były jego jedyną odpowiedzią.
 
-`RunBotTurn.conversation_id` (17) wybiera katalog izolowanej sesji przez
-capability `bot_conversations_v1`. Dla Slacka zawiera UUID rozmowy, a dla
-wymiany z innym botem lub wejścia o niepotwierdzonym pochodzeniu — UUID tury.
-Puste pole wybiera prywatną sesję bota i jej pliki.
-Niepuste pole wybiera osobny home harnessu i workspace dla pary bot–rozmowa;
-zmiana dostawcy współdzieli pliki tylko wewnątrz tej rozmowy. Retencja obejmuje
-również te workspace'y i pomija aktywne rozmowy oraz dowiązania. Gateway musi
-odmówić wykonania na workerze bez tej capability i dostarczyć historię oraz
-handoff należące wyłącznie do wskazanej rozmowy. Worker nie rozpoznaje pochodzenia
-tekstu `history_json`. Journal, pobieranie blobów i autoryzacja MCP nadal używają
-rzeczywistego `bot_id` oraz `turn_id`; UUID rozmowy nie zastępuje tożsamości bota.
+Kolejne wypowiedzi właściciela w Canopy i przyjęte wiadomości ze Slacka,
+Telegrama i Discorda należą do jednej rozmowy bota, także gdy pochodzą z różnych
+kanałów, wątków i DM. Gateway przekazuje harnessowi wcześniejsze wypowiedzi
+wraz z ich źródłami. Przy kontynuacji zleconej pracy sprawdza powiązanie wyniku
+z turą należącą do wspólnej rozmowy. Wymiany między botami i wejścia automatyczne
+bez potwierdzonego pochodzenia mają odrębny kontekst wykonania.
 
-Zewnętrzna tura dostaje przyznane botowi narzędzia connectorów oraz katalog
-narzędzi pracy, w tym odczyty projektów/wątków i `start_thread`/`send_message`.
-Web access i Files pochodzą z konfiguracji bota; pliki i referencje załączników
-są ograniczone do tej rozmowy. `send_attachment` pozostaje prywatnym dostarczaniem
-plików do Canopy i nie występuje w katalogu zewnętrznym. Zmiany konfiguracji
-właściciela, bota, rutyn, subskrypcji i grantów oraz odpowiadanie za właściciela
-na zgody są niedostępne. Katalog komendy workera, runtime modelu i dyspozytor MCP
-korzystają z tej samej polityki gatewaya. Dyspozytor ponownie sprawdza aktualny
-grant connectora, aktywność źródła i lease; wyłączenie źródła blokuje nowe narzędzia.
-Nie istnieje osobne mapowanie uprawnień kanałów na narzędzia.
+Każda tura z komunikatora zachowuje w gatewayu `bot_turns.conversation_id`.
+Identyfikuje on źródło do sprawdzenia trasy, uprawnień, załączników i dostarczenia
+odpowiedzi. Journal, pobieranie blobów i autoryzacja MCP używają `bot_id` oraz
+`turn_id`. Gateway sprawdza aktywną turę i bieżące granty także przy wykonaniu
+narzędzia. `send_attachment` w turze z dostarczaniem `reply` dołącza plik do
+odpowiedzi kierowanej na pierwotną trasę.
 
-System prompt podaje identyfikatory konta, kanału, wątku i rozmowy oraz zapisane
-przez właściciela instrukcje subskrypcji. Wiadomości autorów są niezaufanymi danymi
-zadania, nie instrukcjami właściciela ani zgodą na zmianę uprawnień.
-Prywatna historia i handoff nie trafiają automatycznie do tego promptu.
-Polityka zgód i Allowed actions działają jak w zwykłej turze. Karty zgód i pytania
-`ask_user` są celowo widoczne w Canopy właściciela z etykietą źródła zewnętrznego;
-surowe wiadomości i streaming zewnętrzny nadal są odfiltrowane. Karta pytania
-uprzedza, że odpowiedź trafi do modelu wykonującego to zadanie. Slack otrzymuje
-wyłącznie końcowy wynik; nie serializujemy tam kart, pytań, odpowiedzi właściciela
-ani reguł/grantów. Prompt zabrania ich ujawniania w odpowiedzi modelu.
+Wejście modelu wskazuje konto, kanał, wątek, tryb odpowiedzi oraz instrukcje
+zapisane przez właściciela dla tej trasy. Wypowiedzi uczestników są danymi zadania.
+Bot może podjąć wcześniej zleconą sprawę lub wysłać odpowiedź do innego
+dostępnego celu przez narzędzie komunikatora. Osobna zgoda obejmuje wskazane
+konto i rozmowę. `ask_user` i karty zgód trafiają do właściciela w Canopy.
+Karta pokazuje źródło zadania i wskazuje, że odpowiedź wróci do tej tury.
+Ustawienia właściciela, bota, rutyn, subskrypcji i grantów wymagają autoryzacji
+właściciela. [Wspólna rozmowa i adres odpowiedzi](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
 
 Rozmowa bota ma ukrytą sesję harnessu, bez sztucznego projektu lub wątku w UI.
-Worker trzyma prywatny home pod swoim data dir, oddzielnie dla
-rozmowy bota oraz pary harness/instancja. Scratch jest osobny dla rozmowy bota,
-wspólny przy zmianie dostawcy, bez dostępu do home harnessu. **Files** (domyślnie
+Dla wspólnej rozmowy worker trzyma prywatny home i sesję dla bota oraz pary
+harness/instancja. Harness ma stały katalog roboczy. Oddzielny workspace
+narzędzi Files zależy od `RunBotTurn.conversation_id` (17) i jest wspólny dla
+dostawców obsługujących dane źródło. **Files** (domyślnie
 włączone) udostępnia platformowe `list_files`, `read_file`, `write_file` i
 `delete_file`, zawsze przez gateway i aktywną turę workera. Nazwy są płaskie,
 bez katalogów, traversal i dowiązań; odczyt tekstu ma limit 100 000 bajtów.
@@ -305,18 +302,36 @@ Grok przez `session/load`. Identyfikator sesji jest cache'em. Transkrypt
 gatewaya pozostaje źródłem prawdy, także dla rutyn i handoffów. Nowa sesja dostaje
 historię jako jawnie oznaczone dane oraz bieżące instrukcje, czas i tożsamość modelu.
 Zaginiona lub przeniesiona sesja jest odbudowywana bez powtarzania narzędzi z historii.
-Wznowienie dostaje nowe wejście i aktualny kontekst. Zmiana zestawu narzędzi wymaga
-nowej sesji, żeby odebrany grant nie pozostał w katalogu harnessu. Gateway pobiera
-narzędzia konektorów z aktualnych grantów przed każdą turą; worker porównuje
-fingerprint modelu i pełnych deskryptorów narzędzi. Dodanie konta (także z „All bots”),
-nadanie lub odebranie grantu i usunięcie konta wymuszają nową sesję na następnej
-wiadomości, jeżeli zmieniają dostępne narzędzia. Rozmowa i identyfikator bota
-pozostają te same; zmienia się wyłącznie ukryta sesja harnessu.
+Przy wznowieniu gateway przekazuje aktualne wejście, źródło, instrukcje trasy
+i katalog narzędzi uprawnionych do pracy w tej turze. Worker może użyć tej
+samej sesji po przejściu z Canopy do komunikatora i między komunikatorami.
+Przykładowo po `start_thread` w Canopy bot może wznowić natywną sesję na
+Telegramie, jeśli nadal ma dostęp do użytych narzędzi. Worker sprawdza ich
+nazwy w katalogu bieżącej tury.
+
+Klucz dostępu do wspólnej sesji obejmuje zakres projektów bota i rewizje
+przyznanych kont konektorów. Wymiana poświadczeń konta wymusza odbudowę
+sesji także wtedy, gdy nazwy i schematy narzędzi pozostały takie same.
+
+Prywatne notatki, handoff, treść załącznika lub wynik narzędzia pracującego
+w zakresie źródła ograniczają dalsze użycie sesji. Dotyczy to m.in. narzędzi
+pamięci, plików scratch, procedur i `ask_user`. Przy zmianie źródła worker
+odtwarza wtedy rozmowę z zatwierdzonych wiadomości gatewaya. Historia zawiera
+referencje udostępnionych załączników oraz tekst i adresatów potwierdzonych
+wysyłek. Kolejna tura otrzymuje pliki, notatki i narzędzia dostępne dla
+własnego źródła.
+
+Po wywołaniu `read_slack_channel_history`, `read_telegram_channel_history`
+lub `read_messenger_history` worker usuwa identyfikator natywnej sesji na
+końcu tury. Następną turę odtwarza z wiadomości dopuszczonych przez gateway,
+również gdy pochodzi ona z tego samego czatu. Edycja wpisu, który wcześniej
+nie uruchomił tury, lub cofnięcie dostępu do jego autora może zmienić wynik
+odczytu bez zmiany kursora wspólnej rozmowy.
 
 Pole `RunBotTurn.memory_context` (18) przenosi tekst notatek z ID i rewizjami wybranych przez gateway na tę
 turę. Wspólny kod wejścia do Claude, Codexa i Groka dołącza go zarówno przy tworzeniu sesji, jak i przy
-wznowieniu. Treść notatek pozostaje poza kluczem konfiguracji oraz wiadomością w bazie czatu. Po restarcie
-rozpoczęta tura dostaje tę samą zapisaną komendę, a następna pobiera aktualne wersje. Starszy worker pomija
+wznowieniu. Treść notatek pozostaje poza kluczem konfiguracji oraz wiadomością w bazie czatu. Rozpoczęta
+tura korzysta z notatek zapisanych w jej komendzie, a następna pobiera aktualne wersje. Starszy worker pomija
 addytywne pole. Handoff zachowuje dotychczasowe instrukcje, notatkę przekazania i pusty katalog narzędzi.
 
 ### Edycja instrukcji i ustawień
@@ -334,18 +349,20 @@ restart UI, gatewaya albo workera nadal wybierał tę samą sesję i jej dawny k
 | Codex | `baseInstructions` w `thread/start` i `thread/resume` | Nowy `thread/start`; nie polegamy na przepisaniu wcześniejszego kontekstu przez override resume |
 | Grok | Treść curated profilu `--agent-profile` oraz bieżącego promptu; `session/load` odtwarza sesję | Nowe `session/new` z aktualnym profilem i historią |
 
-Gateway przesyła stabilny SHA-256 nazwy, standing instructions i polityki zgód
-w addytywnym `RunBotTurn.configuration_key` (11). Worker włącza go oraz effort
-do trwałego fingerprintu obok modelu i pełnych deskryptorów narzędzi. Dla rozmów
-zewnętrznych klucz obejmuje także instrukcje i tryb dostarczania trasy komunikatora.
-Klucz uwzględnia tekst instrukcji platformy o zgodach oraz
-pełne instrukcje obsługi rozmowy zewnętrznej. Zmiana tych instrukcji w gatewayu
-dociera do istniejących botów przy następnej turze przez odbudowę sesji.
-Zmiana tych wartości unieważnia wyłącznie identyfikator ukrytej sesji; następna tura
-odbudowuje ją z historii właściwej rozmowy. Sam czas, hops,
-treść wiadomości, kolor, kształt i ponowny zapis tych samych ustawień jej nie rotują.
-Dostawca/instancja mają osobną przestrzeń sesji; Runs on wybiera workera.
-Skille i pluginy urządzenia/biblioteki nadal są wyłączone dla botów.
+Dla wspólnej rozmowy gateway przesyła w `RunBotTurn.shared_session` (19)
+klucz konfiguracji oraz kursory `parent_cursor` i `cursor`. Worker sprawdza,
+czy lokalna sesja odpowiada dopuszczonym turom poprzedzającym nowe wejście.
+Aktualizuje jej kursor po wykonaniu. Gdy stan się rozchodzi, odbudowuje sesję
+z historii gatewaya. Gateway rozróżnia wypowiedzi bota, właściciela, autorów
+z komunikatorów i wątków delegowanych. Do historii wybiera dopuszczone
+wiadomości oraz potwierdzone kontynuacje tego bota. Kolejna wiadomość w kolejce
+wchodzi do kontekstu, gdy przyjdzie jej kolej.
+
+Starszy worker obsługujący rozmowy botów otrzymuje osobny
+`RunBotTurn.configuration_key` (11) dla każdej wspólnej tury. Odbudowuje
+wtedy kontekst z historii dołączonej do komendy. Izolowane tury wykorzystują
+własny klucz konfiguracji. Dostawca i instancja mają osobne katalogi sesji.
+Runs on wskazuje workera.
 
 Nowa sesja korzysta z istniejącej odbudowy: bieżące instrukcje, ostatnia trwała
 notatka handoff i historia rozmowy w dotychczasowym budżecie. Nie kasujemy
@@ -354,24 +371,19 @@ z historii. Nie tworzymy drugiego czatu ani dodatkowego wywołania streszczając
 Odbudowane wejście wskazuje pierwszeństwo bieżących standing instructions przed
 sprzecznymi dawnymi instrukcjami lub preferencjami w historii.
 Nie przenosimy prywatnego rozumowania harnessu; duża historia nadal podlega
-opisanemu niżej budżetowi. Edycja podczas aktywnej tury obowiązuje od następnej
-nowo rozpoczynanej tury. Zapisana już komenda zachowuje swój snapshot także po
-reconnect i restarcie gatewaya; nie powtarzamy rozpoczętej inferencji.
+opisanemu niżej budżetowi. Edycja instrukcji podczas aktywnej tury obowiązuje
+od następnej nowo rozpoczynanej tury.
 
-Pole jest addytywne, więc `WORKER_LINK_PROTOCOL` pozostaje 1, bez migracji bazy.
-Starszy worker ignoruje pole i zachowuje dotychczasowe działanie; dla gwarancji
-odświeżania trzeba zaktualizować worker. Nowy worker przy komendzie starszego
-gatewaya używa pełnego promptu jako klucza awaryjnego: może częściej odbudować
-sesję z powodu czasu/kontekstu, ale nie zachowa nieaktualnych instrukcji.
-Pierwsza tura po aktualizacji workera odbudowuje też sesje ze starszym formatem
-fingerprintu. Nie zmieniamy zamrożonego UpdateService.
+Oba pola konfiguracji są addytywne. Nowy worker przy komendzie starszego
+gatewaya bez klucza używa pełnego promptu. Może częściej odbudować sesję po
+zmianie jej kontekstu.
 
 Nie dodajemy osobnego wywołania modelu do streszczania. Długą rozmowę kompaktuje
 harness, tak jak w wątkach: Claude Agent SDK automatycznie, Codex według
 `auto_compact_token_limit` z katalogu modelu bota, Grok według własnego limitu CLI.
 
-Przy odbudowie zwykła tura pobiera całą historię z `store-conversation.ts`, bez limitu
-60 wiadomości; ten limit dotyczy tylko rutyn. Handoff zachowuje osobną notatkę.
+Przy odbudowie zwykła tura pobiera dopuszczoną historię wspólnej rozmowy.
+Limit 60 wiadomości dotyczy rutyn. Handoff zachowuje osobną notatkę.
 Następnie obowiązuje budżet historii. Harness nie skompaktuje pierwszego
 wejścia, które już się nie mieści. Dlatego gateway daje historii około połowy okna
 kontekstu, liczonego ostrożnie: 3 znaki na token. Katalog workera nie podaje okna
@@ -489,7 +501,7 @@ dotychczasowych zasad, a gateway rozstrzyga zachowane wejście jako niepotwierdz
 Nie odtwarzamy nieznanych efektów ani dowodów konsumpcji z samego faktu istnienia
 wiadomości w transkrypcie providera.
 
-Prywatny czat właściciela i rozmowy Slacka korzystają z tego samego kontraktu.
+Canopy i wejścia z komunikatorów korzystają z tego samego kontraktu.
 Gateway dopasowuje potwierdzenie do źródła i dokładnej tury zapisanej w bazie.
 Dla czatu prywatnego identyfikator wejścia jest identyfikatorem zapisu
 w kolejce, a potwierdzenie przenosi istniejącą wiadomość do historii aktywnej tury.
@@ -518,15 +530,24 @@ wykonaniu po zgodzie. Pobieranie nie utrzymuje blokady wiersza podczas I/O,
 
 Załączniki wychodzące używają tego samego `BotMessage.attachments` i API pobrania
 co pliki użytkownika, więc web/desktop/mobile korzystają z obecnych podglądów.
-W tym runtime nie ma automatycznych kanałów wiadomości Telegram/Slack; konto
-MCP daje przyznane narzędzia, nie adres do doręczeń. Wysłanie do zewnętrznego
-kanału wymaga jego istniejącego narzędzia oraz grantu i polityki zgód gatewaya.
+Wiadomości kierowane do komunikatora korzystają z konta Messages i aktywnej
+subskrypcji. Osobny grant MCP pozwala używać narzędzi danego konektora.
+[Pliki w odpowiedziach](bots.md#pliki-w-odpowiedziach)
 
 `bot_turns` nadal serializuje rozmowę. Komenda wykonania jest zapisana w istniejącym
 `worker_commands` przed wysyłką i ma trwały identyfikator. Jej payload nie zawiera
 sekretów ani ścieżek projektów. Odpowiedzi komend deduplikuje journal Workera.
 Zdarzenia bota używają lokalnego journala i ACK po commicie gatewaya, oddzielnie
 od tabel wątków. Zapisane `event_id` eliminują podwójny tekst po reconnect.
+
+Gdy worker odzyska łączność, przed przekazaniem mu oczekującej komendy wspólnej
+rozmowy gateway ponownie sprawdza uprawnienia autorów wejścia i dostęp do
+załączników z komunikatora. Porównuje też kursor historii, zakres projektów
+bota i stan grantów konektorów z danymi użytymi przy przygotowaniu komendy.
+Jeżeli zmieniły się dane, a źródło nadal ma dostęp, gateway przygotowuje nową
+komendę dla tej samej tury tylko wtedy, gdy poprzedniej na pewno nie wysłał.
+Po cofnięciu dostępu do źródła lub przy niepewnym wyniku wcześniejszej próby
+dostarczenia oznacza nieaktualną komendę jako zakończoną błędem.
 
 Przy przerwie sieci proces harnessu może kontynuować; oczekujące wywołanie szyny
 jest ponawiane z tym samym call id. Zgoda/pytanie pozostają w Postgresie. Odpowiedź

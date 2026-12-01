@@ -2,8 +2,10 @@ import { Option, Schema } from "effect";
 import type { MessengerEvent } from "./types.ts";
 
 const User = Schema.Struct({
-  id: Schema.Number,
+  id: Schema.Int.check(Schema.isGreaterThan(0)),
   is_bot: Schema.Boolean,
+  first_name: Schema.optional(Schema.String),
+  last_name: Schema.optional(Schema.String),
   username: Schema.optional(Schema.String),
 });
 
@@ -15,12 +17,13 @@ const Entity = Schema.Struct({
 });
 
 const File = Schema.Struct({ file_id: Schema.String, file_name: Schema.optional(Schema.String) });
+const Chat = Schema.Struct({ id: Schema.Int, type: Schema.String, title: Schema.optional(Schema.String) });
 
 const Message = Schema.Struct({
   message_id: Schema.Number,
   from: Schema.optional(User),
-  sender_chat: Schema.optional(Schema.Struct({ id: Schema.Number })),
-  chat: Schema.Struct({ id: Schema.Number, type: Schema.String }),
+  sender_chat: Schema.optional(Chat),
+  chat: Chat,
   date: Schema.Number,
   edit_date: Schema.optional(Schema.Number),
   text: Schema.optional(Schema.String),
@@ -42,6 +45,8 @@ export const TelegramUpdate = Schema.Struct({
   update_id: Schema.Number,
   message: Schema.optional(Message),
   edited_message: Schema.optional(Message),
+  channel_post: Schema.optional(Message),
+  edited_channel_post: Schema.optional(Message),
 });
 
 export const TelegramUpdates = Schema.Array(Schema.Json);
@@ -89,25 +94,46 @@ function mentions(message: typeof Message.Type, text: string, bot: TelegramIdent
   });
 }
 
+/** Only a channel post can speak for its own channel. Forward origins and signatures never identify the sender. */
+function messageAuthor(message: typeof Message.Type, channelPost: boolean) {
+  const { chat, sender_chat: senderChat, from } = message;
+
+  if (channelPost) {
+    if (chat.type !== "channel" || chat.id >= 0) return;
+
+    if (senderChat && (senderChat.id !== chat.id || senderChat.type !== chat.type)) return;
+
+    return { id: chat.id, name: chat.title };
+  }
+
+  if (chat.type === "channel" || senderChat || !from || from.is_bot) return;
+  const name = [from.first_name, from.last_name].filter(Boolean).join(" ").trim();
+
+  return { id: from.id, name: name || (from.username && `@${from.username}`) };
+}
+
 /** Maps one update to a messenger event, or explains why it carries no supported message. */
 export function telegramEvent(value: Schema.Json, accountId: string, bot: TelegramIdentity) {
   const update = Option.getOrUndefined(decodeUpdate(value));
 
   if (!update) return { ignored: "invalid_update" } as const;
-  const message = update.message ?? update.edited_message;
+  const channelPost = update.channel_post ?? update.edited_channel_post;
+  const message = channelPost ?? update.message ?? update.edited_message;
 
   if (!message) return { ignored: "unsupported_update" } as const;
 
-  // Channel posts, anonymous admins and other bots have no person to allow.
-  if (!message.from || message.from.is_bot || message.sender_chat) return { ignored: "bot_or_channel" } as const;
-  const text = message.text ?? message.caption ?? "";
+  const author = messageAuthor(message, Boolean(channelPost));
 
+  if (author === undefined) return { ignored: "unsupported_sender" } as const;
+  const content = message.text ?? message.caption ?? "";
+  const text = content.trim() ? content : "";
   const fileIds = fileReferences(message);
+  const edit = Boolean(update.edited_message ?? update.edited_channel_post);
 
-  if (!text.trim() && !fileIds.length) return { ignored: "unsupported_content" } as const;
+  // An edit can remove the last caption from media we do not download.
+  if (!text && !fileIds.length && !edit) return { ignored: "unsupported_content" } as const;
   const direct = message.chat.type === "private";
   const reply = message.reply_to_message;
-  const edit = update.edited_message !== undefined;
 
   return {
     id: String(update.update_id),
@@ -115,13 +141,14 @@ export function telegramEvent(value: Schema.Json, accountId: string, bot: Telegr
     channelId: String(message.chat.id),
     threadId: "",
     messageId: String(message.message_id),
-    authorId: String(message.from.id),
+    authorId: String(author.id),
+    ...(author.name && { authorName: author.name }),
     text,
     timestamp: String(message.date),
     ...(edit && message.edit_date && { editedTimestamp: String(message.edit_date) }),
     ...(reply && { replyTo: String(reply.message_id) }),
     ...(fileIds.length && { fileIds }),
-    mention: !direct && (reply?.from?.id === bot.id || mentions(message, text, bot)),
+    mention: !channelPost && !direct && (reply?.from?.id === bot.id || mentions(message, text, bot)),
     direct,
     kind: edit ? "edit" : "message",
   } satisfies MessengerEvent;

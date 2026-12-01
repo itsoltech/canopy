@@ -15,6 +15,9 @@ import {
   approvalView,
   botView,
   messageView,
+  chatPreview,
+  unreadBehindPreview,
+  needsUnreadPreview,
   uuid,
   type ApprovalRow,
   type MessageRow,
@@ -22,6 +25,46 @@ import {
 import type { BotCore } from "./store-queue.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
 import { retireBotResources } from "./retire-resources.ts";
+
+function listBots(sql: SqlClient.SqlClient, user: string, includeArchived: boolean) {
+  return Effect.gen(function* () {
+    const rows = yield* sql.unsafe<BotRow>(
+      `SELECT b.*, (SELECT count(*) FROM bot_messages m WHERE m.bot_id = b.id AND m.seq > b.last_read_seq AND m.sender_id = b.id::text AND m.recipient_id = 'user' AND m.kind = 'message') AS unread_count,
+        ${MOVE_RECONNECT} FROM bots b WHERE b.owner_user_id = $1::uuid AND b.deleted_at IS NULL AND ($2 OR b.archived_at IS NULL) ORDER BY b.created_at, b.id`,
+      [user, includeArchived],
+    );
+
+    const latest =
+      yield* sql<MessageRow>`SELECT DISTINCT ON(m.bot_id) m.*, t.status AS turn_status FROM bot_messages m JOIN bots b ON b.id = m.bot_id JOIN bot_turns t ON t.id = m.turn_id
+        WHERE b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND ${chatPreview(sql)} ORDER BY m.bot_id, m.seq DESC`;
+
+    // Notifications: the newest card waiting for the owner, without its fields or proposal.
+    const pending =
+      yield* sql<ApprovalRow>`SELECT DISTINCT ON(a.bot_id) a.id, a.bot_id, a.turn_id, a.kind, left(a.prompt, 2000) AS prompt, a.status, '' AS answer,
+          a.created_at, a.expires_at, t.routine_title, rk.kind AS routine_kind, a.parked, NULL AS proposed_bot
+        FROM bot_approvals a JOIN bots b ON b.id = a.bot_id JOIN bot_turns t ON t.id = a.turn_id
+        LEFT JOIN bot_routines rk ON rk.id = t.routine_id
+        WHERE b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND a.status = 'pending' ORDER BY a.bot_id, a.created_at DESC, a.id DESC`;
+
+    const byBot = new Map(latest.map((m) => [m.bot_id, messageView(m)]));
+    const behind = latest.filter(needsUnreadPreview).map((m) => m.bot_id);
+    const unread = behind.length ? yield* unreadBehindPreview(sql, user, behind) : [];
+    const byUnread = new Map(unread.map((m) => [m.bot_id, messageView(m)]));
+    const waiting = new Map(pending.map((a) => [a.bot_id, approvalView(a)]));
+
+    for (const card of yield* botThreadApprovals(sql).threadApprovals(user, "", true))
+      if (card.status === "pending" && !waiting.has(card.botId)) waiting.set(card.botId, card);
+
+    return rows.map((r) =>
+      create(bots.BotSchema, {
+        ...botView(r),
+        lastMessage: byBot.get(r.id),
+        lastUnreadMessage: byUnread.get(r.id),
+        pendingApproval: waiting.get(r.id),
+      }),
+    );
+  });
+}
 
 /** Bots: handoffs, models, lifecycle and creation by another bot. */
 export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
@@ -113,36 +156,7 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
 
         return { id: saved.id, name: saved.configuration!.name };
       }),
-    list: (user: string, includeArchived = false) =>
-      Effect.gen(function* () {
-        const rows = yield* sql.unsafe<BotRow>(
-          `SELECT b.*, (SELECT count(*) FROM bot_messages m WHERE m.bot_id = b.id AND m.seq > b.last_read_seq AND m.sender_id = b.id::text AND m.recipient_id = 'user' AND m.kind = 'message') AS unread_count,
-        ${MOVE_RECONNECT} FROM bots b WHERE b.owner_user_id = $1::uuid AND b.deleted_at IS NULL AND ($2 OR b.archived_at IS NULL) ORDER BY b.created_at, b.id`,
-          [user, includeArchived],
-        );
-
-        const latest =
-          yield* sql<MessageRow>`SELECT DISTINCT ON(m.bot_id) m.*, t.status AS turn_status FROM bot_messages m JOIN bots b ON b.id = m.bot_id JOIN bot_turns t ON t.id = m.turn_id
-        WHERE b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND t.conversation_id IS NULL AND m.sender_id <> 'activity' ORDER BY m.bot_id, m.seq DESC`;
-
-        // Notifications: the newest card waiting for the owner, without its fields or proposal.
-        const pending =
-          yield* sql<ApprovalRow>`SELECT DISTINCT ON(a.bot_id) a.id, a.bot_id, a.turn_id, a.kind, left(a.prompt, 2000) AS prompt, a.status, '' AS answer,
-          a.created_at, a.expires_at, t.routine_title, rk.kind AS routine_kind, a.parked, NULL AS proposed_bot
-        FROM bot_approvals a JOIN bots b ON b.id = a.bot_id JOIN bot_turns t ON t.id = a.turn_id
-        LEFT JOIN bot_routines rk ON rk.id = t.routine_id
-        WHERE b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND a.status = 'pending' ORDER BY a.bot_id, a.created_at DESC, a.id DESC`;
-
-        const byBot = new Map(latest.map((m) => [m.bot_id, messageView(m)]));
-        const waiting = new Map(pending.map((a) => [a.bot_id, approvalView(a)]));
-
-        for (const card of yield* botThreadApprovals(sql).threadApprovals(user, "", true))
-          if (card.status === "pending" && !waiting.has(card.botId)) waiting.set(card.botId, card);
-
-        return rows.map((r) =>
-          create(bots.BotSchema, { ...botView(r), lastMessage: byBot.get(r.id), pendingApproval: waiting.get(r.id) }),
-        );
-      }),
+    list: (user: string, includeArchived = false) => listBots(sql, user, includeArchived),
     remove: (user: string, id: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
