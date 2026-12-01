@@ -216,7 +216,16 @@ test.skipIf(!dockerAvailable)(
       await api.deleteProviderInstance({ harness: account.harness, id: account.id });
       expect((await preview()).find((i) => i.name === "Provider account · Research")?.status).toBe("new");
       const restored = await importAccount();
-      await coreSaveModels(f.gw.core, f.workerId, 1n, [
+      // Restoring the account pushes a new configuration. Its automatic catalog must reach the gateway first.
+      const { configVersion } = (await api.getOverview({})).workers.find((w) => w.id === f.workerId)!;
+
+      const reported = await eventually(
+        () => api.listModels({ workerId: f.workerId, unfiltered: true }),
+        (catalog) => catalog.workers.some((w) => w.configVersion === configVersion),
+      );
+
+      expect(reported.workers[0]?.configVersion).toBe(configVersion);
+      await coreSaveModels(f.gw.core, f.workerId, configVersion, [
         create(ProfileModelsSchema, {
           provider: Provider.CODEX,
           profileId: "native",
