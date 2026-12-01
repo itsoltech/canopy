@@ -9,7 +9,8 @@ Bot może podjąć w komunikatorze sprawę rozpoczętą w Canopy, odczytać wiad
 z subskrybowanego czatu Telegrama i opublikować wynik z załącznikiem w wybranym
 kanale lub w odpowiedzi pod konkretną wiadomością.
 W web i desktop wiadomości z komunikatorów mają własne obramowanie
-i nagłówek ze źródłem lub celem wysyłki.
+i nagłówek ze źródłem lub celem wysyłki. Na gałęzi rozwojowej (2026-12-01) są
+domyślnie zwinięte do jednego wiersza.
 [Wspólna rozmowa i adres odpowiedzi](#wspólna-rozmowa-i-adres-odpowiedzi) · [Odczyt wiadomości z Telegrama](#odczyt-wiadomości-z-telegrama)
 
 Status (2026-11-30). Dostęp bota do projektu obejmuje wysyłanie wiadomości
@@ -447,9 +448,14 @@ Kolejka bota obsługuje tury po kolei także wtedy, gdy wiadomości nadejdą
 jednocześnie. Bot ma kontekst wcześniejszych wypowiedzi z tych miejsc. Uczestnik
 komunikatora widzi wiadomości wysłane do rozmowy, do której ma dostęp.
 
-W web i desktop obramowany wpis ma nagłówek np. „From Telegram” lub
-„Sent to Telegram”. Kanał, wątek i inne zapisane szczegóły mieszczą się
-pod nim, a załączniki są w tym samym obramowaniu co treść.
+W web i desktop wpis z komunikatora jest domyślnie zwinięty do jednego
+obramowanego wiersza: ikona komunikatora, autor (przy wysłanej odpowiedzi
+„Sent to Telegram”) i pierwszy wiersz treści, a bez tekstu liczba załączników
+lub linków. Kliknięcie rozwija wpis. Rozwinięty ma nagłówek np. „From Telegram”
+lub „Sent to Telegram”. Kanał, wątek i inne zapisane szczegóły mieszczą się
+pod nim, a załączniki są w tym samym obramowaniu co treść. Wyszukiwanie
+w przeglądarce rozwija pasujący wpis, a stan rozwinięcia przetrwa przewinięcie
+osi.
 Treść przychodząca i wychodząca używa tej samej typografii.
 Prywatne powiadomienie wysłane do właściciela w Canopy nadal ma formę dymku.
 

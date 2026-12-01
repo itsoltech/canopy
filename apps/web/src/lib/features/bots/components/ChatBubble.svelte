@@ -25,13 +25,17 @@
   import MessageQuotes from "#lib/features/quotes/MessageQuotes.svelte";
   import CitationChip from "#lib/features/quotes/CitationChip.svelte";
   import WideMessagePreview from "#lib/features/messages/WideMessagePreview.svelte";
+  import FindableMessagePanel from "#lib/features/threads/components/items/FindableMessagePanel.svelte";
+  import { firstLine } from "@canopy/domain/first-line";
+  import { useRemembered } from "#lib/shared/ui/memory.ts";
 
   /**
    * One message in a run. Bots write markdown (safe renderer) on soft grey, other bots named in it become
    * chips in their colour; your messages are plain text on the dark neutral (light in dark mode), on the
    * right. The corners facing the rest of the run are tighter, the avatar sits beside the last bubble and
    * the sender's name above the first (groups and watched chats). Actions (reply, copy, …) appear beside
-   * the bubble on hover or focus; on touch screens a long press opens them as a menu.
+   * the bubble on hover or focus; on touch screens a long press opens them as a menu. Slack, Telegram and
+   * Discord messages are folded to one line until opened, so they don't crowd the conversation.
    */
   let {
     message,
@@ -100,6 +104,22 @@
 
   const end = $derived(side === "end");
   const messenger = $derived(message.messengerDirection);
+  const messengerMemory = useRemembered<boolean>("messenger-message");
+  let messengerOpen = $state(messengerMemory?.get() ?? false);
+  const messengerBodyId = `${reactionTriggerId}-body`;
+
+  $effect(() => messengerMemory?.set(messengerOpen));
+
+  const messengerPreview = $derived.by(() => {
+    const files = message.attachments?.length ?? 0;
+    const links = message.links?.length ?? 0;
+
+    if (message.text.trim()) return firstLine(message.text).text;
+
+    if (files) return files === 1 ? "1 attachment" : `${files} attachments`;
+
+    return links === 1 ? "1 link" : links ? `${links} links` : "";
+  });
 
   // botEntries gives the transient reply a separate id; settlement mounts a fresh, content-sized bubble.
   const streaming = $derived(message.id.startsWith("stream:"));
@@ -247,15 +267,23 @@
           })}
         >
           {#if messenger}
-            <MessengerMessageHeader direction={messenger} label={message.messengerLabel} />
-            {#if message.text || looseQuotes.length || message.links?.length || message.attachments?.length}
-              <div class="grid min-w-0 grid-cols-1 gap-2 px-3 py-2 sm:px-4">
-                {#if message.text || looseQuotes.length}{@render messageContent()}{/if}
-                {#if message.links?.length || message.attachments?.length}
-                  <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
-                {/if}
-              </div>
-            {/if}
+            <MessengerMessageHeader
+              direction={messenger}
+              label={message.messengerLabel}
+              preview={messengerPreview}
+              controls={messengerBodyId}
+              bind:expanded={messengerOpen}
+            />
+            <FindableMessagePanel id={messengerBodyId} bind:expanded={messengerOpen}>
+              {#if message.text || looseQuotes.length || message.links?.length || message.attachments?.length}
+                <div class="grid min-w-0 grid-cols-1 gap-2 px-3 py-2 sm:px-4">
+                  {#if message.text || looseQuotes.length}{@render messageContent()}{/if}
+                  {#if message.links?.length || message.attachments?.length}
+                    <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
+                  {/if}
+                </div>
+              {/if}
+            </FindableMessagePanel>
           {:else}<span class="sr-only" data-quote-skip>{mine ? "You" : (sender?.name ?? "Unknown")}:</span
             >{@render messageContent()}{/if}
         </div>
