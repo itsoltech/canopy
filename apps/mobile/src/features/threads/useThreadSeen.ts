@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useOverview } from "../../state/overview";
+import { useOverviewThread } from "../../state/overview-threads";
 import { useSession } from "../../state/session";
 import { useAppActive } from "../../ui/active";
 import type { ThreadState } from "./ThreadScreen";
@@ -9,10 +9,9 @@ const SEEN_AFTER_MS = 1000;
 /** Only the visible, positioned end of a live conversation acknowledges its latest loaded result. */
 export function useThreadSeen(state: ThreadState, positioned: boolean) {
   const { client } = useSession();
-  const { threads } = useOverview();
   const active = useAppActive();
   const { id, snapshot, following, stream, home } = state;
-  const thread = threads.find((thread) => thread.id === id) ?? snapshot?.thread;
+  const thread = useOverviewThread(id) ?? snapshot?.thread;
   const markedUnread = thread?.markedUnread;
   const unseen = Boolean(thread?.unseenResult || markedUnread);
   const lastSeq = snapshot?.lastSeq ?? 0n;

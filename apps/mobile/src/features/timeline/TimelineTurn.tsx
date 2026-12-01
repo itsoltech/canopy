@@ -22,7 +22,7 @@ import { QuoteItem } from "../quotes/QuoteAction";
 import { BodyRowView } from "./TimelineBodyRow";
 import { WorkRail } from "./WorkRail";
 import { TimelineDisclosure } from "./TimelineDisclosure";
-import { useTimelineDirectory } from "./directory";
+import { useWorkThreadTitles } from "./work-thread-titles";
 import { ThreadScrollItem, useThreadScrollTarget } from "../../ui/thread-scroll-items";
 import { ReplyMessageContext, ReplySuggestions, useTurnReplySuggestions } from "./ReplySuggestions";
 
@@ -105,7 +105,7 @@ export function TimelineTurn({
 }) {
   const { workFold, values } = useDevicePreferences();
   const target = useThreadScrollTarget();
-  const directory = useTimelineDirectory();
+  const threadTitle = useWorkThreadTitles(entries);
   const replies = useTurnReplySuggestions(turn, entries);
 
   const [folds, setFolds] = useState<ReadonlyMap<number, WorkFoldChoice>>(() =>
@@ -159,7 +159,7 @@ export function TimelineTurn({
               live: index === segments.length - 1 && segment.live,
             },
             context.tasks,
-            (id) => directory.thread(id)?.title,
+            threadTitle,
           );
 
           return (
@@ -185,6 +185,7 @@ export function TimelineTurn({
                 </ThreadScrollItem>
                 <TimelineDisclosure open={isOpen && work.length > 0}>
                   <WorkRail
+                    threadTitle={threadTitle}
                     work={work}
                     steers={context.steers}
                     ended={ended}

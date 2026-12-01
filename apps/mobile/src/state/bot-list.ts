@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots as botContract } from "@canopy/contracts";
 import type { QueryCache } from "@canopy/domain/shared-query";
@@ -22,6 +22,18 @@ export function useBotList() {
     (signal) => readBotList(client!.api, queries, signal),
     Boolean(client) && modulesReady && botsEnabled,
   );
+}
+
+export function useKnownBots(current?: botContract.Bot[]) {
+  const { botDirectory } = useSession();
+
+  return useSyncExternalStore(botDirectory.subscribe, () => current ?? botDirectory.snapshot());
+}
+
+export function useKnownBot(id: string) {
+  const { botDirectory } = useSession();
+
+  return useSyncExternalStore(botDirectory.subscribe, () => botDirectory.snapshot().find((bot) => bot.id === id));
 }
 
 /** A linked list or an overview update can still carry a read cursor from before the receipt. */
@@ -99,15 +111,10 @@ export function updateBotRead(queries: QueryCache, read: botContract.Bot) {
  * disconnected stays stale. An older gateway pushes nothing: one fallback read every 15 s in the foreground.
  */
 export function useBotListSync() {
-  const { client, active, online, epoch, queries, updateBots } = useSession();
+  const { client, active, online, epoch, queries, botDirectory } = useSession();
   const { botsEnabled, modulesReady } = useAppearance();
-  const list = useBotList();
   const [pushed, setPushed] = useState(false);
   const started = useRef(false);
-
-  useEffect(() => {
-    if (list.data) updateBots(list.data.bots);
-  }, [list.data, updateBots]);
 
   useOverviewEvents((update) => {
     const change = update.change;
@@ -126,6 +133,13 @@ export function useBotListSync() {
 
     if (change.case === "botRemoved") removeBotFromList(queries, change.value);
   });
+
+  // A late mount receives the current feeds on subscription. Invalidate before starting its first list read.
+  const list = useBotList();
+
+  useEffect(() => {
+    if (list.data) botDirectory.replace(list.data.bots);
+  }, [list.data, botDirectory]);
 
   // The stream is down while in the background or offline: nothing is pushed then.
   if (pushed && (!active || !online)) setPushed(false);

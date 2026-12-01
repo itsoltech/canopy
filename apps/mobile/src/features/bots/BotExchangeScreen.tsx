@@ -10,6 +10,7 @@ import {
   type ChatRow,
   type ParticipantView,
 } from "@canopy/domain/bot-chat";
+import { useKnownBots } from "../../state/bot-list";
 import { useSession } from "../../state/session";
 import { useBotExchange } from "../../state/bot-exchange";
 import { ConversationSkeleton, Skeleton } from "../../ui/Skeleton";
@@ -23,7 +24,8 @@ import { HistoryFooter } from "../../ui/HistoryFooter";
 
 /** The same history behind “Message from” and grouped exchanges, with a persistent read-only snapshot. */
 export function BotExchangeScreen({ id, botId }: { id: string; botId?: string }) {
-  const { session, bots } = useSession();
+  const { session } = useSession();
+  const bots = useKnownBots();
   const { snapshot, stream, history } = useBotExchange(id);
   const following = useFollowingList<ChatRow>();
 

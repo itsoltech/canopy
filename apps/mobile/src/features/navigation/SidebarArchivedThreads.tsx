@@ -7,6 +7,7 @@ import { collapsedArchivedThread, isArchivedSidebarThread } from "@canopy/domain
 import { useSession } from "../../state/session";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { styles, useColors } from "../../ui/theme";
 import { Chevron } from "../../ui/MotionViews";
 import { sidebarRowPadding, useSidebarTypography } from "./sidebar-scale";
@@ -20,7 +21,8 @@ import type { useSidebarThreads } from "./useSidebarThreads";
 export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThreads>) {
   const { client, archivedCache, online, epoch } = useSession();
   const device = useDevicePreferences();
-  const { threads, projects, workers, stream, linkedReads } = useOverview();
+  const threads = useOverviewThreads();
+  const { projects, workers, stream, linkedReads } = useOverview();
   const { current, settings, projectName, query } = navigation;
   const expanded = device.view.archivedThreadsExpanded;
   const projectsKey = settings.projectIds.join(",");

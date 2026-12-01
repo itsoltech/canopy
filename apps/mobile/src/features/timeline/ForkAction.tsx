@@ -5,7 +5,7 @@ import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { useLayout } from "../../state/layout";
 import { IconButton } from "../../ui/Button";
-import { useTimelineDirectory } from "./directory";
+import { useTimelineDirectory, useTimelineThread } from "./directory";
 
 /** Same CreateThread fork request and eligibility as the web. The gateway derives settings and enforces access. */
 export function ForkAction({ turn, style }: { turn: ui.Turn; style?: StyleProp<ViewStyle> }) {
@@ -14,7 +14,7 @@ export function ForkAction({ turn, style }: { turn: ui.Turn; style?: StyleProp<V
   const layout = useLayout();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const thread = directory.thread(directory.currentId);
+  const thread = useTimelineThread(directory.currentId);
 
   const available =
     !directory.readOnly &&

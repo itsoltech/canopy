@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
 import { useOverview } from "../../state/overview";
+import { useOverviewThread, useOverviewThreads } from "../../state/overview-threads";
 import { useAppearance } from "../../state/appearance";
 import { Button, Field, Notice } from "../../ui/components";
 import { SettingChoice } from "./SettingsGroup";
@@ -74,9 +75,8 @@ export function ScheduleEditor({
 
   const workspaceHome = useComputerHome(splitId(workspace?.workerId ?? "").node);
 
-  const removed =
-    draft.target === "thread" &&
-    Boolean(overview.threads.find((row) => row.id === draft.threadId)?.worktree?.removedAt);
+  const targetThread = useOverviewThread(draft.target === "thread" ? draft.threadId : undefined);
+  const removed = Boolean(targetThread?.worktree?.removedAt);
 
   const targetAway =
     draft.target === "thread"
@@ -255,7 +255,8 @@ function ScheduleTarget({
   change: (v: Partial<ui.CreateScheduleRequest>) => void;
   sandbox?: ScheduleSandboxChoices;
 }) {
-  const { threads, computers } = useOverview();
+  const threads = useOverviewThreads();
+  const { computers } = useOverview();
   const thread = draft.target === "thread" ? threads.find((entry) => entry.id === draft.threadId) : undefined;
 
   const permissions =

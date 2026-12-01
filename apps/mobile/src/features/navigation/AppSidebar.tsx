@@ -17,9 +17,10 @@ import { needsYou, workingTreeCount } from "@canopy/domain/thread-activity";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
-import { useBotList } from "../../state/bot-list";
+import { useBotList, useKnownBots } from "../../state/bot-list";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { Button, EmptyState, IconButton, Notice, Segmented } from "../../ui/components";
 import { useSidebarListHeader, type SidebarListHeader } from "./SidebarListHeader";
 import { styles, useColors } from "../../ui/theme";
@@ -34,8 +35,9 @@ import { useDevicePreferences } from "../settings/device-preferences";
 import { AddProjectSheet } from "../settings/AddProject";
 
 function useSidebarState() {
-  const { session, ready, bots: cachedBots } = useSession();
-  const { projects, threads, workers, loaded, stream } = useOverview();
+  const { session, ready } = useSession();
+  const threads = useOverviewThreads();
+  const { projects, workers, loaded, stream } = useOverview();
   const { selectedModule: section, selectModule: setSection } = useLayout();
   const { modules } = useAppearance();
   const [queries, setQueries] = useState({ threads: "", bots: "" });
@@ -54,6 +56,7 @@ function useSidebarState() {
   const botActivityLive = stream.connection === "live" && botsLoaded && !botList.stale && !botList.error;
   const query = queries[section].trim().toLowerCase();
   const botSummaries = botList.data?.bots;
+  const bots = useKnownBots(botSummaries);
 
   const activity = useMemo(() => {
     const byId = new Map(threads.map((thread) => [thread.id, thread]));
@@ -91,7 +94,7 @@ function useSidebarState() {
     setSection,
     queries,
     setQueries,
-    bots: botSummaries ?? cachedBots,
+    bots,
     botError,
     botsLoaded,
     botActivityLive,

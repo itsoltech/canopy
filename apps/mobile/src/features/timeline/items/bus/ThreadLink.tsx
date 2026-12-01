@@ -3,12 +3,11 @@ import { statusLook } from "@canopy/domain/status-look";
 import { StatusDot } from "../../../../ui/Badge";
 import { font, styles } from "../../../../ui/theme";
 import { useTone } from "../../../../ui/tone";
-import { openThread, useTimelineDirectory } from "../../directory";
+import { openThread, useTimelineThread } from "../../directory";
 
 /** Violet pill to another thread with its live status (web: ThreadLink); opens that thread. */
 export function ThreadLink({ threadId, fallback = "Thread" }: { threadId: string; fallback?: string }) {
-  const directory = useTimelineDirectory();
-  const thread = directory.thread(threadId);
+  const thread = useTimelineThread(threadId);
   const look = thread ? statusLook(thread.status) : undefined;
   const violet = useTone("violet").badge;
   const title = thread?.title || fallback;

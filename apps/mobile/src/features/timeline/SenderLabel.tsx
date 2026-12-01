@@ -2,7 +2,7 @@ import { useAppearance } from "../../state/appearance";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { bots, ui } from "@canopy/contracts";
-import { useBotList } from "../../state/bot-list";
+import { useKnownBot } from "../../state/bot-list";
 import { router } from "expo-router";
 import { MascotAvatar } from "../bots/BotAvatar";
 import { ProviderIcon } from "../../ui/ProviderIcon";
@@ -58,7 +58,7 @@ export function BotSender({
 
 /** A local bot can start a thread with only its ID in the turn history. */
 export function LocalBotSender({ botId, color }: { botId: string; color: string }) {
-  const bot = useBotList().data?.bots.find((entry) => entry.id === botId);
+  const bot = useKnownBot(botId);
 
   return <BotSender verb="" botId={botId} bot={bot?.configuration} color={color} />;
 }

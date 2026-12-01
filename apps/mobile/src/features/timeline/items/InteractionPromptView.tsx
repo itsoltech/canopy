@@ -10,7 +10,7 @@ import { font, styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
 import { CodeBlock } from "../CodeBlock";
 import { ItemFrame } from "../ItemFrame";
-import { useTimelineDirectory } from "../directory";
+import { useTimelineThread } from "../directory";
 import { RawToggle } from "./parts";
 
 const SUBJECTS = new Map([
@@ -23,7 +23,7 @@ const SUBJECTS = new Map([
 export function InteractionPromptView({ prompt, status }: { prompt: InteractionPrompt; status: ItemStatus }) {
   const c = useColors();
   const violet = useTone("violet").text;
-  const directory = useTimelineDirectory();
+  const answeredBy = useTimelineThread(prompt.answeredByThreadId);
   const permission = prompt.kind === InteractionKind.PERMISSION;
   const kind = permission ? "Permission" : prompt.kind === InteractionKind.QUESTION ? "Question" : "Form";
   const subject = permission ? (SUBJECTS.get(prompt.toolName) ?? humanizeToolName(prompt.toolName)) : "";
@@ -42,7 +42,7 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
     : "";
 
   const by = prompt.answeredByThreadId
-    ? `answered by ${directory.thread(prompt.answeredByThreadId)?.title || "the parent agent"}`
+    ? `answered by ${answeredBy?.title || "the parent agent"}`
     : prompt.answeredByUserId
       ? "answered by you"
       : prompt.routedTo === "parent" && !prompt.outcome

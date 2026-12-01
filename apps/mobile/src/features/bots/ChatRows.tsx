@@ -11,8 +11,8 @@ import {
 import { ProviderProfileKind } from "@canopy/contracts";
 import type { MascotState } from "@canopy/ui/mascot-expression";
 import type { IconName } from "@canopy/ui/icons";
+import { useKnownBot } from "../../state/bot-list";
 import { useOverview } from "../../state/overview";
-import { useSession } from "../../state/session";
 import { Icon } from "../../ui/Icon";
 import { LiveText } from "../../ui/LiveText";
 import { font, styles, useColors } from "../../ui/theme";
@@ -140,9 +140,9 @@ export function ChatErrorLine({
   sender: ParticipantView | undefined;
   readOnly: boolean;
 }) {
-  const { bots } = useSession();
+  const bot = useKnownBot(error.botId);
   const { workers } = useOverview();
-  const config = bots.find((bot) => bot.id === error.botId)?.configuration;
+  const config = bot?.configuration;
 
   // Through a proxy, auth and limit failures belong to the proxy, not the user's login or plan (web: ChatErrorLine).
   const proxy =

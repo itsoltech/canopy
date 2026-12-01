@@ -6,6 +6,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { applyBotConversation, answerLiveBotApproval } from "@canopy/domain/bot-snapshot";
 import { botViewKey } from "@canopy/domain/bot-cache";
+import { BotDirectory } from "../../apps/mobile/src/state/bot-directory.ts";
 import { PersistentBotCache, clearPairedHistory } from "../../apps/mobile/src/storage/bot-cache.ts";
 import { PersistentThreadCache } from "../../apps/mobile/src/storage/thread-cache.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
@@ -34,6 +35,8 @@ describe("durable bot chat and exchange cache", () => {
     await cache.save(first);
     await cache.save(view("second"));
     cache = new PersistentBotCache(storage, limits);
+    // A create response before the first full list cannot evict other bots from disk.
+    new BotDirectory(cache).created(create(bots.BotSchema, { id: "created" }));
     expect(await cache.load(first.key)).toEqual(first);
     await cache.save(view("third"));
     cache = new PersistentBotCache(storage, limits);

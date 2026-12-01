@@ -11,6 +11,7 @@ import { ScheduleTaskRow } from "./ScheduleTaskRow";
 import { ResourceState, confirmAction, useSettingsResource } from "./resource";
 import { ScheduleEditor } from "./ScheduleEditor";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { splitId } from "@canopy/domain/computers";
 import { awayReason, formatPresenceTime } from "@canopy/domain/computer-presence";
 
@@ -23,7 +24,8 @@ export function ScheduleSettings() {
     api.listSchedules({ threadId, includeFinished: true }),
   );
 
-  const { computers, threads } = useOverview();
+  const threads = useOverviewThreads();
+  const { computers } = useOverview();
 
   const reason = (schedule: ui.Schedule) => {
     if (threads.find((row) => row.id === schedule.threadId)?.worktree?.removedAt)

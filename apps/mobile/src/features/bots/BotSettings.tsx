@@ -4,7 +4,7 @@ import * as Crypto from "expo-crypto";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { useSession } from "../../state/session";
-import { useBotList } from "../../state/bot-list";
+import { useBotList, useKnownBots } from "../../state/bot-list";
 import { Button, Notice, Sheet } from "../../ui/components";
 import { BotSettingsExtras } from "./BotSettingsExtras";
 import { BotSettingsFields } from "./BotSettingsFields";
@@ -37,9 +37,10 @@ export function BotSettings({
   creating?: boolean;
   onClose: () => void;
 }) {
-  const { client, online, bots: known, updateBots } = useSession();
+  const { client, online, botDirectory } = useSession();
   const home = useComputerHome(bot.nodeId);
   const names = useBotList();
+  const known = useKnownBots(names.data?.bots);
   const [config, setConfig] = useState(() => create(bots.BotConfigurationSchema, bot.configuration));
   const [initialProjectScope] = useState(() => bot.configuration?.projectScope);
   const [busy, setBusy] = useState(false);
@@ -47,9 +48,7 @@ export function BotSettings({
   const saving = useRef(false);
   const pending = useRef({ configuration: "", id: "" });
 
-  const existingNames = (names.data?.bots ?? known)
-    .filter((row) => row.nodeId === bot.nodeId)
-    .map((row) => row.configuration?.name ?? "");
+  const existingNames = known.filter((row) => row.nodeId === bot.nodeId).map((row) => row.configuration?.name ?? "");
 
   const draftError = appearanceError(config, existingNames, creating ? undefined : bot.configuration?.name);
   const nameIssue = creating && draftError ? nameError(config.name, existingNames) : undefined;
@@ -85,7 +84,7 @@ export function BotSettings({
         const created = result.bot;
 
         if (!created) throw new Error("Missing created bot");
-        updateBots([...known.filter((row) => row.id !== created.id), created]);
+        botDirectory.created(created);
         onClose();
         router.push({ pathname: "/bot/[id]", params: { id: created.id } });
 

@@ -22,7 +22,7 @@ import { prepareBotCache } from "../storage/bot-cache-native";
 import { clearPairedHistory, type PersistentBotCache } from "../storage/bot-cache";
 import { prepareImageCache } from "../storage/image-cache-native";
 import type { ImmutableImageCache } from "../storage/image-cache";
-import { bots as botContract } from "@canopy/contracts";
+import { BotDirectory } from "./bot-directory";
 import { ModelCatalogCache } from "../features/models/catalog-cache";
 import { QueryCache } from "@canopy/domain/shared-query";
 import { startMobileDiagnostics } from "../features/settings/client-diagnostics";
@@ -52,19 +52,11 @@ function useSessionState() {
   const [archivedCache, setArchivedCache] = useState<PersistentArchivedCache | null>(null);
   const [botCache, setBotCache] = useState<PersistentBotCache | null>(null);
   const [imageCache, setImageCache] = useState<ImmutableImageCache | null>(null);
-  const [bots, setBots] = useState<botContract.Bot[]>([]);
+  const botDirectory = useMemo(() => new BotDirectory(botCache), [botCache]);
   const [error, setError] = useState("");
   const [persistence] = useState(() => new SessionPersistence());
   const [active, setActive] = useState(AppState.currentState !== "background");
   const network = useNetworkState();
-
-  const updateBots = useCallback(
-    (list: botContract.Bot[]) => {
-      setBots(list);
-      void botCache?.reconcile(list).catch(() => {});
-    },
-    [botCache],
-  );
 
   useEffect(() => {
     void persistence
@@ -114,7 +106,6 @@ function useSessionState() {
     setArchivedCache(null);
     setBotCache(null);
     setImageCache(null);
-    setBots([]);
     setError(historyMessage(cleared && pushKeyCleared, revoked));
   }
 
@@ -137,8 +128,7 @@ function useSessionState() {
     archivedCache,
     botCache,
     imageCache,
-    bots,
-    updateBots,
+    botDirectory,
     ready,
     error,
     active,
@@ -164,7 +154,6 @@ function useSessionState() {
       setArchivedCache(archive);
       setBotCache(botHistory);
       setImageCache(images);
-      setBots([]);
       setPairing({ session: value, drafts: nextDrafts });
       setError("");
     },

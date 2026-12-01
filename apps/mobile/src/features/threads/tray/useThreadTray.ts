@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
+import { useOverviewSubagents } from "../../../state/overview-threads";
 import { subagentsOf } from "@canopy/domain/subagents";
 import { applyThread } from "../../../api/thread";
 import { useThreadRequests } from "../questions/QuestionPanel";
@@ -11,18 +12,17 @@ export function useThreadTray({
   snapshot,
   setSnapshot,
   thread,
-  threads,
 }: {
   id: string;
   snapshot: ui.ThreadSnapshot | undefined;
   setSnapshot: (update: (previous: ui.ThreadSnapshot | undefined) => ui.ThreadSnapshot | undefined) => void;
   thread: ui.Thread | undefined;
-  threads: readonly ui.Thread[];
 }) {
   /** The queued message open in the editor. */
   const [editing, setEditing] = useState<ui.Turn>();
   // Every subagent's requests reach the parent; only working ones are listed in the tray.
-  const subagents = threads.filter((t) => t.spawnedByAgent && t.parentThreadId === id && !t.deletedAt);
+  const subagents = useOverviewSubagents(id);
+  const listed = subagents.filter((thread) => !thread.deletedAt);
   const interactions = snapshot?.interactions.filter((i) => i.status === "pending") ?? [];
 
   const queue = useQueue({
@@ -34,10 +34,10 @@ export function useThreadTray({
   });
 
   return {
-    subagents,
-    activeSubagents: subagentsOf(threads, id),
+    subagents: listed,
+    activeSubagents: subagentsOf(subagents, id),
     interactions,
-    requests: useThreadRequests(interactions, subagents),
+    requests: useThreadRequests(interactions, listed),
     queue,
     editing,
     setEditing,

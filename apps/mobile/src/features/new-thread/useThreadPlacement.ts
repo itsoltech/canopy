@@ -3,6 +3,7 @@ import { useLocalSearchParams } from "expo-router";
 import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
 import type { ProjectChoice } from "@canopy/domain/projects";
 import type { useAppearance } from "../../state/appearance";
+import type { ui } from "@canopy/contracts";
 import type { useOverview } from "../../state/overview";
 import { useSession } from "../../state/session";
 import type { MobileComposerState } from "../drafts/store";
@@ -19,6 +20,7 @@ function projectWithWorkspace(projects: readonly ProjectChoice[], workspaceId: s
 /** Resolve the initial placement once, then keep it while the overview and defaults are refreshed. */
 export function useThreadPlacement({
   overview,
+  threads,
   settings,
   persistent,
   online,
@@ -26,6 +28,7 @@ export function useThreadPlacement({
   hasInput,
 }: {
   overview: ReturnType<typeof useOverview>;
+  threads: ui.Thread[];
   settings: ReturnType<typeof useAppearance>;
   persistent: MobileComposerState | undefined;
   online: (workerId: string) => boolean;
@@ -37,7 +40,7 @@ export function useThreadPlacement({
   const [picks, setPicks] = useState<Picks>({});
   const pending = persistent?.pendingCreate;
   const userDefaults = settings.user?.threadDefaults;
-  const { projectChoices: projects, threads } = overview;
+  const { projectChoices: projects } = overview;
   const configuredWorkspaceId = userDefaults?.workspaceId || undefined;
 
   const waiting = hasInput ? undefined : picks.waiting;
