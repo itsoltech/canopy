@@ -34,7 +34,8 @@
     conversation: ConversationView;
     href: string;
     current?: boolean;
-    avatar: Snippet;
+    /** Gets whether the bot is working, so its mascot can show it. */
+    avatar: Snippet<[boolean]>;
     class?: ClassValue;
   } & ConversationHandlers = $props();
 
@@ -95,7 +96,7 @@
   {@attach contextMenu(() => (menuOpen = items.length > 0))}
 >
   <div class="sidebar-row-avatar relative shrink-0">
-    {@render avatar()}
+    {@render avatar(working)}
     {#if showWorking}
       <div class="pointer-events-none absolute -bottom-1 left-1/2 flex -translate-x-1/2">
         <BotWorkingBadge id={workingId} name={title} active={working} class="flex" />
