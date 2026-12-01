@@ -1,6 +1,6 @@
 # Canopy Desktop
 
-Status (2026-11-30). Podczas pakowania Windows x64 limit rozmiaru sidecara gatewaya wynosi 8,5 MiB. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
+Status (2026-12-01). Podczas pakowania Desktop limit rozmiaru sidecara gatewaya wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
 
 Status (2026-11-30). W systemowym przełączniku okien tytuł otwartego wątku ma postać `Canopy - Projekt - Nazwa wątku` i zmienia się po przejściu do innego widoku. W wydaniach Beta i Nightly prefiks zawiera kanał zainstalowanej aplikacji, również po połączeniu ze zdalnym gatewayem. [Tytuły widoków](ui-api.md)
 
@@ -1151,8 +1151,8 @@ testowego kontrolera. Produkcyjne środowisko i konfiguracja UI nie mają takieg
 
 Guard liczy długości plików bez narzutu bloków filesystemu. Limity wynoszą
 550 MiB dla Linux, 600 MiB dla macOS (arm64 i x64) i 650 MiB dla Windows x64.
-Pojedynczy sidecar ma limit 8 MiB. Dla `runtime/canopy-gateway.js` na Windows x64
-limit wynosi 8,5 MiB.
+Plik `runtime/canopy-gateway.js` ma limit 8,5 MiB na wszystkich platformach.
+Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
 `package-sizes-<target>.json` powstaje jako artefakt CI, poza źródłami.
 Guard odrzuca też app node_modules, asar.unpacked, dołączoną bazę/CLI, nieoczekiwane
 zależności runtime, kopie Bun, identyczne pliki ≥8 MiB i pliki Mach-O o architekturze innej niż docelowa na macOS.
