@@ -1,3 +1,4 @@
+import type { MessageOptions } from "./api.ts";
 import { Provider, type ui } from "@canopy/contracts";
 import { turnQuoteTime } from "#lib/features/quotes/inline.ts";
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -20,6 +21,8 @@ export function providePageDirectory(
 ) {
   const overview = useOverview();
 
+  let readRetry = $state<(threadId: string) => MessageOptions | undefined>();
+
   function sendBlockedReason() {
     const thread = source().view.thread;
 
@@ -35,6 +38,16 @@ export function providePageDirectory(
     },
     get sendBlockedReason() {
       return sendBlockedReason();
+    },
+    get retryOptions() {
+      return readRetry?.(source().id);
+    },
+    bindRetryOptions(read) {
+      readRetry = read;
+
+      return () => {
+        if (readRetry === read) readRetry = undefined;
+      };
     },
     ...replyDirectory(source, sendBlockedReason),
     get replySuggestions() {

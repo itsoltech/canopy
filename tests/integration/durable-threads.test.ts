@@ -405,7 +405,7 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
       (s) => s === "idle",
     );
     worker.handlers.set("startTurn", (_value, reply) =>
-      reply(false, { errorCode: "PROVIDER_UNAVAILABLE", errorMessage: "codex is disabled" }),
+      reply(false, { errorCode: "PROVIDER_UNAVAILABLE", errorMessage: "disabled" }),
     );
     await gw.api.sendMessage({ threadId: thread.id, text: "first", clientRequestId: "ns-1" });
     expect(
@@ -418,8 +418,9 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
     ).toMatchObject({
       error_source: "platform",
       error_code: "PROVIDER_UNAVAILABLE",
-      error: "codex is disabled",
+      error: "disabled",
     });
+    expect((await snapshotOf(thread.id)).turns[0]?.errorClass).toBe("provider_disabled");
     worker.handlers.set("startTurn", (_value, reply) =>
       reply(false, { errorCode: "HARNESS_ERROR", errorMessage: "turn/start: model not found" }),
     );

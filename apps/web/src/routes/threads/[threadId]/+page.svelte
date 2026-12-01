@@ -48,7 +48,7 @@
   import AgentRoleOrigin from "#lib/features/agent-roles/AgentRoleOrigin.svelte";
   import TimelineSkeleton from "#lib/features/threads/components/TimelineSkeleton.svelte";
   import { forkFrom, lastForkPoint } from "#lib/features/threads/fork.svelte.ts";
-  import { providePageDirectory } from "#lib/features/threads/page-directory.ts";
+  import { providePageDirectory } from "#lib/features/threads/page-directory.svelte.ts";
   import { ThreadRewind, provideThreadRewind } from "#lib/features/threads/rewind-state.svelte.ts";
   import { openThreadMemory, threadViews } from "#lib/features/threads/thread-views.ts";
   import { retainTree, treeOf } from "#lib/features/threads/thread-tree.ts";

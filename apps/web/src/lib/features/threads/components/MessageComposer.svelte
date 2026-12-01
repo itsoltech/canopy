@@ -129,6 +129,8 @@
     permissionMode,
   });
 
+  const target = $derived(selected.switching && option ? switchTarget(thread, option) : undefined);
+
   function pickModel(next: ModelOption | undefined) {
     if (!next) return;
     saved.choices = {
@@ -235,6 +237,30 @@
   const scopeId = $derived(thread.id);
   const lifetime = $derived({ threadId: scopeId, controller: new AbortController() });
 
+  $effect(() =>
+    directory.bindRetryOptions?.((id) => {
+      if (
+        id !== thread.id ||
+        editing ||
+        disabled ||
+        !composerAvailable ||
+        saved.locked ||
+        sending ||
+        selected.unavailable ||
+        sandboxRefusal ||
+        (selected.switching && !target)
+      )
+        return undefined;
+
+      return {
+        model: option?.model ?? "",
+        effort: selected.effort,
+        serviceTier: selected.serviceTier,
+        ...(target && { providerSwitch: target }),
+      };
+    }),
+  );
+
   $effect(() => {
     const current = connection;
 
@@ -297,7 +323,7 @@
 
     const attachmentIds = draft.ids;
     const sentOverride = { ...override };
-    const target = selected.switching && option ? switchTarget(thread, option) : undefined;
+    const sentTarget = target;
     const threadId = thread.id;
     const sentQuotes = trimmed.quotes ?? [];
     const attempt = new AbortController();
@@ -330,7 +356,7 @@
         });
         await composer.beginSend(
           request,
-          target && create(ui.SwitchThreadProviderRequestSchema, { ...target, message: request }),
+          sentTarget && create(ui.SwitchThreadProviderRequestSchema, { ...sentTarget, message: request }),
         );
       }
 

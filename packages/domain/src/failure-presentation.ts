@@ -17,6 +17,7 @@ const explanations: Record<FailureCode, string> = {
   connection_changed:
     "Codex could not use this thread with the current connection. Restore its previous connection in provider settings, then retry.",
   tool_approval: "The agent CLI blocked this Canopy tool before approval. Update the worker, then retry.",
+  provider_disabled: "This provider is off on this worker. Check its status in provider settings, then retry.",
   provider_unavailable: "The provider is temporarily unavailable. Retry in a few minutes.",
   internal: "Canopy had an internal error. Retry. If it happens again, copy the details and report them.",
 };
@@ -28,8 +29,10 @@ const proxyExplanations = new Map<FailureCode, string>([
 ]);
 
 /** How a turn or bot failure reads for people, from its message and code (web: FailureNotice, mobile: FailureNotice). */
-export function failurePresentation(message: string, code: string, proxy: boolean) {
-  const kind = classifyFailure(message, code);
+export function failurePresentation(message: string, code: string, proxy: boolean, classification = "") {
+  // Older gateways classified a worker's disabled profile as an internal error.
+  const legacy = classification === "internal" && code === "PROVIDER_UNAVAILABLE";
+  const kind = classifyFailure(message, legacy ? code : classification || code);
 
   return {
     kind,
@@ -41,6 +44,7 @@ export function failurePresentation(message: string, code: string, proxy: boolea
       "configuration",
       "connection_changed",
       "process_exit",
+      "provider_disabled",
       "usage_limit",
     ].includes(kind),
     proxy: proxy && ["auth_required", "configuration", "network", "provider_unavailable"].includes(kind),
