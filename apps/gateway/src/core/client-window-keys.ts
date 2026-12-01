@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { forkChain } from "../computers/range-seed.ts";
 import { turnVisible } from "../store/thread-history-sql.ts";
-import { textSet } from "../store/storage-sql.ts";
+import { isSqlite, textSet } from "../store/storage-sql.ts";
 import type { SqlClient, Statement } from "effect/sql";
 import { ui } from "@canopy/contracts";
 
@@ -24,12 +24,14 @@ export function clientWindowKeys(sql: SqlClient.SqlClient, thread: string, reque
     const itemLimit = Math.min(128, size * 6);
 
     const chain = forkChain(sql, thread);
+    // Keep the fork chain outermost on SQLite so each step seeks by thread ID.
+    const join = isSqlite(sql) ? sql`CROSS JOIN` : sql`JOIN`;
 
     const turns = yield* page(
       sql,
       sql`
       SELECT 'turn' AS kind,(u.id || '') AS entity_id,(u.ordinal-CAST(c.level AS BIGINT)*1000000000) AS position,CAST(u.id AS TEXT) AS turn_id
-        FROM (${chain}) c JOIN turns u ON u.thread_id=c.thread_id
+        FROM (${chain}) c ${join} turns u ON u.thread_id=c.thread_id
         WHERE u.status<>'queued' AND (c.upto_seq IS NULL OR u.last_seq<=c.upto_seq)
           AND ${turnVisible(sql, sql`u.id`, sql`c.upto_seq`)}
       UNION ALL SELECT kind,entity_id,position,turn_id FROM thread_replication_seed_entities WHERE thread_id=${thread} AND kind='legacy_turn'`,
@@ -41,7 +43,7 @@ export function clientWindowKeys(sql: SqlClient.SqlClient, thread: string, reque
       sql,
       sql`
       SELECT 'item' AS kind,i.item_id AS entity_id,(i.first_seq-CAST(c.level AS BIGINT)*1000000000) AS position,coalesce(CAST(i.turn_id AS TEXT),'') AS turn_id
-        FROM (${chain}) c JOIN thread_items i ON i.thread_id=c.thread_id
+        FROM (${chain}) c ${join} thread_items i ON i.thread_id=c.thread_id
         WHERE (c.upto_seq IS NULL OR i.first_seq<=c.upto_seq) AND ${turnVisible(sql, sql`i.turn_id`, sql`c.upto_seq`)}
       UNION ALL SELECT kind,entity_id,position,turn_id FROM thread_replication_seed_entities WHERE thread_id=${thread} AND kind='legacy_item'`,
       request.beforeItemId,
@@ -69,7 +71,7 @@ export function clientWindowKeys(sql: SqlClient.SqlClient, thread: string, reque
     // collation for both a turn's page key and a steer's comparison with JSON clientId.
     const steers = yield* sql<{ kind: string; entity_id: string }>`
       SELECT 'steer' AS kind,CAST(s.id AS TEXT) AS entity_id
-      FROM (${chain}) c JOIN thread_items i ON i.thread_id=c.thread_id
+      FROM (${chain}) c ${join} thread_items i ON i.thread_id=c.thread_id
       JOIN turn_steers s ON s.thread_id=i.thread_id AND (s.id || '')=i.content->'userMessage'->>'clientId'
       WHERE i.item_id IN (${textSet(sql, itemIds)})
         AND (c.upto_seq IS NULL OR i.first_seq<=c.upto_seq) AND ${turnVisible(sql, sql`i.turn_id`, sql`c.upto_seq`)}`;

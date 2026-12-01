@@ -230,6 +230,24 @@ test("SQLite compacts old imported raw JSON at an exact int8 cursor, then finish
       store.query("SELECT scanned_seq FROM thread_transcript_compaction WHERE thread_id=$1", [previous]);
 
     expect(await previousCursor()).toEqual([{ scanned_seq: 0 }]);
+    const recent = crypto.randomUUID();
+    await store.query(
+      `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,last_seq)
+      VALUES($1,$1,$2,$3,'main','gateway','openai',2)`,
+      [recent, project, owner],
+    );
+    // recorded_at can go backwards. A later old row is blocked by the first recent event.
+    await store.query(
+      `INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,occurred_at,recorded_at)
+      VALUES($1,1,$2,'worker','notice','{}',$4,strftime('%Y-%m-%dT%H:%M:%f000Z','now')),
+            ($1,2,$3,'worker','notice','{}',$4,$4)`,
+      [recent, crypto.randomUUID(), crypto.randomUUID(), old],
+    );
+    await store.query("INSERT INTO thread_transcript_compaction(thread_id,scanned_seq,updated_at) VALUES($1,0,$2)", [
+      recent,
+      "2000-01-01T00:00:00.000000Z",
+    ]);
+
     await store.query("UPDATE database_maintenance SET next_run_at=$2 WHERE owner_user_id=$1", [owner, old]);
     await runtime.runPromise(pruneDatabase(owner));
     expect(await previousCursor()).toEqual([{ scanned_seq: 1 }]);
