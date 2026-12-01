@@ -439,7 +439,11 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     await archiveAndAge(source.id);
 
     const unloaded = await eventually(
-      () => query("SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'", [source.id]),
+      () =>
+        query<{ status: string }>(
+          "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
+          [source.id],
+        ),
       (rows) => rows[0]?.status === "completed",
     );
 

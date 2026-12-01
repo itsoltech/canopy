@@ -65,11 +65,14 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
     )[0]!;
 
   const waitForUnload = async (thread: string) => {
-    const complete = (rows: readonly Record<string, string>[]) =>
+    const complete = (rows: readonly { status: string }[]) =>
       rows.length > 0 && rows.every((r) => r.status === "completed");
 
     const commands = await eventually(
-      () => query("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [thread]),
+      () =>
+        query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id=$1 AND kind='unloadThread'", [
+          thread,
+        ]),
       complete,
     );
 
