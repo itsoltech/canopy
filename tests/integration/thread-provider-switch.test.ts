@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { CommandSchema, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, failure, watchUntil } from "./support/gateway.ts";
 import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
 
@@ -324,18 +323,6 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     const contents = readFileSync(ledger, "utf8");
     expect(contents).toMatch(/^receipt-[a-f0-9-]+\n$/);
 
-    // A follow-up persisted before the scheduler took the next head.
-    const waiting = await f.gw.runtime.runPromise(
-      GatewayStore.use((store) =>
-        store.enqueueTurn({
-          threadId: source.id,
-          userId: f.gw.userId,
-          clientRequestId: crypto.randomUUID(),
-          text: "Check the balance.",
-        }),
-      ),
-    );
-
     const operation = request(source, Provider.CLAUDE, "", "native", failed.id);
     const originalLink = f.workerLink;
     const send = originalLink.send.bind(originalLink);
@@ -353,8 +340,12 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     };
 
     let turnId: string;
+    // Hold dispatch like a draining gateway while the owner queues another message and continues on Claude.
+    const updates = f.gw.core.updates;
+    Object.defineProperty(updates, "draining", { value: true, configurable: true });
 
     try {
+      const waiting = await f.send(source.id, "Check the balance.");
       const [one, two] = await Promise.all([switchAgent(operation), switchAgent(operation)]);
       turnId = one.turn!.id;
       expect(turnId).not.toBe(failed.id);
@@ -375,10 +366,13 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
         ),
       ).toContain("changed elsewhere");
       await f.gw.api.deleteQueuedTurn({ turnId: waiting.id });
+      Reflect.deleteProperty(updates, "draining");
+      await f.gw.core.pump(source.id);
       expect(await eventually(async () => preparedSession, Boolean)).toBeTruthy();
       expect((await active(source.id)).providerThreadId).toBe(source.providerThreadId);
       expect(accountsSince(before)).toEqual(["source-account"]);
     } finally {
+      Reflect.deleteProperty(updates, "draining");
       originalLink.send = send;
       await f.restartGateway();
       await f.restartWorker();
