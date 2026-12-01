@@ -6,6 +6,7 @@ import { PermissionMode, ui, type AdvisorConfig } from "@canopy/contracts";
 import { advisorSections } from "../advisor/advisor";
 import { useSession } from "../../state/session";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { useAppearance } from "../../state/appearance";
 import type { MobileComposerState } from "../drafts/store";
 import type { ModelChoice } from "../models/catalog";
@@ -28,6 +29,7 @@ import { hasRoleMentions, ROLE_MENTIONS_OFF } from "../agent-roles/roles";
  */
 export function useNewThread() {
   const overview = useOverview();
+  const threads = useOverviewThreads();
   const settings = useAppearance();
   const initialLoading = !overview.loaded || (!settings.user && !settings.error);
   const message = usePersistentMessage(newThreadDraftTarget);
@@ -37,18 +39,16 @@ export function useNewThread() {
   const presence = useWorkerPresence();
   // A worker on a linked computer this one cannot reach counts as offline.
   const online = (workerId: string) => presence(overview.workers.find((w) => w.id === workerId)).online;
-  const userDefaults = settings.user?.threadDefaults;
 
   const { project, workspace, defaults, pickProject, pickWorkspace, holdPlacement } = useThreadPlacement({
     overview,
+    threads,
     settings,
     persistent,
     online,
     initialLoading,
     hasInput: Boolean(message.value.text || message.files.files.length || persistent?.choices.model),
   });
-
-  const permission = persistent?.choices.permissionMode;
 
   const worker = overview.workers.find((w) => w.id === workspace?.workerId);
   const workerPresence = presence(worker);
@@ -58,7 +58,7 @@ export function useNewThread() {
     project?.kind === "scratch" ? undefined : workspace,
     workerPresence.online,
     worker?.worktrees ?? false,
-    workspace && observedCheckoutHead(workspace, overview.threads),
+    workspace && observedCheckoutHead(workspace, threads),
     holdPlacement,
   );
 
@@ -67,7 +67,7 @@ export function useNewThread() {
   const { selected, model, effort, serviceTier } = newThreadChoices(
     sections,
     defaults,
-    choiceThreads(overview),
+    choiceThreads(threads, overview.lastUsedAgent),
     persistent?.choices,
   );
 
@@ -88,7 +88,7 @@ export function useNewThread() {
 
   const permissionMode = availablePermission(
     selected?.provider,
-    permission ?? (defaults.permissionMode || PermissionMode.ASK),
+    persistent?.choices.permissionMode ?? (defaults.permissionMode || PermissionMode.ASK),
   );
 
   const blocker = newThreadBlocker({
@@ -136,7 +136,7 @@ export function useNewThread() {
     advisor: persistent?.choices.advisor,
     // Your advisor applies where the thread will run (its workspace's home project), within its project scope.
     inheritedAdvisor: effectiveThreadDefaults(
-      userDefaults,
+      settings.user?.threadDefaults,
       project ? settings.projectDefaults(project.id) : undefined,
       project && { id: workspace ? workspace.homeProjectId || workspace.projectId : "", kind: project.kind },
     ).advisor,
@@ -240,7 +240,7 @@ function newThreadBlocker({
 }
 
 /** The threads the last used agent is read from, with an archived last used one. */
-function choiceThreads({ threads, lastUsedAgent }: Pick<ReturnType<typeof useOverview>, "threads" | "lastUsedAgent">) {
+function choiceThreads(threads: ui.Thread[], lastUsedAgent: ui.Thread | undefined) {
   return lastUsedAgent && !threads.some((thread) => thread.id === lastUsedAgent.id)
     ? [...threads, lastUsedAgent]
     : threads;

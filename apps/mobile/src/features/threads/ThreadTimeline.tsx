@@ -4,6 +4,7 @@ import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Provider, ProviderProfileKind, ui, type Item } from "@canopy/contracts";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreadStore } from "../../state/overview-threads";
 import { FeedAnchorCell, FeedAnchorProvider, useFeedAnchor } from "../../ui/feed-anchor";
 import { Notice } from "../../ui/components";
 import { useMotion } from "../../ui/motion";
@@ -36,7 +37,8 @@ import { useThreadTimelineStyle } from "./timeline-layout";
 
 /** What the timeline's items look up: other threads, items, deliveries, and its tasks by their command. */
 function useTimelineData(state: ThreadState) {
-  const { threads, workers } = useOverview();
+  const threads = useOverviewThreadStore();
+  const { workers } = useOverview();
   const { snapshot, thread } = state;
 
   const worker = workers.find((w) => w.id === thread?.workerId);
@@ -92,7 +94,8 @@ function useTimelineData(state: ThreadState) {
           ? editFrom
           : undefined,
       readOnly: away || !thread || Boolean(thread.archivedAt || thread.deletedAt || thread.worktree?.removedAt),
-      thread: (id) => threads.find((t) => t.id === id) ?? (id === thread?.id ? thread : undefined),
+      subscribeThreads: threads.subscribe,
+      thread: (id) => threads.thread(id) ?? (id === thread?.id ? thread : undefined),
       item: (id) => items.get(id),
       quoteTime: (id) => {
         const entry = snapshot?.items.find((e) => e.item?.itemId === id);

@@ -13,6 +13,10 @@ zapisuje wybór na tym urządzeniu. Systemowe ograniczenie ruchu oraz awatary
 mniejsze niż 24 dp zawsze korzystają ze statycznego rysunku. Dotknięcie maskotki
 w podglądzie tworzonego lub edytowanego bota wywołuje krótki podskok.
 
+Status (2026-12-01, kod źródłowy). Zmiana zestawu obserwowanych wątków aktualizuje strumień
+kursorów. Oś czasu subskrybuje metadane wątków, do których odsyłają jej wiersze.
+Katalog botów powiadamia osobno swoje listy i widoki poszczególnych botów.
+
 Status (2026-12-01, kod źródłowy). W panelu **Bot details** właściciel wybiera **Summarize conversation**.
 Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
 od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
@@ -1072,7 +1076,7 @@ gotowy snapshot lub ostatnia partia przywraca `live` i odblokowuje kompozytor.
 Błąd lub przedwczesny koniec watcha uruchamia obsługę awarii. Pasek boczny osobno
 śledzi dostępność przez `WatchOverview`.
 Zaplanowane restarty nadal korzystają z osobnego komunikatu i próby co 2,5 s w ograniczonym oknie.
-Ponowne otwarcie `WatchOverview` przy zmianie wątku może odtworzyć zapis restartu.
+Ponowne połączenie z `WatchOverview` może odtworzyć zapis restartu.
 Telefon pomija wygasłe zapowiedzi i zapowiedzi zakończonych prób. Krótki baner wyniku
 ma jeden termin dla całej sesji parowania, wspólny dla wszystkich ekranów.
 Podczas startu i zamykania sama wersja z GetUpdates nie kończy zapowiedzi. Gdy odczyt
@@ -1083,8 +1087,8 @@ Backoff: 1 / 2 / 4 / 8 / 16 / 30 s z jitterem 80–100%, nigdy ponad 30 s. Czas 
 liczy się od zakończenia nieudanej próby. Dla watcha wątku sukces zeruje backoff
 dopiero po 10 s stabilnego live; pojedynczy odebrany batch nie kasuje kolejnych awarii.
 Utrata transportu bez błędu skopowanego do wątku nie wyczerpuje budżetu napraw
-projekcji. Przedwczesny koniec strumienia nadal go zużywa. Widoczny wątek zawsze
-subskrybuje head przez wspólny overview. Wspólny `ThreadWatchLiveness` wykrywa
+projekcji. Przedwczesny koniec strumienia nadal go zużywa. Telefon obserwuje kursor widocznego wątku
+razem z kursorami dogrzewanych wątków. Wspólny `ThreadWatchLiveness` wykrywa
 10 s bez postępu kursora przy nowszym head i wznawia watch inkrementalnie;
 nie zastępuje zachowanych stron ani kursora checkpointem warmera. Tło/offline
 wstrzymują kontrolę; odstęp napraw rośnie od 30 s do 5 min i nie ma limitu prób.
@@ -1804,7 +1808,9 @@ Ostatnie korzenie wybieramy według `Last activity` (ostatnia odpowiedź, a przy
 braku data utworzenia), również gdy lista pokazuje `Created` lub `Custom`.
 Ręczna kolejność i pozycja przypięcia nie zastępują recency; przypięcia dołączają
 osobno w ramach tego samego limitu. Projekt i zapytanie ograniczają wybór korzeni.
-Jeden overview niesie heady tego zestawu; nie otwieramy osobnych subskrypcji wątków. Zmiana headu uruchamia
+Jeden `WatchThreadHeads` niesie kursory tego zestawu. Po zmianie wyboru telefon otwiera go z nowymi ID.
+Główna subskrypcja overview pozostaje otwarta. Gdy gateway nie obsługuje osobnego RPC,
+telefon przekazuje ID w `WatchOverview`. Zmiana kursora uruchamia
 skończony `WatchThread(sequence=true, background=true)` od checkpointu z tego samego
 trwałego cache. Daleki lub brakujący checkpoint dostaje tylko ograniczony ogon
 (najwyżej 128 itemów); starsza historia pozostaje
@@ -2887,9 +2893,10 @@ i ustawienia/bibliotekę z decyzjami o konfliktach. Kopiowanie wartości sekret�
 osobnego wyboru; wartości nie trafiają na telefon ([import.md](import.md#wejścia-i-telefon)).
 Wątek zaimportowany jako historia zamiast kompozytora pokazuje Continue in a new thread;
 gateway tworzy nowy wątek z podsumowaniem tej historii, tak jak w web.
-Pierwszy stan projektów, workerów i wątków pobierają także unary GetOverview i ListThreads,
-bez oczekiwania na pierwszy pakiet WatchOverview; generacja żądania chroni przed nadpisaniem
-nowszych danych starszą odpowiedzią. Sparowany telefon ma **jedną** subskrypcję WatchOverview
+Pierwszy snapshot `WatchOverview` zawiera projekty, workery i wątki. Aplikacja zachowuje go
+także dla listy montowanej po sprawdzeniu migracji serwera. Jeśli od tego czasu zmieniły się dane
+listy albo snapshot nie dotarł w ciągu 500 ms, telefon uruchamia `GetOverview` i `ListThreads`.
+Po rozłączeniu odrzuca snapshot oczekujący na odbiór. Sparowany telefon ma **jedną** subskrypcję WatchOverview
 (`state/overview-bus.tsx`): overview, ustawienia i współdzielone odczyty słuchają tej samej
 szyny, więc gateway otwiera też tylko jedną zdalną subskrypcję na połączony komputer.
 Przejście między sekcjami Settings niczego nie pobiera ponownie. Udany zapis formularza
@@ -2903,6 +2910,10 @@ Podgląd wystąpień formatuje daty w wybranej strefie i podaje jej nazwę przy 
 Zmiana wzorca lub strefy usuwa poprzedni podgląd; spóźniona odpowiedź go nie przywraca.
 Wyszukiwanie Settings uwzględnia słowa kluczowe ustawień wewnątrz sekcji, m.in.
 fonty, kontrast, strefy czasowe i nagłówki konektorów.
+Katalog botów jest przypisany do parowania. Zmiana liczby nieprzeczytanych wiadomości
+aktualizuje listę i odbiorców danego bota. Ekrany korzystające wyłącznie ze stanu połączenia
+nie subskrybują katalogu.
+
 Zmiana gatewaya/nazwy telefonu wymaga ponownego parowania. Boty mają
 listę, czat ze streamem, wysyłanie/stop, karty pytań/zgód z odpowiedziami oraz sheet
 szczegółów z włączaniem, pauzowaniem i usuwaniem rutyn oraz anulowaniem przypomnień. „Bot settings”

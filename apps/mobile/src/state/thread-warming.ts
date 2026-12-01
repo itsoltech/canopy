@@ -65,6 +65,8 @@ export function useThreadWarming(threads: ui.Thread[], projects: ui.Project[], l
 
   useEffect(() => {
     setHeadIds(selection);
+
+    return () => setHeadIds("");
   }, [selection, setHeadIds]);
   useEffect(() => {
     warming?.select(priority ? priority.split(",") : []);

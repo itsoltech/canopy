@@ -8,7 +8,7 @@ import { Markdown } from "../../ui/markdown";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { AgentMessageBubble } from "./AgentMessageBubble";
-import { useTimelineDirectory } from "./directory";
+import { useTimelineDirectory, useTimelineThread } from "./directory";
 import { PlatformNoteRow } from "./NoticeRows";
 import { BotSender, SenderLabel } from "./SenderLabel";
 import { UserMessageView } from "./UserMessageView";
@@ -119,6 +119,7 @@ function SourcedTurnInput({ turn, origin, hops }: { turn: ui.Turn; origin: TurnO
   );
 
   const setBy = origin.kind === "schedule" ? origin.setBy : "";
+  const sourceThread = useTimelineThread(origin.kind === "question" ? origin.threadId : setBy);
 
   const source = fromAgent ? (
     <SenderLabel
@@ -137,14 +138,14 @@ function SourcedTurnInput({ turn, origin, hops }: { turn: ui.Turn; origin: TurnO
       line("Your answer")
     )
   ) : origin.kind === "question" ? (
-    line(`${directory.thread(origin.threadId)?.title || "A side thread"} is waiting for an answer`)
+    line(`${sourceThread?.title || "A side thread"} is waiting for an answer`)
   ) : origin.kind === "schedule" ? (
     line(
       !setBy
         ? "Scheduled task you set"
         : setBy === directory.currentId
           ? "Scheduled task its agent set"
-          : `Scheduled task set in ${directory.thread(setBy)?.title || "another thread"}`,
+          : `Scheduled task set in ${sourceThread?.title || "another thread"}`,
     )
   ) : turn.botId ? (
     <BotSender botId={turn.botId} sender={turn.sender} color={look.text} />

@@ -10,7 +10,7 @@ import { ProviderIcon } from "../../../../ui/ProviderIcon";
 import { font, styles, useColors } from "../../../../ui/theme";
 import { useTone } from "../../../../ui/tone";
 import { permissionLabel } from "../../../threads/permissions";
-import { openThread, useTimelineDirectory } from "../../directory";
+import { openThread, useTimelineDirectory, useTimelineThread } from "../../directory";
 
 /** The white card with a violet ring that follows another thread live and opens it (web: SubagentCard, MessageDeliveryCard). */
 function ThreadCard({
@@ -92,7 +92,7 @@ export function SubagentCard({
   spawned: { provider: string; model: string; effort: string; permissionMode: string };
 }) {
   const c = useColors();
-  const thread = useTimelineDirectory().thread(threadId);
+  const thread = useTimelineThread(threadId);
   const look = thread ? statusLook(thread.status) : undefined;
   const provider = thread?.provider ?? providerOf(spawned.provider.split("/", 1)[0]);
 
@@ -143,7 +143,7 @@ export function MessageDeliveryCard({
 }) {
   const c = useColors();
   const directory = useTimelineDirectory();
-  const target = directory.thread(threadId);
+  const target = useTimelineThread(threadId);
   const delivery = directory.delivery(callId);
   const how = delivery?.delivery || sentDelivery || "queue";
   const status = delivery?.status || "queued";

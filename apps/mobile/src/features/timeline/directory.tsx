@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import type { Item, ui } from "@canopy/contracts";
 import { router } from "expo-router";
 
@@ -12,6 +12,7 @@ export interface TimelineDirectory {
   readonly quote?: (quote: ui.Quote) => void;
   /** Archived, deleted or inherited history: nothing can be stopped or sent from here. */
   readonly readOnly: boolean;
+  readonly subscribeThreads?: (listener: () => void) => () => void;
   readonly thread: (id: string) => ui.Thread | undefined;
   readonly item: (id: string) => Item | undefined;
   readonly quoteTime?: (itemId: string) => string | undefined;
@@ -34,6 +35,17 @@ export function TimelineDirectoryProvider({ value, children }: { value: Timeline
 }
 
 export const useTimelineDirectory = () => useContext(Directory);
+
+export const idleThreads = () => () => {};
+
+/** A link or badge tracks the thread it displays, including one first discovered after mount. */
+export function useTimelineThread(id: string | undefined) {
+  const directory = useTimelineDirectory();
+
+  return useSyncExternalStore((id && directory.subscribeThreads) || idleThreads, () =>
+    id ? directory.thread(id) : undefined,
+  );
+}
 
 /** Opens another thread of the timeline (a subagent, the sender of a message). */
 export const openThread = (id: string) => router.push({ pathname: "/thread/[id]", params: { id } });

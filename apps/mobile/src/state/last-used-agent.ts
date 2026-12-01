@@ -39,8 +39,6 @@ export function useLastUsedAgent() {
     const change = update.change;
     const seed = current.current;
 
-    if (change.case === "mobileSnapshot") receive(change.value.overview?.lastUsedAgent);
-
     if (change.case === "computerSnapshot") {
       const { nodeId, overview } = change.value;
       receive(
@@ -68,5 +66,21 @@ export function useLastUsedAgent() {
     refresh();
   });
 
-  return { value, receive };
+  const startRead = useCallback(() => {
+    const requested = generation.current;
+
+    return (seed: ui.Thread | undefined, changes: readonly ui.OverviewUpdate["change"][]) => {
+      const changed = changes.some(
+        (change) =>
+          (change.case === "thread" && change.value.id === seed?.id) ||
+          change.case === "computerSnapshot" ||
+          (change.case === "computerRemoved" && change.value === seed?.nodeId),
+      );
+
+      if (requested === generation.current && !changed) receive(seed);
+      else refresh();
+    };
+  }, [receive, refresh]);
+
+  return { value, receive, startRead };
 }

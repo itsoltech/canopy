@@ -5,7 +5,7 @@ import { plural } from "@canopy/domain/humanize";
 import { busError, busLook, summariesOf, transcriptOf } from "@canopy/domain/tools";
 import { styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
-import { useTimelineDirectory } from "../directory";
+import { useTimelineThread } from "../directory";
 import { ItemFrame } from "../ItemFrame";
 import { BusBody } from "./bus/BusBody";
 import { MessageDeliveryCard, SubagentCard } from "./bus/BusCards";
@@ -26,7 +26,6 @@ const TITLE_ONLY = new Set(["interrupt_thread", "close_thread", "cancel_schedule
 export function AgentBusCallView({ call, status }: { call: AgentBusCall; status: ItemStatus }) {
   const c = useColors();
   const violet = useTone("violet").text;
-  const directory = useTimelineDirectory();
   const roomy = useRoomyRows();
   const tool = call.toolName;
   const args = parseObject(call.argumentsJson);
@@ -41,7 +40,8 @@ export function AgentBusCallView({ call, status }: { call: AgentBusCall; status:
   // The thread it is about, by name (the pill in the title); a wait names its first thread and how many more.
   const about = TITLED.has(tool) && target ? target : tool === "wait_threads" ? (waitingFor[0] ?? "") : "";
   const more = tool === "wait_threads" && waitingFor.length > 1 ? `+${waitingFor.length - 1}` : "";
-  const aboutTitle = about ? directory.thread(about)?.title || (tool === "wait_threads" ? "Thread" : fallback) : "";
+  const aboutThread = useTimelineThread(about);
+  const aboutTitle = about ? aboutThread?.title || (tool === "wait_threads" ? "Thread" : fallback) : "";
 
   const detail =
     failed || running

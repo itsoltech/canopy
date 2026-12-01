@@ -13,7 +13,7 @@ import { botParticipant, learnFromConversation, type ChatEntry, type BotTimeline
 import { useAppearance } from "../../state/appearance";
 import { useOverviewStream } from "../../state/overview-bus";
 import { useSession } from "../../state/session";
-import { useBotList } from "../../state/bot-list";
+import { useBotList, useKnownBots } from "../../state/bot-list";
 import { useBotSnapshot } from "../../state/bot";
 import { HistoryFooter } from "../../ui/HistoryFooter";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
@@ -41,7 +41,7 @@ import { DropZone } from "../attachments/FileIntake";
 const chatRowId = (row: BotTimelineRow) => row.id;
 
 function useBotChat(id: string) {
-  const { session, client, online, bots: cachedBots } = useSession();
+  const { session, client, online } = useSession();
   const history = useBotSnapshot(id);
   const { snapshot: conversation, stream } = history;
   const [details, setDetails] = useState(false);
@@ -61,6 +61,7 @@ function useBotChat(id: string) {
 
   // Your other bots name the counterparts of bot ⇄ bot exchanges: the shared list keeps them current.
   const botList = useBotList();
+  const known = useKnownBots(botList.data?.bots);
 
   return {
     session,
@@ -75,7 +76,7 @@ function useBotChat(id: string) {
     stream,
     seen: history.seen,
     history: history.history,
-    known: botList.data?.bots ?? cachedBots,
+    known,
     botListCurrent: botList.loaded && !botList.stale && !botList.error,
     answer: history.answer,
   };

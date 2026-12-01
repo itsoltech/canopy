@@ -6,13 +6,15 @@ import { expandProjectIds } from "@canopy/domain/projects";
 import { sidebarThreads } from "@canopy/domain/sidebar-threads";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
 import { projectAwayReason } from "@canopy/domain/linked-snapshot";
 import { useDevicePreferences } from "../settings/device-preferences";
 
 export function useSidebarThreads(query: string) {
-  const { threads, projectChoices: choices, workers, computers, setWarmQuery } = useOverview();
+  const threads = useOverviewThreads();
+  const { projectChoices: choices, workers, computers, setWarmQuery } = useOverview();
   const { sidebar, updateSidebar } = useAppearance();
   const { client } = useSession();
 

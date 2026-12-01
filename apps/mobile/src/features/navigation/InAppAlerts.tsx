@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { needsYou } from "@canopy/domain/thread-activity";
 import { sidebarChildren } from "@canopy/domain/sidebar-threads";
@@ -21,7 +22,8 @@ function threadSnoozed(threads: ReadonlyMap<string, ui.Thread>, id: string) {
 
 /** Alert only for live changes after the initial snapshot, never replay historical results. */
 export function InAppAlerts() {
-  const { threads, loaded } = useOverview();
+  const threads = useOverviewThreads();
+  const { loaded } = useOverview();
   const { active } = useSession();
   const { threadsEnabled, botsEnabled } = useAppearance();
   const { values } = useDevicePreferences();

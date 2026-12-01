@@ -4,7 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { updatesRunning, type UpdateRequest } from "./model";
-import { useOverview } from "../../state/overview";
+import { useOverviewThreadStore } from "../../state/overview-threads";
 import { confirmAppUpdate } from "./confirmation";
 import { useUpdateNotices } from "./use-update-notices";
 import { bulkUpdatesAvailable, plannedUpdateRun } from "@canopy/domain/release/update-plan";
@@ -117,7 +117,7 @@ function useUpdatePolling({
 
 function useUpdatesState() {
   const { client } = useSession();
-  const overview = useOverview();
+  const threads = useOverviewThreadStore();
   const [snapshot, setSnapshot] = useState<ui.UpdatesSnapshot>();
   const [pending, setPending] = useState("");
   const [optimistic, setOptimistic] = useState<Optimistic>();
@@ -168,7 +168,7 @@ function useUpdatesState() {
       confirmAppUpdate(
         request,
         snapshot,
-        overview.threads,
+        threads.snapshot(),
         (confirmed) => {
           if (current === generation.current) void manage(confirmed, target);
         },

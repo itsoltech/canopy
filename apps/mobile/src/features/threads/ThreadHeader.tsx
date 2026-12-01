@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
-import { useOverview } from "../../state/overview";
+import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadSearchSheet } from "./ThreadSearchSheet";
 import { ThreadActionsSheet } from "./ThreadActionsSheet";
 import { ThreadHeaderBar } from "./ThreadHeaderBar";
@@ -37,8 +37,7 @@ export function ThreadHeader({
   history: { loading: boolean; error: string; load: () => Promise<void> };
 }) {
   const [sheet, setSheet] = useState<"actions" | "search" | null>(null);
-  const { threads } = useOverview();
-  const sidebar = threads.find((row) => row.id === thread?.id);
+  const sidebar = useOverviewThread(thread?.id);
 
   const actionThread =
     thread && sidebar ? { ...thread, snoozed: sidebar.snoozed, snoozedUntil: sidebar.snoozedUntil } : thread;

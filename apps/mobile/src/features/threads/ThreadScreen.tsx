@@ -14,6 +14,7 @@ import { ChatKeyboard } from "../composer/ChatKeyboard";
 import { MessageComposer } from "./MessageComposer";
 import { DropZone } from "../attachments/FileIntake";
 import { useOverview } from "../../state/overview";
+import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadHeader } from "./ThreadHeader";
 import { ThreadTimeline } from "./ThreadTimeline";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
@@ -62,7 +63,7 @@ function useThreadState(id: string) {
   const workspace = store.view(id);
   const threadVisible = useSyncExternalStore(store.subscribe, () => workspace.active === "thread");
   const { snapshot, setSnapshot, stream, history, syncStatus, view } = useThreadSnapshot(id);
-  const { warming } = useOverview();
+  const { warming, projects, workers } = useOverview();
   useMobileOpening(
     id,
     Boolean(threadCache?.peek(id)?.thread),
@@ -70,8 +71,8 @@ function useThreadState(id: string) {
   );
   const following = useFollowingList<ui.Turn>(true, compactThreadComposerHeight, creation?.preparationAnchor?.distance);
   const [details, setDetails] = useState(false);
-  const { projects, workers, threads } = useOverview();
-  const thread = snapshot?.thread ?? threads.find((t) => t.id === id);
+  const sidebarThread = useOverviewThread(snapshot?.thread ? undefined : id);
+  const thread = snapshot?.thread ?? sidebarThread;
   const message = usePersistentMessage(create(ui.ComposerDraftTargetSchema, { threadId: id }), threadVisible);
   const quotes = useQuoteDraft(undefined, {}, message);
 
@@ -98,7 +99,7 @@ function useThreadState(id: string) {
   const home = useComputerHome(thread?.nodeId || splitId(id).node);
   const worker = workers.find((w) => w.id === thread?.workerId);
   const settings = useComposerSettings(thread, worker, message.persistent, true);
-  const tray = useThreadTray({ id, snapshot, setSnapshot, thread, threads });
+  const tray = useThreadTray({ id, snapshot, setSnapshot, thread });
 
   const turns = useMemo(() => visibleTurns(snapshot), [snapshot]);
 
