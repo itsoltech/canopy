@@ -1,5 +1,9 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-01, gałąź rozwojowa). W SQLite odczyt okna historii i dogrzewanie
+transkryptu używają kluczy wątków z łańcucha forka do indeksowanych odczytów tur,
+elementów i powiązanych wiadomości sterujących.
+
 Status (2026-11-29). Web i desktop udostępniają szeroki podgląd wiadomości
 w wątku, gdy tabela lub kod skorzystają z dodatkowej szerokości.
 

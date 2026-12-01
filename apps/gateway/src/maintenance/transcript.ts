@@ -11,17 +11,26 @@ const MAX_DETOASTS = 4;
 const ITEM_KINDS = new Set(["item_started", "item_delta", "item_completed"]);
 
 function transcriptCandidate(sql: SqlClient.SqlClient, owner: string, pass: "all" | "unvisited" | "visited") {
+  const oldEnough = secondsFromNow(sql, -3600);
+
+  // The scan stops at the first recent event. Checking beyond it can read the entire tail
+  // and pick a thread that cannot advance its checkpoint.
+  const hasWork = isSqlite(sql)
+    ? sql`(SELECT e.recorded_at FROM thread_events e
+          WHERE e.thread_id=t.id AND e.seq>coalesce(c.scanned_seq,0)
+          ORDER BY e.seq LIMIT 1)<${oldEnough}`
+    : sql`EXISTS (SELECT 1 FROM thread_events e
+          WHERE e.thread_id=t.id AND e.seq>coalesce(c.scanned_seq,0) AND e.recorded_at<${oldEnough})`;
+
   return sql<{ id: string; scanned_seq: string }>`SELECT t.id,CAST(coalesce(c.scanned_seq,0) AS text) AS scanned_seq
       FROM threads t ${pass === "visited" ? sql`JOIN` : sql`LEFT JOIN`} thread_transcript_compaction c ON c.thread_id=t.id
       WHERE t.owner_user_id=${owner} AND t.purged_at IS NULL AND t.deleted_at IS NULL
         AND t.moved_to IS NULL AND t.rewind_pending_id IS NULL
         AND t.last_seq>coalesce(c.scanned_seq,0)
         AND ${pass === "unvisited" ? sql`c.thread_id IS NULL` : sql`(c.updated_at IS NULL OR c.updated_at<${secondsFromNow(sql, -60)})`}
-        AND EXISTS (SELECT 1 FROM thread_events old
-          WHERE old.thread_id=t.id AND old.seq>coalesce(c.scanned_seq,0)
-            AND old.recorded_at<${secondsFromNow(sql, -3600)})
         AND NOT EXISTS(SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status IN ('queued','running'))
         AND NOT EXISTS(SELECT 1 FROM thread_items i WHERE i.thread_id=t.id AND i.status='in_progress')
+        AND ${hasWork}
       ORDER BY ${pass === "unvisited" ? sql`t.id` : sql`c.updated_at NULLS FIRST,t.id`} LIMIT 1`;
 }
 

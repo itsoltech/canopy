@@ -5,6 +5,8 @@ usuwanie historii zarchiwizowanych wątków i 31-dniowe okno odtworzenia ręczni
 usuniętych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
 replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych uploadów.
 Migracja `0235` pozwala sprzątać osobno sesje każdego dostawcy i profilu użytego w wątku.
+Poprawka na gałęzi rozwojowej (2026-12-01). Kwalifikacja do kompakcji w SQLite
+odczytuje najwyżej pierwsze zdarzenie za kursorem każdego sprawdzanego wątku.
 Replikacja notice obejmuje wyłącznie
 zdarzenia tego rodzaju. Purge czeka na potwierdzenie zamknięcia zasobów workera,
 również gdy termin polecenia sprzątania już minął. Migracja `0180` dodaje czasowy bufor podglądów, retencję kwarantanny i ochronę bajtów wcześniejszej historii. Migracja `0184` zachowuje uprawnienia do obrazów dostępnych w tej historii.
@@ -149,6 +151,9 @@ Historyczny skan działa partiami z trwałym watermarkiem i omija pracujące wą
 SQLite wybiera najpierw wątek właściciela bez zapisanego kursora, w kolejności po ID.
 Po przejściu tych wątków wznawia najdawniej sprawdzony kursor. Pierwsze zapytanie
 korzysta z indeksu właściciela i ID, więc po znalezieniu kandydata kończy odczyt historii.
+Oba zapytania sprawdzają wiek pierwszego zdarzenia po kursorze przez indeks
+`(thread_id, seq)`. Gdy to zdarzenie jest jeszcze świeże, kompakcja czeka na
+upływ godziny od jego zapisu, również gdy późniejszy wpis ma starszą datę.
 
 ## Nieużywane uploady i bloby
 

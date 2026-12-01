@@ -1,6 +1,6 @@
 # Canopy — architektura
 
-Status (2026-12-01). Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop na gałęzi migracji domyślnie używają SQLite. Wydania nightly, beta i stable nie zawierają jeszcze tego przełączenia. [Stan migracji i weryfikacji](migracja-sqlite.md)
+Status (2026-12-01). Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 
 Status: opis zaimplementowanego kodu (2026-11-18): gateway, workery, web BFF,
 trwałe statystyki tokenów i zgłoszonych kosztów,
