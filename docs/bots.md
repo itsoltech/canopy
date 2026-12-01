@@ -506,6 +506,8 @@ Gateway osobno sprawdza prawo do odczytu notatek i użycia plików.
 
 ### Odbiór i kolejka wiadomości
 
+Status gałęzi rozwojowej (2026-12-01). Podczas sprawdzania kolejki komunikatorów gateway odczytuje z indeksów SQLite rozmowy z buforem wiadomości i próby przekazania wiadomości do trwającej tury. Gdy taka tura już się zakończyła bez potwierdzenia odbioru, rozmowa kwalifikuje się do odzyskania wiadomości. W obu przypadkach gateway sprawdza właściciela, konto i trasę przed dostarczeniem.
+
 Konta komunikatorów mają dostawcę `slack`, `telegram` albo `discord`. Adapter dostawcy
 (`apps/gateway/src/messengers/provider.ts`) sprawdza konto, odbiera wiadomości
 i wysyła jedną odpowiedź bez ponawiania zapisu. Trasy, rozmowy, bufor, outbox

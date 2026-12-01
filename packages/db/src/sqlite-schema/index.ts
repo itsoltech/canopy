@@ -8,12 +8,15 @@ import sqliteV3Base from "./v3-base.sql" with { type: "text" };
 import sqliteV3Derived from "./v3-derived.sql" with { type: "text" };
 import sqliteV4Tools from "./v4-tools.sql" with { type: "text" };
 import sqliteV4Chat from "./v4-chat.sql" with { type: "text" };
-import sqliteV5 from "./v5-worker-reports.sql" with { type: "text" };
+import sqliteV5WorkerReports from "./v5-worker-reports.sql" with { type: "text" };
+import sqliteV5MessengerDispatch from "./v5-messenger-dispatch.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV4 = [sqliteV4Tools, sqliteV4Chat].join("\n");
 
-export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived, sqliteV5 };
+export const sqliteV5 = [sqliteV5WorkerReports, sqliteV5MessengerDispatch].join("\n");
+
+export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
