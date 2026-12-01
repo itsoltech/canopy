@@ -211,6 +211,10 @@ describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
       idle: () => {
         idle = true;
       },
+      progress: (percent: number) => {
+        status = { ...status, progress: percent };
+        coordinator.changed();
+      },
       downloaded: () => releaseDownload?.(),
       stage: (version: string) => {
         status = { ...status, phase: "downloaded", updateVersion: version };
@@ -271,6 +275,11 @@ describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
     expect(started.run?.steps).toMatchObject([{ kind: "desktop", workerId: app.workerId }]);
     await gw.core.updateCenter.tick();
     await until(async () => (await state(app.workerId))?.phase === "downloading");
+    const before = app.reports.length;
+
+    for (let percent = 43; percent <= 90; percent++) app.progress(percent);
+    await until(async () => (await state(app.workerId))?.progress === 90);
+    expect(app.reports.length - before).toBeLessThanOrEqual(2);
     app.downloaded();
     await until(async () => (await state(app.workerId))?.phase === "waiting_idle");
     await gw.core.updateCenter.tick();

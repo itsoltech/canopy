@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Przy zdalnie zleconym pobieraniu aplikacja desktopowa wysyła sam postęp najwyżej raz na sekundę. Zmianę etapu wysyła od razu. Okna web i Electron korzystające z tego samego BFF współdzielą odczyt postępu wykonany w ostatniej sekundzie. [Wskaźnik w pasku bocznym](#wskaźnik-w-pasku-bocznym)
+
 Aktualizacja na gałęzi rozwojowej (2026-12-01). Web i Electron pozwalają anulować
 przebieg **Update all**, gdy jego gateway czeka na zakończenie pracy.
 [Anulowanie aktualizacji](#anulowanie-aktualizacji)
@@ -130,6 +132,9 @@ snapshot tutaj, a zakończony odczyt (`linked_read_completed` GetComputerUpdates
 Klient czyta GetUpdates po takim zdarzeniu, `desktop_update`, `gateway_departure`, zmianie obecności
 komputera lub wersji/CLI workera; co 2–2,5 s tylko w trakcie aktualizacji. Gateway bez `updates`
 w `feeds` (starszy) dostaje jeden odczyt na minutę na pierwszym planie; ukryta karta nic nie czyta.
+Przy automatycznym odpytywaniu BFF może zwrócić aktualny wynik z ostatniej sekundy, również gdy właśnie
+odświeżył go po zdarzeniu. Po unieważnieniu wyniku pobiera nowy stan niezależnie od jego wieku.
+Ręczne odświeżenie i sprawdzenie stanu po błędzie sterowania wymuszają odczyt z gatewaya.
 Ostatni wynik pozostaje widoczny w czasie restartu. Błędy mają szczegóły z kopiowaniem.
 Niepowodzenie zdalnego żądania przestaje być bieżącym błędem, gdy aplikacja zgłosi
 wersję SemVer co najmniej równą celowi albo zakończone sprawdzenie „Up to date”.

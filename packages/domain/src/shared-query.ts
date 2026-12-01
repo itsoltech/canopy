@@ -105,7 +105,7 @@ export class QueryCache {
     if (this.#disposed) throw new QueryCacheDisposed();
     const entry = this.#entry(key);
 
-    if (entry.snapshot.loaded && !entry.dirty && this.#now() - entry.readAt <= maxAgeMs)
+    if (entry.snapshot.loaded && !entry.snapshot.stale && !entry.dirty && this.#now() - entry.readAt <= maxAgeMs)
       return this.snapshot<T>(key).data!;
     this.#touch(entry);
 

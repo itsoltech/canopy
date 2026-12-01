@@ -25,6 +25,8 @@ import {
 
 type ManageInput = MessageInitShape<typeof ui.ManageUpdatesRequestSchema>;
 
+type UpdateRead = "refresh" | "poll" | "cached";
+
 /** What the user just asked for, shown at once and replaced by the gateway's answer (or reverted by its error). */
 interface Optimistic {
   run: ui.UpdateRun | undefined;
@@ -123,16 +125,16 @@ export class UpdatesState {
     return run.steps.findIndex((step) => ["failed", "blocked"].includes(step.state) && updateTargetKey(step) === key);
   }
   /** Reads keep going while an action is pending; one that started before the action's answer is dropped. */
-  reload(): Promise<void> {
+  reload(mode: UpdateRead = "refresh"): Promise<void> {
     if (!this.readable) return Promise.resolve();
 
-    return (this.#loading ??= this.#read().finally(() => {
+    return (this.#loading ??= this.#read(mode).finally(() => {
       this.#loading = undefined;
     }));
   }
-  async #read(): Promise<void> {
+  async #read(mode: UpdateRead): Promise<void> {
     const generation = this.#generation;
-    const path = this.#busy() ? "/api/updates?refresh=1" : "/api/updates";
+    const path = mode === "cached" ? "/api/updates" : `/api/updates?${mode}=1`;
 
     try {
       const snapshot = decode(ui.UpdatesSnapshotSchema, await requestJson("GET", path));
@@ -233,7 +235,7 @@ export class UpdatesState {
 
     const tick = async () => {
       if (document.hidden) return;
-      await this.reload();
+      await this.reload(this.#busy() || !this.#events?.pushed.has("updates") ? "poll" : "cached");
       schedule();
     };
 

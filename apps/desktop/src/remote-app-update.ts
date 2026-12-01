@@ -162,7 +162,8 @@ export class RemoteAppUpdate {
   /** Reports the current state; while only the progress moves, at most once per PROGRESS_REPORT_MS, then the last. */
   private report(): Promise<void> {
     const state = this.snapshot();
-    const key = JSON.stringify({ ...state, progress: 0, updaterProgress: 0 });
+    // Saving requested download progress also advances the journal revision.
+    const key = JSON.stringify({ ...state, revision: 0, progress: 0, updaterProgress: 0 });
     const wait = this.reported.at + PROGRESS_REPORT_MS - Date.now();
 
     if (key === this.reported.key && wait > 0) {
