@@ -75,15 +75,16 @@ export async function coreBroadcastWorkers(
     state.nextStatusOriginCheck = Infinity;
   }
 
-  const changed = state.pendingOriginProjects;
-  state.pendingOriginProjects = new Set();
+  const publishAll = placements || state.replayOriginProjects;
+  state.replayOriginProjects = false;
+  const changed = new Set<string>();
 
   try {
     const projects = await coreRun(hostContext, (s) => s.listProjects(state.options.userId));
-    await decorateOrigins(hostContext, projects, (id) => changed?.add(id));
+    await decorateOrigins(hostContext, projects, (id) => changed.add(id));
 
     for (const project of projects)
-      if (placements || !changed || changed.has(project.id))
+      if (publishAll || changed.has(project.id))
         hostContext.hub.publishOverview(
           create(ui.OverviewUpdateSchema, { change: { case: "project", value: project } }),
         );
@@ -91,7 +92,7 @@ export async function coreBroadcastWorkers(
     if (!placements) state.nextStatusOriginCheck = Date.now() + ORIGIN_CACHE_MS;
   } catch (cause) {
     // A partial refresh may already have persisted an origin. Replay on the next successful pass.
-    state.pendingOriginProjects = undefined;
+    state.replayOriginProjects = true;
 
     if (!placements) state.nextStatusOriginCheck = Date.now() + 1000;
     throw cause;

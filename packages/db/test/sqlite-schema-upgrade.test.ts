@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
-import { createSqliteSchemaV1 } from "../src/sqlite-schema/index.ts";
+import { createSqliteSchemaV1, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 
 const directory = tempDirs();
@@ -120,7 +120,7 @@ test("v1 catalog and 0244–0246 data upgrade roll back together and retry once"
   expect(clock()).toEqual(original);
   db.query("DELETE FROM bot_channel_messages WHERE message_id='duplicate'").run();
   upgradeSqliteSchema(db);
-  expect(sqliteArchiveVersion(db)).toBe(2);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
   expect(
     db.query("SELECT url,status,credentials,tools,CAST(revision AS TEXT) FROM connector_accounts").values(),
   ).toEqual([["https://mcp.atlassian.com/v2/mcp", "needs_reconnect", null, "[]", "9007199254740994"]]);

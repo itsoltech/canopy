@@ -1,5 +1,7 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-01). Odczyt overview zwraca zapisaną tożsamość Git workspace’u bez oczekiwania na workera. Gateway sprawdza nową ścieżkę przy zapisie workspace’u i okresowo rozsyła wykryte zmiany. [Tożsamość projektu według Git origin](linked-computers.md#tożsamość-projektu-według-git-origin)
+
 Status (2026-11-30). Karta lokalnych zmian Git w web i desktop ma wyraźniejsze
 tło dodanych i usuniętych linii w obu motywach, zgodne z paletą w Settings → Diffs,
 oraz kolorowanie składni rozpoznanych plików.

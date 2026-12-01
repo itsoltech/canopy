@@ -2,7 +2,9 @@
 
 Status na 2026-12-01. Gateway domyślnie używa SQLite od wydania `0.13.0-nightly.11`. Osobny dziennik SQLite pozostaje na każdym workerze. Dostępność w beta i stable podają [wydania](release.md).
 Aktualizacja (2026-12-01). Binarka i Desktop na macOS zawierają SQLite zgodne z zapytaniami gatewaya, w tym z sortowaniem wewnątrz agregacji. [Budowanie binarek](release.md#binaria-gateway-i-worker)
-Poprawka na gałęzi rozwojowej (2026-12-01). Kwalifikacja do kompakcji i wybór kluczy okna historii korzystają z indeksów wątków. [Retencja](database-retention.md) · [Transkrypt](transcript.md)
+Od wydania `0.13.0-nightly.12` kwalifikacja do kompakcji i wybór kluczy okna historii korzystają z indeksów wątków. [Retencja](database-retention.md) · [Transkrypt](transcript.md)
+
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Schemat SQLite w wersji 3 ogranicza publikację metadanych workera w dzienniku wątków. Raportowanie postępu pobierania wydania nie uruchamia synchronizacji każdego wątku na tym workerze. Indeks aktywnych tur przyspiesza odczyt kolejki pojedynczego bota. Gateway przy starcie aktualizuje istniejące pliki w wersjach 1 i 2. [Replikacja](../packages/db/test/sqlite-replication-behavior.test.ts)
 
 ## Postęp sprawdzony na gałęzi migracji
 

@@ -7,6 +7,7 @@ import type { GatewayCore } from "./core.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreWorkerQuery } from "./core-mentions.ts";
 import { corePublishProject } from "./core-projects.ts";
+import { cacheWorkspaceOrigin } from "./workspace-origins.ts";
 import { coreWorkers } from "./core-providers.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -200,10 +201,7 @@ function saveWorkspace(
     if (origin) {
       await coreRun(core, (s) => s.setWorkspaceOrigin(userId, workspace, origin));
       workspace.gitOrigin = origin;
-      core[coreState].workspaceOrigins.set(`${workspace.id}:${workspace.rootPath}`, {
-        at: Date.now(),
-        origin: Promise.resolve(origin),
-      });
+      cacheWorkspaceOrigin(core, workspace, Promise.resolve(origin));
     }
 
     await corePublishProject(core, project.id);

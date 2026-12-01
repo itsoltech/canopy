@@ -126,8 +126,10 @@ export const pruneThreadReplication = (sql: SqlClient.SqlClient, owner: string) 
       LIMIT ${BATCH}) RETURNING 1`).length;
 
     touched += yield* indexContent(sql, thread);
+    // Two index ranges skip the retained epoch even when there are no obsolete rows.
     touched += (yield* sql`DELETE FROM thread_replication_journal WHERE ${key} IN (
-      SELECT ${key} FROM thread_replication_journal WHERE thread_id=${thread} AND epoch<>${clock.epoch}
+      SELECT ${key} FROM thread_replication_journal WHERE thread_id=${thread} AND epoch<${clock.epoch}
+      UNION ALL SELECT ${key} FROM thread_replication_journal WHERE thread_id=${thread} AND epoch>${clock.epoch}
       LIMIT ${BATCH}) RETURNING 1`).length;
 
     const retained = (yield* sql<{ applied: string | null }>`SELECT CAST(min(applied_seq) AS text) AS applied

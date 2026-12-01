@@ -275,6 +275,16 @@ test("metadata advances each owner's mirror while only affected threads publish 
         }
 
         yield* sql`UPDATE workers SET last_seen_at=${at},capabilities='{ }' WHERE id=${worker}`;
+        const revisions = sql`SELECT owner_user_id,revision FROM computer_thread_clock ORDER BY owner_user_id`.values;
+        const beforeUpdate = yield* revisions;
+        yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.updateCommand',json('{"id":"install"}'),
+          '$.update',json('{"state":"downloading","downloadProgress":1}')) WHERE id=${worker}`;
+        yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.update.downloadProgress',42) WHERE id=${worker}`;
+        expect(yield* revisions).toEqual(beforeUpdate);
+
+        // A visible capability changing in the same report still invalidates the mirrored worker.
+        yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.threadProviderSwitch',json('true'),
+          '$.update.downloadProgress',43) WHERE id=${worker}`;
         yield* sql`UPDATE projects SET name='Renamed' WHERE id=${project}`;
 
         for (const user of [owner, other]) {
@@ -283,6 +293,7 @@ test("metadata advances each owner's mirror while only affected threads publish 
             WHERE owner_user_id=${user} AND thread_id IS NULL ORDER BY revision`.values,
           ).toEqual([
             ["projects", otherProject],
+            ["workers", worker],
             ["workers", worker],
             ["projects", project],
           ]);

@@ -2,6 +2,8 @@
 
 Status (2026-12-01). Na gałęzi migracji pierwsza samoczynna aktualizacja binarki gatewaya z PostgreSQL do SQLite ma osobną fazę importu. Po udanym imporcie właściciel potwierdza w aplikacji zmianę bazy. Wydanie tej zmiany czeka na publikację. [Migracja serwera i wolumen Docker](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
 
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Panel Updates nadal otrzymuje każdy przyjęty raport postępu workera. Gateway z SQLite zapisuje go bez budzenia luster wątków. [Schemat gatewaya](migracja-sqlite.md)
+
 Status (2026-12-01). W popoverze Updates przewija się tylko lista aktualizacji. Nagłówek i dolne akcje pozostają widoczne.
 
 Aktualizacja (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykryte aktualizacje skilli. Popover i zakładka Status w App updates pokazują nazwę skilla i bieżącą wersję w bibliotece. Każdy wiersz ma stałe miejsce na małą ikonę akcji po prawej. Po uruchomieniu aktualizacji CLI strzałka przechodzi we wskaźnik postępu w tym samym miejscu. Wiersz skilla otwiera porównanie plików. Podpowiedź pojawia się po najechaniu lub uzyskaniu fokusu z klawiatury. Po zatwierdzeniu aktualizacji skilla lista płynnie się skraca. Przy ograniczonym ruchu od razu przyjmuje nową wysokość. [Aktualizacje skilli](agent-environment.md)
@@ -1057,8 +1059,7 @@ Jeśli raport sukcesu zaginie, zgodny handshake WorkerLink na dokładnej wersji
 zapisanego polecenia i celu kończy utrwalone `restarting` jako `succeeded`.
 Sam reconnect UpdateService nie dowodzi zdrowego startu; inna wersja,
 niezgodny protokół i zapisany błąd/rollback nie są w ten sposób kasowane.
-Metadane UI i polecenia pozostają w istniejącym JSONB `workers.capabilities`
-(`update`, `updateCommand`); migracja schematu nie jest potrzebna.
+Gateway przechowuje stan aktualizacji i polecenie w polach `update` i `updateCommand` w `workers.capabilities`. W SQLite zmiana samych tych pól nie zwiększa rewizji wątków. Zmiana wersji binarki lub możliwości workera widocznych w lustrze nadal zwiększa rewizję.
 
 ## Instalacja i konfiguracja
 
