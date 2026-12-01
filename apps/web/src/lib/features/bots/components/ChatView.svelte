@@ -15,7 +15,7 @@
   } from "@canopy/domain/bot-chat";
   import type { ChatHistory } from "../chat-history.ts";
   import type { MascotState } from "../behaviour.ts";
-  import { stateForStatus } from "../behaviour-math.ts";
+  import { stateForStatus } from "@canopy/ui/mascot-expression";
   import type { ApprovalAnswer, ApprovalPolicy } from "./ApprovalCard.svelte";
   import BotComposer from "./BotComposer.svelte";
   import ChatTimeline from "./ChatTimeline.svelte";

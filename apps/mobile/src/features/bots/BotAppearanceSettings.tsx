@@ -2,19 +2,44 @@ import { useState } from "react";
 import type { bots } from "@canopy/contracts";
 import { mascotShapes, mascotColors, normalizeColor } from "@canopy/ui/mascot";
 import { PickerSheet, SelectField } from "../../ui/Picker";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { MascotAvatar } from "./BotAvatar";
 import { Field } from "../../ui/components";
 
 const customOption = "custom";
 
+export function BotAppearancePreview({
+  config,
+  id,
+  size,
+}: {
+  config: bots.BotConfiguration;
+  id: string;
+  size: number;
+}) {
+  const [play, setPlay] = useState(0);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Play with ${config.name.trim() || "your bot"}`}
+      onPress={() => setPlay((count) => count + 1)}
+      style={{ width: size, height: size }}
+    >
+      <MascotAvatar id={id} shape={config.shape} color={config.color} event={play} reaction={config.name} size={size} />
+    </Pressable>
+  );
+}
+
 export function BotAppearanceSettings({
+  id,
   config,
   onChange,
   disabled,
   creating,
 }: {
   config: bots.BotConfiguration;
+  id: string;
   onChange: (c: bots.BotConfiguration) => void;
   disabled: boolean;
   creating: boolean;
@@ -28,9 +53,7 @@ export function BotAppearanceSettings({
 
   return (
     <View style={{ gap: 12 }}>
-      {!creating && (
-        <MascotAvatar id="preview" shape={config.shape} color={config.color} name={config.name} size={64} />
-      )}
+      {!creating && <BotAppearancePreview id={id} config={config} size={64} />}
       <SelectField
         label="Shape"
         value={mascotShapes.find((s) => s.id === config.shape)?.label || "Round"}

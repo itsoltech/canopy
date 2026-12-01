@@ -1,5 +1,4 @@
-import { dotScale, type Pose } from "./expression.ts";
-import type { EyeOffset } from "./behaviour-math.ts";
+import { mascotMatrices, type Pose, type EyeOffset } from "@canopy/ui/mascot-expression";
 
 /** The animated groups of one `MascotFace` drawing. */
 export interface MascotParts {
@@ -67,32 +66,22 @@ export function drawPose(
     index++;
   };
 
-  const look = `translate(${fixed(gaze.x)} ${fixed(gaze.y)})`;
-  const aroundEyes = (scale: number) => `translate(20 ${eyeY}) scale(1 ${fixed(scale, 3)}) translate(-20 ${-eyeY})`;
-  const { y, rotate, sx, sy } = p.body;
+  const matrix = mascotMatrices(p, gaze, blink, eyeY);
 
-  write(morph, "transform", `translate(20 ${fixed(20 + p.lift)}) scale(${fixed(p.scale, 3)}) translate(-20 -20)`);
+  const transform = (element: SVGGElement, values: number[]) =>
+    write(element, "transform", `matrix(${values.join(" ")})`);
+
+  transform(morph, matrix.morph);
   write(morph, "opacity", fixed(p.opacity));
-  // Squash and stretch anchor at the base (y 34), so the body lands on the ground instead of shrinking.
-  write(
-    body,
-    "transform",
-    `translate(0 ${fixed(y)}) rotate(${fixed(rotate, 1)} 20 24) translate(20 34) scale(${fixed(sx, 3)} ${fixed(sy, 3)}) translate(-20 -34)`,
-  );
+  transform(body, matrix.body);
   write(face, "opacity", fixed(p.face));
-  write(eyes, "transform", look);
-  write(lids, "transform", aroundEyes(blink * p.lid));
+  transform(eyes, matrix.gaze);
+  transform(lids, matrix.lids);
   write(joy, "opacity", fixed(p.joy));
-  write(joy, "transform", `${look} ${aroundEyes(0.4 + 0.6 * p.joy)}`);
+  transform(joy, matrix.joy);
   write(dots, "opacity", p.sides[0].opacity || p.sides[1].opacity ? "1" : "0");
-
-  for (const [i, side] of p.sides.entries()) {
-    const element = dot[i === 0 ? 0 : 1];
-    write(
-      element,
-      "transform",
-      `translate(${fixed(side.x)} ${fixed(20 + side.y)}) scale(${dotScale}) translate(-20 -20)`,
-    );
-    write(element, "opacity", fixed(side.opacity));
-  }
+  transform(dot[0], matrix.left);
+  write(dot[0], "opacity", fixed(p.sides[0].opacity));
+  transform(dot[1], matrix.right);
+  write(dot[1], "opacity", fixed(p.sides[1].opacity));
 }

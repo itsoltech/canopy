@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { Keyboard, Platform, Text, View, type TextInputInstance } from "react-native";
 import Animated from "react-native-reanimated";
+import { useViewportScroll } from "../../ui/useViewportScroll";
+import { ViewportContext } from "../../ui/viewport";
 import { useMotion } from "../../ui/motion";
 import { useArrivals } from "../../ui/MotionViews";
 import { ListSkeleton } from "../../ui/Skeleton";
@@ -284,6 +286,7 @@ function BotList({ state, header }: { state: ReturnType<typeof useSidebarState>;
   const { query, bots, botError, botsLoaded, botActivityLive } = state;
   const device = useDevicePreferences();
   const archivedOpen = device.view.archivedBotsExpanded;
+  const { viewport, scroll } = useViewportScroll(header.listProps.onScroll);
 
   const archived = orderBots(
     bots.filter(
@@ -303,48 +306,52 @@ function BotList({ state, header }: { state: ReturnType<typeof useSidebarState>;
   );
 
   return (
-    <Animated.FlatList
-      data={shownBots}
-      keyExtractor={(b) => b.id}
-      // A chat that gets a message moves up and the rest glide; a new bot rises in.
-      itemLayoutAnimation={layout}
-      {...header.listProps}
-      renderItem={({ item }) => (
-        <Animated.View entering={botArrival(item.id)}>
-          <BotListItem bot={item} activityLive={botActivityLive} />
-        </Animated.View>
-      )}
-      ListEmptyComponent={
-        !botsLoaded && !botError ? (
-          <ListSkeleton avatar />
-        ) : (
-          <View style={{ padding: 8 }}>
-            {botError ? (
-              <Notice error>{botError}</Notice>
-            ) : (
-              <EmptyState
-                icon="chat-bubble-left-right"
-                title="No bots yet"
-                description="Select Create bot above to start a conversation."
+    <ViewportContext.Provider value={viewport}>
+      <Animated.FlatList
+        data={shownBots}
+        keyExtractor={(b) => b.id}
+        // A chat that gets a message moves up and the rest glide; a new bot rises in.
+        itemLayoutAnimation={layout}
+        {...header.listProps}
+        onScroll={scroll}
+        onContentSizeChange={viewport.refresh}
+        renderItem={({ item }) => (
+          <Animated.View entering={botArrival(item.id)}>
+            <BotListItem bot={item} activityLive={botActivityLive} />
+          </Animated.View>
+        )}
+        ListEmptyComponent={
+          !botsLoaded && !botError ? (
+            <ListSkeleton avatar />
+          ) : (
+            <View style={{ padding: 8 }}>
+              {botError ? (
+                <Notice error>{botError}</Notice>
+              ) : (
+                <EmptyState
+                  icon="chat-bubble-left-right"
+                  title="No bots yet"
+                  description="Select Create bot above to start a conversation."
+                />
+              )}
+            </View>
+          )
+        }
+        ListFooterComponent={
+          archived.length ? (
+            <View style={{ gap: 8 }}>
+              <Button
+                variant="ghost"
+                title={`${archivedOpen ? "Hide" : "Show"} archived bots · ${archived.length}`}
+                onPress={() => device.setView({ archivedBotsExpanded: !archivedOpen })}
               />
-            )}
-          </View>
-        )
-      }
-      ListFooterComponent={
-        archived.length ? (
-          <View style={{ gap: 8 }}>
-            <Button
-              variant="ghost"
-              title={`${archivedOpen ? "Hide" : "Show"} archived bots · ${archived.length}`}
-              onPress={() => device.setView({ archivedBotsExpanded: !archivedOpen })}
-            />
-            {archivedOpen &&
-              archived.map((bot) => <BotListItem key={bot.id} bot={bot} activityLive={botActivityLive} />)}
-          </View>
-        ) : undefined
-      }
-    />
+              {archivedOpen &&
+                archived.map((bot) => <BotListItem key={bot.id} bot={bot} activityLive={botActivityLive} />)}
+            </View>
+          ) : undefined
+        }
+      />
+    </ViewportContext.Provider>
   );
 }
 

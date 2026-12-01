@@ -3,6 +3,16 @@
 Status (2026-12-01, kod źródłowy). Preview zachowuje obraz przy uzupełnianiu danych
 karty Browser i podczas ładowania następnej klatki na telefonie.
 
+Status (2026-12-01, kod źródłowy). Maskotki na liście botów i w rozmowie
+korzystają z tej samej animacji co w webie i desktopie. W trakcie pracy
+maskotka zwija się w trzy pulsujące sylwetki bota. Przy pisaniu kiwa głową,
+podczas oczekiwania spogląda w dół, po zakończeniu tury podskakuje,
+a po błędzie opuszcza głowę. W spoczynku oddycha, rozgląda się i mruga.
+Przełącznik **Animated mascots** w **Settings → Appearance → Interface**
+zapisuje wybór na tym urządzeniu. Systemowe ograniczenie ruchu oraz awatary
+mniejsze niż 24 dp zawsze korzystają ze statycznego rysunku. Dotknięcie maskotki
+w podglądzie tworzonego lub edytowanego bota wywołuje krótki podskok.
+
 Status (2026-12-01, kod źródłowy). W panelu **Bot details** właściciel wybiera **Summarize conversation**.
 Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
 od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.

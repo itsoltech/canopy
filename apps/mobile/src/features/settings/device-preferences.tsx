@@ -13,6 +13,7 @@ export const deviceChoices = {
   inAppNotifications: ["on", "off"],
   timeFormat: ["system", "12h", "24h"],
   contrast: ["standard", "strong", "maximum"],
+  animatedMascots: ["on", "off"],
   effortDisplay: ["name", "bars"],
   contextDisplay: ["off", "circle", "text", "bar", "percentage"],
   interfaceFont: ["canopy", "system", "serif"],
@@ -37,6 +38,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   inAppNotifications: "on",
   timeFormat: "system",
   contrast: "standard",
+  animatedMascots: "on",
   effortDisplay: "name",
   contextDisplay: "off",
   interfaceFont: "canopy",
@@ -56,6 +58,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
 
 export const appearanceDeviceKeys: DeviceKey[] = [
   "contrast",
+  "animatedMascots",
   "effortDisplay",
   "contextDisplay",
   "interfaceFont",

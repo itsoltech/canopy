@@ -6,6 +6,7 @@ import {
   visibleChatRows,
   botEntries,
   botParticipant,
+  entryId,
   layoutChat,
   type ChatRow,
   type ChatMessageView,
@@ -31,6 +32,17 @@ export function useChatRows(
   const [groups] = useState(() => new ChatEventGroups());
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
 
+  const entries = useMemo(
+    () => (conversation ? botEntries({ ...conversation, approvals: [...approvals] }) : []),
+    [conversation, approvals],
+  );
+
+  const latestMessage = useMemo(
+    () =>
+      entries.findLast((entry) => entry.kind === "message" || (entry.kind === "event" && entry.event.changes?.length)),
+    [entries],
+  );
+
   const grouped = useMemo(() => {
     if (!conversation?.bot) return [];
 
@@ -42,13 +54,13 @@ export function useChatRows(
 
     return groups.layout(
       layoutChat({
-        entries: botEntries({ ...conversation, approvals: [...approvals] }),
+        entries,
         participants,
         me: ME.id,
         kind: "direct",
       }),
     );
-  }, [conversation, approvals, known, groups]);
+  }, [conversation, entries, known, groups]);
 
   const latestFirst = useMemo(() => visibleChatRows(grouped, open).reverse(), [grouped, open]);
 
@@ -62,7 +74,7 @@ export function useChatRows(
     });
   }
 
-  return { latestFirst, open, toggle };
+  return { latestFirst, open, toggle, last: entries.at(-1), messageEvent: latestMessage && entryId(latestMessage) };
 }
 
 /** One laid-out row; spacing follows the web's (`pt-3` before a run or card, `pt-0.5` inside a run, dates `pt-6`). */

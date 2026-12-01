@@ -19,6 +19,7 @@
     "./thread-row": "./src/thread-row.ts",
     "./canopy-tree": "./src/canopy-tree.ts",
     "./sidebar-art": "./src/sidebar-art.ts",
+    "./mascot-expression": "./src/mascot-expression.ts",
     "./mascot": "./src/mascot.ts",
     "./settings": "./src/settings.ts",
     "./server-migration": "./src/server-migration.ts",

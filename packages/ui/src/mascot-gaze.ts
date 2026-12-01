@@ -1,4 +1,4 @@
-import type { MascotShape, MascotShapeId } from "./mascot.ts";
+import type { MascotShape } from "./mascot.ts";
 
 export type MascotState = "idle" | "working" | "typing" | "waiting" | "done" | "error";
 
@@ -23,25 +23,29 @@ export function stateForStatus(status: string): MascotState {
 }
 
 /** Conservative face space in the shared 40×40 viewBox, including the full eye outline. */
-const limits = new Map<string, EyeOffset>(
-  Object.entries({
-    spark: { x: 0.6, y: 0.35 },
-    star: { x: 0.6, y: 0.4 },
-    diamond: { x: 0.9, y: 0.7 },
-    triangle: { x: 0.75, y: 0.65 },
-  } satisfies Partial<Record<MascotShapeId, EyeOffset>>),
-);
-
 export function eyeLimits(shape: MascotShape, pupils = false): EyeOffset {
+  "worklet";
+
   // Legacy round eyes retain their original gaze; leave room inside their white sclera.
   if (pupils) return { x: 0.5, y: 0.5 };
-  const id = "id" in shape ? String(shape.id) : undefined;
 
-  return (id && limits.get(id)) || { x: 1.2, y: 0.85 };
+  switch ("id" in shape && shape.id) {
+    case "spark":
+      return { x: 0.6, y: 0.35 };
+    case "star":
+      return { x: 0.6, y: 0.4 };
+    case "diamond":
+      return { x: 0.9, y: 0.7 };
+    case "triangle":
+      return { x: 0.75, y: 0.65 };
+    default:
+      return { x: 1.2, y: 0.85 };
+  }
 }
 
 /** Elliptical clamp: diagonal glances cannot exceed the face's safe movement envelope. */
 export function clampEyes(offset: EyeOffset, limit: EyeOffset): EyeOffset {
+  "worklet";
   const x = Number.isFinite(offset.x) ? offset.x : 0;
   const y = Number.isFinite(offset.y) ? offset.y : 0;
   const ratio = Math.max(1, Math.hypot(x / limit.x, y / limit.y));
@@ -50,6 +54,7 @@ export function clampEyes(offset: EyeOffset, limit: EyeOffset): EyeOffset {
 }
 
 export function eyeOffset(dx: number, dy: number, shape: MascotShape, pupils = false): EyeOffset {
+  "worklet";
   const limit = eyeLimits(shape, pupils);
 
   return clampEyes({ x: (dx / 120) * limit.x, y: (dy / 120) * limit.y }, limit);
@@ -59,6 +64,7 @@ export const idleBounds = { blink: [3600, 8200], glance: [12000, 24000] } as con
 
 /** Independent samples per mascot; injected randomness keeps the time bounds testable. */
 export function idleDelay(kind: keyof typeof idleBounds, random = Math.random): number {
+  "worklet";
   const [min, max] = idleBounds[kind];
 
   return min + Math.min(1, Math.max(0, random())) * (max - min);
@@ -77,5 +83,7 @@ export function canAnimate({
   visible?: boolean;
   size?: number;
 }): boolean {
+  "worklet";
+
   return alive && !reduced && !hidden && visible && size >= 24;
 }

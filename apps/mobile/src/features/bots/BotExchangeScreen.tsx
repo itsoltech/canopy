@@ -36,6 +36,9 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
     participants.find((bot) => bot.id === botId) ??
     participants.find((bot) => snapshot?.messages.some((m) => m.botId === bot.id));
 
+  const last = snapshot?.messages.at(-1);
+  const replied = !!last && last.senderId === bot?.id;
+
   const rows = useMemo(() => {
     const directory = new Map<string, ParticipantView>(participants.map((bot) => [bot.id, botParticipant(bot)]));
 
@@ -56,7 +59,17 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
         loading={!bot}
         subtitle={stream.connection === "live" ? "Bot conversation" : "Syncing…"}
         right={
-          bot ? <BotAvatar bot={bot} size={32} /> : <Skeleton style={{ width: 32, height: 32, borderRadius: 16 }} />
+          bot ? (
+            <BotAvatar
+              bot={bot}
+              size={32}
+              state={replied ? "done" : "idle"}
+              event={last?.id}
+              alive={!!snapshot && stream.connection === "live"}
+            />
+          ) : (
+            <Skeleton style={{ width: 32, height: 32, borderRadius: 16 }} />
+          )
         }
       />
       <ConnectionBanner stream={stream} />
