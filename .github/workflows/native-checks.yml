@@ -52,6 +52,9 @@ jobs:
           bun install --frozen-lockfile ${{ runner.os == 'Windows' && '--ignore-scripts' || '' }}
           --filter @canopy/desktop --filter @canopy/gateway --filter @canopy/web
           --filter @canopy/worker --filter @canopy/integration-tests
+      - name: Bootstrap and reopen the gateway SQLite database on macOS
+        if: inputs.check-binaries && runner.os == 'macOS'
+        run: bun test ./packages/db/test/sqlite-bootstrap.test.ts -t 'concurrent first starts'
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/canopy-test-electron
