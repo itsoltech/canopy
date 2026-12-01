@@ -48,6 +48,7 @@
 
   const idleLabel = $derived(request.action === "retry_failed" ? "Retry failed" : retry ? "Retry" : allLabel);
   const busy = $derived(cancelling || starting || (running && !cancel));
+
   const label = $derived(
     cancelling ? "Cancelling…" : cancel ? "Cancel updates" : starting ? "Starting…" : running ? "Updating…" : idleLabel,
   );
