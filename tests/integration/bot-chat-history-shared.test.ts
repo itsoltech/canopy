@@ -93,8 +93,15 @@ test.each(dockerAvailable ? ["sqlite", "postgres"] : ["sqlite"])(
           const callback = (yield* store.claim(owner))!;
           expect(callback.id).toBe(child);
           yield* store.finish(callback, "completed", "Received");
+
+          // An indexed file lookup still requires an exact match for the ID published in an activity.
+          const postedFiles =
+            database === "sqlite"
+              ? sql`json_insert(attachments,'$[#]',json_set(attachments->0,'$.id',upper(${file})))`
+              : sql`attachments || jsonb_build_array(jsonb_set(attachments->0,'{id}',to_jsonb(upper(${file}))))`;
+
           yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,messenger_label,attachments)
-            SELECT ${crypto.randomUUID()},bot_id,${child},'activity:post:receipt','activity','channel','Posted','Slack · channel',attachments
+            SELECT ${crypto.randomUUID()},bot_id,${child},'activity:post:receipt','activity','channel','Posted','Slack · channel',${postedFiles}
             FROM bot_messages WHERE turn_id=${root} AND message_key='input'`;
           expect((yield* store.list(owner))[0]).toMatchObject({
             lastMessage: { text: "Posted" },

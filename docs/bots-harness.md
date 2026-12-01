@@ -1,5 +1,12 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-01). Na gałęzi rozwojowej gateway na SQLite przy odbudowie
+historii i przed wysłaniem polecenia do workera sprawdza źródło wyniku
+zleconej pracy po identyfikatorze wywołania narzędzia. W ten sposób pomija
+wywołania z niezwiązanych tur bota. Wiadomości odczytuje po identyfikatorze tury.
+Przy sprawdzaniu kursora pobiera identyfikatory widocznych tur i załączników.
+[Sesja i kontekst](#sesja-i-kontekst)
+
 Status (2026-12-01). Na gałęzi rozwojowej SQLite v4 współdzieli definicje narzędzi między
 poleceniami tur botów. [Zapis katalogu narzędzi](#zapis-katalogu-narzędzi)
 

@@ -21,7 +21,7 @@ type SharedEntry = Pick<
 };
 
 /** Queued inputs wait their turn. A steer belongs to its receiving turn even if a different source queued first. */
-function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
+function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn, referencesOnly = false) {
   const files = isSqlite(sql)
     ? {
         rows: sql`json_each(m.attachments) file`,
@@ -33,6 +33,13 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
         id: sql`file.value->>'id'`,
         list: sql`coalesce(jsonb_agg(file.value ORDER BY file.ordinal),'[]'::jsonb)`,
       };
+
+  // UUID columns use NOCASE on SQLite. Seek by primary key, then require the exact published ID.
+  const fileMatch = isSqlite(sql) ? sql`a.id=${files.id} AND (a.id || '')=${files.id}` : sql`(a.id || '')=${files.id}`;
+
+  // SQLite otherwise scans every message of the bot for each eligible turn.
+  // Unary + keeps the bot equality check and excludes its less selective index.
+  const messageBot = isSqlite(sql) ? sql`+m.bot_id` : sql`m.bot_id`;
 
   const metadata = sql`${jsonObjectFunction(sql)}('provider',coalesce(a.provider,'canopy'),
         'sender',CASE WHEN m.sender_id IN ((t.bot_id || ''),'activity') THEN 'bot' ELSE m.sender_id END,
@@ -53,35 +60,48 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
           AND t.id=(SELECT history_generation FROM bots WHERE id=t.bot_id))`
     : sql``;
 
+  const messageDetails = referencesOnly
+    ? sql``
+    : sql`,m.id,m.created_at,m.seq,
+      CASE WHEN m.sender_id='activity' THEN (t.bot_id || '') ELSE m.sender_id END AS sender_id,
+      t.id=${turn.id} AS current,
+      (m.sender_id='user' AND m.recipient_id=(t.bot_id || '') AND m.kind='message' AND m.exchange_id IS NULL) AS owner_message,
+      CASE WHEN m.message_key='input' THEN t.input ELSE m.text END AS text,m.mentions,m.quotes,m.reactions,
+      ${source} AS source`;
+
+  const reactionDetails = referencesOnly
+    ? sql``
+    : sql`,r.id,r.created_at,0,'user',false,false,r.input,
+      '[]','[]',${isSqlite(sql) ? sql`'[]'` : sql`'{}'::text[]`}, '{"provider":"canopy","sender":"reaction"}'`;
+
+  const sourceJoins = referencesOnly
+    ? sql``
+    : sql`LEFT JOIN bot_channel_conversations c ON c.id=t.conversation_id
+    LEFT JOIN bot_channel_routes r ON r.id=c.route_id AND r.bot_id=t.bot_id
+    LEFT JOIN messenger_accounts a ON a.id=r.account_id`;
+
   return sql`WITH eligible AS MATERIALIZED (
-    SELECT t.id,t.bot_id,t.input,t.created_at,t.finished_at,t.client_request_id,t.conversation_id,t.slack_context_epoch,
+    SELECT t.id,t.bot_id,${referencesOnly ? sql`` : sql`t.input,`}t.created_at,t.finished_at,t.client_request_id,t.conversation_id,t.slack_context_epoch,
       ${sharedBotTurn(sql)} AS shared
     FROM bot_turns t ${scope} WHERE t.bot_id=${turn.bot_id}
       AND (t.id=${turn.id} OR t.status IN ('completed','interrupted','failed') OR ${Boolean(turn.handoff_configuration)})
   ), messages AS (
-    SELECT t.id AS turn_id,m.id,m.created_at,m.seq,
-      CASE WHEN m.sender_id='activity' THEN (t.bot_id || '') ELSE m.sender_id END AS sender_id,
-      t.id=${turn.id} AS current, coalesce(t.finished_at,t.created_at) AS turn_order,
-      (m.sender_id='user' AND m.recipient_id=(t.bot_id || '') AND m.kind='message' AND m.exchange_id IS NULL) AS owner_message,
-      CASE WHEN m.message_key='input' THEN t.input ELSE m.text END AS text,m.mentions,m.quotes,
+    SELECT t.id AS turn_id,coalesce(t.finished_at,t.created_at) AS turn_order,
       CASE WHEN m.attachments='[]' THEN m.attachments
         WHEN m.sender_id='activity' AND substr(m.message_key,1,14)='activity:post:' THEN (
           SELECT ${files.list}
           FROM ${files.rows}
-          JOIN attachments a ON (a.id || '')=${files.id} AND a.bot_id=m.bot_id
+          JOIN attachments a ON ${fileMatch} AND a.bot_id=m.bot_id
           JOIN eligible t ON t.id=a.bot_turn_id AND t.bot_id=a.bot_id AND t.shared
           JOIN eligible current_turn ON current_turn.id=${turn.id}
           WHERE ${availableBotFile(sql, true)})
         WHEN t.conversation_id IS NULL THEN m.attachments
         ELSE (SELECT ${files.list}
           FROM ${files.rows}
-          JOIN attachments a ON (a.id || '')=${files.id} AND a.bot_id=t.bot_id
-          WHERE ${botSourceFileAvailable(sql)}) END AS attachments,m.reactions,
-      ${source} AS source
-    FROM eligible t JOIN bot_messages m ON m.turn_id=t.id AND m.bot_id=t.bot_id
-    LEFT JOIN bot_channel_conversations c ON c.id=t.conversation_id
-    LEFT JOIN bot_channel_routes r ON r.id=c.route_id AND r.bot_id=t.bot_id
-    LEFT JOIN messenger_accounts a ON a.id=r.account_id
+          JOIN attachments a ON ${fileMatch} AND a.bot_id=t.bot_id
+          WHERE ${botSourceFileAvailable(sql)}) END AS attachments ${messageDetails}
+    FROM eligible t JOIN bot_messages m ON m.turn_id=t.id AND ${messageBot}=t.bot_id
+    ${sourceJoins}
     WHERE m.message_key<>'reset-origin' AND (t.conversation_id IS NOT NULL OR ${resetPrivateMessageFloor(sql, turn.bot_id)}) AND (t.id<>${turn.id} OR m.message_key='input' OR substr(m.message_key,1,6)='steer:')
       AND (m.sender_id NOT IN ('self','activity') OR
         (m.sender_id='activity' AND substr(m.message_key,1,14)='activity:post:' AND m.messenger_label IS NOT NULL))
@@ -91,8 +111,7 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
         )))
       ))
     UNION ALL
-    SELECT t.id,r.id,r.created_at,0,'user',false,coalesce(t.finished_at,t.created_at),false,r.input,
-      '[]','[]','[]',${isSqlite(sql) ? sql`'[]'` : sql`'{}'::text[]`}, '{"provider":"canopy","sender":"reaction"}'
+    SELECT t.id,coalesce(t.finished_at,t.created_at),'[]' ${reactionDetails}
     FROM bot_turns r JOIN eligible t ON t.id=coalesce(r.steer_target_id,r.id)
     WHERE r.bot_id=${turn.bot_id} AND r.reaction_input AND r.input<>'' AND r.status='completed'
       AND (r.steer_target_id IS NULL OR t.shared)
@@ -107,7 +126,7 @@ export function sharedHistoryReferences(sql: SqlClient.SqlClient, turn: HistoryT
         FILTER (WHERE file IS NOT NULL), '[]'::jsonb) AS attachments
         FROM messages LEFT JOIN LATERAL jsonb_array_elements(messages.attachments) file ON true`;
 
-  return sql<{ turnId: string; attachments: { id: string }[] }>`${historyEntries(sql, turn)}
+  return sql<{ turnId: string; attachments: { id: string }[] }>`${historyEntries(sql, turn, true)}
     SELECT turn_id AS "turnId", ${files}
     WHERE turn_id<>${turn.id} GROUP BY turn_order,turn_id ORDER BY turn_order,turn_id`.pipe(
     jsonRows(sql, "attachments"),
