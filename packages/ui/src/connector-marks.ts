@@ -1,4 +1,4 @@
-import { icons } from "@canopy/ui/icons";
+import { icons } from "./icons.ts";
 
 /** Vendor marks from Simple Icons (CC0), following ProviderIcon's inline SVG pattern. */
 export const connectorMarks = new Map<string, string>([

@@ -21,6 +21,7 @@ import { IconButton, Notice, ScreenHeader } from "../../ui/components";
 import { styles } from "../../ui/theme";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
 import { ChatRowView, useChatRows } from "./ChatTimeline";
+import { OpenMessengerMessages } from "./MessengerMessage";
 import { ChatEventGroupHeader } from "./ChatEventGroupHeader";
 import { FeedAnchorCell, FeedAnchorProvider, useFeedAnchor } from "../../ui/feed-anchor";
 import { BotStatusRow } from "./ChatRows";
@@ -169,6 +170,7 @@ function useBotConversation(id: string, rule: string) {
 
 function BotConversation({ id, rule }: { id: string; rule: string }) {
   const state = useBotConversation(id, rule);
+  const [openMessages] = useState(() => new Set<string>());
   const { chat, home, bot, live, message, composer } = state;
   const { draft, busy, error, setError } = message;
   const { conversation, following, setDetails } = chat;
@@ -194,7 +196,9 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
       <ChatKeyboard composerHeight={composer.height}>
         <DropZone draft={draft.files} disabled={!live || busy || !message.loaded}>
           <View style={styles.fill}>
-            <BotChatFeed state={state} />
+            <OpenMessengerMessages.Provider value={openMessages}>
+              <BotChatFeed state={state} />
+            </OpenMessengerMessages.Provider>
             <FloatingComposer
               overlay={
                 <BotMentionSuggestions
@@ -294,6 +298,8 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
             ) : (
               <ChatRowView
                 row={item}
+                participants={rows.participants}
+                firstRow={item.id === rows.latestFirst.at(-1)?.id}
                 approvals={approvals}
                 readOnly={!live}
                 onAnswer={chat.answer}

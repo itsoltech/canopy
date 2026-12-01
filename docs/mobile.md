@@ -19,8 +19,13 @@ od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
 Przy błędzie **Retry** ponawia tę samą operację. Telefon po otrzymaniu listy botów
 z nowym identyfikatorem sesji usuwa starszy czat i jego zapisane wymiany z pamięci podręcznej.
 
-Status (2026-12-01). W czacie bota widać również wypowiedzi przyjęte ze
-Slacka, Telegrama i Discorda oraz cel potwierdzonych wysyłek.
+Status (2026-12-01, kod źródłowy). W czacie bota na iOS i Androidzie wiadomości
+ze Slacka, Telegrama i Discorda zajmują po jednym wierszu. Widać autora lub cel
+wysyłki i początek treści. Dotknięcie rozwija szczegóły kanału, całą wiadomość
+i załączniki. Po przewinięciu i powrocie do wiersza jego stan jest zachowany.
+Przytrzymanie nagłówka otwiera akcje wiadomości. Na wąskim ekranie zwykła
+odpowiedź bota może wykorzystać całą szerokość kolumny. W rozmowie między
+botami awatar pojawia się przy ostatniej wiadomości w serii danego nadawcy.
 [Wspólna rozmowa bota](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
 
 Status (2026-12-01, gałąź migracji). Sparowany telefon po połączeniu ze zmigrowanym serwerem pokazuje pełnoekranową informację o SQLite. Wybór **Accept and continue** zapisuje decyzję na tym serwerze i odblokowuje również pozostałe urządzenia właściciela. [Migracja serwera](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)

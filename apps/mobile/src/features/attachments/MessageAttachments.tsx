@@ -10,7 +10,15 @@ import { VideoAttachment } from "./VideoAttachment";
 import { storedAttachmentKind } from "./attachment-display";
 
 /** Images open in one viewer, so a message's images swipe from one to the next. */
-export function MessageAttachments({ files, pending }: { files: readonly ui.Attachment[]; pending: boolean }) {
+export function MessageAttachments({
+  files,
+  pending,
+  align = "end",
+}: {
+  files: readonly ui.Attachment[];
+  pending: boolean;
+  align?: "start" | "end";
+}) {
   const c = useColors();
   const [selected, setSelected] = useState<ui.Attachment>();
   const [image, setImage] = useState<number>();
@@ -27,7 +35,13 @@ export function MessageAttachments({ files, pending }: { files: readonly ui.Atta
     <View
       style={[
         styles.row,
-        { flexWrap: "wrap", justifyContent: "flex-end", gap: 4, opacity: pending ? 0.7 : 1, maxWidth: "100%" },
+        {
+          flexWrap: "wrap",
+          justifyContent: align === "end" ? "flex-end" : "flex-start",
+          gap: 4,
+          opacity: pending ? 0.7 : 1,
+          maxWidth: "100%",
+        },
       ]}
     >
       {files.map((file) => {

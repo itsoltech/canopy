@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatMessageView } from "@canopy/domain/bot-chat";
+  import { messengerHeader, type ChatMessageView } from "@canopy/domain/bot-chat";
   import ConnectorIcon from "#lib/features/connectors/ConnectorIcon.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
 
@@ -22,30 +22,7 @@
     expanded?: boolean;
   } = $props();
 
-  const sent = $derived(direction === "sent");
-  const parts = $derived(label?.split(" · ") ?? []);
-  const providers = ["Slack", "Telegram", "Discord"];
-  const authorId = / \(-?[A-Za-z0-9]+\)$/;
-
-  const providerIndex = $derived.by(() => {
-    if (sent) return providers.includes(parts[0] ?? "") ? 0 : -1;
-
-    // Display names can contain the separator. New labels put the author ID after the name.
-    const afterAuthor = parts.findIndex(
-      (part, index) => providers.includes(part) && authorId.test(parts[index - 1] ?? ""),
-    );
-
-    return afterAuthor >= 0 ? afterAuthor : parts.findIndex((part) => providers.includes(part));
-  });
-
-  const provider = $derived(parts[providerIndex]);
-  const context = $derived(parts.filter((_, index) => index !== providerIndex).join(" · "));
-  const title = $derived(sent ? `Sent to ${provider ?? "a channel"}` : `From ${provider ?? "a channel"}`);
-
-  // Labels of received messages start with the author; the folded row names them without the ID.
-  const author = $derived(
-    !sent && providerIndex > 0 ? parts.slice(0, providerIndex).join(" · ").replace(authorId, "") : undefined,
-  );
+  const { provider, context, title, author } = $derived(messengerHeader(direction, label));
 </script>
 
 <div
@@ -69,7 +46,7 @@
     {#if provider}
       <ConnectorIcon type={provider.toLowerCase()} class="shrink-0 text-zinc-600 dark:text-zinc-300" />
     {:else}
-      <Icon name={sent ? "paper-airplane" : "arrow-down-tray"} class="shrink-0" />
+      <Icon name={direction === "sent" ? "paper-airplane" : "arrow-down-tray"} class="shrink-0" />
     {/if}
     {#if expanded}
       <span class="min-w-0 flex-1 font-semibold wrap-anywhere text-zinc-900 dark:text-zinc-100">{title}</span>

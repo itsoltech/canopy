@@ -13,7 +13,7 @@
   import { contextMenu } from "../context-menu.ts";
   import { mentionRanges, structuredMentionRanges } from "../mentions.ts";
   import { retainStreamWidth } from "../stream-width.ts";
-  import type { ChatMessageView, ParticipantView } from "@canopy/domain/bot-chat";
+  import { messengerPreview, type ChatMessageView, type ParticipantView } from "@canopy/domain/bot-chat";
   import ActionItems from "./ActionItems.svelte";
   import BotChip from "./BotChip.svelte";
   import LinkChip from "./LinkChip.svelte";
@@ -26,7 +26,6 @@
   import CitationChip from "#lib/features/quotes/CitationChip.svelte";
   import WideMessagePreview from "#lib/features/messages/WideMessagePreview.svelte";
   import FindableMessagePanel from "#lib/features/threads/components/items/FindableMessagePanel.svelte";
-  import { firstLine } from "@canopy/domain/first-line";
   import { useRemembered } from "#lib/shared/ui/memory.ts";
 
   /**
@@ -109,17 +108,6 @@
   const messengerBodyId = `${reactionTriggerId}-body`;
 
   $effect(() => messengerMemory?.set(messengerOpen));
-
-  const messengerPreview = $derived.by(() => {
-    const files = message.attachments?.length ?? 0;
-    const links = message.links?.length ?? 0;
-
-    if (message.text.trim()) return firstLine(message.text).text;
-
-    if (files) return files === 1 ? "1 attachment" : `${files} attachments`;
-
-    return links === 1 ? "1 link" : links ? `${links} links` : "";
-  });
 
   // botEntries gives the transient reply a separate id; settlement mounts a fresh, content-sized bubble.
   const streaming = $derived(message.id.startsWith("stream:"));
@@ -270,7 +258,7 @@
             <MessengerMessageHeader
               direction={messenger}
               label={message.messengerLabel}
-              preview={messengerPreview}
+              preview={messengerPreview(message)}
               controls={messengerBodyId}
               bind:expanded={messengerOpen}
             />
