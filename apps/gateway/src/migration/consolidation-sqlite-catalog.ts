@@ -12,10 +12,6 @@ const sqliteCoveredTables = new Set([
   "canopy_postgres_import",
   // Snapshot membership expires with the reset lease. Only completed receipts travel.
   "bot_history_reset_turns",
-  // Commands carry their ordered tool definitions inline in the projection.
-  "bot_command_tool_storage",
-  "bot_command_tools",
-  "bot_tool_definitions",
 ]);
 
 /** SQLite stores generated keys outside its writable column list. Foreign key components are ordered by seq. */

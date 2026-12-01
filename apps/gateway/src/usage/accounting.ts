@@ -1,8 +1,9 @@
+import { botCommandUsage, prunedBotUsage } from "./bot-command.ts";
 import { jsonRows } from "../sql-values.ts";
 import { harnessOf, supportsAdvisor } from "@canopy/domain/harnesses";
-import { fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { CommandSchema, ui, UsageScope, type Usage, type ThreadEvent } from "@canopy/contracts";
+import { ui, UsageScope, type Usage, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { counterDelta, usageTotals, COUNT_FIELDS, COST_FIELDS, TOKEN_FIELDS } from "./totals.ts";
@@ -176,23 +177,19 @@ export function accountBotUsage(sql: SqlClient.SqlClient, botId: string, event: 
 
     if (!usage || usage.scope !== UsageScope.TURN || !event.turnId) return;
 
-    const row = (yield* sql<UsageWorker & { owner_user_id: string; payload: Uint8Array; bot_name: string }>`
-      SELECT b.owner_user_id,c.payload,substr(coalesce(b.configuration->>'name',''),1,80) AS bot_name,
+    const row = (yield* sql<
+      UsageWorker & { owner_user_id: string; payload: Uint8Array; pruned_usage: string | null; bot_name: string }
+    >`
+      SELECT b.owner_user_id,c.payload,CASE WHEN c.payload_pruned_at IS NOT NULL THEN c.result->>'botUsage' END AS pruned_usage,substr(coalesce(b.configuration->>'name',''),1,80) AS bot_name,
         coalesce(CAST(w.id AS text),'') AS id,coalesce(w.name,'') AS name
       FROM bots b JOIN bot_harness_turns h ON h.bot_id=b.id JOIN worker_commands c ON c.id=h.command_id AND c.worker_id=h.worker_id
       LEFT JOIN workers w ON w.id=c.worker_id AND (w.owner_user_id=b.owner_user_id OR w.owner_user_id IS NULL)
       WHERE b.id=${botId} AND h.turn_id=${event.turnId}`)[0];
 
     if (!row) return;
-    // Usage reads only provider, model and service tier, which remain inline in compact SQLite commands.
-    const command = fromBinary(CommandSchema, row.payload);
+    const input = row.pruned_usage ? prunedBotUsage(row.pruned_usage) : botCommandUsage(row.payload);
 
-    if (command.kind.case !== "runBotTurn") return;
-    const input = command.kind.value;
-
-    const provider = harnessOf(input.provider);
-
-    if (!provider) return;
+    if (!input) return;
 
     yield* recordUsage(
       sql,
@@ -200,9 +197,7 @@ export function accountBotUsage(sql: SqlClient.SqlClient, botId: string, event: 
         owner: row.owner_user_id,
         subject: `bot:${botId}`,
         counter: event.turnId,
-        provider,
-        model: input.model,
-        requestedServiceTier: input.serviceTier,
+        ...input,
         activity: { key: `bot:${botId.toLowerCase()}`, botName: row.bot_name },
         worker: row,
         botId,

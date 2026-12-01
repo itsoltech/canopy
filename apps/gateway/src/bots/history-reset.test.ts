@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { create } from "@bufbuild/protobuf";
-import { ItemDeltaField, ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { CommandSchema, Provider, UsageScope, ItemDeltaField, ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDir } from "@canopy/testing";
 import { Effect, Layer, ManagedRuntime } from "effect";
@@ -12,6 +12,21 @@ import { botHistoryResetStore } from "./store-history-reset.ts";
 import { BotStore } from "./store.ts";
 
 const uuid = () => crypto.randomUUID();
+
+const storedCommand = toBinary(
+  CommandSchema,
+  create(CommandSchema, {
+    kind: {
+      case: "runBotTurn",
+      value: {
+        provider: Provider.CLAUDE,
+        model: "original-model",
+        serviceTier: "priority",
+        instructions: "private transcript",
+      },
+    },
+  }),
+);
 
 function fixture() {
   const file = join(tempDir("canopy-history-reset-"), "gateway.sqlite");
@@ -85,8 +100,8 @@ test("reset atomically retires execution content, fences late replay and preserv
       owner,
     );
     db.query(
-      "INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at) VALUES(?,?,'runBotTurn',x'1234','completed','2030-01-01T00:00:00.000000Z')",
-    ).run(old, worker);
+      "INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at) VALUES(?,?,'runBotTurn',?,'completed','2030-01-01T00:00:00.000000Z')",
+    ).run(old, worker, storedCommand);
     db.query(
       "INSERT INTO bot_harness_turns(turn_id,bot_id,command_id,worker_id,text,outcome,items) VALUES(?,?,?,?,'duplicate transcript',?,?)",
     ).run(old, bot, old, worker, TurnOutcome.COMPLETED, JSON.stringify({ reply: "cached reply" }));
@@ -135,7 +150,9 @@ test("reset atomically retires execution content, fences late replay and preserv
       "CREATE TRIGGER reject_summary BEFORE INSERT ON bot_messages WHEN NEW.message_key='summary' BEGIN SELECT raise(ABORT,'summary write failed'); END;",
     );
     await expect(reset((s) => s.commit(owner, receipt.resetId, "New summary"))).rejects.toThrow();
-    expect(db.query("SELECT length(payload) AS bytes FROM worker_commands WHERE id=?").get(old)).toEqual({ bytes: 2 });
+    expect(db.query("SELECT length(payload) AS bytes FROM worker_commands WHERE id=?").get(old)).toEqual({
+      bytes: storedCommand.length,
+    });
     expect(db.query("SELECT text FROM bot_messages WHERE turn_id=?").get(old)).toEqual({
       text: "Remember the review date",
     });
@@ -172,6 +189,26 @@ test("reset atomically retires execution content, fences late replay and preserv
         Effect.gen(function* () {
           expect(yield* s.harnessEvent(worker, "journal", late)).toBe(true);
           expect(yield* s.harnessCursors(worker, "journal")).toEqual([{ threadId: bot, lastSeq: 2n }]);
+
+          const usage = create(ThreadEventSchema, {
+            eventId: uuid(),
+            turnId: old,
+            threadId: bot,
+            journalSeq: 3n,
+            body: { case: "usageUpdated", value: { usage: { scope: UsageScope.TURN, inputTokens: 41n } } },
+          });
+
+          expect(yield* s.harnessEvent(worker, "journal", usage)).toBe(true);
+          expect(yield* s.harnessEvent(worker, "journal", usage)).toBe(true);
+          expect(
+            db
+              .query(
+                `SELECT provider,model,requested_service_tier,totals->>'inputTokens' AS tokens FROM usage_counters WHERE bot_turn_id=?`,
+              )
+              .all(old),
+          ).toEqual([
+            { provider: "claude", model: "original-model", requested_service_tier: "priority", tokens: "41" },
+          ]);
           const view = yield* s.conversation(owner, bot);
           expect(view.messages.map((m) => m.text)).toEqual(["New summary"]);
           expect(view.reminders.map((r) => r.prompt)).toEqual(["Check logs"]);
@@ -238,8 +275,8 @@ test("a retried private input retires the failed worker attempt that originally 
       owner,
     );
     db.query(
-      "INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at) VALUES(?,?,'runBotTurn',x'1234','failed','2030-01-01T00:00:00.000000Z')",
-    ).run(original, worker);
+      "INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at) VALUES(?,?,'runBotTurn',?,'failed','2030-01-01T00:00:00.000000Z')",
+    ).run(original, worker, storedCommand);
     db.query(
       "INSERT INTO bot_harness_turns(turn_id,bot_id,command_id,worker_id,text,outcome) VALUES(?,?,?,?,'worker transcript',?)",
     ).run(original, bot, original, worker, TurnOutcome.FAILED);

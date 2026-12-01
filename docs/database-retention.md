@@ -71,7 +71,9 @@ odwołania usuwa definicję. Wolne strony pliku SQLite służą kolejnym zapisom
 Wiek wiadomości bota nie uruchamia ich usuwania. Właściciel może zlecić modelowi
 podsumowanie prywatnej rozmowy. Zatwierdzenie wyniku zastępuje wiadomości z wybranego
 zakresu i zachowuje techniczne potwierdzenie operacji potrzebne do bezpiecznego
-ponowienia. [Podsumowanie i nowa sesja](bots.md#podsumowanie-i-nowa-sesja)
+ponowienia. Gateway zachowuje też dostawcę, model i wybrany poziom usługi każdej
+rozliczanej tury. Dzięki temu raport zużycia odebrany od workera po wyczyszczeniu
+rozmowy nadal trafia do właściwego licznika. [Podsumowanie i nowa sesja](bots.md#podsumowanie-i-nowa-sesja)
 
 ## Retencja archiwum wątków
 

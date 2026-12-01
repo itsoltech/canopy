@@ -1,3 +1,4 @@
+import { botCommandUsage } from "../usage/bot-command.ts";
 import { TurnOutcome } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -31,8 +32,27 @@ export function clearResetHistory(sql: SqlClient.SqlClient, owner: string, bot: 
   const calls = sql`SELECT id FROM bot_tool_calls WHERE turn_id IN (${members})`;
 
   return Effect.gen(function* () {
-    yield* sql`UPDATE worker_commands SET payload=x'',result=NULL,payload_pruned_at=${databaseNow(sql)}
-      WHERE id IN (SELECT command_id FROM bot_harness_turns WHERE turn_id IN (${members}) AND bot_id=${bot})`;
+    const commands = yield* sql<{
+      command_id: string;
+    }>`SELECT command_id FROM bot_harness_turns WHERE turn_id IN (${members}) AND bot_id=${bot}`;
+
+    // Read one command at a time: an old inline transcript can fill a context window.
+    for (const { command_id: id } of commands) {
+      const [row] = yield* sql<{
+        payload: Uint8Array;
+      }>`SELECT payload FROM worker_commands WHERE id=${id} AND length(payload)>0`;
+
+      if (!row) continue;
+
+      const usage = yield* Effect.try({
+        try: () => botCommandUsage(row.payload),
+        catch: () => new Invalid("The stored bot command could not be read"),
+      });
+
+      yield* sql`UPDATE worker_commands SET payload=x'',result=${usage ? JSON.stringify({ botUsage: usage }) : null},
+        payload_pruned_at=${databaseNow(sql)} WHERE id=${id}`;
+    }
+
     yield* sql`DELETE FROM bot_harness_events WHERE turn_id IN (${members})`;
     // Retain the terminal fence so a late journal frame is acknowledged without recreating raw events.
     yield* sql`UPDATE bot_harness_turns SET items='{}',text='',reason='',events_pruned_at=${databaseNow(sql)},
