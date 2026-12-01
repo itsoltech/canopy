@@ -79,7 +79,8 @@ export function useBotMessage(id: string, live: boolean, onSend: () => void, sou
       return;
     }
 
-    const text = message.senderId === "me" ? message.text : markdownText(message.text);
+    const text =
+      message.senderId === "me" || message.senderId === "channel" ? message.text : markdownText(message.text);
 
     if (!text.trim()) return;
 
@@ -95,7 +96,12 @@ export function useBotMessage(id: string, live: boolean, onSend: () => void, sou
         sourceItemId: message.id,
         sourceThreadId: id,
         sourceKind: "agent_message",
-        sourceAuthor: message.senderId === "me" ? "You" : sourceName,
+        sourceAuthor:
+          message.senderId === "me"
+            ? "You"
+            : message.senderId === "channel"
+              ? (message.messengerLabel ?? "Messenger")
+              : sourceName,
         sourceTime: message.at?.toLocaleString() ?? "",
       }),
     );

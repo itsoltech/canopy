@@ -23,16 +23,16 @@ type Origin = Pick<
 >;
 
 /** A steer belongs to its running turn only once the worker confirms entry. A fallback owns its queued turn. */
-function delegationOrigins(sql: SqlClient.SqlClient, source: CallSource) {
-  return sql<Origin>`SELECT bt.bot_id, bt.conversation_id, bt.slack_context_epoch, bt.routine_id, max(bt.routine_title) AS routine_title,
-      max(w.hops) AS hops
+function latestDelegationOrigin(sql: SqlClient.SqlClient, source: CallSource) {
+  return sql<Origin>`SELECT bt.bot_id, bt.conversation_id, bt.slack_context_epoch, bt.routine_id, bt.routine_title,
+      max(w.hops) OVER () AS hops
     FROM bot_thread_watches w JOIN bot_tool_calls c ON c.id=w.call_id
     JOIN bot_turns bt ON bt.id=c.turn_id AND bt.bot_id=w.bot_id
     LEFT JOIN turn_steers s ON s.id=w.target_steer_id AND s.thread_id=w.target_thread_id
     WHERE w.target_thread_id=${source.threadId}::uuid
       AND (CASE WHEN w.target_steer_id IS NULL THEN w.target_turn_id
             WHEN s.status='delivered' THEN s.turn_id WHEN s.status='queued' THEN s.queued_turn_id END)=${source.turnId}::uuid
-    GROUP BY bt.bot_id, bt.conversation_id, bt.slack_context_epoch, bt.routine_id LIMIT 2`;
+    ORDER BY w.call_id DESC LIMIT 1`;
 }
 
 function linkedBotInput(sql: SqlClient.SqlClient, owner: string, source: CallSource) {
@@ -79,15 +79,14 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
     if (!projectInBotScope(scope, turn.project_id)) return yield* Effect.fail(new Invalid(BOT_PROJECT_UNAVAILABLE));
 
     // A delivered watch can still identify the source of input to this turn.
-    const origins = yield* delegationOrigins(sql, source);
-    const origin = origins[0];
+    const [origin] = yield* latestDelegationOrigin(sql, source);
 
-    if (origins.length > 1 || (yield* linkedBotInput(sql, owner, source)).length)
+    if ((yield* linkedBotInput(sql, owner, source)).length)
       return yield* Effect.fail(new Invalid("This turn has multiple bot message origins."));
 
-    if (origin?.conversation_id || withFiles) {
+    if (origin || withFiles) {
       const safe =
-        yield* sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${source.threadId}::uuid`, sql`${source.turnId}::uuid`, withFiles)}`;
+        yield* sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${source.threadId}::uuid`, sql`${source.turnId}::uuid`, true)}`;
 
       if (!safe.length) return yield* Effect.fail(new Invalid("This turn has multiple message origins."));
     }

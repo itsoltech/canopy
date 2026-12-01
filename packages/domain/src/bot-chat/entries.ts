@@ -1,7 +1,14 @@
 import { harnessName } from "../harnesses.ts";
 import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import type { bots } from "@canopy/contracts";
-import { compareEntryTime, type ApprovalView, type BotView, type ChatEntry, type QuestionView } from "./model.ts";
+import {
+  compareEntryTime,
+  entryAt,
+  type ApprovalView,
+  type BotView,
+  type ChatEntry,
+  type QuestionView,
+} from "./model.ts";
 
 /** A bot's chat (bots.BotConversation) as chat entries and participants (model.ts), for every client. */
 
@@ -41,7 +48,6 @@ const isExchange = (m: bots.BotMessage) =>
 
 export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
   const botId = snapshot.bot?.id ?? "";
-  const last = snapshot.messages.at(-1);
   const lastReply = snapshot.messages.findLast((message) => message.senderId !== "activity");
 
   const entries: ChatEntry[] = snapshot.messages.map((m): ChatEntry => {
@@ -103,6 +109,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
         id: m.id,
         at: createdAt,
         senderId: m.senderId === "user" ? "me" : m.senderId,
+        messengerLabel: m.messengerLabel || undefined,
         text: m.text,
         mentions: m.mentions,
         quotes: m.quotes,
@@ -111,6 +118,17 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
       },
     };
   });
+
+  // The gateway orders stored messages by sequence. Overlapping transactions may have
+  // started in the opposite order; only use their timestamps to place separate cards.
+  let position: Date | undefined;
+
+  for (const entry of entries) {
+    const at = entryAt(entry);
+
+    if (position && (!at || at < position)) entry.positionAt = position;
+    else position = at;
+  }
 
   for (const a of snapshot.approvals)
     entries.push(
@@ -123,7 +141,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
     entries.push({
       kind: "message",
       message: { id: `stream:${botId}`, at: undefined, senderId: botId, text: snapshot.streamingText },
-      positionAt: sentAt(last?.createdAt),
+      positionAt: position,
     });
 
   // Clients select the latest window before layoutChat runs. Cards arrive separately from messages.

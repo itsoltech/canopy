@@ -1,5 +1,8 @@
 # Model danych (PostgreSQL)
 
+Status (2026-12-01). Gateway zapisuje wiadomości subskrybowanych grup i kanałów
+Telegrama oraz źródła wypowiedzi we wspólnej rozmowie bota. [Rozmowy botów](#rozmowy-botów)
+
 Status (2026-11-30). Definicje ról agentów należą do projektu. Gateway przechowuje
 ich Markdown i sprawdza rewizję przy zapisie. [Role projektu](agent-bus.md#role-projektu)
 
@@ -549,6 +552,19 @@ serializuje zapis szkicu z wysłaniem wiadomości. Przyjęcie wiadomości czyśc
 tylko pasującą rewizję. `bot_messages.attachments` zachowuje metadane plików;
 `attachments.bot_id` / `bot_turn_id` są ustawiane atomowo i wykluczają powiązanie
 z wątkiem. Szkic odwołuje się do własnych, jeszcze niewysłanych plików.
+
+Migracja `0244_telegram_channel_history` dodaje indeks wiadomości według
+trasy, czatu i liczbowego identyfikatora wiadomości. Uzupełnia go z zachowanych
+fragmentów wcześniejszych wiadomości dopuszczonych autorów. Pomija treść
+usuniętą i przetworzone wpisy oznaczone jako edytowane, jeżeli zapis może
+zawierać starszą wersję. Cofnięcie dostępu do czatu lub autora usuwa jego
+wiadomości z tabeli. [Odczyt wiadomości z Telegrama](bots.md#odczyt-wiadomości-z-telegrama)
+
+Migracja `0245_shared_bot_chat` dodaje etykietę komunikatora do
+`bot_messages` i nazwę autora do `bot_channel_messages`. W widocznej historii
+odtwarza treść z przyjętych partii oraz z potwierdzonych wysyłek i zachowuje
+kolejność istniejących wpisów. Źródło tury w `bot_turns.conversation_id` służy
+do sprawdzania dostępu i wyboru domyślnego adresu odpowiedzi.
 
 Migracja `0026_sidebar_threads` dodaje do `threads`: `deleted_at`, `deletion_batch_id`,
 `archived_by` (`user` / `agent`) i `archived_by_thread_id`. Soft delete obejmuje rodzica i dzieci;

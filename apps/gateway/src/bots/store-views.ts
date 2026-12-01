@@ -3,6 +3,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots } from "@canopy/contracts";
 import { type JsonObject } from "@canopy/domain";
 import { Predicate } from "effect";
+import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
 import { toUiQuote, type StoredQuote } from "../store/quotes.ts";
 import { storedMentions } from "./mentions.ts";
@@ -34,6 +35,8 @@ export interface MessageRow {
   exchange_id: string | null;
   created_at: Date;
   message_key?: string;
+  messenger_label?: string | null;
+  messenger_body?: string | null;
   turn_status?: string;
   error_code?: string;
   error_source?: string;
@@ -110,7 +113,7 @@ export const MOVE_RECONNECT = `(SELECT coalesce(jsonb_agg(r), '[]'::jsonb) FROM 
 
 type ReactionTarget = Pick<MessageRow, "bot_id" | "kind" | "sender_id" | "recipient_id" | "exchange_id">;
 
-/** Owner views already exclude channel messages except for activity events. */
+/** Only a direct owner/bot message supports a private reaction. */
 export function botReactionActor(message: ReactionTarget) {
   if (message.kind !== "message" || message.exchange_id !== null) return undefined;
 
@@ -119,6 +122,23 @@ export function botReactionActor(message: ReactionTarget) {
   if (message.sender_id === "user" && message.recipient_id === message.bot_id) return "bot";
 
   return undefined;
+}
+
+/** An external message may become the latest preview in the same polling interval as an owner alert. */
+export function unreadBehindPreview(sql: SqlClient.SqlClient, owner: string, ids: string[]) {
+  return sql<MessageRow>`SELECT latest.* FROM bots b CROSS JOIN LATERAL (
+    SELECT m.* FROM bot_messages m WHERE m.bot_id=b.id AND m.seq>b.last_read_seq AND m.sender_id=b.id::text
+      AND m.recipient_id='user' AND m.kind='message' ORDER BY m.seq DESC LIMIT 1
+  ) latest WHERE b.owner_user_id=${owner}::uuid AND b.id=ANY(${ids}::uuid[])`;
+}
+
+export function needsUnreadPreview(row: MessageRow | undefined) {
+  return !!row?.messenger_label && row.recipient_id !== "user";
+}
+
+export function chatPreview(sql: SqlClient.SqlClient) {
+  return sql`(m.messenger_label IS NOT NULL OR (m.sender_id<>'activity' AND (t.conversation_id IS NULL
+    OR (m.sender_id=m.bot_id::text AND m.recipient_id='user' AND m.kind='message'))))`;
 }
 
 export function messageView(row: MessageRow) {
@@ -134,10 +154,16 @@ export function messageView(row: MessageRow) {
     id: row.id,
     seq: BigInt(row.seq),
     botId: row.bot_id,
-    senderId: row.sender_id,
+    senderId:
+      row.messenger_label && row.sender_id === "activity"
+        ? row.recipient_id === "channel"
+          ? row.bot_id
+          : "channel"
+        : row.sender_id,
+    messengerLabel: row.messenger_label ?? "",
     recipientId: row.recipient_id,
     kind: row.kind,
-    text: themeBuilderPatch ? "Theme proposal available in web and desktop" : row.text,
+    text: themeBuilderPatch ? "Theme proposal available in web and desktop" : (row.messenger_body ?? row.text),
     exchangeId: row.exchange_id ?? "",
     createdAt: timestampFromDate(new Date(row.created_at)),
     failed: row.kind === "event" && row.message_key === "answer" && row.turn_status === "failed",

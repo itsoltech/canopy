@@ -1,5 +1,9 @@
 # Konektory Canopy
 
+Status (2026-12-01). Bot może wysłać tekst z Canopy lub komunikatora na Slack,
+Telegram i Discord przez aktywną subskrypcję. Właściciel zatwierdza wysyłkę
+dla konta i rozmowy docelowej. [Wspólna rozmowa i adres odpowiedzi](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
+
 Status (2026-11-29). Konto Slack Bot z Messages obsługuje wysyłkę tekstu
 na polecenie z prywatnego czatu. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
 
@@ -451,9 +455,10 @@ pobranych bajtów. Odczyt z konektora wymaga capability `agent_tool_attachments_
 
 ### Bezpośrednia wysyłka w Slacku
 
-W prywatnym czacie właściciel może polecić botowi wysłanie tekstu przez konto
-Slack Bot przypisane temu botowi w Messages. `post_slack_message` przyjmuje konto
-i kanał z aktywnej subskrypcji bota, także w trybie `notify`. Ta ścieżka działa
+W Canopy, na Slacku, Telegramie i Discordzie można polecić botowi wysłanie
+tekstu przez konto Slack Bot przypisane mu w Messages. Bot odczytuje dostępne
+cele przez `list_messenger_destinations`, a w `post_slack_message` podaje konto
+i wybraną rozmowę. Cel może korzystać także z trasy `notify`. Ta ścieżka działa
 z samodzielnym kontem Slack Bot bez Slack User i Slack MCP. Gateway sprawdza
 subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki. Po
 utracie potwierdzenia wysyłki sprawdź rozmowę w Slacku przed ponowieniem.
@@ -487,7 +492,8 @@ danego konta i rozmowy Slack. Reguła obejmuje kolejne posty i odpowiedzi tego
 bota w tej rozmowie. Dla `canopy_post_slack` obejmuje również rutyny i wysyłkę
 po zakończeniu pracy zleconej agentowi. Gdy brakuje pasującej zgody, gateway
 pokazuje kartę także w trybie Full auto. Regułę można usunąć w **Allowed actions**.
-Narzędzie nie jest dostępne w turach z komunikatorów ani w wymianach między botami.
+Ścieżka konektora `canopy_post_slack` wymaga grantu Slack User i odpowiedniego
+pochodzenia tury. Do wysyłki z komunikatora służy `post_slack_message`.
 Zwykłe wątki agentów stosują swój tryb uprawnień do zapisu w connectorze.
 Odebranie dostępu w wybranej ścieżce albo odłączenie konta Slack Bot blokuje nowe wysyłki.
 
@@ -730,7 +736,7 @@ Odczyt wiadomości na żądanie korzysta z `conversations.history` dla kanału
 i `conversations.replies` dla wątku. Gateway używa tokenu konta Slack Bot
 i zakresu `channels:history` (kanał publiczny) lub `groups:history` (prywatny).
 Oba zakresy zawiera manifest bota. Wystarcza instalacja Slack Bot z dostępem do
-kanału. [Zakres odczytu w prywatnym czacie](bots.md#odczyt-kanału-slack)
+kanału. [Odczyt kanału Slack](bots.md#odczyt-kanału-slack)
 
 Trasa wybiera konto, dozwolone identyfikatory użytkowników i kanałów, wiadomości
 prywatne, wzmianki oraz opcjonalne monitorowanie kanałów. Lista użytkowników
@@ -741,7 +747,7 @@ instrukcji właściciela, czy tura wymaga wiadomości. Tryb dostarczenia kieruje
 wybraną odpowiedź do Slacka (Reply in Slack) albo jako powiadomienie do właściciela
 w Canopy (Notify me in Canopy).
 Odpowiedzi wysyłane do Slacka mają to samo formatowanie co bezpośrednia wysyłka.
-Zewnętrzna rozmowa nie otrzymuje automatycznie prywatnej historii właściciela.
+Rozmowa w Canopy i tury z komunikatorów mają wspólną historię wypowiedzi.
 Bot wybiera działania zgodnie z instrukcjami, korzystając ze swoich zwykłych
 przyznanych narzędzi i obowiązujących zasad zatwierdzania. Kanał nie otrzymuje
 osobnego przypisania narzędzi. Zarządzanie kontami i nasłuchiwaniem wymaga

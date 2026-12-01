@@ -27,6 +27,7 @@ import type { CallSource } from "../store/agent-bus-types.ts";
 import { botExecutions } from "./bot-execution.ts";
 import { botParked } from "./parked.ts";
 import { refuseBotCommand, settleRemovedWorker } from "./store-harness.ts";
+import { refreshBotHistory } from "./harness-admission.ts";
 import { recheckTrigger, triggerDispatchable, workerBotLink } from "./trigger-current.ts";
 import { triggerStore } from "./triggers.ts";
 import { matchTriggerEvents } from "./trigger-matcher.ts";
@@ -96,6 +97,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
     ...botTurns(sql, core),
     ...botApprovals(sql, core),
     ...botParked(sql, core),
+    refreshBotHistory: (turn: import("./types.ts").BotTurn) => refreshBotHistory(sql, access, turn),
     recheckTrigger: (owner: string, turn: import("./types.ts").BotTurn, now: Date) =>
       recheckTrigger(sql, owner, turn, now),
     triggerDispatchable: (commandId: string, now: Date) => triggerDispatchable(sql, commandId, now),

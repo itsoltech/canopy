@@ -1,3 +1,4 @@
+import { BotHistoryChanged } from "./harness-admission.ts";
 import { accountBotUsage } from "../usage/accounting.ts";
 import { fromBinary, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import {
@@ -184,7 +185,17 @@ function persistHarnessCommand(
 
       if (existing) return fromBinary(CommandSchema, existing.payload);
 
-      if (turn.conversation_id && sourceAttachments?.length)
+      // Ordinary turns retain their original command ID. Only a provably unsent superseded input gets a new one.
+      if (
+        command.kind.case === "runBotTurn" &&
+        command.kind.value.sharedSession &&
+        (yield* sql`SELECT 1
+        FROM worker_commands WHERE id=${command.commandId}::uuid AND status='failed' AND delivered_epoch IS NULL
+          AND result->>'errorCode'=${BotHistoryChanged.code}`).length
+      )
+        command = { ...command, commandId: Bun.randomUUIDv7() };
+
+      if (turn.conversation_id && sourceAttachments !== undefined)
         yield* sql`UPDATE bot_messages SET attachments=${JSON.stringify(sourceAttachments)}::jsonb
         WHERE turn_id=${turn.id}::uuid AND bot_id=${turn.bot_id}::uuid AND message_key='input'`;
       yield* sql`INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at) VALUES (${command.commandId}::uuid, ${workerId}::uuid, 'runBotTurn', ${toBinary(CommandSchema, command)}, now() + interval '365 days')`;

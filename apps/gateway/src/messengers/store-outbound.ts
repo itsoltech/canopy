@@ -1,12 +1,13 @@
 import { lockedOwnerModule } from "../store/module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { channelActivity, turnProvider } from "./store-activity.ts";
+import { channelFailure, ownerNoticeLabel, sentReply } from "./store-activity.ts";
 import { recordPublishedReply, type PublishedSlackReply } from "./channel-context-events.ts";
+import { discordMessageTarget } from "./discord-text.ts";
 import { slackTimestamp } from "./slack-events.ts";
 import { privateMessengerNotice } from "./store-notify.ts";
 import { queuedReplyFiles } from "./store-outbound-files.ts";
-import { activeChannelTurn, currentChannelEpoch } from "./conversation-access.ts";
+import { activeChannelTurn, channelTurnAuthors, currentChannelEpoch } from "./conversation-access.ts";
 import { SKIP_SLACK_REPLY } from "../bots/external-instructions.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { messengerLabel, type MessengerProvider } from "./provider.ts";
@@ -32,16 +33,29 @@ export function skippedSlackReply(sql: SqlClient.SqlClient, turnId: string) {
   );
 }
 
+/** Match only an explicit delivery from this turn to the exact destination of its automatic answer. */
+function alreadyDelivered(sql: SqlClient.SqlClient, turn: BotTurn, context: ConversationContext, text: string) {
+  const target =
+    context.provider === "discord"
+      ? discordMessageTarget(context)
+      : { channel: context.channelId, reply: context.threadId };
+
+  const match =
+    context.delivery === "notify"
+      ? sql`tool->>'name'='message_user' AND result @> '{"delivered":true}' AND arguments->>'text'=${text}`
+      : sql`tool->>'name'=${`post_${context.provider}_message`} AND jsonb_typeof(result->'confirmation')='string'
+        AND NOT result ? 'error' AND lower(arguments->>'account_id')=${context.accountId}
+        AND arguments->>'channel'=${target.channel} AND coalesce(arguments->>'reply_to','')=${target.reply}
+        AND arguments->>'message'=${text}`;
+
+  return sql`SELECT id FROM bot_tool_calls WHERE turn_id=${turn.id}::uuid AND status='completed'
+    AND tool->>'source'='platform' AND ${match} LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+}
+
 /** Called inside finish's fenced transaction: the network write happens only after commit. */
 export function finishChannelTurn(sql: SqlClient.SqlClient, turn: BotTurn, status: string, text: string) {
   return Effect.gen(function* () {
-    if (status === "failed")
-      return yield* channelActivity(
-        sql,
-        turn.id,
-        "failed",
-        `Could not finish the ${yield* turnProvider(sql, turn.id)} request`,
-      );
+    if (status === "failed") return yield* channelFailure(sql, turn.id);
 
     if (status !== "completed") return;
     // A skipped reply suppresses its queued files as well as its text.
@@ -56,17 +70,26 @@ export function finishChannelTurn(sql: SqlClient.SqlClient, turn: BotTurn, statu
 
     if (!(yield* activeChannelTurn(sql, turn.id))) return;
 
-    const route = (yield* sql<{ delivery: string }>`SELECT r.delivery FROM bot_channel_conversations c
+    const route = (yield* sql<Pick<ConversationContext, "delivery">>`SELECT r.delivery FROM bot_channel_conversations c
       JOIN bot_channel_routes r ON r.id=c.route_id WHERE c.id=${context.conversationId}::uuid
       AND r.deleted_at IS NULL FOR SHARE OF r`)[0];
 
     if (!route) return;
+    const delivery = route.delivery;
+    const answer = text && (yield* alreadyDelivered(sql, turn, { ...context, delivery }, text)) ? "" : text;
 
-    if (route.delivery === "reply")
+    if (delivery === "reply" && (answer.trim() || files))
       yield* sql`INSERT INTO messenger_outbound(id,account_id,conversation_id,turn_id,channel_id,thread_id,text)
         VALUES(${Bun.randomUUIDv7()}::uuid,${context.accountId}::uuid,${context.conversationId}::uuid,${turn.id}::uuid,
-          ${context.channelId},${context.threadId},${text}) ON CONFLICT(turn_id) DO NOTHING`;
-    else if (text.trim()) yield* privateMessengerNotice(sql, turn.bot_id, `messenger-notify:${turn.id}`, text);
+          ${context.channelId},${context.threadId},${answer}) ON CONFLICT(turn_id) DO NOTHING`;
+    else if (delivery === "notify" && answer.trim())
+      yield* privateMessengerNotice(
+        sql,
+        turn.bot_id,
+        `messenger-notify:${turn.id}`,
+        answer,
+        yield* ownerNoticeLabel(sql, turn.id),
+      );
   });
 }
 
@@ -111,7 +134,7 @@ function replyRoute(sql: SqlClient.SqlClient, owner: string, checkEpoch = false)
       AND r.account_id=x.account_id AND r.owner_user_id=${owner}::uuid AND b.owner_user_id=${owner}::uuid
       AND r.delivery='reply' AND r.deleted_at IS NULL AND b.deleted_at IS NULL
       AND b.archived_at IS NULL AND b.moved_to IS NULL
-      ${checkEpoch ? sql`AND ${currentChannelEpoch(sql)}` : sql``}
+      ${checkEpoch ? sql`AND ${currentChannelEpoch(sql)} AND ${channelTurnAuthors(sql)}` : sql``}
       AND (c.channel_id=ANY(r.channel_ids) OR (r.direct_messages AND c.direct))`;
 }
 
@@ -164,15 +187,15 @@ export function messengerOutbound(sql: SqlClient.SqlClient, accounts: MessengerA
 
           const [settled] = yield* sql<{
             turn_id: string;
+            text: string;
           }>`UPDATE messenger_outbound SET status=${status},
           message_id=${status === "sent" ? (result.messageId ?? null) : null},available_at=${new Date(now.getTime() + Math.max(1000, result.retryAfterMs ?? 1000))}
-        WHERE id=${id}::uuid AND account_id=${lease.accountId}::uuid AND lease_token=${lease.token}::uuid AND status='sending' RETURNING turn_id`;
+        WHERE id=${id}::uuid AND account_id=${lease.accountId}::uuid AND lease_token=${lease.token}::uuid AND status='sending' RETURNING turn_id,text`;
 
           if (!settled) return;
 
           if (status === "sent") {
-            const provider = yield* turnProvider(sql, settled.turn_id);
-            yield* channelActivity(sql, settled.turn_id, "sent", `Replied on ${provider}`);
+            yield* sentReply(sql, settled.turn_id, settled.text);
 
             if (result.messageId && slackTimestamp.test(result.messageId)) {
               const [reply] =

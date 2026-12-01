@@ -47,6 +47,7 @@ export interface ThreadStore {
     includeArchived?: boolean,
     sidebarOnly?: boolean,
     memoryAudiences?: readonly string[],
+    delegatedThreads?: readonly string[],
   ): Fx<ReadonlyArray<ThreadRow>>;
   listArchivedThreads(
     ownerUserId: string,
@@ -227,10 +228,17 @@ export function threadStore(sql: SqlClient.SqlClient): Omit<ThreadStore, "create
         return rows[0].changed;
       }),
 
-    listThreads: (ownerUserId, projectId, includeArchived = false, sidebarOnly = false, memoryAudiences = []) =>
+    listThreads: (
+      ownerUserId,
+      projectId,
+      includeArchived = false,
+      sidebarOnly = false,
+      memoryAudiences = [],
+      delegatedThreads = [],
+    ) =>
       sql.unsafe<ThreadRow>(
         listThreadSelect(`WHERE t.owner_user_id = $1::uuid AND ($2::uuid IS NULL OR t.project_id = $2::uuid)
-              AND t.deleted_at IS NULL AND (cardinality($5::text[]) = 0 OR (t.moved_to IS NULL AND t.memory_audience = ANY($5)))
+              AND t.deleted_at IS NULL AND (cardinality($5::text[]) = 0 OR (t.moved_to IS NULL AND (t.memory_audience = ANY($5) OR t.id = ANY($6::uuid[]))))
               AND (CASE WHEN $4::boolean THEN ((t.archived_at IS NULL AND NOT EXISTS
                 (SELECT 1 FROM threads parent WHERE parent.id = t.parent_thread_id AND parent.archived_at IS NOT NULL)) OR
                 (t.remote_parent_kind = 'thread' AND t.remote_parent_ref IS NOT NULL AND NOT t.remote_parent_detached) OR
@@ -238,7 +246,7 @@ export function threadStore(sql: SqlClient.SqlClient): Omit<ThreadStore, "create
                   AND parent.owner_user_id = t.owner_user_id AND parent.archived_at IS NULL AND parent.deleted_at IS NULL)))
                 ELSE ($3::boolean OR t.archived_at IS NULL) END)
               AND EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.archived_at IS NULL) ORDER BY t.created_at`),
-        [ownerUserId, projectId || null, includeArchived, sidebarOnly, memoryAudiences],
+        [ownerUserId, projectId || null, includeArchived, sidebarOnly, memoryAudiences, delegatedThreads],
       ),
 
     listArchivedThreads: (ownerUserId, request) => archivedThreads(sql, ownerUserId, request),

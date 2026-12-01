@@ -1,34 +1,46 @@
 import type { AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, type Statement } from "effect/sql";
 import { botMemoryAccess } from "../bots/memory.ts";
+import { sharedBotTurn } from "../bots/shared-origin.ts";
 import type { BotTurn } from "../bots/types.ts";
 import type { ToolContext } from "../bots/tools/shared.ts";
 import type { AttachmentRow } from "../store/attachments.ts";
+import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { isUuid } from "../store/agent-bus-queries.ts";
 import { Invalid } from "../store/errors.ts";
 import { coreState } from "./core-context.ts";
 
-/** Files from visible messages and files queued with replies in the same external conversation. */
+/** Shared turns see earlier published files across verified sources. Other callers retain their scoped history. */
+export function botFileTurns(sql: SqlClient.SqlClient, shared: boolean, scopedHistory: Statement.Fragment) {
+  const history = shared ? sharedBotTurn(sql) : scopedHistory;
+
+  return sql`(t.id=current_turn.id OR ((t.created_at,t.id)<(current_turn.created_at,current_turn.id) AND ${history}))`;
+}
+
+/** References belong to sent messages or files already admitted to a messenger reply. */
+export function publishedBotFile(sql: SqlClient.SqlClient) {
+  return sql`${botSourceFileAvailable(sql)} AND (EXISTS (SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND m.bot_id=t.bot_id
+      AND m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))
+    OR (t.conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM messenger_outbound_files f
+      WHERE f.turn_id=t.id AND f.attachment_id=a.id)))`;
+}
+
 export function sharedBotFiles(sql: SqlClient.SqlClient, owner: string, turn: BotTurn, ids: readonly string[]) {
   return Effect.gen(function* () {
     const access = yield* botMemoryAccess(sql, owner, turn);
-    const canReadHistory = access.ownerInput || Boolean(access.conversationId);
+
+    const scopedHistory = sql`${Boolean(access.conversationId)}
+      AND t.conversation_id=current_turn.conversation_id
+      AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch
+      AND t.routine_id IS NOT DISTINCT FROM current_turn.routine_id
+      AND t.exchange_id IS NULL AND t.reply_to_bot_id IS NULL AND t.remote_recipient_ref IS NULL`;
 
     const rows = yield* sql<AttachmentRow>`SELECT a.* FROM attachments a JOIN bot_turns t ON t.id=a.bot_turn_id
       JOIN bot_turns current_turn ON current_turn.id=${turn.id}::uuid AND current_turn.bot_id=t.bot_id
       WHERE a.id=ANY(${ids}::uuid[]) AND a.owner_user_id=${owner}::uuid
-        AND a.bot_id=t.bot_id AND a.thread_id IS NULL
-        AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id
-        AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch
-        AND t.routine_id IS NOT DISTINCT FROM current_turn.routine_id
-        AND (t.id=current_turn.id OR (${canReadHistory}
-          AND t.exchange_id IS NULL AND t.reply_to_bot_id IS NULL AND t.remote_recipient_ref IS NULL
-          AND (t.created_at,t.id)<(current_turn.created_at,current_turn.id)))
-        AND (EXISTS (SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND m.bot_id=t.bot_id
-            AND m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))
-          OR (t.conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM messenger_outbound_files f
-            WHERE f.turn_id=t.id AND f.attachment_id=a.id)))
+        AND a.bot_id=${turn.bot_id}::uuid AND a.bot_id=t.bot_id AND a.thread_id IS NULL
+        AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)} AND ${publishedBotFile(sql)}
       FOR SHARE OF a`;
 
     const files = new Map(rows.map((row) => [row.id, row]));

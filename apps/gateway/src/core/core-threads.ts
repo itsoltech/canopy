@@ -212,6 +212,7 @@ export interface CoreThreadsMethods {
     includeArchived?: boolean,
     sidebarOnly?: boolean,
     memoryAudiences?: readonly string[],
+    delegatedThreads?: readonly string[],
   ): Promise<ui.Thread[]>;
   listArchivedThreads(request: ui.ListArchivedThreadsRequest): Promise<ui.ListArchivedThreadsResponse>;
   getThread(threadId: string): Promise<ui.Thread>;
@@ -248,10 +249,18 @@ export const coreThreadsMethods: CoreThreadsMethods = {
     includeArchived = false,
     sidebarOnly = false,
     memoryAudiences: readonly string[] = [],
+    delegatedThreads: readonly string[] = [],
   ): Promise<ui.Thread[]> {
     return (
       await coreRun(this, (s) =>
-        s.listThreads(this[coreState].options.userId, projectId, includeArchived, sidebarOnly, memoryAudiences),
+        s.listThreads(
+          this[coreState].options.userId,
+          projectId,
+          includeArchived,
+          sidebarOnly,
+          memoryAudiences,
+          delegatedThreads,
+        ),
       )
     ).map((row) => coreUiThread(this, row));
   },

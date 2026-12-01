@@ -93,9 +93,9 @@ export const routineTools = [
   ),
   define(
     "message_user",
-    "Routines: deliberately send a visible message to the user from a background run. Use only when warranted by their notification preferences. Your other assistant text is internal and invisible. Do not send a routine progress report or 'nothing to report'.",
+    "Send a message to the owner in the Canopy chat from a messenger conversation or a background run. Use when the task calls for notifying the owner. During routines your other assistant text stays internal.",
     object({ text: str }, ["text"]),
     "Sending you a message",
-    (c) => action(c, (s) => s.messageUser(c.turn, c.call)),
+    (c) => action(c, (s) => s.messageUser(c.options.userId, c.turn, c.call)),
   ),
 ];

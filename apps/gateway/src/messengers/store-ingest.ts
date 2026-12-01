@@ -2,11 +2,13 @@ import { lockedOwnerModule } from "../store/module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
+import { storageText } from "../store/event-text.ts";
 import { recordChannelEvent } from "./channel-context-events.ts";
 import { messengerAdapter } from "./adapters.ts";
 import type { MessengerProvider } from "./provider.ts";
 import { MAX_SLACK_MESSAGE_FILES } from "./slack-events.ts";
 import type { MessengerAccounts } from "./store-accounts.ts";
+import { recordTelegramHistory } from "./telegram-history-store.ts";
 import type {
   AccountLease,
   ConversationRow,
@@ -156,8 +158,8 @@ function bufferEvent(
 
     for (const [index, fragment] of fragments.entries()) {
       const text = fragments.length > 1 ? `[Message part ${index + 1}/${fragments.length}]\n${fragment}` : fragment;
-      yield* sql`INSERT INTO bot_channel_messages(conversation_id,message_id,source_message_id,author_id,text,provider_timestamp,received_at,slack_file_ids,source_edited)
-        VALUES(${conversation.id}::uuid,${`${event.messageId}:${index}`},${event.messageId},${event.authorId},${text},${event.timestamp},${receivedAt},${index === 0 ? fileIds : []}::text[],${kind === "edit"})
+      yield* sql`INSERT INTO bot_channel_messages(conversation_id,message_id,source_message_id,author_id,author_name,text,provider_timestamp,received_at,slack_file_ids,source_edited)
+        VALUES(${conversation.id}::uuid,${`${event.messageId}:${index}`},${event.messageId},${event.authorId},${event.authorName ? storageText(event.authorName).slice(0, 256) : null},${text},${event.timestamp},${receivedAt},${index === 0 ? fileIds : []}::text[],${kind === "edit"})
         ON CONFLICT(conversation_id,message_id) DO NOTHING`;
     }
 
@@ -196,10 +198,16 @@ export function messengerIngest(sql: SqlClient.SqlClient, accounts: MessengerAcc
         const [account] = yield* sql<{ provider: MessengerProvider }>`SELECT provider FROM messenger_accounts
           WHERE id=${source.accountId}::uuid`;
 
-        const reference = messengerAdapter(account!.provider).fileReference;
+        const provider = account!.provider;
+        const reference = messengerAdapter(provider).fileReference;
         // Only references in the account provider's shape are stored; downloads check them again.
         const fileIds = (source.fileIds ?? []).filter((id) => reference.test(id));
-        const event = { ...source, ...(source.fileIds && { fileIds }) };
+
+        const event = {
+          ...source,
+          ...(source.fileIds && { fileIds }),
+          text: provider === "telegram" && !source.direct ? storageText(source.text) : source.text,
+        };
 
         const accepted = yield* sql`INSERT INTO messenger_events(account_id,event_id,received_at)
       VALUES(${event.accountId}::uuid,${event.id},${now}) ON CONFLICT DO NOTHING RETURNING event_id`;
@@ -217,6 +225,12 @@ export function messengerIngest(sql: SqlClient.SqlClient, accounts: MessengerAcc
         const outcomes = new Set<RouteIngestOutcome>();
 
         for (const route of routes) {
+          if (provider === "telegram" && !event.direct) {
+            const historyOutcome = yield* recordTelegramHistory(sql, route, event);
+            outcomes.add(historyOutcome ?? (yield* bufferEvent(sql, route, event, now)));
+            continue;
+          }
+
           const channel = yield* recordChannelEvent(sql, route, event);
 
           const outcome = channel.blocked

@@ -123,6 +123,105 @@ describe("Telegram messenger adapter", () => {
     expect(events[4]).toMatchObject({ mention: false, replyTo: String(first.messageId) });
   });
 
+  test("polls for broadcast posts and edits without attributing channel or group messages to a hidden author", async () => {
+    const f = fixture();
+    const events: MessengerEvent[] = [];
+    run(f, async (event) => {
+      events.push(event);
+    });
+
+    const chat = { type: "channel", id: -100200, title: "Team news" };
+    const group = { type: "supergroup", id: -100201 };
+    const user = { id: 42, is_bot: false, first_name: "Alfredo", last_name: "Rossi", username: "alfredo" };
+    const origin = { type: "user", sender_user: { id: 43, is_bot: false, first_name: "Bob" }, date: 1 };
+    const media = { star_count: 1, paid_media: [{ type: "preview" }] };
+
+    const post = f.emitUpdate("channel_post", {
+      chat,
+      sender_chat: chat,
+      paid_media: media,
+      caption: "@canopy_fixture_bot release",
+      caption_entities: [{ type: "mention", offset: 0, length: 19 }],
+      forward_origin: origin,
+    });
+
+    const edit = f.emitUpdate(
+      "edited_channel_post",
+      {
+        chat,
+        from: user,
+        author_signature: "Editor",
+        paid_media: media,
+        caption: "Revised release",
+        edit_date: 1_700_000_100,
+      },
+      post.messageId,
+    );
+
+    f.emitUpdate("channel_post", { chat, sender_chat: { ...chat, id: -100202 }, from: user, text: "Other sender" });
+    f.emitUpdate("channel_post", { chat: group, sender_chat: group, text: "Group in a channel update" });
+    f.emitUpdate("message", { chat, from: user, text: "Channel in a group update" });
+    f.emitUpdate("message", { chat: group, from: user, sender_chat: group, text: "Anonymous admin" });
+    f.emitUpdate("message", { chat: group, from: user, sender_chat: chat, text: "Posted as a channel" });
+    f.emitUpdate("message", { chat: group, from: { id: 44, is_bot: true }, text: "Bot message" });
+    const forward = f.emitUpdate("message", { chat: group, from: user, forward_origin: origin, text: "Forwarded" });
+
+    const unnamed = f.emitUpdate("message", {
+      chat: group,
+      from: { id: 45, is_bot: false, username: "news_reader" },
+      text: "Thanks",
+    });
+
+    const cleared = f.emitUpdate(
+      "edited_channel_post",
+      {
+        chat,
+        paid_media: media,
+        caption: " ",
+        edit_date: 1_700_000_101,
+      },
+      post.messageId,
+    );
+
+    await until(() => f.acknowledged(cleared.updateId));
+
+    expect(events).toHaveLength(5);
+    expect(events[0]).toMatchObject({
+      id: String(post.updateId),
+      messageId: String(post.messageId),
+      kind: "message",
+      authorId: "-100200",
+      authorName: "Team news",
+      channelId: "-100200",
+      mention: false,
+      direct: false,
+      text: "@canopy_fixture_bot release",
+    });
+    expect(events[1]).toMatchObject({
+      id: String(edit.updateId),
+      messageId: String(post.messageId),
+      kind: "edit",
+      authorId: "-100200",
+      authorName: "Team news",
+      channelId: "-100200",
+      editedTimestamp: "1700000100",
+      text: "Revised release",
+    });
+    expect(events[2]).toMatchObject({
+      id: String(forward.updateId),
+      authorId: "42",
+      authorName: "Alfredo Rossi",
+      channelId: "-100201",
+    });
+    expect(events[3]).toMatchObject({ id: String(unnamed.updateId), authorId: "45", authorName: "@news_reader" });
+    expect(events[4]).toMatchObject({
+      id: String(cleared.updateId),
+      kind: "edit",
+      messageId: String(post.messageId),
+      text: "",
+    });
+  });
+
   test("replies are formatted, threaded and split without resending confirmed parts", async () => {
     const f = fixture();
     const signal = AbortSignal.timeout(2000);

@@ -7,12 +7,14 @@ import { activeConversationSource, currentChannelEpoch } from "../messengers/con
 import { ownerModule } from "../store/module-access.ts";
 import { Invalid } from "../store/errors.ts";
 import { ownerBotInput } from "./owner-turn.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
 import { botContinuationOrigin } from "./continuation-origin.ts";
 import type { BotTurn, ModelMessage, ToolSpec } from "./types.ts";
 import type { ToolContext } from "./tools/shared.ts";
 
 export interface BotMemoryAccess extends MemoryAccess {
   readonly ownerInput: boolean;
+  readonly messagingTurn: boolean;
   /** A private owner message can manage skills. Verified follow-ups and automations can read them. */
   readonly skillAccess: "none" | "read" | "manage";
   /** Verified conversation identity for delegated work, independent of note availability. */
@@ -28,6 +30,7 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
       bot_id: string;
       conversation_id: string | null;
       owner_input: boolean;
+      messaging_turn: boolean;
       owner_followup: boolean;
       routine: boolean;
       trigger: boolean;
@@ -40,7 +43,7 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
       relay: boolean;
     }>`SELECT t.bot_id, t.conversation_id, EXISTS (
         SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND ${ownerBotInput(sql)}
-      ) AS owner_input,
+      ) AS owner_input, ${sharedBotTurn(sql)} AS messaging_turn,
       r.id IS NOT NULL AS routine, coalesce(r.kind = 'trigger', false) AS trigger,
       provenance.*,
       EXISTS (SELECT 1 FROM bot_channel_inputs i JOIN bot_messages m ON m.turn_id=i.turn_id
@@ -67,6 +70,7 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
 
     const access: BotMemoryAccess = {
       ownerInput: row.owner_input,
+      messagingTurn: row.messaging_turn,
       skillAccess: "none",
       conversationId: row.external && !row.relay ? row.conversation_id : null,
       ownerId,
@@ -75,7 +79,7 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
       source: { kind: "bot", id: row.bot_id, turnId: turn.id },
     };
 
-    if (row.conversation_id && !row.external)
+    if (row.conversation_id && (!row.external || (row.channel_input && !row.messaging_turn)))
       return yield* Effect.fail(new Invalid("External conversation is unavailable"));
 
     if (row.relay || row.shared_context) return access;

@@ -32,7 +32,7 @@ export function botEvent(before: BotSeen | undefined, next: bots.Bot, now: numbe
 
   if (approval && approvalAt(next) > before.approvalAt && fresh(approval.createdAt, now))
     return { kind: approval.kind === "question" ? "answer" : "approval", approval };
-  const message = next.lastMessage;
+  const message = next.lastUnreadMessage ?? next.lastMessage;
 
   if (
     message &&

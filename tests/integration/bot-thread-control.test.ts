@@ -284,6 +284,115 @@ describe.skipIf(!dockerAvailable)("bot project thread control across audiences",
     }
   }, 20_000);
 
+  test("a messenger continues the same bot’s owner delegation and receives its single result", async () => {
+    const { bots } = suite.current;
+    const { userId } = suite.gw;
+    const worker = suite.currentWorker;
+    await bots.stop();
+    worker.holdTurns = true;
+    const bot = await add("Service desk", { approvalPolicy: "full_auto" });
+
+    try {
+      await bots.run((s) =>
+        s.enqueue(userId, bot.id, "Background request", crypto.randomUUID(), {
+          hops: 1,
+          sender: "system",
+          event: true,
+        }),
+      );
+      const background = (await bots.run((s) => s.claim(userId)))!;
+      const hidden = await delegate(background, suite.projectId, suite.workspaceId, "Background investigation");
+      await bots.run((s) => s.finish(background, "completed", ""));
+
+      await sendOwnerInput(bot.id, "Investigate the service issue.");
+      const owner = (await bots.run((s) => s.claim(userId)))!;
+      const target = await delegate(owner, suite.projectId, suite.workspaceId, "Login investigation");
+      await bots.run((s) => s.finish(owner, "completed", ""));
+      await expectTurnStatus(target.turn_id!, "running");
+
+      const messenger = await externalTurn(bot.id);
+
+      const listed = (await invoke(messenger, "list_threads", { project_id: suite.projectId, query: "investigation" }))
+        .result;
+
+      expect(listed).toMatchObject([{ id: target.thread_id, title: "Login investigation" }]);
+      const details = (await invoke(messenger, "get_thread", { thread_id: target.thread_id })).result;
+      expect(details).toMatchObject({ id: target.thread_id, status: "running" });
+      const unrelated = (await invoke(messenger, "read_thread", { thread_id: hidden.thread_id })).result;
+      expect(unrelated).toHaveProperty("error", expect.stringContaining("delegated from this conversation"));
+
+      const followup = await send(messenger, target.thread_id, "The reporter found another affected account.", "steer");
+      expect(followup.result).toMatchObject({
+        delivery: "steer",
+        thread_id: target.thread_id,
+        turn_id: target.turn_id,
+      });
+      expect(followup.result).not.toHaveProperty("completion");
+
+      const [steer] = await eventually(
+        () => query<{ status: string }>("SELECT status FROM turn_steers WHERE bot_call_id=$1", [followup.call.id]),
+        (rows) => rows[0]?.status === "delivered",
+      );
+
+      expect(steer?.status).toBe("delivered");
+      await bots.run((s) => s.finish(messenger, "completed", ""));
+
+      const update = await worker.callTool({
+        threadId: target.thread_id,
+        turnId: target.turn_id!,
+        tool: "message_delegating_bot",
+        args: { text: "The reporter's account is affected." },
+      });
+
+      expect(update.isError, update.content).toBe(false);
+      const callback = (await bots.run((s) => s.claim(userId)))!;
+      expect(callback).toMatchObject({ bot_id: bot.id, conversation_id: messenger.conversation_id });
+      await bots.run((s) => s.finish(callback, "completed", ""));
+
+      const question = await worker.callTool({
+        threadId: target.thread_id,
+        turnId: target.turn_id!,
+        tool: "ask_user",
+        args: {
+          wait: false,
+          questions: [{ id: "client", header: "Client", kind: "text", question: "Which client is affected?" }],
+        },
+      });
+
+      expect(question.isError, question.content).toBe(false);
+      await bots.run((s) => s.deliver(userId));
+      await bots.run((s) => s.deliver(userId));
+      const notice = (await bots.run((s) => s.claim(userId)))!;
+      expect(notice).toMatchObject({
+        conversation_id: messenger.conversation_id,
+        client_request_id: expect.stringMatching(/^thread-question:/),
+      });
+      await bots.run((s) => s.finish(notice, "completed", ""));
+      expect(await bots.run((s) => s.claim(userId))).toBeUndefined();
+
+      worker.finish(target.thread_id, target.turn_id!, "Login fixed for both accounts.");
+      await expectTurnStatus(target.turn_id!, "completed");
+      await bots.run((s) => s.deliver(userId));
+      await bots.run((s) => s.deliver(userId));
+      const report = (await bots.run((s) => s.claim(userId)))!;
+      expect(report).toMatchObject({
+        bot_id: bot.id,
+        conversation_id: messenger.conversation_id,
+        input: expect.stringContaining("Login fixed for both accounts."),
+      });
+      await bots.run((s) => s.finish(report, "completed", ""));
+      expect(await bots.run((s) => s.claim(userId))).toBeUndefined();
+      expect(
+        await query("SELECT delivered FROM bot_thread_watches WHERE target_turn_id=$1", [target.turn_id!]),
+      ).toEqual([{ delivered: true }, { delivered: true }]);
+      worker.finish(hidden.thread_id, hidden.turn_id!, "Background task complete.");
+      await expectTurnStatus(hidden.turn_id!, "completed");
+    } finally {
+      worker.holdTurns = false;
+      await bots.remove(bot.id);
+    }
+  }, 20_000);
+
   test("selected project access allows external queue and steer while preserving audience isolation", async () => {
     const { api, userId } = suite.gw;
     const { bots } = suite.current;

@@ -4,7 +4,9 @@ import type { MessengerTransport } from "../../../apps/gateway/src/messengers/pr
 export const telegramToken = "123456:fixture-token-abcdefghijklmnopqrstuvwxyz";
 
 const Body = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
-const Offset = Schema.Struct({ offset: Schema.optional(Schema.Number) });
+const Poll = Schema.Struct({ offset: Schema.optional(Schema.Number), allowed_updates: Schema.Array(Schema.String) });
+
+type UpdateKind = "message" | "edited_message" | "channel_post" | "edited_channel_post";
 
 interface FixtureMessage {
   chat: number;
@@ -20,8 +22,9 @@ interface FixtureMessage {
 
 /** Local Telegram Bot API boundary: long-polled updates, confirmed by offset, and recorded writes. */
 export function telegramMessengerFixture(options: { webhook?: string } = {}) {
-  const updates: { update_id: number }[] = [];
+  const updates: { update_id: number; [field: string]: Schema.Json }[] = [];
   const sent: Record<string, Schema.Json>[] = [];
+  const receipts: { message_id: number; chat: { id: number }; date: number }[] = [];
   const refusals: ({ status: number; description: string; retryAfter?: number } | undefined)[] = [];
   let confirmed = 0;
   let nextUpdate = 1;
@@ -32,11 +35,22 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
 
   const reply = (result: Schema.Json) => Response.json({ ok: true, result });
 
+  function emitUpdate(kind: UpdateKind, message: Record<string, Schema.Json>, messageId = ++nextMessage) {
+    const updateId = nextUpdate++;
+    updates.push({
+      update_id: updateId,
+      [kind]: { message_id: messageId, date: 1_700_000_000 + updateId, ...message },
+    });
+    wake?.();
+
+    return { updateId, messageId };
+  }
+
   async function getUpdates(body: Record<string, Schema.Json>) {
     polls++;
-    const offset = Schema.decodeUnknownSync(Offset)(body).offset ?? 0;
+    const { offset = 0, allowed_updates } = Schema.decodeUnknownSync(Poll)(body);
     confirmed = Math.max(confirmed, offset);
-    const due = () => updates.filter((u) => u.update_id >= offset);
+    const due = () => updates.filter((u) => u.update_id >= offset && allowed_updates.some((kind) => kind in u));
 
     if (!due().length)
       await Promise.race([
@@ -44,7 +58,7 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
         new Promise((resolve) => setTimeout(resolve, 200)),
       ]);
 
-    return reply(due() as Schema.Json);
+    return reply(due());
   }
 
   function sendMessage(body: Record<string, Schema.Json>) {
@@ -62,7 +76,10 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
         { status: refusal.status },
       );
 
-    return reply({ message_id: ++nextMessage, chat: { id: Number(body["chat_id"]) }, date: 1 });
+    const receipt = { message_id: ++nextMessage, chat: { id: Number(body["chat_id"]) }, date: 1 };
+    receipts.push(receipt);
+
+    return reply(receipt);
   }
 
   /** Serves /file/bot<token>/documents/<file_id> as Telegram's file host does. */
@@ -133,6 +150,8 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
   return {
     transport,
     sent,
+    receipts,
+    emitUpdate,
     polls: () => polls,
     acknowledged: (updateId: number) => confirmed > updateId,
     acceptNextSend: () => refusals.push(undefined),
@@ -140,21 +159,17 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
       refusals.push({ status, description, ...(retryAfter && { retryAfter }) }),
     /** Queues a message update and returns its update and message IDs. */
     emit(message: FixtureMessage) {
-      const updateId = nextUpdate++;
-      const messageId = message.edit ?? ++nextMessage;
       const mention = message.mention ? "@canopy_fixture_bot " : "";
       const text = `${mention}${message.text}`;
 
-      const fileId = `DOC${updateId}fixturefile`;
+      const fileId = `DOC${nextUpdate}fixturefile`;
 
       if (message.document) files.set(fileId, message.document.content);
       const entities = message.mention && [{ type: "mention", offset: 0, length: mention.length - 1 }];
 
       const payload = {
-        message_id: messageId,
         from: { id: message.from, is_bot: false, first_name: "Fixture" },
         chat: { id: message.chat, type: message.chatType ?? (message.chat > 0 ? "private" : "supergroup") },
-        date: 1_700_000_000 + updateId,
         ...(message.document
           ? {
               caption: text,
@@ -162,7 +177,7 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
               ...(entities && { caption_entities: entities }),
             }
           : { text, ...(entities && { entities }) }),
-        ...(message.edit && { edit_date: 1_700_000_100 + updateId }),
+        ...(message.edit && { edit_date: 1_700_000_100 + nextUpdate }),
         ...(message.replyTo && {
           reply_to_message: {
             message_id: message.replyTo.id,
@@ -171,10 +186,7 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
         }),
       };
 
-      updates.push({ update_id: updateId, [message.edit ? "edited_message" : "message"]: payload });
-      wake?.();
-
-      return { updateId, messageId };
+      return emitUpdate(message.edit ? "edited_message" : "message", payload, message.edit);
     },
     close: () => server.stop(true),
   };

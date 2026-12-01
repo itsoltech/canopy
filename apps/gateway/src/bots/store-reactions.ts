@@ -27,7 +27,7 @@ export function setBotMessageReaction(
       Pick<MessageRow, "bot_id" | "kind" | "sender_id" | "recipient_id" | "exchange_id" | "text" | "reactions">
     >`SELECT m.bot_id, m.kind, m.sender_id, m.recipient_id, m.exchange_id, m.text, m.reactions
       FROM bot_messages m JOIN bot_turns t ON t.id=m.turn_id AND t.bot_id=m.bot_id
-      WHERE m.id=${messageId}::uuid AND m.bot_id=${botId}::uuid AND t.conversation_id IS NULL FOR UPDATE OF m`;
+      WHERE m.id=${messageId}::uuid AND m.bot_id=${botId}::uuid AND (t.conversation_id IS NULL OR (m.sender_id=m.bot_id::text AND m.recipient_id='user' AND m.message_key LIKE 'user:%')) FOR UPDATE OF m`;
 
     if (!target || botReactionActor(target) !== actor)
       return yield* Effect.fail(new NotFound("No matching message from the other participant."));

@@ -4,6 +4,9 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots, connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { ownerNoticeLabel } from "../messengers/store-activity.ts";
+import { lockChannelAccount } from "../messengers/conversation-access.ts";
+import { requireMessagingTurn } from "../messengers/messaging-turn.ts";
 import { conversationActivity } from "./conversation-activity.ts";
 import { lockModuleAdmission } from "../store/module-access.ts";
 import { Invalid } from "../store/store.ts";
@@ -15,6 +18,9 @@ import {
   botConfiguration,
   botView,
   messageView,
+  chatPreview,
+  unreadBehindPreview,
+  needsUnreadPreview,
   requiredString,
   uuid,
   type ApprovalRow,
@@ -30,7 +36,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
 
   return {
     markRead: (user: string, id: string, throughSeq: bigint) => markBotRead(sql, core, user, id, throughSeq),
-    messageUser: (turn: BotTurn, call: StoredCall) => messageUser(sql, core, turn, call),
+    messageUser: (owner: string, turn: BotTurn, call: StoredCall) => messageUser(sql, core, owner, turn, call),
     conversation: (user: string, id: string, cursor?: string, pageSize = 0, beforeSeq = 0n) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -49,7 +55,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const rows =
             yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, t.status AS turn_status, c.result -> 'changes' AS setting_changes
         FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
-        WHERE m.bot_id = ${id}::uuid AND (t.conversation_id IS NULL OR m.sender_id = 'activity') AND (${!selection} OR m.id=ANY(${selection?.ids ?? []}::uuid[])
+        WHERE m.bot_id = ${id}::uuid AND (m.sender_id='activity' OR ${chatPreview(sql)}) AND (${!selection} OR m.id=ANY(${selection?.ids ?? []}::uuid[])
           OR m.turn_id=ANY(${selection?.turns ?? []}::uuid[]))
           AND (${before === 0n} OR m.seq<${before}) ORDER BY m.seq DESC LIMIT ${limit ? limit + 1 : null}) recent ORDER BY seq`;
 
@@ -59,7 +65,14 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const tail = messages.at(-1);
 
           const latest =
-            selection || before > 0n || tail?.sender_id === "activity" ? yield* lastChatMessage(sql, id) : tail;
+            selection || before > 0n || (tail?.sender_id === "activity" && !tail.messenger_label)
+              ? yield* lastChatMessage(sql, id)
+              : tail;
+
+          const unread =
+            Number(bot.unread_count) && needsUnreadPreview(latest)
+              ? (yield* unreadBehindPreview(sql, user, [id]))[0]
+              : undefined;
 
           const approvals = yield* ownerApprovals(sql, id);
 
@@ -75,6 +88,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             bot: create(bots.BotSchema, {
               ...botView(bot),
               lastMessage: latest ? messageView(latest) : undefined,
+              lastUnreadMessage: unread ? messageView(unread) : undefined,
             }),
             messages: messages.map(messageView),
             approvals: [
@@ -107,8 +121,8 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
       WHERE m.exchange_id = ${id}::uuid AND b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND (t.reply_to_bot_id IS NOT NULL OR t.remote_recipient_ref IS NOT NULL) AND m.message_key IN ('input','answer') ORDER BY m.seq`.pipe(
         Effect.map((r) => r.map(messageView)),
       ),
-    history: (turn: BotTurn, currentTurnOnly = false, includeOwnerMessageIds = false) =>
-      botHistory(sql, turn, currentTurnOnly, includeOwnerMessageIds),
+    history: (turn: BotTurn, currentTurnOnly = false, includeOwnerMessageIds = false, shared?: boolean) =>
+      botHistory(sql, turn, currentTurnOnly, includeOwnerMessageIds, shared),
     sendToBot: (user: string, turn: BotTurn, call: StoredCall) =>
       Effect.gen(function* () {
         const target = requiredString(call.arguments, "bot_id", 100);
@@ -134,14 +148,21 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
   };
 }
 
-function messageUser(sql: SqlClient.SqlClient, core: BotCore, turn: BotTurn, call: StoredCall) {
+function messageUser(sql: SqlClient.SqlClient, core: BotCore, owner: string, turn: BotTurn, call: StoredCall) {
   return Effect.gen(function* () {
-    if (!turn.routine_id)
-      return yield* Effect.fail(
-        new Invalid("message_user is only available during background routines; reply normally in conversation"),
-      );
-    yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text)
-      VALUES (${uuid()}::uuid, ${turn.bot_id}::uuid, ${turn.id}::uuid, ${`user:${call.id}`}, ${turn.bot_id}, 'user', 'message', ${requiredString(call.arguments, "text")})
+    const [source] = yield* sql<Pick<BotTurn, "routine_id" | "conversation_id">>`SELECT t.routine_id,t.conversation_id
+      FROM bot_turns t JOIN bots b ON b.id=t.bot_id WHERE t.id=${turn.id}::uuid AND t.bot_id=${turn.bot_id}::uuid
+        AND b.owner_user_id=${owner}::uuid AND t.status='running' AND t.lease_token=${turn.lease_token}::uuid
+        AND t.lease_until>now()`;
+
+    if (source?.conversation_id) {
+      yield* lockChannelAccount(sql, source.conversation_id);
+      yield* requireMessagingTurn(sql, owner, turn);
+    } else if (!source?.routine_id) return yield* Effect.fail(new Invalid("Reply normally to the owner in Canopy."));
+
+    const label = source.conversation_id ? yield* ownerNoticeLabel(sql, turn.id) : null;
+    yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, messenger_label)
+      VALUES (${uuid()}::uuid, ${turn.bot_id}::uuid, ${turn.id}::uuid, ${`user:${call.id}`}, ${turn.bot_id}, 'user', 'message', ${requiredString(call.arguments, "text")}, ${label})
       ON CONFLICT(turn_id, message_key) DO NOTHING`;
     yield* core.changed(turn.bot_id);
 
@@ -158,12 +179,12 @@ function selfCall(sql: SqlClient.SqlClient) {
     THEN substr(m.message_key, 6)::uuid END`;
 }
 
-/** Timeline activity must not displace a private reply in previews or suppress its notification. */
+/** Source-labelled conversation messages appear in previews. Operational activity stays in the timeline. */
 function lastChatMessage(sql: SqlClient.SqlClient, id: string) {
   return sql<MessageRow>`SELECT m.*, t.status AS turn_status, c.result -> 'changes' AS setting_changes
     FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id
     LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
-    WHERE m.bot_id = ${id}::uuid AND t.conversation_id IS NULL AND m.sender_id <> 'activity'
+    WHERE m.bot_id = ${id}::uuid AND ${chatPreview(sql)}
     ORDER BY m.seq DESC LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
 }
 
@@ -259,7 +280,7 @@ function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
               (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'archive_threads') AS archive_batch,
               t.routine_title, rk.kind AS routine_kind,
               CASE WHEN a.kind = 'question' THEN c.arguments -> 'options' END AS options,
-              CASE WHEN x.id IS NOT NULL THEN concat('External task · Slack account ', ma.name,
+              CASE WHEN x.id IS NOT NULL THEN concat('External task · ', initcap(ma.provider), ' account ', ma.name,
                 ' · channel ', x.channel_id, ' · thread ', x.thread_id,
                 CASE WHEN a.kind = 'question' THEN E'\nYour answer goes to the bot for this external task. Keep private details out.' ELSE '' END)
               END AS source_context

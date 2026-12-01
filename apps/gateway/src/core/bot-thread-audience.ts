@@ -11,6 +11,7 @@ import { Invalid } from "../store/errors.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { canSendToProjectThread } from "./bot-project-thread-control.ts";
+import { sharedDelegatedThreads } from "./bot-shared-threads.ts";
 import { forwardingIds } from "./bot-files.ts";
 
 export const THREAD_AUDIENCE_ERROR = "Choose a thread delegated from this conversation, or start a new thread here.";
@@ -137,7 +138,8 @@ export async function authorizeBotThreadMessage(
   const projectTextOnly = !forwardingIds(call.arguments).length;
 
   if (audiences.length) {
-    if (await matchesThreadAudience(core, id, audiences)) return;
+    if ((await matchesThreadAudience(core, id, audiences)) || (await sharedDelegatedThreads(core, turn, id)).length)
+      return;
 
     if (projectTextOnly && (await canSendToProjectThread(core, turn, id))) return { projectControl: true as const };
     throw new Invalid(THREAD_AUDIENCE_ERROR);
@@ -159,7 +161,7 @@ export async function authorizeBotThreadMessage(
 
   if (!target) throw new Invalid(THREAD_AUDIENCE_ERROR);
 
-  if (!target.restricted) return;
+  if (!target.restricted || (await sharedDelegatedThreads(core, turn, id)).length) return;
 
   if (projectTextOnly && (await canSendToProjectThread(core, turn, id))) return { projectControl: true as const };
 
@@ -355,6 +357,14 @@ export async function authorizeBotThreadCall(
     throw new Invalid("Platform schedules are unavailable to this conversation.");
 
   if (audiences.length) {
+    const id = call.arguments["thread_id"];
+
+    if (Predicate.isString(id) && ["get_thread", "read_thread", "answer_interaction"].includes(name)) {
+      const ref = core.computers?.redirects.map("thread", id) ?? id;
+
+      if ((await sharedDelegatedThreads(core, turn, ref)).length) return;
+    }
+
     const question = await deliveredQuestion(core, turn, call);
 
     if (question) return { questionId: question };

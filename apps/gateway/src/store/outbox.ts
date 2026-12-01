@@ -1,5 +1,5 @@
 import { create, fromBinary, toBinary, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
-import { CommandSchema, type Command } from "@canopy/contracts";
+import { CommandSchema, type Command, type RunBotTurn } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { Fx } from "./errors.ts";
@@ -7,7 +7,7 @@ import type { OutboxRow } from "./rows.ts";
 import { storageJson } from "./event-text.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import { lockModuleAdmission, ownerModule } from "./module-access.ts";
-import { activeChannelTurn, lockChannelAccount } from "../messengers/conversation-access.ts";
+import { admitBotCommand } from "../bots/harness-admission.ts";
 import { retryTurnStart } from "./retry-turn-start.ts";
 
 export interface PendingCommand {
@@ -35,27 +35,16 @@ export interface OutboxStore {
   turnStartDispatchable(commandId: string): Fx<boolean>;
 }
 
-function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, turnId: string) {
-  return Effect.gen(function* () {
-    const [turn] = yield* sql<{ conversation_id: string | null }>`SELECT conversation_id FROM bot_turns
-      WHERE id=${turnId}::uuid`;
-
-    if (!turn?.conversation_id) return true;
-    yield* lockChannelAccount(sql, turn.conversation_id);
-
-    if (yield* activeChannelTurn(sql, turnId)) return true;
-    yield* sql`UPDATE worker_commands SET status='failed',result='{"errorCode":"TURN_NOT_RUNNING"}'::jsonb
-      WHERE id=${commandId}::uuid AND status IN ('pending','delivered')`;
-
-    return false;
-  });
+/** An admitted attempt commits before the frame leaves, so an uncertain result never starts a fresh generation. */
+function botAttempt(sql: SqlClient.SqlClient, commandId: string, input: RunBotTurn) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      if (!(yield* admitBotCommand(sql, commandId, input, false))) return;
+      yield* sql`UPDATE worker_commands c SET status='delivered', delivered_epoch=w.epoch FROM worker_connections w
+      WHERE c.id=${commandId}::uuid AND c.status='pending' AND w.worker_id=c.worker_id`;
+    }),
+  );
 }
-
-/** A bot command once attempted is never refused later: the worker may have received it. */
-const botAttempt = (sql: SqlClient.SqlClient, commandId: string) =>
-  sql`UPDATE worker_commands c SET status = 'delivered', delivered_epoch = w.epoch
-    FROM worker_connections w WHERE c.id = ${commandId}::uuid AND c.status = 'pending'
-      AND w.worker_id = c.worker_id`.pipe(Effect.asVoid);
 
 export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
   return {
@@ -80,7 +69,7 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
             UPDATE worker_commands c SET status = 'delivered', delivered_epoch = attempt.epoch FROM attempt
             WHERE c.id = attempt.id AND c.status = 'pending'`.pipe(Effect.asVoid)
           : command.kind.case === "runBotTurn"
-            ? botAttempt(sql, command.commandId)
+            ? botAttempt(sql, command.commandId, command.kind.value)
             : Effect.void,
         sql.withTransaction(
           Effect.gen(function* () {
@@ -106,7 +95,7 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
 
             if (
               command.kind.case === "runBotTurn" &&
-              !(yield* admitBotCommand(sql, command.commandId, command.kind.value.turnId))
+              !(yield* admitBotCommand(sql, command.commandId, command.kind.value, true))
             )
               return undefined;
 

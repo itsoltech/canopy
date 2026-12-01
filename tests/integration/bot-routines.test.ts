@@ -264,7 +264,7 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
         },
       ]),
     );
-    await gw.runtime.runPromise(BotStore.use((s) => s.action(turn, call, s.messageUser(turn, call))));
+    await gw.runtime.runPromise(BotStore.use((s) => s.action(turn, call, s.messageUser(gw.userId, turn, call))));
     await core.bots.run((s) => s.release(turn));
     await core.bots.stop();
     core = fresh();

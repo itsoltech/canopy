@@ -159,7 +159,13 @@ describe.skipIf(!dockerAvailable)("learned bot skills through the worker harness
 
   test("the channel catalog omits private skills and the gateway rejects direct requests by tool name", async () => {
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
-    expect(await call(bot.id, "save_skill", report)).toMatchObject({ ...report, revision: 1 });
+    // Give the bot a stored procedure without including it in an owner's shared message or answer.
+    await f.query("INSERT INTO bot_skills(bot_id,name,description,instructions,revision) VALUES ($1,$2,$3,$4,1)", [
+      bot.id,
+      report.name,
+      report.description,
+      report.instructions,
+    ]);
     const channel = await memoryChannel(f, bot.id);
 
     const turnId = await channel(

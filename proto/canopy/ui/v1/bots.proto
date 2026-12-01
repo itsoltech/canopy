@@ -42,6 +42,8 @@ message Bot {
   google.protobuf.Timestamp updated_at = 4;
   // Podgląd ostatniej zapisanej wiadomości na liście i w snapshotcie rozmowy.
   BotMessage last_message = 350;
+  // Newest unread owner-directed message when a later messenger entry occupies the preview.
+  BotMessage last_unread_message = 351;
   bool archived = 430;
   // Pochodzenie: nazwa twórcy w chwili utworzenia, zachowana po zmianie nazwy/usunięciu.
   string created_by_bot_id = 600;
@@ -91,6 +93,8 @@ message BotMessage {
   bool reactions_available = 454;
   // Zakodowana propozycja motywu do podglądu w ustawieniach web/desktop.
   string theme_builder_patch = 455;
+  // Sender and source for incoming messenger text, or destination for a confirmed post.
+  string messenger_label = 456;
 }
 message BotSettingChange {
   string field = 1;

@@ -47,7 +47,7 @@
     {#if showName && sender}
       <p
         class={[
-          "px-3 text-sm/5 font-medium sm:text-xs/5",
+          "max-w-full px-3 text-sm/5 font-medium wrap-anywhere sm:text-xs/5",
           sender.kind === "bot" ? botTextTone(sender) : "text-zinc-500 dark:text-zinc-400",
         ]}
         style:--bot-color={sender.color}

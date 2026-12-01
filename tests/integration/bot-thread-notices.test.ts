@@ -3,13 +3,16 @@ import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
+import type { MessengerTransport } from "../../apps/gateway/src/messengers/provider.ts";
+import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 import { coreIngest } from "../../apps/gateway/src/core/core-workers.ts";
 import { failAfterCommentary } from "./support/agent-report.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
-  const { suite, add, read, send } = botsSuite();
+  const transport: MessengerTransport = {};
+  const { suite, add, read, send } = botsSuite({ messengerTransport: transport });
 
   const query = <T extends object>(text: string, values: string[]) =>
     suite.gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<T>(text, values)));
@@ -127,6 +130,97 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
     }
   }, 20_000);
 
+  test("a private delegated completion can report its fix to the Telegram message after approval", async () => {
+    const telegram = telegramMessengerFixture();
+    Object.assign(transport, telegram.transport);
+    const bot = await add("Issue coordinator", { approvalPolicy: "full_auto" });
+    const worker = suite.currentWorker;
+    const ownerTask = "Fix Alfredo's issue, reply in the group and report back here.";
+    const title = "Fix the export error";
+    const channel = "-100200";
+    const result = "Export is fixed in the release build.";
+    const notice = "I replied to Alfredo on Telegram.";
+
+    try {
+      const account = (
+        await suite.gw.api.saveMessengerAccount({
+          provider: "telegram",
+          name: "Team Telegram",
+          botToken: telegramToken,
+        })
+      ).account!;
+
+      await suite.gw.api.saveBotMessengerRoute({
+        route: {
+          accountId: account.id,
+          botId: bot.id,
+          channelIds: [channel],
+          userIds: ["42"],
+          delivery: "notify",
+        },
+      });
+
+      suite.model = async (input) => {
+        if (input.messages.findLast((message) => message.role === "tool")?.text.includes("Posted to Telegram"))
+          return reply(notice);
+
+        if (input.messages.at(-1)?.role === "tool") return reply("The fix is delegated.");
+
+        if (lastInput(input) === ownerTask)
+          return tool("start_thread", {
+            title,
+            project_id: suite.projectId,
+            workspace_id: suite.workspaceId,
+            provider: "codex",
+            provider_instance: "bots-test",
+            prompt: "Fix export.",
+          });
+
+        if (lastInput(input).includes(result))
+          return tool("post_telegram_message", { account_id: account.id, channel, reply_to: "111", message: result });
+
+        return reply("Acknowledged");
+      };
+
+      worker.holdTurns = true;
+      await send(bot.id, ownerTask);
+
+      const thread = await eventually(
+        async () => (await suite.current.listThreads(suite.projectId)).find((t) => t.title === title),
+        Boolean,
+      );
+
+      if (!thread) throw new Error("Missing delegated thread");
+      const [turn] = await query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1", [thread.id]);
+      await expectStatus(turn!.id, "running");
+      worker.finish(thread.id, turn!.id, result);
+
+      const card = await eventually(
+        async () => (await read(bot.id)).approvals.find((a) => a.status === "pending"),
+        Boolean,
+      );
+
+      if (!card) throw new Error("Missing Telegram approval on the completion turn");
+      expect(card.ruleOptions[0]).toMatchObject({ kind: "telegram_post", targetId: account.id, toolName: channel });
+      expect(telegram.sent).toHaveLength(0);
+      await suite.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+
+      const answer = await eventually(
+        async () => (await read(bot.id)).messages.find((m) => m.text === notice),
+        Boolean,
+      );
+
+      expect(answer).toMatchObject({ recipientId: "user", senderId: bot.id });
+      expect(telegram.sent).toEqual([
+        expect.objectContaining({ chat_id: channel, text: result, reply_parameters: { message_id: 111 } }),
+      ]);
+    } finally {
+      worker.holdTurns = false;
+      await suite.current.bots.remove(bot.id);
+      await telegram.close();
+    }
+  }, 20000);
+
   test("a delegated result from a bot relay cannot read the owner's private procedure", async () => {
     const coordinator = await add("Coordinator", { approvalPolicy: "full_auto" });
     const peer = await add("Peer", { approvalPolicy: "full_auto" });
@@ -166,6 +260,7 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
 
       if (prompt.includes(result)) {
         expect(input.tools.map((t) => t.name)).not.toContain("read_skill");
+        expect(input.tools.map((t) => t.name)).not.toContain("post_telegram_message");
         expect(input.messages.map((m) => m.text)).not.toContain(privateTask);
 
         return tool("read_skill", { name: skill.name });

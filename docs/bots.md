@@ -1,5 +1,10 @@
 # Boty
 
+Status (2026-12-01). Canopy, Slack, Telegram i Discord współdzielą rozmowę jednego bota.
+Bot może podjąć w komunikatorze sprawę rozpoczętą w Canopy, odczytać wiadomości
+z subskrybowanego czatu Telegrama i wysłać wynik do wskazanego celu.
+[Wspólna rozmowa i adres odpowiedzi](#wspólna-rozmowa-i-adres-odpowiedzi) · [Odczyt wiadomości z Telegrama](#odczyt-wiadomości-z-telegrama)
+
 Status (2026-11-30). Dostęp bota do projektu obejmuje wysyłanie wiadomości
 tekstowych do jego lokalnych wątków także między rozmowami. [Wysyłanie wiadomości do wątków projektu](#wysyłanie-wiadomości-do-wątków-projektu)
 
@@ -177,7 +182,7 @@ Wysyłana wiadomość ma przygaszony dymek, który zachowuje wysokość po potwi
 Aktualizacja (2026-11-24): w web/desktop **Settings → Connectors → Messaging** zarządza kontami
 wiadomości przy włączonym module Bots. Konta Slack User są w zakładce **Tool accounts**.
 Zaimplementowano trwałe rozmowy botów przez Slack Socket Mode,
-buforowanie, załączniki, formatowanie odpowiedzi, izolację historii kanałów i przyznane narzędzia
+buforowanie, załączniki, formatowanie odpowiedzi, oznaczanie źródeł i przyznane narzędzia
 w turach zewnętrznych. Konektor Slack umożliwia pobranie pliku po jego identyfikatorze.
 Bot Codex może odczytać obraz z wiadomości lub konektora, jeśli jego model obsługuje obrazy.
 W prywatnej rozmowie z właścicielem i w swoich rutynach bot może wysyłać jako Canopy na Slacku ze
@@ -253,7 +258,7 @@ odbiera dostęp do wszystkich projektów. **No project** można wybrać osobno.
 Dom bota sprawdza zapisany zakres przed odczytem, przygotowaniem zgody oraz przy
 wykonaniu akcji. Filtr obejmuje m.in. listy, bezpośrednie identyfikatory wątków i
 ich interakcji, ustawienia projektu, harmonogramy i nowe dane dostarczane z
-delegowanych wątków. Izolacja odczytu rozmów i niezależne reguły zgód nadal obowiązują.
+delegowanych wątków. Dostęp do historii wątku zależy również od pochodzenia delegacji.
 Przy zawężeniu zakresu historia rozmowy zachowuje dane już udostępnione botowi.
 Bot z wybranymi projektami odczytuje katalogi workspace’ów z `list_projects`.
 Ogólne przeglądanie systemu plików workera przez `list_directory` wymaga trybu
@@ -294,14 +299,15 @@ W wątku uruchomionym przez bota agent może wywołać `message_delegating_bot({
 gdy potrzebuje przekazać pytanie, ustalenie lub wynik. Gateway ustala odbiorcę
 na podstawie zapisanej relacji z botem, który założył wątek. Jeśli bieżąca tura
 ma jednoznaczne źródło delegowania od tego bota, wiadomość trafia do źródłowej
-rozmowy lub rutyny. Przy zgłoszeniu ze Slacka odpowiedź do uczestników przekazuje bot
-zgodnie z ustawieniami Messages. Wiadomość z późniejszej tury bez własnego źródła
+rozmowy lub rutyny. Przy zgłoszeniu z komunikatora bot otrzymuje także adres źródłowy.
+Może odpowiedzieć zgodnie z ustawieniem trasy lub jawnie wysłać wynik do innego
+dostępnego celu. Wiadomość z późniejszej tury bez własnego źródła
 delegowania trafia do prywatnego czatu bota.
 
 Opcjonalne `attachment_paths` wskazuje konkretne zwykłe pliki w przypiętym
 workspace’ie wątku. Gateway sprawdza aktualną turę, właściciela, bota, moduły,
-ustawienie **Files** i źródło rozmowy przed eksportem oraz przed zapisem. Odmawia
-przy mieszanych źródłach. Pliki przechodzą wspólną walidację i limity załączników
+ustawienie **Files** i źródło rozmowy przed eksportem oraz przed zapisem. Odmawia,
+gdy wejścia tury pochodzą z różnych zakresów odbiorców. Pliki przechodzą wspólną walidację i limity załączników
 oraz limit eksportu workera 20 MiB na plik. Cała wiadomość z plikami jest
 zatwierdzana atomowo. Kolejkuje nową turę bota, która może odczytać załączniki
 przez ten sam potok co przy wiadomości użytkownika. W prywatnym czacie załączniki
@@ -321,13 +327,14 @@ używa narzędzia także wtedy, gdy bot ma dostać wynik. Jeśli agent wysłał 
 narzędziem, w odpowiedzi końcowej podaje tylko nowe ustalenia. Jawna wiadomość
 nie zmienia istniejącej obserwacji końca tury.
 
-Przy automatycznych powiadomieniach o pytaniu i wyniku gateway sprawdza początkowe
-wejście, wiadomości dołączane do tury oraz wszystkich obserwatorów, również z poprzedniej
-partii dostarczeń. Jeżeli prywatny czat, rutyna albo inna rozmowa współdzieli turę
-z rozmową Slack, żaden z jej obserwatorów nie otrzymuje automatycznego raportu ani
-powiadomienia o pytaniu. Pochodzenie z połączonego komputera również stanowi osobne źródło.
-Wynik pozostaje w historii wątku. Gdy wszystkie wejścia pochodzą z jednej rozmowy Slack,
-jej bot dostaje raport zgodnie z aktualną trasą.
+Przy powiadomieniach o pytaniu i wyniku gateway sprawdza pochodzenie wejść
+i obserwatorów tury. We wspólnej rozmowie można z Canopy zlecić pracę w wątku,
+a następnie zapytać o nią w Telegramie albo poprosić o przekazanie wyniku na Slacku.
+Bot może odszukać i kontynuować swój wątek, o ile wciąż ma dostęp do jego
+projektu. Gateway
+sprawdza tożsamość bota i zakres delegacji także przy zwrocie wyniku. Rutyna,
+wymiana między botami i delegacja z połączonego komputera mają własne reguły
+dostarczania. Przy niepotwierdzonym pochodzeniu wynik pozostaje w historii wątku.
 
 Przy dostarczaniu wiadomości, pytania lub wyniku gateway sprawdza dostęp bota
 do projektu źródłowego. W połączeniu między komputerami projekt wskazuje gateway
@@ -341,7 +348,7 @@ Status (2026-11-21): obserwacja lokalnej tury obejmuje powiązane wyniki natywny
 pobudek Claude po zadaniach w tle. Dostępność wydań według [release.md](release.md).
 
 Obserwacja z `start_thread` lub `send_message` zostaje przy tym samym wywołaniu
-i tym samym czacie, rutynie lub rozmowie Slack. Po udanej turze z rozpoznanym
+i źródle, z którego bot zlecił pracę. Po udanej turze z rozpoznanym
 zadaniem w tle gateway czeka na wynik natywnej pobudki Claude. Identyfikator
 uruchomienia zadania w wyniku Claude musi pasować do zakończonego zadania,
 które powstało podczas obserwowanej pracy. Jeżeli pobudka zaczyna kolejne takie
@@ -414,10 +421,55 @@ które wciąż jest w kolejce lub w toku. Dotyczy to także Groka i starszych wo
 bez `bot_steer_v1`. Niepotwierdzone dostarczenie
 zostawia wiadomość w kolejce z informacją dla modelu, by nie powtarzał ukończonych
 działań. Gateway nigdy nie ponawia nietrwałej komendy po utracie łącza lub restarcie.
-Prywatna wiadomość nie trafia do aktywnej tury Slacka, rutyny, handoffu ani
-wymiany między botami.
+Gdy właściciel pisze w Canopy podczas tury rozpoczętej w komunikatorze,
+wiadomość czeka na własną turę we wspólnej rozmowie. Gateway zachowuje w ten
+sposób nadawcę, uprawnienia i adres domyślnej odpowiedzi. Osobno obsługuje
+rutyny, handoff i wymiany między botami.
 
 ## Rozmowy przez komunikatory
+
+### Wspólna rozmowa i adres odpowiedzi
+
+W Canopy właściciel widzi swoje wiadomości, wypowiedzi przyjęte ze Slacka,
+Telegrama i Discorda oraz odpowiedzi bota. Przy wiadomości z komunikatora
+widać jej nadawcę i źródło, a przy wysłanej odpowiedzi miejsce dostarczenia.
+Może napisać w aplikacji, kontynuować ten sam temat w grupie i wrócić do Canopy.
+Kolejka bota obsługuje tury po kolei także wtedy, gdy wiadomości nadejdą
+jednocześnie. Bot ma kontekst wcześniejszych wypowiedzi z tych miejsc. Uczestnik
+komunikatora widzi wiadomości wysłane do rozmowy, do której ma dostęp.
+
+Na wiadomość z aplikacji bot odpowiada w Canopy. Przy trasie `reply`
+odpowiada w źródłowym kanale, wątku lub DM komunikatora. Przy trasie `notify`
+przekazuje wybrane podsumowanie właścicielowi w Canopy. Bot może też wysłać tekst
+do innego miejsca na wyraźną prośbę, np. odpowiedzieć na Telegramie na zgłoszenie
+omówione w Canopy. `list_messenger_destinations` zwraca dostępne cele tego bota.
+Lista obejmuje kanały z aktywnych subskrypcji i otwarte DM, w których
+dopuszczony uczestnik napisał do bota i wciąż obowiązuje odbiór wiadomości
+prywatnych. Bot wybiera konto i adres, a potem wywołuje `post_slack_message`,
+`post_telegram_message` lub `post_discord_message`. Narzędzia przyjmują
+`account_id`, `channel`, `message` i opcjonalne `reply_to`. Każda bezpośrednia
+wysyłka wymaga zgody właściciela na daną akcję lub zapisanej reguły dla tego
+konta i adresu. Przy odpowiedzi na Slacku `reply_to` oznacza znacznik czasu
+pierwszego wpisu wątku. Na Telegramie i Discordzie wskazuje identyfikator
+wiadomości w docelowym czacie. Cofnięcie dostępu blokuje również
+zatwierdzoną wysyłkę, jeśli jeszcze się nie rozpoczęła.
+
+Z tury komunikatora oraz potwierdzonej kontynuacji zleconej z niego pracy bot
+może celowo wysłać prywatną wiadomość właścicielowi przez `message_user({text})`.
+Każde osobne wywołanie może dostarczyć kolejną wiadomość. Ponowienie tego samego
+wywołania po przerwie w połączeniu zachowuje jedno doręczenie. Gdy wiadomość
+dotarła już do wskazanego celu i źródło nie potrzebuje osobnej odpowiedzi,
+bot może zakończyć turę przez `skip_slack_reply`. Jeśli zamiast tego zakończy
+turę tym samym tekstem, gateway pomija drugą wysyłkę do tego samego czatu
+i wątku. Osobną odpowiedź na inną wiadomość oraz załączone pliki dostarcza
+zgodnie z wybranym adresem.
+
+Gateway ustala uprawnienia z zapisanej tury, konta i subskrypcji. Dopuszczony
+autor wiadomości w komunikatorze może poprosić bota o działanie w przyznanym
+zakresie. Kontami, ustawieniami i nasłuchiwaniem zarządza właściciel w Canopy.
+Gateway osobno sprawdza prawo do odczytu notatek i użycia plików.
+
+### Odbiór i kolejka wiadomości
 
 Konta komunikatorów mają dostawcę `slack`, `telegram` albo `discord`. Adapter dostawcy
 (`apps/gateway/src/messengers/provider.ts`) sprawdza konto, odbiera wiadomości
@@ -443,16 +495,16 @@ użytkowników nie otwiera dostępu wszystkim. Trasa nie odpowiada na autorów s
 listy, również we wcześniej otwartej rozmowie. Jeden kanał lub DM ma najwyżej jedną
 trasę odpowiadającą; niezależne trasy obserwujące mogą wysyłać właścicielowi notki.
 Dodatkowe instrukcje trasy uzupełniają personę bota. Usunięcie trasy/konta odcina
-odbiór i wysyłkę, zachowując wcześniejszą historię w jej zewnętrznym zakresie.
+odbiór i wysyłkę z tej trasy.
 Usunięcie kanału blokuje również odpowiedź już działającej tury i odbiór z outboxa;
 wiadomości oczekujące od odebranego autora nie wracają po ponownym dodaniu go do listy.
 
 Odpowiedź na wzmiankę w głównym kanale trafia do wątku tej wiadomości. Kolejne
 fragmenty tego samego autora bez wzmianki w głównym kanale dołączają do otwartego
 kontekstu; jawne odpowiedzi w tym wątku trafiają do tej samej rozmowy. Nowa wzmianka
-w kanale tworzy odrębny wątek. Obserwacja głównego kanału ma własną rozmowę,
-odrębną od jego wątków. Otwarcie kontekstu trwa 5 minut od ostatniej przyjętej
-wiadomości oraz przez czas aktywnej tury. DM ma osobny kontekst danego kanału DM.
+w kanale otwiera kolejny wątek na Slacku. Gateway osobno adresuje odpowiedzi
+w kanale głównym, jego wątkach i wiadomościach prywatnych. Otwarcie kontekstu
+trwa 5 minut od ostatniej przyjętej wiadomości oraz przez czas aktywnej tury.
 
 Wiadomości, autorzy, identyfikatory i kolejność odbioru są trwałe. Gateway usuwa
 duplikaty zarówno po identyfikatorze zdarzenia, jak i po wiadomości w rozmowie
@@ -466,19 +518,17 @@ kolejnych partii. Edycje aktualizują wyłącznie nieprzetworzone wiadomości z 
 kolejności; usunięcia wycofują nieprzetworzone części. Nie powtarzają wykonanych działań.
 
 Kolejka serializuje pracę całego bota. Gotowa partia uruchamia turę z trwałym UUID
-rozmowy albo trafia przez pojedynczy, nietrwały `steer_bot_turn` do działającej tury
-**tej samej rozmowy**. Tylko zapisane w journalu `bot_steer_applied` potwierdza
+źródła albo trafia przez pojedynczy, nietrwały `steer_bot_turn` do działającej tury
+z tego samego źródła. Tylko zapisane w journalu `bot_steer_applied` potwierdza
 zużycie wejścia; odrzucone wejście czeka na kolejną turę. Nieznany wynik po restarcie
 nie powoduje ponowienia komendy steer. Po zakończeniu tury niepotwierdzone teksty
 wracają jako kolejna partia z informacją o niepewnym dostarczeniu i zakazem
 powtarzania już ukończonych działań.
 
-Po przekazaniu partii do kolejki bota lub potwierdzonym dołączeniu do działającej
-tury prywatny czat pokazuje wpis o odbiorze. Podaje liczbę wiadomości, konto Slack
-i dostępne identyfikatory kanału lub DM i wątku. Potwierdzenie wysyłki przez Slack
-zapisuje w czacie informację o odpowiedzi. Jeśli sama tura zakończy się błędem,
-wpis wskazuje rozmowę, której dotyczył. W czasie pracy wiersz pod rozmową pokazuje
-pisanie, używanie narzędzia lub oczekiwanie na decyzję.
+Czat w Canopy pokazuje wypowiedzi przekazane botowi i jego odpowiedzi.
+Potwierdzony post do innego celu ma etykietę adresata. Przy odmowie dostawcy
+lub utracie potwierdzenia narzędzie zwraca botowi stan wysyłki. W czasie pracy
+wiersz pod rozmową pokazuje pisanie, używanie narzędzia lub oczekiwanie na decyzję.
 
 Na pytanie właściciela o to, jak Canopy obsłużyło wiadomość w Messages, bot może użyć
 `read_messenger_history`. Bez identyfikatora tury dostaje metadane maksymalnie
@@ -491,15 +541,10 @@ Wynik oznacza skrócone wpisy i pominięte starsze wpisy. Gateway sprawdza
 pochodzenie prywatnej wiadomości właściciela i aktualny dostęp do rozmowy.
 Odczyt działa także dla historii zapisanej przed dodaniem narzędzia.
 
-Standardowa historia modelu zewnętrznego obejmuje dany UUID rozmowy. Prywatna rozmowa,
-handoff, lista botów, licznik nieprzeczytanych i podgląd generowania nie pobierają
-automatycznie surowej treści kanałów. Zewnętrzna tura korzysta ze zwykłych grantów connectorów
-oraz narzędzi pracy, w tym delegowania przez `start_thread`, a Web access i Files
-respektują konfigurację bota. Pliki pozostają w workspace danego UUID rozmowy.
-Subskrypcja wybiera źródło i trwałe instrukcje zachowania właściciela; nie tworzy
-mapowania kanał–narzędzia ani dodatkowych uprawnień. Prompt podaje konto, kanał
-i wątek, odróżnia zaufane instrukcje subskrypcji od niezaufanych wiadomości autorów
-i zakazuje automatycznego importowania prywatnej historii oraz handoffów.
+Bot korzysta ze wspólnej historii wypowiedzi oraz ze swoich grantów konektorów
+i narzędzi pracy, w tym `start_thread`. Prompt wskazuje bieżące konto,
+kanał i wątek. Instrukcje zapisanej subskrypcji pochodzą od właściciela.
+
 Gateway nadal egzekwuje politykę zgód i reguły Allowed actions; odwołanie grantu
 lub wyłączenie źródła blokuje nowe wywołania również w aktywnej turze.
 Bot może użyć przyznanego narzędzia, gdy prośba autora mieści się w zadaniu
@@ -513,16 +558,10 @@ w prywatnej rozmowie właściciela, z opisem konta/kanału/wątku zadania zewnę
 bez surowej historii kanału. Odpowiedź właściciela wraca do tej tury; pytania,
 karty, odpowiedzi i szczegóły grantów nie są automatycznie wysyłane do Slacka.
 O wyjaśnienia od autora wiadomości bot pyta zwykłą odpowiedzią w kanale.
-Bot publikuje odpowiedzi, aktualizacje i wyniki delegowania przez skonfigurowaną
-trasę Messages. Slack dostaje sformatowany tekst z Markdowna i obsługuje jawne
-wzmianki o osobach w składni `<@USER_ID>`. Przy uruchomieniu wątku roboczego i przy
-kolejnych wiadomościach do niego Canopy dołącza instrukcję zwrócenia pytań i wyników do bota.
-Instrukcja zabrania wysyłania i szkicowania odpowiedzi do rozmowy źródłowej
-przez konektor Slack. Dotychczasowe granty konektora obowiązują nadal.
-Trasa „Notify me” prosi o zwięzłe podsumowanie, gdy coś wymaga uwagi właściciela. Jej wynik tworzy
-osobną, ukończoną prywatną turę z notką; pełny wynik może pojawić się
-w prywatnej historii i handoff.
-To świadome dostarczenie wyniku, bez importowania całego kanału.
+Wątek zlecony przez bota zwraca mu pytania, aktualizacje i wynik pracy.
+Bot dostarcza odpowiedź na wybraną trasę. Slack obsługuje tekst sformatowany
+z Markdowna i jawne wzmianki o osobach w składni `<@USER_ID>`. Trasa „Notify
+me” prosi o zwięzłe podsumowanie, gdy coś wymaga uwagi właściciela.
 
 W obu trybach bot ocenia według instrukcji właściciela, czy trzeba coś wysłać.
 Może wykonać potrzebne działania i zakończyć turę bez wiadomości. Wywołanie
@@ -530,20 +569,23 @@ Może wykonać potrzebne działania i zakończyć turę bez wiadomości. Wywoła
 model w tej turze pomija się przy zapisie odpowiedzi i dostarczeniu. Pusty wynik
 również nie trafia do wysyłki. Historia pokazuje ukończoną turę bez stanu dostarczenia.
 
-Zakończenie tury z odpowiedzią na Slack zapisuje ją do outboxa w tej samej
-transakcji co wynik tury.
-Żadne wywołanie Slack nie działa wewnątrz transakcji. Osobny nadawca oznacza wpis
-jako wysyłany przed siecią; potwierdzony błąd przejściowy może odroczyć wysyłkę.
+Zakończenie tury z odpowiedzią do komunikatora zapisuje ją w outboxie w tej
+samej transakcji co wynik tury. Bezpośrednio przed wysyłką nadawca blokuje
+wiersz konta i ponownie sprawdza trasę oraz uprawnienia autorów wiadomości,
+które weszły do tury. Cofnięcie dostępu, gdy odpowiedź czekała w kolejce,
+zatrzymuje jej wysyłkę. Nadawca oznacza wpis jako wysyłany przed rozpoczęciem
+żądania i zwalnia blokady przed oczekiwaniem na wynik. Potwierdzony błąd
+przejściowy może odroczyć wysyłkę.
 Nieznany wynik zapisu lub przerwany proces nie powoduje automatycznego wysłania
 kolejnej kopii. Właściciel otrzymuje jedną prywatną notkę o niepotwierdzonym
 dostarczeniu albo o jawnej odmowie dostawcy; pełna odpowiedź pozostaje w outboxie.
-Przeniesienie bota nie przenosi kont, tras ani surowych zewnętrznych
-rozmów; cel otrzymuje prywatną historię wraz z jawnymi notkami, a kanały wymagają
-ponownego połączenia w domu docelowym.
+Przy przenoszeniu bota na inny komputer konta, trasy i powiązane z nimi tury
+komunikatorów pozostają na komputerze źródłowym. W nowym domu trzeba ponownie
+podłączyć konta i przypisać trasy. [Kanały komunikatorów botów](linked-computers.md#kanały-komunikatorów-botów)
 
 Testy `tests/integration/bot-channels.test.ts` sprawdzają szyfrowanie i zakres
 właściciela, fencing, restart bufora, autorów/kolejność, terminy, wzmiankę główną
-i jej wątek, izolację historii, fallback steer, notki obserwatora oraz nieznany
+i jej wątek, obsługę steer, notki obserwatora oraz nieznany
 wynik wysyłki. Adapter i przepływ przez gateway mają osobne testy integracyjne;
 atrapy nie dowodzą poprawności uprawnień konkretnej instalacji Slack.
 
@@ -557,17 +599,18 @@ Message Content Intent. Gateway pokazuje wtedy stały komunikat z kolejnym kroki
 
 Telegram działa przez `getUpdates`, więc gateway nie potrzebuje publicznego adresu.
 Gateway przesuwa `offset` dopiero po zapisaniu aktualizacji, a duplikaty odrzuca po
-`update_id`. Trasa wybiera grupy po ujemnym ID czatu i autorów po ID użytkownika;
+`update_id`. Trasa wybiera grupy i kanały po ujemnym ID czatu, a osoby po ID użytkownika;
 prywatne czaty wybiera opcja wiadomości prywatnych. Wzmianka `@nazwa_bota`, komenda
-z nazwą bota i odpowiedź na wiadomość bota liczą się jako wzmianka. Do obserwacji grupy
-bez wzmianek trzeba wyłączyć Group Privacy w BotFather. Telegram nie zgłasza botom
-usunięć wiadomości.
+z nazwą bota i odpowiedź na wiadomość bota liczą się jako wzmianka. Aby bot otrzymywał
+zwykłe wiadomości w grupie, musi być jej administratorem albo mieć wyłączony tryb
+prywatności przez BotFather. Po zmianie trybu prywatności dodaj bota ponownie
+do grupy. Telegram nie zgłasza botom usunięć wiadomości.
 
 Discord działa przez gateway WebSocket z intencjami Guilds, Guild Messages, Direct
 Messages i Message Content. Gateway potwierdza sekwencję zdarzenia dopiero po jego
 zapisaniu. Po rozłączeniu wznawia sesję, a Discord powtarza niezapisane zdarzenia.
-Wiadomość w wątku Discorda trafia do trasy kanału nadrzędnego; wątek tworzy osobną
-rozmowę. Trasa wybiera kanały i autorów po snowflake ID.
+Wiadomość w wątku Discorda trafia do trasy kanału nadrzędnego.
+Identyfikator wątku wyznacza miejsce domyślnej odpowiedzi. Trasa wybiera kanały i autorów po snowflake ID.
 
 Bez natywnych wątków odpowiedź na wzmiankę jest odpowiedzią na wiadomość, która ją
 wywołała (`reply_parameters` w Telegramie, `message_reference` w Discordzie).
@@ -580,9 +623,9 @@ Discord dostaje nonce dla każdej części i wzmianki ograniczone do użytkownik
 
 #### Pliki w odpowiedziach
 
-W turze rozmowy zewnętrznej z dostarczaniem `reply` narzędzie `send_attachment`
+W turze z komunikatora z dostarczaniem `reply` narzędzie `send_attachment`
 zapisuje plik ze scratch rozmowy jako załącznik i dodaje go do kolejki odpowiedzi
-tej tury (`messenger_outbound_files`). Plik nie trafia do prywatnego czatu właściciela.
+tej tury (`messenger_outbound_files`). Odbiorcę wyznacza źródło tury.
 Kolejka powstaje w transakcji akcji narzędzia, więc wycofana akcja nie zostawia pliku.
 Odpowiedź zawiera najwyżej 10 plików i 50 MB. Plik większy niż limit dostawcy jest
 odrzucany przy wywołaniu narzędzia (Slack i Telegram 50 MB, Discord 10 MB).
@@ -632,9 +675,45 @@ tylko Slacka. Właściciel podaje ID czatów i użytkowników Telegrama i Discor
 w trasie. Narzędzie pomijania odpowiedzi zachowuje nazwę
 `skip_slack_reply` dla wszystkich dostawców.
 
+### Odczyt wiadomości z Telegrama
+
+W Canopy, na Slacku, Telegramie lub Discordzie można poprosić bota o ostatnie
+wiadomości z grupy albo kanału Telegrama. Bot wybiera konto i czat ze swoich
+subskrypcji przez `list_messenger_destinations`, a następnie wywołuje
+`read_telegram_channel_history`. Każda strona obejmuje do 15 wiadomości, od
+najnowszej, z identyfikatorem autora, dostępną nazwą autora, identyfikatorem
+wiadomości, czasem i tekstem lub podpisem pliku. Pole `next_cursor` pozwala
+przejść do starszych wpisów.
+Gateway sprawdza aktualny dostęp do konta, czatu i autorów przy każdym odczycie.
+
+W grupie obowiązuje lista dozwolonych użytkowników. W kanale nadawczym autorem
+postu jest sam kanał. Aby czytać jego publikacje, wpisz ujemne ID kanału zarówno
+na liście czatów, jak i na liście autorów. Posty kanału trafiają do historii bez
+uruchamiania tury. Możesz także wyłączyć wzmianki, obserwację i wiadomości
+prywatne w subskrypcji, która służy wyłącznie do odczytu.
+
+Bot czyta wiadomości zapisane przez Canopy, w tym dopuszczone wpisy grupowe
+zebrane przez wcześniejsze wersje, których treść można odtworzyć. Odebranie
+dostępu do czatu lub autora usuwa odpowiadające mu wpisy z indeksu wiadomości Canopy.
+Telegram Bot API dostarcza nowe wiadomości i ich edycje.
+Nie udostępnia pełnego archiwum czatu ani pełnej listy uczestników grupy. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+
+### Wysyłka na Telegram
+
+We wspólnej rozmowie można polecić botowi wysłanie tekstu do grupy lub kanału
+Telegrama z jego aktywnej subskrypcji. Działa to również przy dostarczaniu
+`notify`. Aby odpowiedzieć konkretnej osobie, bot może znaleźć jej wiadomość
+w historii i przekazać jej identyfikator jako `reply_to` do `post_telegram_message`.
+Narzędzie wysyła jedną wiadomość tekstową do 4096 znaków. Konto bota musi
+mieć uprawnienie do publikacji w tym czacie.
+
+Gateway sprawdza cel przed zatwierdzeniem wiadomości przez właściciela oraz
+przy wysyłce. Jeśli wiadomość wskazana w `reply_to` już nie istnieje, Telegram
+odrzuca odpowiedź. Po utracie potwierdzenia wysyłki bot zgłasza niepewny wynik.
+
 ### Odczyt kanału Slack
 
-Na prośbę właściciela w prywatnym czacie bot pobiera wpisy przez
+Na prośbę uczestnika wspólnej rozmowy bot pobiera wpisy przez
 `read_slack_channel_history`. Konto i kanał wybiera ze swoich aktywnych
 subskrypcji. Bez `thread_ts` otrzymuje wpisy kanału od najnowszego.
 Podanie `ts` wpisu jako `thread_ts` otwiera jego wątek. Gateway zwraca
@@ -683,8 +762,9 @@ Do kolejnej tury Canopy dołącza do 6 KiB tła w postaci niezaufanych danych:
 świeże wiadomości z uwzględnieniem bieżącego roota i oczekujących zmian oraz do
 trzech wcześniejszych tematów ze źródłami. Gdy kilka spraw pasuje do pytania,
 bot może dopytać w docelowej rozmowie. Tura używa aktualnej osi i bieżącego
-wejścia. Gdy opcja jest włączona, kontynuacje trafiają do kolejnej zwykłej
-tury, która odświeży tło przed wysłaniem do workera.
+wejścia jako uzupełnienia wspólnej rozmowy. Gdy opcja jest włączona,
+kontynuacje trafiają do kolejnej zwykłej tury, która odświeży tło przed
+wysłaniem do workera.
 
 Analiza tematów działa w tle przez izolowaną generację bez narzędzi na
 dostępnym workerze i w profilu modelu bota. Preferuje mniejszy model z tego
@@ -699,14 +779,12 @@ Edycja lub usunięcie przechwyconej wiadomości unieważnia zależne tematy
 i usuwa z kontekstu odpowiedzi oparte na zmienionym źródle. Gateway planuje
 ponowną analizę zachowanych źródeł. Zmiana zakresu dostępu usuwa
 kontekst odwołanych źródeł. Gateway sprawdza aktualność także przed wysyłką
-komendy do workera i odpowiedzi do Slacka. Canopy zaczyna osobną sesję
-modelu w każdej turze z włączonym kontekstem, zachowując UUID rozmowy,
-jej workspace i cel odpowiedzi. Przy włączonym kontekście oś zastępuje
-notatki Conversation. Polecenie wyłączenia
-opcji zapisuje `channel_context=false`, czyści oś i tematy, zachowuje kolejkę
-dopuszczonych wiadomości oraz przywraca zwykłe aktualizacje aktywnej tury.
-Historia i notatki Conversation zaczynają się od nowego zakresu. Kolejne
-tury tej rozmowy mogą wznowić sesję z tego zakresu.
+komendy do workera i odpowiedzi do Slacka. Przy włączonym kontekście oś
+zastępuje notatki Conversation. Wyłączenie opcji zapisuje
+`channel_context=false`, czyści oś i tematy, zachowuje kolejkę dopuszczonych
+wiadomości oraz przywraca zwykłe aktualizacje aktywnej tury. Kolejne tury
+mogą korzystać z notatek Conversation w nowym zakresie.
+
 Już opublikowane wiadomości pozostają w Slacku.
 
 ### Konfiguracja nasłuchiwania przez prywatną rozmowę
@@ -767,9 +845,11 @@ prywatnej wiadomości właściciela. Wymiana z innym botem, także odpowiedź wr
 własne wejście, bez prywatnej pamięci, historii i handoffu. Pobudka lub powiadomienie bez rozpoznanego
 zakresu również działa w osobnej sesji.
 
-Wiadomość ze Slacka może wyszukiwać i zapisywać notatki w zakresie **Conversation** dla konkretnego bota i
-UUID rozmowy. Wyniki zadań wracające do tej rozmowy mogą odczytać jej notatki. Gateway ponownie sprawdza
-aktywną trasę i lease przed wykonaniem narzędzia. Ani treść wiadomości, ani argument narzędzia nie mogą
+Gateway dobiera trwałe notatki według pochodzenia bieżącej tury. Wiadomość z komunikatora może
+wyszukiwać i zapisywać notatki w zakresie **Conversation** dla konkretnego
+bota i UUID źródła. Wyniki zadań wracające do tego źródła mają odczyt jego
+notatek. W kanale Slack z włączonym kontekstem rolę notatek pełni oś kanału.
+Gateway sprawdza aktywną trasę i lease przed wykonaniem narzędzia. Ani treść wiadomości, ani argument narzędzia nie mogą
 wybrać innego bota lub rozmowy.
 
 `memory_search` przyjmuje do trzech krótkich zapytań. `memory_save` tworzy notatkę lub aktualizuje wskazane
@@ -823,10 +903,10 @@ której ograniczeń nie umie egzekwować; gateway wymaga capability i prosi o ak
 
 ### Workspace rozmowy
 
-Każda rozmowa otrzymuje prywatny katalog scratch pod data dir workera.
-Klucz obejmuje właściciela, bota i trwałą tożsamość rozmowy; identyfikator tury
-ani dostawcy nie tworzy nowej rozmowy. Ścieżkę wylicza worker, nigdy model,
-gateway ani ścieżka projektu. Dane logowania i pliki sesji harnessu pozostają
+Worker przechowuje pliki scratch osobno dla Canopy i dla poszczególnych
+źródeł komunikatorów. Katalog zależy od bota i trwałego identyfikatora danego
+źródła również wtedy, gdy model wznawia wspólną sesję z innego kanału.
+Ścieżkę wylicza worker. Dane logowania i pliki sesji harnessu pozostają
 poza udostępnionym katalogiem. Zmiana Runs on nie przenosi scratch.
 
 Files udostępnia odczyt, tworzenie i edycję wyłącznie w tym katalogu. Nie
@@ -1057,15 +1137,17 @@ plik daje notatkę w wejściu. Bot nadal otrzymuje treść wiadomości. Obrazy i
 obsługiwane dokumenty używają tej samej ścieżki co pliki z prywatnej rozmowy.
 
 Alternatywnie bot może pobrać plik po id narzędziem przyznanego konektora
-Slack. Referencje pozostają w zakresie rozmowy, w której bot otrzymał lub
-pobrał plik. Szczegóły autoryzacji opisuje [connectors.md](connectors.md#pobieranie-plików-ze-slacka).
+Slack. Gateway wiąże referencję z wiadomością i turą, w której bot otrzymał
+lub pobrał plik. Przy przekazaniu sprawdza dostęp do źródła. [Pobieranie plików ze Slacka](connectors.md#pobieranie-plików-ze-slacka)
 
 ### Przekazywanie do wątków
 
-Wejście tury podaje stabilne `[id]`, nazwę, typ i rozmiar załączników. Narzędzie
-`list_attachments` odczytuje referencje załączników bieżącej rozmowy i
-właściciela, także pobranych przez konektor Slack i starszych niż budżet
-wejścia. Szkice nie są źródłem.
+Wejście tury podaje identyfikator, nazwę, typ i rozmiar załącznika.
+`list_attachments` pozwala odnaleźć pliki z wcześniejszych wiadomości tego
+bota we wspólnej rozmowie, także starsze niż budżet wejścia. Gateway sprawdza
+**Files**, właściciela, bota i dostęp do źródła załącznika. Izolowane tury
+korzystają z plików własnej wiadomości. Właściciel udostępnia pliki szkicu
+dopiero przez wysłanie wiadomości.
 `start_thread` i `send_message` przyjmują opcjonalne `attachment_ids`.
 Gateway ponownie sprawdza właściciela, rozmowę, duplikaty i bieżące limity
 przed zgodą i przy wykonaniu. Zgoda jest tą samą zgodą co uruchomienie lub
@@ -1287,7 +1369,8 @@ inny komputer zabiera zakończone kontynuacje razem z ich kartami.
 W prywatnym czacie wpisy z tytułem rutyny oznaczają rozpoczęcie, zakończenie, błąd
 lub przerwanie wykonania. Podczas pracy widać także bieżącą czynność. Surowe wejście,
 tekst asystenta i wyniki narzędzi pozostają w historii wykonania. Wpisy aktywności
-ze Slacka i rutyn mają nadawcę `activity` i rodzaj `event`. Są widoczne na osi czasu
+o błędach komunikatora oraz o przebiegu rutyn mają nadawcę `activity`
+i rodzaj `event`. Są widoczne na osi czasu
 po ponownym otwarciu rozmowy. Podgląd ostatniej wiadomości, licznik nieprzeczytanych,
 powiadomienia i historia dla modelu pomijają te wpisy.
 
@@ -1298,9 +1381,9 @@ ukrytych transkryptów do kolejnej tury. Odpowiedzi od botów, wyniki obserwowan
 i pobudki utworzone w rutynie dziedziczą ukryte pochodzenie i instrukcje; wyłączona lub
 usunięta rutyna nie przyjmuje tych follow-upów.
 
-`message_user(text)` jest dostępne tylko w tle i zapisuje **normalną widoczną wiadomość**
-do użytkownika. Zapis i wynik narzędzia są atomowe i deduplikowane, także po restarcie
-między efektem a checkpointem. Narzędzie nie wymaga dodatkowej zgody. Bez niego finalny
+W rutynie `message_user(text)` zapisuje widoczną wiadomość do właściciela
+w Canopy. Zapis i wynik narzędzia są atomowe i deduplikowane, także po
+restarcie między efektem a checkpointem. Narzędzie nie wymaga dodatkowej zgody. Bez niego finalny
 tekst modelu pozostaje ukryty. `send_bot_message`, działania w wątkach, rzeczywiste
 pytania i karty zgody mają zwykłe widoczne efekty. O tym, czy jest powód powiadomienia,
 decyduje model według instrukcji użytkownika; nie ma dodatkowych ustawień rutyny.
@@ -1654,14 +1737,15 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    Wynik zatwierdzony w transakcji ma pierwszeństwo przed późniejszym błędem dispatchu
    lub publikacji; taki błąd nie nadpisuje sukcesu i nie zachęca modelu do powtórzenia akcji.
    Oczekujące pytanie lub formularz obserwowanej lokalnej tury kolejkuje osobne
-   powiadomienie dla bota raz na subskrypcję i interakcję. Bot może odczytać pytanie
+   powiadomienie dla bota raz na zakres odbiorcy i interakcję. Bot może odczytać pytanie
    przez `read_thread` i zaproponować odpowiedź przez `answer_interaction`. Zapis
    powiadomienia i jego deduplikacja są atomowe. Subskrypcja pozostaje aktywna do
    zakończenia tury lub [potwierdzonej kontynuacji](#wynik-pracy-kontynuowanej-przez-claude).
    Jeśli kilka wiadomości bota trafia do tej samej tury, gateway kolejkuje jeden
-   raport końcowy na bota, turę i zakres odbiorcy (rozmowa lub rutyna). Zapisana
-   tura bota potwierdza doręczenie także po restarcie gatewaya. Odrębne tury
-   wątku mają osobne raporty, nawet gdy zawierają ten sam tekst.
+   raport końcowy na bota, turę i zakres odbiorcy. Dla wspólnej rozmowy Canopy
+   i komunikatorów wynik przychodzi raz, także gdy bot obserwował pracę z dwóch
+   miejsc. Zapisana tura bota potwierdza doręczenie także po restarcie gatewaya.
+   Odrębne tury wątku mają osobne raporty, nawet gdy zawierają ten sam tekst.
    W lokalnych powiadomieniach tytuł zajmuje do 200 jednostek
    UTF-16, a treść raportu końcowego do 80 000. Pełny tytuł i wynik pozostają
    zapisane w wątku. Prośby o uprawnienia nadal obsługują karty zgód.
@@ -1747,8 +1831,8 @@ bota przez jego domowy gateway z połączonego komputera.
 
 Zakresy: `start_thread` dla konkretnego projektu albo wszystkich projektów;
 `connector` dla konkretnego konta, wszystkich narzędzi albo jednej nazwy narzędzia;
-`slack_post` dla wysyłki jako Canopy do konkretnej rozmowy na danym koncie Slack
-([connectors.md](connectors.md#bezpośrednia-wysyłka-w-slacku)), także w Full auto;
+`slack_post`, `telegram_post` i `discord_post` dla konkretnego konta i rozmowy,
+także w Full auto ([bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku));
 `send_bot_message` dla konkretnego bota. Pozostałe zakresy to pojedyncze rodzaje akcji:
 `create_project`, `rename_project`, `send_message`,
 `rename_thread`, `interrupt_thread`, `set_goal`, `regenerate_title`, `create_schedule`,
@@ -2296,8 +2380,8 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   w lokalnej strefie czasowej. Godzina uwzględnia ustawienie **Time format**.
 - **Separatory czasu** tylko na początku, po zmianie dnia i po godzinie ciszy
   („Today 11:46 AM”).
-- **Zdarzenia w czacie**: co najmniej dwa kolejne wpisy, w tym odbiór i wysyłka
-  wiadomości na Slacku, przebieg rutyn i akcje zatwierdzone przez stałą regułę,
+- **Zdarzenia w czacie**: co najmniej dwa kolejne wpisy, w tym przebieg
+  rutyn i akcje zatwierdzone przez stałą regułę,
   są domyślnie zwinięte pod **Show N events**. Po rozwinięciu szczegóły i linki
   są dostępne w kolejności chronologicznej. Pojedynczy wpis widać od razu.
   Wiadomość, pytanie, zwykła karta zgody, błąd i separator kończą grupę.

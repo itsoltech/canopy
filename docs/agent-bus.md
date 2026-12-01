@@ -1,5 +1,10 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-01). Dla lokalnej delegacji tego samego bota gateway rozpoznaje
+wspólną rozmowę w Canopy, na Slacku, Telegramie i Discordzie. Bot może odnaleźć
+wcześniej założony wątek z innego kanału, przekazać mu dalsze informacje
+i otrzymać wynik obserwowanej tury jeden raz. [Połączenie bota z wątkami](bots.md#połączenie-z-wątkami)
+
 Status (2026-11-30). Gateway przechowuje wspólne role projektu dla wszystkich jego workerów. Przy imporcie dotychczasowych ról pomija usunięte worktree. Po włączeniu ról główny agent może użyć `spawn_thread.role`. [Role projektu](#role-projektu)
 
 Status (2026-11-28). Przy wywołaniu `spawn_thread` lub `start_thread` na połączonym

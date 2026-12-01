@@ -1259,6 +1259,18 @@ message RunBotTurn {
   string conversation_id = 17;
   // Fresh scoped recall for this turn. Kept separate from session identity and the owner message.
   string memory_context = 18;
+  // Shared inference across trusted bot conversation sources. conversation_id still scopes files.
+  // Older workers rebuild from history_json using the per-turn configuration_key.
+  BotConversationSession shared_session = 19;
+}
+
+message BotConversationSession {
+  string configuration_key = 1;
+  // Fingerprints of admitted turns before and including this turn. A stale native session must rebuild.
+  string parent_cursor = 2;
+  string cursor = 3;
+  // Scoped memory or internal handoff included in this turn’s provider input.
+  bool source_scoped_context = 4;
 }
 
 message SteerBotTurn {

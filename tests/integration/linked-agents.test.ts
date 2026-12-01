@@ -350,7 +350,10 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
               },
             ],
           }
-        : reply("Bot task accepted");
+        : i.turn?.client_request_id.startsWith("report:") &&
+            i.tools.some((tool) => tool.name === "read_telegram_channel_history")
+          ? reply("Ready to relay the result")
+          : reply("Bot task accepted");
     await a.api.sendBotMessage({ botId: botA, text: "spawn on B", clientRequestId: id() });
 
     const card = (
@@ -381,7 +384,12 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
         )
       )[0]?.remote_parent_ref,
     ).toBe(qualifyId(botA, aNode));
-    await settle(a, botA);
+    expect(
+      await eventually(
+        async () => (await read(a, botA)).messages.at(-1)?.text,
+        (text) => text === "Ready to relay the result",
+      ),
+    ).toBe("Ready to relay the result");
     await checkLinkedBotApproval(a, b, botA, project, bNode);
     await a.api.updateBot({ botId: botA, configuration: original });
     modelA = async (i) => reply(`A: ${input(i)}`);

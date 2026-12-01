@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn } from "../bots/types.ts";
-import { activeConversationSource } from "./conversation-access.ts";
+import { activeConversationSource } from "./conversation-source.ts";
 import type { MessengerProvider } from "./provider.ts";
 import { MAX_SLACK_MESSAGE_FILES } from "./slack-events.ts";
 
@@ -31,4 +31,13 @@ export function inboundSlackTurnFiles(sql: SqlClient.SqlClient, userId: string, 
     ORDER BY ref.file_id, m.id, ref.ordinal
   ) SELECT account_id, provider, file_id, files_enabled FROM admitted
     ORDER BY id, ordinal LIMIT ${MAX_SLACK_MESSAGE_FILES + 1}`;
+}
+
+/** Imported attachments (a) remain available while a message admitted to their bot turn (t) still shares the file. */
+export function botSourceFileAvailable(sql: SqlClient.SqlClient) {
+  return sql`(a.slack_file_id IS NULL OR t.conversation_id IS NULL OR EXISTS(
+    SELECT 1 FROM bot_channel_inputs i JOIN bot_channel_messages src ON src.input_id=i.id AND src.conversation_id=i.conversation_id
+    JOIN bot_channel_conversations c ON c.id=i.conversation_id JOIN bot_channel_routes r ON r.id=c.route_id AND r.bot_id=t.bot_id
+    WHERE i.turn_id=t.id AND i.conversation_id=t.conversation_id AND i.status='applied' AND src.state='consumed'
+      AND NOT src.deleted AND src.author_id=ANY(r.user_ids) AND a.slack_file_id=ANY(src.slack_file_ids)))`;
 }

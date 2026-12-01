@@ -1,5 +1,9 @@
 # Pamięć agentów i botów
 
+Status (2026-12-01). Wspólna rozmowa bota obejmuje wiadomości z Canopy,
+Slacka, Telegrama i Discorda. Gateway osobno ustala zakres odczytu i zapisu
+trwałych notatek dla bieżącej tury. [Trwałe notatki bota](bots.md#trwałe-notatki-bota)
+
 Status (2026-11-23): zaimplementowana pamięć gatewaya dla wątków i botów oraz
 Settings → Memory w webie, desktopie i aplikacji mobilnej. Wszystkie trzy aplikacje obsługują
 wyszukiwanie, filtry projektu i workera oraz daty utworzenia notatek. Dostępność

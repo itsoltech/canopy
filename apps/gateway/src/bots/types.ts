@@ -31,6 +31,17 @@ export interface ModelMessage {
   attachments?: readonly import("../store/attachments.ts").StoredAttachment[];
   messageId?: string;
   ownerMessage?: boolean;
+  /** Gateway provenance retained independently of the untrusted message text. */
+  source?: {
+    provider: string;
+    sender: string;
+    account_id?: string;
+    channel_id?: string;
+    thread_id?: string;
+    conversation_id?: string;
+    destination?: string;
+  };
+  turnId?: string;
   botReactions?: readonly string[];
   createdAt?: string;
   calls?: ToolCall[];
@@ -54,6 +65,9 @@ export interface ModelInput {
   memoryContext?: string;
   slackContextKey?: string;
   isolatedInput?: boolean;
+  sharedConversation?: boolean;
+  conversationAccessKey?: string;
+  sourceScopedContext?: boolean;
   configuration: bots.BotConfiguration;
   instructions: string;
   messages: ModelMessage[];

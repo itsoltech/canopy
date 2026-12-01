@@ -163,8 +163,8 @@ function MessageBody({ message, mine }: { message: ChatMessageView; mine: boolea
         .map((quote, index) => (
           <QuotePreview key={index} quote={quote} mine={mine} />
         ))}
-      {mine ? (
-        <Text style={[type.body, { color: c.botUserText }]}>
+      {mine || message.senderId === "channel" ? (
+        <Text style={[type.body, { color: mine ? c.botUserText : c.text }]}>
           <MessageSpans value={{ text: message.text, mentions: message.mentions ?? [], quotes: message.quotes }} />
         </Text>
       ) : (

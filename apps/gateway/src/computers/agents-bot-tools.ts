@@ -31,6 +31,7 @@ import {
   triggerListableThreads,
   triggerThreadReads,
 } from "../core/bot-thread-audience.ts";
+import { sharedDelegatedThreads } from "../core/bot-shared-threads.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 import { delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
@@ -54,6 +55,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
       return await listBotThreads(
         this,
         args,
+        turn,
         await botThreadAudiences(this.core, turn, true),
         await triggerThreadReads(this.core, turn),
         projectScope,
@@ -281,6 +283,7 @@ async function readBotThread(hostContext: LinkedAgents, args: Arguments) {
 async function listBotThreads(
   hostContext: LinkedAgents,
   args: Arguments,
+  turn: BotTurn,
   audiences: readonly string[],
   triggerRun = false,
   projectScope?: readonly string[],
@@ -298,7 +301,13 @@ async function listBotThreads(
 
   let threads = splitId(project).node
     ? (await hostContext.ui("ListThreads", request, ui.ListThreadsResponseSchema)).threads
-    : await hostContext.core.listThreads(project, request.includeArchived, false, audiences);
+    : await hostContext.core.listThreads(
+        project,
+        request.includeArchived,
+        false,
+        audiences,
+        audiences.length ? await sharedDelegatedThreads(hostContext.core, turn) : [],
+      );
 
   if (triggerRun) {
     const listable = await triggerListableThreads(

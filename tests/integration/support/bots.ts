@@ -37,7 +37,9 @@ export class BotsState {
 }
 
 /** Registers beforeAll/afterAll for the enclosing describe and returns the state plus bot helpers. */
-export function botsSuite(options: Pick<NonNullable<Parameters<typeof startTestGateway>[0]>, "worker"> = {}) {
+export function botsSuite(
+  options: Pick<NonNullable<Parameters<typeof startTestGateway>[0]>, "worker" | "messengerTransport"> = {},
+) {
   const suite = new BotsState();
   let fixture: ReturnType<typeof Bun.serve> | undefined;
   let closeRestartedLink = async () => {};

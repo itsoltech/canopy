@@ -1,16 +1,14 @@
+import { BotHistoryChanged } from "../bots/harness-admission.ts";
 import { SUPERSEDED, TriggerSuperseded } from "../bots/trigger-current.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
-import { createHash } from "node:crypto";
+import { botConversationSession } from "./bot-conversation-session.ts";
 import { CommandSchema, CommandResultSchema, TurnOutcome, type CommandResult } from "@canopy/contracts";
 import { classifyFailure, ProviderFailure } from "@canopy/domain";
 import { botImageInput } from "./bot-images.ts";
 import { withSlackBotInput } from "./bot-slack-input.ts";
-import { botApprovalContext } from "../bots/approval-context.ts";
-import { externalInstructions } from "../bots/external-instructions.ts";
 import { BotStore } from "../bots/store.ts";
 import type { HarnessTurnRow } from "../bots/store-harness.ts";
 import type { BotTurn, ModelInput, ModelReply } from "../bots/types.ts";
-import type { ConversationContext } from "../messengers/types.ts";
 import { coreState } from "./core-context.ts";
 import { coreWorkers } from "./core-providers.ts";
 import { coreDeliver, coreDispatch } from "./core-commands.ts";
@@ -24,26 +22,6 @@ const REMOVED_MESSAGE = "This bot's worker was removed. Pick another worker in R
 
 /** How often a turn waiting for its worker checks that the worker still exists. */
 const REMOVED_CHECK_MS = 5000;
-
-const configurationKey = (
-  configuration: ModelInput["configuration"],
-  conversation?: ConversationContext,
-  slackContextKey?: string,
-) =>
-  createHash("sha256")
-    .update(
-      JSON.stringify({
-        name: configuration.name,
-        instructions: configuration.instructions,
-        approvalPolicy: configuration.approvalPolicy,
-        approvalInstructions: botApprovalContext(configuration),
-        webAccess: configuration.webAccess ?? true,
-        files: configuration.files ?? true,
-        slackContextKey: slackContextKey || undefined,
-        conversationInstructions: conversation && externalInstructions(conversation),
-      }),
-    )
-    .digest("hex");
 
 const harnessTools = (tools: ModelInput["tools"]) =>
   tools.map((t) => ({
@@ -294,6 +272,8 @@ async function readyToDispatch(core: GatewayCore, input: ModelInput, workerId: s
 
 /** Why a bot turn's command never ran on its worker; a trigger command refused unsent starts its run again. */
 async function commandFailure(core: GatewayCore, turn: BotTurn, result: CommandResult) {
+  if (result.errorCode === BotHistoryChanged.code && !turn.handoff_configuration) return new BotHistoryChanged();
+
   if (result.errorCode === SUPERSEDED) {
     await triggerState(core, turn);
 
@@ -362,11 +342,11 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
               effort: input.configuration.effort,
               serviceTier: input.configuration.serviceTier,
               instructions: input.instructions,
-              // Past channel excerpts are never replayed from a native session after a source changes.
-              configurationKey: configurationKey(input.configuration, conversation, input.slackContextKey),
+              ...botConversationSession(input, turn, conversation),
               memoryContext: memory,
               // Each relay gets an isolated provider home and workspace, including on older conversation-aware workers.
-              conversationId: input.isolatedInput ? turn.id : (turn.conversation_id ?? ""),
+              conversationId:
+                input.isolatedInput || turn.handoff_configuration ? turn.id : (turn.conversation_id ?? ""),
               webAccess: !turn.handoff_configuration && !turn.reaction_input && (input.configuration.webAccess ?? true),
               files: !turn.handoff_configuration && !turn.reaction_input && (input.configuration.files ?? true),
               ...images,

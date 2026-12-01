@@ -69,6 +69,8 @@ export interface LinkView {
 }
 
 export interface ChatMessageView {
+  /** Actor and source of a messenger input, or destination of a confirmed bot post. */
+  messengerLabel?: string | undefined;
   id: string;
   senderId: string;
   /** The recorded send time, if available. */
@@ -197,14 +199,14 @@ export interface BotStatusView {
   waiting: boolean;
 }
 
-export type ChatEntry =
-  // A streaming reply can be positioned against the saved history before it has its own send time.
-  | { kind: "message"; message: ChatMessageView; positionAt?: Date | undefined }
+export type ChatEntry = (
+  | { kind: "message"; message: ChatMessageView }
   | { kind: "event"; event: ChatEventView }
   | { kind: "question"; question: QuestionView }
   | { kind: "approval"; approval: ApprovalView }
   | { kind: "error"; error: ChatErrorView }
-  | { kind: "exchange"; exchange: ChatExchangeView };
+  | { kind: "exchange"; exchange: ChatExchangeView }
+) & { positionAt?: Date | undefined };
 
 const entryValue = (entry: ChatEntry): { id: string; at: Date | undefined } => {
   switch (entry.kind) {
@@ -225,8 +227,7 @@ const entryValue = (entry: ChatEntry): { id: string; at: Date | undefined } => {
 
 export const entryId = (entry: ChatEntry): string => entryValue(entry).id;
 
-export const entryAt = (entry: ChatEntry): Date | undefined =>
-  entry.kind === "message" ? (entry.message.at ?? entry.positionAt) : entryValue(entry).at;
+export const entryAt = (entry: ChatEntry): Date | undefined => entry.positionAt ?? entryValue(entry).at;
 
 export const compareEntryTime = (a: ChatEntry, b: ChatEntry): number =>
   (entryAt(a)?.getTime() ?? 0) - (entryAt(b)?.getTime() ?? 0);

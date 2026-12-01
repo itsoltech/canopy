@@ -239,7 +239,7 @@ export class BotTurns {
 
     const record = this.#recordTurn(input, usage);
 
-    const bus = botConnectorMcp(this.ctx.ops, input, abort.signal);
+    const bus = botConnectorMcp(this.ctx.ops, input, abort.signal, session.usedTool);
 
     try {
       const started = await this.ctx.state.options.runtime.runPromise(
@@ -303,6 +303,7 @@ export class BotTurns {
       .finally(() => steering?.close().catch(() => this.ctx.ops.log("bots: steering cleanup failed")))
       .then(
         async () => {
+          if (!abort.signal.aborted) session.complete();
           await record({
             body: {
               case: "turnFinished",

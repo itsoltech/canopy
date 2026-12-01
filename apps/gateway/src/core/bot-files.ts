@@ -6,6 +6,7 @@ import type { GatewayCore } from "./core.ts";
 import { coreState } from "./core-context.ts";
 import { BotStore } from "../bots/store.ts";
 import { botMemoryAccess } from "../bots/memory.ts";
+import { botFileTurns, publishedBotFile } from "./bot-share-file.ts";
 import { Invalid } from "../store/store.ts";
 import type { AttachmentRow } from "../store/attachments.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
@@ -26,23 +27,16 @@ export async function conversationFiles(core: GatewayCore, turn: BotTurn, ids?: 
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      const history =
-        Boolean(turn.conversation_id) ||
-        (yield* botMemoryAccess(sql, owner, turn).pipe(
-          // An event trigger reads its event, never files from the owner's private chat.
-          Effect.map((access) => access.scopes.length > 0 && !access.trigger),
-          Effect.catchIf(
-            (error) => error instanceof Invalid,
-            () => Effect.succeed(false),
-          ),
-        ));
+      const access = yield* botMemoryAccess(sql, owner, turn);
+      const history = Boolean(access.conversationId) || (access.scopes.length > 0 && !access.trigger);
+      const scopedHistory = sql`${history} AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id`;
 
       const rows = yield* sql<AttachmentRow>`SELECT a.* FROM attachments a JOIN bots b ON b.id=a.bot_id
         JOIN bot_turns t ON t.id=a.bot_turn_id AND t.bot_id=b.id
+        JOIN bot_turns current_turn ON current_turn.id=${turn.id}::uuid AND current_turn.bot_id=t.bot_id
       WHERE a.owner_user_id=${owner}::uuid AND b.owner_user_id=${owner}::uuid
         AND b.id=${turn.bot_id}::uuid AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-        AND (${history} OR t.id=${turn.id}::uuid)
-        AND t.conversation_id IS NOT DISTINCT FROM ${turn.conversation_id ?? null}::uuid ORDER BY a.id`;
+        AND a.thread_id IS NULL AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)} AND ${publishedBotFile(sql)} ORDER BY a.id`;
 
       if (ids === undefined) return rows;
       const byId = new Map(rows.map((r) => [r.id, r]));

@@ -5,6 +5,8 @@ import type { BotCore } from "./store-queue.ts";
 import { originOf } from "./routines.ts";
 import { botThreadNoticeTitle } from "./thread-notice.ts";
 import { canReportBotTurn } from "./report-origin.ts";
+import { hasThreadNotice } from "./watch-completion.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 export const pendingThreadQuestions = (sql: SqlClient.SqlClient) => sql`
@@ -21,11 +23,13 @@ export const pendingThreadQuestions = (sql: SqlClient.SqlClient) => sql`
 
 export const deliverySources = (sql: SqlClient.SqlClient, ids: readonly string[]) =>
   ids.length
-    ? sql<BotTurn & { call_id: string; origin_enabled: boolean }>`SELECT t.*,c.id AS call_id,
+    ? sql<
+        BotTurn & { call_id: string; origin_enabled: boolean; shared: boolean }
+      >`SELECT t.*,c.id AS call_id, ${sharedBotTurn(sql)} AS shared,
     (t.routine_id IS NULL OR coalesce(r.enabled AND r.deleted_at IS NULL,false)) AS origin_enabled
     FROM bot_tool_calls c JOIN bot_turns t ON t.id=c.turn_id LEFT JOIN bot_routines r ON r.id=t.routine_id
     WHERE c.id=ANY(${[...ids]}::uuid[])`.pipe(Effect.map((rows) => new Map(rows.map((row) => [row.call_id, row]))))
-    : Effect.succeed(new Map<string, BotTurn & { origin_enabled: boolean }>());
+    : Effect.succeed(new Map<string, BotTurn & { origin_enabled: boolean; shared: boolean }>());
 
 export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, owner: string) =>
   Effect.gen(function* () {
@@ -34,13 +38,14 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       bot_id: string;
       owner_user_id: string;
       thread_id: string;
+      target_turn_id: string;
       project_id: string;
       request_id: string;
       title: string;
       hops: number;
-    }>`SELECT w.call_id, w.bot_id, b.owner_user_id, th.id AS thread_id, th.project_id, q.id AS request_id, th.title, w.hops
+    }>`SELECT w.call_id, w.bot_id, w.target_turn_id, b.owner_user_id, th.id AS thread_id, th.project_id, q.id AS request_id, th.title, w.hops
       ${pendingThreadQuestions(sql)} AND b.owner_user_id=${owner}::uuid
-      ORDER BY q.created_at, q.id, w.call_id LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
+      ORDER BY q.created_at, q.id, w.call_id DESC LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
 
     const sources = yield* deliverySources(
       sql,
@@ -56,7 +61,11 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       if (!receipt.length || !(source?.origin_enabled ?? true) || !(yield* core.originEnabled(source))) continue;
       const scope = yield* readBotProjectIds(sql, owner, q.bot_id);
 
-      if (!projectInBotScope(scope, q.project_id)) continue;
+      if (
+        !projectInBotScope(scope, q.project_id) ||
+        (yield* hasThreadNotice(sql, q.bot_id, q.target_turn_id, source, q.request_id))
+      )
+        continue;
       const title = botThreadNoticeTitle(q.title);
 
       yield* core.enqueue(

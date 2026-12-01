@@ -3,18 +3,31 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { activeConversation, currentChannelEpoch } from "./conversation-access.ts";
 import { linkedMessengerActive } from "./linked-account.ts";
+import type { MessengerProvider } from "./provider.ts";
 import { inboundActivity } from "./store-activity.ts";
 import type { ConversationRow, RouteRow, SteerInput } from "./types.ts";
 
 interface BufferedMessage {
   id: string;
+  source_message_id: string;
   author_id: string;
+  author_name: string | null;
   text: string;
   slack_file_ids: string[];
   provider_timestamp: string;
   received_at: Date;
   input_id: string | null;
   unconfirmed: boolean;
+}
+
+function messageLine(message: BufferedMessage) {
+  return JSON.stringify({
+    message_id: message.source_message_id,
+    author: message.author_id,
+    ...(message.author_name && { author_name: message.author_name }),
+    timestamp: message.provider_timestamp,
+    text: message.text,
+  });
 }
 
 function resetBufferClock(sql: SqlClient.SqlClient, id: string, now: Date, started: boolean) {
@@ -45,7 +58,10 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
       if (!(yield* lockedOwnerModule(sql, owner, "bots"))) return undefined;
 
       // Match bot runtime writers: bot, turn, account, conversation.
-      const bots = yield* sql<{ id: string }>`SELECT b.id FROM bots b JOIN bot_channel_routes r ON r.bot_id=b.id
+      const bots = yield* sql<{
+        id: string;
+        provider: MessengerProvider;
+      }>`SELECT b.id,a.provider FROM bots b JOIN bot_channel_routes r ON r.bot_id=b.id
       JOIN bot_channel_conversations c ON c.route_id=r.id JOIN messenger_accounts a ON a.id=r.account_id
       WHERE c.id=${id}::uuid AND b.owner_user_id=${owner}::uuid
       AND r.owner_user_id=b.owner_user_id AND a.owner_user_id=b.owner_user_id
@@ -57,12 +73,10 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
       if (!bots[0]) return undefined;
       const botId = bots[0].id;
 
-      const active = (yield* sql<{
-        id: string;
-        status: string;
-        conversation_id: string | null;
-      }>`SELECT id,status,conversation_id
-      FROM bot_turns WHERE bot_id=${botId}::uuid AND status IN ('queued','running','waiting')
+      // Other chats may already be talking to this bot. Give this batch its own place in
+      // the bot's serial queue; only messages with the same return address can steer a turn.
+      const active = (yield* sql<{ id: string; status: string }>`SELECT id,status
+      FROM bot_turns WHERE bot_id=${botId}::uuid AND conversation_id=${id}::uuid AND status IN ('queued','running','waiting')
       ORDER BY created_at,id LIMIT 1 FOR UPDATE`)[0];
 
       // Revocation updates this row. Recheck in a fresh statement after obtaining the lock.
@@ -82,6 +96,7 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
       const messages =
         yield* sql<BufferedMessage>`SELECT m.*,i.status='unconfirmed' AS unconfirmed FROM bot_channel_messages m
       LEFT JOIN bot_channel_inputs i ON i.id=m.input_id WHERE m.conversation_id=${id}::uuid AND m.state='buffered'
+      AND (${bots[0].provider !== "telegram"} OR m.text<>'' OR cardinality(m.slack_file_ids)>0)
       AND NOT m.deleted AND m.author_id=ANY(${conversation.user_ids}::text[]) ORDER BY m.received_at,m.id LIMIT 40`;
 
       if (!messages.length) {
@@ -104,22 +119,13 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
       if ((!active && elapsed < cooldown) || (elapsed < last + quiet && elapsed < first + maximum)) return undefined;
 
       // A rejected steer waits for the next turn; never repeatedly send the same transient command.
-      if (
-        active &&
-        (conversation.channel_context ||
-          active.conversation_id !== id ||
-          active.status !== "running" ||
-          messages.some((m) => m.input_id))
-      )
+      if (active && (conversation.channel_context || active.status !== "running" || messages.some((m) => m.input_id)))
         return undefined;
       const selected: BufferedMessage[] = [];
       let bytes = 256;
 
       for (const message of messages) {
-        const size =
-          Buffer.byteLength(
-            JSON.stringify({ author: message.author_id, timestamp: message.provider_timestamp, text: message.text }),
-          ) + 1;
+        const size = Buffer.byteLength(messageLine(message)) + 1;
 
         if (selected.length && bytes + size > 32_000) break;
         selected.push(message);
@@ -133,11 +139,7 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
         ? "Delivery of these messages to the previous turn was unconfirmed. Do not repeat completed actions.\n"
         : "";
 
-      const text =
-        warning +
-        selected
-          .map((m) => JSON.stringify({ author: m.author_id, timestamp: m.provider_timestamp, text: m.text }))
-          .join("\n");
+      const text = warning + selected.map(messageLine).join("\n");
 
       const inputId = Bun.randomUUIDv7();
       const turnId = active?.id ?? Bun.randomUUIDv7();
