@@ -349,8 +349,8 @@ test("an active SQLite catch-up range pins the exact journal floor above 2^53 un
   const thread = crypto.randomUUID(),
     project = crypto.randomUUID();
 
-  const epoch = crypto.randomUUID(),
-    generation = crypto.randomUUID();
+  const epoch = "80000000-0000-4000-8000-000000000001";
+  const generation = crypto.randomUUID();
 
   const initial = 9007199254740993n;
 
@@ -377,11 +377,28 @@ test("an active SQLite catch-up range pins the exact journal floor above 2^53 un
     VALUES($1,$2,$3,'item',$3,$4)`,
         [thread, epoch, String(initial + i), old],
       );
+
+    // Both sides of the retained epoch share one 256-row cleanup budget.
+    const lower = "10000000-0000-4000-8000-000000000001";
+    const upper = "f0000000-0000-4000-8000-000000000001";
+    await store.query(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<257)
+      INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,created_at)
+      SELECT $1,CASE WHEN i<=128 THEN $2 ELSE $3 END,i,'item',CAST(i AS TEXT),$4 FROM n`,
+      [thread, lower, upper, old],
+    );
     await store.query(
       `INSERT INTO thread_replication_snapshot_generations(thread_id,generation,epoch,head_seq,applied_seq,kind,lease_until)
     VALUES($1,$2,$3,$4,$5,'range','infinity')`,
       [thread, generation, epoch, String(initial + 10003n), String(initial + 1n)],
     );
+
+    const stale = () =>
+      store.query("SELECT 1 FROM thread_replication_journal WHERE thread_id=$1 AND epoch IN ($2,$3)", [
+        thread,
+        lower,
+        upper,
+      ]);
 
     const floor = async () =>
       (
@@ -393,6 +410,7 @@ test("an active SQLite catch-up range pins the exact journal floor above 2^53 un
 
     await runtime.runPromise(pruneDatabase(owner));
     expect(await floor()).toBe(String(initial + 1n));
+    expect(await stale()).toHaveLength(1);
     await store.query("UPDATE thread_replication_snapshot_generations SET lease_until=$2 WHERE generation=$1", [
       generation,
       old,
@@ -400,6 +418,7 @@ test("an active SQLite catch-up range pins the exact journal floor above 2^53 un
     await store.query("UPDATE database_maintenance SET next_run_at=$2 WHERE owner_user_id=$1", [owner, old]);
     await runtime.runPromise(pruneDatabase(owner));
     expect(await floor()).toBe(String(initial + 3n));
+    expect(await stale()).toHaveLength(0);
     expect(
       await store.query("SELECT 1 FROM thread_replication_snapshot_generations WHERE generation=$1", [generation]),
     ).toHaveLength(0);

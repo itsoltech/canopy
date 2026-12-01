@@ -250,10 +250,10 @@ export class GatewayCoreState {
 
   /** Mention catalogs by worker + provider + profile + folder (the composer asks on every popup). */
   readonly catalogs = new Map<string, { at: number; catalog: MentionCatalog }>();
-  readonly workspaceOrigins = new Map<string, { at: number; origin: Promise<string | undefined> }>();
+  readonly workspaceOrigins = new Map<string, { rootPath: string; at: number; origin: Promise<string | undefined> }>();
   nextStatusOriginCheck = 0;
-  /** Origins discovered by unary reads. An unknown set requires a full project replay. */
-  pendingOriginProjects: Set<string> | undefined = new Set();
+  /** Replay all projects after a refresh partially persisted origin changes. */
+  replayOriginProjects = false;
 
   sweepTimer!: ReturnType<typeof setInterval> | undefined;
 

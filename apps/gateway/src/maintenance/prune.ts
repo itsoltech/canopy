@@ -64,12 +64,14 @@ export const pruneDatabase = (owner: string, threadsChanged?: (ids: readonly str
       WHERE c.owner_user_id=${owner} AND c.revision<=h.revision-10000
       ORDER BY c.revision LIMIT ${BATCH} ${rowLock(sql, sql`FOR UPDATE OF c SKIP LOCKED`)}) RETURNING revision`).length;
 
-        // Keep command IDs/status/result forever: queue gates, receipts and one-start constraints still use them.
+        // The expiry index visits finished commands in completion order; check ownership before the batch limit.
+        // Their IDs and results remain available to receipts and queue gates.
         touched +=
           (yield* sql`UPDATE worker_commands SET payload=${new Uint8Array()},payload_pruned_at=${databaseNow(sql)} WHERE id IN (
-      SELECT c.id FROM worker_commands c JOIN threads t ON t.id=c.thread_id
-      WHERE t.owner_user_id=${owner} AND c.payload_pruned_at IS NULL
+      SELECT c.id FROM worker_commands c
+      WHERE c.thread_id IS NOT NULL AND c.payload_pruned_at IS NULL
         AND c.status IN ('completed','failed') AND c.completed_at<${daysFromNow(sql, -7)}
+        AND EXISTS(SELECT 1 FROM threads t WHERE t.owner_user_id=${owner} AND t.id=c.thread_id)
         AND NOT EXISTS(SELECT 1 FROM bot_harness_turns h WHERE h.command_id=c.id)
       ORDER BY c.completed_at,c.id LIMIT ${BATCH} ${rowLock(sql, sql`FOR UPDATE OF c SKIP LOCKED`)}) RETURNING id`)
             .length;

@@ -1,4 +1,4 @@
-import { turnRows, rowLock, uuidSet } from "./storage.ts";
+import { turnRows, rowLock, uuidSet, isSqlite } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn } from "./types.ts";
@@ -10,17 +10,21 @@ import { hasThreadNotice } from "./watch-completion.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
-export const pendingThreadQuestions = (sql: SqlClient.SqlClient) => sql`
+export function pendingThreadQuestions(sql: SqlClient.SqlClient) {
+  const join = isSqlite(sql) ? sql`CROSS JOIN` : sql`JOIN`;
+
+  return sql`
   FROM bot_thread_watches w
   JOIN bots b ON b.id = w.bot_id
-  JOIN threads th ON th.id = w.target_thread_id AND th.owner_user_id = b.owner_user_id
-  JOIN interaction_requests q ON q.thread_id = th.id AND q.turn_id = w.target_turn_id
+  ${join} threads th ON th.id = w.target_thread_id AND th.owner_user_id = b.owner_user_id
+  ${join} interaction_requests q ON q.thread_id = th.id AND q.turn_id = w.target_turn_id
   WHERE NOT w.delivered AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
     AND q.status = 'pending' AND q.kind IN ('question', 'elicitation')
     AND ${canReportBotTurn(sql, sql`w.target_thread_id`, sql`w.target_turn_id`)}
     AND NOT EXISTS (
       SELECT 1 FROM bot_thread_question_deliveries d WHERE d.call_id = w.call_id AND d.request_id = q.id
     )`;
+}
 
 export const deliverySources = (sql: SqlClient.SqlClient, ids: readonly string[]) =>
   ids.length

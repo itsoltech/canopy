@@ -383,10 +383,12 @@ lub zmiana worktree unieważnia wynik bez oczekiwania na TTL. Jawne zmienne zmie
 odkrywanie repozytorium lub konfigurację Git wyłączają cache plikowy. Zakres `--local`
 zachowuje dotychczasowe pomijanie include/includeIf.
 Zwraca wyłącznie znormalizowaną tożsamość, nigdy surowy URL z credentialami.
-Gateway pyta wyłącznie o workspace'y właściciela, cache'uje odpowiedź 30 s i zachowuje ją
-w `project_workspaces.git_origin` (migracja **0072_workspace_origin**).
+Gateway pyta o workspace’y właściciela i zachowuje wynik w `project_workspaces.git_origin`
+(migracja **0072_workspace_origin**).
 Zmiana ścieżki czyści poprzednią tożsamość; błąd odczytu zachowuje ostatnią znaną.
-Odczyt overview oraz aktualizacje projektów i workerów odświeżają metadane po wygaśnięciu cache.
+Overview zwraca zapisaną tożsamość. Nową ścieżkę gateway sprawdza przy zapisie workspace’u.
+Przy aktualizacjach projektów i workerów ponawia odczyt, jeśli od ostatniej próby minęło 5 minut
+lub wpisu nie ma już w cache (do 500 workspace’ów).
 `Workspace.git_origin` (**216**) przechodzi przez istniejący overview, aktualizacje i lustra offline.
 Starszy worker nie dostaje nowej komendy. Obie wersje protokołu (`WORKER_LINK_PROTOCOL`
 i `COMPUTER_LINK_PROTOCOL`) pozostają 1: pola są addytywne, a komenda jest negocjowana capability.

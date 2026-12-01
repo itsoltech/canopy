@@ -7,6 +7,8 @@ replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych upl
 Migracja `0235` pozwala sprzątać osobno sesje każdego dostawcy i profilu użytego w wątku.
 Poprawka na gałęzi rozwojowej (2026-12-01). Kwalifikacja do kompakcji w SQLite
 odczytuje najwyżej pierwsze zdarzenie za kursorem każdego sprawdzanego wątku.
+Sprzątanie payloadów komend zaczyna się od indeksu czasu zakończenia, a sprzątanie
+starych epok dziennika replikacji omija cały zakres bieżącej epoki.
 Replikacja notice obejmuje wyłącznie
 zdarzenia tego rodzaju. Purge czeka na potwierdzenie zamknięcia zasobów workera,
 również gdy termin polecenia sprzątania już minął. Migracja `0180` dodaje czasowy bufor podglądów, retencję kwarantanny i ochronę bajtów wcześniejszej historii. Migracja `0184` zachowuje uprawnienia do obrazów dostępnych w tej historii.
@@ -30,7 +32,7 @@ wykonuje `VACUUM FULL` ani nie obiecuje natychmiastowego zmniejszenia pliku bazy
 | Dane | Warunek i zachowany kontrakt |
 |---|---|
 | `computer_thread_changes` | Zachowujemy ostatnie 10 000 rewizji właściciela. Starsze usuwamy partiami poza triggerem commit. Nie zmieniamy epoki ani numerów rewizji. Brak ciągłości zakresu wymusza pełny snapshot lub konserwatywną rewalidację. |
-| `worker_commands` | Po 7 dniach od zakończenia kompaktujemy wyłącznie payload komend wątku w stanie `completed`/`failed`, bez referencji harnessu. Id, status, wynik, czasy, thread/turn/worker i indeksy deduplikacji zostają. Komendy `pending`/`delivered`, także przeterminowane, i komendy bez wątku pozostają w całości. |
+| `worker_commands` | Po 7 dniach od zakończenia kompaktujemy wyłącznie payload komend wątku w stanie `completed`/`failed`, bez referencji harnessu. SQLite czyta kandydatów według czasu zakończenia i ID, a właściciela sprawdza przed limitem partii. Id, status, wynik, czasy, thread/turn/worker i indeksy deduplikacji zostają. Komendy `pending`/`delivered`, także przeterminowane, i komendy bez wątku pozostają w całości. |
 | `bot_harness_events` | Surowe rekordy terminalnego harnessu po 7 dniach, wyłącznie do trwale zapisanego ACK `(worker,journal,bot)`. Watermark, tekst, wynik, itemy projekcji i historia rozmowy pozostają. Terminalny replay przesuwa ACK bez odtworzenia surowych rekordów i bez zmiany wyniku. |
 | `computer_mirror_threads` | Tylko nieaktywna generacja po wygaśnięciu dzierżawy albo zmianie `subscription_id`. Aktywna generacja nigdy nie jest kandydatem. Rejestracja poprzedza pierwszy zapis, checkpoint i sprzątanie blokują ten sam stan; wygasły producent musi rozpocząć nową subskrypcję. |
 | `thread_mirror_recent_ranges` | Zapis każdej partii przycina sufiks do 256 rekordów / 256 KiB na epokę i wątek. Podczas odbudowy zachowuje również poprzednią widoczną epokę; inne epoki usuwa. Brak sufiksu resetuje wyłącznie ograniczone okno cache klienta. Unlink usuwa wszystko przez FK. |
@@ -234,7 +236,9 @@ zatrzymuje sprzątanie prefiksu.
 Spóźniony połączony komputer odbudowuje pełne lustro przez zmianę epoki i seed
 identyfikatorów z zachowanej historii, bez tworzenia monolitycznego snapshotu.
 Klient UI odtwarza swoje ograniczone okno istniejącą ścieżką snapshotu.
-Nieaktywne epoki są usuwane partiami; nieużywane `thread_replication_content`
+SQLite wyszukuje wpisy nieaktywnych epok w dwóch zakresach indeksu po obu stronach
+identyfikatora bieżącej epoki. Oba zakresy mają wspólny limit 256 wpisów na partię.
+Nieużywane `thread_replication_content`
 można usunąć dopiero bez referencji zachowanego journalu, seedów, bieżących encji
 i żywych dzierżaw. Bieżąca encja ma najwyżej jeden trwały wskaźnik do treści;
 zmiana encji unieważnia go w transakcji zapisu. Dzięki temu nieodwinięty wynik

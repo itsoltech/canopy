@@ -740,7 +740,7 @@ gateway zapisuje `expired` i odsyła `InteractionResponse.cancelled`.
 Nietrwała komenda `GenerateText` (capability `generate_text`) uruchamia izolowaną generację przez SDK instancji i zwraca `CommandResult.generated_text`, bez platformowej sesji i dziennika. Capability `cancel_text_generation_v1` dodaje nietrwałą komendę `CancelTextGeneration` z identyfikatorem pierwotnego żądania. Wyłączenie Threads przerywa generację na połączeniu workera obsługującego żądanie. Starszy worker zachowuje 30-sekundowy limit. Szczegóły: [thread-titles.md](thread-titles.md).
 
 Nietrwałe `ReadWorkspaceOrigin` (`Command.read_workspace_origin = 216`, capability `workspace_origin`)
-odczytuje lokalne `remote.origin.url` workspace'u przez process governor (cache 30 s, limit 2 s).
+odczytuje lokalne `remote.origin.url` workspace'u przez process governor z limitem 2 s.
 `CommandResult.workspace_origin = 216` zawiera wyłącznie znormalizowaną tożsamość, bez credentiali.
 Brak origin daje pustą tożsamość; błąd komendy zachowuje poprzedni odczyt w gatewayu.
 Bez outboxa i journala. Starszy worker nie dostaje komendy; `WORKER_LINK_PROTOCOL` pozostaje 1.

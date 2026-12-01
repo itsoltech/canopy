@@ -10,7 +10,7 @@ import {
   sqliteInstallationId,
   sqliteStatus,
 } from "@canopy/db/sqlite-bootstrap";
-import { createSqliteSchemaV1 } from "../../../packages/db/src/sqlite-schema/index.ts";
+import { createSqliteSchemaV1, createSqliteSchemaV2 } from "../../../packages/db/src/sqlite-schema/index.ts";
 import { acquireSqliteLifecycle } from "../src/migration/sqlite-lifecycle.ts";
 import { exportBundle, importBundle } from "../src/migration/bundle.ts";
 import { readRestoreReceipt } from "../src/migration/migration-database.ts";
@@ -19,13 +19,13 @@ import { migrateSqliteCli, preparePublishedGatewaySqlite } from "../src/sqlite-m
 
 const directory = tempDirs();
 
-async function priorInstallation(path: string) {
+async function priorInstallation(path: string, createSchema = createSqliteSchemaV1) {
   const installationId = randomUUID();
   await bootstrapSqlite({ sqlitePath: path, installationId });
   const old = path + ".old";
   {
     using db = new Database(old, { create: true });
-    createSqliteSchemaV1(db);
+    createSchema(db);
     db.exec(
       "CREATE TABLE canopy_database_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL) STRICT",
     );
@@ -88,41 +88,47 @@ test("Compose status identifies v1 while its gateway serves, then the replacemen
   expect(db.query("SELECT display_name FROM users").values()).toEqual([["Original user"]]);
 });
 
-test("signed v1 backup keeps its original metadata and restores into a verified v2 installation", async () => {
-  const root = directory("canopy-v1-bundle-");
+test.each([
+  { version: 1, migration: 243, createSchema: createSqliteSchemaV1 },
+  { version: 2, migration: 246, createSchema: createSqliteSchemaV2 },
+])(
+  "signed v$version backup preserves its original metadata and restores into a verified current installation",
+  async ({ version, migration, createSchema }) => {
+    const root = directory("canopy-v1-bundle-");
 
-  const path = join(root, "gateway.sqlite"),
-    target = join(root, "restored.sqlite"),
-    bundle = join(root, "private-bundle");
+    const path = join(root, "gateway.sqlite"),
+      target = join(root, "restored.sqlite"),
+      bundle = join(root, "private-bundle");
 
-  const secret = randomBytes(32);
-  const env = { CANOPY_SQLITE_PATH: path, CANOPY_SECRETS_KEY: secret.toString("base64") };
-  const sourceId = await priorInstallation(path);
-  const manifest = await exportBundle(env, bundle);
-  expect(manifest.database).toMatchObject({ sqliteSchemaVersion: 1, schemaMigration: 243 });
-  const saved = join(bundle, "manifest.json");
-  // This signer emulates the preceding release: inspection of the authenticated bytes still validates the v1 DDL.
-  const legacy = JSON.stringify({ ...manifest, version: "0.1.0" });
-  writeFileSync(
-    saved,
-    JSON.stringify({
-      manifest: legacy,
-      signature: createHmac("sha256", secret)
-        .update("canopy.gateway-migration.manifest.v1\0")
-        .update(legacy)
-        .digest("hex"),
-    }),
-  );
-  const archive = join(bundle, "database.dump");
-  const before = readFileSync(archive);
-  await importBundle({ ...env, CANOPY_SQLITE_PATH: target }, bundle);
-  expect(sqliteStatus(path, sourceId)).toBe("upgrade");
-  expect(sqliteStatus(target)).toBe("ready");
-  expect(readFileSync(archive).equals(before)).toBe(true);
-  using db = new Database(target, { readonly: true });
-  expect(db.query("SELECT display_name FROM users").values()).toEqual([["Original user"]]);
-  expect(db.query("SELECT id FROM canopy_database_identity").values()).not.toEqual([[sourceId]]);
-});
+    const secret = randomBytes(32);
+    const env = { CANOPY_SQLITE_PATH: path, CANOPY_SECRETS_KEY: secret.toString("base64") };
+    const sourceId = await priorInstallation(path, createSchema);
+    const manifest = await exportBundle(env, bundle);
+    expect(manifest.database).toMatchObject({ sqliteSchemaVersion: version, schemaMigration: migration });
+    const saved = join(bundle, "manifest.json");
+    // This signer emulates the preceding release: inspection of the authenticated bytes still validates the historical DDL.
+    const legacy = JSON.stringify({ ...manifest, version: "0.1.0" });
+    writeFileSync(
+      saved,
+      JSON.stringify({
+        manifest: legacy,
+        signature: createHmac("sha256", secret)
+          .update("canopy.gateway-migration.manifest.v1\0")
+          .update(legacy)
+          .digest("hex"),
+      }),
+    );
+    const archive = join(bundle, "database.dump");
+    const before = readFileSync(archive);
+    await importBundle({ ...env, CANOPY_SQLITE_PATH: target }, bundle);
+    expect(sqliteStatus(path, sourceId)).toBe("upgrade");
+    expect(sqliteStatus(target)).toBe("ready");
+    expect(readFileSync(archive).equals(before)).toBe(true);
+    using db = new Database(target, { readonly: true });
+    expect(db.query("SELECT display_name FROM users").values()).toEqual([["Original user"]]);
+    expect(db.query("SELECT id FROM canopy_database_identity").values()).not.toEqual([[sourceId]]);
+  },
+);
 
 test("retry confirms and upgrades a drained v1 destination already published by the preceding release", async () => {
   const root = directory("canopy-v1-restore-retry-");

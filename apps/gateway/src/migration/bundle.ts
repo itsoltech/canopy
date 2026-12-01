@@ -226,10 +226,12 @@ async function readManifest(env: NodeJS.ProcessEnv, directory: string) {
 
   const manifest = decodeManifest(envelope.manifest);
 
-  // The explicitly supported historical SQLite image has its own validated data/DDL upgrade.
+  // Each supported historical SQLite image has a validated data/DDL upgrade.
   // PG bundles and moves between current-schema gateways retain the same-release requirement.
   const legacySqlite =
-    manifest.format === 2 && manifest.database.sqliteSchemaVersion === 1 && manifest.database.schemaMigration === 243;
+    manifest.format === 2 &&
+    ((manifest.database.sqliteSchemaVersion === 1 && manifest.database.schemaMigration === 243) ||
+      (manifest.database.sqliteSchemaVersion === 2 && manifest.database.schemaMigration === 246));
 
   if (manifest.version !== CANOPY_VERSION && !legacySqlite)
     throw new MigrationBundleError("Use the same Canopy release to export and import the gateway.");

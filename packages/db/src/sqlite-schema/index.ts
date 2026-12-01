@@ -4,26 +4,28 @@ import { Database } from "bun:sqlite";
 import { sqliteV1Base, sqliteV1Derived, sqliteV1Seeds } from "./v1.ts";
 import sqliteV2Base from "./v2-base.sql" with { type: "text" };
 import sqliteV2Derived from "./v2-derived.sql" with { type: "text" };
+import sqliteV3Base from "./v3-base.sql" with { type: "text" };
+import sqliteV3Derived from "./v3-derived.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
-export { sqliteV2Base, sqliteV2Derived };
+export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 2;
+export const SQLITE_SCHEMA_VERSION = 3;
 
-const schemas = {
-  v1: { version: 1, base: sqliteV1Base, derived: sqliteV1Derived },
-  v2: {
-    version: SQLITE_SCHEMA_VERSION,
-    base: sqliteV1Base + "\n" + sqliteV2Base,
-    derived: sqliteV1Derived + "\n" + sqliteV2Derived,
-  },
+const v1 = { version: 1, base: sqliteV1Base, derived: sqliteV1Derived };
+const v2 = { version: 2, base: v1.base + "\n" + sqliteV2Base, derived: v1.derived + "\n" + sqliteV2Derived };
+
+const current = {
+  version: SQLITE_SCHEMA_VERSION,
+  base: v2.base + "\n" + sqliteV3Base,
+  derived: v2.derived + "\n" + sqliteV3Derived,
 };
 
-type Schema = (typeof schemas)[keyof typeof schemas];
+type Schema = typeof current;
 
 const internal = new Set([
   "canopy_sqlite_counters",
@@ -120,11 +122,15 @@ function assertVersion(db: Database, schema: Schema) {
 }
 
 export function assertSqliteSchema(db: Database) {
-  assertVersion(db, schemas.v2);
+  assertVersion(db, current);
 }
 
 export function assertSqliteSchemaV1(db: Database) {
-  assertVersion(db, schemas.v1);
+  assertVersion(db, v1);
+}
+
+export function assertSqliteSchemaV2(db: Database) {
+  assertVersion(db, v2);
 }
 
 function configure(db: Database) {
@@ -162,15 +168,19 @@ function createSchema(db: Database, schema: Schema, forImport = false) {
 }
 
 export function createSqliteSchema(db: Database, options: { forImport?: boolean } = {}) {
-  createSchema(db, schemas.v2, options.forImport);
+  createSchema(db, current, options.forImport);
 }
 
 export function createSqliteSchemaV1(db: Database) {
-  createSchema(db, schemas.v1);
+  createSchema(db, v1);
+}
+
+export function createSqliteSchemaV2(db: Database) {
+  createSchema(db, v2);
 }
 
 export function finishSqliteImportSchema(db: Database) {
-  const schema = schemas.v2;
+  const schema = current;
   configure(db);
   db.transaction(() => {
     const version = header(db);

@@ -1,4 +1,4 @@
-import { botTime, headTurnJoin, timeAfter, databaseNow } from "./storage.ts";
+import { botTime, headTurnJoin, timeAfter, databaseNow, isSqlite } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
@@ -7,6 +7,9 @@ import { watchNeedsCheck } from "./watch-completion.ts";
 
 /** A conservative preflight. Locks and eligibility are rechecked by the existing durable transactions. */
 export function botPoll(sql: SqlClient.SqlClient, owner: string, now: Date) {
+  // SQLite must visit pending watches before looking up their turns in the thread history.
+  const join = isSqlite(sql) ? sql`CROSS JOIN` : sql`JOIN`;
+
   return sql<{ ready: boolean; configured: boolean }>`WITH owned AS (
     SELECT id FROM bots WHERE owner_user_id=${owner} AND deleted_at IS NULL AND archived_at IS NULL AND moved_to IS NULL AND ${ownerModule(sql, owner, "bots")}
   ) SELECT EXISTS(SELECT 1 FROM owned) AS configured,
@@ -16,7 +19,7 @@ export function botPoll(sql: SqlClient.SqlClient, owner: string, now: Date) {
     OR EXISTS(SELECT 1 FROM bot_routines r JOIN owned b ON b.id=r.bot_id
       WHERE r.enabled AND r.deleted_at IS NULL AND r.next_run_at<=${botTime(sql, now)})
     OR EXISTS(SELECT 1 FROM bot_thread_watches w JOIN owned b ON b.id=w.bot_id
-      JOIN turns t ON t.id=w.target_turn_id JOIN threads th ON th.id=t.thread_id
+      ${join} turns t ON t.id=w.target_turn_id ${join} threads th ON th.id=t.thread_id
       WHERE NOT w.delivered AND th.owner_user_id=${owner}
         AND t.status IN ('completed','failed','interrupted','cancelled') AND ${watchNeedsCheck(sql)})
     OR EXISTS(SELECT 1 ${pendingThreadQuestions(sql)} AND b.id IN (SELECT id FROM owned))
