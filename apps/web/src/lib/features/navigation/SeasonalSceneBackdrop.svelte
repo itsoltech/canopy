@@ -1,11 +1,5 @@
-<script lang="ts">
-  import type { ClassValue } from "svelte/elements";
-
-  let { class: className }: { class?: ClassValue } = $props();
-</script>
-
 <div
-  class={["winter-scene pointer-events-none absolute inset-0 overflow-hidden forced-colors:hidden", className]}
+  class="winter-scene pointer-events-none absolute inset-0 overflow-hidden forced-colors:hidden"
   aria-hidden="true"
 ></div>
 

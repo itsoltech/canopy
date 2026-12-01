@@ -31,8 +31,6 @@
   import WorkerPicker from "#lib/features/projects/WorkerPicker.svelte";
   import ComposerBox from "#lib/features/threads/components/ComposerBox.svelte";
   import NewThreadHeading from "#lib/features/threads/components/NewThreadHeading.svelte";
-  import SeasonalThreadBackdrop from "#lib/features/threads/components/SeasonalThreadBackdrop.svelte";
-  import { seasonalScene } from "#lib/features/navigation/seasonal-scene.svelte.ts";
   import { useNewThreadSuggestion } from "#lib/features/threads/new-thread-suggestion.svelte.ts";
   import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { FileIntake, provideFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
@@ -424,8 +422,7 @@
 
 <DraftPersistence draft={saved} />
 
-<div class="relative isolate flex h-full flex-col" {@attach intake.zone}>
-  {#if seasonalScene.snow}<SeasonalThreadBackdrop class="-z-10" />{/if}
+<div class="relative flex h-full flex-col" {@attach intake.zone}>
   <TopBar>
     {#if project}<Crumb current={false}
         >{#snippet mark()}<ProjectMark
