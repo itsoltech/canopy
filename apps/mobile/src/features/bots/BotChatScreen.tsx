@@ -6,9 +6,10 @@ import { Redirect, router } from "expo-router";
 import { ScreenFrame } from "../../ui/ScreenFrame";
 import { TimelineList } from "../composer/TimelineList";
 import type { bots } from "@canopy/contracts";
+import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
 import { useComputerHome } from "../computers/presence";
-import { botParticipant, learnFromConversation, type BotTimelineRow } from "@canopy/domain/bot-chat";
+import { botParticipant, learnFromConversation, type ChatEntry, type BotTimelineRow } from "@canopy/domain/bot-chat";
 import { useAppearance } from "../../state/appearance";
 import { useOverviewStream } from "../../state/overview-bus";
 import { useSession } from "../../state/session";
@@ -83,6 +84,24 @@ export function BotChatScreen({ id, rule = "" }: { id: string; rule?: string }) 
   return <BotConversation key={id} id={id} rule={rule} />;
 }
 
+function conversationMascotState(
+  last: ChatEntry | undefined,
+  id: string,
+  sending: boolean,
+  waiting: boolean,
+  statusText: string,
+): MascotState {
+  if (waiting) return "waiting";
+
+  if (statusText) return stateForStatus(statusText);
+
+  if (last?.kind === "error") return "error";
+
+  if (sending) return "working";
+
+  return last?.kind === "message" && last.message.senderId === id ? "done" : "idle";
+}
+
 function useBotConversation(id: string, rule: string) {
   const chat = useBotChat(id);
   const { threadsEnabled } = useAppearance();
@@ -117,6 +136,13 @@ function useBotConversation(id: string, rule: string) {
   useBotHistoryViewport(rows.latestFirst, visible, conversation, reading, chat.history);
   const waiting = approvals.some((a) => a.status === "pending");
 
+  const statusText =
+    conversation?.working || conversation?.statusLine
+      ? conversation.statusLine || (waiting ? "Waiting for you" : "Typing…")
+      : "";
+
+  const mascotState = conversationMascotState(rows.last, id, message.busy, waiting, statusText);
+
   const arrival = useArrivals(rows.latestFirst.map(chatRowId), Boolean(conversation), { newestFirst: true });
 
   const composer = useFloatingComposer(following, Boolean(message.draft.value.text.length || message.quotes.length));
@@ -129,7 +155,11 @@ function useBotConversation(id: string, rule: string) {
     live,
     message,
     approvals,
-    waiting,
+    activity:
+      statusText && conversation?.bot
+        ? { bot: botParticipant(conversation.bot), text: statusText, waiting }
+        : undefined,
+    mascotState,
     rows,
     arrival,
     composer,
@@ -149,7 +179,14 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
     <ScreenFrame
       header={
         <>
-          <BotChatHeader bot={bot} syncing={Boolean(conversation && !live)} onDetails={() => setDetails(true)} />
+          <BotChatHeader
+            bot={bot}
+            state={state.mascotState}
+            event={state.rows.messageEvent}
+            alive={live && Boolean(conversation)}
+            syncing={Boolean(conversation && !live)}
+            onDetails={() => setDetails(true)}
+          />
           <ConnectionBanner stream={home.away ? undefined : chat.stream} />
         </>
       }
@@ -198,6 +235,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
       <BotDetailsPanel
         bot={bot}
         conversation={conversation}
+        mascotState={state.mascotState}
         delegatedThreads={state.delegatedThreads}
         readOnly={!live}
         visible={chat.details || !!rule}
@@ -229,7 +267,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
 }
 
 function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }) {
-  const { chat, live, message, approvals, waiting, rows, arrival, composer, onViewableItemsChanged } = state;
+  const { chat, live, message, approvals, rows, arrival, composer, onViewableItemsChanged } = state;
   const { following, history, conversation } = chat;
   const anchor = useFeedAnchor(following);
 
@@ -283,7 +321,11 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
         }
         ListHeaderComponent={
           <>
-            <BotActivity conversation={conversation} waiting={waiting} />
+            {state.activity && (
+              <View style={{ paddingTop: 12 }}>
+                <BotStatusRow {...state.activity} state={state.mascotState} alive={live} />
+              </View>
+            )}
             <View style={{ height: composer.height }} />
           </>
         }
@@ -292,24 +334,18 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
   );
 }
 
-function BotActivity({ conversation, waiting }: { conversation?: bots.BotConversation; waiting: boolean }) {
-  return conversation?.bot && (conversation.working || conversation.statusLine) ? (
-    <View style={{ paddingTop: 12 }}>
-      <BotStatusRow
-        bot={botParticipant(conversation.bot)}
-        text={conversation.statusLine || (waiting ? "Waiting for you" : "Typing…")}
-        waiting={waiting}
-      />
-    </View>
-  ) : null;
-}
-
 function BotChatHeader({
   bot,
+  state,
+  event,
+  alive,
   syncing,
   onDetails,
 }: {
   bot: bots.Bot | undefined;
+  state: MascotState;
+  event: string | undefined;
+  alive: boolean;
   syncing: boolean;
   onDetails: () => void;
 }) {
@@ -323,7 +359,11 @@ function BotChatHeader({
       left={wide ? <SidebarToggle /> : undefined}
       right={
         <View style={styles.row}>
-          {bot ? <BotAvatar bot={bot} size={32} /> : <Skeleton style={{ width: 32, height: 32, borderRadius: 16 }} />}
+          {bot ? (
+            <BotAvatar bot={bot} state={state} event={event} size={32} alive={alive} />
+          ) : (
+            <Skeleton style={{ width: 32, height: 32, borderRadius: 16 }} />
+          )}
           <IconButton icon="ellipsis-horizontal" label="Bot details" onPress={onDetails} />
         </View>
       }

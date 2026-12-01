@@ -3,19 +3,19 @@ import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
 import { duration } from "#lib/shared/ui/motion.ts";
 import type { MascotShape } from "./mascot.ts";
 import {
+  advanceMascotMotion,
   canAnimate,
-  clampEyes,
-  eyeLimits,
-  eyeOffset,
-  idleDelay,
+  cheerForChange,
+  createMascotMotion,
+  mascotTimings,
   type EyeOffset,
+  type MascotMotion,
   type MascotState,
-} from "./behaviour-math.ts";
+} from "@canopy/ui/mascot-expression";
 import { watchAnimatedMascots } from "./animated-mascots.ts";
-import { blend, pose, stillMix, type Cheer, type ExpressionMix } from "./expression.ts";
 import { drawPose, queryParts, restParts, type MascotParts } from "./mascot-parts.ts";
 
-export type { MascotState } from "./behaviour-math.ts";
+export type { MascotState } from "@canopy/ui/mascot-expression";
 
 export interface MascotBehaviour {
   shape: MascotShape;
@@ -34,20 +34,12 @@ interface Character {
   parts: MascotParts;
   options: MascotBehaviour;
   visible: boolean;
-  active: boolean;
   hovered: boolean;
   rect: DOMRectReadOnly;
   userTarget?: EyeOffset | undefined;
-  gaze: EyeOffset;
-  glance: EyeOffset;
-  glanceUntil: number;
-  blinkAt: number;
-  blinkStart: number;
-  glanceAt: number;
+  motion: MascotMotion | undefined;
   phase: number;
-  mix: ExpressionMix;
-  cheer?: Cheer | undefined;
-  pending?: Cheer["big"] | undefined;
+  pending?: boolean | undefined;
   written: string[];
 }
 
@@ -65,19 +57,13 @@ let attentionOwner: Character | undefined;
 let pointer = { x: 0, y: 0, at: -Infinity, touch: false };
 
 function readTimings() {
-  const slowest = duration("very-slow");
-
-  return {
-    blink: duration("micro") * 2,
-    breath: slowest * 8,
-    glance: slowest * 2,
-    ease: duration("micro"),
-    wave: slowest * 2.4,
-    spring: duration("slow") * 1.5,
-    blend: duration("fast"),
-    hop: duration("medium"),
-    cheer: { small: duration("medium") * 3, big: slowest * 6 },
-  };
+  return mascotTimings({
+    micro: duration("micro"),
+    fast: duration("fast"),
+    medium: duration("medium"),
+    slow: duration("slow"),
+    verySlow: duration("very-slow"),
+  });
 }
 
 let timings: ReturnType<typeof readTimings>;
@@ -95,13 +81,8 @@ function awake(c: Character): boolean {
 
 /** Back to the static drawing that small avatars and reduced motion show. */
 function reset(c: Character): void {
-  if (!c.active) return;
-  c.active = false;
-  c.gaze = { x: 0, y: 0 };
-  c.mix = stillMix();
-  c.cheer = undefined;
-  c.blinkStart = 0;
-  c.glanceUntil = 0;
+  if (!c.motion) return;
+  c.motion = undefined;
   c.written = [];
   restParts(c.parts);
 
@@ -131,12 +112,14 @@ function reconcile(): void {
 function cheer(c: Character, big: boolean, now = performance.now()): void {
   if (!awake(c)) return;
 
+  c.motion ??= createMascotMotion(now, c.phase);
+
   if (!big) {
-    if (c.cheer?.big || (attentionOwner && attentionOwner !== c)) return;
+    if (c.motion.cheer?.big || (attentionOwner && attentionOwner !== c)) return;
     attentionOwner = c;
   }
 
-  c.cheer = { start: now, big };
+  c.motion.cheer = { start: now, big };
   schedule();
 }
 
@@ -162,87 +145,38 @@ function measure(): void {
   geometryDirty = false;
 }
 
-/** Where the eyes go: the pointer, the composer, the work, or an idle glance. */
-function gazeTarget(c: Character, now: number, recentPointer: boolean): EyeOffset {
-  const state = c.options.state ?? "idle";
-  const { shape, pupils } = c.options;
-  const limit = eyeLimits(shape, pupils);
-  const centre = { x: c.rect.x + c.rect.width / 2, y: c.rect.y + c.rect.height / 2 };
-
-  if (c.hovered || (recentPointer && state !== "working" && state !== "typing" && state !== "waiting"))
-    return eyeOffset(pointer.x - centre.x, pointer.y - centre.y, shape, pupils);
-
-  // Down at the keyboard while writing; drooping after a failure; up and around after finishing.
-  if (state === "typing") {
-    // Eyes run along the line being written, then jump back to start the next one.
-    const line = (now % (timings.wave * 2)) / (timings.wave * 2);
-
-    return clampEyes({ x: limit.x * (0.9 * line - 0.6), y: limit.y * 0.8 }, limit);
-  }
-
-  if (state === "working") return clampEyes({ x: -limit.x * 0.35, y: limit.y * 0.85 }, limit);
-
-  if (state === "error") return clampEyes({ x: 0, y: limit.y * 0.7 }, limit);
-
-  if (c.cheer?.big) return clampEyes({ x: limit.x * 0.4, y: -limit.y * 0.7 }, limit);
-
-  if (state === "waiting")
-    return c.userTarget
-      ? eyeOffset(c.userTarget.x - centre.x, c.userTarget.y - centre.y, shape, pupils)
-      : clampEyes({ x: 0, y: limit.y }, limit);
-
-  if (now - pointer.at > 5000 && now >= c.glanceAt) {
-    c.glance = clampEyes({ x: (Math.random() - 0.5) * 2 * limit.x, y: (Math.random() - 0.5) * limit.y }, limit);
-    c.glanceUntil = now + timings.glance;
-    c.glanceAt = now + idleDelay("glance");
-  }
-
-  return state === "idle" && !recentPointer && now < c.glanceUntil ? c.glance : { x: 0, y: 0 };
-}
-
-/** The eyelid: periodic blinks, as a vertical scale around the eyes' centre line. */
-function blinkLid(c: Character, now: number): number {
-  if (now >= c.blinkAt && !c.blinkStart) {
-    c.blinkStart = now;
-    c.blinkAt = now + idleDelay("blink");
-  }
-
-  const progress = c.blinkStart ? (now - c.blinkStart) / timings.blink : 1;
-
-  if (progress >= 1) c.blinkStart = 0;
-
-  return progress < 1 ? 1 - 0.92 * Math.sin(progress * Math.PI) ** 2 : 1;
-}
-
-/** One frame of one awake character: gaze, blink, breath, state blends and cheers, written as attributes. */
+/** One frame of one awake character. Geometry and attention ownership belong to this screen. */
 function animate(c: Character, now: number, dt: number): void {
-  if (!c.active) {
-    c.active = true;
-    c.blinkAt = now + idleDelay("blink");
-    c.glanceAt = now + idleDelay("glance");
-  }
+  c.motion ??= createMascotMotion(now, c.phase);
 
   if (c.pending !== undefined) {
     cheer(c, c.pending, now);
     c.pending = undefined;
   }
 
-  if (c.cheer && now - c.cheer.start > (c.cheer.big ? timings.cheer.big : timings.cheer.small)) {
-    c.cheer = undefined;
+  const x = c.rect.x + c.rect.width / 2;
+  const y = c.rect.y + c.rect.height / 2;
 
-    if (attentionOwner === c) attentionOwner = undefined;
-  }
+  const { pose, gaze, blink } = advanceMascotMotion(
+    c.motion,
+    {
+      state: c.options.state ?? "idle",
+      shape: c.options.shape,
+      pupils: c.options.pupils,
+      pointerOffset: { x: pointer.x - x, y: pointer.y - y },
+      waitingOffset: c.userTarget && { x: c.userTarget.x - x, y: c.userTarget.y - y },
+      pointerAge: now - pointer.at,
+      touch: pointer.touch,
+      hovered: c.hovered,
+    },
+    now,
+    dt,
+    timings,
+  );
 
-  const state = c.options.state ?? "idle";
-  const limit = eyeLimits(c.options.shape, c.options.pupils);
-  const target = gazeTarget(c, now, now - pointer.at < (pointer.touch ? timings.glance : 5000));
-  const ease = 1 - Math.exp(-dt / timings.ease);
-  c.gaze.x += (target.x - c.gaze.x) * ease;
-  c.gaze.y += (target.y - c.gaze.y) * ease;
+  if (!c.motion.cheer && attentionOwner === c) attentionOwner = undefined;
 
-  blend(c.mix, state, c.cheer !== undefined, dt, timings);
-  const p = pose(c.mix, now, c.phase, c.gaze.x / limit.x, c.cheer, timings);
-  drawPose(c.parts, c.written, p, c.gaze, blinkLid(c, now), c.options.shape.eyeY);
+  drawPose(c.parts, c.written, pose, gaze, blink, c.options.shape.eyeY);
 }
 
 function tick(now: number): void {
@@ -255,7 +189,7 @@ function tick(now: number): void {
     timingsDirty = false;
   }
 
-  const dt = Math.min(64, lastFrame ? now - lastFrame : 16);
+  const dt = lastFrame ? now - lastFrame : 16;
   lastFrame = now;
 
   // Read all geometry before writing any transforms; scroll/resize merely invalidate the cache.
@@ -364,18 +298,11 @@ export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
     options,
     parts: queryParts(node),
     visible: false,
-    active: false,
+    motion: undefined,
     hovered: false,
     // The intersection observer supplies the first rect when the character becomes visible.
     rect: new DOMRectReadOnly(),
-    gaze: { x: 0, y: 0 },
-    glance: { x: 0, y: 0 },
-    glanceUntil: 0,
-    blinkAt: 0,
-    blinkStart: 0,
-    glanceAt: 0,
     phase: Math.random() * Math.PI * 2,
-    mix: stillMix(),
     written: [],
   };
 
@@ -401,22 +328,9 @@ export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
       const previous = c.options;
       c.options = next;
 
-      if (next.event !== undefined && next.event !== previous.event) c.pending = false;
+      c.pending = cheerForChange(previous, next) ?? c.pending;
 
-      if (next.reaction !== previous.reaction) c.pending = false;
-
-      if (next.state !== previous.state) {
-        geometryDirty = true;
-        const busy = (state?: MascotState) => state === "working" || state === "typing";
-
-        if (next.state === "waiting") c.pending = false;
-
-        // Finishing a turn, with or without an explicit "done", pops out of the work with a full hop.
-        if (next.state === "done" || (busy(previous.state) && (next.state ?? "idle") === "idle")) c.pending = true;
-
-        // A bot failure is not a field validation error: it droops instead of shaking, and its status
-        // text carries the feedback.
-      }
+      if (next.state !== previous.state) geometryDirty = true;
 
       if (!awake(c)) {
         c.pending = undefined;

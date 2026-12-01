@@ -3,6 +3,9 @@
 Status (2026-11-23): web, desktop i mobile używają zróżnicowanej palety
 oznaczeń nowych i zapisanych projektów. Appearance jest lokalne dla profilu
 przeglądarki, instalacji desktopowej i instalacji mobilnej, również po ponownym uruchomieniu.
+Aktualizacja (2026-12-01, kod źródłowy). Na iOS i Androidzie przy włączonym module Bots
+przełącznik **Animated mascots** w **Appearance → Interface** steruje mimiką i ruchem
+botów na tym urządzeniu. Domyślnie jest włączony i respektuje systemowe ograniczenie ruchu.
 Aktualizacja (2026-11-24): Desktop ma sekcję Accessibility z lokalnym wyborem obrysu fokusu.
 Aktualizacja (2026-12-01): sezonowe akcenty webu i desktopu obejmują dwa sznurki lampek
 na drzewie panelu bocznego, wspólny opad śniegu przez listę wątków, botów i rozmowy oraz

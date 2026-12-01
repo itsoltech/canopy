@@ -10,7 +10,7 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { botParticipant } from "../live.ts";
   import { mascotFor, mascotShapes } from "../mascot.ts";
-  import { stateForStatus } from "../behaviour-math.ts";
+  import { stateForStatus } from "@canopy/ui/mascot-expression";
   import { openBotSettings } from "../settings/open.ts";
   import MascotFace from "../components/MascotFace.svelte";
   import DelegatedThreadsDetails from "./DelegatedThreadsDetails.svelte";

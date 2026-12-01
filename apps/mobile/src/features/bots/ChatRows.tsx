@@ -2,12 +2,14 @@ import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import {
   exchangePhrases,
+  type BotStatusView,
   type ChatErrorView,
   type ChatEventView,
   type ExchangeSegment,
   type ParticipantView,
 } from "@canopy/domain/bot-chat";
 import { ProviderProfileKind } from "@canopy/contracts";
+import type { MascotState } from "@canopy/ui/mascot-expression";
 import type { IconName } from "@canopy/ui/icons";
 import { useOverview } from "../../state/overview";
 import { useSession } from "../../state/session";
@@ -165,7 +167,13 @@ export function ChatErrorLine({
 }
 
 /** What the bot is doing now under its last message: "Typing…", "Checking Notion" (web: BotStatusRow). */
-export function BotStatusRow({ bot, text, waiting }: { bot: ParticipantView; text: string; waiting: boolean }) {
+export function BotStatusRow({
+  bot,
+  text,
+  waiting,
+  state,
+  alive,
+}: BotStatusView & { state: MascotState; alive: boolean }) {
   const c = useColors();
 
   return (
@@ -175,7 +183,15 @@ export function BotStatusRow({ bot, text, waiting }: { bot: ParticipantView; tex
       accessibilityLiveRegion="polite"
       style={styles.row}
     >
-      <MascotAvatar id={bot.id} name={bot.name} shape={bot.shape} color={bot.color} size={28} />
+      <MascotAvatar
+        id={bot.id}
+        name={bot.name}
+        shape={bot.shape}
+        color={bot.color}
+        size={28}
+        state={state}
+        alive={alive}
+      />
       {waiting ? (
         <Text numberOfLines={1} style={[styles.body, { flex: 1, color: c.muted }]}>
           {text}
