@@ -1,6 +1,7 @@
 import { Text, View } from "react-native";
 import { useState } from "react";
 import type { bots } from "@canopy/contracts";
+import type { MascotState } from "@canopy/ui/mascot-expression";
 import { botSummaryCopy, learnFromConversation } from "@canopy/domain/bot-chat";
 import { Button, Sheet } from "../../ui/components";
 import { useSettingsResource } from "../settings/resource";
@@ -17,6 +18,7 @@ import { BotWaitingCards } from "./BotWaitingCards";
 export function BotDetailsPanel({
   bot,
   conversation,
+  mascotState,
   delegatedThreads,
   visible,
   onClose,
@@ -27,6 +29,7 @@ export function BotDetailsPanel({
 }: {
   bot: bots.Bot | undefined;
   conversation?: bots.BotConversation;
+  mascotState: MascotState;
   delegatedThreads: bots.Bot["delegatedThreads"];
   visible: boolean;
   onClose: () => void;
@@ -61,7 +64,13 @@ export function BotDetailsPanel({
       <Sheet title="Bot details" visible={visible && !summary} onClose={onClose}>
         {bot && (
           <>
-            <BotAvatar bot={bot} size={64} />
+            <BotAvatar
+              bot={bot}
+              size={64}
+              state={mascotState}
+              alive={!readOnly && Boolean(conversation)}
+              event={bot.lastMessage?.id}
+            />
             <Text style={[styles.heading, { color: c.text }]}>{bot.configuration?.name}</Text>
             {!bot.archived && !!conversation?.messages.length && (
               <Button

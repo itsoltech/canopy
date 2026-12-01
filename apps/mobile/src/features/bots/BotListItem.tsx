@@ -65,7 +65,7 @@ export function BotListItem({ bot, activityLive }: { bot: bots.Bot; activityLive
         })}
       >
         <View>
-          <BotAvatar bot={bot} size={44} />
+          <BotAvatar bot={bot} size={44} state={working ? "working" : "idle"} alive={activityAvailable} />
           {working && (
             <View
               pointerEvents="none"

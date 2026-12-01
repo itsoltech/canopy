@@ -1,12 +1,11 @@
 import { View } from "react-native";
 import type { bots } from "@canopy/contracts";
 import { Field, Notice } from "../../ui/components";
-import { BotAppearanceSettings } from "./BotAppearanceSettings";
+import { BotAppearancePreview, BotAppearanceSettings } from "./BotAppearanceSettings";
 import { BotFormSection } from "./BotFormSection";
 import { BotModelSettings } from "./BotModelSettings";
 import { BotPermissionSettings } from "./BotPermissionSettings";
 import { BotProjectAccess } from "./BotProjectAccess";
-import { MascotAvatar } from "./BotAvatar";
 
 export function BotSettingsFields({
   bot,
@@ -58,7 +57,7 @@ export function BotSettingsFields({
   );
 
   const appearance = (
-    <BotAppearanceSettings config={config} onChange={onChange} disabled={disabled} creating={creating} />
+    <BotAppearanceSettings id={bot.id} config={config} onChange={onChange} disabled={disabled} creating={creating} />
   );
 
   const permissions = (
@@ -88,9 +87,7 @@ export function BotSettingsFields({
       <>
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 12 }}>
-            <View accessible={false} importantForAccessibility="no-hide-descendants">
-              <MascotAvatar id="preview" shape={config.shape} color={config.color} size={44} />
-            </View>
+            <BotAppearancePreview id="preview" config={config} size={44} />
             <View style={{ flex: 1, minWidth: 0 }}>{name}</View>
           </View>
           {config.name.trim() && nameIssue ? <Notice error>{nameIssue}</Notice> : null}

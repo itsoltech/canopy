@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement, type Ref } from "react";
+import { useCallback, useState, type ReactElement, type Ref } from "react";
 import { Platform, FlatList, View, type FlatListProps, type ScrollViewProps } from "react-native";
 import {
   KeyboardChatScrollView,
@@ -6,17 +6,14 @@ import {
   type KeyboardChatScrollViewRef,
 } from "react-native-keyboard-controller";
 import Animated, {
-  useAnimatedScrollHandler,
   useAnimatedStyle,
-  useComposedEventHandler,
   useDerivedValue,
-  useSharedValue,
   type ScrollHandlerProcessed,
   type SharedValue,
   type AnimatedProps,
 } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
-import { ImageViewport, ImageViewportContext } from "../attachments/image-viewport";
+import { useViewportScroll } from "../../ui/useViewportScroll";
+import { ImageViewportContext } from "../attachments/image-viewport";
 import { useContentInsets, useContentStyleInsets } from "../../ui/ScreenFrame";
 import { styles } from "../../ui/theme";
 import { useManualFeedAnchor } from "../../ui/feed-anchor";
@@ -84,32 +81,8 @@ export function TimelineList<Item>({
   // the growing reserve and leave the message behind the composer until the next scroll correction.
   const readingPosition = android && followingEnd ? undefined : props.maintainVisibleContentPosition;
 
-  const [viewport] = useState(() => new ImageViewport());
-  const lastCheck = useSharedValue(0);
+  const { viewport, scroll } = useViewportScroll(onScroll, manualAnchor);
   const refresh = viewport.refresh;
-
-  useEffect(() => {
-    if (!manualAnchor) refresh();
-  }, [manualAnchor, refresh]);
-
-  const imageScroll = useAnimatedScrollHandler({
-    onScroll() {
-      if (manualAnchor) return;
-      const now = Date.now();
-
-      if (now - lastCheck.get() < 100) return;
-      lastCheck.set(now);
-      scheduleOnRN(refresh);
-    },
-    onMomentumEnd() {
-      scheduleOnRN(refresh);
-    },
-    onEndDrag() {
-      scheduleOnRN(refresh);
-    },
-  });
-
-  const composedScroll = useComposedEventHandler([onScroll ?? null, imageScroll]);
 
   const renderChatScroll = useCallback(
     (scrollProps: ScrollViewProps) =>
@@ -144,7 +117,7 @@ export function TimelineList<Item>({
         // FlatList still virtualizes/unmounts distant turns; this only disables native view detachment.
         removeClippedSubviews={false}
         maintainVisibleContentPosition={manualAnchor ? manualPosition : readingPosition}
-        onScroll={composedScroll}
+        onScroll={scroll}
         onLayout={(event) => {
           onLayout?.(event);
           refresh();

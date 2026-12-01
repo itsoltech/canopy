@@ -6,6 +6,7 @@ import {
   visibleChatRows,
   botEntries,
   botParticipant,
+  entryId,
   layoutChat,
   type ChatRow,
   type ChatMessageView,
@@ -33,6 +34,17 @@ export function useChatRows(
 
   const bot = conversation?.bot;
 
+  const entries = useMemo(
+    () => (conversation ? botEntries({ ...conversation, approvals: [...approvals] }) : []),
+    [conversation, approvals],
+  );
+
+  const latestMessage = useMemo(
+    () =>
+      entries.findLast((entry) => entry.kind === "message" || (entry.kind === "event" && entry.event.changes?.length)),
+    [entries],
+  );
+
   const participants = useMemo(() => {
     const directory = new Map<string, ParticipantView>([
       [ME.id, ME],
@@ -45,17 +57,17 @@ export function useChatRows(
   }, [known, bot]);
 
   const grouped = useMemo(() => {
-    if (!conversation?.bot) return [];
+    if (!bot) return [];
 
     return groups.layout(
       layoutChat({
-        entries: botEntries({ ...conversation, approvals: [...approvals] }),
+        entries,
         participants,
         me: ME.id,
         kind: "direct",
       }),
     );
-  }, [conversation, approvals, participants, groups]);
+  }, [bot, entries, participants, groups]);
 
   const latestFirst = useMemo(() => visibleChatRows(grouped, open).reverse(), [grouped, open]);
 
@@ -69,7 +81,14 @@ export function useChatRows(
     });
   }
 
-  return { latestFirst, open, toggle, participants };
+  return {
+    latestFirst,
+    open,
+    toggle,
+    participants,
+    last: entries.at(-1),
+    messageEvent: latestMessage && entryId(latestMessage),
+  };
 }
 
 /** One laid-out row; spacing follows the web's (`pt-3` before a run or card, `pt-0.5` inside a run, dates `pt-6`). */
