@@ -151,7 +151,7 @@ async function buildSidecar(name: string, entry: string) {
     },
     outdir: runtime,
     naming: `canopy-${name}.js`,
-    minify: { syntax: true, whitespace: true },
+    minify: { syntax: true, whitespace: true, ...(name === "gateway" && { identifiers: true, keepNames: true }) },
     sourcemap: "none",
     plugins: [
       noAgentClis,
