@@ -48,23 +48,30 @@ export function threadSnoozeStore(sql: SqlClient.SqlClient) {
         }),
       ),
     expireThreadSnoozes: (owner: string) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          const changed = yield* sql<{ id: string }>`
+      Effect.gen(function* () {
+        const due = sql`FROM threads WHERE owner_user_id=${owner}
+          AND snoozed_until <= ${isSqlite(sql) ? wallTime(sql) : sql`statement_timestamp()`}
+          AND deleted_at IS NULL AND moved_to IS NULL`;
+
+        if (isSqlite(sql) && !(yield* sql`SELECT 1 ${due} LIMIT 1`).length) return [];
+
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const changed = yield* sql<{ id: string }>`
             WITH due AS (
-              SELECT id FROM threads WHERE owner_user_id=${owner} AND snoozed_until <= ${isSqlite(sql) ? wallTime(sql) : sql`statement_timestamp()`}
-                AND deleted_at IS NULL AND moved_to IS NULL
+              SELECT id ${due}
               ORDER BY snoozed_until,id LIMIT 64 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}
             )
             UPDATE threads SET snoozed=false,snoozed_until=NULL FROM due WHERE threads.id=due.id RETURNING threads.id`;
 
-          return changed.length
-            ? yield* sql<ThreadRow>`${threadHeader(sql, true)} WHERE t.id IN (${uuidSet(
-                sql,
-                changed.map((row) => row.id),
-              )})`.pipe(threadRows(sql))
-            : [];
-        }),
-      ),
+            return changed.length
+              ? yield* sql<ThreadRow>`${threadHeader(sql, true)} WHERE t.id IN (${uuidSet(
+                  sql,
+                  changed.map((row) => row.id),
+                )})`.pipe(threadRows(sql))
+              : [];
+          }),
+        );
+      }),
   };
 }

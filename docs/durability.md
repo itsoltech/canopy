@@ -2,6 +2,8 @@
 
 Status (2026-12-01). Przy sprawdzaniu kolejki i wznawianiu wątków po restarcie gateway na gałęzi rozwojowej wyszukuje cel wstrzymany przez wyłączenie modułu po identyfikatorze wątku w indeksie otwartych celów SQLite.
 
+Status (2026-12-01). Przy ponownej dostawie komend na gałęzi rozwojowej gateway oblicza budżet strony podczas odczytu indeksu outboxa w kolejności `(created_at, id)`. Strona mieści do 2048 komend i kończy się, gdy ich łączny rozmiar osiągnie lub przekroczy 512 KiB. Dzięki temu nawet pojedyncza większa komenda trafia do workera.
+
 Status (2026-12-01). Gateway na gałęzi migracji utrwala komendy, zdarzenia i kursory w lokalnym SQLite z WAL i `synchronous=FULL`. Test przez gRPC obejmuje restart gatewaya i workera, ponowienie zdarzenia i wykonanie następnej tury. Przełączenie oczekuje na wydanie. Pomiary opóźnienia ACK przy szczytowej liczbie równoczesnych zapisów są osobnym etapem. [Test restartu WorkerLink](../tests/integration/sqlite-worker-restart.test.ts) · [Stan migracji](migracja-sqlite.md)
 
 Kopia workspace'u używa nietrwałych porcji i receiptów tożsamości katalogów

@@ -380,15 +380,22 @@ export function busScheduleStore(sql: SqlClient.SqlClient): BusScheduleStore {
       ),
 
     claimDueSchedules: (owner, now, leaseSeconds, limit = 50, ownerUserId) =>
-      sql<ScheduleRow>`
-            UPDATE schedules SET lease_owner = ${owner}, lease_until = ${new Date(now.getTime() + leaseSeconds * 1000)},
-              occurrence_at = coalesce(occurrence_at, next_run_at)
-             WHERE id IN (SELECT s.id FROM schedules s JOIN projects p ON p.id = s.project_id
-                           WHERE ${ownerModule(sql, sql`p.owner_user_id`, "threads")}
-                             ${ownerUserId ? sql`AND p.owner_user_id = ${ownerUserId}` : sql``}
-                             AND s.status = 'active' AND next_run_at <= ${now} AND (lease_until IS NULL OR lease_until < ${now})
-                           ORDER BY next_run_at, s.id LIMIT ${Math.max(1, Math.min(50, limit))} ${rowLock(sql, sql`FOR UPDATE OF s SKIP LOCKED`)})
-            RETURNING ${leaseColumns(sql)}`.pipe(scheduleRows(sql)),
+      Effect.gen(function* () {
+        const eligible = sql`FROM schedules s JOIN projects p ON p.id = s.project_id
+          WHERE s.status = 'active' AND s.next_run_at <= ${now} AND (s.lease_until IS NULL OR s.lease_until < ${now})
+            ${ownerUserId ? sql`AND p.owner_user_id = ${ownerUserId}` : sql``}
+            AND ${ownerModule(sql, ownerUserId || sql`p.owner_user_id`, "threads")}`;
+
+        // An empty SQLite poll can finish while another connection holds the writer lock.
+        if (isSqlite(sql) && !(yield* sql`SELECT 1 ${eligible} LIMIT 1`).length) return [];
+
+        return yield* sql<ScheduleRow>`
+          UPDATE schedules SET lease_owner = ${owner}, lease_until = ${new Date(now.getTime() + leaseSeconds * 1000)},
+            occurrence_at = coalesce(occurrence_at, next_run_at)
+          WHERE id IN (SELECT s.id ${eligible} ORDER BY s.next_run_at, s.id LIMIT ${Math.max(1, Math.min(50, limit))}
+            ${rowLock(sql, sql`FOR UPDATE OF s SKIP LOCKED`)})
+          RETURNING ${leaseColumns(sql)}`.pipe(scheduleRows(sql));
+      }),
 
     fireSchedule: (input) => fireSchedule(sql, input),
   };

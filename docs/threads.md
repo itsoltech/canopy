@@ -1,5 +1,7 @@
 # Projekty, wątki i wątki boczne
 
+Status gałęzi rozwojowej (2026-12-01). Co sekundę gateway sprawdza w indeksie SQLite terminy wybudzenia wątków właściciela. Otwiera transakcję zapisu po znalezieniu zaległego terminu i ponownie sprawdza go w transakcji. [Usypianie](#usypianie)
+
 Status (2026-12-01). Przy aktualizacji osi czasu, odczycie odziedziczonych tur
 forka, kolejki i historii dla dostawcy gateway odczytuje źródło każdej wybranej
 tury po jej identyfikatorze. SQLite korzysta przy tym z indeksu tur. Dla forka
