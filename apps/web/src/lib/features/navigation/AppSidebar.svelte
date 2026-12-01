@@ -20,6 +20,8 @@
   import SidebarUsage from "#lib/features/providers/SidebarUsage.svelte";
   import SidebarHeader from "./SidebarHeader.svelte";
   import SidebarBackdrop from "./SidebarBackdrop.svelte";
+  import SeasonalSnowfall from "./SeasonalSnowfall.svelte";
+  import { seasonalScene } from "./seasonal-scene.svelte.ts";
   import SectionSwitch from "./SectionSwitch.svelte";
   import type { ModuleId } from "@canopy/domain";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -135,7 +137,7 @@
 </script>
 
 <!-- Compact chrome (docs/ui-scale.md): text one step below the pages beside it. -->
-<div class="density-chrome sidebar-scale @container flex h-full flex-col">
+<div class="density-chrome sidebar-scale @container relative flex h-full flex-col">
   <div class="relative isolate shrink-0">
     <SidebarBackdrop {channel} />
     <SidebarHeader {channel} />
@@ -300,6 +302,7 @@
       class="ml-auto min-w-0"
     />
   </div>
+  {#if seasonalScene.snow}<div class="pointer-events-none absolute inset-0 lg:hidden"><SeasonalSnowfall /></div>{/if}
 </div>
 
 <style>

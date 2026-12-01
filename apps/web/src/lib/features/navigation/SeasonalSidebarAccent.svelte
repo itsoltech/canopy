@@ -23,6 +23,11 @@
            V-12 H18 Z"
       />
     </g>
+    <g transform="translate(119 15) rotate(-13 14 16)">
+      <path d="M4 23 Q12 2 24 3 Q28 10 29 22 Z" fill="#a64843" />
+      <path d="M3 21 Q16 18 30 21 L30 26 Q16 23 3 26 Z" fill="#f5f2eb" />
+      <circle cx="24" cy="3" r="3" fill="#f5f2eb" />
+    </g>
   </svg>
 {/if}
 

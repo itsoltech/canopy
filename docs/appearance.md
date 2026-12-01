@@ -4,8 +4,9 @@ Status (2026-11-23): web, desktop i mobile używają zróżnicowanej palety
 oznaczeń nowych i zapisanych projektów. Appearance jest lokalne dla profilu
 przeglądarki, instalacji desktopowej i instalacji mobilnej, również po ponownym uruchomieniu.
 Aktualizacja (2026-11-24): Desktop ma sekcję Accessibility z lokalnym wyborem obrysu fokusu.
-Aktualizacja (2026-11-25): w panelu bocznym webu i desktopu warstwa śniegu ma
-jeden ciągły brzeg na całej koronie drzewa.
+Aktualizacja (2026-12-01): sezonowe akcenty webu i desktopu obejmują czapeczkę
+na drzewie panelu bocznego, wspólny opad śniegu przez listę i wątek oraz
+zimową scenę za rozmową, z osobnym wariantem dziennym i nocnym.
 Domyślny font interfejsu web i desktop ma etykietę Inter.
 Oba pickery typografii współdzielą automatycznie wczytywaną listę rodzin, gdy klient ma do niej dostęp.
 W web i desktopie Thread width obejmuje także widok PR i podgląd `Rendered` plików Markdown.
@@ -244,21 +245,23 @@ Gdy odczyt listy jest niedostępny, nadal można wpisać nazwę rodziny i obejrz
 
 ## Sezonowe akcenty w web i desktopie
 
-**Settings → Appearance → Interface → Seasonal accents** steruje dekoracją drzewa
-w panelu bocznym. Ustawienie jest domyślnie włączone i zapisuje się w
+**Settings → Appearance → Interface → Seasonal accents** steruje zimową dekoracją
+w panelu bocznym i wątku. Ustawienie jest domyślnie włączone i zapisuje się w
 profilu klienta. **Reset appearance** przywraca wartość domyślną.
 
-Śnieg na koronie drzewa pojawia się co roku od 1 grudnia o 00:00 do 7 stycznia
-o 00:00 (koniec wyłączny), według czasu lokalnego urządzenia. Widoczny panel
-sprawdza datę o północy oraz po odzyskaniu fokusu okna. Poza okresem i po
-wyłączeniu preferencji korona wygląda jak zwykle. Statyczna dekoracja korzysta
-z bieżącej palety. Technologie asystujące ją pomijają, a systemowe wymuszone
-kolory ukrywają ilustrację.
+Śnieg z jednym ciągłym brzegiem na koronie drzewa, mała czapeczka, opad nad listą wątków i rozmową oraz
+pejzaż za treścią wątku pojawiają się co roku od 1 grudnia o 00:00 do 7 stycznia
+o 00:00 (koniec wyłączny), według czasu lokalnego urządzenia. Klient sprawdza
+datę o północy oraz po odzyskaniu fokusu okna. Pejzaż ma jasny wariant dzienny
+i ciemny wariant nocny z gwiazdami, zgodnie z aktywnym motywem. Opad jest jedną
+warstwą nad szerokim układem sidebara i wątku, więc płatki mają wspólną fazę.
+Preferencja ograniczonego ruchu zatrzymuje płatki. Technologie asystujące
+pomijają dekorację, a systemowe wymuszone kolory ją ukrywają. Poza okresem i po
+wyłączeniu preferencji widok wygląda jak zwykle.
 
-Wąski web pokazuje ją w otwartym menu nawigacji. Desktop w trybie lokalnym i
-zdalnym używa tego samego renderera. Zakres obejmuje ilustrację w panelu
-bocznym tych klientów. Akcenty są częścią kodu aplikacji. Dodanie okazji
-polega na podaniu identyfikatora i granic w lokalnym kalendarzu oraz dodaniu
+Wąski web pokazuje dekorację drzewa i opad w otwartym menu nawigacji. Desktop w trybie
+lokalnym i zdalnym używa tego samego renderera. Akcenty są częścią kodu aplikacji.
+Dodanie okazji polega na podaniu identyfikatora i granic w lokalnym kalendarzu oraz dodaniu
 dekoracji dla tego identyfikatora. Przy nakładających się okresach obowiązuje
 pierwszy pasujący wpis.
 
