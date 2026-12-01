@@ -265,10 +265,11 @@ export interface DesktopBridge {
   /** Read-only family enumeration; main validates the application origin and main frame. */
   listFonts?(): Promise<string[]>;
   history?: {
+    generation?(): Promise<string>;
     read(key: string): Promise<{ generation: string; bytes?: Uint8Array }>;
     write(generation: string, key: string, bytes: Uint8Array): Promise<void>;
     remove(key: string): Promise<void>;
-    reconcileBots?(generation: string, availableIds: string[]): Promise<void>;
+    reconcileBots?(generation: string, availableIds: string[], histories?: Record<string, string>): Promise<void>;
     clear(): Promise<void>;
   };
   /**

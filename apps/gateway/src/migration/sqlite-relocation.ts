@@ -3,11 +3,15 @@ import { sqliteStatus, registerSqliteSchemaFunctions } from "@canopy/db/sqlite-b
 import { acquireSqliteLifecycle, trySqliteShutdownClaim } from "./sqlite-lifecycle.ts";
 import type { RelocationFence } from "./relocation-fence.ts";
 
-export const sqliteRelocationIdle = `NOT EXISTS (SELECT 1 FROM turns WHERE status='running')
+export const sqliteRelocationIdleBeforeV4 = `NOT EXISTS (SELECT 1 FROM turns WHERE status='running')
   AND NOT EXISTS (SELECT 1 FROM bot_turns WHERE status='running')
   AND NOT EXISTS (SELECT 1 FROM thread_items WHERE type='background_task' AND status='in_progress')
   AND NOT EXISTS (SELECT 1 FROM worker_commands c JOIN turns t ON t.id=c.turn_id
     WHERE c.kind='startTurn' AND c.status IN ('delivered','completed') AND t.status='queued')`;
+
+export const sqliteRelocationIdle =
+  sqliteRelocationIdleBeforeV4 +
+  ` AND NOT EXISTS (SELECT 1 FROM bot_history_resets WHERE lease_until>strftime('%Y-%m-%dT%H:%M:%f000Z','now'))`;
 
 export function openRelocationDatabase(path: string, busyTimeout = 5000, allowPriorSchema = false) {
   const status = sqliteStatus(path);

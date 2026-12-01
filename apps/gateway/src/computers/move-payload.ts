@@ -101,10 +101,21 @@ export const BotRowsSchema = Schema.Struct({
       id: Schema.String,
       provider: Schema.String,
       provider_instance: Schema.String,
+      history_generation: Schema.optionalKey(Schema.String),
       last_read_seq: Schema.Union([Schema.Number, Schema.String]),
       configuration: Schema.StructWithRest(Schema.Struct({ name: Schema.optionalKey(Schema.String) }), [JsonRow]),
     }),
     [JsonRow],
+  ),
+  history_resets: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        bot_id: Schema.String,
+        request_id: Schema.String,
+        cutoff_seq: Schema.String.check(Schema.isPattern(/^[0-9]{1,19}$/)),
+      }),
+    ),
   ),
   turns: Schema.Array(JsonRow),
   messages: Schema.Array(

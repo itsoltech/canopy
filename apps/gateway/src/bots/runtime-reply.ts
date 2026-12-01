@@ -77,6 +77,7 @@ export async function botModelContext(
       turn,
       isolatedInput,
       sharedConversation,
+      ...(row.history_generation && { historyGeneration: row.history_generation }),
       ...(conversationAccessKey !== undefined && { conversationAccessKey }),
       slackContextKey,
       memoryContext: memory,
@@ -113,7 +114,9 @@ export async function botModelReply(
 
   return model({
     ...input,
-    sourceScopedContext: Boolean(handoff || (input.memoryContext && input.slackContextKey !== input.turn?.id)),
+    sourceScopedContext: Boolean(
+      input.historyGeneration || handoff || (input.memoryContext && input.slackContextKey !== input.turn?.id),
+    ),
     instructions: `${input.instructions}\n\n${privateContext}\n\n${identity} ${instance} Earlier messages may have been written by other models. When asked which model is answering, report this current model id and provider; do not infer your identity from conversation history.`,
   });
 }

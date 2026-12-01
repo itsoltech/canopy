@@ -98,6 +98,7 @@ const threadWork = new Set<string>([
 const botWork = new Set<string>([
   "createBot",
   "sendBotMessage",
+  "summarizeBotConversation",
   "setBotMessageReaction",
   "retryBot",
   "answerBotApproval",

@@ -26,7 +26,7 @@ export function useBotList() {
 
 /** A linked list or an overview update can still carry a read cursor from before the receipt. */
 function keepBotRead(bot: botContract.Bot, known: botContract.Bot | undefined): botContract.Bot {
-  return known && known.lastReadSeq > bot.lastReadSeq
+  return known && known.historyGeneration === bot.historyGeneration && known.lastReadSeq > bot.lastReadSeq
     ? { ...bot, lastReadSeq: known.lastReadSeq, unreadCount: known.unreadCount }
     : bot;
 }
@@ -79,7 +79,11 @@ export function updateBotRead(queries: QueryCache, read: botContract.Bot) {
   const list = queries.snapshot<botContract.ListBotsResponse>(BOT_LIST).data;
   const known = list?.bots.find((bot) => bot.id === read.id);
 
-  if (!known || (known.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)) {
+  if (
+    !known ||
+    known.historyGeneration !== read.historyGeneration ||
+    (known.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)
+  ) {
     queries.invalidate(BOT_LIST);
 
     return;

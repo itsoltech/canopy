@@ -10,10 +10,14 @@ import {
   sqliteInstallationId,
   sqliteStatus,
 } from "@canopy/db/sqlite-bootstrap";
-import { createSqliteSchemaV1, createSqliteSchemaV2 } from "../../../packages/db/src/sqlite-schema/index.ts";
+import {
+  createSqliteSchemaV1,
+  createSqliteSchemaV2,
+  createSqliteSchemaV3,
+} from "../../../packages/db/src/sqlite-schema/index.ts";
 import { acquireSqliteLifecycle } from "../src/migration/sqlite-lifecycle.ts";
 import { exportBundle, importBundle } from "../src/migration/bundle.ts";
-import { readRestoreReceipt } from "../src/migration/migration-database.ts";
+import { inspectDatabaseCapacity, preflightDatabase, readRestoreReceipt } from "../src/migration/migration-database.ts";
 import { readFence } from "../src/migration/relocation-fence.ts";
 import { migrateSqliteCli, preparePublishedGatewaySqlite } from "../src/sqlite-migrate.ts";
 
@@ -91,6 +95,7 @@ test("Compose status identifies v1 while its gateway serves, then the replacemen
 test.each([
   { version: 1, migration: 243, createSchema: createSqliteSchemaV1 },
   { version: 2, migration: 246, createSchema: createSqliteSchemaV2 },
+  { version: 3, migration: 246, createSchema: createSqliteSchemaV3 },
 ])(
   "signed v$version backup preserves its original metadata and restores into a verified current installation",
   async ({ version, migration, createSchema }) => {
@@ -103,6 +108,8 @@ test.each([
     const secret = randomBytes(32);
     const env = { CANOPY_SQLITE_PATH: path, CANOPY_SECRETS_KEY: secret.toString("base64") };
     const sourceId = await priorInstallation(path, createSchema);
+    const destination = { ...env, CANOPY_SQLITE_PATH: target };
+    await preflightDatabase(destination, await inspectDatabaseCapacity(env));
     const manifest = await exportBundle(env, bundle);
     expect(manifest.database).toMatchObject({ sqliteSchemaVersion: version, schemaMigration: migration });
     const saved = join(bundle, "manifest.json");
@@ -120,7 +127,7 @@ test.each([
     );
     const archive = join(bundle, "database.dump");
     const before = readFileSync(archive);
-    await importBundle({ ...env, CANOPY_SQLITE_PATH: target }, bundle);
+    await importBundle(destination, bundle);
     expect(sqliteStatus(path, sourceId)).toBe("upgrade");
     expect(sqliteStatus(target)).toBe("ready");
     expect(readFileSync(archive).equals(before)).toBe(true);

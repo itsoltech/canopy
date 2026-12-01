@@ -1,6 +1,6 @@
 import type { SqlClient } from "effect/sql";
 
-import { databaseNow } from "../store/storage-sql.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 
 type Blocker = {
   kind: "thread" | "bot" | "schedule" | "worker" | "move" | "copy" | "connector" | "channel";
@@ -38,6 +38,7 @@ export function consolidationBlockers(sql: SqlClient.SqlClient, owner: string) {
     UNION ALL
     SELECT 'bot',b.id,'active_work' FROM live_bots b
       WHERE EXISTS (SELECT 1 FROM bot_turns t WHERE t.bot_id=b.id AND t.status IN ('queued','running','waiting'))
+        ${isSqlite(sql) ? sql`OR EXISTS (SELECT 1 FROM bot_history_resets r WHERE r.bot_id=b.id AND r.lease_until>${databaseNow(sql)})` : sql``}
         OR EXISTS (SELECT 1 FROM bot_approvals a WHERE a.bot_id=b.id AND a.status='pending')
         OR EXISTS (SELECT 1 FROM bot_thread_watches w WHERE w.bot_id=b.id AND NOT w.delivered)
     UNION ALL

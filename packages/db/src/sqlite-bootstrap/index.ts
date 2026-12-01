@@ -289,6 +289,7 @@ export { publishSqliteRestore, pendingSqliteRestore } from "./restore.ts";
 export {
   assertSqliteSchema,
   isSqliteSchemaInternalTable,
+  sqlitePostgresMigration,
   SQLITE_SCHEMA_VERSION,
   POSTGRES_BASELINE_MIGRATION,
 } from "../sqlite-schema/index.ts";

@@ -1,5 +1,7 @@
 # Canopy Desktop
 
+Status (2026-12-01). Na gałęzi rozwojowej Desktop po odświeżeniu listy botów usuwa z prywatnej pamięci podręcznej rozmowy i wymiany ze starej sesji podsumowanego bota. Spóźniony zapis z drugiego okna przechodzi tę samą kontrolę sesji.
+
 Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. Podczas pakowania limit rozmiaru sidecara wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
 
 Status (2026-12-01). Paczki budowane z tej gałęzi domyślnie używają SQLite w trybie Local.

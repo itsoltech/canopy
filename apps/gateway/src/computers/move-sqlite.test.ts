@@ -11,6 +11,7 @@ import { gatewayServices } from "../runtime.ts";
 import { ComputerStore } from "./store.ts";
 import { generateIdentity } from "./identity.ts";
 import { Routes } from "./routes.ts";
+import { validateMoveContent } from "./move-validation.ts";
 import { ActionContext } from "../core/action-context.ts";
 import {
   applyBot,
@@ -95,13 +96,23 @@ test("a committed bot move survives restart and preserves the exact read boundar
     );
 
     for (const [seq, message] of [
-      [seen, "read"],
+      [seen, "summary"],
       [seen + 1n, "unread"],
     ] as const)
       await from.query(
         "INSERT INTO bot_messages(id,bot_id,turn_id,seq,message_key,sender_id,recipient_id,text,messenger_label,messenger_body) VALUES($1,$2,$3,$4,$5,'user',$2,$5,'Canopy · from Slack','original message')",
         [crypto.randomUUID(), bot, turn, seq, message],
       );
+    const request = crypto.randomUUID();
+    await from.query(
+      "INSERT INTO bot_history_resets(id,bot_id,request_id,cutoff_seq,lease_until) VALUES($1,$2,$3,$4,'9999-12-31T23:59:59.000000Z')",
+      [turn, bot, request, seen],
+    );
+    expect((await freezeBot(from, { moveId: id, botId: bot, target: targetHome.nodeId })).error).toContain(
+      "summarizing",
+    );
+    await from.query("UPDATE bot_history_resets SET lease_until=NULL WHERE id=$1", [turn]);
+    await from.query("UPDATE bots SET history_generation=$1 WHERE id=$2", [turn, bot]);
     expect((await freezeBot(from, { moveId: id, botId: bot, target: targetHome.nodeId })).error).toBe("");
 
     const transfer = create(link.MovePrepareSchema, {
@@ -111,6 +122,7 @@ test("a committed bot move survives restart and preserves the exact read boundar
       bot: await exportBot(from, bot, "A", sourceNode),
     });
 
+    validateMoveContent(transfer);
     expect(await stage(to, sourceNode, transfer, {}, [])).toBe("prepared");
     expect(await commitSource(from, (await moveRow(from, id))!, targetHome, sourceNode)).toBe("committed");
     expect(await decideTarget(to, sourceNode, id, "commit")).toBe("committed");
@@ -121,6 +133,12 @@ test("a committed bot move survives restart and preserves the exact read boundar
     await applyBot(to, record, targetHome, restored.bot!);
     await applyBot(to, record, targetHome, restored.bot!);
     expect((await moveRow(to, id))?.state).toBe("done");
+    expect(
+      await to.query(
+        "SELECT b.history_generation,r.request_id,CAST(r.cutoff_seq AS TEXT) AS cutoff FROM bots b JOIN bot_history_resets r ON r.bot_id=b.id WHERE b.id=$1 AND r.lease_until IS NULL",
+        [bot],
+      ),
+    ).toEqual([{ history_generation: turn, request_id: request, cutoff: String(seen) }]);
     expect(
       await to.query(
         "SELECT text,messenger_label,messenger_body FROM bot_messages WHERE bot_id=$1 AND seq>(SELECT last_read_seq FROM bots WHERE id=$1) ORDER BY seq",

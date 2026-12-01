@@ -1,8 +1,10 @@
 import { Text, View } from "react-native";
 import { useState } from "react";
 import type { bots } from "@canopy/contracts";
-import { learnFromConversation } from "@canopy/domain/bot-chat";
+import { botSummaryCopy, learnFromConversation } from "@canopy/domain/bot-chat";
 import { Button, Sheet } from "../../ui/components";
+import { useSettingsResource } from "../settings/resource";
+import { BotSummarySheet } from "./BotSummarySheet";
 import { BotSettings } from "./BotSettings";
 import { PanelRow } from "../threads/ThreadPanel";
 import { ThreadPanelSection } from "../threads/ThreadPanelSection";
@@ -37,6 +39,8 @@ export function BotDetailsPanel({
   const { threadsEnabled } = useAppearance();
   const settingsBot = conversation?.bot;
   const [settings, setSettings] = useState(false);
+  const [summary, setSummary] = useState(false);
+  const capabilities = useSettingsResource("GetClientCapabilities", (api) => api.getClientCapabilities({}), visible);
 
   if (settingsBot && visible && (settings || selectedRule))
     return (
@@ -53,29 +57,50 @@ export function BotDetailsPanel({
     );
 
   return (
-    <Sheet title="Bot details" visible={visible} onClose={onClose}>
+    <>
+      <Sheet title="Bot details" visible={visible && !summary} onClose={onClose}>
+        {bot && (
+          <>
+            <BotAvatar bot={bot} size={64} />
+            <Text style={[styles.heading, { color: c.text }]}>{bot.configuration?.name}</Text>
+            {!bot.archived && !!conversation?.messages.length && (
+              <Button
+                title={learnFromConversation.label}
+                icon="light-bulb"
+                multiline
+                disabled={!onLearn}
+                onPress={() => onLearn?.()}
+              />
+            )}
+            {!bot.archived &&
+              !!conversation?.messages.length &&
+              capabilities.data?.methods.includes("SummarizeBotConversation") && (
+                <Button
+                  title={botSummaryCopy.action}
+                  icon="document-text"
+                  disabled={readOnly}
+                  onPress={() => setSummary(true)}
+                />
+              )}
+            <PanelRow title="Model" value={bot.configuration?.model || "Default model"} icon="cpu-chip" />
+            {threadsEnabled && <DelegatedThreadCounts counts={delegatedThreads} />}
+            <PanelRow title="Instructions" value={bot.configuration?.instructions || "No instructions"} />
+            {conversation && onReveal && <BotWaitingCards approvals={conversation.approvals} onReveal={onReveal} />}
+            {conversation && <BotSchedules conversation={conversation} readOnly={readOnly} />}
+            <Button title="Bot settings" disabled={readOnly} onPress={() => setSettings(true)} />
+          </>
+        )}
+      </Sheet>
       {bot && (
-        <>
-          <BotAvatar bot={bot} size={64} />
-          <Text style={[styles.heading, { color: c.text }]}>{bot.configuration?.name}</Text>
-          {!bot.archived && !!conversation?.messages.length && (
-            <Button
-              title={learnFromConversation.label}
-              icon="light-bulb"
-              multiline
-              disabled={!onLearn}
-              onPress={() => onLearn?.()}
-            />
-          )}
-          <PanelRow title="Model" value={bot.configuration?.model || "Default model"} icon="cpu-chip" />
-          {threadsEnabled && <DelegatedThreadCounts counts={delegatedThreads} />}
-          <PanelRow title="Instructions" value={bot.configuration?.instructions || "No instructions"} />
-          {conversation && onReveal && <BotWaitingCards approvals={conversation.approvals} onReveal={onReveal} />}
-          {conversation && <BotSchedules conversation={conversation} readOnly={readOnly} />}
-          <Button title="Bot settings" disabled={readOnly} onPress={() => setSettings(true)} />
-        </>
+        <BotSummarySheet
+          key={bot.id}
+          bot={bot}
+          visible={visible && summary}
+          disabled={readOnly}
+          onClose={() => setSummary(false)}
+        />
       )}
-    </Sheet>
+    </>
   );
 }
 

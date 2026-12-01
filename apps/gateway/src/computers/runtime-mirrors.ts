@@ -254,6 +254,18 @@ export function computersSyncBotMirror(hostContext: LinkedComputers, nodeId: str
   );
 }
 
+/** Fence any partially received batch before removing the confirmed reset's pre-reset projections. */
+export async function forgetSummarizedBot(host: LinkedComputers, nodeId: string, botId: string) {
+  const mirroring = host[computersState].botMirroring;
+  const previous = mirroring.get(nodeId);
+  previous?.abort();
+  host.reads.forget(nodeId, new Set(["ListBots"]));
+  await host.botMirror.discard(nodeId, botId);
+
+  if (mirroring.get(nodeId) === previous) mirroring.delete(nodeId);
+  computersSyncBotMirror(host, nodeId);
+}
+
 export interface ComputersMirrorsMethods {
   subscribe(listener: (change: ComputerChange) => void): () => void;
 }

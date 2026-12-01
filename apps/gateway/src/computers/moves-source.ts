@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, ui } from "@canopy/contracts";
 
 import {
+  BOT_HISTORY_RESET,
   BOT_PROJECT_SCOPE,
   MOVE_BOT_SKILLS,
   MOVE_BOT_TRIGGERS,
@@ -122,6 +123,13 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
         prepare.native = await moveNative(hostContext, move, target);
 
       const peer = await hostContext[movesState].store.peer(target);
+
+      if (
+        prepare.bot &&
+        !peer?.capabilities.includes(BOT_HISTORY_RESET) &&
+        botRowsJson(prepare.bot.rowsJson).bot.history_generation
+      )
+        throw new MoveRefused("Update the other computer to move a bot with a summarized conversation.");
 
       if (prepare.bot && !peer?.capabilities.includes(BOT_PROJECT_SCOPE)) {
         const scope = storedBotProjectScope(botRowsJson(prepare.bot.rowsJson).bot.configuration);

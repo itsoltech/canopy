@@ -15,6 +15,11 @@ export function registerHistoryIpc(
     if (!available()) throw new Error("History unavailable");
   };
 
+  ipcMain.handle("canopy:history-generation", (event) => {
+    check(event);
+
+    return cache.generation;
+  });
   ipcMain.handle("canopy:history-read", (event, key: string) => {
     check(event);
 
@@ -30,11 +35,14 @@ export function registerHistoryIpc(
 
     return cache.remove(key);
   });
-  ipcMain.handle("canopy:history-reconcile-bots", (event, generation: string, ids: string[]) => {
-    check(event);
+  ipcMain.handle(
+    "canopy:history-reconcile-bots",
+    (event, generation: string, ids: string[], histories?: Record<string, string>) => {
+      check(event);
 
-    return cache.reconcileBots(generation, ids);
-  });
+      return cache.reconcileBots(generation, ids, histories);
+    },
+  );
   ipcMain.handle("canopy:history-clear", (event) => {
     authorize(event);
 

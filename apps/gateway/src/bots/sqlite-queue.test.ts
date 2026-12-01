@@ -3,13 +3,16 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { create } from "@bufbuild/protobuf";
-import { bots, CommandSchema, ItemDeltaField, ThreadEventSchema } from "@canopy/contracts";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { bots, CommandSchema, ConnectorToolSchema, ItemDeltaField, ThreadEventSchema } from "@canopy/contracts";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
-import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
+import { createSqliteSchema, createSqliteSchemaV3 } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { BotStore } from "./store.ts";
+import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
+import { outboxStore } from "../store/outbox.ts";
+import { pruneDatabase } from "../maintenance/prune.ts";
 
 function open(file: string) {
   return ManagedRuntime.make(BotStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
@@ -303,7 +306,7 @@ test("SQLite bot command dispatch and journal replay stay bound to the owning wo
 
     const cmd = create(CommandSchema, {
       commandId: turn.id,
-      kind: { case: "runBotTurn", value: { turnId: turn.id, botId: bot } },
+      kind: { case: "runBotTurn", value: { turnId: turn.id, botId: bot, tools: [{ name: "original" }] } },
     });
 
     await expect(runtime.runPromise(BotStore.use((s) => s.harnessCommand(turn, foreign, cmd)))).rejects.toThrow(
@@ -313,6 +316,13 @@ test("SQLite bot command dispatch and journal replay stay bound to the owning wo
       BotStore.use((s) =>
         Effect.gen(function* () {
           yield* s.harnessCommand(turn, worker.toUpperCase(), cmd);
+
+          const changed = create(CommandSchema, {
+            commandId: turn.id,
+            kind: { case: "runBotTurn", value: { tools: [{ name: "changed" }] } },
+          });
+
+          expect(yield* s.harnessCommand(turn, worker, changed)).toEqual(cmd);
           yield* s.refuseBotCommand(cmd.commandId, foreign, 1n);
           expect(yield* s.harnessDispatchable(cmd.commandId, true)).toBe(true);
           expect(yield* s.harnessAuthorized(other, worker, bot, turn.id)).toBe(false);
@@ -382,6 +392,99 @@ test("bot view replay resolves a tool call's owner against the committing turn s
       .all(owner, previous);
 
     expect(changes).toEqual([{ kind: "bot_turns", entity_id: turn }]);
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pending bot commands keep their ordered tool versions across SQLite upgrade, redelivery and pruning", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-outbox-"));
+  const file = join(dir, "gateway.sqlite");
+  const owner = Bun.randomUUIDv7();
+  const worker = Bun.randomUUIDv7();
+  const turn = Bun.randomUUIDv7();
+  const next = Bun.randomUUIDv7();
+  const tool = { name: "lookup", description: "ą".repeat(135_000), readOnly: true };
+  const shared = create(ConnectorToolSchema, { name: "list", inputSchemaJson: '{"type":"object"}' });
+  shared.$unknown = [{ no: 99, wireType: 0, data: Uint8Array.of(17) }];
+
+  const original = create(CommandSchema, {
+    commandId: turn,
+    kind: { case: "runBotTurn", value: { tools: [tool, shared, tool], historyJson: "first" } },
+  });
+
+  const changed = create(CommandSchema, {
+    commandId: next,
+    kind: { case: "runBotTurn", value: { tools: [shared, { ...tool, description: "updated" }] } },
+  });
+
+  const wire = toBinary(CommandSchema, original);
+  const runtime = open(file);
+
+  try {
+    {
+      using db = new Database(file, { create: true });
+      createSqliteSchemaV3(db);
+      db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'owner@test','Owner','user')").run(owner);
+      db.query("INSERT INTO workers(id,name,credential_hash,owner_user_id) VALUES(?,'Worker',?,?)").run(
+        worker,
+        worker,
+        owner,
+      );
+      db.query(`INSERT INTO worker_commands(id,worker_id,kind,payload,created_at,expires_at)
+        VALUES(?,?,'runBotTurn',?,'2000-01-01T00:00:00.000000Z','9999-12-31T23:59:59.999000Z')`).run(
+        turn,
+        worker,
+        wire,
+      );
+      upgradeSqliteSchema(db);
+    }
+
+    await runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        Effect.gen(function* () {
+          const outbox = outboxStore(sql);
+
+          const put = (command: typeof changed) =>
+            outbox.enqueueCommand({ workerId: worker, command, ttlSeconds: 86400 });
+
+          yield* put(changed);
+          // A retry can carry a newer catalog under the same ID.
+          yield* put({ ...original, commandId: next });
+          yield* sql`UPDATE worker_commands SET payload=payload WHERE id=${next}`;
+
+          const replay = () =>
+            outbox
+              .pendingCommands(worker)
+              .pipe(
+                Effect.map((rows) =>
+                  rows.map(({ command }) => Buffer.from(toBinary(CommandSchema, command)).equals(wire)),
+                ),
+              );
+
+          expect(yield* replay()).toEqual([true]);
+          yield* pruneDatabase(owner);
+          // The page limit still uses the original wire size even when the inline row is now tiny.
+          expect(yield* replay()).toEqual([true]);
+          const page = yield* outbox.pendingCommands(worker, turn);
+          expect(page.map((r) => r.command)).toEqual([changed]);
+          expect(yield* sql`SELECT count(*) AS definitions FROM bot_tool_definitions`).toEqual([{ definitions: 3 }]);
+
+          const [row] = yield* sql<{
+            bytes: number;
+          }>`SELECT length(payload) AS bytes FROM worker_commands WHERE id=${turn}`;
+
+          expect(row?.bytes).toBeLessThan(128);
+
+          yield* sql`UPDATE worker_commands SET payload=x'' WHERE id=${turn}`;
+          expect(yield* sql`SELECT count(*) AS definitions FROM bot_tool_definitions`).toEqual([{ definitions: 2 }]);
+          expect((yield* outbox.pendingCommands(worker, turn))[0]?.command).toEqual(changed);
+          yield* sql`DELETE FROM worker_commands WHERE id=${next}`;
+          expect(yield* sql`SELECT count(*) AS definitions FROM bot_tool_definitions`).toEqual([{ definitions: 0 }]);
+        }),
+      ),
+    );
   } finally {
     await runtime.dispose();
     rmSync(dir, { recursive: true, force: true });

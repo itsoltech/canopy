@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import {
   pendingSqliteRestore,
   sqliteArchiveVersion,
-  SQLITE_SCHEMA_VERSION,
+  sqlitePostgresMigration,
   sqliteStatus,
 } from "@canopy/db/sqlite-bootstrap";
 import { DatabaseMigrationError } from "./postgres-tools.ts";
@@ -51,11 +51,7 @@ export async function preflightDatabase(env: NodeJS.ProcessEnv, source: Database
     return;
   }
 
-  if (
-    !path ||
-    !("sqliteSchemaVersion" in source) ||
-    ![1, 2, SQLITE_SCHEMA_VERSION].includes(source.sqliteSchemaVersion)
-  )
+  if (!path || !("sqliteSchemaVersion" in source) || sqlitePostgresMigration(source.sqliteSchemaVersion) === undefined)
     throw new DatabaseMigrationError("Use the same database engine and a compatible schema at the destination.");
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   using _offline = acquireSqliteLifecycle(path);

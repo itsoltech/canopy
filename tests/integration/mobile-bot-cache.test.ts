@@ -81,6 +81,31 @@ describe("durable bot chat and exchange cache", () => {
     expect(await new PersistentBotCache(storage).load(exchange.key)).toBeUndefined();
   });
 
+  test("a reset retires the disk chat and legacy exchanges and fences pre-reset saves", async () => {
+    const disk = new DiskThreadStorage(directory("canopy-bot-history-reset-"));
+    const cache = new PersistentBotCache(disk);
+    const previous = view("bot", "retired history");
+
+    const exchange = create(bots.BotCachedViewSchema, {
+      key: botViewKey("exchange", "first"),
+      exchange: { messages: [{ id: "old", botId: "bot", text: "retired exchange" }] },
+    });
+
+    await cache.save(previous);
+    await cache.save(exchange);
+    const updated = view("bot", "new session");
+    updated.conversation!.bot!.historyGeneration = crypto.randomUUID();
+    await cache.reconcile([updated.conversation!.bot!]);
+    expect(await disk.list()).toHaveLength(0);
+    expect(cache.peek(previous.key)).toBeUndefined();
+    await cache.save(updated);
+    await cache.save(previous);
+    await cache.save(exchange);
+    const reopened = new PersistentBotCache(disk);
+    expect(await reopened.load(updated.key)).toEqual(updated);
+    expect(await reopened.load(exchange.key)).toBeUndefined();
+  });
+
   test("unpair fences both caches before waiting for an in-flight disk write", async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();

@@ -387,6 +387,11 @@ export const importTables: readonly ImportTable[] = [
   ].map((name) => ({ name, filter: owned })),
 ];
 
+export const sqliteImportTables: readonly ImportTable[] = [
+  ...importTables,
+  { name: "bot_history_resets", filter: `${bot()} AND s.lease_until IS NULL` },
+];
+
 export const coveredTables = new Set([
   ...importTables.map((table) => table.name),
   ...localOnlyTables,

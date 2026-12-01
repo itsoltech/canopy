@@ -1,3 +1,4 @@
+import { upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { statSync } from "node:fs";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { createSqliteSchema, finishSqliteImportSchema } from "../src/sqlite-schema/index.ts";
+import { createSqliteImportTables, finishSqliteImportSchema } from "../src/sqlite-schema/index.ts";
 import { sqliteLayer } from "../src/sqlite-client/index.ts";
 
 const directory = tempDir("canopy-replication-");
@@ -13,7 +14,7 @@ const at = "2026-03-10T12:20:00.000000Z";
 
 function family(path: string) {
   using db = new Database(path, { create: true });
-  createSqliteSchema(db, { forImport: true });
+  createSqliteImportTables(db);
   const owner = crypto.randomUUID();
   const project = crypto.randomUUID();
   const root = crypto.randomUUID();
@@ -33,6 +34,7 @@ function family(path: string) {
     VALUES(?,'job',?,'background_task','completed','{}',1,1)`).run(root, turn);
   thread.run(fork, fork, project, owner, root, turn);
   finishSqliteImportSchema(db);
+  upgradeSqliteSchema(db);
 
   return { owner, project, root, fork, turn };
 }

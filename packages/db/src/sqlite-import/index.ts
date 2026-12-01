@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import type { SQL } from "bun";
 import { lstatSync } from "node:fs";
-import { createSqliteSchema, finishSqliteImportSchema } from "../sqlite-schema/index.ts";
+import { createSqliteImportTables, finishSqliteImportSchema } from "../sqlite-schema/index.ts";
+import { upgradeSqliteSchema } from "../sqlite-schema/upgrade.ts";
 import { ImportError, readCatalog, targetTables } from "./catalog.ts";
 import { isImportedSqlite, publishImport, recordTarget } from "./publication.ts";
 import { fencedSnapshot, withImportSource, type PostgresImportOptions } from "./source.ts";
@@ -28,6 +29,7 @@ async function copySnapshot(db: Database, source: SQL, names: string[], operatio
 
   for (const table of tables) await transferTable(source, db, table, true);
   checkConstraints(db);
+  upgradeSqliteSchema(db);
   recordTarget(db, operation);
 }
 
@@ -50,7 +52,7 @@ export async function importPostgresToSqlite(options: PostgresImportOptions): Pr
           try {
             db.run("PRAGMA journal_mode=DELETE");
             db.run("PRAGMA synchronous=FULL");
-            createSqliteSchema(db, { forImport: true });
+            createSqliteImportTables(db);
             const names = targetTables(db);
             await fencedSnapshot(guard, reader, names, operation, (snapshot) =>
               copySnapshot(db, snapshot, names, operation),

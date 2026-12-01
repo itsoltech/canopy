@@ -24,6 +24,7 @@ async function exportBotRecords(store: ComputerStore, botId: string) {
       const object = d.sqlite ? "json_object" : "json_build_object";
 
       return `SELECT ${moveRowObject(d, "bots", "b")} AS bot,
+      ${d.sqlite ? records(d, "bot_history_resets", "WHERE r.bot_id=b.id AND r.lease_until IS NULL") : "'[]'::json"} AS history_resets,
       ${records(d, "bot_turns", "WHERE r.bot_id=b.id AND r.conversation_id IS NULL ORDER BY r.created_at,r.id")} AS turns,
       ${records(d, "bot_messages", privateTurn + " ORDER BY r.seq")} AS messages,
       ${records(d, "bot_tool_calls", "JOIN bot_turns t ON t.id=r.turn_id WHERE t.bot_id=b.id AND t.conversation_id IS NULL")} AS tool_calls,
@@ -42,6 +43,7 @@ async function exportBotRecords(store: ComputerStore, botId: string) {
     {
       json: [
         "bot",
+        "history_resets",
         "turns",
         "messages",
         "tool_calls",

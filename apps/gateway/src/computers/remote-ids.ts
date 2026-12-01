@@ -17,6 +17,7 @@ export const idField = (name: string) =>
 
 /** Catalog profiles and installation attempts keep their original IDs across linked calls. */
 const opaqueId = (desc: DescMessage, message: Message, name: string) =>
+  (name === "request_id" && desc.typeName === "canopy.ui.v1.SummarizeBotConversationRequest") ||
   (name === "project_ids" && desc.typeName === "canopy.ui.v1.BotProjectScope") ||
   (name === "id" && desc.typeName === "canopy.worker.v1.RemoteDeviceTarget") ||
   (name === "physical_device_ids" && desc.typeName === "canopy.worker.v1.DeviceSharing") ||

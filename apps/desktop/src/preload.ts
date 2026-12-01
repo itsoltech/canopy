@@ -68,10 +68,12 @@ const bridge: DesktopBridge = {
   onAgentHtml: (listener) => subscribe<DesktopHtmlEvent>("canopy:agent-html-event", listener),
   listFonts: () => ipcRenderer.invoke("canopy:fonts"),
   history: {
+    generation: () => ipcRenderer.invoke("canopy:history-generation"),
     read: (key) => ipcRenderer.invoke("canopy:history-read", key),
     write: (generation, key, bytes) => ipcRenderer.invoke("canopy:history-write", generation, key, bytes),
     remove: (key) => ipcRenderer.invoke("canopy:history-remove", key),
-    reconcileBots: (generation, ids) => ipcRenderer.invoke("canopy:history-reconcile-bots", generation, ids),
+    reconcileBots: (generation, ids, histories) =>
+      ipcRenderer.invoke("canopy:history-reconcile-bots", generation, ids, histories),
     clear: () => ipcRenderer.invoke("canopy:history-clear"),
   },
   platform: process.platform,

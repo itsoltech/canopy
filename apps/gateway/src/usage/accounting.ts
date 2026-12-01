@@ -184,6 +184,7 @@ export function accountBotUsage(sql: SqlClient.SqlClient, botId: string, event: 
       WHERE b.id=${botId} AND h.turn_id=${event.turnId}`)[0];
 
     if (!row) return;
+    // Usage reads only provider, model and service tier, which remain inline in compact SQLite commands.
     const command = fromBinary(CommandSchema, row.payload);
 
     if (command.kind.case !== "runBotTurn") return;

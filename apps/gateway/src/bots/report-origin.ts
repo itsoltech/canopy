@@ -1,3 +1,4 @@
+import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import type { SqlClient, Statement } from "effect/sql";
 
@@ -23,7 +24,8 @@ export function canReportBotTurn(
     WITH inputs AS MATERIALIZED (SELECT c.result->>'completion'='unavailable' AS send_only, i.linked_call_id,
       t.bot_id,t.conversation_id,t.slack_context_epoch,t.routine_id,
       coalesce(i.author_user_id=th.owner_user_id,false) AS owner_input,
-      CASE WHEN t.id IS NULL THEN false ELSE ${sharedBotTurn(sql)} END AS shared
+      CASE WHEN t.id IS NULL THEN false ELSE ${sharedBotTurn(sql)} END AS shared,
+      ${resetConversationScope(sql, sql`NULL`)} AS shares_private
     FROM (
       SELECT initial.thread_id,initial.author_user_id,initial.bot_call_id,initial.linked_call_id FROM turns initial
         WHERE initial.thread_id=${thread} AND initial.id=${turn}
@@ -33,8 +35,8 @@ export function canReportBotTurn(
         WHERE watch.target_thread_id=${thread} AND watch.target_turn_id=${turn}
     ) i JOIN threads th ON th.id=i.thread_id LEFT JOIN bot_tool_calls c ON c.id=i.bot_call_id LEFT JOIN bot_turns t ON t.id=c.turn_id
     ), origins AS (
-      SELECT shared,bot_id,CASE WHEN NOT shared THEN conversation_id END,
-        CASE WHEN NOT shared THEN slack_context_epoch END,routine_id,linked_call_id,
+      SELECT shared,bot_id,CASE WHEN NOT shared OR NOT shares_private THEN conversation_id END,
+        CASE WHEN NOT shared OR NOT shares_private THEN slack_context_epoch END,routine_id,linked_call_id,
         max(CASE WHEN send_only THEN 1 ELSE 0 END) AS blocked,
         max(CASE WHEN conversation_id IS NOT NULL OR linked_call_id IS NOT NULL THEN 1 ELSE 0 END) AS routed,
         min(CASE WHEN owner_input OR shared THEN 1 ELSE 0 END) AS owner_or_shared

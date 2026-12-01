@@ -62,6 +62,8 @@ message Bot {
   optional bool executing = 1001;
   // Obecne w aktualnym podsumowaniu listy, gdy bot ma dostęp do wątków.
   BotDelegatedThreads delegated_threads = 1002;
+  // Changes when the owner replaces chat history with a summary.
+  string history_generation = 1003;
 }
 message BotDelegatedThreads {
   uint32 working = 1;
@@ -278,6 +280,13 @@ message SaveBotDraftRequest {
   uint64 expected_revision = 3;
 }
 message SendBotMessageResponse { string turn_id = 1; }
+// Starts a fresh session with a saved summary of the owner's conversation.
+message SummarizeBotConversationRequest {
+  string bot_id = 1;
+  string conversation_id = 2; // Empty selects the owner's private conversation.
+  string request_id = 3; // Stable across retries.
+}
+message SummarizeBotConversationResponse { string summary = 1; }
 message SetBotMessageReactionRequest {
   string bot_id = 1;
   string message_id = 2;

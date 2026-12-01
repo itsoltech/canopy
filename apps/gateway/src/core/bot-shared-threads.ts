@@ -1,5 +1,6 @@
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { SqlClient } from "effect/sql";
+import { resetConversationScope } from "../bots/reset-conversation-scope.ts";
 import { sharedBotTurn } from "../bots/shared-origin.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { coreState } from "./core-context.ts";
@@ -26,7 +27,7 @@ export async function sharedDelegatedThreads(core: GatewayCore, turn: BotTurn, t
         AND EXISTS(SELECT 1 FROM bot_turns t WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id}
           AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}
           AND ${sharedBotTurn(sql)})
-        AND ${sharedBotTurn(sql)}`,
+        AND ${resetConversationScope(sql, sql`${turn.conversation_id ?? null}`)} AND ${sharedBotTurn(sql)}`,
     ),
   );
 

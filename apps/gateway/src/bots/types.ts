@@ -66,6 +66,7 @@ export interface ModelInput {
   slackContextKey?: string;
   isolatedInput?: boolean;
   sharedConversation?: boolean;
+  historyGeneration?: string;
   conversationAccessKey?: string;
   sourceScopedContext?: boolean;
   configuration: bots.BotConfiguration;
@@ -83,6 +84,7 @@ export type BotSteerDelivery = Pick<
 > & { workerId: string };
 
 export interface BotRow {
+  history_generation?: string;
   id: string;
   owner_user_id: string;
   /** jsonb: the BotConfiguration in its protobuf JSON form. */

@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-01, kod źródłowy). W menu **Bot actions** webu i desktopu właściciel wybiera **Summarize conversation**.
+Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
+od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
+Przy błędzie **Retry** ponawia tę samą operację.
+
 Status (2026-12-01). Właściciel widzi rozmowę ze swoim botem w Canopy razem
 z wiadomościami przyjętymi ze Slacka, Telegrama i Discorda. Etykieta wiadomości
 wskazuje nadawcę i źródło albo potwierdzone miejsce wysyłki. Przy wysłanym
@@ -1810,6 +1815,14 @@ do użytkownika, w tym jawne `message_user`; ukryte wykonania nie zwiększają l
 `DeleteBot` / `DELETE /api/bots/:botId` przyjmuje aktywnego lub archiwalnego bota.
 Żądanie trafia do jego domowego gatewaya i korzysta z tej samej kontroli właściciela.
 Szczegóły zatrzymania pracy i retencji opisuje [cykl życia botów](bots.md#6-api).
+
+`POST /api/bots/:botId/summarize` wywołuje `SummarizeBotConversation`.
+BFF bierze identyfikator bota ze ścieżki. Pusty `conversationId` wskazuje
+prywatny czat właściciela. Klient generuje `requestId` po potwierdzeniu
+i ponownie wysyła ten sam identyfikator, gdy zabraknie odpowiedzi.
+Zamknięcie okna postępu pozwala wrócić do czatu podczas podsumowywania.
+Wyjście z czatu przerywa oczekiwanie klienta i przekazuje sygnał anulowania
+do gatewaya.
 
 `MarkBotRead` / `POST /api/bots/:botId/read` potwierdza `through_seq` monotonicznie,
 z kontrolą właściciela i ograniczeniem do istniejących wiadomości. UI potwierdza

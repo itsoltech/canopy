@@ -4,7 +4,11 @@ Status na 2026-12-01. Gateway domyślnie używa SQLite od wydania `0.13.0-nightl
 Aktualizacja (2026-12-01). Binarka i Desktop na macOS zawierają SQLite zgodne z zapytaniami gatewaya, w tym z sortowaniem wewnątrz agregacji. [Budowanie binarek](release.md#binaria-gateway-i-worker)
 Od wydania `0.13.0-nightly.12` kwalifikacja do kompakcji i wybór kluczy okna historii korzystają z indeksów wątków. [Retencja](database-retention.md) · [Transkrypt](transcript.md)
 
-Aktualizacja na gałęzi rozwojowej (2026-12-01). Schemat SQLite w wersji 3 ogranicza publikację metadanych workera w dzienniku wątków. Raportowanie postępu pobierania wydania nie uruchamia synchronizacji każdego wątku na tym workerze. Indeks aktywnych tur przyspiesza odczyt kolejki pojedynczego bota. Gateway przy starcie aktualizuje istniejące pliki w wersjach 1 i 2. [Replikacja](../packages/db/test/sqlite-replication-behavior.test.ts)
+Od wersji 3 schemat SQLite ogranicza publikację metadanych workera w dzienniku wątków. Raportowanie postępu pobierania wydania nie uruchamia synchronizacji każdego wątku na tym workerze. Indeks aktywnych tur przyspiesza odczyt kolejki pojedynczego bota. [Replikacja](../packages/db/test/sqlite-replication-behavior.test.ts)
+
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Schemat SQLite w wersji 4 obsługuje współdzielenie definicji narzędzi poleceń bota oraz podsumowanie i czyszczenie rozmowy. Gateway przy pierwszym starcie aktualizuje istniejące pliki w wersjach 1–3. Obie zmiany schematu oraz numer wersji zapisuje w jednej transakcji. Przy odtwarzaniu podpisanej kopii sprawdza schemat zapisany w archiwum i aktualizuje prywatną kopię. [Aktualizacja](../packages/db/src/sqlite-schema/upgrade.ts) · [Test odtwarzania kopii](../apps/gateway/test/sqlite-schema-upgrade.test.ts)
+
+Importer doprowadza obsługiwane źródło PostgreSQL do migracji 0246 i kopiuje rekordy do pliku SQLite w wersji 3. Porównuje dane z tą samą migawką PostgreSQL i sprawdza integralność pliku, zanim przeprowadzi aktualizację do wersji 4. Dopiero po niej zatwierdza blokadę źródła i publikuje plik. [Importer](../packages/db/src/sqlite-import/index.ts) · [Test przełączenia](../packages/db/test/sqlite-import.test.ts)
 
 ## Postęp sprawdzony na gałęzi migracji
 

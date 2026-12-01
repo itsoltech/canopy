@@ -1,6 +1,12 @@
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
-import { BotViewCache, botCacheLimits, botViewOwners } from "@canopy/domain/bot-cache";
+import {
+  BotViewCache,
+  botCacheLimits,
+  matchesBotHistory,
+  botHistoryDirectory,
+  sameBotDirectory,
+} from "@canopy/domain/bot-cache";
 import type { ThreadCacheStorage, CacheFile } from "./thread-cache";
 import { clearPairingCache } from "./thread-cache";
 
@@ -24,7 +30,7 @@ export class PersistentBotCache {
   #memory = new BotViewCache({ count: 6, bytes: 16 * 1024 * 1024, entry: botCacheLimits.entry });
   #writing: Promise<void> = Promise.resolve();
   #closed = false;
-  #available: Set<string> | undefined;
+  #available: Map<string, string> | undefined;
 
   constructor(
     readonly storage: ThreadCacheStorage,
@@ -44,7 +50,7 @@ export class PersistentBotCache {
       if (cached) {
         if (entry) await this.storage.touch(entry.name, key);
 
-        return cached;
+        return !this.#closed && this.#allowed(cached) ? cached : undefined;
       }
 
       if (!entry) return undefined;
@@ -59,7 +65,7 @@ export class PersistentBotCache {
         this.#memory.set(view, bytes.length);
         await this.storage.touch(entry.name, key);
 
-        return view;
+        return !this.#closed && this.#allowed(view) ? view : undefined;
       } catch {
         await this.storage.remove(entry.name);
 
@@ -73,7 +79,7 @@ export class PersistentBotCache {
 
     if (!validView(view)) return Promise.resolve();
 
-    if (!this.#allowed(view)) return this.delete(view.key);
+    if (!this.#allowed(view)) return Promise.resolve();
     const bytes = toBinary(bots.BotCachedViewSchema, view);
     this.#memory.set(view, bytes.length);
 
@@ -98,10 +104,9 @@ export class PersistentBotCache {
   }
 
   reconcile(list: readonly bots.Bot[]): Promise<void> {
-    const available = new Set(list.flatMap((bot) => (bot.archived ? [] : [bot.id])));
+    const available = botHistoryDirectory(list);
 
-    if (this.#available?.size === available.size && [...available].every((id) => this.#available?.has(id)))
-      return Promise.resolve();
+    if (sameBotDirectory(this.#available, available)) return Promise.resolve();
     this.#available = available;
     this.#memory.reconcile(list);
 
@@ -129,9 +134,7 @@ export class PersistentBotCache {
     const participants = view.conversation?.bot ? [view.conversation.bot] : (view.exchange?.participants ?? []);
     const available = this.#available;
 
-    return (
-      !participants.some((bot) => bot.archived) && (!available || botViewOwners(view).every((id) => available.has(id)))
-    );
+    return !participants.some((bot) => bot.archived) && (!available || matchesBotHistory(view, available));
   }
 
   async #trim() {
