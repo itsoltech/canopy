@@ -10,7 +10,7 @@
 <DeviceChoiceRow
   preference="seasonalAccents"
   title="Seasonal accents"
-  description="Show seasonal decorations on the tree in the sidebar."
+  description="Show winter decorations and falling snow in threads during the holiday season."
   options={[
     { value: "on", label: "On" },
     { value: "off", label: "Off" },
