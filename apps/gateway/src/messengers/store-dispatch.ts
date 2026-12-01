@@ -170,13 +170,19 @@ export function messengerDispatch(sql: SqlClient.SqlClient) {
   return {
     dispatch: (owner: string, now: Date) =>
       Effect.gen(function* () {
-        const candidates = yield* sql<{ id: string }>`SELECT c.id FROM bot_channel_conversations c
+        // Start with the two sparse queues before checking routes for the candidate conversations.
+        // CROSS JOIN keeps SQLite from walking a busy route's entire conversation history.
+        const candidates = yield* sql<{ id: string }>`WITH pending(id) AS (
+          SELECT id FROM bot_channel_conversations WHERE first_received_at IS NOT NULL
+          UNION
+          SELECT i.conversation_id FROM bot_channel_inputs i JOIN bot_turns t ON t.id=i.turn_id
+          WHERE i.status='attempted' AND t.status NOT IN ('queued','running','waiting')
+        )
+        SELECT c.id FROM pending CROSS JOIN bot_channel_conversations c
         JOIN bot_channel_routes r ON r.id=c.route_id JOIN messenger_accounts a ON a.id=r.account_id
-        WHERE r.owner_user_id=${owner} AND a.owner_user_id=r.owner_user_id AND ${ownerModule(sql, owner, "bots")}
+        WHERE c.id=pending.id AND r.owner_user_id=${owner} AND a.owner_user_id=r.owner_user_id AND ${ownerModule(sql, owner, "bots")}
         AND r.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL AND ${linkedMessengerActive(sql)}
         AND (c.channel_id IN (${arrayValues(sql, sql`r.channel_ids`)}) OR (r.direct_messages AND c.direct))
-        AND (c.first_received_at IS NOT NULL OR EXISTS(SELECT 1 FROM bot_channel_inputs i JOIN bot_turns t ON t.id=i.turn_id
-          WHERE i.conversation_id=c.id AND i.status='attempted' AND t.status NOT IN ('queued','running','waiting')))
         ORDER BY c.first_received_at NULLS FIRST,c.id LIMIT 100`;
 
         const steers: SteerInput[] = [];

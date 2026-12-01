@@ -35,8 +35,12 @@ function listBots(sql: SqlClient.SqlClient, user: string, includeArchived: boole
     );
 
     const latest =
-      yield* sql<MessageRow>`SELECT * FROM (SELECT m.*,CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status, row_number() OVER(PARTITION BY m.bot_id ORDER BY m.seq DESC) AS rank FROM bot_messages m JOIN bots b ON b.id = m.bot_id JOIN bot_turns t ON t.id = m.turn_id
-        WHERE b.owner_user_id = ${user} AND b.deleted_at IS NULL AND ${chatPreview(sql)} ) latest WHERE rank=1`.pipe(
+      yield* sql<MessageRow>`SELECT latest.*,CAST(latest.seq AS TEXT) AS message_seq,turn.status AS turn_status
+        FROM bots b JOIN bot_messages latest ON latest.seq=(
+          SELECT m.seq FROM bot_messages m JOIN bot_turns t ON t.id=m.turn_id
+          WHERE m.bot_id=b.id AND ${chatPreview(sql)} ORDER BY m.seq DESC LIMIT 1)
+        JOIN bot_turns turn ON turn.id=latest.turn_id
+        WHERE b.owner_user_id=${user} AND b.deleted_at IS NULL AND (${includeArchived} OR b.archived_at IS NULL)`.pipe(
         messageRows(sql),
       );
 

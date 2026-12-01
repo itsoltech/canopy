@@ -8,7 +8,8 @@ Przy sprawdzaniu kursora pobiera identyfikatory widocznych tur i załączników.
 [Sesja i kontekst](#sesja-i-kontekst)
 
 Status (2026-12-01). Na gałęzi rozwojowej SQLite v4 współdzieli definicje narzędzi między
-poleceniami tur botów. [Zapis katalogu narzędzi](#zapis-katalogu-narzędzi)
+poleceniami tur botów. Przy konwersji starszych poleceń gateway dobiera rozmiar
+partii do liczby bajtów. [Zapis katalogu narzędzi](#zapis-katalogu-narzędzi)
 
 Status (2026-12-01). Wiadomości w Canopy, na Slacku, Telegramie i Discordzie
 oraz potwierdzone wyniki pracy zleconej z tej rozmowy korzystają ze wspólnej
@@ -424,7 +425,9 @@ otrzymuje pierwotny zestaw, także gdy konektor udostępnia już nowszy schemat.
 Limit bajtów przy ponownym dostarczeniu uwzględnia pełne polecenie.
 
 Aktualizacja schematu oraz import z PostgreSQL kolejkują dotychczasowe polecenia.
-Gateway przepisuje je w tle małymi partiami. Do chwili przepisania może bezpośrednio
+Gateway sprawdza długości zapisanych poleceń przed pobraniem ich treści. Jeden przebieg
+przepisuje do czterech poleceń o łącznym rozmiarze do 1 MiB. Jeśli pierwsze polecenie
+przekracza ten limit, gateway przepisuje je osobno. Do chwili przepisania może bezpośrednio
 odczytać pełną zapisaną komendę. Podczas konsolidacji komputerów gateway eksportuje
 pełne definicje z poleceniami właściciela. Po wyczyszczeniu treści polecenia lub
 usunięciu jego rekordu SQLite usuwa wersje, z których nie korzysta już żadna tura.

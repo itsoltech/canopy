@@ -13,6 +13,7 @@ export interface BotExecution {
 
 export function botExecutions(sql: SqlClient.SqlClient, owner: string) {
   // Hello may advertise a terminal event; wait for its replay before trusting that journal's earlier start.
+  // Include the predicate of bot_turns_pending_by_bot so SQLite skips completed turns.
   return sql<
     Omit<BotExecution, "epoch"> & { epoch: string }
   >`SELECT b.id AS bot_id, h.worker_id, l.instance_id, CAST(l.epoch AS TEXT) AS epoch
@@ -27,7 +28,8 @@ export function botExecutions(sql: SqlClient.SqlClient, owner: string) {
       AND w.revoked_at IS NULL AND w.archived_at IS NULL
       AND l.bot_presence_until>${databaseNow(sql)}
       AND j.last_seq>=coalesce(CAST(l.bot_journal_pending->>CAST(b.id AS TEXT) AS NUMERIC),0)
-      AND t.status='running' AND t.lease_token IS NOT NULL AND t.lease_until>${databaseNow(sql)}
+      AND t.status IN ('queued','running','waiting') AND t.status='running'
+      AND t.lease_token IS NOT NULL AND t.lease_until>${databaseNow(sql)}
       AND h.outcome IS NULL AND c.status NOT IN ('failed','expired')
       AND NOT EXISTS (SELECT 1 FROM bot_approvals a WHERE a.bot_id=b.id AND a.turn_id=t.id AND a.status='pending')
       AND (t.conversation_id IS NULL OR EXISTS (SELECT 1 ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)}))

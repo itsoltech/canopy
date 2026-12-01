@@ -120,7 +120,14 @@ test("a child inherits the calling turn's ceiling and only one completion is del
   );
 
   const results = await Promise.all([runtime.runPromise(deliver), peer.runPromise(deliver)]);
-  expect(results.flatMap((r) => (r?.turn ? [r.turn.provider_session_id] : []))).toEqual(["parent-session"]);
+  const reports = results.flatMap((r) => (r?.turn ? [r.turn] : []));
+  expect(reports.map((r) => r.provider_session_id)).toEqual(["parent-session"]);
+  const report = reports[0]!;
+  const turns = await peer.runPromise(GatewayStore.use((store) => store.turnsOf(own.parent, [own.turn, report.id])));
+  expect(turns.map((t) => [t.id, t.source_kind, t.source_thread_id, t.source_status])).toEqual([
+    [own.turn, null, null, null],
+    [report.id, "report", child.thread.id, "failed"],
+  ]);
 
   const read = request(own.parent.toUpperCase(), own.turn.toUpperCase(), "get_thread", {
     thread_id: child.thread.id.toUpperCase(),

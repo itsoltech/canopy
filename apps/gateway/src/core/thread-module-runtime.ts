@@ -24,6 +24,11 @@ export function requireThreadModule(core: GatewayCore) {
     });
 }
 
+// Match goals_one_open explicitly so SQLite can seek by thread even with many completed goals.
+function pausedModuleGoal(sql: SqlClient.SqlClient) {
+  return sql`g.status NOT IN ('achieved','cancelled') AND g.status='paused' AND g.resume_after_module_enable`;
+}
+
 /** Small admission read for both idle threads and turns already in flight. */
 export function queueAdmissionState(core: GatewayCore, threadId: string) {
   const { actions, options } = core[coreState];
@@ -32,7 +37,7 @@ export function queueAdmissionState(core: GatewayCore, threadId: string) {
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       sql<{ provider_thread_id: string | null; resume_goal: boolean; provider_goal: boolean; expired_switch: boolean }>`
       SELECT t.provider_thread_id, (EXISTS (${finishedGoalControl(sql)}) OR EXISTS (${providerGoalReady(sql)}) OR EXISTS (${providerBudgetAdjustment(sql)})) AS provider_goal, EXISTS (${expiredSwitch(sql, threadId)}) AS expired_switch, EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id
-        AND g.status = 'paused' AND g.resume_after_module_enable) AS resume_goal
+        AND ${pausedModuleGoal(sql)}) AS resume_goal
       FROM threads t WHERE t.id = ${threadId} AND t.owner_user_id = ${options.userId}
         AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
         AND ${ownerModule(sql, options.userId, "threads")}`.pipe(
@@ -58,7 +63,7 @@ export async function resumeModuleGoal(core: GatewayCore, thread: ThreadRow) {
           (yield* sql<GoalRow>`UPDATE goals AS g SET status = 'active', resume_after_module_enable = FALSE,
         updated_at = ${databaseNow(sql)} FROM threads t WHERE t.id = ${thread.id} AND t.id = g.thread_id
         AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
-        AND t.provider_thread_id IS NOT NULL AND g.status = 'paused' AND g.resume_after_module_enable
+        AND t.provider_thread_id IS NOT NULL AND ${pausedModuleGoal(sql)}
         AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = t.id AND c.kind = 'unloadThread'
           AND c.status IN ('pending','delivered'))
         AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'running')
@@ -93,7 +98,7 @@ export async function pumpResumedThreads(core: GatewayCore) {
     SELECT t.id FROM threads t WHERE t.owner_user_id = ${options.userId}
       AND ${ownerModule(sql, options.userId, "threads")}
       AND t.deleted_at IS NULL AND t.archived_at IS NULL AND t.rewind_pending_id IS NULL
-      AND (EXISTS (${finishedGoalControl(sql)}) OR EXISTS (${providerBudgetAdjustment(sql)}) OR ((EXISTS (${providerGoalReady(sql)}) OR EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id AND g.status = 'paused' AND g.resume_after_module_enable)
+      AND (EXISTS (${finishedGoalControl(sql)}) OR EXISTS (${providerBudgetAdjustment(sql)}) OR ((EXISTS (${providerGoalReady(sql)}) OR EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id AND ${pausedModuleGoal(sql)})
         OR EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued')
         OR (t.status = 'creating' AND t.provider_thread_id IS NULL AND EXISTS (SELECT 1 FROM worker_commands c
           WHERE c.thread_id = t.id AND c.kind = 'createThread' AND c.status = 'expired' AND c.result->>'errorCode' = 'MODULE_DISABLED')))

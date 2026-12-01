@@ -265,7 +265,9 @@ test("metadata advances each owner's mirror while only affected threads publish 
         yield* sql`INSERT INTO projects(id,owner_user_id,name,slug) VALUES(${otherProject},${other},'Other','other')`;
         yield* sql`INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status)
           VALUES(${otherThread},${otherThread},${otherProject},${other},'main','gateway','openai','idle')`;
-        yield* sql`INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES(${worker},${owner},'Worker','fixture')`;
+        yield* sql`INSERT INTO workers(id,owner_user_id,name,credential_hash,capabilities)
+          VALUES(${worker},${owner},'Worker','fixture',
+          '{"cliTools":{"tools":[{"provider":"PROVIDER_ACP"}]},"agentTools":{"tools":[{"ready":true}]}}')`;
 
         for (const [thread, user] of [
           [root, owner],
@@ -276,13 +278,25 @@ test("metadata advances each owner's mirror while only affected threads publish 
           yield* sql`INSERT INTO thread_replication_clock(thread_id,owner_user_id) VALUES(${thread},${user})`;
         }
 
-        yield* sql`UPDATE workers SET last_seen_at=${at},capabilities='{ }' WHERE id=${worker}`;
+        yield* sql`UPDATE workers SET last_seen_at=${at},capabilities=' ' || capabilities WHERE id=${worker}`;
         const revisions = sql`SELECT owner_user_id,revision FROM computer_thread_clock ORDER BY owner_user_id`.values;
         const beforeUpdate = yield* revisions;
         yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.updateCommand',json('{"id":"install"}'),
           '$.update',json('{"state":"downloading","downloadProgress":1}')) WHERE id=${worker}`;
         yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.update.downloadProgress',42) WHERE id=${worker}`;
+        yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.cliTools.checkedAt',${at}) WHERE id=${worker}`;
+        yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.agentTools.checkedAt',${at}) WHERE id=${worker}`;
         expect(yield* revisions).toEqual(beforeUpdate);
+        expect(
+          yield* sql`SELECT capabilities->'cliTools'->>'checkedAt',capabilities->'agentTools'->>'checkedAt'
+          FROM workers WHERE id=${worker}`.values,
+        ).toEqual([[at, at]]);
+
+        // A release check belongs to the individual CLI. Both it and automation tool readiness reach the mirror.
+        yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.cliTools.tools[0].latestCheckedAt',${at},
+          '$.cliTools.checkedAt','2026-03-11T00:00:00Z') WHERE id=${worker}`;
+        yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.agentTools.tools[0].ready',json('false'),
+          '$.agentTools.checkedAt','2026-03-11T00:00:00Z') WHERE id=${worker}`;
 
         // A visible capability changing in the same report still invalidates the mirrored worker.
         yield* sql`UPDATE workers SET capabilities=json_set(capabilities,'$.threadProviderSwitch',json('true'),
@@ -295,6 +309,8 @@ test("metadata advances each owner's mirror while only affected threads publish 
             WHERE owner_user_id=${user} AND thread_id IS NULL ORDER BY revision`.values,
           ).toEqual([
             ["projects", otherProject],
+            ["workers", worker],
+            ["workers", worker],
             ["workers", worker],
             ["workers", worker],
             ["projects", project],

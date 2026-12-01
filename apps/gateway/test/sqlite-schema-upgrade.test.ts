@@ -14,6 +14,7 @@ import {
   createSqliteSchemaV1,
   createSqliteSchemaV2,
   createSqliteSchemaV3,
+  createSqliteSchemaV4,
 } from "../../../packages/db/src/sqlite-schema/index.ts";
 import { acquireSqliteLifecycle } from "../src/migration/sqlite-lifecycle.ts";
 import { exportBundle, importBundle } from "../src/migration/bundle.ts";
@@ -96,6 +97,7 @@ test.each([
   { version: 1, migration: 243, createSchema: createSqliteSchemaV1 },
   { version: 2, migration: 246, createSchema: createSqliteSchemaV2 },
   { version: 3, migration: 246, createSchema: createSqliteSchemaV3 },
+  { version: 4, migration: 246, createSchema: createSqliteSchemaV4 },
 ])(
   "signed v$version backup preserves its original metadata and restores into a verified current installation",
   async ({ version, migration, createSchema }) => {
