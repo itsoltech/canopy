@@ -18,6 +18,7 @@
   import BotChip from "./BotChip.svelte";
   import LinkChip from "./LinkChip.svelte";
   import MessageActions from "./MessageActions.svelte";
+  import MessengerMessageHeader from "./MessengerMessageHeader.svelte";
   import { botReactionOptions } from "@canopy/domain/bot-reactions";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import MessageRow from "./MessageRow.svelte";
@@ -98,6 +99,7 @@
   ]);
 
   const end = $derived(side === "end");
+  const messenger = $derived(message.messengerDirection);
 
   // botEntries gives the transient reply a separate id; settlement mounts a fresh, content-sized bubble.
   const streaming = $derived(message.id.startsWith("stream:"));
@@ -175,7 +177,34 @@
     />{/if}
 {/snippet}
 
-<MessageRow {sender} {side} {mine} showAvatar={last} {showName} {gutter} class={["group/message", className]}>
+{#snippet messageContent()}
+  {#if looseQuotes.length}<MessageQuotes
+      quotes={looseQuotes}
+      inverted={mine}
+      class="pb-2"
+    />{/if}{#if mine}{#each inline as found, index (found.start)}{message.text.slice(
+        index === 0 ? 0 : inline[index - 1]!.end,
+        found.start,
+      )}{@render mention(index)}{/each}{message.text.slice(
+      inline.at(-1)?.end ?? 0,
+    )}{:else if message.senderId === "channel"}<p
+      class="text-base/7 text-pretty whitespace-pre-wrap text-zinc-800 sm:text-sm/6 dark:text-zinc-200"
+    >
+      {message.text}
+    </p>{:else}<div bind:this={previewSource} data-quote-kind="agent_message">
+      {@render agentText()}
+    </div>{/if}
+{/snippet}
+
+<MessageRow
+  {sender}
+  {side}
+  {mine}
+  showAvatar={last}
+  showName={showName && !messenger}
+  {gutter}
+  class={["group/message", className]}
+>
   {#if message.replyTo}
     <p
       class={[
@@ -196,12 +225,16 @@
         <div
           {...anchorOnly(props)}
           class={[
-            "min-w-[var(--chat-stream-width,0px)] px-[calc(var(--theme-space)*4)] py-[calc(var(--theme-space)*2)] wrap-anywhere select-text",
-            mine ? "max-w-[min(100%,var(--chat-user-bubble-width))]" : "w-fit max-w-(--chat-bubble-width)",
-            corners,
-            mine
-              ? "bg-zinc-900 text-base/6 whitespace-pre-wrap text-white [--bot-chip-dark-target:black] [--bot-chip-light-target:white] sm:text-sm/6 dark:bg-zinc-100 dark:text-zinc-950"
-              : "bg-zinc-100 text-zinc-900 dark:bg-zinc-800/80 dark:text-zinc-100 [&_pre]:my-1 [&>div]:gap-2 [&>div]:text-base/6 sm:[&>div]:text-sm/6",
+            "min-w-[var(--chat-stream-width,0px)] wrap-anywhere select-text",
+            messenger
+              ? "w-full max-w-[min(var(--chat-bubble-width),var(--chat-user-bubble-width))] overflow-clip rounded-xl border border-zinc-950/15 dark:border-white/15"
+              : [
+                  "px-[calc(var(--theme-space)*4)] py-[calc(var(--theme-space)*2)]",
+                  corners,
+                  mine
+                    ? "max-w-[min(100%,var(--chat-user-bubble-width))] bg-zinc-900 text-base/6 whitespace-pre-wrap text-white [--bot-chip-dark-target:black] [--bot-chip-light-target:white] sm:text-sm/6 dark:bg-zinc-100 dark:text-zinc-950"
+                    : "w-fit max-w-(--chat-bubble-width) bg-zinc-100 text-zinc-900 dark:bg-zinc-800/80 dark:text-zinc-100 [&_pre]:my-1 [&>div]:gap-2 [&>div]:text-base/6 sm:[&>div]:text-sm/6",
+                ],
             message.delivery === "sending" && "opacity-60",
           ]}
           data-quote-item={message.id}
@@ -213,20 +246,18 @@
             if (matchMedia("(pointer: coarse)").matches) touchMenuOpen = true;
           })}
         >
-          <span class="sr-only" data-quote-skip>{mine ? "You" : (sender?.name ?? "Unknown")}:</span
-          >{#if looseQuotes.length}<MessageQuotes
-              quotes={looseQuotes}
-              inverted={mine}
-              class="pb-2"
-            />{/if}{#if mine}{#each inline as found, index (found.start)}{message.text.slice(
-                index === 0 ? 0 : inline[index - 1]!.end,
-                found.start,
-              )}{@render mention(index)}{/each}{message.text.slice(
-              inline.at(-1)?.end ?? 0,
-            )}{:else if message.senderId === "channel"}<span class="whitespace-pre-wrap">{message.text}</span
-            >{:else}<div bind:this={previewSource} data-quote-kind="agent_message">
-              {@render agentText()}
-            </div>{/if}
+          {#if messenger}
+            <MessengerMessageHeader direction={messenger} label={message.messengerLabel} />
+            {#if message.text || looseQuotes.length || message.links?.length || message.attachments?.length}
+              <div class="grid min-w-0 grid-cols-1 gap-2 px-3 py-2 sm:px-4">
+                {#if message.text || looseQuotes.length}{@render messageContent()}{/if}
+                {#if message.links?.length || message.attachments?.length}
+                  <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
+                {/if}
+              </div>
+            {/if}
+          {:else}<span class="sr-only" data-quote-skip>{mine ? "You" : (sender?.name ?? "Unknown")}:</span
+            >{@render messageContent()}{/if}
         </div>
       {/snippet}
       <ActionItems actions={touchItems} />
@@ -251,7 +282,7 @@
       </WideMessagePreview>
     {/if}
   </div>
-  {@render supplementalContent()}
+  {#if !messenger}{@render supplementalContent()}{/if}
   {#if activeReactions.length}
     <ul
       role="list"

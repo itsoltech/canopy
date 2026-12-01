@@ -4,6 +4,8 @@ Status (2026-12-01). Canopy, Slack, Telegram i Discord współdzielą rozmowę j
 Bot może podjąć w komunikatorze sprawę rozpoczętą w Canopy, odczytać wiadomości
 z subskrybowanego czatu Telegrama i opublikować wynik z załącznikiem w wybranym
 kanale lub w odpowiedzi pod konkretną wiadomością.
+W web i desktop wiadomości z komunikatorów mają własne obramowanie
+i nagłówek ze źródłem lub celem wysyłki.
 [Wspólna rozmowa i adres odpowiedzi](#wspólna-rozmowa-i-adres-odpowiedzi) · [Odczyt wiadomości z Telegrama](#odczyt-wiadomości-z-telegrama)
 
 Status (2026-11-30). Dostęp bota do projektu obejmuje wysyłanie wiadomości
@@ -440,6 +442,12 @@ Może napisać w aplikacji, kontynuować ten sam temat w grupie i wrócić do Ca
 Kolejka bota obsługuje tury po kolei także wtedy, gdy wiadomości nadejdą
 jednocześnie. Bot ma kontekst wcześniejszych wypowiedzi z tych miejsc. Uczestnik
 komunikatora widzi wiadomości wysłane do rozmowy, do której ma dostęp.
+
+W web i desktop obramowany wpis ma nagłówek np. „From Telegram” lub
+„Sent to Telegram”. Kanał, wątek i inne zapisane szczegóły mieszczą się
+pod nim, a załączniki są w tym samym obramowaniu co treść.
+Treść przychodząca i wychodząca używa tej samej typografii.
+Prywatne powiadomienie wysłane do właściciela w Canopy nadal ma formę dymku.
 
 Na wiadomość z aplikacji bot odpowiada w Canopy. Przy trasie `reply`
 odpowiada w źródłowym kanale, wątku lub DM komunikatora. Przy trasie `notify`
