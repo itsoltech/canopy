@@ -113,12 +113,20 @@ export function compactBotCommands(sql: SqlClient.SqlClient, owner: string) {
 
     // A detached command on an installation-wide worker has no owner binding left.
     // Any maintenance pass can convert those bytes without exposing them.
-    const rows = yield* sql<{ id: string; payload: Uint8Array }>`SELECT c.id,c.payload
+    // Budget the inline blobs by length before fetching them. A single oversized command must still advance.
+    const rows = yield* sql<{ id: string; payload: Uint8Array }>`WITH candidates AS MATERIALIZED (
+      SELECT c.id,length(c.payload) AS bytes
       FROM bot_command_tool_storage p CROSS JOIN worker_commands c ON c.id=p.command_id
       JOIN workers w ON w.id=c.worker_id WHERE p.wire_size IS NULL AND coalesce(w.owner_user_id,
         (SELECT b.owner_user_id FROM bot_harness_turns h JOIN bots b ON b.id=h.bot_id WHERE h.command_id=c.id),
         ${owner})=${owner}
-      ORDER BY p.command_id LIMIT 4`;
+      ORDER BY p.command_id LIMIT 4
+    ), batch AS (
+      SELECT id,row_number() OVER by_id AS position,sum(bytes) OVER by_id AS total_bytes
+      FROM candidates WINDOW by_id AS (ORDER BY id)
+    )
+    SELECT c.id,c.payload FROM batch JOIN worker_commands c ON c.id=batch.id
+    WHERE batch.position=1 OR batch.total_bytes<=1048576`;
 
     for (const row of rows) {
       const split = splitLegacy(row.payload);

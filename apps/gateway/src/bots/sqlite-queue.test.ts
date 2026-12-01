@@ -403,7 +403,8 @@ test("pending bot commands keep their ordered tool versions across SQLite upgrad
   const file = join(dir, "gateway.sqlite");
   const owner = Bun.randomUUIDv7();
   const worker = Bun.randomUUIDv7();
-  const turn = Bun.randomUUIDv7();
+  const turn = "00000000-0000-4000-8000-000000000001";
+  const oversized = "00000000-0000-4000-8000-000000000002";
   const next = Bun.randomUUIDv7();
   const tool = { name: "lookup", description: "ą".repeat(135_000), readOnly: true };
   const shared = create(ConnectorToolSchema, { name: "list", inputSchemaJson: '{"type":"object"}' });
@@ -420,6 +421,15 @@ test("pending bot commands keep their ordered tool versions across SQLite upgrad
   });
 
   const wire = toBinary(CommandSchema, original);
+
+  const oversizedWire = toBinary(
+    CommandSchema,
+    create(CommandSchema, {
+      commandId: oversized,
+      kind: { case: "runBotTurn", value: { tools: [tool, tool, tool, tool] } },
+    }),
+  );
+
   const runtime = open(file);
 
   try {
@@ -438,6 +448,8 @@ test("pending bot commands keep their ordered tool versions across SQLite upgrad
         worker,
         wire,
       );
+      db.query(`INSERT INTO worker_commands(id,worker_id,kind,status,payload,expires_at)
+        VALUES(?,?,'runBotTurn','completed',?,'2000-01-01T00:00:00.000000Z')`).run(oversized, worker, oversizedWire);
       upgradeSqliteSchema(db);
     }
 
@@ -476,6 +488,14 @@ test("pending bot commands keep their ordered tool versions across SQLite upgrad
           }>`SELECT length(payload) AS bytes FROM worker_commands WHERE id=${turn}`;
 
           expect(row?.bytes).toBeLessThan(128);
+
+          // The next command exceeds the byte budget even alone. A later pass still converts it.
+          const oversizedSize = () => sql`SELECT wire_size FROM bot_command_tool_storage WHERE command_id=${oversized}`;
+          expect(yield* oversizedSize()).toEqual([{ wire_size: null }]);
+          yield* sql`UPDATE database_maintenance SET next_run_at='2000-01-01T00:00:00.000000Z' WHERE owner_user_id=${owner}`;
+          yield* pruneDatabase(owner);
+          expect(yield* oversizedSize()).toEqual([{ wire_size: oversizedWire.length }]);
+          yield* sql`DELETE FROM worker_commands WHERE id=${oversized}`;
 
           yield* sql`UPDATE worker_commands SET payload=x'' WHERE id=${turn}`;
           expect(yield* sql`SELECT count(*) AS definitions FROM bot_tool_definitions`).toEqual([{ definitions: 2 }]);
