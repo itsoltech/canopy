@@ -9,6 +9,8 @@ const command = Bun.argv[2];
 const env = gatewayDatabaseEnvironment(Bun.env);
 const oneShot = command === "healthcheck" || command === "service" || Bun.argv.includes("--version");
 
+if (command === "migrate" || command === "migration" || command === "storage") await import("./sqlite-native.ts");
+
 // Neither `canopy-gateway web` (the web alone, src/web/serve.ts) nor the supervisor of a standalone binary loads the
 // gateway: the supervisor stays a small watchdog process next to the one process that runs gateway and web.
 if (command === "migrate") {
@@ -38,7 +40,10 @@ if (command === "migrate") {
       await superviseBinary({ binaryPath: process.execPath, args: Bun.argv.slice(2), log: (m) => console.warn(m) }),
     );
 
-  if (!oneShot) await checkSqliteUpgrade("serve");
+  if (!oneShot) {
+    await import("./sqlite-native.ts");
+    await checkSqliteUpgrade("serve");
+  }
 
   await import("./gateway.ts");
 }

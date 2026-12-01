@@ -27,9 +27,25 @@ jobs:
         with:
           install: "false"
       - name: Install gateway test dependencies
-        run: bun install --frozen-lockfile --filter @canopy/gateway
+        run: bun install --frozen-lockfile --filter @canopy/gateway --filter @canopy/worker
       - name: Bootstrap, reopen and upgrade the gateway SQLite database
-        run: bun test ./packages/db/test/sqlite-bootstrap.test.ts ./packages/db/test/sqlite-schema-upgrade.test.ts
+        shell: bash
+        run: |
+          CANOPY_SQLITE_LIBRARY="$(bun scripts/macos-sqlite.ts)"
+          export CANOPY_SQLITE_LIBRARY
+          export BUN_OPTIONS="--preload=$GITHUB_WORKSPACE/apps/gateway/src/sqlite-native.ts"
+          bun test ./packages/db/test/sqlite-bootstrap.test.ts ./packages/db/test/sqlite-schema-upgrade.test.ts
+      - name: Prepare and reopen SQLite with the standalone gateway
+        shell: bash
+        env:
+          CANOPY_SQLITE_PATH: ${{ runner.temp }}/database-smoke/gateway.sqlite
+        run: |
+          bun scripts/build-binaries.ts --app gateway --target darwin-arm64
+          binary=./dist/release/canopy-gateway-darwin-arm64
+          "$binary" migrate
+          first="$("$binary" migrate --sqlite-status)"
+          "$binary" migrate
+          test -n "$first" && test "$("$binary" migrate --sqlite-status)" = "$first"
 
   native:
     name: Native checks (${{ matrix.target }})

@@ -23,6 +23,7 @@ import {
   bunRuntimeNotice,
 } from "../../../scripts/open-source-licenses.ts";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
+import { buildMacSqlite, isMacSqliteTarget, macSqlitePlugin, sqliteNotice } from "../../../scripts/macos-sqlite.ts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { isString, serviceEnvironment } from "../src/runtime/config.ts";
 
@@ -48,9 +49,16 @@ if (target !== `${process.platform}-${process.arch}`)
 const suffix = process.platform === "win32" ? ".exe" : "";
 const runtime = join(desktop, "build/runtime");
 
+const sqlite =
+  sqliteRuntimeReady && isMacSqliteTarget(target)
+    ? { name: "libcanopy-sqlite.dylib", path: await buildMacSqlite(target) }
+    : undefined;
+
 rmSync(runtime, { recursive: true, force: true });
 
 mkdirSync(runtime, { recursive: true });
+
+if (sqlite) copyFileSync(sqlite.path, join(runtime, sqlite.name));
 
 async function run(args: string[], cwd = root, env: NodeJS.ProcessEnv = process.env) {
   const child = Bun.spawn(args, { cwd, env, stdio: ["inherit", "inherit", "inherit"] });
@@ -147,6 +155,7 @@ async function buildSidecar(name: string, entry: string) {
     sourcemap: "none",
     plugins: [
       noAgentClis,
+      ...(name === "gateway" && sqlite ? [macSqlitePlugin({ kind: "desktop", path: sqlite.name })] : []),
       {
         name: "desktop-native-modules",
         setup(builder) {
@@ -236,6 +245,8 @@ const notices = [
 ];
 
 if (process.platform === "darwin") notices.push([installedNotice("apps/desktop", "node-api-headers")]);
+
+if (sqlite) notices.push([sqliteNotice]);
 
 for (const [name, entry] of Object.entries(sidecars)) notices.push(await buildSidecar(name, entry));
 

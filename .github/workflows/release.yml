@@ -283,7 +283,11 @@ jobs:
         env:
           CANOPY_VERSION: ${{ needs.plan.outputs.version }}
         run: bun scripts/build-web.ts --outdir dist/web
-      # Cross-compiled for every target; sharp's native build per target comes from the npm registry.
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: hashFiles('scripts/macos-sqlite.ts') != ''
+        with:
+          version: 0.15.2
+      # Cross-compiled for every target, including the SQLite library for macOS gateways.
       - name: Build
         env:
           CANOPY_VERSION: ${{ needs.plan.outputs.version }}
