@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Na gałęzi rozwojowej (2026-12-01) SQLite znajduje forki po indeksie wątku źródłowego podczas publikacji zmian. Po ponownym połączeniu workera zmiana jego metadanych odświeża każdy powiązany wątek z aktywnym zegarem replikacji raz, również gdy fork i jego źródło działają na tym samym workerze.
+
 Status (2026-12-01). Lustro czatu bota obejmuje wiadomości z jego wspólnej
 rozmowy w Canopy, na Slacku, Telegramie i Discordzie. [Kanały komunikatorów botów](#kanały-komunikatorów-botów)
 
