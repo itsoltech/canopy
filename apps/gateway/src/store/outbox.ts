@@ -54,18 +54,15 @@ function pendingCommands(sql: SqlClient.SqlClient, workerId: string, afterId?: s
     : sql`length(payload)`;
 
   return sql<StoredCommand & { id: string; expires_at: Date | string; created_at: Date | string }>`
-        WITH candidates AS MATERIALIZED (
-          SELECT id, created_at, expires_at, ${wireSize} AS wire_size
+        WITH budget AS (
+          SELECT id, created_at, expires_at, coalesce(sum(${wireSize}) OVER
+            (ORDER BY created_at,id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding_bytes
           FROM worker_commands c
           WHERE worker_id = ${workerId} AND status IN ('pending', 'delivered')
             AND (expires_at > ${databaseNow(sql)} OR kind IN ('rewindThread', 'unloadThread'))
           ${cleanupOnly ? sql`AND kind IN ('interruptTurn', 'unloadThread', 'interruptBotTurn')` : sql``}
           ${afterId ? sql`AND (created_at, id) > (SELECT created_at, id FROM worker_commands WHERE id = ${afterId} AND worker_id = ${workerId})` : sql``}
           ORDER BY created_at, id LIMIT 2048
-        ), budget AS (
-          SELECT b.*, coalesce(sum(b.wire_size) OVER
-            (ORDER BY b.created_at,b.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding_bytes
-          FROM candidates b
         )
         SELECT b.id,c.payload,${commandToolColumn(sql)} AS tool_payload,b.expires_at,b.created_at FROM budget b JOIN worker_commands c ON c.id=b.id
         WHERE b.preceding_bytes < 524288 ORDER BY b.created_at,b.id`.pipe(

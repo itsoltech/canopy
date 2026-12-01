@@ -62,6 +62,8 @@ tury. Przy mieszanych źródłach obowiązują ograniczenia opisane w
 [bots.md](bots.md) i [linked-computers.md](linked-computers.md).
 Dostępność w kanałach według [release.md](release.md).
 
+Status gałęzi rozwojowej (2026-12-01). Co pięć sekund scheduler sprawdza w indeksie SQLite, czy właściciel ma harmonogram do uruchomienia. Pusty przebieg wymaga jednego odczytu. Przejęcie dzierżawy ponownie sprawdza termin, moduł Threads i właściciela projektu.
+
 Status harmonogramów (2026-11-20): właściciel może ustawić Full access dla nowych
 wątków na webie, desktopie i telefonie. Scheduler wybiera worker z obsługą tego trybu.
 Dostępność w kanałach według [release.md](release.md).
@@ -675,7 +677,7 @@ Gdy dostawca w wątku bocznym prosi o zgodę albo zadaje pytanie ([execution.md]
 
 Harmonogram jest funkcją platformy, nie dostawcy: trwały (`schedules`), widoczny w UI, przeżywa restart i wyłączenie workera.
 
-- Gateway odpala zaległe harmonogramy z dzierżawą (`FOR UPDATE SKIP LOCKED`) jako tury `trigger = schedule`. Jeśli worker jest offline, tura czeka w kolejce jak każda inna.
+- Gateway atomowo przejmuje dzierżawę i uruchamia zaległe harmonogramy jako tury `trigger = schedule`. Jeśli worker jest offline, tura czeka w kolejce jak każda inna.
 - Scheduler przejmuje po jednym wystąpieniu bezpośrednio przed wykonaniem, do 50 na tick. Lease wynosi 180 sekund; oczekujące zadania nie tracą dzierżaw podczas przygotowania wcześniejszego workspace'u.
 - Błąd przygotowania workspace'u skraca własną, nadal aktualną dzierżawę do 4 sekund od ticka; zachowuje wystąpienie do ponowienia i nie zmienia dzierżawy nowszego wykonawcy.
 - Po przestoju `missed_policy` decyduje: jedna tura nadrabiająca (`run_once`, domyślnie) albo pominięcie (`skip`).

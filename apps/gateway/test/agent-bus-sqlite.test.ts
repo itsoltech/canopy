@@ -200,6 +200,47 @@ test("a persisted wait releases delivery at expiry and keeps its original deadli
   expect((await send("reply after deadline")).steerId).toBeDefined();
 });
 
+test("idle polls finish during a competing write and pick up due work after commit", async () => {
+  const own = await setupOwner();
+  const due = new Date("2025-01-01T00:00:00Z");
+  const future = new Date("2099-01-01T00:00:00Z");
+
+  const schedule = await bus((s) =>
+    s.createUserSchedule({
+      userId: own.user,
+      schedule: {
+        threadId: own.parent,
+        kind: "once",
+        runAt: future,
+        nextRunAt: future,
+        timezone: "UTC",
+        prompt: "wake",
+        hops: 0,
+      },
+    }),
+  );
+
+  const claim = () => bus((s) => s.claimDueSchedules("scheduler", due, 60, 1, own.user));
+  const expire = () => runtime.runPromise(GatewayStore.use((s) => s.expireThreadSnoozes(own.user)));
+
+  await peer.runPromise(
+    SqlClient.SqlClient.use((sql) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE schedules SET next_run_at=${due} WHERE id=${schedule.id}`;
+          yield* sql`UPDATE threads SET snoozed=true,snoozed_until=${due} WHERE id=${own.parent}`;
+          expect(yield* Effect.promise(claim)).toEqual([]);
+          expect(yield* Effect.promise(expire)).toEqual([]);
+        }),
+      ),
+    ),
+  );
+
+  expect((await claim()).map((row) => row.id)).toEqual([schedule.id]);
+  expect((await expire()).map((row) => row.id)).toEqual([own.parent]);
+  expect(await expire()).toEqual([]);
+});
+
 test("an edited and re-leased schedule fires once with its exact occurrence and stamped turn", async () => {
   const own = await setupOwner();
   const foreign = await setupOwner();
