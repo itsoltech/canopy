@@ -307,8 +307,33 @@ test("a reset replaces the linked chat, refuses an older page and survives an of
     expect(resumed.bot?.historyGeneration).toBe(reset);
     expect(resumed.messages.map((m) => m.text)).toEqual(["Decisions from the first session"]);
     await expect(watch(resumed.cursor)).rejects.toThrow("refresh this conversation");
+    // Hold A's background projection behind the home while the foreground request is retried.
+    a.computers.setMirrorModules(create(ui.UserSettingsSchema, { version: 100n, modules: { enabled: ["threads"] } }));
+    expect(a.computers.mirrorModules.bots.signal.aborted).toBe(true);
     await b.computers.start();
     expect(await eventually(async () => a.computers.reachable().includes(peer), Boolean, 10000)).toBe(true);
+    expect((await mirror())?.bot?.historyGeneration).toBe("");
+
+    const summaryRequest = create(bots.SummarizeBotConversationRequestSchema, {
+      botId: id,
+      requestId: "session-reset",
+    });
+
+    const summaries: string[] = [];
+
+    for await (const response of readHome(
+      a.core,
+      peer,
+      ui.GatewayService.method.summarizeBotConversation,
+      summaryRequest,
+      AbortSignal.timeout(5000),
+    ))
+      summaries.push(linkedMessage(bots.SummarizeBotConversationResponseSchema, response).summary);
+    expect(summaries).toEqual(["Decisions from the first session"]);
+    expect(await mirror()).toBeUndefined();
+    a.computers.setMirrorModules(
+      create(ui.UserSettingsSchema, { version: 101n, modules: { enabled: ["threads", "bots"] } }),
+    );
     const page = await watch(cached.cursor, cached.historyBeforeSeq);
     expect(page.historyReset).toBe(true);
     expect(page.messages.map((m) => m.text)).toEqual(["Decisions from the first session"]);

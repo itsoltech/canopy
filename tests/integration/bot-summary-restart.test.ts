@@ -96,7 +96,9 @@ test("gateway shutdown abandons partial summaries and the same request can read 
     expect(prompts[0]).toContain("Decision");
     expect(prompts.join("")).toContain("next week.");
     expect(prompts.join("")).not.toContain("Partial summary");
-    expect(prompts.join("").match(/Prior steer \[\d+\]/g)).toEqual(extra.map((m) => m.text));
+    expect(Array.from(prompts.join("").matchAll(/Prior steer \[\d+\]/g), (match) => match[0])).toEqual(
+      extra.map((m) => m.text),
+    );
     expect(prompts.join("").match(/😀/gu)).toHaveLength(4_000);
     expect(prompts.join("").match(/🌿/gu)).toHaveLength(4_000);
     expect((await read()).messages.map((m) => m.text)).toEqual(["Complete summary"]);

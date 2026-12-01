@@ -10,11 +10,11 @@ export function requireSettledHistory(sql: SqlClient.SqlClient, owner: string, b
   return Effect.gen(function* () {
     const busy = yield* sql`SELECT 1 FROM bot_turns WHERE id IN (${members}) AND (bot_id<>${bot}
         OR conversation_id IS NOT NULL OR status NOT IN ('completed','interrupted','failed'))
-      UNION ALL SELECT 1 FROM bot_tool_calls WHERE turn_id IN (${members}) AND status IN ('pending','running')
+      UNION ALL SELECT 1 FROM bot_tool_calls WHERE turn_id IN (${members}) AND status='running'
       UNION ALL SELECT 1 FROM bot_approvals WHERE turn_id IN (${members}) AND (bot_id<>${bot} OR status='pending')
-      UNION ALL SELECT 1 FROM bot_harness_turns h JOIN worker_commands c ON c.id=h.command_id
+      UNION ALL SELECT 1 FROM bot_harness_turns h JOIN worker_commands c ON c.id=h.command_id JOIN workers w ON w.id=h.worker_id
         WHERE h.turn_id IN (${members}) AND (h.bot_id<>${bot} OR c.worker_id<>h.worker_id OR c.kind<>'runBotTurn'
-          OR c.status IN ('pending','delivered'))
+          OR (w.owner_user_id IS NOT NULL AND w.owner_user_id<>${owner}) OR c.status IN ('pending','delivered'))
       UNION ALL SELECT 1 FROM connector_executions e JOIN bot_tool_calls c ON c.id=e.id
         WHERE c.turn_id IN (${members}) AND (e.owner_user_id<>${owner} OR e.bot_id IS NOT ${bot} OR e.status='running')
       UNION ALL SELECT 1 FROM bot_messages WHERE turn_id IN (${members}) AND bot_id<>${bot}
@@ -43,7 +43,8 @@ export function clearResetHistory(sql: SqlClient.SqlClient, owner: string, bot: 
 
     // Thread return-route checks depend on this restriction, even after the watched work ends.
     // Routine and wakeup rows own their executable configuration. Keep only the identity of the call that created them.
-    yield* sql`UPDATE bot_tool_calls SET arguments='{}',tool=json_object('source',tool->>'source','name',tool->>'name'),
+    yield* sql`UPDATE bot_tool_calls SET status=CASE WHEN status='pending' THEN 'interrupted' ELSE status END,
+      arguments='{}',tool=json_object('source',tool->>'source','name',tool->>'name'),
       result=CASE WHEN result->>'completion'='unavailable' THEN '{"completion":"unavailable"}' END
       WHERE turn_id IN (${members})`;
     // A routine, trigger or thread callback can need proof of the owner's input long after the turn finished.

@@ -24,6 +24,15 @@ export class BotMirror {
     );
   }
 
+  async matchesGeneration(node: string, bot: bots.Bot) {
+    const [row] = await this.store.query<{ snapshot: Uint8Array }>(
+      "SELECT snapshot FROM computer_mirror_bots WHERE owner_user_id=$1 AND origin_node_id=$2 AND bot_id=$3",
+      [this.store.owner, node, bot.id],
+    );
+
+    return row && fromBinary(bots.BotConversationSchema, row.snapshot).bot?.historyGeneration === bot.historyGeneration;
+  }
+
   discard(node: string, botId: string) {
     const { owner, runtime } = this.store;
 

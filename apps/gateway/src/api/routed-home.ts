@@ -1,5 +1,5 @@
 import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
-import { forgetSummarizedBot } from "../computers/runtime-mirrors.ts";
+import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
 import { botMirrorCanResume } from "../bots/view-cursor.ts";
 import { creationEvent } from "../core/thread-progress.ts";
 import { clone, create, type DescMethod, type Message } from "@bufbuild/protobuf";
@@ -395,12 +395,8 @@ async function* send(
   );
 
   for await (const message of responses) {
-    if (method.name === "SummarizeBotConversation")
-      await forgetSummarizedBot(
-        computers,
-        nodeId,
-        linkedMessage(bots.SummarizeBotConversationRequestSchema, outbound).botId,
-      );
+    if (method.name === "SummarizeBotConversation" || method.name === "WatchBotConversation")
+      await confirmRemoteBotHistory(computers, nodeId, method, outbound, message);
 
     if (method.name === "SendMessage" && !computers.capabilities(nodeId).includes(STEER_ATTACHMENTS)) {
       const sent = linkedMessage(ui.SendMessageRequestSchema, outbound);

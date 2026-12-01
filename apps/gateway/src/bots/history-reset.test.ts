@@ -269,3 +269,40 @@ test("a retried private input retires the failed worker attempt that originally 
     await f.close();
   }
 });
+
+test("snapshot pages keep a 64-bit cutoff ahead of concurrent messages and independent of later pages", async () => {
+  const f = fixture();
+  const { db, owner, bot, reset } = f;
+
+  try {
+    db.run("INSERT INTO sqlite_sequence(name,seq) VALUES('bot_messages',9007199254740992)");
+    const old = f.turn(bot, "First decision");
+    const notes = Array.from({ length: 69 }, (_, index) => "Decision " + index);
+
+    const append = db.query(
+      "INSERT INTO bot_messages(id,turn_id,bot_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,?,?,'user',?)",
+    );
+
+    db.transaction(() => {
+      for (const note of notes) append.run(uuid(), old, bot, uuid(), bot, note);
+    })();
+    const receipt = await reset((s) => s.begin(owner, bot, "many"));
+    const first = await reset((s) => s.page(owner, receipt.resetId, ""));
+    expect(BigInt(first.next)).toBeGreaterThan(BigInt(Number.MAX_SAFE_INTEGER));
+    await f.runtime.runPromise(BotStore.use((s) => s.enqueue(owner, bot, "After cutoff", "new")));
+    const second = await reset((s) => s.page(owner, receipt.resetId, first.next));
+    const last = await reset((s) => s.page(owner, receipt.resetId, second.next));
+    expect(last.next).toBe("");
+    expect([...first.entries, ...second.entries, ...last.entries].map((entry) => JSON.parse(entry).text)).toEqual([
+      "First decision",
+      ...notes,
+    ]);
+    await reset((s) => s.commit(owner, receipt.resetId, "Summary"));
+    expect(db.query("SELECT text FROM bot_messages WHERE bot_id=? ORDER BY seq").all(bot)).toEqual([
+      { text: "Summary" },
+      { text: "After cutoff" },
+    ]);
+  } finally {
+    await f.close();
+  }
+});
