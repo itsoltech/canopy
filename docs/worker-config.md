@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Status gałęzi rozwojowej (2026-12-01). Po ponownym połączeniu worker wysyła raporty CLI i narzędzi automatyzacji. Gateway zapisuje czas sprawdzenia każdego raportu. Jeśli zmienił się tylko `CliToolsReport.checked_at` lub `AgentToolsReport.checked_at`, lustra zachowują dotychczasowe rewizje. Zmiana wersji narzędzia, jego dostępności lub czasu sprawdzenia wydania konkretnego CLI odświeża dane na połączonych komputerach. [Schemat SQLite](migracja-sqlite.md)
+
 Aktualizacja (2026-12-01). Gdy worker odrzuca turę z powodu wyłączonego profilu, komunikat w wątku wskazuje ten stan i kieruje do ustawień dostawcy. Szczegóły zachowują kod i powód zwrócone przez workera.
 
 Aktualizacja (2026-11-30). Właściciel może w podglądzie importu zapisać dodatkowe katalogi Claude na danym workerze. Pole `WorkerConfig.import_claude_config_dirs` dotyczy źródeł odczytywanych przez importer. Osobny wybór konta dostawcy z T3 Code w podglądzie tworzy profil przypisany do źródłowego workera. Profil Claude lub Codexa może korzystać ze wskazanego lokalnego katalogu logowania. [Import](import.md#przepływ)

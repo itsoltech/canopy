@@ -252,7 +252,7 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
     if (process.platform !== "win32") expect(statSync(sqlitePath).mode & 0o777).toBe(0o600);
     {
       using db = new Database(sqlitePath, { readonly: true });
-      expect(sqliteArchiveVersion(db)).toBe(4);
+      expect(sqliteArchiveVersion(db)).toBe(5);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);
       expect(
         db

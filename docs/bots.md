@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-01). Na gałęzi rozwojowej lista botów odczytuje dla każdego bota ostatnią widoczną wiadomość od końca indeksu rozmowy. Ten sam filtr widoczności obejmuje odpowiedzi prywatne i wiadomości z komunikatorów.
+
 Na gałęzi rozwojowej (2026-12-01) właściciel może zastąpić prywatną historię bota podsumowaniem. [Podsumowanie i nowa sesja](#podsumowanie-i-nowa-sesja)
 
 Na gałęzi rozwojowej (2026-12-01) SQLite wybiera następną turę bota z indeksu tur oczekujących i aktywnych tego bota. Sprawdzając, czy trzeba dostarczyć wynik lub pytanie z wątku, gateway odczytuje turę i pytania wskazane przez niedostarczone obserwacje.
