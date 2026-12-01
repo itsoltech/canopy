@@ -28,7 +28,7 @@ export function setBotMessageReaction(
       Pick<MessageRow, "bot_id" | "kind" | "sender_id" | "recipient_id" | "exchange_id" | "text" | "reactions">
     >`SELECT m.bot_id, m.kind, m.sender_id, m.recipient_id, m.exchange_id, m.text, m.reactions
       FROM bot_messages m JOIN bot_turns t ON t.id=m.turn_id AND t.bot_id=m.bot_id
-      WHERE m.id=${messageId} AND m.bot_id=${botId} AND (t.conversation_id IS NULL OR (m.sender_id=CAST(m.bot_id AS TEXT)
+      WHERE m.id=${messageId} AND m.message_key<>'reset-origin' AND m.bot_id=${botId} AND (t.conversation_id IS NULL OR (m.sender_id=CAST(m.bot_id AS TEXT)
         AND m.recipient_id='user' AND substr(m.message_key,1,5)='user:')) ${rowLock(sql, sql`FOR UPDATE OF m`)}`.pipe(
       jsonRows(sql, "reactions"),
     );

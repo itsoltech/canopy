@@ -1,5 +1,11 @@
 # Canopy na iOS i Android
 
+Status (2026-12-01, kod źródłowy). W panelu **Bot details** właściciel wybiera **Summarize conversation**.
+Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
+od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
+Przy błędzie **Retry** ponawia tę samą operację. Telefon po otrzymaniu listy botów
+z nowym identyfikatorem sesji usuwa starszy czat i jego zapisane wymiany z pamięci podręcznej.
+
 Status (2026-12-01). W czacie bota widać również wypowiedzi przyjęte ze
 Slacka, Telegrama i Discorda oraz cel potwierdzonych wysyłek.
 [Wspólna rozmowa bota](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)

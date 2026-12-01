@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { importPostgresToSqlite, isImportedSqlite } from "../src/sqlite-import/index.ts";
+import { sqliteArchiveVersion } from "../src/sqlite-schema/upgrade.ts";
 import { migrate } from "../src/migrations/index.ts";
 import { dockerAvailable, startPostgres, type TestPostgres } from "../src/testing.ts";
 
@@ -18,6 +19,9 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
   let sqlitePath: string;
   const owner = "7bcc88d8-6ee4-4a46-8246-44763eae026d";
   const worker = Bun.randomUUIDv7();
+  const command = Bun.randomUUIDv7();
+  // Protobuf Command containing runBotTurn with one connector tool named "search".
+  const payload = Buffer.from("f2330a52082206736561726368", "hex");
   const body = randomBytes(384 * 1024);
   const digest = createHash("sha256").update(body).digest("hex");
   const importSource = () => importPostgresToSqlite({ postgresUrl, sqlitePath });
@@ -156,6 +160,8 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       await source`INSERT INTO users (id,email,display_name,role,created_at)
         VALUES (${owner.toUpperCase()}::uuid,'import@example.test','Import','user','2024-01-02T03:04:05.123456Z')`;
       await source`INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES(${worker}::uuid,${owner}::uuid,'worker',${owner.toUpperCase()})`;
+      await source`INSERT INTO worker_commands(id,worker_id,kind,payload,expires_at)
+        VALUES(${command}::uuid,${worker}::uuid,'runBotTurn',${payload},'infinity')`;
       await source`INSERT INTO worker_configs(worker_id,version,config,updated_by)
         VALUES (${worker}::uuid,9007199254740993,'{"n":9007199254740993.0001,"profiles":[{"id":"profile","displayName":"Test"}]}'::jsonb,${owner}::uuid)`;
       await source`INSERT INTO worker_environments(worker_id,manual_tags,supported,reported_at)
@@ -246,6 +252,14 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
     if (process.platform !== "win32") expect(statSync(sqlitePath).mode & 0o777).toBe(0o600);
     {
       using db = new Database(sqlitePath, { readonly: true });
+      expect(sqliteArchiveVersion(db)).toBe(4);
+      expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);
+      expect(
+        db
+          .query(`SELECT c.payload,s.wire_size FROM worker_commands c
+          JOIN bot_command_tool_storage s ON s.command_id=c.id WHERE c.id=?`)
+          .values(command),
+      ).toEqual([[payload, null]]);
       expect(
         db.query("SELECT author_name,text,update_id FROM telegram_channel_history").safeIntegers(true).values(),
       ).toEqual([["🌱".repeat(256), "ą".repeat(4096), 9007199254740993n]]);

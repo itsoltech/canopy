@@ -4,6 +4,7 @@ import type { SqlClient } from "effect/sql";
 import type { BotTurn, ModelMessage } from "./types.ts";
 import { availableBotFile } from "../core/bot-share-file.ts";
 import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
+import { resetConversationScope, resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import { modelInput, storedMentions } from "./mentions.ts";
 import type { MessageRow } from "./store-views.ts";
@@ -42,10 +43,20 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
 
   const source = isSqlite(sql) ? sql`json_patch('{}',${metadata})` : sql`jsonb_strip_nulls(${metadata})`;
 
+  const scope = isSqlite(sql)
+    ? sql`JOIN bot_turns head ON head.id=${turn.id} AND head.bot_id=t.bot_id
+        AND ${resetConversationScope(sql, sql`head.conversation_id`)}`
+    : sql``;
+
+  const currentSummary = isSqlite(sql)
+    ? sql`OR (t.conversation_id IS NULL AND m.message_key='summary'
+          AND t.id=(SELECT history_generation FROM bots WHERE id=t.bot_id))`
+    : sql``;
+
   return sql`WITH eligible AS MATERIALIZED (
     SELECT t.id,t.bot_id,t.input,t.created_at,t.finished_at,t.client_request_id,t.conversation_id,t.slack_context_epoch,
       ${sharedBotTurn(sql)} AS shared
-    FROM bot_turns t WHERE t.bot_id=${turn.bot_id}
+    FROM bot_turns t ${scope} WHERE t.bot_id=${turn.bot_id}
       AND (t.id=${turn.id} OR t.status IN ('completed','interrupted','failed') OR ${Boolean(turn.handoff_configuration)})
   ), messages AS (
     SELECT t.id AS turn_id,m.id,m.created_at,m.seq,
@@ -71,10 +82,10 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
     LEFT JOIN bot_channel_conversations c ON c.id=t.conversation_id
     LEFT JOIN bot_channel_routes r ON r.id=c.route_id AND r.bot_id=t.bot_id
     LEFT JOIN messenger_accounts a ON a.id=r.account_id
-    WHERE (t.id<>${turn.id} OR m.message_key='input' OR substr(m.message_key,1,6)='steer:')
+    WHERE m.message_key<>'reset-origin' AND (t.conversation_id IS NOT NULL OR ${resetPrivateMessageFloor(sql, turn.bot_id)}) AND (t.id<>${turn.id} OR m.message_key='input' OR substr(m.message_key,1,6)='steer:')
       AND (m.sender_id NOT IN ('self','activity') OR
         (m.sender_id='activity' AND substr(m.message_key,1,14)='activity:post:' AND m.messenger_label IS NOT NULL))
-      AND (t.shared OR (t.conversation_id IS NULL AND m.sender_id=(t.bot_id || '') AND m.recipient_id='user'
+      AND (t.shared ${currentSummary} OR (t.conversation_id IS NULL AND m.sender_id=(t.bot_id || '') AND m.recipient_id='user'
         AND (substr(m.message_key,1,5)='user:' OR (m.message_key='notify' AND t.client_request_id NOT IN (
           SELECT 'messenger-notify:' || source.id FROM eligible source WHERE source.shared
         )))
@@ -83,7 +94,7 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
     SELECT t.id,r.id,r.created_at,0,'user',false,coalesce(t.finished_at,t.created_at),false,r.input,
       '[]','[]','[]',${isSqlite(sql) ? sql`'[]'` : sql`'{}'::text[]`}, '{"provider":"canopy","sender":"reaction"}'
     FROM bot_turns r JOIN eligible t ON t.id=coalesce(r.steer_target_id,r.id)
-    WHERE r.bot_id=${turn.bot_id} AND r.reaction_input AND r.status='completed'
+    WHERE r.bot_id=${turn.bot_id} AND r.reaction_input AND r.input<>'' AND r.status='completed'
       AND (r.steer_target_id IS NULL OR t.shared)
   )`;
 }

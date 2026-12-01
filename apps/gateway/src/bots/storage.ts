@@ -94,6 +94,7 @@ export const wakeupRows = (sql: Client) => sqliteRows(sql, [], ["delivered", "ca
 export function headTurnJoin(sql: Client) {
   return sql`JOIN bot_turns t ON t.id=(SELECT q.id FROM bot_turns q
     WHERE q.bot_id=b.id AND q.status IN ('queued','running','waiting')
+      ${isSqlite(sql) ? sql`AND NOT EXISTS (SELECT 1 FROM bot_history_resets x WHERE x.bot_id=b.id AND x.lease_until>${databaseNow(sql)})` : sql``}
     ORDER BY CASE WHEN q.status='running' AND q.lease_until>${databaseNow(sql)} THEN 0
       WHEN q.handoff_configuration IS NOT NULL THEN 1 ELSE 2 END, q.created_at,q.id LIMIT 1)`;
 }

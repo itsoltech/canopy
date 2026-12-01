@@ -3,6 +3,7 @@
 Status (2026-12-01): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
 usuwanie historii zarchiwizowanych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
 replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych uploadów.
+Na gałęzi rozwojowej (2026-12-01) SQLite współdzieli identyczne definicje narzędzi między poleceniami bota. Właściciel może również zastąpić prywatną historię wybranego bota podsumowaniem.
 Migracja `0235` pozwala sprzątać osobno sesje każdego dostawcy i profilu użytego w wątku.
 Zmiana na gałęzi rozwojowej (2026-12-01). Ręczne **Delete** od razu trwale odbiera dostęp do wątku.
 Gateway usuwa historię partiami. Sprzątanie obejmuje również wątki usunięte przed aktualizacją.
@@ -58,6 +59,21 @@ osobnego kontraktu archiwizacji lub jawnej operacji użytkownika, a nie limitu w
 Job nie usuwa też szkiców `bot_composer_drafts` ani załączników rozmów botów.
 Rejestr ACK również pozostaje trwały po usunięciu surowych eventów. Komendy harnessów
 i konfiguracji zachowują payload, ponieważ ścieżki odtworzenia nadal go odczytują.
+
+## Historia i polecenia botów w SQLite
+
+Polecenia `runBotTurn` przechowują uporządkowane odwołania do pełnych definicji
+narzędzi konektorów. Zmiana treści definicji tworzy odrębną wersję. Przy wysyłce
+lub ponowieniu gateway odtwarza wersje i kolejność przypisane do danej komendy.
+Gateway stopniowo przepisuje także wcześniejsze polecenia. Po usunięciu ostatniego
+odwołania usuwa definicję. Wolne strony pliku SQLite służą kolejnym zapisom.
+
+Wiek wiadomości bota nie uruchamia ich usuwania. Właściciel może zlecić modelowi
+podsumowanie prywatnej rozmowy. Zatwierdzenie wyniku zastępuje wiadomości z wybranego
+zakresu i zachowuje techniczne potwierdzenie operacji potrzebne do bezpiecznego
+ponowienia. Gateway zachowuje też dostawcę, model i wybrany poziom usługi każdej
+rozliczanej tury. Dzięki temu raport zużycia odebrany od workera po wyczyszczeniu
+rozmowy nadal trafia do właściwego licznika. [Podsumowanie i nowa sesja](bots.md#podsumowanie-i-nowa-sesja)
 
 ## Retencja archiwum wątków
 

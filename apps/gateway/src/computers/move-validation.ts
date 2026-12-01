@@ -79,6 +79,24 @@ function checkBotGraph(prepare: link.MovePrepare, rows: BotRows) {
   const approvals = indexedRows(rows.approvals);
   indexedRows(rows.handoff_notes, "turn_id");
   indexedRows(rows.wakeups);
+  const receipts = rows.history_resets ?? [];
+  const resets = indexedRows(receipts);
+
+  if (receipts.length || rows.bot.history_generation) {
+    if (
+      !contains(resets, rows.bot.history_generation) ||
+      !rows.messages.some((m) => m["turn_id"] === rows.bot.history_generation && m["message_key"] === "summary") ||
+      new Set(receipts.map((r) => r.request_id)).size !== receipts.length ||
+      receipts.some(
+        (r) =>
+          r.bot_id !== bot ||
+          !r.request_id.trim() ||
+          r.request_id.length > 200 ||
+          BigInt(r.cutoff_seq) > 9223372036854775807n,
+      )
+    )
+      invalidBot();
+  }
 
   if (
     rows.bot.id !== bot ||

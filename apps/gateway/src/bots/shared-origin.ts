@@ -31,9 +31,9 @@ function ordinaryTurn(sql: SqlClient.SqlClient, turn: Statement.Fragment) {
 }
 
 /** An active route alone is insufficient. Verify the input batch and the authors that entered this turn. */
-function sharedInput(sql: SqlClient.SqlClient) {
+function sharedInput(sql: SqlClient.SqlClient, historical = false) {
   return sql`CASE WHEN t.conversation_id IS NULL THEN EXISTS (
-      SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND ${ownerBotInput(sql)}
+      SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND ${ownerBotInput(sql, historical)}
     ) ELSE EXISTS (
       SELECT 1 ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)}
         AND ${currentChannelEpoch(sql)} AND ${appliedChannelAuthors(sql)}
@@ -80,19 +80,19 @@ export function sharedBotTurn(sql: SqlClient.SqlClient) {
     ? sql`JOIN bot_tool_calls call ON call.id IN (${delegationCalls(sql)})`
     : sql`CROSS JOIN LATERAL (${delegationCalls(sql)}) origin JOIN bot_tool_calls call ON call.id=origin.call_id`;
 
-  return sql`(${ordinaryTurn(sql, sql`t`)} AND CASE WHEN t.hops=0 THEN ${sharedInput(sql)}
+  return sql`(${ordinaryTurn(sql, sql`t`)} AND CASE WHEN t.hops=0 THEN ${sharedInput(sql, true)}
     ELSE EXISTS (WITH RECURSIVE sources(id) AS (
       SELECT t.id UNION
       SELECT parent.id FROM sources s JOIN bot_turns child ON child.id=s.id
         JOIN bot_messages m ON m.turn_id=child.id AND m.bot_id=child.bot_id AND m.recipient_id=(child.bot_id || '')
-          AND m.message_key='input' AND m.exchange_id IS NULL
+          AND m.message_key IN ('input','reset-origin') AND m.exchange_id IS NULL
         ${calls} AND call.tool->>'source'='platform'
         JOIN bot_turns parent ON parent.id=call.turn_id AND parent.bot_id=child.bot_id AND parent.hops<child.hops
           AND parent.conversation_id IS NOT DISTINCT FROM child.conversation_id
           AND parent.slack_context_epoch IS NOT DISTINCT FROM child.slack_context_epoch
           AND ${ordinaryTurn(sql, sql`parent`)}
       WHERE child.hops>0
-    ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id WHERE t.hops=0 AND ${sharedInput(sql)}
+    ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id WHERE t.hops=0 AND ${sharedInput(sql, true)}
       AND NOT EXISTS (SELECT 1 FROM sources step JOIN bot_turns callback ON callback.id=step.id
         WHERE callback.conversation_id IS NOT NULL AND ${withdrawnChannelInput(sql, sql`callback`)})) END)`;
 }

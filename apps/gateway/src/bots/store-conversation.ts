@@ -26,7 +26,7 @@ import {
 } from "./store-views.ts";
 import type { BotCore } from "./store-queue.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
-import { botViewCursor } from "./view-cursor.ts";
+import { botChatScope, botViewCursor } from "./view-cursor.ts";
 
 /** Conversations: messages, reads, exchanges and bot-to-bot sends. */
 export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
@@ -44,7 +44,13 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
 
           const checkpoint =
             cursor !== undefined
-              ? yield* botViewCursor(sql, bot.owner_user_id, `chat:${bot.id}`, cursor, bot.id)
+              ? yield* botViewCursor(
+                  sql,
+                  bot.owner_user_id,
+                  botChatScope(bot.id, bot.history_generation),
+                  cursor,
+                  bot.id,
+                )
               : undefined;
 
           const reset = beforeSeq > 0n && !checkpoint?.selection;

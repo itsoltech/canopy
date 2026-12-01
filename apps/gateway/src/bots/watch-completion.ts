@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { canReportBotTurn } from "./report-origin.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
+import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import type { BotTurn } from "./types.ts";
 
@@ -26,7 +27,7 @@ export function hasThreadNotice(
     ON queued.bot_id=w.bot_id AND queued.client_request_id=${request} AND queued.hops=w.hops
     JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=w.bot_id
     WHERE w.target_turn_id=${turnId} AND w.bot_id=${botId} AND ${delivered}
-      AND (CASE WHEN ${source?.shared ?? false} THEN ${sharedBotTurn(sql)}
+      AND (CASE WHEN ${source?.shared ?? false} THEN ${sharedBotTurn(sql)} AND ${resetConversationScope(sql, sql`${source?.conversation_id ?? null}`)}
         ELSE t.conversation_id IS NOT DISTINCT FROM ${source?.conversation_id ?? null}
           AND t.routine_id IS NOT DISTINCT FROM ${source?.routine_id ?? null} END)
     LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));

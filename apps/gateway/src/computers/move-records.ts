@@ -32,11 +32,12 @@ const tables = {
   },
   bots: {
     scalar:
-      "id owner_user_id client_request_id provider provider_instance status_line created_by_bot_id created_by_bot_name moved_to",
+      "id owner_user_id client_request_id provider provider_instance status_line created_by_bot_id created_by_bot_name moved_to history_generation",
     json: "configuration move_notes",
     int64: "revision last_read_seq",
     date: "created_at updated_at deleted_at archived_at",
   },
+  bot_history_resets: { scalar: "id bot_id request_id", int64: "cutoff_seq" },
   bot_turns: {
     scalar:
       "id bot_id client_request_id input hops status lease_token reply_to_bot_id exchange_id routine_id routine_title handoff_instance_label remote_recipient_ref conversation_id steer_target_id resume_approval_id",
@@ -95,7 +96,9 @@ function fields(table: MoveTable) {
 }
 
 export function moveRowObject(d: ComputerDialect, table: MoveTable, alias: string) {
-  const pairs = fields(table).map(({ name, kind }) => {
+  const columns = fields(table).filter(({ name }) => d.sqlite || table !== "bots" || name !== "history_generation");
+
+  const pairs = columns.map(({ name, kind }) => {
     const column = `${alias}."${name}"`;
     let value = column;
 

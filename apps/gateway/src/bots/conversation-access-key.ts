@@ -38,7 +38,9 @@ export function botConversationAccessKey(sql: SqlClient.SqlClient, owner: string
         b.configuration->'webAccess',${threads}, (SELECT jsonb_agg(jsonb_build_array(a.id,a.revision,a.status,
           md5(a.tools::text),g.revision) ORDER BY a.id) ${accounts}))::text,'UTF8')),'hex')`;
 
-  return sql<{ key: string }>`SELECT ${key} AS key FROM bots b WHERE b.id=${bot} AND b.owner_user_id=${owner}`.pipe(
+  return sql<{
+    key: string;
+  }>`SELECT ${key} ${isSqlite(sql) ? sql`|| b.history_generation` : sql``} AS key FROM bots b WHERE b.id=${bot} AND b.owner_user_id=${owner}`.pipe(
     Effect.map(([row]) => row?.key ?? ""),
   );
 }

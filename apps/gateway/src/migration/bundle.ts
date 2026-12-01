@@ -4,7 +4,12 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, rename, rm, wri
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
-import { publishSqliteRestore, sqliteStatus } from "@canopy/db/sqlite-bootstrap";
+import {
+  publishSqliteRestore,
+  sqliteStatus,
+  sqlitePostgresMigration,
+  SQLITE_SCHEMA_VERSION,
+} from "@canopy/db/sqlite-bootstrap";
 import { Schema } from "effect";
 import { loadSecretsKey } from "../store/secrets.ts";
 import {
@@ -230,8 +235,8 @@ async function readManifest(env: NodeJS.ProcessEnv, directory: string) {
   // PG bundles and moves between current-schema gateways retain the same-release requirement.
   const legacySqlite =
     manifest.format === 2 &&
-    ((manifest.database.sqliteSchemaVersion === 1 && manifest.database.schemaMigration === 243) ||
-      (manifest.database.sqliteSchemaVersion === 2 && manifest.database.schemaMigration === 246));
+    manifest.database.sqliteSchemaVersion < SQLITE_SCHEMA_VERSION &&
+    sqlitePostgresMigration(manifest.database.sqliteSchemaVersion) === manifest.database.schemaMigration;
 
   if (manifest.version !== CANOPY_VERSION && !legacySqlite)
     throw new MigrationBundleError("Use the same Canopy release to export and import the gateway.");

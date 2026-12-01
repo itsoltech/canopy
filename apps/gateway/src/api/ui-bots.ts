@@ -5,6 +5,7 @@ import { type GatewayCore } from "../core/core.ts";
 import { connectorGuard, guard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { coreState } from "../core/core-context.ts";
+import { summarizeBotConversation } from "../core/bot-conversation-summary.ts";
 import { listBotSummaries } from "../core/bot-execution.ts";
 
 export function botsHandlers(
@@ -19,6 +20,7 @@ export function botsHandlers(
   | "unarchiveBot"
   | "getBot"
   | "getBotProviderInstances"
+  | "summarizeBotConversation"
   | "sendBotMessage"
   | "setBotMessageReaction"
   | "getBotDraft"
@@ -156,11 +158,21 @@ export function botsHandlers(
 
 function botInputHandlers(
   core: GatewayCore,
-): Pick<UiHandlers, "sendBotMessage" | "setBotMessageReaction" | "getBotDraft" | "saveBotDraft"> {
+): Pick<
+  UiHandlers,
+  "summarizeBotConversation" | "sendBotMessage" | "setBotMessageReaction" | "getBotDraft" | "saveBotDraft"
+> {
   return {
     sendBotMessage: (r) =>
       guard(async () =>
         create(bots.SendBotMessageResponseSchema, { turnId: await core.bots.send(r, await core.attachmentLimits) }),
+      ),
+
+    summarizeBotConversation: (r, context) =>
+      guard(async () =>
+        create(bots.SummarizeBotConversationResponseSchema, {
+          summary: await summarizeBotConversation(core, r, context.signal),
+        }),
       ),
 
     setBotMessageReaction: (r) =>

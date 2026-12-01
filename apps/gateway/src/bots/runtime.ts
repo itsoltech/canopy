@@ -53,7 +53,8 @@ export class BotsRuntime {
   #timer: ReturnType<typeof setInterval> | undefined;
   #ticking = false;
   #tickDone: Promise<void> = Promise.resolve();
-  #stopped = false;
+  #shutdown = new AbortController();
+  readonly #summaries = new Set<Promise<string>>();
   #pollAt = 0;
   #wakeAgain = false;
   constructor(options: BotRuntimeOptions) {
@@ -78,10 +79,16 @@ export class BotsRuntime {
     return this.#options.runtime.runPromise(BotStore.use(use));
   }
   get idle(): boolean {
-    return !this.#ticking && this.#active.size === 0;
+    return !this.#ticking && !this.#active.size && !this.#summaries.size;
   }
   get stopping(): boolean {
-    return this.#stopped;
+    return this.#shutdown.signal.aborted;
+  }
+  runSummary(run: (shutdown: AbortSignal) => Promise<string>) {
+    const job = run(this.#shutdown.signal);
+    this.#summaries.add(job);
+
+    return job.finally(() => this.#summaries.delete(job));
   }
   /** Durable waiting turns retain their lease without consuming an inference slot. */
   waiting(turnId: string, waiting: boolean): void {
@@ -89,7 +96,7 @@ export class BotsRuntime {
     else this.#waiting.delete(turnId);
   }
   start(intervalMs = 250): void {
-    this.#stopped = false;
+    if (this.stopping) this.#shutdown = new AbortController();
     this.#pollAt = 0;
     this.#timer ??= setInterval(() => {
       if (this.#ticking) return;
@@ -98,7 +105,7 @@ export class BotsRuntime {
     this.#timer.unref();
   }
   async stop(): Promise<void> {
-    this.#stopped = true;
+    this.#shutdown.abort();
 
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
@@ -106,10 +113,10 @@ export class BotsRuntime {
     const active = [...this.#active.values()];
 
     for (const task of active) task.abort.abort();
-    await Promise.all(active.map((a) => a.done));
+    await Promise.all([...active.map((a) => a.done), Promise.allSettled(this.#summaries)]);
   }
   async tick(wake = true): Promise<void> {
-    if (this.#stopped) return;
+    if (this.stopping) return;
 
     if (this.#ticking) {
       this.#wakeAgain = true;
@@ -133,7 +140,7 @@ export class BotsRuntime {
       await this.run((s) => s.deliver(this.#options.userId));
       await this.run((s) => s.deliverRoutines(this.#options.userId, this.now()));
 
-      while (this.#active.size - this.#waiting.size < 4 && !this.#stopped && !this.#options.draining?.()) {
+      while (this.#active.size - this.#waiting.size < 4 && !this.stopping && !this.#options.draining?.()) {
         const turn = await this.run((s) => s.claim(this.#options.userId, this.now()));
 
         if (!turn) break;
@@ -248,7 +255,7 @@ export class BotsRuntime {
         await this.run((s) => s.checkpoint(turn, messages));
       }
     } catch (error) {
-      if (abort.signal.aborted && this.#stopped) await this.run((s) => s.release(turn));
+      if (abort.signal.aborted && this.stopping) await this.run((s) => s.release(turn));
       else if (error instanceof BotHistoryChanged) await this.run((s) => s.refreshBotHistory(turn));
       else if (error instanceof TriggerSuperseded) await endSupersededTrigger(this, turn, error);
       else if (turn.handoff_configuration) throw error;

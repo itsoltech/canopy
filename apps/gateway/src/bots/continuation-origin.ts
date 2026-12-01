@@ -33,7 +33,7 @@ export function botContinuationOrigin(sql: SqlClient.SqlClient) {
       FROM chain c
     )
     SELECT json_array(json_object('owner_followup',coalesce(max(c.hops<t.hops AND EXISTS (
-      SELECT 1 FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id WHERE t.id=c.id AND ${ownerBotInput(sql)}
+      SELECT 1 FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id WHERE t.id=c.id AND ${ownerBotInput(sql, true)}
     )),0),'automation',coalesce(max(c.automation),0),'automation_without_watch',coalesce(max(c.automation AND c.hops=t.hops),0)))
     FROM roots c)) provenance ON true`;
 

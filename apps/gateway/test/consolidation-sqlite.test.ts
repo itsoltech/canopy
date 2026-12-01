@@ -1,3 +1,6 @@
+import { create, toBinary } from "@bufbuild/protobuf";
+import { CommandSchema } from "@canopy/contracts";
+import { outboxStore } from "../src/store/outbox.ts";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
@@ -72,7 +75,7 @@ function historicalBot(db: Database, owner: string, message: string, seq: bigint
     "INSERT INTO bot_messages(id,seq,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,?,?,?,?,'history')",
   ).run(message, seq, bot, turn, message, bot + suffix, bot);
 
-  return bot;
+  return { bot, turn };
 }
 
 function seed(source: Awaited<ReturnType<typeof gateway>>, op: string) {
@@ -87,7 +90,22 @@ function seed(source: Awaited<ReturnType<typeof gateway>>, op: string) {
   const message = randomUUID(),
     thread = randomUUID();
 
-  const bot = historicalBot(db, source.owner, message, 9007199254740995n, "~" + node.slice(0, 16));
+  const { bot, turn: generation } = historicalBot(
+    db,
+    source.owner,
+    message,
+    9007199254740995n,
+    "~" + node.slice(0, 16),
+  );
+
+  const resetRequest = randomUUID();
+  db.query("UPDATE bot_messages SET message_key='summary' WHERE id=?").run(message);
+  db.query("UPDATE bots SET history_generation=? WHERE id=?").run(generation, bot);
+  db.query("INSERT INTO bot_history_resets(id,bot_id,request_id,cutoff_seq) VALUES(?,?,?,9007199254740995)").run(
+    generation,
+    bot,
+    resetRequest,
+  );
   db.query(
     "INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status) VALUES(?1,?2,?1,?3,'main','gateway','openai','idle')",
   ).run(thread, source.project, source.owner);
@@ -118,7 +136,29 @@ function seed(source: Awaited<ReturnType<typeof gateway>>, op: string) {
   ).run(randomUUID(), source.owner, "project:" + source.project);
   db.query("INSERT INTO gateway_relocation_fence(operation_id,state) VALUES(?,'drained')").run(op);
 
-  return { secret, foreign, hash, envelope, bot, thread, message };
+  return { secret, foreign, hash, envelope, bot, thread, message, generation, resetRequest };
+}
+
+async function completedBotCommand(source: Awaited<ReturnType<typeof gateway>>, botId: string) {
+  const workerId = randomUUID();
+
+  const command = create(CommandSchema, {
+    commandId: randomUUID(),
+    kind: { case: "runBotTurn", value: { botId, tools: [{ name: "lookup", description: "original schema" }] } },
+  });
+
+  await Effect.runPromise(
+    SqlClient.SqlClient.use((sql) =>
+      Effect.gen(function* () {
+        yield* sql`INSERT INTO workers(id,name,credential_hash,owner_user_id) VALUES(${workerId},'Worker',${workerId},${source.owner})`;
+        const store = outboxStore(sql);
+        yield* store.enqueueCommand({ workerId, command, ttlSeconds: 86400 });
+        yield* store.commandDone(command.commandId, true, {});
+      }),
+    ).pipe(Effect.provide(sqliteLayer(source.path))),
+  );
+
+  return command;
 }
 
 test("SQLite join binds the approved file and owner, rekeys selected secrets and resumes after commit", async () => {
@@ -129,17 +169,34 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       target = await gateway(directory, "Target");
 
     const operationId = randomUUID();
-    const { secret, foreign, hash, envelope, bot, thread, message } = seed(source, operationId);
+
+    const { secret, foreign, hash, envelope, bot, thread, message, generation, resetRequest } = seed(
+      source,
+      operationId,
+    );
+
+    const command = await completedBotCommand(source, bot);
     const history = seedHistoricalJoin(source, target, encryptSecret(source.key, "messenger fixture"));
 
     const archive = join(directory, "source"),
       preview = join(directory, "preview");
 
+    const pending = randomUUID();
     {
       using _live = acquireSqliteLifecycle(source.path);
+      using db = openRelocationDatabase(source.path);
+      db.query(
+        "INSERT INTO bot_history_resets(id,bot_id,request_id,cutoff_seq,lease_until) VALUES(?,?,?,1,'9999-12-31T23:59:59.000000Z')",
+      ).run(pending, bot, pending);
       expect(
         (await exportConsolidationProjection(source.env, preview, { operationId, offline: false })).fence,
       ).toBeNull();
+      const report = await readFile(join(preview, "database.dump"), "utf8");
+      expect(report).toContain(
+        "consolidation_export_blockers\t" + JSON.stringify({ table_name: "bot", item_key: bot, reason: "active_work" }),
+      );
+      expect(report).not.toContain(pending);
+      db.query("UPDATE bot_history_resets SET lease_until='2000-01-01T00:00:00.000000Z' WHERE id=?").run(pending);
       await expect(exportConsolidationProjection(source.env, archive, { operationId, offline: true })).rejects.toThrow(
         "database is in use",
       );
@@ -152,6 +209,7 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
 
     for (const omitted of [
       foreign,
+      pending,
       "foreign-project-marker",
       envelope.toString("hex"),
       "generated join fixture",
@@ -254,6 +312,12 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     using db = openRelocationDatabase(target.path);
 
     verifyHistoricalJoin(target, history);
+    // Consolidation transfers a self-contained wire command. The source dictionary IDs are local to its database.
+    expect(
+      db
+        .query<{ payload: Uint8Array }, [string]>("SELECT payload FROM worker_commands WHERE id=?")
+        .get(command.commandId)?.payload,
+    ).toEqual(toBinary(CommandSchema, command));
 
     const result = db
       .query<{ ciphertext: Uint8Array; owner_user_id: string }, [string]>(
@@ -278,6 +342,13 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
         )
         .get(message),
     ).toEqual({ seq: "9007199254741000", read_seq: "9007199254741000", sender_id: bot });
+    expect(
+      db
+        .query(`SELECT r.id,b.history_generation,r.request_id,CAST(r.cutoff_seq AS TEXT) AS cutoff,m.text
+      FROM bot_history_resets r JOIN bots b ON b.id=r.bot_id JOIN bot_messages m ON m.turn_id=r.id AND m.message_key='summary'
+      WHERE b.id=? AND r.lease_until IS NULL`)
+        .values(bot),
+    ).toEqual([[generation, generation, resetRequest, "9007199254740995", "history"]]);
     expect(
       db
         .query("SELECT json_extract(settings,'$.sidebar.pinnedBotIds') AS pins FROM user_settings WHERE user_id=?")

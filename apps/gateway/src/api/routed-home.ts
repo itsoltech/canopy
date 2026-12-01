@@ -1,4 +1,6 @@
 import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
+import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
+import { botMirrorCanResume } from "../bots/view-cursor.ts";
 import { creationEvent } from "../core/thread-progress.ts";
 import { clone, create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
@@ -209,6 +211,10 @@ export async function* home(
 
         if (method.name === "GetBot") yield create(bots.GetBotResponseSchema, { bot: snapshot.bot });
         else {
+          const watch = linkedMessage(bots.WatchBotConversationRequestSchema, request);
+
+          if (watch.incremental && !botMirrorCanResume(snapshot.cursor, watch.cursor, splitId(id).id))
+            throw new ConnectError("Connect the bot’s computer to refresh this conversation.", Code.Unavailable);
           const changes = new AsyncChannel<void>();
 
           const unsubscribe = computers.subscribe((c) => {
@@ -219,6 +225,9 @@ export async function* home(
           signal.addEventListener("abort", abort, { once: true });
 
           try {
+            snapshot.historyReset = watch.beforeSeq > 0n;
+
+            if (!watch.incremental) snapshot.cursor = "";
             yield snapshot;
 
             if (!signal.aborted && !computers.reachable().includes(nodeId))
@@ -386,6 +395,9 @@ async function* send(
   );
 
   for await (const message of responses) {
+    if (method.name === "SummarizeBotConversation" || method.name === "WatchBotConversation")
+      await confirmRemoteBotHistory(computers, nodeId, method, outbound, message);
+
     if (method.name === "SendMessage" && !computers.capabilities(nodeId).includes(STEER_ATTACHMENTS)) {
       const sent = linkedMessage(ui.SendMessageRequestSchema, outbound);
       const response = linkedMessage(ui.SendMessageResponseSchema, message);

@@ -1,3 +1,4 @@
+import { resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
 import { sharedBotHistory } from "./shared-history.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import { messageRows, isSqlite } from "./storage.ts";
@@ -32,11 +33,11 @@ function scopedBotHistory(
       (m.sender_id='user' AND m.recipient_id=${turn.bot_id} AND m.kind='message' AND m.exchange_id IS NULL) AS owner_message,
       CASE WHEN m.message_key='input' THEN t.input ELSE m.text END AS model_text,m.mentions,m.quotes,m.attachments,m.reactions
     FROM history_turns t JOIN bot_messages m ON m.turn_id=t.id AND m.bot_id=${turn.bot_id}
-    WHERE m.sender_id NOT IN ('self','activity')
+    WHERE m.message_key<>'reset-origin' AND ${turn.conversation_id ? sql`true` : resetPrivateMessageFloor(sql, turn.bot_id)} AND m.sender_id NOT IN ('self','activity')
     UNION ALL
     SELECT t.created_at,t.id,0,r.created_at,NULL,'user',false,r.input,'[]','[]','[]',${isSqlite(sql) ? sql`'[]'` : sql`'{}'::text[]`}
     FROM bot_turns r JOIN history_turns t ON t.id=coalesce(r.steer_target_id,r.id)
-    WHERE ${!turn.conversation_id} AND r.bot_id=${turn.bot_id} AND r.reaction_input
+    WHERE ${!turn.conversation_id} AND r.bot_id=${turn.bot_id} AND r.reaction_input AND r.input<>''
       AND (r.steer_target_id IS NULL OR r.status='completed')
   ) SELECT * FROM (SELECT * FROM entries ORDER BY turn_created DESC,turn_order DESC,created_at DESC,seq DESC
       ${turn.routine_id ? sql`LIMIT 60` : sql``}) recent ORDER BY turn_created,turn_order,created_at,seq`

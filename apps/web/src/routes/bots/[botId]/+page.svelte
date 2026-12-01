@@ -13,11 +13,12 @@
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import type { ApprovalAnswer, ApprovalPolicy } from "#lib/features/bots/components/ApprovalCard.svelte";
+  import BotSummaryDialog from "#lib/features/bots/components/BotSummaryDialog.svelte";
   import ChatView from "#lib/features/bots/components/ChatView.svelte";
   import BotDetailsLayout from "#lib/features/bots/details/BotDetailsLayout.svelte";
   import BotDetailsPanel from "#lib/features/bots/details/BotDetailsPanel.svelte";
   import { botConversation, botEntries, botParticipant, botWizardInstances } from "#lib/features/bots/live.ts";
-  import { learnFromConversation, type ChatEntry } from "@canopy/domain/bot-chat";
+  import { botSummaryCopy, learnFromConversation, type ChatEntry } from "@canopy/domain/bot-chat";
   import ChangeModelDialog, { type BotModelChoice } from "#lib/features/bots/wizard/ChangeModelDialog.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { botComposerDraft } from "#lib/features/bots/composer-draft.svelte.ts";
@@ -72,6 +73,7 @@
   let stopping = $state(false);
   let answering = $state<Record<string, string>>({});
   let ruleDialog = $state(false);
+  let summaryDialog = $state<ReturnType<typeof BotSummaryDialog>>();
 
   $effect(() => {
     ruleDialog = !!page.url.searchParams.get("rule");
@@ -454,6 +456,12 @@
 </Dialog>
 <div class="flex h-full min-h-0 flex-col">
   {#key data.bot.id}
+    <BotSummaryDialog
+      bind:this={summaryDialog}
+      botId={bot.id}
+      scope={`${bot.ownerUserId}:${bot.id}`}
+      disabled={!canAct}
+    />
     <BotDetailsLayout bind:this={detailsLayout} bind:open={detailsOpen} ownerId={bot.ownerUserId}>
       {#snippet panel()}<BotDetailsPanel
           {bot}
@@ -535,6 +543,11 @@
               >
                 {learnFromConversation.label}
               </MenuItem>
+              {#if capabilities?.supportsMethod("SummarizeBotConversation") !== false}
+                <MenuItem icon="document-text" disabled={!canAct} onselect={() => summaryDialog?.show()}>
+                  {botSummaryCopy.action}
+                </MenuItem>
+              {/if}
             {/if}
             <MenuItem icon="pencil-square" disabled={Boolean(home.reason)} onselect={() => openBotSettings(bot.id)}
               >Edit bot…</MenuItem

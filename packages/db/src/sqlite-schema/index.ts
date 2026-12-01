@@ -6,7 +6,11 @@ import sqliteV2Base from "./v2-base.sql" with { type: "text" };
 import sqliteV2Derived from "./v2-derived.sql" with { type: "text" };
 import sqliteV3Base from "./v3-base.sql" with { type: "text" };
 import sqliteV3Derived from "./v3-derived.sql" with { type: "text" };
+import sqliteV4Tools from "./v4-tools.sql" with { type: "text" };
+import sqliteV4Chat from "./v4-chat.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
+
+export const sqliteV4 = [sqliteV4Tools, sqliteV4Chat].join("\n");
 
 export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived };
 
@@ -14,20 +18,37 @@ export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 3;
+export const SQLITE_SCHEMA_VERSION = 4;
 
-const v1 = { version: 1, base: sqliteV1Base, derived: sqliteV1Derived };
-const v2 = { version: 2, base: v1.base + "\n" + sqliteV2Base, derived: v1.derived + "\n" + sqliteV2Derived };
+const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
-const current = {
-  version: SQLITE_SCHEMA_VERSION,
+const v2 = {
+  version: 2,
+  postgresMigration: POSTGRES_BASELINE_MIGRATION,
+  base: v1.base + "\n" + sqliteV2Base,
+  derived: v1.derived + "\n" + sqliteV2Derived,
+};
+
+const v3 = {
+  version: 3,
+  postgresMigration: POSTGRES_BASELINE_MIGRATION,
   base: v2.base + "\n" + sqliteV3Base,
   derived: v2.derived + "\n" + sqliteV3Derived,
 };
 
+const current = { ...v3, version: SQLITE_SCHEMA_VERSION, derived: v3.derived + "\n" + sqliteV4 };
+const schemas = [v1, v2, v3, current];
+
 type Schema = typeof current;
 
+export function sqlitePostgresMigration(version: number) {
+  return schemas.find((schema) => schema.version === version)?.postgresMigration;
+}
+
 const internal = new Set([
+  "bot_command_tool_storage",
+  "bot_command_tools",
+  "bot_tool_definitions",
   "canopy_sqlite_counters",
   "canopy_replication_pending",
   "canopy_replication_adjustments",
@@ -125,12 +146,15 @@ export function assertSqliteSchema(db: Database) {
   assertVersion(db, current);
 }
 
-export function assertSqliteSchemaV1(db: Database) {
-  assertVersion(db, v1);
-}
+/** Validate the authenticated archive's original schema before upgrading its private copy. */
+export function sqliteArchiveVersion(db: Database) {
+  const { user_version } = header(db);
+  const schema = schemas.find((candidate) => candidate.version === user_version);
 
-export function assertSqliteSchemaV2(db: Database) {
-  assertVersion(db, v2);
+  if (!schema) throw new Error("Unrecognized or incomplete Canopy SQLite schema");
+  assertVersion(db, schema);
+
+  return schema.version;
 }
 
 function configure(db: Database) {
@@ -167,8 +191,8 @@ function createSchema(db: Database, schema: Schema, forImport = false) {
   }).immediate();
 }
 
-export function createSqliteSchema(db: Database, options: { forImport?: boolean } = {}) {
-  createSchema(db, current, options.forImport);
+export function createSqliteSchema(db: Database) {
+  createSchema(db, current);
 }
 
 export function createSqliteSchemaV1(db: Database) {
@@ -179,8 +203,17 @@ export function createSqliteSchemaV2(db: Database) {
   createSchema(db, v2);
 }
 
+export function createSqliteSchemaV3(db: Database) {
+  createSchema(db, v3);
+}
+
+// PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.
+export function createSqliteImportTables(db: Database) {
+  createSchema(db, v3, true);
+}
+
 export function finishSqliteImportSchema(db: Database) {
-  const schema = current;
+  const schema = v3;
   configure(db);
   db.transaction(() => {
     const version = header(db);
@@ -194,6 +227,6 @@ export function finishSqliteImportSchema(db: Database) {
       throw new Error("Imported replication replay floor exceeds head sequence");
     db.exec(schema.derived);
     db.exec(`PRAGMA user_version=${schema.version}`);
-    assertSqliteSchema(db);
+    assertVersion(db, schema);
   }).immediate();
 }

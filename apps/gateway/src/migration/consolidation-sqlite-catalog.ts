@@ -1,9 +1,18 @@
 import { Effect } from "effect";
 import { isSqliteSchemaInternalTable } from "@canopy/db/sqlite-bootstrap";
 import { extraProjectionTables } from "./consolidation-sqlite-row.ts";
-import { importTables, coveredTables } from "./consolidation-tables.ts";
+import { sqliteImportTables, coveredTables } from "./consolidation-tables.ts";
 import { consolidationError, consolidationDigest } from "./consolidation-types.ts";
 import type { Database, SelectedTable } from "./consolidation-catalog.ts";
+
+const sqliteCoveredTables = new Set([
+  ...coveredTables,
+  ...sqliteImportTables.map((t) => t.name),
+  "canopy_database_identity",
+  "canopy_postgres_import",
+  // Snapshot membership expires with the reset lease. Only completed receipts travel.
+  "bot_history_reset_turns",
+]);
 
 /** SQLite stores generated keys outside its writable column list. Foreign key components are ordered by seq. */
 function sqliteColumns(sql: Database) {
@@ -29,15 +38,7 @@ export function sqliteCatalog(sql: Database) {
   return Effect.gen(function* () {
     const columns = yield* sqliteColumns(sql);
 
-    if (
-      columns.some(
-        ({ table_name: name }) =>
-          !coveredTables.has(name) &&
-          !isSqliteSchemaInternalTable(name) &&
-          name !== "canopy_database_identity" &&
-          name !== "canopy_postgres_import",
-      )
-    )
+    if (columns.some(({ table_name: name }) => !sqliteCoveredTables.has(name) && !isSqliteSchemaInternalTable(name)))
       return yield* Effect.fail(
         consolidationError("The SQLite database contains a table without a consolidation policy."),
       );
@@ -48,7 +49,7 @@ export function sqliteCatalog(sql: Database) {
 
     const selected: SelectedTable[] = [];
 
-    for (const spec of importTables) {
+    for (const spec of sqliteImportTables) {
       const fields = columns.filter((c) => c.table_name === spec.name);
 
       const key =
@@ -108,7 +109,7 @@ export function sqliteCatalog(sql: Database) {
       ),
     );
 
-    if (signature !== "77385a14ad5152861e90b36b8eb6a8194632f1adc304aee0187db86f4f5432c1")
+    if (signature !== "5c566f2b5cd190d091a469760061467ee7f25517e454c623be9b82cee8f464a6")
       return yield* Effect.fail(
         consolidationError("The SQLite consolidation schema has unsupported columns or foreign keys."),
       );

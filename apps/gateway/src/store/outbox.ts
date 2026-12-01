@@ -1,10 +1,10 @@
-import { databaseNow, rowLock, secondsFromNow } from "./storage-sql.ts";
-import { create, fromBinary, toBinary, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { commandToolColumn, insertCommand, readCommand, type StoredCommand } from "../bots/command-tools.ts";
+import { databaseNow, isSqlite, rowLock, secondsFromNow } from "./storage-sql.ts";
+import { create, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 import { CommandSchema, type Command, type RunBotTurn } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { Fx } from "./errors.ts";
-import type { OutboxRow } from "./rows.ts";
 import { storageJson } from "./event-text.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import { lockModuleAdmission, ownerModule } from "./module-access.ts";
@@ -44,6 +44,40 @@ function botAttempt(sql: SqlClient.SqlClient, commandId: string, input: RunBotTu
       yield* sql`UPDATE worker_commands AS c SET status='delivered', delivered_epoch=w.epoch FROM worker_connections w
       WHERE c.id=${commandId} AND c.status='pending' AND w.worker_id=c.worker_id`;
     }),
+  );
+}
+
+function pendingCommands(sql: SqlClient.SqlClient, workerId: string, afterId?: string, cleanupOnly?: boolean) {
+  const wireSize = isSqlite(sql)
+    ? sql`coalesce(CASE WHEN kind='runBotTurn' THEN
+        (SELECT wire_size FROM bot_command_tool_storage WHERE command_id=c.id) END,length(payload))`
+    : sql`length(payload)`;
+
+  return sql<StoredCommand & { id: string; expires_at: Date | string; created_at: Date | string }>`
+        WITH candidates AS MATERIALIZED (
+          SELECT id, created_at, expires_at, ${wireSize} AS wire_size
+          FROM worker_commands c
+          WHERE worker_id = ${workerId} AND status IN ('pending', 'delivered')
+            AND (expires_at > ${databaseNow(sql)} OR kind IN ('rewindThread', 'unloadThread'))
+          ${cleanupOnly ? sql`AND kind IN ('interruptTurn', 'unloadThread', 'interruptBotTurn')` : sql``}
+          ${afterId ? sql`AND (created_at, id) > (SELECT created_at, id FROM worker_commands WHERE id = ${afterId} AND worker_id = ${workerId})` : sql``}
+          ORDER BY created_at, id LIMIT 2048
+        ), budget AS (
+          SELECT b.*, coalesce(sum(b.wire_size) OVER
+            (ORDER BY b.created_at,b.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding_bytes
+          FROM candidates b
+        )
+        SELECT b.id,c.payload,${commandToolColumn(sql)} AS tool_payload,b.expires_at,b.created_at FROM budget b JOIN worker_commands c ON c.id=b.id
+        WHERE b.preceding_bytes < 524288 ORDER BY b.created_at,b.id`.pipe(
+    queryFamily("commands.pending"),
+    Effect.map((rows) =>
+      rows.map((row) => {
+        const command = readCommand(row);
+        command.commandId = row.id;
+
+        return { command, expiresAt: new Date(row.expires_at), createdAt: new Date(row.created_at) };
+      }),
+    ),
   );
 }
 
@@ -135,42 +169,20 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
             ? kind.value.profiledThread?.binding?.digest
             : undefined;
 
-        yield* sql`
+        yield* insertCommand(
+          sql,
+          message,
+          (bytes) => sql<{ id: string }>`
                 INSERT INTO worker_commands (id, worker_id, thread_id, turn_id, kind, payload, expires_at, delivered_epoch, sandbox_digest)
                 VALUES (${message.commandId}, ${workerId}, ${threadId ?? null}, ${turnId ?? null},
-                        ${kind.case ?? "unknown"}, ${toBinary(CommandSchema, message)}, ${secondsFromNow(sql, ttlSeconds)}, 0, ${sandboxDigest ?? null})
-                ON CONFLICT (id) DO NOTHING`;
+                        ${kind.case ?? "unknown"}, ${bytes}, ${secondsFromNow(sql, ttlSeconds)}, 0, ${sandboxDigest ?? null})
+                ON CONFLICT (id) DO NOTHING RETURNING id`,
+        );
 
         return message;
       }).pipe(queryFamily("commands.write")),
 
-    pendingCommands: (workerId, afterId, cleanupOnly) =>
-      sql<Pick<OutboxRow, "id" | "payload"> & { expires_at: Date | string; created_at: Date | string }>`
-        WITH candidates AS MATERIALIZED (
-          SELECT id, payload, created_at, expires_at FROM worker_commands
-          WHERE worker_id = ${workerId} AND status IN ('pending', 'delivered')
-            AND (expires_at > ${databaseNow(sql)} OR kind IN ('rewindThread', 'unloadThread'))
-          ${cleanupOnly ? sql`AND kind IN ('interruptTurn', 'unloadThread', 'interruptBotTurn')` : sql``}
-          ${afterId ? sql`AND (created_at, id) > (SELECT created_at, id FROM worker_commands WHERE id = ${afterId} AND worker_id = ${workerId})` : sql``}
-          ORDER BY created_at, id LIMIT 2048
-        ), budget AS (
-          SELECT b.*, coalesce(sum(length(b.payload)) OVER
-            (ORDER BY b.created_at,b.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding_bytes
-          FROM candidates b
-        )
-        SELECT b.id,b.payload,b.expires_at,b.created_at FROM budget b
-        WHERE b.preceding_bytes < 524288 ORDER BY b.created_at,b.id`.pipe(
-        queryFamily("commands.pending"),
-        Effect.map((rows) =>
-          rows.map((row) => {
-            const command = fromBinary(CommandSchema, row.payload);
-            command.commandId = row.id;
-
-            return { command, expiresAt: new Date(row.expires_at), createdAt: new Date(row.created_at) };
-          }),
-        ),
-      ),
-
+    pendingCommands: (workerId, afterId, cleanupOnly) => pendingCommands(sql, workerId, afterId, cleanupOnly),
     commandDone: (commandId, ok, result, legacyThrough) =>
       sql`
               UPDATE worker_commands SET status = ${ok ? "completed" : "failed"}, result = ${JSON.stringify(storageJson(result))}, completed_at = ${databaseNow(sql)}

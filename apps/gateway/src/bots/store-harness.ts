@@ -1,3 +1,4 @@
+import { commandToolColumn, insertCommand, readCommand, type StoredCommand } from "./command-tools.ts";
 import { BotHistoryChanged } from "./harness-admission.ts";
 import { jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow } from "./storage.ts";
 import { accountBotUsage } from "../usage/accounting.ts";
@@ -181,15 +182,14 @@ function persistHarnessCommand(
     Effect.gen(function* () {
       yield* access.fenced(turn);
 
-      const existing = (yield* sql<{
-        payload: Uint8Array;
-        worker_id: string;
-      }>`SELECT c.payload, c.worker_id FROM bot_harness_turns h JOIN worker_commands c ON c.id = h.command_id WHERE h.turn_id = ${turn.id}`)[0];
+      const existing = (yield* sql<
+        StoredCommand & { worker_id: string }
+      >`SELECT c.payload, ${commandToolColumn(sql)} AS tool_payload, c.worker_id FROM bot_harness_turns h JOIN worker_commands c ON c.id = h.command_id WHERE h.turn_id = ${turn.id}`)[0];
 
       if (existing && existing.worker_id !== workerId.toLowerCase())
         return yield* Effect.fail(new Invalid("worker mismatch"));
 
-      if (existing) return fromBinary(CommandSchema, existing.payload);
+      if (existing) return readCommand(existing);
 
       // Ordinary turns retain their original command ID. Only a provably unsent superseded input gets a new one.
       if (
@@ -210,7 +210,14 @@ function persistHarnessCommand(
       if (turn.conversation_id && sourceAttachments !== undefined)
         yield* sql`UPDATE bot_messages SET attachments=${JSON.stringify(sourceAttachments)}
         WHERE turn_id=${turn.id} AND bot_id=${turn.bot_id} AND message_key='input'`;
-      yield* sql`INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at) VALUES (${command.commandId}, ${admitted.id}, 'runBotTurn', ${toBinary(CommandSchema, command)}, ${secondsFromNow(sql, 365 * 86400)})`;
+      yield* insertCommand(
+        sql,
+        command,
+        (bytes) =>
+          sql<{
+            id: string;
+          }>`INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at) VALUES (${command.commandId}, ${admitted.id}, 'runBotTurn', ${bytes}, ${secondsFromNow(sql, 365 * 86400)}) RETURNING id`,
+      );
       yield* sql`INSERT INTO bot_harness_turns(turn_id, bot_id, worker_id, command_id) VALUES (${turn.id}, ${turn.bot_id}, ${admitted.id}, ${command.commandId})`;
 
       return command;

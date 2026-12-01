@@ -193,6 +193,8 @@ class BotList {
         : { ...bot, delegatedThreads: undefined };
     next = this.#keepEdit(next);
     this.list = previous ? this.list.map((b) => (b.id === bot.id ? next : b)) : [...this.list, next];
+
+    if (this.loaded && previous?.historyGeneration !== next.historyGeneration) botCache.reconcile(this.list);
   }
 
   #setExecuting(botId: string, executing: boolean): void {
@@ -219,7 +221,11 @@ class BotList {
     if (!read) return;
     const previous = this.list.find((b) => b.id === botId);
 
-    if (!previous || (previous.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)) {
+    if (
+      !previous ||
+      previous.historyGeneration !== read.historyGeneration ||
+      (previous.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)
+    ) {
       await this.refresh();
 
       return;

@@ -30,6 +30,9 @@ export const THREAD_WATCH_LIVENESS = "thread_watch_liveness";
 export const THREAD_WATCH_COALESCE = "thread_watch_coalesce";
 export const REMOTE_BOTS = "remote_bots";
 
+/** Summarize on the home gateway and preserve the session boundary when moving the bot. */
+export const BOT_HISTORY_RESET = "bot_history_reset_v1";
+
 /** Durable bot drafts and image messages; every forwarding computer must understand the fields. */
 export const REMOTE_BOT_COMPOSER = "remote_bot_composer_v1";
 export const REMOTE_THREAD_PANEL = "remote_thread_panel_v1";

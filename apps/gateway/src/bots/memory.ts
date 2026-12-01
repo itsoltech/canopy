@@ -65,7 +65,7 @@ export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn:
       LEFT JOIN bot_routines r ON r.id=t.routine_id AND r.bot_id=t.bot_id AND r.enabled AND r.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM bot_tool_calls c JOIN bot_turns t ON t.id=c.turn_id JOIN bot_messages m ON m.turn_id=t.id
           WHERE c.id=r.id AND c.tool->>'source'='platform' AND c.tool->>'name'=CASE r.kind WHEN 'trigger' THEN 'create_trigger' ELSE 'create_routine' END
-            AND t.bot_id=r.bot_id AND ${ownerBotInput(sql)})
+            AND t.bot_id=r.bot_id AND ${ownerBotInput(sql, true)})
       ${botContinuationOrigin(sql)}
       WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id} AND b.owner_user_id=${ownerId}
         AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}

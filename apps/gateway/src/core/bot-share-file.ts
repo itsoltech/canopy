@@ -2,6 +2,7 @@ import { isSqlite, rowLock, uuidSet } from "../store/storage-sql.ts";
 import type { AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
+import { resetConversationScope } from "../bots/reset-conversation-scope.ts";
 import { botMemoryAccess } from "../bots/memory.ts";
 import { sharedBotTurn } from "../bots/shared-origin.ts";
 import type { BotTurn } from "../bots/types.ts";
@@ -16,7 +17,9 @@ import { coreState } from "./core-context.ts";
 
 /** Shared turns see earlier published files across verified sources. Other callers retain their scoped history. */
 export function botFileTurns(sql: SqlClient.SqlClient, shared: boolean, scopedHistory: Statement.Fragment) {
-  const history = shared ? sharedBotTurn(sql) : scopedHistory;
+  const history = shared
+    ? sql`${sharedBotTurn(sql)} AND ${resetConversationScope(sql, sql`current_turn.conversation_id`)}`
+    : scopedHistory;
 
   return sql`(t.id=current_turn.id OR ((t.created_at,t.id)<(current_turn.created_at,current_turn.id) AND ${history}))`;
 }

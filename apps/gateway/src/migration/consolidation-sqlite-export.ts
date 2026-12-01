@@ -1,3 +1,6 @@
+import { packedBotTools, readCommand } from "../bots/command-tools.ts";
+import { toBinary } from "@bufbuild/protobuf";
+import { CommandSchema } from "@canopy/contracts";
 import { Database as NativeDatabase } from "bun:sqlite";
 import { open } from "node:fs/promises";
 import { createPrivateKey, X509Certificate } from "node:crypto";
@@ -33,6 +36,10 @@ type Writer = Awaited<ReturnType<typeof projectionWriter>>;
 
 const replacements = new Map<string, Readonly<Record<string, string>>>(
   Object.entries({
+    worker_commands: {
+      payload: `lower(hex(CASE WHEN s.kind='runBotTurn' THEN
+        canopy_export_command(s.payload,${packedBotTools("s.id")}) ELSE s.payload END))`,
+    },
     workers: { capabilities: "'{}'", last_seen_at: "NULL" },
     connector_accounts: { tools: "'[]'", error: "NULL" },
     worker_configs: { applied_at: "NULL", applied_version: "NULL", applied_ok: "NULL", apply_report: "NULL" },
@@ -131,6 +138,9 @@ export async function exportSqliteProjection(
 
   using db = new NativeDatabase(path, { readonly: true });
   registerSqliteSchemaFunctions(db);
+  db.function("canopy_export_command", { deterministic: true }, (payload: Uint8Array, tools: Uint8Array | null) =>
+    tools ? toBinary(CommandSchema, readCommand({ payload, tool_payload: tools })) : payload,
+  );
   // One read snapshot. An online preview permits normal gateway writes throughout the export.
   db.exec("PRAGMA foreign_keys=ON; BEGIN");
 

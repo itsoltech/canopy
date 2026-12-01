@@ -1,5 +1,8 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-01). Na gałęzi rozwojowej SQLite v4 współdzieli definicje narzędzi między
+poleceniami tur botów. [Zapis katalogu narzędzi](#zapis-katalogu-narzędzi)
+
 Status (2026-12-01). Wiadomości w Canopy, na Slacku, Telegramie i Discordzie
 oraz potwierdzone wyniki pracy zleconej z tej rozmowy korzystają ze wspólnej
 historii bota. Gateway przekazuje źródło bieżącej tury do harnessu.
@@ -403,6 +406,22 @@ zachowaniem Codexa. Bez wpisu (model tylko z proxy, błąd CLI) używa 128k okna
 i 100k limitu. Instrukcje bazowe są neutralne; prompt
 systemowy bota idzie w `baseInstructions` wątku. Generowanie tytułów ma osobny,
 minimalny katalog (`codexTextCatalog`).
+
+## Zapis katalogu narzędzi
+
+Przy zapisie `runBotTurn` gateway przechowuje w SQLite jedną kopię każdej wersji
+definicji narzędzia. Skrót SHA-256 obejmuje jej pełną postać protobuf, w tym
+identyfikator konta, nazwę, opis, schemat argumentów i tryb odczytu. Polecenie
+zachowuje uporządkowane odwołania. Po restarcie i ponownym podłączeniu worker
+otrzymuje pierwotny zestaw, także gdy konektor udostępnia już nowszy schemat.
+Limit bajtów przy ponownym dostarczeniu uwzględnia pełne polecenie.
+
+Aktualizacja schematu oraz import z PostgreSQL kolejkują dotychczasowe polecenia.
+Gateway przepisuje je w tle małymi partiami. Do chwili przepisania może bezpośrednio
+odczytać pełną zapisaną komendę. Podczas konsolidacji komputerów gateway eksportuje
+pełne definicje z poleceniami właściciela. Po wyczyszczeniu treści polecenia lub
+usunięciu jego rekordu SQLite usuwa wersje, z których nie korzysta już żadna tura.
+Wolne strony są dostępne do ponownego użycia. [Odzyskiwanie miejsca](deploy.md#inspekcja-i-odzyskiwanie-miejsca-sqlite)
 
 ## Narzędzia i granica bezpieczeństwa
 

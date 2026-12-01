@@ -2,6 +2,9 @@
 
 Na gałęzi rozwojowej (2026-12-01) SQLite znajduje forki po indeksie wątku źródłowego podczas publikacji zmian. Po ponownym połączeniu workera zmiana jego metadanych odświeża każdy powiązany wątek z aktywnym zegarem replikacji raz, również gdy fork i jego źródło działają na tym samym workerze.
 
+Na gałęzi rozwojowej (2026-12-01) podsumowanie prywatnej rozmowy zdalnego bota wykonuje jego gateway. Przeniesienie bota po podsumowaniu wymaga obsługi `bot_history_reset_v1` po stronie celu. Przenoszone są nowa historia i potwierdzenia zakończonych operacji. W trakcie podsumowywania przeniesienie czeka na ponowienie przez właściciela.
+Po potwierdzeniu zdalnego podsumowania komputer, który je zlecił, usuwa poprzednią kopię czatu i pobiera nowe lustro. Inny odłączony komputer może pokazywać ostatnią odebraną historię do następnego połączenia. Jeśli klient ma już nowszy punkt synchronizacji, odczyt starego lustra czeka na powrót komputera bota.
+
 Status (2026-12-01). Lustro czatu bota obejmuje wiadomości z jego wspólnej
 rozmowy w Canopy, na Slacku, Telegramie i Discordzie. [Kanały komunikatorów botów](#kanały-komunikatorów-botów)
 
@@ -2342,6 +2345,12 @@ się do opróżniania. Po cofnięciu blokady to samo łącze może znów przyjmo
 zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
+
+Status (2026-12-01). Konsolidacja SQLite v4 zachowuje identyfikator generacji
+historii bota i potwierdzenia zakończonych żądań podsumowania. Ponowienie
+tego samego żądania na komputerze docelowym nie rozpoczyna kolejnego resetu.
+Podgląd konsolidacji zgłasza aktywne podsumowanie jako pracę w toku.
+Opróżnianie gatewaya czeka na zakończenie operacji lub wygaśnięcie jej dzierżawy.
 
 Status (2026-12-01). Od migracji `0245` konsolidacja przenosi również indeks
 wiadomości grup i kanałów Telegrama. Obejmuje wpisy wybranego właściciela

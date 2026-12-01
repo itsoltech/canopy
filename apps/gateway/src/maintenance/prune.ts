@@ -1,6 +1,7 @@
 import { daysFromNow, databaseNow, secondsFromNow, rowLock, isSqlite } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { compactBotCommands } from "../bots/command-tools.ts";
 import { pruneGitHubCache } from "../github/prune-cache.ts";
 import { pruneDiagnostics } from "./diagnostics.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
@@ -76,6 +77,7 @@ export const pruneDatabase = (owner: string, threadsChanged?: (ids: readonly str
       ORDER BY c.completed_at,c.id LIMIT ${BATCH} ${rowLock(sql, sql`FOR UPDATE OF c SKIP LOCKED`)}) RETURNING id`)
             .length;
 
+        touched += yield* compactBotCommands(sql, owner);
         touched += yield* pruneHarness(sql, owner);
         touched += yield* pruneMirror(sql, owner);
         touched += (yield* sql`DELETE FROM config_history WHERE id IN (

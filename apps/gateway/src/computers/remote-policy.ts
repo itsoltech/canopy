@@ -3,7 +3,13 @@ import { isMessage, type DescMessage, type Message, type MessageShape } from "@b
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { bots, github, computerLink as link, ui } from "@canopy/contracts";
-import { BOT_PROJECT_SCOPE, REMOTE_BOTS, REMOTE_BOT_COMPOSER, REMOTE_THREAD_PANEL } from "@canopy/domain/computers";
+import {
+  BOT_HISTORY_RESET,
+  BOT_PROJECT_SCOPE,
+  REMOTE_BOTS,
+  REMOTE_BOT_COMPOSER,
+  REMOTE_THREAD_PANEL,
+} from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY, PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH, PROJECT_ROLE_CATALOG } from "./capabilities.ts";
 import {
@@ -173,6 +179,8 @@ export function botFeature(method: { name: string }, request: Message): string |
   )
     return REMOTE_BOT_COMPOSER;
 
+  if (method.name === "SummarizeBotConversation") return BOT_HISTORY_RESET;
+
   return BOT_METHODS.has(method.name) ? REMOTE_BOTS : undefined;
 }
 
@@ -284,6 +292,7 @@ export const SERVED = new Set([
   "SaveBotDraft",
   "WatchBotConversation",
   "SendBotMessage",
+  "SummarizeBotConversation",
   "SetBotMessageReaction",
   "AnswerBotApproval",
   "ListBotApprovalRules",
@@ -420,6 +429,7 @@ export const BOT_METHODS = new Set([
   "SaveBotDraft",
   "WatchBotConversation",
   "SendBotMessage",
+  "SummarizeBotConversation",
   "SetBotMessageReaction",
   "AnswerBotApproval",
   "ListBotApprovalRules",

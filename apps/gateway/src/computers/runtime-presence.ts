@@ -38,6 +38,7 @@ import {
 
 import {
   AGENT_BUS,
+  BOT_HISTORY_RESET,
   BOT_PROJECT_SCOPE,
   GITHUB_ACCOUNTS,
   GITHUB_PR,
@@ -198,6 +199,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       hello.capabilities.push(
         PROJECT_AGENT_ROLES_CAPABILITY,
         BOT_PROJECT_SCOPE,
+        BOT_HISTORY_RESET,
         PROJECT_ROLE_CATALOG,
         QUEUED_PROMPT_EDIT,
       );

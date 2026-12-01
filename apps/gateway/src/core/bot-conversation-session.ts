@@ -16,6 +16,7 @@ export function botConversationSession(
   const { configuration } = input;
 
   const settings = {
+    ...(input.historyGeneration && { historyGeneration: input.historyGeneration }),
     name: configuration.name,
     instructions: configuration.instructions,
     approvalPolicy: configuration.approvalPolicy,

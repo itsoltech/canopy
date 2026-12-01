@@ -122,12 +122,10 @@ function openBotWatch(id: string) {
 
       if (abort.signal.aborted || !snapshot || version !== historyVersion) return;
 
-      if (page.historyReset) resetCheckpoint();
-      else {
-        // Replay changes that arrived while the page was loading against the wider in-memory window.
-        remember(prependBotPage(snapshot, page, base.cursor));
-        reconnect();
-      }
+      // A refused checkpoint already carries the replacement tail. Otherwise replay edits against the wider window.
+      if (page.historyReset && page.bot) botList.upsert(page.bot, "conversation");
+      remember(page.historyReset ? page : prependBotPage(snapshot, page, base.cursor));
+      reconnect();
     } catch {
       if (!abort.signal.aborted) historyError = "Could not load earlier messages.";
     }

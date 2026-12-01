@@ -24,6 +24,30 @@ export class BotMirror {
     );
   }
 
+  async matchesGeneration(node: string, bot: bots.Bot) {
+    const [row] = await this.store.query<{ snapshot: Uint8Array }>(
+      "SELECT snapshot FROM computer_mirror_bots WHERE owner_user_id=$1 AND origin_node_id=$2 AND bot_id=$3",
+      [this.store.owner, node, bot.id],
+    );
+
+    return row && fromBinary(bots.BotConversationSchema, row.snapshot).bot?.historyGeneration === bot.historyGeneration;
+  }
+
+  discard(node: string, botId: string) {
+    const { owner, runtime } = this.store;
+
+    return runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`DELETE FROM computer_mirror_bots WHERE owner_user_id=${owner} AND origin_node_id=${node} AND bot_id=${botId}`;
+            yield* sql`DELETE FROM computer_bot_mirror_state WHERE owner_user_id=${owner} AND origin_node_id=${node}`;
+          }),
+        ),
+      ).pipe(queryFamily("mirrors.write"), queryRpc),
+    );
+  }
+
   async conversations(node: string): Promise<bots.BotConversation[]> {
     const rows = await this.store.query<{ snapshot: Uint8Array }>(
       "SELECT snapshot FROM computer_mirror_bots WHERE owner_user_id=$1 AND origin_node_id=$2 ORDER BY bot_id",
@@ -60,7 +84,7 @@ export class BotMirror {
             await first<bots.BotConversation>(
               serve(
                 methodNamed("WatchBotConversation")!,
-                create(bots.WatchBotConversationRequestSchema, { botId: bot.id }),
+                create(bots.WatchBotConversationRequestSchema, { botId: bot.id, incremental: true }),
                 signal,
               ),
             ),
@@ -79,7 +103,9 @@ export class BotMirror {
       if (conversations.length === list.bots.length) {
         const hash = createHash("sha256");
 
-        for (const c of conversations) hash.update(toBinary(bots.BotConversationSchema, c));
+        // An unrelated bot can advance the owner-wide clock without changing this projection.
+        for (const c of conversations)
+          hash.update(toBinary(bots.BotConversationSchema, { ...c, cursor: c.cursor.replace(/:\d+:/, ":") }));
         const next = hash.digest("hex");
 
         if (cursor !== next) {

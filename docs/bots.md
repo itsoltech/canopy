@@ -1,5 +1,7 @@
 # Boty
 
+Na gałęzi rozwojowej (2026-12-01) właściciel może zastąpić prywatną historię bota podsumowaniem. [Podsumowanie i nowa sesja](#podsumowanie-i-nowa-sesja)
+
 Na gałęzi rozwojowej (2026-12-01) SQLite wybiera następną turę bota z indeksu tur oczekujących i aktywnych tego bota. Sprawdzając, czy trzeba dostarczyć wynik lub pytanie z wątku, gateway odczytuje turę i pytania wskazane przez niedostarczone obserwacje.
 
 Status (2026-12-01). Canopy, Slack, Telegram i Discord współdzielą rozmowę jednego bota.
@@ -1687,6 +1689,21 @@ Czytnik własnego `updates.jsonl` Groka odzyskuje tekst i zapisany koniec tury p
 Przy składaniu odpowiedzi gateway zapamiętuje identyfikatory itemów wykluczonych
 z wiadomości bota, w tym rozumowania. Zdarzenia rozumowania pozostają w dzienniku
 harnessu.
+
+### Podsumowanie i nowa sesja
+
+W prywatnym czacie bota akcja **Summarize conversation** prosi o potwierdzenie.
+Worker czyta wiadomości chronologicznie i przygotowuje podsumowanie w języku rozmowy.
+Przy długiej historii przekazuje poprzednie podsumowanie wraz z kolejną porcją wiadomości.
+Model działa w sesji bez narzędzi. Może pominąć szczegóły, dlatego przed potwierdzeniem
+warto zachować treści potrzebne później w dosłownej postaci.
+
+Gateway zastępuje wybraną historię dopiero po otrzymaniu kompletnego podsumowania.
+Model dostaje tekst rozmowy oraz nazwy załączników. Podsumowanie otwiera nową prywatną sesję. Wiadomości przyjęte po rozpoczęciu operacji
+pozostają w rozmowie. Błąd modelu zachowuje dotychczasowe wiadomości. W razie
+utraty połączenia ponowienie tego samego żądania sprawdza jego zapisany wynik.
+Kolejna sesja korzysta z nowego kontekstu. Rozmowy w komunikatorach zachowują
+własne wiadomości i po tej operacji nie dostają prywatnego podsumowania właściciela.
 
 ### Izolowane generowanie tekstu i dowód dla sesji botów
 

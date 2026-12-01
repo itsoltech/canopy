@@ -14,6 +14,7 @@ export function useBotSnapshot(id: string) {
   const [snapshot, setSnapshot] = useState(() => botCache?.peek(key)?.conversation);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const current = useRef(snapshot);
+  const replacement = useRef(0);
   const live = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const saving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -49,12 +50,22 @@ export function useBotSnapshot(id: string) {
         }
       : null,
     (update: bots.BotConversation) => {
+      const previousBot = current.current?.bot;
+
+      if (!update.delta) replacement.current++;
+
       try {
         current.current = applyBotConversation(current.current, update);
       } catch {
         if (current.current) current.current = { ...current.current, cursor: "" };
         live.current = false;
         throw new Error("Bot resynchronization required");
+      }
+
+      if (previousBot && update.bot && previousBot.historyGeneration !== update.bot.historyGeneration) {
+        // Retire the old on-disk tail even if the app closes before the next throttled save.
+        void botCache?.delete(key).catch(() => {});
+        void botCache?.save(create(bots.BotCachedViewSchema, { key, conversation: current.current })).catch(() => {});
       }
 
       live.current = true;
@@ -66,6 +77,7 @@ export function useBotSnapshot(id: string) {
 
   const history = useBotHistoryPage(id, {
     current,
+    replacement,
     read: async (base, signal) => {
       if (!client) throw new Error("Gateway unavailable");
 

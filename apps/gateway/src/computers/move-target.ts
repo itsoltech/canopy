@@ -37,6 +37,11 @@ function conflicts(sql: Sql, prepare: link.MovePrepare) {
     if (prepare.bot) {
       const rows = botRowsJson(prepare.bot.rowsJson);
 
+      if (rows.history_resets?.length) {
+        if (!isSqlite(sql)) return true;
+        keys.push(["bot_history_resets", "id", rows.history_resets.map((r) => r.id)]);
+      }
+
       for (const [table, records] of [
         ["bot_routines", rows.routines],
         ["bot_turns", rows.turns],
@@ -264,6 +269,7 @@ export async function applyBot(
       const ownRows = (records: readonly Record<string, JsonValue>[]) =>
         records.map((record) => ({ ...record, bot_id: move.item_id }));
 
+      yield* insertRows(sql, "bot_history_resets", ownRows(rows.history_resets ?? []), { strict: true });
       yield* insertRows(sql, "bot_skills", ownRows(rows.skills ?? []), { strict: true });
       yield* insertRows(sql, "bot_routines", ownRows(rows.routines), { strict: true });
       // Event triggers name resources of the source computer: they arrive off, until the owner points them here.

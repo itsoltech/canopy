@@ -94,6 +94,7 @@ function botConfigurationView(value: JsonValue) {
 export const botView = (row: BotRow) =>
   create(bots.BotSchema, {
     id: row.id,
+    historyGeneration: row.history_generation ?? "",
     configuration: botConfigurationView(row.configuration),
     createdAt: timestampFromDate(new Date(row.created_at)),
     updatedAt: timestampFromDate(new Date(row.updated_at)),
@@ -153,8 +154,8 @@ export function needsUnreadPreview(row: MessageRow | undefined) {
 }
 
 export function chatPreview(sql: SqlClient.SqlClient) {
-  return sql`(m.messenger_label IS NOT NULL OR (m.sender_id<>'activity' AND (t.conversation_id IS NULL
-    OR (m.sender_id=CAST(m.bot_id AS TEXT) AND m.recipient_id='user' AND m.kind='message'))))`;
+  return sql`(m.message_key<>'reset-origin' AND (m.messenger_label IS NOT NULL OR (m.sender_id<>'activity' AND (t.conversation_id IS NULL
+    OR (m.sender_id=CAST(m.bot_id AS TEXT) AND m.recipient_id='user' AND m.kind='message')))))`;
 }
 
 export function messageView(row: MessageRow) {

@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
+import { copyFile } from "node:fs/promises";
 import { create } from "@bufbuild/protobuf";
-import { computerLink as link } from "@canopy/contracts";
+import { bots, ui, computerLink as link } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { qualifyId } from "@canopy/domain/computers";
 import { tempDir } from "@canopy/testing";
-import { Layer, ManagedRuntime, Schema } from "effect";
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { createSqliteSchema } from "../../packages/db/src/sqlite-schema/index.ts";
 import { gatewayServices } from "../../apps/gateway/src/runtime.ts";
 import { GatewayCore } from "../../apps/gateway/src/core/core.ts";
@@ -15,6 +16,9 @@ import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually } from "./support/gateway.ts";
+import { SqlClient } from "effect/sql";
+import { home as readHome } from "../../apps/gateway/src/api/routed-home.ts";
+import { botHistoryResetStore } from "../../apps/gateway/src/bots/store-history-reset.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { workerRecordRows } from "../../apps/gateway/src/api/worker-records.ts";
 import { localProjectIds } from "../../apps/gateway/src/api/routed-config.ts";
@@ -75,6 +79,7 @@ function home(share = false) {
 
     return {
       core,
+      file,
       bot,
       foreignBot,
       store,
@@ -221,6 +226,170 @@ test("routed configuration reads see uncommitted project IDs and exact remote wo
     ).rejects.toThrow("cancel configuration admission");
     expect((await localProjectIds(b.core)).has(project)).toBe(false);
     expect(await workerRecordRows(b.core)).toHaveLength(0);
+  } finally {
+    await b.close();
+  }
+});
+
+async function summarize(b: ReturnType<ReturnType<typeof home>>, summary: string) {
+  return b.store.runtime.runPromise(
+    SqlClient.SqlClient.use((sql) =>
+      Effect.gen(function* () {
+        const store = botHistoryResetStore(sql);
+        const job = yield* store.begin(b.store.owner, b.bot, "session-reset");
+        yield* store.commit(b.store.owner, job.resetId, summary);
+
+        return job.resetId;
+      }),
+    ),
+  );
+}
+
+test("a reset replaces the linked chat, refuses an older page and survives an offline mirror", async () => {
+  const a = home()();
+  const open = home();
+  let b = open();
+
+  try {
+    await b.core.bots.run((s) =>
+      Effect.gen(function* () {
+        yield* s.enqueue(b.store.owner, b.bot, "Retired owner message", "initial");
+        const turn = yield* s.claim(b.store.owner);
+        yield* s.finish(turn!, "completed", "Retired reply");
+      }),
+    );
+    await a.computers.start();
+    await b.computers.start();
+    const peer = b.computers.hello().nodeId;
+    const pairing = await a.computers.createPairing(false);
+    await b.computers.pair(a.computers.addresses[0]!, pairing.code, false);
+    const id = qualifyId(b.bot, peer);
+    const mirror = async () => (await a.computers.botMirror.conversations(peer)).find((c) => c.bot?.id === id);
+
+    const watch = async (cursor = "", beforeSeq = 0n) => {
+      const request = create(bots.WatchBotConversationRequestSchema, {
+        botId: id,
+        cursor,
+        beforeSeq,
+        pageSize: 1,
+        incremental: true,
+      });
+
+      for await (const response of readHome(
+        a.core,
+        peer,
+        ui.GatewayService.method.watchBotConversation,
+        request,
+        AbortSignal.timeout(5000),
+      ))
+        return linkedMessage(bots.BotConversationSchema, response);
+      throw new Error("Missing bot snapshot");
+    };
+
+    expect((await eventually(mirror, (c) => c?.messages.length === 2, 10000))?.messages.map((m) => m.text)).toEqual([
+      "Retired owner message",
+      "Retired reply",
+    ]);
+    const cached = await watch();
+    expect(cached.historyHasMore).toBe(true);
+    await b.close();
+    b = open();
+    expect(
+      await eventually(
+        async () => a.computers.reachable().includes(peer),
+        (up) => !up,
+      ),
+    ).toBe(false);
+
+    const reset = await summarize(b, "Decisions from the first session");
+    const resumed = await b.core.bots.run((s) => s.conversation(b.store.owner, b.bot, cached.cursor));
+    expect(resumed.delta).toBe(false);
+    expect(resumed.bot?.historyGeneration).toBe(reset);
+    expect(resumed.messages.map((m) => m.text)).toEqual(["Decisions from the first session"]);
+    await expect(watch(resumed.cursor)).rejects.toThrow("refresh this conversation");
+    // Hold A's background projection behind the home while the foreground request is retried.
+    a.computers.setMirrorModules(create(ui.UserSettingsSchema, { version: 100n, modules: { enabled: ["threads"] } }));
+    expect(a.computers.mirrorModules.bots.signal.aborted).toBe(true);
+    await b.computers.start();
+    expect(await eventually(async () => a.computers.reachable().includes(peer), Boolean, 10000)).toBe(true);
+    expect((await mirror())?.bot?.historyGeneration).toBe("");
+
+    const summaryRequest = create(bots.SummarizeBotConversationRequestSchema, {
+      botId: id,
+      requestId: "session-reset",
+    });
+
+    const summaries: string[] = [];
+
+    for await (const response of readHome(
+      a.core,
+      peer,
+      ui.GatewayService.method.summarizeBotConversation,
+      summaryRequest,
+      AbortSignal.timeout(5000),
+    ))
+      summaries.push(linkedMessage(bots.SummarizeBotConversationResponseSchema, response).summary);
+    expect(summaries).toEqual(["Decisions from the first session"]);
+    expect(await mirror()).toBeUndefined();
+    a.computers.setMirrorModules(
+      create(ui.UserSettingsSchema, { version: 101n, modules: { enabled: ["threads", "bots"] } }),
+    );
+    const page = await watch(cached.cursor, cached.historyBeforeSeq);
+    expect(page.historyReset).toBe(true);
+    expect(page.messages.map((m) => m.text)).toEqual(["Decisions from the first session"]);
+    const current = await watch(cached.cursor);
+    expect(current.delta).toBe(false);
+    expect(current.bot?.historyGeneration).toBe(reset);
+    const replay = await watch(current.cursor);
+    expect(replay.delta).toBe(true);
+    expect(replay.messages).toEqual([]);
+    expect(
+      (await eventually(mirror, (c) => c?.bot?.historyGeneration === reset, 10000))?.messages.map((m) => m.text),
+    ).toEqual(["Decisions from the first session"]);
+    await b.close();
+    b = open();
+    expect(
+      await eventually(
+        async () => a.computers.reachable().includes(peer),
+        (up) => !up,
+      ),
+    ).toBe(false);
+    const offline = await watch(cached.cursor);
+    expect(offline.delta).toBe(false);
+    expect(offline.bot?.historyGeneration).toBe(reset);
+    expect(offline.messages.map((m) => m.text)).toEqual(["Decisions from the first session"]);
+  } finally {
+    await Promise.all([a.close(), b.close()]);
+  }
+}, 30000);
+
+test("a restored home rejects a cursor from a different reset at the same clock revision", async () => {
+  const open = home();
+  let b = open();
+  const backup = b.file + ".backup";
+
+  try {
+    await b.core.bots.run((s) =>
+      Effect.gen(function* () {
+        yield* s.enqueue(b.store.owner, b.bot, "A decision", "first");
+        yield* s.finish((yield* s.claim(b.store.owner))!, "completed", "Recorded");
+      }),
+    );
+    await b.close();
+    await copyFile(b.file, backup);
+    b = open();
+    const before = await b.core.bots.run((s) => s.conversation(b.store.owner, b.bot, ""));
+    await summarize(b, "First summary");
+    const retired = await b.core.bots.run((s) => s.conversation(b.store.owner, b.bot, before.cursor));
+    expect(retired.delta).toBe(false);
+    await b.close();
+    await copyFile(backup, b.file);
+    b = open();
+    await summarize(b, "Summary after restore");
+    const restored = await b.core.bots.run((s) => s.conversation(b.store.owner, b.bot, retired.cursor));
+    expect(restored.cursor.split(":").slice(0, 2)).toEqual(retired.cursor.split(":").slice(0, 2));
+    expect(restored.delta).toBe(false);
+    expect(restored.messages.map((m) => m.text)).toEqual(["Summary after restore"]);
   } finally {
     await b.close();
   }

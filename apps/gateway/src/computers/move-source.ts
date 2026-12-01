@@ -102,8 +102,10 @@ export function botBlocker(sql: Sql, owner: string, botId: string) {
 
     if (bot.moved_to) return "This bot is already moving.";
 
-    const busy = yield* sql.unsafe<{ reason: string }>(
-      `SELECT CASE
+    const busy = yield* computerQuery<{ reason: string }>(
+      sql,
+      (d) => `SELECT CASE
+      ${d.sqlite ? `WHEN EXISTS (SELECT 1 FROM bot_history_resets WHERE bot_id = $1 AND lease_until > ${d.now}) THEN 'The bot is summarizing its conversation. Wait for the summary, then move.'` : ""}
       WHEN EXISTS (SELECT 1 FROM bot_turns WHERE bot_id = $1 AND status IN ('queued','running','waiting')) THEN 'The bot is working. Wait for it to finish or stop it, then move.'
       WHEN EXISTS (SELECT 1 FROM bot_approvals WHERE bot_id = $1 AND status = 'pending') THEN 'A card waits for your answer.'
       WHEN EXISTS (SELECT 1 FROM bot_thread_watches WHERE bot_id = $1 AND NOT delivered) THEN 'The bot is waiting for a thread to finish.'

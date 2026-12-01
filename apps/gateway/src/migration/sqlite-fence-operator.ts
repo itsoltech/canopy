@@ -1,6 +1,6 @@
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
 import { acquireSqliteLifecycle, trySqliteLifecycle, trySqliteShutdownClaim } from "./sqlite-lifecycle.ts";
-import { openRelocationDatabase, sqliteRelocationIdle } from "./sqlite-relocation.ts";
+import { openRelocationDatabase, sqliteRelocationIdle, sqliteRelocationIdleBeforeV4 } from "./sqlite-relocation.ts";
 import type { RelocationFence } from "./relocation-fence.ts";
 import { DatabaseMigrationError } from "./postgres-tools.ts";
 
@@ -23,12 +23,14 @@ export function readSqliteFence(path: string): RelocationFence | undefined {
   if (sqliteStatus(path) === "bootstrap") return undefined;
   using db = openRelocationDatabase(path, 5000, true);
 
+  const idle =
+    offline && db.query("SELECT 1 FROM pragma_user_version WHERE user_version<4").get()
+      ? sqliteRelocationIdleBeforeV4
+      : sqliteRelocationIdle;
+
   return db
     .transaction(() => {
-      if (offline)
-        db.run(
-          `UPDATE gateway_relocation_fence SET state='drained' WHERE state='draining' AND ${sqliteRelocationIdle}`,
-        );
+      if (offline) db.run(`UPDATE gateway_relocation_fence SET state='drained' WHERE state='draining' AND ${idle}`);
 
       return (
         db.query<RelocationFence, []>("SELECT operation_id AS operationId,state FROM gateway_relocation_fence").get() ??
