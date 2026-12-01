@@ -118,7 +118,10 @@ async function readSource(
       .sendCommand(
         {
           case: "projectAgentRoles",
-          value: { checkout: source.checkout, action: { case: "readDocuments", value: { cursor } } },
+          value: {
+            checkout: source.checkout,
+            action: { case: "readDocuments", value: { cursor, skipMissingWorktree: source.is_worktree } },
+          },
         },
         timeout,
         undefined,

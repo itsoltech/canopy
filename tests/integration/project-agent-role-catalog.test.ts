@@ -7,7 +7,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventually, failure } from "./support/gateway.ts";
-import { worktreeFixture } from "./support/worktrees.ts";
+import { git, worktreeFixture } from "./support/worktrees.ts";
 
 const scratch = tempDirs();
 
@@ -227,6 +227,27 @@ describe.skipIf(!dockerAvailable)("the project agent role catalogue", () => {
     expect((await gw.api.getProjectAgentRoles({ projectId })).roles).toEqual([]);
     expect((await gw.api.getProjectAgentRoles({ projectId: otherProjectId })).roles).toEqual([other]);
   });
+
+  test("silently completes role import for a worktree removed outside Canopy", async () => {
+    const { gw, project, workspace, repo } = fixture;
+    await projectOverride(true);
+    const thread = await fixture.tree();
+    const id = thread.worktree!.id;
+    await fixture.sql(
+      (sql) => sql`INSERT INTO project_agent_role_legacy_sources(id, workspace_id, worktree_id, checkout)
+        VALUES (${id}::uuid, ${workspace.id}::uuid, ${id}::uuid, ${thread.cwd})`,
+    );
+    git(repo, "worktree", "remove", thread.cwd);
+
+    const catalogue = await gw.api.getProjectAgentRoles({ projectId: project.id });
+    expect(catalogue.issues).toEqual([]);
+
+    const checkpoints = await fixture.sql(
+      (sql) => sql`SELECT completed FROM project_agent_role_legacy_sources WHERE id=${id}::uuid`,
+    );
+
+    expect(checkpoints).toEqual([{ completed: true }]);
+  }, 30_000);
 
   test("adopts existing checkout and worktree files after reconnect and preserves edits made offline", async () => {
     const { gw, project, workspace, repo, dir, workerId } = fixture;

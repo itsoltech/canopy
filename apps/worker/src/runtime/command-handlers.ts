@@ -218,11 +218,7 @@ export class CommandHandlers {
 
     if (isFileCommand(kind)) return runFileCommand(this.ctx, kind);
 
-    if (kind.case === "projectAgentRoles") {
-      this.ctx.ops.checkCwd(kind.value.checkout);
-
-      return runProjectAgentRoles(kind.value);
-    }
+    if (kind.case === "projectAgentRoles") return runProjectAgentRoles(kind.value, this.ctx.ops.checkCwd);
 
     if (kind.case === "getProviderAccounts")
       return {

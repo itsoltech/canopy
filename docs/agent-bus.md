@@ -1,6 +1,6 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
-Status (2026-11-30). Gateway przechowuje wspólne role projektu dla wszystkich jego workerów. Po włączeniu ról główny agent może użyć `spawn_thread.role`. [Role projektu](#role-projektu)
+Status (2026-11-30). Gateway przechowuje wspólne role projektu dla wszystkich jego workerów. Przy imporcie dotychczasowych ról pomija usunięte worktree. Po włączeniu ról główny agent może użyć `spawn_thread.role`. [Role projektu](#role-projektu)
 
 Status (2026-11-28). Przy wywołaniu `spawn_thread` lub `start_thread` na połączonym
 komputerze wątek ACP musi wskazać agenta docelowego. `list_agents` z parametrem
@@ -444,7 +444,7 @@ Gateway przechowuje definicje w bazie projektu. Wszystkie jego workery i worktre
 korzystają z tych samych ról. Role można tworzyć w ustawieniach projektu lub importować z Markdown.
 Przy pierwszym dostępie po aktualizacji gateway pobiera dotychczasowe pliki
 `.agents/agents/<slug>.md` i `.agents/agents/<slug>/agent.md` z zarejestrowanych
-workspace’ów i worktree. Katalog niedostępnego workera może przejąć przy kolejnym dostępie
+workspace’ów i worktree. Gdy worker potwierdzi brak katalogu worktree, gateway kończy jego sprawdzanie bez ostrzeżenia. Katalog niedostępnego workera może przejąć przy kolejnym dostępie
 po jego ponownym połączeniu lub aktualizacji. Oryginalne pliki pozostają na dysku.
 Gdy różne definicje mają ten sam identyfikator, gateway zachowuje wcześniej zapisaną
 wersję i wskazuje plik, który można zaimportować pod innym identyfikatorem.

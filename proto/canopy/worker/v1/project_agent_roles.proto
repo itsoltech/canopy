@@ -30,6 +30,8 @@ message ProjectAgentRoleImport {
 message ProjectAgentRoleDocumentQuery {
   // Resume after the last inspected candidate. Empty starts at the beginning.
   string cursor = 1;
+  // An old worktree removed outside Canopy has no remaining role files to import.
+  bool skip_missing_worktree = 2;
 }
 
 message ProjectAgentRoleDocument {
