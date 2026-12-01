@@ -45,7 +45,7 @@ export const CONNECTOR_TYPES = [
   {
     id: "atlassian",
     name: "Atlassian",
-    url: "https://mcp.atlassian.com/v1/mcp",
+    url: "https://mcp.atlassian.com/v2/mcp",
     authKinds: ["oauth"],
     requirements: "Jira and Confluence through the Atlassian Rovo MCP server.",
     documentationUrl:

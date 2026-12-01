@@ -238,4 +238,5 @@ export const expectedSchemaMigrations = [
   "241_project_agent_roles",
   "242_t3_history_import",
   "243_t3_import_metadata",
+  "244_atlassian_mcp_v2",
 ];

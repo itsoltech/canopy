@@ -22,6 +22,7 @@ import advisorReviewFollowup from "./0240_advisor_review_followup.sql" with { ty
 import projectAgentRoles from "./0241_project_agent_roles.sql" with { type: "text" };
 import t3HistoryImport from "./0242_t3_history_import.sql" with { type: "text" };
 import t3ImportMetadata from "./0243_t3_import_metadata.sql" with { type: "text" };
+import atlassianMcpV2 from "./0244_atlassian_mcp_v2.sql" with { type: "text" };
 import { sqlFile } from "./run.ts";
 
 /** Applied after 0219, in migration order; kept apart so the main map stays within its size limit. */
@@ -50,4 +51,5 @@ export const recentMigrations = {
   "0241_project_agent_roles": sqlFile(projectAgentRoles),
   "0242_t3_history_import": sqlFile(t3HistoryImport),
   "0243_t3_import_metadata": sqlFile(t3ImportMetadata),
+  "0244_atlassian_mcp_v2": sqlFile(atlassianMcpV2),
 };
