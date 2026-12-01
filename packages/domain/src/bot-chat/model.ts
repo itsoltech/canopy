@@ -71,6 +71,8 @@ export interface LinkView {
 export interface ChatMessageView {
   /** Actor and source of a messenger input, or destination of a confirmed bot post. */
   messengerLabel?: string | undefined;
+  /** Direction of an external message. A private notification may carry a label for its source. */
+  messengerDirection?: "received" | "sent" | undefined;
   id: string;
   senderId: string;
   /** The recorded send time, if available. */

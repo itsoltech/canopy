@@ -110,6 +110,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
         at: createdAt,
         senderId: m.senderId === "user" ? "me" : m.senderId,
         messengerLabel: m.messengerLabel || undefined,
+        messengerDirection: m.senderId === "channel" ? "received" : m.recipientId === "channel" ? "sent" : undefined,
         text: m.text,
         mentions: m.mentions,
         quotes: m.quotes,
