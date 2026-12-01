@@ -105,12 +105,15 @@ export function prioritizeContinuation(
       [threadId],
     );
 
-    if (rows.length < 2) return;
-    const ids = [turnId, ...rows.filter((row) => row.id !== turnId).map((row) => row.id)];
+    if (rows.length < 2) return [];
+    const rebound = rows.filter((row) => row.id !== turnId).map((row) => row.id);
+    const ids = [turnId, ...rebound];
     yield* sql`UPDATE turns SET ordinal=-ordinal WHERE id=ANY(${ids}::uuid[])`;
     const binding = JSON.stringify({ provider: intent.provider, profileId: intent.profileId, bindingId: turnId });
-    yield* sql`UPDATE turns u SET ordinal=o.ordinal, input=CASE WHEN u.id=${turnId}::uuid THEN u.input
+    yield* sql`UPDATE turns u SET ordinal=o.ordinal, revision=u.revision + (u.id<>${turnId}::uuid)::int, input=CASE WHEN u.id=${turnId}::uuid THEN u.input
       ELSE jsonb_set(u.input,'{providerSelection}',${binding}::jsonb) END FROM unnest(${ids}::uuid[],${rows.map((row) => row.ordinal)}::int[])
       AS o(id,ordinal) WHERE u.id=o.id`;
+
+    return rebound;
   });
 }

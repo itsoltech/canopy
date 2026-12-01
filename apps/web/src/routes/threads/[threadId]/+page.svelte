@@ -215,7 +215,7 @@
       (q) => q.kind === InteractionKind.QUESTION && q.status === "pending" && !q.asynchronous,
     );
 
-    composer.update(blocking, atEnd);
+    composer.update(blocking || Boolean(queue.editing), atEnd);
   });
 
   trackSeen(() => ({
@@ -825,6 +825,9 @@
                         {/snippet}
                         <ThreadComposerSlot {thread} {parent} {worker} away={Boolean(away)} compact={composer.compact}>
                           <Composer
+                            editing={queue.editing}
+                            onsave={(turn, edit) => queue.edit(turn, edit)}
+                            oncancel={() => (queue.editing = undefined)}
                             status={away ? computerStatus : undefined}
                             compact={composer.compact}
                             {panelsLabel}

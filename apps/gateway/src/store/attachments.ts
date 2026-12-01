@@ -140,6 +140,26 @@ export function insertAttachment(
   });
 }
 
+/** Claim fresh uploads under the caller's turn transaction, including concurrent sends from another thread. */
+export function bindTurnAttachments(
+  sql: SqlClient.SqlClient,
+  ownerUserId: string,
+  threadId: string,
+  turnId: string,
+  attachments: readonly StoredAttachment[],
+) {
+  return Effect.gen(function* () {
+    if (!attachments.length) return;
+
+    const bound = yield* sql`UPDATE attachments SET thread_id = ${threadId}::uuid, turn_id = ${turnId}::uuid
+      WHERE id = ANY(${attachments.map((a) => a.id)}::uuid[]) AND owner_user_id = ${ownerUserId}::uuid
+        AND thread_id IS NULL AND bot_id IS NULL RETURNING id`;
+
+    if (bound.length !== attachments.length)
+      return yield* Effect.fail(new Invalid("an attachment was already sent with another message"));
+  });
+}
+
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {

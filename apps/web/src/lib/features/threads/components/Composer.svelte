@@ -5,6 +5,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
   import ComposerTop from "./ComposerTop.svelte";
+  import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import MessageComposer from "./MessageComposer.svelte";
   import QuestionForm from "./interactions/QuestionForm.svelte";
   import { QuestionSession } from "./interactions/question-session.svelte.ts";
@@ -22,6 +23,9 @@
     thread,
     worker,
     running,
+    editing,
+    onsave,
+    oncancel,
     runningTurn,
     advisorConsultation,
     onconsultation,
@@ -40,7 +44,7 @@
     onexpand,
     onfocuschange,
     class: className,
-  }: {
+  }: QueuedComposerProps & {
     thread: ui.Thread;
     worker: ui.Worker | undefined;
     running: boolean;
@@ -125,7 +129,8 @@
   const approvalEditorOpen = $derived(Boolean(approval && approvalEditorRequest === approval.requestId));
 
   // Blocking questions stay expanded; asynchronous answers follow composer compaction.
-  const folded = $derived(compact && active?.asynchronous !== false);
+  const folded = $derived(compact && !editing && active?.asynchronous !== false);
+  const hideMessage = $derived(!editing && Boolean(answering || (approval && !approvalEditorOpen)));
   let root = $state<HTMLDivElement>();
 </script>
 
@@ -170,7 +175,7 @@
     </div>
   {/if}
   <!-- Keep the message draft mounted while answering. It returns intact when switching modes. -->
-  {#if approval && !answering}
+  {#if approval && !answering && !editing}
     <div
       data-feed-edge
       class="relative flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface p-2 text-sm/5 text-zinc-500 dark:text-zinc-400"
@@ -192,14 +197,14 @@
       >
     </div>
   {/if}
-  <div
-    class={["relative min-w-0", (answering || (approval && !approvalEditorOpen)) && "hidden"]}
-    inert={Boolean(answering || (approval && !approvalEditorOpen))}
-  >
+  <div class={["relative min-w-0", hideMessage && "hidden"]} inert={hideMessage}>
     <MessageComposer
       {thread}
       {worker}
       {running}
+      {editing}
+      {onsave}
+      {oncancel}
       bind:saved
       runningTurnId={runningTurn?.id}
       {advisorConsultation}

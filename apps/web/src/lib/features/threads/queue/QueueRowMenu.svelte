@@ -5,7 +5,7 @@
   import MenuSeparator from "#lib/shared/ui/MenuSeparator.svelte";
 
   /**
-   * "…" of a queued message (a sheet on phones): edit it in place, move it to either end, and the composer's
+   * "…" of a queued message (a sheet on phones): edit it in the composer, move it to either end, and the composer's
    * default while a turn runs — queueing on (Enter queues, Mod+Enter steers) or off (Enter steers). `hints` says
    * what the message runs with instead of the thread's defaults (phones have no room for it in the row).
    */

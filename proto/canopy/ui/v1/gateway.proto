@@ -1031,6 +1031,8 @@ message RestoreThreadRewindRequest {
 
 message Turn {
   string id = 1;
+  // Provider/profile selected for this turn by a queued switch or its binding.
+  ThreadProviderSelection provider_selection = 1104;
   // Durable supersession; inherited copies keep their fork's original history.
   string rewind_id = 823;
   optional string shell_command = 240;
@@ -3231,7 +3233,7 @@ message ReorderQueuedTurnsResponse {
   repeated Turn turns = 1;
 }
 
-// Nowy tekst wiadomości w kolejce (tylko tury użytkownika). Nadpisania (model, wysiłek, tryb) i załączniki zostają;
+// Edycja wiadomości w kolejce (tylko tury użytkownika). Pominięte nadpisania zachowują dotychczasowe wartości;
 // wejście składa się jak w SendMessage (notatka załączników, wzmianki). „/goal” nie czeka w kolejce (InvalidArgument).
 message EditQueuedTurnRequest {
   string turn_id = 1;
@@ -3246,6 +3248,14 @@ message EditQueuedTurnRequest {
   repeated Quote quotes = 6;
   // Pełna lista cytatów z edytora; starsi klienci zachowują cytaty odnalezione po znacznikach.
   bool quotes_complete = 7;
+  // Jak w SendMessage: pusta wartość lub UNSPECIFIED przywraca dziedziczenie z wątku.
+  optional string model = 40;
+  optional string effort = 41;
+  optional string service_tier = 43;
+  optional canopy.worker.v1.PermissionMode permission_mode = 90;
+  // Pełna lista zachowanych plików i nowych uploadów. Flaga pozwala też usunąć wszystkie.
+  repeated string attachment_ids = 110;
+  bool attachments_complete = 111;
 }
 
 message EditQueuedTurnResponse {

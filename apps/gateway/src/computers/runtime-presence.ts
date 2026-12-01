@@ -7,6 +7,7 @@ import {
   AGENT_PREVIEW_CLIENT_ACK,
   PROJECT_CONNECTOR_ACCESS,
   PROJECT_ROLE_CATALOG,
+  QUEUED_PROMPT_EDIT,
   ISSUE_SEARCH,
   GITHUB_AGENT_ACCESS,
   DIAGNOSTICS_LOGS,
@@ -194,7 +195,12 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       if (this.mirrorModules[module].signal.aborted) hello.capabilities.push(MIRROR_PAUSED[module]);
 
     if (this.options.serve && !this.options.capabilities)
-      hello.capabilities.push(PROJECT_AGENT_ROLES_CAPABILITY, BOT_PROJECT_SCOPE, PROJECT_ROLE_CATALOG);
+      hello.capabilities.push(
+        PROJECT_AGENT_ROLES_CAPABILITY,
+        BOT_PROJECT_SCOPE,
+        PROJECT_ROLE_CATALOG,
+        QUEUED_PROMPT_EDIT,
+      );
 
     return hello;
   },

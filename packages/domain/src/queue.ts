@@ -14,6 +14,18 @@ export const ownMessage = (turn: ui.Turn): boolean =>
 /** A turn waiting in the queue: not started by the gateway yet (a dispatched one is already on the timeline). */
 export const waitingTurn = (turn: ui.Turn): boolean => turn.status === "queued" && !turn.dispatched;
 
+/** Older gateways ignore these edit fields. Check support before sending a partial update to one. */
+export function requiresQueuedPromptEdit(edit: ui.EditQueuedTurnRequest): boolean {
+  return (
+    edit.attachmentsComplete ||
+    edit.attachmentIds.length > 0 ||
+    edit.model !== undefined ||
+    edit.effort !== undefined ||
+    edit.serviceTier !== undefined ||
+    edit.permissionMode !== undefined
+  );
+}
+
 /** The message as the user wrote it (without the platform's note: attachments, mentions, a source). */
 export const messageOf = (turn: ui.Turn): string => turn.messageText || turn.inputText;
 
