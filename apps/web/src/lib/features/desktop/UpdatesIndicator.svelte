@@ -70,7 +70,7 @@
   {panel}
   label="Updates"
   class={className}
-  maxHeight="min(70dvh,32rem)"
+  scrollable={false}
   panelClass="w-[min(22rem,calc(100vw-1rem))]"
 >
   {#snippet trigger(props)}
