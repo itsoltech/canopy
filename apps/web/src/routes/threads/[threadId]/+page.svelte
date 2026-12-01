@@ -80,6 +80,7 @@
   import ThreadComposerSlot from "#lib/features/threads/components/ThreadComposerSlot.svelte";
   import ThreadSyncStatus from "#lib/features/threads/components/ThreadSyncStatus.svelte";
   import ThreadSyncProgress from "#lib/features/threads/components/ThreadSyncProgress.svelte";
+  import { seasonalScene } from "#lib/features/navigation/seasonal-scene.svelte.ts";
   import ThreadWatchNotice from "#lib/features/threads/components/ThreadWatchNotice.svelte";
   import ThreadMenuItems from "#lib/features/threads/components/ThreadMenuItems.svelte";
   import ThreadSearch from "#lib/features/threads/components/ThreadSearch.svelte";
@@ -525,7 +526,10 @@
     aria-hidden={handoff ? "true" : undefined}
   >
     <WorkspaceFrame state={workspaceState}>
-      <div class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface" {@attach intake.zone}>
+      <div
+        class={["relative flex min-h-0 min-w-0 flex-1 flex-col", (!seasonalScene.snow || fileTab) && "bg-surface"]}
+        {@attach intake.zone}
+      >
         <TopBar
           description={worktreeRemoved ? "Read-only · Worktree removed" : away ? `Read-only. ${away}` : undefined}
         >
