@@ -21,6 +21,7 @@
   import EditorAttachmentPreview from "#lib/features/attachments/EditorAttachmentPreview.svelte";
   import { chipOf, showUploads } from "#lib/features/attachments/inline-chip.ts";
   import ComposerPlusMenu from "#lib/features/mentions/ComposerPlusMenu.svelte";
+  import { restoreCaret } from "#lib/features/mentions/caret.ts";
   import { trimValue, type EditorControls, type TriggerChar } from "#lib/features/mentions/editor.ts";
   import type { MentionData } from "#lib/features/mentions/kinds.ts";
   import MentionEditor from "#lib/features/mentions/MentionEditor.svelte";
@@ -46,8 +47,10 @@
     editor?.focus();
   }
 
-  export function focus() {
+  export function focus(atEnd = false) {
     editor?.focus();
+
+    if (atEnd && editor?.root) restoreCaret(editor.root, undefined);
   }
 
   export function useIssueSuggestion(issue: ui.IssueSearchMatch) {
@@ -91,6 +94,7 @@
     autofocus = false,
     onstop,
     oncontinue,
+    oncancel,
     onqueue,
     primary = "steer",
     onalternate,
@@ -132,6 +136,7 @@
     stopping?: boolean;
     autofocus?: boolean;
     onstop?: (() => void) | undefined;
+    oncancel?: (() => void) | undefined;
     oncontinue?: (() => void) | undefined;
     onqueue?: (() => void) | undefined;
     /** What Enter does while a turn runs (submitting the form); Mod+Enter does the other (`onqueue` / `onalternate`). */
@@ -206,12 +211,17 @@
   );
 
   const sendBlocker = $derived(
-    deliveryBlocker ?? (hasContent ? undefined : "Write a message or add an attachment to send."),
+    deliveryBlocker ??
+      (hasContent
+        ? undefined
+        : oncancel
+          ? "Write a message or add an attachment to save."
+          : "Write a message or add an attachment to send."),
   );
 
   /** Files become badges at the caret (`point`: where they were dropped). */
   const onfiles = $derived(
-    draft && !readonly
+    draft && !readonly && !disabled
       ? (files: File[], point?: { x: number; y: number }) => editor?.insertChips(draft.add(files).map(chipOf), point)
       : undefined,
   );
@@ -340,6 +350,16 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || keybindings.recording) return;
+
+    if (oncancel && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (!sending) oncancel();
+
+      return;
+    }
+
     const alternate = keybindings.matches(event, "composer:alternate");
 
     if (!alternate && !keybindings.matches(event, "composer:send")) return;
@@ -522,6 +542,16 @@
             <Icon name="arrow-path" tone="inherit" />
             <TouchTarget />
           </a>
+        {:else if oncancel}
+          <DisabledControlHint reason={sendBlocker}>
+            <ComposerTextButton
+              label="Save"
+              icon="check"
+              hotkey={primaryShortcut}
+              disabled={Boolean(sendBlocker)}
+              {sending}
+            />
+          </DisabledControlHint>
         {:else if queueNext && hasContent}
           <DisabledControlHint reason={sendBlocker}>
             <ComposerTextButton

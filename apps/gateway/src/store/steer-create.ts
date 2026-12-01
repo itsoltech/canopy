@@ -1,3 +1,4 @@
+import { bindTurnAttachments } from "./attachments.ts";
 import { TRANSFER_BUSY } from "./errors.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -54,16 +55,7 @@ export function createSteer(sql: SqlClient.SqlClient, request: Parameters<SteerS
         return existing[0]?.id ?? (yield* Effect.fail(new NotFound("steer not found")));
       }
 
-      const attachments = input?.attachments ?? [];
-
-      if (attachments.length > 0) {
-        const bound = yield* sql`UPDATE attachments SET thread_id = ${threadId}::uuid, turn_id = ${turnId}::uuid
-          WHERE id = ANY(${attachments.map((a) => a.id)}::uuid[])
-            AND owner_user_id = ${userId}::uuid AND thread_id IS NULL AND bot_id IS NULL RETURNING id`;
-
-        if (bound.length !== attachments.length)
-          return yield* Effect.fail(new Invalid("an attachment was already sent with another message"));
-      }
+      yield* bindTurnAttachments(sql, userId, threadId, turnId, input?.attachments ?? []);
 
       return rows[0].id;
     }),

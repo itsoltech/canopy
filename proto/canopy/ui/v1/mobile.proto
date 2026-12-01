@@ -48,6 +48,8 @@ message ClientCapabilities {
   bool mobile_push = 13;
   // ListArchivedThreads honors worker_ids in its rows, count and cursors.
   bool archive_worker_filter = 14;
+  // EditQueuedTurn can atomically replace files and turn settings.
+  bool queued_prompt_edit = 15;
 }
 
 message MobileDevice {

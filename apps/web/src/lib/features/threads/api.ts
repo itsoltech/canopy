@@ -1,4 +1,5 @@
 import { AdvisorConfigSchema, ui, type AdvisorConfig } from "@canopy/contracts";
+import type { QueuedComposerEdit } from "./queued-composer-edit.ts";
 import type { PermissionModeKey } from "./labels.ts";
 import { requestJson, HttpError, type JsonBody } from "#lib/shared/http.ts";
 import { isJsonObject } from "#lib/shared/json.ts";
@@ -173,30 +174,32 @@ export async function reorderQueue(threadId: string, turnIds: readonly string[])
   return decode(ui.ReorderQueuedTurnsResponseSchema, await post(queuePath(threadId), { turnIds })).turns;
 }
 
-/**
- * A queued message's new text with all its mentions (`mentionsComplete`: the gateway takes them as the whole set);
- * `expectedRevision` = the `Turn.revision` the edit started from.
- */
-export async function editQueued(
-  threadId: string,
-  turnId: string,
-  text: string,
-  expectedRevision: number,
-  mentions: readonly Mention[] = [],
-  quotes: readonly ui.Quote[] = [],
-): Promise<ui.Turn | undefined> {
-  return decode(
+/** Update the revision opened in the composer. Plain text edits also work on older linked homes. */
+export async function editQueued(threadId: string, turn: ui.Turn, edit: QueuedComposerEdit): Promise<ui.Turn> {
+  const { text, mentions, quotes, attachmentIds, ...choices } = edit;
+
+  const filesChanged =
+    attachmentIds.length !== turn.attachments.length ||
+    attachmentIds.some((id, index) => id !== turn.attachments[index]?.id);
+
+  const saved = decode(
     ui.EditQueuedTurnResponseSchema,
-    await post(queuePath(threadId, turnId), {
+    await post(queuePath(threadId, turn.id), {
       action: "edit",
       text,
-      expectedRevision,
+      expectedRevision: turn.revision,
       mentionsComplete: true,
       quotesComplete: true,
       quotes: quotes.map((quote) => encode(ui.QuoteSchema, quote)),
-      ...(mentions.length > 0 && { mentions: mentionsToWire(mentions) }),
+      mentions: mentionsToWire(mentions),
+      ...(filesChanged && { attachmentIds, attachmentsComplete: true }),
+      ...choices,
     }),
   ).turn;
+
+  if (!saved) throw new Error("Could not confirm the save. Reopen the message to check your changes.");
+
+  return saved;
 }
 
 export async function deleteQueued(threadId: string, turnId: string): Promise<ui.Turn | undefined> {

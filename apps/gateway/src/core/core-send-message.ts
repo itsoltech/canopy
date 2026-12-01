@@ -1,7 +1,6 @@
 import { queuedProviderSwitch, switchTarget } from "../store/provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "../store/errors.ts";
-import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
-import { messageServiceTier } from "./message-service-tier.ts";
+import { checkMessageChoices } from "./message-choices.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { toUiSteer, toUiTurn, type ThreadRow } from "../store/index.ts";
@@ -9,10 +8,8 @@ import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
 import { titleContext } from "./thread-titles.ts";
 import { checkedPermissionMode, coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { coreCheckFullAccess } from "./full-access.ts";
 import { coreMessageAttachments } from "./core-attachments.ts";
 import { coreComposeInput, coreMessageMentions } from "./core-mentions.ts";
-import { coreCheckModel } from "./core-models.ts";
 import { coreAutoTitle } from "./core-titles.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { providerOf } from "../store/instance-config.ts";
@@ -145,20 +142,7 @@ export async function prepareMessage(
     return { thread, goal };
   }
 
-  // Only the message's own effort is judged: the thread's default falls back when the turn starts (turnEffort).
-  await coreCheckModel(
-    core,
-    { thread },
-    request.model || thread.settings.model || "",
-    request.effort,
-    await messageServiceTier(core, thread, request),
-  );
-
-  if (!supportsThreadPermission(providerOf(thread.provider), request.permissionMode))
-    throw new InvalidError(permissionGuidance(providerOf(thread.provider)));
-
-  const permissionMode = checkedPermissionMode(request.permissionMode);
-  coreCheckFullAccess(core, thread.worker_id, request.permissionMode);
+  const permissionMode = await checkMessageChoices(core, thread, request);
 
   const input =
     linked?.input ??

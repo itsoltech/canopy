@@ -7,10 +7,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { MentionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { quotesNote } from "@canopy/domain";
+import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { QueueStore } from "@canopy/gateway/store";
+import { GatewayStore, QueueStore } from "@canopy/gateway/store";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
 
 let gw: TestGateway;
@@ -95,7 +96,7 @@ async function drain(threadId: string, runningId: string, count: number): Promis
 
 describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker)", () => {
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ worker: { hello: { capabilities: [SERVICE_TIERS_CAPABILITY] } } });
     projectId = (await gw.api.createProject({ name: "Queue" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/app", label: "" }))
       .workspace!.id;
@@ -184,6 +185,116 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
     expect(await failure(gw.api.editQueuedTurn({ turnId: sent.id, text: "late", expectedRevision: 1 }))).toContain(
       "no longer queued",
     );
+  });
+
+  test("a full edit binds only owner uploads and dispatches the saved model, effort and files", async () => {
+    const { thread, runningId } = await busyThread("edit-prompt", []);
+
+    const upload = async (name: string) =>
+      (await gw.api.uploadAttachment({ name, data: new TextEncoder().encode(name) })).attachment!;
+
+    const kept = await upload("original.txt");
+    const added = await upload("new.txt");
+    const other = await upload("other.txt");
+
+    const foreign = await gw.runtime.runPromise(
+      GatewayStore.use((store) => store.ensureUser("queue-edit@localhost", "Other")),
+    );
+
+    await query("UPDATE attachments SET owner_user_id=$1::uuid WHERE id=$2::uuid", foreign, other.id);
+
+    const sent = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        clientRequestId: "edit-files",
+        text: "original",
+        attachmentIds: [kept.id],
+      })
+    ).turn!;
+
+    const edit = {
+      turnId: sent.id,
+      expectedRevision: sent.revision,
+      text: "[new.txt] with original",
+      model: "gpt-5.5",
+      effort: "high",
+      serviceTier: "default",
+      permissionMode: PermissionMode.READ_ONLY,
+      attachmentsComplete: true,
+      attachmentIds: [kept.id, added.id],
+      mentionsComplete: true,
+      mentions: [{ kind: MentionKind.ATTACHMENT, start: 0, end: 9, name: added.id, label: "new.txt" }],
+    };
+
+    expect(
+      await failure(gw.api.editQueuedTurn({ ...edit, attachmentIds: [...edit.attachmentIds, other.id] })),
+    ).toContain("unknown attachment");
+    expect(await failure(gw.api.editQueuedTurn({ ...edit, effort: "unsupported!" }))).toContain(
+      "invalid reasoning effort",
+    );
+    const saved = (await gw.api.editQueuedTurn(edit)).turn!;
+    expect([saved.id, saved.ordinal, saved.revision, saved.messageText]).toEqual([
+      sent.id,
+      sent.ordinal,
+      sent.revision + 1,
+      edit.text,
+    ]);
+    expect(saved.attachments.map((file) => file.id)).toEqual([added.id, kept.id]);
+    expect(
+      await failure(gw.api.editQueuedTurn({ ...edit, text: "stale", attachmentIds: [], mentions: [], model: "" })),
+    ).toContain("changed elsewhere");
+    expect(
+      await failure(gw.api.sendMessage({ threadId: thread.id, clientRequestId: "claimed", attachmentIds: [added.id] })),
+    ).toContain("already sent");
+    await drain(thread.id, runningId, 1);
+    expect(gw.worker.inputs.get(thread.id)?.at(-1)).toEndWith("[Attachment 1: new.txt] with original");
+    expect(gw.worker.attachments.get(sent.id)?.map((file) => file.attachmentId)).toEqual([added.id, kept.id]);
+    expect(new TextDecoder().decode((await gw.worker.fetchBlob(thread.id, added.sha256)).data)).toBe("new.txt");
+    expect(gw.worker.turnSettings.get(sent.id)).toEqual({ model: "gpt-5.5", effort: "high" });
+    expect(gw.worker.turnModes.get(sent.id)?.turn).toBe(PermissionMode.READ_ONLY);
+    expect(gw.worker.turnServiceTiers.get(sent.id)).toBe("default");
+  });
+
+  test("an explicit empty file list and empty overrides restore a plain inherited turn", async () => {
+    const { thread, runningId } = await busyThread("edit-inherit", []);
+
+    const file = (await gw.api.uploadAttachment({ name: "unplaced.txt", data: new TextEncoder().encode("unplaced") }))
+      .attachment!;
+
+    const sent = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        clientRequestId: "edit-inherit",
+        text: "original",
+        attachmentIds: [file.id],
+        model: "gpt-5.5",
+        effort: "high",
+        serviceTier: "default",
+        permissionMode: PermissionMode.READ_ONLY,
+      })
+    ).turn!;
+
+    const cleared = await gw.api.editQueuedTurn({
+      turnId: sent.id,
+      text: "plain text",
+      expectedRevision: sent.revision,
+      attachmentsComplete: true,
+      model: "",
+      effort: "",
+      serviceTier: "",
+      permissionMode: PermissionMode.UNSPECIFIED,
+    });
+
+    expect(cleared.turn).toMatchObject({
+      attachments: [],
+      model: "",
+      effort: "",
+      serviceTier: "",
+      permissionMode: PermissionMode.UNSPECIFIED,
+    });
+    expect(await drain(thread.id, runningId, 1)).toEqual(["plain text"]);
+    expect(gw.worker.turnModes.get(sent.id)?.turn).toBe(PermissionMode.ASK);
+    expect(gw.worker.turnServiceTiers.get(sent.id)).toBe("");
   });
 
   test("edit keeps the message's quotes and composes its mentions again; steer now carries them", async () => {

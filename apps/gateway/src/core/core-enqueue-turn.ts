@@ -20,14 +20,17 @@ export async function coreEnqueueTurn(
 
       await corePumpQueued(hostContext, input.threadId);
 
-      const current = (await coreRun(hostContext, (s) => s.turnsOf(input.threadId, [turn.id])))[0]!;
-      const update = toUiTurn(current);
-      hostContext.hub.publishThread(
-        input.threadId,
-        create(ui.ThreadUpdateSchema, { change: { case: "turn", value: update } }),
-      );
+      const ids = [turn.id, ...(turn.reboundTurnIds ?? [])];
+      const changed = (await coreRun(hostContext, (s) => s.turnsOf(input.threadId, ids))).map(toUiTurn);
 
-      return update;
+      for (const value of changed) {
+        hostContext.hub.publishThread(
+          input.threadId,
+          create(ui.ThreadUpdateSchema, { change: { case: "turn", value } }),
+        );
+      }
+
+      return changed.find((value) => value.id === turn.id)!;
     });
   } finally {
     hostContext[coreState].pumpAdmissions--;

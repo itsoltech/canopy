@@ -7,7 +7,7 @@ import { permissionLabel } from "../labels.ts";
  * overrides. The order and moves are shared with mobile (`@canopy/domain/queue`).
  */
 
-export { carriesMore, messageOf, moveTo, ordered, ownMessage } from "@canopy/domain/queue";
+export { moveTo, ordered, ownMessage } from "@canopy/domain/queue";
 
 /** What the message runs with instead of the thread's defaults. Content has its own compact summary. */
 export function overrides(turn: ui.Turn): string[] {
