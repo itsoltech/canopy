@@ -94,8 +94,9 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
         }
     } else {
       const refs = await this.query<Reference>(
-        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND direction='outgoing' AND actor_id=$2::uuid AND parent_link AND NOT detached",
+        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1 AND direction='outgoing' AND actor_id=$2 AND parent_link AND NOT detached",
         [this.owner, caller.id],
+        { json: ["result"], flags: ["parent_link"] },
       );
 
       for (const r of refs)
@@ -177,8 +178,9 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
       if (!decision.allowed) return fail(decision.reason);
 
       const refs = await this.query<Reference>(
-        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND direction='outgoing' AND actor_id=$2::uuid AND target_id IS NOT NULL AND parent_link AND NOT detached",
+        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1 AND direction='outgoing' AND actor_id=$2 AND target_id IS NOT NULL AND parent_link AND NOT detached",
         [this.owner, caller.id],
+        { json: ["result"], flags: ["parent_link"] },
       );
 
       const active = await Promise.all(
@@ -276,7 +278,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
       if (
         actor.kind === "bot" &&
         !(
-          await this.query("SELECT id FROM bots WHERE id=$1::uuid AND owner_user_id=$2::uuid AND deleted_at IS NULL", [
+          await this.query("SELECT id FROM bots WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL", [
             actor.id,
             this.owner,
           ])
@@ -285,14 +287,14 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
         return fail("Bot not found");
 
       const active = await this.query(
-        "SELECT node_id FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2 FOR UPDATE",
+        (d) => `SELECT node_id FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2 ${d.lock}`,
         [this.owner, node],
       );
 
       if (!active.length) return fail("That computer is no longer linked");
       await this.query(
         `INSERT INTO computer_agent_calls(owner_user_id,peer_node_id,call_id,direction,actor_id,actor_kind,operation,hops,parent_link,source_routine_id,source_routine_title,target_id,target_kind)
-        VALUES ($1::uuid,$2,$3::uuid,'outgoing',$4::uuid,$5,$6,$7,$8,$9::uuid,$10,$11::uuid,$12) ON CONFLICT DO NOTHING`,
+        VALUES ($1,$2,$3,'outgoing',$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING`,
         [
           this.owner,
           node,
@@ -342,7 +344,7 @@ async function acceptLinkedCall(
 
   const r = record(result);
   await host.query(
-    "UPDATE computer_agent_calls SET target_id=$4::uuid,target_kind=$5,result=$6::jsonb WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND call_id=$3::uuid AND direction='outgoing'",
+    "UPDATE computer_agent_calls SET target_id=$4,target_kind=$5,result=$6 WHERE owner_user_id=$1 AND peer_node_id=$2 AND call_id=$3 AND direction='outgoing'",
     [
       host.owner,
       recipient,
@@ -409,7 +411,7 @@ async function waitLinkedThreads(
         const node = await hostContext.peer(id);
 
         const owned = await hostContext.query(
-          "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND actor_id=$3::uuid AND target_id=$4::uuid AND parent_link AND direction='outgoing' AND NOT detached",
+          "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2 AND actor_id=$3 AND target_id=$4 AND parent_link AND direction='outgoing' AND NOT detached",
           [hostContext.owner, node, caller.id, splitId(id).id],
         );
 

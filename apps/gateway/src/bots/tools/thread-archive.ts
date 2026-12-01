@@ -1,3 +1,4 @@
+import { uuidSet } from "../storage.ts";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -17,10 +18,10 @@ function botCreatedArchiveTargets(
   target: string,
   ids: readonly string[],
 ) {
-  return sql<{ eligible: boolean }>`SELECT count(*) = ${ids.length}::int AS eligible
-    FROM threads root JOIN threads t ON t.id = ANY(${ids}::uuid[])
-    JOIN bot_started_threads s ON s.thread_id = t.id AND s.bot_id = ${botId}::uuid
-    WHERE root.id = ${target}::uuid AND root.owner_user_id = ${owner}::uuid
+  return sql<{ eligible: boolean }>`SELECT count(*) = CAST(${ids.length} AS INT) AS eligible
+    FROM threads root JOIN threads t ON t.id IN (${uuidSet(sql, ids)})
+    JOIN bot_started_threads s ON s.thread_id = t.id AND s.bot_id = ${botId}
+    WHERE root.id = ${target} AND root.owner_user_id = ${owner}
       AND t.owner_user_id = root.owner_user_id AND t.project_id IS NOT DISTINCT FROM root.project_id
       AND t.memory_audience = root.memory_audience AND t.deleted_at IS NULL AND t.moved_to IS NULL`.pipe(
     Effect.map(([row]) => row!.eligible),
@@ -39,7 +40,7 @@ async function prepareArchive({ core, options, turn, call, string, flag }: ToolC
       Effect.gen(function* () {
         const [thread] = yield* sql<{ parent_thread_id: string | null; archived_at: Date | null }>`
           SELECT parent_thread_id, archived_at FROM threads
-          WHERE id = ${target}::uuid AND owner_user_id = ${owner}::uuid AND deleted_at IS NULL AND moved_to IS NULL`;
+          WHERE id = ${target} AND owner_user_id = ${owner} AND deleted_at IS NULL AND moved_to IS NULL`;
 
         if (!thread) return false;
 
@@ -67,7 +68,7 @@ async function archive({ core, options, turn, call, string, flag, action }: Tool
       Effect.gen(function* () {
         const [card] = yield* sql<{ approved: boolean }>`SELECT
             kind = 'approval' AND status = 'approved' AND answered_at IS NOT NULL AND allowed_by_rule IS NULL AS approved
-            FROM bot_approvals WHERE id = ${call.id}::uuid AND turn_id = ${turn.id}::uuid AND bot_id = ${turn.bot_id}::uuid`;
+            FROM bot_approvals WHERE id = ${call.id} AND turn_id = ${turn.id} AND bot_id = ${turn.bot_id}`;
 
         const eligible = card
           ? card.approved

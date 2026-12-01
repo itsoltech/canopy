@@ -1,3 +1,6 @@
+import { marketplaceMetadata } from "./materializer-sql.ts";
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { clone, create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { SkillArtifactSchema, ui } from "@canopy/contracts";
 import { pluginHarnesses } from "@canopy/domain/plugin-components";
@@ -31,15 +34,15 @@ type Stored = { item: JsonValue; owner_user_id: string };
 /** The marketplace stores the catalog exactly as received, so its hash here is the record's hash. */
 export function applyMarketplace(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, blobs: Blobs) {
   return Effect.gen(function* () {
-    const stored = (yield* sql<Stored>`SELECT marketplace - 'plugins' AS item,owner_user_id::text
-      FROM agent_marketplaces WHERE id=${row.local_id}::uuid`)[0];
+    const stored = (yield* sql<Stored>`SELECT ${marketplaceMetadata(sql)} AS item,owner_user_id
+      FROM agent_marketplaces WHERE id=${row.local_id}`.pipe(Effect.map(jsonRows(sql, "item"))))[0];
 
     if (stored && stored.owner_user_id !== owner) return refuse(row);
 
     if (!alive(row)) {
       if (!stored) return false;
       yield* bumpEnvironment(sql, owner);
-      yield* sql`DELETE FROM agent_marketplaces WHERE id=${row.local_id}::uuid AND owner_user_id=${owner}::uuid`;
+      yield* sql`DELETE FROM agent_marketplaces WHERE id=${row.local_id} AND owner_user_id=${owner}`;
 
       return true;
     }
@@ -52,13 +55,13 @@ export function applyMarketplace(sql: SqlClient.SqlClient, owner: string, row: C
 
     if (!isCatalog(catalog) || !source || !Predicate.isString(v["name"]) || !v["name"]) return refuse(row);
 
-    const taken = yield* sql`SELECT 1 FROM agent_marketplaces WHERE owner_user_id=${owner}::uuid
-      AND id<>${row.local_id}::uuid AND marketplace->>'name'=${v["name"]}`;
+    const taken = yield* sql`SELECT 1 FROM agent_marketplaces WHERE owner_user_id=${owner}
+      AND id<>${row.local_id} AND marketplace->>'name'=${v["name"]}`;
 
     if (taken.length) return refuse(row);
 
     if (
-      !(yield* sql`SELECT 1 FROM agent_marketplace_catalogs WHERE owner_user_id=${owner}::uuid
+      !(yield* sql`SELECT 1 FROM agent_marketplace_catalogs WHERE owner_user_id=${owner}
       AND content_hash=${catalog.hash}`).length
     ) {
       const bytes = blobs.get(catalog.hash) ?? (yield* localBlob(sql, owner, catalog.hash));
@@ -68,7 +71,7 @@ export function applyMarketplace(sql: SqlClient.SqlClient, owner: string, row: C
 
       if (!verified) return refuse(row);
       yield* sql`INSERT INTO agent_marketplace_catalogs(owner_user_id,content_hash,plugins)
-        VALUES(${owner}::uuid,${catalog.hash},${verified.json}::jsonb) ON CONFLICT DO NOTHING`;
+        VALUES(${owner},${catalog.hash},${verified.json}) ON CONFLICT DO NOTHING`;
     }
 
     const current = stored && fromJson(ui.EnvironmentMarketplaceSchema, stored.item, options);
@@ -83,7 +86,7 @@ export function applyMarketplace(sql: SqlClient.SqlClient, owner: string, row: C
       ),
     });
 
-    const same = yield* sql`SELECT 1 FROM agent_marketplaces WHERE id=${row.local_id}::uuid
+    const same = yield* sql`SELECT 1 FROM agent_marketplaces WHERE id=${row.local_id}
       AND config_content_hash(COALESCE(marketplace->'plugins','[]'))=${catalog.hash}`;
 
     if (
@@ -95,10 +98,10 @@ export function applyMarketplace(sql: SqlClient.SqlClient, owner: string, row: C
     const json = JSON.stringify(toJson(ui.EnvironmentMarketplaceSchema, meta));
     yield* bumpEnvironment(sql, owner);
     yield* sql`INSERT INTO agent_marketplaces (id, owner_user_id, marketplace)
-      SELECT ${row.local_id}::uuid, ${owner}::uuid, ${json}::jsonb || jsonb_build_object('plugins',c.plugins)
-      FROM agent_marketplace_catalogs c WHERE c.owner_user_id=${owner}::uuid AND c.content_hash=${catalog.hash}
-      ON CONFLICT (id) DO UPDATE SET marketplace=EXCLUDED.marketplace, updated_at=now()
-      WHERE agent_marketplaces.owner_user_id=${owner}::uuid`;
+      SELECT ${row.local_id}, ${owner}, ${isSqlite(sql) ? sql`json_set(${json},'$.plugins',json(c.plugins))` : sql`${json}::jsonb || jsonb_build_object('plugins',c.plugins)`}
+      FROM agent_marketplace_catalogs c WHERE c.owner_user_id=${owner} AND c.content_hash=${catalog.hash}
+      ON CONFLICT (id) DO UPDATE SET marketplace=EXCLUDED.marketplace, updated_at=${databaseNow(sql)}
+      WHERE agent_marketplaces.owner_user_id=${owner}`;
 
     return true;
   });
@@ -107,8 +110,8 @@ export function applyMarketplace(sql: SqlClient.SqlClient, owner: string, row: C
 /** The selected version's checksum is the owner's consent; the content must match it before workers get it. */
 export function applyPlugin(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, blobs: Blobs) {
   return Effect.gen(function* () {
-    const stored = (yield* sql<Stored>`SELECT plugin AS item,owner_user_id::text FROM agent_plugins
-      WHERE id=${row.local_id}::uuid`)[0];
+    const stored = (yield* sql<Stored>`SELECT plugin AS item,owner_user_id FROM agent_plugins
+      WHERE id=${row.local_id}`.pipe(Effect.map(jsonRows(sql, "item"))))[0];
 
     if (stored && stored.owner_user_id !== owner) return refuse(row);
     const current = stored && fromJson(ui.LibraryPluginSchema, stored.item, options);
@@ -116,7 +119,7 @@ export function applyPlugin(sql: SqlClient.SqlClient, owner: string, row: Config
     if (!alive(row)) {
       if (!current) return false;
       yield* bumpEnvironment(sql, owner);
-      yield* sql`DELETE FROM agent_plugins WHERE id=${row.local_id}::uuid AND owner_user_id=${owner}::uuid`;
+      yield* sql`DELETE FROM agent_plugins WHERE id=${row.local_id} AND owner_user_id=${owner}`;
 
       return true;
     }
@@ -130,21 +133,31 @@ export function applyPlugin(sql: SqlClient.SqlClient, owner: string, row: Config
 
     const local = market
       ? (yield* sql<{ name: string }>`SELECT marketplace->>'name' AS name FROM agent_marketplaces
-          WHERE id::text=${market.local_id} AND owner_user_id=${owner}::uuid`)[0]
+          WHERE CAST(id AS text)=${market.local_id} AND owner_user_id=${owner}`)[0]
       : undefined;
 
     if (!market || !local) return refuse(row, WAITING);
 
     const versions = [
-      ...(yield* sql<LocalVersion>`SELECT version::text,content_hash,COALESCE(plugin->>'commit','') AS commit
-      FROM agent_plugin_versions WHERE plugin_id=${row.local_id}::uuid AND owner_user_id=${owner}::uuid`),
+      ...(yield* sql<LocalVersion>`SELECT CAST(version AS text) AS version,content_hash,COALESCE(plugin->>'commit','') AS "commit"
+      FROM agent_plugin_versions WHERE plugin_id=${row.local_id} AND owner_user_id=${owner}`),
     ];
 
-    const insert = (json: string, number: bigint, commit: string) =>
-      sql`INSERT INTO agent_plugin_versions (owner_user_id, plugin_id, version, plugin)
-        VALUES (${owner}::uuid, ${row.local_id}::uuid, ${number}, jsonb_build_object('marketplaceId',${market.local_id}::text,
-          'marketplaceName',${local.name}::text,'commit',${commit}::text,'assignment',jsonb_build_object('id',${row.local_id}::text,
-          'name',${name}::text,'version',${number.toString()}::text,'artifact',${json}::jsonb)))`;
+    const insert = (artifact: string, version: bigint, commit: string) => {
+      const metadata = JSON.stringify({
+        marketplaceId: market.local_id,
+        marketplaceName: local.name,
+        commit,
+        assignment: { id: row.local_id, name, version: version.toString() },
+      });
+
+      const plugin = isSqlite(sql)
+        ? sql`json_set(${metadata},'$.assignment.artifact',json(${artifact}))`
+        : sql`jsonb_set(${metadata}::jsonb,'{assignment,artifact}',${artifact}::jsonb)`;
+
+      return sql`INSERT INTO agent_plugin_versions (owner_user_id, plugin_id, version, plugin)
+        VALUES (${owner}, ${row.local_id}, ${version}, ${plugin})`;
+    };
 
     if (!(yield* storeVersions(sql, owner, v, versions, blobs, insert, true))) return refuse(row);
     const selected = versions.find((l) => l.content_hash === v["selected"]);
@@ -152,8 +165,8 @@ export function applyPlugin(sql: SqlClient.SqlClient, owner: string, row: Config
     if (!selected) return refuse(row, WAITING);
 
     const artifact = (yield* sql<{ artifact: JsonValue }>`SELECT plugin->'assignment'->'artifact' AS artifact
-      FROM agent_plugin_versions WHERE plugin_id=${row.local_id}::uuid AND owner_user_id=${owner}::uuid
-      AND version=${selected.version}::bigint`)[0]!.artifact;
+      FROM agent_plugin_versions WHERE plugin_id=${row.local_id} AND owner_user_id=${owner}
+      AND version=CAST(${selected.version} AS bigint)`.pipe(Effect.map(jsonRows(sql, "artifact"))))[0]!.artifact;
 
     const workers = yield* localWorkers(sql, owner);
 

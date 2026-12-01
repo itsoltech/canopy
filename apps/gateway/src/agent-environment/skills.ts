@@ -1,3 +1,4 @@
+import { jsonRows } from "../sql-values.ts";
 import { clone, create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { AgentEnvironmentDesiredSchema, ui } from "@canopy/contracts";
 import { canKeepBlockedSkill, canRemoveSkillConflict } from "@canopy/domain/environment-library";
@@ -17,7 +18,7 @@ import type { AgentEnvironment } from "./service.ts";
 function deleteLibrarySkill(sql: SqlClient.SqlClient, owner: string, id: string) {
   return Effect.gen(function* () {
     const deleted = uuid(id)
-      ? yield* sql`DELETE FROM agent_skills WHERE id = ${id}::uuid AND owner_user_id = ${owner}::uuid RETURNING id`
+      ? yield* sql`DELETE FROM agent_skills WHERE id = ${id} AND owner_user_id = ${owner} RETURNING id`
       : [];
 
     if (!deleted.length) return yield* Effect.fail(new ConnectError("Skill not found.", Code.NotFound));
@@ -209,7 +210,9 @@ export class EnvironmentSkills {
 
         const rows = yield* sql<{
           resolutions: JsonValue;
-        }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${machine.workerId}::uuid`;
+        }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${machine.workerId}`.pipe(
+          Effect.map(jsonRows(sql, "resolutions")),
+        );
 
         const pending = fromJson(AgentEnvironmentDesiredSchema, rows[0]?.resolutions ?? {});
         pending.skillResolutions = [
@@ -226,7 +229,7 @@ export class EnvironmentSkills {
           }).skillResolutions[0]!,
         ];
         const json = JSON.stringify(toJson(AgentEnvironmentDesiredSchema, pending));
-        yield* sql`UPDATE worker_environments SET resolutions = ${json}::jsonb WHERE worker_id = ${machine.workerId}::uuid`;
+        yield* sql`UPDATE worker_environments SET resolutions = ${json} WHERE worker_id = ${machine.workerId}`;
         yield* audit(sql, owner, `environment.skill.${request.action}`, file.skillId);
       }),
     );

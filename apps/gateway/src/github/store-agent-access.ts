@@ -1,3 +1,5 @@
+import { githubRows } from "./storage.ts";
+import { rowLock, databaseNow, uuidSet } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -29,18 +31,20 @@ function snapshot(sql: SqlClient.SqlClient, owner: string, request: Repository, 
   return Effect.gen(function* () {
     const { accountId, repositoryName, repositoryId } = request;
 
-    const owned = yield* sql`SELECT id FROM github_accounts WHERE owner_user_id=${owner}::uuid AND id=${accountId}::uuid
-      ${lock ? sql`FOR UPDATE` : sql`FOR SHARE`}`;
+    const [account] = yield* sql<{
+      id: string;
+    }>`SELECT id FROM github_accounts WHERE owner_user_id=${owner} AND id=${accountId}
+      ${rowLock(sql, lock ? sql`FOR UPDATE` : sql`FOR SHARE`)}`;
 
-    if (!owned.length) return yield* Effect.fail(notFound());
+    if (!account) return yield* Effect.fail(notFound());
 
     const [installed] = yield* sql<Installed>`SELECT * FROM (${installedRepositories(sql, owner, accountId)}) r
-      WHERE repository_id=${repositoryId} AND lower(full_name)=lower(${repositoryName})`;
+      WHERE repository_id=${repositoryId} AND lower(full_name)=lower(${repositoryName})`.pipe(githubRows(sql));
 
     const [row] = yield* sql<Stored>`SELECT id, revision, github_allow_writes FROM connector_accounts
-      WHERE owner_user_id=${owner}::uuid AND github_account_id=${accountId}::uuid AND github_repository_id=${repositoryId}
+      WHERE owner_user_id=${owner} AND github_account_id=${accountId} AND github_repository_id=${repositoryId}
         AND (${!!installed} OR lower(github_repository_name)=lower(${repositoryName}))
-      ${lock ? sql`FOR UPDATE` : sql`FOR SHARE`}`;
+      ${rowLock(sql, lock ? sql`FOR UPDATE` : sql`FOR SHARE`)}`.pipe(githubRows(sql));
 
     const result = create(github.GitHubAgentAccessResponseSchema);
 
@@ -49,12 +53,12 @@ function snapshot(sql: SqlClient.SqlClient, owner: string, request: Repository, 
 
       const projects = yield* sql<{
         project_id: string;
-      }>`SELECT project_id FROM connector_project_grants WHERE account_id=${row.id}::uuid ORDER BY project_id`;
+      }>`SELECT project_id FROM connector_project_grants WHERE account_id=${row.id} ORDER BY project_id`;
 
       const bots = yield* sql<{
         bot_id: string;
       }>`SELECT g.bot_id FROM connector_bot_grants g JOIN bots b ON b.id=g.bot_id
-        WHERE g.account_id=${row.id}::uuid AND b.deleted_at IS NULL ORDER BY g.bot_id`;
+        WHERE g.account_id=${row.id} AND b.deleted_at IS NULL ORDER BY g.bot_id`;
 
       result.revision = BigInt(row.revision);
       result.allowWrites = row.github_allow_writes;
@@ -62,7 +66,7 @@ function snapshot(sql: SqlClient.SqlClient, owner: string, request: Repository, 
       result.botIds = bots.map((b) => b.bot_id);
     }
 
-    return { row, installed, result };
+    return { account, row, installed, result };
   });
 }
 
@@ -72,8 +76,8 @@ export function expandsAgentAccess(
 ) {
   return (
     (request.allowWrites && !previous.allowWrites && !!(request.projectIds.length || request.botIds.length)) ||
-    request.projectIds.some((id) => !previous.projectIds.includes(id)) ||
-    request.botIds.some((id) => !previous.botIds.includes(id))
+    request.projectIds.some((id) => !previous.projectIds.includes(id.toLowerCase())) ||
+    request.botIds.some((id) => !previous.botIds.includes(id.toLowerCase()))
   );
 }
 
@@ -83,26 +87,26 @@ export function githubAgentAccessStore(sql: SqlClient.SqlClient) {
       sql.withTransaction(snapshot(sql, owner, request, false)).pipe(Effect.map((state) => state.result)),
     agentConnector: (owner: string, connectorId: string, revision: bigint) =>
       sql<{ github_account_id: string }>`SELECT github_account_id FROM connector_accounts
-        WHERE owner_user_id=${owner}::uuid AND id=${connectorId}::uuid AND revision=${revision}
+        WHERE owner_user_id=${owner} AND id=${connectorId} AND revision=${revision}
           AND connector_type='github_repository' AND status='connected'`,
     agentBinding: (owner: string, accountId: string, connectorId: string, revision: bigint) =>
       sql<{ repository_id: string; full_name: string; account_revision: bigint; github_allow_writes: boolean }>`
         SELECT r.repository_id,r.full_name,a.revision AS account_revision,c.github_allow_writes FROM
           (${installedRepositories(sql, owner, accountId)}) r
-        JOIN connector_accounts c ON c.github_repository_id=r.repository_id AND c.github_account_id=${accountId}::uuid
+        JOIN connector_accounts c ON c.github_repository_id=r.repository_id AND c.github_account_id=${accountId}
         JOIN github_accounts a ON a.id=c.github_account_id
-        WHERE r.selected AND c.id=${connectorId}::uuid AND c.owner_user_id=${owner}::uuid AND c.revision=${revision}
-          AND c.status='connected'`,
+        WHERE r.selected AND c.id=${connectorId} AND c.owner_user_id=${owner} AND c.revision=${revision}
+          AND c.status='connected'`.pipe(githubRows(sql)),
     setAgentAccess: (owner: string, request: github.SetGitHubAgentAccessRequest) =>
       sql.withTransaction(
         Effect.gen(function* () {
           yield* lockModuleAdmission(sql, owner);
-          const { row, installed, result } = yield* snapshot(sql, owner, request, true);
+          const { account, row, installed, result } = yield* snapshot(sql, owner, request, true);
 
           if (result.revision !== request.expectedRevision) return yield* Effect.fail(agentAccessConflict());
 
           if (expandsAgentAccess(request, result) && !installed?.selected) return yield* Effect.fail(denied());
-          const botIds = [...new Set(request.botIds)];
+          const botIds = [...new Set(request.botIds.map((id) => id.toLowerCase()))];
           const allowWrites = request.allowWrites && !!(request.projectIds.length || botIds.length);
 
           if (!row && !request.projectIds.length && !botIds.length) return result;
@@ -112,13 +116,13 @@ export function githubAgentAccessStore(sql: SqlClient.SqlClient) {
             if (!installed) return yield* Effect.fail(denied());
             yield* sql`INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status,
               github_account_id,github_repository_id,github_repository_name,github_allow_writes)
-            VALUES (${id}::uuid,${owner}::uuid,'github_repository',${installed.full_name},${"github_" + id.replaceAll("-", "")},
-              'https://api.github.com','http','github_app','connected',${request.accountId}::uuid,${installed.repository_id},
+            VALUES (${id},${owner},'github_repository',${installed.full_name},${"github_" + id.replaceAll("-", "")},
+              'https://api.github.com','http','github_app','connected',${account.id},${installed.repository_id},
               ${installed.full_name},${allowWrites})`;
           } else {
-            yield* sql`UPDATE connector_accounts SET revision=revision+1,updated_at=now(),github_allow_writes=${allowWrites},
+            yield* sql`UPDATE connector_accounts SET revision=revision+1,updated_at=${databaseNow(sql)},github_allow_writes=${allowWrites},
             name=COALESCE(${installed?.full_name ?? null},name),github_repository_name=COALESCE(${installed?.full_name ?? null},github_repository_name)
-            WHERE id=${id}::uuid`;
+            WHERE id=${id}`;
           }
 
           yield* replaceProjectAccess(sql, { id, owner_user_id: owner }, false, request.projectIds).pipe(
@@ -129,15 +133,15 @@ export function githubAgentAccessStore(sql: SqlClient.SqlClient) {
             ),
           );
 
-          const bots = yield* sql`SELECT id FROM bots WHERE owner_user_id=${owner}::uuid AND id=ANY(${botIds}::uuid[])
-          AND deleted_at IS NULL AND (archived_at IS NULL OR id=ANY(${result.botIds}::uuid[])) FOR UPDATE`;
+          const bots = yield* sql`SELECT id FROM bots WHERE owner_user_id=${owner} AND id IN (${uuidSet(sql, botIds)})
+          AND deleted_at IS NULL AND (archived_at IS NULL OR id IN (${uuidSet(sql, result.botIds)})) ${rowLock(sql)}`;
 
           if (bots.length !== botIds.length)
             return yield* Effect.fail(new ConnectError("Choose bots from this account.", Code.InvalidArgument));
-          yield* sql`DELETE FROM connector_bot_grants WHERE account_id=${id}::uuid`;
-          yield* sql`INSERT INTO connector_bot_grants(account_id,bot_id) SELECT ${id}::uuid,unnest(${botIds}::uuid[])`;
-          yield* sql`UPDATE bots SET revision=revision+1 WHERE id=ANY(${[...result.botIds, ...botIds]}::uuid[]) AND owner_user_id=${owner}::uuid`;
-          yield* sql`INSERT INTO connector_audit(owner_user_id,account_id,tool,outcome) VALUES (${owner}::uuid,${id}::uuid,'access','updated')`;
+          yield* sql`DELETE FROM connector_bot_grants WHERE account_id=${id}`;
+          yield* sql`INSERT INTO connector_bot_grants(account_id,bot_id) SELECT ${id},grants.* FROM (${uuidSet(sql, botIds)}) grants`;
+          yield* sql`UPDATE bots SET revision=revision+1 WHERE id IN (${uuidSet(sql, [...result.botIds, ...botIds])}) AND owner_user_id=${owner}`;
+          yield* sql`INSERT INTO connector_audit(owner_user_id,account_id,tool,outcome) VALUES (${owner},${id},'access','updated')`;
 
           return (yield* snapshot(sql, owner, request, true)).result;
         }),

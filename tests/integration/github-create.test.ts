@@ -99,7 +99,15 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
     expect(draft.prompt).toContain('"title" and "body"');
     expect(state.creates).toBe(0);
     expect(gw.worker.inputs.size).toBe(0);
-    const r = await prepare(await request());
+    const input = await request();
+
+    const r = await prepare({
+      ...input,
+      accountId: input.accountId.toUpperCase(),
+      threadId: input.threadId.toUpperCase(),
+      clientRequestId: input.clientRequestId.toUpperCase(),
+    });
+
     expect(state.creates).toBe(0);
     const result = await gw.api.createPullRequest(r, browser);
     expect(result.state).toBe("succeeded");

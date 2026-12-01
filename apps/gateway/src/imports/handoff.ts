@@ -1,3 +1,5 @@
+import { rowLock, isSqlite } from "../store/storage-sql.ts";
+import { creationEpoch } from "./sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { agentCliName } from "@canopy/domain/import-look";
@@ -42,16 +44,17 @@ export async function continueImportedThread(imports: CliImports, threadId: stri
                (SELECT m.content->'agentMessage'->>'text' FROM thread_items m
                  WHERE m.thread_id = u.thread_id AND m.turn_id = u.id AND m.type = 'agent_message' AND m.parent_item_id IS NULL
                  ORDER BY m.last_seq DESC LIMIT 1) AS answer
-          FROM turns u WHERE u.thread_id = ${threadId}::uuid ORDER BY u.ordinal`,
+          FROM turns u WHERE u.thread_id = ${threadId} ORDER BY u.ordinal`,
       sql<{ path: string }>`
-        SELECT DISTINCT c->>'path' AS path FROM thread_items i, jsonb_array_elements(i.content->'fileChange'->'changes') c
-         WHERE i.thread_id = ${threadId}::uuid AND i.type = 'file_change' LIMIT 60`,
+        SELECT DISTINCT ${isSqlite(sql) ? sql`c.value` : sql`c`}->>'path' AS path FROM thread_items i,
+        ${isSqlite(sql) ? sql`json_each(i.content,'$.fileChange.changes')` : sql`jsonb_array_elements(i.content->'fileChange'->'changes')`} c
+         WHERE i.thread_id = ${threadId} AND i.type = 'file_change' LIMIT 60`,
       sql<{
         cwd: string;
         root_id: string;
         source_instance: string | null;
       }>`SELECT i.cwd,i.root_id,i.target->>'sourceInstance' AS source_instance FROM thread_imports ti JOIN import_items i ON i.id=ti.item_id
-        WHERE ti.thread_id=${threadId}::uuid AND ti.owner_user_id=${thread.owner_user_id}::uuid`,
+        WHERE ti.thread_id=${threadId} AND ti.owner_user_id=${thread.owner_user_id}`,
     ]),
   );
 
@@ -154,8 +157,8 @@ function createContinuation(
     await imports.sql(
       (
         sql,
-      ) => sql`SELECT id FROM provider_instances WHERE harness=${thread.provider} AND created_by=${thread.owner_user_id}::uuid
-      ORDER BY id FOR SHARE`,
+      ) => sql`SELECT id FROM provider_instances WHERE harness=${thread.provider} AND created_by=${thread.owner_user_id}
+      ORDER BY id ${rowLock(sql, sql`FOR SHARE`)}`,
     );
     const workers = await coreInstances(imports.core, (s) => s.workerInstances(thread.owner_user_id));
 
@@ -171,9 +174,9 @@ function createContinuation(
       const applied = await imports.sql(
         (sql) => sql<{ original: boolean }>`SELECT EXISTS (
           SELECT 1 FROM provider_instances p WHERE p.harness=${thread.provider} AND p.id=${profile}
-            AND p.created_by=l.owner_user_id AND extract(epoch FROM p.created_at)::text=l.target->>'createdAt'
+            AND p.created_by=l.owner_user_id AND (${creationEpoch(sql)})=l.target->>'createdAt'
         ) AS original FROM import_library_items l WHERE
-        owner_user_id=${thread.owner_user_id}::uuid AND worker_id=${thread.worker_id}::uuid AND root_id=${root}
+        owner_user_id=${thread.owner_user_id} AND worker_id=${thread.worker_id} AND root_id=${root}
         AND agent_cli='t3' AND kind='setting' AND status='done' AND target->>'harness'=${thread.provider}
         AND target->>'sourceInstance'=${instance} AND target->>'instanceId'=${profile} LIMIT 1`,
       );

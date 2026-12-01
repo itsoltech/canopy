@@ -342,7 +342,7 @@ export class GatewayCore {
       changed: () => coreBroadcastWorkers(this),
     });
     this.cli = new CliTools({
-      runtime: options.runtime,
+      runtime: { runPromise: (effect) => this[coreState].actions.run(effect) },
       userId: options.userId,
       link: this.link,
       ...(options.cliLatest && { latest: options.cliLatest }),

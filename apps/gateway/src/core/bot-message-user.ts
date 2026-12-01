@@ -1,3 +1,4 @@
+import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { storedBotImage } from "../bots/attachments.ts";
@@ -21,10 +22,10 @@ function messageSource(sql: SqlClient.SqlClient, ctx: ToolContext, files: boolea
       conversation_id: string | null;
       files_enabled: boolean;
     }>`SELECT
-      t.routine_id,t.conversation_id,b.configuration->>'files' IS DISTINCT FROM 'false' AS files_enabled
-      FROM bot_turns t JOIN bots b ON b.id=t.bot_id WHERE t.id=${turn.id}::uuid AND t.bot_id=${turn.bot_id}::uuid
-        AND b.owner_user_id=${owner}::uuid AND t.status='running' AND t.lease_token=${turn.lease_token}::uuid
-        AND t.lease_until>now()`;
+      t.routine_id,t.conversation_id,COALESCE(CAST(b.configuration->'files' AS TEXT),'') NOT IN ('false','"false"') AS files_enabled
+      FROM bot_turns t JOIN bots b ON b.id=t.bot_id WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id}
+        AND b.owner_user_id=${owner} AND t.status='running' AND t.lease_token=${turn.lease_token}
+        AND t.lease_until>${databaseNow(sql)}`;
 
     if (source?.conversation_id) {
       yield* lockChannelAccount(sql, source.conversation_id);
@@ -59,8 +60,8 @@ export function messageBotOwner(ctx: ToolContext) {
         const sql = yield* SqlClient.SqlClient;
         const copies = yield* Effect.forEach(files, (file) => copyBotFile(sql, file, turn));
         yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text,attachments,messenger_label)
-          VALUES (${Bun.randomUUIDv7()}::uuid,${turn.bot_id}::uuid,${turn.id}::uuid,${`user:${call.id}`},${turn.bot_id},'user','message',
-            ${text},${JSON.stringify(copies.map(storedBotImage))}::jsonb,${label})`;
+          VALUES (${Bun.randomUUIDv7()},${turn.bot_id},${turn.id},${`user:${call.id}`},${turn.bot_id},'user','message',
+            ${text},${JSON.stringify(copies.map(storedBotImage))},${label})`;
         yield* BotStore.use((s) => s.changed(turn.bot_id));
       }),
     );

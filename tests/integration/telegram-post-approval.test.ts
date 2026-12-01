@@ -3,14 +3,13 @@ import { create, fromBinary } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, CommandSchema, Provider } from "@canopy/contracts";
 import { Schema } from "effect";
 import type { JsonObject } from "@canopy/domain";
-import { dockerAvailable } from "@canopy/db/testing";
 import { discordChannel, discordMessengerFixture, discordToken } from "./support/discord-messenger.ts";
 import { eventually } from "./support/gateway.ts";
-import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
+import { botTestDatabases, harnessBotsFor } from "./support/harness-bots.ts";
 import { slackMessengerFixture } from "./support/slack-messenger.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 
-describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
+describe.each(botTestDatabases)("posts to subscribed messengers on %s", (database) => {
   const toolName = "post_telegram_message";
   const channel = "-100200";
   const otherChannel = "-100201";
@@ -18,14 +17,14 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
   let discord: ReturnType<typeof discordMessengerFixture>;
   let slack: ReturnType<typeof slackMessengerFixture>;
   let afterUpload: (() => Promise<void>) | undefined;
-  let f: HarnessBots;
+  let f: Awaited<ReturnType<typeof harnessBotsFor>>;
   let accountId: string;
 
   beforeAll(async () => {
     telegram = telegramMessengerFixture();
     discord = discordMessengerFixture();
     slack = slackMessengerFixture();
-    f = await harnessBots({
+    f = await harnessBotsFor(database, {
       messengerTransport: {
         ...telegram.transport,
         ...slack.transport,
@@ -60,6 +59,17 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
     await discord?.close();
     await slack?.close();
   });
+
+  async function toolResults(turnId: string) {
+    const rows = await f.query<{ result: string }>(
+      "SELECT CAST(result AS TEXT) AS result FROM bot_tool_calls WHERE turn_id=$1",
+      [turnId],
+    );
+
+    const decode = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
+    return rows.map(({ result }) => ({ result: decode(result) }));
+  }
 
   async function subscribe() {
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
@@ -109,14 +119,14 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
       { method: "sendDocument", chat_id: channel, file: file.name, bytes: data.byteLength },
     ]);
     expect(telegram.uploaded.slice(uploadsBefore)).toEqual([data]);
-    expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [turnId])).toMatchObject([
+    expect(await toolResults(turnId)).toMatchObject([
       { result: { channel_id: channel, message_id: String(telegram.receipts.at(-1)!.message_id) } },
     ]);
     expect((await api.getAttachment({ attachmentId: published[0]!.attachments[0]!.id })).data).toEqual(data);
 
     const next = await f.tool(botId, "list_attachments");
     await f.settled(botId);
-    expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [next.turnId])).toMatchObject([
+    expect(await toolResults(next.turnId)).toMatchObject([
       { result: [{ id: file.id, name: file.name, size_bytes: data.byteLength }] },
     ]);
 
@@ -202,7 +212,7 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
     expect(sent).toMatchObject({ method: "sendMessage", chat_id: channel, text: message });
     expect(sent).not.toHaveProperty("parse_mode");
     expect(sent["reply_parameters"]).toEqual({ message_id: 41 });
-    expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [turnId])).toEqual([
+    expect(await toolResults(turnId)).toEqual([
       {
         result: expect.objectContaining({
           channel_id: channel,
@@ -384,7 +394,7 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
         return f.query<{ id: string }>(
           `SELECT t.id FROM bot_turns t JOIN bot_harness_turns h ON h.turn_id=t.id
           WHERE t.bot_id=$1 AND t.conversation_id IS NOT NULL AND t.status='running' AND h.outcome IS NULL
-          AND strpos(t.input, $2)>0`,
+          AND ${database === "sqlite" ? "instr" : "strpos"}(t.input, $2)>0`,
           [botId, `HOLD:${label}`],
         );
       },

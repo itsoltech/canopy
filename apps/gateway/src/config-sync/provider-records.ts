@@ -1,3 +1,7 @@
+import { jsonRows } from "../sql-values.ts";
+import { instanceRows } from "../store/instance-rows.ts";
+import { rowLock } from "../store/storage-sql.ts";
+import { configRows } from "./record-query.ts";
 import { randomBytes } from "node:crypto";
 import { Effect } from "effect";
 import { type SqlClient } from "effect/sql";
@@ -48,7 +52,7 @@ const managed = (kind: string, name: string) =>
  * uses, so a local save and a batch from a linked computer never wait for each other in reverse.
  */
 export const configTransaction = <A, E, R>(sql: SqlClient.SqlClient, effect: Effect.Effect<A, E, R>) =>
-  sql.withTransaction(Effect.andThen(sql`SELECT 1 FROM config_clock FOR UPDATE`, effect));
+  sql.withTransaction(Effect.andThen(sql`SELECT 1 FROM config_clock ${rowLock(sql)}`, effect));
 
 export const alive = (row: ConfigRow) => row.deleted.value !== true || Object.keys(row.fields).length > 0;
 
@@ -61,7 +65,7 @@ type Stamped<T> = T & { updated_at: Date };
  */
 export function recordProviders(sql: SqlClient.SqlClient) {
   return Effect.gen(function* () {
-    const owners = yield* sql<{ owner_user_id: string; node_id: string }>`SELECT owner_user_id::text,node_id
+    const owners = yield* sql<{ owner_user_id: string; node_id: string }>`SELECT owner_user_id,node_id
       FROM computer_identity ORDER BY owner_user_id`;
 
     for (const { owner_user_id, node_id } of owners) yield* recordOwner(sql, owner_user_id, node_id);
@@ -75,18 +79,21 @@ function recordOwner(sql: SqlClient.SqlClient, owner: string, node: string) {
     const pending = new Set<ConfigRow>();
 
     const records = [
-      ...(yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${owner}::uuid
-        AND kind IN ('instance','proxy')`),
+      ...(yield* configRows(
+        sql,
+        sql`config_items WHERE owner_user_id=${owner}
+        AND kind IN ('instance','proxy')`,
+      )),
     ];
 
     // A worker's own key stays at its home: its proxy is no shared record.
-    const proxies = yield* sql<Stamped<ProxyRow>>`SELECT * FROM proxies WHERE owner_user_id=${owner}::uuid
-      AND NOT worker_scoped ORDER BY id`;
+    const proxies = yield* sql<Stamped<ProxyRow>>`SELECT * FROM proxies WHERE owner_user_id=${owner}
+      AND NOT worker_scoped ORDER BY id`.pipe(Effect.map(jsonRows(sql, "codex")));
 
     const instances =
-      yield* sql<InstanceRow>`SELECT i.* FROM provider_instances i LEFT JOIN proxies p ON p.id=i.proxy_id
-      WHERE i.harness<>'acp' AND (i.created_by IS NULL OR i.created_by=${owner}::uuid) AND (p.id IS NULL OR p.owner_user_id=${owner}::uuid)
-      ORDER BY i.harness,i.id`;
+      yield* sql<InstanceRow>`SELECT i.*, CAST(i.revision AS text) AS revision FROM provider_instances i LEFT JOIN proxies p ON p.id=i.proxy_id
+      WHERE i.harness<>'acp' AND (i.created_by IS NULL OR i.created_by=${owner}) AND (p.id IS NULL OR p.owner_user_id=${owner})
+      ORDER BY i.harness,i.id`.pipe(Effect.map(instanceRows(sql)));
 
     // Local rows by kind and id: a record pointing at an existing row is never a deletion.
     const seen = new Set<string>();
@@ -125,15 +132,15 @@ function recordOwner(sql: SqlClient.SqlClient, owner: string, node: string) {
 
           if (ref) {
             const current = old
-              ? (yield* sql<{ secret_id: string | null }>`SELECT secret_id::text FROM config_secrets
-                WHERE owner_user_id=${owner}::uuid AND kind=${row.kind} AND global_id=${row.global_id}
+              ? (yield* sql<{ secret_id: string | null }>`SELECT secret_id FROM config_secrets
+                WHERE owner_user_id=${owner} AND kind=${row.kind} AND global_id=${row.global_id}
                 AND field=${name} AND hlc=${old.hlc}`)[0]
               : undefined;
 
             if (current?.secret_id === ref) continue;
             ciphertext = (yield* sql<{
               ciphertext: Uint8Array;
-            }>`SELECT ciphertext FROM secrets WHERE id=${ref}::uuid`)[0]?.ciphertext;
+            }>`SELECT ciphertext FROM secrets WHERE id=${ref}`)[0]?.ciphertext;
 
             if (!ciphertext) continue;
             const token = randomBytes(16).toString("hex");
@@ -192,13 +199,13 @@ function recordOwner(sql: SqlClient.SqlClient, owner: string, node: string) {
         cipherOf(yield* recordCiphers(sql, owner, row.kind, row.global_id)),
       );
       // A deletion made here is not news here; linked computers show it.
-      yield* sql`UPDATE config_history SET state='dismissed' WHERE owner_user_id=${owner}::uuid AND kind=${row.kind}
+      yield* sql`UPDATE config_history SET state='dismissed' WHERE owner_user_id=${owner} AND kind=${row.kind}
         AND global_id=${row.global_id} AND reason='deleted' AND notice_node_id=${node} AND state='open'`;
       yield* pruneSecrets(sql, owner, row);
       pending.add(row);
     }
 
     yield* saveRecords(sql, owner, pending, state.observed);
-    yield* sql`UPDATE config_clock SET hlc=${state.observed} WHERE owner_user_id=${owner}::uuid`;
+    yield* sql`UPDATE config_clock SET hlc=${state.observed} WHERE owner_user_id=${owner}`;
   });
 }

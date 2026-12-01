@@ -1,5 +1,5 @@
 /**
- * Managing the queue on PostgreSQL (docs/ui-api.md, "Kolejka"): queued messages behind a running turn are
+ * Managing the queue on SQLite (docs/ui-api.md, "Kolejka"): queued messages behind a running turn are
  * reordered, edited, deleted (and restored) and steered into the running turn; the new order is the order they
  * run in. The scheduler starting the head races with every one of them: a started turn cannot be changed and
  * the scheduler starts only the head it read, with the input it read.
@@ -8,13 +8,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { MentionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { quotesNote } from "@canopy/domain";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
+import { sqliteTimestamp } from "@canopy/db/sqlite-client";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore, QueueStore } from "@canopy/gateway/store";
-import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, failure, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
 
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let projectId = "";
 let workspaceId = "";
 
@@ -38,7 +39,7 @@ const turns = (threadId: string) =>
     effort: string;
     permission_mode: string;
   }>(
-    "SELECT id, ordinal, status, input->>'text' AS text, withdrawn, revision, effort, permission_mode FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, ordinal, status, input->>'text' AS text, withdrawn, revision, effort, permission_mode FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
@@ -47,7 +48,7 @@ const queuedTexts = async (threadId: string) =>
 
 const steers = (threadId: string) =>
   query<{ id: string; status: string; queued_turn_id: string | null; from_turn_id: string | null }>(
-    "SELECT id, status, queued_turn_id, from_turn_id FROM turn_steers WHERE thread_id = $1::uuid ORDER BY created_at",
+    "SELECT id, status, queued_turn_id, from_turn_id FROM turn_steers WHERE thread_id = $1 ORDER BY created_at",
     threadId,
   );
 
@@ -94,9 +95,9 @@ async function drain(threadId: string, runningId: string, count: number): Promis
   return (gw.worker.inputs.get(threadId) ?? []).slice(1);
 }
 
-describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker)", () => {
+describe("managing the queue (gateway + scripted worker)", () => {
   beforeAll(async () => {
-    gw = await startTestGateway({ worker: { hello: { capabilities: [SERVICE_TIERS_CAPABILITY] } } });
+    gw = await startScriptedSqliteTestGateway({ worker: { hello: { capabilities: [SERVICE_TIERS_CAPABILITY] } } });
     projectId = (await gw.api.createProject({ name: "Queue" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/app", label: "" }))
       .workspace!.id;
@@ -201,19 +202,19 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
       GatewayStore.use((store) => store.ensureUser("queue-edit@localhost", "Other")),
     );
 
-    await query("UPDATE attachments SET owner_user_id=$1::uuid WHERE id=$2::uuid", foreign, other.id);
+    await query("UPDATE attachments SET owner_user_id=$1 WHERE id=$2", foreign, other.id);
 
-    const sent = (
-      await gw.api.sendMessage({
-        threadId: thread.id,
-        clientRequestId: "edit-files",
-        text: "original",
-        attachmentIds: [kept.id],
-      })
-    ).turn!;
+    const original = {
+      threadId: thread.id,
+      clientRequestId: "edit-files",
+      text: "original",
+      attachmentIds: [kept.id],
+    };
+
+    const sent = (await gw.api.sendMessage(original)).turn!;
 
     const edit = {
-      turnId: sent.id,
+      turnId: sent.id.toUpperCase(),
       expectedRevision: sent.revision,
       text: "[new.txt] with original",
       model: "gpt-5.5",
@@ -221,9 +222,9 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
       serviceTier: "default",
       permissionMode: PermissionMode.READ_ONLY,
       attachmentsComplete: true,
-      attachmentIds: [kept.id, added.id],
+      attachmentIds: [kept.id.toUpperCase(), added.id.toUpperCase()],
       mentionsComplete: true,
-      mentions: [{ kind: MentionKind.ATTACHMENT, start: 0, end: 9, name: added.id, label: "new.txt" }],
+      mentions: [{ kind: MentionKind.ATTACHMENT, start: 0, end: 9, name: added.id.toUpperCase(), label: "new.txt" }],
     };
 
     expect(
@@ -240,6 +241,22 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
       edit.text,
     ]);
     expect(saved.attachments.map((file) => file.id)).toEqual([added.id, kept.id]);
+    expect((await gw.api.sendMessage(original)).turn?.id).toBe(sent.id);
+    expect(await queuedTexts(thread.id)).toHaveLength(1);
+    expect(
+      await failure(
+        gw.runtime.runPromise(
+          QueueStore.use((store) =>
+            store.edit({
+              turnId: sent.id,
+              ownerUserId: foreign,
+              expectedRevision: saved.revision,
+              input: { text: "foreign" },
+            }),
+          ),
+        ),
+      ),
+    ).toContain("turn not found");
     expect(
       await failure(gw.api.editQueuedTurn({ ...edit, text: "stale", attachmentIds: [], mentions: [], model: "" })),
     ).toContain("changed elsewhere");
@@ -511,8 +528,9 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
     expect(await start(a, 0)).toBeUndefined(); // a provider turn may have won since nextTurn read the head
     // Apply the end without pumping: exercise the admission check separately from dispatch.
     await query(
-      "UPDATE turns SET status = 'completed', last_seq = first_seq, completed_at = now() WHERE id = $1::uuid",
+      "UPDATE turns SET status = 'completed', last_seq = first_seq, completed_at = $2 WHERE id = $1",
       runningId,
+      sqliteTimestamp(new Date()),
     );
     expect(await start(a, 0)).toBe("started");
     expect(await start(b, 0)).toBeUndefined(); // not the head

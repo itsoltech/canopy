@@ -1,6 +1,6 @@
 import type { JsonValue } from "@bufbuild/protobuf";
 import { syncMetrics, syncCpu, syncCpuMicros } from "@canopy/transport";
-import { computerFailure, transportLoss } from "./gateway-errors.ts";
+import { computerFailure, serverMigrationRequired, transportLoss } from "./gateway-errors.ts";
 import { ConnectError } from "@connectrpc/connect";
 import { bffMeasurements } from "./diagnostics.ts";
 import { threadWatchFailure } from "@canopy/domain/thread-watch-recovery";
@@ -92,7 +92,8 @@ export function sseResponse<T>(
 
             const code = failure.code;
 
-            if (computerFailure(cause)) send(`event: away\ndata: ${JSON.stringify({ code, computer: true })}\n\n`);
+            if (serverMigrationRequired(error)) send("event: server-sqlite-migration\ndata: {}\n\n");
+            else if (computerFailure(cause)) send(`event: away\ndata: ${JSON.stringify({ code, computer: true })}\n\n`);
             // Closing the response is a dropped connection to the browser: it reconnects with backoff, without
             // spending the thread's repair budget on a gateway restart or a network blip.
             else if (transportLoss(cause)) console.warn("Event stream lost the gateway connection", { code });

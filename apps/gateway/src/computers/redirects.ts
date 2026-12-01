@@ -32,7 +32,7 @@ export class Redirects {
   ) {}
 
   async load() {
-    const rows = await this.store.query<Row>("SELECT * FROM computer_redirects WHERE owner_user_id=$1::uuid", [
+    const rows = await this.store.query<Row>("SELECT * FROM computer_redirects WHERE owner_user_id=$1", [
       this.store.owner,
     ]);
 
@@ -57,8 +57,8 @@ export class Redirects {
 
   /** Both sides write the decision inside their move transaction. Publish those persisted rows. */
   async committed(kind: MoveKind, ids: string[], from: string) {
-    const rows = await this.store.query<Row>(
-      `SELECT * FROM computer_redirects WHERE owner_user_id=$1::uuid AND kind=$2 AND item_id=ANY($3::uuid[])
+    const rows = await this.store.dialectQuery<Row>(
+      (d) => `SELECT * FROM computer_redirects WHERE owner_user_id=$1 AND kind=$2 AND item_id IN (${d.set(3)})
        AND from_node_id=$4 AND basis='local_move'`,
       [this.store.owner, kind, ids, from],
     );

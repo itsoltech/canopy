@@ -1,3 +1,5 @@
+import { SqlClient } from "effect/sql";
+import { databaseNow } from "../store/storage-sql.ts";
 import { remoteServe, sharedHost, uiHandlers } from "../api/index.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { NetworkAccess } from "../network/network.ts";
@@ -14,10 +16,12 @@ export async function startComputerLinks(
   discovery: Options["discovery"],
 ) {
   if (core.role !== "desktop") {
-    await store.query(
-      `UPDATE computer_peers SET status='inactive', status_since=now()
-       WHERE owner_user_id=$1::uuid AND status<>'inactive'`,
-      [store.owner],
+    await store.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) =>
+          sql`UPDATE computer_peers SET status='inactive', status_since=${databaseNow(sql)}
+        WHERE owner_user_id=${store.owner} AND status<>'inactive'`,
+      ),
     );
 
     return;

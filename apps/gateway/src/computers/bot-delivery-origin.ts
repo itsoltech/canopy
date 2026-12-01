@@ -51,8 +51,9 @@ async function botDeliveryOrigin(host: LinkedAgents, ref: Reference): Promise<Ro
   const source = (
     await host.query<BotTurn>(
       `SELECT t.* FROM bot_tool_calls c JOIN bot_turns t ON t.id=c.turn_id JOIN bots b ON b.id=t.bot_id
-     WHERE c.id=$1::uuid AND t.bot_id=$2::uuid AND b.owner_user_id=$3::uuid`,
+     WHERE c.id=$1 AND t.bot_id=$2 AND b.owner_user_id=$3`,
       [ref.call_id, ref.actor_id, host.owner],
+      { json: ["checkpoint", "handoff_configuration"], flags: ["reaction_input"], dates: ["handoff_deadline"] },
     )
   )[0];
 
@@ -118,7 +119,7 @@ export async function enqueueLinkedBotInput(
     ),
   );
 
-  await host.query("UPDATE bot_turns SET remote_recipient_ref=$2 WHERE id=$1::uuid", [turn, sender]);
+  await host.query("UPDATE bot_turns SET remote_recipient_ref=$2 WHERE id=$1", [turn, sender]);
 
   return turn;
 }

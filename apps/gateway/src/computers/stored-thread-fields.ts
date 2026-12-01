@@ -2,7 +2,6 @@ import { fromBinary, type DescMessage } from "@bufbuild/protobuf";
 import { BinaryReader, BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { ComputerStore } from "./store.ts";
 
 /** Transitional reads of an already-persisted legacy protobuf. The reader holds
  * one SQL chunk and one entity, never a ThreadSnapshot or its full byte array.
@@ -11,7 +10,7 @@ export class StoredThreadFields {
   #start = -1;
   #chunk: Uint8Array = new Uint8Array();
   constructor(
-    readonly store: Pick<ComputerStore, "query">,
+    readonly store: { query<A extends object>(text: string, params: unknown[]): Promise<readonly A[]> },
     readonly thread: string,
     readonly size: number,
   ) {}
@@ -20,16 +19,16 @@ export class StoredThreadFields {
     if (length > 24 * 1024) throw new ConnectError("Legacy entity preview exceeds its bound", Code.ResourceExhausted);
 
     if (offset < this.#start || offset + length > this.#start + this.#chunk.length) {
-      const row = (
-        await this.store.query<{ data: Uint8Array }>(
-          "SELECT substring(history FROM $2::integer FOR 4194304) AS data FROM computer_moved_threads WHERE thread_id=$1::uuid",
-          [this.thread, offset + 1],
-        )
-      )[0];
+      const [row] = await this.store.query<{ data: Uint8Array }>(
+        "SELECT substr(history,$1,4194304) AS data FROM computer_moved_threads WHERE thread_id=$2",
+        [offset + 1, this.thread],
+      );
 
-      if (!row?.data.length) throw new ConnectError("Stored thread history is incomplete", Code.DataLoss);
+      const data = row?.data;
+
+      if (!data?.length) throw new ConnectError("Stored thread history is incomplete", Code.DataLoss);
       this.#start = offset;
-      this.#chunk = row.data;
+      this.#chunk = data;
     }
 
     const value = this.#chunk.subarray(offset - this.#start, offset - this.#start + length);

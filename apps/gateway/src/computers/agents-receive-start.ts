@@ -82,7 +82,7 @@ export async function receiveAgentThreadStart(
       const note = `[canopy] Task from the thread "${sender.title}" (thread_id: ${sender.threadId}).`;
       await host.query(
         `INSERT INTO turns (id,thread_id,ordinal,trigger,linked_call_id,hops,input)
-         VALUES ($1::uuid,$2::uuid,1,'linked_agent',$3::uuid,$4,$5::jsonb)`,
+         VALUES ($1,$2,1,'linked_agent',$3,$4,$5)`,
         [
           turn,
           row.id,

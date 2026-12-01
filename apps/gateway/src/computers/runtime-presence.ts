@@ -218,8 +218,9 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       this[computersState].workerRecords = followWorkerRecords(this.config, this.options.core.hub);
     await refreshConfigGroup(this);
     // A process restart never claims an old connection is still alive.
-    await this.store.query(
-      "UPDATE computer_peers SET status='unreachable',status_since=now() WHERE owner_user_id=$1::uuid AND status IN ('connected','needs_update','inactive')",
+    await this.store.dialectQuery(
+      (d) =>
+        `UPDATE computer_peers SET status='unreachable',status_since=${d.now} WHERE owner_user_id=$1 AND status IN ('connected','needs_update','inactive')`,
       [this.store.owner],
     );
     await this.relay.load();
@@ -326,7 +327,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     await this.store.remember(response.hello, certificate, address, latency);
     await this.store.query(
       `UPDATE computer_peers SET share_config=$3,peer_share_config=$4,share_config_revision=0,peer_share_config_revision=0
-      WHERE owner_user_id=$1::uuid AND node_id=$2`,
+      WHERE owner_user_id=$1 AND node_id=$2`,
       [this.store.owner, response.hello.nodeId, shareConfig, response.shareConfig ?? true],
     );
     this[computersState].retry.delete(response.hello.nodeId);
@@ -351,18 +352,16 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       const name = computerName(request.name);
 
       if (!nodeId || nodeId === this[computersState].identity.node_id) {
-        await this.store.query("UPDATE computer_identity SET name=$2 WHERE owner_user_id=$1::uuid", [
-          this.store.owner,
-          name,
-        ]);
+        await this.store.query("UPDATE computer_identity SET name=$2 WHERE owner_user_id=$1", [this.store.owner, name]);
         this[computersState].identity.name = name;
         computersBroadcast(this, { body: { case: "hello", value: wireHello(this.hello()) } });
       } else {
         if (!(await this.store.peer(nodeId))) throw new ConnectError("Computer not found", Code.NotFound);
-        await this.store.query(
-          "UPDATE computer_peers SET display_name=$3 WHERE owner_user_id=$1::uuid AND node_id=$2",
-          [this.store.owner, nodeId, name],
-        );
+        await this.store.query("UPDATE computer_peers SET display_name=$3 WHERE owner_user_id=$1 AND node_id=$2", [
+          this.store.owner,
+          nodeId,
+          name,
+        ]);
         this[computersState].names.set(nodeId, name);
         computersEmit(this, nodeId);
       }
@@ -386,12 +385,12 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       this[computersState].retry.delete(nodeId);
       void this[computersState].lan?.refresh().catch(() => {});
     } else if (action === "revoke_pairing") {
-      await this.store.query(
-        "UPDATE computer_pairings SET revoked_at=now() WHERE owner_user_id=$1::uuid AND used_at IS NULL",
+      await this.store.dialectQuery(
+        (d) => `UPDATE computer_pairings SET revoked_at=${d.now} WHERE owner_user_id=$1 AND used_at IS NULL`,
         [this.store.owner],
       );
     } else if (action === "lan_discovery") {
-      await this.store.query("UPDATE computer_identity SET lan_discovery=$2 WHERE owner_user_id=$1::uuid", [
+      await this.store.query("UPDATE computer_identity SET lan_discovery=$2 WHERE owner_user_id=$1", [
         this.store.owner,
         request.enabled,
       ]);

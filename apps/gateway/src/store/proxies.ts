@@ -1,3 +1,4 @@
+import { databaseNow } from "./storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect, Schema } from "effect";
@@ -106,9 +107,7 @@ export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: Instance
   return {
     listProxies: (userId) =>
       Effect.gen(function* () {
-        const rows =
-          yield* sql<ProxyRow>`SELECT * FROM proxies WHERE owner_user_id = ${userId}::uuid AND NOT worker_scoped
-            ORDER BY name, id`;
+        const rows = yield* records.list(userId);
 
         return yield* Effect.forEach(rows, records.toUi);
       }),
@@ -145,8 +144,8 @@ export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: Instance
 
           const uses = yield* sql<{
             harness: string;
-          }>`SELECT harness FROM provider_instances WHERE proxy_id = ${id}::uuid
-        UNION SELECT harness FROM provider_instance_workers WHERE proxy_id = ${id}::uuid`;
+          }>`SELECT harness FROM provider_instances WHERE proxy_id = ${id}
+        UNION SELECT harness FROM provider_instance_workers WHERE proxy_id = ${id}`;
 
           if (uses.some((u) => !proxySupports(request.kind, u.harness)))
             return yield* Effect.fail(new InstanceConflict("This kind does not support every profile using the proxy"));
@@ -160,14 +159,14 @@ export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: Instance
           const management = yield* managementRef(userId, request, previous);
 
           if (previous) {
-            yield* sql`UPDATE proxies SET name = ${name}, kind = ${request.kind}, base_url = ${root}, secret_id = ${ref.secretRef}::uuid,
-          fingerprint = ${fingerprint}, codex = ${JSON.stringify(options)}::jsonb,
-          management_secret_id = ${management}::uuid, revision = revision + 1, updated_at = now()
-          WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid`;
+            yield* sql`UPDATE proxies SET name = ${name}, kind = ${request.kind}, base_url = ${root}, secret_id = ${ref.secretRef},
+          fingerprint = ${fingerprint}, codex = ${JSON.stringify(options)},
+          management_secret_id = ${management}, revision = revision + 1, updated_at = ${databaseNow(sql)}
+          WHERE id = ${id} AND owner_user_id = ${userId}`;
           } else {
             yield* sql`INSERT INTO proxies (id, owner_user_id, name, kind, base_url, secret_id, fingerprint, codex, management_secret_id)
-          VALUES (${id}::uuid, ${userId}::uuid, ${name}, ${request.kind}, ${root}, ${ref.secretRef}::uuid, ${fingerprint},
-            ${JSON.stringify(options)}::jsonb, ${management}::uuid)`;
+          VALUES (${id}, ${userId}, ${name}, ${request.kind}, ${root}, ${ref.secretRef}, ${fingerprint},
+            ${JSON.stringify(options)}, ${management})`;
           }
 
           yield* records.audit(userId, id, previous ? "proxy.updated" : "proxy.created");
@@ -199,9 +198,9 @@ export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: Instance
                 `Proxy is used by: ${uses.join(", ")}. Choose another proxy in these profiles first.`,
               ),
             );
-          yield* sql`DELETE FROM proxies WHERE id = ${row.id}::uuid AND owner_user_id = ${userId}::uuid`;
+          yield* sql`DELETE FROM proxies WHERE id = ${row.id} AND owner_user_id = ${userId}`;
           yield* records.audit(userId, row.id, "proxy.deleted");
-          yield* core.dropUnusedSecrets();
+          yield* core.dropUnusedSecrets(userId);
           yield* recordProviders(sql);
         }),
       ),

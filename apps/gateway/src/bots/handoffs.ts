@@ -1,3 +1,4 @@
+import { jsonRows, secondsFromNow } from "./storage.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { Effect, Predicate } from "effect";
@@ -17,20 +18,20 @@ export function handoffStore(sql: SqlClient.SqlClient) {
     sql<{
       model: string;
       note: string;
-    }>`SELECT model, note FROM bot_handoff_notes WHERE bot_id = ${botId}::uuid ORDER BY created_at DESC, turn_id DESC LIMIT 1`.pipe(
+    }>`SELECT model, note FROM bot_handoff_notes WHERE bot_id = ${botId} ORDER BY created_at DESC, turn_id DESC LIMIT 1`.pipe(
       Effect.map((rows) => (rows[0] ? `Handoff from your previous model (${rows[0].model}):\n${rows[0].note}` : "")),
     );
 
   const state = (botId: string, compact = false) =>
     Effect.gen(function* () {
       const routines =
-        yield* sql`SELECT kind, title, instructions, cron, timezone, event, schedule_text, enabled, next_run_at, last_outcome FROM bot_routines WHERE bot_id = ${botId}::uuid AND deleted_at IS NULL ORDER BY created_at, id`;
+        yield* sql`SELECT kind, title, instructions, cron, timezone, event, schedule_text, enabled, next_run_at, last_outcome FROM bot_routines WHERE bot_id = ${botId} AND deleted_at IS NULL ORDER BY created_at, id`;
 
       const reminders =
-        yield* sql`SELECT prompt, run_at FROM bot_wakeups WHERE bot_id = ${botId}::uuid AND NOT cancelled AND NOT delivered ORDER BY run_at, id`;
+        yield* sql`SELECT prompt, run_at FROM bot_wakeups WHERE bot_id = ${botId} AND NOT cancelled AND NOT delivered ORDER BY run_at, id`;
 
       const watches =
-        yield* sql`SELECT target_thread_id, target_turn_id, target_steer_id FROM bot_thread_watches WHERE bot_id = ${botId}::uuid AND NOT delivered ORDER BY call_id`;
+        yield* sql`SELECT target_thread_id, target_turn_id, target_steer_id FROM bot_thread_watches WHERE bot_id = ${botId} AND NOT delivered ORDER BY call_id`;
 
       return `Pending routines and event triggers (including intent):\n${JSON.stringify(routines).slice(0, compact ? 4000 : 8000)}\nPending reminders:\n${JSON.stringify(reminders).slice(0, compact ? 2500 : 4000)}\nWatched threads:\n${JSON.stringify(watches).slice(0, compact ? 1000 : 2000)}`;
     });
@@ -50,13 +51,13 @@ export function handoffStore(sql: SqlClient.SqlClient) {
 
         // The bot row is already locked by save(). Keep the original source for A→B→C.
         const pending =
-          yield* sql`SELECT id FROM bot_turns WHERE bot_id = ${botId}::uuid AND handoff_configuration IS NOT NULL AND status IN ('queued','running','waiting')`;
+          yield* sql`SELECT id FROM bot_turns WHERE bot_id = ${botId} AND handoff_configuration IS NOT NULL AND status IN ('queued','running','waiting')`;
 
         if (pending.length) return;
 
         // A single accepted human message is meaningful knowledge, even without a reply yet.
         const history =
-          yield* sql`SELECT t.id FROM bot_turns t WHERE t.bot_id = ${botId}::uuid AND t.handoff_configuration IS NULL
+          yield* sql`SELECT t.id FROM bot_turns t WHERE t.bot_id = ${botId} AND t.handoff_configuration IS NULL
             AND (t.conversation_id IS NULL OR ${sharedBotTurn(sql)}) LIMIT 1`;
 
         if (!history.length) return;
@@ -71,7 +72,7 @@ export function handoffStore(sql: SqlClient.SqlClient) {
 
         const id = Bun.randomUUIDv7();
         yield* sql`INSERT INTO bot_turns(id, bot_id, client_request_id, input, handoff_configuration, handoff_instance_label, handoff_deadline)
-        VALUES (${id}::uuid, ${botId}::uuid, ${`handoff:${id}`}, ${HANDOFF_PROMPT}, ${JSON.stringify(toJson(bots.BotConfigurationSchema, before))}::jsonb, ${label}, now() + interval '90 seconds')`;
+        VALUES (${id}, ${botId.toLowerCase()}, ${`handoff:${id}`}, ${HANDOFF_PROMPT}, ${JSON.stringify(toJson(bots.BotConfigurationSchema, before))}, ${label}, ${secondsFromNow(sql, 90)})`;
       }),
     // Structured state and bounded audit excerpts complement the normal visible history.
     // Never read endpoint credentials or connector headers into model context.
@@ -83,7 +84,9 @@ export function handoffStore(sql: SqlClient.SqlClient) {
           input: string;
           checkpoint: ModelMessage[];
           routine_title: string;
-        }>`SELECT input, checkpoint, routine_title FROM bot_turns WHERE bot_id = ${turn.bot_id}::uuid AND id <> ${turn.id}::uuid AND handoff_configuration IS NULL AND conversation_id IS NULL ORDER BY created_at DESC, id DESC LIMIT 12`;
+        }>`SELECT input, checkpoint, routine_title FROM bot_turns WHERE bot_id = ${turn.bot_id} AND id <> ${turn.id} AND handoff_configuration IS NULL AND conversation_id IS NULL ORDER BY created_at DESC, id DESC LIMIT 12`.pipe(
+          jsonRows(sql, "checkpoint"),
+        );
 
         const excerpts = audit.map((r) => {
           // Checkpoints include the entire visible history. Preserve this turn's own

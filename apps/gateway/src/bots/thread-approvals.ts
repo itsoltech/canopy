@@ -1,3 +1,4 @@
+import { jsonRows, uuidSet } from "./storage.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -41,22 +42,26 @@ export const threadApprovalStatus = (status: string) =>
   );
 
 export function botThreadApprovals(sql: SqlClient.SqlClient) {
-  const rows = (user: string, botId: string, pending = false) => sql<ThreadApprovalRow>`
+  const rows = (user: string, botId: string, pending = false) =>
+    sql<ThreadApprovalRow>`
     SELECT q.*, s.bot_id, t.title FROM bot_started_threads s
     JOIN bots b ON b.id = s.bot_id JOIN threads t ON t.id = s.thread_id
     JOIN interaction_requests q ON q.thread_id = t.id
-    WHERE b.owner_user_id = ${user}::uuid AND t.owner_user_id = b.owner_user_id
+    WHERE b.owner_user_id = ${user} AND t.owner_user_id = b.owner_user_id
       AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-      AND ${botThreadConnection(sql, user)} AND q.kind = 'permission' AND (${botId} = '' OR b.id::text = ${botId})
-      AND (NOT ${pending} OR q.status = 'pending') ORDER BY q.created_at, q.id`;
+      AND ${botThreadConnection(sql, user)} AND q.kind = 'permission' AND (${botId} = '' OR CAST(b.id AS TEXT) = ${botId})
+      AND (NOT ${pending} OR q.status = 'pending') ORDER BY q.created_at, q.id`.pipe(
+      jsonRows(sql, "request", "allowed_by_bot_rule"),
+    );
 
   return {
     threadApprovals: (user: string, botId: string, pending = false) =>
       rows(user, botId, pending).pipe(Effect.map((r) => r.map(view))),
     threadApproval: (user: string, requestId: string) =>
       sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title FROM interaction_requests q
-        JOIN threads t ON t.id = q.thread_id WHERE q.id = ${requestId}::uuid
-          AND t.owner_user_id = ${user}::uuid AND q.kind = 'permission'`.pipe(
+        JOIN threads t ON t.id = q.thread_id WHERE q.id = ${requestId}
+          AND t.owner_user_id = ${user} AND q.kind = 'permission'`.pipe(
+        jsonRows(sql, "request", "allowed_by_bot_rule"),
         Effect.map((r) => (r[0] ? view(r[0]) : undefined)),
       ),
     pendingThreadApprovals: (user: string, request: bots.ListThreadApprovalsRequest) =>
@@ -68,10 +73,10 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
 
         const pending = yield* sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title FROM interaction_requests q
           JOIN threads t ON t.id = q.thread_id JOIN turns u ON u.id = q.turn_id
-          WHERE t.id = ANY(${ids}::uuid[]) AND t.owner_user_id = ${user}::uuid AND ${botThreadConnection(sql, user)}
+          WHERE t.id IN (${uuidSet(sql, ids)}) AND t.owner_user_id = ${user} AND ${botThreadConnection(sql, user)}
           AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
           AND q.kind = 'permission' AND q.status = 'pending' AND u.status IN ('running', 'queued', 'waiting')
-          ORDER BY q.created_at, q.id`;
+          ORDER BY q.created_at, q.id`.pipe(jsonRows(sql, "request", "allowed_by_bot_rule"));
 
         return pending.map(view);
       }),

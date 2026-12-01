@@ -1,3 +1,4 @@
+import { jsonRows } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   CommandResultSchema,
@@ -31,8 +32,10 @@ const INSTANCE_UNAVAILABLE = "This provider instance is unavailable on this work
 function configuredWorkerVersion(core: GatewayCore, workerId: string, owner: string) {
   return core[coreState].actions.run(
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      sql<{ version: bigint }>`SELECT c.version FROM worker_configs c JOIN workers w ON w.id=c.worker_id
-        WHERE w.id=${workerId}::uuid AND (w.owner_user_id IS NULL OR w.owner_user_id=${owner}::uuid)
+      sql<{
+        version: string;
+      }>`SELECT CAST(c.version AS TEXT) AS version FROM worker_configs c JOIN workers w ON w.id=c.worker_id
+        WHERE w.id=${workerId} AND (w.owner_user_id IS NULL OR w.owner_user_id=${owner})
           AND w.archived_at IS NULL AND w.revoked_at IS NULL`.pipe(
         Effect.map((rows) => rows[0] && BigInt(rows[0].version)),
       ),
@@ -143,19 +146,22 @@ export async function threadCommandCheck(core: GatewayCore, connection: WorkerCo
             connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
               ? sql`false`
               : sql`(threads.provider_binding_id IS NOT NULL OR EXISTS (SELECT 1 FROM thread_provider_switches s
-                    WHERE s.thread_id=${threadId}::uuid AND s.state='completed'))`
+                    WHERE s.thread_id=${threadId} AND s.state='completed'))`
           } AS provider_switched,
-          CASE WHEN ${!compatible} OR cwd IS DISTINCT FROM coalesce(${placement?.cwd ?? null}::text,cwd)
-            THEN EXISTS (SELECT 1 FROM turns WHERE thread_id=${threadId}::uuid AND worktree_switch_source_cwd IS NOT NULL)
+          CASE WHEN ${!compatible} OR cwd IS DISTINCT FROM coalesce(CAST(${placement?.cwd ?? null} AS TEXT),cwd)
+            THEN EXISTS (SELECT 1 FROM turns WHERE thread_id=${threadId} AND worktree_switch_source_cwd IS NOT NULL)
             ELSE false END AS switched,
           ${
             kind.case === "startTurn" && placement
               ? sql`CASE WHEN cwd <> ${placement.cwd} THEN EXISTS (
-            SELECT 1 FROM turns WHERE thread_id=${threadId}::uuid AND id=${kind.value.turnId}::uuid
+            SELECT 1 FROM turns WHERE thread_id=${threadId} AND id=${kind.value.turnId}
               AND worktree_switch_source_cwd=${placement.cwd}) ELSE false END`
               : sql`false`
           } AS "startedInSource"
-        FROM threads WHERE id=${threadId}::uuid`.pipe(Effect.map((rows) => rows[0])),
+        FROM threads WHERE id=${threadId}`.pipe(
+        Effect.map(jsonRows(sql, "settings")),
+        Effect.map((rows) => rows[0]),
+      ),
     ),
   );
 

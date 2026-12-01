@@ -1,3 +1,6 @@
+import { jsonRows, timestampParam } from "../sql-values.ts";
+import { appendWarning, historyTarget } from "./sql.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ThreadEventSchema } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -35,12 +38,14 @@ const decodeBase = Schema.decodeUnknownOption(AppendBase);
 /** Where the thread stands before an append (its row is locked by the caller). */
 export const appendBase = (sql: SqlClient.SqlClient, threadId: string) =>
   Effect.gen(function* () {
-    const thread = yield* sql<{ last_seq: string }>`SELECT last_seq::text FROM threads WHERE id = ${threadId}::uuid`;
+    const thread = yield* sql<{
+      last_seq: string;
+    }>`SELECT CAST(last_seq AS text) AS last_seq FROM threads WHERE id = ${threadId}`;
 
     const turn = yield* sql<NonNullable<AppendBase["turn"]>>`
-      SELECT id::text, status, error, error_source, interrupt_source, provider_turn_ref, model,
-             completed_at::text, last_seq::text
-        FROM turns WHERE thread_id = ${threadId}::uuid AND trigger = 'import' ORDER BY ordinal DESC LIMIT 1`;
+      SELECT id, status, error, error_source, interrupt_source, provider_turn_ref, model,
+             CAST(completed_at AS text) AS completed_at, CAST(last_seq AS text) AS last_seq
+        FROM turns WHERE thread_id = ${threadId} AND trigger = 'import' ORDER BY ordinal DESC LIMIT 1`;
 
     return { seq: thread[0]?.last_seq ?? "0", turn: turn[0] ?? null } satisfies AppendBase;
   });
@@ -60,10 +65,10 @@ const continuedAfter = (sql: SqlClient.SqlClient, threadId: string, seq: string)
   Effect.gen(function* () {
     const found = yield* sql`
       SELECT 1 FROM thread_events e LEFT JOIN turns u ON u.id = e.turn_id AND u.thread_id = e.thread_id
-       WHERE e.thread_id = ${threadId}::uuid AND e.seq > ${seq}::bigint AND (u.id IS NULL OR u.trigger <> 'import')
+       WHERE e.thread_id = ${threadId} AND e.seq > CAST(${seq} AS bigint) AND (u.id IS NULL OR u.trigger <> 'import')
       UNION ALL
-      SELECT 1 FROM turns WHERE thread_id = ${threadId}::uuid AND trigger <> 'import'
-         AND (first_seq IS NULL OR first_seq > ${seq}::bigint)
+      SELECT 1 FROM turns WHERE thread_id = ${threadId} AND trigger <> 'import'
+         AND (first_seq IS NULL OR first_seq > CAST(${seq} AS bigint))
       LIMIT 1`;
 
     return found.length > 0;
@@ -72,8 +77,8 @@ const continuedAfter = (sql: SqlClient.SqlClient, threadId: string, seq: string)
 /** The earlier import owns the thread again (its cursor and checkpoint are its own). */
 export const restoreOwner = (sql: SqlClient.SqlClient, threadId: string) =>
   sql`
-    UPDATE import_items SET status = 'done', updated_at = now()
-     WHERE id = (SELECT id FROM import_items WHERE thread_id = ${threadId}::uuid AND status = 'superseded'
+    UPDATE import_items SET status = 'done', updated_at = ${databaseNow(sql)}
+     WHERE id = (SELECT id FROM import_items WHERE thread_id = ${threadId} AND status = 'superseded'
                   ORDER BY updated_at DESC LIMIT 1)`;
 
 /**
@@ -86,7 +91,8 @@ export const revertAppend = (
   item: { readonly id: string; readonly thread_id: string | null; readonly base: JsonValue | null },
 ) =>
   Effect.gen(function* () {
-    const base = item.base === null ? undefined : Option.getOrUndefined(decodeBase(item.base));
+    const [stored] = jsonRows(sql, "base")([item]);
+    const base = Option.getOrUndefined(decodeBase(stored?.base));
 
     if (!item.thread_id || !base) return false;
     const threadId = item.thread_id;
@@ -97,17 +103,23 @@ export const revertAppend = (
 
     const touched = (yield* sql<{ item_id: string }>`
         SELECT DISTINCT item_id FROM thread_events
-         WHERE thread_id = ${threadId}::uuid AND seq > ${seq}::bigint AND item_id IS NOT NULL`).map((r) => r.item_id);
+         WHERE thread_id = ${threadId} AND seq > CAST(${seq} AS bigint) AND item_id IS NOT NULL`).map((r) => r.item_id);
+
+    const touchedIds = isSqlite(sql)
+      ? sql`SELECT value FROM json_each(${JSON.stringify(touched)})`
+      : sql`SELECT unnest(${touched}::text[])`;
 
     if (touched.length > 0)
-      yield* sql`DELETE FROM thread_items WHERE thread_id = ${threadId}::uuid AND item_id = ANY(${touched})`;
-    yield* sql`DELETE FROM thread_events WHERE thread_id = ${threadId}::uuid AND seq > ${seq}::bigint`;
-    yield* sql`DELETE FROM turns WHERE thread_id = ${threadId}::uuid AND trigger = 'import' AND first_seq > ${seq}::bigint`;
+      yield* sql`DELETE FROM thread_items WHERE thread_id = ${threadId} AND item_id IN (${touchedIds})`;
+    yield* sql`DELETE FROM thread_events WHERE thread_id = ${threadId} AND seq > CAST(${seq} AS bigint)`;
+    yield* sql`DELETE FROM turns WHERE thread_id = ${threadId} AND trigger = 'import' AND first_seq > CAST(${seq} AS bigint)`;
 
     // Items the append changed are rebuilt from the events before it, with the timeline's own reducer.
     const kept = yield* sql<{ seq: string; payload: JsonValue }>`
-      SELECT seq::text, payload FROM thread_events
-       WHERE thread_id = ${threadId}::uuid AND item_id = ANY(${touched}) ORDER BY seq`;
+      SELECT CAST(seq AS text) AS seq, payload FROM thread_events
+       WHERE thread_id = ${threadId} AND item_id IN (${touchedIds}) ORDER BY thread_events.seq`.pipe(
+      Effect.map(jsonRows(sql, "payload")),
+    );
 
     for (const event of kept)
       yield* applyItem(sql, threadId, BigInt(event.seq), fromJson(ThreadEventSchema, event.payload));
@@ -116,10 +128,10 @@ export const revertAppend = (
       yield* sql`
         UPDATE turns SET status = ${turn.status}, error = ${turn.error}, error_source = ${turn.error_source},
                interrupt_source = ${turn.interrupt_source}, provider_turn_ref = ${turn.provider_turn_ref},
-               model = ${turn.model}, completed_at = ${turn.completed_at}::timestamptz, last_seq = ${turn.last_seq}::bigint
-         WHERE id = ${turn.id}::uuid AND thread_id = ${threadId}::uuid`;
-    yield* sql`UPDATE threads SET last_seq = ${seq}::bigint, updated_at = now() WHERE id = ${threadId}::uuid`;
-    yield* sql`UPDATE thread_reads SET seen_seq = least(seen_seq, ${seq}::bigint) WHERE thread_id = ${threadId}::uuid`;
+               model = ${turn.model}, completed_at = ${timestampParam(sql, turn.completed_at)}, last_seq = CAST(${turn.last_seq} AS bigint)
+         WHERE id = ${turn.id} AND thread_id = ${threadId}`;
+    yield* sql`UPDATE threads SET last_seq = CAST(${seq} AS bigint), updated_at = ${databaseNow(sql)} WHERE id = ${threadId}`;
+    yield* sql`UPDATE thread_reads SET seen_seq = CASE WHEN seen_seq>CAST(${seq} AS bigint) THEN CAST(${seq} AS bigint) ELSE seen_seq END WHERE thread_id = ${threadId}`;
     // The import this one continued owns the thread again, with its own cursor.
     yield* restoreOwner(sql, threadId);
 
@@ -133,11 +145,11 @@ export const revertAppend = (
 export const toHistory = (sql: SqlClient.SqlClient, threadId: string, reason: string) =>
   Effect.gen(function* () {
     const changed = yield* sql`
-      UPDATE thread_imports SET mode = 'history' WHERE thread_id = ${threadId}::uuid AND mode = 'native' RETURNING thread_id`;
+      UPDATE thread_imports SET mode = 'history' WHERE thread_id = ${threadId} AND mode = 'native' RETURNING thread_id`;
 
     if (changed.length > 0)
       yield* sql`
-        UPDATE import_items SET warnings = warnings || ${JSON.stringify([reason])}::jsonb,
-               target = jsonb_set(target, '{mode}', '"history"')
-         WHERE id = (SELECT item_id FROM thread_imports WHERE thread_id = ${threadId}::uuid)`;
+        UPDATE import_items SET warnings = ${appendWarning(sql, reason)},
+               target = ${historyTarget(sql)}
+         WHERE id = (SELECT item_id FROM thread_imports WHERE thread_id = ${threadId})`;
   });

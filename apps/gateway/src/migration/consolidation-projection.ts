@@ -1,6 +1,7 @@
+import { sqlitePath } from "./migration-database.ts";
+import { exportSqliteProjection } from "./consolidation-sqlite-export.ts";
 import { createPrivateKey, X509Certificate } from "node:crypto";
-import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, open, rm } from "node:fs/promises";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -19,10 +20,10 @@ import {
 } from "./consolidation-catalog.ts";
 import {
   checkProjectionArchive,
-  encodeProjectionManifest,
+  publishProjection,
+  signProjection,
   projectionArchive,
   projectionBlockersTable,
-  projectionManifest,
   projectionOperation,
   projectionOperationId,
   projectionSecretsTable,
@@ -53,26 +54,16 @@ export function verifyConsolidationProjection(directory: string) {
   });
 }
 
-function syncDirectory(path: string) {
-  return Effect.tryPromise(async () => {
-    if (process.platform === "win32") return;
-
-    const directory = await open(path, "r");
-
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
-  });
-}
-
 export function exportConsolidationProjection(env: NodeJS.ProcessEnv, directory: string, options: ExportOptions) {
   return projectionOperation(async () => {
     const operationId = projectionOperationId(options.operationId);
     await mkdir(directory, { mode: 0o700 });
 
     try {
+      const path = sqlitePath(env);
+
+      if (path) return await exportSqliteProjection(path, env, directory, operationId, options.offline);
+
       const effect = SqlClient.SqlClient.use((sql) =>
         sql.withTransaction(
           Effect.gen(function* () {
@@ -89,22 +80,10 @@ export function exportConsolidationProjection(env: NodeJS.ProcessEnv, directory:
 
               for (const table of tables) yield* exportTable(sql, table, metadata.source.ownerUserId, writer);
 
-              const manifest = writer.result();
-              yield* Effect.tryPromise(() => archive.sync());
-              const path = projectionManifest(directory);
-              const pending = path + ".partial";
-              yield* Effect.tryPromise(() =>
-                writeFile(pending, encodeProjectionManifest(manifest, privateKey), {
-                  flag: "wx",
-                  mode: 0o600,
-                  flush: true,
-                }),
-              );
+              const manifest = yield* Effect.tryPromise(() => signProjection(directory, archive, writer, privateKey));
 
               if (options.offline) yield* assertProjectionOffline(sql, operationId, false);
-              yield* Effect.tryPromise(() => rename(pending, path));
-              yield* syncDirectory(directory);
-              yield* syncDirectory(dirname(directory));
+              yield* Effect.tryPromise(() => publishProjection(directory));
 
               return manifest;
             } finally {

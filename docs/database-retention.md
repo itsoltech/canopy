@@ -1,6 +1,6 @@
 # Retencja danych bazy
 
-Status (2026-11-28): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
+Status (2026-12-01): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
 usuwanie historii zarchiwizowanych wątków i 31-dniowe okno odtworzenia ręcznie
 usuniętych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
 replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych uploadów.
@@ -12,14 +12,15 @@ Dostępność nightly/beta/stable według
 [release.md](release.md).
 
 Gateway uruchamia trwałe sprzątanie dla swojego właściciela. `database_maintenance`
-przechowuje termin następnej partii. Instancje konkurują przez `FOR UPDATE SKIP LOCKED`;
-wycofanie transakcji przywraca zarówno dane, jak i termin. Timer budzi job co 5 sekund.
+przechowuje termin następnej partii. W PostgreSQL instancje konkurują przez `FOR UPDATE SKIP LOCKED`.
+W SQLite gateway sprawdza termin ponownie po uzyskaniu blokady zapisu przez `BEGIN IMMEDIATE`.
+Wycofanie transakcji przywraca zarówno dane, jak i termin. Timer budzi job co 5 sekund.
 Po partii z pracą termin przesuwa się o sekundę, po pustej o minutę. Stop gatewaya
 czeka na trwającą partię przed zamknięciem puli.
 
 Każda tabela ma limit 256 usuwanych albo kompaktowanych rekordów na transakcję.
 Job obsługuje najwyżej jeden zakończony harness i jedną generację lustra naraz.
-Lokalny `lock_timeout=100ms` i `statement_timeout=1000ms` ograniczają zajęcie puli;
+W PostgreSQL lokalny `lock_timeout=100ms` i `statement_timeout=1000ms` ograniczają zajęcie puli;
 błąd wycofuje całą partię, a następne wybudzenie ją ponawia. Nie ma zewnętrznego I/O
 w transakcji. Usunięte wersje MVCC i TOAST odzyskuje zwykły autovacuum; job nie
 wykonuje `VACUUM FULL` ani nie obiecuje natychmiastowego zmniejszenia pliku bazy.
@@ -145,6 +146,9 @@ z mniejszym JSON-em zajmują mniej miejsca. Metadane providera pozostają;
 Nie usuwamy delt, nie zmieniamy `payload`, sekwencji ani treści projekcji.
 Obrazy, notice i niezmapowane zdarzenia nie podlegają tej kompakcji.
 Historyczny skan działa partiami z trwałym watermarkiem i omija pracujące wątki.
+SQLite wybiera najpierw wątek właściciela bez zapisanego kursora, w kolejności po ID.
+Po przejściu tych wątków wznawia najdawniej sprawdzony kursor. Pierwsze zapytanie
+korzysta z indeksu właściciela i ID, więc po znalezieniu kandydata kończy odczyt historii.
 
 ## Nieużywane uploady i bloby
 

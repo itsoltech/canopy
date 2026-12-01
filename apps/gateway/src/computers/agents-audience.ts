@@ -34,7 +34,7 @@ export async function requireLinkedAnswerAudience(store: ComputerStore, request:
 
   const allowed = await store.query(
     `SELECT 1 FROM interaction_requests i JOIN threads t ON t.id=i.thread_id
-     WHERE i.id=$1::uuid AND t.owner_user_id=$2::uuid AND t.memory_audience='' AND t.deleted_at IS NULL AND t.moved_to IS NULL`,
+     WHERE i.id=$1 AND t.owner_user_id=$2 AND t.memory_audience='' AND t.deleted_at IS NULL AND t.moved_to IS NULL`,
     [request.requestId, store.owner],
   );
 

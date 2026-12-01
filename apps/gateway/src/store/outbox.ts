@@ -1,3 +1,4 @@
+import { databaseNow, rowLock, secondsFromNow } from "./storage-sql.ts";
 import { create, fromBinary, toBinary, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 import { CommandSchema, type Command, type RunBotTurn } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -40,8 +41,8 @@ function botAttempt(sql: SqlClient.SqlClient, commandId: string, input: RunBotTu
   return sql.withTransaction(
     Effect.gen(function* () {
       if (!(yield* admitBotCommand(sql, commandId, input, false))) return;
-      yield* sql`UPDATE worker_commands c SET status='delivered', delivered_epoch=w.epoch FROM worker_connections w
-      WHERE c.id=${commandId}::uuid AND c.status='pending' AND w.worker_id=c.worker_id`;
+      yield* sql`UPDATE worker_commands AS c SET status='delivered', delivered_epoch=w.epoch FROM worker_connections w
+      WHERE c.id=${commandId} AND c.status='pending' AND w.worker_id=c.worker_id`;
     }),
   );
 }
@@ -50,8 +51,8 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
   return {
     commandDispatchable: (commandId) =>
       sql`SELECT id FROM worker_commands
-      WHERE id = ${commandId}::uuid AND status IN ('pending', 'delivered')
-        AND (expires_at > now() OR kind IN ('rewindThread', 'unloadThread'))`.pipe(
+      WHERE id = ${commandId} AND status IN ('pending', 'delivered')
+        AND (expires_at > ${databaseNow(sql)} OR kind IN ('rewindThread', 'unloadThread'))`.pipe(
         Effect.map((rows) => rows.length > 0),
       ),
     sendPending: (command, send) =>
@@ -63,10 +64,10 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
               SELECT c.id, w.epoch FROM worker_commands c
               JOIN threads t ON t.id = c.thread_id
               JOIN worker_connections w ON w.worker_id = c.worker_id
-              WHERE c.id = ${command.commandId}::uuid AND c.status = 'pending'
-              FOR SHARE OF t
+              WHERE c.id = ${command.commandId} AND c.status = 'pending'
+              ${rowLock(sql, sql`FOR SHARE OF t`)}
             )
-            UPDATE worker_commands c SET status = 'delivered', delivered_epoch = attempt.epoch FROM attempt
+            UPDATE worker_commands AS c SET status = 'delivered', delivered_epoch = attempt.epoch FROM attempt
             WHERE c.id = attempt.id AND c.status = 'pending'`.pipe(Effect.asVoid)
           : command.kind.case === "runBotTurn"
             ? botAttempt(sql, command.commandId, command.kind.value)
@@ -90,7 +91,7 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
             yield* lockModuleAdmission(
               sql,
               sql`(SELECT entity.owner_user_id FROM worker_commands c ${entity}
-            WHERE c.id = ${command.commandId}::uuid)`,
+            WHERE c.id = ${command.commandId})`,
             );
 
             if (
@@ -100,11 +101,11 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
               return undefined;
 
             const pending = yield* sql`SELECT c.id FROM worker_commands c ${entity}
-            WHERE c.id = ${command.commandId}::uuid AND c.status IN ('pending','delivered')
+            WHERE c.id = ${command.commandId} AND c.status IN ('pending','delivered')
               AND (c.kind NOT IN ('startTurn','steerTurn') OR c.status = 'delivered')
-              AND (c.expires_at > now() OR c.kind = 'rewindThread')
+              AND (c.expires_at > ${databaseNow(sql)} OR c.kind = 'rewindThread')
               AND ${ownerModule(sql, sql`entity.owner_user_id`, bot ? "bots" : "threads")} ${ready}
-            FOR UPDATE OF c`;
+            ${rowLock(sql, sql`FOR UPDATE OF c`)}`;
 
             if (!pending.length) return;
 
@@ -116,7 +117,7 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
     turnStartDispatchable: (commandId) =>
       sql`
       SELECT c.id FROM worker_commands c JOIN turns u ON u.id = c.turn_id JOIN threads t ON t.id = c.thread_id
-      WHERE c.id = ${commandId}::uuid AND c.status IN ('pending', 'delivered') AND c.expires_at > now()
+      WHERE c.id = ${commandId} AND c.status IN ('pending', 'delivered') AND c.expires_at > ${databaseNow(sql)}
         AND u.status IN ('queued', 'running') AND u.rewind_id IS NULL AND t.rewind_pending_id IS NULL
         AND t.archived_at IS NULL AND t.deleted_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM worker_commands cleanup WHERE cleanup.thread_id = t.id
@@ -136,24 +137,24 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
 
         yield* sql`
                 INSERT INTO worker_commands (id, worker_id, thread_id, turn_id, kind, payload, expires_at, delivered_epoch, sandbox_digest)
-                VALUES (${message.commandId}::uuid, ${workerId}::uuid, ${threadId ?? null}::uuid, ${turnId ?? null}::uuid,
-                        ${kind.case ?? "unknown"}, ${toBinary(CommandSchema, message)}, now() + make_interval(secs => ${ttlSeconds}), 0, ${sandboxDigest ?? null})
+                VALUES (${message.commandId}, ${workerId}, ${threadId ?? null}, ${turnId ?? null},
+                        ${kind.case ?? "unknown"}, ${toBinary(CommandSchema, message)}, ${secondsFromNow(sql, ttlSeconds)}, 0, ${sandboxDigest ?? null})
                 ON CONFLICT (id) DO NOTHING`;
 
         return message;
       }).pipe(queryFamily("commands.write")),
 
     pendingCommands: (workerId, afterId, cleanupOnly) =>
-      sql<Pick<OutboxRow, "id" | "payload"> & { expires_at: Date; created_at: Date }>`
+      sql<Pick<OutboxRow, "id" | "payload"> & { expires_at: Date | string; created_at: Date | string }>`
         WITH candidates AS MATERIALIZED (
           SELECT id, payload, created_at, expires_at FROM worker_commands
-          WHERE worker_id = ${workerId}::uuid AND status IN ('pending', 'delivered')
-            AND (expires_at > now() OR kind IN ('rewindThread', 'unloadThread'))
+          WHERE worker_id = ${workerId} AND status IN ('pending', 'delivered')
+            AND (expires_at > ${databaseNow(sql)} OR kind IN ('rewindThread', 'unloadThread'))
           ${cleanupOnly ? sql`AND kind IN ('interruptTurn', 'unloadThread', 'interruptBotTurn')` : sql``}
-          ${afterId ? sql`AND (created_at, id) > (SELECT created_at, id FROM worker_commands WHERE id = ${afterId}::uuid AND worker_id = ${workerId}::uuid)` : sql``}
+          ${afterId ? sql`AND (created_at, id) > (SELECT created_at, id FROM worker_commands WHERE id = ${afterId} AND worker_id = ${workerId})` : sql``}
           ORDER BY created_at, id LIMIT 2048
         ), budget AS (
-          SELECT b.*, coalesce(sum(octet_length(b.payload)) OVER
+          SELECT b.*, coalesce(sum(length(b.payload)) OVER
             (ORDER BY b.created_at,b.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding_bytes
           FROM candidates b
         )
@@ -165,16 +166,16 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
             const command = fromBinary(CommandSchema, row.payload);
             command.commandId = row.id;
 
-            return { command, expiresAt: row.expires_at, createdAt: row.created_at };
+            return { command, expiresAt: new Date(row.expires_at), createdAt: new Date(row.created_at) };
           }),
         ),
       ),
 
     commandDone: (commandId, ok, result, legacyThrough) =>
       sql`
-              UPDATE worker_commands SET status = ${ok ? "completed" : "failed"}, result = ${JSON.stringify(storageJson(result))}::jsonb, completed_at = now()
-               WHERE id = ${commandId}::uuid AND status IN ('pending','delivered')
-                ${legacyThrough === undefined ? sql`` : sql`AND EXISTS (SELECT 1 FROM threads t WHERE t.id=worker_commands.thread_id AND t.last_seq=${legacyThrough}::bigint)`}
+              UPDATE worker_commands SET status = ${ok ? "completed" : "failed"}, result = ${JSON.stringify(storageJson(result))}, completed_at = ${databaseNow(sql)}
+               WHERE id = ${commandId} AND status IN ('pending','delivered')
+                ${legacyThrough === undefined ? sql`` : sql`AND EXISTS (SELECT 1 FROM threads t WHERE t.id=worker_commands.thread_id AND t.last_seq=${legacyThrough})`}
                RETURNING id`.pipe(
         queryFamily("commands.write"),
         Effect.map((rows) => rows.length > 0),

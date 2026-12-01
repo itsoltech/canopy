@@ -1,3 +1,4 @@
+import { jsonRows, rowLock } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import type { JsonValue } from "@canopy/domain";
@@ -58,12 +59,9 @@ export function storedBotProjectIds(configuration: JsonValue): readonly string[]
 }
 
 export function readBotProjectIds(sql: SqlClient.SqlClient, owner: string, botId: string, lock = false) {
-  return sql
-    .unsafe<{ configuration: JsonValue }>(
-      `SELECT configuration FROM bots WHERE id=$1::uuid AND owner_user_id=$2::uuid
-      AND deleted_at IS NULL AND archived_at IS NULL AND moved_to IS NULL${lock ? " FOR UPDATE" : ""}`,
-      [botId, owner],
-    )
+  return sql<{ configuration: JsonValue }>`SELECT configuration FROM bots WHERE id=${botId} AND owner_user_id=${owner}
+      AND deleted_at IS NULL AND archived_at IS NULL AND moved_to IS NULL ${lock ? rowLock(sql) : sql``}`
+    .pipe(jsonRows(sql, "configuration"))
     .pipe(
       Effect.flatMap((rows) => {
         const row = rows[0];

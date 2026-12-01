@@ -108,7 +108,7 @@ export async function selectWorktree(core: GatewayCore, request: ui.CreateThread
   if (project.id !== request.projectId || project.kind === "scratch") throw new InvalidError("workspace not found");
   const owner = core[coreState].options.userId;
   const rows = await coreRun(core, (s) => s.listWorktrees(owner, project.id, workspace.workerId, workspace.id));
-  const existing = rows.find((row) => row.id === request.worktreeId);
+  const existing = rows.find((row) => row.id === request.worktreeId.toLowerCase());
   const discovered = await discoverWorkspace(core, workspace, true);
 
   if (!discovered) {
@@ -118,7 +118,10 @@ export async function selectWorktree(core: GatewayCore, request: ui.CreateThread
   }
 
   if (discovered.worktreesDetail) throw new InvalidError(discovered.worktreesDetail);
-  const selected = mergeWorktrees(rows, discovered, workspace).find((tree) => tree.id === request.worktreeId);
+
+  const selected = mergeWorktrees(rows, discovered, workspace).find(
+    (tree) => tree.id === (existing?.id ?? request.worktreeId),
+  );
 
   if (!selected || selected.unavailableReason || selected.locked || selected.prunable || selected.missing)
     throw new InvalidError(selected?.unavailableReason || "Worktree unavailable. Refresh and choose a worktree.");

@@ -41,7 +41,7 @@ export async function agentsDeliverAtHome(
   await requireAgentModules(hostContext, call.actorKind, call.actorKind, true);
 
   const active = await hostContext.query(
-    "SELECT node_id FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2 FOR UPDATE",
+    (d) => `SELECT node_id FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2 ${d.lock}`,
     [hostContext.owner, node],
   );
 
@@ -49,8 +49,9 @@ export async function agentsDeliverAtHome(
 
   const ref = (
     await hostContext.query<Reference>(
-      "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND call_id=$3::uuid AND direction='outgoing' AND NOT detached AND report_status<>'dropped'",
+      "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2 AND call_id=$3 AND direction='outgoing' AND NOT detached AND report_status<>'dropped'",
       [hostContext.owner, node, call.callId],
+      { json: ["result"], flags: ["parent_link"] },
     )
   )[0];
 
@@ -65,7 +66,7 @@ export async function agentsDeliverAtHome(
     ref.source_routine_id &&
     !(
       await hostContext.query(
-        "SELECT id FROM bot_routines WHERE id=$1::uuid AND bot_id=$2::uuid AND enabled AND deleted_at IS NULL",
+        "SELECT id FROM bot_routines WHERE id=$1 AND bot_id=$2 AND enabled AND deleted_at IS NULL",
         [ref.source_routine_id, ref.actor_id],
       )
     ).length
@@ -142,7 +143,7 @@ export async function agentsLinkTurn(
   hops: number,
 ): Promise<void> {
   await hostContext.query(
-    "UPDATE turns SET trigger='linked_agent',author_user_id=NULL,linked_call_id=$2::uuid,hops=$3 WHERE id=$1::uuid",
+    "UPDATE turns SET trigger='linked_agent',author_user_id=NULL,linked_call_id=$2,hops=$3 WHERE id=$1",
     [turn, call, hops],
   );
 }
@@ -218,14 +219,14 @@ export const agentsReceiveMethods: AgentsReceiveMethods = {
         id =
           (
             await this.query<{ thread_id: string }>(
-              "SELECT thread_id FROM interaction_requests WHERE id=$1::uuid AND routed_to='parent' AND status='pending'",
+              "SELECT thread_id FROM interaction_requests WHERE id=$1 AND routed_to='parent' AND status='pending'",
               [request],
             )
           )[0]?.thread_id ?? "";
       }
 
       const owned = await this.query(
-        "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND actor_id=$3::uuid AND target_id=$4::uuid AND parent_link AND direction='incoming' AND NOT detached",
+        "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2 AND actor_id=$3 AND target_id=$4 AND parent_link AND direction='incoming' AND NOT detached",
         [this.owner, node, call.actorId, id || null],
       );
 
@@ -318,17 +319,17 @@ async function spawnReceivedThread(
 
   const turn =
     (
-      await hostContext.query<{ id: string }>(
-        "SELECT id FROM turns WHERE thread_id=$1::uuid ORDER BY ordinal LIMIT 1",
-        [target],
-      )
+      await hostContext.query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1 ORDER BY ordinal LIMIT 1", [
+        target,
+      ])
     )[0]?.id ?? "";
 
   const sender = await receivedAgentSender(hostContext, node, call);
-  await hostContext.query("UPDATE turns SET input=input || $2::jsonb WHERE id=$1::uuid", [
-    turn,
-    JSON.stringify({ sender: toJson(ui.AgentSenderSchema, sender), sourceKind: "task" }),
-  ]);
+  await hostContext.query(
+    (d) =>
+      `UPDATE turns SET input=${d.sqlite ? "json_set(input,'$.sender',json($2)->'sender','$.sourceKind',json($2)->'sourceKind')" : "input || $2::jsonb"} WHERE id=$1`,
+    [turn, JSON.stringify({ sender: toJson(ui.AgentSenderSchema, sender), sourceKind: "task" })],
+  );
 
   return { target, turn };
 }
@@ -346,7 +347,7 @@ async function receiveLinkedTurn(
 
     // Peer lock serializes acceptance with unlink; idempotency covers lost responses.
     const active = await hostContext.query(
-      "SELECT node_id FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2 FOR UPDATE",
+      (d) => `SELECT node_id FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2 ${d.lock}`,
       [hostContext.owner, node],
     );
 
@@ -354,8 +355,9 @@ async function receiveLinkedTurn(
 
     const prior = (
       await hostContext.query<Reference>(
-        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND call_id=$3::uuid AND direction='incoming'",
+        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2 AND call_id=$3 AND direction='incoming'",
         [hostContext.owner, node, call.callId],
+        { json: ["result"], flags: ["parent_link"] },
       )
     )[0];
 
@@ -415,10 +417,11 @@ async function receiveLinkedTurn(
 
     if (kind === "thread" && call.operation !== START_INDEPENDENT_THREAD) {
       if (steerId)
-        await hostContext.query(
-          "UPDATE turn_steers SET hops=$2,linked_call_id=$3::uuid,author_user_id=NULL WHERE id=$1::uuid",
-          [steerId, call.hops, call.callId],
-        );
+        await hostContext.query("UPDATE turn_steers SET hops=$2,linked_call_id=$3,author_user_id=NULL WHERE id=$1", [
+          steerId,
+          call.hops,
+          call.callId,
+        ]);
       else await agentsLinkTurn(hostContext, turn, call.callId, call.hops);
     }
 
@@ -432,7 +435,7 @@ async function receiveLinkedTurn(
 
     await hostContext.query(
       `INSERT INTO computer_agent_calls(owner_user_id,peer_node_id,call_id,direction,actor_id,actor_kind,target_id,target_kind,target_turn_id,operation,result,hops,notify,parent_link)
-          VALUES ($1::uuid,$2,$3::uuid,'incoming',$4::uuid,$5,$6::uuid,$7,$8::uuid,$9,$10::jsonb,$11,$12,$13)`,
+          VALUES ($1,$2,$3,'incoming',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         hostContext.owner,
         node,
@@ -452,7 +455,7 @@ async function receiveLinkedTurn(
 
     if (steerId)
       await hostContext.query(
-        "UPDATE computer_agent_calls SET target_steer_id=$4::uuid WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND call_id=$3::uuid AND direction='incoming'",
+        "UPDATE computer_agent_calls SET target_steer_id=$4 WHERE owner_user_id=$1 AND peer_node_id=$2 AND call_id=$3 AND direction='incoming'",
         [hostContext.owner, node, call.callId, steerId],
       );
 

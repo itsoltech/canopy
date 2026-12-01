@@ -132,9 +132,9 @@ export function remember(
   const ciphertext = cipher?.(name, value) ?? null;
 
   return sql`INSERT INTO config_history(owner_user_id,kind,global_id,field,value,hlc,node_id,notice_node_id,reason,secret,ciphertext,ancestry)
-    VALUES(${owner}::uuid,${row.kind},${row.global_id},${name},${JSON.stringify(value.value)}::jsonb,${value.hlc},
+    VALUES(${owner},${row.kind},${row.global_id},${name},${JSON.stringify(value.value)},${value.hlc},
       ${clockParts(value.hlc).node},${noticeNode},${reason},${ciphertext !== null},${ciphertext},
-      ${JSON.stringify({ prev: value.prev, seen: value.seen ?? [] })}::jsonb) ON CONFLICT DO NOTHING`;
+      ${JSON.stringify({ prev: value.prev, seen: value.seen ?? [] })}) ON CONFLICT DO NOTHING`;
 }
 
 export function compactTombstone(

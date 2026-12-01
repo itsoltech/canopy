@@ -1,3 +1,4 @@
+import { uuidSet } from "./storage.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { bots } from "@canopy/contracts";
@@ -67,7 +68,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
     ) => messageDelegatingBot(sql, core, owner, source, args, limits, transfer),
     interruptedTurns: (owner: string, ids: string[]) =>
       sql<{ id: string }>`SELECT t.id FROM bot_turns t JOIN bots b ON b.id=t.bot_id
-      WHERE b.owner_user_id=${owner}::uuid AND t.id=ANY(${ids}::uuid[]) AND t.status='interrupted'`.pipe(
+      WHERE b.owner_user_id=${owner} AND t.id IN (${uuidSet(sql, ids)}) AND t.status='interrupted'`.pipe(
         Effect.map((rows) => new Set(rows.map((t) => t.id))),
       ),
     poll: (owner: string, now: Date) => botPoll(sql, owner, now),

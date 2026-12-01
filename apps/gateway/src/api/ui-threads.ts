@@ -15,6 +15,12 @@ import { rewindHandlers } from "./ui-rewinds.ts";
 const threadResponse = (load: () => Promise<ui.Thread>) =>
   guard(async () => create(ui.GetThreadResponseSchema, { thread: await load() }));
 
+const localWatchRequest = (input: ui.WatchThreadRequest) => ({
+  ...input,
+  threadId: input.threadId.toLowerCase(),
+  syncCursor: input.syncCursor && { ...input.syncCursor, threadId: input.syncCursor.threadId.toLowerCase() },
+});
+
 const sendMessage = (core: GatewayCore, request: ui.SendMessageRequest, protocol: string) =>
   guard(async () =>
     create(ui.SendMessageResponseSchema, await core.sendMessage(request, undefined, protocol !== "canopy.link")),
@@ -105,7 +111,9 @@ export function threadsHandlers(
         create(ui.ThreadSecretResponseSchema, { secret: await core.secrets.revoke(request.requestId) }),
       ),
 
-    watchThread: (request, context) => {
+    watchThread: (input, context) => {
+      const request = localWatchRequest(input);
+
       if (request.requestsOnly) return watchThreadRequests(core, request.threadId, context.signal);
 
       if (request.sequence) return watchSequenceThread(core, request, context.signal);

@@ -50,6 +50,18 @@ message ClientCapabilities {
   bool archive_worker_filter = 14;
   // EditQueuedTurn can atomically replace files and turn settings.
   bool queued_prompt_edit = 15;
+  // Present until the server owner acknowledges this installation's PostgreSQL import.
+  ServerSqliteMigration server_sqlite_migration = 16;
+}
+
+message ServerSqliteMigration {
+  string installation_id = 1;
+  bool docker = 2;
+  string database_directory = 3;
+}
+
+message AcknowledgeServerSqliteMigrationRequest {
+  string installation_id = 1;
 }
 
 message MobileDevice {

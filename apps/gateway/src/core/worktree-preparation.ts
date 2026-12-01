@@ -7,6 +7,7 @@ import { toConnectError } from "../api/ui-errors.ts";
 import type { ThreadRow } from "../store/index.ts";
 import type { ThreadAgentRoleSnapshot } from "../store/thread-agent-role.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -87,16 +88,16 @@ export async function finishWorktreePlacement(core: GatewayCore, pending: Thread
 
       const workspace = yield* sql`SELECT pw.id FROM project_workspaces pw
         JOIN projects p ON p.id=pw.project_id JOIN workers w ON w.id=pw.worker_id
-        WHERE pw.id=${pending.workspace_id}::uuid AND p.id=${pending.project_id}::uuid
-          AND p.owner_user_id=${pending.owner_user_id}::uuid AND p.archived_at IS NULL AND pw.archived_at IS NULL
-          AND (w.owner_user_id IS NULL OR w.owner_user_id=${pending.owner_user_id}::uuid)
-          AND w.archived_at IS NULL AND w.revoked_at IS NULL FOR SHARE OF p`;
+        WHERE pw.id=${pending.workspace_id} AND p.id=${pending.project_id}
+          AND p.owner_user_id=${pending.owner_user_id} AND p.archived_at IS NULL AND pw.archived_at IS NULL
+          AND (w.owner_user_id IS NULL OR w.owner_user_id=${pending.owner_user_id})
+          AND w.archived_at IS NULL AND w.revoked_at IS NULL ${rowLock(sql, sql`FOR SHARE OF p`)}`;
 
       if (!workspace.length) return [];
 
-      return yield* sql`UPDATE threads SET cwd=${request.cwd}, worktree_id=${request.worktreeId}::uuid,
+      return yield* sql`UPDATE threads SET cwd=${request.cwd}, worktree_id=${request.worktreeId},
           preparation_fingerprint=NULL, status_detail=NULL
-        WHERE id=${pending.id}::uuid AND owner_user_id=${pending.owner_user_id}::uuid
+        WHERE id=${pending.id} AND owner_user_id=${pending.owner_user_id}
           AND preparation_fingerprint=${pending.preparation_fingerprint} AND status='creating'
           AND archived_at IS NULL AND deleted_at IS NULL RETURNING id`;
     }),
@@ -115,7 +116,7 @@ export async function failWorktreePreparation(core: GatewayCore, pending: Thread
       const sql = yield* SqlClient.SqlClient;
 
       return yield* sql`UPDATE threads SET status=CASE WHEN archived_at IS NULL THEN 'failed' ELSE 'archived' END,
-        status_detail=${detail} WHERE id=${pending.id}::uuid AND owner_user_id=${pending.owner_user_id}::uuid
+        status_detail=${detail} WHERE id=${pending.id} AND owner_user_id=${pending.owner_user_id}
         AND preparation_fingerprint=${pending.preparation_fingerprint} RETURNING id`;
     }),
   );
@@ -131,7 +132,7 @@ export async function settleInterruptedWorktreePreparations(core: GatewayCore) {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE threads SET status=CASE WHEN archived_at IS NULL THEN 'failed' ELSE 'archived' END,
         status_detail='Canopy restarted during thread preparation. Return to your draft to try again.'
-        WHERE owner_user_id=${options.userId}::uuid AND preparation_fingerprint IS NOT NULL AND status_detail IS NULL`;
+        WHERE owner_user_id=${options.userId} AND preparation_fingerprint IS NOT NULL AND status_detail IS NULL`;
     }),
   );
 }

@@ -1,7 +1,7 @@
 import { createHash, sign, verify, X509Certificate, type KeyObject } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, type FileHandle } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, open, rename, writeFile, type FileHandle } from "node:fs/promises";
+import { join, dirname } from "node:path";
 import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { Schema } from "effect";
@@ -16,7 +16,10 @@ const metadataSchema = Schema.Struct({
   format: Schema.Literal("canopy-consolidation-1"),
   version: Schema.Literal(CANOPY_VERSION),
   operationId: Schema.String.check(Schema.isUUID()),
-  database: Schema.Struct({ postgresMajor: integer, schemaMigration: integer }),
+  database: Schema.Union([
+    Schema.Struct({ postgresMajor: integer, schemaMigration: integer }),
+    Schema.Struct({ sqliteSchemaVersion: integer, schemaMigration: integer }),
+  ]),
   catalogSignature: digest,
   source: Schema.Struct({
     nodeId: digest,
@@ -85,7 +88,7 @@ function archiveHash(metadata: ProjectionMetadata) {
         format,
         version,
         operationId,
-        database.postgresMajor,
+        "postgresMajor" in database ? database.postgresMajor : "sqlite:" + database.sqliteSchemaVersion,
         database.schemaMigration,
         catalogSignature,
         source.nodeId,
@@ -136,6 +139,11 @@ function requirePrivate(info: { mode: number; uid: number }, valid: boolean) {
     throw consolidationError("Use a private consolidation directory owned by the current user.");
 }
 
+export async function requirePrivateProjectionDirectory(directory: string) {
+  const info = await lstat(directory);
+  requirePrivate(info, info.isDirectory());
+}
+
 async function openPrivate(path: string, bytes: number) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 
@@ -153,8 +161,7 @@ async function openPrivate(path: string, bytes: number) {
 }
 
 export async function readProjectionManifest(directory: string): Promise<ProjectionManifest> {
-  const parent = await lstat(directory);
-  requirePrivate(parent, parent.isDirectory());
+  await requirePrivateProjectionDirectory(directory);
   const file = await openPrivate(projectionManifest(directory), maxManifestBytes);
 
   try {
@@ -282,4 +289,39 @@ export async function checkProjectionArchive(directory: string, manifest: Projec
   } finally {
     await chunks.return(undefined);
   }
+}
+
+async function syncDirectory(path: string) {
+  if (process.platform === "win32") return;
+  const dir = await open(path, "r");
+
+  try {
+    await dir.sync();
+  } finally {
+    await dir.close();
+  }
+}
+
+export async function signProjection(
+  directory: string,
+  archive: FileHandle,
+  writer: Awaited<ReturnType<typeof projectionWriter>>,
+  privateKey: KeyObject,
+) {
+  const manifest = writer.result();
+  await archive.sync();
+
+  const path = projectionManifest(directory),
+    pending = path + ".partial";
+
+  await writeFile(pending, encodeProjectionManifest(manifest, privateKey), { flag: "wx", mode: 0o600, flush: true });
+
+  return manifest;
+}
+
+export async function publishProjection(directory: string) {
+  const path = projectionManifest(directory);
+  await rename(path + ".partial", path);
+  await syncDirectory(directory);
+  await syncDirectory(dirname(directory));
 }

@@ -5,10 +5,10 @@ Short rules for agents working in this repository. Details live in `docs/` (most
 ## Project
 
 - **Canopy**: an AI agent platform. Bun + TypeScript monorepo.
-  - `apps/gateway`: gRPC gateway and the only Postgres client: owner-scoped API, worker command outbox, bot queue and tools, connector proxy, GitHub, agent bus. Server builds also serve the web app in-process. It never calls model APIs.
+  - `apps/gateway`: gRPC gateway with one local SQLite database per installation. It provides the owner-scoped API, worker command outbox, bot queue and tools, connector proxy, GitHub, agent bus. Server builds also serve the web app in-process. It never calls model APIs.
   - `apps/worker`: runs Claude Agent SDK, Codex app-server, Grok, Antigravity and configurable ACP agents such as OpenCode. Hidden bot sessions use Claude, Codex or Grok.
   - `apps/web`: SvelteKit BFF + SPA, embedded in the server gateway or the desktop controller.
-  - `apps/desktop`: Electron + a Bun controller. Local mode supervises PostgreSQL, a gateway and a worker; remote mode runs only the local BFF against a paired gateway.
+  - `apps/desktop`: Electron + a Bun controller. In local mode the controller supervises a gateway and a worker. Fresh profiles use SQLite. When upgrading an existing PostgreSQL profile, the controller starts the old cluster for import. Remote mode runs the local BFF against the paired gateway.
   - `apps/mobile`: Expo app over Connect with a pinned TLS certificate.
   - `packages/*`: contracts, db, domain, updater, …
   - `proto/canopy/*`: the gRPC contracts.
@@ -47,10 +47,9 @@ Short rules for agents working in this repository. Details live in `docs/` (most
 - Proto changes are **additive only**: new fields get new numbers, never reuse or renumber.
 - `proto/canopy/update/v1` is **frozen forever**: it must work across every pair of versions.
 - Worker↔gateway compatibility goes through `WORKER_LINK_PROTOCOL` in `packages/domain/src/release/protocol.ts`.
-- Migrations live in `packages/db/src/migrations/NNNN_name.sql`. Rules:
-  - Never edit an applied migration.
-  - New = highest number + 1. The migrator only applies numbers above the last applied one, so if another branch landed first, **renumber yours**.
-  - Update the expected list in `packages/db/test/schema.test.ts`.
+- On this branch, the gateway from source, the standalone binary and the local desktop build default to SQLite. Use one serving gateway per file on a local disk, with WAL and `synchronous=FULL`. The worker has its own SQLite journal. Upgrade older Compose installations through the host installer so the gateway gets a writable persistent database volume. See [migration status and release availability](docs/migracja-sqlite.md).
+- The SQLite schema and triggers live in `packages/db/src/sqlite-schema/`. The bootstrap verifies the schema version and installation identity. For a schema change, cover both a fresh database and the upgrade path for an existing file. Preserve owner checks, 64-bit cursors, timestamp precision and atomic claims under `BEGIN IMMEDIATE`. [Schema](packages/db/src/sqlite-schema/index.ts) · [Bootstrap](packages/db/src/sqlite-bootstrap/index.ts)
+- Keep the 246 PostgreSQL migrations through `0246_shared_bot_chat` intact. The importer validates their ordered IDs and names and can bring an older supported source up to that baseline. Keep the import mapping and its tests in sync with changes to the SQLite schema. [Importer](packages/db/src/sqlite-import/index.ts) · [Source migration history](packages/db/test/support/migration-history.ts)
 
 ## Testing policy
 

@@ -1,3 +1,4 @@
+import { jsonRows } from "../sql-values.ts";
 import { clone, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -19,7 +20,9 @@ export function freezeRequestedTier(sql: SqlClient.SqlClient, identity: UsageIde
       UsageWorker & { model: string; requested_service_tier: string; first_bucket: Date; totals: JsonValue }
     >`
       SELECT model,requested_service_tier,first_bucket,totals,worker_key AS id,worker_name AS name FROM usage_counters
-      WHERE owner_user_id=${owner}::uuid AND subject_id=${subject} AND provider=${provider} AND counter_id=${counter}`;
+      WHERE owner_user_id=${owner} AND subject_id=${subject} AND provider=${provider} AND counter_id=${counter}`.pipe(
+      Effect.map(jsonRows(sql, "totals")),
+    );
 
     const tier = rows.find((row) => row.requested_service_tier)?.requested_service_tier || candidate;
 
@@ -41,7 +44,7 @@ export function freezeRequestedTier(sql: SqlClient.SqlClient, identity: UsageIde
     }
 
     yield* sql`UPDATE usage_counters SET requested_service_tier=${tier}
-      WHERE owner_user_id=${owner}::uuid AND subject_id=${subject} AND provider=${provider}
+      WHERE owner_user_id=${owner} AND subject_id=${subject} AND provider=${provider}
         AND counter_id=${counter} AND requested_service_tier=''`;
 
     return tier;

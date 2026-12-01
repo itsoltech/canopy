@@ -1,0 +1,411 @@
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { sqliteReviewSnapshot } from "../src/migration/consolidation-sqlite-review.ts";
+import { consolidationReviewSchema } from "../src/migration/consolidation-target-state.ts";
+import type { JoinRequest } from "../src/migration/cutover-protocol.ts";
+import { handleCutoverTarget } from "../src/migration/cutover-target.ts";
+import { seedHistoricalJoin, verifyHistoricalJoin } from "./support/sqlite-consolidation-history.ts";
+import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
+import { generateIdentity } from "../src/computers/identity.ts";
+import { encryptSecret, decryptSecret } from "../src/store/secrets.ts";
+import { openRelocationDatabase } from "../src/migration/sqlite-relocation.ts";
+import { acquireSqliteLifecycle } from "../src/migration/sqlite-lifecycle.ts";
+import { consolidationDatabase } from "../src/migration/consolidation-catalog.ts";
+import {
+  exportConsolidationProjection,
+  verifyConsolidationProjection,
+  materializeConsolidationProjection,
+  loadApprovedConsolidationSecrets,
+} from "../src/migration/consolidation-projection.ts";
+import { withTrialDatabase } from "../src/migration/migration-database.ts";
+import {
+  importConsolidation,
+  inspectConsolidation,
+  readConsolidationReceipt,
+  consolidationSecretId,
+} from "../src/migration/consolidation-import.ts";
+import { parseApprovedSecrets } from "../src/migration/consolidation-approved.ts";
+
+async function gateway(directory: string, name: string) {
+  const path = join(directory, name + ".sqlite");
+  await bootstrapSqlite({ sqlitePath: path });
+  const identity = await generateIdentity();
+  const key = randomBytes(32);
+
+  const owner = randomUUID(),
+    project = randomUUID();
+
+  using db = openRelocationDatabase(path);
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO computer_identity(node_id,name,certificate,private_key,owner_user_id) VALUES(?,?,?,?,?)").run(
+    identity.nodeId,
+    name,
+    identity.certificate,
+    encryptSecret(key, identity.privateKey),
+    owner,
+  );
+  db.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES(?,?,?,'common')").run(project, owner, name);
+
+  return { path, key, owner, project, env: { CANOPY_SQLITE_PATH: path, CANOPY_SECRETS_KEY: key.toString("base64") } };
+}
+
+function historicalBot(db: Database, owner: string, message: string, seq: bigint, suffix: string) {
+  const bot = randomUUID(),
+    turn = randomUUID();
+
+  db.query(
+    "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance,last_read_seq) VALUES(?,?,?,'{}','codex','native',?)",
+  ).run(bot, owner, bot, seq);
+  db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input,status) VALUES(?,?,?,'fixture','completed')").run(
+    turn,
+    bot,
+    turn,
+  );
+  db.query(
+    "INSERT INTO bot_messages(id,seq,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,?,?,?,?,'history')",
+  ).run(message, seq, bot, turn, message, bot + suffix, bot);
+
+  return bot;
+}
+
+function seed(source: Awaited<ReturnType<typeof gateway>>, op: string) {
+  using db = openRelocationDatabase(source.path);
+
+  const secret = randomUUID(),
+    foreign = randomUUID(),
+    blob = randomBytes(333 * 1024);
+
+  const node = db.query<{ node_id: string }, []>("SELECT node_id FROM computer_identity").get()!.node_id;
+
+  const message = randomUUID(),
+    thread = randomUUID();
+
+  const bot = historicalBot(db, source.owner, message, 9007199254740995n, "~" + node.slice(0, 16));
+  db.query(
+    "INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status) VALUES(?1,?2,?1,?3,'main','gateway','openai','idle')",
+  ).run(thread, source.project, source.owner);
+  db.query("INSERT INTO user_settings(user_id,settings,version) VALUES(?,?,1)").run(
+    source.owner,
+    JSON.stringify({ sidebar: { pinnedBotIds: [bot + "~" + node.slice(0, 16), bot] } }),
+  );
+  const envelope = encryptSecret(source.key, "generated join fixture");
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'other@example.test','Other','user')").run(foreign);
+  db.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES(?,?,'foreign-project-marker','foreign')").run(
+    randomUUID(),
+    foreign,
+  );
+  db.query(
+    "INSERT INTO secrets(id,owner_user_id,name,ciphertext,key_id,created_by) VALUES(?,?,'database',?,'env-v1',?)",
+  ).run(secret, source.owner, envelope, source.owner);
+  const hash = Bun.SHA256.hash(blob, "hex");
+  db.query("INSERT INTO blobs(sha256,size_bytes,data) VALUES(?,?,?)").run(hash, blob.length, blob);
+  db.query(
+    "INSERT INTO attachments(id,owner_user_id,sha256,name,mime_type,kind,size_bytes) VALUES(?,?,?,'file','text/plain','file',?)",
+  ).run(randomUUID(), source.owner, hash, blob.length);
+  db.query("INSERT INTO agent_memory_scopes(owner_user_id,project_id,revision) VALUES(?,?,9007199254740993)").run(
+    source.owner,
+    source.project,
+  );
+  db.query(
+    "INSERT INTO agent_memory_notes(id,owner_user_id,scope_key,title,body,aliases) VALUES(?, ?, ?, 'title','text','[\"one\"]')",
+  ).run(randomUUID(), source.owner, "project:" + source.project);
+  db.query("INSERT INTO gateway_relocation_fence(operation_id,state) VALUES(?,'drained')").run(op);
+
+  return { secret, foreign, hash, envelope, bot, thread, message };
+}
+
+test("SQLite join binds the approved file and owner, rekeys selected secrets and resumes after commit", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "canopy-join-"));
+
+  try {
+    const source = await gateway(directory, "Source"),
+      target = await gateway(directory, "Target");
+
+    const operationId = randomUUID();
+    const { secret, foreign, hash, envelope, bot, thread, message } = seed(source, operationId);
+    const history = seedHistoricalJoin(source, target, encryptSecret(source.key, "messenger fixture"));
+
+    const archive = join(directory, "source"),
+      preview = join(directory, "preview");
+
+    {
+      using _live = acquireSqliteLifecycle(source.path);
+      expect(
+        (await exportConsolidationProjection(source.env, preview, { operationId, offline: false })).fence,
+      ).toBeNull();
+      await expect(exportConsolidationProjection(source.env, archive, { operationId, offline: true })).rejects.toThrow(
+        "database is in use",
+      );
+    }
+
+    const manifest = await exportConsolidationProjection(source.env, archive, { operationId, offline: true });
+    const { archiveSha256 } = manifest;
+    expect(await verifyConsolidationProjection(archive)).toEqual(manifest);
+    const file = await readFile(join(archive, "database.dump"), "utf8");
+
+    for (const omitted of [
+      foreign,
+      "foreign-project-marker",
+      envelope.toString("hex"),
+      "generated join fixture",
+      "excluded group",
+      "excluded author",
+    ])
+      expect(file).not.toContain(omitted);
+    const id = consolidationSecretId("secrets", JSON.stringify([secret]), "ciphertext");
+    const messengerId = consolidationSecretId("messenger_accounts", JSON.stringify([history.messenger]), "credentials");
+    const approvedSecretIds = [id, messengerId];
+    const options = { operationId, archiveSha256, approvedSecretIds };
+    expect(await loadApprovedConsolidationSecrets(source.env, archive, { ...options, approvedSecretIds: [] })).toEqual(
+      [],
+    );
+    const approvals = await loadApprovedConsolidationSecrets(source.env, archive, options);
+    const approved = parseApprovedSecrets(JSON.stringify(approvals));
+    expect(approved).toEqual(
+      expect.arrayContaining([
+        { id, plaintext: "generated join fixture" },
+        { id: messengerId, plaintext: "messenger fixture" },
+      ]),
+    );
+    {
+      using db = openRelocationDatabase(source.path);
+      db.query("UPDATE secrets SET ciphertext=? WHERE id=?").run(encryptSecret(source.key, "rotated fixture"), secret);
+    }
+
+    await expect(loadApprovedConsolidationSecrets(source.env, archive, options)).rejects.toThrow(
+      "changed since review",
+    );
+    const targetDatabaseUrl = consolidationDatabase(target.env);
+    await withTrialDatabase(target.env, operationId, async (trial) => {
+      await materializeConsolidationProjection(trial, archive, { operationId, targetDatabaseUrl });
+      {
+        using db = new Database(trial["CANOPY_SQLITE_PATH"], { readonly: true });
+        expect(db.query("SELECT cast(revision AS TEXT) AS revision FROM agent_memory_scopes").get()).toEqual({
+          revision: "9007199254740993",
+        });
+        expect(db.query("SELECT ciphertext FROM secrets").get()).toEqual({ ciphertext: null });
+      }
+
+      const input = {
+        sourceDatabaseUrl: consolidationDatabase(trial),
+        targetDatabaseUrl,
+        source: manifest.source,
+        target: { ownerUserId: target.owner, secretsKey: target.key },
+        archiveSha256,
+        operationId,
+      };
+
+      const review = await inspectConsolidation(input);
+      expect(review.blockers).toEqual([]);
+      expect(review.secrets.map((s) => s.id).sort()).toEqual([...approvedSecretIds].sort());
+      expect(review.conflicts.map((c) => c.table)).toEqual(["projects"]);
+
+      const approval = {
+        reviewDigest: review.reviewDigest,
+        conflictChoices: Object.fromEntries(review.conflicts.map((c) => [c.id, "source" as const])),
+        approvedSecretIds,
+      };
+
+      await expect(importConsolidation(input, approval, approved)).rejects.toThrow("matching drained fence");
+      {
+        using db = openRelocationDatabase(target.path);
+        db.query("INSERT INTO gateway_relocation_fence(operation_id,state) VALUES(?,'drained')").run(operationId);
+      }
+
+      await expect(importConsolidation(input, { ...approval, approvedSecretIds: [] }, [])).rejects.toThrow(
+        "explicit consent",
+      );
+      {
+        using db = openRelocationDatabase(target.path);
+        expect(db.query("SELECT id FROM secrets").all()).toEqual([]);
+        db.query("UPDATE projects SET name='changed' WHERE id=?").run(target.project);
+      }
+
+      await expect(importConsolidation(input, approval, approved)).rejects.toThrow("no longer matches");
+      const fresh = await inspectConsolidation(input);
+      approval.reviewDigest = fresh.reviewDigest;
+      {
+        using db = openRelocationDatabase(target.path);
+        historicalBot(db, target.owner, message, 9007199254740999n, "");
+      }
+
+      // The independent histories have different bot/turn/sequence identities, but claim the
+      // same message UUID. Its target UNIQUE constraint fails after configuration writes.
+      await expect(importConsolidation(input, approval, approved)).rejects.toThrow("bot_messages");
+      {
+        using db = openRelocationDatabase(target.path);
+        expect(db.query("SELECT name FROM projects").get()).toEqual({ name: "changed" });
+        expect(db.query("SELECT id FROM secrets").all()).toEqual([]);
+        expect(db.query("SELECT operation_id FROM gateway_consolidation_receipts").all()).toEqual([]);
+        db.query("DELETE FROM bot_messages WHERE id=?").run(message);
+      }
+
+      expect((await importConsolidation(input, approval, approved)).alreadyApplied).toBe(false);
+      expect((await importConsolidation(input, approval, [])).alreadyApplied).toBe(true);
+      expect((await readConsolidationReceipt(input))?.counts.secrets).toBe(1);
+    });
+    using db = openRelocationDatabase(target.path);
+
+    verifyHistoricalJoin(target, history);
+
+    const result = db
+      .query<{ ciphertext: Uint8Array; owner_user_id: string }, [string]>(
+        "SELECT ciphertext,owner_user_id FROM secrets WHERE id=?",
+      )
+      .get(secret);
+
+    expect(result?.owner_user_id).toBe(target.owner);
+    expect(decryptSecret(target.key, result!.ciphertext)).toBe("generated join fixture");
+    expect(() => decryptSecret(source.key, result!.ciphertext)).toThrow();
+    expect(db.query("SELECT canopy_sha256(data) AS hash FROM blobs").get()).toEqual({ hash });
+    expect(db.query("SELECT id,name FROM projects").all()).toEqual([{ id: target.project, name: "Source" }]);
+    expect(db.query("SELECT owner_user_id,scope_key,aliases FROM agent_memory_notes").get()).toEqual({
+      owner_user_id: target.owner,
+      scope_key: "project:" + target.project,
+      aliases: '["one"]',
+    });
+    expect(
+      db
+        .query(
+          "SELECT CAST(m.seq AS TEXT) AS seq,CAST(b.last_read_seq AS TEXT) AS read_seq,m.sender_id FROM bot_messages m JOIN bots b ON b.id=m.bot_id WHERE m.id=?",
+        )
+        .get(message),
+    ).toEqual({ seq: "9007199254741000", read_seq: "9007199254741000", sender_id: bot });
+    expect(
+      db
+        .query("SELECT json_extract(settings,'$.sidebar.pinnedBotIds') AS pins FROM user_settings WHERE user_id=?")
+        .get(target.owner),
+    ).toEqual({ pins: JSON.stringify([bot]) });
+    expect(
+      db
+        .query(
+          "SELECT home_node_id AS node FROM computer_redirects WHERE kind='thread' AND item_id=? AND from_node_id=?",
+        )
+        .get(thread, manifest.source.nodeId),
+    ).toEqual({ node: db.query<{ node: string }, []>("SELECT node_id AS node FROM computer_identity").get()!.node });
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    await writeFile(join(archive, "database.dump"), file.replace("Source", "Changed"));
+    await expect(verifyConsolidationProjection(archive)).rejects.toThrow();
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+}, 30000);
+
+test("the join operator accepts a native bundle, resumes the target and answers status from durable state", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "canopy-join-transport-"));
+
+  try {
+    const source = await gateway(directory, "Source"),
+      target = await gateway(directory, "Target");
+
+    const runId = randomUUID();
+    {
+      using db = openRelocationDatabase(source.path);
+      db.query("INSERT INTO gateway_relocation_fence(operation_id,state) VALUES(?,'drained')").run(runId);
+    }
+
+    const archive = join(directory, "bundle"),
+      config = join(directory, "join.json"),
+      marker = join(directory, "service-ready");
+
+    const manifest = await exportConsolidationProjection(source.env, archive, { operationId: runId, offline: true });
+    const hook = (code: string) => [process.execPath, "-e", code, marker];
+    await writeFile(
+      config,
+      JSON.stringify({
+        stateDirectory: directory,
+        service: {
+          stopped: hook("process.exit(0)"),
+          stop: hook("process.exit(0)"),
+          start: hook("await Bun.write(Bun.argv[1],'started')"),
+          ready: hook("process.exit(await Bun.file(Bun.argv[1]).exists()?0:1)"),
+        },
+      }),
+      { mode: 0o600 },
+    );
+    const env = { ...target.env, CANOPY_MIGRATION_JOIN_CONFIG: config };
+
+    const dispatch = (request: JoinRequest, parts: BlobPart[] = []) =>
+      handleCutoverTarget(env, new Blob([JSON.stringify(request) + "\n", ...parts]).stream());
+
+    const files = [Bun.file(join(archive, "manifest.json")), Bun.file(join(archive, "database.dump"))] as const;
+    const base = { version: 1, runId } as const;
+
+    const offered = await dispatch(
+      { ...base, action: "join-prepare", manifestBytes: files[0].size, archiveBytes: files[1].size },
+      await Promise.all(files.map((f) => f.arrayBuffer())),
+    );
+
+    const { review } = Schema.decodeUnknownSync(Schema.Struct({ review: consolidationReviewSchema }))(offered);
+    expect(review.counts.projects).toBe(1);
+    expect(await dispatch({ ...base, action: "join-review", archiveSha256: manifest.archiveSha256 })).toMatchObject({
+      phase: "reviewed",
+      review,
+    });
+
+    const applied = await dispatch(
+      {
+        ...base,
+        action: "join-import",
+        archiveSha256: manifest.archiveSha256,
+        approval: {
+          reviewDigest: review.reviewDigest,
+          approvedSecretIds: [],
+          conflictChoices: Object.fromEntries(review.conflicts.map((c) => [c.id, "target" as const])),
+        },
+        secretBytes: 2,
+      },
+      ["[]"],
+    );
+
+    expect(applied).toMatchObject({
+      phase: "applied",
+      receipt: { operationId: runId, archiveSha256: manifest.archiveSha256 },
+    });
+    expect(await dispatch({ ...base, action: "join-status" })).toEqual(applied);
+    expect(await Bun.file(marker).text()).toBe("started");
+    using db = openRelocationDatabase(target.path);
+    expect(db.query("SELECT name FROM projects").get()).toEqual({ name: "Target" });
+    expect(db.query("SELECT state FROM gateway_relocation_fence").all()).toEqual([]);
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+}, 15000);
+
+test("the online consolidation review stages rows against one snapshot while the target writer commits", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "canopy-join-review-"));
+
+  try {
+    const target = await gateway(directory, "Before");
+    await Effect.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sqliteReviewSnapshot(
+          sql,
+          Effect.gen(function* () {
+            yield* sql`CREATE TEMP TABLE cc_project AS SELECT id,name FROM projects`;
+            using writer = openRelocationDatabase(target.path, 0);
+            writer.query("UPDATE projects SET name='After' WHERE id=?").run(target.project);
+
+            const [row] = yield* sql<{
+              staged: string;
+              current: string;
+            }>`SELECT s.name AS staged,p.name AS current FROM cc_project s JOIN projects p USING(id)`;
+
+            expect(row).toEqual({ staged: "Before", current: "Before" });
+          }),
+        ),
+      ).pipe(Effect.provide(sqliteLayer(target.path, { existing: true }))),
+    );
+    using db = openRelocationDatabase(target.path);
+    expect(db.query("SELECT name FROM projects").get()).toEqual({ name: "After" });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});

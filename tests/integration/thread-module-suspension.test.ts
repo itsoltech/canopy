@@ -76,7 +76,16 @@ describe.skipIf(!dockerAvailable)("Threads module execution", () => {
       const due = await gw.runtime.runPromise(AgentBusStore.use((s) => s.claimDueSchedules("other-owner", now, 60)));
       expect(due.map((s) => s.id)).toEqual([otherSchedule.id]);
     } finally {
-      await gw.runtime.runPromise(AgentBusStore.use((s) => s.cancelSchedule(otherSchedule.id)));
+      await gw.runtime.runPromise(
+        AgentBusStore.use((s) =>
+          s.setScheduleStatus({
+            userId: other,
+            scheduleId: otherSchedule.id,
+            expectedVersion: otherSchedule.version,
+            status: "cancelled",
+          }),
+        ),
+      );
       await toggle(true);
     }
   });

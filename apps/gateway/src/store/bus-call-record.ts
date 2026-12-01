@@ -1,3 +1,4 @@
+import { databaseNow, rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BusCallStore } from "./bus-calls.ts";
@@ -24,7 +25,7 @@ export const recordBusCall = (
           WHERE u.id=${turnRef(sql, source)} AND ${advisorReportOnlyWhere(sql)}`).length > 0;
 
         if (readsBus && !reportOnly) {
-          yield* sql`SELECT id FROM threads WHERE id = ${source.threadId}::uuid FOR UPDATE`;
+          yield* sql`SELECT id FROM threads WHERE id = ${source.threadId} ${rowLock(sql)}`;
           yield* consumeMessages(
             sql,
             source.threadId,
@@ -42,9 +43,9 @@ export const recordBusCall = (
           );
 
         const waiting = yield* sql`UPDATE agent_bus_calls SET status = ${ok ? "completed" : "failed"},
-    result = ${result === undefined ? null : JSON.stringify(result)}::jsonb, error = ${error ?? null}, completed_at = now()
-    WHERE id = ${source.callId}::uuid AND source_thread_id = ${source.threadId}::uuid
-      AND status = 'requested' AND tool = 'wait_threads' RETURNING id`;
+    result = ${result === undefined ? null : JSON.stringify(result)}, error = ${error ?? null}, completed_at = ${databaseNow(sql)}
+    WHERE id = ${source.callId} AND source_thread_id = ${source.threadId}
+      AND status = 'requested' AND tool = 'wait_threads' AND tool = ${tool} RETURNING id`;
 
         if (waiting.length > 0) return;
         yield* insertCall(sql, {

@@ -1,3 +1,5 @@
+import { isSqlite, uuidSet } from "../store/storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { CliToolsReportSchema, Provider, type CliTool, type CliToolsReport } from "@canopy/contracts";
 import { harnessOf } from "@canopy/domain/harnesses";
@@ -58,12 +60,17 @@ export function cliReportRows(userId: string, ids: readonly string[]) {
       cli: JsonValue | null;
       acp: Record<string, boolean>;
       version: number | bigint | null;
-    }>`SELECT w.id, w.name, w.owner_user_id, w.capabilities->'cliTools' AS cli, c.version,
-      CASE WHEN w.owner_user_id=${userId}::uuid AND w.capabilities @> '{"acpAgents":true,"acpCliUpdates":true}'::jsonb
-        AND c.config->'acp'->>'enabled'='true' AND coalesce(c.config->'acp'->>'deviceLogin','') NOT IN ('DEVICE_LOGIN_NONE','2')
-        THEN ${acpAssignments(sql)} ELSE '{}'::jsonb END AS acp
+    }>`SELECT w.id, w.name, w.owner_user_id, w.capabilities->'cliTools' AS cli, CAST(c.version AS TEXT) AS version,
+      CASE WHEN w.owner_user_id=${userId} AND ${
+        isSqlite(sql)
+          ? sql`json_type(w.capabilities,'$.acpAgents')='true' AND json_type(w.capabilities,'$.acpCliUpdates')='true' AND json_type(c.config,'$.acp.enabled')='true'`
+          : sql`w.capabilities @> '{"acpAgents":true,"acpCliUpdates":true}'::jsonb AND c.config->'acp'->>'enabled'='true'`
+      } AND coalesce(c.config->'acp'->>'deviceLogin','') NOT IN ('DEVICE_LOGIN_NONE','2')
+        THEN ${acpAssignments(sql)} ELSE '{}' END AS acp
       FROM workers w LEFT JOIN worker_configs c ON c.worker_id=w.id
-      WHERE w.id=ANY(${ids}::uuid[]) AND w.archived_at IS NULL AND w.revoked_at IS NULL`;
+      WHERE w.id IN (${uuidSet(sql, ids)}) AND w.archived_at IS NULL AND w.revoked_at IS NULL`.pipe(
+      Effect.map(jsonRows(sql, "cli", "acp")),
+    );
 
     for (const w of workers) {
       let report: CliToolsReport | undefined;
@@ -90,8 +97,8 @@ export function cliReportRows(userId: string, ids: readonly string[]) {
 
     const turns = yield* sql<{ worker_id: string; target: string; n: number }>`
       SELECT t.worker_id, CASE WHEN t.provider='acp' THEN 'acp/' || t.provider_profile_id ELSE t.provider END AS target,
-        count(*)::int AS n FROM turns u JOIN threads t ON t.id=u.thread_id
-      WHERE u.status='running' AND t.worker_id=ANY(${ids}::uuid[]) GROUP BY t.worker_id,2`;
+        CAST(count(*) AS INT) AS n FROM turns u JOIN threads t ON t.id=u.thread_id
+      WHERE u.status='running' AND t.worker_id IN (${uuidSet(sql, ids)}) GROUP BY t.worker_id,2`;
 
     for (const turn of turns) rows.get(turn.worker_id)?.running.set(turn.target, turn.n);
 

@@ -3,10 +3,13 @@ import { gateway, onGatewayTargetChange } from "./gateway.ts";
 
 let session: BffSession | undefined;
 
-const stop = onGatewayTargetChange(() => {
+/** Drop read models and any backoff waiting for the pre-migration gateway to resume. */
+export function resetBffSession() {
   session?.close();
   session = undefined;
-});
+}
+
+const stop = onGatewayTargetChange(resetBffSession);
 
 import.meta.hot?.dispose(() => {
   stop();

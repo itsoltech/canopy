@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 import type { BotTurn } from "../bots/types.ts";
 import { projectInBotScope, readBotProjectIds } from "../bots/project-scope.ts";
 import { isUuid } from "../store/agent-bus-queries.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -19,9 +20,9 @@ export async function canSendToProjectThread(core: GatewayCore, turn: BotTurn, t
         const [target] = yield* sql<{ project_id: string }>`SELECT t.project_id FROM threads t
         JOIN projects p ON p.id=t.project_id AND p.owner_user_id=t.owner_user_id AND p.archived_at IS NULL
           AND p.kind='project'
-        WHERE t.id=${threadId}::uuid AND t.owner_user_id=${options.userId}::uuid
+        WHERE t.id=${threadId} AND t.owner_user_id=${options.userId}
           AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
-        FOR UPDATE OF t FOR SHARE OF p`;
+        ${rowLock(sql, sql`FOR UPDATE OF t FOR SHARE OF p`)}`;
 
         return !!target && projectInBotScope(scope, target.project_id);
       }),

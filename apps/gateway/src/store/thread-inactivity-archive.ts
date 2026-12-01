@@ -1,3 +1,4 @@
+import { isSqlite, rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ownerModule } from "./module-access.ts";
@@ -9,7 +10,7 @@ function protectedThread(sql: SqlClient.SqlClient) {
   return sql`(
     t.status <> 'idle' OR t.snoozed OR t.moved_to IS NOT NULL OR t.purged_at IS NOT NULL
     OR t.transfer_pending_id IS NOT NULL OR t.memory_audience <> ''
-    OR coalesce(us.settings #> '{sidebar,pinnedThreadIds}', '[]'::jsonb) ? t.id::text
+    OR ${isSqlite(sql) ? sql`EXISTS(SELECT 1 FROM json_each(us.settings,'$.sidebar.pinnedThreadIds') WHERE value=t.id)` : sql`coalesce(us.settings #> '{sidebar,pinnedThreadIds}', '[]'::jsonb) ? t.id::text`}
     OR ${archiveBusy(sql)}
     OR EXISTS (SELECT 1 FROM interaction_requests i WHERE i.thread_id=t.id AND i.answer_delivery IN ('pending','consumed'))
     OR EXISTS (SELECT 1 FROM goals g WHERE g.thread_id=t.id AND g.status NOT IN ('achieved','cancelled'))
@@ -19,7 +20,7 @@ function protectedThread(sql: SqlClient.SqlClient) {
     OR EXISTS (SELECT 1 FROM pr_check_notes n WHERE n.thread_id=t.id AND n.status='waiting')
     OR EXISTS (SELECT 1 FROM background_task_notes n WHERE n.thread_id=t.id AND n.status='waiting')
     OR EXISTS (SELECT 1 FROM composer_drafts d WHERE d.owner_user_id=t.owner_user_id AND d.thread_id=t.id
-      AND NOT d.sent AND d.expires_at > statement_timestamp())
+      AND NOT d.sent AND d.expires_at > ${isSqlite(sql) ? sql`strftime('%Y-%m-%dT%H:%M:%f000Z','now')` : sql`statement_timestamp()`})
     OR EXISTS (SELECT 1 FROM thread_provider_switches p WHERE p.thread_id=t.id AND p.state='preparing')
     OR EXISTS (SELECT 1 FROM import_items i WHERE i.thread_id=t.id AND i.status IN ('pending','importing'))
     OR EXISTS (SELECT 1 FROM computer_agent_calls c
@@ -33,32 +34,46 @@ function protectedThread(sql: SqlClient.SqlClient) {
 }
 
 function recentThread(sql: SqlClient.SqlClient) {
-  return sql`greatest(
-    t.created_at, t.inactivity_archive_reopened_at,
-    (SELECT e.recorded_at FROM thread_events e WHERE e.thread_id=t.id AND e.seq=t.last_seq),
-    (SELECT greatest(u.queued_at, coalesce(u.started_at, u.queued_at), coalesce(u.completed_at, u.queued_at))
-      FROM turns u WHERE u.thread_id=t.id
-      ORDER BY greatest(u.queued_at, coalesce(u.started_at, u.queued_at), coalesce(u.completed_at, u.queued_at)) DESC LIMIT 1)
-  ) > policy.cutoff`;
+  const maximum = isSqlite(sql) ? sql`max` : sql`greatest`;
+  const turnTime = sql`${maximum}(u.queued_at, coalesce(u.started_at,u.queued_at),coalesce(u.completed_at,u.queued_at))`;
+
+  return sql`${maximum}(
+    t.created_at, coalesce(t.inactivity_archive_reopened_at,t.created_at),
+    coalesce((SELECT e.recorded_at FROM thread_events e WHERE e.thread_id=t.id AND e.seq=t.last_seq),t.created_at),
+    coalesce((SELECT ${turnTime} FROM turns u WHERE u.thread_id=t.id ORDER BY ${turnTime} DESC LIMIT 1),t.created_at)
+  ) > us.cutoff`;
 }
 
 // Use the same eligibility predicate for selection and after locking the whole cascade.
 function inactiveArchiveQuery(sql: SqlClient.SqlClient, owner: string, only?: string) {
   return sql<{ id: string }>`
-    SELECT root.id FROM user_settings us
-    CROSS JOIN LATERAL (
-      SELECT CASE WHEN us.settings #>> '{threadAutoArchive,inactiveThreadDays}' ~ '^[0-9]{1,5}$'
-        THEN (us.settings #>> '{threadAutoArchive,inactiveThreadDays}')::int ELSE 0 END AS days
-    ) setting
-    CROSS JOIN LATERAL (SELECT statement_timestamp() - setting.days * interval '24 hours' AS cutoff) policy
+    WITH configured AS (
+      SELECT user_id,settings,inactivity_archive_changed_at,
+        ${
+          isSqlite(sql)
+            ? sql`CASE WHEN CAST(json_extract(settings,'$.threadAutoArchive.inactiveThreadDays') AS TEXT) REGEXP '^[0-9]{1,5}$'
+              THEN CAST(json_extract(settings,'$.threadAutoArchive.inactiveThreadDays') AS INT) ELSE 0 END`
+            : sql`CASE WHEN settings #>> '{threadAutoArchive,inactiveThreadDays}' ~ '^[0-9]{1,5}$'
+              THEN (settings #>> '{threadAutoArchive,inactiveThreadDays}')::int ELSE 0 END`
+        } AS days
+      FROM user_settings WHERE user_id=${owner}
+    ), policy AS (
+      SELECT *, ${
+        isSqlite(sql)
+          ? sql`strftime('%Y-%m-%dT%H:%M:%f000Z','now','-'||days||' days')`
+          : sql`statement_timestamp() - days * interval '24 hours'`
+      } AS cutoff
+      FROM configured WHERE days BETWEEN 1 AND 36500
+    )
+    SELECT root.id FROM policy us
     JOIN threads root ON root.owner_user_id=us.user_id AND root.kind='main'
-    WHERE us.user_id=${owner}::uuid AND ${ownerModule(sql, owner, "threads")} AND setting.days BETWEEN 1 AND 36500
-      AND us.inactivity_archive_changed_at <= policy.cutoff
+    WHERE us.user_id=${owner} AND ${ownerModule(sql, owner, "threads")}
+      AND us.inactivity_archive_changed_at <= us.cutoff
       AND root.archived_at IS NULL AND root.deleted_at IS NULL AND root.origin='user'
       AND root.runtime='worker' AND root.remote_parent_ref IS NULL
       AND NOT EXISTS (SELECT 1 FROM bot_started_threads b WHERE b.thread_id=root.id)
-      AND root.created_at <= policy.cutoff
-      ${only ? sql`AND root.id=${only}::uuid` : sql``}
+      AND root.created_at <= us.cutoff
+      ${only ? sql`AND root.id=${only}` : sql``}
       AND NOT EXISTS (
         SELECT 1 FROM threads t LEFT JOIN thread_reads r ON r.thread_id=t.id AND r.user_id=us.user_id
         WHERE t.owner_user_id=us.user_id AND t.root_thread_id=root.id
@@ -76,17 +91,17 @@ export const inactiveArchiveAllowed = (sql: SqlClient.SqlClient, owner: string, 
 export const lockInactiveArchiveFamily = (sql: SqlClient.SqlClient, owner: string, threadId: string) =>
   Effect.gen(function* () {
     const locked = yield* sql`SELECT id FROM threads
-      WHERE owner_user_id=${owner}::uuid AND id=${threadId}::uuid AND kind='main'
+      WHERE owner_user_id=${owner} AND id=${threadId} AND kind='main'
         AND archived_at IS NULL AND deleted_at IS NULL AND purged_at IS NULL
-      FOR NO KEY UPDATE SKIP LOCKED`;
+      ${rowLock(sql, sql`FOR NO KEY UPDATE SKIP LOCKED`)}`;
 
     if (!locked.length) return false;
 
     // An independently archived or deleted child can reopen during the sweep.
     // Lock it before the active cascade and its eligibility are read.
-    yield* sql`SELECT id FROM threads WHERE parent_thread_id=${threadId}::uuid
-      AND owner_user_id=${owner}::uuid AND purged_at IS NULL AND moved_to IS NULL
-      ORDER BY id FOR NO KEY UPDATE`;
+    yield* sql`SELECT id FROM threads WHERE parent_thread_id=${threadId}
+      AND owner_user_id=${owner} AND purged_at IS NULL AND moved_to IS NULL
+      ORDER BY id ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`;
 
     return true;
   });

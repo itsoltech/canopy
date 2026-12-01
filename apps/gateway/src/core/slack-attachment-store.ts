@@ -1,3 +1,4 @@
+import { rowLock } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { InputAttachmentSchema } from "@canopy/contracts";
 import { attachmentPath } from "@canopy/domain";
@@ -8,7 +9,7 @@ import { BotStore, botConfiguration } from "../bots/store.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { ConnectorFailure, type ExecutionSource } from "../connectors/records.ts";
 import { inboundSlackTurnFiles } from "../messengers/store-inbound-files.ts";
-import { AttachmentStore, type AttachmentRow } from "../store/attachments.ts";
+import { AttachmentStore, attachmentFields, type AttachmentRow } from "../store/attachments.ts";
 import type { CoreRuntime, CoreServices } from "./core-context.ts";
 
 export function slackInputAttachment(row: AttachmentRow, path = "") {
@@ -26,7 +27,7 @@ export function slackInputAttachment(row: AttachmentRow, path = "") {
 export function lockSlackBotConversation(sql: SqlClient.SqlClient, turn: BotTurn) {
   return turn.conversation_id
     ? sql`SELECT a.id FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
-        JOIN messenger_accounts a ON a.id=r.account_id WHERE c.id=${turn.conversation_id}::uuid FOR SHARE OF r,a`.pipe(
+        JOIN messenger_accounts a ON a.id=r.account_id WHERE c.id=${turn.conversation_id} ${rowLock(sql, sql`FOR SHARE OF r,a`)}`.pipe(
         Effect.asVoid,
       )
     : Effect.void;
@@ -63,15 +64,15 @@ export function bindBotSlackAttachment<E>(
               );
           }
 
-          const existing = (yield* sql<AttachmentRow>`SELECT * FROM attachments
-            WHERE owner_user_id=${userId}::uuid AND bot_id=${turn.bot_id}::uuid
-            AND bot_turn_id=${turn.id}::uuid AND slack_file_id=${fileId}`)[0];
+          const existing = (yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a
+            WHERE owner_user_id=${userId} AND bot_id=${turn.bot_id}
+            AND bot_turn_id=${turn.id} AND slack_file_id=${fileId}`)[0];
 
           if (existing) return existing;
           const row = yield* AttachmentStore.use((s) => s.create({ ...prepared, ownerUserId: userId }));
 
-          yield* sql`UPDATE attachments SET bot_id=${turn.bot_id}::uuid,bot_turn_id=${turn.id}::uuid,slack_file_id=${fileId}
-            WHERE id=${row.id}::uuid`;
+          yield* sql`UPDATE attachments SET bot_id=${turn.bot_id},bot_turn_id=${turn.id},slack_file_id=${fileId}
+            WHERE id=${row.id}`;
 
           return { ...row, bot_id: turn.bot_id, bot_turn_id: turn.id };
         }),
@@ -97,9 +98,9 @@ export function bindThreadSlackAttachment<E>(
       return yield* sql.withTransaction(
         Effect.gen(function* () {
           const running = yield* sql`SELECT th.id FROM threads th JOIN turns tr ON tr.thread_id=th.id
-            WHERE th.id=${threadId}::uuid AND tr.id=${turnId}::uuid AND th.worker_id=${workerId}::uuid
-            AND th.owner_user_id=${userId}::uuid AND th.deleted_at IS NULL AND th.archived_at IS NULL
-            AND th.rewind_pending_id IS NULL AND tr.rewind_id IS NULL AND tr.status='running' FOR UPDATE OF th,tr`;
+            WHERE th.id=${threadId} AND tr.id=${turnId} AND th.worker_id=${workerId}
+            AND th.owner_user_id=${userId} AND th.deleted_at IS NULL AND th.archived_at IS NULL
+            AND th.rewind_pending_id IS NULL AND tr.rewind_id IS NULL AND tr.status='running' ${rowLock(sql, sql`FOR UPDATE OF th,tr`)}`;
 
           if (!running.length)
             return yield* Effect.fail(new ConnectorFailure("This Slack download requires an active thread."));
@@ -110,7 +111,7 @@ export function bindThreadSlackAttachment<E>(
           if (!root) return yield* Effect.fail(new ConnectorFailure("Update this worker to download Slack files."));
           const row = yield* AttachmentStore.use((s) => s.create({ ...prepared, ownerUserId: userId }));
 
-          yield* sql`UPDATE attachments SET thread_id=${threadId}::uuid,turn_id=${turnId}::uuid WHERE id=${row.id}::uuid`;
+          yield* sql`UPDATE attachments SET thread_id=${threadId},turn_id=${turnId} WHERE id=${row.id}`;
 
           return slackInputAttachment(row, attachmentPath(root, os, threadId, row.id, row.name));
         }),

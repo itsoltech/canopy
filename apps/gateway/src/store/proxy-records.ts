@@ -3,6 +3,8 @@ import { providerOf } from "@canopy/domain/harnesses";
 import { createHmac } from "node:crypto";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { jsonRows } from "../sql-values.ts";
+import { rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "./store.ts";
@@ -73,12 +75,23 @@ export const proxyFingerprint = (key: Buffer, root: string, secret: string): str
 export function proxyRecords(sql: SqlClient.SqlClient, key: Buffer) {
   const audit = (userId: string, id: string, action: string) =>
     sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-        VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${action}, 'proxy', ${id}::uuid)`;
+        VALUES (${Bun.randomUUIDv7()}, ${userId}, ${action}, 'proxy', ${id})`;
+
+  const columns = sql`id,owner_user_id,name,kind,base_url,secret_id,management_secret_id,management_status,
+    management_identity,account_plans,fingerprint,codex,CAST(revision AS TEXT) AS revision`;
+
+  const decode = jsonRows(sql, "codex", "management_status", "account_plans");
+
+  const list = (userId: string) =>
+    sql<ProxyRow>`SELECT ${columns} FROM proxies WHERE owner_user_id=${userId}
+    AND NOT worker_scoped ORDER BY name,id`.pipe(Effect.map(decode));
 
   const get = (userId: string, id: string) =>
     Effect.gen(function* () {
       const row =
-        (yield* sql<ProxyRow>`SELECT * FROM proxies WHERE owner_user_id = ${userId}::uuid AND id::text = ${id} FOR UPDATE`)[0];
+        (yield* sql<ProxyRow>`SELECT ${columns} FROM proxies WHERE owner_user_id = ${userId} AND CAST(id AS TEXT) = ${id} ${rowLock(sql)}`.pipe(
+          Effect.map(decode),
+        ))[0];
 
       if (!row) return yield* Effect.fail(new NotFound("proxy not found"));
 
@@ -90,7 +103,7 @@ export function proxyRecords(sql: SqlClient.SqlClient, key: Buffer) {
       if (!secretId) return "";
 
       const row = (yield* sql<{ ciphertext: Uint8Array }>`SELECT ciphertext FROM secrets
-      WHERE id = ${secretId}::uuid AND (owner_user_id = ${userId}::uuid OR owner_user_id IS NULL)`)[0];
+      WHERE id = ${secretId} AND (owner_user_id = ${userId} OR owner_user_id IS NULL)`)[0];
 
       if (!row) return yield* Effect.fail(new NotFound("proxy secret not found"));
 
@@ -101,9 +114,9 @@ export function proxyRecords(sql: SqlClient.SqlClient, key: Buffer) {
     Effect.gen(function* () {
       const instances = yield* sql<{
         label: string;
-      }>`SELECT harness || '/' || id AS label FROM provider_instances WHERE proxy_id = ${id}::uuid
+      }>`SELECT harness || '/' || id AS label FROM provider_instances WHERE proxy_id = ${id}
       UNION ALL SELECT w.harness || '/' || w.instance_id || ' on ' || d.name AS label
-        FROM provider_instance_workers w JOIN workers d ON d.id = w.worker_id WHERE w.proxy_id = ${id}::uuid ORDER BY label`;
+        FROM provider_instance_workers w JOIN workers d ON d.id = w.worker_id WHERE w.proxy_id = ${id} ORDER BY label`;
 
       return instances.map((i) => i.label);
     });
@@ -129,5 +142,5 @@ export function proxyRecords(sql: SqlClient.SqlClient, key: Buffer) {
       ? Effect.fail(new InstanceConflict("The proxy changed meanwhile; reload and try again"))
       : Effect.void;
 
-  return { audit, get, secret, usedBy, toUi, checkRevision };
+  return { audit, get, list, secret, usedBy, toUi, checkRevision };
 }

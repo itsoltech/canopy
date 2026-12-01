@@ -16,6 +16,7 @@ import { useColors } from "../ui/theme";
 import { useReducedMotion } from "../ui/motion";
 import { DevicePreferencesProvider } from "../features/settings/device-preferences";
 import { HabitReviewNotice } from "../features/settings/HabitReviewNotice";
+import { ServerMigrationGate } from "../features/navigation/ServerMigrationGate";
 import { InAppAlerts } from "../features/navigation/InAppAlerts";
 import { PushProvider } from "../features/notifications/PushProvider";
 import { PushTaps } from "../features/notifications/PushTaps";
@@ -103,15 +104,17 @@ function SessionUI() {
   return (
     <OverviewBusProvider>
       <AppearanceProvider key={session?.deviceId ?? "unpaired"}>
-        <OverviewProvider>
-          <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
-            <LayoutProvider>
-              <BotListSync />
-              {Platform.OS === "ios" && <AppIconBadge />}
-              <Navigation />
-            </LayoutProvider>
-          </UpdatesProvider>
-        </OverviewProvider>
+        <ServerMigrationGate>
+          <OverviewProvider>
+            <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
+              <LayoutProvider>
+                <BotListSync />
+                {Platform.OS === "ios" && <AppIconBadge />}
+                <Navigation />
+              </LayoutProvider>
+            </UpdatesProvider>
+          </OverviewProvider>
+        </ServerMigrationGate>
       </AppearanceProvider>
     </OverviewBusProvider>
   );

@@ -1,3 +1,4 @@
+import { arrayParam } from "../sql-values.ts";
 import { clone, toJson } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -55,8 +56,8 @@ export function removeDocument(sql: SqlClient.SqlClient, owner: string, next: bi
     if (!doc) return yield* Effect.fail(new ConnectError("Document not found.", Code.NotFound));
     const json = JSON.stringify(toJson(ui.InstructionDocumentSchema, doc));
     yield* sql`INSERT INTO instruction_document_versions (document_id, owner_user_id, revision, document, deleted)
-      VALUES (${id}::uuid, ${owner}::uuid, ${next}, ${json}::jsonb, true)`;
-    yield* sql`DELETE FROM instruction_documents WHERE id = ${id}::uuid AND owner_user_id = ${owner}::uuid`;
+      VALUES (${id}, ${owner}, ${next}, ${json}, true)`;
+    yield* sql`DELETE FROM instruction_documents WHERE id = ${id} AND owner_user_id = ${owner}`;
     yield* audit(sql, owner, "environment.document.delete", id);
   });
 }
@@ -70,7 +71,7 @@ export function setTags(sql: SqlClient.SqlClient, owner: string, id: string, tag
     machine.manualTags = tags;
     const library = yield* documents(sql, owner);
     yield* checked(() => compose(library, machine));
-    yield* sql`INSERT INTO worker_environments (worker_id, manual_tags) VALUES (${id}::uuid, ${tags}::text[])
+    yield* sql`INSERT INTO worker_environments (worker_id, manual_tags) VALUES (${id}, ${arrayParam(sql, tags, "text")})
       ON CONFLICT (worker_id) DO UPDATE SET manual_tags = EXCLUDED.manual_tags`;
     yield* audit(sql, owner, "environment.tags.save", id);
   });

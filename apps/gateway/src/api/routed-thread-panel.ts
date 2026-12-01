@@ -13,7 +13,7 @@ export async function cachedThreadPanel(computers: LinkedComputers, node: string
   const rows = await computers.store.query<{ payload: Uint8Array }>(
     `SELECT p.payload FROM computer_thread_panels p JOIN computer_peers c
       ON c.owner_user_id=p.owner_user_id AND c.node_id=p.origin_node_id
-      WHERE p.owner_user_id=$1::uuid AND p.origin_node_id=$2 AND p.thread_id=$3::uuid
+      WHERE p.owner_user_id=$1 AND p.origin_node_id=$2 AND p.thread_id=$3
         AND (c.via_node_id IS NULL OR c.relay_role IN ('home','both'))`,
     [computers.store.owner, node, thread],
   );
@@ -26,10 +26,10 @@ export async function cachedThreadPanel(computers: LinkedComputers, node: string
 }
 
 async function rememberPanel(computers: LinkedComputers, node: string, thread: string, panel: ui.ThreadPanel) {
-  await computers.store.query(
-    `INSERT INTO computer_thread_panels(owner_user_id,origin_node_id,thread_id,payload)
-      SELECT $1::uuid,$2,$3::uuid,$4 FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2
-        AND (via_node_id IS NULL OR relay_role IN ('home','both')) FOR SHARE
+  await computers.store.dialectQuery(
+    (d) => `INSERT INTO computer_thread_panels(owner_user_id,origin_node_id,thread_id,payload)
+      SELECT $1,$2,$3,$4 FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2
+        AND (via_node_id IS NULL OR relay_role IN ('home','both')) ${d.sqlite ? "" : "FOR SHARE"}
       ON CONFLICT(owner_user_id,origin_node_id,thread_id) DO UPDATE SET payload=excluded.payload`,
     [computers.store.owner, node, thread, toBinary(ui.ThreadPanelSchema, panel)],
   );
@@ -79,7 +79,7 @@ export function linkedThreadPanel(core: GatewayCore, routed: Record<string, Hand
         )
           return saved();
         await store.query(
-          "DELETE FROM computer_thread_panels WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid",
+          "DELETE FROM computer_thread_panels WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3",
           params,
         );
         throw error;

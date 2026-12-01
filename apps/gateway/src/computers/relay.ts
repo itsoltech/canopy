@@ -1,3 +1,5 @@
+import { textSet } from "../bots/storage.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { RESTART_PRESENCE } from "@canopy/domain/computer-presence";
 import { AGENT_PREVIEW_FOLLOW_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -123,7 +125,7 @@ export class ComputerRelay {
     this.entries = new Map((await this.store.computers()).filter((p) => p.via_node_id).map((p) => [p.node_id, p]));
 
     const grants = await this.store.query<Grant>(
-      "SELECT recipient_node_id,home_node_id FROM computer_relay_grants WHERE owner_user_id=$1::uuid",
+      "SELECT recipient_node_id,home_node_id FROM computer_relay_grants WHERE owner_user_id=$1",
       [this.store.owner],
     );
 
@@ -204,12 +206,12 @@ export class ComputerRelay {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`SELECT singleton FROM computer_identity WHERE owner_user_id=${store.owner}::uuid FOR UPDATE`;
-              yield* sql`DELETE FROM computer_relay_grants WHERE owner_user_id=${store.owner}::uuid AND recipient_node_id=${recipient}`;
+              yield* sql`SELECT singleton FROM computer_identity WHERE owner_user_id=${store.owner} ${rowLock(sql)}`;
+              yield* sql`DELETE FROM computer_relay_grants WHERE owner_user_id=${store.owner} AND recipient_node_id=${recipient}`;
 
               const total = yield* sql<{
                 count: string;
-              }>`SELECT count(*) AS count FROM computer_relay_grants WHERE owner_user_id=${store.owner}::uuid`;
+              }>`SELECT count(*) AS count FROM computer_relay_grants WHERE owner_user_id=${store.owner}`;
 
               if (Number(total[0]!.count) + homes.length > 32)
                 return yield* Effect.fail(
@@ -217,7 +219,7 @@ export class ComputerRelay {
                 );
 
               for (const home of homes)
-                yield* sql`INSERT INTO computer_relay_grants VALUES (${store.owner}::uuid,${recipient},${home})`;
+                yield* sql`INSERT INTO computer_relay_grants VALUES (${store.owner},${recipient},${home})`;
             }),
           );
         }),
@@ -240,7 +242,7 @@ export class ComputerRelay {
     const direct = new Map(peers.map((p) => [p.node_id, p]));
 
     const rows = await this.store.query<{ relay_revision: string }>(
-      "UPDATE computer_identity SET relay_revision=relay_revision+1 WHERE owner_user_id=$1::uuid RETURNING relay_revision",
+      "UPDATE computer_identity SET relay_revision=relay_revision+1 WHERE owner_user_id=$1 RETURNING CAST(relay_revision AS TEXT) AS relay_revision",
       [this.store.owner],
     );
 
@@ -324,28 +326,28 @@ export class ComputerRelay {
             Effect.gen(function* () {
               const peer = yield* sql<{
                 relay_revision: string;
-              }>`SELECT relay_revision FROM computer_peers WHERE owner_user_id=${store.owner}::uuid AND node_id=${via} AND via_node_id IS NULL FOR UPDATE`;
+              }>`SELECT CAST(relay_revision AS TEXT) AS relay_revision FROM computer_peers WHERE owner_user_id=${store.owner} AND node_id=${via} AND via_node_id IS NULL ${rowLock(sql)}`;
 
               if (!peer.length || BigInt(peer[0]!.relay_revision) >= catalog.revision) return;
-              yield* sql`DELETE FROM computer_peers WHERE owner_user_id=${store.owner}::uuid AND via_node_id=${via} AND node_id<>ALL(${[...ids]}::text[])`;
+              yield* sql`DELETE FROM computer_peers WHERE owner_user_id=${store.owner} AND via_node_id=${via} AND node_id NOT IN (${textSet(sql, [...ids])})`;
 
               for (const p of catalog.computers) {
                 if (p.role === "origin") {
                   // Losing public access while the reverse grant remains must still
                   // purge mirrors and detach references. An informational row is new.
-                  yield* sql`DELETE FROM computer_peers WHERE owner_user_id=${store.owner}::uuid AND node_id=${p.nodeId} AND via_node_id=${via} AND relay_role<>'origin'`;
+                  yield* sql`DELETE FROM computer_peers WHERE owner_user_id=${store.owner} AND node_id=${p.nodeId} AND via_node_id=${via} AND relay_role<>'origin'`;
                 } else if (p.role === "home") {
                   // Only inbound authority was removed. Outgoing references remain.
-                  yield* sql`UPDATE computer_agent_calls SET detached=true,report_status='dropped' WHERE owner_user_id=${store.owner}::uuid AND peer_node_id=${p.nodeId} AND direction='incoming'
-                AND EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=${store.owner}::uuid AND node_id=${p.nodeId} AND via_node_id=${via} AND relay_role IN ('origin','both'))`;
-                  yield* sql`UPDATE threads SET remote_parent_detached=true WHERE owner_user_id=${store.owner}::uuid AND remote_parent_ref LIKE ${`%~${p.nodeId.slice(0, 16)}`}
-                AND EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=${store.owner}::uuid AND node_id=${p.nodeId} AND via_node_id=${via} AND relay_role IN ('origin','both'))`;
+                  yield* sql`UPDATE computer_agent_calls SET detached=true,report_status='dropped' WHERE owner_user_id=${store.owner} AND peer_node_id=${p.nodeId} AND direction='incoming'
+                AND EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=${store.owner} AND node_id=${p.nodeId} AND via_node_id=${via} AND relay_role IN ('origin','both'))`;
+                  yield* sql`UPDATE threads SET remote_parent_detached=true WHERE owner_user_id=${store.owner} AND remote_parent_ref LIKE ${`%~${p.nodeId.slice(0, 16)}`}
+                AND EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=${store.owner} AND node_id=${p.nodeId} AND via_node_id=${via} AND relay_role IN ('origin','both'))`;
                 }
 
                 // A direct pin always wins. For multiple relays the lexically first
                 // advertising relay wins; no chain is ever represented as a partner.
                 yield* sql`INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint,app_version,status,status_since,last_seen,capabilities,via_node_id,relay_role)
-              VALUES (${store.owner}::uuid,${p.nodeId},${p.name},'','',${p.appVersion},${p.status},${new Date(Number(p.statusSinceMs))},${p.lastSeenMs ? new Date(Number(p.lastSeenMs)) : null},${JSON.stringify(p.capabilities)}::jsonb,${via},${p.role})
+              VALUES (${store.owner},${p.nodeId},${p.name},'','',${p.appVersion},${p.status},${new Date(Number(p.statusSinceMs))},${p.lastSeenMs ? new Date(Number(p.lastSeenMs)) : null},${JSON.stringify(p.capabilities)},${via},${p.role})
               ON CONFLICT(owner_user_id,node_id) DO UPDATE SET name=excluded.name,app_version=excluded.app_version,status=excluded.status,
                 status_since=excluded.status_since,last_seen=excluded.last_seen,capabilities=excluded.capabilities,via_node_id=excluded.via_node_id,relay_role=excluded.relay_role
               WHERE computer_peers.via_node_id IS NOT NULL AND (computer_peers.via_node_id=${via}
@@ -353,7 +355,7 @@ export class ComputerRelay {
                 OR (computer_peers.via_node_id>${via} AND (excluded.relay_role<>'origin' OR computer_peers.relay_role='origin')))`;
               }
 
-              yield* sql`UPDATE computer_peers SET relay_revision=${catalog.revision} WHERE owner_user_id=${store.owner}::uuid AND node_id=${via}`;
+              yield* sql`UPDATE computer_peers SET relay_revision=${catalog.revision} WHERE owner_user_id=${store.owner} AND node_id=${via}`;
             }),
           );
         }),

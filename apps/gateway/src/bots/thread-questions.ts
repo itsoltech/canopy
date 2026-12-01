@@ -1,3 +1,4 @@
+import { turnRows, rowLock, uuidSet } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn } from "./types.ts";
@@ -25,10 +26,21 @@ export const deliverySources = (sql: SqlClient.SqlClient, ids: readonly string[]
   ids.length
     ? sql<
         BotTurn & { call_id: string; origin_enabled: boolean; shared: boolean }
-      >`SELECT t.*,c.id AS call_id, ${sharedBotTurn(sql)} AS shared,
+      >`SELECT t.*, CAST(t.slack_context_epoch AS TEXT) AS slack_context_epoch,c.id AS call_id, ${sharedBotTurn(sql)} AS shared,
     (t.routine_id IS NULL OR coalesce(r.enabled AND r.deleted_at IS NULL,false)) AS origin_enabled
     FROM bot_tool_calls c JOIN bot_turns t ON t.id=c.turn_id LEFT JOIN bot_routines r ON r.id=t.routine_id
-    WHERE c.id=ANY(${[...ids]}::uuid[])`.pipe(Effect.map((rows) => new Map(rows.map((row) => [row.call_id, row]))))
+    WHERE c.id IN (${uuidSet(sql, ids)})`.pipe(
+        turnRows(sql),
+        Effect.map(
+          (rows) =>
+            new Map(
+              rows.map((row) => [
+                row.call_id,
+                { ...row, shared: Boolean(row.shared), origin_enabled: Boolean(row.origin_enabled) },
+              ]),
+            ),
+        ),
+      )
     : Effect.succeed(new Map<string, BotTurn & { origin_enabled: boolean; shared: boolean }>());
 
 export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, owner: string) =>
@@ -44,8 +56,8 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       title: string;
       hops: number;
     }>`SELECT w.call_id, w.bot_id, w.target_turn_id, b.owner_user_id, th.id AS thread_id, th.project_id, q.id AS request_id, th.title, w.hops
-      ${pendingThreadQuestions(sql)} AND b.owner_user_id=${owner}::uuid
-      ORDER BY q.created_at, q.id, w.call_id DESC LIMIT 32 FOR UPDATE OF b, w SKIP LOCKED`;
+      ${pendingThreadQuestions(sql)} AND b.owner_user_id=${owner}
+      ORDER BY q.created_at, q.id, w.call_id DESC LIMIT 32 ${rowLock(sql, sql`FOR UPDATE OF b, w SKIP LOCKED`)}`;
 
     const sources = yield* deliverySources(
       sql,
@@ -56,7 +68,7 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       const source = sources.get(q.call_id);
 
       const receipt = yield* sql`INSERT INTO bot_thread_question_deliveries(call_id, request_id)
-        VALUES (${q.call_id}::uuid, ${q.request_id}::uuid) ON CONFLICT DO NOTHING RETURNING request_id`;
+        VALUES (${q.call_id}, ${q.request_id}) ON CONFLICT DO NOTHING RETURNING request_id`;
 
       if (!receipt.length || !(source?.origin_enabled ?? true) || !(yield* core.originEnabled(source))) continue;
       const scope = yield* readBotProjectIds(sql, owner, q.bot_id);

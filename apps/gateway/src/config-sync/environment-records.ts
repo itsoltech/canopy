@@ -1,8 +1,12 @@
+import { marketplaceMetadata } from "./materializer-sql.ts";
+import { jsonRows } from "../sql-values.ts";
+import { rowLock, isSqlite } from "../store/storage-sql.ts";
+import { configRows } from "./record-query.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { configLock, type ConfigRow } from "./persistence.ts";
+import { configLock } from "./persistence.ts";
 import { environmentManaged, sourceAccountId } from "./environment-values.ts";
 import { projectWriter } from "./project-writer.ts";
 import type { Values } from "./provider-values.ts";
@@ -20,7 +24,7 @@ const options = { ignoreUnknownFields: true };
 export const environmentTransaction = <A, E, R>(sql: SqlClient.SqlClient, effect: Effect.Effect<A, E, R>) =>
   sql.withTransaction(
     Effect.gen(function* () {
-      yield* sql`SELECT 1 FROM config_clock ORDER BY owner_user_id FOR UPDATE`;
+      yield* sql`SELECT 1 FROM config_clock ORDER BY owner_user_id ${rowLock(sql)}`;
       const value = yield* effect;
       yield* recordEnvironment(sql);
 
@@ -30,7 +34,7 @@ export const environmentTransaction = <A, E, R>(sql: SqlClient.SqlClient, effect
 
 export function recordEnvironment(sql: SqlClient.SqlClient) {
   return Effect.gen(function* () {
-    const owners = yield* sql<{ owner_user_id: string; node_id: string }>`SELECT owner_user_id::text,node_id
+    const owners = yield* sql<{ owner_user_id: string; node_id: string }>`SELECT owner_user_id,node_id
       FROM computer_identity ORDER BY owner_user_id`;
 
     for (const owner of owners) yield* recordOwner(sql, owner.owner_user_id, owner.node_id);
@@ -61,31 +65,37 @@ function recordOwner(sql: SqlClient.SqlClient, owner: string, node: string) {
     const clock = yield* configLock(sql, owner);
 
     const records = [
-      ...(yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${owner}::uuid
-      AND kind IN ('instruction','skill','marketplace','plugin')`),
+      ...(yield* configRows(
+        sql,
+        sql`config_items WHERE owner_user_id=${owner}
+      AND kind IN ('instruction','skill','marketplace','plugin')`,
+      )),
     ];
 
-    const documents = yield* sql<Stamped & { document: JsonValue }>`SELECT id::text,document,updated_at
-      FROM instruction_documents WHERE owner_user_id=${owner}::uuid ORDER BY id`;
+    const documents = yield* sql<Stamped & { document: JsonValue }>`SELECT id,document,updated_at
+      FROM instruction_documents WHERE owner_user_id=${owner} ORDER BY id`.pipe(Effect.map(jsonRows(sql, "document")));
 
-    const skills = yield* sql<Stamped & { definition: JsonValue }>`SELECT id::text,definition,updated_at
-      FROM agent_skills WHERE owner_user_id=${owner}::uuid ORDER BY id`;
+    const skills = yield* sql<Stamped & { definition: JsonValue }>`SELECT id,definition,updated_at
+      FROM agent_skills WHERE owner_user_id=${owner} ORDER BY id`.pipe(Effect.map(jsonRows(sql, "definition")));
 
-    const skillVersions = yield* sql<VersionRow>`SELECT skill_id::text AS item,version::text,content_hash,
-      source_commit AS commit,COALESCE(artifact->>'checksum','') AS checksum FROM agent_skill_versions
-      WHERE owner_user_id=${owner}::uuid`;
+    const skillVersions = yield* sql<VersionRow>`SELECT skill_id AS item,CAST(version AS text) AS version,content_hash,
+      source_commit AS "commit",COALESCE(artifact->>'checksum','') AS checksum FROM agent_skill_versions
+      WHERE owner_user_id=${owner}`;
 
-    const markets = yield* sql<Stamped & { marketplace: JsonValue; hash: string }>`SELECT id::text,
-      marketplace - 'plugins' AS marketplace,config_content_hash(COALESCE(marketplace->'plugins','[]')) AS hash,
-      updated_at FROM agent_marketplaces WHERE owner_user_id=${owner}::uuid ORDER BY id`;
+    const markets = yield* sql<Stamped & { marketplace: JsonValue; hash: string }>`SELECT id,
+      ${marketplaceMetadata(sql)} AS marketplace,config_content_hash(COALESCE(marketplace->'plugins','[]')) AS hash,
+      updated_at FROM agent_marketplaces WHERE owner_user_id=${owner} ORDER BY id`.pipe(
+      Effect.map(jsonRows(sql, "marketplace")),
+    );
 
-    const plugins = yield* sql<Stamped & { plugin: JsonValue; name: string }>`SELECT id::text,
-      plugin #- '{assignment,artifact}' AS plugin,COALESCE(plugin->'assignment'->'artifact'->>'name','') AS name,
-      updated_at FROM agent_plugins WHERE owner_user_id=${owner}::uuid ORDER BY id`;
+    const plugins = yield* sql<Stamped & { plugin: JsonValue; name: string }>`SELECT id,
+      ${isSqlite(sql) ? sql`json_remove(plugin,'$.assignment.artifact')` : sql`plugin #- '{assignment,artifact}'`} AS plugin,COALESCE(plugin->'assignment'->'artifact'->>'name','') AS name,
+      updated_at FROM agent_plugins WHERE owner_user_id=${owner} ORDER BY id`.pipe(Effect.map(jsonRows(sql, "plugin")));
 
-    const pluginVersions = yield* sql<VersionRow>`SELECT plugin_id::text AS item,version::text,content_hash,
-      COALESCE(plugin->>'commit','') AS commit,COALESCE(plugin->'assignment'->'artifact'->>'checksum','') AS checksum
-      FROM agent_plugin_versions WHERE owner_user_id=${owner}::uuid`;
+    const pluginVersions =
+      yield* sql<VersionRow>`SELECT plugin_id AS item,CAST(version AS text) AS version,content_hash,
+      COALESCE(plugin->>'commit','') AS "commit",COALESCE(plugin->'assignment'->'artifact'->>'checksum','') AS checksum
+      FROM agent_plugin_versions WHERE owner_user_id=${owner}`;
 
     const { recordFor, update, finish } = projectWriter(sql, owner, node, records, clock.hlc, environmentManaged);
 

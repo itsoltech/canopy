@@ -178,7 +178,7 @@ export async function admitMessage(
   state: AdmissionState,
   ownerInput: boolean,
 ): Promise<MessageResponse> {
-  const { threadId, clientRequestId } = request;
+  const { clientRequestId } = request;
   let prepared = validated;
 
   // Archived, rewinding, reconfigured, a pull request (un)linked or an import started since the checks: validate
@@ -191,7 +191,7 @@ export async function admitMessage(
   )
     prepared = await prepareMessage(core, request, linked);
   else if (!prepared.replay) {
-    const existing = await nativeReplay(core, threadId, clientRequestId);
+    const existing = await nativeReplay(core, prepared.thread.id, clientRequestId);
 
     if (existing) return existing;
   }
@@ -199,6 +199,7 @@ export async function admitMessage(
   if (prepared.replay) return prepared.replay;
   await checkReplySuggestion(core, request);
   const { thread } = prepared;
+  const threadId = thread.id;
 
   if (hasProjectRoleMention(request.mentions)) await requireProjectAgentRoles(core, thread.project_id);
 

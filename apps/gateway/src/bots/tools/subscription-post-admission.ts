@@ -1,3 +1,4 @@
+import { isSqlite, rowLock, uuidSet } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { messengerLabel, type MessengerProvider } from "../../messengers/provider.ts";
@@ -29,37 +30,40 @@ function authorizePost(
     if (attachmentIds.length) {
       // Settings (including their first insert) and native connector downloads can change during upload.
       yield* lockModuleAdmission(sql, userId);
-      yield* sql`SELECT a.id FROM connector_accounts a WHERE a.owner_user_id=${userId}::uuid AND EXISTS (
+      yield* sql`SELECT a.id FROM connector_accounts a WHERE a.owner_user_id=${userId} AND EXISTS (
         SELECT 1 FROM attachments f JOIN bot_tool_calls call ON call.turn_id=f.bot_turn_id
         JOIN connector_executions e ON e.id=call.id AND e.bot_id=f.bot_id AND e.account_id=a.id
-        WHERE f.id=ANY(${attachmentIds}::uuid[]) AND f.bot_id=${c.turn.bot_id}::uuid AND f.slack_file_id IS NOT NULL
-          AND e.result #>> '{canopy_attachment,attachmentId}'=f.id::text) ORDER BY a.id FOR SHARE`;
+        WHERE f.id IN (${uuidSet(sql, attachmentIds)}) AND f.bot_id=${c.turn.bot_id} AND f.slack_file_id IS NOT NULL
+          AND e.result->'canopy_attachment'->>'attachmentId'=(f.id || '')) ORDER BY a.id ${rowLock(sql, sql`FOR SHARE`)}`;
     }
 
     const bots = yield* BotStore;
     const turn = yield* bots.fenced(c.turn);
     // Ingest, message edits and route updates each lock the corresponding messenger account.
-    yield* sql`SELECT a.id FROM messenger_accounts a WHERE a.owner_user_id=${userId}::uuid AND (
-      a.id=${accountId}::uuid OR EXISTS (SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
-        WHERE r.account_id=a.id AND r.bot_id=${turn.bot_id}::uuid AND (c.id=${turn.conversation_id}::uuid OR EXISTS(
+    yield* sql`SELECT a.id FROM messenger_accounts a WHERE a.owner_user_id=${userId} AND (
+      a.id=${accountId} OR EXISTS (SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
+        WHERE r.account_id=a.id AND r.bot_id=${turn.bot_id} AND (c.id=${turn.conversation_id} OR EXISTS(
           SELECT 1 FROM attachments f JOIN bot_turns t ON t.id=f.bot_turn_id AND t.bot_id=f.bot_id
-          WHERE f.id=ANY(${attachmentIds}::uuid[]) AND t.bot_id=r.bot_id AND t.conversation_id=c.id))))
-      ORDER BY a.id FOR SHARE`;
+          WHERE f.id IN (${uuidSet(sql, attachmentIds)}) AND t.bot_id=r.bot_id AND t.conversation_id=c.id))))
+      ORDER BY a.id ${rowLock(sql, sql`FOR SHARE`)}`;
 
     const messengers = yield* MessengerStore;
     const current = yield* messengers.postRevision(userId, turn, accountId, channelId, provider);
 
     if (current !== revision) return yield* Effect.fail(new Invalid(`The ${label} account changed. Try again.`));
 
+    const args = JSON.stringify(c.args);
+    const matchesArgs = isSqlite(sql) ? sql`canopy_json_equal(t.arguments, ${args})` : sql`t.arguments=${args}::jsonb`;
+
     const approved =
       yield* sql`SELECT a.id FROM bot_approvals a JOIN bot_tool_calls t ON t.id=a.id AND t.turn_id=a.turn_id
-      WHERE a.id=${c.call.id}::uuid AND a.turn_id=${turn.id}::uuid AND a.bot_id=${turn.bot_id}::uuid
-        AND t.tool->>'source'='platform' AND t.tool->>'name'=${c.call.tool.name} AND t.arguments=${JSON.stringify(c.args)}::jsonb
+      WHERE a.id=${c.call.id} AND a.turn_id=${turn.id} AND a.bot_id=${turn.bot_id}
+        AND t.tool->>'source'='platform' AND t.tool->>'name'=${c.call.tool.name} AND ${matchesArgs}
         AND NOT EXISTS (SELECT 1 FROM bot_harness_turns h WHERE h.turn_id=t.turn_id AND h.outcome IS NOT NULL)
         AND a.kind='approval' AND a.status='approved' AND t.status='running'
         AND (a.allowed_by_rule IS NULL OR EXISTS (SELECT 1 FROM bot_approval_rules r
-          WHERE r.id::text=a.allowed_by_rule->>'id' AND r.revoked_at IS NULL
-            AND r.owner_user_id=${userId}::uuid AND r.bot_id=a.bot_id AND r.kind=${`${provider}_post`}
+          WHERE (r.id || '')=a.allowed_by_rule->>'id' AND r.revoked_at IS NULL
+            AND r.owner_user_id=${userId} AND r.bot_id=a.bot_id AND r.kind=${`${provider}_post`}
             AND r.target_id=${accountId.toLowerCase()} AND r.tool_name=${channelId}))`;
 
     if (!approved.length) return yield* Effect.fail(new Invalid(`This ${label} post requires approval.`));

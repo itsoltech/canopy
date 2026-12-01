@@ -1,3 +1,4 @@
+import { creationEpoch, accountFingerprint } from "./sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ProviderConfigurationMode, ProviderProfileKind, ui } from "@canopy/contracts";
 import { providerOf } from "@canopy/domain/harnesses";
@@ -14,9 +15,8 @@ import { t3InstanceId } from "./t3-settings.ts";
 async function fingerprint(core: GatewayCore, row: LibraryRow, account: T3Account, id: string) {
   const [record] = await core.imports.sql(
     (sql) => sql<{ fingerprint: string; created_at: string }>`
-    SELECT extract(epoch FROM p.created_at)::text AS created_at, md5(jsonb_build_array(to_jsonb(p),(SELECT jsonb_agg(to_jsonb(w) ORDER BY w.worker_id)
-      FROM provider_instance_workers w WHERE w.harness=p.harness AND w.instance_id=p.id))::text) AS fingerprint
-    FROM provider_instances p WHERE p.harness=${account.harness} AND p.id=${id} AND p.created_by=${row.owner_user_id}::uuid`,
+    SELECT ${creationEpoch(sql)} AS created_at, ${accountFingerprint(sql)} AS fingerprint
+    FROM provider_instances p WHERE p.harness=${account.harness} AND p.id=${id} AND p.created_by=${row.owner_user_id}`,
   );
 
   return record;

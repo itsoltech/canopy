@@ -107,7 +107,7 @@ export async function readClientWindow(store: RangeSourceStore, input: ui.WatchT
 
                 if (compact.content)
                   yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data)
-          VALUES(${input.threadId}::uuid,${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
+          VALUES(${input.threadId},${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
                 records.push(compact.record);
                 sizes.set(compact.record, compact.data.length);
               }
@@ -125,7 +125,7 @@ export async function readClientWindow(store: RangeSourceStore, input: ui.WatchT
                 "snapshot",
               );
               snapshot.lastSeq = snapshot.thread?.lastSeq ?? 0n;
-              yield* sql`UPDATE thread_replication_clock SET checkpoint_seq=head_seq WHERE thread_id=${input.threadId}::uuid`;
+              yield* sql`UPDATE thread_replication_clock SET checkpoint_seq=head_seq WHERE thread_id=${input.threadId}`;
 
               return snapshot;
             }),

@@ -1,4 +1,15 @@
-# Model danych (PostgreSQL)
+# Model danych gatewaya
+
+Status (2026-12-01). Na gałęzi migracji gateway tworzy bazę SQLite w wersji schematu 2. Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. Przełączenie oczekuje na wydanie. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji](migracja-sqlite.md)
+
+Gateway aktualizuje istniejącą bazę SQLite w wersji 1 po sprawdzeniu jej tożsamości i katalogu. Zatrzymuje się, jeśli poprzedni gateway nadal posiada blokadę pliku. Zmiany kont Atlassian, historii kanałów Telegram i wpisów rozmów botów zatwierdza w jednej transakcji razem z numerem schematu. Błąd pozostawia bazę w wersji 1 do ponowienia aktualizacji. `migrate --sqlite-status` pozwala sprawdzić tożsamość bez aktualizacji schematu. [Aktualizacja SQLite](../packages/db/src/sqlite-schema/upgrade.ts)
+
+Klient SQLite zapisuje zmiany replikacji przy zatwierdzeniu transakcji. Wycofanie
+punktu zapisu usuwa również jego oczekujące wpisy dziennika. Jeśli kod kończy
+transakcję przed zakończeniem zagnieżdżonej operacji SQL w innym włóknie Effect,
+klient wycofuje transakcję. Kod uruchomiony przez `afterCommit` może rozpocząć
+nową transakcję. Uprawnienia do wyjątków sprawdzanych przez triggery wygasają
+na końcu bloku, który je nadał. [Klient SQLite](../packages/db/src/sqlite-client/index.ts)
 
 Status (2026-12-01). Gateway zapisuje wiadomości subskrybowanych grup i kanałów
 Telegrama oraz źródła wypowiedzi we wspólnej rozmowie bota. [Rozmowy botów](#rozmowy-botów)
@@ -77,7 +88,7 @@ Dostępność nightly/beta/stable według [release.md](release.md).
 
 Status (2026-11-21): `0187_thread_snooze` zapisuje usypianie wątków.
 `threads.snoozed` z pustym `snoozed_until` oznacza uśpienie bezterminowe. Wątek
-z terminem przechowuje moment wybudzenia jako `timestamptz`. Gateway odczytuje
+z terminem zapisuje moment wybudzenia w UTC (w migracji PostgreSQL użyto `timestamptz`). Gateway odczytuje
 upływające terminy przez częściowy indeks po właścicielu i czyści je po wybudzeniu.
 Zmiana nie nadpisuje statusu tury, uprawnień ani stanu odczytu właściciela.
 
@@ -415,7 +426,7 @@ przez 90 dni; `config_aliases` rezerwuje mapowanie tożsamości kolejnych rodzaj
 Migracja `0110_config_field_ancestry` dodaje `config_history.ancestry` z poprzednikiem i wersjami
 autorów widzianymi przez alternatywę. Jawne rozstrzygnięcie konfliktu zachowuje te zależności także
 po restarcie i przekazaniu przez kolejny komputer. Intencja edycji i obserwacje bieżących pól
-pozostają w JSONB `config_items.fields`.
+pozostają w dokumencie JSON `config_items.fields`.
 `computer_peers.share_config` i `peer_share_config` przechowują obie zgody, a ich rewizje
 chronią przed opóźnionymi ramkami. Wyłączenie łącza zachowuje wspólne dane, historię i usunięcia.
 [Protokół wspólnej konfiguracji](linked-computers.md#konkretny-protokół-wspólna-konfiguracja).
@@ -595,18 +606,19 @@ rekordy relacji, deduplikacji i ACK. Przywracanie nie odtwarza wyczyszczonych da
 Zależności historii forków i aktywne operacje odraczają kwalifikację;
 szczegóły: [database-retention.md](database-retention.md).
 
-Status: **zaimplementowany jako migracje `0001_init` i `0002_worker_config`** (`packages/db/src/migrations`). Niezmienniki są sprawdzane w testach na prawdziwym PostgreSQL (`packages/db/test/schema.test.ts`). Pojęcia i cykl życia wątków: [threads.md](threads.md).
+## Reprezentacja w SQLite
 
-Konwencje:
+- Kolumny odpowiadające typowi `uuid` przyjmują kanoniczny zapis małymi literami z myślnikami. Kolacja `NOCASE` pozwala wyszukać ten sam wiersz po UUID z wielkimi literami i obejmuje również klucze obce oraz indeksy unikalne. Tekstowe klucze ponowień, tokeny i identyfikatory dostawców zachowują wielkość liter, także gdy przypominają UUID. Aplikacja może nadać nowemu rekordowi UUIDv7 przed zapisem i użyć go przy ponowieniu.
+- Znaczniki czasu są tekstem UTC w formacie ISO 8601. Typowe kolumny czasu mają sześć cyfr po kropce. Import zachowuje mikrosekundy z PostgreSQL, dzięki czemu porównania tekstowe zachowują kolejność również dla dwóch zdarzeń w tej samej milisekundzie.
+- JSON i tablice są zapisane jako tekst JSON. Dane binarne, w tym szyfrogramy i bajty protobuf, mają typ `BLOB`. Wartości logiczne to `INTEGER` o wartości 0 lub 1.
+- Sekwencje, rewizje i kursory mieszczą się w 64-bitowym `INTEGER`. Przy odczycie liczby spoza bezpiecznego zakresu JavaScript gateway korzysta z `bigint` lub odczytuje dokładny zapis dziesiętny i konwertuje go na `bigint`.
+- Archiwizacja zapisuje `archived_at` i zachowuje historię. Klucze obce, ograniczenia i triggery pilnują relacji między rekordami. Przykładowo wydanie sekretu projektu i późniejsze potwierdzenie workera sprawdzają tę samą dzierżawę, rewizję i epokę połączenia. [Test dzierżaw](../apps/gateway/src/store/sqlite-credential-leases.test.ts)
 
-- klucze główne `uuid` (UUIDv7 generowane w aplikacji: sortowalne po czasie i znane przed zapisem, więc ponowienia są idempotentne),
-- `timestamptz` dla czasu,
-- `jsonb` tylko dla danych zmiennych lub specyficznych dla dostawcy; pola, po których filtrujemy, są kolumnami,
-- usuwanie miękkie (`archived_at`), żeby nie gubić historii,
-- niezmienniki obejmujące kilka wierszy pilnują triggery w bazie, a nie tylko aplikacja,
-- migracje to czysty SQL, dzielony na instrukcje przy uruchomieniu (sterownik `@effect/sql-pg` nie ma protokołu simple query); zastosowanej migracji się nie edytuje (expand/contract).
+Pierwsze dwie migracje PostgreSQL (`0001_init` i `0002_worker_config`) wprowadziły podstawę modelu. Nowe bazy powstają z definicji SQLite. Import istniejącej instalacji porównuje schemat źródła i dane, przenosi również stan sekwencji i sprawdza integralność przed publikacją. Schemat z PostgreSQL i schemat plikowy mają osobne testy. [Test porównania schematów](../packages/db/test/sqlite-schema.test.ts) · [Test importu](../packages/db/test/sqlite-import.test.ts)
 
 ## Diagram ER
+
+Diagram pokazuje typy logiczne i relacje. Oznaczenia `uuid`, `jsonb`, `bigint` i `timestamptz` pochodzą ze schematu PostgreSQL. Ich zapis w pliku opisuje sekcja o reprezentacji w SQLite.
 
 ```mermaid
 erDiagram
@@ -768,7 +780,7 @@ W SQL (CHECK, FK, indeksy częściowe):
 - harmonogram `thread` ma `thread_id`, a `new_thread` ma konfigurację i autora użytkownika, bez `thread_id`; oba mają `project_id`. Nowy wątek ma `origin = schedule`, `schedule_id`, zapisany `schedule_name` i dodatni `schedule_run`; para harmonogram/numer jest unikalna. Historia i outbox powstają razem z wątkiem i jego pierwszą turą w jednej transakcji. Pochodzenie nie znika po anulowaniu harmonogramu,
 - zdarzenie wskazuje turę tego samego wątku.
 
-W triggerach:
+Reguły triggerów opisano pod ich historycznymi nazwami z PostgreSQL. W SQLite odpowiadają im [triggery schematu](../packages/db/src/sqlite-schema/behavior).
 
 - `threads_before_insert`: wątek boczny dzieli projekt, właściciela, drzewo, worker i workspace z rodzicem, a `depth = rodzic + 1`; od `0068_worktree_automation` katalog/worktree jest domyślnie dziedziczony, ale jawnie może wskazać checkout albo inny worktree tego workspace'u. `threads_worktree_placement` wymaga zgodnego właściciela/projektu/workspace'u/workera i ścieżki rekordu worktree albo poprawnego checkoutu/dziedziczenia. Źródło forka wątku bocznego jest w tym samym drzewie, a forkowanego wątku głównego w tym samym projekcie, u tego samego właściciela i na tym samym workerze; dostawca forka wynika z wybranej tury źródłowej, a po zmianie wykonawcy sprawdzany jest też jej profil; punkt forka to zakończona tura (`completed`, `failed`, `interrupted`); brak punktu ⇒ przypięcie do ostatniej tury `completed`,
 - `threads_before_update` chroni miejsce pracy, pochodzenie i bieżącą sesję.
@@ -782,7 +794,7 @@ W triggerach:
 
 - zdarzenie itemu ma `item_id`, inne nie; `event_id` unikalny w wątku (deduplikacja ponowień).
 
-Funkcje: `thread_timeline(thread_id)` (pełny log z odziedziczonymi prefiksami forków, bez kopiowania) i `thread_items_view(thread_id)` (snapshot itemów dla frontendu, z flagą `changed_after_fork`). Model transkryptu: [transcript.md](transcript.md).
+W PostgreSQL funkcje `thread_timeline(thread_id)` (pełny log z odziedziczonymi prefiksami forków, bez kopiowania) i `thread_items_view(thread_id)` (snapshot itemów dla frontendu, z flagą `changed_after_fork`) udostępniały historię i projekcję. Gateway na SQLite odczytuje odziedziczony zakres w zapytaniach o historię. [Model transkryptu](transcript.md) · [Cykl życia wątku](threads.md)
 
 ## Indeksy na start
 
@@ -818,7 +830,7 @@ i aktualizacjach watcha, poza wspólnym odczytem metadanych list. Indeks częśc
 obejmuje niewycofane tury użytkownika bez poleceń shell, więc pomija długie
 końcówki tur dostawcy i agentów.
 `threads.list_settings` i `worker_configs.profile_names` są generowanymi, zapisanymi
-projekcjami: polling nie detoastuje dużych konfiguracji nawet wewnątrz PostgreSQL.
+projekcjami. Przy odpytywaniu o listę gateway czyta tylko potrzebne pola.
 Indeks częściowy `turns_mutable_sources` ogranicza sprawdzenie zależności watcha
 do tur ze źródłami. Publisher mirrora grupuje powtarzane id w SQL, a retencję
 dziennika zostawia triggerowi commitującemu, bez `DELETE` co 250 ms na partnera.
@@ -862,6 +874,6 @@ w `composer_drafts`; obejmuje to `/goal` bez tury ani steera i nie ponawia komen
   może czytać przez udostępnioną trasę do domu wątku. Zakres ścieżek plików
   opisuje [workspace.md](workspace.md).
 - Szyna agentów działa w imieniu właściciela projektu wątku źródłowego. Agent może wywołać tylko agentów, do których ten użytkownik ma dostęp.
-- Dostęp admina do prywatnych zasobów innych użytkowników: **decyzja otwarta** ([architecture.md](architecture.md#11-decyzje-do-podjęcia)).
+- Dostęp admina do prywatnych zasobów innych użytkowników: **decyzja otwarta** ([architecture.md](architecture.md#otwarte)).
 
-Sprawdzanie dostępu: jeden moduł polityk w gateway (`packages/domain`). Każde zapytanie listujące filtruje po użytkowniku. Postgres RLS jako opcjonalna druga warstwa.
+Sprawdzanie dostępu: jeden moduł polityk w gateway (`packages/domain`). Każde zapytanie listujące filtruje po użytkowniku. Zakres właściciela obowiązuje także podczas zapisu i przy wydawaniu poświadczeń.

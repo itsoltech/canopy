@@ -1,3 +1,4 @@
+import { isEntityId } from "@canopy/domain/computers";
 import { isHarness } from "@canopy/domain/harnesses";
 import type { SqlClient } from "effect/sql";
 import { create, type JsonValue } from "@bufbuild/protobuf";
@@ -148,6 +149,26 @@ export class BusRefusal extends Error {
 
 export function scheduleIdOf(result: JsonValue): string | undefined {
   return Predicate.isObject(result) && Predicate.isString(result["schedule_id"]) ? result["schedule_id"] : undefined;
+}
+
+const addressFields = new Set(["thread_id", "schedule_id", "question_set_id", "request_id", "turn_id", "watch_id"]);
+
+/** UUID columns return canonical lowercase on both databases. Normalize addresses before routing and authorization. */
+export function canonicalBusCall<T extends AgentBusCall>(call: T): T {
+  const addresses = Object.fromEntries(
+    Object.entries(call.args).flatMap(([key, value]) =>
+      addressFields.has(key) && Predicate.isString(value) && isEntityId(value) ? [[key, value.toLowerCase()]] : [],
+    ),
+  );
+
+  return {
+    ...call,
+    args: {
+      ...call.args,
+      ...addresses,
+      ...("thread_ids" in call.args && { thread_ids: call.args.thread_ids.map((id) => id.toLowerCase()) }),
+    },
+  };
 }
 
 export function targetsOf(call: AgentBusCall): string[] {

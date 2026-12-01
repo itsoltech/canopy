@@ -1,3 +1,5 @@
+import { isSqlite, databaseNow } from "../store/storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate, timestampDate } from "@bufbuild/protobuf/wkt";
 import { ui, Provider } from "@canopy/contracts";
@@ -25,7 +27,7 @@ export class CliUpdateChecks {
   readonly #latest = new Map<string, ui.CliLatest[]>();
   #running: Promise<void> | undefined;
   constructor(
-    readonly runtime: CoreRuntime,
+    readonly runtime: Pick<CoreRuntime, "runPromise">,
     readonly userId: string,
     readonly options?: CliLatestOptions,
   ) {}
@@ -37,16 +39,19 @@ export class CliUpdateChecks {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql<CheckRow>`SELECT w.id, coalesce(nullif(w.capabilities#>>'{cliTools,os}',''), w.os) AS os,
-        coalesce(nullif(w.capabilities#>>'{cliTools,arch}',''), w.arch) AS arch,
-        w.capabilities#>>'{cliTools,linuxMusl}' IS NOT DISTINCT FROM 'true' AS linux_musl,
-        w.capabilities->>'cliUpdatePlatform' AS checked_platform, (c.config->>'cliUpdateCheckMinutes')::int AS override_minutes,
-        (s.settings#>>'{cliUpdates,intervalMinutes}')::int AS account_minutes,
+        return yield* sql<CheckRow>`SELECT w.id, coalesce(nullif(w.capabilities->'cliTools'->>'os',''), w.os) AS os,
+        coalesce(nullif(w.capabilities->'cliTools'->>'arch',''), w.arch) AS arch,
+        ${isSqlite(sql) ? sql`json_type(w.capabilities,'$.cliTools.linuxMusl')='true'` : sql`w.capabilities#>>'{cliTools,linuxMusl}' IS NOT DISTINCT FROM 'true'`} AS linux_musl,
+        w.capabilities->>'cliUpdatePlatform' AS checked_platform, CAST(c.config->>'cliUpdateCheckMinutes' AS INT) AS override_minutes,
+        CAST(s.settings->'cliUpdates'->>'intervalMinutes' AS INT) AS account_minutes,
         w.capabilities->'cliUpdateChecks' AS latest
         FROM workers w LEFT JOIN worker_configs c ON c.worker_id = w.id
         LEFT JOIN user_settings s ON s.user_id = w.owner_user_id
-        WHERE w.owner_user_id = ${userId}::uuid AND w.archived_at IS NULL AND w.revoked_at IS NULL
-          AND (${workerId} = '' OR w.id::text = ${workerId})`;
+        WHERE w.owner_user_id = ${userId} AND w.archived_at IS NULL AND w.revoked_at IS NULL
+          AND (${workerId} = '' OR CAST(w.id AS TEXT) = ${workerId})`.pipe(
+          Effect.map(jsonRows(sql, "latest")),
+          Effect.map((rows) => rows.map((row) => ({ ...row, linux_musl: Boolean(row.linux_musl) }))),
+        );
       }).pipe(queryFamily("workers.store"), queryRpc),
     );
   }
@@ -144,8 +149,8 @@ export class CliUpdateChecks {
       await this.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE workers SET capabilities = capabilities || jsonb_build_object('cliUpdateChecks', ${json}::jsonb, 'cliUpdatePlatform', ${platform}::text)
-          WHERE id = ${row.id}::uuid AND owner_user_id = ${userId}::uuid`;
+          yield* sql`UPDATE workers SET capabilities = ${isSqlite(sql) ? sql`json_set(capabilities,'$.cliUpdateChecks',json(${json}),'$.cliUpdatePlatform',${platform})` : sql`capabilities || jsonb_build_object('cliUpdateChecks', ${json}::jsonb, 'cliUpdatePlatform', ${platform}::text)`}
+          WHERE id = ${row.id} AND owner_user_id = ${userId}`;
         }).pipe(queryFamily("workers.store"), queryRpc),
       );
       this.#latest.set(row.id, latest);
@@ -168,10 +173,10 @@ export class CliUpdateChecks {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql`UPDATE worker_configs c SET config = (c.config - 'cliUpdateCheckMinutes') || ${patch}::jsonb,
-        version = c.version + 1, updated_by = ${userId}::uuid, updated_at = now() FROM workers w
-        WHERE c.worker_id = w.id AND w.id = ${workerId}::uuid AND w.owner_user_id = ${userId}::uuid
-          AND c.version = ${expectedConfigVersion} RETURNING c.worker_id`;
+        return yield* sql`UPDATE worker_configs AS c SET config = ${isSqlite(sql) ? sql`json_patch(json_remove(c.config,'$.cliUpdateCheckMinutes'),${patch})` : sql`(c.config - 'cliUpdateCheckMinutes') || ${patch}::jsonb`},
+        version = c.version + 1, updated_by = ${userId}, updated_at = ${databaseNow(sql)} FROM workers w
+        WHERE c.worker_id = w.id AND w.id = ${workerId} AND w.owner_user_id = ${userId}
+          AND c.version = ${expectedConfigVersion} RETURNING worker_id`;
       }).pipe(queryFamily("workers.store"), queryRpc),
     );
 

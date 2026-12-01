@@ -37,7 +37,7 @@ export async function messageLinkedDelegatingBot(
 
   const sendOnly = await host.scope.run(
     SqlClient.SqlClient.use(
-      (sql) => sql`SELECT 1 WHERE ${hasSendOnlyBotInput(sql, sql`${caller.id}::uuid`, sql`${request.turnId}::uuid`)}`,
+      (sql) => sql`SELECT 1 WHERE ${hasSendOnlyBotInput(sql, sql`${caller.id}`, sql`${request.turnId}`)}`,
     ),
   );
 
@@ -55,7 +55,7 @@ export async function messageLinkedDelegatingBot(
     blocked: boolean;
   }>(
     `SELECT c.call_id,c.peer_node_id,c.actor_id,p.call_id AS spawn_id,p.peer_node_id AS parent_node,
-      greatest(c.hops,u.hops) AS hops,
+      CASE WHEN c.hops>u.hops THEN c.hops ELSE u.hops END AS hops,
       (c.detached OR c.report_status='dropped') IS TRUE AS blocked,
       EXISTS(SELECT 1 FROM bot_thread_watches w LEFT JOIN turn_steers ls ON ls.id=w.target_steer_id
         WHERE w.target_thread_id=th.id AND
@@ -65,16 +65,16 @@ export async function messageLinkedDelegatingBot(
       JOIN computer_agent_calls p ON p.target_id=th.id AND p.owner_user_id=th.owner_user_id
         AND p.direction='incoming' AND p.actor_kind='bot' AND p.target_kind='thread'
         AND p.operation='spawn' AND p.parent_link AND NOT p.detached
-        AND th.remote_parent_ref=p.actor_id::text||'~'||left(p.peer_node_id,16)
+        AND th.remote_parent_ref=CAST(p.actor_id AS text)||'~'||substr(p.peer_node_id,1,16)
       LEFT JOIN computer_agent_calls c ON c.target_id=th.id AND c.owner_user_id=th.owner_user_id
         AND c.direction='incoming' AND c.actor_kind='bot' AND c.target_kind='thread' AND c.notify
         AND (CASE WHEN c.target_steer_id IS NULL THEN c.target_turn_id ELSE
           (SELECT CASE WHEN s.status='delivered' THEN s.turn_id WHEN s.status='queued' THEN s.queued_turn_id END
            FROM turn_steers s WHERE s.id=c.target_steer_id AND s.thread_id=th.id) END)=u.id
-      WHERE th.id=$1::uuid AND th.owner_user_id=$2::uuid AND th.remote_parent_ref=$3
+      WHERE th.id=$1 AND th.owner_user_id=$2 AND th.remote_parent_ref=$3
         AND th.remote_parent_kind='bot' AND NOT th.remote_parent_detached
         AND th.archived_at IS NULL AND th.deleted_at IS NULL
-        AND th.rewind_pending_id IS NULL AND u.id=$4::uuid AND u.rewind_id IS NULL
+        AND th.rewind_pending_id IS NULL AND u.id=$4 AND u.rewind_id IS NULL
         AND (u.status='running' OR (u.status='queued' AND ${DISPATCHED}))`,
     [caller.id, host.owner, caller.remote_parent_ref, request.turnId],
   );
@@ -131,21 +131,21 @@ export async function receiveDelegatingBotMessage(
     await requireAgentModules(host, "thread", "bot", true);
 
     const active = await host.query(
-      "SELECT node_id FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2 FOR UPDATE",
+      (d) => `SELECT node_id FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2 ${d.lock}`,
       [host.owner, node],
     );
 
     if (!active.length) return fail("That computer is no longer linked");
 
     const sources = await host.query<Origin & { watch_hops: number; matching: number }>(
-      `SELECT t.bot_id,t.conversation_id,t.routine_id,max(t.routine_title) AS routine_title,
-        max(w.hops) AS watch_hops,count(*)::int AS matching FROM computer_agent_calls w
+      (d) => `SELECT t.bot_id,t.conversation_id,t.routine_id,max(t.routine_title) AS routine_title,
+        max(w.hops) AS watch_hops,CAST(count(*) AS integer) AS matching FROM computer_agent_calls w
        JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=w.actor_id
        JOIN bots b ON b.id=t.bot_id AND b.owner_user_id=w.owner_user_id
-       WHERE w.owner_user_id=$1::uuid AND w.peer_node_id=$2 AND w.direction='outgoing'
-         AND w.actor_kind='bot' AND w.target_kind='thread' AND w.call_id=ANY($3::uuid[])
-         AND NOT w.detached AND w.target_id=$4::uuid
-         AND (CASE WHEN $5::boolean THEN w.operation='spawn' AND w.parent_link
+       WHERE w.owner_user_id=$1 AND w.peer_node_id=$2 AND w.direction='outgoing'
+         AND w.actor_kind='bot' AND w.target_kind='thread' AND w.call_id IN (${d.set(3)})
+         AND NOT w.detached AND w.target_id=$4
+         AND (CASE WHEN $5 THEN w.operation='spawn' AND w.parent_link
            ELSE w.notify AND w.report_status<>'dropped' END)
          AND EXISTS(SELECT 1 FROM computer_agent_calls p WHERE p.owner_user_id=w.owner_user_id
            AND p.peer_node_id=w.peer_node_id AND p.actor_id=w.actor_id AND p.actor_kind='bot' AND p.parent_link

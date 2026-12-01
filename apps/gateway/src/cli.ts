@@ -1,6 +1,7 @@
+import { gatewayDatabaseEnvironment } from "./database-path.ts";
 import { parseArgs } from "node:util";
 import { DeviceLogin } from "@canopy/contracts";
-import { GatewayStore, InstanceStore } from "./store/index.ts";
+import { GatewayStore, InstanceStore, loadSecretsKey } from "./store/index.ts";
 import { ensureDevUser, gatewayRuntime, migrateDatabase } from "./runtime.ts";
 
 /**
@@ -9,6 +10,7 @@ import { ensureDevUser, gatewayRuntime, migrateDatabase } from "./runtime.ts";
  *     [--gateway-url https://agents.example.com] [--cliproxy-url URL --cliproxy-key-env VAR] [--model gpt-6.1-sol]
  * Prints the worker's local config (worker.json) to stdout; store it with chmod 600.
  */
+const env = gatewayDatabaseEnvironment(Bun.env);
 const [area, action, ...rest] = Bun.argv.slice(2);
 
 if (area !== "worker" || action !== "add") {
@@ -32,9 +34,19 @@ if (!values.name) {
   process.exit(64);
 }
 
-const runtime = gatewayRuntime(Bun.env);
+if (env["CANOPY_SQLITE_PATH"]) {
+  loadSecretsKey(env);
 
-if ((Bun.env["CANOPY_MIGRATE"] ?? "1") === "1") await migrateDatabase(runtime, Bun.env);
+  const { prepareGatewaySqlite, preparePublishedGatewaySqlite } = await import("./sqlite-migrate.ts");
+  const prepare = (env["CANOPY_MIGRATE"] ?? "1") === "1" ? prepareGatewaySqlite : preparePublishedGatewaySqlite;
+  await prepare(env, env["CANOPY_SQLITE_PATH"]).catch(() => {
+    throw new Error("Could not verify or prepare the SQLite database.");
+  });
+}
+
+const runtime = gatewayRuntime(env);
+
+if ((env["CANOPY_MIGRATE"] ?? "1") === "1") await migrateDatabase(runtime, env);
 
 const userId = await ensureDevUser(runtime, process.env["CANOPY_DEV_USER_EMAIL"] ?? "dev@localhost");
 
@@ -47,7 +59,7 @@ let secretId: string | undefined;
 
 if (values["cliproxy-url"]) {
   const keyEnv = values["cliproxy-key-env"] ?? "CANOPY_CLIPROXYAPI_API_KEY";
-  const key = Bun.env[keyEnv];
+  const key = env[keyEnv];
 
   if (!key) throw new Error(`${keyEnv} is not set`);
   secretId = await runtime.runPromise(

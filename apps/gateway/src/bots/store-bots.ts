@@ -1,3 +1,4 @@
+import { botTime, jsonRows, botRows, approvalRows, messageRows, databaseNow } from "./storage.ts";
 import { requireOwnerBotTurn } from "./owner-turn.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
@@ -10,7 +11,7 @@ import { Invalid } from "../store/store.ts";
 import { harnessOf, providerOf, type InstanceRow } from "../store/instance-config.ts";
 import type { BotRow, BotTurn, StoredCall } from "./types.ts";
 import {
-  MOVE_RECONNECT,
+  botSelect,
   botConfiguration,
   approvalView,
   botView,
@@ -28,23 +29,26 @@ import { retireBotResources } from "./retire-resources.ts";
 
 function listBots(sql: SqlClient.SqlClient, user: string, includeArchived: boolean) {
   return Effect.gen(function* () {
-    const rows = yield* sql.unsafe<BotRow>(
-      `SELECT b.*, (SELECT count(*) FROM bot_messages m WHERE m.bot_id = b.id AND m.seq > b.last_read_seq AND m.sender_id = b.id::text AND m.recipient_id = 'user' AND m.kind = 'message') AS unread_count,
-        ${MOVE_RECONNECT} FROM bots b WHERE b.owner_user_id = $1::uuid AND b.deleted_at IS NULL AND ($2 OR b.archived_at IS NULL) ORDER BY b.created_at, b.id`,
-      [user, includeArchived],
+    const rows = yield* sql<BotRow>`SELECT ${botSelect(sql)} FROM bots b WHERE b.owner_user_id=${user}
+          AND b.deleted_at IS NULL AND (${includeArchived} OR b.archived_at IS NULL) ORDER BY b.created_at, b.id`.pipe(
+      botRows(sql),
     );
 
     const latest =
-      yield* sql<MessageRow>`SELECT DISTINCT ON(m.bot_id) m.*, t.status AS turn_status FROM bot_messages m JOIN bots b ON b.id = m.bot_id JOIN bot_turns t ON t.id = m.turn_id
-        WHERE b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND ${chatPreview(sql)} ORDER BY m.bot_id, m.seq DESC`;
+      yield* sql<MessageRow>`SELECT * FROM (SELECT m.*,CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status, row_number() OVER(PARTITION BY m.bot_id ORDER BY m.seq DESC) AS rank FROM bot_messages m JOIN bots b ON b.id = m.bot_id JOIN bot_turns t ON t.id = m.turn_id
+        WHERE b.owner_user_id = ${user} AND b.deleted_at IS NULL AND ${chatPreview(sql)} ) latest WHERE rank=1`.pipe(
+        messageRows(sql),
+      );
 
     // Notifications: the newest card waiting for the owner, without its fields or proposal.
     const pending =
-      yield* sql<ApprovalRow>`SELECT DISTINCT ON(a.bot_id) a.id, a.bot_id, a.turn_id, a.kind, left(a.prompt, 2000) AS prompt, a.status, '' AS answer,
+      yield* sql<ApprovalRow>`SELECT * FROM (SELECT row_number() OVER(PARTITION BY a.bot_id ORDER BY a.created_at DESC, a.id DESC) AS rank,a.id, a.bot_id, a.turn_id, a.kind, substr(a.prompt,1,2000) AS prompt, a.status, '' AS answer,
           a.created_at, a.expires_at, t.routine_title, rk.kind AS routine_kind, a.parked, NULL AS proposed_bot
         FROM bot_approvals a JOIN bots b ON b.id = a.bot_id JOIN bot_turns t ON t.id = a.turn_id
         LEFT JOIN bot_routines rk ON rk.id = t.routine_id
-        WHERE b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND a.status = 'pending' ORDER BY a.bot_id, a.created_at DESC, a.id DESC`;
+        WHERE b.owner_user_id = ${user} AND b.deleted_at IS NULL AND a.status = 'pending' ) cards WHERE rank=1`.pipe(
+        approvalRows(sql),
+      );
 
     const byBot = new Map(latest.map((m) => [m.bot_id, messageView(m)]));
     const behind = latest.filter(needsUnreadPreview).map((m) => m.bot_id);
@@ -75,9 +79,9 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
       sql.withTransaction(
         Effect.gen(function* () {
           yield* fenced(turn);
-          yield* sql`INSERT INTO bot_handoff_notes(turn_id, bot_id, model, note, fallback_reason) VALUES (${turn.id}::uuid, ${turn.bot_id}::uuid, ${model}, ${note.slice(0, 32000)}, ${reason}) ON CONFLICT(turn_id) DO NOTHING`;
-          yield* sql`UPDATE bot_turns SET status = 'completed', finished_at = now(), lease_token = NULL, lease_until = NULL WHERE id = ${turn.id}::uuid`;
-          yield* sql`UPDATE bots SET status_line = '', revision = revision + 1 WHERE id = ${turn.bot_id}::uuid`;
+          yield* sql`INSERT INTO bot_handoff_notes(turn_id, bot_id, model, note, fallback_reason) VALUES (${turn.id}, ${turn.bot_id}, ${model}, ${note.slice(0, 32000)}, ${reason}) ON CONFLICT(turn_id) DO NOTHING`;
+          yield* sql`UPDATE bot_turns SET status = 'completed', finished_at = ${databaseNow(sql)}, lease_token = NULL, lease_until = NULL WHERE id = ${turn.id}`;
+          yield* sql`UPDATE bots SET status_line = '', revision = revision + 1 WHERE id = ${turn.bot_id}`;
         }),
       ),
     instanceLabel: (config: bots.BotConfiguration) =>
@@ -94,7 +98,7 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
       Effect.gen(function* () {
         const instance = (yield* sql<Pick<InstanceRow, "custom_models">>`SELECT custom_models FROM provider_instances
             WHERE harness = ${harnessOf(provider)} AND id = ${instanceId}
-              AND (created_by=${user}::uuid OR created_by IS NULL)`)[0];
+              AND (created_by=${user} OR created_by IS NULL)`.pipe(jsonRows(sql, "custom_models")))[0];
 
         if (!instance) return yield* Effect.fail(new Invalid("choose an existing provider instance"));
 
@@ -129,7 +133,9 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
           yield* owned(user, id, true);
 
           const row =
-            (yield* sql<BotRow>`UPDATE bots SET archived_at = ${archived ? new Date() : null}, status_line = '', revision = revision + 1, updated_at = now() WHERE id = ${id}::uuid RETURNING *`)[0]!;
+            (yield* sql<BotRow>`UPDATE bots SET archived_at = ${botTime(sql, archived ? new Date() : null)}, status_line = '', revision = revision + 1, updated_at = ${databaseNow(sql)} WHERE id = ${id} RETURNING *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq`.pipe(
+              botRows(sql),
+            ))[0]!;
 
           const workers = archived ? yield* stopTurns(user, id, "Bot archived") : [];
           const settings = archived ? yield* unpinBot(sql, user, id) : undefined;
@@ -143,7 +149,9 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
         const creator = yield* active(user, turn.bot_id);
 
         const approved =
-          (yield* sql<ApprovalRow>`SELECT * FROM bot_approvals WHERE id = ${call.id}::uuid AND bot_id = ${turn.bot_id}::uuid AND turn_id = ${turn.id}::uuid AND status = 'approved'`)[0];
+          (yield* sql<ApprovalRow>`SELECT * FROM bot_approvals WHERE id = ${call.id} AND bot_id = ${turn.bot_id} AND turn_id = ${turn.id} AND status = 'approved'`.pipe(
+            approvalRows(sql),
+          ))[0];
 
         const proposal = approved?.proposed_bot
           ? fromJson(bots.BotConfigurationSchema, approved.proposed_bot)
@@ -152,7 +160,7 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
         if (!proposal)
           return yield* Effect.fail(new Invalid("creating a bot requires user approval of its configuration"));
         const saved = yield* save(user, proposal, { requestId: call.id });
-        yield* sql`UPDATE bots SET created_by_bot_id = ${creator.id}::uuid, created_by_bot_name = ${botConfiguration(creator).name} WHERE id = ${saved.id}::uuid`;
+        yield* sql`UPDATE bots SET created_by_bot_id = ${creator.id}, created_by_bot_name = ${botConfiguration(creator).name} WHERE id = ${saved.id}`;
 
         return { id: saved.id, name: saved.configuration!.name };
       }),
@@ -167,8 +175,8 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
           const bot = yield* owned(user, id, true);
 
           if (bot.moved_to) return yield* Effect.fail(new Invalid("this bot is moving to another computer"));
-          yield* sql`UPDATE bots SET deleted_at = now(), status_line = '', revision = revision + 1,
-            updated_at = now() WHERE id = ${id}::uuid`;
+          yield* sql`UPDATE bots SET deleted_at = ${databaseNow(sql)}, status_line = '', revision = revision + 1,
+            updated_at = ${databaseNow(sql)} WHERE id = ${id}`;
           const workers = yield* stopTurns(user, id, "Bot deleted");
           const settings = yield* unpinBot(sql, user, id);
           yield* retireBotResources(sql, user, id);
@@ -215,7 +223,7 @@ export function botSelfUpdate(sql: SqlClient.SqlClient, core: BotCore) {
           ["model", "effort", "provider", "provider_instance", "approval_policy"].some((k) => Object.hasOwn(args, k))
         ) {
           const approved =
-            yield* sql`SELECT id FROM bot_approvals WHERE id = ${call.id}::uuid AND bot_id = ${turn.bot_id}::uuid AND turn_id = ${turn.id}::uuid AND status = 'approved'`;
+            yield* sql`SELECT id FROM bot_approvals WHERE id = ${call.id} AND bot_id = ${turn.bot_id} AND turn_id = ${turn.id} AND status = 'approved'`;
 
           if (!approved.length)
             return yield* Effect.fail(new Invalid("changing model, effort or approval policy requires user approval"));
@@ -280,7 +288,7 @@ export function botSelfUpdate(sql: SqlClient.SqlClient, core: BotCore) {
 
         if (changes.length)
           yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text)
-        VALUES (${uuid()}::uuid, ${turn.bot_id}::uuid, ${turn.id}::uuid, ${`self:${call.id}`}, 'self', 'user', 'event', ${text})
+        VALUES (${uuid()}, ${turn.bot_id}, ${turn.id}, ${`self:${call.id}`}, 'self', 'user', 'event', ${text})
         ON CONFLICT(turn_id, message_key) DO NOTHING`;
 
         return { updated: true, changes };

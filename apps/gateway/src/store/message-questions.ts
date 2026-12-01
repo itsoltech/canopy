@@ -41,11 +41,11 @@ export function recordMessageQuestions(sql: SqlClient.SqlClient, event: ThreadEv
     // The ingest lock serializes repeated completions, including a replay with a new event id.
     const [thread] = yield* sql<{ route: string }>`
       SELECT t.interaction_route AS route FROM threads t JOIN turns u ON u.thread_id = t.id
-      WHERE t.id = ${event.threadId}::uuid AND u.id = ${event.turnId}::uuid
+      WHERE t.id = ${event.threadId} AND u.id = ${event.turnId}
         AND t.archived_at IS NULL AND t.rewind_pending_id IS NULL AND u.rewind_id IS NULL
         AND u.started_at IS NOT NULL AND u.trigger <> 'import' AND u.interrupt_reason IS DISTINCT FROM ${THREADS_DISABLED_REASON}
         AND ${ownerModule(sql, sql`t.owner_user_id`, "threads")}
-        AND NOT EXISTS (SELECT FROM agent_bus_calls c WHERE c.source_thread_id=t.id AND c.source_turn_id=u.id
+        AND NOT EXISTS (SELECT 1 FROM agent_bus_calls c WHERE c.source_thread_id=t.id AND c.source_turn_id=u.id
           AND c.source_item_id=${item.itemId} AND c.tool='ask_user')`;
 
     if (!thread) return undefined;

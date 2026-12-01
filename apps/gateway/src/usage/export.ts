@@ -1,5 +1,5 @@
+import { messageTimestamp } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -55,13 +55,15 @@ export async function exportUsageBuckets(store: ComputerStore, request: link.Usa
       const rows = yield* sql<BucketRow & { group_revision: bigint }>`
         WITH changed AS (
           SELECT owner_user_id,bucket_start,provider,model,requested_service_tier,max(revision) AS group_revision
-          FROM usage_buckets WHERE owner_user_id=${store.owner}::uuid AND revision>${request.afterRevision}
+          FROM usage_buckets WHERE owner_user_id=${store.owner} AND revision>${request.afterRevision}
           GROUP BY owner_user_id,bucket_start,provider,model,requested_service_tier
           ORDER BY group_revision LIMIT ${limit + 1}
         )
         SELECT b.*,c.group_revision FROM changed c JOIN usage_activity_buckets b
         USING(owner_user_id,bucket_start,provider,model,requested_service_tier)
-        ORDER BY c.group_revision,b.activity_key,b.revision DESC,b.worker_key`;
+        ORDER BY c.group_revision,b.activity_key,b.revision DESC,b.worker_key`.pipe(
+        Effect.provideService(SqlClient.SafeIntegers, true),
+      );
 
       const buckets = groupUsageBuckets(rows, identity.node_id);
       const page = buckets.slice(0, limit);
@@ -71,7 +73,7 @@ export async function exportUsageBuckets(store: ComputerStore, request: link.Usa
         buckets: page,
         nextRevision: last?.revision ?? request.afterRevision,
         hasMore: buckets.length > limit,
-        trackingSince: timestampFromDate(state.tracking_since),
+        trackingSince: messageTimestamp(state.tracking_since),
       });
     }),
   );

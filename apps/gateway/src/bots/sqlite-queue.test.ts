@@ -1,0 +1,389 @@
+import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { create } from "@bufbuild/protobuf";
+import { bots, CommandSchema, ItemDeltaField, ThreadEventSchema } from "@canopy/contracts";
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { SqlClient } from "effect/sql";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
+import { BotStore } from "./store.ts";
+
+function open(file: string) {
+  return ManagedRuntime.make(BotStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
+}
+
+test("SQLite bot drafts, replies and reactions use the owned bot UUID for mixed-case requests", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-draft-"));
+  const file = join(dir, "gateway.sqlite");
+  const runtime = open(file);
+  const owner = "abcd0000-0000-4000-8000-000000000001";
+  const bot = "dcba0000-0000-4000-8000-000000000002";
+  const requested = bot.toUpperCase();
+
+  try {
+    using db = new Database(file, { create: true });
+    createSqliteSchema(db);
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'owner@test','Owner','user')").run(owner);
+    db.query(
+      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+    ).run(bot, owner);
+    await runtime.runPromise(
+      BotStore.use((store) =>
+        Effect.gen(function* () {
+          const saved = yield* store.saveDraft(
+            owner.toUpperCase(),
+            create(bots.SaveBotDraftRequestSchema, {
+              botId: requested,
+              draft: { text: "Hello", clientRequestId: "Hello-Key" },
+            }),
+          );
+
+          expect(saved).toMatchObject({ botId: bot, revision: 1n, clientRequestId: "Hello-Key" });
+          expect(yield* store.draft(owner, bot)).toEqual(saved);
+
+          const turnId = yield* store.enqueue(owner, requested, "Hello", saved.clientRequestId, {
+            draftRevision: saved.revision,
+          });
+
+          expect((yield* store.draft(owner, requested)).text).toBe("");
+          const turn = yield* store.claim(owner);
+          expect(turn?.id).toBe(turnId);
+          yield* store.finish(turn!, "completed", "Done");
+          const chat = yield* store.conversation(owner, requested);
+          const reply = chat.messages.find((m) => m.text === "Done")!;
+
+          const reaction = yield* store.setUserMessageReaction(
+            owner,
+            create(bots.SetBotMessageReactionRequestSchema, {
+              botId: requested,
+              messageId: reply.id.toUpperCase(),
+              emoji: "👍",
+              active: true,
+            }),
+          );
+
+          expect(reaction.changed).toBe(true);
+          const next = yield* store.enqueue(owner, requested, "Next", "hello-key");
+          expect(next).not.toBe(turnId);
+          expect((yield* store.interrupt(owner, requested))?.turnId).toBe(next);
+          expect((yield* store.conversation(owner, bot)).messages.at(-1)?.text).toBe("Stopped by you");
+        }),
+      ),
+    );
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("independent SQLite gateways fence reclaimed bot work and preserve remote call outcomes on reopen", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-queue-"));
+  const file = join(dir, "gateway.sqlite");
+  const owner = Bun.randomUUIDv7();
+  const foreign = Bun.randomUUIDv7();
+  const bot = Bun.randomUUIDv7();
+  const first = open(file);
+  const second = open(file);
+  const restarted = open(file);
+
+  try {
+    {
+      using db = new Database(file, { create: true });
+      createSqliteSchema(db);
+      db.query("INSERT INTO users(id,email,display_name,role) VALUES(?, 'owner@test', 'Owner','user')").run(owner);
+      db.query(
+        "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+      ).run(bot, owner);
+      db.query("INSERT INTO sqlite_sequence(name,seq) VALUES('bot_messages',9007199254740992)").run();
+    }
+
+    const before = await first.runPromise(BotStore.use((store) => store.conversation(owner, bot, "")));
+    expect(before.cursor).toMatch(/:chat:/);
+    const turnId = await first.runPromise(BotStore.use((store) => store.enqueue(owner, bot, "Hello", "input")));
+    expect(await first.runPromise(BotStore.use((store) => store.enqueue(owner, bot, "Hello", "input")))).toBe(turnId);
+    expect(await first.runPromise(BotStore.use((store) => store.claim(foreign)))).toBeUndefined();
+    await expect(
+      second.runPromise(BotStore.use((store) => store.enqueue(foreign, bot, "Private", "other"))),
+    ).rejects.toThrow("bot not found");
+
+    const claimed = (
+      await Promise.all([first, second].map((r) => r.runPromise(BotStore.use((store) => store.claim(owner)))))
+    ).filter((turn) => turn !== undefined);
+
+    expect(claimed.map((turn) => turn.id)).toEqual([turnId]);
+    const original = claimed[0]!;
+    expect(original.checkpoint).toEqual([]);
+    const checkpoint = [{ role: "assistant" as const, text: "waiting for a tool" }];
+
+    const call = await first.runPromise(
+      BotStore.use((store) =>
+        Effect.gen(function* () {
+          const memory = yield* store.memoryAccess(owner, original);
+          expect(memory.ownerInput).toBe(true);
+          yield* store.checkpoint(original, checkpoint);
+
+          const pending = yield* store.planCall(
+            original,
+            "call",
+            { source: "mcp", name: "write", description: "", parameters: {} },
+            { value: 1 },
+          );
+
+          yield* store.remoteStarted(original, pending);
+
+          return pending;
+        }),
+      ),
+    );
+
+    await first.dispose();
+    await second.dispose();
+    await restarted.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE bot_turns SET lease_until='2000-01-01T00:00:00.000000Z' WHERE id=${turnId}`,
+      ),
+    );
+
+    await restarted.runPromise(
+      BotStore.use((store) =>
+        Effect.gen(function* () {
+          const turn = yield* store.claim(owner);
+          expect(turn?.id).toBe(turnId);
+          expect(turn?.checkpoint).toEqual(checkpoint);
+          expect(turn?.lease_token).not.toBe(original.lease_token);
+          expect(yield* store.heartbeat(original)).toBe(false);
+          expect(yield* store.heartbeat(turn!)).toBe(true);
+          const saved = yield* store.call(turn!, call.id);
+          expect(saved.status).toBe("interrupted");
+          expect(saved.result).toMatchObject({ error: expect.stringContaining("outcome unknown") });
+          yield* store.finish(turn!, "completed", "Done");
+          const chat = yield* store.conversation(owner, bot, before.cursor);
+          expect(chat.delta).toBe(true);
+          expect(chat.messages.map((m) => m.text)).toEqual(["Hello", "Done"]);
+          expect(chat.messages.map((m) => m.seq)).toEqual([9007199254740993n, 9007199254740994n]);
+          expect((yield* store.markRead(owner, bot, 9007199254740993n)).lastReadSeq).toBe(9007199254740993n);
+          expect((yield* store.poll(owner, new Date())).ready).toBeFalsy();
+          yield* store.deliver(owner);
+          yield* store.deliverRoutines(owner, new Date());
+        }),
+      ),
+    );
+    await expect(
+      restarted.runPromise(BotStore.use((store) => store.finish(original, "completed", "Duplicate"))),
+    ).rejects.toThrow("bot lease lost");
+  } finally {
+    await Promise.all([first.dispose(), second.dispose(), restarted.dispose()]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("SQLite subscriptions capture only eligible owners and queue one run for the recorded change", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-trigger-"));
+  const file = join(dir, "gateway.sqlite");
+  const runtime = open(file);
+
+  const owner = Bun.randomUUIDv7(),
+    foreign = Bun.randomUUIDv7(),
+    project = Bun.randomUUIDv7(),
+    habit = Bun.randomUUIDv7();
+
+  const ids = [owner, foreign].map((user) => ({ user, bot: Bun.randomUUIDv7(), trigger: Bun.randomUUIDv7() }));
+
+  try {
+    {
+      using db = new Database(file, { create: true });
+      createSqliteSchema(db);
+
+      for (const row of ids) {
+        db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,?, 'Owner','user')").run(
+          row.user,
+          row.user + "@test",
+        );
+        db.query(
+          "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+        ).run(row.bot, row.user);
+        db.query(
+          "INSERT INTO bot_routines(id,bot_id,title,instructions,schedule_text,hops,kind,event,filter) VALUES(?,?,'Review','Review the habit','',1,'trigger','habit.suggested',?)",
+        ).run(
+          row.trigger,
+          row.bot,
+          JSON.stringify({
+            scope: { project: [project] },
+            where: {},
+            exclude_own: true,
+            coalesce_seconds: 30,
+            max_turns_per_hour: 3,
+          }),
+        );
+        db.query(
+          "INSERT INTO bot_trigger_scopes(trigger_id,owner_user_id,event,kind,ref_id) VALUES(?,?,'habit.suggested','project',?)",
+        ).run(row.trigger, row.user, project);
+      }
+
+      db.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES(?,?,'Project','project')").run(project, owner);
+      db.query(
+        "INSERT INTO memory_habits(id,owner_user_id,project_id,habit_key,rule,state) VALUES(?,?,?,'a','rule','pending')",
+      ).run(habit, owner, project);
+
+      const events = db
+        .query<{ owner_user_id: string; candidates: string }, []>(
+          "SELECT owner_user_id,candidates FROM bot_trigger_events",
+        )
+        .all();
+
+      expect(events.map((r) => r.owner_user_id)).toEqual([owner]);
+      expect(JSON.parse(events[0]!.candidates)).toEqual([{ id: ids[0]!.trigger, revision: 1 }]);
+    }
+
+    await runtime.runPromise(
+      BotStore.use((store) =>
+        Effect.gen(function* () {
+          const now = new Date();
+          yield* store.deliverRoutines(owner, now);
+          yield* store.deliverRoutines(owner, new Date(now.getTime() + 31000));
+          expect(yield* store.claim(foreign)).toBeUndefined();
+          const turn = yield* store.claim(owner);
+          expect(turn?.bot_id).toBe(ids[0]!.bot);
+          expect(turn?.routine_id).toBe(ids[0]!.trigger);
+          expect(turn?.input).toContain(habit);
+          yield* store.finish(turn!, "completed", "");
+          expect(yield* store.claim(owner)).toBeUndefined();
+        }),
+      ),
+    );
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("SQLite bot command dispatch and journal replay stay bound to the owning worker", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-worker-"));
+  const file = join(dir, "gateway.sqlite");
+  const runtime = open(file);
+
+  const owner = Bun.randomUUIDv7(),
+    other = Bun.randomUUIDv7(),
+    bot = Bun.randomUUIDv7();
+
+  const worker = Bun.randomUUIDv7(),
+    foreign = Bun.randomUUIDv7();
+
+  try {
+    {
+      using db = new Database(file, { create: true });
+      createSqliteSchema(db);
+
+      for (const [user, id] of [
+        [owner, worker],
+        [other, foreign],
+      ] as const) {
+        db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,?,'Owner','user')").run(user, user + "@test");
+        db.query("INSERT INTO workers(id,name,credential_hash,owner_user_id) VALUES(?,'Worker',?,?)").run(id, id, user);
+        db.query("INSERT INTO worker_connections(worker_id,instance_id,epoch) VALUES(?,'gateway',1)").run(id);
+      }
+
+      db.query(
+        "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+      ).run(bot, owner);
+    }
+
+    const turn = await runtime.runPromise(
+      BotStore.use((store) =>
+        Effect.gen(function* () {
+          yield* store.enqueue(owner, bot, "Hello", "input");
+
+          return (yield* store.claim(owner))!;
+        }),
+      ),
+    );
+
+    const cmd = create(CommandSchema, {
+      commandId: turn.id,
+      kind: { case: "runBotTurn", value: { turnId: turn.id, botId: bot } },
+    });
+
+    await expect(runtime.runPromise(BotStore.use((s) => s.harnessCommand(turn, foreign, cmd)))).rejects.toThrow(
+      "worker not found",
+    );
+    await runtime.runPromise(
+      BotStore.use((s) =>
+        Effect.gen(function* () {
+          yield* s.harnessCommand(turn, worker.toUpperCase(), cmd);
+          yield* s.refuseBotCommand(cmd.commandId, foreign, 1n);
+          expect(yield* s.harnessDispatchable(cmd.commandId, true)).toBe(true);
+          expect(yield* s.harnessAuthorized(other, worker, bot, turn.id)).toBe(false);
+          expect(yield* s.harnessAuthorized(owner, foreign, bot, turn.id)).toBe(false);
+
+          const event = create(ThreadEventSchema, {
+            eventId: Bun.randomUUIDv7(),
+            threadId: bot,
+            turnId: turn.id,
+            journalSeq: 9007199254740993n,
+            body: { case: "itemDelta", value: { itemId: "reply", field: ItemDeltaField.TEXT, chunk: "Once" } },
+          });
+
+          expect(yield* s.harnessEvent(foreign, "journal", event)).toBe(false);
+          expect(yield* s.harnessCursors(foreign, "journal")).toEqual([]);
+          expect(yield* s.harnessEvent(worker.toUpperCase(), "journal", event)).toBe(true);
+          expect(yield* s.harnessEvent(worker, "journal", event)).toBe(true);
+          expect((yield* s.harnessTurn(turn.id))?.text).toBe("Once");
+          expect(yield* s.harnessCursors(worker, "journal")).toEqual([{ threadId: bot, lastSeq: 9007199254740993n }]);
+        }),
+      ),
+    );
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bot view replay resolves a tool call's owner against the committing turn state", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-view-"));
+  const file = join(dir, "gateway.sqlite");
+  const runtime = open(file);
+
+  const owner = Bun.randomUUIDv7(),
+    bot = Bun.randomUUIDv7(),
+    turn = Bun.randomUUIDv7();
+
+  try {
+    using db = new Database(file, { create: true });
+    createSqliteSchema(db);
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'owner@test','Owner','user')").run(owner);
+    db.query(
+      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+    ).run(bot, owner);
+    db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input) VALUES(?,?,'message','Read')").run(turn, bot);
+
+    const previous = db
+      .query<{ revision: number }, [string]>("SELECT revision FROM bot_view_clock WHERE owner_user_id=?")
+      .get(owner)!.revision;
+
+    await runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO bot_tool_calls(id,turn_id,call_key,tool,arguments) VALUES(${Bun.randomUUIDv7()},${turn},'test','{}','{}')`;
+            yield* sql`DELETE FROM bot_tool_calls WHERE turn_id=${turn}`;
+            yield* sql`DELETE FROM bot_turns WHERE id=${turn}`;
+          }),
+        ),
+      ),
+    );
+
+    const changes = db
+      .query<{ kind: string; entity_id: string }, [string, number]>(
+        "SELECT kind,entity_id FROM bot_view_changes WHERE owner_user_id=? AND revision>? ORDER BY revision",
+      )
+      .all(owner, previous);
+
+    expect(changes).toEqual([{ kind: "bot_turns", entity_id: turn }]);
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

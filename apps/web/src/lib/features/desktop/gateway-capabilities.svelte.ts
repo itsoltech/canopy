@@ -1,6 +1,11 @@
 import { getContext, setContext } from "svelte";
 import { settingsSectionMethods } from "@canopy/ui/settings";
 import { isJsonObject, isString } from "#lib/shared/json.ts";
+import {
+  migrationEvent,
+  readServerMigration,
+  type ServerSqliteMigration,
+} from "#lib/shared/server-sqlite-migration.ts";
 import { requestJson } from "#lib/shared/http.ts";
 import { clearHistory } from "./history.ts";
 import { threadCache } from "../threads/thread-cache.ts";
@@ -15,10 +20,14 @@ const sections = {
 };
 
 /** Capabilities read again while visible, besides connection changes (ms). */
-const FALLBACK_MS = 5 * 60_000;
+const FALLBACK_MS = 60_000;
 
 export class GatewayCapabilities {
-  state = $state("ready");
+  state = $state("checking");
+  verified = $state(false);
+  migration = $state.raw<ServerSqliteMigration>();
+  #generation = 0;
+  #pending?: Promise<boolean>;
   message = $state("");
   methods = $state<string[]>();
   gatewayRole = $state("");
@@ -60,9 +69,21 @@ export class GatewayCapabilities {
       ? "Linked computers are available only in the Canopy desktop app"
       : "Update Canopy on your gateway to use this feature";
   }
-  async reload() {
+  reload(fresh = false) {
+    if (!fresh && this.#pending) return this.#pending;
+    const generation = ++this.#generation;
+
+    return (this.#pending = this.#read(generation).finally(() => {
+      if (generation === this.#generation) this.#pending = undefined;
+    }));
+  }
+  async #read(generation: number) {
     try {
-      const value = await requestJson("GET", "/api/gateway-capabilities", undefined, 5000);
+      const value = await requestJson("GET", "/api/gateway-capabilities", undefined, 5000, undefined, {
+        "x-canopy-migration-notice": "1",
+      });
+
+      if (generation !== this.#generation) return false;
 
       if (
         !isJsonObject(value) ||
@@ -70,8 +91,24 @@ export class GatewayCapabilities {
         !isString(value["message"]) ||
         !Array.isArray(value["methods"])
       )
-        return;
-      this.state = value["state"];
+        throw new Error("Could not read gateway capabilities");
+      const state = value["state"];
+
+      if (value["serverSqliteMigration"] !== undefined) this.verified = false;
+      const migration = readServerMigration(value["serverSqliteMigration"]);
+
+      if (this.migration && state === "ready" && !migration) {
+        // Re-run the original route loads and discard private read models from before the migration.
+        location.reload();
+
+        return true;
+      }
+
+      if (migration) this.migration = migration;
+      this.state = state;
+
+      if (migration || state === "pairing") this.verified = false;
+      else if (state !== "unavailable") this.verified = ["ready", "gateway-update", "app-update"].includes(state);
       this.localDesktop = value["localDesktop"] === true;
       this.remoteDesktop = value["remoteDesktop"] === true;
 
@@ -93,38 +130,60 @@ export class GatewayCapabilities {
         this.pushRelaySettings = value["pushRelaySettings"];
 
       if (this.state !== "unavailable") {
-        this.methods = value["methods"].filter(isString);
+        this.methods = value["legacyCapabilities"] === true ? undefined : value["methods"].filter(isString);
         this.gatewayRole = isString(value["gatewayRole"]) ? value["gatewayRole"] : "";
         this.linkedComputers = value["linkedComputers"] === true;
         this.offerOnboarding = value["offerOnboarding"] === true;
         this.archiveWorkerFilter = value["archiveWorkerFilter"] === true;
       }
     } catch {
-      this.state = "unavailable";
+      if (generation === this.#generation) this.state = "unavailable";
     }
+
+    return false;
   }
-  /**
-   * Negotiates once, then again when the overview connection changes (AppShell), when the page returns after
-   * a minute hidden, and every 5 minutes while visible as a fallback. Every gateway call stays authenticated.
-   */
   connect() {
-    void this.reload();
-    let hiddenAt = 0;
+    this.verified = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
 
-    const timer = setInterval(() => {
-      if (!document.hidden) void this.reload();
-    }, FALLBACK_MS);
+    const refresh = (fresh = false) => {
+      clearTimeout(timer);
 
-    const visibility = () => {
-      if (document.hidden) hiddenAt = Date.now();
-      else if (hiddenAt && Date.now() - hiddenAt > 60_000) void this.reload();
+      if (!active) return;
+
+      void this.reload(fresh).then(() => {
+        if (!active) return;
+        clearTimeout(timer);
+        timer = setTimeout(refreshVisible, this.state === "unavailable" ? 3000 : this.migration ? 30_000 : FALLBACK_MS);
+      });
     };
 
-    document.addEventListener("visibilitychange", visibility);
+    const refreshVisible = () => {
+      if (!document.hidden) refresh();
+    };
+
+    const blocked = () => {
+      if (this.localDesktop || (!this.verified && this.#pending)) return;
+      this.verified = false;
+      refresh(true);
+    };
+
+    refresh();
+    window.addEventListener(migrationEvent, blocked);
+    window.addEventListener("online", refreshVisible);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
 
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", visibility);
+      active = false;
+      this.#generation++;
+      this.#pending = undefined;
+      clearTimeout(timer);
+      window.removeEventListener(migrationEvent, blocked);
+      window.removeEventListener("online", refreshVisible);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
     };
   }
 }

@@ -1,7 +1,7 @@
+import { messageTimestamp } from "../sql-values.ts";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import type { CreationProgress } from "../core/thread-progress.ts";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import {
   LEGACY_WORKTREE_QUERY_TIMEOUT_MS,
@@ -25,7 +25,8 @@ import { selectWorktree, mergeWorktrees } from "./discovery.ts";
 const REFS_TIMEOUT_MS = 20_000;
 
 /** The owner's workspace and its project; a workspace of someone else's project is not found. */
-export async function ownWorkspace(hostContext: GatewayCore, workspaceId: string) {
+export async function ownWorkspace(hostContext: GatewayCore, workspaceInput: string) {
+  const workspaceId = workspaceInput.toLowerCase();
   const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
   const project = projects.find((p) => p.workspaces.some((w) => w.id === workspaceId));
   const workspace = project?.workspaces.find((w) => w.id === workspaceId);
@@ -82,8 +83,8 @@ export function toUiWorktree(row: WorktreeRow): ui.ThreadWorktree {
     baseRef: row.base_ref,
     repoRoot: row.repo_root,
     workerId: row.worker_id,
-    createdAt: timestampFromDate(new Date(row.created_at)),
-    ...(row.removed_at && { removedAt: timestampFromDate(new Date(row.removed_at)) }),
+    createdAt: messageTimestamp(row.created_at),
+    ...(row.removed_at && { removedAt: messageTimestamp(row.removed_at) }),
     detachedCommit: row.detached_commit,
     provisionalBranch: row.branch_source === "provisional",
     external: row.external,
@@ -282,19 +283,19 @@ export interface CoreWorktreesMethods {
 
 export const coreWorktreesMethods: CoreWorktreesMethods = {
   async getWorktreeSettings(this: GatewayCore, request) {
-    await checkScope(this, request.projectId, request.workerId);
+    const projectId = request.projectId.toLowerCase();
+    const workerId = request.workerId.toLowerCase();
+    await checkScope(this, projectId, workerId);
 
-    return scopeResponse(
-      request.projectId,
-      request.workerId,
-      await coreWorktreeScope(this, request.projectId, request.workerId),
-    );
+    return scopeResponse(projectId, workerId, await coreWorktreeScope(this, projectId, workerId));
   },
 
   async updateWorktreeSettings(this: GatewayCore, request) {
-    await checkScope(this, request.projectId, request.workerId);
+    const projectId = request.projectId.toLowerCase();
+    const workerId = request.workerId.toLowerCase();
+    await checkScope(this, projectId, workerId);
     const settings = request.settings ?? create(ui.WorktreeSettingsSchema);
-    const worker = (await coreWorkers(this)).find((w) => w.id === request.workerId);
+    const worker = (await coreWorkers(this)).find((w) => w.id === workerId);
     const style = pathStyle(worker?.os ?? "", settings.location ?? "");
     const problem = settingsProblem(settings, (path) => isAbsolutePath(path, style));
 
@@ -302,16 +303,14 @@ export const coreWorktreesMethods: CoreWorktreesMethods = {
     await coreRun(this, (s) =>
       s.saveWorktreeScope({
         ownerUserId: this[coreState].options.userId,
-        projectId: request.projectId || null,
-        workerId: request.workerId || null,
+        projectId: projectId || null,
+        workerId: workerId || null,
         settings: settingsJson(settings),
         expectedVersion: request.expectedVersion,
       }),
     );
 
-    return this.getWorktreeSettings(
-      create(ui.GetWorktreeSettingsRequestSchema, { projectId: request.projectId, workerId: request.workerId }),
-    );
+    return this.getWorktreeSettings(create(ui.GetWorktreeSettingsRequestSchema, { projectId, workerId }));
   },
 
   /** Refs of the workspace's repository and earlier worktrees there, for the new-thread composer. */

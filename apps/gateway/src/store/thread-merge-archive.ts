@@ -1,15 +1,18 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
+import { isSqlite, uuidSet } from "./storage-sql.ts";
 
 /** Shared by the durable sweep and the transaction that actually archives a thread. */
-export const MERGE_ARCHIVE_SCOPE = `FROM threads t
+export const mergeArchiveScope = (sql: SqlClient.SqlClient, owner: string) => sql`FROM threads t
   LEFT JOIN project_settings ps ON ps.project_id=t.project_id
   LEFT JOIN user_settings us ON us.user_id=t.owner_user_id
-  WHERE t.owner_user_id=$1::uuid AND t.deleted_at IS NULL AND t.archived_at IS NULL
+  WHERE t.owner_user_id=${owner} AND t.deleted_at IS NULL AND t.archived_at IS NULL
     AND t.moved_to IS NULL AND t.purged_at IS NULL
-    AND coalesce(t.auto_archive_on_merge,
-      (ps.settings->'threadDefaults'->>'autoArchiveOnMerge')::boolean,
-      (us.settings->'threadDefaults'->>'autoArchiveOnMerge')::boolean, false)
+    AND coalesce(t.auto_archive_on_merge, ${
+      isSqlite(sql)
+        ? sql`json_extract(ps.settings, '$.threadDefaults.autoArchiveOnMerge'), json_extract(us.settings, '$.threadDefaults.autoArchiveOnMerge')`
+        : sql`(ps.settings->'threadDefaults'->>'autoArchiveOnMerge')::boolean, (us.settings->'threadDefaults'->>'autoArchiveOnMerge')::boolean`
+    }, false)
     AND EXISTS (SELECT 1 FROM thread_pull_requests l WHERE l.owner_user_id=t.owner_user_id
       AND l.thread_id=t.id AND l.unlinked_at IS NULL)`;
 
@@ -29,7 +32,7 @@ export const ALL_LINKS_MERGED = `NOT EXISTS (
           AND ir.repository_id=p.repository_id AND NOT i.suspended))))`;
 
 export const mergeArchiveAllowed = (sql: SqlClient.SqlClient, owner: string, thread: string) =>
-  sql.unsafe(`SELECT t.id ${MERGE_ARCHIVE_SCOPE} AND t.id=$2::uuid AND ${ALL_LINKS_MERGED}`, [owner, thread]);
+  sql`SELECT t.id ${mergeArchiveScope(sql, owner)} AND t.id=${thread} AND ${sql.literal(ALL_LINKS_MERGED)}`;
 
 export const archiveBusy = (sql: SqlClient.SqlClient) => sql`(
       t.rewind_pending_id IS NOT NULL OR
@@ -45,7 +48,7 @@ export const archiveBusy = (sql: SqlClient.SqlClient) => sql`(
 /** Called with every affected thread locked, as admission and the turn queue lock those same rows. */
 export const mergeArchiveIdle = (sql: SqlClient.SqlClient, ids: string[]) =>
   Effect.gen(function* () {
-    const busy = yield* sql`SELECT t.id FROM threads t WHERE t.id=ANY(${ids}::uuid[])
+    const busy = yield* sql`SELECT t.id FROM threads t WHERE t.id IN (${uuidSet(sql, ids)})
       AND (t.status NOT IN ('idle','failed') OR ${archiveBusy(sql)})`;
 
     return busy.length === 0;

@@ -6,6 +6,8 @@ import { SqlClient } from "effect/sql";
 import { disconnectBotThreads } from "../bots/module-disconnect.ts";
 import { botModuleTransition } from "../bots/module-transition.ts";
 import { pauseThreadImports } from "../imports/transitions.ts";
+import { isSqlite, rowLock } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { lockModuleChanges } from "./module-access.ts";
 import { applyThreadModuleTransition } from "./thread-module-transition.ts";
 
@@ -31,8 +33,11 @@ function applyModuleChanges(sql: SqlClient.SqlClient, owner: string, before: Mod
     const changes: ModuleChange[] = [];
 
     if (before.includes("threads") && !after.includes("threads")) {
-      yield* sql`UPDATE user_settings SET settings = jsonb_set(settings, '{threadsDisabledVersion}', to_jsonb(version::text))
-        WHERE user_id = ${owner}::uuid`;
+      const settings = isSqlite(sql)
+        ? sql`json_set(settings, '$.threadsDisabledVersion', CAST(version AS text))`
+        : sql`jsonb_set(settings, '{threadsDisabledVersion}', to_jsonb(version::text))`;
+
+      yield* sql`UPDATE user_settings SET settings = ${settings} WHERE user_id = ${owner}`;
       yield* pauseThreadImports(sql, owner);
     }
 
@@ -79,15 +84,19 @@ export function initializeModuleExecution(owner: string) {
         yield* lockModuleChanges(sql, owner);
 
         const row = (yield* sql<{ settings: StoredModuleState }>`SELECT settings FROM user_settings
-        WHERE user_id = ${owner}::uuid FOR UPDATE`)[0];
+        WHERE user_id = ${owner} ${rowLock(sql)}`.pipe(Effect.map(jsonRows(sql, "settings"))))[0];
 
         if (!row) return;
         const changes = yield* reconcileModuleChanges(sql, owner, row.settings);
 
         if (!changes.length) return;
         const marker = suspended(enabledModules(moduleSettings(row.settings)));
-        yield* sql`UPDATE user_settings SET settings = settings || ${JSON.stringify({ suspendedModule: marker })}::jsonb
-        WHERE user_id = ${owner}::uuid`;
+
+        const settings = isSqlite(sql)
+          ? sql`json_set(settings, '$.suspendedModule', ${marker})`
+          : sql`settings || ${JSON.stringify({ suspendedModule: marker })}::jsonb`;
+
+        yield* sql`UPDATE user_settings SET settings = ${settings} WHERE user_id = ${owner}`;
       }),
     ),
   );

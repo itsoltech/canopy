@@ -1,3 +1,4 @@
+import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { setTimeout as delay } from "node:timers/promises";
@@ -75,8 +76,8 @@ async function refreshCredentials(runtime: CoreRuntime, owner: string, id: strin
           const attempt = Bun.randomUUIDv7();
 
           const claimed = yield* sql`UPDATE connector_accounts
-            SET slack_refresh_attempt=${attempt}::uuid,slack_refresh_started_at=now()
-            WHERE id=${row.id}::uuid AND owner_user_id=${owner}::uuid RETURNING id`;
+            SET slack_refresh_attempt=${attempt},slack_refresh_started_at=${databaseNow(sql)}
+            WHERE id=${row.id} AND owner_user_id=${owner} RETURNING id`;
 
           if (!claimed.length) return yield* Effect.fail(failure());
 

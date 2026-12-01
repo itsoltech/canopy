@@ -77,6 +77,7 @@ export interface GatewayCoreOptions {
   readonly logSources?: readonly import("@canopy/logs").LogRegistration[];
   readonly role?: GatewayRole;
   readonly offerOnboarding?: boolean;
+  readonly serverSqliteMigration?: import("../api/server-sqlite-migration.ts").ServerSqliteMigration | undefined;
   readonly relocation?: import("../migration/relocation-fence-runtime.ts").RelocationRuntime;
   readonly managedMobilePush?: import("../push/managed-enrollment.ts").ManagedPushOptions;
   readonly relaySettingsKey?: Buffer;

@@ -1,3 +1,5 @@
+import { rowLock } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { RoleDocumentError, roleSlug } from "@canopy/domain/project-agent-role-markdown";
@@ -37,10 +39,14 @@ function ownedProject(sql: SqlClient.SqlClient, owner: string, projectId: string
   return Effect.gen(function* () {
     if (!isUuid(projectId)) return yield* Effect.fail(new Invalid("Invalid project ID."));
 
-    const rows = yield* sql`SELECT id FROM projects WHERE id = ${projectId}::uuid AND owner_user_id = ${owner}::uuid
-      AND kind = 'project' AND archived_at IS NULL AND NOT config_deleted ${lock}`;
+    const [project] = yield* sql<{
+      id: string;
+    }>`SELECT id FROM projects WHERE id = ${projectId} AND owner_user_id = ${owner}
+      AND kind = 'project' AND archived_at IS NULL AND NOT config_deleted ${rowLock(sql, lock)}`;
 
-    if (!rows.length) return yield* Effect.fail(new NotFound("project not found"));
+    if (!project) return yield* Effect.fail(new NotFound("project not found"));
+
+    return project.id;
   });
 }
 
@@ -48,7 +54,7 @@ function ownedProject(sql: SqlClient.SqlClient, owner: string, projectId: string
 export function mutateRoleDocument<A>(
   sql: SqlClient.SqlClient,
   owner: string,
-  projectId: string,
+  requestedId: string,
   slug: string,
   key: Buffer | undefined,
   mutate: (current: StoredRole | undefined, bindings?: Bindings) => RoleMutation<A>,
@@ -58,11 +64,11 @@ export function mutateRoleDocument<A>(
       yield* validatedRole(() => roleSlug(slug));
 
       if (key) yield* configLock(sql, owner);
-      yield* ownedProject(sql, owner, projectId, sql`FOR NO KEY UPDATE`);
+      const projectId = yield* ownedProject(sql, owner, requestedId, sql`FOR NO KEY UPDATE`);
 
       const [current] =
         yield* sql<StoredRole>`SELECT markdown, revision, adopted_revision, provider_binding FROM project_agent_roles
-      WHERE project_id = ${projectId}::uuid AND slug = ${slug}`;
+      WHERE project_id = ${projectId} AND slug = ${slug}`.pipe(Effect.map(jsonRows(sql, "provider_binding")));
 
       const bindings = current?.provider_binding ? yield* roleProviderBindings(sql, owner) : undefined;
       const { value, next } = yield* validatedRole(() => mutate(current, bindings));
@@ -70,7 +76,7 @@ export function mutateRoleDocument<A>(
       if (next) {
         yield* sql`INSERT INTO project_agent_roles
         (project_id, slug, revision, markdown, frontmatter_bytes, adopted_revision)
-      VALUES (${projectId}::uuid, ${slug}, ${next.revision}, ${next.markdown}, ${next.frontmatterBytes}, ${next.adopted_revision})
+      VALUES (${projectId}, ${slug}, ${next.revision}, ${next.markdown}, ${next.frontmatterBytes}, ${next.adopted_revision})
       ON CONFLICT (project_id, slug) DO UPDATE SET revision = excluded.revision, markdown = excluded.markdown,
         frontmatter_bytes = excluded.frontmatter_bytes, adopted_revision = excluded.adopted_revision,
         provider_binding = CASE WHEN ${next.preserveBinding === true} THEN project_agent_roles.provider_binding END`;
@@ -99,7 +105,7 @@ export function readRoleDocuments(
       const lock = options.slug ? sql`FOR KEY SHARE` : sql`FOR SHARE`;
       yield* ownedProject(sql, owner, projectId, lock);
 
-      const content = options.metadataOnly ? sql`substring(markdown FROM 1 FOR frontmatter_bytes)` : sql`markdown`;
+      const content = options.metadataOnly ? sql`substr(markdown, 1, frontmatter_bytes)` : sql`markdown`;
 
       const filter = options.slug ? sql`AND slug = ${options.slug}` : sql``;
       let bindings: Bindings | undefined;
@@ -108,8 +114,8 @@ export function readRoleDocuments(
       while (true) {
         const rows =
           yield* sql<ListedDocument>`SELECT slug, revision, provider_binding, ${content} AS markdown FROM project_agent_roles
-        WHERE project_id = ${projectId}::uuid AND markdown IS NOT NULL AND slug > ${after} ${filter}
-        ORDER BY slug LIMIT 32`;
+        WHERE project_id = ${projectId} AND markdown IS NOT NULL AND slug > ${after} ${filter}
+        ORDER BY slug LIMIT 32`.pipe(Effect.map(jsonRows(sql, "provider_binding")));
 
         if (!bindings && rows.some((row) => row.provider_binding)) bindings = yield* roleProviderBindings(sql, owner);
 

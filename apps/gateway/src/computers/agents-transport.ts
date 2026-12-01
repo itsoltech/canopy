@@ -1,3 +1,4 @@
+import { computerQuery, type ComputerQuery, type ComputerColumns } from "./storage.ts";
 import { clone, create, type DescMessage, type JsonValue, type Message, type MessageShape } from "@bufbuild/protobuf";
 
 import { bots, computerLink as link, ui } from "@canopy/contracts";
@@ -47,7 +48,11 @@ export async function agentsRemoteSnapshot(
 }
 
 export interface AgentsTransportMethods {
-  query<A extends object>(statement: string, parameters?: unknown[]): Promise<readonly A[]>;
+  query<A extends object>(
+    statement: ComputerQuery,
+    parameters?: unknown[],
+    columns?: ComputerColumns,
+  ): Promise<readonly A[]>;
   machine(node: string): Promise<string>;
   call(
     node: string,
@@ -76,12 +81,17 @@ export interface AgentsTransportMethods {
 }
 
 export const agentsTransportMethods: AgentsTransportMethods = {
-  query<A extends object>(this: LinkedAgents, statement: string, parameters: unknown[] = []): Promise<readonly A[]> {
+  query<A extends object>(
+    this: LinkedAgents,
+    statement: ComputerQuery,
+    parameters: unknown[] = [],
+    columns?: ComputerColumns,
+  ): Promise<readonly A[]> {
     return this.scope.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql.unsafe<A>(statement, parameters);
+        return yield* computerQuery<A>(sql, statement, parameters, columns);
       }).pipe(queryFamily("agents.store"), queryRpc),
     );
   },
@@ -157,9 +167,9 @@ export const agentsTransportMethods: AgentsTransportMethods = {
 
       if (operation === "send") {
         const pending = await this.query(
-          `UPDATE computer_agent_calls SET peer_node_id=$3 WHERE owner_user_id=$1::uuid AND peer_node_id=$2
-          AND call_id=$4::uuid AND direction='outgoing' AND operation='send' AND result IS NULL AND NOT detached
-          AND actor_id=$5::uuid AND actor_kind=$6 AND target_id=$7::uuid AND target_kind=$8 RETURNING call_id`,
+          `UPDATE computer_agent_calls SET peer_node_id=$3 WHERE owner_user_id=$1 AND peer_node_id=$2
+          AND call_id=$4 AND direction='outgoing' AND operation='send' AND result IS NULL AND NOT detached
+          AND actor_id=$5 AND actor_kind=$6 AND target_id=$7 AND target_kind=$8 RETURNING call_id`,
           [this.owner, node, home, callId, actor.id, actor.kind, target.id, target.kind],
         );
 
@@ -294,7 +304,7 @@ export const agentsTransportMethods: AgentsTransportMethods = {
       node =
         (
           await this.query<{ peer_node_id: string }>(
-            "SELECT peer_node_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND call_id=$2::uuid AND direction='outgoing' AND actor_kind='bot' AND target_kind='bot' AND NOT detached",
+            "SELECT peer_node_id FROM computer_agent_calls WHERE owner_user_id=$1 AND call_id=$2 AND direction='outgoing' AND actor_kind='bot' AND target_kind='bot' AND NOT detached",
             [this.owner, id],
           )
         )[0]?.peer_node_id ?? "";

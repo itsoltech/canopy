@@ -1,3 +1,4 @@
+import { isSqlite } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn } from "../bots/types.ts";
@@ -5,7 +6,7 @@ import { storageText } from "../store/event-text.ts";
 import { requireMessagingTurn } from "./messaging-turn.ts";
 import { activeMessengerSubscription } from "./store-bot-subscriptions.ts";
 import { MAX_TELEGRAM_TEXT_LENGTH, validTelegramMessageId } from "./telegram-text.ts";
-import type { MessengerEvent, RouteRow } from "./types.ts";
+import type { MessengerEvent, MessengerRoute } from "./types.ts";
 
 function telegramSequence(value: string) {
   const number = Number(value);
@@ -14,12 +15,12 @@ function telegramSequence(value: string) {
 }
 
 /** Called for Telegram groups and broadcasts under the ingest account lock. */
-export function recordTelegramHistory(sql: SqlClient.SqlClient, route: RouteRow, event: MessengerEvent) {
+export function recordTelegramHistory(sql: SqlClient.SqlClient, route: MessengerRoute, event: MessengerEvent) {
   return Effect.gen(function* () {
     if (
       event.ownMutation ||
       event.kind === "delete" ||
-      !route.user_ids.includes(event.authorId) ||
+      !route.userIds.includes(event.authorId) ||
       !/^-\d+$/.test(event.channelId) ||
       !validTelegramMessageId(event.messageId)
     )
@@ -32,8 +33,8 @@ export function recordTelegramHistory(sql: SqlClient.SqlClient, route: RouteRow,
     // edit_date wins across polling gaps long enough for Telegram to reset update_id.
     const changed = yield* sql`INSERT INTO telegram_channel_history AS h
       (route_id,channel_id,message_id,author_id,author_name,text,provider_timestamp,edit_date,update_id)
-      VALUES(${route.id}::uuid,${event.channelId},${Number(event.messageId)},${event.authorId},left(${authorName},256),
-        left(${event.text},${MAX_TELEGRAM_TEXT_LENGTH}),${event.timestamp},${editDate},${telegramSequence(event.id)})
+      VALUES(${route.id},${event.channelId},${Number(event.messageId)},${event.authorId},substr(${authorName},1,256),
+        substr(${event.text},1,${MAX_TELEGRAM_TEXT_LENGTH}),${event.timestamp},${editDate},${telegramSequence(event.id)})
       ON CONFLICT(route_id,channel_id,message_id) DO UPDATE SET text=excluded.text,
         author_name=coalesce(excluded.author_name,h.author_name),edit_date=excluded.edit_date,update_id=excluded.update_id
       WHERE h.author_id=excluded.author_id AND excluded.edit_date IS NOT NULL AND
@@ -71,17 +72,17 @@ export function readTelegramHistory(
 ) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+      if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
       yield* requireMessagingTurn(sql, owner, turn);
 
       const route = yield* activeMessengerSubscription(sql, owner, turn.bot_id, accountId, channelId, "telegram");
       const pageSize = 15;
 
       const rows =
-        yield* sql<HistoryMessage>`SELECT h.message_id::text,h.author_id,h.author_name,h.text,h.provider_timestamp AS timestamp
-        FROM telegram_channel_history h WHERE h.route_id=${route.id}::uuid AND h.channel_id=${channelId}
-          AND h.author_id=ANY(${route.user_ids}::text[]) AND h.text<>''
-          ${beforeMessageId ? sql`AND h.message_id<${beforeMessageId}::integer` : sql``}
+        yield* sql<HistoryMessage>`SELECT CAST(h.message_id AS TEXT) AS message_id,h.author_id,h.author_name,h.text,h.provider_timestamp AS timestamp
+        FROM telegram_channel_history h WHERE h.route_id=${route.id} AND h.channel_id=${channelId}
+          AND h.author_id IN ${sql.in(route.user_ids)} AND h.text<>''
+          ${beforeMessageId ? sql`AND h.message_id<CAST(${beforeMessageId} AS INTEGER)` : sql``}
         ORDER BY h.message_id DESC LIMIT ${pageSize + 1}`;
 
       return {

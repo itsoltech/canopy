@@ -48,11 +48,11 @@ export function instanceIds(
 ): Effect.Effect<CatalogInstanceIds, SqlError.SqlError> {
   return Effect.gen(function* () {
     const records = yield* sql<{ global_id: string; local_id: string; clock: string | null }>`SELECT global_id,local_id,
-      ${withClock ? sql`fields#>>'{kind,hlc}'` : sql`NULL`} AS clock FROM config_items
-      WHERE owner_user_id=${owner}::uuid AND kind='instance' AND unsupported=''`;
+      ${withClock ? sql`fields->'kind'->>'hlc'` : sql`NULL`} AS clock FROM config_items
+      WHERE owner_user_id=${owner} AND kind='instance' AND unsupported=''`;
 
     const aliases = yield* sql<{ alias_id: string; global_id: string }>`SELECT alias_id,global_id FROM config_aliases
-      WHERE owner_user_id=${owner}::uuid AND kind='instance'`;
+      WHERE owner_user_id=${owner} AND kind='instance'`;
 
     const local = new Map(records.map((r) => [r.global_id, r]));
     const global = new Map(records.map((r) => [`${r.global_id.split(":")[0]}:${r.local_id}`, r.global_id]));

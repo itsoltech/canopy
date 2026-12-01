@@ -1,3 +1,4 @@
+import { turnRows, botRows, isSqlite, rowLock, databaseNow } from "./storage.ts";
 import { create, toBinary, toJson } from "@bufbuild/protobuf";
 import { bots, MentionKind, MentionSchema, type Mention, type ui } from "@canopy/contracts";
 import { ConnectorFailure } from "../connectors/store.ts";
@@ -51,18 +52,18 @@ function botEnqueue(
     requireEnabled,
   }: Pick<BotAccess, "active" | "changed" | "connections" | "requireEnabled">,
 ) {
-  return (user: string, botId: string, input: string, requestId: string, options: EnqueueOptions = {}) =>
+  return (user: string, requestedBotId: string, input: string, requestId: string, options: EnqueueOptions = {}) =>
     sql.withTransaction(
       Effect.gen(function* () {
         yield* requireEnabled(user);
-        yield* active(user, botId, true);
+        const { id: botId } = yield* active(user, requestedBotId, true);
 
         if (input.length > 100_000 || !requestId || requestId.length > 200)
           return yield* Effect.fail(new Invalid("valid text and client_request_id are required"));
 
         // A retry returns the original turn even if a mentioned bot was deleted since acceptance.
         const previous =
-          (yield* sql<SubmittedInput>`SELECT id FROM bot_turns WHERE bot_id = ${botId}::uuid AND client_request_id = ${requestId}`)[0];
+          (yield* sql<SubmittedInput>`SELECT id FROM bot_turns WHERE bot_id = ${botId} AND client_request_id = ${requestId}`)[0];
 
         if (previous) return previous;
 
@@ -124,7 +125,7 @@ function botEnqueue(
             continue;
           }
 
-          if (mention.kind !== MentionKind.BOT || mention.name === botId)
+          if (mention.kind !== MentionKind.BOT || mention.name.toLowerCase() === botId)
             return yield* Effect.fail(new Invalid("only other bots or granted connectors can be mentioned"));
           const target = yield* active(user, mention.name);
           // Labels/paths from the client are never authority. Snapshot the owner's bot name for model context.
@@ -150,7 +151,7 @@ function botEnqueue(
           ? (yield* sql<{
               instructions: string;
               kind: string;
-            }>`SELECT instructions, kind FROM bot_routines WHERE id = ${options.routineId}::uuid AND bot_id = ${botId}::uuid AND enabled AND deleted_at IS NULL`)[0]
+            }>`SELECT instructions, kind FROM bot_routines WHERE id = ${options.routineId} AND bot_id = ${botId} AND enabled AND deleted_at IS NULL`)[0]
           : undefined;
 
         if (options.routineId && !routine) return yield* Effect.fail(new Invalid("routine is disabled or deleted"));
@@ -161,25 +162,25 @@ function botEnqueue(
 
         const inserted =
           yield* sql`INSERT INTO bot_turns(id, bot_id, client_request_id, input, hops, reply_to_bot_id, exchange_id, routine_id, routine_title, conversation_id, steer_target_id, resume_approval_id)
-      VALUES (${turnId}::uuid, ${botId}::uuid, ${requestId}, ${storedInput}, ${options.hops ?? 0}, ${options.replyTo ?? null}::uuid, ${options.exchangeId ?? null}::uuid, ${options.routineId ?? null}::uuid, ${options.routineTitle ?? ""}, ${options.conversationId ?? null}::uuid, ${target?.turnId ?? null}::uuid, ${options.resumeApprovalId ?? null}::uuid)
+      VALUES (${turnId}, ${botId}, ${requestId}, ${storedInput}, ${options.hops ?? 0}, ${options.replyTo ?? null}, ${options.exchangeId ?? null}, ${options.routineId ?? null}, ${options.routineTitle ?? ""}, ${options.conversationId ?? null}, ${target?.turnId ?? null}, ${options.resumeApprovalId ?? null})
       ON CONFLICT(bot_id, client_request_id) DO NOTHING RETURNING id`;
 
         if (!inserted.length)
-          return (yield* sql<SubmittedInput>`SELECT id FROM bot_turns WHERE bot_id = ${botId}::uuid AND client_request_id = ${requestId}`)[0]!;
+          return (yield* sql<SubmittedInput>`SELECT id FROM bot_turns WHERE bot_id = ${botId} AND client_request_id = ${requestId}`)[0]!;
 
         for (const image of images)
-          yield* sql`UPDATE attachments SET bot_id=${botId}::uuid, bot_turn_id=${turnId}::uuid
-            WHERE id=${image.id}::uuid AND thread_id IS NULL AND bot_id IS NULL`;
+          yield* sql`UPDATE attachments SET bot_id=${botId}, bot_turn_id=${turnId}
+            WHERE id=${image.id} AND thread_id IS NULL AND bot_id IS NULL`;
 
         if (options.draftRevision !== undefined)
           yield* sql`UPDATE bot_composer_drafts SET payload=${toBinary(bots.BotComposerDraftSchema, create(bots.BotComposerDraftSchema))}, revision=revision+1
-            WHERE bot_id=${botId}::uuid AND owner_user_id=${user}::uuid AND revision=${options.draftRevision}`;
+            WHERE bot_id=${botId} AND owner_user_id=${user} AND revision=${options.draftRevision}`;
 
         const messageId = uuid();
 
         if (!options.routineId)
           yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, exchange_id, mentions, quotes, attachments)
-      VALUES (${messageId}::uuid, ${botId}::uuid, ${turnId}::uuid, 'input', ${options.sender ?? "user"}, ${botId}, ${options.event ? "event" : "message"}, ${options.displayText ?? input}, ${options.exchangeId ?? null}::uuid, ${JSON.stringify(checked.map((m) => toJson(MentionSchema, m)))}::jsonb, ${JSON.stringify(quotes)}::jsonb, ${JSON.stringify(images.map(storedBotImage))}::jsonb)
+      VALUES (${messageId}, ${botId}, ${turnId}, 'input', ${options.sender ?? "user"}, ${botId}, ${options.event ? "event" : "message"}, ${options.displayText ?? input}, ${options.exchangeId ?? null}, ${JSON.stringify(checked.map((m) => toJson(MentionSchema, m)))}, ${JSON.stringify(quotes)}, ${JSON.stringify(images.map(storedBotImage))})
       ON CONFLICT(turn_id, message_key) DO NOTHING`;
         yield* changed(botId);
 
@@ -209,7 +210,11 @@ export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
     sql.withTransaction(
       Effect.gen(function* () {
         yield* fenced(turn);
-        const bot = (yield* sql<BotRow>`SELECT * FROM bots WHERE id = ${turn.bot_id}::uuid FOR UPDATE`)[0]!;
+
+        const bot =
+          (yield* sql<BotRow>`SELECT *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq FROM bots WHERE id = ${turn.bot_id} ${rowLock(sql)}`.pipe(
+            botRows(sql),
+          ))[0]!;
 
         const text =
           turn.conversation_id &&
@@ -221,33 +226,37 @@ export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
 
         if (text.trim() && !turn.reaction_input && !turn.routine_id && !turn.handoff_configuration)
           yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, exchange_id, error_code, error_source)
-      VALUES (${uuid()}::uuid, ${turn.bot_id}::uuid, ${turn.id}::uuid, 'answer', ${turn.bot_id}, ${turn.conversation_id ? "channel" : (turn.reply_to_bot_id ?? turn.remote_recipient_ref ?? "user")}, ${status === "completed" ? "message" : "event"}, ${text}, ${turn.exchange_id}::uuid, ${errorCode}, ${errorSource})
+      VALUES (${uuid()}, ${turn.bot_id}, ${turn.id}, 'answer', ${turn.bot_id}, ${turn.conversation_id ? "channel" : (turn.reply_to_bot_id ?? turn.remote_recipient_ref ?? "user")}, ${status === "completed" ? "message" : "event"}, ${text}, ${turn.exchange_id}, ${errorCode}, ${errorSource})
       ON CONFLICT(turn_id, message_key) DO NOTHING`;
 
         if (turn.conversation_id) yield* finishChannelTurn(sql, turn, status, text);
-        yield* sql`UPDATE bot_turns SET status = ${status}, lease_token = NULL, lease_until = NULL, finished_at = now() WHERE id = ${turn.id}::uuid`;
-        yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = now() WHERE turn_id = ${turn.id}::uuid AND status = 'pending' AND NOT parked`;
+        yield* sql`UPDATE bot_turns SET status = ${status}, lease_token = NULL, lease_until = NULL, finished_at = ${databaseNow(sql)} WHERE id = ${turn.id}`;
+        yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)} WHERE turn_id = ${turn.id} AND status = 'pending' AND NOT parked`;
         yield* keepParkedNote(sql, turn.id, generatedText);
-        yield* sql`UPDATE bots SET status_line = '', revision = revision + 1, updated_at = now() WHERE id = ${turn.bot_id}::uuid`;
+        yield* sql`UPDATE bots SET status_line = '', revision = revision + 1, updated_at = ${databaseNow(sql)} WHERE id = ${turn.bot_id}`;
 
         if (turn.routine_id) {
           yield* routineActivity(sql, turn, status);
 
           const sent =
-            yield* sql`SELECT id FROM bot_messages WHERE turn_id = ${turn.id}::uuid AND message_key LIKE 'user:%' LIMIT 1`;
+            yield* sql`SELECT id FROM bot_messages WHERE turn_id = ${turn.id} AND message_key LIKE 'user:%' LIMIT 1`;
 
           const acted =
-            yield* sql`SELECT id FROM bot_tool_calls WHERE turn_id = ${turn.id}::uuid AND status = 'completed' AND tool ->> 'readOnly' <> 'true' AND NOT (result ? 'error') LIMIT 1`;
+            yield* sql`SELECT id FROM bot_tool_calls WHERE turn_id = ${turn.id} AND status = 'completed' AND ${isSqlite(sql) ? sql`tool->>'readOnly' <> 1 AND json_type(result,'$.error') IS NULL` : sql`tool->>'readOnly' <> 'true' AND NOT (result ? 'error')`} LIMIT 1`;
 
-          yield* sql`UPDATE bot_routines SET last_outcome = ${status === "completed" ? (sent.length ? "Sent you a message" : acted.length ? "Completed background actions" : "Nothing to report") : `Run ${status}`}, updated_at = now() WHERE id = ${turn.routine_id}::uuid`;
+          yield* sql`UPDATE bot_routines SET last_outcome = ${status === "completed" ? (sent.length ? "Sent you a message" : acted.length ? "Completed background actions" : "Nothing to report") : `Run ${status}`}, updated_at = ${databaseNow(sql)} WHERE id = ${turn.routine_id}`;
         }
 
         if (status === "completed" && turn.reply_to_bot_id && text) {
           const target =
-            yield* sql<BotRow>`SELECT * FROM bots WHERE id = ${turn.reply_to_bot_id}::uuid AND owner_user_id = ${bot.owner_user_id}::uuid AND deleted_at IS NULL AND archived_at IS NULL`;
+            yield* sql<BotRow>`SELECT *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq FROM bots WHERE id = ${turn.reply_to_bot_id} AND owner_user_id = ${bot.owner_user_id} AND deleted_at IS NULL AND archived_at IS NULL`.pipe(
+              botRows(sql),
+            );
 
           const source = turn.exchange_id
-            ? (yield* sql<BotTurn>`SELECT t.* FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id WHERE c.id = ${turn.exchange_id}::uuid`)[0]
+            ? (yield* sql<BotTurn>`SELECT t.*, CAST(t.slack_context_epoch AS TEXT) AS slack_context_epoch FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id WHERE c.id = ${turn.exchange_id}`.pipe(
+                turnRows(sql),
+              ))[0]
             : undefined;
 
           if (target[0] && turn.hops < DEFAULT_BUS_LIMITS.maxHops && (yield* originEnabled(source)))
@@ -277,7 +286,7 @@ export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
       if (!turn?.routine_id) return true;
 
       return (
-        (yield* sql`SELECT id FROM bot_routines WHERE id=${turn.routine_id}::uuid AND enabled AND deleted_at IS NULL`)
+        (yield* sql`SELECT id FROM bot_routines WHERE id=${turn.routine_id} AND enabled AND deleted_at IS NULL`)
           .length > 0
       );
     });

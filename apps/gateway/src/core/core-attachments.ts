@@ -57,7 +57,7 @@ function storedUpload(row: AttachmentRow, path: string): StoredAttachment {
 /** Resolve uploads owned by the sender alongside files retained from this queued turn's stored input. */
 export async function coreMessageAttachments(
   hostContext: GatewayCore,
-  ids: readonly string[],
+  attachmentIds: readonly string[],
   workerId: string,
   previous: readonly StoredAttachment[] = [],
 ): Promise<{
@@ -65,6 +65,7 @@ export async function coreMessageAttachments(
   input(threadId: string, message: string, mentions?: readonly Mention[]): TurnInputJson;
 }> {
   const limits = await hostContext.attachmentLimits;
+  const ids = attachmentIds.map((id) => id.toLowerCase());
 
   if (ids.length > limits.maxFiles)
     throw new InvalidError(`up to ${limits.maxFiles} files can be attached to one message`);

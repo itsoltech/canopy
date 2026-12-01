@@ -9,7 +9,6 @@ import {
   compareVersions,
   confirmStartup,
   installKind,
-  managedInstructions,
   normalizeChannel,
   readUpdateRecord,
   ReleaseSource,
@@ -26,7 +25,7 @@ import { ReleaseRateLimit } from "@canopy/domain/release/http";
 import { workerUpdateSnapshot } from "./worker-snapshot.ts";
 import { gatewayUpdateMayBeStaged, stageGatewayRelease } from "./stage.ts";
 import { prepareWorkerUpdate, workerCommandOnHello } from "./worker-command.ts";
-import type { GatewayUpdatesOptions } from "./options.ts";
+import { gatewayInstructions, type GatewayUpdatesOptions } from "./options.ts";
 
 export class GatewayUpdates {
   readonly service: GatewayUpdateService;
@@ -250,7 +249,7 @@ export class GatewayUpdates {
       gatewayTargetVersion: this.#targetVersion,
       gatewayDownloadProgress: this.#control === "ready" ? this.#downloadProgress : undefined,
       gatewayReason: [
-        this.kind !== "binary" ? managedInstructions(this.kind) : "",
+        this.kind !== "binary" ? gatewayInstructions(this.kind) : "",
         this.#reason,
         this.options.notice?.(),
       ]
@@ -291,7 +290,7 @@ export class GatewayUpdates {
       await this.check(true);
     } else if (request.action === "check") await this.check(true);
     else if (request.action === "gateway") {
-      if (this.kind !== "binary") throw new ConnectError(managedInstructions(this.kind), Code.FailedPrecondition);
+      if (this.kind !== "binary") throw new ConnectError(gatewayInstructions(this.kind), Code.FailedPrecondition);
 
       if (!this.options.restart)
         throw new ConnectError("Binary restart supervisor is unavailable", Code.FailedPrecondition);
@@ -397,6 +396,7 @@ export class GatewayUpdates {
             source: this.source,
             workers: await this.options.persistence.workers(),
             binaryPath: this.options.binaryPath ?? process.execPath,
+            sqlite: this.options.sqlite === true,
             currentVersion: this.version,
             allowDowngrade: request.allowDowngrade,
             onDownloadProgress: (percent) => {

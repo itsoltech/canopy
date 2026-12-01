@@ -3,7 +3,7 @@ import { ui } from "@canopy/contracts";
 import type { DesktopUpdateStatus } from "@canopy/ui/desktop";
 import { LocalDesktopControl } from "../../../apps/desktop/src/local-control.ts";
 import { RemoteAppUpdate } from "../../../apps/desktop/src/remote-app-update.ts";
-import type { TestGateway } from "./gateway.ts";
+import type { ScriptedTestGateway } from "./gateway.ts";
 
 /** Real desktop control and durable policy; only the platform updater and worker drain are scripted. */
 export class LocalApp {
@@ -18,7 +18,12 @@ export class LocalApp {
   private readonly loop: Promise<void>;
   private download: (() => void) | undefined;
 
-  constructor(gateway: TestGateway, journal: string, version = "1.0.0", available = "1.1.0") {
+  constructor(
+    gateway: Pick<ScriptedTestGateway, "api" | "workerId">,
+    journal: string,
+    version = "1.0.0",
+    available = "1.1.0",
+  ) {
     this.status = {
       version,
       channel: "nightly",

@@ -1,3 +1,4 @@
+import { isSqlite, rowLock } from "../store/storage-sql.ts";
 import { GOAL_BUDGET_USED, goalProviderLimit } from "../store/goal-provider-switch.ts";
 import { failGoalControl } from "../store/goal-provider-control.ts";
 import { queuedProviderSwitch } from "../store/provider-switch-intent.ts";
@@ -84,8 +85,10 @@ export async function resumeHarnessGoal(core: GatewayCore, thread: ThreadRow, go
       thread.provider_binding_id && goal.token_budget !== null
         ? await core[coreState].actions.run(
             SqlClient.SqlClient.use(
-              (sql) => sql<{ cap: bigint }>`SELECT greatest(0,g.token_budget-g.tokens_used+b.tokens_used) AS cap
-        FROM goal_provider_usage b JOIN goals g ON g.id=b.goal_id WHERE b.goal_id=${goal.id}::uuid AND b.binding_id=${thread.provider_binding_id}
+              (sql) => sql<{
+                cap: string;
+              }>`SELECT CAST(${isSqlite(sql) ? sql`max` : sql`greatest`}(0,g.token_budget-g.tokens_used+b.tokens_used) AS TEXT) AS cap
+        FROM goal_provider_usage b JOIN goals g ON g.id=b.goal_id WHERE b.goal_id=${goal.id} AND b.binding_id=${thread.provider_binding_id}
         AND b.native_budget IS NOT NULL`,
             ),
           )
@@ -124,8 +127,8 @@ export async function coreGoalAnswered(core: GatewayCore, command: SetGoal, resu
 
     const [current] = await actions.run(
       SqlClient.SqlClient.use(
-        (sql) => sql`SELECT id FROM threads WHERE id=${threadId}::uuid
-      AND coalesce(provider_binding_id::text,'')=${binding} FOR UPDATE`,
+        (sql) => sql`SELECT id FROM threads WHERE id=${threadId}
+      AND coalesce(CAST(provider_binding_id AS TEXT),'')=${binding} ${rowLock(sql)}`,
       ),
     );
 
@@ -135,7 +138,7 @@ export async function coreGoalAnswered(core: GatewayCore, command: SetGoal, resu
       const [receipt] = await actions.run(
         SqlClient.SqlClient.use(
           (sql) => sql`UPDATE goal_provider_usage SET control_id=NULL
-        WHERE goal_id=${goalId}::uuid AND binding_id=${binding} AND control_id=${result.commandId || null}::uuid RETURNING goal_id`,
+        WHERE goal_id=${goalId} AND binding_id=${binding} AND control_id=${result.commandId || null} RETURNING goal_id`,
         ),
       );
 
@@ -204,7 +207,7 @@ async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Pro
     Effect.flatMap(
       SqlClient.SqlClient,
       (sql) =>
-        sql`SELECT id FROM threads WHERE id=${request.threadId}::uuid AND owner_user_id=${this[coreState].options.userId}::uuid FOR UPDATE`,
+        sql`SELECT id FROM threads WHERE id=${request.threadId} AND owner_user_id=${this[coreState].options.userId} ${rowLock(sql)}`,
     ),
   );
   const thread = await coreRun(this, (s) => s.thread(request.threadId));

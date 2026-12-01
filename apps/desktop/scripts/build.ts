@@ -3,12 +3,14 @@ import {
   copyFileSync,
   cpSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   bunNotices,
@@ -22,7 +24,7 @@ import {
 } from "../../../scripts/open-source-licenses.ts";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
-import { isString } from "../src/runtime/config.ts";
+import { isString, serviceEnvironment } from "../src/runtime/config.ts";
 
 // SAFETY: This repository-owned CommonJS module exports thinMachOFiles with the signature declared below.
 const { thinMachOFiles } = require("./macho.cjs") as { thinMachOFiles(directory: string, arch: string): void };
@@ -33,6 +35,7 @@ function isJsonObject(value: JsonValue | undefined): value is JsonObject {
 
 const root = resolve(import.meta.dir, "../../..");
 const desktop = join(root, "apps/desktop");
+const sqliteRuntimeReady = process.env["CANOPY_BUILD_SQLITE_RUNTIME"] !== "0";
 const target = process.env["CANOPY_TARGET"] ?? `${process.platform}-${process.arch}`;
 const supported = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "win32-x64"];
 
@@ -95,8 +98,7 @@ for (const name of externalPackages) {
   cpSync(source, join(runtime, "node_modules", name), { recursive: true, dereference: false, verbatimSymlinks: true });
 }
 
-// Only the local-mode database is downloaded. Agent CLIs are never bundled or
-// downloaded: users install claude/codex/grok on their own machine.
+// Keep the verified PostgreSQL distribution pin available to upgrade an existing local cluster.
 const packageName = `@embedded-postgres/${pgName}`;
 const version = pgVersion;
 
@@ -133,9 +135,12 @@ async function buildSidecar(name: string, entry: string) {
     metafile: true,
     target: "bun",
     // The one Canopy version (scripts/version.ts) in the sidecars; the web build reads the same variable.
-    ...(process.env["CANOPY_VERSION"] && {
-      define: { "process.env.CANOPY_VERSION": JSON.stringify(process.env["CANOPY_VERSION"]) },
-    }),
+    define: {
+      ...(process.env["CANOPY_VERSION"] && {
+        "process.env.CANOPY_VERSION": JSON.stringify(process.env["CANOPY_VERSION"]),
+      }),
+      CANOPY_SQLITE_RUNTIME_READY: String(sqliteRuntimeReady),
+    },
     outdir: runtime,
     naming: `canopy-${name}.js`,
     minify: { syntax: true, whitespace: true },
@@ -219,7 +224,7 @@ const notices = [
   [installedNotice("apps/desktop", "@anthropic-ai/claude-agent-sdk")],
   [
     {
-      name: "PostgreSQL distribution for local mode",
+      name: "PostgreSQL distribution for local database upgrades",
       version: pgVersion,
       license: "PostgreSQL License, MIT, Apache-2.0",
       files: [
@@ -233,6 +238,29 @@ const notices = [
 if (process.platform === "darwin") notices.push([installedNotice("apps/desktop", "node-api-headers")]);
 
 for (const [name, entry] of Object.entries(sidecars)) notices.push(await buildSidecar(name, entry));
+
+// Exercise the actual Bun, bundled schema and atomic file publication on the target filesystem.
+if (sqliteRuntimeReady) {
+  const directory = mkdtempSync(join(tmpdir(), "canopy-desktop-build-"));
+  const migrate = [join(runtime, `bun${suffix}`), join(runtime, "canopy-gateway.js"), "migrate"];
+
+  const env = {
+    ...serviceEnvironment(),
+    CANOPY_GATEWAY_ROLE: "desktop",
+    CANOPY_SQLITE_PATH: join(directory, "gateway.sqlite"),
+  };
+
+  try {
+    for (const command of [migrate, [...migrate, "--sqlite-status"]]) {
+      // The desktop sidecar treats EOF as controller shutdown. Keep its pipe open until the CLI exits.
+      const probe = Bun.spawn(command, { cwd: directory, env, stdin: "pipe", stdout: "ignore", stderr: "inherit" });
+
+      if ((await probe.exited) !== 0) throw new Error("The bundled gateway could not initialize or reopen SQLite.");
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
 
 writeFileSync(desktopLicenses, JSON.stringify(mergeNotices(...notices)));
 
@@ -273,6 +301,15 @@ copyFileSync(join(pgPackage, "LICENSE.md"), join(runtime, "licenses/postgres-dis
 
 if (process.platform === "darwin") thinMachOFiles(runtime, process.arch);
 
-writeFileSync(join(runtime, "target.json"), JSON.stringify({ target, bun: Bun.version, postgres: pgVersion }));
+// The same build choice drives the compiled gateway and the controller bootstrap contract.
+writeFileSync(
+  join(runtime, "target.json"),
+  JSON.stringify({
+    target,
+    bun: Bun.version,
+    postgres: pgVersion,
+    databaseBootstrap: sqliteRuntimeReady ? "sqlite-v1" : "postgres",
+  }),
+);
 
 console.info(`Canopy desktop runtime ready: ${target}`);

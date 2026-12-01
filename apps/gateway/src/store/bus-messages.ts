@@ -1,3 +1,4 @@
+import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { advisorReportOnlyWhere } from "./advisor-tool-policy.ts";
@@ -10,15 +11,18 @@ export interface BusMessage {
   sent_at: string;
 }
 
+export const waitDeadline = (sql: SqlClient.SqlClient) =>
+  isSqlite(sql)
+    ? sql`canopy_timestamp_add(c.created_at,1000 * coalesce(c.arguments->>'timeout_seconds',120))`
+    : sql`c.created_at + coalesce((c.arguments->>'timeout_seconds')::int,120) * interval '1 second'`;
+
 /** A wait claims messages before delivery; its persisted deadline also bounds recovery after a restart. */
 export const waitingForMessage = (sql: SqlClient.SqlClient, recipient: string, turnId: string, sender: string) =>
   sql`SELECT c.id FROM agent_bus_calls c JOIN turns u ON u.id=c.source_turn_id
-    WHERE c.source_thread_id = ${recipient}::uuid AND c.source_turn_id = ${turnId}::uuid
+    WHERE c.source_thread_id = ${recipient} AND c.source_turn_id = ${turnId}
     AND NOT ${advisorReportOnlyWhere(sql)}
-    AND c.tool = 'wait_threads' AND c.status = 'requested' AND c.arguments->'thread_ids' ? ${sender}
-    AND created_at + coalesce((arguments->>'timeout_seconds')::int, 120) * interval '1 second' > now() LIMIT 1`.pipe(
-    Effect.map((rows) => rows.length > 0),
-  );
+    AND c.tool = 'wait_threads' AND c.status = 'requested' AND ${isSqlite(sql) ? sql`canopy_json_has(c.arguments->'thread_ids',${sender})` : sql`c.arguments->'thread_ids' ? ${sender}`}
+    AND ${waitDeadline(sql)} > ${databaseNow(sql)} LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 
 /** Inputs already admitted to a turn cannot be recalled, including StartTurn in the outbox. */
 const unentered = `NOT EXISTS (SELECT 1 FROM turn_steers s WHERE s.agent_call_id = c.id AND s.status = 'delivered')
@@ -27,17 +31,14 @@ const unentered = `NOT EXISTS (SELECT 1 FROM turn_steers s WHERE s.agent_call_id
       AND w.kind = 'startTurn' AND w.status IN ('pending', 'delivered', 'completed'))))`;
 
 export const pendingMessages = (sql: SqlClient.SqlClient, recipient: string, senders: readonly string[]) =>
-  sql.unsafe<BusMessage>(
-    `SELECT c.id AS call_id, c.source_thread_id AS thread_id, c.source_turn_id AS turn_id,
-       c.arguments->>'prompt' AS text, to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS sent_at
+  sql<BusMessage>`SELECT c.id AS call_id, c.source_thread_id AS thread_id, c.source_turn_id AS turn_id,
+       c.arguments->>'prompt' AS text, ${isSqlite(sql) ? sql`substr(c.created_at,1,23)||'Z'` : sql`to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`} AS sent_at
      FROM agent_bus_calls c JOIN threads t ON t.id = c.source_thread_id
      WHERE c.tool = 'send_message' AND c.status = 'completed' AND c.message_consumed IS NULL
-       AND c.target_thread_id = $1::uuid AND c.source_thread_id = ANY($2::uuid[])
+       AND c.target_thread_id = ${recipient} AND c.source_thread_id IN (${uuidSet(sql, senders)})
        AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.id=c.source_turn_id AND u.rewind_id IS NOT NULL)
-       AND t.id <> $1::uuid AND t.root_thread_id = (SELECT root_thread_id FROM threads WHERE id = $1::uuid)
-       AND ${unentered} ORDER BY c.created_at, c.id`,
-    [recipient, senders],
-  );
+       AND t.id <> ${recipient} AND t.root_thread_id = (SELECT root_thread_id FROM threads WHERE id = ${recipient})
+       AND ${sql.literal(unentered)} ORDER BY c.created_at, c.id`;
 
 /** Caller holds the recipient lock, also used by send, notification delivery and queue dispatch. */
 export const consumeMessages = (
@@ -49,23 +50,23 @@ export const consumeMessages = (
   Effect.gen(function* () {
     if (ids.length === 0) return;
 
-    const calls = yield* sql.unsafe<{ id: string; target_turn_id: string | null }>(
-      `SELECT c.id, c.target_turn_id FROM agent_bus_calls c
-       WHERE c.target_thread_id = $1::uuid AND c.id = ANY($2::uuid[]) AND c.tool = 'send_message'
-         AND c.message_consumed IS NULL AND ${unentered} FOR UPDATE OF c`,
-      [recipient, ids],
-    );
+    const calls = yield* sql<{
+      id: string;
+      target_turn_id: string | null;
+    }>`SELECT c.id, c.target_turn_id FROM agent_bus_calls c
+       WHERE c.target_thread_id = ${recipient} AND c.id IN (${uuidSet(sql, ids)}) AND c.tool = 'send_message'
+         AND c.message_consumed IS NULL AND ${sql.literal(unentered)} ${rowLock(sql, sql`FOR UPDATE OF c`)}`;
 
     for (const call of calls) {
       yield* sql`UPDATE agent_bus_calls SET message_consumed = ${reason},
         notify_status = CASE WHEN notify_status = 'pending' THEN 'cancelled' ELSE notify_status END
-        WHERE id = ${call.id}::uuid`;
-      yield* sql`UPDATE turns SET status = 'cancelled', withdrawn = 'consumed', completed_at = now()
-        WHERE id = ${call.target_turn_id}::uuid AND status = 'queued'`;
-      yield* sql`UPDATE turn_steers SET status = 'failed', reason = ${reason}, updated_at = now()
-        WHERE agent_call_id = ${call.id}::uuid AND status IN ('pending', 'accepted', 'dropped')`;
-      yield* sql`UPDATE worker_commands SET status = 'failed', completed_at = now()
-        WHERE id IN (SELECT id FROM turn_steers WHERE agent_call_id = ${call.id}::uuid AND status = 'failed')
+        WHERE id = ${call.id}`;
+      yield* sql`UPDATE turns SET status = 'cancelled', withdrawn = 'consumed', completed_at = ${databaseNow(sql)}
+        WHERE id = ${call.target_turn_id} AND status = 'queued'`;
+      yield* sql`UPDATE turn_steers SET status = 'failed', reason = ${reason}, updated_at = ${databaseNow(sql)}
+        WHERE agent_call_id = ${call.id} AND status IN ('pending', 'accepted', 'dropped')`;
+      yield* sql`UPDATE worker_commands SET status = 'failed', completed_at = ${databaseNow(sql)}
+        WHERE id IN (SELECT id FROM turn_steers WHERE agent_call_id = ${call.id} AND status = 'failed')
           AND status IN ('pending', 'delivered')`;
     }
   });
@@ -86,8 +87,8 @@ export const deduplicateMessageReport = (
           (u.started_at IS NOT NULL OR EXISTS (SELECT 1 FROM worker_commands w WHERE w.turn_id = u.id
             AND w.kind = 'startTurn' AND w.status IN ('pending', 'delivered', 'completed'))))) IS TRUE AS observed
       FROM agent_bus_calls c
-      WHERE c.tool = 'send_message' AND c.status = 'completed' AND c.source_thread_id = ${child}::uuid
-        AND c.source_turn_id = ${turnId}::uuid AND c.target_thread_id = ${recipient}::uuid
+      WHERE c.tool = 'send_message' AND c.status = 'completed' AND c.source_thread_id = ${child}
+        AND c.source_turn_id = ${turnId} AND c.target_thread_id = ${recipient}
         AND c.arguments->>'prompt' = ${text} AND c.message_consumed IS DISTINCT FROM 'deduplicated'`;
 
     if (matching.length === 0) return false;

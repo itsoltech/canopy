@@ -1,3 +1,4 @@
+import { rowLock, uuidSet } from "./storage-sql.ts";
 import { confirmProviderContext, receivedProviderContext } from "./provider-context-delivery.ts";
 import { ingestEventFence } from "./module-ingest.ts";
 import { recordMessageQuestions } from "./message-questions.ts";
@@ -10,7 +11,7 @@ import { SqlClient, type SqlError } from "effect/sql";
 import { ENDED, applyItemDeltaRun, applySideEffects, applySteer, insertEvent, resolveTurn } from "./ingest-events.ts";
 import { settleThread, stuckThread } from "./ingest-settle.ts";
 import { applyShellInput } from "./shell-input.ts";
-import { storageEvent } from "./event-text.ts";
+import { canonicalEventIds, storageEvent } from "./event-text.ts";
 import { dataErrorCode, quarantineEvent } from "./event-quarantine.ts";
 import { recoverPreviews } from "./preview-uploads.ts";
 import { gatewayOwnedItem } from "./visuals.ts";
@@ -80,14 +81,14 @@ function lockIngestThread(sql: SqlClient.SqlClient, threadId: string) {
     worker_id: string | null;
     rewind_pending_id: string | null;
     provider_binding_id: string | null;
-  }>`SELECT last_seq, owner_user_id, archived_at, deleted_at, worker_id,rewind_pending_id,provider_binding_id FROM threads WHERE id = ${threadId}::uuid FOR UPDATE`;
+  }>`SELECT CAST(last_seq AS TEXT) AS last_seq, owner_user_id, archived_at, deleted_at, worker_id,rewind_pending_id,provider_binding_id FROM threads WHERE id = ${threadId} ${rowLock(sql)}`;
 }
 
 function storedEventIds(sql: SqlClient.SqlClient, threadId: string, events: readonly ThreadEvent[]) {
   const ids = events.map((event) => event.eventId);
 
   return sql<{ event_id: string }>`SELECT event_id FROM thread_events
-    WHERE thread_id = ${threadId}::uuid AND event_id = ANY(${ids}::uuid[])`.pipe(
+    WHERE thread_id = ${threadId} AND event_id IN (${uuidSet(sql, ids)})`.pipe(
     Effect.map((rows) => new Set(rows.map((row) => row.event_id))),
   );
 }
@@ -119,18 +120,22 @@ function appendWorkerEffects(
 
 export const ingestThread = (
   sql: SqlClient.SqlClient,
-  workerId: string,
+  requestedWorker: string,
   journalId: string,
-  threadId: string,
-  events: readonly ThreadEvent[],
+  requestedThread: string,
+  originals: readonly ThreadEvent[],
   origin: "worker" | "gateway" = "worker",
   fallback?: IngestFallback,
 ) =>
   sql.withTransaction(
     Effect.gen(function* () {
+      const workerId = requestedWorker.toLowerCase();
+      const threadId = requestedThread.toLowerCase();
       const [thread] = yield* lockIngestThread(sql, threadId);
 
       if (!thread || thread.worker_id !== workerId) return undefined;
+
+      const events = originals.map(canonicalEventIds);
 
       if (origin === "worker" && events.some((event) => eventUsage(event)?.scope === UsageScope.TURN))
         yield* lockUsageOwner(sql, thread.owner_user_id);
@@ -155,7 +160,7 @@ export const ingestThread = (
 
       const fenced = yield* ingestEventFence(sql, thread.owner_user_id, threadId, events);
 
-      for (const incoming of events) {
+      for (const [index, incoming] of events.entries()) {
         if (known.has(incoming.eventId)) {
           if (origin === "worker" && (incoming.body.case === "itemStarted" || incoming.body.case === "itemCompleted"))
             yield* recoverPreviews(sql, { workerId, journalId }, threadId, incoming.eventId);
@@ -185,7 +190,7 @@ export const ingestThread = (
           );
 
         const sourceEvent = rejection
-          ? yield* quarantineEvent(sql, workerId, journalId, incoming, rejection.code, rejection.reason)
+          ? yield* quarantineEvent(sql, workerId, journalId, originals[index]!, rejection.code, rejection.reason)
           : yield* resolveTurn(sql, threadId, storageEvent(incoming), !suppressed);
 
         if (origin === "worker" && !rejection) yield* accountThreadUsage(sql, threadId, sourceEvent);
@@ -255,7 +260,7 @@ export const ingestThread = (
       yield* flushDeltaRun;
 
       if (handoff && received.size) yield* confirmProviderContext(sql, threadId, received);
-      yield* sql`UPDATE threads SET last_seq = ${last} WHERE id = ${threadId}::uuid`;
+      yield* sql`UPDATE threads SET last_seq = ${last} WHERE id = ${threadId}`;
       const ack = yield* acknowledgeEvents(sql, workerId, journalId, threadId, events);
 
       return { ack, stored, outcomes };
@@ -304,15 +309,15 @@ export class Ingest extends Context.Service<
          ${stuckThread(sql, staleSeconds)}
          OR EXISTS (SELECT 1 FROM thread_items i LEFT JOIN turns u ON u.id = i.turn_id
                      WHERE i.thread_id = t.id AND i.status = 'in_progress' AND i.type NOT IN ('background_task', 'interaction_prompt')
-                       AND (u.status = ANY(${ENDED}::text[])
+                       AND (u.status IN ${sql.in(ENDED)}
                             OR (i.turn_id IS NULL AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = t.id AND r.status = 'running')))
                        AND NOT EXISTS (SELECT 1 FROM thread_items b
                                         WHERE b.thread_id = i.thread_id AND b.type = 'background_task' AND b.status = 'in_progress'
                                           AND b.content->'backgroundTask'->>'sourceItemId' = i.item_id))
          OR EXISTS (SELECT 1 FROM turn_steers s JOIN turns u ON u.id = s.turn_id
-                     WHERE s.thread_id = t.id AND s.status IN ('pending', 'accepted', 'dropped') AND u.status = ANY(${ENDED}::text[]))
+                     WHERE s.thread_id = t.id AND s.status IN ('pending', 'accepted', 'dropped') AND u.status IN ${sql.in(ENDED)})
          OR EXISTS (SELECT 1 FROM interaction_requests q JOIN turns u ON u.id = q.turn_id
-                     WHERE q.thread_id = t.id AND q.status = 'pending' AND q.question_call_id IS NULL AND u.status = ANY(${ENDED}::text[])))
+                     WHERE q.thread_id = t.id AND q.status = 'pending' AND q.question_call_id IS NULL AND u.status IN ${sql.in(ENDED)}))
        ORDER BY t.id`;
 
             return rows.map((r) => r.id);
@@ -328,9 +333,10 @@ export class Ingest extends Context.Service<
             for (const event of [...events].sort((a, b) =>
               a.journalSeq < b.journalSeq ? -1 : a.journalSeq > b.journalSeq ? 1 : 0,
             )) {
-              const group = byThread.get(event.threadId) ?? [];
+              const threadId = event.threadId.toLowerCase();
+              const group = byThread.get(threadId) ?? [];
               group.push(event);
-              byThread.set(event.threadId, group);
+              byThread.set(threadId, group);
             }
 
             const acks = new Map<string, bigint>();
@@ -361,11 +367,13 @@ export class Ingest extends Context.Service<
               if (result === undefined && failedThreads.some((f) => f.threadId === threadId)) continue;
 
               if (!result) {
-                unknownThreads.push(threadId);
+                unknownThreads.push(...new Set(threadEvents.map((e) => e.threadId)));
                 continue;
               }
 
-              acks.set(threadId, result.ack);
+              // Acknowledge each original journal key only through its own last committed event.
+              // Events within the group are in increasing journal sequence.
+              for (const event of threadEvents) acks.set(event.threadId, event.journalSeq);
               stored.push(...result.stored);
               outcomes.push(...result.outcomes);
             }
@@ -390,7 +398,7 @@ const isolateDataErrors = (
     Effect.gen(function* () {
       if (events.some((event) => eventUsage(event)?.scope === UsageScope.TURN)) {
         const owner = (yield* sql<{ owner_user_id: string }>`SELECT owner_user_id FROM threads
-          WHERE id=${threadId}::uuid FOR UPDATE`)[0];
+          WHERE id=${threadId} ${rowLock(sql)}`)[0];
 
         if (owner) yield* lockUsageOwner(sql, owner.owner_user_id);
       }

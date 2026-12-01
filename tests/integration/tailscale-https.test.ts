@@ -1,10 +1,13 @@
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { request as httpRequest } from "node:http";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
+import { loadSettings } from "../../apps/gateway/src/network/settings.ts";
+import { loadHttpsSettings } from "../../apps/gateway/src/network/tailscale/https-settings.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { admit, type FrontPolicy } from "../../apps/gateway/src/network/tailscale/front.ts";
@@ -16,8 +19,8 @@ import {
   serveStatusArgs,
 } from "../../apps/gateway/src/network/tailscale/serve.ts";
 import { Tailscale } from "../../apps/gateway/src/network/tailscale/tailscale.ts";
-import { webOrigin } from "../../apps/gateway/src/runtime.ts";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { ensureDevUser, webOrigin } from "../../apps/gateway/src/runtime.ts";
+import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { fakeTailscale } from "./support/tailscale.ts";
 
 const dirs = tempDirs();
@@ -126,8 +129,10 @@ function viaServe(port: number, path: string, headers: Record<string, string>) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("HTTPS over Tailscale on a gateway", () => {
-  let gw: TestGateway;
+describe("HTTPS over Tailscale on a SQLite gateway", () => {
+  const file = join(dirs("canopy-https-gateway-"), "gateway.sqlite");
+  const key = randomBytes(32);
+  let gw: Awaited<ReturnType<typeof startSqliteTestGateway>>;
   let store: ComputerStore;
   let network: NetworkAccess;
   const fake = fakeTailscale(dirs("canopy-ts-https-"), { dnsName: MAGIC, certDomains: null });
@@ -171,9 +176,13 @@ describe.skipIf(!dockerAvailable)("HTTPS over Tailscale on a gateway", () => {
     return Number(new URL(proxies.find((p) => p !== OTHER_WEB.Handlers["/"].Proxy)!).port);
   };
 
+  async function openGateway() {
+    gw = await startSqliteTestGateway(file, key);
+    store = new ComputerStore(gw.runtime, gw.userId, key);
+  }
+
   beforeAll(async () => {
-    gw = await startTestGateway();
-    store = new ComputerStore(gw.runtime, gw.userId, gw.secretsKey);
+    await openGateway();
     await tailscale.start();
     await open();
   }, 60_000);
@@ -265,12 +274,33 @@ describe.skipIf(!dockerAvailable)("HTTPS over Tailscale on a gateway", () => {
     expect((await viaServe(front, "/events", owner)).body).toBe("data: hello\n\n");
   });
 
-  test("a restart keeps the entry and the front's port: no Serve changes", async () => {
-    const before = fake.calls().length;
+  test("network access and the owner's HTTPS entry survive a gateway restart", async () => {
+    await network.update(update("set_enabled", { enabled: true }));
+    await network.update(
+      create(ui.UpdateNetworkAccessRequestSchema, { action: "set_hostnames", hostnames: ["canopy.example.test"] }),
+    );
+    await network.update(
+      create(ui.UpdateNetworkAccessRequestSchema, {
+        action: "set_allowed_networks",
+        allowedNetworks: ["lan", "tailscale"],
+      }),
+    );
+    const listener = network.port;
     const front = frontPort();
+    const before = fake.calls().length;
+
     await network.close();
+    await gw.close();
+    await openGateway();
     await open();
 
+    expect(network.status()).toMatchObject({
+      enabled: true,
+      state: "on",
+      port: listener,
+      hostnames: ["canopy.example.test"],
+      allowedNetworks: ["tailscale", "lan"],
+    });
     expect(await https()).toMatchObject({ state: "on", port: 443 });
     expect(frontPort()).toBe(front);
     expect(
@@ -279,6 +309,36 @@ describe.skipIf(!dockerAvailable)("HTTPS over Tailscale on a gateway", () => {
         .slice(before)
         .filter((args) => args[0] === "serve" && args[1] !== "status"),
     ).toEqual([]);
+  });
+
+  test("a running gateway cannot apply another owner's network or HTTPS settings", async () => {
+    fake.setStatus({ dnsName: MAGIC });
+    await network.update(update("refresh_tailscale"));
+    await network.update(update("set_tailscale_https", { enabled: true }));
+    await network.update(update("set_enabled", { enabled: true }));
+    const saved = await loadSettings(store);
+    const other = await ensureDevUser(gw.runtime, "other@localhost");
+    const foreign = new ComputerStore(gw.runtime, other, key);
+    expect(await loadSettings(foreign)).toMatchObject({ enabled: false, hostnames: [] });
+    expect(await loadHttpsSettings(foreign)).toMatchObject({ enabled: false, serve: null });
+    const port = network.port;
+    const entries = fake.serve();
+    await store.query("UPDATE network_access SET owner_user_id=$1 WHERE owner_user_id=$2", [other, gw.userId]);
+
+    try {
+      for (const change of [
+        update("set_enabled", { enabled: false }),
+        update("choose_port"),
+        update("set_tailscale_https", { enabled: false }),
+      ])
+        expect(await rejected(network.update(change))).toMatchObject({ code: Code.PermissionDenied });
+      expect(network.status()).toMatchObject({ enabled: true, port, tailscale: { https: { enabled: true } } });
+      expect(await loadSettings(foreign)).toEqual(saved);
+      expect((await loadHttpsSettings(foreign)).enabled).toBe(true);
+      expect(fake.serve()).toEqual(entries);
+    } finally {
+      await store.query("UPDATE network_access SET owner_user_id=$1 WHERE owner_user_id=$2", [gw.userId, other]);
+    }
   });
 
   test("a port another entry uses is refused; a free one moves only Canopy's entry", async () => {
@@ -322,10 +382,10 @@ describe.skipIf(!dockerAvailable)("HTTPS over Tailscale on a gateway", () => {
     ).toEqual([]);
     expect(servePorts()).toEqual(["8443", "9443"]);
     expect(
-      await store.query("SELECT tailscale_https, tailscale_serve FROM network_access WHERE owner_user_id=$1::uuid", [
+      await store.query("SELECT tailscale_https, tailscale_serve FROM network_access WHERE owner_user_id=?", [
         gw.userId,
       ]),
-    ).toEqual([{ tailscale_https: false, tailscale_serve: null }]);
+    ).toEqual([{ tailscale_https: 0, tailscale_serve: null }]);
   });
 
   test("without operator rights the error says how to grant them; nothing is recorded", async () => {

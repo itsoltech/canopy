@@ -1,3 +1,4 @@
+import { jsonRows, timestampText, messageTimestamp } from "../sql-values.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { Provider, ProviderUsageSnapshotSchema, ui, type ProviderUsageReport } from "@canopy/contracts";
 import { sanitizeProviderUsage } from "@canopy/domain/provider-usage";
@@ -14,8 +15,8 @@ interface UsageRow {
   provider: number;
   profile_id: string;
   snapshot: JsonValue;
-  link_epoch: bigint | null;
-  connected_at_seconds: number | null;
+  link_epoch: string | null;
+  connected_at: string | Date | null;
 }
 
 /**
@@ -33,8 +34,7 @@ export class ProviderUsage {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql<UsageRow>`SELECT u.*, wc.epoch AS link_epoch,
-          extract(epoch FROM wc.connected_at)::float8 AS connected_at_seconds
+        return yield* sql<UsageRow>`SELECT u.*, CAST(wc.epoch AS TEXT) AS link_epoch, CAST(wc.connected_at AS TEXT) AS connected_at
         FROM provider_usage u
         JOIN workers w ON w.id=u.worker_id
         LEFT JOIN worker_connections wc ON wc.worker_id=w.id
@@ -43,9 +43,9 @@ export class ProviderUsage {
           AND i.harness=CASE u.provider WHEN 1 THEN 'claude' WHEN 2 THEN 'codex' WHEN 3 THEN 'grok' END
         LEFT JOIN provider_instance_workers a ON a.worker_id=w.id AND a.harness=i.harness AND a.instance_id=i.id
         WHERE i.kind='native' AND i.proxy_id IS NULL AND a.proxy_id IS NULL
-          AND (w.owner_user_id=${owner}::uuid OR w.owner_user_id IS NULL)
-          AND (i.created_by=${owner}::uuid OR i.created_by IS NULL)
-          AND w.archived_at IS NULL AND w.revoked_at IS NULL`;
+          AND (w.owner_user_id=${owner} OR w.owner_user_id IS NULL)
+          AND (i.created_by=${owner} OR i.created_by IS NULL)
+          AND w.archived_at IS NULL AND w.revoked_at IS NULL`.pipe(Effect.map(jsonRows(sql, "snapshot")));
       }).pipe(queryFamily("workers.store"), queryRpc),
     );
 
@@ -59,12 +59,15 @@ export class ProviderUsage {
 
         // A worker can replay its last snapshot on reconnect. Keep its display values but never
         // qualify a cached read from before this link as evidence of a reset.
+        const connected = row.connected_at && messageTimestamp(row.connected_at);
+
         if (
           row.provider !== Provider.CODEX ||
           !quota?.observedAt ||
           !row.link_epoch ||
-          row.connected_at_seconds === null ||
-          Number(quota.observedAt.seconds) + quota.observedAt.nanos / 1e9 <= row.connected_at_seconds
+          !connected ||
+          quota.observedAt.seconds < connected.seconds ||
+          (quota.observedAt.seconds === connected.seconds && quota.observedAt.nanos <= connected.nanos)
         )
           snapshot.codexQuota = undefined;
         else quota.linkEpoch = BigInt(row.link_epoch);
@@ -109,14 +112,14 @@ export class ProviderUsage {
 
         return yield* sql`INSERT INTO provider_usage (worker_id, provider, profile_id, account_key, config_version, snapshot, observed_at)
         SELECT w.id, ${report.provider}, ${report.profileId}, ${report.accountKey}, c.version,
-          ${JSON.stringify(toJson(ProviderUsageSnapshotSchema, snapshot))}::jsonb,
-          to_timestamp(${Number(snapshot.observedAt!.seconds) + snapshot.observedAt!.nanos / 1e9})
+          ${JSON.stringify(toJson(ProviderUsageSnapshotSchema, snapshot))},
+          ${timestampText(snapshot.observedAt!)}
         FROM workers w JOIN worker_configs c ON c.worker_id=w.id
         JOIN provider_instances i ON i.id=${report.profileId} AND i.harness=${harness}
         LEFT JOIN provider_instance_workers a ON a.worker_id=w.id AND a.harness=i.harness AND a.instance_id=i.id
-        WHERE w.id=${workerId}::uuid AND c.version=${report.configVersion}
-          AND (w.owner_user_id=${owner}::uuid OR w.owner_user_id IS NULL)
-          AND (i.created_by=${owner}::uuid OR i.created_by IS NULL)
+        WHERE w.id=${workerId} AND c.version=${report.configVersion}
+          AND (w.owner_user_id=${owner} OR w.owner_user_id IS NULL)
+          AND (i.created_by=${owner} OR i.created_by IS NULL)
           AND coalesce(a.enabled, i.all_workers) AND i.kind='native' AND i.proxy_id IS NULL AND a.proxy_id IS NULL AND w.archived_at IS NULL AND w.revoked_at IS NULL
         ON CONFLICT (worker_id, provider, profile_id) DO UPDATE SET
           account_key=EXCLUDED.account_key, config_version=EXCLUDED.config_version,

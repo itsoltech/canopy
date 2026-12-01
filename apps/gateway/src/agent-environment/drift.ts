@@ -1,3 +1,4 @@
+import { jsonRows } from "../sql-values.ts";
 import { clone, create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { AgentEnvironmentDesiredSchema, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -82,7 +83,9 @@ export function resolveDrift(
 
     const rows = yield* sql<{
       resolutions: JsonValue;
-    }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${machine.workerId}::uuid`;
+    }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${machine.workerId}`.pipe(
+      Effect.map(jsonRows(sql, "resolutions")),
+    );
 
     const pending = fromJson(AgentEnvironmentDesiredSchema, rows[0]?.resolutions ?? {});
     pending.resolutions = pending.resolutions.filter((r) => r.targetId !== file.targetId);
@@ -99,7 +102,7 @@ export function resolveDrift(
       }).resolutions[0]!,
     );
     const json = JSON.stringify(toJson(AgentEnvironmentDesiredSchema, pending));
-    yield* sql`UPDATE worker_environments SET resolutions = ${json}::jsonb WHERE worker_id = ${machine.workerId}::uuid`;
+    yield* sql`UPDATE worker_environments SET resolutions = ${json} WHERE worker_id = ${machine.workerId}`;
     yield* audit(sql, owner, `environment.drift.${request.action}`, machine.workerId);
   });
 }

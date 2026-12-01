@@ -105,18 +105,18 @@ export async function createPullRequest(
       value.headRepositoryName !== r.headRepositoryName ||
       value.headRef !== r.headRef ||
       value.baseSha !== r.baseSha ||
-      value.accountId !== r.accountId ||
+      value.accountId !== r.accountId.toLowerCase() ||
       value.accessRevision !== r.accessRevision
     )
       throw new ConnectError(
         value.detail || "The branches or account changed. Refresh the form.",
         Code.FailedPrecondition,
       );
-    await core.github.catalogue.refresh(r.accountId, true);
-    const access = await core.github.access.token(r.accountId);
+    await core.github.catalogue.refresh(value.accountId, true);
+    const access = await core.github.access.token(value.accountId);
 
     if (access.row.auth_kind === "device") {
-      const permissions = await run((s) => s.mutationPermission(owner, r.accountId, value.repositoryId));
+      const permissions = await run((s) => s.mutationPermission(owner, value.accountId, value.repositoryId));
 
       if (!permissions.some((p) => p.permissions["pull_requests"] === "write"))
         throw new ConnectError(
@@ -137,7 +137,7 @@ export async function createPullRequest(
         fresh.context.headOid !== r.headSha ||
         fresh.head.name !== r.headRepositoryName ||
         fresh.head.ref !== r.headRef ||
-        selected.row.id !== r.accountId ||
+        selected.row.id !== r.accountId.toLowerCase() ||
         selected.row.revision !== r.accessRevision ||
         selected.mapping.revision !== context.selected.mapping.revision
       )

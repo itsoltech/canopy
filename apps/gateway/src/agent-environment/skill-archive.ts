@@ -1,3 +1,4 @@
+import { rowLock, isSqlite } from "../store/storage-sql.ts";
 import { isSkillHarness } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -170,34 +171,41 @@ async function archiveCopies(environment: AgentEnvironment, request: ArchiveRequ
       const sql = yield* SqlClient.SqlClient;
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          const revision = yield* sql`SELECT 1 FROM agent_environments WHERE owner_user_id=${owner}::uuid
-            AND revision=${snapshot.revision} FOR UPDATE`;
+          const revision = yield* sql`SELECT 1 FROM agent_environments WHERE owner_user_id=${owner}
+            AND revision=${snapshot.revision} ${rowLock(sql)}`;
 
           if (!revision.length || !current()) return yield* Effect.fail(stale());
           const tokens = JSON.stringify(Object.fromEntries(copies.map((file) => [file.targetId, file.archiveToken])));
 
-          const claimed = yield* sql`WITH reviewed AS (
-              SELECT key, value FROM jsonb_each_text(${tokens}::jsonb)
-            ), remaining AS (
-              SELECT jsonb_agg(CASE WHEN r.key IS NULL THEN item ELSE item - 'archiveToken' END ORDER BY idx) AS skills,
-                count(r.key) AS matched
-              FROM worker_environments e
-              CROSS JOIN LATERAL jsonb_array_elements(e.report->'skills') WITH ORDINALITY AS s(item, idx)
-              LEFT JOIN reviewed r ON r.key=item->>'targetId' AND r.value=item->>'archiveToken'
-              WHERE e.worker_id=${worker.workerId}::uuid
-            )
-            UPDATE worker_environments e SET report=jsonb_set(e.report,'{skills}',remaining.skills)
+          const aggregate = isSqlite(sql)
+            ? sql`SELECT json_group_array(json(CASE WHEN r.key IS NULL THEN item.value ELSE json_remove(item.value,'$.archiveToken') END)
+                     ORDER BY item.key) AS skills, count(r.key) AS matched
+                FROM worker_environments e JOIN json_each(e.report,'$.skills') item
+                LEFT JOIN json_each(${tokens}) r ON r.key=item.value->>'targetId' AND r.value=item.value->>'archiveToken'
+                WHERE e.worker_id=${worker.workerId}`
+            : sql`SELECT jsonb_agg(CASE WHEN r.key IS NULL THEN item ELSE item - 'archiveToken' END ORDER BY idx) AS skills,
+                     count(r.key) AS matched
+                FROM worker_environments e CROSS JOIN LATERAL jsonb_array_elements(e.report->'skills') WITH ORDINALITY AS s(item, idx)
+                LEFT JOIN jsonb_each_text(${tokens}) r ON r.key=item->>'targetId' AND r.value=item->>'archiveToken'
+                WHERE e.worker_id=${worker.workerId}`;
+
+          const claimed = yield* sql`WITH remaining AS (${aggregate})
+            UPDATE worker_environments AS e SET report=${
+              isSqlite(sql)
+                ? sql`json_set(e.report,'$.skills',json(remaining.skills))`
+                : sql`jsonb_set(e.report,'{skills}',remaining.skills)`
+            }
             FROM remaining, workers w JOIN worker_connections c ON c.worker_id=w.id
-            WHERE w.id=e.worker_id AND w.id=${worker.workerId}::uuid AND w.owner_user_id=${owner}::uuid
+            WHERE w.id=e.worker_id AND w.id=${worker.workerId} AND w.owner_user_id=${owner}
               AND w.revoked_at IS NULL AND w.archived_at IS NULL AND c.epoch=${epoch}
-              AND e.reported_at::text=${currentReport.id} AND remaining.matched=${copies.length}
-            RETURNING e.worker_id`;
+              AND CAST(e.reported_at AS TEXT)=${currentReport.id} AND remaining.matched=${copies.length}
+            RETURNING 1`;
 
           if (!claimed.length) return yield* Effect.fail(stale());
-          const audit = JSON.stringify(copies.map(({ targetId, skillId }) => ({ targetId, skillId })));
-          yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-            SELECT gen_random_uuid(),${owner}::uuid,'environment.skill.archive','worker',${worker.workerId}::uuid, entry
-            FROM jsonb_array_elements(${audit}::jsonb) AS entry`;
+
+          for (const { targetId, skillId } of copies)
+            yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
+              VALUES (${Bun.randomUUIDv7()},${owner},'environment.skill.archive','worker',${worker.workerId},${JSON.stringify({ targetId, skillId })})`;
         }),
       );
     }),

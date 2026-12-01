@@ -379,7 +379,7 @@ async function readHomeDiagnostics(host: LinkedComputers, node: string, connecti
 
   if (origin) {
     const grant = await host.store.query(
-      "SELECT 1 FROM diagnostics_grants WHERE owner_user_id=$1::uuid AND origin_computer_id=$2 AND via_node_id=$3",
+      "SELECT 1 FROM diagnostics_grants WHERE owner_user_id=$1 AND origin_computer_id=$2 AND via_node_id=$3",
       [host.store.owner, node, origin.via_node_id],
     );
 

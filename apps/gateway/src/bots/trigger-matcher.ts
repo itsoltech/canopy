@@ -1,3 +1,4 @@
+import { botTime, jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow, uuidSet } from "./storage.ts";
 import { matchesTrigger, type EventFacts, type TriggerFilter } from "@canopy/domain/bot-triggers";
 import type { JsonValue } from "@canopy/domain";
 import { Effect, Predicate, Schema } from "effect";
@@ -48,17 +49,17 @@ function names(sql: SqlClient.SqlClient, owner: string, facts: EventFacts) {
   const ids = facts.scope;
 
   return sql<{ kind: string; id: string; name: string }>`
-    SELECT 'project' AS kind, id::text, name FROM projects WHERE id::text = ${ids.project ?? ""} AND owner_user_id = ${owner}::uuid
-    UNION ALL SELECT 'worker', id::text, name FROM workers WHERE id::text = ${ids.worker ?? ""}
-    UNION ALL SELECT 'thread', id::text, coalesce(nullif(title, ''), 'Untitled thread') FROM threads
-      WHERE id::text = ${ids.thread ?? ""} AND owner_user_id = ${owner}::uuid
-    UNION ALL SELECT 'schedule', s.id::text, coalesce(nullif(s.name, ''), 'Schedule') FROM schedules s
-      WHERE s.id::text = ${ids.schedule ?? ""}
-    UNION ALL SELECT 'pull_request', id::text, repository_name || ' #' || number FROM github_pull_requests
-      WHERE id::text = ${ids.pull_request ?? ""} AND owner_user_id = ${owner}::uuid
+    SELECT 'project' AS kind, CAST(id AS TEXT) AS id, name FROM projects WHERE CAST(id AS TEXT) = ${ids.project ?? ""} AND owner_user_id = ${owner}
+    UNION ALL SELECT 'worker', CAST(id AS TEXT) AS id, name FROM workers WHERE CAST(id AS TEXT) = ${ids.worker ?? ""} AND (owner_user_id=${owner} OR owner_user_id IS NULL)
+    UNION ALL SELECT 'thread', CAST(id AS TEXT) AS id, coalesce(nullif(title, ''), 'Untitled thread') FROM threads
+      WHERE CAST(id AS TEXT) = ${ids.thread ?? ""} AND owner_user_id = ${owner}
+    UNION ALL SELECT 'schedule', CAST(s.id AS TEXT) AS id, coalesce(nullif(s.name, ''), 'Schedule') FROM schedules s JOIN projects p ON p.id=s.project_id
+      WHERE p.owner_user_id=${owner} AND CAST(s.id AS TEXT) = ${ids.schedule ?? ""}
+    UNION ALL SELECT 'pull_request', CAST(id AS TEXT) AS id, repository_name || ' #' || number FROM github_pull_requests
+      WHERE CAST(id AS TEXT) = ${ids.pull_request ?? ""} AND owner_user_id = ${owner}
     UNION ALL SELECT 'repository', ${ids.repository ?? ""}, ${ids.repository ?? ""} WHERE ${ids.repository ?? ""} <> ''
     UNION ALL SELECT 'profile', harness || '/' || id, label FROM provider_instances
-      WHERE harness || '/' || id = ${ids.profile ?? ""} AND (created_by = ${owner}::uuid OR created_by IS NULL)`;
+      WHERE harness || '/' || id = ${ids.profile ?? ""} AND (created_by = ${owner} OR created_by IS NULL)`;
 }
 
 /** Every resource of the event with its name; a resource gone since keeps its id, and is checked again later. */
@@ -86,16 +87,16 @@ function ownWork(sql: SqlClient.SqlClient, botId: string, context: EventRow["con
   if (!thread) return Effect.succeed(false);
 
   return sql<{ own: boolean }>`SELECT
-    EXISTS (SELECT 1 FROM bot_thread_watches w WHERE w.bot_id = ${botId}::uuid AND w.target_thread_id = ${thread}::uuid
-      AND w.target_turn_id = ${turn}::uuid)
+    EXISTS (SELECT 1 FROM bot_thread_watches w WHERE w.bot_id = ${botId} AND w.target_thread_id = ${thread}
+      AND w.target_turn_id = ${turn})
     OR (${excludeOwn} AND (
-      EXISTS (SELECT 1 FROM bot_started_threads s WHERE s.thread_id = ${thread}::uuid AND s.bot_id = ${botId}::uuid)
+      EXISTS (SELECT 1 FROM bot_started_threads s WHERE s.thread_id = ${thread} AND s.bot_id = ${botId})
       OR EXISTS (SELECT 1 FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id
-        WHERE c.id = ${call}::uuid AND t.bot_id = ${botId}::uuid)
+        WHERE c.id = ${call} AND t.bot_id = ${botId})
       OR EXISTS (SELECT 1 FROM turn_steers s JOIN bot_tool_calls c ON c.id = s.bot_call_id JOIN bot_turns t ON t.id = c.turn_id
-        WHERE s.thread_id = ${thread}::uuid AND s.turn_id = ${turn}::uuid AND t.bot_id = ${botId}::uuid
+        WHERE s.thread_id = ${thread} AND s.turn_id = ${turn} AND t.bot_id = ${botId}
           AND s.status IN ('pending','accepted','delivered')))) AS own`.pipe(
-    Effect.map((rows) => rows[0]?.own === true),
+    Effect.map((rows) => Boolean(rows[0]?.own)),
   );
 }
 
@@ -109,21 +110,23 @@ function addToBatch(
 ) {
   return Effect.gen(function* () {
     const [open] = yield* sql<{ id: string; revision: number; events: unknown; hops: number }>`SELECT id, revision,
-      events, hops FROM bot_trigger_batches WHERE trigger_id = ${trigger.id}::uuid AND status = 'open' FOR UPDATE`;
+      events, hops FROM bot_trigger_batches WHERE trigger_id = ${trigger.id} AND status = 'open' ${rowLock(sql)}`.pipe(
+      jsonRows(sql, "events"),
+    );
 
     if (open && open.revision === trigger.revision) {
       const events = [...(isList(open.events) ? open.events : []), projection].slice(-BATCH_KEEP);
-      yield* sql`UPDATE bot_trigger_batches SET matched = matched + 1, events = ${JSON.stringify(events)}::jsonb,
-        hops = greatest(hops, ${hops}) WHERE id = ${open.id}::uuid`;
+      yield* sql`UPDATE bot_trigger_batches SET matched = matched + 1, events = ${JSON.stringify(events)},
+        hops = CASE WHEN hops>${hops} THEN hops ELSE ${hops} END WHERE id = ${open.id}`;
 
       return;
     }
 
     if (open)
-      yield* sql`UPDATE bot_trigger_batches SET status = 'dropped', reason = 'Trigger changed', closed_at = now()
-        WHERE id = ${open.id}::uuid`;
+      yield* sql`UPDATE bot_trigger_batches SET status = 'dropped', reason = 'Trigger changed', closed_at = ${databaseNow(sql)}
+        WHERE id = ${open.id}`;
     yield* sql`INSERT INTO bot_trigger_batches(id, trigger_id, revision, opened_at, matched, events, hops)
-      VALUES (${uuid()}::uuid, ${trigger.id}::uuid, ${trigger.revision}, ${now}, 1, ${JSON.stringify([projection])}::jsonb, ${hops})`;
+      VALUES (${uuid()}, ${trigger.id}, ${trigger.revision}, ${botTime(sql, now)}, 1, ${JSON.stringify([projection])}, ${hops})`;
   });
 }
 
@@ -141,7 +144,7 @@ function reported(sql: SqlClient.SqlClient, trigger: CandidateRow, context: Even
   if (until <= now.getTime()) return Effect.succeed(true);
 
   return sql`INSERT INTO bot_trigger_receipts(trigger_id, revision, key, expires_at)
-    VALUES (${trigger.id}::uuid, ${trigger.revision}, ${once}, ${Number.isNaN(until) ? null : new Date(until)})
+    VALUES (${trigger.id}, ${trigger.revision}, ${once}, ${botTime(sql, Number.isNaN(until) ? null : new Date(until))})
     ON CONFLICT DO NOTHING RETURNING key`.pipe(Effect.map((rows) => rows.length === 0));
 }
 
@@ -150,14 +153,14 @@ function liveTriggers(sql: SqlClient.SqlClient, owner: string, events: readonly 
   const ids = [...new Set(events.flatMap((event) => event.candidates.map((c) => c.id)))];
 
   return sql<LiveTrigger>`SELECT r.id, r.bot_id, r.revision, r.filter, r.event, b.configuration,
-      extract(epoch FROM r.revised_at)::float8 AS since, b.moved_to IS NOT NULL AS frozen FROM bot_routines r
-    JOIN bots b ON b.id = r.bot_id WHERE r.id = ANY(${ids}::uuid[]) AND r.kind = 'trigger'
-      AND r.enabled AND NOT r.auto_paused AND r.deleted_at IS NULL AND b.owner_user_id = ${owner}::uuid
+      ${isSqlite(sql) ? sql`unixepoch(substr(r.revised_at,1,19)||'Z')+CAST(substr(r.revised_at,21,6) AS INTEGER)/1000000.0` : sql`extract(epoch FROM r.revised_at)::float8`} AS since, b.moved_to IS NOT NULL AS frozen FROM bot_routines r
+    JOIN bots b ON b.id = r.bot_id WHERE r.id IN (${uuidSet(sql, ids)}) AND r.kind = 'trigger'
+      AND r.enabled AND NOT r.auto_paused AND r.deleted_at IS NULL AND b.owner_user_id = ${owner}
       AND b.deleted_at IS NULL AND b.archived_at IS NULL
       -- A bot frozen by an undecided move keeps its events: a rollback matches them, a commit discards them.
       AND (b.moved_to IS NULL OR EXISTS (SELECT 1 FROM computer_moves m WHERE m.owner_user_id = b.owner_user_id
         AND m.kind = 'bot' AND m.item_id = b.id AND m.state IN ('preparing', 'prepared', 'aborting')))
-    ORDER BY r.id FOR UPDATE OF r`;
+    ORDER BY r.id ${rowLock(sql, sql`FOR UPDATE OF r`)}`.pipe(jsonRows(sql, "configuration", "filter"));
 }
 
 /** One event against its live candidates; returns the frozen candidates it still waits for. */
@@ -219,18 +222,23 @@ export function matchTriggerEvents(sql: SqlClient.SqlClient, owner: string, now:
     Effect.gen(function* () {
       const enabled = yield* lockedOwnerModule(sql, owner, "bots");
 
-      const [{ generation } = { generation: 0 }] = yield* sql<{ generation: number }>`SELECT coalesce(
-        (SELECT g.generation FROM bot_trigger_generations g WHERE g.owner_user_id = ${owner}::uuid), 0)::float8 AS generation`;
+      const [{ generation } = { generation: "0" }] = yield* sql<{ generation: string }>`SELECT CAST(coalesce(
+        (SELECT g.generation FROM bot_trigger_generations g WHERE g.owner_user_id = ${owner}), 0) AS TEXT) AS generation`;
 
-      yield* sql`DELETE FROM bot_trigger_events WHERE owner_user_id = ${owner}::uuid AND generation < ${generation}`;
+      yield* sql`DELETE FROM bot_trigger_events WHERE owner_user_id = ${owner} AND generation < ${generation}`;
 
       // Only the current generation: an older writer may commit after the delete above.
-      const events = yield* sql<EventRow>`SELECT * FROM bot_trigger_events WHERE owner_user_id = ${owner}::uuid
-          AND generation = ${generation} AND (held_until IS NULL OR held_until <= now())
-        ORDER BY created_at, id LIMIT 100 FOR UPDATE SKIP LOCKED`;
+      const events = yield* sql<EventRow>`SELECT * FROM bot_trigger_events WHERE owner_user_id = ${owner}
+          AND generation = ${generation} AND (held_until IS NULL OR held_until <= ${databaseNow(sql)})
+        ORDER BY created_at, id LIMIT 100 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`.pipe(
+        jsonRows(sql, "context", "facts", "candidates"),
+      );
 
       if (!enabled) {
-        yield* sql`DELETE FROM bot_trigger_events WHERE id = ANY(${events.map((e) => e.id)}::uuid[])`;
+        yield* sql`DELETE FROM bot_trigger_events WHERE id IN (${uuidSet(
+          sql,
+          events.map((e) => e.id),
+        )})`;
 
         return 0;
       }
@@ -241,9 +249,9 @@ export function matchTriggerEvents(sql: SqlClient.SqlClient, owner: string, now:
         const waiting = yield* matchEvent(sql, owner, event, live, now);
 
         if (waiting.length)
-          yield* sql`UPDATE bot_trigger_events SET candidates = ${JSON.stringify(waiting)}::jsonb,
-            held_until = now() + interval '30 seconds' WHERE id = ${event.id}::uuid`;
-        else yield* sql`DELETE FROM bot_trigger_events WHERE id = ${event.id}::uuid`;
+          yield* sql`UPDATE bot_trigger_events SET candidates = ${JSON.stringify(waiting)},
+            held_until = ${secondsFromNow(sql, 30)} WHERE id = ${event.id}`;
+        else yield* sql`DELETE FROM bot_trigger_events WHERE id = ${event.id}`;
       }
 
       return events.length;

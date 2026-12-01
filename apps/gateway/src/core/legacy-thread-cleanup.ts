@@ -1,3 +1,5 @@
+import { isSqlite, rowLock } from "../store/storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { GoalDirective } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -19,25 +21,25 @@ interface LegacyCleanup {
  */
 export async function stopLegacyThreadWork(core: GatewayCore, connection: WorkerConnection, commandId: string) {
   if (connection.hello.capabilities.includes("thread_resource_cleanup_v1")) return;
-  const runtime = core[coreState].options.runtime;
+  const { actions } = core[coreState];
 
-  const work = await runtime.runPromise(
+  const work = await actions.run(
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       sql.withTransaction(
         Effect.gen(function* () {
           // A prefetched copy of a finished unload must not pause an already resumed goal.
           const target = (yield* sql<LegacyCleanup>`
-        SELECT c.thread_id, t.last_seq::text AS through, coalesce((c.result->>'attempt')::integer,0) AS attempt,
+        SELECT c.thread_id, CAST(t.last_seq AS TEXT) AS through, coalesce(CAST(c.result->>'attempt' AS INTEGER),0) AS attempt,
           (SELECT g.id FROM goals g WHERE g.thread_id = t.id AND t.provider = 'codex'
             AND t.provider_thread_id IS NOT NULL AND (g.resume_after_module_enable OR
               (g.status = 'paused' AND g.native_status = 'active')) ORDER BY g.created_at DESC LIMIT 1) AS goal_id,
-          ARRAY(SELECT i.content->'backgroundTask'->>'taskId' FROM thread_items i
+          ${isSqlite(sql) ? sql`(SELECT json_group_array(i.content->'backgroundTask'->>'taskId')` : sql`ARRAY(SELECT i.content->'backgroundTask'->>'taskId'`} FROM thread_items i
             WHERE i.thread_id = t.id AND i.type = 'background_task' AND i.status = 'in_progress'
               AND i.content->'backgroundTask'->>'taskId' <> '') AS tasks
-        FROM worker_commands c JOIN threads t ON t.id = c.thread_id WHERE c.id = ${commandId}::uuid
-          AND c.worker_id = ${connection.workerId}::uuid AND c.kind = 'unloadThread'
+        FROM worker_commands c JOIN threads t ON t.id = c.thread_id WHERE c.id = ${commandId}
+          AND c.worker_id = ${connection.workerId} AND c.kind = 'unloadThread'
           AND c.status IN ('pending','delivered') AND t.archived_at IS NULL AND t.deleted_at IS NULL
-        FOR UPDATE OF c`)[0];
+        ${rowLock(sql, sql`FOR UPDATE OF c`)}`.pipe(Effect.map(jsonRows(sql, "tasks"))))[0];
 
           if (!target) return;
           const { thread_id: threadId, goal_id: goalId, attempt } = target;
@@ -81,13 +83,13 @@ export async function stopLegacyThreadWork(core: GatewayCore, connection: Worker
 
   // Reuse the ID across a lost ACK. An explicit refusal can be cached by the worker, so retry it under a new ID.
   if (results.includes(false) && !results.includes(undefined)) {
-    await runtime.runPromise(
+    await actions.run(
       Effect.flatMap(
         SqlClient.SqlClient,
         (sql) =>
-          sql`UPDATE worker_commands SET result=jsonb_build_object('attempt', ${work.attempt + 1}::int)
-        WHERE id=${commandId}::uuid AND status IN ('pending','delivered')
-          AND coalesce((result->>'attempt')::integer,0)=${work.attempt}`,
+          sql`UPDATE worker_commands SET result=${JSON.stringify({ attempt: work.attempt + 1 })}
+        WHERE id=${commandId} AND status IN ('pending','delivered')
+          AND coalesce(CAST(result->>'attempt' AS INTEGER),0)=${work.attempt}`,
       ),
     );
   }

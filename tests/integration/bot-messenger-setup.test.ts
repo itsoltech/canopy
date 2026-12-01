@@ -554,6 +554,30 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     }
   });
 
+  test("Slack discovery requires an owned Slack account before contacting the provider", async () => {
+    const { turn } = await fixture();
+
+    try {
+      const account = await messenger((s) =>
+        s.saveAccount(gw.userId, {
+          provider: "telegram",
+          name: "Telegram discovery test",
+          externalId: "telegram:12345",
+          botToken: "12345:" + "x".repeat(32),
+        }),
+      );
+
+      const before = requests.length;
+      await expect(call(turn, "list_messenger_channels", { account_id: account.id })).rejects.toThrow("only for Slack");
+      await expect(call(turn, "list_messenger_users", { account_id: Bun.randomUUIDv7() })).rejects.toThrow(
+        "Messenger account not found",
+      );
+      expect(requests.length).toBe(before);
+    } finally {
+      await finish(turn);
+    }
+  });
+
   test("channel discovery stays gateway-side, paginates by name, excludes unjoined channels and holds no turn lock over HTTP", async () => {
     const f = await fixture();
     const release = Promise.withResolvers<void>();
@@ -591,7 +615,12 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           cursor: "members-2",
         }),
       ).toEqual({ user_ids: ["UCOLLEAGUE"], next_cursor: "" });
-      const people = await call(f.turn, "list_messenger_users", { account_id: f.account.id, name: "@Alex" });
+
+      const people = await call(f.turn, "list_messenger_users", {
+        account_id: f.account.id.toUpperCase(),
+        name: "@Alex",
+      });
+
       expect(people).toEqual({
         users: [
           { id: "UOWNER", username: "owner", name: "Alex Owner", display_name: "Alex" },

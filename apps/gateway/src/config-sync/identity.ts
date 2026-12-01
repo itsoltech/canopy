@@ -1,3 +1,4 @@
+import { configRows } from "./record-query.ts";
 import { Effect, Predicate } from "effect";
 import { type SqlClient, type SqlError } from "effect/sql";
 import { clockParts, compareClock } from "./clock.ts";
@@ -97,13 +98,8 @@ const firstClock = (row: ConfigRow) =>
 export function rekey(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, id: string) {
   return Effect.gen(function* () {
     for (const table of ["config_items", "config_secrets", "config_history"])
-      yield* sql.unsafe(`UPDATE ${table} SET global_id=$4 WHERE owner_user_id=$1::uuid AND kind=$2 AND global_id=$3`, [
-        owner,
-        row.kind,
-        row.global_id,
-        id,
-      ]);
-    yield* sql`UPDATE config_aliases SET global_id=${id} WHERE owner_user_id=${owner}::uuid AND kind=${row.kind}
+      yield* sql`UPDATE ${sql(table)} SET global_id=${id} WHERE owner_user_id=${owner} AND kind=${row.kind} AND global_id=${row.global_id}`;
+    yield* sql`UPDATE config_aliases SET global_id=${id} WHERE owner_user_id=${owner} AND kind=${row.kind}
       AND global_id=${row.global_id}`;
 
     return { ...row, global_id: id };
@@ -111,7 +107,7 @@ export function rekey(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, i
 }
 
 export function alias(sql: SqlClient.SqlClient, owner: string, kind: string, from: string, to: string) {
-  return sql`INSERT INTO config_aliases(owner_user_id,kind,alias_id,global_id) VALUES(${owner}::uuid,${kind},${from},${to})
+  return sql`INSERT INTO config_aliases(owner_user_id,kind,alias_id,global_id) VALUES(${owner},${kind},${from},${to})
     ON CONFLICT(owner_user_id,kind,alias_id) DO UPDATE SET global_id=excluded.global_id`;
 }
 
@@ -159,8 +155,11 @@ export function place(
 
     if (!theirs.identity) return { item, current, moved: false };
 
-    const candidates = (yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${owner}::uuid
-      AND kind=${item.kind} AND home_node_id='' AND unsupported='' ORDER BY global_id`).filter(alive);
+    const candidates = (yield* configRows(
+      sql,
+      sql`config_items WHERE owner_user_id=${owner}
+      AND kind=${item.kind} AND home_node_id='' AND unsupported='' ORDER BY global_id`,
+    )).filter(alive);
 
     for (const candidate of candidates) {
       if (!sameKey(yield* keyOf(sql, owner, key, candidate), theirs)) continue;

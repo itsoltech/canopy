@@ -44,7 +44,7 @@ const setConfirmation = (sql: SqlClient.SqlClient, row: ItemRef, value: string |
   importTransaction(
     sql,
     { runs: [row.run_id] },
-    () => sql`UPDATE import_library_items SET confirmation = ${value} WHERE id = ${row.id}::uuid`,
+    () => sql`UPDATE import_library_items SET confirmation = ${value} WHERE id = ${row.id}`,
   );
 
 /** The stored confirmation of the item, taken once: read and cleared in one transaction. */
@@ -52,9 +52,9 @@ const consume = (sql: SqlClient.SqlClient, row: ItemRef) =>
   importTransaction(sql, { runs: [row.run_id] }, () =>
     Effect.gen(function* () {
       const stored = yield* sql<{ confirmation: string | null }>`
-        SELECT confirmation FROM import_library_items WHERE id = ${row.id}::uuid`;
+        SELECT confirmation FROM import_library_items WHERE id = ${row.id}`;
 
-      yield* sql`UPDATE import_library_items SET confirmation = NULL WHERE id = ${row.id}::uuid`;
+      yield* sql`UPDATE import_library_items SET confirmation = NULL WHERE id = ${row.id}`;
 
       return stored[0]?.confirmation ?? null;
     }),

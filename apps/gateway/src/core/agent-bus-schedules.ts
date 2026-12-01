@@ -101,7 +101,7 @@ export async function busScheduleTool(
     }
 
     case "cancel_schedule":
-      await store((s) => s.cancelSchedule(call.args.schedule_id));
+      await store((s) => s.cancelSchedule(call.args.schedule_id, caller.id));
       await hostContext[busState].host.scheduleChanged(call.args.schedule_id);
 
       return { schedule_id: call.args.schedule_id, cancelled: true };

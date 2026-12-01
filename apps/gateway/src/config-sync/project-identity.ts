@@ -1,3 +1,5 @@
+import { databaseNow } from "../store/storage-sql.ts";
+import { configRows } from "./record-query.ts";
 import { Effect, Predicate } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { alias, type Placement } from "./identity.ts";
@@ -54,8 +56,11 @@ export function placeProject(
     if (item.kind !== "project" || item.schema_version !== 1 || item.home_node_id || !origin(item))
       return { item, current, moved: false };
 
-    const records = yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${owner}::uuid
-      AND kind='project' AND home_node_id='' AND unsupported='' ORDER BY global_id`;
+    const records = yield* configRows(
+      sql,
+      sql`config_items WHERE owner_user_id=${owner}
+      AND kind='project' AND home_node_id='' AND unsupported='' ORDER BY global_id`,
+    );
 
     if (
       records.some(
@@ -74,14 +79,14 @@ export function placeProject(
     let local = candidate.local_id;
 
     if (current) {
-      const placements = yield* sql<{ project_id: string }>`SELECT DISTINCT project_id::text FROM project_workspaces
-        WHERE project_id=ANY(${[current.local_id, candidate.local_id]}::uuid[])`;
+      const placements = yield* sql<{ project_id: string }>`SELECT DISTINCT project_id FROM project_workspaces
+        WHERE project_id IN (${current.local_id},${candidate.local_id})`;
 
       if (placements.length > 1) return { item, current, moved: false };
       local = placements[0]?.project_id ?? current.local_id;
       const redundant = local === current.local_id ? candidate.local_id : current.local_id;
-      yield* sql`UPDATE projects SET config_deleted=true,archived_at=COALESCE(archived_at,now())
-        WHERE owner_user_id=${owner}::uuid AND id=${redundant}::uuid`;
+      yield* sql`UPDATE projects SET config_deleted=true,archived_at=COALESCE(archived_at,${databaseNow(sql)})
+        WHERE owner_user_id=${owner} AND id=${redundant}`;
     }
 
     if (candidate.global_id < id) {

@@ -20,8 +20,8 @@ export function postFileRows(
 
     const owner = c.options.userId;
 
-    const enabled = yield* sql`SELECT id FROM bots WHERE id=${c.turn.bot_id}::uuid AND owner_user_id=${owner}::uuid
-      AND configuration->>'files' IS DISTINCT FROM 'false'`;
+    const enabled = yield* sql`SELECT id FROM bots WHERE id=${c.turn.bot_id} AND owner_user_id=${owner}
+      AND COALESCE(CAST(configuration->'files' AS TEXT),'') NOT IN ('false','"false"')`;
 
     if (!enabled.length)
       return yield* Effect.fail(new Invalid("Enable Files for this bot before sending attachments."));

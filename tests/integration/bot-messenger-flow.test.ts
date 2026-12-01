@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { eventually } from "./support/gateway.ts";
-import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
+import { botTestDatabases, harnessBotsFor } from "./support/harness-bots.ts";
 import { slackMessengerFixture } from "./support/slack-messenger.ts";
+
+type HarnessBots = Awaited<ReturnType<typeof harnessBotsFor>>;
 
 async function refusedMessage(
   f: HarnessBots,
@@ -85,13 +86,13 @@ async function changedInstructions(
   ).toContain("Continue after the instruction change");
 }
 
-test.skipIf(!dockerAvailable)(
-  "Socket Mode buffers messages, steers a live harness and resumes the same provider conversation across sources",
-  async () => {
+test.each(botTestDatabases)(
+  "[%s] Socket Mode buffers messages, steers a live harness and resumes the same provider conversation across sources",
+  async (database) => {
     const slack = slackMessengerFixture();
     let clockOffset = 0;
 
-    const f = await harnessBots({
+    const f = await harnessBotsFor(database, {
       messengerTransport: slack.transport,
       botClock: () => new Date(Date.now() + clockOffset),
     });
@@ -229,7 +230,7 @@ test.skipIf(!dockerAvailable)(
       ).toBe(true);
 
       const turns = await f.query<{ count: string }>(
-        "SELECT count(*)::text AS count FROM bot_turns WHERE conversation_id IS NOT NULL",
+        "SELECT CAST(count(*) AS TEXT) AS count FROM bot_turns WHERE conversation_id IS NOT NULL",
       );
 
       expect(turns[0]?.count).toBe("1");

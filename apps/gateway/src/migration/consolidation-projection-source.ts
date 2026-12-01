@@ -1,3 +1,4 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { Database } from "./consolidation-catalog.ts";
 import { consolidationError } from "./consolidation-types.ts";
@@ -6,6 +7,17 @@ export const selectedOwner = (env: NodeJS.ProcessEnv) => env["CANOPY_DEV_USER_EM
 
 export function assertProjectionOffline(sql: Database, operationId: string, allowCommitted: boolean) {
   return Effect.gen(function* () {
+    if (isSqlite(sql)) {
+      const [row] = yield* sql`SELECT 1 FROM gateway_relocation_fence WHERE singleton AND operation_id=${operationId}
+        AND (state='drained' OR (state='committed' AND ${allowCommitted}))`;
+
+      if (row) return;
+
+      return yield* Effect.fail(
+        consolidationError("Keep the matching source gateway offline and drain it before finalizing the projection."),
+      );
+    }
+
     yield* sql`SELECT pg_stat_clear_snapshot()`;
 
     const [state] = yield* sql<{ allowed: boolean }>`SELECT

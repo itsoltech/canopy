@@ -1289,6 +1289,12 @@ capability, a starszy dom lub partner nadal używa dotychczasowych snapshotów.
 
 ### Żywotność subskrypcji i odzyskiwanie
 
+Status (2026-12-01). Gateway na SQLite odtwarza pominięte aktualizacje
+`WatchThread` z dziennika właściciela, także po edycji historii odziedziczonej
+przez fork. Strony sekwencyjne porządkują elementy po 64-bitowej pozycji
+i identyfikatorze. Jeśli element wskazany jako początek poprzedniej strony
+zniknął, gateway zwraca najnowszą stronę.
+
 Lokalny `WatchThread` UI również co 5 s porównuje trwałą rewizję z
 checkpointem snapshotu. Nowsza rewizja, luka `event.seq` lub opóźnienie lokalnego
 event loop wymusza ponowną subskrypcję z zachowaniem załadowanego okna historii.
@@ -2338,6 +2344,15 @@ wiadomości grup i kanałów Telegrama. Obejmuje wpisy wybranego właściciela
 z aktywnych tras dla subskrybowanych czatów i dozwolonych autorów.
 Od migracji `0246` zachowuje też etykiety źródła i celu wiadomości we wspólnej
 rozmowie bota.
+
+Status (2026-12-01). Dwa gatewaye z SQLite mogą połączyć dane przez podpisany
+eksport właściciela. Manifest identyfikuje wersję schematu SQLite i katalog
+kolumn. Cel sprawdza podpis i sumę archiwum podczas odtwarzania do osobnego
+pliku próbnego. Końcowy eksport i odczyt zatwierdzonych sekretów wymagają
+zatrzymanego gatewaya źródłowego. Cel zatwierdza dane, mapę identyfikatorów
+i potwierdzenie operacji w jednej transakcji po opróżnieniu własnego gatewaya.
+Przed dołączeniem dotychczasowej instalacji PostgreSQL do gatewaya SQLite
+trzeba ukończyć lokalną migrację do SQLite.
 
 Status (2026-11-30). Od migracji `0243` konsolidacja zachowuje nazwę agenta i gałąź zapisaną w historii zaimportowanej z T3 Code. Na komputerze docelowym można odczytać taki wątek również bez skonfigurowanej instancji ACP.
 

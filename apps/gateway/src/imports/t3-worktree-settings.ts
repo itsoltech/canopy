@@ -1,8 +1,9 @@
-import { Schema } from "effect";
+import { jsonRows } from "../sql-values.ts";
+import { Effect, Schema } from "effect";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { T3Worktree } from "@canopy/domain/t3-settings";
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "../core/core.ts";
 import { libraryReceipt, type LibraryRow } from "./library-store.ts";
 import { storedSettings } from "../worktrees/settings.ts";
@@ -12,8 +13,12 @@ import { t3Replace } from "./t3-settings.ts";
 const isString = Schema.is(Schema.String);
 
 /** Include only explicit settings at the destination scope. Any broader preferences keep their existing scope. */
-export const t3WorktreeScopes = (sql: SqlClient.SqlClient, owner: string, worker: string) => sql<WorktreeScopeRow>`
-  SELECT project_id,worker_id,settings,version FROM worktree_settings WHERE owner_user_id=${owner}::uuid AND worker_id=${worker}::uuid`;
+export const t3WorktreeScopes = (sql: SqlClient.SqlClient, owner: string, worker: string) =>
+  sql<WorktreeScopeRow>`
+  SELECT project_id,worker_id,settings,version FROM worktree_settings WHERE owner_user_id=${owner} AND worker_id=${worker}`.pipe(
+    Effect.provideService(SqlClient.SafeIntegers, true),
+    Effect.map(jsonRows(sql, "settings")),
+  );
 
 export function worktreeValue(settings: ui.WorktreeSettings, field: T3Worktree["field"]) {
   if (field === "defaultMode") {

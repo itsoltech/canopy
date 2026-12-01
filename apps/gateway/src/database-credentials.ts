@@ -68,3 +68,29 @@ export function provisionedPassword(env: Environment, bootstrapUrl: string): str
 
   return decodeURIComponent(runtime.password);
 }
+
+/** A separate service login can have its own startup options and PostgreSQL search path. */
+export function legacyRuntimeRole(env: Environment, source: string): string | undefined {
+  const role = env["CANOPY_SQLITE_LEGACY_RUNTIME_ROLE"];
+  const runtime = env["CANOPY_DATABASE_RUNTIME_URL"];
+
+  if (!runtime) return role || (env["CANOPY_DATABASE_RUNTIME_PASSWORD_FILE"] ? "canopy_runtime" : undefined);
+  provisionedPassword(env, source);
+  const old = new URL(runtime);
+
+  for (const url of [new URL(source), old]) {
+    for (const [key, value] of url.searchParams) {
+      if (key.startsWith("ssl") || ["application_name", "connect_timeout", "channel_binding"].includes(key)) continue;
+
+      if (key === "search_path" && value === "public") continue;
+
+      if (key === "options" && /^(?:-c\s*search_path=|--search_path=)public$/.test(value.trim())) continue;
+      throw new Error("Cannot verify the previous gateway database connection options.");
+    }
+  }
+
+  if (role && role !== decodeURIComponent(old.username))
+    throw new Error("The previous gateway runtime role differs from its configured connection.");
+
+  return decodeURIComponent(old.username);
+}

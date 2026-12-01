@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { botTestDatabases } from "./support/harness-bots.ts";
 import type { JsonObject } from "@canopy/domain";
 import type { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -14,8 +14,8 @@ import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { botThreadAudience } from "../../apps/gateway/src/core/bot-thread-audience.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot project thread control across audiences", () => {
-  const { suite, add, send: sendOwnerInput } = botsSuite();
+describe.each(botTestDatabases)("bot project thread control across audiences on %s", (database) => {
+  const { suite, add, send: sendOwnerInput } = botsSuite({ database });
 
   const query = <A extends object>(text: string, values: string[]) =>
     suite.gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(text, values)));
@@ -135,7 +135,7 @@ describe.skipIf(!dockerAvailable)("bot project thread control across audiences",
       await query(
         `SELECT id FROM turns WHERE client_request_id=$1
          UNION ALL SELECT id FROM turn_steers WHERE client_request_id=$1
-         UNION ALL SELECT call_id FROM bot_thread_watches WHERE call_id::text=$1`,
+         UNION ALL SELECT call_id FROM bot_thread_watches WHERE CAST(call_id AS TEXT)=$1`,
         [call.id],
       ),
     ).toEqual([]);
@@ -383,8 +383,10 @@ describe.skipIf(!dockerAvailable)("bot project thread control across audiences",
       await bots.run((s) => s.finish(report, "completed", ""));
       expect(await bots.run((s) => s.claim(userId))).toBeUndefined();
       expect(
-        await query("SELECT delivered FROM bot_thread_watches WHERE target_turn_id=$1", [target.turn_id!]),
-      ).toEqual([{ delivered: true }, { delivered: true }]);
+        await query("SELECT CAST(delivered AS INTEGER) AS delivered FROM bot_thread_watches WHERE target_turn_id=$1", [
+          target.turn_id!,
+        ]),
+      ).toEqual([{ delivered: 1 }, { delivered: 1 }]);
       worker.finish(hidden.thread_id, hidden.turn_id!, "Background task complete.");
       await expectTurnStatus(hidden.turn_id!, "completed");
     } finally {

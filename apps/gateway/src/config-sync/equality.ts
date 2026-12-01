@@ -12,7 +12,7 @@ import { connectorProjectAccess } from "./connector-values.ts";
 export function configEquality(sql: SqlClient.SqlClient, owner: string, key: Buffer) {
   return Effect.gen(function* () {
     const rows = yield* sql<{ kind: string; alias_id: string; global_id: string }>`SELECT kind,alias_id,global_id
-      FROM config_aliases WHERE owner_user_id=${owner}::uuid`;
+      FROM config_aliases WHERE owner_user_id=${owner}`;
 
     const aliases = new Map(rows.map((r) => [`${r.kind}:${r.alias_id}`, r.global_id]));
 

@@ -1,3 +1,4 @@
+import { isSqlite, uuidSet, messageRows } from "./storage.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots } from "@canopy/contracts";
@@ -27,6 +28,7 @@ export interface MessageRow {
   attachments: StoredAttachment[];
   id: string;
   seq: bigint;
+  message_seq?: string;
   bot_id: string;
   sender_id: string;
   recipient_id: string;
@@ -106,10 +108,23 @@ export const botView = (row: BotRow) =>
   });
 
 /** A bot moved from a linked computer: its accounts and MCP servers not connected here yet (docs/linked-computers.md, stage 8). */
-export const MOVE_RECONNECT = `(SELECT coalesce(jsonb_agg(r), '[]'::jsonb) FROM jsonb_array_elements_text(coalesce(b.move_notes -> 'reconnect', '[]'::jsonb)) r
-  WHERE NOT EXISTS (SELECT 1 FROM connector_accounts a WHERE a.owner_user_id = b.owner_user_id AND r = a.name || ' (' || a.connector_type || ')'
-    AND (a.all_bots OR EXISTS (SELECT 1 FROM connector_bot_grants g WHERE g.account_id = a.id AND g.bot_id = b.id)))
-    AND NOT EXISTS (SELECT 1 FROM bot_mcp_connections c JOIN bot_mcp_servers s ON s.id = c.server_id WHERE c.bot_id = b.id AND r = 'MCP server ' || s.name)) AS move_reconnect`;
+export function botSelect(sql: SqlClient.SqlClient) {
+  const sources = isSqlite(sql)
+    ? sql`SELECT r.value AS label FROM json_each(b.move_notes, '$.reconnect') r`
+    : sql`SELECT r AS label FROM jsonb_array_elements_text(coalesce(b.move_notes->'reconnect','[]'::jsonb)) r`;
+
+  const aggregate = isSqlite(sql) ? sql`json_group_array(label)` : sql`coalesce(jsonb_agg(label), '[]'::jsonb)`;
+
+  return sql`b.*, CAST(b.revision AS TEXT) AS revision, CAST(b.last_read_seq AS TEXT) AS last_read_seq,
+    (SELECT count(*) FROM bot_messages m WHERE m.bot_id=b.id AND m.seq>b.last_read_seq
+      AND m.sender_id=CAST(b.id AS TEXT) AND m.recipient_id='user' AND m.kind='message') AS unread_count,
+    (SELECT ${aggregate} FROM (${sources}) labels
+      WHERE NOT EXISTS (SELECT 1 FROM connector_accounts a WHERE a.owner_user_id=b.owner_user_id
+        AND label=a.name || ' (' || a.connector_type || ')'
+        AND (a.all_bots OR EXISTS (SELECT 1 FROM connector_bot_grants g WHERE g.account_id=a.id AND g.bot_id=b.id)))
+      AND NOT EXISTS (SELECT 1 FROM bot_mcp_connections c JOIN bot_mcp_servers s ON s.id=c.server_id
+        WHERE c.bot_id=b.id AND label='MCP server ' || s.name)) AS move_reconnect`;
+}
 
 type ReactionTarget = Pick<MessageRow, "bot_id" | "kind" | "sender_id" | "recipient_id" | "exchange_id">;
 
@@ -126,10 +141,11 @@ export function botReactionActor(message: ReactionTarget) {
 
 /** An external message may become the latest preview in the same polling interval as an owner alert. */
 export function unreadBehindPreview(sql: SqlClient.SqlClient, owner: string, ids: string[]) {
-  return sql<MessageRow>`SELECT latest.* FROM bots b CROSS JOIN LATERAL (
-    SELECT m.* FROM bot_messages m WHERE m.bot_id=b.id AND m.seq>b.last_read_seq AND m.sender_id=b.id::text
-      AND m.recipient_id='user' AND m.kind='message' ORDER BY m.seq DESC LIMIT 1
-  ) latest WHERE b.owner_user_id=${owner}::uuid AND b.id=ANY(${ids}::uuid[])`;
+  return sql<MessageRow>`SELECT latest.*, CAST(latest.seq AS TEXT) AS message_seq FROM bots b
+    JOIN bot_messages latest ON latest.id=(SELECT m.id FROM bot_messages m
+      WHERE m.bot_id=b.id AND m.seq>b.last_read_seq AND m.sender_id=CAST(b.id AS TEXT)
+      AND m.recipient_id='user' AND m.kind='message' ORDER BY m.seq DESC LIMIT 1)
+    WHERE b.owner_user_id=${owner} AND b.id IN (${uuidSet(sql, ids)})`.pipe(messageRows(sql));
 }
 
 export function needsUnreadPreview(row: MessageRow | undefined) {
@@ -138,7 +154,7 @@ export function needsUnreadPreview(row: MessageRow | undefined) {
 
 export function chatPreview(sql: SqlClient.SqlClient) {
   return sql`(m.messenger_label IS NOT NULL OR (m.sender_id<>'activity' AND (t.conversation_id IS NULL
-    OR (m.sender_id=m.bot_id::text AND m.recipient_id='user' AND m.kind='message'))))`;
+    OR (m.sender_id=CAST(m.bot_id AS TEXT) AND m.recipient_id='user' AND m.kind='message'))))`;
 }
 
 export function messageView(row: MessageRow) {
@@ -152,7 +168,7 @@ export function messageView(row: MessageRow) {
 
   return create(bots.BotMessageSchema, {
     id: row.id,
-    seq: BigInt(row.seq),
+    seq: BigInt(row.message_seq ?? row.seq),
     botId: row.bot_id,
     senderId:
       row.messenger_label && row.sender_id === "activity"
@@ -218,7 +234,7 @@ export const approvalView = (row: ApprovalRow) =>
     routineKind: row.routine_kind ?? "",
     ruleOptions: decodedRules(row.rule_options),
     allowedByRule: row.allowed_by_rule ? fromJson(bots.BotApprovalRuleSchema, row.allowed_by_rule) : undefined,
-    parked: row.parked === true,
+    parked: Boolean(row.parked),
   });
 
 export const uuid = () => Bun.randomUUIDv7();

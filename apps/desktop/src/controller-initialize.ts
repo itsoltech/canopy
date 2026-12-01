@@ -13,7 +13,7 @@ export async function initializeController(
   logs: Logs,
 ) {
   const secrets = await loadSecrets(directory);
-  logs.protect(...Object.values(secrets), webToken);
+  logs.protect(...Object.values(secrets ?? {}), webToken);
   const paths = { ...start(), ...desktopStoragePaths() };
   const initialized = await request("initialize", { directory, secrets, paths, webToken });
 

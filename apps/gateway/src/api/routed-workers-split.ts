@@ -48,7 +48,7 @@ async function deliver(core: GatewayCore, method: DescMethod, changes: readonly 
 function sharedInstances(core: GatewayCore) {
   const store = core.computers!.store;
 
-  return store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
+  return store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
 }
 
 export async function setInstanceWorkers(

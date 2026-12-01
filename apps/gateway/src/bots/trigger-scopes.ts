@@ -1,3 +1,4 @@
+import { textSet, uuidSet } from "./storage.ts";
 import type { ScopeKind, TriggerFilter } from "@canopy/domain/bot-triggers";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
@@ -15,7 +16,12 @@ export function localProjectVisible(
   scope: readonly string[] | undefined,
   project: Statement.Fragment,
 ) {
-  return scope ? sql`${project} = ANY(${scope.filter((id) => UUID.test(id))}::uuid[])` : sql`true`;
+  return scope
+    ? sql`${project} IN (${uuidSet(
+        sql,
+        scope.filter((id) => UUID.test(id)),
+      )})`
+    : sql`true`;
 }
 
 /** PRs and repositories can be shared by several projects, so check their active thread links. */
@@ -42,36 +48,42 @@ export function visibleResources(
 
   switch (kind) {
     case "project":
-      return sql<{ id: string; name: string }>`SELECT id::text, name FROM projects
-        WHERE id = ANY(${uuids}::uuid[]) AND owner_user_id = ${owner}::uuid AND archived_at IS NULL
+      return sql<{ id: string; name: string }>`SELECT CAST(id AS TEXT) AS id, name FROM projects
+        WHERE id IN (${uuidSet(sql, uuids)}) AND owner_user_id = ${owner} AND archived_at IS NULL
           AND ${localProjectVisible(sql, scope, sql`id`)}`;
     case "worker":
-      return sql<{ id: string; name: string }>`SELECT id::text, name FROM workers
-        WHERE id = ANY(${uuids}::uuid[]) AND (owner_user_id = ${owner}::uuid OR owner_user_id IS NULL)
+      return sql<{ id: string; name: string }>`SELECT CAST(id AS TEXT) AS id, name FROM workers
+        WHERE id IN (${uuidSet(sql, uuids)}) AND (owner_user_id = ${owner} OR owner_user_id IS NULL)
           AND revoked_at IS NULL AND archived_at IS NULL`;
     case "thread":
-      return sql<{ id: string; name: string }>`SELECT id::text, coalesce(nullif(title, ''), 'Untitled thread') AS name
-        FROM threads WHERE id = ANY(${uuids}::uuid[]) AND owner_user_id = ${owner}::uuid
+      return sql<{
+        id: string;
+        name: string;
+      }>`SELECT CAST(id AS TEXT) AS id, coalesce(nullif(title, ''), 'Untitled thread') AS name
+        FROM threads WHERE id IN (${uuidSet(sql, uuids)}) AND owner_user_id = ${owner}
           AND deleted_at IS NULL AND moved_to IS NULL AND memory_audience NOT LIKE 'conversation:%'
           AND ${localProjectVisible(sql, scope, sql`project_id`)}`;
     case "schedule":
-      return sql<{ id: string; name: string }>`SELECT s.id::text, coalesce(nullif(s.name, ''), 'Schedule') AS name
+      return sql<{
+        id: string;
+        name: string;
+      }>`SELECT CAST(s.id AS TEXT) AS id, coalesce(nullif(s.name, ''), 'Schedule') AS name
         FROM schedules s JOIN projects p ON p.id = s.project_id
-        WHERE s.id = ANY(${uuids}::uuid[]) AND p.owner_user_id = ${owner}::uuid
+        WHERE s.id IN (${uuidSet(sql, uuids)}) AND p.owner_user_id = ${owner}
           AND (${reported} OR s.status IN ('active', 'paused')) AND s.memory_audience NOT LIKE 'conversation:%'
           AND ${localProjectVisible(sql, scope, sql`s.project_id`)}`;
     case "repository":
       return sql<{ id: string; name: string }>`SELECT DISTINCT repository_name AS id, repository_name AS name
-        FROM github_pull_requests p WHERE owner_user_id = ${owner}::uuid AND repository_name = ANY(${[...ids]}::text[])
+        FROM github_pull_requests p WHERE owner_user_id = ${owner} AND repository_name IN (${textSet(sql, [...ids])})
           AND ${visiblePullRequest(sql, scope)}`;
     case "pull_request":
-      return sql<{ id: string; name: string }>`SELECT id::text, repository_name || ' #' || number AS name
-        FROM github_pull_requests p WHERE id = ANY(${uuids}::uuid[]) AND owner_user_id = ${owner}::uuid
+      return sql<{ id: string; name: string }>`SELECT CAST(id AS TEXT) AS id, repository_name || ' #' || number AS name
+        FROM github_pull_requests p WHERE id IN (${uuidSet(sql, uuids)}) AND owner_user_id = ${owner}
           AND ${visiblePullRequest(sql, scope)}`;
     case "profile":
       // Profiles are keyed by harness and id; only native ones report usage.
       return sql<{ id: string; name: string }>`SELECT harness || '/' || id AS id, label AS name FROM provider_instances
-        WHERE harness || '/' || id = ANY(${[...ids]}::text[]) AND (created_by = ${owner}::uuid OR created_by IS NULL)
+        WHERE harness || '/' || id IN (${textSet(sql, [...ids])}) AND (created_by = ${owner} OR created_by IS NULL)
           AND kind = 'native' AND proxy_id IS NULL`;
   }
 }
@@ -114,13 +126,13 @@ export function writeTriggerScopes(
   trigger: { id: string; event: string; filter: TriggerFilter; live: boolean },
 ) {
   return Effect.gen(function* () {
-    yield* sql`DELETE FROM bot_trigger_scopes WHERE trigger_id = ${trigger.id}::uuid`;
+    yield* sql`DELETE FROM bot_trigger_scopes WHERE trigger_id = ${trigger.id}`;
 
     if (!trigger.live) return;
 
     for (const [kind, ids] of Object.entries(trigger.filter.scope))
       for (const id of ids)
         yield* sql`INSERT INTO bot_trigger_scopes(trigger_id, owner_user_id, event, kind, ref_id)
-          VALUES (${trigger.id}::uuid, ${owner}::uuid, ${trigger.event}, ${kind}, ${id}) ON CONFLICT DO NOTHING`;
+          VALUES (${trigger.id}, ${owner}, ${trigger.event}, ${kind}, ${id}) ON CONFLICT DO NOTHING`;
   });
 }

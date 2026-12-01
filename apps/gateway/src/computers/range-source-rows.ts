@@ -23,13 +23,13 @@ export function rangeRows(
   return sql<RangeRow>`WITH candidates AS MATERIALIZED (
     SELECT j.seq,j.kind,j.entity_id,j.payload FROM thread_replication_journal j
       JOIN threads t ON t.id=j.thread_id JOIN thread_replication_clock c ON c.thread_id=t.id
-    WHERE j.thread_id=${thread}::uuid AND j.epoch=${epoch}::uuid AND c.epoch=j.epoch AND c.head_seq>=${end}
+    WHERE j.thread_id=${thread} AND j.epoch=${epoch} AND c.epoch=j.epoch AND c.head_seq>=${end}
       AND c.replay_floor_seq<=${applied}
-      AND t.owner_user_id=${owner}::uuid AND t.deleted_at IS NULL
+      AND t.owner_user_id=${owner} AND t.deleted_at IS NULL
       AND j.seq>${applied} AND j.seq<=${end} ORDER BY j.seq LIMIT 64
   ), sized AS (
     SELECT *,sum(coalesce(octet_length(payload),0)+6) OVER (ORDER BY seq) AS bytes FROM candidates
-  ) SELECT seq::text,kind,entity_id,payload FROM sized
+  ) SELECT CAST(seq AS TEXT) AS seq,kind,entity_id,payload FROM sized
     WHERE bytes<=${THREAD_BATCH_BYTES - 256} ORDER BY sized.seq`;
 }
 

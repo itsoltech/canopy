@@ -101,10 +101,7 @@ export class GatewayStore extends Context.Service<
             "threads.lifecycle",
             rewindStore(sql, () => store),
           ),
-          ...queryMethods(
-            "interactions.store",
-            interactionStore(sql, () => store),
-          ),
+          ...queryMethods("interactions.store", interactionStore(sql)),
           ...queryMethods("worktrees.store", worktreeStore(sql)),
           ...queryMethods("worktrees.store", worktreeLifecycleStore(sql)),
           ...queryMethods("worktrees.store", workspaceCopyStore(sql)),

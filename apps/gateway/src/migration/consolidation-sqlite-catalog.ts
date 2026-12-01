@@ -1,0 +1,174 @@
+import { Effect } from "effect";
+import { isSqliteSchemaInternalTable } from "@canopy/db/sqlite-bootstrap";
+import { extraProjectionTables } from "./consolidation-sqlite-row.ts";
+import { importTables, coveredTables } from "./consolidation-tables.ts";
+import { consolidationError, consolidationDigest } from "./consolidation-types.ts";
+import type { Database, SelectedTable } from "./consolidation-catalog.ts";
+
+/** SQLite stores generated keys outside its writable column list. Foreign key components are ordered by seq. */
+function sqliteColumns(sql: Database) {
+  return sql<{
+    table_name: string;
+    name: string;
+    type: string;
+    hidden: number;
+    pk: number;
+  }>`SELECT t.name AS table_name,c.name,c.type,c.hidden,c.pk
+    FROM main.sqlite_schema t JOIN pragma_table_xinfo(t.name) c WHERE t.type='table' ORDER BY t.name,c.cid`;
+}
+
+// Source identities follow the transfer policy. In SQLite bot_messages uses its sequence
+// as rowid and enforces the stable message UUID with a separate UNIQUE constraint.
+const transferKeys = new Map([
+  ["bot_messages", ["id"]],
+  ["agent_memory_scopes", ["owner_user_id", "scope_key"]],
+  ["worktree_settings", ["owner_user_id", "project_id", "worker_id"]],
+]);
+
+export function sqliteCatalog(sql: Database) {
+  return Effect.gen(function* () {
+    const columns = yield* sqliteColumns(sql);
+
+    if (
+      columns.some(
+        ({ table_name: name }) =>
+          !coveredTables.has(name) &&
+          !isSqliteSchemaInternalTable(name) &&
+          name !== "canopy_database_identity" &&
+          name !== "canopy_postgres_import",
+      )
+    )
+      return yield* Effect.fail(
+        consolidationError("The SQLite database contains a table without a consolidation policy."),
+      );
+
+    const foreign = yield* sql<{ table_name: string; id: number; target: string; col: string; ref: string }>`
+      SELECT t.name AS table_name,f.id,f."table" AS target,f."from" AS col,f."to" AS ref
+      FROM main.sqlite_schema t JOIN pragma_foreign_key_list(t.name) f WHERE t.type='table' ORDER BY t.name,f.id,f.seq`;
+
+    const selected: SelectedTable[] = [];
+
+    for (const spec of importTables) {
+      const fields = columns.filter((c) => c.table_name === spec.name);
+
+      const key =
+        transferKeys.get(spec.name) ??
+        fields
+          .filter((c) => c.pk)
+          .sort((a, b) => a.pk - b.pk)
+          .map((c) => c.name);
+
+      if (!fields.length || !key.length)
+        return yield* Effect.fail(consolidationError("The consolidation catalog contains an unknown SQLite layout."));
+      const keys = new Map<number, SelectedTable["foreignKeys"][number]>();
+
+      for (const row of foreign.filter((f) => f.table_name === spec.name)) {
+        const fk = keys.get(row.id) ?? {
+          name: String(row.id),
+          target: row.target,
+          columns: [],
+          references: [],
+          deferrable: false,
+          deferred: false,
+        };
+
+        fk.columns.push(row.col);
+        fk.references.push(row.ref);
+        keys.set(row.id, fk);
+      }
+
+      const merge =
+        spec.name === "user_settings" && spec.merge
+          ? { ...spec.merge, update: [...spec.merge.update, "inactivity_archive_changed_at"] }
+          : spec.merge;
+
+      selected.push({
+        ...spec,
+        filter: spec.sqliteFilter ?? spec.filter,
+        ...(merge && { merge }),
+        sqlite: true,
+        columns: fields.map((c) => c.name),
+        types: fields.map((c) => c.type),
+        written: fields.filter((c) => !c.hidden).map((c) => c.name),
+        key,
+        foreignKeys: [...keys.values()],
+      });
+    }
+
+    const signature = consolidationDigest(
+      JSON.stringify(
+        selected.map(({ name, columns, types, written, key, foreignKeys }) => ({
+          name,
+          columns,
+          types,
+          written,
+          key,
+          foreignKeys,
+        })),
+      ),
+    );
+
+    if (signature !== "77385a14ad5152861e90b36b8eb6a8194632f1adc304aee0187db86f4f5432c1")
+      return yield* Effect.fail(
+        consolidationError("The SQLite consolidation schema has unsupported columns or foreign keys."),
+      );
+
+    return { selected, signature };
+  });
+}
+
+export function sqliteProjectedSchema(sql: Database, selected: readonly SelectedTable[]) {
+  return Effect.gen(function* () {
+    const columns = yield* sqliteColumns(sql);
+
+    const extra = {
+      ...extraProjectionTables,
+      users: ["id", "email", "disabled_at"],
+      computer_identity: ["owner_user_id", "node_id", "name", "certificate"],
+      gateway_relocation_fence: ["singleton", "operation_id", "state"],
+    };
+
+    const shapes = [
+      ...selected,
+      ...Object.entries(extra).map(([name, columns]) => ({
+        name,
+        columns,
+        types: columns.map((c) => (c === "singleton" ? "INTEGER" : "TEXT")),
+      })),
+    ];
+
+    const required = new Set(shapes.map((t) => t.name));
+
+    const objects = yield* sql<{
+      name: string;
+      type: string;
+    }>`SELECT name,type FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*'`;
+
+    if (
+      objects.some((o) => o.type !== "index" && (o.type !== "table" || !required.has(o.name))) ||
+      [...required].some((name) => !columns.some((c) => c.table_name === name))
+    )
+      return yield* Effect.fail(
+        consolidationError("The staging database must contain only an owner-scoped projection."),
+      );
+
+    const relations = yield* sql<{
+      name: string;
+      type: string;
+      strict: number;
+    }>`SELECT name,type,strict FROM pragma_table_list WHERE schema='main' AND name NOT GLOB 'sqlite_*'`;
+
+    if (relations.some((r) => r.type !== "table" || !r.strict))
+      return yield* Effect.fail(consolidationError("The projection contains an unsupported SQLite relation."));
+
+    for (const table of shapes) {
+      const shape = columns.filter((c) => c.table_name === table.name);
+
+      if (
+        shape.length !== table.columns.length ||
+        shape.some((c, i) => c.name !== table.columns[i] || c.type !== table.types[i] || c.hidden)
+      )
+        return yield* Effect.fail(consolidationError("The staged SQLite column layout differs from the release."));
+    }
+  });
+}

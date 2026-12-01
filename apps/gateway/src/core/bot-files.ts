@@ -8,7 +8,7 @@ import { BotStore } from "../bots/store.ts";
 import { botMemoryAccess } from "../bots/memory.ts";
 import { availableBotFile, botFileTurns, copyBotFile } from "./bot-share-file.ts";
 import { Invalid } from "../store/store.ts";
-import type { AttachmentRow } from "../store/attachments.ts";
+import { attachmentFields, type AttachmentRow } from "../store/attachments.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 
 export function forwardingIds(args: JsonObject): readonly string[] {
@@ -21,21 +21,22 @@ export function forwardingIds(args: JsonObject): readonly string[] {
 /** Listing and forwarding share admission checks for sent files and source-scoped connector downloads. */
 export async function conversationFiles(core: GatewayCore, turn: BotTurn, ids?: readonly string[]) {
   const owner = core[coreState].options.userId;
-  await core.bots.get(turn.bot_id);
 
   return core[coreState].actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      yield* BotStore.use((store) => store.owned(owner, turn.bot_id));
 
       const access = yield* botMemoryAccess(sql, owner, turn);
       const history = Boolean(access.conversationId) || (access.scopes.length > 0 && !access.trigger);
       const scopedHistory = sql`${history} AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id`;
 
-      const rows = yield* sql<AttachmentRow>`SELECT a.* FROM attachments a JOIN bots b ON b.id=a.bot_id
+      const rows =
+        yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a JOIN bots b ON b.id=a.bot_id
         JOIN bot_turns t ON t.id=a.bot_turn_id AND t.bot_id=b.id
-        JOIN bot_turns current_turn ON current_turn.id=${turn.id}::uuid AND current_turn.bot_id=t.bot_id
-      WHERE a.owner_user_id=${owner}::uuid AND b.owner_user_id=${owner}::uuid
-        AND b.id=${turn.bot_id}::uuid AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
+        JOIN bot_turns current_turn ON current_turn.id=${turn.id} AND current_turn.bot_id=t.bot_id
+      WHERE a.owner_user_id=${owner} AND b.owner_user_id=${owner}
+        AND b.id=${turn.bot_id} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
         AND a.thread_id IS NULL AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)}
         AND ${availableBotFile(sql, access.messagingTurn)} ORDER BY a.id`;
 
@@ -99,7 +100,7 @@ export async function forwardedNotice(core: GatewayCore, turn: BotTurn, call: St
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text)
-      VALUES (${Bun.randomUUIDv7()}::uuid, ${turn.bot_id}::uuid, ${turn.id}::uuid, ${`files:${call.id}`}, ${turn.bot_id}, 'user', 'event', ${text})
+      VALUES (${Bun.randomUUIDv7()}, ${turn.bot_id}, ${turn.id}, ${`files:${call.id}`}, ${turn.bot_id}, 'user', 'event', ${text})
       ON CONFLICT(turn_id, message_key) DO NOTHING`;
       yield* BotStore.use((s) => s.changed(turn.bot_id));
     }),

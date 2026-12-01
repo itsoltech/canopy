@@ -54,7 +54,7 @@ export class ConfigIds {
   }
 
   private instances(store: ComputerStore) {
-    this.#ids ??= store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
+    this.#ids ??= store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
 
     return this.#ids;
   }
@@ -73,9 +73,7 @@ export class ConfigIds {
         toLocal: (id: string) => id,
         toGlobal: (id: string) => id,
       };
-    this.#proxies ??= store.runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => proxyIds(sql, store.owner)),
-    );
+    this.#proxies ??= store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => proxyIds(sql, store.owner)));
 
     return this.#proxies;
   }
@@ -91,9 +89,7 @@ export class ConfigIds {
         toLocal: (id: string) => id,
         canonical: (id: string) => id,
       };
-    this.#projects ??= store.runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner)),
-    );
+    this.#projects ??= store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner)));
 
     return this.#projects;
   }
@@ -105,8 +101,7 @@ export async function localProjectIds(core: GatewayCore) {
 
   if (!store) return new Set<string>();
 
-  return (await store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner))))
-    .local;
+  return (await store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner)))).local;
 }
 
 /** A thread from another computer must name an instance this computer has. */
@@ -114,7 +109,7 @@ export async function refuseMissingInstance(core: GatewayCore, harness: string, 
   if (!id || id === "native" || !core.computers) return;
 
   const found = await core.computers.store.query(
-    "SELECT 1 FROM provider_instances WHERE harness=$1 AND id=$2 AND (created_by=$3::uuid OR built_in)",
+    "SELECT 1 FROM provider_instances WHERE harness=$1 AND id=$2 AND (created_by=$3 OR built_in)",
     [harness, id, core.computers.store.owner],
   );
 

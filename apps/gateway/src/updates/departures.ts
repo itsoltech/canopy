@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { DEPARTURE_WINDOW_MS } from "@canopy/domain/computer-presence";
@@ -43,7 +45,7 @@ export class GatewayDepartures {
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql<{ value: JsonValue | null }>`SELECT settings->'gatewayDeparture' AS value
-        FROM user_settings WHERE user_id = ${owner}::uuid`;
+        FROM user_settings WHERE user_id = ${owner}`.pipe(Effect.map(jsonRows(sql, "value")));
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
 
@@ -120,8 +122,8 @@ export class GatewayDepartures {
     await this.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}::uuid, ${json}::jsonb, 1)
-        ON CONFLICT (user_id) DO UPDATE SET settings = user_settings.settings || EXCLUDED.settings, updated_at = now()`;
+        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}, ${json}, 1)
+        ON CONFLICT (user_id) DO UPDATE SET settings = ${isSqlite(sql) ? sql`json_set(user_settings.settings,'$.gatewayDeparture',excluded.settings->'gatewayDeparture')` : sql`user_settings.settings || EXCLUDED.settings`}, updated_at = ${databaseNow(sql)}`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
     this.publish(value);

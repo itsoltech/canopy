@@ -82,7 +82,7 @@ export function clientPreferencesScope(): string {
 export async function gatewayCompatibility(): Promise<GatewayCompatibility> {
   const { desktop } = current();
 
-  if (desktop) return desktop.compatibility();
+  if (desktop) return desktop.compatibility(true);
 
   try {
     const info = await gateway().getClientCapabilities({});
@@ -94,14 +94,19 @@ export async function gatewayCompatibility(): Promise<GatewayCompatibility> {
       methods: info.methods,
       gatewayVersion: info.gatewayVersion,
       gatewayRole: info.gatewayRole,
+      ...(info.serverSqliteMigration && { serverSqliteMigration: info.serverSqliteMigration }),
       linkedComputers: info.linkedComputers,
       offerOnboarding: info.offerOnboarding,
       archiveWorkerFilter: info.archiveWorkerFilter,
       pushRelaySettings: info.pushRelaySettings || info.localPushRelaySettings,
     };
   } catch (cause) {
+    // Older standalone gateways predate both the handshake and the migration notice.
+    const legacy = cause instanceof ConnectError && cause.code === Code.Unimplemented;
+
     return {
-      state: "unavailable",
+      state: legacy ? "ready" : "unavailable",
+      legacyCapabilities: legacy,
       message: gatewayFailure(cause).message,
       methods: [],
       gatewayVersion: "",

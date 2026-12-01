@@ -13,8 +13,8 @@ import { threadProjectArgs } from "./bot-delivery-origin.ts";
  * so only its original call can receive details. */
 const sameConversation = `(
   b.id IS NOT NULL AND b.conversation_id IS NULL AND b.exchange_id=c.call_id
-    AND b.remote_recipient_ref=c.actor_id::text||'~'||left(c.peer_node_id,16)
-    AND b.client_request_id='linked:'||left(c.peer_node_id,16)||':'||c.call_id::text
+    AND b.remote_recipient_ref=CAST(c.actor_id AS text)||'~'||substr(c.peer_node_id,1,16)
+    AND b.client_request_id='linked:'||substr(c.peer_node_id,1,16)||':'||CAST(c.call_id AS text)
     AND NOT EXISTS(SELECT 1 FROM bot_turns s WHERE s.steer_target_id=b.id)
     AND NOT EXISTS(SELECT 1 FROM bot_channel_inputs i WHERE i.turn_id=b.id AND i.status<>'dropped')
 ) OR (
@@ -23,7 +23,7 @@ const sameConversation = `(
       SELECT t.linked_call_id AS source
       UNION ALL SELECT s.linked_call_id FROM turn_steers s WHERE s.thread_id=t.thread_id AND s.turn_id=t.id
         AND s.status IN ('pending','accepted','delivered')
-      UNION ALL SELECT NULL::uuid FROM bot_thread_watches w WHERE w.target_thread_id=t.thread_id AND w.target_turn_id=t.id
+      UNION ALL SELECT NULL FROM bot_thread_watches w WHERE w.target_thread_id=t.thread_id AND w.target_turn_id=t.id
     ) input LEFT JOIN computer_agent_calls origin ON origin.owner_user_id=c.owner_user_id
       AND origin.direction='incoming' AND origin.target_kind='thread' AND origin.target_id=t.thread_id
       AND origin.target_turn_id=t.id AND origin.call_id=input.source
@@ -65,7 +65,7 @@ async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
 
   // Claim once. No retry after an unavailable parent: the human can still answer at the home UI.
   const claimed = await host.query(
-    `INSERT INTO computer_agent_events(owner_user_id,peer_node_id,call_id,event_id) VALUES ($1::uuid,$2,$3::uuid,$4::uuid) ON CONFLICT DO NOTHING RETURNING event_id`,
+    `INSERT INTO computer_agent_events(owner_user_id,peer_node_id,call_id,event_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING event_id`,
     [host.owner, q.peer_node_id, q.call_id, q.request_id],
   );
 
@@ -111,24 +111,27 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         `SELECT c.*,i.id AS request_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id FROM computer_agent_calls c
         JOIN threads th ON th.id=c.target_id AND th.owner_user_id=c.owner_user_id
         JOIN interaction_requests i ON i.thread_id=c.target_id AND i.status='pending' AND i.routed_to='parent'
-        WHERE c.owner_user_id=$1::uuid AND c.direction='incoming' AND c.target_kind='thread' AND c.parent_link AND NOT c.detached
+        WHERE c.owner_user_id=$1 AND c.direction='incoming' AND c.target_kind='thread' AND c.parent_link AND NOT c.detached
         AND (c.actor_kind=c.target_kind OR c.report_status<>'dropped')
         AND NOT EXISTS(SELECT 1 FROM computer_agent_events e WHERE e.owner_user_id=c.owner_user_id AND e.peer_node_id=c.peer_node_id AND e.call_id=c.call_id AND e.event_id=i.id)`,
         [this.owner],
+        { json: ["request"], dates: ["created_at"] },
       );
 
       for (const q of questions) await deliverQuestion(this, q);
 
       const due = await this.query<PendingReport>(
-        `SELECT c.*,th.project_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
-        CASE WHEN ${sameConversation} THEN jsonb_build_object(
+        (
+          d,
+        ) => `SELECT c.*,th.project_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
+        CASE WHEN ${sameConversation} THEN ${d.sqlite ? "json_object" : "jsonb_build_object"}(
           'title',coalesce(th.title,bot.configuration->>'name',''), 'error',t.error,
           'text',CASE WHEN b.id IS NOT NULL THEN
             (SELECT m.text FROM bot_messages m WHERE m.bot_id=b.bot_id AND m.turn_id=b.id AND m.message_key='answer')
           ELSE
             (SELECT i.content->'agentMessage'->>'text' FROM thread_items i
              WHERE i.thread_id=t.thread_id AND i.turn_id=t.id AND i.type='agent_message'
-             AND (t.status<>'failed' OR i.content->'agentMessage'->>'text' ~ '[^[:space:]]')
+             AND (t.status<>'failed' OR i.content->'agentMessage'->>'text' ${d.sqlite ? "REGEXP '[^\\s]'" : "~ '[^[:space:]]'"})
              ORDER BY i.last_seq DESC LIMIT 1)
           END
         ) END AS details
@@ -137,9 +140,10 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         LEFT JOIN turns t ON t.thread_id=th.id AND t.id=c.target_turn_id
         LEFT JOIN bots bot ON c.target_kind='bot' AND bot.id=c.target_id AND bot.owner_user_id=c.owner_user_id
         LEFT JOIN bot_turns b ON b.bot_id=bot.id AND b.id=c.target_turn_id
-        WHERE c.owner_user_id=$1::uuid AND c.direction='incoming' AND NOT c.detached AND c.notify AND c.report_status='pending'
+        WHERE c.owner_user_id=$1 AND c.direction='incoming' AND NOT c.detached AND c.notify AND c.report_status='pending'
         AND coalesce(t.status,b.status) IN ('completed','failed','interrupted','cancelled')`,
         [this.owner],
+        { json: ["details"], dates: ["completed_at"] },
       );
 
       for (const r of due) {
@@ -190,7 +194,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         }
 
         await this.query(
-          "UPDATE computer_agent_calls SET report_status=$4 WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND call_id=$3::uuid AND direction='incoming' AND report_status='pending'",
+          "UPDATE computer_agent_calls SET report_status=$4 WHERE owner_user_id=$1 AND peer_node_id=$2 AND call_id=$3 AND direction='incoming' AND report_status='pending'",
           [this.owner, r.peer_node_id, r.call_id, status],
         );
       }

@@ -1,3 +1,4 @@
+import { databaseNow, isSqlite, uuidSet } from "./storage-sql.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
 import { reserveScheduleWorkspace } from "./schedule-worktree-preparation.ts";
@@ -16,7 +17,7 @@ export interface PreparedSchedule {
 }
 
 export const scheduleBusy = (sql: SqlClient.SqlClient, id: string) => sql`
-  SELECT 1 FROM schedule_runs sr WHERE sr.schedule_id = ${id}::uuid AND (
+  SELECT 1 FROM schedule_runs sr WHERE sr.schedule_id = ${id} AND (
     EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = sr.thread_id AND u.status IN ('queued', 'running')) OR
     EXISTS (SELECT 1 FROM thread_items i WHERE i.thread_id = sr.thread_id AND i.type = 'background_task' AND i.status = 'in_progress')
   ) LIMIT 1`;
@@ -48,15 +49,15 @@ export const prepareSchedule = (sql: SqlClient.SqlClient, input: Parameters<BusS
       load: number;
     }>`
       SELECT pw.id, pw.worker_id, p.owner_user_id, p.kind AS project_kind,
-        (SELECT count(*)::int FROM turns u JOIN threads t ON t.id=u.thread_id
+        (SELECT CAST(count(*) AS INTEGER) FROM turns u JOIN threads t ON t.id=u.thread_id
          WHERE t.worker_id=pw.worker_id AND u.status IN ('queued','running')) AS load
       FROM project_workspaces pw JOIN workers w ON w.id=pw.worker_id JOIN projects p ON p.id=pw.project_id
       JOIN schedules s ON s.project_id=p.id
-      WHERE s.id=${schedule.id}::uuid AND s.status='active' AND s.version=${schedule.version}
+      WHERE s.id=${schedule.id} AND s.status='active' AND s.version=${schedule.version}
         AND s.lease_owner=${schedule.lease_owner} AND s.lease_until=${schedule.lease_until}
         AND s.next_run_at=${schedule.next_run_at} AND pw.archived_at IS NULL AND p.archived_at IS NULL
-        AND w.archived_at IS NULL AND w.revoked_at IS NULL AND pw.worker_id=ANY(${[...eligibleWorkerIds]}::uuid[])
-        AND (${spec.placement !== "specific"}::boolean OR pw.id=${spec.workspaceId || null}::uuid)`;
+        AND w.archived_at IS NULL AND w.revoked_at IS NULL AND pw.worker_id IN (${uuidSet(sql, eligibleWorkerIds)})
+        AND (${spec.placement !== "specific"} OR pw.id=${spec.workspaceId || null})`;
 
     const reservation = yield* reserveScheduleWorkspace(sql, schedule, spec, candidates);
 
@@ -92,13 +93,13 @@ export const prepareSchedule = (sql: SqlClient.SqlClient, input: Parameters<BusS
               sql.withTransaction(
                 Effect.gen(function* () {
                   yield* sql`UPDATE schedules SET lease_until=${new Date(now.getTime() + 4_000)}
-                WHERE id=${schedule.id}::uuid AND status='active' AND version=${schedule.version}
+                WHERE id=${schedule.id} AND status='active' AND version=${schedule.version}
                   AND lease_owner=${schedule.lease_owner} AND lease_until=${schedule.lease_until}
                   AND next_run_at=${schedule.next_run_at}`;
 
                   if (worktreeId)
-                    yield* sql`UPDATE schedule_worktree_preparations SET retry_after=now()
-                WHERE schedule_id=${schedule.id}::uuid AND worktree_id=${worktreeId}::uuid`;
+                    yield* sql`UPDATE schedule_worktree_preparations SET retry_after=${databaseNow(sql)}
+                WHERE schedule_id=${schedule.id} AND worktree_id=${worktreeId}`;
                 }),
               ),
             ),
@@ -128,13 +129,17 @@ export const placementAvailable = (
   permissionMode: PermissionMode,
 ) => sql`
   SELECT pw.id FROM project_workspaces pw JOIN workers w ON w.id=pw.worker_id JOIN projects p ON p.id=pw.project_id
-  WHERE pw.id=${prepared.placement.id}::uuid AND pw.project_id=${schedule.project_id}::uuid
-    AND pw.worker_id=${prepared.placement.worker_id}::uuid AND p.owner_user_id=${prepared.ownerId}::uuid
+  WHERE pw.id=${prepared.placement.id} AND pw.project_id=${schedule.project_id}
+    AND pw.worker_id=${prepared.placement.worker_id} AND p.owner_user_id=${prepared.ownerId}
     AND pw.archived_at IS NULL AND p.archived_at IS NULL AND w.archived_at IS NULL AND w.revoked_at IS NULL
-    AND (${permissionMode !== PermissionMode.FULL_ACCESS}::boolean OR w.capabilities->>'fullAccess' = 'true')
-    AND (${prepared.sandboxVersion ?? null}::bigint IS NULL OR EXISTS (
-      SELECT 1 FROM worker_configs c WHERE c.worker_id=w.id AND c.version=${prepared.sandboxVersion ?? null}::bigint
-    ))`;
+    AND (${permissionMode !== PermissionMode.FULL_ACCESS} OR ${isSqlite(sql) ? sql`json_type(w.capabilities,'$.fullAccess')='true'` : sql`w.capabilities->>'fullAccess' = 'true'`})
+    ${
+      prepared.sandboxVersion === undefined
+        ? sql``
+        : sql`AND EXISTS (
+      SELECT 1 FROM worker_configs c WHERE c.worker_id=w.id AND c.version=${prepared.sandboxVersion}
+    )`
+    }`;
 
 export const scheduledThread = (
   sql: SqlClient.SqlClient,
@@ -160,9 +165,9 @@ export const scheduledThread = (
       spec.sandboxProfile,
     );
 
-    yield* sql`UPDATE threads SET origin='schedule', schedule_id=${schedule.id}::uuid,
+    yield* sql`UPDATE threads SET origin='schedule', schedule_id=${schedule.id},
       schedule_name=${schedule.name || schedule.prompt.slice(0, 60)}, schedule_run=${schedule.runs + 1},
-      title=${spec.title || schedule.prompt.split("\n")[0]!.slice(0, 60)} WHERE id=${owner.id}::uuid`;
+      title=${spec.title || schedule.prompt.split("\n")[0]!.slice(0, 60)} WHERE id=${owner.id}`;
     owner = yield* gateway.thread(owner.id);
 
     const command = yield* gateway.enqueueCommand({

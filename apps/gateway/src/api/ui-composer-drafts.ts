@@ -49,7 +49,7 @@ export function composerDraftHandlers(
   | "watchComposerDrafts"
   | "getComposerDraftDelivery"
 > {
-  const { runtime, userId } = core[coreState].options;
+  const { userId } = core[coreState].options;
 
   return {
     getComposerDraftDelivery: (request, context) =>
@@ -58,7 +58,7 @@ export function composerDraftHandlers(
       draftGuard(async () => {
         const title = await remoteDraftTitle(core, request.draft?.target, context.signal);
 
-        const saved = await runtime.runPromise(
+        const saved = await core[coreState].actions.run(
           Effect.gen(function* () {
             return yield* composerDraftStore(yield* SqlClient.SqlClient, userId).save(request, title);
           }),
@@ -70,7 +70,7 @@ export function composerDraftHandlers(
       }),
     listComposerDrafts: (request) =>
       draftGuard(() =>
-        runtime.runPromise(
+        core[coreState].actions.run(
           Effect.gen(function* () {
             return yield* listComposerDrafts(yield* SqlClient.SqlClient, userId, request);
           }),
@@ -78,7 +78,7 @@ export function composerDraftHandlers(
       ),
     continueComposerDraft: (request) =>
       draftGuard(async () => {
-        const saved = await runtime.runPromise(
+        const saved = await core[coreState].actions.run(
           Effect.gen(function* () {
             return yield* composerDraftStore(yield* SqlClient.SqlClient, userId).continue(request);
           }),
@@ -90,7 +90,7 @@ export function composerDraftHandlers(
       }),
     deleteComposerDraft: (request) =>
       draftGuard(async () => {
-        await runtime.runPromise(
+        await core[coreState].actions.run(
           Effect.gen(function* () {
             yield* composerDraftStore(yield* SqlClient.SqlClient, userId).remove(request);
           }),
@@ -112,7 +112,7 @@ export function composerDraftHandlers(
           if (context.signal.aborted) return;
 
           const next = await draftGuard(() =>
-            runtime.runPromise(
+            core[coreState].actions.run(
               Effect.gen(function* () {
                 return yield* draftClock(yield* SqlClient.SqlClient, userId);
               }),

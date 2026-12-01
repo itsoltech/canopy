@@ -1,3 +1,4 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import { parsePiAcpVersion, reachedAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -36,7 +37,7 @@ import { cliReportRows, configuredTools, runningTurns } from "./cli-report-rows.
 const LOG_LINES = 200;
 
 export interface CliToolsOptions {
-  readonly runtime: CoreRuntime;
+  readonly runtime: Pick<CoreRuntime, "runPromise">;
   readonly userId: string;
   readonly link: WorkerLink;
   readonly latest?: CliLatestOptions;
@@ -101,9 +102,9 @@ export class CliTools {
     await this.#run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET capabilities = capabilities || jsonb_build_object('cliTools', ${json}::jsonb)
-          WHERE id = ${workerId}::uuid AND EXISTS (
-            SELECT 1 FROM worker_connections WHERE worker_id = ${workerId}::uuid AND epoch = ${registrationEpoch}::bigint
+        yield* sql`UPDATE workers SET capabilities = ${isSqlite(sql) ? sql`json_set(capabilities,'$.cliTools',json(${json}))` : sql`capabilities || jsonb_build_object('cliTools', ${json}::jsonb)`}
+          WHERE id = ${workerId} AND EXISTS (
+            SELECT 1 FROM worker_connections WHERE worker_id = ${workerId} AND epoch = ${registrationEpoch}
           )`;
       }),
     );
@@ -222,7 +223,7 @@ export class CliTools {
 
         return yield* sql<{
           id: string;
-        }>`SELECT id FROM workers WHERE owner_user_id = ${userId}::uuid AND archived_at IS NULL AND revoked_at IS NULL ORDER BY name`;
+        }>`SELECT id FROM workers WHERE owner_user_id = ${userId} AND archived_at IS NULL AND revoked_at IS NULL ORDER BY name`;
       }),
     );
 
@@ -375,8 +376,8 @@ export class CliTools {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details)
-        VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'worker.cli.install', 'worker', ${workerId}::uuid,
-                ${JSON.stringify({ installId, provider: keyOf(provider) ?? "acp", ...(tool.toolId && { toolId: tool.toolId, agentId: tool.agentId }), version, from: tool.version, method: CliInstallMethod[tool.method]?.toLowerCase(), bulk })}::jsonb)`;
+        VALUES (${Bun.randomUUIDv7()}, ${userId}, 'worker.cli.install', 'worker', ${workerId},
+                ${JSON.stringify({ installId, provider: keyOf(provider) ?? "acp", ...(tool.toolId && { toolId: tool.toolId, agentId: tool.agentId }), version, from: tool.version, method: CliInstallMethod[tool.method]?.toLowerCase(), bulk })})`;
       }),
     );
     this.#options.log(

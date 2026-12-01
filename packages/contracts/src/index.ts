@@ -36,3 +36,6 @@ export * as github from "./gen/canopy/ui/v1/github_pb.ts";
 export * as update from "./gen/canopy/update/v1/update_pb.ts";
 
 export * as computerLink from "./gen/canopy/link/v1/link_pb.ts";
+
+/** Public FailedPrecondition message recognized by clients while owner acknowledgment is pending. */
+export const SERVER_SQLITE_MIGRATION_REQUIRED = "Server SQLite migration acknowledgment required";

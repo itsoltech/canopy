@@ -1,3 +1,4 @@
+import { arrayValues, readStrings, isSqlite } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { requireOwnerBotTurn } from "../bots/owner-turn.ts";
@@ -19,15 +20,15 @@ export function activeMessengerSubscription(
 ) {
   return sql<{
     id: string;
-    user_ids: string[];
+    user_ids: string[] | string;
     revision: string;
-  }>`SELECT r.id, r.user_ids, a.revision::text FROM bot_channel_routes r
+  }>`SELECT r.id, r.user_ids, CAST(a.revision AS TEXT) AS revision FROM bot_channel_routes r
     JOIN messenger_accounts a ON a.id=r.account_id
-    WHERE ${activeBotRoutes(sql, owner, botId)} AND a.id=${accountId}::uuid
-      AND a.provider=${provider} AND ${channel}=ANY(r.channel_ids)`.pipe(
+    WHERE ${activeBotRoutes(sql, owner, botId)} AND a.id=${accountId}
+      AND a.provider=${provider} AND ${channel} IN (${arrayValues(sql, sql`r.channel_ids`)})`.pipe(
     Effect.flatMap(([route]) =>
       route
-        ? Effect.succeed(route)
+        ? Effect.succeed({ ...route, user_ids: readStrings(route.user_ids) })
         : Effect.fail(new NotFound(`Choose a channel from your active ${messengerLabel(provider)} subscriptions.`)),
     ),
   );
@@ -43,7 +44,7 @@ export function botSubscriptions(sql: SqlClient.SqlClient, routes: ReturnType<ty
     slackHistoryAuthors: (owner: string, turn: BotTurn, accountId: string, channelId: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+          if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
           yield* requireMessagingTurn(sql, owner, turn);
 
           const route = yield* activeMessengerSubscription(sql, owner, turn.bot_id, accountId, channelId, "slack");
@@ -60,8 +61,8 @@ export function botSubscriptions(sql: SqlClient.SqlClient, routes: ReturnType<ty
         const own = yield* routes.routes(owner, turn.bot_id);
 
         const existing = input.id
-          ? own.find((r) => r.id === input.id)
-          : own.find((r) => r.accountId === input.accountId);
+          ? own.find((r) => r.id === input.id?.toLowerCase())
+          : own.find((r) => r.accountId === input.accountId.toLowerCase());
 
         if (input.id && !existing) return yield* Effect.fail(new NotFound("Messenger subscription not found"));
 
@@ -72,7 +73,8 @@ export function botSubscriptions(sql: SqlClient.SqlClient, routes: ReturnType<ty
         yield* requireOwnerTurn(owner, turn);
         const own = yield* routes.routes(owner, turn.bot_id);
 
-        if (!own.some((r) => r.id === id)) return yield* Effect.fail(new NotFound("Messenger subscription not found"));
+        if (!own.some((r) => r.id === id.toLowerCase()))
+          return yield* Effect.fail(new NotFound("Messenger subscription not found"));
         yield* routes.deleteRoute(owner, id);
 
         return { stopped: true };

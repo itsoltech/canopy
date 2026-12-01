@@ -1,3 +1,5 @@
+import { rowLock } from "./storage-sql.ts";
+import { jsonRows, wallTime } from "../sql-values.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { PROJECT_SECRET_NAME_PATTERN } from "@canopy/domain";
@@ -122,19 +124,19 @@ function validate({ name, login, password, setup }: LoginInput) {
   });
 }
 
-type LoginRow = { name: string; updated_at: Date; login: JsonValue };
+type LoginRow = { name: string; updated_at: Date | string; login: JsonValue };
 
 /** Insert or update one login. A missing password or setup key keeps the saved one. */
 export function writeLogin(sql: SqlClient.SqlClient, key: Buffer, projectId: string, input: LoginInput) {
   return Effect.gen(function* () {
     const login = yield* validate(input);
 
-    const taken = yield* sql`SELECT 1 FROM project_secrets WHERE project_id=${projectId}::uuid AND name=${input.name}`;
+    const taken = yield* sql`SELECT 1 FROM project_secrets WHERE project_id=${projectId} AND name=${input.name}`;
 
     if (taken.length) return yield* invalid("a project secret already uses this name; choose another name");
 
     const [existing] = yield* sql<{ ciphertext: Uint8Array }>`SELECT ciphertext FROM project_logins
-      WHERE project_id=${projectId}::uuid AND name=${input.name} FOR UPDATE`;
+      WHERE project_id=${projectId} AND name=${input.name} ${rowLock(sql)}`;
 
     const previous: ProjectLoginSecret | undefined = existing
       ? decodeSecret(decryptSecret(key, existing.ciphertext))
@@ -159,9 +161,9 @@ export function writeLogin(sql: SqlClient.SqlClient, key: Buffer, projectId: str
     const ciphertext = encryptSecret(key, JSON.stringify(secret));
 
     return yield* sql<LoginRow>`INSERT INTO project_logins(project_id,name,ciphertext,key_id,login)
-      VALUES (${projectId}::uuid,${input.name},${ciphertext},${SECRETS_KEY_ID},${JSON.stringify(metadata)}::jsonb)
+      VALUES (${projectId},${input.name},${ciphertext},${SECRETS_KEY_ID},${JSON.stringify(metadata)})
       ON CONFLICT(project_id,name) DO UPDATE SET ciphertext=excluded.ciphertext, key_id=excluded.key_id,
-        login=excluded.login, updated_at=statement_timestamp()
-      RETURNING name,updated_at,login`;
+        login=excluded.login, updated_at=${wallTime(sql)}
+      RETURNING name,updated_at,login`.pipe(Effect.map(jsonRows(sql, "login")));
   });
 }

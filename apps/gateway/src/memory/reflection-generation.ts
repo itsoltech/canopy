@@ -1,3 +1,4 @@
+import { rowLock } from "../store/storage-sql.ts";
 import { Provider, type ProfileModels } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -108,7 +109,7 @@ export async function cancelReflection(core: GatewayCore) {
   const valid = await runtime.runPromise(
     SqlClient.SqlClient.use(
       (sql) => sql`SELECT 1 FROM memory_reflection_settings
-    WHERE owner_user_id=${userId}::uuid AND enabled AND revision=${job.revision}`,
+    WHERE owner_user_id=${userId} AND enabled AND revision=${job.revision}`,
     ),
   );
 
@@ -143,9 +144,9 @@ export async function reflectionGenerate(
           if (!(yield* lockedOwnerModule(sql, owner, "threads"))) return undefined;
 
           const [live] =
-            yield* sql`SELECT FROM memory_reflection_settings s JOIN memory_reflection_runs r USING(owner_user_id)
-      WHERE s.owner_user_id=${owner}::uuid AND s.enabled AND s.revision=${settings.revision}
-        AND r.id=${id}::uuid AND r.state='running' AND r.lease_until>${now} FOR SHARE OF s,r`;
+            yield* sql`SELECT 1 FROM memory_reflection_settings s JOIN memory_reflection_runs r USING(owner_user_id)
+      WHERE s.owner_user_id=${owner} AND s.enabled AND s.revision=${settings.revision}
+        AND r.id=${id} AND r.state='running' AND r.lease_until>${now} ${rowLock(sql, sql`FOR SHARE OF s,r`)}`;
 
           if (!live || !(yield* checkSources(sql, settings, now, sources))) return undefined;
 

@@ -1,20 +1,19 @@
 import { expect, test } from "bun:test";
 import { CommandSchema, Provider } from "@canopy/contracts";
 import { fromBinary } from "@bufbuild/protobuf";
-import { dockerAvailable } from "@canopy/db/testing";
 import { fakeConnector } from "./support/connector.ts";
-import { harnessBots } from "./support/harness-bots.ts";
+import { botTestDatabases, harnessBotsFor } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 
-test.skipIf(!dockerAvailable)(
-  "an author removed while the worker is offline leaves neither a retried DM nor stale shared context",
-  async () => {
+test.each(botTestDatabases)(
+  "[%s] an author removed while the worker is offline leaves neither a retried DM nor stale shared context",
+  async (database) => {
     const telegram = telegramMessengerFixture();
     // The outbox uses database time for new rows. Keep this controlled delivery clock ahead of fixture startup.
     let now = Date.now() + 60_000;
 
-    const f = await harnessBots({
+    const f = await harnessBotsFor(database, {
       messengerTransport: telegram.transport,
       botClock: () => new Date(now),
     });
@@ -91,6 +90,9 @@ test.skipIf(!dockerAvailable)(
       const runs = f.inputs().filter((r) => r.parts.some((p) => p.text?.includes("continue in Canopy")));
       expect(runs).toHaveLength(1);
       expect(runs[0]!.parts.map((part) => part.text).join(" ")).not.toContain(revoked);
+      const sessions = f.records().filter((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`));
+      expect(sessions).toHaveLength(2);
+      expect(sessions[1]!.session).not.toBe(sessions[0]!.session);
       expect(
         (
           await f.query<{ error: string }>("SELECT result->>'errorCode' AS error FROM worker_commands WHERE id=$1", [
@@ -113,12 +115,12 @@ test.skipIf(!dockerAvailable)(
   30_000,
 );
 
-test.skipIf(!dockerAvailable)(
-  "replacing a connector account while offline refreshes the command and native session with unchanged tools",
-  async () => {
+test.each(botTestDatabases)(
+  "[%s] replacing a connector account while offline refreshes the command and native session with unchanged tools",
+  async (database) => {
     const prior = fakeConnector();
     const next = fakeConnector();
-    const f = await harnessBots();
+    const f = await harnessBotsFor(database);
 
     try {
       const bot = await f.add(Provider.CODEX);

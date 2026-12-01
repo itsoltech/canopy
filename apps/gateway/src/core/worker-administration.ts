@@ -1,3 +1,5 @@
+import { arrayParam, jsonRows, wallTime } from "../sql-values.ts";
+import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -89,7 +91,7 @@ export class WorkerAdministration {
           const sql = yield* SqlClient.SqlClient;
 
           return (yield* sql<EnrollmentRow>`SELECT id, name, expires_at, used_at, revoked_at, worker_id FROM worker_enrollments
-          WHERE owner_user_id = ${userId}::uuid AND created_at > now() - interval '1 day' ORDER BY created_at DESC LIMIT 100`).map(
+          WHERE owner_user_id = ${userId} AND created_at > ${secondsFromNow(sql, -86400)} ORDER BY created_at DESC LIMIT 100`).map(
             metadata,
           );
         }),
@@ -119,20 +121,20 @@ export class WorkerAdministration {
         // Bound outstanding invitations, including requests from several tabs at once.
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+            yield* sql`SELECT id FROM users WHERE id = ${userId} ${rowLock(sql)}`;
 
-            const pending = yield* sql`SELECT id FROM worker_enrollments WHERE owner_user_id = ${userId}::uuid
-          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()`;
+            const pending = yield* sql`SELECT id FROM worker_enrollments WHERE owner_user_id = ${userId}
+          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${databaseNow(sql)}`;
 
             if (pending.length >= 20) return yield* Effect.fail(new Error("too many pending invitations"));
 
             const rows =
               yield* sql<EnrollmentRow>`INSERT INTO worker_enrollments (id, owner_user_id, name, token_hash, expires_at, tags)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${name}, ${digest(token)}, now() + interval '30 minutes', ${tags}::text[])
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${name}, ${digest(token)}, ${secondsFromNow(sql, 1800)}, ${arrayParam(sql, tags, "text")})
           RETURNING id, name, expires_at, used_at, revoked_at, worker_id`;
 
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'worker.enrollment.create', 'worker_enrollment', ${rows[0]!.id}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, 'worker.enrollment.create', 'worker_enrollment', ${rows[0]!.id})`;
 
             return metadata(rows[0]!);
           }),
@@ -155,13 +157,13 @@ export class WorkerAdministration {
 
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            const rows = yield* sql<EnrollmentRow>`UPDATE worker_enrollments SET revoked_at = now()
-        WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid AND used_at IS NULL
+            const rows = yield* sql<EnrollmentRow>`UPDATE worker_enrollments SET revoked_at = ${databaseNow(sql)}
+        WHERE id = ${id} AND owner_user_id = ${userId} AND used_at IS NULL
         RETURNING id, name, expires_at, used_at, revoked_at, worker_id`;
 
             if (rows[0])
               yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'worker.enrollment.revoke', 'worker_enrollment', ${id}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, 'worker.enrollment.revoke', 'worker_enrollment', ${id})`;
 
             return rows;
           }),
@@ -212,7 +214,9 @@ export class WorkerAdministration {
             const rows = yield* sql<
               EnrollmentRow & { owner_user_id: string; tags: string[] }
             >`SELECT * FROM worker_enrollments
-          WHERE token_hash = ${digest(request.enrollmentToken)} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now() FOR UPDATE`;
+          WHERE token_hash = ${digest(request.enrollmentToken)} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${databaseNow(sql)} ${rowLock(sql)}`.pipe(
+              Effect.map(jsonRows(sql, "tags")),
+            );
 
             const row = rows[0];
 
@@ -220,7 +224,7 @@ export class WorkerAdministration {
 
             // Check expiry again after taking the lock (clock_timestamp is not transaction-start time).
             const eligible =
-              yield* sql`SELECT id FROM worker_enrollments WHERE id = ${row.id}::uuid AND expires_at > clock_timestamp()`;
+              yield* sql`SELECT id FROM worker_enrollments WHERE id = ${row.id} AND expires_at > ${wallTime(sql)}`;
 
             if (!eligible.length) return undefined;
 
@@ -228,7 +232,7 @@ export class WorkerAdministration {
               s.addWorker({ name: row.name, ownerUserId: row.owner_user_id }),
             );
 
-            yield* sql`UPDATE workers SET os = ${host.os}, arch = ${host.arch}, capabilities = ${JSON.stringify({ hostname: host.hostname })}::jsonb WHERE id = ${workerId}::uuid`;
+            yield* sql`UPDATE workers SET os = ${host.os}, arch = ${host.arch}, capabilities = ${JSON.stringify({ hostname: host.hostname })} WHERE id = ${workerId}`;
             yield* enrollTags(sql, row.owner_user_id, workerId, row.tags);
             yield* GatewayStore.use((s) =>
               s.setWorkerConfig(
@@ -245,11 +249,11 @@ export class WorkerAdministration {
             yield* InstanceStore.use((s) => s.sync(row.owner_user_id, [workerId]));
 
             const updated =
-              yield* sql<EnrollmentRow>`UPDATE worker_enrollments SET used_at = clock_timestamp(), worker_id = ${workerId}::uuid
-          WHERE id = ${row.id}::uuid RETURNING id, name, expires_at, used_at, revoked_at, worker_id`;
+              yield* sql<EnrollmentRow>`UPDATE worker_enrollments SET used_at = ${wallTime(sql)}, worker_id = ${workerId}
+          WHERE id = ${row.id} RETURNING id, name, expires_at, used_at, revoked_at, worker_id`;
 
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${row.owner_user_id}::uuid, 'worker.enroll', 'worker', ${workerId}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${row.owner_user_id}, 'worker.enroll', 'worker', ${workerId})`;
 
             return { workerId, credential, enrollment: metadata(updated[0]!) };
           }),
@@ -277,30 +281,30 @@ export class WorkerAdministration {
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const rows =
-              yield* sql`SELECT id FROM workers WHERE id = ${workerId}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL FOR UPDATE`;
+              yield* sql`SELECT id FROM workers WHERE id = ${workerId} AND owner_user_id = ${userId} AND archived_at IS NULL ${rowLock(sql)}`;
 
             if (!rows.length) return false;
 
-            if (action === "rename") yield* sql`UPDATE workers SET name = ${nextName} WHERE id = ${workerId}::uuid`;
+            if (action === "rename") yield* sql`UPDATE workers SET name = ${nextName} WHERE id = ${workerId}`;
 
             if (action === "rotate") {
               const active =
-                yield* sql`UPDATE workers SET credential_hash = ${digest(credential)} WHERE id = ${workerId}::uuid AND revoked_at IS NULL RETURNING id`;
+                yield* sql`UPDATE workers SET credential_hash = ${digest(credential)} WHERE id = ${workerId} AND revoked_at IS NULL RETURNING id`;
 
               if (!active.length) return false;
-              yield* sql`UPDATE worker_connections SET epoch=epoch+1 WHERE worker_id=${workerId}::uuid`;
+              yield* sql`UPDATE worker_connections SET epoch=epoch+1 WHERE worker_id=${workerId}`;
             }
 
             if (action === "revoke")
-              yield* sql`UPDATE workers SET revoked_at = coalesce(revoked_at, now()) WHERE id = ${workerId}::uuid`;
+              yield* sql`UPDATE workers SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${workerId}`;
 
             if (action === "archive") {
-              yield* sql`UPDATE workers SET archived_at = now(), revoked_at = coalesce(revoked_at, now()) WHERE id = ${workerId}::uuid`;
-              yield* sql`UPDATE project_workspaces SET archived_at = coalesce(archived_at, now()) WHERE worker_id = ${workerId}::uuid`;
+              yield* sql`UPDATE workers SET archived_at = ${databaseNow(sql)}, revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${workerId}`;
+              yield* sql`UPDATE project_workspaces SET archived_at = coalesce(archived_at, ${databaseNow(sql)}) WHERE worker_id = ${workerId}`;
             }
 
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${`worker.${action}`}, 'worker', ${workerId}::uuid)`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`worker.${action}`}, 'worker', ${workerId})`;
 
             return true;
           }),

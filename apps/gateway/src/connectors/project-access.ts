@@ -1,3 +1,4 @@
+import { rowLock, uuidSet } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { uuid } from "../agent-environment/composition.ts";
@@ -11,7 +12,7 @@ export function canonicalGrant(
   id: string | Statement.Fragment,
 ) {
   return sql`COALESCE((
-    SELECT ca.global_id FROM config_aliases ca WHERE ca.owner_user_id=${owner}::uuid
+    SELECT ca.global_id FROM config_aliases ca WHERE ca.owner_user_id=${owner}
       AND ca.kind='project' AND ca.alias_id=${id}
   ), ${id})`;
 }
@@ -26,19 +27,19 @@ export function projectConnectorAccess(
     noProject?: boolean | Statement.Fragment;
   },
 ) {
-  const project = canonicalGrant(sql, owner, sql`COALESCE(ci.global_id,p.id::text)`);
-  const grant = canonicalGrant(sql, owner, sql`g.project_id::text`);
+  const project = canonicalGrant(sql, owner, sql`COALESCE(ci.global_id,CAST(p.id AS TEXT))`);
+  const grant = canonicalGrant(sql, owner, sql`CAST(g.project_id AS TEXT)`);
 
   return sql`EXISTS (
     SELECT 1 FROM projects p
     LEFT JOIN config_items ci ON ci.owner_user_id=p.owner_user_id AND ci.kind='project'
-      AND ci.local_id=p.id::text AND ci.unsupported=''
-    WHERE p.id=${projectId}::uuid AND p.owner_user_id=${owner}::uuid
+      AND ci.local_id=CAST(p.id AS TEXT) AND ci.unsupported=''
+    WHERE p.id=${projectId} AND p.owner_user_id=${owner}
       AND p.archived_at IS NULL AND NOT p.config_deleted
       AND ((p.kind='scratch' AND ${account.noProject ?? false}) OR
         (p.kind='project' AND (${account.allProjects} OR EXISTS (
           SELECT 1 FROM connector_project_grants g
-          WHERE g.account_id=${account.id}::uuid AND ${grant}=${project}
+          WHERE g.account_id=${account.id} AND ${grant}=${project}
         ))))
   )`;
 }
@@ -57,21 +58,21 @@ export function replaceProjectAccess(
 
     // Preserve already selected projects that are archived or whose shared record has yet to arrive.
     const existing = yield* sql<{ project_id: string }>`SELECT project_id FROM connector_project_grants
-      WHERE account_id=${account.id}::uuid`;
+      WHERE account_id=${account.id}`;
 
     const allowed = new Set(existing.map((row) => ids.canonical(row.project_id)));
 
     const active = yield* sql<{ id: string }>`SELECT id FROM projects
-      WHERE id=ANY(${localIds}::uuid[]) AND owner_user_id=${owner}::uuid
-      AND kind='project' AND archived_at IS NULL AND NOT config_deleted FOR SHARE`;
+      WHERE id IN (${uuidSet(sql, localIds)}) AND owner_user_id=${owner}
+      AND kind='project' AND archived_at IS NULL AND NOT config_deleted ${rowLock(sql, sql`FOR SHARE`)}`;
 
     for (const row of active) allowed.add(ids.toGlobal(row.id));
     const grants = [...new Set(localIds.map(ids.toGlobal))];
 
     if (grants.some((id) => !uuid(id) || !allowed.has(id))) return yield* fail("Choose projects from this account");
-    yield* sql`UPDATE connector_accounts SET all_projects=${allProjects} WHERE id=${account.id}::uuid`;
-    yield* sql`DELETE FROM connector_project_grants WHERE account_id=${account.id}::uuid`;
+    yield* sql`UPDATE connector_accounts SET all_projects=${allProjects} WHERE id=${account.id}`;
+    yield* sql`DELETE FROM connector_project_grants WHERE account_id=${account.id}`;
     yield* sql`INSERT INTO connector_project_grants(account_id,project_id)
-      SELECT ${account.id}::uuid,unnest(${grants}::uuid[])`;
+      SELECT ${account.id}, grants.* FROM (${uuidSet(sql, grants)}) grants`;
   });
 }

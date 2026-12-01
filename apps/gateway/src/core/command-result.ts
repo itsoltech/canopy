@@ -1,3 +1,5 @@
+import { turnRows } from "../store/turn-record.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { CommandResultSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -24,15 +26,15 @@ async function recordStartFailure(
         Effect.gen(function* () {
           const store = yield* GatewayStore;
 
-          if (threadId) yield* sql`SELECT id FROM threads WHERE id=${threadId}::uuid FOR UPDATE`;
+          if (threadId) yield* sql`SELECT id FROM threads WHERE id=${threadId} ${rowLock(sql)}`;
 
           if (!(yield* store.commandDone(commandId, false, toJson(CommandResultSchema, result)))) return;
           const source = HARNESS_ERROR_CODES.has(result.errorCode) ? "harness" : "platform";
 
           const [turn] =
             start.advisorReviewItemId || start.advisorReviewDelivery?.review
-              ? yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${start.turnId}::uuid AND trigger='advisor_review'
-              AND status IN ('queued','running')`
+              ? yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${start.turnId} AND trigger='advisor_review'
+              AND status IN ('queued','running')`.pipe(turnRows(sql))
               : [];
 
           yield* store.failTurn(start.turnId, result.errorMessage || result.errorCode, source, result.errorCode);

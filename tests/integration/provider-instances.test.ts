@@ -175,7 +175,7 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
     const enabled = await gw.api.setInstanceWorker({
       harness: Provider.CODEX,
       id: "team",
-      workerId: workerBId,
+      workerId: workerBId.toUpperCase(),
       enabled: true,
       overrides: {
         baseUrl: "http://10.0.0.5:8317",
@@ -365,6 +365,21 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
         (await query<{ n: string }>("SELECT count(*)::text AS n FROM secrets WHERE name LIKE 'instance-%'"))[0]!.n,
       );
 
+    const foreign = await gw.runtime.runPromise(
+      GatewayStore.use((store) => store.ensureUser("spare@localhost", "Other")),
+    );
+
+    const foreignSecret = await gw.runtime.runPromise(
+      GatewayStore.use((store) =>
+        store.putSecret({
+          ownerUserId: foreign,
+          createdBy: foreign,
+          name: "instance-unassigned",
+          plaintext: "fixture",
+        }),
+      ),
+    );
+
     const before = await count();
     await gw.api.deleteProviderInstance({
       harness: Provider.CLAUDE,
@@ -372,6 +387,7 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
       expectedRevision: spare.instance!.revision,
     });
     expect(await count()).toBe(before - 1);
+    expect(await query("SELECT id FROM secrets WHERE id=$1", foreignSecret)).toEqual([{ id: foreignSecret }]);
     await eventually(
       async () => workerB.configs.at(-1)!,
       (c) => !c.profiles.some((p) => p.id === "spare"),

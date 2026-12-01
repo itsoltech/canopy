@@ -1,12 +1,14 @@
+import { isSqlite } from "../store/storage-sql.ts";
+import { rebaseSqliteMemory } from "./consolidation-sqlite-memory.ts";
 import { Effect } from "effect";
 import type { Database } from "./consolidation-catalog.ts";
 import type { ConsolidationBlocker, ConsolidationInput } from "./consolidation-types.ts";
 
-const ownerMemory = "s.owner_user_id=$1::uuid";
+const ownerMemory = "s.owner_user_id=$1";
 
 // Empty source clocks are rebuildable. Keep every populated owner scope, so an unavailable
 // referenced worker or bot becomes a review blocker instead of silently losing its notes.
-const populatedMemoryScope = `${ownerMemory} AND EXISTS (SELECT FROM public.agent_memory_notes n
+const populatedMemoryScope = `${ownerMemory} AND EXISTS (SELECT 1 FROM agent_memory_notes n
   WHERE n.owner_user_id=s.owner_user_id AND n.scope_key=s.scope_key)`;
 
 export const memoryImportTables = [
@@ -27,6 +29,8 @@ export const reflectionSourceTables = [
 ];
 
 export function rebaseAgentMemory(sql: Database, input: ConsolidationInput) {
+  if (isSqlite(sql)) return rebaseSqliteMemory(sql, input);
+
   return Effect.gen(function* () {
     // The source key is captured before rebasing the owning project. Notes refer to that
     // original key, while the generated column now holds their destination scope.

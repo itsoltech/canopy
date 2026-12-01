@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./sqlite-client": "./src/sqlite-client/index.ts",
+    "./sqlite-bootstrap": "./src/sqlite-bootstrap/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

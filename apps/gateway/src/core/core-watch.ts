@@ -49,7 +49,7 @@ export const coreWatchMethods: CoreWatchMethods = {
 
         return yield* sql<{
           history: Uint8Array;
-        }>`SELECT history FROM computer_moved_threads WHERE thread_id = ${threadId}::uuid`;
+        }>`SELECT history FROM computer_moved_threads WHERE thread_id = ${threadId}`;
       }),
     );
 

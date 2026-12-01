@@ -1,4 +1,5 @@
 import {
+  awaitsStartup,
   readUpdateRecord,
   releaseAsset,
   stageBinaryUpdate,
@@ -13,7 +14,7 @@ export async function gatewayUpdateMayBeStaged(binaryPath: string, version: stri
   try {
     const record = await readUpdateRecord(binaryPath);
 
-    return record?.state === "restarting" && record.version === version;
+    return awaitsStartup(record) && record.version === version;
   } catch {
     // An unreadable record cannot prove that the selected release is safe to evict.
     return true;
@@ -28,6 +29,7 @@ export async function stageGatewayRelease(options: {
   workers: WorkerUpdateRow[];
   binaryPath: string;
   currentVersion: string;
+  sqlite: boolean;
   allowDowngrade: boolean;
   onDownloadProgress: (percent: number) => void;
 }): Promise<void> {
@@ -50,6 +52,7 @@ export async function stageGatewayRelease(options: {
     version: manifest.version,
     commit: manifest.commit,
     commandId: crypto.randomUUID(),
+    ...(options.sqlite && { previousGatewayDatabase: "sqlite" }),
     asset: releaseAsset(manifest, "gateway", process.platform === "win32" ? "windows" : process.platform, process.arch),
     source,
     allowDowngrade: options.allowDowngrade,

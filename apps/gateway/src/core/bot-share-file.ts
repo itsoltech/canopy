@@ -1,3 +1,4 @@
+import { isSqlite, rowLock, uuidSet } from "../store/storage-sql.ts";
 import type { AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
@@ -7,7 +8,7 @@ import type { BotTurn } from "../bots/types.ts";
 import type { ToolContext } from "../bots/tools/shared.ts";
 import { SLACK_DOWNLOAD_ACTION } from "../connectors/slack-download-tool.ts";
 import { inboundSlackFileSource } from "../messengers/conversation-access.ts";
-import type { AttachmentRow } from "../store/attachments.ts";
+import { attachmentFields, type AttachmentRow } from "../store/attachments.ts";
 import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { isUuid } from "../store/agent-bus-queries.ts";
 import { Invalid } from "../store/errors.ts";
@@ -22,8 +23,13 @@ export function botFileTurns(sql: SqlClient.SqlClient, shared: boolean, scopedHi
 
 /** References belong to sent messages or files already admitted to a messenger reply. */
 function publishedBotFile(sql: SqlClient.SqlClient) {
+  const attached = isSqlite(sql)
+    ? sql`json_type(m.attachments)='array' AND EXISTS (SELECT 1 FROM json_each(m.attachments) ref
+        WHERE (CASE ref.type WHEN 'object' THEN ref.value->>'id' END)=(a.id || ''))`
+    : sql`m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text))`;
+
   return sql`${botSourceFileAvailable(sql)} AND (EXISTS (SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND m.bot_id=t.bot_id
-      AND NOT starts_with(m.message_key,'activity:post:') AND m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))
+      AND substr(m.message_key,1,length('activity:post:'))<>'activity:post:' AND ${attached})
     OR (t.conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM messenger_outbound_files f
       WHERE f.turn_id=t.id AND f.attachment_id=a.id)))`;
 }
@@ -45,7 +51,7 @@ function downloadedConversationFile(sql: SqlClient.SqlClient, shared: boolean) {
       JOIN connector_accounts account ON account.id=receipt.account_id AND account.owner_user_id=a.owner_user_id
       WHERE call.turn_id=t.id AND call.status='completed' AND call.arguments->>'file_id'=a.slack_file_id
         AND receipt.bot_id=t.bot_id AND receipt.tool=${SLACK_DOWNLOAD_ACTION} AND receipt.status='completed'
-        AND receipt.result #>> '{canopy_attachment,attachmentId}'=a.id::text AND account.status='connected'
+        AND receipt.result->'canopy_attachment'->>'attachmentId'=(a.id || '') AND account.status='connected'
         AND (account.all_bots OR EXISTS (SELECT 1 FROM connector_bot_grants g WHERE g.account_id=account.id AND g.bot_id=t.bot_id))
         AND (t.conversation_id IS NULL OR EXISTS (${source}))))`;
 }
@@ -65,12 +71,13 @@ export function sharedBotFiles(sql: SqlClient.SqlClient, owner: string, turn: Bo
       AND t.routine_id IS NOT DISTINCT FROM current_turn.routine_id
       AND t.exchange_id IS NULL AND t.reply_to_bot_id IS NULL AND t.remote_recipient_ref IS NULL`;
 
-    const rows = yield* sql<AttachmentRow>`SELECT a.* FROM attachments a JOIN bot_turns t ON t.id=a.bot_turn_id
-      JOIN bot_turns current_turn ON current_turn.id=${turn.id}::uuid AND current_turn.bot_id=t.bot_id
-      WHERE a.id=ANY(${ids}::uuid[]) AND a.owner_user_id=${owner}::uuid
-        AND a.bot_id=${turn.bot_id}::uuid AND a.bot_id=t.bot_id AND a.thread_id IS NULL
+    const rows =
+      yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a JOIN bot_turns t ON t.id=a.bot_turn_id
+      JOIN bot_turns current_turn ON current_turn.id=${turn.id} AND current_turn.bot_id=t.bot_id
+      WHERE a.id IN (${uuidSet(sql, ids)}) AND a.owner_user_id=${owner}
+        AND a.bot_id=${turn.bot_id} AND a.bot_id=t.bot_id AND a.thread_id IS NULL
         AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)} AND ${availableBotFile(sql, access.messagingTurn)}
-      FOR SHARE OF a`;
+      ${rowLock(sql, sql`FOR SHARE OF a`)}`;
 
     const files = new Map(rows.map((row) => [row.id, row]));
     const ordered: AttachmentRow[] = [];
@@ -108,10 +115,11 @@ export function copySharedBotFile(ctx: ToolContext, id: string, limits: Attachme
 export function copyBotFile(sql: SqlClient.SqlClient, file: AttachmentRow, turn?: Pick<BotTurn, "id" | "bot_id">) {
   return sql<AttachmentRow>`INSERT INTO attachments
     (id,owner_user_id,sha256,thumb_sha256,name,mime_type,kind,size_bytes,width,height,duration_ms,bot_id,bot_turn_id)
-    SELECT ${Bun.randomUUIDv7()}::uuid,owner_user_id,sha256,thumb_sha256,name,mime_type,kind,size_bytes,width,height,duration_ms,
-      ${turn?.bot_id ?? null}::uuid,${turn?.id ?? null}::uuid
-    FROM attachments WHERE id=${file.id}::uuid AND bot_id=${file.bot_id}::uuid AND owner_user_id=${file.owner_user_id}::uuid
-    RETURNING *`.pipe(
+    SELECT ${Bun.randomUUIDv7()},owner_user_id,sha256,thumb_sha256,name,mime_type,kind,size_bytes,width,height,duration_ms,
+      ${turn?.bot_id ?? null},${turn?.id ?? null}
+    FROM attachments WHERE id=${file.id} AND bot_id=${file.bot_id} AND owner_user_id=${file.owner_user_id}
+    RETURNING id,owner_user_id,sha256,thumb_sha256,name,mime_type,kind,CAST(size_bytes AS TEXT) AS size_bytes,
+      width,height,duration_ms,thread_id,turn_id,bot_id,bot_turn_id`.pipe(
     Effect.flatMap(([copy]) =>
       copy ? Effect.succeed(copy) : Effect.fail(new Invalid("This file is unavailable in the current conversation.")),
     ),

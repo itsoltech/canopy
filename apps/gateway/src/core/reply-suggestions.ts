@@ -1,3 +1,4 @@
+import { jsonRows } from "../sql-values.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, ui } from "@canopy/contracts";
 import { splitReplySuggestions } from "@canopy/domain/reply-suggestions";
@@ -24,8 +25,8 @@ export async function checkReplySuggestion(core: GatewayCore, request: ui.SendMe
         JOIN turns u ON u.id=i.turn_id AND u.thread_id=i.thread_id
         JOIN threads t ON t.id=i.thread_id
         LEFT JOIN thread_events answer_start ON answer_start.thread_id=i.thread_id AND answer_start.seq=i.first_seq
-        WHERE i.thread_id=${request.threadId}::uuid AND i.item_id=${itemId}
-          AND t.owner_user_id=${core[coreState].options.userId}::uuid
+        WHERE i.thread_id=${request.threadId} AND i.item_id=${itemId}
+          AND t.owner_user_id=${core[coreState].options.userId}
           AND i.parent_item_id IS NULL AND i.type='agent_message' AND i.status='completed'
           AND u.status='completed' AND u.rewind_id IS NULL AND u.withdrawn IS NULL
           AND NOT EXISTS (SELECT 1 FROM turns newer WHERE newer.thread_id=t.id
@@ -40,8 +41,10 @@ export async function checkReplySuggestion(core: GatewayCore, request: ui.SendMe
           AND NOT EXISTS (SELECT 1 FROM turn_steers s JOIN turns source ON source.id=s.turn_id
             WHERE s.thread_id=t.id AND source.rewind_id IS NULL
               AND (s.status IN ('pending','accepted') OR s.delivered_seq>i.first_seq
-                OR coalesce((s.input->>'admittedAfterSeq')::bigint>=i.first_seq,
-                  s.created_at>=coalesce(answer_start.recorded_at,u.completed_at))))`;
+                OR coalesce(CAST(s.input->>'admittedAfterSeq' AS BIGINT)>=i.first_seq,
+                  s.created_at>=coalesce(answer_start.recorded_at,u.completed_at))))`.pipe(
+        Effect.map(jsonRows(sql, "content")),
+      );
     }),
   );
 

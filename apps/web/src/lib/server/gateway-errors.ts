@@ -1,4 +1,13 @@
+import { SERVER_SQLITE_MIGRATION_REQUIRED } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
+
+export function serverMigrationRequired(cause: unknown): cause is ConnectError {
+  return (
+    cause instanceof ConnectError &&
+    cause.code === Code.FailedPrecondition &&
+    cause.rawMessage === SERVER_SQLITE_MIGRATION_REQUIRED
+  );
+}
 
 /** Gateway messages are public RPC errors; transport causes and local exceptions are server-only. */
 export function gatewayFailure(cause: unknown) {

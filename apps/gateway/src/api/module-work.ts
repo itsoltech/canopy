@@ -141,9 +141,9 @@ export async function requireModuleWork(core: GatewayCore, method: string, reque
   // Settings → Agent tools operates on a separate worker session.
   if (isMessage(request, ui.RunAgentToolRequestSchema) && !PLAIN.test(request.operation?.session ?? "")) return;
 
-  const { runtime, userId } = core[coreState].options;
+  const { userId } = core[coreState].options;
 
-  if (!(await runtime.runPromise(ownerModuleEnabled(userId, module))))
+  if (!(await core[coreState].actions.run(ownerModuleEnabled(userId, module))))
     throw new ConnectError(moduleDisabledMessage(module), Code.FailedPrecondition);
 }
 

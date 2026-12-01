@@ -1,3 +1,4 @@
+import { serverMigrationRequired } from "./gateway-errors.ts";
 import { clone, create, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
@@ -283,8 +284,12 @@ export class BffOverview {
         }
 
         this.#retryMs = RETRY_MIN_MS;
-      } catch {
-        // A dropped stream gets a fresh snapshot. The current process cache is cleared at the epoch boundary.
+      } catch (cause) {
+        // Wake pending route loads immediately so a deep link can mount the migration notice.
+        if (serverMigrationRequired(cause)) {
+          this.#rejectReady(cause);
+          this.#ready = this.#newReady();
+        }
       } finally {
         if (this.#upstream === upstream) this.#upstream = undefined;
       }

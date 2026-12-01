@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { parseEnv } from "node:util";
-import { databaseUrl } from "../database-credentials.ts";
+import { consolidationDatabase } from "./consolidation-catalog.ts";
+import { selectedOwner } from "./consolidation-projection-source.ts";
+import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
+import { openRelocationDatabase } from "./sqlite-relocation.ts";
+import { sqlitePath, withTrialDatabase } from "./migration-database.ts";
 import { loadSecretsKey } from "../store/secrets.ts";
 import { parseApprovedSecrets } from "./consolidation-approved.ts";
 import { importConsolidation, inspectConsolidation, readConsolidationReceipt } from "./consolidation-import.ts";
@@ -26,7 +30,7 @@ import {
   type CutoverHost,
 } from "./cutover-host.ts";
 import type { CutoverInput, DesktopCutoverDevice, JoinRequest } from "./cutover-protocol.ts";
-import { readMigrationOwner, requireOfflineSource, withTrialDatabase } from "./postgres.ts";
+import { readMigrationOwner, requireOfflineSource } from "./postgres.ts";
 import { abortFence, readFence, requestDrain } from "./relocation-fence.ts";
 
 type PrepareRequest = Extract<JoinRequest, { action: "join-prepare" }>;
@@ -45,6 +49,7 @@ interface JoinTarget {
 
 export async function joinTarget(request: JoinRequest, input: CutoverInput, env: NodeJS.ProcessEnv): Promise<object> {
   const configured = await loadCutoverHost(env["CANOPY_MIGRATION_JOIN_CONFIG"] ?? targetConfigPath(env), env);
+
   const saved = await readCutoverFile(configured.secretFile, parseEnv);
   const key = saved?.["CANOPY_SECRETS_KEY"] ?? configured.env["CANOPY_SECRETS_KEY"];
   const host = { ...configured, env: { ...configured.env, CANOPY_SECRETS_KEY: key } };
@@ -96,7 +101,19 @@ function removeCandidate(directory: string, source: JoinCandidate) {
 }
 
 async function targetIdentity(host: CutoverHost): Promise<ConsolidationInput["target"]> {
-  const ownerUserId = await readMigrationOwner(host.env);
+  const path = sqlitePath(host.env);
+  let ownerUserId: string;
+
+  if (path) {
+    using db = openRelocationDatabase(path);
+
+    const owner = db
+      .query<{ id: string }, [string]>("SELECT id FROM users WHERE email=? AND disabled_at IS NULL")
+      .get(selectedOwner(host.env));
+
+    if (!owner) throw new CutoverError("The configured gateway owner does not exist or is disabled.");
+    ownerUserId = owner.id;
+  } else ownerUserId = await readMigrationOwner(host.env);
   const secretsKey = loadSecretsKey(host.env);
 
   return { ownerUserId, secretsKey };
@@ -112,7 +129,7 @@ async function withStagedSource<T>(
   const central = await targetIdentity(host);
 
   return withTrialDatabase(host.env, runId, async (trialEnv) => {
-    const targetDatabaseUrl = databaseUrl(host.env);
+    const targetDatabaseUrl = consolidationDatabase(host.env);
 
     const restored = await materializeConsolidationProjection(trialEnv, archive, {
       targetDatabaseUrl,
@@ -122,7 +139,7 @@ async function withStagedSource<T>(
     const context: ConsolidationInput = {
       operationId: runId,
       archiveSha256: restored.archiveSha256,
-      sourceDatabaseUrl: databaseUrl(trialEnv),
+      sourceDatabaseUrl: consolidationDatabase(trialEnv),
       targetDatabaseUrl,
       source: {
         nodeId: restored.source.nodeId,
@@ -176,7 +193,11 @@ async function drainTarget(target: JoinTarget) {
 
       if (!(await service.stopped())) await service.stop();
 
-      await requireOfflineSource(host.env);
+      const path = sqlitePath(host.env);
+
+      if (path) {
+        using _lease = acquireSqliteLifecycle(path);
+      } else await requireOfflineSource(host.env);
 
       return;
     }
@@ -228,7 +249,7 @@ async function recordApplied(
 async function findReceipt(target: JoinTarget) {
   return readConsolidationReceipt({
     operationId: target.runId,
-    targetDatabaseUrl: databaseUrl(target.host.env),
+    targetDatabaseUrl: consolidationDatabase(target.host.env),
     target: await targetIdentity(target.host),
   });
 }

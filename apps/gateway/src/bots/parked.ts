@@ -1,3 +1,4 @@
+import { positionOf, jsonRows, approvalRows, rowLock, databaseNow } from "./storage.ts";
 import { Effect } from "effect";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import type { SqlClient } from "effect/sql";
@@ -37,14 +38,11 @@ export function parksInteractions(
     if (!UUID.test(id)) return false;
 
     if (source === "wakeup")
-      return (
-        (yield* sql`SELECT 1 FROM bot_wakeups WHERE id = ${id}::uuid AND bot_id = ${turn.bot_id}::uuid`).length > 0
-      );
+      return (yield* sql`SELECT 1 FROM bot_wakeups WHERE id = ${id} AND bot_id = ${turn.bot_id}`).length > 0;
 
     if (source === "parked")
       return (
-        (yield* sql`SELECT 1 FROM bot_approvals WHERE id = ${id}::uuid AND bot_id = ${turn.bot_id}::uuid AND parked`)
-          .length > 0
+        (yield* sql`SELECT 1 FROM bot_approvals WHERE id = ${id} AND bot_id = ${turn.bot_id} AND parked`).length > 0
       );
 
     return false;
@@ -94,10 +92,10 @@ const NOTE_MARKER = "\n\nYour final answer from that run:\n";
  * queue starts the continuation only after it.
  */
 export const withParkedNote = (sql: SqlClient.SqlClient, turn: BotTurn) =>
-  sql<BotTurn>`UPDATE bot_turns t SET input = t.input || ${NOTE_MARKER} || a.note FROM bot_approvals a
-    WHERE t.id = ${turn.id}::uuid AND t.client_request_id = 'parked:' || a.id::text AND a.bot_id = t.bot_id
-      AND a.parked AND a.note <> '' AND position(${NOTE_MARKER} in t.input) = 0 RETURNING t.*`.pipe(
-    Effect.map((rows) => rows[0] ?? turn),
+  sql<{ input: string }>`UPDATE bot_turns AS t SET input = t.input || ${NOTE_MARKER} || a.note FROM bot_approvals a
+    WHERE t.id = ${turn.id} AND t.client_request_id = 'parked:' || CAST(a.id AS TEXT) AND a.bot_id = t.bot_id
+      AND a.parked AND a.note <> '' AND ${positionOf(sql, NOTE_MARKER, sql`t.input`)} = 0 RETURNING input`.pipe(
+    Effect.map(([row]) => (row ? { ...turn, input: row.input } : turn)),
   );
 
 type Enqueue = BotCore["enqueue"];
@@ -113,7 +111,7 @@ export function continueParked(
   return Effect.gen(function* () {
     if (row.routine_id) {
       const live =
-        yield* sql`SELECT id FROM bot_routines WHERE id=${row.routine_id}::uuid AND enabled AND deleted_at IS NULL`;
+        yield* sql`SELECT id FROM bot_routines WHERE id=${row.routine_id} AND enabled AND deleted_at IS NULL`;
 
       if (!live.length) return;
     }
@@ -130,11 +128,13 @@ export function continueParked(
 
 export const parkedRow = (sql: SqlClient.SqlClient, id: string) =>
   sql<ParkedRow>`SELECT a.*, t.hops, t.routine_id, t.routine_title FROM bot_approvals a
-    JOIN bot_turns t ON t.id = a.turn_id WHERE a.id = ${id}::uuid`.pipe(Effect.map((rows) => rows[0]));
+    JOIN bot_turns t ON t.id = a.turn_id WHERE a.id = ${id}`
+    .pipe(approvalRows(sql))
+    .pipe(Effect.map((rows) => rows[0]));
 
 /** The ended run's final text travels with its parked cards. */
 export const keepParkedNote = (sql: SqlClient.SqlClient, turnId: string, text: string) =>
-  sql`UPDATE bot_approvals SET note = ${text.slice(0, NOTE_LIMIT)} WHERE turn_id = ${turnId}::uuid AND parked`;
+  sql`UPDATE bot_approvals SET note = ${text.slice(0, NOTE_LIMIT)} WHERE turn_id = ${turnId} AND parked`;
 
 const RESULT_MARKER = "\n\nResult of the approved action:\n";
 
@@ -156,19 +156,21 @@ export function resumeCall(sql: SqlClient.SqlClient, turn: BotTurn) {
       tool: ToolSpec;
       arguments: JsonObject;
     }>`SELECT c.tool, c.arguments FROM bot_approvals a JOIN bot_tool_calls c ON c.id = a.id
-      WHERE a.id = ${turn.resume_approval_id!}::uuid AND a.bot_id = ${turn.bot_id}::uuid AND a.parked AND a.status = 'approved'`;
+      WHERE a.id = ${turn.resume_approval_id!} AND a.bot_id = ${turn.bot_id} AND a.parked AND a.status = 'approved'`.pipe(
+      jsonRows(sql, "tool", "arguments"),
+    );
 
     if (!source) return undefined;
     const key = `resume_${turn.resume_approval_id!.replaceAll("-", "")}`;
 
     yield* sql`INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments)
-      VALUES (${uuid()}::uuid, ${turn.id}::uuid, ${key}, ${JSON.stringify(source.tool)}::jsonb, ${JSON.stringify(source.arguments)}::jsonb)
+      VALUES (${uuid()}, ${turn.id}, ${key}, ${JSON.stringify(source.tool)}, ${JSON.stringify(source.arguments)})
       ON CONFLICT(turn_id, call_key) DO NOTHING`;
     yield* sql`INSERT INTO bot_approvals(id, bot_id, turn_id, kind, prompt, proposed_bot, restricted_thread_id, status, answered_at)
-      SELECT c.id, ${turn.bot_id}::uuid, ${turn.id}::uuid, 'approval', a.prompt, a.proposed_bot, a.restricted_thread_id,
-        'approved', now()
+      SELECT c.id, ${turn.bot_id}, ${turn.id}, 'approval', a.prompt, a.proposed_bot, a.restricted_thread_id,
+        'approved', ${databaseNow(sql)}
       FROM bot_tool_calls c, bot_approvals a
-      WHERE c.turn_id = ${turn.id}::uuid AND c.call_key = ${key} AND a.id = ${turn.resume_approval_id!}::uuid
+      WHERE c.turn_id = ${turn.id} AND c.call_key = ${key} AND a.id = ${turn.resume_approval_id!}
       ON CONFLICT(id) DO NOTHING`;
 
     return { id: key, name: source.tool.name, arguments: source.arguments };
@@ -181,8 +183,8 @@ export function resumeResult(sql: SqlClient.SqlClient, turn: BotTurn, result: To
     const text = `${RESULT_MARKER}${JSON.stringify(result ?? null).slice(0, 8000)}`;
 
     const [row] = yield* sql<{ input: string }>`UPDATE bot_turns SET input = CASE
-        WHEN position(${RESULT_MARKER} in input) = 0 THEN input || ${text} ELSE input END
-      WHERE id = ${turn.id}::uuid RETURNING input`;
+        WHEN ${positionOf(sql, RESULT_MARKER, sql`input`)} = 0 THEN input || ${text} ELSE input END
+      WHERE id = ${turn.id} RETURNING input`;
 
     return row?.input ?? turn.input;
   });
@@ -197,23 +199,26 @@ export function expireParked(sql: SqlClient.SqlClient, enqueue: Enqueue, user: s
     Effect.gen(function* () {
       const due = yield* sql<{ id: string; bot_id: string; turn_id: string }>`SELECT a.id, a.bot_id, a.turn_id
         FROM bot_approvals a JOIN bots b ON b.id = a.bot_id
-        WHERE b.owner_user_id = ${user}::uuid AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-          AND a.parked AND a.status = 'pending' AND a.expires_at <= now()
+        WHERE b.owner_user_id = ${user} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
+          AND a.parked AND a.status = 'pending' AND a.expires_at <= ${databaseNow(sql)}
         ORDER BY a.bot_id, a.expires_at, a.id LIMIT 50`;
 
       if (!due.length || !(yield* lockedOwnerModule(sql, user, "bots"))) return 0;
       let expired = 0;
 
       for (const card of due) {
-        const bot = yield* sql`SELECT id FROM bots WHERE id = ${card.bot_id}::uuid AND deleted_at IS NULL
-          AND archived_at IS NULL AND moved_to IS NULL FOR UPDATE SKIP LOCKED`;
+        const bot = yield* sql`SELECT id FROM bots WHERE id = ${card.bot_id} AND deleted_at IS NULL
+          AND archived_at IS NULL AND moved_to IS NULL ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`;
 
         if (!bot.length) continue;
-        yield* sql`SELECT id FROM bot_turns WHERE id = ${card.turn_id}::uuid FOR UPDATE`;
+        yield* sql`SELECT id FROM bot_turns WHERE id = ${card.turn_id} ${rowLock(sql)}`;
 
-        const [row] = yield* sql<ParkedRow>`UPDATE bot_approvals a SET status = 'expired', answered_at = now()
-          FROM bot_turns t WHERE a.id = ${card.id}::uuid AND t.id = a.turn_id AND a.parked AND a.status = 'pending'
-            AND a.expires_at <= now() RETURNING a.*, t.hops, t.routine_id, t.routine_title`;
+        const updated = yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)}
+          WHERE id = ${card.id} AND bot_id = ${card.bot_id} AND turn_id = ${card.turn_id} AND parked
+            AND status = 'pending' AND expires_at <= ${databaseNow(sql)} RETURNING id`;
+
+        if (!updated.length) continue;
+        const row = yield* parkedRow(sql, card.id);
 
         if (!row) continue;
         yield* continueParked(sql, enqueue, user, row, "expired");

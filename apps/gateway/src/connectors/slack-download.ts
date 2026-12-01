@@ -1,3 +1,5 @@
+import { turnRows } from "../bots/storage.ts";
+import { databaseNow } from "../store/storage-sql.ts";
 import { toJson, type JsonValue } from "@bufbuild/protobuf";
 import { InputAttachmentSchema } from "@canopy/contracts";
 import type { AttachmentLimits } from "@canopy/domain";
@@ -23,8 +25,8 @@ function failure(text: string): JsonValue {
 }
 
 export function canDownloadSlackOnWorker(sql: SqlClient.SqlClient, workerId: string) {
-  return sql`SELECT id FROM workers WHERE id=${workerId}::uuid AND revoked_at IS NULL AND archived_at IS NULL
-    AND capabilities->>'agentToolAttachments'='true' AND coalesce(capabilities->>'attachmentsRoot','')<>''`.pipe(
+  return sql`SELECT id FROM workers WHERE id=${workerId} AND revoked_at IS NULL AND archived_at IS NULL
+    AND CAST(capabilities->'agentToolAttachments' AS TEXT) IN ('true','"true"') AND coalesce(capabilities->>'attachmentsRoot','')<>''`.pipe(
     Effect.map((rows) => rows.length > 0),
   );
 }
@@ -44,13 +46,13 @@ function downloadScope(source: ExecutionSource, accountId: string, fileId: strin
       return yield* Effect.fail(new ConnectorFailure("This Slack download requires an active bot turn."));
 
     const bot = (yield* sql<BotTurn & { supported: boolean; files: boolean }>`
-      SELECT t.*, coalesce(w.capabilities->>'agentToolAttachments'='true',false) AS supported,
-        b.configuration->>'files' IS DISTINCT FROM 'false' AS files
+      SELECT t.*, coalesce(CAST(w.capabilities->'agentToolAttachments' AS TEXT) IN ('true','"true"'),false) AS supported,
+        COALESCE(CAST(b.configuration->'files' AS TEXT),'') NOT IN ('false','"false"') AS files
       FROM bot_turns t JOIN bots b ON b.id=t.bot_id JOIN bot_harness_turns h ON h.turn_id=t.id AND h.bot_id=b.id
-      JOIN workers w ON w.id=h.worker_id WHERE t.id=${source.turnId}::uuid AND b.id=${source.botId}::uuid
-        AND b.owner_user_id=${source.userId}::uuid AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-        AND t.status='running' AND t.lease_token=${source.botLease}::uuid AND t.lease_until>now() AND h.outcome IS NULL
-        AND w.revoked_at IS NULL AND w.archived_at IS NULL`)[0];
+      JOIN workers w ON w.id=h.worker_id WHERE t.id=${source.turnId} AND b.id=${source.botId}
+        AND b.owner_user_id=${source.userId} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
+        AND t.status='running' AND t.lease_token=${source.botLease} AND t.lease_until>${databaseNow(sql)} AND h.outcome IS NULL
+        AND w.revoked_at IS NULL AND w.archived_at IS NULL`.pipe(turnRows(sql)))[0];
 
     if (!bot) return yield* Effect.fail(new ConnectorFailure("This Slack download requires an active bot turn."));
 

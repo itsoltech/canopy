@@ -2,6 +2,7 @@ import { lockedOwnerModule } from "../store/module-access.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { coreRun } from "./core-broadcast.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { coreState } from "./core-context.ts";
 import { coreStartThread } from "./core-threads.ts";
 import type { GatewayCore } from "./core.ts";
@@ -15,11 +16,11 @@ export async function recoverThreadCreation(core: GatewayCore, threadId: string)
         const sql = yield* SqlClient.SqlClient;
 
         if (!(yield* lockedOwnerModule(sql, core[coreState].options.userId, "threads"))) return [];
-        yield* sql`SELECT id FROM threads WHERE id = ${threadId}::uuid FOR UPDATE`;
+        yield* sql`SELECT id FROM threads WHERE id = ${threadId} ${rowLock(sql)}`;
 
-        return yield* sql`UPDATE threads t SET status = 'creating', status_detail = NULL
-        WHERE t.id = ${threadId}::uuid AND t.runtime = 'worker' AND t.provider_thread_id IS NULL
-          AND t.owner_user_id=${core[coreState].options.userId}::uuid
+        return yield* sql`UPDATE threads AS t SET status = 'creating', status_detail = NULL
+        WHERE t.id = ${threadId} AND t.runtime = 'worker' AND t.provider_thread_id IS NULL
+          AND t.owner_user_id=${core[coreState].options.userId}
           AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
           AND (EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued'
             AND u.author_user_id IS NOT NULL AND u.trigger IN ('user', 'goal'))
@@ -29,7 +30,7 @@ export async function recoverThreadCreation(core: GatewayCore, threadId: string)
             AND c.kind = 'createThread' AND c.status = 'expired')
           AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = t.id
             AND c.kind IN ('createThread', 'unloadThread') AND c.status IN ('pending', 'delivered'))
-        RETURNING t.id`;
+        RETURNING id`;
       }),
     );
 

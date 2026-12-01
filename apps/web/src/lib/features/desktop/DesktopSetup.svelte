@@ -194,8 +194,8 @@
               />
             {:else}
               <p class="text-base/6 text-pretty text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-                Canopy downloads PostgreSQL once and sets it up for you. You need no account. To connect phones or other
-                workers later, open Settings → Network access.
+                You can start without an account. To connect phones or other workers later, open Settings → Network
+                access.
               </p>
             {/if}
             {#if settings || !status?.configuration}<UsagePingSettings bind:saving={pingSaving} />{/if}

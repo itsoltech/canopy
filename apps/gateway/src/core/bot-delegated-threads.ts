@@ -17,11 +17,8 @@ export function delegatedThreadCounts(core: GatewayCore): Promise<ReadonlyMap<st
   return runtime.runPromise(
     SqlClient.SqlClient.use(
       (sql) => sql<DelegatedThreadCounts & { id: string }>`
-        SELECT b.id::text, count(*) FILTER (WHERE d.state = 'working')::int AS working,
-          count(*) FILTER (WHERE d.state = 'finished')::int AS finished
-        FROM bots b
-        LEFT JOIN LATERAL (
-          SELECT CASE
+        WITH delegated AS (
+          SELECT s.bot_id,t.owner_user_id,CASE
             WHEN t.status = 'waiting_input' OR EXISTS (
               SELECT 1 FROM interaction_requests i WHERE i.thread_id = t.id AND i.status = 'pending'
                 AND (${sql.literal(BLOCKING_THREAD_INTERACTION)})
@@ -41,10 +38,13 @@ export function delegatedThreadCounts(core: GatewayCore): Promise<ReadonlyMap<st
               )) THEN 'finished'
           END AS state
           FROM bot_started_threads s JOIN threads t ON t.id = s.thread_id
-          WHERE s.bot_id = b.id AND t.owner_user_id = b.owner_user_id
-            AND t.archived_at IS NULL AND t.deleted_at IS NULL
-        ) d ON true
-        WHERE b.owner_user_id = ${userId}::uuid AND b.deleted_at IS NULL AND b.moved_to IS NULL
+          WHERE t.owner_user_id=${userId} AND t.archived_at IS NULL AND t.deleted_at IS NULL
+        )
+        SELECT CAST(b.id AS text) AS id,
+          CAST(count(*) FILTER (WHERE d.state='working') AS integer) AS working,
+          CAST(count(*) FILTER (WHERE d.state='finished') AS integer) AS finished
+        FROM bots b LEFT JOIN delegated d ON d.bot_id=b.id AND d.owner_user_id=b.owner_user_id
+        WHERE b.owner_user_id = ${userId} AND b.deleted_at IS NULL AND b.moved_to IS NULL
           AND ${botThreadConnection(sql, userId)}
         GROUP BY b.id`,
     ).pipe(

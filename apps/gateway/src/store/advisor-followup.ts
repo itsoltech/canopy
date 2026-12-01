@@ -1,4 +1,6 @@
-import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { isSqlite } from "./storage-sql.ts";
+import { turnRows } from "./turn-record.ts";
+import { create, fromJsonString } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import {
   AdvisorTrigger,
@@ -28,11 +30,11 @@ const decodeQueuedReview = Schema.decodeUnknownOption(
   Schema.Struct({ question: Schema.String, advice: Schema.String.check(Schema.isPattern(/\S/u)) }),
 );
 
-function reviewFromStoredItem(content: JsonValue | null | undefined) {
+function reviewFromStoredItem(content: string | null | undefined) {
   if (!content) return;
 
   try {
-    const item = fromJson(ItemSchema, content, { ignoreUnknownFields: true });
+    const item = fromJsonString(ItemSchema, content, { ignoreUnknownFields: true });
 
     if (item.status !== ItemStatus.COMPLETED || item.content.case !== "advisorConsultation") return;
     const { trigger, question, advice } = item.content.value;
@@ -49,29 +51,31 @@ export function advisorFollowupTurn(sql: SqlClient.SqlClient, turn: TurnRow) {
     const queuedReview = Option.getOrUndefined(decodeQueuedReview(turn.input.advisorReview));
     const legacyItemId = queuedReview ? null : (turn.input.advisorReviewItemId ?? null);
 
-    const [source] = yield* sql<{ report_only: boolean; legacy_review: JsonValue | null }>`
+    const [source] = yield* sql<{ report_only: boolean; legacy_review: string | null }>`
         SELECT (
-          coalesce(nullif(${turn.permission_mode ?? ""}::text,''), t.settings->>'permissionMode','ASK')='READ_ONLY'
+          coalesce(nullif(${turn.permission_mode ?? ""},''), t.settings->>'permissionMode','ASK')='READ_ONLY'
           OR EXISTS (SELECT 1 FROM turns newer WHERE newer.thread_id=original.thread_id
             AND newer.ordinal>original.ordinal AND newer.rewind_id IS NULL AND newer.withdrawn IS NULL
             AND ((newer.status<>'cancelled' AND newer.author_user_id=t.owner_user_id
-              AND newer.input->>'humanAuthored' IS DISTINCT FROM 'false') OR newer.worktree_switch_source_cwd IS NOT NULL))
+              AND newer.input->>'humanAuthored' IS DISTINCT FROM ${isSqlite(sql) ? sql`0` : sql`'false'`}) OR newer.worktree_switch_source_cwd IS NOT NULL))
           OR original.worktree_switch_source_cwd IS NOT NULL
           OR EXISTS (SELECT 1 FROM thread_events e WHERE e.thread_id=original.thread_id AND e.seq>original.first_seq
             AND e.origin='gateway' AND e.kind='notice' AND e.payload->'notice'->>'code' IN ('branch_switched','origin_pulled'))
           OR EXISTS (SELECT 1 FROM turn_steers s JOIN turns target ON target.id=s.turn_id
             WHERE s.thread_id=original.thread_id AND s.author_user_id=t.owner_user_id
-              AND s.input->>'humanAuthored' IS DISTINCT FROM 'false' AND s.status<>'failed'
+              AND s.input->>'humanAuthored' IS DISTINCT FROM ${isSqlite(sql) ? sql`0` : sql`'false'`} AND s.status<>'failed'
               AND target.ordinal>=original.ordinal AND target.rewind_id IS NULL)
-        ) AS report_only, legacy.content AS legacy_review
+        ) AS report_only, CAST(legacy.content AS TEXT) AS legacy_review
         FROM turns original JOIN threads t ON t.id=original.thread_id
         LEFT JOIN thread_items legacy ON legacy.thread_id=original.thread_id AND legacy.turn_id=original.id
           AND legacy.item_id=${legacyItemId}
-        WHERE original.thread_id=${turn.thread_id}::uuid AND original.id::text=${turn.input.advisorReviewOf ?? ""}
+        WHERE original.thread_id=${turn.thread_id} AND CAST(original.id AS TEXT)=${turn.input.advisorReviewOf ?? ""}
           AND original.rewind_id IS NULL`;
 
     const reportOnly =
-      turn.input.advisorReportOnly || turn.input.permissionCeiling === "read_only" || (source?.report_only ?? true);
+      turn.input.advisorReportOnly ||
+      turn.input.permissionCeiling === "read_only" ||
+      Boolean(source?.report_only ?? true);
 
     const advisorReview = queuedReview ?? reviewFromStoredItem(source?.legacy_review);
 
@@ -94,7 +98,7 @@ export function admitAdvisorFollowup(turn: TurnRow) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const resolved = yield* advisorFollowupTurn(sql, turn);
-    yield* sql`UPDATE turns SET input=input || ${JSON.stringify(resolved.input)}::jsonb WHERE id=${turn.id}::uuid`;
+    yield* sql`UPDATE turns SET input=${isSqlite(sql) ? sql`json_patch(input,${JSON.stringify(resolved.input)})` : sql`input || ${JSON.stringify(resolved.input)}::jsonb`} WHERE id=${turn.id}`;
 
     return resolved;
   });
@@ -111,7 +115,8 @@ export function recordAdvisorReviewNotice(sql: SqlClient.SqlClient, turn: TurnRo
       nextSeq ??
       BigInt(
         (yield* sql<{ last_seq: string }>`
-        UPDATE threads SET last_seq=last_seq+1 WHERE id=${turn.thread_id}::uuid RETURNING last_seq`)[0]!.last_seq,
+        UPDATE threads SET last_seq=last_seq+1 WHERE id=${turn.thread_id} RETURNING CAST(last_seq AS TEXT) AS last_seq`)[0]!
+          .last_seq,
       );
 
     const event = create(ThreadEventSchema, {
@@ -142,14 +147,16 @@ export function reportUnansweredReview(sql: SqlClient.SqlClient, threadId: strin
   return Effect.gen(function* () {
     const [turn] = yield* sql<TurnRow>`
       SELECT u.* FROM turns u JOIN threads t ON t.id=u.thread_id
-      WHERE u.id=${turnId}::uuid AND t.id=${threadId}::uuid AND u.trigger='advisor_review'
+      WHERE u.id=${turnId} AND t.id=${threadId} AND u.trigger='advisor_review'
         AND u.rewind_id IS NULL AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM thread_items i WHERE u.status='completed' AND i.thread_id=t.id AND i.turn_id=u.id
           AND i.type='agent_message' AND i.status='completed' AND i.parent_item_id IS NULL
-          AND coalesce(i.content #>> '{agentMessage,phase}','') IN ('','final_answer')
-          AND i.content #>> '{agentMessage,text}' ~ '[^[:space:]]')
+          AND coalesce(i.content->'agentMessage'->>'phase','') IN ('','final_answer')
+          AND i.content->'agentMessage'->>'text' ${isSqlite(sql) ? sql`REGEXP ${"\\S"}` : sql`~ '[^[:space:]]'`})
         AND NOT EXISTS (SELECT 1 FROM thread_events e WHERE e.thread_id=t.id AND e.turn_id=u.id
-          AND e.origin='gateway' AND e.kind='notice' AND e.payload->'notice'->>'code'=${ADVISOR_REVIEW_REPORT})`;
+          AND e.origin='gateway' AND e.kind='notice' AND e.payload->'notice'->>'code'=${ADVISOR_REVIEW_REPORT})`.pipe(
+      turnRows(sql),
+    );
 
     if (!turn) return;
 
@@ -194,10 +201,10 @@ export function queueAdvisorFollowup(sql: SqlClient.SqlClient, event: ThreadEven
     if (trigger !== AdvisorTrigger.DIFF_REVIEW || !advisor?.automaticReview || !gatewayFollowup || !advice.trim())
       return;
 
-    const [source] = yield* sql<{ advisor: JsonValue | null; hops: number; permission_mode: string }>`
-      SELECT t.settings->'advisor' AS advisor, u.hops, coalesce(nullif(u.permission_mode, ''), t.settings->>'permissionMode', '') AS permission_mode
+    const [source] = yield* sql<{ advisor: string | null; hops: number; permission_mode: string }>`
+      SELECT CAST(t.settings->'advisor' AS TEXT) AS advisor, u.hops, coalesce(nullif(u.permission_mode, ''), t.settings->>'permissionMode', '') AS permission_mode
       FROM turns u JOIN threads t ON t.id=u.thread_id
-      WHERE u.id=${turnId}::uuid AND t.id=${threadId}::uuid AND t.owner_user_id=${owner}::uuid
+      WHERE u.id=${turnId} AND t.id=${threadId} AND t.owner_user_id=${owner}
         AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL AND t.transfer_pending_id IS NULL
         AND ${ownerModule(sql, owner, "threads")}
         AND u.status='completed' AND u.rewind_id IS NULL AND u.trigger<>'advisor_review' AND u.hops<${DEFAULT_BUS_LIMITS.maxHops}
@@ -206,10 +213,10 @@ export function queueAdvisorFollowup(sql: SqlClient.SqlClient, event: ThreadEven
         AND NOT EXISTS (SELECT 1 FROM thread_provider_switches s WHERE s.thread_id=t.id AND s.state='completed'
           AND u.first_seq<=s.through_seq)
         AND NOT EXISTS (SELECT 1 FROM turns later WHERE later.thread_id=t.id AND later.ordinal>u.ordinal
-          AND later.rewind_id IS NULL AND later.trigger='advisor_review' AND later.input->>'advisorReviewOf'=u.id::text)`;
+          AND later.rewind_id IS NULL AND later.trigger='advisor_review' AND later.input->>'advisorReviewOf'=CAST(u.id AS TEXT))`;
 
     if (!source) return;
-    const current = storedAdvisor(source.advisor ?? undefined);
+    const current = storedAdvisor(source.advisor ? JSON.parse(source.advisor) : undefined);
 
     if (
       !current?.automaticReview ||
@@ -228,9 +235,9 @@ export function queueAdvisorFollowup(sql: SqlClient.SqlClient, event: ThreadEven
 
     const [queued] = yield* sql<{ id: string }>`
       INSERT INTO turns (id, thread_id, ordinal, trigger, hops, input)
-      SELECT ${Bun.randomUUIDv7()}::uuid, ${threadId}::uuid, coalesce(max(ordinal),0)+1,
-        'advisor_review', ${source.hops + 1}, ${input}::jsonb
-      FROM turns WHERE thread_id=${threadId}::uuid
+      SELECT ${Bun.randomUUIDv7()}, ${threadId}, coalesce(max(ordinal),0)+1,
+        'advisor_review', ${source.hops + 1}, ${input}
+      FROM turns WHERE thread_id=${threadId}
       RETURNING id`;
 
     return queued?.id;

@@ -93,7 +93,9 @@ export const coreProjectsMethods: CoreProjectsMethods = {
     });
   },
 
-  async listDirectory(this: GatewayCore, workerId: string, path: string): Promise<ui.ListDirectoryResponse> {
+  async listDirectory(this: GatewayCore, workerInput: string, path: string): Promise<ui.ListDirectoryResponse> {
+    const workerId = workerInput.toLowerCase();
+
     if (!(await this.overview()).workers.some((w) => w.id === workerId)) throw new NotFound("worker not found");
     const connection = this.link.connections.get(workerId);
 
@@ -112,7 +114,8 @@ export const coreProjectsMethods: CoreProjectsMethods = {
     return project;
   },
 
-  async renameProject(this: GatewayCore, projectId: string, name: string): Promise<ui.Project> {
+  async renameProject(this: GatewayCore, projectInput: string, name: string): Promise<ui.Project> {
+    const projectId = projectInput.toLowerCase();
     await coreRun(this, (s) => s.renameProject(this[coreState].options.userId, projectId, name));
     const project = (await this.overview()).projects.find((p) => p.id === projectId)!;
     this.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "project", value: project } }));
@@ -131,7 +134,8 @@ export const coreProjectsMethods: CoreProjectsMethods = {
   },
 
   /** Soft archive through the same thread lifecycle, retaining history and worker files. */
-  async archiveProject(this: GatewayCore, projectId: string): Promise<void> {
+  async archiveProject(this: GatewayCore, projectInput: string): Promise<void> {
+    const projectId = projectInput.toLowerCase();
     await this[coreState].actions.transaction(async () => {
       await coreRun(this, (s) => s.lockProject(this[coreState].options.userId, projectId));
       const project = (await this.overview()).projects.find((p) => p.id === projectId && p.kind !== "scratch");
@@ -150,25 +154,28 @@ export const coreProjectsMethods: CoreProjectsMethods = {
   },
 
   async createWorkspace(this: GatewayCore, request: ui.CreateWorkspaceRequest): Promise<ui.Workspace> {
+    const projectId = request.projectId.toLowerCase();
+    const workerId = request.workerId.toLowerCase();
+
     return this[coreState].actions.transaction(async () => {
       await this[coreState].actions.run(
         Effect.flatMap(SqlClient.SqlClient, (sql) => configLock(sql, this[coreState].options.userId)),
       );
       const overview = await this.overview();
 
-      if (!overview.projects.some((p) => p.id === request.projectId)) throw new NotFound("project not found");
+      if (!overview.projects.some((p) => p.id === projectId)) throw new NotFound("project not found");
 
-      if (!overview.workers.some((w) => w.id === request.workerId)) throw new NotFound("worker not found");
+      if (!overview.workers.some((w) => w.id === workerId)) throw new NotFound("worker not found");
 
-      if (overview.projects.find((p) => p.id === request.projectId)?.kind === "scratch")
+      if (overview.projects.find((p) => p.id === projectId)?.kind === "scratch")
         throw new InvalidError("scratch workspaces are managed automatically");
-      await coreRun(this, (store) => store.lockProject(this[coreState].options.userId, request.projectId));
-      const rootPath = await coreValidateWorkspaceDirectory(this, request.workerId, request.rootPath);
+      await coreRun(this, (store) => store.lockProject(this[coreState].options.userId, projectId));
+      const rootPath = await coreValidateWorkspaceDirectory(this, workerId, request.rootPath);
 
       const workspace = await coreRun(this, (s) =>
         s.createWorkspace({
-          projectId: request.projectId,
-          workerId: request.workerId,
+          projectId,
+          workerId,
           rootPath,
           label: request.label,
         }),
@@ -187,7 +194,7 @@ export const coreProjectsMethods: CoreProjectsMethods = {
       const workspace = (await this.overview()).projects
         .filter((p) => p.kind !== "scratch")
         .flatMap((p) => p.workspaces)
-        .find((w) => w.id === request.workspaceId);
+        .find((w) => w.id === request.workspaceId.toLowerCase());
 
       if (!workspace) throw new NotFound("workspace not found");
       rootPath = await coreValidateWorkspaceDirectory(this, workspace.workerId, request.rootPath);

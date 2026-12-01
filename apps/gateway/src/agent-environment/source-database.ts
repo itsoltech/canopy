@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { matchesSourceOrigin, sourceGitHubAccount } from "@canopy/domain/source-access";
 import { ui } from "@canopy/contracts";
@@ -22,11 +24,11 @@ export class SourceDatabase {
         const sql = yield* SqlClient.SqlClient;
 
         const rows = yield* sql<{ id: string; name: string; version: string }>`
-          SELECT s.id, s.definition->>'name' AS name, v.version::text AS version
+          SELECT s.id, s.definition->>'name' AS name, CAST(v.version AS TEXT) AS version
           FROM agent_skills s JOIN agent_skill_versions v ON v.skill_id = s.id AND v.owner_user_id = s.owner_user_id
-            AND v.version = (s.definition->>'version')::bigint
-          WHERE s.owner_user_id = ${db.owner}::uuid AND s.definition #>> '{source,availableCommit}' <> ''
-            AND s.definition #>> '{source,availableCommit}' <> v.source_commit
+            AND v.version = CAST((s.definition->>'version') AS BIGINT)
+          WHERE s.owner_user_id = ${db.owner} AND s.definition->'source'->>'availableCommit' <> ''
+            AND s.definition->'source'->>'availableCommit' <> v.source_commit
           ORDER BY s.created_at, s.id`;
 
         return rows.map((row) => create(ui.SkillUpdateSchema, { ...row, version: BigInt(row.version) }));
@@ -70,7 +72,7 @@ export class SourceDatabase {
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         Effect.flatMap(
           connectorId(sql, owner, source.credentialAccountId),
-          (id) => sql`SELECT 1 FROM connector_accounts WHERE id=${id}::uuid AND owner_user_id=${owner}::uuid`,
+          (id) => sql`SELECT 1 FROM connector_accounts WHERE id=${id} AND owner_user_id=${owner}`,
         ),
       ),
     );
@@ -127,10 +129,10 @@ export class SourceDatabase {
           Effect.gen(function* () {
             // Bounded durable cache; no artifacts or credentials in process logs.
             yield* sql`DELETE FROM agent_skill_source_previews WHERE id IN (
-          SELECT id FROM agent_skill_source_previews WHERE owner_user_id = ${owner}::uuid ORDER BY expires_at DESC LIMIT 256 OFFSET 4)`;
+          SELECT id FROM agent_skill_source_previews WHERE owner_user_id = ${owner} ORDER BY expires_at DESC LIMIT 256 OFFSET 4)`;
             const json = JSON.stringify(toJson(ui.SkillSourcePreviewSchema, preview));
             yield* sql`INSERT INTO agent_skill_source_previews(id, owner_user_id, preview, expires_at)
-          VALUES (${preview.id}::uuid, ${owner}::uuid, ${json}::jsonb, ${preview.expiresAt}::timestamptz)`;
+          VALUES (${preview.id}, ${owner}, ${json}, ${new Date(preview.expiresAt)})`;
           }),
         );
       }),
@@ -147,7 +149,9 @@ export class SourceDatabase {
         const sql = yield* SqlClient.SqlClient;
 
         const rows = yield* sql<{ preview: JsonValue }>`SELECT preview FROM agent_skill_source_previews
-        WHERE id = ${id}::uuid AND owner_user_id = ${owner}::uuid AND expires_at > now()`;
+        WHERE id = ${id} AND owner_user_id = ${owner} AND expires_at > ${databaseNow(sql)}`.pipe(
+          Effect.map(jsonRows(sql, "preview")),
+        );
 
         if (!rows[0])
           return yield* Effect.fail(
