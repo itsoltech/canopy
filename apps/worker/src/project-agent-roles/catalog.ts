@@ -7,6 +7,7 @@ import {
   type ProjectAgentRolesOperation,
   type ProjectAgentRolesQuery,
 } from "@canopy/contracts";
+import { lstatSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { Buffer } from "node:buffer";
 import { withSkillDirectory, type SkillDirectory } from "../agent-environment/skill-directory.ts";
@@ -246,11 +247,23 @@ function importRole(directory: SkillDirectory, { slug, content, document }: Retu
   return { roles: [document.role], issues: [] };
 }
 
-export function runProjectAgentRoles({ checkout, action }: ProjectAgentRolesOperation): CommandOutput {
+export function runProjectAgentRoles(
+  { checkout, action }: ProjectAgentRolesOperation,
+  checkCwd: (checkout: string) => void,
+): CommandOutput {
   if (!isAbsolute(checkout) || checkout.includes("\0"))
     throw new CommandError("ROLE_CHECKOUT_INVALID", "Choose a project checkout to access its agent roles.", true);
 
   try {
+    if (
+      action.case === "readDocuments" &&
+      action.value.skipMissingWorktree &&
+      !lstatSync(checkout, { throwIfNoEntry: false })
+    )
+      return { projectAgentRoleDocuments: create(ProjectAgentRoleDocumentPageSchema) };
+
+    checkCwd(checkout);
+
     switch (action.case) {
       case "readDocuments":
         return {

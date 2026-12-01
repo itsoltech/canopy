@@ -12,6 +12,7 @@ export interface LegacySource {
   worker_id: string;
   worker_name: string;
   checkout: string;
+  is_worktree: boolean;
   completed: boolean;
   cursor: string;
   issues: Issue[];
@@ -33,7 +34,7 @@ function sourceScope(sql: SqlClient.SqlClient, owner: string, projectId: string)
 }
 
 export function listLegacySources(sql: SqlClient.SqlClient, owner: string, projectId: string) {
-  return sql<LegacySource>`SELECT s.id,w.worker_id,host.name AS worker_name,s.checkout,s.completed,s.cursor,s.issues
+  return sql<LegacySource>`SELECT s.id,w.worker_id,host.name AS worker_name,s.checkout,(s.worktree_id IS NOT NULL) AS is_worktree,s.completed,s.cursor,s.issues
     ${sourceScope(sql, owner, projectId)} AND (NOT s.completed OR s.issues <> '[]'::jsonb)
     ORDER BY (s.worktree_id IS NOT NULL),w.created_at,w.id,s.id`;
 }
