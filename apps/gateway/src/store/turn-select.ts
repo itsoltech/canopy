@@ -24,12 +24,25 @@ export function queuePositions(sql: SqlClient.SqlClient, ids: readonly string[],
     : sql`SELECT * FROM unnest(${ids}::uuid[], ${slots}::int[]) AS ordered(id,ordinal)`;
 }
 
-/** Only changed turns for mirror deltas; ordinary snapshots keep the complete visible turn list. */
+/** Single-turn broadcasts can use the (id, thread_id) key even in long threads. */
+export function selectedTurns(sql: SqlClient.SqlClient, ids?: readonly string[]) {
+  if (ids === undefined) return sql`TRUE`;
+
+  if (ids.length === 1) return sql`u.id = ${ids[0]!}`;
+
+  return sql`u.id IN (${uuidSet(sql, ids)})`;
+}
+
+/**
+ * Only changed turns for mirror deltas; ordinary snapshots keep the complete visible turn list.
+ * turn_sources starts from every turn and left-joins optional metadata on unique keys.
+ * Joining it by turn ID lets SQLite look up the selected sources without materializing the view.
+ */
 export const turnsOf = (sql: SqlClient.SqlClient, threadId: string, ids?: readonly string[]) =>
   sql<TurnRow>`SELECT u.*, s.*, ${sql.literal(DISPATCHED)} AS dispatched,
       (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id=bc.turn_id WHERE bc.id=u.bot_call_id) AS bot_id
-      FROM turns u LEFT JOIN turn_sources s ON s.turn_id=u.id WHERE u.thread_id=${threadId}
-      ${ids === undefined ? sql`` : sql`AND u.id IN (${uuidSet(sql, ids)})`}
+      FROM turns u JOIN turn_sources s ON s.turn_id=u.id WHERE u.thread_id=${threadId}
+      AND ${selectedTurns(sql, ids)}
       AND NOT EXISTS (SELECT 1 FROM computer_moved_threads m WHERE m.ordinal_turn_id=u.id) ORDER BY u.ordinal`.pipe(
     turnRows(sql),
   );

@@ -2,7 +2,8 @@ import { forkChain } from "../computers/range-seed.ts";
 import { jsonRows } from "../sql-values.ts";
 import { turnVisible } from "./thread-history-sql.ts";
 import { snapshotItems } from "./thread-snapshot-items.ts";
-import { isSqlite, uuidSet } from "./storage-sql.ts";
+import { isSqlite } from "./storage-sql.ts";
+import { selectedTurns } from "./turn-select.ts";
 import { turnRows } from "./turn-record.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -87,16 +88,16 @@ export function threadSnapshot(
 
         const window = selection ? undefined : yield* threadWindow(sql, threadId, history.version, historyQuery);
 
-        // A fork shows the history it inherits (thread_items_view / thread_fork_chain), marked as inherited.
+        // Drive inherited turn lookups from the fork chain so SQLite skips unrelated threads.
         const inheritedTurns =
           selection && !projection
             ? []
             : yield* sql<TurnRow>`
                 SELECT u.*, s.*, (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id = bc.turn_id WHERE bc.id = u.bot_call_id) AS bot_id FROM (${forkChain(sql, threadId)}) c
-                  JOIN turns u ON u.thread_id = c.thread_id LEFT JOIN turn_sources s ON s.turn_id = u.id
-                 WHERE c.level > 0 AND u.status <> 'queued' AND (c.upto_seq IS NULL OR u.last_seq <= c.upto_seq)
+                  CROSS JOIN turns u JOIN turn_sources s ON s.turn_id = u.id
+                 WHERE c.level > 0 AND u.thread_id = c.thread_id AND u.status <> 'queued' AND (c.upto_seq IS NULL OR u.last_seq <= c.upto_seq)
                    AND ${turnVisible(sql, sql`u.id`, sql`c.upto_seq`)}
-                   AND (${!selection && !window} OR u.id IN (${uuidSet(sql, selection?.turnIds ?? window?.ids ?? [])}))
+                   AND ${selectedTurns(sql, selection?.turnIds ?? window?.ids)}
                  ORDER BY c.level DESC, u.ordinal`.pipe(turnRows(sql));
 
         const turns = yield* self().turnsOf(threadId, selection?.turnIds ?? window?.ids);

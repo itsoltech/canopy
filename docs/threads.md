@@ -1,5 +1,10 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-01). Przy aktualizacji osi czasu, odczycie odziedziczonych tur
+forka, kolejki i historii dla dostawcy gateway odczytuje źródło każdej wybranej
+tury po jej identyfikatorze. SQLite korzysta przy tym z indeksu tur. Dla forka
+wyszukiwanie obejmuje wątki źródłowe do punktu dziedziczenia.
+
 Status (2026-11-30). Web i desktop zachowują projekt i worker otwartego formularza
 **New thread** podczas aktualizacji listy wątków, ustawień i dostępności komputerów.
 Klient zapamiętuje projekt wybrany w pickerze albo użyty przy lokalnym przygotowaniu

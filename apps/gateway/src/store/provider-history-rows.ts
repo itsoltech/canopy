@@ -268,7 +268,7 @@ export function historyBatch(sql: SqlClient.SqlClient, seg: Segment, keys: Histo
       )}) THEN ${inputProjection(sql, sql`u.input`, sql`u.id`, admitted)} ELSE ${isSqlite(sql) ? sql`'{}'` : sql`'{}'::jsonb`} END AS input,u.trigger,coalesce(s.source_kind,u.input->>'sourceKind') AS source_kind,
         s.source_thread_id IS NULL AND s.answer_bot_id IS NULL AS human_answer,u.status,(u.first_seq IS NOT NULL OR u.started_at IS NOT NULL) AS delivered,
         coalesce(CAST(s.source_thread_id AS TEXT),CAST(s.answer_bot_id AS TEXT),CAST(u.author_user_id AS TEXT)) AS author,
-        coalesce(u.error,u.interrupt_reason,'') AS reason FROM turns u LEFT JOIN turn_sources s ON s.turn_id=u.id
+        coalesce(u.error,u.interrupt_reason,'') AS reason FROM turns u JOIN turn_sources s ON s.turn_id=u.id
         WHERE u.thread_id=${seg.id} AND u.id IN (${uuidSet(sql, turnIds)})`.pipe(Effect.map(jsonRows(sql, "input")));
 
       for (const u of turns) {
