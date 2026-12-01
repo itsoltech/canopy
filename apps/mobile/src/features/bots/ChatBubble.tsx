@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, type ViewStyle, useWindowDimensions } from "react-native";
+import { ui } from "@canopy/contracts";
 import type { ChatMessageView, ParticipantView } from "@canopy/domain/bot-chat";
 import { Icon } from "../../ui/Icon";
+import { useAppearance } from "../../state/appearance";
 import { Markdown } from "../../ui/markdown";
 import { font, styles, useColors, useTypography } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
@@ -11,7 +13,35 @@ import { MessageSpans, mentionElements } from "../composer/MessageText";
 import { QuotePreview } from "../quotes/QuotePreview";
 import { ChatMessageActions, type SetMessageReaction } from "./ChatMessageActions";
 import { MessageAttachments } from "../attachments/MessageAttachments";
+import { ChatMessageLinks } from "./ChatMessageLinks";
+import { MessengerMessage } from "./MessengerMessage";
 import { useClock } from "../settings/display";
+
+// Mirrors --chat-bubble-width and --chat-user-bubble-width in the web layout.
+function useBubbleWidth(mine: boolean): NonNullable<ViewStyle["maxWidth"]> {
+  const { width } = useWindowDimensions();
+  const { appearance } = useAppearance();
+
+  if (mine) return 576;
+
+  if (width < 640) return "100%";
+
+  return appearance.chatWidth === ui.ChatWidth.WIDE || appearance.chatWidth === ui.ChatWidth.FULL ? "92%" : "90%";
+}
+
+interface ChatBubbleProps {
+  message: ChatMessageView;
+  sender: ParticipantView | undefined;
+  side: "start" | "end";
+  mine: boolean;
+  first: boolean;
+  last: boolean;
+  showName: boolean;
+  gutter: boolean;
+  replyToName?: string | undefined;
+  onReply?: ((message: ChatMessageView) => void) | undefined;
+  onSetReaction?: SetMessageReaction | undefined;
+}
 
 /**
  * One message in a run (web: ChatBubble, MessageRow). Bots write markdown on soft grey; your messages are plain text
@@ -21,40 +51,35 @@ import { useClock } from "../settings/display";
 export function ChatBubble({
   message,
   sender,
+  side,
   mine,
   first,
   last,
   showName,
   gutter,
+  replyToName,
   onReply,
   onSetReaction,
-}: {
-  message: ChatMessageView;
-  sender: ParticipantView | undefined;
-  mine: boolean;
-  first: boolean;
-  last: boolean;
-  showName: boolean;
-  gutter: boolean;
-  onReply?: ((message: ChatMessageView) => void) | undefined;
-  onSetReaction?: SetMessageReaction | undefined;
-}) {
+}: ChatBubbleProps) {
   const c = useColors();
   const [actions, setActions] = useState(false);
   const rose = useTone("rose").text;
   const sentAt = message.delivery ? undefined : message.at;
-  const end = mine;
-  const tight = 6;
+  const end = side === "end";
+  const bubbleWidth = useBubbleWidth(mine);
 
-  const accessibleText = [...(message.quotes ?? []).flatMap((q) => [q.text, q.comment]), message.text]
-    .filter(Boolean)
-    .join("\n");
-
-  const corners = {
-    borderRadius: 20,
-    ...(!first && (end ? { borderTopRightRadius: tight } : { borderTopLeftRadius: tight })),
-    ...(!last && (end ? { borderBottomRightRadius: tight } : { borderBottomLeftRadius: tight })),
-  };
+  const supplements = (
+    <>
+      <ChatMessageLinks links={message.links} end={end} />
+      {message.attachments?.length ? (
+        <MessageAttachments
+          files={message.attachments}
+          pending={message.delivery === "sending"}
+          align={end ? "end" : "start"}
+        />
+      ) : null}
+    </>
+  );
 
   return (
     <View style={{ flexDirection: end ? "row-reverse" : "row", alignItems: "flex-end", gap: 8 }}>
@@ -66,7 +91,7 @@ export function ChatBubble({
         </View>
       )}
       <View style={{ flex: 1, minWidth: 0, gap: 4, alignItems: end ? "flex-end" : "flex-start" }}>
-        {showName && sender && (
+        {showName && !message.messengerDirection && sender && (
           <Text
             style={[
               styles.meta,
@@ -80,42 +105,42 @@ export function ChatBubble({
           <View
             style={[
               styles.row,
-              { gap: 6, maxWidth: "85%", paddingHorizontal: 12, flexDirection: end ? "row-reverse" : "row" },
+              { gap: 6, maxWidth: bubbleWidth, paddingHorizontal: 12, flexDirection: end ? "row-reverse" : "row" },
+              mine && { width: "85%" },
             ]}
           >
             <Icon name="arrow-uturn-left" size={14} color={c.faint} />
             <Text numberOfLines={1} style={[styles.meta, { flexShrink: 1, color: c.muted }]}>
-              {message.replyTo.excerpt}
+              <Text style={{ fontFamily: font.medium }}>{replyToName ?? "Reply"}</Text>: {message.replyTo.excerpt}
             </Text>
           </View>
         )}
-        <Pressable
-          accessibilityLabel={`${mine ? "You" : (sender?.name ?? "Unknown")}: ${accessibleText}`}
-          accessibilityState={{ busy: message.delivery === "sending" }}
-          accessibilityHint={
-            message.reactions && !mine && onSetReaction
-              ? "Long press to react or open message actions"
-              : "Long press for message actions"
-          }
-          onLongPress={() => setActions(true)}
-          accessibilityActions={[{ name: "activate", label: "Message actions" }]}
-          onAccessibilityAction={() => setActions(true)}
-          style={[
-            corners,
-            {
-              maxWidth: "85%",
-              paddingHorizontal: 16,
-              paddingVertical: 8,
-              backgroundColor: mine ? c.botUserBubble : c.botBubble,
-              opacity: message.delivery === "sending" ? 0.6 : 1,
-            },
-          ]}
-        >
-          <MessageBody message={message} mine={mine} />
-        </Pressable>
-        {message.attachments?.length ? (
-          <MessageAttachments files={message.attachments} pending={message.delivery === "sending"} />
-        ) : null}
+        {message.messengerDirection ? (
+          <MessengerMessage
+            width={bubbleWidth}
+            message={message}
+            direction={message.messengerDirection}
+            onActions={() => setActions(true)}
+          >
+            {message.text || message.quotes?.length ? <MessageBody message={message} mine={mine} /> : null}
+            {supplements}
+          </MessengerMessage>
+        ) : (
+          <>
+            <TextBubble
+              message={message}
+              sender={sender}
+              mine={mine}
+              end={end}
+              first={first}
+              last={last}
+              maxWidth={bubbleWidth}
+              canReact={!!message.reactions && !mine && !!onSetReaction}
+              onActions={() => setActions(true)}
+            />
+            {supplements}
+          </>
+        )}
         <ChatMessageActions
           message={message}
           mine={mine}
@@ -133,6 +158,64 @@ export function ChatBubble({
         )}
       </View>
     </View>
+  );
+}
+
+function TextBubble({
+  message,
+  sender,
+  mine,
+  end,
+  first,
+  last,
+  maxWidth,
+  canReact,
+  onActions,
+}: {
+  message: ChatMessageView;
+  sender: ParticipantView | undefined;
+  mine: boolean;
+  end: boolean;
+  first: boolean;
+  last: boolean;
+  maxWidth: ViewStyle["maxWidth"];
+  canReact: boolean;
+  onActions: () => void;
+}) {
+  const c = useColors();
+  const tight = 6;
+
+  const accessibleText = [...(message.quotes ?? []).flatMap((q) => [q.text, q.comment]), message.text]
+    .filter(Boolean)
+    .join("\n");
+
+  const corners = {
+    borderRadius: 20,
+    ...(!first && (end ? { borderTopRightRadius: tight } : { borderTopLeftRadius: tight })),
+    ...(!last && (end ? { borderBottomRightRadius: tight } : { borderBottomLeftRadius: tight })),
+  };
+
+  return (
+    <Pressable
+      accessibilityLabel={`${mine ? "You" : (sender?.name ?? "Unknown")}: ${accessibleText}`}
+      accessibilityState={{ busy: message.delivery === "sending" }}
+      accessibilityHint={canReact ? "Long press to react or open message actions" : "Long press for message actions"}
+      onLongPress={onActions}
+      accessibilityActions={[{ name: "activate", label: "Message actions" }]}
+      onAccessibilityAction={onActions}
+      style={[
+        corners,
+        {
+          maxWidth,
+          paddingHorizontal: 16,
+          paddingVertical: 8,
+          backgroundColor: mine ? c.botUserBubble : c.botBubble,
+          opacity: message.delivery === "sending" ? 0.6 : 1,
+        },
+      ]}
+    >
+      <MessageBody message={message} mine={mine} />
+    </Pressable>
   );
 }
 

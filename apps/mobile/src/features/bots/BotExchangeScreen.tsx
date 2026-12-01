@@ -36,15 +36,23 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
     participants.find((bot) => bot.id === botId) ??
     participants.find((bot) => snapshot?.messages.some((m) => m.botId === bot.id));
 
-  const rows = useMemo(() => {
+  const { directory, latestFirst } = useMemo(() => {
     const directory = new Map<string, ParticipantView>(participants.map((bot) => [bot.id, botParticipant(bot)]));
+    const messages = snapshot?.messages ?? [];
 
-    return layoutChat({
-      entries: exchangeEntries(snapshot?.messages ?? []),
+    for (const { senderId: id } of messages) {
+      if (!directory.has(id) && !["user", "system", "self"].includes(id))
+        directory.set(id, { id, kind: "bot", name: "Deleted bot", shape: "round", color: "#71717a" });
+    }
+
+    const latestFirst = layoutChat({
+      entries: exchangeEntries(messages),
       participants: directory,
       me: "me",
       kind: "watch",
-    });
+    }).reverse();
+
+    return { directory, latestFirst };
   }, [snapshot, participants]);
 
   if (!session) return <Redirect href="/pair" />;
@@ -66,10 +74,19 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
           if (!following.isFollowing()) void history.load();
         }}
         onEndReachedThreshold={0.3}
-        data={[...rows].reverse()}
+        data={latestFirst}
         keyExtractor={(row) => row.id}
         contentContainerStyle={[styles.page, { gap: 0, flexGrow: 1 }]}
-        renderItem={({ item }) => <ChatRowView row={item} approvals={[]} readOnly />}
+        renderItem={({ item, index }) => (
+          <ChatRowView
+            row={item}
+            approvals={[]}
+            participants={directory}
+            firstRow={index === latestFirst.length - 1}
+            gutter
+            readOnly
+          />
+        )}
         ListFooterComponent={
           <View style={{ gap: 12 }}>
             <HistoryFooter hasMore={snapshot?.historyHasMore} history={history} />

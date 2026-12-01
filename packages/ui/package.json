@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/tokens.ts",
+    "./connector-marks": "./src/connector-marks.ts",
     "./icons": "./src/icons.ts",
     "./video-controls": "./src/video-controls.ts",
     "./agent-cursor": "./src/agent-cursor.ts",

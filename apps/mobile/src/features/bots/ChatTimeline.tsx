@@ -31,14 +31,21 @@ export function useChatRows(
   const [groups] = useState(() => new ChatEventGroups());
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
 
-  const grouped = useMemo(() => {
-    if (!conversation?.bot) return [];
+  const bot = conversation?.bot;
 
-    const participants = new Map<string, ParticipantView>([
+  const participants = useMemo(() => {
+    const directory = new Map<string, ParticipantView>([
       [ME.id, ME],
       ...known.map((b) => [b.id, botParticipant(b)] as const),
-      [conversation.bot.id, botParticipant(conversation.bot)],
     ]);
+
+    if (bot) directory.set(bot.id, botParticipant(bot));
+
+    return directory;
+  }, [known, bot]);
+
+  const grouped = useMemo(() => {
+    if (!conversation?.bot) return [];
 
     return groups.layout(
       layoutChat({
@@ -48,7 +55,7 @@ export function useChatRows(
         kind: "direct",
       }),
     );
-  }, [conversation, approvals, known, groups]);
+  }, [conversation, approvals, participants, groups]);
 
   const latestFirst = useMemo(() => visibleChatRows(grouped, open).reverse(), [grouped, open]);
 
@@ -62,13 +69,16 @@ export function useChatRows(
     });
   }
 
-  return { latestFirst, open, toggle };
+  return { latestFirst, open, toggle, participants };
 }
 
 /** One laid-out row; spacing follows the web's (`pt-3` before a run or card, `pt-0.5` inside a run, dates `pt-6`). */
 export function ChatRowView({
   row,
   approvals,
+  participants,
+  firstRow,
+  gutter = false,
   readOnly = false,
   onAnswer,
   onReply,
@@ -76,6 +86,9 @@ export function ChatRowView({
 }: {
   row: ChatRow;
   approvals: readonly bots.BotApproval[];
+  participants: ReadonlyMap<string, ParticipantView>;
+  firstRow: boolean;
+  gutter?: boolean;
   readOnly?: boolean;
   onAnswer?: (request: bots.AnswerBotApprovalRequest) => Promise<bots.AnswerBotApprovalResponse>;
   onReply?: ((message: ChatMessageView) => void) | undefined;
@@ -84,7 +97,7 @@ export function ChatRowView({
   switch (row.kind) {
     case "date":
       return (
-        <View style={{ paddingTop: 24, paddingBottom: 8 }}>
+        <View style={{ paddingTop: firstRow ? 0 : 24, paddingBottom: 8 }}>
           <ChatDateLine at={row.at} />
         </View>
       );
@@ -126,11 +139,13 @@ export function ChatRowView({
           <ChatBubble
             message={row.message}
             sender={row.sender}
+            side={row.side}
             mine={row.mine}
             first={row.first}
             last={row.last}
             showName={row.showName}
-            gutter={false}
+            gutter={gutter}
+            replyToName={row.message.replyTo ? participants.get(row.message.replyTo.senderId)?.name : undefined}
             onSetReaction={readOnly ? undefined : onSetReaction}
             onReply={readOnly ? undefined : onReply}
           />

@@ -6,6 +6,8 @@ export * from "./event-groups.ts";
 
 export * from "./model.ts";
 
+export * from "./messenger.ts";
+
 export * from "./approval-options.ts";
 
 export * from "./notices.ts";
