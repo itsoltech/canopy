@@ -12,8 +12,6 @@
   import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
   import { MediaQuery } from "svelte/reactivity";
   import AppSidebar from "#lib/features/navigation/AppSidebar.svelte";
-  import SeasonalSnowfall from "#lib/features/navigation/SeasonalSnowfall.svelte";
-  import { seasonalScene } from "#lib/features/navigation/seasonal-scene.svelte.ts";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
   import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
@@ -93,8 +91,6 @@
 
     return () => window.removeEventListener("pagehide", clear);
   });
-
-  onMount(() => seasonalScene.connect());
 
   // SAFETY: the root layout provides gateway capabilities before mounting the shell.
   const capabilities = useGatewayCapabilities()!;
@@ -431,9 +427,6 @@
     </main>
     {#if !focused}<WhatsNewHost />{/if}
   </div>
-  {#if seasonalScene.snow && !focused && page.url.pathname.startsWith("/threads")}
-    <SeasonalSnowfall />
-  {/if}
 </div>
 <SettingsOverlay route={children} focused={focused && (setupRoute || showIntroduction)} />
 {#if settings.loaded}{#key threadsEnabled}<CommandPalette registry={commands} {palette} />{/key}{/if}
