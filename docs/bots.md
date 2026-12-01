@@ -1979,7 +1979,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `interrupt_thread` | Przerwanie aktywnej tury przez outbox workera | P |
 | `archive_thread` | Archiwizacja lub przywrócenie (`archived=false`) z regułami kaskady UI | A, z wyjątkiem opisanym poniżej |
 | `archive_threads` | Archiwizacja jawnej listy do 200 lokalnych wątków w jednej operacji | A |
-| `delete_thread` | Soft delete wątku i dzieci, anulowanie pracy; bez kasowania plików | A |
+| `delete_thread` | Trwałe usunięcie wątku i dzieci oraz anulowanie ich pracy. Pliki workspace pozostają na dysku | A |
 | `fork_thread` | Fork od zakończonej widocznej tury, odziedziczone miejsce/instancja/ustawienia; opcjonalny prompt i watch | A |
 | `set_goal` | `set`, `pause`, `resume`, `clear`; budżet tylko dla Codexa | P |
 | `regenerate_title` | Generacja tytułu z historii i ustawień użytkownika | P |
@@ -1992,7 +1992,7 @@ W `archive_thread` gateway pomija kartę archiwizacji, gdy normalna kontrola dos
 żądanie i zapis utworzenia potwierdza, że ten bot utworzył każdy wątek objęty
 kaskadą. Sprawdza pochodzenie ponownie w transakcji archiwizacji. Wątki
 użytkownika, innego bota lub bez zapisu pochodzenia wymagają karty, jeśli bot ma
-do nich dostęp. Przywrócenie wątku zawsze wymaga karty.
+do nich dostęp. Wyjęcie wątku z archiwum zawsze wymaga karty.
 
 `archive_threads` pokazuje jedną kartę z liczbą, tytułami i identyfikatorami wątków.
 Zgoda dotyczy tylko tej operacji i zapisanej listy, również w Full auto. Odrzucenie

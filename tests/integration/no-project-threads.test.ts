@@ -118,7 +118,7 @@ describe.skipIf(!dockerAvailable)("no-project threads", () => {
     expect(fork.cwd).not.toEndWith(fork.id);
   });
 
-  test("listing, project filter, search, mentions, defaults, archive and soft delete retain scratch identity", async () => {
+  test("scratch threads keep their project and directory through archive and disappear from the project on delete", async () => {
     const thread = await createThread("Find this scratch conversation");
     expect((await gw.api.listThreads({ projectId: project.id })).threads.some((t) => t.id === thread.id)).toBe(true);
     const settings = (await gw.api.getSettings({})).user!;
@@ -147,10 +147,9 @@ describe.skipIf(!dockerAvailable)("no-project threads", () => {
       ),
     ).toBe(true);
     await gw.api.setThreadArchived({ threadId: thread.id, archived: false });
+    expect((await gw.api.getThread({ threadId: thread.id })).thread?.cwd).toBe(thread.cwd);
     await gw.api.deleteThread({ threadId: thread.id });
     expect((await gw.api.listThreads({ projectId: project.id })).threads.some((t) => t.id === thread.id)).toBe(false);
-    await gw.api.restoreThread({ threadId: thread.id });
-    expect((await gw.api.getThread({ threadId: thread.id })).thread?.cwd).toBe(thread.cwd);
     expect(
       await failure(gw.api.createWorkspace({ projectId: project.id, workerId: gw.workerId, rootPath: "/repo/custom" })),
     ).toContain("automatically");

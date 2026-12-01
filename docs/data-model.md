@@ -547,7 +547,7 @@ Wszystkie FK, reguły właściciela i drzewa, historia forków, szyna agentów o
 korzystają z dotychczasowego modelu: `threads.project_id` i `workspace_id` pozostają wymagane.
 Harmonogram `new_thread` wskazuje projekt systemowy i workspace; każde wykonanie dostaje
 osobny katalog nowego wątku. Publiczne operacje tworzenia, zmiany i usuwania workspace'ów
-oraz ustawień projektu nie modyfikują zasobów systemowych. Archiwizacja i soft delete wątku
+oraz ustawień projektu nie modyfikują zasobów systemowych. Archiwizacja i usunięcie wątku
 nie usuwają plików scratch. Nie ma automatycznego czyszczenia.
 
 ## Rozmowy botów
@@ -578,9 +578,11 @@ kolejność istniejących wpisów. Źródło tury w `bot_turns.conversation_id` 
 do sprawdzania dostępu i wyboru domyślnego adresu odpowiedzi.
 
 Migracja `0026_sidebar_threads` dodaje do `threads`: `deleted_at`, `deletion_batch_id`,
-`archived_by` (`user` / `agent`) i `archived_by_thread_id`. Soft delete obejmuje rodzica i dzieci;
-identyfikator partii pozwala cofnąć tylko tę operację. Triggery blokują nową pracę oraz tworzenie dzieci
-i forków po usunięciu. `thread_reads.marked_unread` jest jawnym znacznikiem obok monotonicznego
+`archived_by` (`user` / `agent`) i `archived_by_thread_id`. Usunięcie obejmuje rodzica i jego dzieci.
+Na gałęzi rozwojowej (2026-12-01) zapis `deleted_at` jest nieodwracalny. Gateway
+zachowuje identyfikator partii, a historię usuwa w tle. [Reguły retencji](database-retention.md)
+
+Triggery blokują nową pracę oraz tworzenie dzieci i forków po usunięciu. `thread_reads.marked_unread` jest jawnym znacznikiem obok monotonicznego
 `seen_seq`. Przypięcia i filtr projektów są sekcją `sidebar` w JSON tabeli `user_settings`.
 
 Migracja `0028_archive_cascade` rozszerza `archived_by` o `cascade`: boczny zarchiwizowany razem

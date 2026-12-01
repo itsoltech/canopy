@@ -1,10 +1,11 @@
 # Retencja danych bazy
 
 Status (2026-12-01): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
-usuwanie historii zarchiwizowanych wątków i 31-dniowe okno odtworzenia ręcznie
-usuniętych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
+usuwanie historii zarchiwizowanych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
 replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych uploadów.
 Migracja `0235` pozwala sprzątać osobno sesje każdego dostawcy i profilu użytego w wątku.
+Zmiana na gałęzi rozwojowej (2026-12-01). Ręczne **Delete** od razu trwale odbiera dostęp do wątku.
+Gateway usuwa historię partiami. Sprzątanie obejmuje również wątki usunięte przed aktualizacją.
 Poprawka na gałęzi rozwojowej (2026-12-01). Kwalifikacja do kompakcji w SQLite
 odczytuje najwyżej pierwsze zdarzenie za kursorem każdego sprawdzanego wątku.
 Sprzątanie payloadów komend zaczyna się od indeksu czasu zakończenia, a sprzątanie
@@ -68,13 +69,14 @@ Przywrócenie przed kwalifikacją zatrzymuje usunięcie; kolejna archiwizacja za
 nowy okres. Ustawienie jest wersjonowaną sekcją konta, z istniejącą synchronizacją
 konfiguracji. Każdy dom sprząta tylko własne dane właściciela, bez zdalnego I/O.
 
-Ręczne **Delete** daje osobne okno odtworzenia: 31 pełnych dni od `deleted_at`,
-niezależnie od opcjonalnego okresu archiwum. Po nim ten sam job kwalifikuje wątek
-do trwałego czyszczenia. Stare `archived_at` nie skraca tego okna. Restore przed
-kwalifikacją zatrzymuje usunięcie; kolejne Delete zaczyna nowe 31 dni. Wyłączenie
-retencji archiwum nie wyłącza sprzątania ręcznie usuniętych wątków.
+Po ręcznym **Delete** zapis `deleted_at` jest nieodwracalny. Gateway może od
+razu zakwalifikować wątek do czyszczenia, także przy wyłączonej retencji archiwum.
+Ta sama zasada obejmuje wątki usunięte ręcznie przed aktualizacją. Wpis dawnego
+domu po przeniesieniu wątku na inny komputer zachowuje jego nowy adres.
+Jeśli zależności na to pozwalają, transakcja Delete usuwa pierwszą partię danych jednego wątku. Kolejne partie przetwarza zadanie w tle.
 
-Kwalifikacja bierze blokadę `SHARE` ustawień i `FOR UPDATE SKIP LOCKED` wątku.
+W SQLite gateway sprawdza termin archiwum i zależności w transakcji zapisu.
+W PostgreSQL kwalifikacja zarchiwizowanego wątku bierze blokadę `SHARE` ustawień i `FOR UPDATE SKIP LOCKED` wątku.
 Zapis treści bierze współdzieloną blokadę advisory wątku; maintenance próbuje
 uzyskać najpierw globalną blokadę dziennika replikacji, potem wyłączną stronę
 blokady treści — obie bez oczekiwania. Zajęty wątek odracza przez rollback
@@ -82,13 +84,12 @@ savepointu, zwalniając także blokadę rekordu. Zwykły zapis treści nie bloku
 rekordu wątku w triggerze, co zachowuje kolejność blokad archiwizacji i usuwania.
 Kwalifikacja ponownie sprawdza termin i zależności po uzyskaniu blokad. Trwające tury,
 zadania w tle, niedokończone importy, przeniesienia i wykonania connectorów
-odraczają usunięcie. Zachowany fork, również przywracalny po ręcznym Delete,
-chroni rekurencyjnie źródła swojej historii. Zachowane dzieci chronią rodzica.
+odraczają czyszczenie. Zachowany fork chroni źródło swojej historii i wcześniejsze
+źródła w łańcuchu forków. Zachowane dzieci chronią rodzica.
 Przetwarzanie liści pozwala później zwolnić całą wygasłą rodzinę.
 
-Migracja `0157_deleted_thread_retention` dodaje indeks kwalifikacji kosza.
-Po 31 dniach od ręcznego Delete pozostała projekcja `background_task` w stanie
-`in_progress` nie blokuje już purge: zdarzenia usuniętego wątku są ACK-owane bez
+Po ręcznym Delete sama projekcja `background_task` w stanie
+`in_progress` nie blokuje czyszczenia historii: zdarzenia usuniętego wątku są ACK-owane bez
 aktualizacji projekcji, więc taki znacznik mógłby pozostać na zawsze. Pozostałe
 blokady pracy i zależności nadal obowiązują. Sprzątanie plików workera sprawdza
 osobno rzeczywisty stan procesów i nie usuwa plików w trakcie ich używania.
@@ -98,10 +99,9 @@ Migracja `0158_thread_cleanup_retention` chroni również oczekujące
 przejść do purge przed potwierdzeniem sprzątania zasobów przez worker.
 
 Migracja `0150_thread_retention` dodaje `threads.purged_at` (nieodwracalny start)
-i `purge_completed_at` (koniec). Zapis `deleted_at` publikuje zwykłe usunięcie do
-klientów i workera; `RestoreThread` odrzuca wątek po przekroczeniu tej granicy.
-Od tego momentu sprzątanie kończy się również po wyłączeniu retencji. Każda
-transakcja usuwa lub kompaktuje ograniczoną partię jednej kategorii treści;
+i `purge_completed_at` (koniec). Przy automatycznym usuwaniu archiwum gateway
+ustawia również `deleted_at` i publikuje zwykłe usunięcie. Rozpoczęte czyszczenie
+kończy się również po wyłączeniu retencji archiwum. Każda transakcja usuwa lub kompaktuje ograniczoną partię jednej kategorii treści;
 rollback cofa partię, restart kontynuuje według trwałych znaczników i pozostałych
 danych. Nie resetuje numerów sekwencji, ACK ani zegarów replikacji.
 Partie pomijają zajęte rekordy przez `SKIP LOCKED`, ale przed przejściem do
@@ -115,7 +115,7 @@ są opróżniane z zachowaniem identyfikatorów, stanów i relacji wymaganych pr
 oraz deduplikację. Małe szkielety wątków i kursory workera pozostają: późne
 zdarzenia są ACK-owane bez odtwarzania historii. Nie jest to globalny limit
 wielkości bazy: aktywne wątki, chronione źródła, boty i techniczne znaczniki
-nadal zajmują miejsce. Autovacuum udostępnia usuniętą przestrzeń do ponownego użycia.
+nadal zajmują miejsce. SQLite może ponownie wykorzystać zwolnione strony w tym samym pliku bazy.
 
 Usunięcie `thread_events` obejmuje całe `payload` i `raw`, w tym historyczne obrazy
 zapisane jako base64 wewnątrz JSON. Znikają także wersje w
@@ -127,9 +127,9 @@ rekordów ze środka dziennika: retencja przycina wyłącznie ciągły prefiks.
 Załączniki i `thread_blobs` są odpinane partiami, a ich bajty usuwane tylko bez
 referencji z innych załączników lub wątków. Załącznik używany przez inny szkic
 zachowuje bajty i staje się niezależny od usuniętej tury. Wstawienie bloba lub
-referencji i GC serializują się po hashach przez blokadę transakcyjną. Po miękkim usunięciu
+referencji i GC serializują się po hashach przez blokadę transakcyjną. Po usunięciu
 wątku odczyt podglądu i bezpośredni odczyt załącznika po ID (także metadanych
-i zakresów bajtów) stają się niedostępne. Przywrócenie wątku odtwarza dostęp.
+i zakresów bajtów) stają się niedostępne.
 Purge usuwa też uploady oczekujące na zdarzenie przypisane do tego wątku.
 Pliki projektu, worktree i scratch nie są usuwane przez retencję historii.
 Cache paczek aktualizacji ma osobną politykę opisaną w [updates.md](updates.md).
@@ -170,7 +170,7 @@ wskazane przez zachowany item, wcześniejszą wersję itemu albo migawkę przeni
 wątku pozostają chronione również po tym terminie. Migracja `0184` zachowuje dostęp
 do podglądu, jeśli w chwili przejścia do `0180` istniały zarówno obraz w magazynie,
 jak i odwołanie do niego w zachowanej historii wątku. Obejmuje również wątki
-zarchiwizowane. Przy ręcznie usuniętym wątku dostęp wraca po jego przywróceniu.
+zarchiwizowane.
 Jeżeli obrazu brakowało w magazynie, przypisany worker może później przesłać bajty
 zwykłą drogą. Szczegóły w [modelu danych](data-model.md).
 GC pod blokadą SHA ponownie sprawdza załączniki, miniatury

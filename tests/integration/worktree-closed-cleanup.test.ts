@@ -161,43 +161,38 @@ describe.skipIf(!dockerAvailable)("closed-thread worktree cleanup over gRPC", ()
       });
       expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(true);
     });
+  }
 
-    test(`${closed} cleanup reserves against reopening, then permits restoring removed history`, async () => {
-      const t = await f.tree();
-      writeFileSync(join(t.cwd, "local.txt"), "discard with closed-thread consent\n");
-      await enableClosed(closed);
-      await closeThread(t.id, closed);
-      const handle = f.host.handleCommand.bind(f.host);
-      let checked = false;
-      f.host.handleCommand = async (command) => {
-        if (command.kind.case === "removeWorktree" && command.kind.value.target?.id === t.worktree!.id) {
-          checked = true;
-          expect(command.kind.value.confirmLocalChanges).toBe(true);
+  test("archived worktree cleanup blocks unarchive until removal finishes", async () => {
+    const t = await f.tree();
+    writeFileSync(join(t.cwd, "local.txt"), "discard with closed-thread consent\n");
+    await f.settings({ cleanupSettled: true });
+    await archivePastGrace(t.id);
+    const handle = f.host.handleCommand.bind(f.host);
+    let checked = false;
+    f.host.handleCommand = async (command) => {
+      if (command.kind.case === "removeWorktree" && command.kind.value.target?.id === t.worktree!.id) {
+        checked = true;
+        expect(command.kind.value.confirmLocalChanges).toBe(true);
 
-          const reopen =
-            closed === "archived"
-              ? f.gw.api.setThreadArchived({ threadId: t.id, archived: false })
-              : f.gw.api.restoreThread({ threadId: t.id });
-
-          expect(await failure(reopen)).toContain("Worktree cleanup is in progress");
-        }
-
-        return handle(command);
-      };
-
-      try {
-        expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(true);
-        expect(checked).toBe(true);
-      } finally {
-        f.host.handleCommand = handle;
+        const reopen = f.gw.api.setThreadArchived({ threadId: t.id, archived: false });
+        expect(await failure(reopen)).toContain("Worktree cleanup is in progress");
       }
 
-      if (closed === "archived") await f.gw.api.setThreadArchived({ threadId: t.id, archived: false });
-      else await f.gw.api.restoreThread({ threadId: t.id });
-      expect((await f.gw.api.getThread({ threadId: t.id })).thread?.worktree?.removedAt).toBeDefined();
-      expect(existsSync(t.cwd)).toBe(false);
-    });
-  }
+      return handle(command);
+    };
+
+    try {
+      expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(true);
+      expect(checked).toBe(true);
+    } finally {
+      f.host.handleCommand = handle;
+    }
+
+    await f.gw.api.setThreadArchived({ threadId: t.id, archived: false });
+    expect((await f.gw.api.getThread({ threadId: t.id })).thread?.worktree?.removedAt).toBeDefined();
+    expect(existsSync(t.cwd)).toBe(false);
+  });
 
   test.each(["archived", "deleted"])(
     "an open sharing thread prevents disposal after its peer is %s",

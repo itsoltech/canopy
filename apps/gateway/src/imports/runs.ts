@@ -208,7 +208,7 @@ export class ImportRuns {
     return this.get(request);
   }
 
-  /** Deletes the run's threads (the usual soft delete); a running run is cancelled first. */
+  /** Deletes the run's threads through the thread lifecycle. A running run is cancelled first. */
   async undo(request: ui.ImportRunRequest): Promise<ui.ImportRun> {
     let run = await this.get(request);
 

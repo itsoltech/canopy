@@ -198,7 +198,7 @@ disappears or stops working, what stays, and whether it can be undone. One effec
 sentence. The button uses the same verb and object, `danger` variant; focus starts on
 `Cancel`.
 
-- Good: `This deletes “Fix login” and 2 side threads. Running turns stop and their schedules are cancelled. You can undo this for a few seconds.`
+- Good: `This permanently deletes “Fix login” and 2 side threads. Running turns stop and their schedules are cancelled. Workspace files stay on disk.`
 - Bad: `Are you sure? This action cannot be undone and may have consequences.`
 
 ### 4.6 Loading and progress
@@ -218,7 +218,7 @@ is `now`. Keep the status in its reserved slot with tabular digits.
 
 ### 4.7 Toasts
 
-One short past-tense sentence about what happened (`Thread deleted`), optionally one
+One short past-tense sentence about what happened (`Thread archived`), optionally one
 action (`Undo`). Errors that need a decision don't go into a toast.
 
 ### 4.8 Tooltips
@@ -300,7 +300,7 @@ marks and justifies each one. When in doubt, write it plainly.
 | `Your agents, on your terms` (first run) | `Let’s get this party started!` | cliché |
 | `Nothing new in that thread.` | `It’s quiet… too quiet.` | quoted cliché |
 | `Could not reach the provider. Check the connection, then retry.` | `The internet ate your request 🍝` | humour in an error that costs time |
-| `This deletes “Fix login”. You can undo this for a few seconds.` | `Poof! Gone forever (well, almost)` | humour in a destructive action |
+| `This permanently deletes “Fix login”.` | `Poof! Gone forever (well, almost)` | humour in a destructive action |
 | `Up to date` | `Fresher than your morning coffee` | frequent status, forced joke |
 
 ## 7. Accessibility and translation readiness

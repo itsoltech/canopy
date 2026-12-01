@@ -288,8 +288,7 @@ lokalne obrazy w podglądzie plików, interaktywny Preview wątku i automatyczny
 Preview pod podsumowaniem, opcjonalna retencja archiwum oraz poprawione narożniki,
 typografia i ikony stosu paneli nad composerem są zaimplementowane.
 Automatyczna archiwizacja po merge ma ustawienie konta, nadpisanie projektu i przełącznik w podsumowaniu wątku.
-Web/desktop i mobile informują o trwałym usuwaniu historii 31 dni po ręcznym Delete,
-z zachowaniem plików workspace i krótkim Undo.
+Zmiana na gałęzi rozwojowej (2026-12-01). Web/desktop i mobile informują, że ręczne Delete jest nieodwracalne i zachowuje pliki workspace.
 Na `dev` zwijanie composera steruje wyłącznie skończonymi przejściami CSS.
 Settings → Devices grupuje revokowane urządzenia w domyślnie zwiniętej sekcji.
 Sidebar wyróżnia nieotwarte wątki ze szkicem fioletowym tłem i obrysem.
@@ -1704,7 +1703,7 @@ i `UpdateProjectSettings` nie pozwalają ręcznie modyfikować zasobów systemow
 Scratch powstaje dopiero przy `CreateThread`. `SearchFiles` w scope nowego wątku scratch
 zwraca pustą listę; `ListMentionCatalog` pobiera komendy i umiejętności z katalogu domowego workera.
 Scope istniejącego wątku używa jego cwd. Pliki są zachowywane bez automatycznego cleanupu,
-także po archiwizacji lub soft delete; panel szczegółów opisuje ręczne sprzątanie.
+także po archiwizacji lub usunięciu wątku; panel szczegółów opisuje ręczne sprzątanie.
 
 ## Sekrety projektu
 
@@ -2034,20 +2033,18 @@ Zmiana live lub reconnect odświeża licznik i już załadowane strony z nowymi 
 |---|---|
 | `SetThreadArchived` | `{thread_id, archived}`: główny wątek archiwizuje też aktywne boczne w tej samej transakcji (`archived_by=cascade`, `archived_by_thread_id=rodzic`). Przywraca tylko te boczne; wcześniejsze `user` / `agent` pozostają archiwalne. Boczne można niezależnie archiwizować; przywrócenie wymaga aktywnego rodzica. Każdy objęty wątek przerywa turę, anuluje kolejkę i harmonogramy oraz otrzymuje aktualizację live. Przywrócenie nie wznawia pracy. `Thread.archived_at`, `archived_by`, `archived_by_thread_id`, `archived_by_thread_title` opisują czas i autora. `close_thread` zapisuje wątek zamykającego agenta. |
 | `SetThreadRead` | `{thread_id, unread}`: jawny stan `Thread.marked_unread`; znacznik zdarzeń z migracji 0019 pozostaje monotoniczny. `MarkThreadSeen` usuwa też jawne nieprzeczytanie. |
-| `DeleteThread` | `{thread_id}` → `thread_ids`: soft delete wątku i nieusuniętych wcześniej dzieci. Trwały outbox zapisuje przerwania przed ukryciem; kolejka i harmonogramy są anulowane, interakcje wygaszane. `deleted_at` ukrywa wątki w API, listach, wyszukiwaniu, wzmiankach i szynie. Zmiana live z `Thread.deleted_at` usuwa wpis z indeksu klienta. |
-| `RestoreThread` | `{thread_id}` → przywrócone `threads`: cofa tylko tę partię usunięcia i zachowuje wcześniejsze archiwum. Dzieci usunięte wcześniej pozostają usunięte. Najpierw trzeba przywrócić rodzica. Anulowana praca nie wraca do kolejki. |
+| `DeleteThread` | `{thread_id}` → `thread_ids`: nieodwracalne usunięcie wątku i jego nieusuniętych wcześniej dzieci. Trwały outbox zapisuje przerwania przed ukryciem; kolejka i harmonogramy są anulowane, interakcje wygaszane. `deleted_at` ukrywa wątki w API, listach, wyszukiwaniu, wzmiankach i szynie. Zmiana live z `Thread.deleted_at` usuwa wpis z indeksu klienta. |
+| `RestoreThread` | Metoda zachowana dla zgodności protokołu. Gateway odrzuca próbę przywrócenia usuniętego wątku, również przed rozpoczęciem czyszczenia historii. |
 
 Pola cyklu życia zajmują numery 270–289, a nowe pola indeksu i ustawień archiwum 310–329.
 Migracja `0026_sidebar_threads` dodaje metadane cyklu życia i znacznik nieprzeczytania;
 `0028_archive_cascade` rozszerza autora o `cascade` i dodaje indeks archiwum. Filtr, przypięcia
 i rozwinięcie sekcji korzystają z JSON ustawień, bez osobnej tabeli.
-BFF: `POST /api/threads/:id/lifecycle`, `action`: `archive`, `unarchive`, `delete`, `restore`, `read`,
-`unread`. UI potwierdza usunięcie i oferuje toast „Undo” przez sześć sekund.
-Potwierdzenia web/desktop i mobile informują o trwałym usunięciu historii po 31 dniach
-od Delete oraz zachowaniu plików workspace. Nie udostępniają listy usuniętych wątków
-ani późniejszego przywracania. Po 31 dniach gateway kwalifikuje historię do trwałego
-usunięcia z ochroną forków, zachowanych dzieci i niedokończonej pracy; po jej usunięciu
-`RestoreThread` odrzuca próbę odtworzenia.
+Web/desktop wysyła akcje `archive`, `unarchive`, `delete`, `read` i `unread`
+przez `POST /api/threads/:id/lifecycle`.
+W web/desktop i mobile potwierdzenie Delete informuje o trwałym usunięciu
+i zachowaniu plików workspace. Po Delete klient nie pokazuje akcji „Undo”.
+Archiwizację można cofnąć przez `SetThreadArchived`.
 
 `UserSettings.thread_retention` i `UpdateUserSettingsRequest.thread_retention`
 (pole **902**) zawierają `ThreadRetentionSettings.archived_thread_days` (**1**).
@@ -2058,11 +2055,8 @@ Sekcja podlega synchronizacji konfiguracji. Web/desktop i mobile udostępniają
 ustawienie Archived threads (w web/desktop pod Settings → Threads → Archiving), z jawnym zapisem, aby edycja
 liczby nie uruchomiła przypadkowo krótszej retencji.
 Po rozpoczęciu retencji wątek otrzymuje `deleted_at`, więc klienci używają zwykłej
-aktualizacji cyklu życia. `RestoreThread` odrzuca trwale usunięty wątek.
-Ręczne Delete ma niezależny, stały termin 31 dni od `deleted_at`, także gdy
-`archived_thread_days=0`. Grupa Archived threads podaje tę zasadę
-jako informację, bez nowej kontrolki; opcja archiwum steruje tylko terminem od
-`archived_at`. Szczegóły trwałego usuwania: [database-retention.md](database-retention.md).
+aktualizacji cyklu życia. Ręczne Delete kwalifikuje wątek do sprzątania niezależnie
+od `archived_thread_days`. [Retencja i ochrona historii forków](database-retention.md)
 
 `UpdateThread.title` umożliwia rename (`title_source=user`), a `RegenerateTitle` zleca asynchroniczną generację. Globalne ustawienia `textGeneration`, źródła tytułu i aktualizacje live opisuje [thread-titles.md](thread-titles.md).
 

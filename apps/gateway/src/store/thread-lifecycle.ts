@@ -1,4 +1,5 @@
 import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
+import { startDeletedThreadPurge } from "../maintenance/thread-retention.ts";
 import { lockedOwnerModule } from "./module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -14,7 +15,6 @@ interface Owned {
   id: string;
   parent_thread_id: string | null;
   deleted_at: Date | null;
-  deletion_batch_id: string | null;
   archived_at: Date | null;
   archived_by: string | null;
   moved_to: string | null;
@@ -25,7 +25,7 @@ interface Owned {
 const owned = (sql: SqlClient.SqlClient, userId: string, threadId: string, deleted = false) =>
   Effect.gen(function* () {
     const row =
-      (yield* sql<Owned>`SELECT id, parent_thread_id, deleted_at, deletion_batch_id, archived_at, archived_by, moved_to, purged_at FROM threads
+      (yield* sql<Owned>`SELECT id, parent_thread_id, deleted_at, archived_at, archived_by, moved_to, purged_at FROM threads
     WHERE id = ${threadId} AND owner_user_id = ${userId} ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`)[0];
 
     if (!row || (!deleted && row.deleted_at)) return yield* Effect.fail(new NotFound("thread not found"));
@@ -153,7 +153,7 @@ function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
 }
 
 /** All lifecycle transitions lock the same thread rows as the turn queue. Interrupts go into the durable
- * outbox before a thread is hidden, including an offline worker. Restoring never restarts work. */
+ * outbox before a thread is hidden, including an offline worker. Delete is irreversible as soon as the transaction commits. */
 export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
   return {
     setThreadRead: (userId: string, threadId: string, unread: boolean) =>
@@ -185,6 +185,8 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           yield* sql`UPDATE threads SET deleted_at = ${databaseNow(sql)}, deletion_batch_id = ${threadId.toLowerCase()}, title_requested = false,
         title_revision = title_revision + 1 WHERE id IN (${uuidSet(sql, ids)})`;
 
+          yield* startDeletedThreadPurge(sql, userId, ids);
+
           return { ids, commands };
         }),
       ),
@@ -195,42 +197,9 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
 
           if (!row.deleted_at) return [row.id];
 
-          // A thread that moved to a linked computer lives there now; restoring it here would make a second home.
           if (row.moved_to) return yield* Effect.fail(new Invalid("this thread moved to another computer"));
 
-          if (row.parent_thread_id) {
-            const [parent] = yield* sql<Pick<Owned, "archived_at" | "deleted_at">>`
-              SELECT archived_at, deleted_at FROM threads
-              WHERE id = ${row.parent_thread_id} AND owner_user_id = ${userId}`;
-
-            if (parent?.deleted_at) return yield* Effect.fail(new Invalid("restore the parent thread first"));
-
-            if (parent?.archived_at && !row.archived_at)
-              return yield* Effect.fail(new Invalid("unarchive the parent thread first"));
-          }
-
-          const restored = yield* sql<{ id: string }>`SELECT id FROM threads
-            WHERE owner_user_id = ${userId} AND deleted_at IS NOT NULL AND moved_to IS NULL AND purged_at IS NULL AND
-            (id = ${threadId} OR (deletion_batch_id = ${threadId} AND parent_thread_id = ${threadId}))
-            ORDER BY id ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`;
-
-          yield* requireReopenableWorktrees(
-            sql,
-            restored.map((thread) => thread.id),
-          );
-
-          const rows = yield* sql<{ id: string }>`UPDATE threads SET deleted_at = NULL, deletion_batch_id = NULL,
-        inactivity_archive_reopened_at = ${isSqlite(sql) ? databaseNow(sql) : sql`clock_timestamp()`},
-        status = CASE WHEN archived_at IS NOT NULL THEN 'archived'
-          WHEN EXISTS (SELECT 1 FROM thread_imports ti WHERE ti.thread_id = threads.id AND ti.mode='history') THEN 'idle'
-          WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
-          WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END
-        WHERE id IN (${uuidSet(
-          sql,
-          restored.map((thread) => thread.id),
-        )}) RETURNING id`;
-
-          return rows.map((r) => r.id);
+          return yield* Effect.fail(new Invalid("this thread has been permanently deleted"));
         }),
       ),
   };

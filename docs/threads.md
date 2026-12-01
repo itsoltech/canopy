@@ -109,7 +109,7 @@ podgrupy worktree, z ikonami projektów i wcięciami prowadzącymi do wątków.
 Ustawienie „Group by” łączy wybór obu poziomów w jednym polu.
 W grupowaniu „Project & worktree” hover pokazuje samo menu „…”, z archiwizacją w jego środku.
 Stan zwinięcia jest zapisany lokalnie dla urządzenia i gatewaya.
-Ręczne Delete uruchamia trwałe usuwanie historii po 31 dniach.
+Zmiana na gałęzi rozwojowej (2026-12-01). Ręczne **Delete** jest od razu nieodwracalne.
 Opis dotyczy kodu; dostępność nightly/beta/stable określają [wydania](release.md).
 
 Niewysłane szkice synchronizują się automatycznie, są przechowywane przez 30 dni i widoczne wyłącznie na urządzeniach właściciela.
@@ -534,7 +534,7 @@ i pokazuje jej liczność. Akcje: przypięcie lub odpięcie, stan przeczytania, 
 wybudzenie uśpionych, archiwizacja aktywnych, przywrócenie archiwalnych i usunięcie. Etykiety
 podają, ilu wątków dotyczą. Wątki niedostępnego komputera są pomijane. Archiwizacja i usunięcie
 respektują potwierdzenia z ustawień; wątek boczny zaznaczony razem z rodzicem idzie z nim.
-Toast „N threads archived” lub „N threads deleted” ma jedno „Undo” dla całej grupy. Menu
+Po archiwizacji „Undo” przywraca całą grupę. Po usunięciu komunikat podaje liczbę usuniętych wątków. Menu
 otwarte na niezaznaczonym wierszu czyści zaznaczenie i pokazuje zwykłe akcje tego wątku.
 
 Na web/desktop najechanie na główny wiersz lub fokus wewnątrz niego zamienia znak dostawcy
@@ -606,8 +606,7 @@ Szczegóły odczytu stanu PR i warunków ponowienia:
 W **Settings → Threads → Archiving → Inactivity** można włączyć
 **Auto-archive inactive threads** i zapisać od 1 do 36500 pełnych dni (po 24 godziny).
 Funkcja jest domyślnie wyłączona. Obejmuje istniejące i nowe wątki po co najmniej
-pełnym okresie od włączenia lub zmiany liczby dni. Przywrócenie wątku lub wyjęcie
-go z archiwum rozpoczyna dla niego nowy okres.
+pełnym okresie od włączenia lub zmiany liczby dni. Wyjęcie wątku z archiwum rozpoczyna dla niego nowy okres.
 
 Gateway liczy czas od najnowszej z zapisanych aktywności wątku głównego i jego
 otwartych wątków bocznych: utworzenia, kolejki, rozpoczęcia lub zakończenia tury
@@ -628,8 +627,6 @@ stosuje ustawienie konta do własnych danych. Wyłączenie modułu Threads wstrz
 archiwizację. Akcja przenosi rodzinę do **Archived** standardową ścieżką i
 oznacza wątek główny jako **Auto-archived for inactivity**. Jeśli właściciel
 włączył usuwanie archiwum, jego termin biegnie od tej archiwizacji.
-Przywrócenie aktywnego wątku bocznego z kosza wymaga wcześniejszego wyjęcia
-rodzica z archiwum.
 
 ### Automatyczne usuwanie archiwum
 
@@ -650,7 +647,8 @@ wątków, ale nie cofa rozpoczętego trwałego usunięcia.
 Usunięcie jest nieodwracalne: znika wątek, jego transkrypt i ciężkie dane historii.
 Gateway zachowuje niewielkie znaczniki, relacje i ACK potrzebne do deduplikacji
 oraz odrzucania spóźnionych zdarzeń workera. Nie można użyć `RestoreThread`, aby
-odtworzyć te dane. Retencja nie usuwa plików projektu, katalogów scratch ani sesji CLI.
+odtworzyć te dane. Retencja zachowuje pliki projektu i katalogi scratch. Worker może
+usunąć własne kopie załączników i sesje CLI przypisane wyłącznie do usuniętego wątku.
 Współdzielone bloby pozostają, dopóki inne rozmowy nadal ich używają.
 
 Usuwanie źródła historii czeka na zachowane forki, a usuwanie rodzica na jego
@@ -687,7 +685,7 @@ Samodzielna archiwizacja bocznego nie zmienia rodzica ani rodzeństwa. Najpierw 
 rodzica, aby niezależnie przywrócić jego dziecko. W Archived główny ma jeden wiersz, a boczne są
 pod nim w „Previous agents”; nie powielają się jako osobne wyniki ani na aktywnej liście.
 
-Archiwizacja, miękkie usuwanie i przywracanie blokują zmianę wierszy wątków przez
+Archiwizacja, wyjmowanie z archiwum i usuwanie blokują zmianę wierszy wątków przez
 inne transakcje. Równoległy zapis workera może sprawdzić klucz obcy wskazujący
 rodzica i zakończyć transakcję, gdy kaskada czeka na jego wątek boczny.
 
@@ -700,18 +698,16 @@ archiwizacja/usunięcie zwija wiersz; menu i grupy respektują wspólne tokeny o
 Wspólny `SidebarThreadChildren` utrzymuje ten sam układ dzieci w obu listach; kompaktowy
 `SidebarArchivedThread` korzysta ze wspólnego `SidebarThreadLink`, więc obsługa menu pozostaje jedna.
 
-Ręczne usunięcie początkowo jest miękkie (`deleted_at`): ukrywa wątek także w wyszukiwaniu, wzmiankach i `list_threads`.
-Razem z rodzicem usuwa dzieci, przerywa ich tury, anuluje harmonogramy i kolejkę. Potwierdzenie podaje
-liczbę dzieci. „Undo” działa przez sześć sekund, przywraca tę partię, zachowuje wcześniejsze archiwum
-i nie wznawia pracy. Nie ma listy usuniętych wątków ani interfejsu ich późniejszego przywracania.
-Po 31 dniach od `deleted_at` gateway kwalifikuje historię do trwałego usunięcia,
-niezależnie od ustawienia automatycznej retencji archiwum. Nadal obowiązują ochrony
-forków, zachowanych dzieci i niedokończonej pracy opisane wyżej. Po trwałym usunięciu
-historii `RestoreThread` jej nie odtwarza. Pliki workspace pozostają bez zmian.
-Potwierdzenia Delete w web/desktop i mobile podają termin 31 dni, zachowanie plików
-oraz krótkie okno Undo. Sekcja Archived threads informuje również
-o stałym terminie dla ręcznego Delete; nie dodaje osobnego ustawienia.
-Kontrakt: [ui-api.md](ui-api.md#pasek-boczny-i-cykl-życia-wątku).
+Ręczne **Delete** nieodwracalnie usuwa wątek wraz z jego wątkami bocznymi.
+Potwierdzenie podaje liczbę dzieci. Gateway przerywa ich tury, anuluje harmonogramy
+i kolejkę, a wątki od razu znikają z list, wyszukiwania, wzmianek i `list_threads`.
+W web/desktop i mobile po Delete nie ma akcji „Undo”. Aby zachować historię
+z możliwością powrotu do rozmowy, można wybrać **Archive**.
+
+Gateway czyści historię partiami w tle po zamknięciu zasobów workera i dopiero wtedy,
+gdy zachowane wątki boczne i forki zwolnią zależności. Dotyczy to również wątków usuniętych przed aktualizacją.
+Pliki workspace pozostają na dysku. [Retencja danych](database-retention.md) · [API cyklu życia wątku](ui-api.md#pasek-boczny-i-cykl-życia-wątku)
+
 Archiwizacja i usunięcie anulują również oczekujące dostarczenie odpowiedzi `ask_user` oraz notatek
 zadań w tle. Przywrócenie nie odtwarza tych powiadomień jako nowych tur.
 

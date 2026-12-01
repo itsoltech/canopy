@@ -16,11 +16,7 @@ export function ThreadRetentionSettings({ settings }: { settings: ReturnType<typ
         resetLabel: "Reset auto-delete archived threads to default",
       }}
       duration={{ title: "Delete after", label: "Days in archive" }}
-      notes={[
-        "Canopy permanently deletes history 31 days after you delete a thread.",
-        "Workspace files stay unchanged.",
-        "Deletion waits while forks still need a thread’s history.",
-      ]}
+      notes={["Workspace files stay unchanged.", "Deletion waits while forks still need a thread’s history."]}
       saved={settings.user?.threadRetention?.archivedThreadDays ?? 0}
       defaultDays={14}
       disabled={!settings.user || settings.saving}

@@ -225,7 +225,9 @@ test("worktree removal and sidebar moves respect thread ownership after a lifecy
       expect([available?.all_archived, available?.archive_grace_period, available?.busy]).toEqual([true, true, false]);
       const hidden = yield* store.deleteThread(owner, first.id.toUpperCase());
       expect(hidden.ids).toEqual([first.id]);
-      expect(yield* store.restoreThread(owner, first.id.toUpperCase())).toEqual([first.id]);
+      expect((yield* Effect.flip(store.restoreThread(owner, first.id.toUpperCase()))).message).toContain(
+        "permanently deleted",
+      );
       expect((yield* Effect.flip(store.worktreeInventory(other, project, worker, tree.id))).message).toContain(
         "worktree not found",
       );
