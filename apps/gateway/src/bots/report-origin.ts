@@ -22,18 +22,21 @@ export function canReportBotTurn(
   return sql`NOT EXISTS (
     WITH inputs AS MATERIALIZED (SELECT c.result->>'completion'='unavailable' AS send_only, i.linked_call_id,
       t.bot_id,t.conversation_id,t.slack_context_epoch,t.routine_id,
+      coalesce(i.author_user_id=th.owner_user_id,false) AS owner_input,
       CASE WHEN t.id IS NULL THEN false ELSE ${sharedBotTurn(sql)} END AS shared
     FROM (
-      SELECT initial.bot_call_id,initial.linked_call_id FROM turns initial
+      SELECT initial.thread_id,initial.author_user_id,initial.bot_call_id,initial.linked_call_id FROM turns initial
         WHERE initial.thread_id=${thread} AND initial.id=${turn}
-      UNION SELECT steer.bot_call_id,steer.linked_call_id FROM turn_steers steer
+      UNION SELECT steer.thread_id,steer.author_user_id,steer.bot_call_id,steer.linked_call_id FROM turn_steers steer
         WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
-      UNION SELECT watch.call_id,NULL::uuid FROM bot_thread_watches watch
+      UNION SELECT watch.target_thread_id,NULL::uuid,watch.call_id,NULL::uuid FROM bot_thread_watches watch
         WHERE watch.target_thread_id=${thread} AND watch.target_turn_id=${turn}
-    ) i LEFT JOIN bot_tool_calls c ON c.id=i.bot_call_id LEFT JOIN bot_turns t ON t.id=c.turn_id
+    ) i JOIN threads th ON th.id=i.thread_id LEFT JOIN bot_tool_calls c ON c.id=i.bot_call_id LEFT JOIN bot_turns t ON t.id=c.turn_id
     ) SELECT 1 FROM inputs
-    HAVING bool_or(send_only) OR ((${requireSingleOrigin} OR bool_or(shared OR conversation_id IS NOT NULL OR linked_call_id IS NOT NULL))
-      AND count(DISTINCT (shared,bot_id,CASE WHEN NOT shared THEN conversation_id END,
-        CASE WHEN NOT shared THEN slack_context_epoch END,routine_id,linked_call_id))>1)
+    HAVING bool_or(send_only) OR (count(DISTINCT (shared,bot_id,CASE WHEN NOT shared THEN conversation_id END,
+      CASE WHEN NOT shared THEN slack_context_epoch END,routine_id,linked_call_id))>1
+      AND (${requireSingleOrigin} OR bool_or(conversation_id IS NOT NULL OR linked_call_id IS NOT NULL)
+        -- A private bot steer can report on the owner's own running turn. Any other input keeps its audience.
+        OR (bool_or(shared) AND (count(DISTINCT bot_id)>1 OR NOT bool_and(owner_input OR shared)))))
   )`;
 }

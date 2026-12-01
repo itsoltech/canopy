@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { MessengerError } from "../../apps/gateway/src/messengers/messenger-error.ts";
 import type { MessengerEvent, OutboundMessage } from "../../apps/gateway/src/messengers/types.ts";
 import { telegramAdapter } from "../../apps/gateway/src/messengers/telegram.ts";
+import { sendDirectTelegramPost } from "../../apps/gateway/src/messengers/telegram-text.ts";
 import { telegramEvent } from "../../apps/gateway/src/messengers/telegram-events.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 
@@ -289,6 +290,32 @@ describe("Telegram messenger adapter", () => {
 describe("Telegram reply files", () => {
   const png = { name: "chart.png", mimeType: "image/png", data: new Uint8Array([137, 80, 78, 71]) };
   const pdf = { name: "report.pdf", mimeType: "application/pdf", data: new Uint8Array(2048) };
+
+  test("a direct mixed album and its caption share one strict reply and require receipts for every file", async () => {
+    const f = fixture();
+    const post = message({ threadId: "321", text: "Two exhibits", files: [png, pdf] });
+    const send = () => sendDirectTelegramPost(credentials, post, AbortSignal.timeout(2000), f.transport);
+    const sent = await send();
+
+    expect(sent.message_id).toBe(String(f.receipts[0]!.message_id));
+    expect(f.sent).toEqual([
+      {
+        method: "sendMediaGroup",
+        chat_id: "-100200",
+        reply_parameters: { message_id: 321 },
+        media: [
+          { type: "document", media: "attach://file0", file: "chart.png", bytes: 4, caption: "Two exhibits" },
+          { type: "document", media: "attach://file1", file: "report.pdf", bytes: 2048 },
+        ],
+      },
+    ]);
+
+    f.respondToNextSend(Response.json({ ok: true, result: [{ message_id: 501, chat: { id: -100200 } }] }));
+    await expect(send()).rejects.toMatchObject({ kind: "unknown_write", code: "invalid_send_response" });
+    f.refuseNextSend(400, "Bad Request: message to be replied not found");
+    expect(await send()).toMatchObject({ error: expect.stringContaining("Telegram refused") });
+    expect(f.sent).toEqual(Array(3).fill(f.sent[0]));
+  });
 
   test("files follow the text in the same reply thread, photos inline and documents as files", async () => {
     const f = fixture();

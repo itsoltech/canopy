@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Schema } from "effect";
 import { discordAdapter } from "../../apps/gateway/src/messengers/discord.ts";
+import { sendDirectDiscordPost } from "../../apps/gateway/src/messengers/discord-text.ts";
 import { DiscordChannels, discordEvent } from "../../apps/gateway/src/messengers/discord-events.ts";
 import type { MessengerEvent } from "../../apps/gateway/src/messengers/types.ts";
 import {
@@ -189,6 +190,42 @@ describe("Discord messenger adapter", () => {
 
 describe("Discord reply files", () => {
   const file = (name: string, bytes: number) => ({ name, mimeType: "application/pdf", data: new Uint8Array(bytes) });
+
+  test("direct replies stay in one message and a receipt missing an attachment is uncertain", async () => {
+    const f = fixture();
+
+    const post = {
+      id: "approved-call",
+      accountId: "account",
+      channelId: discordChannel,
+      threadId: "600000000000000001",
+      text: "Two exhibits",
+      files: [file("one.pdf", 16), file("two.pdf", 32)],
+    };
+
+    f.respondToNextSend(
+      Response.json({
+        id: "500000000000000010",
+        channel_id: discordChannel,
+        attachments: [{ id: "500000000000000011" }],
+      }),
+    );
+    await expect(
+      sendDirectDiscordPost(credentials, post, AbortSignal.timeout(2000), f.transport),
+    ).rejects.toMatchObject({ kind: "unknown_write", code: "invalid_send_response" });
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0]!.body).toMatchObject({
+      files: ["files[0]=one.pdf", "files[1]=two.pdf"],
+      content: "Two exhibits",
+      message_reference: { message_id: post.threadId, fail_if_not_exists: true },
+    });
+
+    const tooLarge = { ...post, files: [file("one.pdf", 6 * 1024 ** 2), file("two.pdf", 5 * 1024 ** 2)] };
+    expect(await sendDirectDiscordPost(credentials, tooLarge, AbortSignal.timeout(2000), f.transport)).toMatchObject({
+      error: expect.stringContaining("10 MiB"),
+    });
+    expect(f.sent).toHaveLength(1);
+  });
 
   test("files join the last text part and overflow into further messages within the upload limit", async () => {
     const f = fixture();

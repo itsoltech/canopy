@@ -126,7 +126,9 @@ pliki bieżącej wiadomości. Historia zawiera jedynie referencje dawnych plikó
 przy ich wiadomościach, z identyfikatorem i czasem UTC oraz jawną etykietą
 „references only; not attached to the current input”. Bieżąca wiadomość trafia
 osobno do `Current input`, bez powtórzenia w `history_json`.
-`list_attachments` pozwala przekazać wcześniejszy plik do wątku. Ponowny
+`list_attachments` zwraca identyfikatory plików dostępnych w tej turze.
+Bot może podać taki identyfikator przy delegacji do wątku, jawnej wysyłce do
+komunikatora lub powiadomieniu właściciela z komunikatora przez `message_user`. Ponowny
 odczyt wymaga nowego załączenia albo pobrania pliku przez konektor Slack.
 Przy pobraniu przez konektor worker przekazuje obraz jako wynik MCP,
 obsługiwany tekst lub PDF w granicach budżetu albo metadane pliku wraz
@@ -328,8 +330,8 @@ odczytu bez zmiany kursora wspólnej rozmowy.
 
 Pole `RunBotTurn.memory_context` (18) przenosi tekst notatek z ID i rewizjami wybranych przez gateway na tę
 turę. Wspólny kod wejścia do Claude, Codexa i Groka dołącza go zarówno przy tworzeniu sesji, jak i przy
-wznowieniu. Treść notatek pozostaje poza kluczem konfiguracji oraz wiadomością w bazie czatu. Po restarcie
-rozpoczęta tura dostaje tę samą zapisaną komendę, a następna pobiera aktualne wersje. Starszy worker pomija
+wznowieniu. Treść notatek pozostaje poza kluczem konfiguracji oraz wiadomością w bazie czatu. Rozpoczęta
+tura korzysta z notatek zapisanych w jej komendzie, a następna pobiera aktualne wersje. Starszy worker pomija
 addytywne pole. Handoff zachowuje dotychczasowe instrukcje, notatkę przekazania i pusty katalog narzędzi.
 
 ### Edycja instrukcji i ustawień
@@ -355,13 +357,6 @@ z historii gatewaya. Gateway rozróżnia wypowiedzi bota, właściciela, autoró
 z komunikatorów i wątków delegowanych. Do historii wybiera dopuszczone
 wiadomości oraz potwierdzone kontynuacje tego bota. Kolejna wiadomość w kolejce
 wchodzi do kontekstu, gdy przyjdzie jej kolej.
-
-Gdy przypisany worker odzyska połączenie, gateway przed przekazaniem oczekującej
-komendy ponownie sprawdza źródło wiadomości, historię, załączniki oraz granty
-konektorów. Jeżeli od przygotowania komendy dostęp się zmienił, gateway może
-odbudować wejście tej samej tury z aktualnie dozwolonych danych. Robi to, gdy
-komenda czekała na pierwszą próbę wysłania. Po próbie o niepewnym wyniku
-zatrzymuje nieaktualną komendę, żeby nie powtórzyć wykonanych działań.
 
 Starszy worker obsługujący rozmowy botów otrzymuje osobny
 `RunBotTurn.configuration_key` (11) dla każdej wspólnej tury. Odbudowuje

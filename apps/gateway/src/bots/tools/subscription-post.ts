@@ -11,20 +11,29 @@ import {
   sendDirectDiscordPost,
   validDiscordSnowflake,
 } from "../../messengers/discord-text.ts";
-import { lockChannelAccount } from "../../messengers/conversation-access.ts";
+import { SlackMessengerError } from "../../messengers/slack-http.ts";
+import { fileApprovalPrompt, forwardingIds } from "../../core/bot-files.ts";
+import { approvalPrompt } from "../policy.ts";
+import { admittedPost } from "./subscription-post-admission.ts";
+import { postFileRows, readPostFiles } from "./subscription-post-files.ts";
 import { slackChannelId, slackTimestamp } from "../../messengers/slack-events.ts";
-import { messengerLabel, type MessengerProvider } from "../../messengers/provider.ts";
 import {
+  MAX_REPLY_FILES,
+  messengerProviders,
+  messengerLabel,
+  type MessengerProvider,
+} from "../../messengers/provider.ts";
+import {
+  MAX_TELEGRAM_CAPTION_LENGTH,
   MAX_TELEGRAM_TEXT_LENGTH,
   sendDirectTelegramPost,
   TELEGRAM_SUBSCRIPTION_POST_TOOL,
   validTelegramMessageId,
 } from "../../messengers/telegram-text.ts";
-import { MessengerStore } from "../../messengers/store.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
-import { BotStore } from "../store.ts";
-import { define, object, str, type ToolContext, type ToolResult } from "./shared.ts";
+import type { ToolResult, ToolSpec } from "../types.ts";
+import { define, object, str, type ToolContext } from "./shared.ts";
 
 const posts = {
   slack: {
@@ -60,7 +69,9 @@ function postMessage(c: ToolContext, provider: MessengerProvider) {
   const accountId = c.optional("account_id");
   const channelId = c.optional("channel");
   const threadId = c.optional("reply_to");
-  const text = c.optional("message");
+  const input = c.optional("message");
+  const text = input.trim() ? input : "";
+  const attachmentIds = forwardingIds(c.args).map((id) => id.toLowerCase());
   const spec = posts[provider];
   const label = messengerLabel(provider);
 
@@ -69,89 +80,113 @@ function postMessage(c: ToolContext, provider: MessengerProvider) {
 
   if (c.args["reply_to"] !== undefined && !spec.reply(threadId)) throw new Invalid(spec.replyHint);
 
-  if (!text.trim() || spec.length(text) > spec.limit)
-    throw new Invalid(`Enter a ${label} message of up to ${spec.limit} characters.`);
+  if (new Set(attachmentIds).size !== attachmentIds.length || attachmentIds.length > MAX_REPLY_FILES)
+    throw new Invalid(`Choose up to ${MAX_REPLY_FILES} distinct attachments from list_attachments.`);
 
-  return { id: c.call.id, accountId, channelId, threadId, text };
+  if (provider === "telegram" && attachmentIds.length && spec.length(text) > MAX_TELEGRAM_CAPTION_LENGTH)
+    throw new Invalid(`Enter a Telegram caption of up to ${MAX_TELEGRAM_CAPTION_LENGTH} characters.`);
+
+  if ((!text && !attachmentIds.length) || spec.length(text) > spec.limit)
+    throw new Invalid(`Enter a ${label} message of up to ${spec.limit} characters or attach a file.`);
+
+  return { id: c.call.id, accountId, channelId, threadId, text, attachmentIds };
 }
 
 async function sendPost(c: ToolContext, provider: MessengerProvider) {
   const message = postMessage(c, provider);
   const label = messengerLabel(provider);
-  const { send } = posts[provider];
   const { userId, runtime, messengerTransport } = c.options;
-  const { accountId, channelId } = message;
+  const { accountId, channelId, attachmentIds } = message;
   const revision = await c.core.messengers.run((s) => s.postRevision(userId, c.turn, accountId, channelId, provider));
   const credentials = await c.core.messengers.run((s) => s.credentials(userId, accountId, messengerTransport));
+
+  const files = attachmentIds.length
+    ? await runtime.runPromise(
+        SqlClient.SqlClient.use((sql) =>
+          postFileRows(sql, c, provider, attachmentIds).pipe(Effect.flatMap(readPostFiles)),
+        ),
+      )
+    : [];
 
   // Commit before contacting the provider. Recovery treats a running call as an uncertain write.
   await c.core.bots.run((s) => s.remoteStarted(c.turn, c.call));
 
-  let completion: Promise<ToolResult> | undefined;
+  return admittedPost<ToolResult>(c, provider, message, revision, () => {
+    const outbound = { ...message, files };
+    const signal = AbortSignal.timeout(files.length ? 120_000 : 20_000);
 
-  try {
-    await runtime.runPromise(
-      SqlClient.SqlClient.use((sql) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            const bots = yield* BotStore;
-            const messengers = yield* MessengerStore;
-            const turn = yield* bots.fenced(c.turn);
+    const send =
+      provider === "slack" && files.length
+        ? sendDirectSlackPost(credentials, outbound, signal, messengerTransport, (submit) =>
+            admittedPost(
+              c,
+              provider,
+              message,
+              revision,
+              submit,
+              new SlackMessengerError("configuration", "authorization_changed"),
+            ),
+          )
+        : posts[provider].send(credentials, outbound, signal, messengerTransport);
 
-            // Serialize final authorization with edits to either source or destination.
-            if (turn.conversation_id) yield* lockChannelAccount(sql, turn.conversation_id);
-            yield* sql`SELECT id FROM messenger_accounts WHERE id=${accountId}::uuid
-            AND owner_user_id=${userId}::uuid FOR SHARE`;
-            const current = yield* messengers.postRevision(userId, turn, accountId, channelId, provider);
+    return send.catch(() => ({
+      error: `${label} delivery could not be confirmed. Check the conversation before resending.`,
+    }));
+  });
+}
 
-            if (current !== revision)
-              return yield* Effect.fail(new Invalid(`The ${label} account changed. Try again.`));
+function postSpec(provider: MessengerProvider, files: boolean) {
+  const label = messengerLabel(provider);
 
-            const approved =
-              yield* sql`SELECT a.id FROM bot_approvals a JOIN bot_tool_calls t ON t.id=a.id AND t.turn_id=a.turn_id
-            WHERE a.id=${c.call.id}::uuid AND a.turn_id=${c.turn.id}::uuid AND a.bot_id=${c.turn.bot_id}::uuid
-              AND t.tool->>'source'='platform' AND t.tool->>'name'=${c.call.tool.name} AND t.arguments=${JSON.stringify(c.args)}::jsonb
-              AND NOT EXISTS (SELECT 1 FROM bot_harness_turns h WHERE h.turn_id=t.turn_id AND h.outcome IS NOT NULL)
-              AND a.kind='approval' AND a.status='approved' AND t.status='running'`;
-
-            if (!approved.length) return yield* Effect.fail(new Invalid(`This ${label} post requires approval.`));
-
-            // Start under the admission locks, then wait for the provider outside the transaction.
-            completion = send(credentials, message, AbortSignal.timeout(20_000), messengerTransport).catch(() => ({
-              error: `${label} delivery could not be confirmed. Check the conversation before resending.`,
-            }));
-          }),
-        ),
-      ),
-    );
-  } catch (error) {
-    // Losing the DB connection while releasing locks cannot undo a write already submitted.
-    if (!completion) throw error;
-  }
-
-  return completion;
+  return {
+    description: `Send one post as the subscribed ${label} bot to a channel or an enrolled DM. Find account_id and channel in list_messenger_destinations. ${posts[provider].replyHint}${files ? " To send files, pass attachment_ids from list_attachments in posting order and an optional message." : ""} Canopy handles approval. Report delivery only when confirmed. Check the conversation before resending an unconfirmed post.`,
+    parameters: object(
+      {
+        account_id: str,
+        channel: str,
+        reply_to: str,
+        message: str,
+        ...(files && {
+          attachment_ids: {
+            type: "array",
+            items: { type: "string", format: "uuid" },
+            maxItems: MAX_REPLY_FILES,
+            uniqueItems: true,
+          },
+        }),
+      },
+      files ? ["account_id", "channel"] : ["account_id", "channel", "message"],
+    ),
+  };
 }
 
 function subscriptionPost(provider: MessengerProvider) {
   const label = messengerLabel(provider);
-  const { name, replyHint } = posts[provider];
+  const { name } = posts[provider];
+  const { description, parameters } = postSpec(provider, true);
+  const phrase = provider === "slack" ? "Posting as Canopy · Slack" : `Posting to ${label}`;
 
   return {
-    ...define(
-      name,
-      `Send one text message as the subscribed ${label} bot to a channel or an enrolled DM. Find account_id and channel in list_messenger_destinations. ${replyHint} Canopy handles approval. Report delivery only when confirmed. Check the conversation before resending an unconfirmed post.`,
-      object({ account_id: str, channel: str, reply_to: str, message: str }, ["account_id", "channel", "message"]),
-      provider === "slack" ? "Posting as Canopy · Slack" : `Posting to ${label}`,
-      (c) => sendPost(c, provider),
-      "approval",
-    ),
+    ...define(name, description, parameters, phrase, (c) => sendPost(c, provider), "approval"),
     async prepare(c: ToolContext) {
-      const { accountId, channelId } = postMessage(c, provider);
+      const { accountId, channelId, attachmentIds } = postMessage(c, provider);
       await c.core.messengers.run((s) => s.postRevision(c.options.userId, c.turn, accountId, channelId, provider));
 
-      return { requireApproval: true };
+      if (!attachmentIds.length) return { requireApproval: true };
+
+      const files = await c.options.runtime.runPromise(
+        SqlClient.SqlClient.use((sql) => postFileRows(sql, c, provider, attachmentIds)),
+      );
+
+      return { requireApproval: true, ...fileApprovalPrompt(approvalPrompt(c.call.tool, c.args, phrase), files) };
     },
   };
+}
+
+export function textOnlySubscriptionPost(tool: ToolSpec): ToolSpec {
+  const provider = messengerProviders.find((key) => posts[key].name === tool.name);
+
+  return provider ? { ...tool, ...postSpec(provider, false) } : tool;
 }
 
 export const subscriptionPosts = [subscriptionPost("slack"), subscriptionPost("telegram"), subscriptionPost("discord")];

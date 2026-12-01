@@ -352,6 +352,15 @@ export const importTables: readonly ImportTable[] = [
     filter: botChannel(),
     sinceMigration: SLACK_CONTEXT_MIGRATION,
   })),
+  {
+    name: "telegram_channel_history",
+    sinceMigration: 244,
+    filter: `EXISTS (SELECT FROM public.bot_channel_routes r JOIN public.bots b ON b.id=r.bot_id
+      JOIN public.messenger_accounts a ON a.id=r.account_id WHERE r.id=s.route_id AND r.owner_user_id=$1::uuid
+      AND b.owner_user_id=r.owner_user_id AND b.moved_to IS NULL AND a.owner_user_id=r.owner_user_id
+      AND a.provider='telegram' AND r.deleted_at IS NULL AND a.deleted_at IS NULL
+      AND s.channel_id=ANY(r.channel_ids) AND s.author_id=ANY(r.user_ids))`,
+  },
   ...memoryImportTables,
   { name: "bot_channel_inputs", filter: botChannel(true) },
   { name: "bot_channel_messages", filter: botChannel(true), sequence: "id" },

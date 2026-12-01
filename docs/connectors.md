@@ -1,6 +1,6 @@
 # Konektory Canopy
 
-Status (2026-12-01). Bot może wysłać tekst z Canopy lub komunikatora na Slack,
+Status (2026-12-01). Bot może wysłać tekst i załączniki z Canopy lub komunikatora na Slack,
 Telegram i Discord przez aktywną subskrypcję. Właściciel zatwierdza wysyłkę
 dla konta i rozmowy docelowej. [Wspólna rozmowa i adres odpowiedzi](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
 
@@ -456,34 +456,39 @@ pobranych bajtów. Odczyt z konektora wymaga capability `agent_tool_attachments_
 ### Bezpośrednia wysyłka w Slacku
 
 W Canopy, na Slacku, Telegramie i Discordzie można polecić botowi wysłanie
-tekstu przez konto Slack Bot przypisane mu w Messages. Bot odczytuje dostępne
+wiadomości z tekstem lub plikami przez konto Slack Bot przypisane mu w Messages. Bot odczytuje dostępne
 cele przez `list_messenger_destinations`, a w `post_slack_message` podaje konto
 i wybraną rozmowę. Cel może korzystać także z trasy `notify`. Ta ścieżka działa
 z samodzielnym kontem Slack Bot bez Slack User i Slack MCP. Gateway sprawdza
-subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki. Po
-utracie potwierdzenia wysyłki sprawdź rozmowę w Slacku przed ponowieniem.
+subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki.
+W przypadku plików sprawdza uprawnienia ponownie po przesłaniu ich bajtów do
+Slacka, tuż przed udostępnieniem w rozmowie. Po utracie potwierdzenia wysyłki
+sprawdź rozmowę w Slacku przed ponowieniem.
 
 Konto Slack Bot powiązane z aplikacją Slack User udostępnia też narzędzie
 `canopy_post_slack` botom i wątkom objętym grantem konta Slack User. Ta ścieżka
 działa w kanałach dostępnych dla aplikacji także bez subskrypcji.
 
-W obu ścieżkach gateway wywołuje `chat.postMessage` z tokenem bota. Aplikacja
+W obu ścieżkach gateway wysyła sam tekst przez `chat.postMessage` z tokenem bota. Aplikacja
 Slack potrzebuje dostępu do rozmowy i zakresu `chat:write`. Narzędzia przyjmują
 tekst w Markdownie do 4000 znaków. Opcjonalne `reply_to` przyjmuje znacznik czasu
 pierwszej wiadomości w istniejącym wątku.
 
-W `canopy_post_slack` bot z włączonym **Files** może podać `attachment_ids` z bieżącej rozmowy i pominąć tekst,
-gdy wysyła same pliki. Dotyczy to również plików dołączonych do wiadomości od delegowanego
+Z włączonym **Files** bot może użyć `attachment_ids` w `post_slack_message`
+oraz `canopy_post_slack` i pominąć tekst, gdy wysyła same pliki. Dotyczy to
+również plików dołączonych do wiadomości od delegowanego
 wątku. Karta zgody pokazuje nazwy plików i miejsce wysyłki. Obowiązują limity właściciela
 oraz limit 10 plików i 50 MiB łącznie. Gateway przesyła pliki z uprawnieniem bota
-`files:write` i udostępnia je razem w podanym kanale lub wątku. Wysyłkę samych plików
-potwierdza po udostępnieniu ich przez Slacka.
+`files:write` i udostępnia je razem w podanym kanale lub wątku. Przy jawnej
+wysyłce z tekstem dołącza jego sformatowane bloki do tego samego wywołania
+`files.completeUploadExternal`. Narzędzie potwierdza wysyłkę po otrzymaniu
+od Slacka identyfikatorów wszystkich wskazanych plików.
 
 Gateway zamienia pogrubienia, kursywę, linki, listy i kod na elementy Slack rich text.
 Jawne `<@USER_ID>` w treści tworzy wzmiankę o konkretnej osobie. W kodzie, cytatach
 i etykietach linków pozostaje tekstem. Wzmianki grupowe i ogólnokanałowe pozostają
 tekstem, a automatyczne podglądy linków są wyłączone.
-Link do wysłanej wiadomości pojawia się po potwierdzeniu przez Slacka.
+Po potwierdzonej wysyłce samego tekstu bot otrzymuje link do wiadomości.
 Narzędzia Slack MCP do szkiców i wysyłki jako użytkownik zachowują własny proces
 przeglądu treści.
 

@@ -52,9 +52,9 @@ export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, inp
       AdmissionTurn & { owner: string }
     >`SELECT t.id,t.bot_id,t.handoff_configuration,t.conversation_id,b.owner_user_id AS owner FROM bot_harness_turns h
       JOIN bot_turns t ON t.id=h.turn_id AND t.bot_id=h.bot_id JOIN bots b ON b.id=t.bot_id
-      WHERE h.command_id=${commandId}::uuid AND h.turn_id=${input.turnId}::uuid AND h.bot_id=${input.botId}::uuid`;
+      WHERE h.command_id=${commandId}::uuid`;
 
-    if (!turn) return false;
+    if (!turn || turn.id !== input.turnId || turn.bot_id !== input.botId) return false;
 
     const cursor =
       input.sharedSession?.parentCursor ??

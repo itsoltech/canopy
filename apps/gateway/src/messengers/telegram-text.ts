@@ -1,16 +1,15 @@
-import { Option, Schema } from "effect";
 import { MessengerError } from "./messenger-error.ts";
 import type { MessengerTransport } from "./provider.ts";
-import { telegramError, telegramRequest } from "./telegram-http.ts";
+import { sendTelegramFiles } from "./telegram-files.ts";
+import { confirmedTelegramMessageId, telegramReplyParameters, telegramRequest } from "./telegram-http.ts";
 import type { MessengerCredentials, OutboundMessage } from "./types.ts";
+
+export { validTelegramMessageId } from "./telegram-http.ts";
 
 export const TELEGRAM_SUBSCRIPTION_POST_TOOL = "post_telegram_message";
 export const MAX_TELEGRAM_TEXT_LENGTH = 4096;
 
-const MessageId = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2_147_483_647 }));
-const SentMessage = Schema.Struct({ message_id: MessageId, chat: Schema.Struct({ id: Schema.Int }) });
-
-export const validTelegramMessageId = (id: string) => /^[1-9]\d{0,9}$/.test(id) && Schema.is(MessageId)(Number(id));
+export const MAX_TELEGRAM_CAPTION_LENGTH = 1024;
 
 /** Issue one write and require Telegram to identify the accepted message in the requested chat. */
 export async function sendTelegramText(
@@ -28,27 +27,17 @@ export async function sendTelegramText(
       ...body,
       chat_id: message.channelId,
       link_preview_options: { is_disabled: true },
-      ...(message.threadId && {
-        reply_parameters: {
-          message_id: Number(message.threadId),
-          ...(allowWithoutReply && { allow_sending_without_reply: true }),
-        },
-      }),
+      ...(message.threadId && { reply_parameters: telegramReplyParameters(message.threadId, allowWithoutReply) }),
     },
     signal,
     transport,
     { write: true },
   );
 
-  const confirmed = Option.getOrUndefined(Schema.decodeUnknownOption(SentMessage)(sent));
-
-  if (!confirmed || String(confirmed.chat.id) !== message.channelId)
-    throw telegramError("unknown_write", "invalid_send_response");
-
-  return String(confirmed.message_id);
+  return confirmedTelegramMessageId(sent, message.channelId);
 }
 
-/** The owner approves this exact text and reply target. A direct post is always a single plain-text write. */
+/** Publish the approved text and files together, always requiring the specified reply target. */
 export async function sendDirectTelegramPost(
   credentials: MessengerCredentials,
   message: OutboundMessage,
@@ -56,7 +45,12 @@ export async function sendDirectTelegramPost(
   transport?: MessengerTransport,
 ) {
   try {
-    const messageId = await sendTelegramText(credentials, message, { text: message.text }, signal, transport, false);
+    if (message.files?.length && Array.from(message.text).length > MAX_TELEGRAM_CAPTION_LENGTH)
+      return { error: `Enter a Telegram caption of up to ${MAX_TELEGRAM_CAPTION_LENGTH} characters.` };
+
+    const messageId = message.files?.length
+      ? await sendTelegramFiles(credentials, message, signal, transport, false)
+      : await sendTelegramText(credentials, message, { text: message.text }, signal, transport, false);
 
     return {
       confirmation: `Posted to Telegram. Message ${messageId} in chat ${message.channelId}.`,

@@ -2,7 +2,8 @@
 
 Status (2026-12-01). Canopy, Slack, Telegram i Discord współdzielą rozmowę jednego bota.
 Bot może podjąć w komunikatorze sprawę rozpoczętą w Canopy, odczytać wiadomości
-z subskrybowanego czatu Telegrama i wysłać wynik do wskazanego celu.
+z subskrybowanego czatu Telegrama i opublikować wynik z załącznikiem w wybranym
+kanale lub w odpowiedzi pod konkretną wiadomością.
 [Wspólna rozmowa i adres odpowiedzi](#wspólna-rozmowa-i-adres-odpowiedzi) · [Odczyt wiadomości z Telegrama](#odczyt-wiadomości-z-telegrama)
 
 Status (2026-11-30). Dostęp bota do projektu obejmuje wysyłanie wiadomości
@@ -331,9 +332,11 @@ Przy powiadomieniach o pytaniu i wyniku gateway sprawdza pochodzenie wejść
 i obserwatorów tury. We wspólnej rozmowie można z Canopy zlecić pracę w wątku,
 a następnie zapytać o nią w Telegramie albo poprosić o przekazanie wyniku na Slacku.
 Bot może odszukać i kontynuować swój wątek, o ile wciąż ma dostęp do jego
-projektu. Gateway
-sprawdza tożsamość bota i zakres delegacji także przy zwrocie wyniku. Rutyna,
-wymiana między botami i delegacja z połączonego komputera mają własne reguły
+projektu. Gdy właściciel w prywatnym czacie poleci botowi uzupełnić przez
+`steer` własną trwającą turę w lokalnym wątku, bot dostaje jeden raport
+z jej zakończenia. Gateway sprawdza właściciela wejść tej tury oraz źródło
+wiadomości bota. Rutyna, wymiana między botami i delegacja z połączonego
+komputera mają własne reguły
 dostarczania. Przy niepotwierdzonym pochodzeniu wynik pozostaje w historii wątku.
 
 Przy dostarczaniu wiadomości, pytania lub wyniku gateway sprawdza dostęp bota
@@ -440,22 +443,40 @@ komunikatora widzi wiadomości wysłane do rozmowy, do której ma dostęp.
 
 Na wiadomość z aplikacji bot odpowiada w Canopy. Przy trasie `reply`
 odpowiada w źródłowym kanale, wątku lub DM komunikatora. Przy trasie `notify`
-przekazuje wybrane podsumowanie właścicielowi w Canopy. Bot może też wysłać tekst
-do innego miejsca na wyraźną prośbę, np. odpowiedzieć na Telegramie na zgłoszenie
-omówione w Canopy. `list_messenger_destinations` zwraca dostępne cele tego bota.
+przekazuje wybrane podsumowanie właścicielowi w Canopy. Można też wskazać inny
+cel, np. dołączyć PDF w Canopy i poprosić „wyślij ten raport na kanał
+zespołu w Telegramie”. `list_messenger_destinations` zwraca dostępne cele tego bota.
 Lista obejmuje kanały z aktywnych subskrypcji i otwarte DM, w których
 dopuszczony uczestnik napisał do bota i wciąż obowiązuje odbiór wiadomości
 prywatnych. Bot wybiera konto i adres, a potem wywołuje `post_slack_message`,
 `post_telegram_message` lub `post_discord_message`. Narzędzia przyjmują
-`account_id`, `channel`, `message` i opcjonalne `reply_to`. Każda bezpośrednia
-wysyłka wymaga zgody właściciela na daną akcję lub zapisanej reguły dla tego
-konta i adresu. Przy odpowiedzi na Slacku `reply_to` oznacza znacznik czasu
+`account_id` i `channel`. Bot może wysłać tekst w polu `message`, same pliki
+przez `attachment_ids` lub oba razem. Bez `reply_to` publikuje nowy wpis.
+Przy odpowiedzi na Slacku `reply_to` oznacza znacznik czasu
 pierwszego wpisu wątku. Na Telegramie i Discordzie wskazuje identyfikator
-wiadomości w docelowym czacie. Cofnięcie dostępu blokuje również
-zatwierdzoną wysyłkę, jeśli jeszcze się nie rozpoczęła.
+wiadomości w docelowym czacie. Bot wysyła taką odpowiedź wyłącznie pod
+wskazaną wiadomością, również gdy zawiera ona sam załącznik.
+
+Bot z włączonym **Files** może użyć identyfikatora pliku z bieżącej wiadomości
+lub odnaleźć wcześniej udostępniony załącznik przez `list_attachments`.
+Każda bezpośrednia wysyłka wymaga zgody właściciela na daną akcję lub reguły
+dla wskazanego konta i rozmowy. Karta zgody wymienia nazwy, typy i rozmiary
+proponowanych plików. Obowiązują limity właściciela i limit jednej wysyłki
+do 10 plików o łącznym rozmiarze do 50 MiB, a dla Discorda do 10 MiB.
+Gateway ponownie sprawdza uprawnienia źródła, adres docelowy i dostęp do
+wybranych plików przy rozpoczęciu wysyłki. Na Discordzie publikuje tekst
+do 2000 znaków i wybrane pliki w jednym żądaniu multipart.
+
+Po potwierdzeniu całej wysyłki właściciel widzi załączniki przy wysłanej
+wiadomości w Canopy. Jeśli np. komunikator potwierdzi tylko jeden z dwóch
+plików, narzędzie zgłasza niepewne doręczenie. Gateway nie ponawia wysyłki
+automatycznie. Przed kolejną próbą należy sprawdzić wiadomości w docelowej rozmowie.
 
 Z tury komunikatora oraz potwierdzonej kontynuacji zleconej z niego pracy bot
-może celowo wysłać prywatną wiadomość właścicielowi przez `message_user({text})`.
+może wysłać prywatną wiadomość właścicielowi w Canopy przez `message_user`.
+Na przykład na prośbę „prześlij mi ten PDF do Canopy” podaje
+`attachment_ids` z dostępnej wiadomości. Może dołączyć opis w polu `text`,
+wysłać sam plik lub wysłać sam tekst. Odbiorcą jest właściciel bota.
 Każde osobne wywołanie może dostarczyć kolejną wiadomość. Ponowienie tego samego
 wywołania po przerwie w połączeniu zachowuje jedno doręczenie. Gdy wiadomość
 dotarła już do wskazanego celu i źródło nie potrzebuje osobnej odpowiedzi,
@@ -629,7 +650,8 @@ tej tury (`messenger_outbound_files`). Odbiorcę wyznacza źródło tury.
 Kolejka powstaje w transakcji akcji narzędzia, więc wycofana akcja nie zostawia pliku.
 Odpowiedź zawiera najwyżej 10 plików i 50 MB. Plik większy niż limit dostawcy jest
 odrzucany przy wywołaniu narzędzia (Slack i Telegram 50 MB, Discord 10 MB).
-Trasa `notify` odrzuca pliki, bo nie wysyła nic do rozmowy. Pominięcie odpowiedzi
+Trasa `notify` odrzuca `send_attachment`. Bot może jawnie wysłać plik do
+wskazanego celu narzędziem `post_*_message`. Pominięcie odpowiedzi
 przez `skip_slack_reply` pomija także jej pliki. Tura bez tekstu, ale z plikami,
 wysyła same pliki. Po odmowie dostawcy bot może na prośbę uczestnika odszukać plik
 przez `list_attachments` i ponownie podać zwrócony wcześniej `attachment_id` w
@@ -700,12 +722,16 @@ Nie udostępnia pełnego archiwum czatu ani pełnej listy uczestników grupy. [T
 
 ### Wysyłka na Telegram
 
-We wspólnej rozmowie można polecić botowi wysłanie tekstu do grupy lub kanału
-Telegrama z jego aktywnej subskrypcji. Działa to również przy dostarczaniu
-`notify`. Aby odpowiedzieć konkretnej osobie, bot może znaleźć jej wiadomość
-w historii i przekazać jej identyfikator jako `reply_to` do `post_telegram_message`.
-Narzędzie wysyła jedną wiadomość tekstową do 4096 znaków. Konto bota musi
-mieć uprawnienie do publikacji w tym czacie.
+We wspólnej rozmowie można polecić botowi wysłanie tekstu, dokumentu lub
+zdjęcia do grupy lub kanału Telegrama z jego aktywnej subskrypcji. Działa to
+również przy dostarczaniu `notify`. Aby odpowiedzieć konkretnej osobie, bot może
+znaleźć jej wiadomość w historii i przekazać jej identyfikator jako `reply_to`
+do `post_telegram_message`.
+Sam tekst może mieć do 4096 znaków, a podpis przy załączniku do 1024 znaków.
+Od 2 do 10 plików trafia do jednej grupy multimediów z podpisem przy pierwszym
+pliku. Zestaw zdjęć może zostać opublikowany jako album. Zestaw zawierający
+także dokument jest publikowany jako grupa dokumentów. Konto bota musi mieć
+uprawnienie do publikacji w tym czacie.
 
 Gateway sprawdza cel przed zatwierdzeniem wiadomości przez właściciela oraz
 przy wysyłce. Jeśli wiadomość wskazana w `reply_to` już nie istnieje, Telegram
@@ -1381,8 +1407,8 @@ ukrytych transkryptów do kolejnej tury. Odpowiedzi od botów, wyniki obserwowan
 i pobudki utworzone w rutynie dziedziczą ukryte pochodzenie i instrukcje; wyłączona lub
 usunięta rutyna nie przyjmuje tych follow-upów.
 
-W rutynie `message_user(text)` zapisuje widoczną wiadomość do właściciela
-w Canopy. Zapis i wynik narzędzia są atomowe i deduplikowane, także po
+W rutynie `message_user(text)` przyjmuje wyłącznie tekst i zapisuje widoczną
+wiadomość do właściciela w Canopy. Zapis i wynik narzędzia są atomowe i deduplikowane, także po
 restarcie między efektem a checkpointem. Narzędzie nie wymaga dodatkowej zgody. Bez niego finalny
 tekst modelu pozostaje ukryty. `send_bot_message`, działania w wątkach, rzeczywiste
 pytania i karty zgody mają zwykłe widoczne efekty. O tym, czy jest powód powiadomienia,

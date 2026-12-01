@@ -7,7 +7,8 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { BotStore } from "../../apps/gateway/src/bots/store.ts";
+import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { PLATFORM_TOOLS } from "../../apps/gateway/src/bots/policy.ts";
 import type { BotModel, ModelInput, ModelReply } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -175,6 +176,9 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     expect(final.routines[0]?.runCount).toBe(1);
     expect(final.routines[0]?.lastOutcome).toBe("Nothing to report");
     expect(seen[0]?.instructions).toContain("HIDDEN BACKGROUND RUN");
+    expect(seen[0]?.tools.find((spec) => spec.name === "message_user")?.parameters["properties"]).toEqual({
+      text: { type: "string" },
+    });
     expect(seen[0]?.messages.some((m) => m.text.includes("Every 15 min"))).toBe(true);
     expect(inputOf(seen[0]!)).toContain(definition.instructions);
     expect(seen[0]?.messages.map((m) => m.text)).not.toContain(`Routine “${r.title}” started`);
@@ -264,7 +268,7 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
         },
       ]),
     );
-    await gw.runtime.runPromise(BotStore.use((s) => s.action(turn, call, s.messageUser(gw.userId, turn, call))));
+    expect(await botPlatform(core, core[coreState].options, turn, call)).toEqual({ delivered: true });
     await core.bots.run((s) => s.release(turn));
     await core.bots.stop();
     core = fresh();

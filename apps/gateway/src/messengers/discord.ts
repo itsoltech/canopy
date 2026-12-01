@@ -3,14 +3,12 @@ import { DiscordChannels, DiscordUser, discordFileReference } from "./discord-ev
 import { discordGateway, type DiscordState } from "./discord-gateway.ts";
 import { discordMessageTarget, sendDiscordPart } from "./discord-text.ts";
 import { discordError, discordRequest } from "./discord-http.ts";
-import { discordMessages, downloadDiscordFile } from "./discord-files.ts";
+import { discordMessages, downloadDiscordFile, MAX_DISCORD_FILE_BYTES } from "./discord-files.ts";
 import { runWithReconnect, sendInOrder, type MessengerAdapter, type MessengerTransport } from "./provider.ts";
 import type { MessengerCredentials } from "./types.ts";
 
 const partLength = 1900;
 
-/** Discord's upload limit for bots in servers without boosts, per message. */
-const maxFileBytes = 10 * 1024 ** 2;
 const snowflake = /^\d{17,20}$/;
 
 const GatewayBot = Schema.Struct({ url: Schema.String.check(Schema.isPattern(/^wss:\/\/[^\s/]+$/)) });
@@ -46,7 +44,7 @@ export const discordAdapter: MessengerAdapter = {
   channelId: snowflake,
   userId: snowflake,
   channelContext: false,
-  maxFileBytes,
+  maxFileBytes: MAX_DISCORD_FILE_BYTES,
   fileReference: discordFileReference,
   download: (_credentials, url, maxBytes, signal, transport) => downloadDiscordFile(url, maxBytes, signal, transport),
   async validate(credentials, signal, transport) {
@@ -91,7 +89,7 @@ export const discordAdapter: MessengerAdapter = {
 
     if (!snowflake.test(message.channelId) || !snowflake.test(channel) || (reply && !snowflake.test(reply)))
       throw discordError("configuration", "invalid_message_target");
-    const messages = discordMessages(message, partLength, maxFileBytes);
+    const messages = discordMessages(message, partLength, MAX_DISCORD_FILE_BYTES);
 
     if (!messages.length) throw discordError("configuration", "message_size_limit");
 

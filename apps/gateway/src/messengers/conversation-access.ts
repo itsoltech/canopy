@@ -14,6 +14,20 @@ export function activeConversation(sql: SqlClient.SqlClient, botId: string, conv
 }
 
 /** Scope external connector downloads to files from Slack messages admitted to this conversation. */
+export function inboundSlackFileSource(
+  sql: SqlClient.SqlClient,
+  botId: string | Statement.Fragment,
+  conversationId: string | Statement.Fragment,
+  connectorAccountId: string | Statement.Fragment,
+  fileId: string | Statement.Fragment,
+) {
+  return sql`SELECT c.id ${activeConversationSource(sql, botId, conversationId)}
+    AND a.connector_account_id=${connectorAccountId}::uuid AND EXISTS(
+      SELECT 1 FROM bot_channel_messages m WHERE m.conversation_id=c.id AND NOT m.deleted
+        AND m.author_id=ANY(r.user_ids) AND ${fileId}=ANY(m.slack_file_ids)
+    )`;
+}
+
 export function allowedInboundSlackFile(
   sql: SqlClient.SqlClient,
   botId: string,
@@ -21,11 +35,9 @@ export function allowedInboundSlackFile(
   connectorAccountId: string,
   fileId: string,
 ) {
-  return sql`SELECT c.id ${activeConversationSource(sql, botId, conversationId)}
-    AND a.connector_account_id=${connectorAccountId}::uuid AND EXISTS(
-      SELECT 1 FROM bot_channel_messages m WHERE m.conversation_id=c.id AND NOT m.deleted
-        AND m.author_id=ANY(r.user_ids) AND ${fileId}=ANY(m.slack_file_ids)
-    )`.pipe(Effect.map((rows) => rows.length > 0));
+  return inboundSlackFileSource(sql, botId, conversationId, connectorAccountId, fileId).pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
 }
 
 /** Human inputs and their delegated follow-ups retain their verified original authors at delivery. */

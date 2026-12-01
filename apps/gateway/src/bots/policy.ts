@@ -12,6 +12,8 @@ import { BOT_FILE_TOOLS } from "./tools/workspace.ts";
 import { areaTool, areaTools } from "./tools/index.ts";
 import { accountPreferenceTools } from "./tools/account-preferences.ts";
 import { proposeCanopyTheme } from "./tools/theme-proposal.ts";
+import { textOnlyOwnerMessage } from "./tools/routines.ts";
+import { textOnlySubscriptionPost } from "./tools/subscription-post.ts";
 import { readSlackChannelHistory } from "./tools/slack-history.ts";
 import { readTelegramChannelHistory } from "./tools/telegram-history.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
@@ -105,7 +107,12 @@ export async function currentBotTools(
   );
 
   return [
-    ...platform,
+    ...platform.map((tool) => {
+      if (tool.name === "message_user" && (config.files === false || turn.routine_id))
+        return { ...tool, ...textOnlyOwnerMessage };
+
+      return config.files === false ? textOnlySubscriptionPost(tool) : tool;
+    }),
     ...botMemoryTools(memory),
     ...(await options.connectors.botTools(turn.bot_id, turn, config.files !== false)),
   ];

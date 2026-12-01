@@ -4,9 +4,6 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots, connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { ownerNoticeLabel } from "../messengers/store-activity.ts";
-import { lockChannelAccount } from "../messengers/conversation-access.ts";
-import { requireMessagingTurn } from "../messengers/messaging-turn.ts";
 import { conversationActivity } from "./conversation-activity.ts";
 import { lockModuleAdmission } from "../store/module-access.ts";
 import { Invalid } from "../store/store.ts";
@@ -36,7 +33,6 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
 
   return {
     markRead: (user: string, id: string, throughSeq: bigint) => markBotRead(sql, core, user, id, throughSeq),
-    messageUser: (owner: string, turn: BotTurn, call: StoredCall) => messageUser(sql, core, owner, turn, call),
     conversation: (user: string, id: string, cursor?: string, pageSize = 0, beforeSeq = 0n) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -146,28 +142,6 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
         return { bot_id: target, exchange_id: call.id, status: "queued" };
       }),
   };
-}
-
-function messageUser(sql: SqlClient.SqlClient, core: BotCore, owner: string, turn: BotTurn, call: StoredCall) {
-  return Effect.gen(function* () {
-    const [source] = yield* sql<Pick<BotTurn, "routine_id" | "conversation_id">>`SELECT t.routine_id,t.conversation_id
-      FROM bot_turns t JOIN bots b ON b.id=t.bot_id WHERE t.id=${turn.id}::uuid AND t.bot_id=${turn.bot_id}::uuid
-        AND b.owner_user_id=${owner}::uuid AND t.status='running' AND t.lease_token=${turn.lease_token}::uuid
-        AND t.lease_until>now()`;
-
-    if (source?.conversation_id) {
-      yield* lockChannelAccount(sql, source.conversation_id);
-      yield* requireMessagingTurn(sql, owner, turn);
-    } else if (!source?.routine_id) return yield* Effect.fail(new Invalid("Reply normally to the owner in Canopy."));
-
-    const label = source.conversation_id ? yield* ownerNoticeLabel(sql, turn.id) : null;
-    yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, messenger_label)
-      VALUES (${uuid()}::uuid, ${turn.bot_id}::uuid, ${turn.id}::uuid, ${`user:${call.id}`}, ${turn.bot_id}, 'user', 'message', ${requiredString(call.arguments, "text")}, ${label})
-      ON CONFLICT(turn_id, message_key) DO NOTHING`;
-    yield* core.changed(turn.bot_id);
-
-    return { delivered: true };
-  });
 }
 
 /**

@@ -119,15 +119,16 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
     };
   });
 
-  // The gateway orders stored messages by sequence. Overlapping transactions may have
-  // started in the opposite order; only use their timestamps to place separate cards.
+  // Overlapping transactions can start in a different order than their saved sequences.
+  // Without a sequence, timestamps position both messages and cards.
+  const sequenced = snapshot.messages.every((message) => message.seq > 0n);
   let position: Date | undefined;
 
   for (const entry of entries) {
     const at = entryAt(entry);
 
-    if (position && (!at || at < position)) entry.positionAt = position;
-    else position = at;
+    if (!position || (at && at >= position)) position = at;
+    else if (sequenced) entry.positionAt = position;
   }
 
   for (const a of snapshot.approvals)

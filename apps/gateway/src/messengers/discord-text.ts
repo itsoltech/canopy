@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { Option, Schema } from "effect";
-import { discordForm, type DiscordMessage } from "./discord-files.ts";
+import {
+  discordForm,
+  DISCORD_FILES_PER_MESSAGE,
+  MAX_DISCORD_FILE_BYTES,
+  type DiscordMessage,
+} from "./discord-files.ts";
 import { discordRequest, discordError } from "./discord-http.ts";
 import { MessengerError } from "./messenger-error.ts";
 import type { MessengerTransport } from "./provider.ts";
@@ -9,7 +14,14 @@ import type { MessengerCredentials, OutboundMessage } from "./types.ts";
 export const DISCORD_SUBSCRIPTION_POST_TOOL = "post_discord_message";
 export const MAX_DISCORD_TEXT_LENGTH = 2000;
 export const validDiscordSnowflake = (id: string) => /^[1-9]\d{16,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
-const SentMessage = Schema.Struct({ id: Schema.String, channel_id: Schema.String });
+
+const SentMessage = Schema.Struct({
+  id: Schema.String,
+  channel_id: Schema.String,
+  attachments: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String.check(Schema.makeFilter(validDiscordSnowflake)) })),
+  ),
+});
 
 /** Discord identifies a native thread as a child channel and an ordinary reply by its message ID. */
 export function discordMessageTarget(message: Pick<OutboundMessage, "channelId" | "threadId">) {
@@ -52,6 +64,13 @@ export async function sendDiscordPart(
   if (!sent || sent.channel_id !== target.channel || !validDiscordSnowflake(sent.id))
     throw discordError("unknown_write", "invalid_send_response");
 
+  if (
+    message.files.length &&
+    (sent.attachments?.length !== message.files.length ||
+      new Set(sent.attachments.map((file) => file.id)).size !== message.files.length)
+  )
+    throw discordError("unknown_write", "invalid_send_response");
+
   return sent.id;
 }
 
@@ -62,9 +81,17 @@ export async function sendDirectDiscordPost(
   transport?: MessengerTransport,
 ) {
   try {
+    const files = message.files ?? [];
+
+    if (
+      files.length > DISCORD_FILES_PER_MESSAGE ||
+      files.reduce((sum, file) => sum + file.data.byteLength, 0) > MAX_DISCORD_FILE_BYTES
+    )
+      return { error: "Discord accepts up to 10 files and 10 MiB in a single message." };
+
     const messageId = await sendDiscordPart(
       credentials,
-      { content: message.text, files: [] },
+      { content: message.text, files },
       {
         channel: message.channelId,
         reply: message.threadId,

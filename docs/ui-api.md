@@ -2,7 +2,8 @@
 
 Status (2026-12-01). Właściciel widzi rozmowę ze swoim botem w Canopy razem
 z wiadomościami przyjętymi ze Slacka, Telegrama i Discorda. Etykieta wiadomości
-wskazuje nadawcę i źródło albo potwierdzone miejsce wysyłki.
+wskazuje nadawcę i źródło albo potwierdzone miejsce wysyłki. Przy wysłanym
+pliku można otworzyć załącznik.
 [Wspólna rozmowa](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
 
 Status (2026-11-30). Karta przeglądarki i okno desktopowe pokazują nazwę aplikacji, projektu i otwartego wątku, np. `Canopy - Atlas - Plan wydania`. Wątek poza projektem ma krótszy tytuł, np. `Canopy - Plan wydania`. Zmiana nazwy projektu lub wątku aktualizuje tytuł. Po otwarciu ustawień pojawia się nazwa sekcji, np. `Canopy - Settings - Appearance`. Zamknięcie ustawień przywraca aktualny tytuł strony.
@@ -1795,6 +1796,9 @@ osią czasu, a dostępność przycisku Stop ustala osobno na podstawie `working`
 Przyjęte wypowiedzi z komunikatorów i potwierdzone wysyłki przechodzą przez
 zwykłą paginację oraz przyrostowe aktualizacje historii. Pole
 `BotMessage.messenger_label` (456) podaje autora i źródło lub miejsce publikacji.
+Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
+`message_user` z komunikatora korzystają z `BotMessage.attachments`. Dzięki
+temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.
 Przebieg rutyny jest nadal prezentowany jako zdarzenie nadawcy `activity`.
 
 `Bot.unread_count` (561) i `last_read_seq` (562) obejmują widoczne wiadomości bota

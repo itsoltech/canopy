@@ -7,7 +7,7 @@ import {
   type MessengerAdapter,
   type MessengerRunOptions,
 } from "./provider.ts";
-import { downloadTelegramFile, sendTelegramFile } from "./telegram-files.ts";
+import { downloadTelegramFile, sendTelegramFiles } from "./telegram-files.ts";
 import {
   TelegramBot,
   TelegramUpdates,
@@ -153,7 +153,10 @@ export const telegramAdapter: MessengerAdapter = {
     const messageId = await sendInOrder(
       [
         ...parts.map((part) => () => sendPart(credentials, message, part, signal, transport)),
-        ...files.map((file) => () => sendTelegramFile(credentials, message, file, signal, transport)),
+        ...files.map(
+          (file) => () =>
+            sendTelegramFiles(credentials, { ...message, text: "", files: [file] }, signal, transport, true),
+        ),
       ],
       () => telegramError("unknown_write", "partial_send"),
     );

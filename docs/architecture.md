@@ -324,8 +324,8 @@ trafiają do wspólnej rozmowy bota. Gateway zachowuje nadawcę i źródło każ
 tury. Dzięki temu model może podjąć ten sam temat z innego kanału, a gateway
 wie, gdzie dostarczyć odpowiedź. W trybie `reply` wysyła ją do źródła, w trybie
 `notify` przekazuje podsumowanie właścicielowi w Canopy. Bot może też jawnie
-wybrać inny dostępny cel i wysłać do niego tekst po zgodzie na dane konto
-i rozmowę. Uprawnienia do notatek, załączników i administracji zależą od
+wybrać inny dostępny cel i wysłać do niego wiadomość lub załączniki po zgodzie
+na dane konto i rozmowę. Uprawnienia do notatek, załączników i administracji zależą od
 pochodzenia tury oraz aktualnych grantów. [Rozmowy przez komunikatory](bots.md#rozmowy-przez-komunikatory)
 
 Slack odbiera zdarzenia przez Socket Mode, Telegram przez `getUpdates`,

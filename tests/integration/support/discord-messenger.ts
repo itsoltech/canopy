@@ -71,9 +71,19 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number } = 
 
       if (messages && request.method === "POST") {
         const channel = messages[1]!;
-        sent.push({ channel, body: await messageBody(request) });
+        const body = await messageBody(request);
+        sent.push({ channel, body });
 
-        const result = nextSendResponse ?? Response.json({ id: String(++nextMessage), channel_id: channel });
+        const files = Schema.decodeUnknownSync(Schema.Array(Schema.String))(body["files"] ?? []);
+
+        const result =
+          nextSendResponse ??
+          Response.json({
+            id: String(++nextMessage),
+            channel_id: channel,
+            attachments: files.map(() => ({ id: String(++nextMessage) })),
+          });
+
         nextSendResponse = undefined;
 
         return result;

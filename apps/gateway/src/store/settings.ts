@@ -375,7 +375,8 @@ export class SettingsStore extends Context.Service<
         }) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              if (modules) yield* lockModuleChanges(sql, userId);
+              // Messenger file admission also depends on the owner’s current attachment limits.
+              if (modules || attachmentLimits) yield* lockModuleChanges(sql, userId);
               yield* configLock(sql, userId);
 
               const current =

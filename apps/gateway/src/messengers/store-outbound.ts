@@ -42,7 +42,9 @@ function alreadyDelivered(sql: SqlClient.SqlClient, turn: BotTurn, context: Conv
 
   const match =
     context.delivery === "notify"
-      ? sql`tool->>'name'='message_user' AND result @> '{"delivered":true}' AND arguments->>'text'=${text}`
+      ? sql`tool->>'name'='message_user' AND result @> '{"delivered":true}' AND EXISTS (
+        SELECT 1 FROM bot_messages m WHERE m.turn_id=bot_tool_calls.turn_id
+          AND m.message_key='user:' || bot_tool_calls.id::text AND m.text=${text.trim()})`
       : sql`tool->>'name'=${`post_${context.provider}_message`} AND jsonb_typeof(result->'confirmation')='string'
         AND NOT result ? 'error' AND lower(arguments->>'account_id')=${context.accountId}
         AND arguments->>'channel'=${target.channel} AND coalesce(arguments->>'reply_to','')=${target.reply}

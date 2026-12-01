@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
-import { AgentToolCallSchema, Provider } from "@canopy/contracts";
+import { create, fromBinary } from "@bufbuild/protobuf";
+import { AgentToolCallSchema, CommandSchema, Provider } from "@canopy/contracts";
 import { Schema } from "effect";
 import type { JsonObject } from "@canopy/domain";
 import { dockerAvailable } from "@canopy/db/testing";
 import { discordChannel, discordMessengerFixture, discordToken } from "./support/discord-messenger.ts";
 import { eventually } from "./support/gateway.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
+import { slackMessengerFixture } from "./support/slack-messenger.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 
 describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
@@ -15,13 +16,34 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
   const otherChannel = "-100201";
   let telegram: ReturnType<typeof telegramMessengerFixture>;
   let discord: ReturnType<typeof discordMessengerFixture>;
+  let slack: ReturnType<typeof slackMessengerFixture>;
+  let afterUpload: (() => Promise<void>) | undefined;
   let f: HarnessBots;
   let accountId: string;
 
   beforeAll(async () => {
     telegram = telegramMessengerFixture();
     discord = discordMessengerFixture();
-    f = await harnessBots({ messengerTransport: { ...telegram.transport, ...discord.transport } });
+    slack = slackMessengerFixture();
+    f = await harnessBots({
+      messengerTransport: {
+        ...telegram.transport,
+        ...slack.transport,
+        ...discord.transport,
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const response = await fetch(request);
+
+          if (new URL(request.url).pathname.startsWith("/upload/")) await afterUpload?.();
+
+          return response;
+        },
+        connect: (url) =>
+          new URL(url).hostname.endsWith(".slack.com")
+            ? slack.transport.connect!(url)
+            : discord.transport.connect!(url),
+      },
+    });
 
     const { account } = await f.gw.api.saveMessengerAccount({
       name: "Team Telegram",
@@ -36,6 +58,7 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
     await f?.close();
     await telegram?.close();
     await discord?.close();
+    await slack?.close();
   });
 
   async function subscribe() {
@@ -58,6 +81,84 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
 
     return card;
   }
+
+  test("a Canopy file becomes a standalone Telegram document and stays available on the following turn", async () => {
+    const { api } = f.gw;
+    const { botId } = await subscribe();
+    const data = new Uint8Array([0x50, 0x4b, 3, 4, 0, 0xff, 13, 10]);
+    const { attachment } = await api.uploadAttachment({ botId, name: "export.zip", data });
+    const file = attachment!;
+    const args = { account_id: accountId, channel, attachment_ids: [file.id] };
+    const before = telegram.sent.length;
+    const uploadsBefore = telegram.uploaded.length;
+
+    const { turnId } = await api.sendBotMessage({
+      botId,
+      attachmentIds: [file.id],
+      text: `TOOL:${toolName}\nARGS:${JSON.stringify(args)}`,
+      clientRequestId: crypto.randomUUID(),
+    });
+
+    const card = await pending(botId);
+    expect(card.fields.find((f) => f.label === "Files")?.value).toContain(file.name);
+    expect(telegram.sent).toHaveLength(before);
+    await api.answerBotApproval({ approvalId: card.id, approve: true });
+    const published = (await f.settled(botId)).messages.filter((m) => m.recipientId === "channel");
+    expect(published).toMatchObject([{ senderId: botId, text: "", attachments: [{ id: file.id, name: file.name }] }]);
+    expect(telegram.sent.slice(before)).toEqual([
+      { method: "sendDocument", chat_id: channel, file: file.name, bytes: data.byteLength },
+    ]);
+    expect(telegram.uploaded.slice(uploadsBefore)).toEqual([data]);
+    expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [turnId])).toMatchObject([
+      { result: { channel_id: channel, message_id: String(telegram.receipts.at(-1)!.message_id) } },
+    ]);
+    expect((await api.getAttachment({ attachmentId: published[0]!.attachments[0]!.id })).data).toEqual(data);
+
+    const next = await f.tool(botId, "list_attachments");
+    await f.settled(botId);
+    expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [next.turnId])).toMatchObject([
+      { result: [{ id: file.id, name: file.name, size_bytes: data.byteLength }] },
+    ]);
+
+    const [row] = await f.query<{ payload: Uint8Array }>(
+      "SELECT c.payload FROM worker_commands c JOIN bot_harness_turns h ON c.id=h.command_id WHERE h.turn_id=$1",
+      [next.turnId],
+    );
+
+    const command = fromBinary(CommandSchema, row!.payload).kind;
+
+    if (command.case !== "runBotTurn") throw new Error("Missing file lookup turn");
+
+    const history = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.JsonObject)))(
+      command.value.historyJson,
+    );
+
+    expect(history).toContainEqual(
+      expect.objectContaining({
+        role: "assistant",
+        source: expect.objectContaining({ destination: expect.stringContaining(channel) }),
+        text: expect.stringContaining(`[${file.id}] "export.zip"`),
+      }),
+    );
+
+    const other = await f.add(Provider.CODEX);
+    const foreign = (await api.uploadAttachment({ botId: other.id, name: "private.bin", data })).attachment!;
+    await api.sendBotMessage({ botId: other.id, attachmentIds: [foreign.id], clientRequestId: crypto.randomUUID() });
+    await f.settled(other.id);
+    await f.tool(botId, toolName, { ...args, attachment_ids: [file.id, foreign.id] });
+    const refused = await f.settled(botId);
+    expect(refused.messages.at(-1)?.text).toMatch(/unavailable in the current conversation/i);
+    expect(refused.approvals).toHaveLength(1);
+    expect(telegram.uploaded).toHaveLength(uploadsBefore + 1);
+
+    await f.tool(botId, toolName, args);
+    const waiting = await pending(botId);
+    const config = (await api.getBot({ botId })).bot!.configuration!;
+    await api.updateBot({ botId, configuration: { ...config, files: false } });
+    await api.answerBotApproval({ approvalId: waiting.id, approve: true });
+    expect((await f.settled(botId)).messages.at(-1)?.text).toMatch(/files.*disabled|enable.*files/i);
+    expect(telegram.uploaded).toHaveLength(uploadsBefore + 1);
+  }, 30_000);
 
   test("a reply needs approval for its destination, and removing the subscription fences a pending post", async () => {
     const { api } = f.gw;
@@ -177,6 +278,104 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
     }
   }, 30_000);
 
+  test("a Telegram participant can send a file to Canopy once, and withdrawing it fences the original ID", async () => {
+    const { api, core } = f.gw;
+    const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
+    const other = await f.add(Provider.CODEX, f.workerId, "full_auto");
+    const channel = "-100701";
+    const content = "Telegram attachment shared with the owner";
+    const bytes = new TextEncoder().encode(content);
+    const foreign = (await api.uploadAttachment({ botId: other.id, name: "foreign.txt", data: bytes })).attachment!;
+    await api.sendBotMessage({
+      botId: other.id,
+      attachmentIds: [foreign.id],
+      text: "Save this",
+      clientRequestId: crypto.randomUUID(),
+    });
+    await f.settled(other.id);
+    await api.saveBotMessengerRoute({
+      route: { botId: bot.id, accountId, channelIds: [channel], userIds: ["42"], mentions: true, delivery: "reply" },
+    });
+
+    const label = "telegram-canopy-file";
+    const sentBefore = telegram.sent.length;
+    core.messengers.start();
+
+    const sent = telegram.emit({
+      chat: Number(channel),
+      from: 42,
+      mention: true,
+      text: `HOLD:${label}`,
+      document: { name: "report.txt", content },
+    });
+
+    try {
+      const { invoke, files, turnId } = await externalCalls(bot.id, label);
+      const original = (await files())[0]!.id;
+      const deliver = (ids: string[], key?: string) => invoke("message_user", { attachment_ids: ids }, key);
+
+      const ownerMessages = async () =>
+        (await f.read(bot.id)).messages.filter(
+          (message) => message.recipientId === "user" && message.kind === "message",
+        );
+
+      expect(await invoke("message_user", { text: " " })).toMatchObject({
+        isError: true,
+        content: expect.stringMatching(/provide text or choose a file/i),
+      });
+      expect(await deliver([original, foreign.id])).toMatchObject({
+        isError: true,
+        content: expect.stringMatching(/file is unavailable/i),
+      });
+
+      const key = crypto.randomUUID();
+      expect((await deliver([original], key)).isError).toBe(false);
+      expect((await deliver([original], key)).isError).toBe(false);
+      const notices = await ownerMessages();
+      expect(notices).toMatchObject([
+        {
+          text: "",
+          senderId: bot.id,
+          messengerLabel: `Canopy · from Telegram · Team Telegram · channel ${channel} · thread ${sent.messageId}`,
+          attachments: [{ name: "report.txt", sizeBytes: BigInt(bytes.length) }],
+        },
+      ]);
+      const copyId = notices[0]!.attachments[0]!.id;
+      expect(copyId).not.toBe(original);
+      expect((await api.getAttachment({ attachmentId: copyId })).data).toEqual(bytes);
+
+      const edit = telegram.emit({ chat: Number(channel), from: 42, edit: sent.messageId, text: "File withdrawn." });
+      expect(await eventually(async () => telegram.acknowledged(edit.updateId), Boolean)).toBe(true);
+      expect(await files()).toEqual([{ id: copyId, name: "report.txt" }]);
+      expect(await deliver([original])).toMatchObject({
+        isError: true,
+        content: expect.stringMatching(/file is unavailable/i),
+      });
+      expect((await api.getAttachment({ attachmentId: copyId })).data).toEqual(bytes);
+
+      const config = (await api.getBot({ botId: bot.id })).bot!.configuration!;
+      await api.updateBot({ botId: bot.id, configuration: { ...config, files: false } });
+      expect(await invoke("message_user", { text: "Forward the file", attachment_ids: [copyId] })).toMatchObject({
+        isError: true,
+        content: expect.stringMatching(/unknown field attachment_ids/),
+      });
+      expect((await invoke("skip_slack_reply", {})).isError).toBe(false);
+      await f.release(label);
+      expect(
+        await eventually(
+          () => f.query("SELECT id FROM bot_turns WHERE id=$1 AND status='completed'", [turnId]),
+          (rows) => rows.length === 1,
+        ),
+      ).toHaveLength(1);
+      expect(await f.query("SELECT id FROM messenger_outbound WHERE turn_id=$1", [turnId])).toEqual([]);
+      expect(await ownerMessages()).toHaveLength(1);
+      expect(telegram.sent).toHaveLength(sentBefore);
+    } finally {
+      await f.release(label);
+      await core.messengers.stop();
+    }
+  }, 30_000);
+
   async function externalCalls(botId: string, label: string) {
     const [turn] = await eventually(
       async () => {
@@ -208,8 +407,131 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
         f.workerId,
       );
 
-    return { invoke, turnId: turn!.id };
+    const files = async () => {
+      const reply = await invoke("list_attachments", {});
+      expect(reply.isError).toBe(false);
+
+      return Schema.decodeSync(
+        Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))),
+      )(reply.content);
+    };
+
+    return { invoke, files, turnId: turn!.id };
   }
+
+  test("a Telegram participant shares two files in a Slack thread, and an incomplete receipt is never retried", async () => {
+    const { api, core } = f.gw;
+    const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
+    const binary = new Uint8Array([0x50, 0x4b, 3, 4, 0, 0xff]);
+    const { attachment } = await api.uploadAttachment({ botId: bot.id, name: "trace.zip", data: binary });
+    await api.sendBotMessage({ botId: bot.id, attachmentIds: [attachment!.id], clientRequestId: crypto.randomUUID() });
+    await f.settled(bot.id);
+
+    const { account } = await api.saveMessengerAccount({
+      name: "Release Slack",
+      appToken: "xapp-release-fixture",
+      botToken: "xoxb-release-fixture",
+    });
+
+    const slackChannel = "CRELEASE";
+    await api.saveBotMessengerRoute({
+      route: {
+        botId: bot.id,
+        accountId: account!.id,
+        channelIds: [slackChannel],
+        userIds: ["URELEASE"],
+        mentions: true,
+        delivery: "notify",
+      },
+    });
+    await api.saveBotMessengerRoute({
+      route: { botId: bot.id, accountId, channelIds: ["-100777"], userIds: ["42"], mentions: true, delivery: "notify" },
+    });
+    const label = "telegram-slack-files";
+    const content = "Release notes\nZażółć gęślą jaźń.";
+    core.messengers.start();
+
+    const message = telegram.emit({
+      chat: -100777,
+      from: 42,
+      mention: true,
+      text: `HOLD:${label}`,
+      document: { name: "notes.txt", content },
+    });
+
+    try {
+      const { invoke, files } = await externalCalls(bot.id, label);
+      const sourceFile = (await files()).find((file) => file.name === "notes.txt");
+      expect(sourceFile).toBeDefined();
+      const target = { account_id: account!.id, channel: slackChannel, reply_to: "1700000000.001234" };
+      const ids = [sourceFile!.id, attachment!.id];
+      const args = { ...target, attachment_ids: ids, message: "Release artifacts" };
+      const post = "post_slack_message";
+      const sending = invoke(post, args);
+      const card = await pending(bot.id);
+      expect(card.fields.find((field) => field.label === "Files")?.value).toMatch(/notes\.txt[\s\S]*trace\.zip/);
+      expect(slack.uploads.size).toBe(0);
+      await api.answerBotApproval({ approvalId: card.id, approve: true });
+      expect(await sending).toMatchObject({ isError: false, content: expect.stringMatching(/Slack/) });
+      expect(slack.shared).toHaveLength(1);
+      const share = slack.shared[0]!;
+      expect(Object.fromEntries(share)).toMatchObject({ channel_id: slackChannel, thread_ts: target.reply_to });
+      expect(share.get("blocks") ?? share.get("initial_comment")).toContain(args.message);
+
+      const shared = Schema.decodeSync(
+        Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String }))),
+      )(share.get("files")!);
+
+      expect(shared.map((file) => file.title)).toEqual(["notes.txt", "trace.zip"]);
+      expect(shared.map((file) => slack.uploads.get(file.id))).toEqual([new TextEncoder().encode(content), binary]);
+      expect(slack.sent).toHaveLength(0);
+
+      const replayId = crypto.randomUUID();
+      const retryArgs = { ...args, message: "A separate update" };
+      const retry = () => invoke(post, retryArgs, replayId);
+      slack.respondToNextShare(Response.json({ ok: true, files: [] }));
+      const uncertain = retry();
+      const second = await pending(bot.id);
+      await api.answerBotApproval({ approvalId: second.id, approve: true });
+      const result = await uncertain;
+      expect(result).toMatchObject({ isError: true, content: expect.stringMatching(/could not be confirmed/i) });
+      expect(await retry()).toMatchObject({ isError: true, content: result.content });
+      expect(slack.uploads.size).toBe(4);
+      expect(slack.shared).toHaveLength(2);
+      expect((await f.read(bot.id)).messages.filter((m) => m.recipientId === "channel")).toMatchObject([
+        { text: args.message, attachments: ids.map((id) => ({ id })) },
+      ]);
+
+      const resume = Promise.withResolvers<void>();
+      afterUpload = () => (slack.uploads.size === 6 ? resume.promise : Promise.resolve());
+      const withheld = invoke(post, args);
+
+      try {
+        const third = await pending(bot.id);
+        await api.answerBotApproval({ approvalId: third.id, approve: true });
+        expect(
+          await eventually(
+            async () => slack.uploads.size,
+            (count) => count === 6,
+          ),
+        ).toBe(6);
+        const edit = telegram.emit({ chat: -100777, from: 42, edit: message.messageId, text: "File withdrawn." });
+        expect(await eventually(async () => telegram.acknowledged(edit.updateId), Boolean)).toBe(true);
+      } finally {
+        afterUpload = undefined;
+        resume.resolve();
+      }
+
+      expect(await withheld).toMatchObject({
+        isError: true,
+        content: expect.stringMatching(/access changed|file.*unavailable/i),
+      });
+      expect(slack.shared).toHaveLength(2);
+    } finally {
+      await f.release(label);
+      await core.messengers.stop();
+    }
+  }, 30_000);
 
   test("a Telegram participant can request an approved Discord reply and deliberately message the owner", async () => {
     const { api, core } = f.gw;
@@ -245,10 +567,15 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
     });
     const label = "telegram-discord";
     core.messengers.start();
-    telegram.emit({ chat: 42, from: 42, text: `HOLD:${label}` });
+    telegram.emit({
+      chat: 42,
+      from: 42,
+      text: `HOLD:${label}`,
+      document: { name: "diagnostics.txt", content: "Unexpected login failure" },
+    });
 
     try {
-      const { invoke } = await externalCalls(bot.id, label);
+      const { invoke, files } = await externalCalls(bot.id, label);
       const destinations = await invoke("list_messenger_destinations", {});
       expect(destinations.isError).toBe(false);
       expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(destinations.content)).toEqual(
@@ -268,11 +595,15 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
         content: expect.stringMatching(/destination|subscription/i),
       });
 
+      const available = await files();
+      expect(available).toMatchObject([{ name: "diagnostics.txt" }]);
+
       const args = {
         account_id: discordAccount,
         channel: discordChannel,
         reply_to: "200000000000000099",
         message: "The issue is fixed.",
+        attachment_ids: [available[0]!.id],
       };
 
       expect(await invoke("post_discord_message", { ...args, reply_to: "2000000.1" })).toMatchObject({
@@ -282,6 +613,7 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
       const callId = crypto.randomUUID();
       const sending = invoke("post_discord_message", args, callId);
       const card = await pending(bot.id);
+      expect(card.fields.find((field) => field.label === "Files")?.value).toContain("diagnostics.txt");
       expect(card.ruleOptions).toEqual([
         expect.objectContaining({ kind: "discord_post", targetId: discordAccount, toolName: discordChannel }),
       ]);
@@ -298,6 +630,7 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
         channel: discordChannel,
         body: {
           content: args.message,
+          files: ["files[0]=diagnostics.txt"],
           enforce_nonce: true,
           message_reference: { message_id: args.reply_to, fail_if_not_exists: true },
         },
@@ -373,15 +706,26 @@ describe.skipIf(!dockerAvailable)("posts to subscribed messengers", () => {
       for (const mode of ["same", "other-message", "notify"] as const) {
         if (mode === "notify") await api.saveBotMessengerRoute({ route: { ...route!, delivery: "notify" } });
         const label = `dedup-${mode}`;
-        const { messageId } = telegram.emit({ chat: Number(channel), from: 42, mention: true, text: `HOLD:${label}` });
+
+        const { messageId } = telegram.emit({
+          chat: Number(channel),
+          from: 42,
+          mention: true,
+          text: `HOLD:${label}`,
+          ...(mode === "notify" && { document: { name: "result.txt", content: "Reply attachment" } }),
+        });
 
         try {
-          const { invoke, turnId } = await externalCalls(bot.id, label);
+          const { invoke, files, turnId } = await externalCalls(bot.id, label);
           // The held harness emits FIXTURE_OK on completion.
           const text = "FIXTURE_OK";
 
-          if (mode === "notify") expect((await invoke("message_user", { text })).isError).toBe(false);
-          else {
+          if (mode === "notify") {
+            const [file] = await files();
+            expect((await invoke("message_user", { text: `  ${text}  `, attachment_ids: [file!.id] })).isError).toBe(
+              false,
+            );
+          } else {
             const post = invoke(toolName, {
               account_id: accountId,
               channel,

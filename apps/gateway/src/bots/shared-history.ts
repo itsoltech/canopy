@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn, ModelMessage } from "./types.ts";
+import { availableBotFile } from "../core/bot-share-file.ts";
 import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import { modelInput, storedMentions } from "./mentions.ts";
@@ -20,7 +21,7 @@ type SharedEntry = Pick<
 /** Queued inputs wait their turn. A steer belongs to its receiving turn even if a different source queued first. */
 function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
   return sql`WITH eligible AS MATERIALIZED (
-    SELECT t.id,t.bot_id,t.input,t.created_at,t.finished_at,t.client_request_id,t.conversation_id,
+    SELECT t.id,t.bot_id,t.input,t.created_at,t.finished_at,t.client_request_id,t.conversation_id,t.slack_context_epoch,
       ${sharedBotTurn(sql)} AS shared
     FROM bot_turns t WHERE t.bot_id=${turn.bot_id}::uuid
       AND (t.id=${turn.id}::uuid OR t.status IN ('completed','interrupted','failed') OR ${Boolean(turn.handoff_configuration)})
@@ -30,7 +31,15 @@ function historyEntries(sql: SqlClient.SqlClient, turn: HistoryTurn) {
       t.id=${turn.id}::uuid AS current, coalesce(t.finished_at,t.created_at) AS turn_order,
       (m.sender_id='user' AND m.recipient_id=t.bot_id::text AND m.kind='message' AND m.exchange_id IS NULL) AS owner_message,
       CASE WHEN m.message_key='input' THEN t.input ELSE m.text END AS text,m.mentions,m.quotes,
-      CASE WHEN t.conversation_id IS NULL OR m.attachments='[]'::jsonb THEN m.attachments
+      CASE WHEN m.attachments='[]'::jsonb THEN m.attachments
+        WHEN m.sender_id='activity' AND starts_with(m.message_key,'activity:post:') THEN (
+          SELECT coalesce(jsonb_agg(file ORDER BY ordinal),'[]'::jsonb)
+          FROM jsonb_array_elements(m.attachments) WITH ORDINALITY AS receipt(file,ordinal)
+          JOIN attachments a ON a.id::text=file->>'id' AND a.bot_id=m.bot_id
+          JOIN eligible t ON t.id=a.bot_turn_id AND t.bot_id=a.bot_id AND t.shared
+          JOIN eligible current_turn ON current_turn.id=${turn.id}::uuid
+          WHERE ${availableBotFile(sql, true)})
+        WHEN t.conversation_id IS NULL THEN m.attachments
         ELSE (SELECT coalesce(jsonb_agg(file ORDER BY ordinal),'[]'::jsonb)
           FROM jsonb_array_elements(m.attachments) WITH ORDINALITY AS historical(file,ordinal)
           JOIN attachments a ON a.id::text=file->>'id' AND a.bot_id=t.bot_id
