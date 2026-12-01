@@ -23,7 +23,8 @@ import { GatewayReleaseMirror, UpdateCache } from "./cache.ts";
 import { updateBusyState, versionAhead } from "./versions.ts";
 import { ReleaseRateLimit } from "@canopy/domain/release/http";
 import { workerUpdateSnapshot } from "./worker-snapshot.ts";
-import { gatewayUpdateMayBeStaged, stageGatewayRelease } from "./stage.ts";
+import { installGatewayRelease } from "./stage.ts";
+import { GatewayUpdateWait } from "./gateway-wait.ts";
 import { prepareWorkerUpdate, workerCommandOnHello } from "./worker-command.ts";
 import { gatewayInstructions, type GatewayUpdatesOptions } from "./options.ts";
 
@@ -45,6 +46,7 @@ export class GatewayUpdates {
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   #stopping = new AbortController();
   #draining = false;
+  #waitingUpdate: GatewayUpdateWait | undefined;
   #control: "starting" | "ready" | "shutting_down" = "starting";
   #commands = new Map<string, Promise<update.UpdateCommand | undefined>>();
   #queuing = new Map<string, Promise<update.UpdateCommand | undefined>>();
@@ -148,8 +150,7 @@ export class GatewayUpdates {
     const previousState = this.#state,
       previousReason = this.#reason;
 
-    this.#setState("waiting_idle");
-    this.#reason = "Waiting for active turns before supervisor handover";
+    this.#setState("waiting_idle", "Waiting for active turns before supervisor handover");
 
     try {
       await whenIdle({
@@ -160,19 +161,19 @@ export class GatewayUpdates {
           this.options.log?.("supervisor handover: waiting for active turns to finish");
         },
         apply: async () => {
-          this.#setState("restarting");
-          this.#reason = "Restarting gateway to finish supervisor handover";
+          this.#setState("restarting", "Restarting gateway to finish supervisor handover");
           await this.options.departure?.("restarting");
           await this.options.restart!(SUPERVISOR_HANDOVER_EXIT_CODE);
         },
       });
     } finally {
-      this.#setState(previousState);
-      this.#reason = previousReason;
+      this.#setState(previousState, previousReason);
     }
   }
-  #setState(state: string): void {
+  #setState(state: string, reason = this.#reason): void {
+    if (state !== "waiting_idle") this.#waitingUpdate = undefined;
     this.#state = state;
+    this.#reason = reason;
     this.#downloadProgress = undefined;
     this.options.changed?.();
   }
@@ -265,9 +266,8 @@ export class GatewayUpdates {
       ),
     });
   }
-  async manage(request: ui.ManageUpdatesRequest): Promise<ui.UpdatesSnapshot> {
-    if (!(await this.options.persistence.admin()))
-      throw new ConnectError("Only an administrator can manage updates", Code.PermissionDenied);
+  async manage(request: ui.ManageUpdatesRequest, runId = ""): Promise<ui.UpdatesSnapshot> {
+    await this.assertAdmin();
     this.assertControlReady();
 
     if (request.action === "channel") {
@@ -308,9 +308,8 @@ export class GatewayUpdates {
       if (manifest.protocol.update !== UPDATE_PROTOCOL)
         throw new ConnectError("Release does not support the frozen update protocol", Code.FailedPrecondition);
       this.#targetVersion = manifest.version;
-      this.#reason = "Waiting for active turns to finish";
       this.#setDraining(true);
-      this.#setState("waiting_idle");
+      this.#setState("waiting_idle", "Waiting for active turns to finish");
 
       try {
         await this.options.departure?.("updating", manifest.version);
@@ -320,8 +319,10 @@ export class GatewayUpdates {
         throw cause;
       }
 
-      const release = this.#cache.retain(manifest.version);
-      void this.#updateGateway(manifest, request, release).catch((cause: unknown) => this.#gatewayUpdateFailed(cause));
+      const wait = new GatewayUpdateWait(runId);
+      this.#waitingUpdate = wait;
+      this.options.changed?.();
+      void this.#updateGateway(manifest, request, wait);
     } else if (request.action === "worker" || request.action === "all") {
       const workers = await this.options.persistence.workers();
       const selected = request.action === "all" ? workers : workers.filter((w) => w.id === request.workerId);
@@ -354,6 +355,27 @@ export class GatewayUpdates {
   get controlReady(): boolean {
     return this.#control === "ready";
   }
+  canCancelRun(runId: string): boolean {
+    const wait = this.#waitingUpdate;
+
+    return this.controlReady && !!runId && wait?.runId === runId && wait.cancellable && this.#state === "waiting_idle";
+  }
+
+  async assertAdmin() {
+    if (!(await this.options.persistence.admin()))
+      throw new ConnectError("Only an administrator can manage updates", Code.PermissionDenied);
+  }
+
+  async cancelWaitingRun(runId: string, persist: (target: string) => Promise<void>) {
+    const wait = this.#waitingUpdate;
+
+    if (!wait || !this.canCancelRun(runId))
+      throw new ConnectError("The gateway is no longer waiting. Check the update status.", Code.FailedPrecondition);
+    await wait.cancel(() => persist(this.#targetVersion));
+    this.#targetVersion = "";
+    this.#setDraining(false);
+    this.#setState("idle", "");
+  }
   assertControlReady(): void {
     if (this.#control !== "ready")
       throw new ConnectError(
@@ -363,8 +385,7 @@ export class GatewayUpdates {
   }
   #gatewayUpdateFailed(cause: unknown): void {
     this.#targetVersion = "";
-    this.#reason = cause instanceof Error ? cause.message : "Gateway update failed";
-    this.#setState("failed");
+    this.#setState("failed", cause instanceof Error ? cause.message : "Gateway update failed");
     void this.options.recovered?.("failed", this.#reason).catch(() => {
       this.options.log?.("Could not save the gateway update outcome");
     });
@@ -373,48 +394,28 @@ export class GatewayUpdates {
   async #updateGateway(
     manifest: ReleaseManifest,
     request: ui.ManageUpdatesRequest,
-    release: () => void,
+    wait: GatewayUpdateWait,
   ): Promise<void> {
-    let staged = false;
-
     try {
-      await whenIdle({
-        idle: () => this.options.idle?.() ?? true,
+      await installGatewayRelease({
+        options: this.options,
+        wait,
+        stopping: this.#stopping.signal,
         drain: (value) => this.#setDraining(value),
         force: request.force,
-        signal: this.#stopping.signal,
-        waiting: async () => {
-          this.options.log?.("gateway update: waiting for active turns to finish");
-        },
-        apply: async () => {
-          if (this.options.relocating?.()) throw new Error("Gateway maintenance is in progress");
-          this.#setState("downloading");
-          this.#reason = "Downloading and verifying the gateway release";
-          await stageGatewayRelease({
-            cache: this.#cache,
-            manifest,
-            source: this.source,
-            workers: await this.options.persistence.workers(),
-            binaryPath: this.options.binaryPath ?? process.execPath,
-            sqlite: this.options.sqlite === true,
-            currentVersion: this.version,
-            allowDowngrade: request.allowDowngrade,
-            onDownloadProgress: (percent) => {
-              this.#downloadProgress = percent;
-              this.options.changed?.();
-            },
-          });
-          staged = true;
-          this.#setState("restarting");
-          this.#reason = "Restarting gateway; this page will reconnect";
-          await this.options.departure?.("restarting", manifest.version);
-          await Bun.sleep(500);
-          await this.options.restart!();
+        cache: this.#cache,
+        manifest,
+        source: this.source,
+        currentVersion: this.version,
+        allowDowngrade: request.allowDowngrade,
+        state: (state, reason) => this.#setState(state, reason),
+        onDownloadProgress: (percent) => {
+          this.#downloadProgress = percent;
+          this.options.changed?.();
         },
       });
-    } finally {
-      if (!staged && !(await gatewayUpdateMayBeStaged(this.options.binaryPath ?? process.execPath, manifest.version)))
-        release();
+    } catch (cause) {
+      this.#gatewayUpdateFailed(cause);
     }
   }
   #onHello(workerId: string, hello: update.CheckRequest): Promise<update.UpdateCommand | undefined> {

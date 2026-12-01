@@ -63,6 +63,7 @@ export class UpdatesState {
     this.#snapshot = value;
   }
   error = $state("");
+  cancelError = $state("");
   pending = $state("");
   optimistic = $state<Optimistic>();
   /** The run rows follow: the gateway's while it runs, otherwise the one just requested. */
@@ -266,6 +267,7 @@ export class UpdatesState {
     this.#generation++;
     this.pending = input.workerId || input.nodeId || input.action || "update";
     this.error = "";
+    this.cancelError = "";
     this.optimistic = this.#expect(input, target);
     const action = canopyUpdateAction(input.action);
 
@@ -283,7 +285,10 @@ export class UpdatesState {
       this.snapshot = canopyUpdateSnapshot(snapshot);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Update action failed";
-      this.error = updateGatewayMessage(action, message) || message;
+      const detail = updateGatewayMessage(action, message) || message;
+
+      if (input.action === "cancel_update_run") this.cancelError = detail;
+      else this.error = detail;
       this.#recovering = !!updateControlMessage(message);
     } finally {
       this.#generation++;

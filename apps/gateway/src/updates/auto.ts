@@ -12,6 +12,14 @@ const target = (step: ui.UpdateStep) => `${step.kind}/${step.nodeId}/${step.work
 export function automaticRunDue(stored: ui.UpdateRun | undefined, planned: ui.UpdateRun): boolean {
   if (stored && ["running", "failed", "blocked"].includes(stored.state)) return false;
 
+  const cancelledGateway = stored?.steps.find((step) => step.kind === "gateway" && step.state === "cancelled");
+
+  if (
+    cancelledGateway &&
+    planned.steps.some((step) => step.kind === "gateway" && step.version === cancelledGateway.version)
+  )
+    return false;
+
   const tried = new Set(
     stored?.automatic ? stored.steps.filter((step) => !["queued", "skipped"].includes(step.state)).map(target) : [],
   );

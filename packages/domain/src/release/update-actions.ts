@@ -7,7 +7,7 @@ export const MANUAL_APP_UPDATE = "Update this computer from its own window once 
 
 /** The old action names on older gateways may also install provider CLIs. */
 export const canopyUpdateAction = (action = ""): string =>
-  ["update_all", "retry_failed", "retry_step"].includes(action) ? `canopy_${action}` : action;
+  ["update_all", "retry_failed", "retry_step", "cancel_update_run"].includes(action) ? `canopy_${action}` : action;
 
 export function updateControlMessage(message: string): string {
   const reason = message.replace(/^\[unavailable\]\s*/i, "");

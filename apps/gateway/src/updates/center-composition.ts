@@ -49,12 +49,14 @@ export function createUpdateCenter(core: GatewayCore) {
 
   return new UpdateCenter({
     read: () => store.read(),
-    write: async (run) => {
-      await store.write(run);
+    write: async (run, departure) => {
+      await store.write(run, departure);
       core.feeds.updatesChanged();
     },
     snapshot: () => updatesSnapshot(core),
-    manage: (request, nodeId) => manageRunWorker(core, request, nodeId),
+    manage: (request, nodeId, runId) => manageRunWorker(core, request, nodeId, runId),
+    cancelGateway: (id, persist) =>
+      core.updates.cancelWaitingRun(id, (target) => core.departures.cancelUpdate(target, persist)),
     app: async () => {
       await core.appControl.request({ nodeId: "", name: "" });
 

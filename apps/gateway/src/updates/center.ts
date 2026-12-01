@@ -6,6 +6,8 @@ import { knownUpdateOffline } from "@canopy/domain/release/update-offline";
 import { remoteStepCurrent, remoteStepDismissed } from "./remote-outcome.ts";
 import {
   dependencyFailureReason,
+  cancelQueuedSteps,
+  finishUpdateRun,
   pendingUpdate,
   retryUpdateSteps,
   succeedUpdate,
@@ -22,9 +24,10 @@ const UPDATE_TIMEOUT_MS = 35 * 60_000;
 
 export interface UpdateCenterOptions {
   read(): Promise<ui.UpdateRun | undefined>;
-  write(run: ui.UpdateRun): Promise<void>;
+  write(run: ui.UpdateRun, departure?: ui.GatewayDeparture): Promise<void>;
   snapshot(): Promise<ui.UpdatesSnapshot>;
-  manage(request: ui.ManageUpdatesRequest, nodeId?: string): Promise<ui.UpdatesSnapshot>;
+  manage(request: ui.ManageUpdatesRequest, nodeId?: string, runId?: string): Promise<ui.UpdatesSnapshot>;
+  cancelGateway?(runId: string, persist: (departure?: ui.GatewayDeparture) => Promise<void>): Promise<void>;
   app?(): Promise<string>;
   desktop(request: ui.ManageUpdatesRequest): Promise<string | void>;
   /** Asks a linked computer for an app update; returns the request id there. */
@@ -204,7 +207,7 @@ export class UpdateCenter {
             };
 
             this.launching.set(`${run.id}/${index}`, launch);
-            void this.launch(launch.step, snapshot)
+            void this.launch(launch.step, snapshot, run.id)
               .catch((cause: Error) => {
                 launch.error = cause;
               })
@@ -219,9 +222,7 @@ export class UpdateCenter {
 
       if (!run.steps.some(pendingUpdate)) {
         this.reconnects.clear();
-        const failed = run.steps.find((item) => ["failed", "blocked"].includes(item.state));
-        run.state = failed?.state || "succeeded";
-        run.reason = failed ? "Some updates failed. Retry the failed items." : "";
+        finishUpdateRun(run);
       }
 
       if (run.state === "running" && run.steps.some((step) => ["failed", "blocked"].includes(step.state)))
@@ -260,7 +261,7 @@ export class UpdateCenter {
       cause instanceof ConnectError ? cause.rawMessage : cause instanceof Error ? cause.message : "Update failed";
   }
 
-  private async launch(step: ui.UpdateStep, snapshot: ui.UpdatesSnapshot) {
+  private async launch(step: ui.UpdateStep, snapshot: ui.UpdatesSnapshot, runId: string) {
     const home =
       step.nodeId && step.kind !== "computer"
         ? snapshot.computers.find((item) => item.nodeId === step.nodeId)?.updates
@@ -277,7 +278,7 @@ export class UpdateCenter {
 
       if (snapshot.availableVersion !== step.version)
         throw new Error("The selected gateway release changed; check for updates and retry");
-      await this.options.manage(create(ui.ManageUpdatesRequestSchema, { action: "gateway" }));
+      await this.options.manage(create(ui.ManageUpdatesRequestSchema, { action: "gateway" }), undefined, runId);
     } else if (step.kind === "worker") {
       if (home.gatewayVersion !== step.version)
         throw new Error("Update the gateway to the selected worker version first");
@@ -407,6 +408,31 @@ export class UpdateCenter {
 
   retry(requestId: string, index: number, confirmRestart = false) {
     return this.requeue(requestId, (run) => (run.steps[index] ? [run.steps[index]] : []), confirmRestart);
+  }
+
+  cancel(requestId: string) {
+    return this.serialize(async () => {
+      const run = await this.readRun();
+      const gateway = run?.steps.find((step) => step.kind === "gateway");
+
+      if (run?.id === requestId && gateway?.state === "cancelled") return;
+
+      if (
+        run?.id !== requestId ||
+        run.state !== "running" ||
+        gateway?.state !== "running" ||
+        !this.options.cancelGateway
+      )
+        throw new ConnectError("Choose the current waiting update to cancel.", Code.FailedPrecondition);
+
+      await this.options.cancelGateway(run.id, async (departure) => {
+        cancelQueuedSteps(run, gateway);
+        await this.options.write(run, departure);
+
+        if (run.state !== "running") this.reconnects.clear();
+        this.launching.delete(`${run.id}/${run.steps.indexOf(gateway)}`);
+      });
+    });
   }
 
   /** Retry failed: every failed or blocked step of the current stopped run, in one durable change. */
