@@ -23,6 +23,8 @@
   import { interruptThread, type Delivery } from "../api.ts";
   import { sendComposerMessage } from "../send-composer-message.ts";
   import { providerLabel } from "../labels.ts";
+  import type { QueuedComposerProps } from "../queued-composer-edit.ts";
+  import QueuedMessageComposer from "./QueuedMessageComposer.svelte";
   import ComposerBox from "./ComposerBox.svelte";
   import ThreadAdvisorPicker from "./ThreadAdvisorPicker.svelte";
   import type { TimelineEntry } from "../thread-types.ts";
@@ -62,6 +64,9 @@
    */
   let {
     thread,
+    editing,
+    onsave,
+    oncancel,
     saved = $bindable(),
     permissions,
     savingPermissions,
@@ -80,7 +85,7 @@
     panelsLabel,
     onexpand,
     class: className,
-  }: {
+  }: QueuedComposerProps & {
     thread: ui.Thread;
     saved: WebComposerDraft;
     permissions: Snippet;
@@ -201,13 +206,13 @@
 
   const editorRewind = $derived(new ComposerRewind(saved));
 
-  $effect(() => rewind?.().connect(() => !sending && !saved.locked && !draft.blocker));
+  $effect(() => rewind?.().connect(() => !editing && !sending && !saved.locked && !draft.blocker));
 
   $effect(() => {
     const state = rewind?.();
     const restored = state?.draft;
 
-    if (!state || !restored || saved.locked || draft.blocker) return;
+    if (!state || !restored || editing || saved.locked || draft.blocker) return;
     untrack(() => {
       editorRewind.load(restored);
       state.draft = undefined;
@@ -387,157 +392,175 @@
 
 <DraftPersistence draft={saved} />
 
-<form class={["grid grid-cols-1 gap-2", className]} onsubmit={submit}>
-  {#if rewind?.().busy}<p class="text-sm/5 text-muted" role="status">Editing this thread…</p>{/if}
-  {#if rewind?.().error}
-    <Alert tone="error"
-      >{rewind?.().error}{#if rewind?.().canRetry}<Button
+{#if editing && onsave && oncancel}
+  {#key editing.id}
+    <QueuedMessageComposer
+      turn={editing}
+      {thread}
+      {worker}
+      {sources}
+      {onsave}
+      {oncancel}
+      rolesEnabled={Boolean(rolesOn)}
+      disabled={disabled || !composerAvailable}
+      {note}
+      bind:box
+      class={className}
+    />
+  {/key}
+{:else}
+  <form class={["grid grid-cols-1 gap-2", className]} onsubmit={submit}>
+    {#if rewind?.().busy}<p class="text-sm/5 text-muted" role="status">Editing this thread…</p>{/if}
+    {#if rewind?.().error}
+      <Alert tone="error"
+        >{rewind?.().error}{#if rewind?.().canRetry}<Button
+            variant="ghost"
+            size="sm"
+            onclick={() => void rewind?.().retry()}>Retry</Button
+          >{/if}</Alert
+      >
+    {/if}
+    {#if editorRewind.saved.length}
+      <div class="flex flex-wrap items-center gap-2 text-sm/5 text-muted">
+        <span>Your previous draft is saved.</span><Button
           variant="ghost"
           size="sm"
-          onclick={() => void rewind?.().retry()}>Retry</Button
-        >{/if}</Alert
+          disabled={draftSwapBlocked}
+          onclick={() => {
+            if (draftSwapBlocked) return;
+            editorRewind.swap();
+            void tick().then(() => box?.focus());
+          }}>Swap drafts</Button
+        >
+      </div>
+    {/if}
+    {#if error}<Alert tone="error">{error}</Alert>{/if}
+    {#if !disabled && !saved.pendingSend && targetProblem}<Alert tone="warning">{targetProblem}</Alert>{/if}
+    {#if !disabled && sandboxRefusal}<Alert tone="warning" title="Saved sandbox profile unavailable">
+        {sandboxRefusal}
+      </Alert>{/if}
+    <UsageWarning
+      usage={worker?.providerInstances.find(
+        (instance) => instance.harness === targetProvider && instance.id === targetProfileId,
+      )?.usage}
+      href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
+    />
+    <ComposerBox
+      bind:this={box}
+      shell
+      {shellUnavailable}
+      {compact}
+      {panelsLabel}
+      {onexpand}
+      bind:value={saved.text}
+      bind:mentions={saved.mentions}
+      {sources}
+      placeholder={running
+        ? queueOnly
+          ? "Queue a message for the next turn…"
+          : "Steer the agent, or queue for the next turn…"
+        : "Ask anything…"}
+      disabled={disabled || sending || !composerAvailable || directory.replySuggestions?.sending}
+      readonly={saved.locked}
+      stopDisabled={disabled}
+      canSend={!savingPermissions &&
+        !savingAdvisor &&
+        (Boolean(saved.pendingSend) || (!sandboxRefusal && !targetProblem))}
+      {sending}
+      {stopping}
+      onstop={running ? interrupt : undefined}
+      oncontinue={() => void send("queue", true)}
+      queueNext={running && queueOnly}
+      onqueue={running && !queueOnly ? () => void send("queue") : undefined}
+      {primary}
+      onalternate={running && !queueOnly ? () => void send("steer") : undefined}
+      {draft}
+      blockedReason={disabled
+        ? note
+        : savingPermissions
+          ? "Changing permissions…"
+          : savingAdvisor
+            ? "Saving advisor…"
+            : saved.pendingSend
+              ? undefined
+              : (targetProblem ?? sandboxRefusal)}
+      deliveryNotice={outcome}
+      elementCount={quotes.length}
+      quoteKey={thread.id}
+      fileThreadId={thread.id}
+      {ongoal}
     >
-  {/if}
-  {#if editorRewind.saved.length}
-    <div class="flex flex-wrap items-center gap-2 text-sm/5 text-muted">
-      <span>Your previous draft is saved.</span><Button
-        variant="ghost"
-        size="sm"
-        disabled={draftSwapBlocked}
-        onclick={() => {
-          if (draftSwapBlocked) return;
-          editorRewind.swap();
-          void tick().then(() => box?.focus());
-        }}>Swap drafts</Button
-      >
-    </div>
-  {/if}
-  {#if error}<Alert tone="error">{error}</Alert>{/if}
-  {#if !disabled && !saved.pendingSend && targetProblem}<Alert tone="warning">{targetProblem}</Alert>{/if}
-  {#if !disabled && sandboxRefusal}<Alert tone="warning" title="Saved sandbox profile unavailable">
-      {sandboxRefusal}
-    </Alert>{/if}
-  <UsageWarning
-    usage={worker?.providerInstances.find(
-      (instance) => instance.harness === targetProvider && instance.id === targetProfileId,
-    )?.usage}
-    href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
-  />
-  <ComposerBox
-    bind:this={box}
-    shell
-    {shellUnavailable}
-    {compact}
-    {panelsLabel}
-    {onexpand}
-    bind:value={saved.text}
-    bind:mentions={saved.mentions}
-    {sources}
-    placeholder={running
-      ? queueOnly
-        ? "Queue a message for the next turn…"
-        : "Steer the agent, or queue for the next turn…"
-      : "Ask anything…"}
-    disabled={disabled || sending || !composerAvailable || directory.replySuggestions?.sending}
-    readonly={saved.locked}
-    stopDisabled={disabled}
-    canSend={!savingPermissions &&
-      !savingAdvisor &&
-      (Boolean(saved.pendingSend) || (!sandboxRefusal && !targetProblem))}
-    {sending}
-    {stopping}
-    onstop={running ? interrupt : undefined}
-    oncontinue={() => void send("queue", true)}
-    queueNext={running && queueOnly}
-    onqueue={running && !queueOnly ? () => void send("queue") : undefined}
-    {primary}
-    onalternate={running && !queueOnly ? () => void send("steer") : undefined}
-    {draft}
-    blockedReason={disabled
-      ? note
-      : savingPermissions
-        ? "Changing permissions…"
-        : savingAdvisor
-          ? "Saving advisor…"
-          : saved.pendingSend
-            ? undefined
-            : (targetProblem ?? sandboxRefusal)}
-    deliveryNotice={outcome}
-    elementCount={quotes.length}
-    quoteKey={thread.id}
-    fileThreadId={thread.id}
-    {ongoal}
-  >
-    {#snippet drafts()}<DraftActions
-        draft={saved}
-        disabled={disabled || saved.locked || Boolean(rewind?.().busy)}
-      />{/snippet}
-    {#snippet controls()}
-      {#snippet advisor()}
-        <ThreadAdvisorPicker
-          {thread}
-          {worker}
-          consultation={advisorConsultation}
-          {onconsultation}
-          disabled={disabled || !composerAvailable || saved.locked || sending}
-          bind:saving={savingAdvisor}
-        />
+      {#snippet drafts()}<DraftActions
+          draft={saved}
+          disabled={disabled || saved.locked || Boolean(rewind?.().busy)}
+        />{/snippet}
+      {#snippet controls()}
+        {#snippet advisor()}
+          <ThreadAdvisorPicker
+            {thread}
+            {worker}
+            consultation={advisorConsultation}
+            {onconsultation}
+            disabled={disabled || !composerAvailable || saved.locked || sending}
+            bind:saving={savingAdvisor}
+          />
+        {/snippet}
+        {#if option || offer.options.length}
+          <ModelControls
+            adaptive
+            disabled={disabled || saved.locked}
+            options={offer.options}
+            bind:option={() => option, pickModel}
+            bind:effort={() => effort, pickEffort}
+            bind:serviceTier={
+              () => selected.serviceTier, (next) => (saved.choices = { ...mine, serviceTier: next ?? "" })
+            }
+            inheritedServiceTier={selected.switching ? undefined : forMessage.serviceTier}
+            showSpeed
+            inherited={selected.switching ? undefined : forMessage.effort || undefined}
+            workerId={thread.workerId}
+            class="flex-1 justify-end"
+            after={thread.runtime === "worker" ? advisor : undefined}
+          />
+        {:else}
+          <PillText class="flex-1 text-right">{providerLabel(thread.provider)}</PillText>
+          {#if thread.runtime === "worker"}{@render advisor()}{/if}
+        {/if}
       {/snippet}
-      {#if option || offer.options.length}
-        <ModelControls
-          adaptive
-          disabled={disabled || saved.locked}
-          options={offer.options}
-          bind:option={() => option, pickModel}
-          bind:effort={() => effort, pickEffort}
-          bind:serviceTier={
-            () => selected.serviceTier, (next) => (saved.choices = { ...mine, serviceTier: next ?? "" })
-          }
-          inheritedServiceTier={selected.switching ? undefined : forMessage.serviceTier}
-          showSpeed
-          inherited={selected.switching ? undefined : forMessage.effort || undefined}
-          workerId={thread.workerId}
-          class="flex-1 justify-end"
-          after={thread.runtime === "worker" ? advisor : undefined}
-        />
-      {:else}
-        <PillText class="flex-1 text-right">{providerLabel(thread.provider)}</PillText>
-        {#if thread.runtime === "worker"}{@render advisor()}{/if}
-      {/if}
-    {/snippet}
-    {#snippet context()}
-      <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
-    {/snippet}
-    {#snippet meta()}
-      <ComposerContextRow>
-        {#snippet computerControl()}
-          <DraftMoveNotice draft={saved}>
-            <!-- Delivery feedback shares the location slot so it never adds a blank row below the composer. -->
-            <div class="relative w-full min-w-0">
-              <div class:invisible={Boolean(deliveryStatus)}>
-                <WorkerHoverCard {worker} {note} class="max-w-full" />
+      {#snippet context()}
+        <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
+      {/snippet}
+      {#snippet meta()}
+        <ComposerContextRow>
+          {#snippet computerControl()}
+            <DraftMoveNotice draft={saved}>
+              <!-- Delivery feedback shares the location slot so it never adds a blank row below the composer. -->
+              <div class="relative w-full min-w-0">
+                <div class:invisible={Boolean(deliveryStatus)}>
+                  <WorkerHoverCard {worker} {note} class="max-w-full" />
+                </div>
+                <p
+                  class="absolute inset-0 flex min-w-0 items-center"
+                  class:pointer-events-none={!deliveryStatus}
+                  title={deliveryStatus}
+                  aria-hidden="true"
+                >
+                  <span class="truncate">{deliveryStatus ?? ""}</span>
+                </p>
               </div>
-              <p
-                class="absolute inset-0 flex min-w-0 items-center"
-                class:pointer-events-none={!deliveryStatus}
-                title={deliveryStatus}
-                aria-hidden="true"
-              >
-                <span class="truncate">{deliveryStatus ?? ""}</span>
-              </p>
-            </div>
-          </DraftMoveNotice>
-        {/snippet}
-        {#snippet permissionControl()}
-          <fieldset disabled={disabled || sending} class="contents">
-            {@render permissions()}
-          </fieldset>
-        {/snippet}
-      </ComposerContextRow>
-    {/snippet}
-  </ComposerBox>
-  <!-- Keep announcements mounted even when the metadata folds in the compact composer. -->
-  <p class="sr-only" role="status" aria-atomic="true">{deliveryStatus ?? (sending ? "Sending…" : "")}</p>
-</form>
-<PendingDraft draft={saved} />
+            </DraftMoveNotice>
+          {/snippet}
+          {#snippet permissionControl()}
+            <fieldset disabled={disabled || sending} class="contents">
+              {@render permissions()}
+            </fieldset>
+          {/snippet}
+        </ComposerContextRow>
+      {/snippet}
+    </ComposerBox>
+    <!-- Keep announcements mounted even when the metadata folds in the compact composer. -->
+    <p class="sr-only" role="status" aria-atomic="true">{deliveryStatus ?? (sending ? "Sending…" : "")}</p>
+  </form>
+  <PendingDraft draft={saved} />
+{/if}
 <AccountConfigNotices section="composer" />

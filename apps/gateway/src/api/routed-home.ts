@@ -1,16 +1,8 @@
 import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
 import { creationEvent } from "../core/thread-progress.ts";
 import { clone, create, type DescMethod, type Message } from "@bufbuild/protobuf";
-import { bots, MentionKind, MentionSchema, ui, type Mention } from "@canopy/contracts";
-import {
-  INLINE_ATTACHMENTS,
-  STEER_ATTACHMENTS,
-  nodeRef,
-  qualifyId,
-  REMOTE_BOTS,
-  splitId,
-  THREAD_MIRROR,
-} from "@canopy/domain/computers";
+import { bots, ui } from "@canopy/contracts";
+import { STEER_ATTACHMENTS, nodeRef, REMOTE_BOTS, splitId, THREAD_MIRROR } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import {
   THREAD_PROVIDER_SWITCH_CAPABILITY,
@@ -24,14 +16,13 @@ import type { GatewayCore } from "../core/core.ts";
 import { requireLinkedSandboxProfiles } from "./routed-sandbox.ts";
 import { requireLinkedAgentRoles } from "./routed-agent-roles.ts";
 import { redirected, single, target } from "./routed-context.ts";
-import { toConnectError } from "./ui-errors.ts";
 import { ConfigIds } from "./routed-config.ts";
 import { mapProjectIds } from "../config-sync/project-aliases.ts";
 import { mirrorFirst, offlineThread, warmMirrorFirst } from "./routed-thread-mirror.ts";
 import { announcedDeparture } from "@canopy/domain/computer-presence";
 import { watchRemoteThread } from "../computers/thread-watch.ts";
 import { boundRoutedThread } from "./routed-thread-batch.ts";
-import { remoteAttachment } from "./routed-attachments.ts";
+import { remoteAttachment, carryAttachments } from "./routed-attachments.ts";
 import { forgetGitHub, offlineGitHub, rememberGitHub } from "./routed-github-cache.ts";
 import { AGENT_PREVIEW_CLIENT_ACK } from "../computers/capabilities.ts";
 import { mapMoveIds } from "../computers/redirect-ids.ts";
@@ -411,88 +402,4 @@ async function* send(
     if (method.name === "WatchThread") yield* boundRoutedThread(linkedMessage(ui.ThreadUpdateSchema, message));
     else yield message;
   }
-}
-
-/**
- * The browser uploads to this gateway; a message for another computer's thread brings its files along. The files'
- * badges in the text (ATTACHMENT mentions) follow their new ids; a home without INLINE_ATTACHMENTS gets the text
- * without them (the placeholders stay as plain text).
- */
-export async function carryAttachments(
-  core: GatewayCore,
-  nodeId: string,
-  method: DescMethod,
-  request: Message,
-  signal: AbortSignal,
-) {
-  if (method.name === "SwitchThreadProvider") {
-    const nested = linkedMessage(ui.SwitchThreadProviderRequestSchema, request).message;
-
-    if (nested) await carryAttachments(core, nodeId, ui.GatewayService.method.sendMessage, nested, signal);
-
-    return;
-  }
-
-  const field = Match.value(method.name).pipe(
-    Match.when("SendMessage", () => ({ ids: "attachmentIds", mentions: "mentions" }) as const),
-    Match.when("SendBotMessage", () => ({ ids: "attachmentIds", mentions: "mentions" }) as const),
-    Match.when(
-      (name) => name === "CreateThread" || name === "CreateThreadWithProgress",
-      () => ({ ids: "initialAttachmentIds", mentions: "initialMentions" }) as const,
-    ),
-    Match.orElse(() => undefined),
-  );
-
-  if (!field) return;
-  // SAFETY: The method-name match above selects the corresponding repeated fields of this decoded request.
-  const record = request as Message & Record<typeof field.ids, string[]> & Record<typeof field.mentions, Mention[]>;
-  const sent = await uploadAll(core, nodeId, record[field.ids], signal);
-  record[field.ids] = record[field.ids].map((id) => sent.get(id) ?? id);
-
-  const inline =
-    method.name === "SendBotMessage" || (core.computers?.capabilities(nodeId).includes(INLINE_ATTACHMENTS) ?? false);
-
-  record[field.mentions] = record[field.mentions].flatMap((m) =>
-    m.kind !== MentionKind.ATTACHMENT
-      ? [m]
-      : inline
-        ? [create(MentionSchema, { ...m, name: sent.get(m.name) ?? m.name })]
-        : [],
-  );
-}
-
-/** Each file not yet on the home goes there; the map gives its id there (qualified with the home's node). */
-async function uploadAll(
-  core: GatewayCore,
-  nodeId: string,
-  ids: readonly string[],
-  signal: AbortSignal,
-): Promise<Map<string, string>> {
-  const upload = methodNamed("UploadAttachment")!;
-
-  const pairs = await Promise.all(
-    ids.map(async (id): Promise<[string, string]> => {
-      if (splitId(id).node) return [id, id];
-      let file: ui.GetAttachmentResponse;
-
-      try {
-        file = await core.getAttachment(id, false);
-      } catch (error) {
-        throw toConnectError(error);
-      }
-
-      const sent = await single<ui.UploadAttachmentResponse>(
-        core.computers!.remote(
-          nodeId,
-          upload,
-          create(ui.UploadAttachmentRequestSchema, { name: file.attachment?.name ?? "file", data: file.data }),
-          signal,
-        ),
-      );
-
-      return [id, qualifyId(sent.attachment?.id ?? "", nodeId)];
-    }),
-  );
-
-  return new Map(pairs);
 }

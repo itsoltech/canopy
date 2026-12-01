@@ -3,6 +3,8 @@
 Status (2026-12-01). Lustro czatu bota obejmuje wiadomości z jego wspólnej
 rozmowy w Canopy, na Slacku, Telegramie i Discordzie. [Kanały komunikatorów botów](#kanały-komunikatorów-botów)
 
+Status (2026-12-01). Edycja plików lub ustawień wiadomości w kolejce zdalnego wątku wymaga `queued_prompt_edit_v1` na komputerze wątku. Nowe załączniki trafiają tam wraz z odpowiadającymi im wzmiankami. Starszy komputer nadal przyjmuje dotychczasową edycję tekstu.
+
 Status (2026-11-30). Komputery z włączonym **Share configuration** współdzielą role agentów projektu.
 Na każdym workerze wspólnego projektu nowy wątek korzysta z katalogu jego gatewaya.
 [Synchronizacja ról](#role-agentów-projektu)

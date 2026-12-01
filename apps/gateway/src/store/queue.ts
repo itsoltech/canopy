@@ -1,3 +1,4 @@
+import { bindTurnAttachments } from "./attachments.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import type { SteerRow } from "./steers.ts";
@@ -18,6 +19,10 @@ import { queryFamily, queryMethods } from "../diagnostics/query-context.ts";
 /** The turn already started or left the queue, or another device changed it first: the client has the news live. */
 export class QueueConflict extends Error {
   override readonly name = "QueueConflict";
+
+  static changed() {
+    return new QueueConflict("this message was changed elsewhere; edit the new version");
+  }
 }
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | NotFound | Invalid | QueueConflict>;
@@ -142,13 +147,14 @@ export class QueueStore extends Context.Service<
     queued(input: { turnId: string; ownerUserId: string }): Fx<TurnRow>;
     /**
      * A user's queued message gets a new input (composed by the caller like a sent message: its attachments note,
-     * its mentions; overrides stay); `expectedRevision` as read.
+     * its mentions) and optional new overrides; `expectedRevision` as read.
      */
     edit(input: {
       turnId: string;
       ownerUserId: string;
       input: TurnRow["input"];
       expectedRevision: number;
+      choices?: { model: string; effort: string; serviceTier: string; permissionMode: string };
     }): Fx<TurnRow>;
     /** A user's queued message leaves the queue (cancelled, withdrawn = deleted). */
     remove(input: { turnId: string; ownerUserId: string }): Fx<TurnRow>;
@@ -214,7 +220,7 @@ export class QueueStore extends Context.Service<
             Effect.flatMap((rows) => (rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new NotFound("turn not found")))),
           ),
 
-        edit: ({ turnId, ownerUserId, input, expectedRevision }) =>
+        edit: ({ turnId, ownerUserId, input, expectedRevision, choices }) =>
           sql.withTransaction(
             Effect.gen(function* () {
               const turn = yield* lockUserMessage(sql, turnId, ownerUserId);
@@ -229,14 +235,16 @@ export class QueueStore extends Context.Service<
                   new Invalid("Composer shell commands are unavailable with a sandbox profile."),
                 );
 
-              if (turn.revision !== expectedRevision)
-                return yield* Effect.fail(
-                  new QueueConflict("this message was changed elsewhere; edit the new version"),
-                );
-              // The files stay the turn's (they are bound to it): the edit may leave some out or order them, never
-              // bring others.
-              const own = new Map((turn.input.attachments ?? []).map((a) => [a.id, a]));
-              const attachments = (input.attachments ?? []).flatMap((a) => own.get(a.id) ?? []);
+              if (turn.revision !== expectedRevision) return yield* Effect.fail(QueueConflict.changed());
+              const attachments = input.attachments ?? [];
+              const kept = new Set((turn.input.attachments ?? []).map((file) => file.id));
+              yield* bindTurnAttachments(
+                sql,
+                ownerUserId,
+                turn.thread_id,
+                turnId,
+                attachments.filter((file) => !kept.has(file.id)),
+              );
               const carries = attachments.length > 0 || (input.quotes ?? []).length > 0;
 
               if (!(input.message ?? input.text ?? "").trim() && !carries)
@@ -245,10 +253,13 @@ export class QueueStore extends Context.Service<
               const next = {
                 ...input,
                 ...(turn.input.providerSelection && { providerSelection: turn.input.providerSelection }),
-                ...(attachments.length > 0 ? { attachments } : { attachments: undefined }),
               };
 
-              yield* sql`UPDATE turns SET input = ${JSON.stringify(next)}::jsonb, revision = revision + 1 WHERE id = ${turnId}::uuid`;
+              yield* sql`UPDATE turns SET input = ${JSON.stringify(next)}::jsonb, revision = revision + 1,
+                model = coalesce(${choices?.model ?? null}, model), effort = coalesce(${choices?.effort ?? null}, effort),
+                service_tier = coalesce(${choices?.serviceTier ?? null}, service_tier),
+                permission_mode = coalesce(${choices?.permissionMode ?? null}, permission_mode)
+                WHERE id = ${turnId}::uuid`;
 
               return yield* readOne(sql, turnId);
             }),

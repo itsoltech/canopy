@@ -91,8 +91,29 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
       );
 
       expect(running).toBe(true);
-      const next = await switchAgent(request(source, Provider.CLAUDE, correction));
-      const queued = await f.send(source.id, followup);
+      const next = await switchAgent(request(source, Provider.CLAUDE, "Draft correction"));
+      const queued = await f.send(source.id, "Draft follow-up");
+
+      for (const [turn, text] of [
+        [next.turn!, correction],
+        [queued, followup],
+      ] as const) {
+        expect(turn.providerSelection).toMatchObject({ provider: Provider.CLAUDE, providerProfileId: "native" });
+
+        const edited = await f.gw.api.editQueuedTurn({
+          turnId: turn.id,
+          expectedRevision: turn.revision,
+          text,
+          model: "",
+          effort: "",
+        });
+
+        expect(edited.turn?.providerSelection).toMatchObject({
+          provider: Provider.CLAUDE,
+          providerProfileId: "native",
+        });
+      }
+
       expect((await active(source.id)).providerThreadId).toBe(source.providerThreadId);
       await f.release(hold);
       expect((await f.finished(source.id, first.id)).status).toBe("completed");
@@ -301,6 +322,7 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     expect(await f.finished(source.id, failed.id)).toMatchObject({ status: "failed", errorClass: "usage_limit" });
     const contents = readFileSync(ledger, "utf8");
     expect(contents).toMatch(/^receipt-[a-f0-9-]+\n$/);
+
     const operation = request(source, Provider.CLAUDE, "", "native", failed.id);
     const originalLink = f.workerLink;
     const send = originalLink.send.bind(originalLink);
@@ -318,16 +340,39 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     };
 
     let turnId: string;
+    // Hold dispatch like a draining gateway while the owner queues another message and continues on Claude.
+    const updates = f.gw.core.updates;
+    Object.defineProperty(updates, "draining", { value: true, configurable: true });
 
     try {
+      const waiting = await f.send(source.id, "Check the balance.");
       const [one, two] = await Promise.all([switchAgent(operation), switchAgent(operation)]);
       turnId = one.turn!.id;
       expect(turnId).not.toBe(failed.id);
       expect(two.turn?.id).toBe(turnId);
+      const rebound = (await snapshot(source.id)).turns.find((t) => t.id === waiting.id);
+      expect(rebound).toMatchObject({
+        revision: 1,
+        providerSelection: { provider: Provider.CLAUDE, providerProfileId: "native" },
+      });
+      expect(
+        await failure(
+          f.gw.api.editQueuedTurn({
+            turnId: waiting.id,
+            expectedRevision: 0,
+            text: "A stale prompt",
+            model: "fixture-model",
+          }),
+        ),
+      ).toContain("changed elsewhere");
+      await f.gw.api.deleteQueuedTurn({ turnId: waiting.id });
+      Reflect.deleteProperty(updates, "draining");
+      await f.gw.core.pump(source.id);
       expect(await eventually(async () => preparedSession, Boolean)).toBeTruthy();
       expect((await active(source.id)).providerThreadId).toBe(source.providerThreadId);
       expect(accountsSince(before)).toEqual(["source-account"]);
     } finally {
+      Reflect.deleteProperty(updates, "draining");
       originalLink.send = send;
       await f.restartGateway();
       await f.restartWorker();
@@ -370,7 +415,7 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     expect(await failure(switchAgent({ ...stale, expectedProviderThreadId: source.providerThreadId }))).toMatch(
       /agent changed|session changed/i,
     );
-    expect((await snapshot(source.id)).turns.map((t) => t.id)).toEqual([failed.id, turnId]);
+    expect((await snapshot(source.id)).turns.filter((t) => !t.withdrawn).map((t) => t.id)).toEqual([failed.id, turnId]);
     expect(accountsSince(before)).toEqual(["source-account", "claude-account"]);
     expect(readFileSync(ledger, "utf8")).toBe(contents);
   }, 60_000);

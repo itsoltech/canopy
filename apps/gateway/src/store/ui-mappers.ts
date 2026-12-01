@@ -230,7 +230,18 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
       ? toUiSender(row)
       : undefined;
 
+  const selected = row.provider_switch ?? row.input?.providerSelection;
+
   return create(ui.TurnSchema, {
+    ...(selected && {
+      providerSelection: {
+        provider: providerOf(selected.provider),
+        providerProfileId: selected.profileId,
+        model: row.model ?? "",
+        effort: row.effort ?? "",
+        serviceTier: row.service_tier ?? "",
+      },
+    }),
     rewindId: row.inherited ? "" : (row.rewind_id ?? ""),
     id: row.id,
     ordinal: row.ordinal,

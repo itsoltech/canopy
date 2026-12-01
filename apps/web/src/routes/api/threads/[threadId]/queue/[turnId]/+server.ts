@@ -1,8 +1,11 @@
 import { error, json } from "@sveltejs/kit";
+import { create } from "@bufbuild/protobuf";
+import { requiresQueuedPromptEdit } from "@canopy/domain/queue";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import { ui } from "@canopy/contracts";
+import { PermissionMode, ui } from "@canopy/contracts";
 import { mentionsFromWire } from "#lib/features/mentions/wire.ts";
-import { readBody } from "#lib/server/body.ts";
+import { EntityId, readBody } from "#lib/server/body.ts";
 import { call } from "#lib/server/gateway.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 import type { RequestHandler } from "./$types";
@@ -18,6 +21,12 @@ const Body = Schema.Union([
     mentionsComplete: Schema.optionalKey(Schema.Boolean),
     quotes: Schema.optionalKey(Schema.Array(Schema.Json).check(Schema.isMaxLength(20))),
     quotesComplete: Schema.optionalKey(Schema.Boolean),
+    attachmentIds: Schema.optionalKey(Schema.Array(EntityId).check(Schema.isMaxLength(100))),
+    attachmentsComplete: Schema.optionalKey(Schema.Boolean),
+    model: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+    effort: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+    serviceTier: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+    permissionMode: Schema.optionalKey(Schema.Enum(PermissionMode)),
   }),
   // delete: out of the queue; restore: its undo; steer: into the running turn now.
   Schema.Struct({ action: Schema.Literals(["delete", "restore", "steer"]) }),
@@ -41,14 +50,33 @@ export const POST: RequestHandler = async ({ request, params }) => {
       const { text, expectedRevision, mentionsComplete = false, quotesComplete = false } = body;
       const quotes = (body.quotes ?? []).map((quote) => decode(ui.QuoteSchema, quote));
 
-      return json(
-        encode(
-          ui.EditQueuedTurnResponseSchema,
-          await call((api) =>
-            api.editQueuedTurn({ turnId, text, expectedRevision, mentions, mentionsComplete, quotes, quotesComplete }),
-          ),
-        ),
-      );
+      const edit = create(ui.EditQueuedTurnRequestSchema, {
+        turnId,
+        text,
+        expectedRevision,
+        mentions,
+        mentionsComplete,
+        quotes,
+        quotesComplete,
+        attachmentsComplete: body.attachmentsComplete ?? false,
+        attachmentIds: [...(body.attachmentIds ?? [])],
+        ...(body.model !== undefined && { model: body.model }),
+        ...(body.effort !== undefined && { effort: body.effort }),
+        ...(body.serviceTier !== undefined && { serviceTier: body.serviceTier }),
+        ...(body.permissionMode !== undefined && { permissionMode: body.permissionMode }),
+      });
+
+      const result = await call(async (api) => {
+        if (requiresQueuedPromptEdit(edit) && !(await api.getClientCapabilities({})).queuedPromptEdit)
+          throw new ConnectError(
+            "Update Canopy on your gateway to edit files or turn settings.",
+            Code.FailedPrecondition,
+          );
+
+        return api.editQueuedTurn(edit);
+      });
+
+      return json(encode(ui.EditQueuedTurnResponseSchema, result));
     }
 
     case "delete":

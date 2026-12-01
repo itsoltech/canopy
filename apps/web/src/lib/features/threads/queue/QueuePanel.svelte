@@ -9,7 +9,6 @@
   import ComposerPanelHeader from "../components/ComposerPanelHeader.svelte";
   import ComposerPanelBody from "../components/ComposerPanelBody.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import { sandboxShellUnavailable } from "../sandbox-profiles.ts";
 
   /**
    * The queued messages, attached above the composer: the composer's surface with only its
@@ -85,18 +84,15 @@
               count={queue.rows.length}
               running={queue.running}
               fallback={queue.fallback(turn.id)}
-              editing={queue.editing === turn.id}
+              editing={queue.editing?.id === turn.id}
               drag={drag.phase(turn.id)}
               offset={drag.offset(turn.id)}
               delivery={sandboxBound ? undefined : delivery}
-              shellUnavailable={sandboxBound ? sandboxShellUnavailable : undefined}
               onmove={(to) => void queue.move(turn.id, to)}
               ondragstart={(event) => drag.start(event, turn.id)}
               onsteer={sandboxBound ? undefined : () => void queue.steer(turn)}
               ondelete={() => void queue.remove(turn)}
-              onedit={() => (queue.editing = turn.id)}
-              onsave={(text, mentions, quotes) => queue.edit(turn, text, mentions, quotes)}
-              oncancel={() => (queue.editing = undefined)}
+              onedit={queue.editing ? undefined : () => (queue.editing = turn)}
               {ondelivery}
             />
           </li>

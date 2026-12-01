@@ -1,3 +1,4 @@
+import { bindTurnAttachments } from "./attachments.ts";
 import { reportLostReviews } from "./advisor-followup.ts";
 import type { StoredEvent } from "./ingest.ts";
 import { prioritizeContinuation, type ProviderSwitchIntent } from "./provider-switch-intent.ts";
@@ -44,7 +45,7 @@ export interface TurnStore {
     input?: TurnRow["input"];
     providerSwitch?: ProviderSwitchIntent;
     linked?: { callId: string; hops: number };
-  }): Fx<TurnRow>;
+  }): Fx<TurnRow & { reboundTurnIds?: string[] }>;
   /** A user turn with this client request id, if any (SendMessage idempotency across queue and steer). */
   turnByClientRequest(threadId: string, clientRequestId: string): Fx<TurnRow | undefined>;
   /** Records the turn's settings and the thread default at dispatch, before any later owner change. */
@@ -134,18 +135,13 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
             );
           }
 
-          if (providerSwitch?.continueTurnId) yield* prioritizeContinuation(sql, threadId, id, providerSwitch);
+          if (providerSwitch?.continueTurnId) {
+            const reboundTurnIds = yield* prioritizeContinuation(sql, threadId, id, providerSwitch);
 
-          if (attachments.length > 0 && !providerSwitch?.continueTurnId) {
-            // Each attachment goes with one message: a concurrent send of the same file fails here and rolls back.
-            const bound = yield* sql`
-                    UPDATE attachments SET thread_id = ${threadId}::uuid, turn_id = ${id}::uuid
-                     WHERE id = ANY(${`{${attachments.map((a) => a.id).join(",")}}`}::uuid[]) AND owner_user_id = ${userId}::uuid AND thread_id IS NULL AND bot_id IS NULL
-                    RETURNING id`;
-
-            if (bound.length !== attachments.length)
-              return yield* Effect.fail(new Invalid("an attachment was already sent with another message"));
+            return { ...rows[0], reboundTurnIds };
           }
+
+          yield* bindTurnAttachments(sql, userId, threadId, id, attachments);
 
           return rows[0];
         }),

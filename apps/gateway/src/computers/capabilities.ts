@@ -30,3 +30,5 @@ export const LINKED_SCHEDULE_SANDBOX_PROFILES = "gateway_schedule_sandbox_profil
 
 /** Agent role requests may address the home project without a worker or thread. */
 export const PROJECT_ROLE_CATALOG = "project_role_catalog_v1";
+
+export const QUEUED_PROMPT_EDIT = "queued_prompt_edit_v1";
