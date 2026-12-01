@@ -196,9 +196,10 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
         { signal: controller.signal, timeoutMs: 3000 },
       );
 
-      expect((await heads[Symbol.asyncIterator]().next()).value?.heads.map((head) => head.threadId)).toEqual([
-        parent.id,
-      ]);
+      const firstHeads = await heads[Symbol.asyncIterator]().next();
+
+      if (firstHeads.done) throw new Error("Missing initial thread heads");
+      expect(firstHeads.value.heads.map((head) => head.threadId)).toEqual([parent.id]);
     } finally {
       controller.abort();
       close();
