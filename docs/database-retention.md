@@ -10,7 +10,8 @@ Gateway usuwa historię partiami. Sprzątanie obejmuje również wątki usunięt
 Poprawka na gałęzi rozwojowej (2026-12-01). Kwalifikacja do kompakcji w SQLite
 odczytuje najwyżej pierwsze zdarzenie za kursorem każdego sprawdzanego wątku.
 Sprzątanie payloadów komend zaczyna się od indeksu czasu zakończenia, a sprzątanie
-starych epok dziennika replikacji omija cały zakres bieżącej epoki.
+starych epok dziennika replikacji omija cały zakres bieżącej epoki. SQLite wyszukuje
+w indeksie częściowym seedy wymagające indeksacji.
 Replikacja notice obejmuje wyłącznie
 zdarzenia tego rodzaju. Purge czeka na potwierdzenie zamknięcia zasobów workera,
 również gdy termin polecenia sprzątania już minął. Migracja `0180` dodaje czasowy bufor podglądów, retencję kwarantanny i ochronę bajtów wcześniejszej historii. Migracja `0184` zachowuje uprawnienia do obrazów dostępnych w tej historii.
@@ -259,7 +260,12 @@ można usunąć dopiero bez referencji zachowanego journalu, seedów, bieżącyc
 i żywych dzierżaw. Bieżąca encja ma najwyżej jeden trwały wskaźnik do treści;
 zmiana encji unieważnia go w transakcji zapisu. Dzięki temu nieodwinięty wynik
 narzędzia pozostaje dostępny także w długo otwartym, bezczynnym kliencie.
-Historyczne zapieczętowane rekordy są indeksowane przed GC ich treści.
+Sprzątanie indeksuje najwyżej 64 historyczne rekordy z zapieczętowaną treścią na partię.
+Indeks częściowy `thread_replication_seed_unindexed` zawiera identyfikatory wątków
+tylko dla seedów czekających na indeksację. SQLite sprawdza ich obecność bez
+odczytywania bajtów zapieczętowanej treści.
+Przed usunięciem treści sprawdza raz dla danego wątku, czy zapieczętowane rekordy
+czekają na indeksację lub zawierają nieczytelne dane. Każdy z nich wstrzymuje usuwanie treści tego wątku.
 Szczegóły protokołu opisuje [linked-computers.md](linked-computers.md).
 
 ## Pomiar i oddanie miejsca systemowi

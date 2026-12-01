@@ -4,7 +4,7 @@ Status (2026-12-01). Na gałęzi rozwojowej lista botów odczytuje dla każdego 
 
 Na gałęzi rozwojowej (2026-12-01) właściciel może zastąpić prywatną historię bota podsumowaniem. [Podsumowanie i nowa sesja](#podsumowanie-i-nowa-sesja)
 
-Na gałęzi rozwojowej (2026-12-01) SQLite wybiera następną turę bota z indeksu tur oczekujących i aktywnych tego bota. Sprawdzając, czy trzeba dostarczyć wynik lub pytanie z wątku, gateway odczytuje turę i pytania wskazane przez niedostarczone obserwacje.
+Na gałęzi rozwojowej (2026-12-01) SQLite wybiera następną turę bota z indeksu tur oczekujących i aktywnych tego bota. Z tego indeksu korzysta też odczyt aktywnych wykonań na potrzeby widoku właściciela. Sprawdzając, czy trzeba dostarczyć wynik lub pytanie z wątku, gateway odczytuje turę i pytania wskazane przez niedostarczone obserwacje.
 
 Status (2026-12-01). Canopy, Slack, Telegram i Discord współdzielą rozmowę jednego bota.
 Bot może podjąć w komunikatorze sprawę rozpoczętą w Canopy, odczytać wiadomości

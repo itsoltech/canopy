@@ -427,6 +427,58 @@ test("an active SQLite catch-up range pins the exact journal floor above 2^53 un
   }
 });
 
+test("SQLite indexes empty legacy seed payloads in batches before collecting unreferenced replication content", async () => {
+  const { runtime, owner, store } = await fresh();
+  const thread = crypto.randomUUID();
+  const project = crypto.randomUUID();
+  const sha = "a".repeat(64);
+
+  try {
+    await store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Range','range')", [
+      project,
+      owner,
+    ]);
+    await store.query(
+      `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider)
+       VALUES($1,$1,$2,$3,'main','gateway','openai')`,
+      [thread, project, owner],
+    );
+    await store.query("INSERT INTO thread_replication_sources(thread_id) VALUES($1) ON CONFLICT DO NOTHING", [thread]);
+    await store.query(
+      "INSERT INTO thread_replication_clock(thread_id,owner_user_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+      [thread, owner],
+    );
+    await store.query(
+      `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<129)
+       INSERT INTO thread_replication_seed_entities(thread_id,kind,entity_id,payload)
+       SELECT $1,'legacy_item',CAST(i AS TEXT),x'' FROM n`,
+      [thread],
+    );
+
+    const progress = () =>
+      store.query(
+        `SELECT (SELECT count(*) FROM thread_replication_seed_entities WHERE thread_id=$1 AND content_indexed) AS indexed,
+          (SELECT count(*) FROM thread_replication_content WHERE thread_id=$1) AS blobs`,
+        [thread],
+      );
+
+    await runtime.runPromise(pruneDatabase(owner));
+    expect(await progress()).toEqual([{ indexed: 64, blobs: 0 }]);
+    await store.query(
+      "INSERT INTO thread_replication_content(thread_id,sha256,data,last_referenced_at) VALUES($1,$2,x'01',$3)",
+      [thread, sha, old],
+    );
+    await store.query("UPDATE database_maintenance SET next_run_at=$2 WHERE owner_user_id=$1", [owner, old]);
+    await runtime.runPromise(pruneDatabase(owner));
+    expect(await progress()).toEqual([{ indexed: 128, blobs: 1 }]);
+    await store.query("UPDATE database_maintenance SET next_run_at=$2 WHERE owner_user_id=$1", [owner, old]);
+    await runtime.runPromise(pruneDatabase(owner));
+    expect(await progress()).toEqual([{ indexed: 129, blobs: 0 }]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 test("SQLite collects only expired uploads of this owner and keeps a shared blob until its last attachment expires", async () => {
   const { runtime, owner, store } = await fresh();
   const hash = "a".repeat(64);
