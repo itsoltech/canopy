@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ItemStatus, type AdvisorConfig, type ui } from "@canopy/contracts";
+  import { advisorReviewOutcome } from "@canopy/ui/advisor";
   import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
   import { advisorName, sameAdvisor } from "#lib/features/models/advisor.ts";
   import { modelOptions } from "#lib/features/models/catalog.ts";
@@ -87,7 +88,11 @@
 
     if (last?.status === ItemStatus.FAILED || result.error) return "Last consultation failed";
 
-    if (last?.status === ItemStatus.COMPLETED) return "Last consultation completed";
+    if (last?.status === ItemStatus.COMPLETED) {
+      const outcome = advisorReviewOutcome(result);
+
+      return outcome ? `Last consultation · ${outcome}` : "Last consultation completed";
+    }
 
     return "Last consultation status unavailable";
   });

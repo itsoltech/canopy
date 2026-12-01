@@ -1,5 +1,13 @@
 import { create } from "@bufbuild/protobuf";
-import { AdvisorTrigger, InteractionKind, ItemStatus, Provider, ui, type Item } from "@canopy/contracts";
+import {
+  AdvisorSeverity,
+  AdvisorTrigger,
+  InteractionKind,
+  ItemStatus,
+  Provider,
+  ui,
+  type Item,
+} from "@canopy/contracts";
 import { busControlItems, busThreadItems } from "./bus-tool-fixtures.ts";
 import { claudeToolItems, codexToolItems } from "./harness-tool-fixtures.ts";
 import { GALLERY_THREAD_ID, item, OTHER, SIDE } from "./tool-fixture-kit.ts";
@@ -65,7 +73,13 @@ export function toolGallery(): { title: string; items: Item[] }[] {
   ];
 }
 
-const advisor = { provider: Provider.CLAUDE, providerProfileId: "", model: "claude-opus-5-5", automaticReview: true };
+const advisor = {
+  provider: Provider.CLAUDE,
+  providerProfileId: "",
+  model: "claude-opus-5-5",
+  automaticReview: true,
+  reviewFinalAnswer: true,
+};
 
 /** Consultations the main model asked for and reviews the advisor ran on its own. */
 function advisorItems(): Item[] {
@@ -84,9 +98,19 @@ function advisorItems(): Item[] {
       value: {
         advisor,
         trigger: AdvisorTrigger.DIFF_REVIEW,
+        severity: AdvisorSeverity.CONCERN,
         question: "`upload.ts` · Retry loop",
         advice:
           "The new code creates the ID inside the retry callback. Move it outside so a second attempt uses the original ID.",
+      },
+    }),
+    item("advisor-final", {
+      case: "advisorConsultation",
+      value: {
+        advisor,
+        trigger: AdvisorTrigger.FINAL_REVIEW,
+        severity: AdvisorSeverity.NONE,
+        question: "The agent verified that a retried upload kept its original ID.",
       },
     }),
     item(

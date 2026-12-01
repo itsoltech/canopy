@@ -1,7 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { supportsAdvisor } from "@canopy/domain/harnesses";
-import { AdvisorConfigSchema, AdvisorTrigger, Provider, type AdvisorConfig, type ui } from "@canopy/contracts";
-import type { AdvisorConsultationKind } from "@canopy/ui/advisor";
+import { AdvisorConfigSchema, Provider, type AdvisorConfig, type ui } from "@canopy/contracts";
 import {
   instanceLabel,
   instanceOf,
@@ -12,9 +11,8 @@ import {
 import { findOption, modelDisplayName, modelOption, type ModelOption } from "./catalog.ts";
 
 /**
- * The thread's advisor: a second model the main agent can ask, and that can review ready plans and diffs on its
- * own (`automaticReview`). An advisor needs a concrete model id: an empty model means off. Absent on a request or a
- * default = inherit (or untouched); present with an empty model = explicitly off.
+ * An advisor needs a concrete model id. An absent advisor inherits the default or leaves the setting untouched.
+ * An advisor with an empty model is explicitly off.
  */
 
 /** Providers whose models can advise (the worker runs the consultation through their harness). */
@@ -37,17 +35,20 @@ export function mergedAdvisorOptions(lists: Iterable<readonly ModelOption[]>): M
 
 export const advisorOn = (config: AdvisorConfig | undefined): config is AdvisorConfig => !!config?.model;
 
-export function advisorConfig(option: ModelOption | undefined, automaticReview: boolean): AdvisorConfig {
+export function advisorConfig(option?: ModelOption, previous?: AdvisorConfig): AdvisorConfig {
+  if (!option) return create(AdvisorConfigSchema);
+
   return create(AdvisorConfigSchema, {
-    provider: option ? Provider[option.provider] : Provider.UNSPECIFIED,
-    providerProfileId: option?.profileId ?? "",
-    model: option?.model ?? "",
-    automaticReview: !!option && automaticReview,
+    provider: Provider[option.provider],
+    providerProfileId: option.profileId,
+    model: option.model,
+    automaticReview: previous?.automaticReview,
+    reviewFinalAnswer: previous?.reviewFinalAnswer,
   });
 }
 
 /** Explicitly off. */
-export const advisorOff = (): AdvisorConfig => advisorConfig(undefined, false);
+export const advisorOff = (): AdvisorConfig => advisorConfig();
 
 /** The option of a saved advisor, listed or not (a model the worker no longer lists keeps its name). */
 export function advisorOptionOf(
@@ -89,15 +90,8 @@ export const sameAdvisor = (a: AdvisorConfig | undefined, b: AdvisorConfig | und
   (!a?.model ||
     (a.provider === b?.provider &&
       profileIdValue(a.providerProfileId) === profileIdValue(b.providerProfileId) &&
-      a.automaticReview === b.automaticReview));
-
-export function consultationKind(trigger: AdvisorTrigger): AdvisorConsultationKind {
-  return trigger === AdvisorTrigger.PLAN_REVIEW
-    ? "plan"
-    : trigger === AdvisorTrigger.DIFF_REVIEW
-      ? "diff"
-      : "requested";
-}
+      a.automaticReview === b.automaticReview &&
+      a.reviewFinalAnswer === b.reviewFinalAnswer));
 
 /**
  * Where a new thread will run, for your advisor's project scope: the workspace's home project (before linked

@@ -30,8 +30,9 @@ archiwizację bezczynnych wątków i zapisać liczbę dni. Gateway stosuje
 to ustawienie konta także bez otwartej aplikacji.
 [Okres bezczynności](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
 
-Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
-doradcę oraz włączyć automatyczne przeglądy. W **Settings → Threads → New threads**
+Status (2026-12-01). W **New thread** i w szczegółach wątku można wybrać
+doradcę oraz niezależnie włączyć przegląd planów i zmian albo końcowych odpowiedzi.
+Historia rozróżnia brak uwag, drobny problem, istotną uwagę i problem blokujący. W **Settings → Threads → New threads**
 karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zaznaczyć projekty z listy.
 Własny model lub **Off** w ustawieniach projektu ma pierwszeństwo. Rozwinięcie
 konsultacji w historii pokazuje pytanie lub przedmiot przeglądu oraz odpowiedź. [Doradca wątku](threads.md#doradca-wątku)

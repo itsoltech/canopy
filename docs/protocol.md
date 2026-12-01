@@ -11,12 +11,15 @@ strony oryginalnych plików Markdown przez nietrwałe polecenie `ProjectAgentRol
 Gateway wykorzystuje je do przeniesienia dotychczasowych definicji do bazy projektu.
 Nowe wątki dostają instrukcje już zapisanej roli w `ThreadSpec`. [Role projektu](agent-bus.md#role-projektu)
 
-Status (2026-11-29). `ThreadSpec.advisor` przekazuje workerowi wybrany model,
-profil dostawcy i tryb automatycznego przeglądu. Gateway zapisuje
+Status (2026-12-01). `ThreadSpec.advisor` przekazuje workerowi wybrany model,
+profil dostawcy i niezależne opcje przeglądu planu i zmian (`automatic_review`) oraz
+końcowej odpowiedzi (`review_final_answer`). Gateway zapisuje
 `AdvisorConsultation` jako wpis historii wątku. Pole `trigger` odróżnia pytanie
-agenta od przeglądu planu i przeglądu zmian. Obecność pola
+agenta od przeglądu planu, zmian i odpowiedzi. Wynik w polu `severity` odróżnia
+brak uwag, drobny problem, istotną uwagę i problem blokujący. Starsze wpisy zachowują
+dotychczasową interpretację z wartością `UNSPECIFIED`. Obecność pola
 `StartTurn.advisor_review_delivery` zleca gatewayowi dostarczenie udanego
-automatycznego przeglądu zmian. Worker oznacza taki wynik przez
+przeglądu zmian lub odpowiedzi z ustaleniem wymagającym działania. Worker oznacza taki wynik przez
 `AdvisorConsultation.gateway_followup`. Gateway utrwala treść w kolejce i
 przesyła ją w poleceniu startu tury kontynuacji. Worker dodaje ją do kontekstu
 jako sugestię i pomija automatyczny przegląd tej tury. Bez uzgodnienia
