@@ -2640,8 +2640,8 @@ Dostępność wymaga zgodnego gatewaya i workera; wydania przechodzą przez nigh
 Nagłówek oraz przytrzymanie wiersza sidebara poza trybem Custom otwierają ten sam arkusz akcji wątku:
 pin/unpin, zmiana lub regeneracja tytułu, read/unread, archive/unarchive i delete;
 lokalny wątek zachowuje też „Move to a computer”.
-Potwierdzenia korzystają z preferencji użytkownika. „Undo” po usunięciu wywołuje
-`RestoreThread` i przywraca otwarty wątek, również gdy usunięto go wraz z rodzicem.
+Potwierdzenia korzystają z preferencji użytkownika. Na gałęzi rozwojowej (2026-12-01)
+Delete od razu trwale usuwa wątek wraz z jego wątkami bocznymi. Po usunięciu nie ma akcji „Undo”.
 Przesunięcie wiersza w lewo archiwizuje wątek, a w archiwum przywraca go tą samą akcją
 co arkusz. Gest działa też dla wątków bocznych; krótkie lub anulowane przesunięcie wraca
 do początku. Pionowe przewijanie i dotknięcie zachowują swoje działanie.

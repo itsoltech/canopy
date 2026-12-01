@@ -167,7 +167,7 @@ zdarzenia, `threads.last_seq` i kursor pozycji. Stany:
 - **cancelled**: zatrzymanie po bieżącej stronie; wątek w trakcie jest usuwany, czekające pozycje dostają
   `cancelled`.
 - **undone**: **Remove imported threads** najpierw w jednej transakcji oznacza przebieg i pozycje jako `undone`
-  (`undoRun`, nic go już nie wznowi), potem usuwa wątki przebiegu (zwykłe miękkie usunięcie); źródła są wolne.
+  (`undoRun`, nic go już nie wznowi), potem usuwa wątki przebiegu i zwalnia ich źródła.
   Usunięcie zaimportowanego wątku ręcznie też zwalnia jego źródło przy następnym imporcie.
 
 Przebieg kończy się jako `completed`, gdy coś się zaimportowało albo żadna pozycja nie zawiodła, inaczej `failed`.

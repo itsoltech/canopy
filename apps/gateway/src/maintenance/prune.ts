@@ -14,7 +14,7 @@ import { prunePush } from "../push/store.ts";
 
 const BATCH = 256;
 
-/** Large history is removed after archive expiry or the deleted thread's recovery window. */
+/** Large history is removed after archive expiry or explicit thread deletion. */
 export const pruneDatabase = (owner: string, threadsChanged?: (ids: readonly string[]) => Promise<void>) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

@@ -22,7 +22,6 @@
     duration={{ title: "Delete after", label: "Days in archive", name: "archivedThreadDays" }}
     onsave={(days) => settings.updateThreadRetention(days)}
   >
-    <p>Canopy permanently deletes history 31 days after you delete a thread.</p>
     <p>Workspace files stay unchanged.</p>
     <p>Deletion waits while forks still need a thread’s history.</p>
   </ThreadArchiveDaysForm>

@@ -278,7 +278,7 @@ export const threadTools = [
   archiveThreadTool,
   define(
     "delete_thread",
-    "Threads: soft delete a thread and its children using the UI lifecycle; stops work and cancels schedules. Requires approval. Does not delete worker files.",
+    "Threads: permanently delete a thread and its side threads, stop their work and cancel their schedules. Workspace files are kept. Requires approval.",
     object({ thread_id: str }, ["thread_id"]),
     threadPhrase("Deleting"),
     ({ core, string, action }) => action(async () => ({ thread_ids: await core.deleteThread(string("thread_id")) })),

@@ -122,7 +122,7 @@ export function ConfirmationSettings() {
           {
             key: "confirmDelete",
             title: "Confirm delete",
-            description: "Ask before deleting a thread and its side threads.",
+            description: "Ask before permanently deleting a thread and its side threads.",
             fallback: true,
           },
         ] as const

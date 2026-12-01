@@ -180,9 +180,6 @@ describe("inactivity archive", () => {
     expect((await thread(parent)).archivedBy).toBe("inactivity");
     expect(await thread(child)).toMatchObject({ archivedBy: "cascade", archivedByThreadId: parent });
     expect(await candidates()).toEqual([]);
-    expect(await failure(gateway.api.restoreThread({ threadId: deletedChild }))).toContain(
-      "unarchive the parent thread first",
-    );
 
     expect(await archive(parent)).toEqual({ ids: [], commands: [] });
 
@@ -196,6 +193,7 @@ describe("inactivity archive", () => {
     await gateway.api.setThreadArchived({ threadId: parent, archived: false });
     expect((await thread(parent)).status).toBe("idle");
     expect((await thread(child)).status).toBe("idle");
+    expect(await failure(gateway.api.getThread({ threadId: deletedChild }))).toContain("not found");
     expect(await candidates()).toEqual([]);
     expect(await archive(parent)).toEqual({ ids: [], commands: [] });
 
