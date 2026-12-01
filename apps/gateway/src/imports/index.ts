@@ -118,8 +118,9 @@ export class CliImports {
         (sql) => sql<{ version: string }>`
         UPDATE worker_configs AS c SET config = ${isSqlite(sql) ? sql`json_set(c.config,'$.importClaudeConfigDirs',json(${JSON.stringify(paths)}))` : sql`jsonb_set(c.config,'{importClaudeConfigDirs}',${JSON.stringify(paths)}::jsonb)`},
           version = c.version + 1, updated_at = ${databaseNow(sql)}, updated_by = ${this.#userId}
-        FROM workers w WHERE w.id = c.worker_id AND w.id = ${worker.id} AND w.owner_user_id = ${this.#userId}
-          AND w.revoked_at IS NULL AND w.archived_at IS NULL AND c.version = ${expected}
+        WHERE c.worker_id = ${worker.id} AND c.version = ${expected}
+          AND EXISTS (SELECT 1 FROM workers w WHERE w.id = c.worker_id AND w.owner_user_id = ${this.#userId}
+            AND w.revoked_at IS NULL AND w.archived_at IS NULL)
         RETURNING CAST(version AS text) AS version`,
       );
 
