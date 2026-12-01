@@ -14,7 +14,7 @@ test.skipIf(!dockerAvailable)(
     const input = id();
 
     try {
-      await startSchemaDbThrough(244);
+      await startSchemaDbThrough(245);
       await query("INSERT INTO users(id,email,display_name,role) VALUES ($1,'chat@example.test','Owner','user')", [
         owner,
       ]);

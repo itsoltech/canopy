@@ -553,14 +553,14 @@ tylko pasującą rewizję. `bot_messages.attachments` zachowuje metadane plików
 `attachments.bot_id` / `bot_turn_id` są ustawiane atomowo i wykluczają powiązanie
 z wątkiem. Szkic odwołuje się do własnych, jeszcze niewysłanych plików.
 
-Migracja `0244_telegram_channel_history` dodaje indeks wiadomości według
+Migracja `0245_telegram_channel_history` dodaje indeks wiadomości według
 trasy, czatu i liczbowego identyfikatora wiadomości. Uzupełnia go z zachowanych
 fragmentów wcześniejszych wiadomości dopuszczonych autorów. Pomija treść
 usuniętą i przetworzone wpisy oznaczone jako edytowane, jeżeli zapis może
 zawierać starszą wersję. Cofnięcie dostępu do czatu lub autora usuwa jego
 wiadomości z tabeli. [Odczyt wiadomości z Telegrama](bots.md#odczyt-wiadomości-z-telegrama)
 
-Migracja `0245_shared_bot_chat` dodaje etykietę komunikatora do
+Migracja `0246_shared_bot_chat` dodaje etykietę komunikatora do
 `bot_messages` i nazwę autora do `bot_channel_messages`. W widocznej historii
 odtwarza treść z przyjętych partii oraz z potwierdzonych wysyłek i zachowuje
 kolejność istniejących wpisów. Źródło tury w `bot_turns.conversation_id` służy

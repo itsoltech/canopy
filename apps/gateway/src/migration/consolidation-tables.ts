@@ -354,7 +354,7 @@ export const importTables: readonly ImportTable[] = [
   })),
   {
     name: "telegram_channel_history",
-    sinceMigration: 244,
+    sinceMigration: 245,
     filter: `EXISTS (SELECT FROM public.bot_channel_routes r JOIN public.bots b ON b.id=r.bot_id
       JOIN public.messenger_accounts a ON a.id=r.account_id WHERE r.id=s.route_id AND r.owner_user_id=$1::uuid
       AND b.owner_user_id=r.owner_user_id AND b.moved_to IS NULL AND a.owner_user_id=r.owner_user_id

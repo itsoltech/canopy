@@ -13,7 +13,7 @@ test.skipIf(!dockerAvailable)(
     const firstPart = "x".repeat(4000);
 
     try {
-      await startSchemaDbThrough(243);
+      await startSchemaDbThrough(244);
       await query("INSERT INTO users(id,email,display_name,role) VALUES ($1,'history@example.test','Owner','user')", [
         owner,
       ]);

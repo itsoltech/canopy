@@ -2333,10 +2333,10 @@ zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
 
-Status (2026-12-01). Od migracji `0244` konsolidacja przenosi również indeks
+Status (2026-12-01). Od migracji `0245` konsolidacja przenosi również indeks
 wiadomości grup i kanałów Telegrama. Obejmuje wpisy wybranego właściciela
 z aktywnych tras dla subskrybowanych czatów i dozwolonych autorów.
-Od migracji `0245` zachowuje też etykiety źródła i celu wiadomości we wspólnej
+Od migracji `0246` zachowuje też etykiety źródła i celu wiadomości we wspólnej
 rozmowie bota.
 
 Status (2026-11-30). Od migracji `0243` konsolidacja zachowuje nazwę agenta i gałąź zapisaną w historii zaimportowanej z T3 Code. Na komputerze docelowym można odczytać taki wątek również bez skonfigurowanej instancji ACP.
