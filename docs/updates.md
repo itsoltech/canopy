@@ -2,7 +2,9 @@
 
 Status (2026-12-01). Na gałęzi migracji pierwsza samoczynna aktualizacja binarki gatewaya z PostgreSQL do SQLite ma osobną fazę importu. Po udanym imporcie właściciel potwierdza w aplikacji zmianę bazy. Wydanie tej zmiany czeka na publikację. [Migracja serwera i wolumen Docker](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
 
-Status (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykryte aktualizacje skilli. Popover i zakładka Status w App updates pokazują nazwę skilla i bieżącą wersję w bibliotece. Każdy wiersz ma stałe miejsce na małą ikonę akcji po prawej. Po uruchomieniu aktualizacji CLI strzałka przechodzi we wskaźnik postępu w tym samym miejscu. Wiersz skilla otwiera porównanie plików. Podpowiedź pojawia się po najechaniu lub uzyskaniu fokusu z klawiatury. Po zatwierdzeniu aktualizacji skilla lista płynnie się skraca. Przy ograniczonym ruchu od razu przyjmuje nową wysokość. [Aktualizacje skilli](agent-environment.md)
+Status (2026-12-01). W popoverze Updates przewija się tylko lista aktualizacji. Nagłówek i dolne akcje pozostają widoczne.
+
+Aktualizacja (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykryte aktualizacje skilli. Popover i zakładka Status w App updates pokazują nazwę skilla i bieżącą wersję w bibliotece. Każdy wiersz ma stałe miejsce na małą ikonę akcji po prawej. Po uruchomieniu aktualizacji CLI strzałka przechodzi we wskaźnik postępu w tym samym miejscu. Wiersz skilla otwiera porównanie plików. Podpowiedź pojawia się po najechaniu lub uzyskaniu fokusu z klawiatury. Po zatwierdzeniu aktualizacji skilla lista płynnie się skraca. Przy ograniczonym ruchu od razu przyjmuje nową wysokość. [Aktualizacje skilli](agent-environment.md)
 
 W popoverze Updates w web i Electronie oraz w App updates na telefonie właściciel może sprawdzić aktualizacje agentów i wybrać wydanie zgłoszone przez konkretnego workera. Wiersz pokazuje nazwę agenta oraz wersję CLI. Przycisk **Update all CLIs** uruchamia dostępne aktualizacje narzędzi. Harmonogram automatycznej aktualizacji Canopy dotyczy aplikacji, gatewaya i workerów. [Aktualizacje agentów](provider-cli.md)
 
