@@ -92,7 +92,7 @@ async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0", 
           version,
           binaryPath: binary,
           cacheDir: join(directory, "cache"),
-          idle,
+          ...(idle && { idle }),
           restart: async () => {
             restarted = true;
           },
