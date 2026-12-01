@@ -3047,6 +3047,15 @@ połączeniu desktopu ze zdalnym gatewayem. Wyszukiwanie filtruje listę po nazw
 wersji i oznaczeniu licencji. Nazwy plików i pełna treść licencji oraz plików notice
 są renderowane jako zwykły tekst dopiero po rozwinięciu danego pakietu.
 
+### Anulowanie aktualizacji Canopy
+
+Status na gałęzi rozwojowej (2026-12-01). `GET /api/updates` przekazuje
+`can_cancel_update_run` z `GetUpdates`. Web i Electron używają tego pola, by
+pokazać **Cancel updates** podczas oczekiwania binarnego gatewaya.
+`POST /api/updates` przekazuje akcję `canopy_cancel_update_run` i id bieżącego
+przebiegu w `desktop_request_id` do `ManageUpdates`.
+[Anulowanie aktualizacji](updates.md#anulowanie-aktualizacji)
+
 ### Notatki aplikacji
 
 `GET /api/updates/whats-new` podaje publiczny, zwalidowany indeks

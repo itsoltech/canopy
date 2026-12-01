@@ -66,6 +66,11 @@ export function workersHandlers(
 
     value.skillUpdates = skillUpdates;
     value.run = await core.updateCenter.status(value);
+    value.canCancelUpdateRun =
+      value.admin &&
+      value.gatewayState === "waiting_idle" &&
+      value.run?.state === "running" &&
+      core.updates.canCancelRun(value.run.id);
 
     return value;
   };

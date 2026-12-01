@@ -1,5 +1,9 @@
 # Aktualizacje Canopy
 
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Web i Electron pozwalają anulować
+przebieg **Update all**, gdy jego gateway czeka na zakończenie pracy.
+[Anulowanie aktualizacji](#anulowanie-aktualizacji)
+
 Status (2026-12-01). Na gałęzi migracji pierwsza samoczynna aktualizacja binarki gatewaya z PostgreSQL do SQLite ma osobną fazę importu. Po udanym imporcie właściciel potwierdza w aplikacji zmianę bazy. Wydanie tej zmiany czeka na publikację. [Migracja serwera i wolumen Docker](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
 
 Aktualizacja na gałęzi rozwojowej (2026-12-01). Panel Updates nadal otrzymuje każdy przyjęty raport postępu workera. Gateway z SQLite zapisuje go bez budzenia luster wątków. [Schemat gatewaya](migracja-sqlite.md)
@@ -417,6 +421,25 @@ Aktualizuje całą aplikację: Electron, dołączony runtime i worker. Desktop w
 zdalnym musi być sparowany z gatewayem i obsługiwać kanał sterowania z
 [etapu 2 lokalnego frontendu](desktop-remote-frontend.md#wynik-etapu-2).
 Workery binarne zachowują niezależny mechanizm opisany poniżej.
+
+### Anulowanie aktualizacji
+
+W popoverze **App updates** i w **Settings → App updates** administrator może
+użyć **Cancel updates**, gdy binarny gateway ma stan **Waiting** w bieżącym
+przebiegu **Update all**. Przycisk znika w chwili rozpoczęcia pobierania. Gateway
+odrzuca także spóźnione żądanie wysłane ze starszego widoku.
+
+Gateway zapisuje anulowanie własnego kroku i wszystkich kroków w stanie **Queued**
+razem z wycofaniem zapowiedzi restartu. Od razu odblokowuje przyjmowanie nowych
+tur i wznawia tury, które czekały na uruchomienie. Już rozpoczęte aktualizacje
+na innych komputerach mogą się zakończyć. W szczegółach anulowane kroki mają
+stan **Cancelled**. Aktualizację można ponownie zlecić ręcznie. Harmonogram
+automatyczny wstrzymuje ponowną próbę tego wydania gatewaya do nowszego wydania
+lub ręcznego uruchomienia.
+
+Klient pokazuje akcję, gdy `GetUpdates` zwróci `can_cancel_update_run`. Wysyła
+`canopy_cancel_update_run` przez `ManageUpdates` z id przebiegu w `desktop_request_id`.
+Starszy gateway nie udostępnia tej akcji.
 
 ### Automatyczne aktualizacje
 

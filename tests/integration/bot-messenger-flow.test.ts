@@ -192,8 +192,14 @@ test.each(botTestDatabases)(
           .filter((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))
           .map((r) => r.session);
 
-      expect(sharedSessions()).toHaveLength(2);
-      expect(new Set(sharedSessions()).size).toBe(1);
+      // The fixture records input before it appends the turn's session.
+      const initialSessions = await eventually(
+        async () => sharedSessions(),
+        (sessions) => sessions.length >= 2,
+      );
+
+      expect(initialSessions).toHaveLength(2);
+      expect(new Set(initialSessions).size).toBe(1);
 
       const active = await f.read(bot.id);
       const listed = async () => (await f.gw.api.listBots({})).bots.find((row) => row.id === bot.id);

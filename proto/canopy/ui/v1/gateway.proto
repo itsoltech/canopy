@@ -579,14 +579,14 @@ message WorkerRequest { string worker_id = 1; }
 
 message UpdatesRequest {}
 message ManageUpdatesRequest {
-  // Bulk Canopy updates use canopy_update_all, canopy_retry_step and canopy_retry_failed.
+  // Bulk Canopy updates use canopy_update_all, canopy_retry_step, canopy_retry_failed and canopy_cancel_update_run.
   // Older clients can use update_all, retry_step and retry_failed for the same Canopy-only operations.
   string action = 1; // check | channel | gateway | worker | all | desktop | computer | computer_check | app | dismiss_run | app_dismiss | computer_dismiss | desktop_dismiss
   string channel = 2;
   string worker_id = 3;
   bool force = 4;
   bool allow_downgrade = 5; // explicit user choice only
-  string desktop_request_id = 6; // current request for force/dismiss; run id for dismiss_run
+  string desktop_request_id = 6; // current request for force/dismiss; run id for bulk retry, dismiss_run or canopy_cancel_update_run
   string node_id = 7; // computer, computer_check: the directly linked computer whose Canopy app updates or checks
   // Required for app: the user confirmed that this gateway's computer will restart.
   bool confirm_restart = 8;
@@ -644,6 +644,8 @@ message UpdatesSnapshot {
   bool auto_update_supported = 23;
   // Source updates for the owner's local skill library. Absent from linked computer snapshots.
   repeated SkillUpdate skill_updates = 24;
+  // The current owner's update run can be cancelled while its gateway waits for active work.
+  bool can_cancel_update_run = 25;
 }
 // A linked computer's Canopy app and what runs on it. Its ids are qualified with its node.
 message ComputerUpdate {
@@ -666,7 +668,7 @@ message ComputerUpdate {
 // Owner-scoped durable orchestration. No URLs, credentials, force or downgrade grants.
 message UpdateRun {
   string id = 1;
-  string state = 2; // running | succeeded | failed | blocked | superseded | dismissed
+  string state = 2; // running | succeeded | failed | blocked | superseded | dismissed | cancelled
   string reason = 3;
   repeated UpdateStep steps = 4;
   // Started by automatic updates, not by a person.
@@ -678,13 +680,13 @@ message UpdateStep {
   string label = 3;
   string version = 4;
   canopy.worker.v1.Provider provider = 5;
-  string state = 6; // queued | running | succeeded | failed | blocked | dismissed | skipped
+  string state = 6; // queued | running | succeeded | failed | blocked | dismissed | skipped | cancelled
   string reason = 7;
   string started_at = 8;
   string from_version = 9;
   string node_id = 10; // computer: the linked computer
   string request_id = 11; // app update request or opaque CLI install attempt id
-  string finished_at = 12; // when the step succeeded, failed or was blocked
+  string finished_at = 12; // when the step finished
 }
 message RenameWorkerRequest { string worker_id = 1; string name = 2; }
 message RotateWorkerCredentialResponse { string credential = 1; }
@@ -1273,7 +1275,7 @@ message LinkedComputerSnapshot {
 // Planned interruption and its durable outcome. Empty node_id means the connected gateway.
 message GatewayDeparture {
   string id = 1;
-  string state = 2; // updating | restarting | succeeded | failed | rolled_back | dismissed
+  string state = 2; // updating | restarting | succeeded | failed | rolled_back | dismissed | cancelled
   string target_version = 3;
   int64 started_at_ms = 4;
   uint32 window_ms = 5;

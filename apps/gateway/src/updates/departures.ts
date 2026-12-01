@@ -76,6 +76,25 @@ export class GatewayDepartures {
     });
   }
 
+  /** Clear the restart notice in the same commit that frees the run's queued steps. */
+  cancelUpdate(target: string, persist: (departure?: ui.GatewayDeparture) => Promise<void>) {
+    return this.serialize(async () => {
+      const previous = await this.snapshot();
+
+      const departure =
+        previous?.state === "updating" && previous.targetVersion === target
+          ? create(ui.GatewayDepartureSchema, { ...previous, state: "cancelled", reason: "" })
+          : undefined;
+
+      await persist(departure);
+
+      if (departure) {
+        this.publish(departure);
+        await this.presence("connected").catch(() => undefined);
+      }
+    });
+  }
+
   /** Called after the updater's startup checkpoint, or with the desktop journal's authoritative outcome. */
   recover(state = "", reason = "", targetVersion = "") {
     return this.serialize(async () => {

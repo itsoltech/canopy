@@ -32,15 +32,27 @@ export class UpdateRunStore {
     return rows[0]?.run ? fromJson(ui.UpdateRunSchema, rows[0].run) : undefined;
   }
 
-  async write(run: ui.UpdateRun): Promise<void> {
+  async write(run: ui.UpdateRun, departure?: ui.GatewayDeparture): Promise<void> {
     // Internal progress does not invalidate optimistic edits of the user's visible settings.
     const owner = this.owner;
-    const value = JSON.stringify({ updateRun: toJson(ui.UpdateRunSchema, run) });
+
+    const value = JSON.stringify({
+      updateRun: toJson(ui.UpdateRunSchema, run),
+      ...(departure && { gatewayDeparture: toJson(ui.GatewayDepartureSchema, departure) }),
+    });
+
     await this.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+
+        const settings = !isSqlite(sql)
+          ? sql`user_settings.settings || EXCLUDED.settings`
+          : departure
+            ? sql`json_set(user_settings.settings,'$.updateRun',excluded.settings->'updateRun','$.gatewayDeparture',excluded.settings->'gatewayDeparture')`
+            : sql`json_set(user_settings.settings,'$.updateRun',excluded.settings->'updateRun')`;
+
         yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}, ${value}, 1)
-        ON CONFLICT (user_id) DO UPDATE SET settings = ${isSqlite(sql) ? sql`json_set(user_settings.settings,'$.updateRun',excluded.settings->'updateRun')` : sql`user_settings.settings || EXCLUDED.settings`}, updated_at = ${databaseNow(sql)}
+        ON CONFLICT (user_id) DO UPDATE SET settings = ${settings}, updated_at = ${databaseNow(sql)}
         WHERE user_settings.settings->'updateRun' IS DISTINCT FROM EXCLUDED.settings->'updateRun'`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );

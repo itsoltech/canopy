@@ -12,8 +12,7 @@
   import type { UpdatesState } from "./updates.svelte.ts";
 
   /**
-   * The labelled bulk action: Update all, Retry failed or one step's Retry. While a run starts or runs it stays in
-   * place as a disabled "Starting…" / "Updating…" with a spinner, so a click shows at once and nothing moves.
+   * Update all, Cancel updates, or Retry. Reserve space for the changing label and spinner.
    */
   let {
     updates,
@@ -34,6 +33,9 @@
   const running = $derived(updates.run?.state === "running");
   const starting = $derived(!!updates.optimistic && !!updates.pending && updates.pending !== "check");
   const retry = $derived(request.action === "retry_step" || request.action === "retry_failed");
+  const bulk = $derived(request.action === "update_all");
+  const cancelling = $derived(bulk && updates.pending === "cancel_update_run");
+  const cancel = $derived(bulk && running && !!snapshot?.canCancelUpdateRun && !!snapshot.run?.id);
   const local = $derived(snapshot && homeAppComputer(snapshot));
 
   const restarts = $derived(
@@ -45,30 +47,40 @@
   );
 
   const idleLabel = $derived(request.action === "retry_failed" ? "Retry failed" : retry ? "Retry" : allLabel);
-  const busy = $derived(running || starting);
-  const label = $derived(starting ? "Starting…" : running ? "Updating…" : idleLabel);
+  const busy = $derived(cancelling || starting || (running && !cancel));
+
+  const label = $derived(
+    cancelling ? "Cancelling…" : cancel ? "Cancel updates" : starting ? "Starting…" : running ? "Updating…" : idleLabel,
+  );
 
   function act() {
-    if (updates.gatewayTransition) return;
+    if (cancelling || updates.gatewayTransition) return;
 
-    if (restarts && local) confirming = true;
+    if (cancel && snapshot?.run)
+      void updates.manage({ action: "cancel_update_run", desktopRequestId: snapshot.run.id });
+    else if (restarts && local) confirming = true;
     else void updates.manage(request);
   }
 </script>
 
-{#if !updates.gatewayTransition && (retry || running || starting || (snapshot && bulkUpdatesAvailable(snapshot)))}
+{#if !updates.gatewayTransition && (retry || cancelling || running || starting || (snapshot && bulkUpdatesAvailable(snapshot)))}
   <Button
     size="sm"
-    {variant}
+    variant={cancel || cancelling ? "secondary" : variant}
     aria-label={label}
     aria-busy={busy || undefined}
-    disabled={busy || !!updates.pending || !updates.writable}
+    aria-disabled={cancelling || undefined}
+    disabled={!cancelling && (busy || !!updates.pending || !updates.writable)}
     onclick={act}
-    class={className}
+    class={[className, cancelling && "cursor-wait opacity-50"]}
   >
     <span class="inline-grid place-items-center *:col-start-1 *:row-start-1" aria-hidden="true">
       <span class="invisible">{idleLabel}</span>
       <span class="invisible pl-5">Updating…</span>
+      {#if bulk}
+        <span class="invisible">Cancel updates</span>
+        <span class="invisible pl-5">Cancelling…</span>
+      {/if}
       {#key label}<span class="inline-flex items-center gap-1" in:rise out:rise>
           {#if busy}<Spinner />{/if}{label}
         </span>{/key}
