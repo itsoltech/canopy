@@ -7,8 +7,8 @@ import { useSession } from "../../state/session";
 import { Notice } from "../../ui/Alert";
 import { Icon } from "../../ui/Icon";
 import { ProviderIcon } from "../../ui/ProviderIcon";
-import { Switch } from "../../ui/Switch";
 import { styles, useColors, useTypography } from "../../ui/theme";
+import { AdvisorReviewSwitches } from "../advisor/AdvisorReviewSwitches";
 import { advisorChoice, advisorConfig, advisorName, advisorOn } from "../advisor/advisor";
 import { useAdvisorSections } from "../advisor/useAdvisorSections";
 import { ModelPickerSheet } from "../models/ModelPicker";
@@ -68,20 +68,7 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
         </Text>
         <Icon name="chevron-up-down" />
       </Pressable>
-      {advisorOn(value) && (
-        <View style={[styles.row, { minHeight: 48, gap: 0 }]}>
-          <Text style={[type.chrome, { flex: 1, minWidth: 0, color: c.soft }]}>{advisorCopy.review}</Text>
-          <View style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
-            <Switch
-              size="sm"
-              label={advisorCopy.review}
-              value={value.automaticReview}
-              disabled={inactive}
-              onChange={(automaticReview) => void save({ ...value, automaticReview })}
-            />
-          </View>
-        </View>
-      )}
+      {advisorOn(value) && <AdvisorReviewSwitches value={value} disabled={inactive} onChange={save} />}
       {failed ? <Notice error>Could not save the advisor. Check the connection, then retry.</Notice> : null}
       <ModelPickerSheet
         title={advisorCopy.pick}
@@ -92,8 +79,8 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
         value={chosen?.key}
         choices={[{ key: "off", label: advisorCopy.off, description: advisorCopy.offDetail }]}
         choice={advisorOn(value) ? undefined : "off"}
-        onChoice={() => void save(advisorConfig(undefined, false))}
-        onSelect={(next) => void save(advisorConfig(next, value?.automaticReview ?? false))}
+        onChoice={() => void save(advisorConfig())}
+        onSelect={(next) => void save(advisorConfig(next, value))}
       />
     </View>
   );

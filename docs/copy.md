@@ -72,7 +72,7 @@ appear only as the literal name used by an external tool).
 | sandbox profile | a named set of network rules for commands in a thread's sandbox | provider profile |
 | diff | changes in the thread’s directory compared with Git HEAD | patch viewer |
 | review | a draft of comments on a diff, sent to the agent together | feedback batch |
-| automatic review | a consultation that starts when the thread has a plan or file changes ready for its advisor | watchdog, second pass |
+| automatic review | a consultation that starts when a plan, file changes or a final answer is ready for the advisor | watchdog, second pass |
 | citation | an inline token containing a quoted passage; `Cite` inserts it, `quote` names its text | footnote, reference |
 | artifact | an image, gallery, video or visual the agent publishes in a thread | asset, deliverable |
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |

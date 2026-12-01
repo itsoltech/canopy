@@ -81,6 +81,7 @@ export interface CodexMethods {
   "thread/goal/get": { params: v2.ThreadGoalGetParams; result: v2.ThreadGoalGetResponse };
   "thread/goal/clear": { params: v2.ThreadGoalClearParams; result: v2.ThreadGoalClearResponse };
   "model/list": { params: v2.ModelListParams; result: v2.ModelListResponse };
+  "hooks/list": { params: v2.HooksListParams; result: v2.HooksListResponse };
   "config/read": { params: v2.ConfigReadParams; result: v2.ConfigReadResponse };
   "configRequirements/read": { params: null; result: v2.ConfigRequirementsReadResponse };
   "thread/backgroundTerminals/list": {

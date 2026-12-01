@@ -1,3 +1,4 @@
+import { acceptsAdvisorTurn, observeAdvisorScope } from "./advisor-permissions.ts";
 import { GoalDirective, type ForkSpec, type ThreadSpec, type UserInput } from "@canopy/contracts";
 import { Context, Effect, Layer, Stream } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
@@ -92,6 +93,7 @@ export class CodexThreads extends Context.Service<
     unload(threadId: string): Effect.Effect<void, CodexThreadError>;
     /** Terminates a background process (task id = Codex process id). */
     stopTask(threadId: string, taskId: string): Effect.Effect<void, CodexThreadError>;
+    permitsAdvisorInspection(spec: ThreadSpec, turnId: string): boolean;
     running(threadId: string): boolean;
     /** Background processes still running, per platform thread. */
     backgroundTasks(): ReadonlyMap<string, readonly string[]>;
@@ -187,6 +189,8 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
           const threadId = jsonString(jsonObject(decodeJson(notification.params ?? null))?.["threadId"]);
           const entry = threadId ? ctx.byCodex.get(threadId) : undefined;
 
+          if (entry) observeAdvisorScope(entry, notification);
+
           if (notification.method === "thread/closed" && entry) {
             ctx.projectSecrets?.reset(entry.platformId);
             entry.onClosed?.();
@@ -239,6 +243,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
       ...codexThreadCommands(ctx, sessions, turnSettings),
       listModels: catalog.listModels,
       listMentionCatalog: catalog.listMentionCatalog,
+      permitsAdvisorInspection: (spec, turnId) => acceptsAdvisorTurn(ctx, spec, turnId),
       running: (id) => runningTurn(ctx.byPlatform.get(id)),
       backgroundTasks: () =>
         new Map(

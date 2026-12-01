@@ -25,6 +25,7 @@ const Body = Schema.Struct({
       providerProfileId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
       model: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
       automaticReview: Schema.optionalKey(Schema.Boolean),
+      reviewFinalAnswer: Schema.optionalKey(Schema.Boolean),
     }),
   ),
 });

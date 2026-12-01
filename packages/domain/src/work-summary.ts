@@ -234,6 +234,8 @@ export function currentWorkHint(
 
     if (trigger === AdvisorTrigger.DIFF_REVIEW) return "Reviewing the changes…";
 
+    if (trigger === AdvisorTrigger.FINAL_REVIEW) return "Reviewing the final answer…";
+
     return ongoingHint(`Asking ${advisor?.model ? modelDisplayName(advisor.model) : "the advisor"}`);
   }
 

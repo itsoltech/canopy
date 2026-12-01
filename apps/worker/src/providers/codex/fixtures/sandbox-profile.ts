@@ -41,7 +41,21 @@ for await (const line of createInterface({ input: process.stdin })) {
         ...(openedThread && scenario["inactiveProjectAfterStart"]
           ? [{ name: { type: "project" }, version: "1", disabledReason: "Untrusted project" }]
           : []),
-        { name: { type: scenario["layer"] ?? "system" }, version: scenario["revision"] ?? "1" },
+        {
+          name: { type: scenario["layer"] ?? "system", file: join(root, "system", "config.toml") },
+          version: scenario["revision"] ?? "1",
+        },
+      ],
+    };
+  else if (method === "hooks/list")
+    result = {
+      data: [
+        {
+          cwd: Array.isArray(params["cwds"]) ? params["cwds"][0] : "",
+          warnings: [],
+          errors: [],
+          hooks: scenario["hooks"] ?? [],
+        },
       ],
     };
   else if (method === "configRequirements/read") result = { requirements: scenario["requirements"] ?? null };
@@ -54,16 +68,33 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
 
     const name = jsonString(params["permissions"]);
+    const cwd = params["cwd"] ?? "";
     const definition = jsonObject(jsonObject(params["config"])?.[`permissions.${name}`]);
     result = {
-      thread: { id: method === "thread/resume" ? (params["threadId"] ?? "") : crypto.randomUUID(), path: null },
+      thread: {
+        id: method === "thread/resume" ? (params["threadId"] ?? "") : crypto.randomUUID(),
+        path: null,
+        environments: [{ environmentId: scenario["environment"] ?? "local", cwd, runtimeWorkspaceRoots: [cwd] }],
+      },
       cwd: params["cwd"] ?? "",
       approvalPolicy: scenario["approvalPolicy"] ?? params["approvalPolicy"] ?? null,
-      activePermissionProfile: {
-        id: scenario["effectiveProfile"] ?? name,
-        extends: definition?.["extends"] ?? null,
-      },
-      sandbox: { type: "workspaceWrite", networkAccess: jsonObject(definition?.["network"])?.["enabled"] ?? false },
+      activePermissionProfile:
+        !name && !scenario["effectiveProfile"]
+          ? null
+          : {
+              id: scenario["effectiveProfile"] ?? name,
+              extends: definition?.["extends"] ?? null,
+            },
+      sandbox:
+        params["sandbox"] === "read-only"
+          ? { type: "readOnly", networkAccess: false }
+          : {
+              type: "workspaceWrite",
+              writableRoots: [],
+              excludeTmpdirEnvVar: false,
+              excludeSlashTmp: false,
+              networkAccess: jsonObject(definition?.["network"])?.["enabled"] ?? false,
+            },
     };
   } else if (method === "mcpServerStatus/list")
     result = {

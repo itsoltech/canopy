@@ -12,8 +12,9 @@ Status (2026-11-29). Web, desktop, iOS i Android pozwalają włączyć automatyc
 archiwizację bezczynnych wątków w Settings → Threads → Archiving.
 [Okres bezczynności](#automatyczna-archiwizacja-po-okresie-bezczynności)
 
-Status (2026-11-29). Doradca może odpowiadać na pytania agenta i przeglądać plan
-lub zmiany. Gotowy automatyczny przegląd zmian może wznowić agenta w tym samym wątku.
+Status (2026-12-01). Agent z dostępem do doradcy otrzymuje wskazówkę, kiedy
+wywołać `ask_advisor`. Doradca może sprawdzać kod oraz oceniać plan, zmiany i końcową odpowiedź.
+Istotne ustalenie przeglądu zmian lub odpowiedzi może wznowić agenta w tym samym wątku.
 Doradcę można wybrać dla wszystkich projektów, wskazanych projektów albo
 jednego wątku. Kompozytor web i desktop pozwala zmienić doradcę trwającego
 wątku i otworzyć jego konsultację. [Doradca wątku](#doradca-wątku)
@@ -138,14 +139,14 @@ pozostają widoczne przez znaczniki w sidebarze. Szczegóły i zabezpieczenia:
 **Advisor** określa model, do którego agent prowadzący wątek może skierować
 pytanie. Użytkownik może wybrać inny model i profil niż te, na których pracuje
 główny agent. Ustawienie **Off** wyłącza konsultacje. Wybór modelu pozwala
-agentowi zasięgać rady w razie potrzeby. Automatyczny przegląd planu i zmian
-włącza się osobno.
+agentowi zasięgać rady w razie potrzeby. Opcje automatycznego przeglądu planów i zmian oraz końcowych odpowiedzi
+włącza się niezależnie. Istniejące wątki domyślnie zachowują poprzedni zakres przeglądu.
 
 W **Settings → Threads → New threads** karta **Advisor** zawiera model doradcy,
-automatyczny przegląd i wybór projektów. **Restore defaults** na karcie **New threads**
+oba rodzaje przeglądu i wybór projektów. **Restore defaults** na karcie **New threads**
 przywraca ogólne ustawienia wątków i zachowuje wybór doradcy oraz jego zakres.
 **All projects** obejmuje także przyszłe projekty i wątki prowadzone w **No project**.
-Przy **Selected projects** oba ustawienia obowiązują
+Przy **Selected projects** ustawienia obowiązują
 w zaznaczonych projektach. **No project** można zaznaczyć osobno. Pusta lista
 oznacza, że żaden projekt nie dziedziczy doradcy użytkownika.
 
@@ -158,7 +159,7 @@ model i tryb przeglądu.
 Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. W web i desktop
 przycisk doradcy pozostaje w kompozytorze obok wyboru modelu także podczas pracy
 agenta. Pokazuje wybrany model lub **Advisor off**. W menu można zmienić model,
-wyłączyć doradcę lub przełączyć automatyczny przegląd. Zmiany obowiązują od
+wyłączyć doradcę lub zmienić zakres automatycznych przeglądów. Zmiany obowiązują od
 następnej tury. Menu pokazuje też stan ostatniej wczytanej konsultacji i pozwala
 przejść do jej wpisu w historii, również podczas zapisywania ustawień lub
 wysyłania wiadomości. W natywnej aplikacji mobilnej ustawienia doradcy są
@@ -167,18 +168,34 @@ Wątki boczne i forki dziedziczą zapisany wybór wątku źródłowego.
 Historia zachowuje model, który faktycznie uczestniczył w konsultacji.
 
 Narzędzie `ask_advisor` zwraca odpowiedź bezpośrednio agentowi, który zadał
-pytanie. Przegląd automatyczny dotyczy opublikowanego planu albo zmian
-w plikach zgłoszonych przez adapter w danej turze. Doradca dostaje cel zadania
-i odpowiedni fragment planu lub zmian. Zwykłe wiadomości i aktualizacje listy
-zadań same w sobie nie uruchamiają przeglądu. Konsultację wykonuje worker
-w osobnej sesji generowania tekstu, bez narzędzi. Jako doradcę można wybrać
-model dostępnego profilu Claude, Codex albo Grok.
+pytanie. W zwykłej turze worker podpowiada agentowi, żeby poprosił o ocenę, gdy
+wybiera między rozwiązaniami o istotnych zaletach i wadach, diagnoza pozostaje
+niepewna lub zmiana niesie znaczne ryzyko regresji. Wskazówka obowiązuje także
+przy wyłączonym automatycznym przeglądzie.
 
-W historii można rozwinąć konsultację, żeby przeczytać pytanie i odpowiedź.
-Przy przeglądzie automatycznym wpis pokazuje fragment planu albo nazwy plików
-objętych przeglądem. Worker współdzieli trwającą lub gotową konsultację
-dotyczącą tego samego materiału, zadania i pytania do tego samego doradcy.
-Udany automatyczny przegląd zmian z uwagą po zakończonej turze uruchamia
+Opcja **Review plans and changes automatically** uruchamia przegląd opublikowanego planu
+lub zmian w plikach zgłoszonych przez adapter. **Review final answers** uruchamia przegląd
+po końcowej odpowiedzi agenta, także w turze poświęconej tylko diagnozie. Worker przekazuje cel
+zadania, odpowiedź i ograniczony materiał z wykonania narzędzi. Gdy włączono obie opcje,
+końcowy przegląd może objąć odpowiedź i zmiany w jednej konsultacji. Aktualizacja listy zadań
+sama nie rozpoczyna przeglądu.
+
+Konsultację wykonuje worker przez wybrany profil Claude, Codex albo Grok. Doradca może poprosić
+workera najwyżej dwa razy na konsultację o odczyt pliku, listę ścieżek pasujących do wzorca
+lub wyszukanie dosłownego tekstu. Wynik zawiera ścieżki, a przy odczycie i wyszukiwaniu
+także numery linii. Worker sprawdza pliki źródłowe, dokumentację i konfigurację w katalogu
+roboczym Git wątku. Pomija m.in. pliki ignorowane i ukryte, dane poufne, pliki generowane
+i dowiązania. Gdy adapter Codexa potwierdzi uprawnienia bieżącej tury, doradca może
+sam wskazać plik. Na Windows taki dostęp wymaga trybu **Full access**, ponieważ sandbox może
+działać na osobnym koncie systemowym. W pozostałych przypadkach worker udostępnia tylko plik, którego treść
+nadal odpowiada pełnemu wynikowi wbudowanego narzędzia `Read` z tej samej tury.
+Własny profil sandboxa lub ograniczenia narzędzi roli wyłączają inspekcję.
+
+Rozwinięcie wpisu w historii pokazuje pytanie lub przedmiot przeglądu i odpowiedź.
+Worker współdzieli konsultację tego samego materiału w obrębie tury.
+**No findings** oznacza ukończony przegląd bez uwag, a **Minor issue** zapisuje
+drobną uwagę w historii. **Concern** i **Blocker** oznaczają ustalenia wymagające działania.
+Takie ustalenie z przeglądu zmian lub końcowej odpowiedzi może uruchomić
 **Advisor review follow-up** w tym samym wątku. Agent sprawdza ustalenia, może
 poprawić istotne problemy w granicach dotychczasowego zadania i zdaje sprawę
 z wyniku w rozmowie. Gateway zapisuje uwagi razem z turą kontynuacji. Tura
@@ -188,7 +205,7 @@ agent tylko podsumowuje uwagi w trybie **Read only**. Taka tura może odczytywa�
 dane, ale nie może zlecać dalszych zadań ani zapisywać danych przez konektory.
 Jeśli kontynuacja nie może wystartować albo zakończy się bez odpowiedzi agenta, Canopy pokazuje dostępne
 ustalenia w rozmowie, także przy zwiniętej sekcji **Worked for**. Kontynuacja sama nie uruchamia
-kolejnego automatycznego przeglądu. Przegląd planu trafia do następnej
+kolejnego automatycznego przeglądu. Istotna uwaga z przeglądu planu trafia do następnej
 zwykłej tury. Archiwizacja zatrzymuje oczekującą pracę wątku.
 
 ## Nowy wątek boczny w webie

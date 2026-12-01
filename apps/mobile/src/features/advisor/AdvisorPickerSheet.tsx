@@ -1,10 +1,8 @@
-import { Text, View } from "react-native";
 import type { AdvisorConfig } from "@canopy/contracts";
 import { advisorCopy } from "@canopy/ui/advisor";
-import { Switch } from "../../ui/Switch";
-import { styles, useColors, useTypography } from "../../ui/theme";
 import { ModelPickerSheet } from "../models/ModelPicker";
 import type { ModelSection } from "../models/catalog";
+import { AdvisorReviewSwitches } from "./AdvisorReviewSwitches";
 import { advisorChoice, advisorConfig, advisorName, advisorOn } from "./advisor";
 
 /**
@@ -27,8 +25,6 @@ export function AdvisorPickerSheet({
   /** Undefined = the defaults. */
   onChange: (next: AdvisorConfig | undefined) => void;
 }) {
-  const c = useColors();
-  const type = useTypography();
   const chosen = advisorChoice(value, sections);
   const effective = value ?? inherited;
   const inheritedName = advisorName(inherited, advisorChoice(inherited, sections)) || advisorCopy.off;
@@ -46,29 +42,14 @@ export function AdvisorPickerSheet({
         { key: "off", label: advisorCopy.off, description: advisorCopy.offDetail },
       ]}
       choice={!value ? "inherit" : advisorOn(value) ? undefined : "off"}
-      // A model keeps the sheet open for its automatic review switch; Off and the defaults close it.
+      // A model keeps the sheet open for its automatic review switches; Off and the defaults close it.
       closeOnSelect={false}
       onChoice={(key) => {
-        onChange(key === "inherit" ? undefined : advisorConfig(undefined, false));
+        onChange(key === "inherit" ? undefined : advisorConfig());
         onClose();
       }}
-      onSelect={(next) => onChange(advisorConfig(next, effective?.automaticReview ?? false))}
-      footer={
-        advisorOn(effective) ? (
-          <View style={[styles.row, { minHeight: 48, paddingHorizontal: 16, gap: 12 }]}>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={[type.chrome, { color: c.text }]}>{advisorCopy.review}</Text>
-              <Text style={[type.meta, { color: c.muted }]}>{advisorCopy.reviewHint}</Text>
-            </View>
-            <Switch
-              size="sm"
-              label={advisorCopy.review}
-              value={effective.automaticReview}
-              onChange={(automaticReview) => onChange({ ...effective, automaticReview })}
-            />
-          </View>
-        ) : undefined
-      }
+      onSelect={(next) => onChange(advisorConfig(next, effective))}
+      footer={advisorOn(effective) && <AdvisorReviewSwitches value={effective} onChange={onChange} withHints />}
     />
   );
 }

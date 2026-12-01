@@ -23,7 +23,8 @@ W kompozytorze pełne nazwy projektu, workspace’u i gałęzi pozostają
 dostępne po skróceniu lub ucięciu ich etykiet. Fokus z klawiatury od razu pokazuje
 podpowiedzi przypisane do kontrolek.
 
-Status (2026-11-29). Kompozytor web i desktop pokazuje zapisany wybór doradcy
+Status (2026-12-01). Kompozytor web i desktop zachowuje niezależne ustawienia
+przeglądu planów i zmian oraz odpowiedzi końcowych. Pokazuje zapisany wybór doradcy
 również po uruchomieniu wątku. Zapisuje go przez `UpdateThread` i pokazuje stan
 ostatniej wczytanej konsultacji z historii wątku. [Doradca wątku](threads.md#doradca-wątku)
 

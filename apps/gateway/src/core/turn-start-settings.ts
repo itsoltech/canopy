@@ -74,7 +74,7 @@ export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: T
     (Boolean(spec.sandboxProfile) || !supportsThreadPermission(spec.provider, PermissionMode.READ_ONLY));
 
   const problem = reviewMissing
-    ? "Canopy could not recover the advisor’s findings. Ask the agent to review the changes again."
+    ? "Canopy could not recover the advisor’s findings. Ask the agent to review the earlier task again."
     : reviewBlocked
       ? "This agent cannot run a read-only follow-up. The advisor’s findings appear in the conversation."
       : (sandboxProblem ?? selectedProblem ?? serviceTierProblem(models, model, serviceTier));

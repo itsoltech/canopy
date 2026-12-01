@@ -1,6 +1,11 @@
 # Adapter Codex (app-server)
 
-Status (2026-11-28). Natywne `request_user_input_async` dostarcza opcje w polu
+Status (2026-12-01). Dla wątku z doradcą adapter sprawdza, czy app-server potwierdza lokalne
+środowisko, wbudowany zakres odczytu i zgodną konfigurację zabezpieczeń dla tej tury.
+Zmiana powiązania sesji lub utrata potwierdzenia zamyka dostęp doradcy do nowych plików.
+[Doradca wątku](threads.md#doradca-wątku)
+
+Aktualizacja (2026-11-28). Natywne `request_user_input_async` dostarcza opcje w polu
 `questions` zakończonego itemu `agentMessage`. Worker przesyła tytuły i opcje
 przez `AgentMessage.async_questions`, razem z tekstem wiadomości. Gateway otwiera
 formularz, a odpowiedź może trafić do Codexa już w trakcie tej samej tury.

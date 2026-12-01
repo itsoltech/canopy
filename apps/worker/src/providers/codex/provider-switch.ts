@@ -14,7 +14,7 @@ function holdPrepared(ctx: CodexThreadContext, spec: ThreadSpec, entry: Entry) {
 
 export function prepareCodexProvider(ctx: CodexThreadContext, spec: ThreadSpec, candidate: string) {
   return Effect.gen(function* () {
-    const { params, profile } = yield* prepareThread(ctx, spec, "prepare provider");
+    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "prepare provider");
 
     const protectedHistory =
       candidate &&
@@ -96,7 +96,7 @@ export function prepareCodexProvider(ctx: CodexThreadContext, spec: ThreadSpec, 
         yield* verifySandboxResponse(ctx, spec, profile, restored);
         yield* resumeInstructions(ctx, spec, restored.thread.id, params.developerInstructions);
         yield* rememberCliHome(ctx, spec, restored.thread.id);
-        holdPrepared(ctx, spec, registerThread(ctx, spec, restored.thread.id, restored.thread.path, profile));
+        holdPrepared(ctx, spec, registerThread(ctx, spec, restored, profile, advisorPolicy));
 
         return { providerThreadId: restored.thread.id, resumed: true };
       }
@@ -107,7 +107,7 @@ export function prepareCodexProvider(ctx: CodexThreadContext, spec: ThreadSpec, 
     if (fresh.modelProvider && fresh.modelProvider !== params.modelProvider)
       return yield* fail(spec.threadId, "prepare provider")({ message: "Codex opened a different model provider." });
     yield* verifySandboxResponse(ctx, spec, profile, fresh);
-    holdPrepared(ctx, spec, registerThread(ctx, spec, fresh.thread.id, fresh.thread.path, profile));
+    holdPrepared(ctx, spec, registerThread(ctx, spec, fresh, profile, advisorPolicy));
 
     return { providerThreadId: fresh.thread.id, resumed: false };
   });

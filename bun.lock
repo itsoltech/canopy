@@ -319,6 +319,9 @@
     "packages/ui": {
       "name": "@canopy/ui",
       "version": "0.0.0",
+      "dependencies": {
+        "@canopy/contracts": "workspace:*",
+      },
       "devDependencies": {
         "tailwindcss": "4.3.5",
       },

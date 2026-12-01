@@ -1,3 +1,4 @@
+import { codexAdvisorScope, localReadScope } from "./advisor-permissions.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import type { ForkSpec, ThreadSpec, RewindThread } from "@canopy/contracts";
 import { Effect, Semaphore } from "effect";
@@ -42,7 +43,12 @@ export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operati
 
     if (protectedConfig) params.config = { ...params.config, ...protectedConfig };
 
-    return { params, profile, protectedSession: Boolean(protectedConfig) };
+    return {
+      params,
+      profile,
+      protectedSession: Boolean(protectedConfig),
+      advisorPolicy: protectedConfig ? undefined : yield* codexAdvisorScope(ctx, spec),
+    };
   });
 
 const announceThread = (ctx: CodexThreadContext, entry: Entry, replaces = "") =>
@@ -64,7 +70,7 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
         message: "A turn is still running",
       });
     yield* checkProjectSecretHistory(ctx, spec.threadId, entry.codexId);
-    const { params, profile, protectedSession } = yield* prepareThread(ctx, spec, operation, entry);
+    const { params, profile, protectedSession, advisorPolicy } = yield* prepareThread(ctx, spec, operation, entry);
 
     // 0.164 rejoins subscribed sessions and ignores overrides. Unsubscribe first: an idle
     // session with config overrides is then rebuilt from its durable history, retaining its ID.
@@ -80,6 +86,9 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
 
     if (resumed) {
       yield* verifySandboxResponse(ctx, spec, profile, resumed);
+      entry.advisorPolicy = advisorPolicy;
+      entry.builtinReadScope = localReadScope(spec.cwd, resumed);
+      delete entry.advisorReadTurn;
 
       if (protectedSession) ctx.projectSecrets?.bind(spec.threadId, entry.codexId, ctx.journal);
       else ctx.projectSecrets?.release(spec.threadId);
@@ -96,7 +105,7 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
 
     if (!protectedSession) ctx.projectSecrets?.release(spec.threadId);
 
-    const replacement = registerThread(ctx, spec, started.thread.id, started.thread.path, profile);
+    const replacement = registerThread(ctx, spec, started, profile, advisorPolicy);
     yield* announceThread(ctx, replacement, entry.codexId).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 
     return replacement;
@@ -200,6 +209,7 @@ function resumeStoredThread(
   spec: ThreadSpec,
   params: ReturnType<typeof paramsOf>,
   profile: Entry["sandboxProfile"],
+  advisorPolicy: Entry["advisorPolicy"],
 ) {
   return Effect.gen(function* () {
     // Archive shuts down the native session and moves its rollout. Restore its original path
@@ -221,7 +231,7 @@ function resumeStoredThread(
       yield* verifySandboxResponse(ctx, spec, profile, resumed);
       yield* resumeInstructions(ctx, spec, resumed.thread.id, params.developerInstructions);
 
-      const entry = registerThread(ctx, spec, resumed.thread.id, resumed.thread.path, profile);
+      const entry = registerThread(ctx, spec, resumed, profile, advisorPolicy);
 
       if (privatePath) entry.privateRollout = privatePath;
 
@@ -251,7 +261,7 @@ function replaceProtectedThread(
       yield* unloadCodexThread(ctx, spec.threadId);
     }
 
-    const { params, profile } = yield* prepareThread(ctx, spec, "resume");
+    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "resume");
 
     const recovery =
       recoveryContext ||
@@ -274,7 +284,7 @@ function replaceProtectedThread(
     );
 
     yield* verifySandboxResponse(ctx, spec, profile, started);
-    const entry = registerThread(ctx, spec, started.thread.id, started.thread.path, profile);
+    const entry = registerThread(ctx, spec, started, profile, advisorPolicy);
     yield* announceThread(ctx, entry, previousId).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 
     return entry;
@@ -321,9 +331,9 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
       });
     }
 
-    const { params, profile } = yield* prepareThread(ctx, spec, "resume");
+    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "resume");
 
-    const resumed = yield* resumeStoredThread(ctx, spec, params, profile);
+    const resumed = yield* resumeStoredThread(ctx, spec, params, profile, advisorPolicy);
 
     if (resumed) return resumed;
 
@@ -343,7 +353,7 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
     );
 
     yield* verifySandboxResponse(ctx, spec, profile, started);
-    const entry = registerThread(ctx, spec, started.thread.id, started.thread.path, profile);
+    const entry = registerThread(ctx, spec, started, profile, advisorPolicy);
     yield* announceThread(ctx, entry, spec.providerThreadId).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 
     return entry;
@@ -370,7 +380,7 @@ export function threadSessions(ctx: CodexThreadContext) {
 
       if (source) yield* checkProjectSecretHistory(ctx, spec.threadId, source);
       const previous = byPlatform.get(spec.threadId);
-      const { params, profile } = yield* prepareThread(ctx, spec, "rewind", previous);
+      const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "rewind", previous);
 
       if (previous) {
         yield* unsubscribeThread(ctx, previous);
@@ -394,7 +404,7 @@ export function threadSessions(ctx: CodexThreadContext) {
 
         yield* verifySandboxResponse(ctx, spec, profile, response);
         yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
-        const entry = register(spec, response.thread.id, response.thread.path, profile);
+        const entry = register(spec, response, profile, advisorPolicy);
 
         if (privatePath) entry.privateRollout = privatePath;
 
@@ -420,7 +430,7 @@ export function threadSessions(ctx: CodexThreadContext) {
       yield* verifySandboxResponse(ctx, spec, profile, response);
 
       if (!request.empty) yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
-      register(spec, response.thread.id, response.thread.path, profile);
+      register(spec, response, profile, advisorPolicy);
 
       return { providerThreadId: response.thread.id };
     }),
@@ -435,7 +445,7 @@ export function threadSessions(ctx: CodexThreadContext) {
         return loaded.codexId;
       }
 
-      const { params, profile } = yield* prepareThread(ctx, spec, "create");
+      const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "create");
 
       const response = fork
         ? yield* forkThread(
@@ -453,7 +463,7 @@ export function threadSessions(ctx: CodexThreadContext) {
       yield* verifySandboxResponse(ctx, spec, profile, response);
 
       if (fork) yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
-      const entry = register(spec, response.thread.id, response.thread.path, profile);
+      const entry = register(spec, response, profile, advisorPolicy);
       yield* announceThread(ctx, entry).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 
       return entry.codexId;

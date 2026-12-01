@@ -2,14 +2,8 @@ import { isSqlite } from "./storage-sql.ts";
 import { turnRows } from "./turn-record.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
-import {
-  AdvisorTrigger,
-  ItemSchema,
-  ItemStatus,
-  NoticeLevel,
-  type ThreadEvent,
-  ThreadEventSchema,
-} from "@canopy/contracts";
+import { ItemSchema, ItemStatus, NoticeLevel, type ThreadEvent, ThreadEventSchema } from "@canopy/contracts";
+import { actionableAdvisorReview, advisorReviewEnabled, finalAdvisorReview } from "@canopy/domain/advisor-review";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
 import { ADVISOR_REVIEW_REPORT } from "@canopy/domain/turn-notices";
 import { Effect, Option, Schema } from "effect";
@@ -22,8 +16,8 @@ import { insertEvent } from "./ingest-events.ts";
 
 export function advisorFollowupPrompt(reportOnly: boolean | undefined): string {
   return reportOnly
-    ? "Summarize the automatic diff review for the earlier task and explain which findings still apply. The task or its checkout may have changed. This turn is for reporting only. Make no changes to files, branches, pull requests, or external state."
-    : "Assess the automatic diff review against the task and changes it covers. Check the findings against the current code and account for newer instructions. Address material issues within the scope already authorized, then briefly report the outcome.";
+    ? "Summarize the advisor’s findings for the earlier task and explain which findings still apply. The task or its checkout may have changed. This turn is for reporting only. Make no changes to files, branches, pull requests, or external state."
+    : "Assess the advisor’s findings against the original task, the available evidence, and any newer instructions. Correct the earlier answer or work where the findings hold up, within the scope already authorized. Briefly report what you verified or corrected.";
 }
 
 const decodeQueuedReview = Schema.decodeUnknownOption(
@@ -37,9 +31,11 @@ function reviewFromStoredItem(content: string | null | undefined) {
     const item = fromJsonString(ItemSchema, content, { ignoreUnknownFields: true });
 
     if (item.status !== ItemStatus.COMPLETED || item.content.case !== "advisorConsultation") return;
-    const { trigger, question, advice } = item.content.value;
+    const { trigger, severity, question, advice } = item.content.value;
 
-    return trigger === AdvisorTrigger.DIFF_REVIEW && advice.trim() ? { question, advice } : undefined;
+    return finalAdvisorReview(trigger) && actionableAdvisorReview(trigger, severity) && advice.trim()
+      ? { question, advice }
+      : undefined;
   } catch {
     return;
   }
@@ -196,9 +192,16 @@ export function queueAdvisorFollowup(sql: SqlClient.SqlClient, event: ThreadEven
       item.content.case !== "advisorConsultation"
     )
       return;
-    const { advisor, trigger, question, advice, gatewayFollowup } = item.content.value;
+    const { advisor, trigger, severity, question, advice, gatewayFollowup } = item.content.value;
 
-    if (trigger !== AdvisorTrigger.DIFF_REVIEW || !advisor?.automaticReview || !gatewayFollowup || !advice.trim())
+    if (
+      !gatewayFollowup ||
+      !advisor ||
+      !finalAdvisorReview(trigger) ||
+      !actionableAdvisorReview(trigger, severity) ||
+      !advisorReviewEnabled(advisor, trigger) ||
+      !advice.trim()
+    )
       return;
 
     const [source] = yield* sql<{ advisor: string | null; hops: number; permission_mode: string }>`
@@ -219,7 +222,8 @@ export function queueAdvisorFollowup(sql: SqlClient.SqlClient, event: ThreadEven
     const current = storedAdvisor(source.advisor ? JSON.parse(source.advisor) : undefined);
 
     if (
-      !current?.automaticReview ||
+      !current ||
+      !advisorReviewEnabled(current, trigger) ||
       current.provider !== advisor.provider ||
       current.providerProfileId !== advisor.providerProfileId ||
       current.model !== advisor.model

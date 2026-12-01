@@ -72,6 +72,9 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
 }
 
 export interface Entry {
+  builtinReadScope: boolean;
+  advisorPolicy: (() => boolean) | undefined;
+  advisorReadTurn?: import("./advisor-permissions.ts").AdvisorReadTurn;
   /** A prepared session accepts provider events only after the gateway commits this binding. */
   pendingBinding?: string;
   serviceTier?: string;

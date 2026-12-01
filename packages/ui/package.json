@@ -35,6 +35,9 @@
     "gen:check": "bun scripts/palette.ts --check",
     "typecheck": "tsc -p tsconfig.json"
   },
+  "dependencies": {
+    "@canopy/contracts": "workspace:*"
+  },
   "devDependencies": {
     "tailwindcss": "4.3.5"
   }

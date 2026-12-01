@@ -190,7 +190,7 @@ export class ThreadCommands {
       !this.ctx.state.options.runtime.runSync(Journal.use((j) => j.wasInterrupted(spec.threadId, turnId)));
 
     const advisorNote = await this.ctx.advisors.prepare(
-      spec,
+      { ...spec, permissionMode: mode },
       turnId,
       request.shellCommand === undefined ? request.text : "",
       delivery,

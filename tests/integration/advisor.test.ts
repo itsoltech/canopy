@@ -477,7 +477,7 @@ test.skipIf(!dockerAvailable)(
       provider: Provider.CODEX,
       providerProfileId: "native",
       model: "gpt-5.5",
-      automaticReview: true,
+      reviewFinalAnswer: true,
     });
 
     try {

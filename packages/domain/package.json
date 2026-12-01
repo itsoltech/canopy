@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./advisor-review": "./src/advisor-review.ts",
     "./acp-agents": "./src/acp-agents.ts",
     "./acp-agent-versions": "./src/acp-agent-versions.ts",
     "./agent-tool-settings": "./src/agent-tool-settings.ts",

@@ -16,8 +16,8 @@
   /**
    * The advisor: off or a model of an eligible provider, chosen in the shared model picker. `value` undefined =
    * inherit `inherited` when `inheritLabel` is given (a project's defaults, a new thread), else off. The composer
-   * `pill` names the advisor in a few characters and carries the automatic review switch under its list; the `field`
-   * of a dialog or Settings leaves that switch to its caller (`AdvisorReview`).
+   * `pill` names the advisor in a few characters and carries the review switches under its list; the `field`
+   * of a dialog or Settings leaves those switches to its caller (`AdvisorReview`).
    */
   let {
     options,
@@ -75,7 +75,13 @@
   const name = $derived(advisorName(effective, option));
 
   const advisorLabel = $derived(
-    `Advisor: ${name || "off"}${advisorOn(effective) && effective.automaticReview ? ", reviews plans and changes automatically" : ""}`,
+    [
+      `Advisor: ${name || "off"}`,
+      effective?.automaticReview && "reviews plans and changes",
+      effective?.reviewFinalAnswer && "reviews final answers",
+    ]
+      .filter(Boolean)
+      .join(", "),
   );
 
   // The default's own name, also while this value overrides it.
@@ -95,11 +101,7 @@
 {#snippet extra()}
   <div class="grid gap-2">
     {#if advisorOn(effective)}
-      <AdvisorReview
-        disabled={disabled || readonly}
-        checked={effective.automaticReview}
-        onchange={(automaticReview) => onchange(advisorConfig(option, automaticReview))}
-      />
+      <AdvisorReview disabled={disabled || readonly} advisor={effective} {onchange} />
     {/if}
     {@render details?.()}
   </div>
@@ -123,7 +125,7 @@
   refreshing={workerId ? models.refreshing.has(workerId) : false}
   onrefresh={workerId ? () => void models.refresh(workerId) : undefined}
   onchoice={(key) => onchange(key === "inherit" ? undefined : advisorOff())}
-  onselect={(next) => onchange(advisorConfig(next, effective?.automaticReview ?? false))}
+  onselect={(next) => onchange(advisorConfig(next, effective))}
 >
   {#snippet trigger(props)}
     {#if variant === "pill"}

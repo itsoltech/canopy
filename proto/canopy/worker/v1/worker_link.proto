@@ -622,6 +622,7 @@ message AdvisorConfig {
   string provider_profile_id = 2;
   string model = 3;
   bool automatic_review = 4;
+  bool review_final_answer = 5;
 }
 
 enum AdvisorTrigger {
@@ -629,6 +630,15 @@ enum AdvisorTrigger {
   ADVISOR_TRIGGER_REQUESTED = 1;
   ADVISOR_TRIGGER_PLAN_REVIEW = 2;
   ADVISOR_TRIGGER_DIFF_REVIEW = 3;
+  ADVISOR_TRIGGER_FINAL_REVIEW = 4;
+}
+
+enum AdvisorSeverity {
+  ADVISOR_SEVERITY_UNSPECIFIED = 0; // Older worker or pending review.
+  ADVISOR_SEVERITY_NONE = 1;
+  ADVISOR_SEVERITY_NIT = 2;
+  ADVISOR_SEVERITY_CONCERN = 3;
+  ADVISOR_SEVERITY_BLOCKER = 4;
 }
 
 message AdvisorConsultation {
@@ -639,6 +649,7 @@ message AdvisorConsultation {
   string error = 5;
   // Automatyczny przegląd zmian, którego dostarczenie przejmuje gateway.
   bool gateway_followup = 6;
+  AdvisorSeverity severity = 7;
 }
 
 message AdvisorUsage {
