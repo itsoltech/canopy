@@ -1,6 +1,7 @@
 # Wydania: wersje, CI, artefakty
 
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
+Aktualizacja (2026-12-01). Gateway na macOS zawiera przypiętą kompilację SQLite. Pełne CI PR-a sprawdza na macOS 15 start, ponowne otwarcie i aktualizację bazy oraz uruchamia skompilowany gateway.
 Aktualizacja (2026-12-01). Na gałęzi migracji testy binarek i obrazu gatewaya sprawdzają SQLite. Wydania z tym formatem bazy czekają na publikację. [Stan migracji](migracja-sqlite.md)
 Aktualizacja (2026-11-30). Blokady od poprawek wymagają stopki `Blocks-Promotion`
 lub standardowej wiadomości revertu i wygasają po 4 godzinach od kwalifikacji blokowanej zmiany.
@@ -174,12 +175,16 @@ bez kompresji. Zawartość:
 
 - cały JavaScript zbundlowany; migracje SQL to importy tekstowe (`packages/db`), kontrakty proto
   to wygenerowany TS — nic nie jest czytane z dysku w runtime,
-- **sharp** (jedyny natywny moduł) osadzony razem z libvips dla danego celu. Przy starcie pliki
+- **sharp** osadzony razem z libvips dla danego celu. Przy starcie pliki
   trafiają do `CANOPY_NATIVE_DIR`, domyślnie `~/.cache/canopy/native/<hash>` (macOS
   `~/Library/Caches/…`, Windows `%LOCALAPPDATA%\canopy\native`), z układem katalogów
   zachowującym rpath sharp; przy braku zapisu — unikalny katalog w `TMPDIR`.
   Pakiety sharp innych platform pobierane są z rejestru npm i weryfikowane `dist.integrity`
   (cache w `.tmp/release-native`),
+- gateway dla macOS osadza SQLite z FTS5 z przypiętego archiwum źródłowego weryfikowanego sumą SHA3-256.
+  Przy operacji na bazie ładuje bibliotekę z prywatnego katalogu tymczasowego. Na macOS kompiluje ją `cc` z Xcode Command Line Tools.
+  Budowanie gatewaya dla macOS na innym systemie wymaga `zig` 0.15.2 w `PATH`. CI instaluje tę wersję przed kompilacją dla wielu platform.
+  Do uruchomienia gatewaya ze źródeł na macOS 15 ustaw `CANOPY_SQLITE_LIBRARY` na ścieżkę zwróconą przez `bun scripts/macos-sqlite.ts`,
 - worker uruchamia CLI agentów (`claude`, `codex`, `grok`) z `PATH` (albo ścieżek z konfiguracji);
   nie są częścią binarki. Claude Agent SDK jest zbundlowany jako JS i dostaje ścieżkę `claude`,
 - gateway z `--web <katalog>` osadza wynik `scripts/build-web.ts` tej samej wersji

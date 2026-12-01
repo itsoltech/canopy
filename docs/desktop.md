@@ -3,6 +3,7 @@
 Status (2026-12-01). Podczas pakowania Desktop limit rozmiaru sidecara gatewaya wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
 
 Status (2026-12-01). Paczki budowane z tej gałęzi domyślnie używają SQLite w trybie Local.
+Paczki macOS dostarczają własną bibliotekę SQLite obok Bun, z obsługą zapytań i FTS5 wymaganych przez gateway.
 Nowy profil uruchamia się bez pobierania bazy. Profil z lokalnym PostgreSQL 18 jest importowany
 automatycznie z zachowaniem klastra, kluczy i sparowanego workera.
 Dostępność w Nightly, Beta i Stable można sprawdzić w GitHub Releases dla danego kanału.

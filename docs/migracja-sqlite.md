@@ -1,6 +1,7 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
 Status na 2026-12-01. Gałąź migracji uruchamia serwer na SQLite. Osobny dziennik SQLite pozostaje na każdym workerze. Zmiana gatewaya nie została jeszcze opublikowana w nightly, beta ani stable.
+Aktualizacja (2026-12-01). Binarka i Desktop na macOS zawierają SQLite zgodne z zapytaniami gatewaya, w tym z sortowaniem wewnątrz agregacji. [Budowanie binarek](release.md#binaria-gateway-i-worker)
 
 ## Postęp sprawdzony na gałęzi migracji
 

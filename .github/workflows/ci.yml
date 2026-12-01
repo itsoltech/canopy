@@ -147,6 +147,10 @@ jobs:
         env:
           CANOPY_VERSION: ${{ steps.version.outputs.version }}
         run: bun scripts/build-web.ts
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: github.event_name == 'push'
+        with:
+          version: 0.15.2
       - name: Release binary targets for Push CI
         if: github.event_name == 'push'
         env:
