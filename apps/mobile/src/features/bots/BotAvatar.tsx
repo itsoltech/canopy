@@ -1,71 +1,110 @@
-import Svg, { Circle, Ellipse, Path } from "react-native-svg";
-import { defaultAppearance, eyeColor, mascotFor, mascotShapes, normalizeColor } from "@canopy/ui/mascot";
+import { useContext, useSyncExternalStore, type ReactElement } from "react";
+import { View } from "react-native";
+import Svg, { Path } from "react-native-svg";
+import {
+  defaultAppearance,
+  eyeColor,
+  mascotFor,
+  mascotShapes,
+  normalizeColor,
+  type Mascot,
+  type MascotShape,
+} from "@canopy/ui/mascot";
+import { canAnimate, type MascotState } from "@canopy/ui/mascot-expression";
 import type { bots } from "@canopy/contracts";
-import { palette } from "@canopy/ui";
+import { useDevicePreferences } from "../settings/device-preferences";
+import { useAppActive } from "../../ui/active";
+import { useReducedMotion } from "../../ui/motion";
+import { OverlayParent, ROOT_OVERLAY, screenCovered, overlayNested, subscribeOverlays } from "../../ui/overlay-stack";
+import { useViewportVisibility } from "../../ui/viewport";
+import { AnimatedMascot } from "./AnimatedMascot";
+import { MascotEyes, MascotSmile, MascotSclera } from "./MascotEyes";
 
-function isPaletteTone(tone: string | undefined): tone is keyof typeof palette {
-  return tone !== undefined && tone in palette;
+export interface MascotCues {
+  state?: MascotState | undefined;
+  event?: string | number | undefined;
+  reaction?: string | undefined;
 }
 
-export function BotAvatar({ bot, size = 40 }: { bot: bots.Bot; size?: number }) {
+interface AvatarOptions extends MascotCues {
+  size?: number;
+  alive?: boolean;
+}
+
+export interface MascotDrawing {
+  body: MascotShape;
+  fill: string;
+  eyes: string;
+  legacy: Mascot | undefined;
+}
+
+export function BotAvatar({ bot, ...options }: { bot: bots.Bot } & AvatarOptions) {
   const config = bot.configuration;
 
-  return <MascotAvatar id={bot.id} name={config?.name} shape={config?.shape} color={config?.color} size={size} />;
+  return <MascotAvatar id={bot.id} name={config?.name} shape={config?.shape} color={config?.color} {...options} />;
 }
 
-/** A bot's mascot from its shape and colour (a chat participant, the sender of a thread message). */
 export function MascotAvatar({
   id,
   name,
   shape,
   color,
   size = 40,
+  alive = true,
+  ...cues
 }: {
   id: string;
   name?: string | undefined;
   shape?: string | undefined;
   color?: string | undefined;
-  size?: number;
-}) {
+} & AvatarOptions) {
   const legacy = !color ? mascotFor(id, shape) : undefined;
   const body = legacy?.shape ?? mascotShapes.find((s) => s.id === shape) ?? mascotShapes[0];
-  const tone = legacy?.tone.body.split("-")[1];
+  const fill = normalizeColor(color ?? "") ?? legacy?.tone.bodyColor ?? defaultAppearance.color;
+  const drawing = { body, fill, eyes: eyeColor(fill), legacy };
 
-  const fill =
-    normalizeColor(color ?? "") ?? (isPaletteTone(tone) ? palette[tone]?.[400] : undefined) ?? defaultAppearance.color;
-
-  const eyes = eyeColor(fill);
-
-  return (
+  const still = (
     <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityLabel={name}>
       <Path d={body.body} fill={fill} />
-      {[16, 24].map((x) =>
-        legacy?.eyes === "happy" ? (
-          <Path
-            key={x}
-            d={`M${x - 2.4} ${body.eyeY + 0.8}q2.4 -3 4.8 0`}
-            stroke={eyes}
-            strokeWidth={1.6}
-            fill="none"
-            strokeLinecap="round"
-          />
-        ) : legacy?.eyes === "round" ? (
-          <Circle key={x} cx={x} cy={body.eyeY} r={3.2} fill="#ffffff" />
-        ) : (
-          <Ellipse key={x} cx={x} cy={body.eyeY} rx={legacy ? 1.9 : 2.1} ry={legacy ? 1.9 : 3.2} fill={eyes} />
-        ),
-      )}
-      {legacy?.eyes === "round" &&
-        [16, 24].map((x) => <Circle key={x} cx={x + legacy.gaze * 0.9} cy={body.eyeY + 0.4} r={1.6} fill="#09090b" />)}
-      {legacy?.smile && (
-        <Path
-          d={`M17.5 ${body.eyeY + 4.5}q2.5 2.2 5 0`}
-          stroke={eyes}
-          strokeWidth={1.4}
-          fill="none"
-          strokeLinecap="round"
-        />
-      )}
+      <MascotSclera {...drawing} />
+      <MascotEyes {...drawing} />
+      <MascotSmile {...drawing} />
     </Svg>
+  );
+
+  if (!canAnimate({ size, alive })) return still;
+
+  return <LiveAvatar key={id} {...drawing} {...cues} name={name} size={size} still={still} />;
+}
+
+function LiveAvatar({
+  name,
+  size,
+  still,
+  ...mascot
+}: MascotCues & MascotDrawing & { name: string | undefined; size: number; still: ReactElement }) {
+  const device = useDevicePreferences();
+  const active = useAppActive();
+  const reduced = useReducedMotion();
+  const viewport = useViewportVisibility();
+  const host = useContext(OverlayParent);
+
+  const covered = useSyncExternalStore(subscribeOverlays, () =>
+    host === ROOT_OVERLAY ? screenCovered() : overlayNested(host),
+  );
+
+  const animate =
+    !covered && device.loaded && device.values.animatedMascots === "on" && !reduced && active && viewport.visible;
+
+  return (
+    <View ref={viewport.ref} onLayout={viewport.onLayout} collapsable={false} style={{ width: size, height: size }}>
+      {animate ? (
+        <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityLabel={name}>
+          <AnimatedMascot {...mascot} />
+        </Svg>
+      ) : (
+        still
+      )}
+    </View>
   );
 }

@@ -1,4 +1,4 @@
-import type { MascotState } from "./behaviour-math.ts";
+import type { MascotState } from "./mascot-gaze.ts";
 
 /** Motion clocks in ms, derived from the duration tokens so Animation speed reaches every mascot. */
 export interface ExpressionTimings {
@@ -61,10 +61,16 @@ const dotGap = 11;
 const damping = 0.55;
 
 export function stillMix(): ExpressionMix {
+  "worklet";
+
   return { dots: 0, velocity: 0, happy: 0, sad: 0, typing: 0, waiting: 0 };
 }
 
-const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+function clamp(value: number, min = 0, max = 1) {
+  "worklet";
+
+  return Math.min(max, Math.max(min, value));
+}
 
 /** Moves every channel one frame toward the state's pose. */
 export function blend(
@@ -74,6 +80,7 @@ export function blend(
   dt: number,
   t: ExpressionTimings,
 ): void {
+  "worklet";
   const ease = 1 - Math.exp(-dt / t.blend);
   const toward = (from: number, target: boolean) => from + ((target ? 1 : 0) - from) * ease;
 
@@ -101,11 +108,14 @@ export function blend(
 
 /** The loader wave: each dot rises and brightens in turn, left to right. */
 function wave(now: number, index: number, t: ExpressionTimings): number {
+  "worklet";
+
   return Math.max(0, Math.sin((now / t.wave) * Math.PI * 2 - (index * Math.PI * 2) / 3));
 }
 
 /** A side dot of the loader: it fans out from behind the body, then joins the wave. */
 function loaderDot(now: number, index: 0 | 2, folded: number, t: ExpressionTimings): LoaderDot {
+  "worklet";
   const lit = wave(now, index, t);
   const spread = 1 - (1 - folded) ** 3;
 
@@ -117,6 +127,8 @@ function loaderDot(now: number, index: 0 | 2, folded: number, t: ExpressionTimin
 }
 
 function cheerMotion(cheer: Cheer | undefined, now: number, t: ExpressionTimings) {
+  "worklet";
+
   if (!cheer) return { y: 0, squash: 0 };
   const elapsed = now - cheer.start;
   const height = cheer.big ? 3.2 : 1.6;
@@ -140,6 +152,7 @@ export function pose(
   cheer: Cheer | undefined,
   t: ExpressionTimings,
 ): Pose {
+  "worklet";
   const folded = clamp(mix.dots);
   const open = 1 - folded;
   const center = wave(now, 1, t) * folded;

@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-01, kod źródłowy). Maskotki w aplikacji mobilnej współdzielą z webem i desktopem animacje stanów bota. [Zachowanie i ustawienia na telefonie](mobile.md)
+
 Status (2026-12-01). Na gałęzi rozwojowej lista botów odczytuje dla każdego bota ostatnią widoczną wiadomość od końca indeksu rozmowy. Ten sam filtr widoczności obejmuje odpowiedzi prywatne i wiadomości z komunikatorów.
 
 Na gałęzi rozwojowej (2026-12-01) właściciel może zastąpić prywatną historię bota podsumowaniem. [Podsumowanie i nowa sesja](#podsumowanie-i-nowa-sesja)
@@ -2454,7 +2456,7 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   stan z rozmowy (`stateForStatus`, błąd, nowa wiadomość jako `event`).
   Lista boczna i przypięte kafle przekazują `working`, gdy bot wykonuje turę.
   Stany przechodzą płynnie, bo każdy kanał mimiki dąży do celu w każdej klatce
-  (`expression.ts`). W spoczynku maskotka oddycha, mruga, rozgląda się i przechyla
+  (`packages/ui/src/mascot-expression.ts`). W spoczynku maskotka oddycha, mruga, rozgląda się i przechyla
   głowę za wzrokiem. Przy pracy ciało sprężyście zwija się w środkową kropkę
   trzykropkowego loadera w kształcie i kolorze bota, a fala przechodzi przez kropki.
   Przy pisaniu maskotka kiwa się i wodzi oczami wzdłuż linii, przy czekaniu patrzy

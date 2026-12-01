@@ -1,5 +1,7 @@
 # Mapa ustawień Canopy
 
+Status (2026-12-01, kod źródłowy). Na telefonie **Appearance → Interface** zawiera przełącznik **Animated mascots** przy włączonym module Bots.
+
 Status (2026-11-28): Context display w Appearance pozwala wybrać Percentage na webie, desktopie i telefonie.
 
 Status (2026-11-28): ustawienia GitHub obejmują dostęp do repozytorium dla agentów i botów.
@@ -182,6 +184,7 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Appearance / Motion (web i desktop) | Animation speed | urządzenie | Standard | Fast, Standard lub Slow |
 | Appearance / Motion (web i desktop) | Reduce motion | urządzenie | System | System ogranicza ruch zgodnie z ustawieniem urządzenia, Always ogranicza go stale |
 | Appearance / Motion (web i desktop) | Animated mascots | urządzenie | On | Wymaga włączonego modułu Bots. Maskotki respektują Animations i Reduce motion |
+| Appearance / Interface (iOS i Android) | Animated mascots | urządzenie | On | Wymaga modułu Bots. Systemowe ograniczenie ruchu zatrzymuje animacje |
 | Appearance / Typography | Interface font; Interface size | urządzenie | Inter; 14 px | Rodzina i skala typografii interfejsu web/desktop |
 | Appearance / Typography | Monospace font; Monospace size | urządzenie | System mono; 13 px | Kod, diffy, wyjście terminala; podgląd wiadomości, diffu i terminala |
 | Appearance / Typography | Wrap code blocks; Wrap diffs | urządzenie | Off; Off | Zawijanie długich linii na odpowiednich powierzchniach |

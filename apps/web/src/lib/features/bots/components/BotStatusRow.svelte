@@ -2,7 +2,7 @@
   import type { ClassValue } from "svelte/elements";
   import { swap } from "#lib/shared/ui/motion.ts";
   import LiveText from "#lib/shared/ui/LiveText.svelte";
-  import { stateForStatus } from "../behaviour-math.ts";
+  import { stateForStatus } from "@canopy/ui/mascot-expression";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import BotAvatar from "./BotAvatar.svelte";
 
