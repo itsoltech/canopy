@@ -132,6 +132,10 @@
   const folded = $derived(compact && !editing && active?.asynchronous !== false);
   const hideMessage = $derived(!editing && Boolean(answering || (approval && !approvalEditorOpen)));
   let root = $state<HTMLDivElement>();
+
+  function keepsCompact(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest("[data-keeps-compact]") !== null;
+  }
 </script>
 
 {#snippet permissionControl()}
@@ -150,13 +154,16 @@
   data-pending-decision={Boolean(answering || approval) || undefined}
   data-compact={folded || undefined}
   onfocusin={(event) => {
-    // Panels that open on their own (subagents) leave the compact composer folded.
-    if (event.target instanceof Element && event.target.closest("[data-keeps-compact]")) return;
+    if (keepsCompact(event.target)) return;
     onfocuschange?.(true);
     onexpand?.();
   }}
   onfocusout={() => {
-    void tick().then(() => onfocuschange?.(Boolean(root?.contains(document.activeElement))));
+    void tick().then(() => {
+      const focused = document.activeElement;
+
+      onfocuschange?.(Boolean(root?.contains(focused)) && !keepsCompact(focused));
+    });
   }}
 >
   {#if top || status || (session && !session.done)}
