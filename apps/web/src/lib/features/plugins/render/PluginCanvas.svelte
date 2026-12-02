@@ -3,11 +3,15 @@
   import type { PluginScene } from "../contract.ts";
   import { mountPluginCanvas } from "./canvas.ts";
 
-  let { scene, assets }: { scene: PluginScene; assets: ReadonlyMap<string, Blob> } = $props();
+  let {
+    scene,
+    assets,
+    interactive = false,
+  }: { scene: PluginScene; assets: ReadonlyMap<string, Blob>; interactive?: boolean } = $props();
 
   function attach(element: HTMLCanvasElement) {
     const renderer = mountPluginCanvas(element);
-    $effect(() => renderer?.update(scene, assets, motionPreferences.reduced));
+    $effect(() => renderer?.update(scene, assets, motionPreferences.reduced, interactive));
 
     return () => renderer?.dispose();
   }

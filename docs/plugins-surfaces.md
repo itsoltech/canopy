@@ -1,6 +1,6 @@
 # Canopy Plugins SDK — warstwy, grafika, ustawienia i widget
 
-Status (2026-12-02, kod źródłowy). Referencja opisuje zaimplementowane zachowanie API v1. Dostępność w konkretnym wydaniu podają GitHub Releases. Natywne zachowanie widgetu i zakres jego weryfikacji opisano osobno w sekcji [Widget Desktopu](#widget-desktopu).
+Status (2026-12-02, kod źródłowy). Referencja API v1 uwzględnia wyższe częstotliwości odświeżania Canvas w oknach Web i Desktop. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases). Natywne zachowanie widgetu i zakres jego weryfikacji opisuje sekcja [Widget Desktopu](#widget-desktopu).
 
 [Instalacja i aktywacja](plugins.md) · [Manifest, komponenty, polecenia i widoki](plugins-api.md) · [Przykłady kompletnych paczek](plugins-examples.md)
 
@@ -16,7 +16,7 @@ Status (2026-12-02, kod źródłowy). Referencja opisuje zaimplementowane zachow
 
 Każdy z tych obszarów ma pozycje `belowContent` i `aboveContent`. Host rozciąga warstwę do granic obszaru i przycina scenę do jego prostokąta. Przy nieprzezroczystej treści fragmenty sceny pod nią mogą być zasłonięte. Panel treści usuwa tło tylko z własnych elementów oznaczonych do tego celu, kiedy pod spodem ma Canvas warstwy. Na każde zamontowanie obszaru i każdą pozycję przypadają najwyżej dwie warstwy pasywne, w kolejności paczek w lokalnym rejestrze i deklaracji w paczce. Aktywna warstwa interaktywna jest montowana po warstwach pasywnych swojej pozycji. Host montuje warstwy tylko dla obszarów z tabeli, nawet jeżeli inny identyfikator przejdzie walidację składni manifestu. [Katalog](../apps/web/src/lib/features/plugins/host/catalog.ts) · [Powłoka](../apps/web/src/lib/features/navigation/AppShell.svelte) · [Pasek boczny](../apps/web/src/lib/features/navigation/AppSidebar.svelte) · [Montaż warstw](../apps/web/src/lib/features/plugins/host/PluginLayers.svelte)
 
-Handler jest wywoływany synchronicznie jako `render({ model, event })` i ma zwrócić dokładnie węzeł `{ type: "Canvas", scene: { items, audio? } }` opisany w sekcji [Canvas](#canvas). Pusta, poprawna scena ma `items: []`. Host korzysta z widocznego dokumentu i dodatnich wymiarów warstwy. W systemowym trybie wymuszonych kolorów wyłącza warstwy pasywne. Ukrycie karty, odmontowanie lub dezaktywacja zwalniają jej sesję wykonania. Wadliwy lub niezgodny wynik usuwa scenę. W interaktywnej warstwie błąd podczas obsługi `render` albo `activity.changed` kończy również tryb interaktywny. Host odrzuca spóźnione odpowiedzi, jeżeli zaczął już obsługiwać nowszą rewizję. [Host warstwy](../apps/web/src/lib/features/plugins/host/PluginLayerView.svelte)
+Handler jest wywoływany synchronicznie jako `render({ model, event })` i ma zwrócić dokładnie węzeł `{ type: "Canvas", scene: { items, audio?, frameRate? } }` opisany w sekcji [Canvas](#canvas). Pusta, poprawna scena ma `items: []`. Host korzysta z widocznego dokumentu i dodatnich wymiarów warstwy. W systemowym trybie wymuszonych kolorów wyłącza warstwy pasywne. Ukrycie karty, odmontowanie lub dezaktywacja zwalniają jej sesję wykonania. Wadliwy lub niezgodny wynik usuwa scenę. W interaktywnej warstwie błąd podczas obsługi `render` albo `activity.changed` kończy również tryb interaktywny. Host odrzuca spóźnione odpowiedzi, jeżeli zaczął już obsługiwać nowszą rewizję. [Host warstwy](../apps/web/src/lib/features/plugins/host/PluginLayerView.svelte)
 
 | Pole `model` warstwy | Wartość |
 | --- | --- |
@@ -26,6 +26,7 @@ Handler jest wywoływany synchronicznie jako `render({ model, event })` i ma zwr
 | `colorScheme` | `"light"` lub `"dark"` według aktualnego schematu aplikacji, z uwzględnieniem podglądu motywu oraz preferencji systemowej dla ustawienia systemowego. |
 | `reducedMotion` | Boolean zgodny z preferencją ograniczenia ruchu. Wyłączenie animacji w aplikacji również daje `true`. |
 | `narrowViewport` | Boolean z zapytania `(width < 64rem)`. |
+| `maxCanvasFrameRate` | Opcjonalne `120`. Obecność pola sygnalizuje obsługę `scene.frameRate` przez hosta. [Częstotliwość odświeżania](#częstotliwość-odświeżania) |
 | `calendar` | `{ year: number, month: number, day: number }` w lokalnej strefie klienta. Miesiąc od 1 do 12. Host sprawdza zmianę dnia co minutę i przy powrocie do widocznego dokumentu. |
 | `active` | Boolean informujący, czy ta warstwa ma włączony tryb interaktywny. Pasywna warstwa otrzymuje `false`. |
 | `activity` | Bieżący stan zbiorczy, dostępny przy deklaracji `events: ["activity.changed"]`. |
@@ -66,20 +67,6 @@ Wybór polecenia w **Command palette** lub użycie skrótu otwiera okno hosta **
 
 `Canvas` to węzeł deklaratywny. W warstwie i widgecie musi być korzeniem wyniku. W drzewie widoku komponentu lub polecenia zajmuje prostokąt o proporcjach 16:9 i szerokości rodzica. Canvas służy do grafiki i jest pomijany przez technologie asystujące. Host czyści powierzchnię przed rysowaniem, a elementy nakłada kolejno zgodnie z kolejnością w `items`. [Walidacja](../apps/web/src/lib/features/plugins/contract.ts) · [Widok](../apps/web/src/lib/features/plugins/render/PluginView.svelte) · [Rysowanie](../apps/web/src/lib/features/plugins/render/draw-scene.ts)
 
-```js
-exports.mark = function () {
-  return {
-    type: "Canvas",
-    scene: {
-      items: [
-        { type: "circle", x: 0.5, y: 0.5, radius: 0.08, color: "accent",
-          animation: { dx: 0, dy: -0.15, duration: 600, opacity: 0.25 } }
-      ]
-    }
-  };
-};
-```
-
 | `type` elementu `items` | Wymagane pola | Geometria |
 | --- | --- | --- |
 | `rect` | `x`, `y`, `width`, `height`, `color` | Wypełniony prostokąt. `x` i `y` wskazują jego lewy górny róg, a `width` i `height` są ułamkami odpowiednich osi. |
@@ -93,7 +80,30 @@ Liczby muszą być skończone. Układ współrzędnych biegnie od lewego górneg
 
 Każdy kształt może mieć `animation: { dx, dy, duration, repeat?, opacity? }`. `dx` i `dy` są wymagane i należą do `[-4, 4]`. Oznaczają przesunięcie końcowe jako ułamek szerokości i wysokości. `duration` jest liczbą z zakresu 1–120 000 ms. Przesunięcie narasta liniowo od zera, a mnożnik własnego krycia kształtu zmienia się liniowo od 1 do opcjonalnego `opacity` z zakresu `[0, 1]`. Pominięcie `opacity` zachowuje mnożnik 1. Bez `repeat: true` element pozostaje w stanie końcowym. Powtórzenie zaczyna następny cykl od pozycji i krycia początkowego. Nowa scena zaczyna animację od początku. Z ograniczeniem ruchu host maluje klatkę z czasu 0. [Walidacja](../apps/web/src/lib/features/plugins/contract.ts) · [Interpolacja](../apps/web/src/lib/features/plugins/render/draw-scene.ts)
 
-Host renderuje animację bez wywoływania kodu pluginu dla każdej klatki. Canvas w aplikacji ogranicza odświeżanie do 30 klatek/s oraz rozdzielczość bufora do DPR 2, 2048 pikseli na oś i 2 073 600 pikseli łącznie. Maluje, gdy powierzchnia ma dodatnie wymiary, przecina widoczny obszar dokumentu i nie trafia pod `inert`. Po zatrzymaniu zwalnia bitmapy i zmniejsza bufor do 1 × 1. Widget ma oddzielny renderer o stałej rozdzielczości. [Renderer Canvas](../apps/web/src/lib/features/plugins/render/canvas.ts) · [Obserwacja widoczności](../apps/web/src/lib/shared/activity.ts) · [Renderer widgetu](../apps/web/src/lib/features/plugins/render/widget-canvas.ts)
+Renderer w oknie aplikacji maluje, gdy powierzchnia ma dodatnie wymiary, przecina widoczny obszar dokumentu i nie trafia pod `inert`. Po utracie widoczności zwalnia bitmapy i zmniejsza bufor do 1 × 1. Bufor ma limity DPR 2, 2048 pikseli na oś i 2 073 600 pikseli łącznie. Renderer przerywa ciągłe odświeżanie, gdy Canvas jest ukryty, scena jest statyczna lub animacja dobiegła końca. Przy ograniczeniu ruchu maluje tylko w odpowiedzi na zmiany, np. nową scenę lub zmianę rozmiaru. [Renderer Canvas](../apps/web/src/lib/features/plugins/render/canvas.ts) · [Obserwacja widoczności](../apps/web/src/lib/shared/activity.ts)
+
+### Częstotliwość odświeżania
+
+Opcjonalne `scene.frameRate` przyjmuje wyłącznie liczby `30`, `60` lub `120`. Pole określa górny limit odświeżania animacji w klatkach na sekundę. Rzeczywista częstotliwość zależy od ekranu, przeglądarki i obciążenia. Po pominięciu pola limit wynosi 30 klatek/s dla warstw pasywnych, komponentów oraz paneli i stron poleceń, a dla aktywnej warstwy interaktywnej wynosi 120 klatek/s. Ustaw `30`, aby ograniczyć także aktywną warstwę interaktywną do 30 klatek/s.
+
+W jednym oknie Web lub Desktop najwyżej jeden widoczny Canvas, w którym trwa animacja, może przekroczyć 30 klatek/s. Jeśli kilka scen kwalifikuje się do wyższego limitu, pierwszeństwo ma aktywna warstwa interaktywna. Pozostałe sceny odświeżają się z limitem 30 klatek/s. Klatki rysuje host bez dodatkowych wywołań QuickJS. Limit zdarzeń `move` nadal wynosi jedno zdarzenie na 50 ms. [Renderer Canvas](../apps/web/src/lib/features/plugins/render/canvas.ts) · [Zdarzenia wskaźnika](#tryb-interaktywny)
+
+Host obsługujący pole przekazuje `model.maxCanvasFrameRate: 120` w wywołaniach warstwy, komponentu, panelu i strony polecenia. Gdy pole modelu jest nieobecne, pomiń `scene.frameRate` w wyniku. Starszy klient v1 odrzuci scenę zawierającą nieznane pole. W manifeście użyj `"render": "mark"` dla warstwy lub `"run": "mark"` dla polecenia otwierającego panel lub stronę. [Dane wywołania](plugins-api.md#eksporty-i-dane-wywołania)
+
+```js
+exports.mark = function ({ model }) {
+  const scene = {
+    items: [
+      {
+        type: "circle", x: 0.5, y: 0.5, radius: 0.08, color: "accent",
+        animation: { dx: 0, dy: -0.15, duration: 600, opacity: 0.25 },
+      },
+    ],
+  };
+  if (model?.maxCanvasFrameRate === 120) scene.frameRate = 60;
+  return { type: "Canvas", scene };
+};
+```
 
 ### Zasoby PNG i WAV
 
@@ -156,7 +166,7 @@ Priorytet jest wspólny z Activity notch. `approval` i `answer` mają równy, na
 | `activity` | Bieżący stan przy deklaracji `events`. |
 | `settings` | Bieżący obiekt preferencji tej paczki przy deklaracji `settings`. |
 
-Model widgetu ogranicza się do powyższych pól. Położenie na monitorze ustala host. [Model widgetu](../apps/web/src/lib/features/plugins/host/DesktopPluginWidget.svelte)
+Host pomija `maxCanvasFrameRate` w modelu widgetu. Położenie na monitorze ustala host. [Model widgetu](../apps/web/src/lib/features/plugins/host/DesktopPluginWidget.svelte)
 
 ### Włączenie i położenie
 
@@ -168,7 +178,7 @@ Początek prostokąta wynika z obszaru roboczego `workArea` monitora, czyli jego
 
 ### Klatki, izolacja i cykl życia
 
-Renderer Canopy maluje widget na ukrytym Canvas 192 × 192 px, w siatce logicznej 96 × 96, i wystawia klatki PNG w odstępach co najmniej 125 ms (do 8 klatek/s). Przy animacji używa timera, dzięki czemu renderowanie nie zależy od klatek animacji głównego okna. Po zakończeniu animacji wystarczy ostatnia klatka. Limit klatki wynosi 200 000 znaków dla całego `data:image/png;base64,…`. Bez poprawnej sceny lub przy przekroczeniu limitu host wycofuje klatkę. [Rasteryzacja](../apps/web/src/lib/features/plugins/render/widget-canvas.ts)
+Renderer Canopy maluje widget na ukrytym Canvas 192 × 192 px, w siatce logicznej 96 × 96, i przekazuje klatki PNG przez IPC w odstępach co najmniej 125 ms (do 8 klatek/s). W scenie widgetu pomiń `frameRate`. Przy animacji renderer używa timera, dzięki czemu renderowanie nie zależy od klatek animacji głównego okna. Po zakończeniu animacji wystarczy ostatnia klatka. Limit klatki wynosi 200 000 znaków dla całego `data:image/png;base64,…`. Bez poprawnej sceny lub przy przekroczeniu limitu host wycofuje klatkę. [Rasteryzacja](../apps/web/src/lib/features/plugins/render/widget-canvas.ts)
 
 Wewnętrzny most hosta przekazuje listę klatek `{ id, png, placement }`. `id` to 64 małe znaki szesnastkowe SHA-256 paczki. `png` to URL danych obrazu wygenerowanego przez hosta. `placement` ma kształt konfiguracji położenia opisanej wyżej. Proces główny odrzuca m.in. duplikaty kluczy, nadmiarowe pola, niepoprawne współrzędne i zły podpis PNG lub rozmiar z nagłówka. Odizolowany renderer dekoduje obraz i potwierdza wymiary przed pokazaniem. Okno jest przezroczyste, zawsze na wierzchu, bez ramki, fokusu i interakcji. Używa osobnej sesji Electron z blokadą uprawnień, nawigacji, nowych okien i połączeń do zasobów spoza dokumentu widgetu i PNG danych. Plugin zwraca scenę. Uprawnienie do wysyłania danych przez ten most, lista ekranów i dekodowanie klatki należą do hosta. [Format klatek](../apps/desktop/src/plugin-widget-frames.ts) · [Okno i sesja](../apps/desktop/src/plugin-widget-window.ts) · [Dekodowanie](../apps/desktop/src/plugin-widget-preload.ts)
 

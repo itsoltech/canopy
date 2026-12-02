@@ -192,7 +192,7 @@
 
 <div class="pointer-events-none absolute inset-0 isolate overflow-hidden" bind:this={root} data-plugin-layer={layer.id}>
   {#if scene && (!layer.input || layer.input === "passthrough" || active)}
-    <PluginCanvas {scene} {assets} />
+    <PluginCanvas {scene} {assets} interactive={active} />
   {/if}
   {#if active}
     <button

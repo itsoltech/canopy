@@ -20,6 +20,7 @@ const maxImages = 16;
 const maxSceneItems = 256;
 const maxPathPoints = 256;
 const maxScenePoints = 4096;
+export const MAX_PLUGIN_CANVAS_FRAME_RATE = 120;
 
 const Coordinate = Schema.Finite.check(Schema.isBetween({ minimum: -4, maximum: 4 }));
 const Dimension = Schema.Finite.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(4));
@@ -69,6 +70,7 @@ const Shape = Schema.Union([
 const Scene = Schema.Struct({
   items: Schema.mutable(Schema.Array(Shape).check(Schema.isMaxLength(maxSceneItems))),
   audio: optional(Identifier),
+  frameRate: optional(Schema.Literals([30, 60, MAX_PLUGIN_CANVAS_FRAME_RATE])),
 }).check(
   Schema.makeFilter(
     ({ items }) =>
