@@ -16,6 +16,8 @@
 
   type Mode = ActivityNotchPlacement["mode"];
 
+  let { enabled }: { enabled: boolean } = $props();
+
   let placement = $state<ActivityNotchPlacement>();
   let displays = $state<ActivityNotchDisplay[]>([]);
 
@@ -126,7 +128,7 @@
   }
 
   export async function resetDefaults(): Promise<void> {
-    if (changed) await save(fallback);
+    if (!placement || changed) await save(fallback);
   }
 </script>
 
@@ -142,7 +144,7 @@
   </span>
 {/snippet}
 
-{#if placement}
+{#if enabled && placement}
   <PreferenceRow
     title="Position"
     description={descriptions[placement.mode]}

@@ -1,5 +1,7 @@
 # Powiadomienia
 
+Aktualizacja (2026-12-02, kod źródłowy). Na macOS i Windows nakładka aktywności ma własną sekcję **Settings → Notch**. [Activity notch](desktop.md#activity-notch)
+
 Aktualizacja (2026-12-02). Toasty w webie i na desktopie zachowują pozycję
 względem okna aplikacji po otwarciu lub zamknięciu Settings.
 
@@ -269,9 +271,6 @@ z wyborem Off, Notifications lub Notifications with sound. Strona zawiera też
 **Claude usage limit resets** i **Codex usage limit resets** (domyślnie Off) oraz
 **In-app notifications**. **Grok usage limit resets** jest niedostępne bez
 wiarygodnego odczytu limitu konta. Natywne iOS i Android nie oferują alertów o odnowieniu limitu.
-Na macOS i Windows można tu włączyć **Activity notch**. Włączona nakładka ma wiersz
-**Position** z położeniami Notch, Edge i Floating, zapisanymi dla komputera
-([szczegóły](desktop.md#activity-notch)).
 **Restore device defaults** przywraca domyślne ustawienia alertów na tym urządzeniu.
 Ustawienie **Notify agent about pull requests** w Threads → Conversation i w ustawieniach
 projektu wysyła do agenta powiązanego wątku informacje o konfliktach i wynikach sprawdzeń.

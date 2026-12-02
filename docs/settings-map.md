@@ -1,5 +1,7 @@
 # Mapa ustawień Canopy
 
+Status (2026-12-02, kod źródłowy). Na macOS i Windows sekcja **Notch** znajduje się pod **Notifications** w ustawieniach Desktop.
+
 Status (2026-12-01, kod źródłowy). Na telefonie **Appearance → Interface** zawiera przełącznik **Animated mascots** przy włączonym module Bots.
 
 Status (2026-11-28): Context display w Appearance pozwala wybrać Percentage na webie, desktopie i telefonie.
@@ -53,7 +55,7 @@ Grupy porządkują nawigację, a wybór nazwy sekcji otwiera jej ustawienia.
 
 | Grupa | Sekcje w kolejności widocznej w menu |
 | --- | --- |
-| Preferences | General, Appearance, Accessibility, Notifications, Keybindings |
+| Preferences | General, Appearance, Accessibility, Notifications, Notch (Desktop na macOS i Windows), Keybindings |
 | Workspace | Threads, Projects, Worktrees, Diffs, Scheduled tasks, Import |
 | Agents | Providers, Agent environment, Agent tools, Memory, Text generation |
 | Connections | Connectors, GitHub, Proxies, Network access, Devices, Linked computers |
@@ -162,6 +164,8 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Notifications | Codex usage limit resets | urządzenie | Off | Cichy alert w web/desktop o potwierdzonym odnowieniu wyczerpanego limitu konta Codex z pełnym odczytem app-servera lub z datowanymi pomiarami CLIProxyAPI |
 | Notifications | Grok usage limit resets | web/desktop | Niedostępne | Informacja o braku odczytu pozwalającego potwierdzić odnowienie limitu Groka |
 | Notifications | In-app notifications | urządzenie | On | Toast o innym wątku lub rozmowie bota albo resecie limitu dostawcy przy fokusie aplikacji |
+| Notch | Activity notch | profil Desktop | Off | Nakładka aktywności wątków i botów na macOS i Windows ([desktop.md](desktop.md#activity-notch)) |
+| Notch | Position | komputer | Notch na macOS, Edge na Windows | Położenie nakładki, a w trybie Edge lub Floating także wybór podłączonego ekranu |
 | Sidebar | Project filter | urządzenie/gateway | All projects | Filtr listy aktywnej i archiwum, niezależny od pozostałych urządzeń |
 | Threads / Thread list / Sidebar | Group by | urządzenie/gateway | None | None / Project / Project & worktree; zwijane nagłówki z ikonami projektów i liczbą wątków w web/desktop oraz mobile. Zachowuje przypięcia i priorytet pytań; reset wyłącza oba poziomy |
 | Threads / Thread list / Sidebar | Project order | urządzenie/gateway | Latest activity | Kolejność grup według aktywności, nazwy lub utworzenia projektu; bez obietnicy ostatniej wiadomości użytkownika, której indeks nie udostępnia |
