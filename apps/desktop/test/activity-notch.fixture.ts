@@ -380,27 +380,42 @@ async function openOverlay(origin: string, source: BrowserWindow, settings: Brow
 }
 
 async function checkNotice(overlay: BrowserWindow, source: BrowserWindow, workingRow: ActivityNotchRow) {
-  enter("popping out only the row that changed state");
   const other = { path: "/threads/synthetic-other", state: "working", title: "Keep working" } as const;
   const [, otherRow] = await publishRows(overlay, source, [working, other]);
   assert.ok(otherRow && Number.isSafeInteger(otherRow.id));
-  const approval = { ...working, state: "approval" } as const;
+
+  enter("keeping the notch compact for a viewed completion");
+  await source.webContents.executeJavaScript(
+    `history.replaceState(null, "", ${JSON.stringify(`${route}?from=fixture#message`)})`,
+  );
+  assert.equal(source.isFocused(), true);
+  const headerHeight = overlay.getBounds().height;
+  const completed = { ...working, state: "completed" } as const;
+  const completedRow = { ...workingRow, state: "completed" } as const;
+  const [viewed] = await Promise.all([receiveRows(), publish(source, [completed, other])]);
+  assert.equal(viewed.notice, null);
+  assert.deepEqual(viewed.rows, [completedRow, otherRow]);
+  assertNativeBounds(overlay, 0, headerHeight);
+
+  enter("popping out a background completion");
+  await publishRows(overlay, source, [working, other]);
 
   const [popped, update] = await Promise.all([
     receiveLayout(overlay),
     receiveRows(),
-    publish(source, [approval, other]),
+    publish(source, [completed, { ...other, state: "completed" }]),
   ]);
 
-  assert.equal(update.notice, workingRow.id);
-  assert.deepEqual(update.rows, [{ ...workingRow, state: "approval" }, otherRow]);
+  assert.equal(update.notice, otherRow.id);
+  assert.deepEqual(update.rows, [completedRow, { ...otherRow, state: "completed" }]);
   await waitForNativeSize(overlay, popped.layout);
   assertNativeBounds(overlay, 1, popped.layout.headerHeight);
-  await waitForRows(overlay, ["Open Restore focus, Needs approval"]);
+  await waitForRows(overlay, ["Open Keep working, Completed"]);
 
   enter("dismissing the notice");
   await toggleOverlay(overlay);
   assertNativeBounds(overlay, 0, popped.layout.headerHeight);
+  const approval = { ...working, state: "approval" } as const;
   assert.deepEqual(await publishRows(overlay, source, [approval]), [{ ...workingRow, state: "approval" }]);
 }
 
