@@ -119,11 +119,12 @@
         value={edit.advisor}
         workerId={thread.workerId}
         {worker}
+        disabled={busy}
         onchange={(advisor) => (edit = { ...edit, advisor })}
       />
     </Field>
     {#if advisorOn(edit.advisor)}
-      <AdvisorReview advisor={edit.advisor} onchange={(advisor) => (edit = { ...edit, advisor })} />
+      <AdvisorReview advisor={edit.advisor} disabled={busy} onchange={(advisor) => (edit = { ...edit, advisor })} />
     {/if}
     {#if error}<Alert tone="error">{error}</Alert>{/if}
     <DialogActions>

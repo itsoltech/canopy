@@ -16,6 +16,7 @@ import { Journal, type ThreadEventInit } from "../journal/index.ts";
 import { TextGeneration } from "./text-generation.ts";
 import { CommandError } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
+import { ADVISOR_TIMEOUT_MS } from "../providers/advisor-tool.ts";
 import { compactAdvisorText } from "./advisor-material.ts";
 import { addAdvisorUsage, advisorResponse } from "./advisor-response.ts";
 import type { AdvisorReadReceipts } from "./advisor-read-receipts.ts";
@@ -65,6 +66,8 @@ export class AdvisorRunner {
           advisor.model,
           input.goal.trim().replaceAll("\r\n", "\n"),
           identity,
+          // Keep the existing journal key for consultations at the provider default.
+          ...(advisor.effort ? [advisor.effort] : []),
         ]),
       )
       .digest("hex");
@@ -190,10 +193,12 @@ export class AdvisorRunner {
           provider: advisor.provider,
           profileId: advisor.providerProfileId,
           model: advisor.model,
+          effort: advisor.effort,
           prompt,
         }),
         config,
         abort,
+        ADVISOR_TIMEOUT_MS,
       );
 
       addAdvisorUsage(usages, result.consumedUsages ?? [], advisor.model);
@@ -222,7 +227,7 @@ export class AdvisorRunner {
     let severity = AdvisorSeverity.UNSPECIFIED;
     let error = "";
     const usages = new Map<string, Usage>();
-    const timeout = setTimeout(() => abort.abort("timeout"), 55_000).unref();
+    const timeout = setTimeout(() => abort.abort("timeout"), ADVISOR_TIMEOUT_MS).unref();
 
     try {
       if (!config) throw new CommandError("PROVIDER_UNAVAILABLE", "", false);

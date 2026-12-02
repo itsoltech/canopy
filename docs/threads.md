@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status gałęzi rozwojowej (2026-12-02). Dla modelu doradcy można wybrać poziom
+rozumowania w kompozytorze, ustawieniach i szczegółach wątku.
+[Doradca wątku](#doradca-wątku)
+
 Status gałęzi rozwojowej (2026-12-01). Co sekundę gateway sprawdza w indeksie SQLite terminy wybudzenia wątków właściciela. Otwiera transakcję zapisu po znalezieniu zaległego terminu i ponownie sprawdza go w transakcji. [Usypianie](#usypianie)
 
 Status (2026-12-01). Przy aktualizacji osi czasu, odczycie odziedziczonych tur
@@ -18,6 +22,10 @@ ustawia fokus w polu wiadomości, gdy formularz jest gotowy. [Wiersz wątku](#wi
 Status (2026-11-29). Web, desktop, iOS i Android pozwalają włączyć automatyczną
 archiwizację bezczynnych wątków w Settings → Threads → Archiving.
 [Okres bezczynności](#automatyczna-archiwizacja-po-okresie-bezczynności)
+
+Status gałęzi rozwojowej (2026-12-02). Konsultacja doradcy ma wspólny limit 8 minut
+na wszystkie rundy. Codex i Claude czekają na wynik `ask_advisor` do 8 minut i 30 sekund.
+[Doradca wątku](#doradca-wątku)
 
 Status (2026-12-01). Agent z dostępem do doradcy otrzymuje wskazówkę, kiedy
 wywołać `ask_advisor`. Doradca może sprawdzać kod oraz oceniać plan, zmiany i końcową odpowiedź.
@@ -149,6 +157,12 @@ główny agent. Ustawienie **Off** wyłącza konsultacje. Wybór modelu pozwala
 agentowi zasięgać rady w razie potrzeby. Opcje automatycznego przeglądu planów i zmian oraz końcowych odpowiedzi
 włącza się niezależnie. Istniejące wątki domyślnie zachowują poprzedni zakres przeglądu.
 
+**Reasoning effort** pokazuje poziomy dostępne dla wybranego modelu doradcy.
+**Default** stosuje domyślny poziom dostawcy. Wybrany poziom dotyczy ręcznych
+konsultacji i automatycznych przeglądów. Wybór innego modelu lub profilu
+przywraca **Default**. Zmiana poziomu przy odziedziczonym doradcy zapisuje własne
+ustawienie doradcy dla wątku lub projektu.
+
 W **Settings → Threads → New threads** karta **Advisor** zawiera model doradcy,
 oba rodzaje przeglądu i wybór projektów. **Restore defaults** na karcie **New threads**
 przywraca ogólne ustawienia wątków i zachowuje wybór doradcy oraz jego zakres.
@@ -187,9 +201,15 @@ zadania, odpowiedź i ograniczony materiał z wykonania narzędzi. Gdy włączon
 końcowy przegląd może objąć odpowiedź i zmiany w jednej konsultacji. Aktualizacja listy zadań
 sama nie rozpoczyna przeglądu.
 
-Konsultację wykonuje worker przez wybrany profil Claude, Codex albo Grok. Doradca może poprosić
-workera najwyżej dwa razy na konsultację o odczyt pliku, listę ścieżek pasujących do wzorca
-lub wyszukanie dosłownego tekstu. Wynik zawiera ścieżki, a przy odczycie i wyszukiwaniu
+Konsultację wykonuje worker przez wybrany profil Claude, Codex albo Grok.
+Worker stosuje jeden limit 8 minut na ręczną konsultację lub automatyczny przegląd,
+wliczając wszystkie rundy generowania i odczyty plików. Codex i Claude mają dodatkowe
+30 sekund na odebranie wyniku `ask_advisor`. Codex ustawia ten limit dla całego
+serwera `canopy_connectors` w wątku z doradcą.
+
+Doradca może poprosić workera najwyżej dwa razy na konsultację o odczyt pliku,
+listę ścieżek pasujących do wzorca lub wyszukanie dosłownego tekstu. Wynik zawiera
+ścieżki, a przy odczycie i wyszukiwaniu
 także numery linii. Worker sprawdza pliki źródłowe, dokumentację i konfigurację w katalogu
 roboczym Git wątku. Pomija m.in. pliki ignorowane i ukryte, dane poufne, pliki generowane
 i dowiązania. Gdy adapter Codexa potwierdzi uprawnienia bieżącej tury, doradca może

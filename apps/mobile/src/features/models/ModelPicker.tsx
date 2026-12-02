@@ -3,7 +3,7 @@ import { Provider } from "@canopy/contracts";
 import { PickerSheet } from "../../ui/Picker";
 import { Segmented } from "../../ui/Segmented";
 import { ProviderIcon } from "../../ui/ProviderIcon";
-import type { ModelChoice } from "./catalog";
+import { effortLabel as effortName, type ModelChoice } from "./catalog";
 import { useEffortLabel } from "../settings/display";
 
 const CHOICE = "choice:";
@@ -121,27 +121,29 @@ export function ModelPickerSheet<T extends PickerModel>({
   );
 }
 
-/** Reasoning efforts of one model, lowest first; "Default" follows the model's own default. */
+/** Reasoning efforts of one model, lowest first, with an optional choice for the empty value. */
 export function EffortPickerSheet({
   visible,
   onClose,
   choice,
   value,
   onSelect,
-  automatic = false,
+  title = "Reasoning effort",
+  defaultOption,
 }: {
   visible: boolean;
   onClose: () => void;
   choice: (Pick<ModelChoice, "efforts"> & Partial<Pick<ModelChoice, "defaultEffort">>) | undefined;
   value: string;
   onSelect: (effort: string) => void;
-  automatic?: boolean;
+  title?: string;
+  defaultOption?: string;
 }) {
   const effortLabel = useEffortLabel();
 
   return (
     <PickerSheet
-      title="Reasoning effort"
+      title={title}
       visible={visible}
       onClose={onClose}
       value={value}
@@ -149,10 +151,11 @@ export function EffortPickerSheet({
       sections={[
         {
           options: [
-            ...(automatic ? [{ value: "", label: "Auto" }] : []),
+            ...(defaultOption ? [{ value: "", label: defaultOption }] : []),
             ...(choice?.efforts ?? []).map((id) => ({
               value: id,
               label: effortLabel(id),
+              accessibilityLabel: effortName(id),
               badge: id === choice?.defaultEffort ? "Default" : undefined,
               icon: "light-bulb" as const,
             })),

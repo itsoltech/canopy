@@ -13,11 +13,13 @@ import { prepareClaudeHome } from "../providers/claude/home.ts";
 import { CommandError, usableBy, type CommandOutput } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
 
+const TEXT_GENERATION_TIMEOUT_MS = 30_000;
+
 /** Register before journal/storage/CLI admission. A queued request must expire with its gateway waiter too. */
 export async function trackGeneration<T>(requests: Map<string, AbortController>, id: string, run: () => Promise<T>) {
   const abort = new AbortController();
   requests.set(id, abort);
-  const timer = setTimeout(() => abort.abort(), 30_000);
+  const timer = setTimeout(() => abort.abort(), TEXT_GENERATION_TIMEOUT_MS);
 
   try {
     return await run();
@@ -41,7 +43,12 @@ export class TextGeneration {
     return this.run(kind.value, config, abort);
   }
 
-  async run(input: GenerateText, config: AppliedConfig, abort: AbortController): Promise<CommandOutput> {
+  async run(
+    input: GenerateText,
+    config: AppliedConfig,
+    abort: AbortController,
+    timeoutMs = TEXT_GENERATION_TIMEOUT_MS,
+  ): Promise<CommandOutput> {
     if (this.ctx.state.closing) throw new CommandError("SHUTTING_DOWN", "worker is shutting down", false);
 
     if (this.ctx.state.generations.size >= 4) throw new CommandError("BUSY", "text generation capacity reached", false);
@@ -113,6 +120,7 @@ export class TextGeneration {
               dataDir: this.ctx.state.options.dataDir,
               pricing: this.ctx.state.xaiPricing,
               linkDeviceLogin: config.grok.linkDeviceLogin,
+              timeoutMs,
             },
             abort.signal,
           ),
@@ -162,7 +170,7 @@ export class TextGeneration {
       // Harness errors may contain an endpoint or auth env; do not forward them to logs or the gateway.
       throw new CommandError(
         abort.signal.aborted ? "TEXT_GENERATION_CANCELLED" : "TEXT_GENERATION_FAILED",
-        "text generation failed or exceeded 30 seconds",
+        `text generation failed or exceeded ${timeoutMs / 1000} seconds`,
         false,
         [...consumed.values()],
       );

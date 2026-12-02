@@ -1,4 +1,4 @@
-import { advisorTool } from "../advisor-tool.ts";
+import { ADVISOR_TOOL_TIMEOUT_MS, ASK_ADVISOR, advisorTool } from "../advisor-tool.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -67,6 +67,7 @@ function timedCall(options: ClaudeBusOptions, call: AgentToolCall): Promise<Agen
 
   if (!call.connectorAccountId) {
     if (call.toolName === "show_images") timeout = IMAGE_PUBLICATION_TIMEOUT_MS;
+    else if (call.toolName === ASK_ADVISOR) timeout = ADVISOR_TOOL_TIMEOUT_MS;
     else if (call.toolName === "start_thread") timeout = WORKTREE_CLIENT_TIMEOUT_MS + 10_000;
   }
 

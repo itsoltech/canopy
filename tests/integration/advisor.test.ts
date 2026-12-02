@@ -477,6 +477,7 @@ test.skipIf(!dockerAvailable)(
       provider: Provider.CODEX,
       providerProfileId: "native",
       model: "gpt-5.5",
+      effort: "high",
       reviewFinalAnswer: true,
     });
 
@@ -503,6 +504,9 @@ test.skipIf(!dockerAvailable)(
       const disabled = (await gw.api.createThread({ ...input, title: "Project off" })).thread!;
       expect(disabled.advisor).toEqual(create(AdvisorConfigSchema));
 
+      expect(
+        await failure(gw.api.updateThread({ threadId: disabled.id, advisor: { ...selected, effort: "xhigh" } })),
+      ).toContain("supports the reasoning efforts low, medium, high");
       await gw.api.updateThread({ threadId: disabled.id, advisor: selected });
       await gw.api.updateThread({ threadId: disabled.id, title: "Renamed" });
       expect((await gw.api.getThread({ threadId: disabled.id })).thread?.advisor).toEqual(selected);
@@ -568,7 +572,7 @@ test.skipIf(!dockerAvailable)(
       content: {
         text: "Implement this change",
         clientRequestId: Bun.randomUUIDv7(),
-        advisor: { provider: Provider.CODEX, providerProfileId: "native", model: "gpt-5.5" },
+        advisor: { provider: Provider.CODEX, providerProfileId: "native", model: "gpt-5.5", effort: "high" },
       },
     });
 

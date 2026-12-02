@@ -33,7 +33,7 @@ export function ComposerModelBar({
   effort?: Omit<ComponentProps<typeof ComposerEffortPicker>, "onModel">;
   loadingEffort?: boolean;
   speed?: { value: string; label: string };
-  advisor?: { title: string; accessibilityLabel: string; onPress: () => void };
+  advisor?: { title: string; accessibilityLabel: string; disabled?: boolean; onPress: () => void };
   role?: RolePill | undefined;
   onPick: (kind: Pick) => void;
 }) {

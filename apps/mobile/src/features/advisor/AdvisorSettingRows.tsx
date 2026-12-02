@@ -6,10 +6,11 @@ import { ModelPickerSheet } from "../models/ModelPicker";
 import type { ModelSection } from "../models/catalog";
 import { SettingSelectRow, SettingToggle } from "../settings/SettingsGroup";
 import { ResetSetting } from "../settings/ResetSetting";
+import { AdvisorEffortRow } from "./AdvisorEffortRow";
 import { advisorChoice, advisorConfig, advisorName, advisorOn } from "./advisor";
 
 /**
- * The advisor's model and automatic review as rows of its own "Advisor" group (web: AdvisorPicker + AdvisorReview). `value` undefined =
+ * The advisor's model, effort and automatic review as rows of its own "Advisor" group. `value` undefined =
  * inherit `inherited` when `inheritable` (a project's defaults), else off.
  */
 export function AdvisorSettingRows({
@@ -55,6 +56,9 @@ export function AdvisorSettingRows({
         onPress={() => setOpen(true)}
         disabled={disabled}
       />
+      {advisorOn(effective) && (
+        <AdvisorEffortRow value={effective} choice={chosen} disabled={disabled} onChange={onChange} />
+      )}
       {advisorOn(value) &&
         advisorReviewOptions.map(({ key, title, hint, reset }) => (
           <SettingToggle

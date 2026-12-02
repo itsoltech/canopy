@@ -22,12 +22,21 @@ export function advisorSections(sections: readonly ModelSection[]): ModelSection
 export function advisorConfig(choice?: ModelChoice, previous?: AdvisorConfig): AdvisorConfig {
   if (!choice) return create(AdvisorConfigSchema);
 
+  const sameModel =
+    advisorOn(previous) &&
+    previous.provider === choice.provider &&
+    profileValue(previous.providerProfileId) === choice.profileId &&
+    (previous.model === choice.model ||
+      previous.model === choice.resolvedModel ||
+      choice.aliases.includes(previous.model));
+
   return create(AdvisorConfigSchema, {
     automaticReview: previous?.automaticReview,
     reviewFinalAnswer: previous?.reviewFinalAnswer,
     provider: choice.provider,
     providerProfileId: choice.profileId,
     model: choice.model,
+    effort: sameModel && choice.efforts.includes(previous.effort) ? previous.effort : "",
   });
 }
 
@@ -53,7 +62,8 @@ export const sameAdvisor = (a: AdvisorConfig | undefined, b: AdvisorConfig | und
     (a.provider === b?.provider &&
       profileValue(a.providerProfileId) === profileValue(b.providerProfileId) &&
       a.automaticReview === b.automaticReview &&
-      a.reviewFinalAnswer === b.reviewFinalAnswer));
+      a.reviewFinalAnswer === b.reviewFinalAnswer &&
+      (a.effort ?? "") === (b.effort ?? "")));
 
 /** Advisor sections across workers, once per instance (defaults apply wherever a thread runs). */
 export function mergedAdvisorSections(lists: Iterable<readonly ModelSection[]>): ModelSection[] {

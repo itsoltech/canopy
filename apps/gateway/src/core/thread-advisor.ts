@@ -37,5 +37,5 @@ export async function checkAdvisorPlacement(
   )
     throw new InvalidError("Choose an advisor instance enabled on this worker.");
 
-  await coreCheckModel(core, { workspaceId, provider: advisor.provider, profileId }, advisor.model, "");
+  await coreCheckModel(core, { workspaceId, provider: advisor.provider, profileId }, advisor.model, advisor.effort);
 }

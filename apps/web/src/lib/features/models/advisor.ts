@@ -8,7 +8,7 @@ import {
   providerKeyOf,
   type ProviderKey,
 } from "#lib/features/threads/providers.ts";
-import { findOption, modelDisplayName, modelOption, type ModelOption } from "./catalog.ts";
+import { findOption, modelDisplayName, modelOption, type EffortLevel, type ModelOption } from "./catalog.ts";
 
 /**
  * An advisor needs a concrete model id. An absent advisor inherits the default or leaves the setting untouched.
@@ -27,21 +27,42 @@ export function advisorOptions(options: readonly ModelOption[]): ModelOption[] {
 export function mergedAdvisorOptions(lists: Iterable<readonly ModelOption[]>): ModelOption[] {
   const seen = new Map<string, ModelOption>();
 
-  for (const list of lists)
-    for (const option of advisorOptions(list)) if (!seen.has(option.key)) seen.set(option.key, option);
+  for (const list of lists) {
+    for (const option of advisorOptions(list)) {
+      const current = seen.get(option.key);
+
+      if (!current || (current.origin !== "catalog" && option.origin === "catalog")) seen.set(option.key, option);
+    }
+  }
 
   return [...seen.values()];
 }
 
 export const advisorOn = (config: AdvisorConfig | undefined): config is AdvisorConfig => !!config?.model;
 
+export const advisorEfforts = (option: ModelOption | undefined): readonly EffortLevel[] =>
+  option?.origin === "catalog" ? option.efforts : [];
+
 export function advisorConfig(option?: ModelOption, previous?: AdvisorConfig): AdvisorConfig {
   if (!option) return create(AdvisorConfigSchema);
+  const provider = Provider[option.provider];
+
+  const sameModel =
+    advisorOn(previous) &&
+    previous.provider === provider &&
+    profileIdValue(previous.providerProfileId) === option.profileId &&
+    findOption([option], option.provider, option.profileId, previous.model) !== undefined;
+
+  const effort =
+    sameModel && (option.origin !== "catalog" || advisorEfforts(option).some(({ id }) => id === previous.effort))
+      ? previous.effort
+      : "";
 
   return create(AdvisorConfigSchema, {
-    provider: Provider[option.provider],
+    provider,
     providerProfileId: option.profileId,
     model: option.model,
+    effort,
     automaticReview: previous?.automaticReview,
     reviewFinalAnswer: previous?.reviewFinalAnswer,
   });
@@ -90,6 +111,7 @@ export const sameAdvisor = (a: AdvisorConfig | undefined, b: AdvisorConfig | und
   (!a?.model ||
     (a.provider === b?.provider &&
       profileIdValue(a.providerProfileId) === profileIdValue(b.providerProfileId) &&
+      (a.effort ?? "") === (b.effort ?? "") &&
       a.automaticReview === b.automaticReview &&
       a.reviewFinalAnswer === b.reviewFinalAnswer));
 

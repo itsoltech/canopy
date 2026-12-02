@@ -21,6 +21,9 @@ export function advisorProblem(advisor?: AdvisorConfig): string | undefined {
   )
     return "Choose a valid advisor model and provider instance.";
 
+  if (advisor.effort && (advisor.effort.length > 40 || !/^[a-z][a-z0-9_-]*$/.test(advisor.effort)))
+    return "Choose a valid reasoning effort for the advisor.";
+
   return undefined;
 }
 

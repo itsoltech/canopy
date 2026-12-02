@@ -45,6 +45,7 @@ export function NewThreadScreen() {
   const [picker, setPicker] = useState<Picker | null>(null);
   const { project, worker, permissionMode, message, blocker, error } = state;
   const look = permissionLook(permissionMode);
+  const advisorDisabled = state.busy || !message.persistent || Boolean(message.persistent.pendingCreate);
 
   if (!session) return <Redirect href="/pair" />;
 
@@ -90,7 +91,14 @@ export function NewThreadScreen() {
                           disabled={state.busy || Boolean(message.persistent?.pendingCreate)}
                         />
                       }
-                      controls={<NewThreadControls state={state} picker={picker} setPicker={setPicker} />}
+                      controls={
+                        <NewThreadControls
+                          state={state}
+                          picker={picker}
+                          setPicker={setPicker}
+                          advisorDisabled={advisorDisabled}
+                        />
+                      }
                     />
                   </View>
                 </ComposerViewport>
@@ -132,7 +140,13 @@ export function NewThreadScreen() {
           </ScreenScroll>
         </DropZone>
       </KeyboardViewport>
-      <NewThreadPickers state={state} picker={picker} open={setPicker} close={() => setPicker(null)} />
+      <NewThreadPickers
+        state={state}
+        picker={picker}
+        open={setPicker}
+        close={() => setPicker(null)}
+        advisorDisabled={advisorDisabled}
+      />
     </ScreenFrame>
   );
 }
@@ -142,11 +156,13 @@ function NewThreadPickers({
   picker,
   open,
   close,
+  advisorDisabled,
 }: {
   state: State;
   picker: Picker | null;
   open: (picker: Picker) => void;
   close: () => void;
+  advisorDisabled: boolean;
 }) {
   const { projects, workers, project, workspace, sections, selected, serviceTier, permissionMode } = state;
   const details = useProjectDetails();
@@ -213,6 +229,7 @@ function NewThreadPickers({
         sections={state.advisorSections}
         value={state.advisor}
         inherited={state.inheritedAdvisor}
+        disabled={advisorDisabled}
         onChange={state.setAdvisor}
       />
       <PermissionPickerSheet
@@ -230,10 +247,12 @@ function NewThreadControls({
   state,
   picker,
   setPicker,
+  advisorDisabled,
 }: {
   state: State;
   picker: Picker | null;
   setPicker: (picker: Picker | null) => void;
+  advisorDisabled: boolean;
 }) {
   const { selected, effort, serviceTier } = state;
   const acp = selected?.provider === Provider.ACP;
@@ -283,6 +302,7 @@ function NewThreadControls({
           ? {
               title: advisorOn(advisor) ? advisorLabel : advisorCopy.label,
               accessibilityLabel: `${advisorCopy.label}: ${advisorLabel || advisorCopy.off}`,
+              disabled: advisorDisabled,
               onPress: () => setPicker("advisor"),
             }
           : undefined

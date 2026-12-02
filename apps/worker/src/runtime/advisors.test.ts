@@ -30,6 +30,7 @@ import { applyWorkerConfig } from "../config/remote.ts";
 import { HeadTracker } from "../git/heads.ts";
 import { Journal, type ThreadEventInit } from "../journal/index.ts";
 import { ASK_ADVISOR } from "../providers/advisor-tool.ts";
+import { decodeJsonObject, jsonObject } from "../providers/json.ts";
 import { HostContext } from "./host-context.ts";
 import { HostState } from "./host-state.ts";
 
@@ -119,6 +120,16 @@ function fixture(
     spec,
     publish,
     pending: () => runtime.runPromise(Journal.use((j) => j.pending(new Map()))),
+    codexMcpTimeout: () => {
+      const start = readFileSync(trace, "utf8")
+        .split("\n")
+        .find((line) => line.includes('"method":"thread/start"'));
+
+      const params = start ? jsonObject(decodeJsonObject(JSON.parse(start))["params"]) : undefined;
+      const servers = jsonObject(jsonObject(params?.["config"])?.["mcp_servers"]);
+
+      return jsonObject(servers?.["canopy_connectors"])?.["tool_timeout_sec"];
+    },
     prompts: () =>
       readFileSync(trace, "utf8")
         .split("\n")
@@ -385,6 +396,7 @@ for (const { name, provider, nativeTools, mode, ordinary, role } of [
 test("a primary agent can review tracked edit evidence with automatic review off, with one inference for retries", async () => {
   const f = fixture(false);
   f.spec.provider = Provider.CLAUDE;
+  f.spec.advisor!.effort = "high";
   f.spec.agentToolPolicy = create(ui.ProjectAgentToolPolicySchema, { disallowedTools: ["Bash"] });
 
   try {
@@ -399,6 +411,7 @@ test("a primary agent can review tracked edit evidence with automatic review off
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain("src/checkout.ts");
     expect(prompts[0]).toContain("+validate");
+    expect(prompts[0]).toContain('"effort":"high"');
     const events = await f.pending();
     expect(events.filter((event) => event.body.case === "advisorUsage")).toHaveLength(1);
   } finally {
@@ -736,6 +749,7 @@ test("a manual review can inspect a source file, return no findings and account 
   try {
     execFileSync("git", ["init", "--quiet"], { cwd: f.spec.cwd });
     await f.ctx.ops.createThread({ case: "createThread", value: create(CreateThreadSchema, { thread: f.spec }) });
+    expect(f.codexMcpTimeout()).toBe(510);
     const ready = (await f.pending()).find((e) => e.body.case === "threadReady")?.body;
 
     if (ready?.case !== "threadReady") throw new Error("Missing Codex thread binding.");

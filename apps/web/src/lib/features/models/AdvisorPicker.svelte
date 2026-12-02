@@ -6,18 +6,27 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import PickerTrigger from "#lib/shared/ui/PickerTrigger.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
+  import Select from "#lib/shared/ui/Select.svelte";
   import AdvisorReview from "./AdvisorReview.svelte";
-  import { advisorConfig, advisorName, advisorOff, advisorOn, advisorOptionOf, advisorOptions } from "./advisor.ts";
+  import {
+    advisorConfig,
+    advisorEfforts,
+    advisorName,
+    advisorOff,
+    advisorOn,
+    advisorOptionOf,
+    advisorOptions,
+  } from "./advisor.ts";
   import { compactModelName } from "@canopy/domain/model-name";
-  import type { ModelOption } from "./catalog.ts";
+  import { effortLevel, type ModelOption } from "./catalog.ts";
   import { useModelCatalog } from "./model-catalog.svelte.ts";
   import ModelPicker from "./ModelPicker.svelte";
 
   /**
    * The advisor: off or a model of an eligible provider, chosen in the shared model picker. `value` undefined =
    * inherit `inherited` when `inheritLabel` is given (a project's defaults, a new thread), else off. The composer
-   * `pill` names the advisor in a few characters and carries the review switches under its list; the `field`
-   * of a dialog or Settings leaves those switches to its caller (`AdvisorReview`).
+   * `pill` names the advisor in a few characters. Both variants show reasoning effort for models that offer it.
+   * The `field` of a dialog or Settings leaves the review switches to its caller (`AdvisorReview`).
    */
   let {
     options,
@@ -65,6 +74,21 @@
   const effective = $derived(value ?? inherited);
   const option = $derived(advisorOptionOf(effective, options, worker, catalog));
   const own = $derived(value ? option : undefined);
+  const efforts = $derived(advisorEfforts(option));
+
+  const effortOptions = $derived.by(() => {
+    const saved = effective?.effort;
+
+    return [
+      { value: "", label: "Default" },
+      ...efforts.map(({ id, label }) => ({ value: id, label })),
+      ...(saved && !efforts.some(({ id }) => id === saved)
+        ? [{ value: saved, label: effortLevel(saved).label, disabled: true }]
+        : []),
+    ];
+  });
+
+  const showEffort = $derived(effortOptions.length > 1);
 
   const listed = $derived.by(() => {
     const eligible = advisorOptions(options);
@@ -101,7 +125,24 @@
 {#snippet extra()}
   <div class="grid gap-2">
     {#if advisorOn(effective)}
-      <AdvisorReview disabled={disabled || readonly} advisor={effective} {onchange} />
+      {@const advisor = effective}
+      {#if showEffort}
+        <div class="flex min-w-0 items-center justify-between gap-2">
+          <div class="min-w-0 text-base/6 font-medium text-zinc-950 sm:text-sm/5 dark:text-white">Reasoning effort</div>
+          <Select
+            aria-label="Advisor reasoning effort"
+            class="w-28 max-w-1/2 shrink-0"
+            disabled={disabled || readonly}
+            options={effortOptions}
+            placeholder="Default"
+            value={advisor.effort}
+            onchange={(effort) => onchange({ ...advisor, effort })}
+          />
+        </div>
+      {/if}
+      {#if variant === "pill"}
+        <AdvisorReview disabled={disabled || readonly} {advisor} {onchange} />
+      {/if}
     {/if}
     {@render details?.()}
   </div>
@@ -109,8 +150,8 @@
 
 <ModelPicker
   bind:open
-  extra={variant === "pill" && (advisorOn(effective) || details) ? extra : undefined}
-  closeOnSelect={variant !== "pill"}
+  extra={showEffort || (variant === "pill" && (advisorOn(effective) || details)) ? extra : undefined}
+  closeOnSelect={false}
   closeOnChoice={!details}
   selectionDisabled={disabled || readonly}
   label={advisorCopy.pick}
@@ -125,7 +166,11 @@
   refreshing={workerId ? models.refreshing.has(workerId) : false}
   onrefresh={workerId ? () => void models.refresh(workerId) : undefined}
   onchoice={(key) => onchange(key === "inherit" ? undefined : advisorOff())}
-  onselect={(next) => onchange(advisorConfig(next, effective))}
+  onselect={(next) => {
+    onchange(advisorConfig(next, effective));
+
+    if (variant === "field" && !advisorEfforts(next).length) open = false;
+  }}
 >
   {#snippet trigger(props)}
     {#if variant === "pill"}
