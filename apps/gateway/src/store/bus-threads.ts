@@ -28,6 +28,7 @@ import { insertCall, node, queueTurn, summary, thread } from "./agent-bus-querie
 import { stopThreadResources } from "./thread-cleanup.ts";
 import { outboxStore } from "./outbox.ts";
 import { subagentPermission } from "./automated-permissions.ts";
+import { recordCreatedThread } from "../usage/owner-activity.ts";
 import {
   canDelegateWithAgentRole,
   preservedThreadAgentRole,
@@ -160,6 +161,8 @@ const spawn = (
                     ${caller.worker_id}, ${caller.workspace_id}, ${cwd},
                     ${args.fork ? caller.id : null}, ${JSON.stringify(settings)}, 'creating', ${args.title.trim()},
                     ${worktreeId}, ${caller.memory_audience ?? ""})`;
+
+      yield* recordCreatedThread(sql, id, true);
 
       const input: TurnInput = {
         note: `[canopy] Task from the thread "${caller.title}" (thread_id: ${caller.id}). ` + SUBAGENT_REPORTING_RULES,

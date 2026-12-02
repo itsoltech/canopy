@@ -11,19 +11,20 @@ import sqliteV4Chat from "./v4-chat.sql" with { type: "text" };
 import sqliteV5WorkerReports from "./v5-worker-reports.sql" with { type: "text" };
 import sqliteV5MessengerDispatch from "./v5-messenger-dispatch.sql" with { type: "text" };
 import sqliteV6 from "./v6-plugin-proposals.sql" with { type: "text" };
+import sqliteV7 from "./v7-activity.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV4 = [sqliteV4Tools, sqliteV4Chat].join("\n");
 
 export const sqliteV5 = [sqliteV5WorkerReports, sqliteV5MessengerDispatch].join("\n");
 
-export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived, sqliteV6 };
+export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived, sqliteV6, sqliteV7 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 6;
+export const SQLITE_SCHEMA_VERSION = 7;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -43,8 +44,9 @@ const v3 = {
 
 const v4 = { ...v3, version: 4, derived: v3.derived + "\n" + sqliteV4 };
 const v5 = { ...v4, version: 5, derived: v4.derived + "\n" + sqliteV5 };
-const current = { ...v5, version: SQLITE_SCHEMA_VERSION, derived: v5.derived + "\n" + sqliteV6 };
-const schemas = [v1, v2, v3, v4, v5, current];
+const v6 = { ...v5, version: 6, derived: v5.derived + "\n" + sqliteV6 };
+const current = { ...v6, version: SQLITE_SCHEMA_VERSION, derived: v6.derived + "\n" + sqliteV7 };
+const schemas = [v1, v2, v3, v4, v5, v6, current];
 
 type Schema = typeof current;
 
@@ -220,6 +222,10 @@ export function createSqliteSchemaV4(db: Database) {
 
 export function createSqliteSchemaV5(db: Database) {
   createSchema(db, v5);
+}
+
+export function createSqliteSchemaV6(db: Database) {
+  createSchema(db, v6);
 }
 
 // PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.

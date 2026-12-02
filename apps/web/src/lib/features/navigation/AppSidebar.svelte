@@ -51,7 +51,16 @@
    * App sidebar: logo, the Threads | Bots switch (follows the route;
    * Settings keeps the last section), search over the current section, its list, and the footer.
    */
-  let { currentThreadId, onOpenUsage }: { currentThreadId?: string | undefined; onOpenUsage: () => void } = $props();
+  let {
+    currentThreadId,
+    onOpenUsage,
+    onOpenActivity,
+  }: {
+    currentThreadId?: string | undefined;
+    onOpenUsage: () => void;
+    onOpenActivity: () => void;
+  } = $props();
+
   const overview = useOverview();
 
   const settings = useSettings();
@@ -262,6 +271,9 @@
         {/snippet}
         <UsageReportSummary open={footer.usage.isOpen()} />
       </SidebarFooterPopover>
+    {/if}
+    {#if capabilities?.supportsMethod("GetOwnerActivity") ?? true}
+      <IconButton icon="calendar-days" label="Open activity" onclick={onOpenActivity} />
     {/if}
     {#if overview.resyncs > 0 && workerCount !== 1}
       <SidebarFooterPopover panel={footer.workers} label="Workers" class="shrink-0">

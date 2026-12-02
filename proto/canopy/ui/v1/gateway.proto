@@ -53,6 +53,7 @@ service GatewayService {
   rpc SaveBotMessengerRoute(SaveBotMessengerRouteRequest) returns (SaveBotMessengerRouteResponse);
   rpc DeleteBotMessengerRoute(DeleteBotMessengerRouteRequest) returns (DeleteBotMessengerRouteResponse);
   rpc GetUsageStats(GetUsageStatsRequest) returns (GetUsageStatsResponse);
+  rpc GetOwnerActivity(GetOwnerActivityRequest) returns (GetOwnerActivityResponse);
   rpc SaveComposerDraft(SaveComposerDraftRequest) returns (ComposerDraft);
   rpc ListComposerDrafts(ListComposerDraftsRequest) returns (ComposerDraftPage);
   rpc ContinueComposerDraft(ContinueComposerDraftRequest) returns (ComposerDraft);

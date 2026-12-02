@@ -13,6 +13,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import AppSidebar from "#lib/features/navigation/AppSidebar.svelte";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
+  import ActivityDialog from "#lib/features/activity/ActivityDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
   import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
   import { SettingsState, provideSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -77,10 +78,16 @@
 
   let { children }: { children: Snippet } = $props();
   let usageOpen = $state(false);
+  let activityOpen = $state(false);
 
   function openUsage() {
     menuOpen = false;
     usageOpen = true;
+  }
+
+  function openActivity() {
+    menuOpen = false;
+    activityOpen = true;
   }
 
   onDestroy(() => {
@@ -406,10 +413,18 @@
   {#if pluginsVisible}<PluginLayers target="app.window" position="belowContent" />{/if}
   {#if !focused}
     <SidebarColumn {sidebar}>
-      {#if wide.current}<AppSidebar currentThreadId={page.params.threadId} onOpenUsage={openUsage} />{/if}
+      {#if wide.current}<AppSidebar
+          currentThreadId={page.params.threadId}
+          onOpenUsage={openUsage}
+          onOpenActivity={openActivity}
+        />{/if}
     </SidebarColumn>
     <Drawer bind:open={menuOpen} label="Navigation">
-      {#if !wide.current}<AppSidebar currentThreadId={page.params.threadId} onOpenUsage={openUsage} />{/if}
+      {#if !wide.current}<AppSidebar
+          currentThreadId={page.params.threadId}
+          onOpenUsage={openUsage}
+          onOpenActivity={openActivity}
+        />{/if}
     </Drawer>
   {/if}
 
@@ -497,6 +512,9 @@
 {/if}
 <WorkspaceExit />
 <UsageDialog bind:open={usageOpen} />
+{#key capabilities.clientPreferencesScope}
+  <ActivityDialog bind:open={activityOpen} />
+{/key}
 
 <style>
   .app-content-pane:has(> :global([data-plugin-layer-placement])) {

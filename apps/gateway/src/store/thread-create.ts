@@ -23,6 +23,7 @@ import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
 import type { AutomatedAccess } from "./automated-permissions.ts";
 import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
+import { recordCreatedThread } from "../usage/owner-activity.ts";
 
 const creationAccess = (
   sql: SqlClient.SqlClient,
@@ -431,6 +432,8 @@ export function threadCreation(
                           ${request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null}, ${workspace.worker_id}, ${workspace.id}, ${preparationFingerprint ? null : cwd},
                           ${forkSource}, ${forkAfterTurn}, ${settings}, 'creating', ${request.title.trim() || request.initialMessage.trim().split("\n")[0]?.slice(0, 60) || "New thread"}, ${request.title.trim() ? "user" : "provisional"},
                           ${worktreeId}, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience}, ${moved?.providerBindingId?.toLowerCase() || null})`;
+
+          if (!moved) yield* recordCreatedThread(sql, id, automated?.subagent ?? false);
 
           if (automated?.startedByBot)
             yield* sql`INSERT INTO bot_started_threads(thread_id, bot_id) VALUES (${id}, ${automated.startedByBot})`;

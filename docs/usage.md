@@ -1,4 +1,10 @@
-# Statystyki zużycia tokenów i kosztów
+# Statystyki użycia Canopy
+
+Status (2026-12-02, kod źródłowy). Web i Desktop mają widok **Activity** pod ikoną
+kalendarza obok **Usage**. Pokazuje ostatnie 365 dni UTC i pozwala udostępnić
+kartę z logotypem Canopy i gradientem w wybranym układzie i stylu.
+SQLite zachowuje liczniki po usunięciu historii.
+[Statystyki aktywności](#statystyki-aktywności)
 
 Status (2026-11-29). Konsultacje doradcy zasilają istniejący raport jako praca
 wątku. Gateway przypisuje zużycie do modelu i dostawcy konsultacji. Osobny
@@ -30,7 +36,47 @@ korzystają z natywnych animacji Reanimated. Ręczne odświeżenie tego samego r
 animuje zmienione wartości po otrzymaniu odpowiedzi.
 Dostępność nightly/beta/stable według [release.md](release.md).
 
-## Co mierzymy
+## Statystyki aktywności
+
+Widok pokazuje sumy dla ostatnich 365 dni kalendarzowych UTC i wartości dla
+wybranego dnia. Wybór metryki zmienia kalendarz. Aktywny dzień zawiera co
+najmniej jeden utworzony wątek, rozpoczętą turę lub wiadomość. Najdłuższa
+seria obejmuje kolejne aktywne dni w widocznym okresie.
+
+| Metryka | Sposób liczenia |
+|---|---|
+| Threads | Utworzone wątki, w tym wątki boczne i forki. |
+| Agent profiles | Różne pary dostawcy i profilu, które rozpoczęły turę w wybranym dniu lub w całym okresie. Domyślne wykonanie jest jednym profilem dla każdego dostawcy. |
+| Subagents | Wątki boczne uruchomione przez innego agenta, również na jego zlecenie na połączonym komputerze. Są też w liczniku **Threads**. |
+| Turns | Tury wątków, które faktycznie wystartowały. |
+| Messages | Główne wiadomości użytkownika i agenta zapisane w transkrypcie tury wątku. Aktualizacja istniejącej wiadomości nie zwiększa licznika. |
+
+`GetOwnerActivity` i `GET /api/owner-activity` zwracają wyłącznie statystyki
+właściciela na bieżącym gatewayu. Obejmują wszystkie jego workery. Inne gatewaye
+połączonych komputerów mają własne liczniki. Rozmowy botów, natywne narzędzia
+subagentów dostawcy, import historii i kopie transkryptów pozostają poza raportem.
+Po przeniesieniu wątku kolejne zdarzenia zapisuje gateway wykonujący pracę.
+Konsolidacja wybranych zasobów zachowuje agregaty właściciela w kopii źródłowej.
+
+Zapis agregatu dziennego i zbioru profili odbywa się w tej samej transakcji co
+utworzenie wątku, pierwszy start tury albo zapis nowej wiadomości. Wiersze
+agregatów należą do właściciela i nie odwołują się do wątków ani treści. Usunięcie
+lub cofnięcie historii nie odejmuje zapisanej aktywności. Migracja SQLite do
+wersji 7 jednorazowo uzupełnia statystyki z dostępnych lokalnie rekordów.
+Wcześniejsza wyczyszczona historia nie jest dostępna do rekonstrukcji.
+
+**Share activity** pokazuje podgląd karty z logotypem Canopy, zakresem dat,
+sumami, wybranym kalendarzem i długością serii. Wybór układu zmienia wymiary PNG
+i rozmieszczenie danych: poziomy 1200 × 628, kwadratowy 1080 × 1080 lub pionowy
+1080 × 1350 z kalendarzem podzielonym na dwa pasy. Styl można ustawić niezależnie
+od układu. Dostępne są Canopy, Paper, Midnight i **Match appearance**, który
+korzysta z aktywnego jasnego lub ciemnego motywu oraz jego własnych kolorów.
+Gradient tła wynika z wybranej palety.
+Karta powstaje w kliencie i zawiera wyłącznie dane zbiorcze. Użytkownik może
+zapisać PNG. Jeśli przeglądarka obsługuje odpowiednią funkcję, może także
+skopiować obraz do schowka lub wysłać go przez systemowe menu udostępniania.
+
+## Co mierzymy w raporcie Usage
 
 Statystyki opisują zaobserwowane zużycie inferencji: wątki, ukryte tury botów
 oraz pomocnicze generowanie tytułów i nazw gałęzi. Nie są limitem konta

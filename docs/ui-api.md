@@ -4,6 +4,11 @@ Status (2026-12-02, kod źródłowy). `GetPluginActivity` zwraca hostowi plugin�
 aktywność właściciela z bieżącego gatewaya i opcjonalny tekst ostatnich odpowiedzi.
 [Aktywność dla pluginów](#aktywność-dla-pluginów)
 
+Status (2026-12-02, kod źródłowy). Web i Desktop odczytują prywatny kalendarz
+**Activity** przez `GET /api/owner-activity` i gRPC `GetOwnerActivity`. BFF
+nie buforuje odpowiedzi, a karta PNG powstaje w kliencie.
+[Statystyki aktywności](usage.md#statystyki-aktywności)
+
 Status (2026-12-02, kod źródłowy). BFF zwalnia uchwyty anulowania po każdym odczycie współdzielonym i wykonywanym na żądanie. Zamknięcie sesji nadal przerywa oczekujące odczyty. [Współdzielone odczyty](#współdzielone-odczyty)
 
 Status (2026-12-02, kod źródłowy). Pickery doradcy zapisują `AdvisorConfig.effort`
