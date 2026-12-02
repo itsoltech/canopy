@@ -1,5 +1,8 @@
 # Antigravity CLI przez ACP
 
+Aktualizacja (2026-12-02, kod źródłowy). Canopy pokazuje pule limitów konta
+Antigravity od CLI 1.5.22. [Limity planu](provider-accounts.md#limity-planu-i-dodatkowe-użycie)
+
 Status (2026-11-29). W **Settings → Workers → Agent CLIs** właściciel może
 zainstalować Antigravity i aktualizować natywne CLI na wybranym workerze.
 Dostępność w kanałach wynika z [promocji wydań](release.md).
@@ -32,6 +35,10 @@ obraz kontenera aktualizuje ich właściciel. [Instalator dla Linuksa i macOS](h
 Jeśli terminal jest już zalogowany, odśwież konto przy instancji Antigravity.
 Gdy lista modeli była niedostępna przed logowaniem, worker pobierze ją ponownie
 po potwierdzeniu dostępu. [Status kont dostawców](provider-accounts.md)
+
+**Settings → Providers → Antigravity** pokazuje pozostały procent dla każdej
+puli i termin resetu, jeśli CLI go podaje. Wskaźnik **Provider limits** w pasku
+bocznym pokazuje najniższy pozostały procent. Dane dotyczą logowania urządzenia.
 
 ## Sesje i narzędzia
 

@@ -475,7 +475,7 @@ export class WorkerHost {
 
       for (const id of Array.from(this.#ctx.state.claude.keys())) await this.#ctx.ops.stopClaude(id);
 
-      for (const handle of this.#ctx.state.acp.values()) await handle.runtime.close();
+      for (const handle of this.#ctx.state.acp.values()) await handle.close();
       this.#ctx.state.acp.clear();
       await Promise.allSettled(this.#commands.values());
     } finally {

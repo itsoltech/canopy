@@ -28,6 +28,7 @@ import threadCreation from "./behavior/thread-creation.sql" with { type: "text" 
 import threadAdmission from "./behavior/thread-admission.sql" with { type: "text" };
 import threadInvariants from "./behavior/thread-invariants.sql" with { type: "text" };
 import botBehavior from "./behavior/bots.sql" with { type: "text" };
+import providerLimit from "./behavior/provider-limit.sql" with { type: "text" };
 import memoryDrafts from "./behavior/memory-drafts.sql" with { type: "text" };
 import slackBehavior from "./behavior/slack.sql" with { type: "text" };
 import mobilePush from "./behavior/mobile-push.sql" with { type: "text" };
@@ -67,6 +68,7 @@ export const sqliteV1Derived = [
   projectCredentials,
   replicationBehavior,
   botBehavior,
+  providerLimit,
   purgeGuards,
 ].join("\n");
 

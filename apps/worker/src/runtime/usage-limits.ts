@@ -7,6 +7,7 @@ import {
   type ProviderUsageSnapshot,
 } from "@canopy/contracts";
 import { sanitizeProviderUsage, usageLimitCode } from "@canopy/domain/provider-usage";
+import { harnessOf } from "@canopy/domain/harnesses";
 import type { ThreadEventInit } from "../journal/index.ts";
 import type { ResolvedProfile } from "../providers/profiles.ts";
 import { instanceKey, wantedRuntimes } from "./instance-runtimes.ts";
@@ -62,9 +63,9 @@ export function usageReporter(
   const publish = () => {
     if (!latest || !plan) return;
     const version = ctx.state.config?.version;
-    const harness = provider === Provider.CODEX ? "codex" : "claude";
+    const harness = harnessOf(provider);
 
-    if (!version || wantedRuntimes(ctx).get(instanceKey(harness, profileId))?.key !== runtimeKey) return;
+    if (!version || !harness || wantedRuntimes(ctx).get(instanceKey(harness, profileId))?.key !== runtimeKey) return;
 
     const report = create(ProviderUsageReportSchema, {
       provider,
@@ -83,10 +84,13 @@ export function usageReporter(
   const observer: UsageObserver = {
     report: (snapshot, quota) => {
       if (!plan) return;
-      latest = sanitizeProviderUsage({
-        ...snapshot,
-        codexQuota: quota === undefined ? latest?.codexQuota : (quota ?? undefined),
-      });
+      latest = sanitizeProviderUsage(
+        {
+          ...snapshot,
+          codexQuota: quota === undefined ? latest?.codexQuota : (quota ?? undefined),
+        },
+        provider,
+      );
       publish();
     },
     failure: (init: ThreadEventInit) => usageFailure(latest, init),

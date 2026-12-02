@@ -1,6 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { ProviderUsageSnapshotSchema, type ProviderUsageSnapshot, type ProviderUsageWindow } from "@canopy/contracts";
+import {
+  Provider,
+  ProviderUsageSnapshotSchema,
+  type ProviderUsageSnapshot,
+  type ProviderUsageWindow,
+} from "@canopy/contracts";
+import { accountText } from "./provider-accounts.ts";
 
 const names = new Map([
   ["usage", "Usage"],
@@ -57,8 +63,14 @@ export function usageWindowName(key: string, minutes = 0): string {
   return names.get(key) ?? "Usage";
 }
 
+const isAntigravityQuota = (key: string) => /^antigravity_quota_[a-f0-9]{24}$/.test(key);
+
+export function usageWindowLabel(window: ProviderUsageWindow): string {
+  return window.label || usageWindowName(window.key, window.windowMinutes);
+}
+
 /** Allowlist at both transport boundaries; unavailable percentages remain absent. */
-function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
+function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[], allowAntigravity = false) {
   const seen = new Set<string>();
 
   return windows
@@ -66,7 +78,9 @@ function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
       const identity = `${w.key}:${w.windowMinutes}`;
 
       if (
-        (!names.has(w.key) && !(w.key === "duration" && w.windowMinutes > 0 && w.windowMinutes <= 525600)) ||
+        (!names.has(w.key) &&
+          !(w.key === "duration" && w.windowMinutes > 0 && w.windowMinutes <= 525600) &&
+          !(allowAntigravity && isAntigravityQuota(w.key) && w.windowMinutes === 0)) ||
         seen.has(identity)
       )
         return false;
@@ -77,6 +91,7 @@ function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
     .slice(0, 8)
     .map((w) => ({
       key: w.key,
+      label: isAntigravityQuota(w.key) ? accountText(w.label).slice(0, 80) : "",
       windowMinutes: w.windowMinutes,
       usedPercent:
         w.usedPercent !== undefined && Number.isFinite(w.usedPercent) && w.usedPercent >= 0
@@ -91,12 +106,12 @@ function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
 const validDate = (date: ProviderUsageWindow["resetsAt"]) =>
   date && date.seconds > 0n && date.seconds < 253402300800n && date.nanos >= 0 && date.nanos < 1e9 ? date : undefined;
 
-export function sanitizeProviderUsage(value: ProviderUsageSnapshot): ProviderUsageSnapshot {
+export function sanitizeProviderUsage(value: ProviderUsageSnapshot, provider?: Provider): ProviderUsageSnapshot {
   const quota = value.codexQuota;
 
   return create(ProviderUsageSnapshotSchema, {
     observedAt: validDate(value.observedAt),
-    windows: sanitizeUsageWindows(value.windows),
+    windows: sanitizeUsageWindows(value.windows, provider === Provider.ANTIGRAVITY),
     creditsAvailable: value.creditsAvailable,
     unlimitedCredits: value.unlimitedCredits,
     usingExtraUsage: value.usingExtraUsage,
@@ -180,10 +195,10 @@ export function usageWarnings(snapshot: ProviderUsageSnapshot | undefined, now =
 
       const title =
         w.reached || (w.usedPercent ?? 0) >= 100
-          ? `${usageWindowName(w.key, w.windowMinutes)} limit reached`
+          ? `${usageWindowLabel(w)} limit reached`
           : w.usedPercent === undefined
-            ? `${usageWindowName(w.key, w.windowMinutes)} limit is close`
-            : `${usageWindowName(w.key, w.windowMinutes)} limit ${left}% left`;
+            ? `${usageWindowLabel(w)} limit is close`
+            : `${usageWindowLabel(w)} limit ${left}% left`;
 
       return [title, usageReset(w)].filter(Boolean).join(" · ");
     });

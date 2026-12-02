@@ -186,6 +186,12 @@ async function readEntry(
         Context.get(claude.context, ClaudeThreads).readUsage().pipe(Effect.timeout("3 seconds"), Effect.ignore),
       );
 
+    if (harness === "antigravity" && ctx.state.config === config) {
+      const key = `antigravity/${resolved.id}`;
+
+      if (!ctx.state.staleRuntimes.has(key)) await ctx.state.acp.get(key)?.refreshUsage?.(refresh);
+    }
+
     const loginDir =
       harness === "antigravity"
         ? (status.loginHomePath ?? "")

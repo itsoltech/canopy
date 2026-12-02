@@ -165,6 +165,55 @@ class Columns {
 const proxyAccounts = (proxy: ui.Proxy) =>
   proxy.kind === "cliproxyapi" && proxy.usedBy.length && proxy.accounts?.state === "ok" ? proxy.accounts.accounts : [];
 
+function antigravitySummary(direct: readonly SidebarUsageAccount[], now: number): UsageSummaryRow[] {
+  const readings = direct.flatMap((account) => {
+    if (account.provider !== Provider.ANTIGRAVITY) return [];
+
+    return [
+      activeUsageWindows(account.usage, now).reduce<SummaryWindow | undefined>((lowest, window) => {
+        const left = window.reached ? 0 : window.usedPercent === undefined ? undefined : 100 - window.usedPercent;
+
+        if (left === undefined) return lowest;
+
+        return lowestRemaining(lowest, {
+          name: "Most used limit",
+          minutes: 0,
+          percentLeft: left,
+          resetsAt: window.resetsAt,
+        });
+      }, undefined),
+    ];
+  });
+
+  const window = readings.reduce<SummaryWindow | undefined>(lowestRemaining, undefined);
+
+  if (!window) return [];
+
+  return [
+    {
+      provider: Provider.ANTIGRAVITY,
+      name: "Antigravity",
+      window,
+      binding: undefined,
+      segments: readings.map((reading) => ({ units: 1, noLimit: false, percentLeft: reading?.percentLeft })),
+      shorter: [],
+      fiveHourPlaceholder: [],
+      tone: usageTone(100 - window.percentLeft),
+      word: window.percentLeft <= 10 ? "Low" : undefined,
+    },
+  ];
+}
+
+function lowestRemaining(lowest: SummaryWindow | undefined, reading: SummaryWindow | undefined) {
+  if (!reading) return lowest;
+
+  if (!lowest || reading.percentLeft < lowest.percentLeft) return reading;
+
+  if (reading.percentLeft > lowest.percentLeft) return lowest;
+
+  return { ...lowest, resetsAt: earlier(lowest.resetsAt, reading.resetsAt) };
+}
+
 /** Current account readings on the Providers page, grouped by their source. */
 export function usageProxyLimits(proxies: readonly ui.Proxy[], now = Date.now()) {
   return proxies.flatMap((proxy) => {
@@ -188,7 +237,7 @@ export function usageSummary(
   const accounts = proxies.flatMap(proxyAccounts);
   const groups = proxyCapacityGroups(accounts, now);
 
-  return providers.flatMap(({ provider, mark, name }) => {
+  const rows = providers.flatMap(({ provider, mark, name }): UsageSummaryRow[] => {
     const own = direct.filter((account) => account.provider === provider);
     const group = groups.find((item) => item.mark === mark);
 
@@ -252,6 +301,8 @@ export function usageSummary(
       },
     ];
   });
+
+  return [...rows, ...antigravitySummary(direct, now)];
 }
 
 const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });

@@ -89,7 +89,10 @@ export class HostState {
   /** Runtime snapshots per instance; configuration changes drain only the affected instance. */
   readonly codex = new Map<string, ProviderRuntimeHandle<CodexThreads>>();
   readonly claude = new Map<string, ProviderRuntimeHandle<ClaudeThreads>>();
-  readonly acp = new Map<string, { key: string; runtime: AcpThreads }>();
+  readonly acp = new Map<
+    string,
+    { key: string; runtime: AcpThreads; close: () => Promise<void>; refreshUsage?: (force?: boolean) => Promise<void> }
+  >();
   readonly threadInstances = new Map<string, string>();
   readonly runtimeUsers = new Map<string, number>();
   readonly staleRuntimes = new Set<string>();

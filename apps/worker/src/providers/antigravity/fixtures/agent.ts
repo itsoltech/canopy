@@ -6,7 +6,20 @@ import { createInterface } from "node:readline";
 import { isNumber, objectOf, objectsOf, parseObject, str, type JsonObject } from "@canopy/domain/json";
 
 if (process.argv.includes("--version")) {
-  console.log("1.5.16");
+  console.log("1.5.22");
+  process.exit();
+}
+
+if (process.argv[2] === "usage" && process.argv[3] === "--json") {
+  const file = process.env["TEST_AGY_USAGE_FILE"];
+  const report = file ? await Bun.file(file).text() : "";
+
+  if (!report) {
+    console.error("Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.");
+    process.exit(1);
+  }
+
+  console.log(report);
   process.exit();
 }
 

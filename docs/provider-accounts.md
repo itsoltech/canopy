@@ -285,6 +285,10 @@ jest przesyłane.
 
 ## Limity planu i dodatkowe użycie
 
+Aktualizacja (2026-12-02, kod źródłowy). Odczyty kont Antigravity trafiają do
+widoku **Settings → Providers** i wskaźnika **Provider limits** w web, desktop
+i mobile. [Adapter Antigravity](antigravity-adapter.md)
+
 Historyczne statystyki tokenów i zgłoszonych kosztów są osobną funkcją Usage:
 [usage.md](usage.md). Okna limitów konta nie są źródłem tych agregatów ani
 rachunkiem za użycie.
@@ -316,6 +320,13 @@ rozliczeniowych ani nie czyta tokenów logowania.
   na 15 min, przy inicjalizacji sesji lub odczycie konta z istniejącą sesją.
   Nie uruchamiamy modelu tylko do odczytu limitów. Nowsze zdarzenie wygrywa
   z wcześniejszym odczytem w locie; brak obsługi metody nie blokuje tury.
+- Antigravity: od CLI **1.5.22** worker wykonuje `agy usage --json` dla
+  instancji korzystających z loginu urządzenia. Odczyt działa przy uruchomieniu
+  instancji, po turze i podczas odczytu konta. Automatyczne odczyty dzieli co
+  najmniej minuta, a ręczny **Refresh** pozwala odczytać limity wcześniej.
+  Worker przesyła nazwę puli, procent pozostały do wykorzystania i zgłoszony
+  reset. Pomija wyłączone pule i liczniki bez procentu, w tym saldo kredytów.
+  Wylogowanie usuwa poprzedni odczyt. Klucz Gemini pomija odczyt limitów konta.
 - Grok ACP raportuje użycie kontekstu i koszt sesji, ale nie limity konta.
   Nie zamieniamy tych danych na limity planu; UI niczego nie dopisuje.
   `grok usage --json` z CLI 1.0.92 wymaga usługi tła. Na sprawdzonym workerze
@@ -352,6 +363,8 @@ wysokości. Wskaźnik w stopce pokazuje dla każdego dostawcy pozostałą częś
 okna ogólnego. Kolor uwzględnia też krótsze okna: od 70% wykorzystania jest ostrzegawczy,
 od 90% alarmowy. Potwierdzone dodatkowe użycie ma fioletowy pasek z przerwą.
 Dostępność kredytów sama nie oznacza ich używania.
+Antigravity pokazuje pulę z najniższym pozostałym procentem na danym koncie.
+Szczegóły wszystkich aktualnych pul są w statusie instancji.
 
 W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna,
 od najkrótszego. Nad paskiem są okres, dostępny czas do resetu i zbiorczy wynik.

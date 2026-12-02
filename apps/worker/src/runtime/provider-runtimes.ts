@@ -9,10 +9,13 @@ import type { AcpThreads } from "../providers/acp/threads.ts";
 import type { AcpThreadOptions } from "../providers/acp/thread-types.ts";
 import { ConfiguredAcpThreads } from "../providers/acp/configured.ts";
 import { AntigravityThreads } from "../providers/antigravity/threads.ts";
+import { antigravityAuth } from "../providers/antigravity/auth.ts";
+import { antigravityUsageRefresh, supportsAntigravityUsage } from "../providers/antigravity/usage.ts";
 import { grokCheckpoint } from "../providers/grok/provider-copy.ts";
 import { GrokThreads } from "../providers/grok/threads.ts";
 import { providersOf, type ResolvedProfile } from "../providers/profiles.ts";
 import type { AppliedConfig } from "../config/remote.ts";
+import { defaultAntigravityHome } from "../config/homes.ts";
 import { CommandError, type AcpHarness } from "./host-types.ts";
 import {
   instanceKey,
@@ -23,6 +26,7 @@ import {
   wantedRuntimes,
 } from "./instance-runtimes.ts";
 import type { HostContext } from "./host-context.ts";
+import { usageReporter } from "./usage-limits.ts";
 
 export class ProviderRuntimes {
   constructor(readonly ctx: HostContext) {}
@@ -45,6 +49,7 @@ export class ProviderRuntimes {
 
     if (!executable) return;
     const { state, ops } = this.ctx;
+    const usage = harness === "antigravity" ? this.#antigravityUsage(profile, executable, key, config) : undefined;
 
     const options: AcpThreadOptions = {
       dataDir: state.options.dataDir,
@@ -70,6 +75,8 @@ export class ProviderRuntimes {
 
         ops.publish(event);
 
+        if (event.body.case === "turnFinished") usage?.afterTurn();
+
         return event;
       },
       interact: (request, signal) => ops.interact(request, signal),
@@ -90,7 +97,43 @@ export class ProviderRuntimes {
         }),
     } satisfies Record<AcpHarness, () => AcpThreads>;
 
-    state.acp.set(`${harness}/${profile.id}`, { key, runtime: start[harness]() });
+    const runtime = start[harness]();
+    state.acp.set(`${harness}/${profile.id}`, {
+      key,
+      runtime,
+      ...(usage && { refreshUsage: usage.refresh }),
+      close: async () => {
+        await Promise.all([usage?.close(), runtime.close()]);
+      },
+    });
+    void usage?.refresh();
+  }
+
+  #antigravityUsage(profile: ResolvedProfile, executable: string, key: string, config: AppliedConfig) {
+    const linkDeviceLogin = config.antigravity.linkDeviceLogin;
+    const version = config.profiles.find((status) => status.resolved === profile)?.version;
+
+    if (
+      profile.kind !== "native" ||
+      !supportsAntigravityUsage(version) ||
+      antigravityAuth(profile.env, process.env, linkDeviceLogin).kind !== "device"
+    )
+      return undefined;
+    const { state } = this.ctx;
+
+    const observer = usageReporter(
+      this.ctx,
+      Provider.ANTIGRAVITY,
+      profile.id,
+      state.deviceHomes.antigravity ?? defaultAntigravityHome(),
+      key,
+      true,
+    );
+
+    return antigravityUsageRefresh(
+      { dataDir: state.options.dataDir, profile, executable, linkDeviceLogin },
+      observer.report,
+    );
   }
 
   async runIn<A, E>(effect: Effect.Effect<A, E, Journal>): Promise<A> {
