@@ -130,8 +130,11 @@ function fade(panel: HTMLElement, show: boolean, ms: number): Animation {
 export function popoverMorph(containingBlock?: () => HTMLElement) {
   listenForPresses();
   let running: Animation[] = [];
+  let updateDestination: (() => void) | undefined;
 
   const stop = () => {
+    updateDestination = undefined;
+
     for (const animation of running) animation.cancel();
     running = [];
   };
@@ -158,15 +161,25 @@ export function popoverMorph(containingBlock?: () => HTMLElement) {
       const look = paint(panel);
       const origin = containingBlock?.().getBoundingClientRect();
       const from = box(trigger, origin);
-      const to = box(panel, origin);
+
+      const surfaceFrames = () => [
+        { ...frame(from), ...look },
+        { ...frame(box(panel, origin)), ...look },
+      ];
+
+      const surface = panel.animate(surfaceFrames(), { ...SURFACE, duration: ms, easing: easing("spring") });
+      // Floating placement can settle again while the surface is travelling. Keep its original
+      // start and timeline, but hand the background back at the panel's current bounds.
+      const effect = surface.effect;
+
+      if (effect instanceof KeyframeEffect) {
+        updateDestination = () => {
+          if (surface.playState !== "finished") effect.setKeyframes(surfaceFrames());
+        };
+      }
+
       running.push(
-        panel.animate(
-          [
-            { ...frame(from), ...look },
-            { ...frame(to), ...look },
-          ],
-          { ...SURFACE, duration: ms, easing: easing("spring") },
-        ),
+        surface,
         panel.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1 }], { ...SURFACE, duration: ms }),
         panel.animate([{ filter: blurred() }, { filter: "blur(0)" }], {
           ...SURFACE,
@@ -250,6 +263,7 @@ export function popoverMorph(containingBlock?: () => HTMLElement) {
       }
     },
 
+    reposition: () => updateDestination?.(),
     cancel: stop,
   };
 }
