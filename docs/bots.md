@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-02, kod źródłowy). Bot może podać `scratch` jako projekt w `start_thread`, wskazując workspace **No project** na wybranym workerze. Gateway rozpoznaje projekt przed wyświetleniem karty zgody. [Wątki](#wątki)
+
 Status (2026-12-02, kod źródłowy). Tworzenie bota, jego ustawienia i zmiana modelu po błędzie odpowiedzi w webie i na desktopie używają kontrolek modelu, poziomu rozumowania i prędkości z kompozytora wątku. [Interakcje](bots-wizard.md#wygląd-i-interakcje)
 
 Status (2026-12-02, kod źródłowy). Na wyraźną prośbę w prywatnym czacie Canopy bot z uprawnieniem Files może przygotować plugin. Gateway zapisuje propozycję dla właściciela, a **Review plugin** otwiera przegląd na webie lub Desktopie. Decyzję o aktywacji podejmuje użytkownik. [Plugin na prośbę użytkownika](plugins.md#plugin-na-prośbę-użytkownika)
@@ -2020,6 +2022,15 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `answer_interaction` | Odpowiedź na oczekujące pytanie lub zgodę danego wątku: dla pytań tablica `answers` (`choice` z dokładnymi etykietami, `text`, `skipped`; `read_thread` zwraca pytania i `answer_with`). Błędna odpowiedź wraca do bota z oczekiwanym kształtem jeszcze przed kartą; karta pokazuje pytanie i wybraną odpowiedź | A |
 | `list_background_tasks` | Zadania w tle z widocznej osi czasu, status i output | R |
 | `stop_background_task` | Stop działającego zadania po item id | A |
+
+Do `start_thread` bot przekazuje `id` projektu i `id` wybranego workspace’u z `list_projects`.
+W systemowym projekcie **No project** można podać jego `id` lub `scratch` jako `project_id`.
+W obu przypadkach bot wskazuje workspace **No project** na wybranym workerze, gdzie powstanie
+osobny katalog wątku. Przy skrócie `scratch` gateway rozpoznaje projekt po tym workspace’ie.
+Karta i reguły zgody odnoszą się do rzeczywistego projektu. Błędne identyfikatory lub skrót
+`scratch` z workspace’em zwykłego projektu zwracają wskazówkę przed pokazaniem karty.
+Po zgodzie gateway ponownie sprawdza dostęp i miejsce uruchomienia. Pierwszą turę wykonuje
+worker po przyjęciu komendy.
 
 W `archive_thread` gateway pomija kartę archiwizacji, gdy normalna kontrola dostępu przepuszcza
 żądanie i zapis utworzenia potwierdza, że ten bot utworzył każdy wątek objęty

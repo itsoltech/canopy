@@ -95,8 +95,12 @@ export async function runToolCall(
           ? requiredString(call.arguments, "question", 32_000)
           : (prepared?.prompt ?? approvalPrompt(tool, call.arguments, phrase));
 
+        const approvalCall = prepared?.approvalArguments ? { ...call, arguments: prepared.approvalArguments } : call;
+
         const approval = await ctx
-          .run((s) => s.approval(turn, call, prompt, question, ctx.expiresAt, phrase, prepared?.restrictedThreadId))
+          .run((s) =>
+            s.approval(turn, approvalCall, prompt, question, ctx.expiresAt, phrase, prepared?.restrictedThreadId),
+          )
           .catch((cause: unknown) => {
             result = platformError(cause);
 

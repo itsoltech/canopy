@@ -327,9 +327,11 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     await checkLinkedChildQuestion(a, parent, b, child, bNode);
   }, 15000);
 
-  test("a bot's cross-computer spawn waits for its home policy approval and reports there", async () => {
+  test("a bot starts a linked scratch thread after approval on its home and reports there", async () => {
     const original = (await a.api.getBot({ botId: botA })).bot!.configuration!;
     await a.api.updateBot({ botId: botA, configuration: { ...original, approvalPolicy: "always" } });
+    const scratch = (await b.core.overview()).projects.find((entry) => entry.kind === "scratch")!;
+    const scratchWorkspace = scratch.workspaces.find((entry) => entry.workerId === b.workerId)!;
     const before = b.worker.created.length;
     modelA = async (i) =>
       input(i) === "spawn on B" && i.messages.at(-1)?.role !== "tool"
@@ -340,8 +342,8 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
                 id: "spawn-b",
                 name: "start_thread",
                 arguments: {
-                  project_id: q(project),
-                  workspace_id: q(workspace),
+                  project_id: "scratch",
+                  workspace_id: q(scratchWorkspace.id),
                   provider: "codex",
                   provider_instance: "native",
                   title: "Bot child B",
@@ -366,7 +368,7 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     expect(card).toBeDefined();
     expect(b.worker.created.length).toBe(before);
     expect(card.prompt).toContain("Laptop B");
-    expect(card.ruleOptions[0]?.targetId).toBe(q(project));
+    expect(card.ruleOptions[0]?.targetId).toBe(q(scratch.id));
     await answerWithoutWaitingForPeer(a, card);
     expect(await eventually(async () => b.worker.created.length > before, Boolean)).toBe(true);
     expect(
@@ -376,6 +378,7 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
       ),
     ).toBe(true);
     const spawned = b.worker.created.at(-1)!.threadId;
+    expect((await b.core.getThread(spawned)).workspaceId).toBe(scratchWorkspace.id);
     expect(
       (
         await b.core.linkedAgents.query<{ remote_parent_ref: string }>(
