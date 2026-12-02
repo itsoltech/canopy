@@ -712,7 +712,10 @@
           </div>
         </div>
         <div class="contents" style:--feed-edge="{footerEdge}px">
-          <div class="footer-backdrop inset-x-0 -z-10" aria-hidden="true"></div>
+          <div
+            class="footer-backdrop right-0 left-[calc(-1*var(--feed-footer-outset,0px))] -z-10"
+            aria-hidden="true"
+          ></div>
           <FeedFooterActions
             accessory={footerAccessory}
             showJump={!stuck && extent.overflows && !extent.endVisible}
