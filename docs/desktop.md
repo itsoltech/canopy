@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Aktualizacja na gałęzi rozwojowej (2026-12-02). Gdy pobieranie aktualizacji kończy się
+systemowym błędem `ENOSPC`, Desktop wskazuje problem z zapisem i prosi o sprawdzenie
+wolnego miejsca na woluminie używanym przez aktualizator. [Diagnostyka aktualizatora](#automatyczne-aktualizacje-desktopu)
+
 Status (2026-12-02, kod źródłowy). Na macOS i Windows ustawienia nakładki są w osobnej sekcji **Settings → Notch**, bezpośrednio pod **Notifications**. [Activity notch](#activity-notch)
 
 Status (2026-12-02). Activity notch pozostaje zwinięty, gdy pracę kończy wątek
@@ -1663,6 +1667,17 @@ okna, sygnału SIGINT/SIGTERM lub aktualizatora. Skrót klawiaturowy ma istniej�
 wpisy `quit-guard`. Wymuszone zakończenie procesu może uprzedzić zapis. Do logu
 trafiają wybrane zdarzenia i kody błędów; adresy pobrań, nagłówki HTTP, treść
 odpowiedzi i stosy wywołań aktualizatora są pomijane.
+
+Plik roboczy `temp-…` i gotowa paczka znajdują się w podkatalogu `pending` cache
+aktualizatora. Domyślna baza cache to `LOCALAPPDATA` (Windows, zwykle `AppData/Local`),
+`~/Library/Caches` (macOS) albo `XDG_CACHE_HOME` lub `~/.cache` (Linux). Gdy kontroler
+wycofuje poprzednią instancję po przekroczeniu czasu próby, nowa instancja pobiera
+do osobnego katalogu pod `userData/updates`.
+Sam wpis o przejściu z pobierania różnicowego na pełną paczkę opisuje błąd części
+różnicowej. Komunikat o braku miejsca pojawia się, gdy cała próba pobrania zwróci
+kod systemowy `ENOSPC`. Przy ponownym błędzie sprawdź dostępną przestrzeń i ewentualny
+limit konta na woluminie katalogu zapisu w chwili błędu. W zgłoszeniu wystarczy wynik
+pomiaru, wersja i kod błędu bez prywatnej ścieżki.
 
 **Windows — zakres i ograniczenia.** `oneClick: false`,
 `allowToChangeInstallationDirectory: true` i `perMachine: false` pozostają bez zmian:
