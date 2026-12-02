@@ -137,11 +137,12 @@ export async function prepareBotTool(
   });
 
   if (call.tool.name === "start_thread") validate(call.tool.parameters, call.arguments);
-  const requested = call;
-  call = await resolveBotThreadPlacement(core, turn, call);
 
-  if (usesBotProjectScope(call))
-    await authorizeBotProjectCall(core, turn, call, await currentBotProjectIds(core, turn));
+  const projectScope = usesBotProjectScope(call) ? await currentBotProjectIds(core, turn) : undefined;
+  const requested = call;
+
+  call = await resolveBotThreadPlacement(core, turn, call, projectScope);
+  await authorizeBotProjectCall(core, turn, call, projectScope);
 
   if (["start_thread", "send_message", "send_bot_message"].includes(call.tool.name)) nextReplyHop(turn.hops);
 
@@ -239,15 +240,18 @@ export async function replayBotPlatform(
     if (!scope) return call.result;
 
     if (call.tool.readOnly) return botPlatform(core, options, turn, call);
-    await authorizeBotProjectCall(
+
+    const target = await resolveBotThreadPlacement(
       core,
       turn,
-      await resolveBotThreadPlacement(core, turn, {
+      {
         ...call,
         arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
-      }),
+      },
       scope,
     );
+
+    await authorizeBotProjectCall(core, turn, target, scope);
 
     return call.result;
   } catch (error) {
@@ -273,9 +277,9 @@ export async function botPlatform(
     call = await availableBotCall(options, call);
     validate(call.tool.parameters, args);
 
-    call = await resolveBotThreadPlacement(core, turn, call);
-
     const projectScope = usesBotProjectScope(call) ? await currentBotProjectIds(core, turn) : undefined;
+
+    call = await resolveBotThreadPlacement(core, turn, call, projectScope);
     await authorizeBotProjectCall(core, turn, call, projectScope);
 
     if (["start_thread", "send_message"].includes(call.tool.name)) localForwardTarget(args, forwardingIds(args));
