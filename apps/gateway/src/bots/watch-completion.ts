@@ -142,7 +142,7 @@ export function readWatchCompletions(sql: SqlClient.SqlClient, owner: string) {
       AND t.status IN ('completed','failed','interrupted','cancelled') AND ${watchNeedsCheck(sql)}`;
 
     const order = sql`ORDER BY w.call_id DESC LIMIT 32`;
-    const reportable = canReportBotTurn(sql, sql`t.thread_id`, sql`t.id`, true);
+    const reportable = canReportBotTurn(sql, sql`t.thread_id`, sql`t.id`, { requireSingleOrigin: true });
     let rootAllowed = sql`${rootHasBackgroundWork(sql)} AND ${reportable}`;
     let where = due;
 

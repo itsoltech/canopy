@@ -1,5 +1,6 @@
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
+import { isSqlite } from "./storage.ts";
 import type { SqlClient, Statement } from "effect/sql";
 
 /** A send admitted across audiences by project access has no return route, including explicit callbacks. */
@@ -18,8 +19,19 @@ export function canReportBotTurn(
   sql: SqlClient.SqlClient,
   thread: Statement.Fragment,
   turn: Statement.Fragment,
-  requireSingleOrigin = false,
+  { requireSingleOrigin = false, includeApprovedAnswers = false } = {},
 ) {
+  // An approved bot answer can enter the asking turn through ask_user's agent-bus steer.
+  // Only that exact delivery can use the answering call's origin.
+  const answerCall = sql`q.response->>'botCallId'`;
+  const answerCallId = isSqlite(sql) ? answerCall : sql`(${answerCall})::uuid`;
+  const steerCall = includeApprovedAnswers ? sql`coalesce(steer.bot_call_id,${answerCallId})` : sql`steer.bot_call_id`;
+
+  const answer = includeApprovedAnswers
+    ? sql`LEFT JOIN interaction_requests q
+          ON q.question_call_id=steer.agent_call_id AND q.answer_steer_id=steer.id AND q.turn_id=steer.turn_id`
+    : sql``;
+
   return sql`NOT EXISTS (
     WITH inputs AS MATERIALIZED (SELECT c.result->>'completion'='unavailable' AS send_only, i.linked_call_id,
       t.bot_id,t.conversation_id,t.slack_context_epoch,t.routine_id,
@@ -29,7 +41,8 @@ export function canReportBotTurn(
     FROM (
       SELECT initial.thread_id,initial.author_user_id,initial.bot_call_id,initial.linked_call_id FROM turns initial
         WHERE initial.thread_id=${thread} AND initial.id=${turn}
-      UNION SELECT steer.thread_id,steer.author_user_id,steer.bot_call_id,steer.linked_call_id FROM turn_steers steer
+      UNION SELECT steer.thread_id,steer.author_user_id,${steerCall},steer.linked_call_id
+        FROM turn_steers steer ${answer}
         WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
       UNION SELECT watch.target_thread_id,NULL,watch.call_id,NULL FROM bot_thread_watches watch
         WHERE watch.target_thread_id=${thread} AND watch.target_turn_id=${turn}

@@ -228,8 +228,8 @@ export const watchTexts = (
     ), budget AS (
       SELECT first_seq,text,coalesce(sum(length(text)+1) OVER(ORDER BY first_seq ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding FROM texts
     ) SELECT substr(coalesce(string_agg(text,${"\n"} ORDER BY first_seq) FILTER(WHERE preceding<=80000),''),1,80000) FROM budget) AS text FROM requested r
-  WHERE ${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`)}
-    AND (r.root=r.turn OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.root`, true)}
+  WHERE ${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`, { includeApprovedAnswers: true })}
+    AND (r.root=r.turn OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.root`, { requireSingleOrigin: true })}
       AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.root`)}
       AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.turn`)}))`.pipe(
     Effect.map((rows) => new Map(rows.map((row) => [row.call, row.text.slice(0, 80000)]))),

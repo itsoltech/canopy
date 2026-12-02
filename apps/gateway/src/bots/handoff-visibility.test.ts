@@ -68,7 +68,9 @@ const checkVisibility = SqlClient.SqlClient.use((sql) =>
       yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,bot_call_id,hops,input) VALUES(${turn},${thread},1,'bot',${first.call},1,'{}')`;
       yield* sql`INSERT INTO turn_steers(id,thread_id,turn_id,input,status,bot_call_id) VALUES(${crypto.randomUUID()},${thread},${turn},'{}','accepted',${second.call})`;
 
-      const report = () => sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${thread}`, sql`${turn}`, true)}`;
+      const report = () =>
+        sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${thread}`, sql`${turn}`, { requireSingleOrigin: true })}`;
+
       expect(yield* report()).toHaveLength(1);
       yield* sql`UPDATE bot_tool_calls SET result='{"completion":"unavailable"}' WHERE id=${second.call}`;
       expect(yield* report()).toHaveLength(0);
