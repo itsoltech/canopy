@@ -397,7 +397,8 @@
     bind:mentions={saved.mentions}
     {sources}
     placeholder={running ? "Steer the agent, or queue for the next turn…" : "Ask anything…"}
-    disabled={disabled || sending || !composerAvailable || directory.replySuggestions?.sending}
+    disabled={disabled || sending || directory.replySuggestions?.sending}
+    canSend={composerAvailable}
     readonly={saved.locked}
     stopDisabled={disabled}
     {sending}
@@ -407,7 +408,11 @@
     {primary}
     onalternate={running ? () => void send("steer") : undefined}
     {draft}
-    blockedReason={disabled ? note : undefined}
+    blockedReason={disabled
+      ? note
+      : !composerAvailable
+        ? "Reconnecting. You can keep writing; send when connected."
+        : undefined}
     deliveryNotice={outcome}
     elementCount={quotes.length}
     quoteKey={thread.id}

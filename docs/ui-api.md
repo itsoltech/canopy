@@ -1,6 +1,7 @@
 # API dla UI i architektura frontendu
 
-Status (2026-11-16): web/desktop — zmiana uprawnień bieżącej tury Claude działa bez restartu;
+Status (2026-12-02): web/desktop — edycja szkicu zachowuje fokus podczas reconnect;
+zmiana uprawnień bieżącej tury Claude działa bez restartu;
 przełączanie wątków zachowuje status połączenia,
 a zapowiedziana aktualizacja gatewaya pokazuje w wątku spokojny komunikat bez akcji odzyskiwania,
 a wygaszany kompozytor zachowuje własny szkic bez odczytu nieaktywnego derived.
@@ -1484,6 +1485,8 @@ Web/desktop i mobile współdzielą `domain/composer-connection.ts`. Po pierwszy
 potwierdzeniu live krótka utrata połączenia pozostawia Send dostępne przez 1 s;
 powtarzane sygnały non-live nie przedłużają tego okna. Wysyłanie w tym czasie
 zachowuje niezmienne żądanie i czeka na rzeczywisty live przed każdą próbą.
+W web/desktop po upływie tej sekundy przycisk wysyłania staje się niedostępny,
+ale pole szkicu pozostaje edytowalne i zachowuje fokus oraz pozycję kursora.
 Stop pozostaje dostępny dla działającej tury także po wygaśnięciu tej tolerancji.
 Naciśnięcie podczas reconnect czeka na live i sprawdza, czy nadal działa ta sama
 tura; nie zatrzymuje kolejnej. Samo RPC InterruptThread nie jest odtwarzane przy
