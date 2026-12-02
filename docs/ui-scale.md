@@ -1,5 +1,8 @@
 # Skala typografii i gęstości UI
 
+Status (2026-12-02). Pozycje rozwiniętej kolejki wiadomości mają wysokość nagłówków paneli
+nad rozwiniętym composerem w web i desktopie (48 px w wąskim widoku, 28 px od `sm`).
+
 Status (2026-12-01). Jeśli podczas otwierania zakotwiczonego menu w web lub desktopie zmieni się
 położenie lub rozmiar panelu, animowane tło kończy ruch na jego aktualnych krawędziach.
 Dotyczy to m.in. menu **Thread actions** obok **Files** w nagłówku wątku.

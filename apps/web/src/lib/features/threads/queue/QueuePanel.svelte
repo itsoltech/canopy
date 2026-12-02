@@ -75,7 +75,7 @@
       <p class="min-w-0 flex-1 truncate text-zinc-700 tabular-nums dark:text-zinc-300">{queue.rows.length} queued</p>
     </ComposerPanelHeader>
     <ComposerPanelBody id="{id}-queue" open={expanded}>
-      <ol bind:this={list} role="list" class="relative grid grid-cols-1 py-1">
+      <ol bind:this={list} role="list" class="relative grid grid-cols-1">
         {#each queue.rows as turn, index (turn.id)}
           <li data-queue-row={turn.id} class="relative" animate:glide transition:expand>
             <QueueRow

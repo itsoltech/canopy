@@ -94,7 +94,7 @@
   style:translate={drag ? `0 ${offset}px` : undefined}
   {onkeydown}
 >
-  <div class="flex min-h-12 items-center gap-1 px-3 py-0.5 sm:min-h-8">
+  <div class="flex min-h-12 items-center gap-1 px-3 sm:min-h-7 sm:[&_.ui-button]:focus-visible:-outline-offset-2">
     <QueueHandle label={text} bind:element={handle} {ondragstart} />
     <div class="flex min-w-0 flex-1 items-center gap-1">
       {#if preview.text}
