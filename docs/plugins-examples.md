@@ -3,7 +3,7 @@
 Status (2026-12-02, kod źródłowy). Przykłady korzystają z API Plugins v1 w Canopy Web i Desktop. Osobny widget jest dostępny w Canopy Desktop na macOS i Windows. [Dostępność wydań](release.md)
 
 1. Dla wybranego przykładu zapisz oba pliki (`canopy.plugin.json` i `plugin.js`) w osobnym katalogu. Kod JS jest gotowy do użycia.
-2. Spakuj pliki tak, aby `canopy.plugin.json` i `plugin.js` znalazły się w katalogu głównym ZIP-a. W **Settings → Plugins → Add plugins** wybierz **Import ZIP**. Sprawdź deklaracje w **Review plugin** i wybierz **Activate plugin**. Te same pliki możesz umieścić w głównym katalogu publicznego repozytorium i zaimportować przez **Repository URL**. [Pakowanie ZIP-a](plugins.md#pierwszy-plugin) · [Import z Git](plugins.md#instalacja-i-aktualizacje-z-git)
+2. Spakuj pliki tak, aby `canopy.plugin.json` i `plugin.js` znalazły się w katalogu głównym ZIP-a. W **Settings → Plugins** kliknij **Add plugin** i wybierz **ZIP file**. Dodaj paczkę, sprawdź deklaracje w kroku przeglądu i wybierz **Activate plugin**. Te same pliki możesz umieścić w głównym katalogu publicznego repozytorium i wybrać **Git repository**. [Pakowanie ZIP-a](plugins.md#pierwszy-plugin) · [Import z Git](plugins.md#instalacja-i-aktualizacje-z-git)
 3. Wykonaj kroki pod kodem. Testuj po jednej paczce, wyłączając poprzednią w **Settings → Plugins**. Profil obsługuje maksymalnie cztery aktywne paczki.
 
 [Kontrakt manifestu i widoków](plugins-api.md) · [Punkty komponentów i ich modele](plugins-api.md#punkty-komponentów) · [Warstwy i widget](plugins-surfaces.md)

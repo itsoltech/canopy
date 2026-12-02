@@ -2,7 +2,7 @@
   import { pluginInstallations, type PluginInstallation } from "#lib/features/plugins/installation/state.svelte.ts";
   import { PluginImportError } from "#lib/features/plugins/installation/package.ts";
   import PluginPackageRow from "#lib/features/plugins/installation/PluginPackageRow.svelte";
-  import PluginRepositoryForm from "#lib/features/plugins/installation/PluginRepositoryForm.svelte";
+  import PluginAddDialog from "#lib/features/plugins/installation/PluginAddDialog.svelte";
   import PluginReviewDialog from "#lib/features/plugins/installation/PluginReviewDialog.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -21,13 +21,12 @@
 
   type Request = { kind: "file" | "repository" } | { kind: "update"; item: PluginInstallation };
 
-  let picker: HTMLInputElement;
-  let url = $state("");
   let request = $state.raw<Request>();
   let busy = $state(false);
   let message = $state("");
-  let repositoryError = $state("");
+  let addError = $state("");
   let updateFeedback = $state<{ digest: string; error?: string }>();
+  let addOpen = $state(false);
   let reviewOpen = $state(false);
   let removeOpen = $state(false);
   let reviewing = $state<Selection & { repository: PluginInstallation["repository"] }>();
@@ -55,11 +54,11 @@
     pending = undefined;
     busy = false;
     message = "";
-    repositoryError = "";
+    addError = "";
     updateFeedback = undefined;
-    url = "";
     reviewing = undefined;
     removing = undefined;
+    addOpen = false;
     reviewOpen = false;
     removeOpen = false;
   });
@@ -71,8 +70,9 @@
     if (!candidate && pluginInstallations.ready) return;
 
     if (candidate?.package && pluginInstallations.ready) {
-      if (request.kind === "repository") url = "";
-      selectReview(candidate);
+      if (request.kind !== "update" && addOpen)
+        reviewing = { ...snapshot(candidate.digest), repository: candidate.repository };
+      else selectReview(candidate);
     } else if (candidate && pluginInstallations.ready) {
       showRequestError(
         request,
@@ -95,7 +95,8 @@
       return;
     }
 
-    if (!pluginInstallations.ready || busy || request || reviewOpen || removeOpen || digest === reviewQuery) return;
+    if (!pluginInstallations.ready || busy || request || addOpen || reviewOpen || removeOpen || digest === reviewQuery)
+      return;
     reviewQuery = digest;
 
     const candidate = all.find((item) => item.digest === digest && item.package);
@@ -130,11 +131,8 @@
     removeOpen = true;
   }
 
-  function importFile(event: Event & { currentTarget: HTMLInputElement }) {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-
-    if (file) void prepareReview({ kind: "file" }, () => pluginInstallations.importFile(file));
+  function importFile(file: File) {
+    void prepareReview({ kind: "file" }, () => pluginInstallations.importFile(file));
   }
 
   function importRepository(url: string) {
@@ -146,9 +144,8 @@
   }
 
   function showRequestError(current: Request, error: string) {
-    if (current.kind === "repository") repositoryError = error;
-    else if (current.kind === "update") updateFeedback = { digest: current.item.digest, error };
-    else message = error;
+    if (current.kind === "update") updateFeedback = { digest: current.item.digest, error };
+    else addError = error;
   }
 
   async function prepareReview(current: Request, load: () => Promise<string | undefined>) {
@@ -157,8 +154,8 @@
     request = current;
     message = "";
 
-    if (current.kind === "repository") repositoryError = "";
-    else if (current.kind === "update") updateFeedback = undefined;
+    if (current.kind === "update") updateFeedback = undefined;
+    else addError = "";
 
     try {
       const digest = await load();
@@ -210,7 +207,10 @@
     const { revision } = reviewing;
     void change(
       () => pluginInstallations.activate(plugin, revision),
-      () => (reviewOpen = false),
+      () => {
+        reviewOpen = false;
+        addOpen = false;
+      },
     );
   }
 
@@ -231,41 +231,17 @@
       Canopy uses its built-in interface in this tab. Disable all plugins to keep them off after a reload.
     </Alert>
   {/if}
-  {#if pluginInstallations.error || (message && !reviewOpen && !removeOpen)}
+  {#if pluginInstallations.error || (message && !addOpen && !reviewOpen && !removeOpen)}
     <Alert tone="error">{pluginInstallations.error || message}</Alert>
   {/if}
-
-  <SettingsGroup
-    title="Add plugins"
-    description="Canopy imports from the default branch of a public GitHub or GitLab.com repository."
-  >
-    {#snippet actions()}
-      <Button icon="arrow-down-tray" loading={request?.kind === "file"} {disabled} onclick={() => picker.click()}>
-        Import ZIP
-      </Button>
-      <input
-        type="file"
-        name="archive"
-        aria-label="Plugin ZIP"
-        accept=".zip,application/zip"
-        bind:this={picker}
-        onchange={importFile}
-        hidden
-      />
-    {/snippet}
-    <PluginRepositoryForm
-      bind:url
-      {disabled}
-      fetching={request?.kind === "repository"}
-      error={repositoryError}
-      onimport={importRepository}
-    />
-  </SettingsGroup>
 
   <SettingsGroup
     title="Installed packages"
     description="Plugins are stored in this Canopy profile for this gateway connection."
   >
+    {#snippet actions()}
+      <Button icon="plus" {disabled} onclick={() => (addOpen = true)}>Add plugin</Button>
+    {/snippet}
     {#if all.length}
       {#each all as item (item.digest)}
         {@const feedback = updateFeedback?.digest === item.digest ? updateFeedback : undefined}
@@ -283,7 +259,7 @@
         />
       {/each}
     {:else if pluginInstallations.ready}
-      <EmptyState title="No plugins yet" />
+      <EmptyState title="No plugins yet" description="Add one from a ZIP file or a public Git repository." />
     {:else if !pluginInstallations.error}
       <p role="status" class="px-4 py-3.5 text-sm/6 text-muted">Loading plugins…</p>
     {/if}
@@ -302,6 +278,31 @@
     </SettingsGroup>
   {/if}
 </div>
+
+<PluginAddDialog
+  bind:open={addOpen}
+  bind:error={addError}
+  review={addOpen ? review : undefined}
+  repository={reviewing?.repository}
+  loading={request?.kind === "update" ? undefined : request?.kind}
+  {disabled}
+  switching={replacing}
+  safeMode={pluginInstallations.safeMode}
+  {busy}
+  {stale}
+  message={pluginInstallations.error || message}
+  onfile={importFile}
+  onrepository={importRepository}
+  onactivate={activate}
+  onback={() => {
+    reviewing = undefined;
+    message = "";
+  }}
+  onexited={() => {
+    reviewing = undefined;
+    message = "";
+  }}
+/>
 
 <PluginReviewDialog
   item={review}
