@@ -1,5 +1,9 @@
 # Skala typografii i gęstości UI
 
+Status (2026-12-01). Jeśli podczas otwierania zakotwiczonego menu w web lub desktopie zmieni się
+położenie lub rozmiar panelu, animowane tło kończy ruch na jego aktualnych krawędziach.
+Dotyczy to m.in. menu **Thread actions** obok **Files** w nagłówku wątku.
+
 Status (2026-11-29): opis zaimplementowanej skali web/desktop i zwartego arkusza
 szczegółów wątku na natywnym mobile, w tym dwuliniowych
 kart sidebara, ich jednoliniowego wariantu w worktree, ikon projektów, wcięć i linii hierarchii

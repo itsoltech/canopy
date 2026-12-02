@@ -237,7 +237,7 @@
 
     if (!open || !panel || narrow || !target) return;
 
-    return autoPosition(target, panel, positioning);
+    return autoPosition(target, panel, positioning, morpher.reposition);
   });
 
   // A sheet keeps its backdrop through the click so the tap cannot activate a control underneath.
