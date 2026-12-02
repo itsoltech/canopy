@@ -1,5 +1,8 @@
 # Powiadomienia
 
+Aktualizacja (2026-12-02). Toasty w webie i na desktopie zachowują pozycję
+względem okna aplikacji po otwarciu lub zamknięciu Settings.
+
 Aktualizacja (2026-11-29): web/desktop pokazuje toasty, postęp pobierania i pływające
 banery wersji pod nagłówkiem przy każdej szerokości okna.
 
@@ -142,8 +145,9 @@ z zapisanej rozmowy.
 
 W webie i na desktopie `shared/ui/Toaster.svelte` pokazuje krótkie potwierdzenia
 i powiadomienia po prawej pod nagłówkiem albo pod paskiem tytułu, z bocznym odstępem
-16 px lub wcięciem systemowego safe area. W oknie ustawień i na ekranie migracji
-toasty pojawiają się pod nagłówkiem danej powierzchni. Widok wątku zostawia
+16 px lub wcięciem systemowego safe area. Gdy Settings jest otwarte, toast pozostaje
+w tym samym miejscu nad dialogiem, a jego akcje są dostępne. Ekran migracji
+pokazuje toasty pod swoim nagłówkiem. Widok wątku zostawia
 miejsce na przycisk szczegółów. Po zmianie rozmiaru okna pozycja podąża za układem.
 Postęp pobierania i pływające banery wersji pojawiają się w tym samym stosie.
 Długa nazwa zajmuje najwyżej trzy wiersze. Gdy dostępny obszar między nagłówkiem
