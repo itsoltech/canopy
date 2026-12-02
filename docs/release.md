@@ -1,6 +1,7 @@
 # Wydania: wersje, CI, artefakty
 
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
+Aktualizacja (2026-12-02). Rulesety gałęzi wydaniowych wymagają akceptacji `@nixuuu` dla PR-ów innych autorów, gdy gałąź docelowa zawiera `CODEOWNERS`. PR-y wystawione przez `@nixuuu` mogą scalić się bez review po spełnieniu pozostałych wymagań.
 Aktualizacja (2026-12-01). Gateway na macOS zawiera przypiętą kompilację SQLite. Pełne CI PR-a sprawdza na macOS 15 start, ponowne otwarcie i aktualizację bazy oraz uruchamia skompilowany gateway.
 Aktualizacja (2026-12-01). Na gałęzi migracji testy binarek i obrazu gatewaya sprawdzają SQLite. Wydania z tym formatem bazy czekają na publikację. [Stan migracji](migracja-sqlite.md)
 Aktualizacja (2026-11-30). Blokady od poprawek wymagają stopki `Blocks-Promotion`
@@ -1230,17 +1231,20 @@ do pushu, nie do usuwania). Bez tego job zgłasza `GHCR canopy-…: no access to
 
 Maintainer konfiguruje rulesety poza repozytorium. Aktywny ruleset
 **Release branches: no deletion or force-push** chroni `dev`, `next`, `main` przed usunięciem
-i force-pushem. Po scaleniu obsługi deploy key włącz dodatkowo:
+i force-pushem. Ruleset **dev: pull requests with green checks** zachowuje na `dev`
+obydwa wymagane checki i squash. Ruleset **next and main: code owner review** obejmuje
+gałęzie beta i stable. Oba rulesety PR mają te same ustawienia review:
 
-- `dev`: `pull_request`, squash, **0 approvals**, wymagane oba checki wymienione wyżej;
-  bypass **DeployKey / always** dla klucza automatyzacji wydań.
-- `next` i `main`: ograniczenie aktualizacji (**update restricted**), bypass tego samego
-  **DeployKey / always** oraz roli **repository admin / pull_request**.
+- [`.github/CODEOWNERS`](../.github/CODEOWNERS) przypisuje wszystkie pliki do `@nixuuu`.
+  GitHub wymaga akceptacji code ownera od PR-ów innych autorów i unieważnia ją po zmianie diffu.
+- Liczba ogólnych akceptacji wynosi zero. GitHub pomija wymóg akceptacji code ownera,
+  gdy jedyny code owner sam wystawił PR. Auto-merge nadal czeka na wymagane checki.
+- Bypass **DeployKey / always** obsługuje pushe promocji i back-merge.
+  Administratorzy repozytorium podlegają wymaganiom PR przy scalaniu.
 
-Przed włączeniem nowych ograniczeń aktualizacji doprowadź promocjami commit zawierający
-obsługę klucza na `next` i `main`. Release wywołuje lokalny workflow Back-merge z commita
-wydania; starsza kopia nadal używa `GITHUB_TOKEN` i zostałaby zablokowana. Sama zmiana `ci`
-nie tworzy wydania — musi wejść w promowany prefiks z kolejną zmianą wpływającą na wersję.
+GitHub czyta `CODEOWNERS` z gałęzi docelowej. `next` i `main` zaczną wymagać tej
+akceptacji, gdy plik dotrze na nie w zwykłej promocji. Dla stosów bazujących na
+`dev` operacja `gh stack merge` kieruje scalenie do chronionego `dev`.
 
 GitHub nie przyjmuje GitHub Actions (`GITHUB_TOKEN`) jako aktora bypass rulesetu. Zapis gałęzi
 wykonują przez SSH joby `promote`, `review` i `backmerge` z write deploy key
