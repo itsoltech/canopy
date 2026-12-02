@@ -16,10 +16,8 @@ from bots-core. Images and user initials have no behaviour.
   the wizard's preview button supports pointer, touch, Enter and Space.
 - `blink` remains accepted on `MascotFace` for source compatibility; the shared random scheduler now
   controls all natural blinking. No independent CSS blink loops remain.
-- `ChatView` accepts optional `botActivity` entries (`botId`, `state`, optional `label`) for explicit
-  per-bot activity rows. Existing `statusLine` callers already drive the header's expression:
-  “Typing…” → typing, “Waiting…” → waiting, other tool phrases → working. Questions and the latest
-  bot reply provide waiting/done states when no status is present. No gateway contract changed.
+- `ChatView` shows private bot activity in one status row above the composer. The gateway supplies
+  the activity and the row uses a still mascot. The latest message or error drives the header expression.
 
 ## Motion and restraint
 

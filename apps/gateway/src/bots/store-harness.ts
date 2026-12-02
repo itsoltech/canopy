@@ -3,14 +3,7 @@ import { BotHistoryChanged } from "./harness-admission.ts";
 import { jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow } from "./storage.ts";
 import { accountBotUsage } from "../usage/accounting.ts";
 import { fromBinary, toBinary, type JsonValue } from "@bufbuild/protobuf";
-import {
-  CommandSchema,
-  ItemDeltaField,
-  ThreadEventSchema,
-  TurnOutcome,
-  type Command,
-  type ThreadEvent,
-} from "@canopy/contracts";
+import { CommandSchema, ThreadEventSchema, TurnOutcome, type Command, type ThreadEvent } from "@canopy/contracts";
 import { Effect, Schema } from "effect";
 import { messengerDispatch } from "../messengers/store-dispatch.ts";
 import { classifyFailure } from "@canopy/domain";
@@ -31,6 +24,7 @@ export const BOT_WORKER_REMOVED = "BOT_WORKER_REMOVED";
 import { storageEvent } from "../store/event-text.ts";
 import { withEventQuarantine } from "../store/event-quarantine.ts";
 import { settleChatSteer } from "./store-chat-steer.ts";
+import { harnessReplyText, updateHarnessItems } from "./harness-items.ts";
 
 export interface HarnessTurnRow {
   turn_id: string;
@@ -127,39 +121,6 @@ function settleSteerNotice(sql: SqlClient.SqlClient, event: ThreadEvent, externa
     // A dropped notice doesn't prove the provider missed it. Keep the uncertainty on the queued chat input.
     else if (applied) yield* settleChatSteer(sql, event.threadId, event.turnId, input.input_id, true);
   });
-}
-
-function updateItems(row: HarnessTurnRow, event: ThreadEvent): void {
-  const body = event.body;
-
-  if (body.case === "notice" && body.value.code === "event_quarantined")
-    row.items[`quarantine:${event.eventId}`] = body.value.message;
-
-  if (body.case === "itemStarted" || body.case === "itemCompleted") {
-    const item = body.value.item;
-
-    if (!item || item.content.case === undefined) return;
-
-    // TEXT deltas carry only an item ID. Persist which items to exclude across batches and reconnects.
-    if (item.content.case !== "agentMessage") row.items[item.itemId] = null;
-    else if (body.case === "itemCompleted") row.items[item.itemId] = item.content.value.text;
-
-    return;
-  }
-
-  if (body.case === "itemDelta" && body.value.field === ItemDeltaField.TEXT) {
-    const { itemId, chunk } = body.value;
-    const previous = row.items[itemId];
-
-    // Codex bot replies can start with a delta, without a preceding itemStarted.
-    if (previous !== null) row.items[itemId] = (previous ?? "") + chunk;
-  }
-}
-
-function replyText(items: HarnessTurnRow["items"]): string {
-  return Object.values(items)
-    .filter((item) => item !== null)
-    .join("\n");
 }
 
 function restoreHarnessStart(sql: SqlClient.SqlClient, worker: string, journal: string, event: ThreadEvent) {
@@ -338,8 +299,8 @@ export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
 
             yield* settleSteerNotice(sql, event, turn?.conversation_id ? bot?.owner_user_id : undefined);
 
-            updateItems(row, event);
-            const text = replyText(row.items);
+            updateHarnessItems(row.items, event);
+            const text = harnessReplyText(row.items);
             const end = body.case === "turnFinished" ? body.value : undefined;
 
             if (end)

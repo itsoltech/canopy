@@ -254,6 +254,7 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     const key = "persisted-message";
     const call = await core.bots.run((s) => s.planCall(turn, key, spec, { text: "Important Y happened" }));
     const acting = await read(id);
+    expect(acting.chatActivity).toBe(bots.BotChatActivity.IDLE);
     expect(acting.statusLine).toContain("Sending you a message");
     expect(acting.statusLine).toContain(r.title);
     expect(acting.statusLine).not.toContain("Important Y happened");

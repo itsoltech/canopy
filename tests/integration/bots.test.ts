@@ -238,7 +238,10 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     const bot = await add("Restart");
     await send(bot.id, "survive restart");
     await started.promise;
-    expect((await read(bot.id)).statusLine).toBe("Typing…");
+    expect(await read(bot.id)).toMatchObject({
+      statusLine: "Typing…",
+      chatActivity: bots.BotChatActivity.WORKING,
+    });
     await suite.current.bots.stop();
     suite.model = async (i) => reply(`Recovered: ${lastInput(i)}`);
     await restart();

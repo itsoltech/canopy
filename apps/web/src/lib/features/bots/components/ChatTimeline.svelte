@@ -9,15 +9,8 @@
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import { layoutChat, type ExchangeSegment } from "../chat-timeline.ts";
   import type { ChatHistory } from "../chat-history.ts";
-  import type {
-    BotStatusView,
-    ChatEntry,
-    ChatMessageView,
-    ConversationView,
-    ParticipantView,
-  } from "@canopy/domain/bot-chat";
+  import type { ChatEntry, ChatMessageView, ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
   import ApprovalCard, { type ApprovalAnswer, type ApprovalPolicy } from "./ApprovalCard.svelte";
-  import BotStatusRow from "./BotStatusRow.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import ChatBubble from "./ChatBubble.svelte";
   import ChatDateLine from "./ChatDateLine.svelte";
@@ -30,8 +23,7 @@
 
   /**
    * The entries of a conversation, laid out by `layoutChat`: time separators, the "New" divider, runs of
-   * bubbles, bot ⇄ bot markers, cards and failures, then what the bot is doing now (`status`) under its last
-   * message. The shared feed renders around the viewport and anchors it when older messages arrive.
+   * bubbles, bot ⇄ bot markers, cards and failures. The shared feed renders around the viewport and anchors it when older messages arrive.
    */
   let {
     conversation,
@@ -39,7 +31,6 @@
     me,
     directory = [],
     firstUnreadId,
-    status,
     answering = {},
     retrying = false,
     policy,
@@ -65,8 +56,6 @@
     /** Other bots you have: names and avatars in markers, mentions in messages. */
     directory?: readonly ParticipantView[];
     firstUnreadId?: string | undefined;
-    /** What the bot is doing ("Typing…", "Checking Notion"); `waiting` when a card needs you. */
-    status?: BotStatusView | undefined;
     /** Question or approval id → answer being sent. */
     answering?: Readonly<Record<string, string>>;
     retrying?: boolean;
@@ -100,8 +89,6 @@
 
   const bots = $derived([...participants.values()].filter((p) => p.kind === "bot"));
 
-  type TimelineRow = BotTimelineRow | { id: "status"; kind: "status"; status: BotStatusView };
-
   const eventGroups = new ChatEventGroups();
   const openGroups = new SvelteSet<string>();
 
@@ -117,15 +104,7 @@
     ),
   );
 
-  const rows = $derived.by((): TimelineRow[] => {
-    if (loading) return [];
-
-    const list: TimelineRow[] = visibleChatRows(grouped, openGroups);
-
-    if (status) list.push({ id: "status", kind: "status", status });
-
-    return list;
-  });
+  const rows = $derived(loading ? [] : visibleChatRows(grouped, openGroups));
 
   const estimates = new Map<string, number>([
     ["date", 48],
@@ -135,11 +114,11 @@
   ]);
 
   const estimate = (kind: string) => estimates.get(kind) ?? 52;
-  const rowKey = (row: TimelineRow) => row.id;
-  const group = (row: TimelineRow) => row.kind;
+  const rowKey = (row: BotTimelineRow) => row.id;
+  const group = (row: BotTimelineRow) => row.kind;
   const nameOf = (id: string) => participants.get(id)?.name;
 
-  let feed: ReturnType<typeof VirtualFeed<TimelineRow>> | undefined;
+  let feed: ReturnType<typeof VirtualFeed<BotTimelineRow>> | undefined;
   let atEnd = $state(true);
   let approachingHistory = $state(false);
   let historyViewport = $state.raw<{ start: number; before: bigint }>();
@@ -155,7 +134,7 @@
   const historyRow = $derived(
     Math.max(
       0,
-      rows.findIndex((row) => row.kind !== "status" && !!firstMessageId && containsChatMessage(row, firstMessageId)),
+      rows.findIndex((row) => !!firstMessageId && containsChatMessage(row, firstMessageId)),
     ),
   );
 
@@ -218,7 +197,7 @@
     if (up > 0 && !history?.loadingOlder) approachingHistory = true;
   }}
 >
-  {#snippet row(row: TimelineRow, index: number)}
+  {#snippet row(row: BotTimelineRow, index: number)}
     {#if row.kind === "date"}
       <div class={["pb-2", index > 0 && "pt-6"]}><ChatDateLine at={row.at} /></div>
     {:else if row.kind === "unread"}
@@ -298,18 +277,6 @@
           {onreact}
           onreply={watching ? undefined : onreply}
         />
-      </div>
-    {:else}
-      <div class="pt-3">
-        <BotStatusRow bot={row.status.bot} text={row.status.text} waiting={row.status.waiting} />
-        {#if !row.status.waiting && row.status.text.startsWith("Waiting for") && onchangeworker && !watching}
-          <div class="pl-9">
-            <Button size="sm" variant="ghost" onclick={onchangeworker}>Change worker</Button>
-            <p class="text-sm/6 text-zinc-600 dark:text-zinc-400">
-              To use another worker for this message, stop this reply, change Runs on, then send the message again.
-            </p>
-          </div>
-        {/if}
       </div>
     {/if}
   {/snippet}
