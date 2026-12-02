@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-02). Activity notch pozostaje zwinięty, gdy pracę kończy wątek
+lub bot otwarty w aktywnym oknie Canopy. [Obsługa i weryfikacja](#activity-notch)
+
 Status (2026-12-01). Na gałęzi rozwojowej Desktop po odświeżeniu listy botów usuwa z prywatnej pamięci podręcznej rozmowy i wymiany ze starej sesji podsumowanego bota. Spóźniony zapis z drugiego okna przechodzi tę samą kontrolę sesji.
 
 Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. Podczas pakowania limit rozmiaru sidecara wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
@@ -587,6 +590,8 @@ wraca do pracy lub znika z listy. Kliknięcie wiersza otwiera go jak w rozwinię
 liście. Po schowaniu nakładka wraca do zwykłego trybu i następne rozwinięcie
 pokazuje wszystkie pozycje. Zmiana stanu przy rozwiniętej liście nie wywołuje
 powiadomienia, bo lista już ją pokazuje.
+Ukończenie pracy w rozmowie otwartej w aktywnym oknie Canopy aktualizuje stan
+pozycji bez automatycznego rozwijania nakładki.
 
 Nakładka stopniowo pojawia się przy pierwszej
 pozycji i wygasa po wyczerpaniu pozycji lub wyłączeniu ustawienia. Zamknięcie
