@@ -1,5 +1,9 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-02, gałąź rozwojowa). W web i desktopie wiersze odsłaniane
+ręcznie w sekcji pracy lub grupie narzędzi własnej tury stopniowo zwiększają wysokość.
+Kliknięty nagłówek zachowuje położenie, także przy otwieraniu ostatniej tury.
+
 Status (2026-11-29). W web i desktopie nagłówek wywołania narzędzia mieści się
 w jednej linii. Długi podgląd kończy się wielokropkiem. W pytaniach liczba
 dodatkowych pytań pozostaje obok podglądu. W wierszu węższym niż 32 rem
@@ -215,7 +219,7 @@ położenie czytanej wiadomości, a dopiero potem sprawdza, czy dotarł do końc
 
 Rozwinięcie albo zwinięcie foldu, grupy narzędzi czy itemu ręcznie trzyma kliknięty nagłówek w tym samym miejscu ekranu: rośnie i maleje to, co jest pod nim, a treść nad nim się nie przesuwa. Dotyczy to także ostatniej tury przy czytelniku na końcu. Granicą jest dostępny zakres przewijania, np. zwinięcie całej treści poniżej wysokości viewportu. „Jump to latest” ponownie włącza śledzenie końca.
 
-- Web: `FeedRowView` podaje klucz wiersza nagłówka, strona wątku woła `VirtualFeed.keep(key)` przed `WorkFolds.toggle`, także dla ostatniego foldu. Ten sam kontrakt ma fixture długiego wątku. Automatyczne zmiany (odpowiedź wychodzi z foldu, nowy segment, koniec tury) trzymają dotychczasową kotwicę `VirtualFeed` i `hold(key)`.
+- Web: `FeedRowView` podaje klucz wiersza nagłówka, strona wątku woła `VirtualFeed.keep(key, { unfold: true })` przed przełączeniem foldu lub grupy. Nowo odsłonięte wiersze rosną na tym samym przejściu wysokości `expand` co zwijanie, także przy szybkim odwróceniu ruchu. Przy ograniczonym ruchu zmiana wysokości jest natychmiastowa. Ten sam kontrakt ma fixture długiego wątku. Automatyczne zmiany (odpowiedź wychodzi z foldu, nowy segment, koniec tury) trzymają dotychczasową kotwicę `VirtualFeed` i `hold(key)`.
 - Mobile: oś jest odwróconą `FlatList`, w której wiersz tury rośnie w stronę starszej
   treści. `ui/feed-anchor.tsx` przed zmianą zapisuje położenie dotkniętego nagłówka.
   Tylko ten nagłówek uruchamia callback klatki. Gest przewijania, dotknięcie innego

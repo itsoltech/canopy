@@ -12,12 +12,12 @@ export class FeedExtent {
   private height = 0;
 
   /** Measures the rows at a settle: whether the reader follows the end now (still, or back at it). */
-  follows({ scrollTop, scrollHeight, clientHeight }: HTMLElement, following: boolean): boolean {
+  follows({ scrollTop, scrollHeight, clientHeight }: HTMLElement, following: boolean, manualOpen = false): boolean {
     const shrank = scrollHeight < this.height - 0.5;
     this.height = scrollHeight;
     this.overflows = scrollHeight - clientHeight > FEED_END_THRESHOLD;
 
-    return following || (shrank && scrollHeight - scrollTop - clientHeight <= FEED_END_THRESHOLD);
+    return following || (!manualOpen && shrank && scrollHeight - scrollTop - clientHeight <= FEED_END_THRESHOLD);
   }
 
   /** Keeps a following reader at the end. */
