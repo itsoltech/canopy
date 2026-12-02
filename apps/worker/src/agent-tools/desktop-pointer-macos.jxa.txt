@@ -85,24 +85,6 @@ function targetStack(targetId, action) {
   return null;
 }
 
-function coveredRects(above, panelId, box, x, y) {
-  const covers = [];
-  for (const window of above) {
-    if (window.id === panelId || window.alpha === 0) continue;
-    const { bounds } = window;
-    if (!bounds || contains(bounds, x, y)) return null;
-    // Leave one point for compositor sampling at the cropped texture's edge.
-    const covered = intersect(box, {
-      left: Math.floor(bounds.left) - 1,
-      top: Math.floor(bounds.top) - 1,
-      right: Math.ceil(bounds.right) + 1,
-      bottom: Math.ceil(bounds.bottom) + 1,
-    });
-    if (covered) covers.push(covered);
-  }
-  return covers;
-}
-
 function makePanel(bounds, action) {
   const x = bounds.left + action.x * (bounds.right - bounds.left);
   const y = bounds.top + action.y * (bounds.bottom - bounds.top);
@@ -169,7 +151,7 @@ function drawArrow(glyph, colors, x, y, size) {
   $.NSGraphicsContext.restoreGraphicsState;
 }
 
-function paint(box, x, y, covers, glyph, colors, size, ring, reduced) {
+function paint(box, x, y, glyph, colors, size, ring, reduced) {
   const image = $.NSImage.alloc.initWithSize($.NSMakeSize(box.right - box.left, box.bottom - box.top));
   const tipX = x - box.left;
   const tipY = box.bottom - y;
@@ -185,13 +167,6 @@ function paint(box, x, y, covers, glyph, colors, size, ring, reduced) {
       path.stroke;
     }
     drawArrow(glyph, colors, tipX, tipY, size);
-    // Erase the complete composite, including the arrow shadow and ring beyond the hotspot.
-    for (const c of covers) {
-      $.NSRectFillUsingOperation(
-        $.NSMakeRect(c.left - box.left, box.bottom - c.bottom, c.right - c.left, c.bottom - c.top),
-        $.NSCompositingOperationClear,
-      );
-    }
   } finally {
     image.unlockFocus;
   }
@@ -213,7 +188,7 @@ function glyphInsets(glyph, size) {
   };
 }
 
-function visibleFrame(bounds, point, insets, above, panelId, targetId) {
+function visibleFrame(bounds, point, insets, panelId, targetId) {
   const screens = $.NSScreen.screens;
   // The first screen has the menu-bar coordinate origin, even when the key window is on another screen.
   const primary = screens.firstObject.frame;
@@ -221,30 +196,30 @@ function visibleFrame(bounds, point, insets, above, panelId, targetId) {
   const x = Math.floor(bounds.left + point.x * (bounds.right - bounds.left));
   const y = Math.floor(bounds.top + point.y * (bounds.bottom - bounds.top));
   const screen = screenAt(x, y, desktopTop, screens);
-  if (!screen || !contains(bounds, x, y)) return null;
-  const hitsTarget = (px, py) =>
-    Number($.NSWindow.windowNumberAtPointBelowWindowWithWindowNumber($.NSMakePoint(px, desktopTop - py), 0)) ===
-    targetId;
-  if (!hitsTarget(x + 0.5, y + 0.5)) { trace("tip missed"); return null; }
+  if (!screen || !contains(bounds, x, y)) { trace("outside screen " + [x,y,desktopTop,JSON.stringify(primary),screens.count]); return null; }
+  const windowAt = (px, py, below) =>
+    Number($.NSWindow.windowNumberAtPointBelowWindowWithWindowNumber($.NSMakePoint(px, desktopTop - py), below));
+  const top = windowAt(x + 0.5, y + 0.5, 0);
+  if (top !== targetId && top !== panelId) { trace("covered hotspot " + [top, targetId, panelId]); return null; }
 
+  // WindowServer composites all higher surfaces over this panel. Their rectangular bounds can include
+  // transparent areas (including a whole display). Check the target's own shape below the adjacent panel.
   const footprint = { left: x - insets.left, top: y - insets.top, right: x + insets.right, bottom: y + insets.bottom };
   const box = intersect(intersect(footprint, bounds), screen);
-  const covers = coveredRects(above, panelId, box, x, y);
-  if (!covers) return null;
-  // A Quartz bounding box can also contain rounded or transparent corners. Suppress ambiguous footprints.
   for (const px of [box.left + 0.5, box.right - 0.5]) {
     for (const py of [box.top + 0.5, box.bottom - 0.5]) {
-      if (!covers.some((c) => contains(c, px, py)) && !hitsTarget(px, py)) return null;
+      const under = windowAt(px, py, panelId);
+      if (under !== targetId) { trace("corner " + [px,py,under,targetId]); return null; }
     }
   }
-  return { x, y, box, covers, desktopTop };
+  return { x, y, box, desktopTop };
 }
 
 function showFrame(marker, frame, glyph, colors, style, ring, reduced) {
-  const { box, covers, x, y, desktopTop } = frame;
+  const { box, x, y, desktopTop } = frame;
   const signature = JSON.stringify([frame, ring]);
   if (marker.lastPaint !== signature) {
-    const image = paint(box, x, y, covers, glyph, colors, style.size, ring, reduced);
+    const image = paint(box, x, y, glyph, colors, style.size, ring, reduced);
     const rect = $.NSMakeRect(box.left, desktopTop - box.bottom, box.right - box.left, box.bottom - box.top);
     marker.panel.setFrameDisplay(rect, false);
     if (!$.NSEqualRects(marker.panel.frame, rect)) {
@@ -288,7 +263,7 @@ function animate(action, targetId, marker, info) {
       const t = travel ? Math.min(1, elapsed / travel) : 1;
       const ease = t * t * (3 - 2 * t);
       const point = { x: from.x + (action.x - from.x) * ease, y: from.y + (action.y - from.y) * ease };
-      const frame = visibleFrame(stack.bounds, point, insets, stack.above, id, targetId);
+      const frame = visibleFrame(stack.bounds, point, insets, id, targetId);
       const ring =
         action.click && style.ripple && elapsed >= travel && elapsed < travel + ringMs
           ? (elapsed - travel) / ringMs
