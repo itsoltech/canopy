@@ -18,5 +18,6 @@ export async function showMacDesktopPointer(action: DesktopPointerAction, signal
     { kind: "utility", priority: "background", maxQueueMs: 100, signal },
   );
 
+  if (process.env["CANOPY_LIVE"] === "1") console.error(result.stderr);
   if (result.code !== 0) throw new Error("Could not display the macOS desktop pointer");
 }
