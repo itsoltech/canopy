@@ -8,12 +8,13 @@ import { Notice } from "../../ui/Alert";
 import { Icon } from "../../ui/Icon";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { styles, useColors, useTypography } from "../../ui/theme";
+import { AdvisorEffortRow } from "../advisor/AdvisorEffortRow";
 import { AdvisorReviewSwitches } from "../advisor/AdvisorReviewSwitches";
-import { advisorChoice, advisorConfig, advisorName, advisorOn } from "../advisor/advisor";
+import { advisorChoice, advisorConfig, advisorName, advisorOn, sameAdvisor } from "../advisor/advisor";
 import { useAdvisorSections } from "../advisor/useAdvisorSections";
 import { ModelPickerSheet } from "../models/ModelPicker";
 
-/** The thread's advisor and its automatic review (web: Model settings). Changes apply from the next turn. */
+/** The thread's advisor settings (web: Model settings). Changes apply from the next turn. */
 export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disabled: boolean }) {
   const c = useColors();
   const type = useTypography();
@@ -31,7 +32,7 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
   const inactive = disabled || draft !== undefined || !client || !online || !!thread.archivedAt || !!thread.deletedAt;
 
   async function save(advisor: AdvisorConfig) {
-    if (!client || inactive || running.current) return;
+    if (!client || inactive || running.current || sameAdvisor(advisor, value)) return;
     running.current = true;
     setDraft(advisor);
     setFailed(false);
@@ -68,6 +69,7 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
         </Text>
         <Icon name="chevron-up-down" />
       </Pressable>
+      {advisorOn(value) && <AdvisorEffortRow value={value} choice={chosen} disabled={inactive} onChange={save} />}
       {advisorOn(value) && <AdvisorReviewSwitches value={value} disabled={inactive} onChange={save} />}
       {failed ? <Notice error>Could not save the advisor. Check the connection, then retry.</Notice> : null}
       <ModelPickerSheet

@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-02, kod źródłowy). W ustawieniach doradcy można wybrać poziom
+rozumowania dostępny dla jego modelu. Poziom można zapisać dla nowych wątków,
+projektu lub jednego wątku. [Doradca wątku](threads.md#doradca-wątku)
+
 Status (2026-12-02, kod źródłowy). W rozmowie dolna krawędź kompozytora podąża za klawiaturą.
 Obszar dotyku przycisku wysyłania przesuwa się razem z nim, także podczas animacji klawiatury.
 

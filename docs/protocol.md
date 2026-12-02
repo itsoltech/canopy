@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-02, kod źródłowy). `AdvisorConfig.effort` (6) przekazuje poziom
+rozumowania doradcy. Pusta wartość oznacza domyślny poziom dostawcy. Starszy worker
+używa domyślnego poziomu.
+
 Status (2026-12-01, kod źródłowy). Gateway zachowuje kolejność klatek
 i aktualizacji celu w Preview. Gdy cel się zmieni, potwierdza odrzucenie
 oczekującej klatki poprzedniego celu, żeby worker mógł wysłać następną.

@@ -623,6 +623,7 @@ message AdvisorConfig {
   string model = 3;
   bool automatic_review = 4;
   bool review_final_answer = 5;
+  string effort = 6; // Empty lets the provider decide.
 }
 
 enum AdvisorTrigger {

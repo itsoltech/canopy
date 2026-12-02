@@ -218,6 +218,7 @@ async function claude() {
         method: "prompt",
         fast,
         session,
+        effort: argument("--effort") ?? "",
         ...(process.env["TIER_TRACE_PROMPT"] && { input: message["message"] }),
       });
 

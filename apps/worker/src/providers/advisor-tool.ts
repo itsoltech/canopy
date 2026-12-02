@@ -3,6 +3,10 @@ import { PLATFORM_SERVER } from "@canopy/domain";
 import { supportsAdvisor } from "@canopy/domain/harnesses";
 
 export const ASK_ADVISOR = "ask_advisor";
+export const ADVISOR_TIMEOUT_MS = 8 * 60_000;
+
+// Let the worker record and return a timed-out consultation before the tool call expires.
+export const ADVISOR_TOOL_TIMEOUT_MS = ADVISOR_TIMEOUT_MS + 30_000;
 
 export const advisorEnabled = (spec?: ThreadSpec): boolean =>
   !!spec?.advisor?.model && supportsAdvisor(spec.advisor.provider);

@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-02, kod źródłowy). Pickery doradcy zapisują `AdvisorConfig.effort`
+razem z modelem w ustawieniach, istniejącym wątku lub szkicu nowego wątku.
+Pole korzysta z poziomów z katalogu modelu doradcy.
+[Doradca wątku](threads.md#doradca-wątku)
+
 Status (2026-12-01, kod źródłowy). Mini Preview w webie i desktopie zachowuje
 subskrypcję podczas synchronizacji historii wątku. Po szybkim wywołaniu
 narzędzia pokazuje stan połączenia aż do nadejścia obrazu.
