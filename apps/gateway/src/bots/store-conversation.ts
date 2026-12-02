@@ -16,6 +16,7 @@ import {
   botConfiguration,
   botView,
   messageView,
+  pluginProposalFile,
   chatPreview,
   unreadBehindPreview,
   needsUnreadPreview,
@@ -59,7 +60,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const limit = !selection && pageSize ? Math.min(pageSize, 100) : 0;
 
           const rows =
-            yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status, c.result -> 'changes' AS setting_changes
+            yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status, c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)}
         FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
         WHERE m.bot_id = ${id} AND (m.sender_id='activity' OR ${chatPreview(sql)}) AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
           OR m.turn_id IN (${uuidSet(sql, selection?.turns ?? [])}))

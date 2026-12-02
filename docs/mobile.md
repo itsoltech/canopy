@@ -4,6 +4,8 @@ Status (2026-12-02, kod źródłowy). W ustawieniach doradcy można wybrać pozi
 rozumowania dostępny dla jego modelu. Poziom można zapisać dla nowych wątków,
 projektu lub jednego wątku. [Doradca wątku](threads.md#doradca-wątku)
 
+Status (2026-12-02, kod źródłowy). Propozycja pluginu w wątku lub prywatnym czacie bota wskazuje, że przegląd pakietu jest dostępny w web i Desktop. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
 Status (2026-12-02, kod źródłowy). W rozmowie dolna krawędź kompozytora podąża za klawiaturą.
 Obszar dotyku przycisku wysyłania przesuwa się razem z nim, także podczas animacji klawiatury.
 

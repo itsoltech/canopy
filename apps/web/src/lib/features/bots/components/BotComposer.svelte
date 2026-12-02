@@ -20,6 +20,7 @@
   import type { AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
   import BotImageIntake from "./BotImageIntake.svelte";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   /**
    * Message box of a bot chat with controls to attach files and send. Stop has its own slot during a reply
@@ -158,6 +159,12 @@
     className,
   ]}
 >
+  <!-- Keep the editor mounted while plugin output changes and preserve its inline suggestions grid. -->
+  <div class="col-span-3 row-start-1 min-w-0 not-has-[>_*]:hidden">
+    <PluginPoint target="bots.composerBody" model={{ disabled, running, sending }} instance={quoteKey} preserveOriginal>
+      {#snippet children()}{/snippet}
+    </PluginPoint>
+  </div>
   {#if files?.notice || files?.blocker}<p
       role="status"
       class="col-span-3 row-start-4 px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400"

@@ -28,7 +28,7 @@ export function acpThreadBus(
     return undefined;
   const { redact } = threadSecretOutputGuard(spec.threadId);
   const viewImage = options.viewImage;
-  const tools = agentBusToolsFor(spec.depth, spec.hasDelegatingBot);
+  const tools = agentBusToolsFor(spec.depth, spec.hasDelegatingBot, false, spec.enablePluginProposal);
 
   return platformMcp({
     toolsListed,

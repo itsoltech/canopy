@@ -107,6 +107,7 @@ export interface ChatEventView {
   actorId?: string | undefined;
   changes?: readonly { field: string; before: string; after: string }[] | undefined;
   themeBuilderPatch?: string | undefined;
+  pluginProposal?: ui.PluginProposal | undefined;
 }
 
 export interface QuestionOptionView {

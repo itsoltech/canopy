@@ -458,10 +458,13 @@ function gatewayMediaEvent(event: ThreadEvent): boolean {
     (content?.case === "agentMessage" && (content.value.images.length > 0 || content.value.imageError)) ||
     content?.case === "imageGallery" ||
     content?.case === "publishedVideo" ||
+    content?.case === "pluginProposal" ||
     (item && publishedMediaId(item.itemId)),
   );
 }
 
 function publishedMediaId(itemId: string): boolean {
-  return itemId.startsWith("gallery-") || itemId.startsWith("published-video-");
+  return (
+    itemId.startsWith("gallery-") || itemId.startsWith("published-video-") || itemId.startsWith("plugin-proposal-")
+  );
 }

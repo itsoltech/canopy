@@ -8,6 +8,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import BotSettingChangesDialog from "../settings/BotSettingChangesDialog.svelte";
+  import PluginProposalCard from "#lib/features/plugins/proposals/PluginProposalCard.svelte";
 
   /** Something that happened rather than something said, centered: "Deleted routine · Canopy: scalenie PR #443 po CI". */
   let { event, class: className }: { event: ChatEventView; class?: ClassValue } = $props();
@@ -36,7 +37,9 @@
   ]}
   title={fullDateLabel(event.at)}
 >
-  {#if themeHref}
+  {#if event.pluginProposal?.attachment}
+    <PluginProposalCard attachment={event.pluginProposal.attachment} />
+  {:else if themeHref}
     <ButtonLink href={themeHref} size="sm">Review theme</ButtonLink>
   {:else}
     <span class="min-w-0 text-pretty wrap-anywhere">

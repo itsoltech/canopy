@@ -1,5 +1,6 @@
 import type { ThreadEvent } from "@canopy/contracts";
 import { decodeAgentBusCall } from "@canopy/domain";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { Result } from "effect";
 import type { IngestFallback } from "../store/ingest-outcomes.ts";
 import type { WorkerConnection } from "../worker-link/connection.ts";
@@ -21,7 +22,11 @@ export class WorkerIngestQueue {
   }
 
   enqueue(events: [ThreadEvent, ...ThreadEvent[]]) {
-    for (const event of events) removeProjectSecretResult(event);
+    for (const event of events) {
+      removeProjectSecretResult(event);
+      removePluginProposalSource(event);
+    }
+
     const { threadId } = events[0];
     const previous = this.#pending.get(threadId);
     const firstFailure = Promise.withResolvers<void>();
@@ -120,4 +125,25 @@ function isProjectSecretArgs(args: string) {
   const call = decodeAgentBusCall("request_secret", args);
 
   return Result.isSuccess(call) && call.success.tool === "request_secret" && !!call.success.args.project_secret;
+}
+
+/** The archive carries the source while the call item retains its status and result. */
+function removePluginProposalSource(event: ThreadEvent) {
+  if (event.body.case !== "itemStarted" && event.body.case !== "itemCompleted") return;
+  const content = event.body.value.item?.content;
+
+  if (content?.case === "agentBusCall" && content.value.toolName === PLUGIN_PROPOSAL_TOOL) {
+    content.value.argumentsJson = "{}";
+    event.rawJson = "";
+  }
+
+  if (
+    content?.case === "toolCall" &&
+    (content.value.server === "canopy_connectors" || content.value.server === "canopy") &&
+    content.value.name === PLUGIN_PROPOSAL_TOOL &&
+    !content.value.connectorAccountId
+  ) {
+    content.value.inputJson = "{}";
+    event.rawJson = "";
+  }
 }

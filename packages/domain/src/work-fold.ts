@@ -2,7 +2,12 @@ import type { Item } from "@canopy/contracts";
 
 /** Published results shown after the turn, outside its work fold. */
 export function isPublishedReply(content: Item["content"]): boolean {
-  return content.case === "imageGallery" || content.case === "publishedVideo" || content.case === "visual";
+  return (
+    content.case === "imageGallery" ||
+    content.case === "publishedVideo" ||
+    content.case === "visual" ||
+    content.case === "pluginProposal"
+  );
 }
 
 /** When a turn's "Working for …" fold is open (web and mobile timelines, docs/timeline-folding.md). */

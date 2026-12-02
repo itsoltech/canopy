@@ -704,6 +704,8 @@ message ThreadSpec {
   bool project_secrets_configured = 16;
   // Narzędzie switch_worktree dostępne w przydzielonym katalogu projektu.
   bool enable_worktree_switch = 17;
+  // The gateway accepts propose_plugin from eligible owner-authored turns.
+  bool enable_plugin_proposal = 18;
   // Puste = domyślne profilu; default = jawne standardowe wykonanie.
   string service_tier = 43;
   // Wewnętrzny znormalizowany snapshot. Na linku wysyłany w ProfiledThread.
@@ -1603,6 +1605,8 @@ message Item {
     AdvisorConsultation advisor_consultation = 29;
     // Typ dostawcy bez dedykowanego mapowania. Dane są pełne, UI pokazuje widok ogólny.
     ProviderItem provider_item = 30;
+    // Gateway-owned package offered for explicit local review.
+    canopy.ui.v1.PluginProposal plugin_proposal = 31;
   }
 }
 

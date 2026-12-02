@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
@@ -298,6 +299,9 @@ export class AttachmentStore extends Context.Service<
                   WHERE input.conversation_id IS NOT DISTINCT FROM t.conversation_id AND a.sha256=bl.sha256 AND b.id=${botId}
                     AND a.owner_user_id=b.owner_user_id AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
                     AND h.turn_id=${turnId} AND h.worker_id=${workerId}
+                    AND NOT EXISTS (SELECT 1 FROM bot_tool_calls c WHERE c.turn_id=a.bot_turn_id AND c.status='completed'
+                      AND c.tool->>'source'='platform' AND c.tool->>'name'=${PLUGIN_PROPOSAL_TOOL}
+                      AND c.result->>'status'='proposed' AND c.result->>'attachment_id'=CAST(a.id AS TEXT))
                     AND h.outcome IS NULL AND t.status='running')`.pipe(
                 Effect.flatMap((rows) => readBlob(sql, rows, "attachment", sha256)),
                 Effect.map((blob) => blob.data),

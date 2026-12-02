@@ -32,6 +32,12 @@ interface Look {
 
 const LOOKS = new Map<string, Look>(
   Object.entries({
+    propose_plugin: {
+      doing: "Preparing a plugin proposal",
+      done: "Proposed a plugin",
+      tried: "propose a plugin",
+      icon: "archive-box",
+    },
     request_secret: {
       doing: "Asking for a secret",
       done: "Asked for a secret",

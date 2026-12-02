@@ -20,6 +20,8 @@
   import SidebarUsage from "#lib/features/providers/SidebarUsage.svelte";
   import SidebarHeader from "./SidebarHeader.svelte";
   import SidebarBackdrop from "./SidebarBackdrop.svelte";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
+  import PluginLayers from "#lib/features/plugins/host/PluginLayers.svelte";
   import SectionSwitch from "./SectionSwitch.svelte";
   import type { ModuleId } from "@canopy/domain";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -135,7 +137,8 @@
 </script>
 
 <!-- Compact chrome (docs/ui-scale.md): text one step below the pages beside it. -->
-<div class="density-chrome sidebar-scale @container flex h-full flex-col">
+<div class="density-chrome sidebar-scale @container relative flex h-full flex-col">
+  <PluginLayers target="navigation.sidebar" position="belowContent" />
   <div class="relative isolate shrink-0">
     <SidebarBackdrop {channel} />
     <SidebarHeader {channel} />
@@ -215,11 +218,13 @@
       class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-y-auto pb-3"
       aria-label={section === "threads" ? "Threads" : "Bots"}
     >
-      {#if section === "threads"}
-        <SidebarThreads {currentThreadId} {workerIds} query={queries.threads} />
-      {:else}
-        <LiveBotsNav query={queries.bots} />
-      {/if}
+      <PluginPoint target="navigation.sidebar" model={{ section }}>
+        {#if section === "threads"}
+          <SidebarThreads {currentThreadId} {workerIds} query={queries.threads} />
+        {:else}
+          <LiveBotsNav query={queries.bots} />
+        {/if}
+      </PluginPoint>
     </nav>
 
     {#if settings.moduleEnabled("threads")}<SidebarCopyJobs />{/if}
@@ -300,9 +305,13 @@
       class="ml-auto min-w-0"
     />
   </div>
+  <PluginLayers target="navigation.sidebar" position="aboveContent" />
 </div>
 
 <style>
+  .sidebar-scale:has(> :global([data-plugin-layer-placement])) {
+    isolation: isolate;
+  }
   .sidebar-list {
     padding-inline: var(--sidebar-row-inset) calc(var(--sidebar-row-inset) / 2);
   }

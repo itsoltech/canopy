@@ -2,6 +2,8 @@
 
 Status (2026-12-02, kod źródłowy). Na macOS i Windows sekcja **Notch** znajduje się pod **Notifications** w ustawieniach Desktop.
 
+Status (2026-12-02, kod źródłowy). **Preferences → Plugins** w web i Desktop zarządza paczkami frontendu, ich aktywacją oraz trybem awaryjnym. Użytkownik może zaimportować ZIP lub podać publiczne repozytorium GitHub albo GitLab.com i później sprawdzić w nim aktualizację. **Plugin settings** w lewym pasku zawiera osobną sekcję dla każdego aktywnego pluginu z deklaracją ustawień lub widgetu. Wartości należą do profilu klienta, połączenia z gatewayem i konkretnego SHA-256 paczki. [Instalacja z Git](plugins.md#instalacja-i-aktualizacje-z-git) · [Kontrakt ustawień](plugins.md#ustawienia-pluginu)
+
 Status (2026-12-01, kod źródłowy). Na telefonie **Appearance → Interface** zawiera przełącznik **Animated mascots** przy włączonym module Bots.
 
 Status (2026-11-28): Context display w Appearance pozwala wybrać Percentage na webie, desktopie i telefonie.
@@ -55,11 +57,12 @@ Grupy porządkują nawigację, a wybór nazwy sekcji otwiera jej ustawienia.
 
 | Grupa | Sekcje w kolejności widocznej w menu |
 | --- | --- |
-| Preferences | General, Appearance, Accessibility, Notifications, Notch (Desktop na macOS i Windows), Keybindings |
+| Preferences | General, Appearance, Accessibility, Notifications, Notch (Desktop na macOS i Windows), Keybindings, Plugins |
 | Workspace | Threads, Projects, Worktrees, Diffs, Scheduled tasks, Import |
 | Agents | Providers, Agent environment, Agent tools, Memory, Text generation |
 | Connections | Connectors, GitHub, Proxies, Network access, Devices, Linked computers |
 | System | App updates, Desktop, Workers, Diagnostics, Open-source licenses |
+| Plugin settings | Osobne sekcje aktywnych pluginów, nazwane według paczek |
 
 Accessibility i Desktop są widoczne tylko w powłoce desktopowej. Klient pokazuje
 sekcje dostępne dla aktywnych modułów i możliwości gatewaya.

@@ -29,6 +29,7 @@
   import ImageGallery from "#lib/features/attachments/ImageGallery.svelte";
   import { taskListOf } from "@canopy/domain/task-list";
   import PublishedVideoView from "#lib/features/attachments/PublishedVideoView.svelte";
+  import PluginProposalCard from "#lib/features/plugins/proposals/PluginProposalCard.svelte";
 
   /**
    * One transcript item (docs/transcript.md); every type has a view. `nested` = its child items.
@@ -95,6 +96,8 @@
   <ImageGallery gallery={content.value} />
 {:else if content.case === "publishedVideo"}
   <PublishedVideoView video={content.value} />
+{:else if content.case === "pluginProposal" && content.value.attachment}
+  <PluginProposalCard attachment={content.value.attachment} />
 {:else if content.case === "contextCompaction"}
   <CompactionView compaction={content.value} />
 {:else if content.case === "modelChange"}

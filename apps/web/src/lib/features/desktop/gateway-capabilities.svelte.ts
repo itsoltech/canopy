@@ -27,6 +27,7 @@ export class GatewayCapabilities {
   verified = $state(false);
   migration = $state.raw<ServerSqliteMigration>();
   #generation = 0;
+  #scopeGeneration = 0;
   #pending?: Promise<boolean>;
   message = $state("");
   methods = $state<string[]>();
@@ -77,6 +78,15 @@ export class GatewayCapabilities {
       if (generation === this.#generation) this.#pending = undefined;
     }));
   }
+
+  async freshClientPreferencesScope(): Promise<string | undefined> {
+    const pending = this.reload(true);
+    const generation = this.#generation;
+    await pending;
+
+    if (this.#generation === generation && this.#scopeGeneration === generation) return this.clientPreferencesScope;
+  }
+
   async #read(generation: number) {
     try {
       const value = await requestJson("GET", "/api/gateway-capabilities", undefined, 5000, undefined, {
@@ -112,7 +122,11 @@ export class GatewayCapabilities {
       this.localDesktop = value["localDesktop"] === true;
       this.remoteDesktop = value["remoteDesktop"] === true;
 
-      if (isString(value["clientPreferencesScope"])) this.clientPreferencesScope = value["clientPreferencesScope"];
+      if (isString(value["clientPreferencesScope"])) {
+        this.clientPreferencesScope = value["clientPreferencesScope"];
+
+        if (state === "ready" && this.verified && !this.migration) this.#scopeGeneration = generation;
+      }
 
       if (this.state !== "unavailable") this.webLag = isString(value["webLag"]) ? value["webLag"] : "";
 

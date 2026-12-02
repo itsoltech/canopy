@@ -1,5 +1,7 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-02, kod źródłowy). Gateway zapisuje propozycję pluginu jako właścicielski wpis `plugin_proposal` z referencją do ZIP-a. Wpis jest wynikiem tury widocznym poza zwiniętą pracą. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
 Status (2026-12-02, gałąź rozwojowa). W web i desktopie gradient kompozytora
 sięga lewej krawędzi rozmowy i biegnie pod znacznikami tur.
 

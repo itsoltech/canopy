@@ -97,6 +97,8 @@ message BotMessage {
   string theme_builder_patch = 455;
   // Sender and source for incoming messenger text, or destination for a confirmed post.
   string messenger_label = 456;
+  // Private bot chat proposal published by the gateway.
+  PluginProposal plugin_proposal = 457;
 }
 message BotSettingChange {
   string field = 1;

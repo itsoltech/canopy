@@ -82,6 +82,12 @@ export interface BusHost {
     connection?: WorkerConnection,
   ): Promise<JsonValue>;
   publishMedia(source: CallSource, caller: ThreadRow, request: ThreadMediaRequest): Promise<JsonValue>;
+  proposePlugin(
+    source: CallSource,
+    caller: ThreadRow,
+    args: AgentBusArgs["propose_plugin"],
+    connection?: WorkerConnection,
+  ): Promise<JsonValue>;
   importImageReply(source: CallSource, caller: ThreadRow, itemId: string): Promise<JsonValue>;
   renderVisual(
     source: CallSource,
@@ -114,6 +120,7 @@ export const WAIT_POLL_MS = 1_000;
 
 /** Tools that persist their own call (reads store their result together with notification consumption). */
 export const STORES_ITS_CALL = new Set([
+  "propose_plugin",
   "show_images",
   "show_video",
   "render_visual",

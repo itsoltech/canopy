@@ -1,5 +1,6 @@
 <script lang="ts">
   import "#lib/features/navigation/sidebar-rows.css";
+  import { goto } from "$app/navigation";
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { clock } from "#lib/shared/clock.svelte.ts";
@@ -16,6 +17,7 @@
   import DelegatedThreadsIndicator from "./DelegatedThreadsIndicator.svelte";
   import SidebarQuickArchive from "#lib/features/navigation/SidebarQuickArchive.svelte";
   import { focusAfterArchive } from "#lib/features/navigation/sidebar-focus.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   /**
    * One conversation in the Bots list (shared by `BotListItem` and `GroupListItem`): avatar, name,
@@ -54,6 +56,13 @@
   );
 
   const items = $derived(conversationMenu(conversation, home.reason ? {} : handlers));
+
+  function pluginAction(action: string) {
+    if (action !== "bot.open") return false;
+    void goto(href);
+
+    return true;
+  }
 
   async function archive(event: MouseEvent) {
     event.preventDefault();
@@ -175,3 +184,13 @@
     </DropdownMenu>
   {/if}
 </div>
+
+<PluginPoint
+  target="bots.listRow"
+  model={{ title, kind: conversation.kind, current, working, unread: conversation.unread > 0 }}
+  instance={conversation.id}
+  onaction={pluginAction}
+  preserveOriginal
+>
+  {#snippet children()}{/snippet}
+</PluginPoint>

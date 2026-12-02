@@ -1,11 +1,11 @@
 import type { ActivityNotchItem } from "@canopy/ui/desktop";
-import { botList } from "#lib/features/bots/bot-list.svelte.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import { showsWorker } from "#lib/features/overview/workers.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
 import { ActivityNotchProjectMarks } from "./activity-notch-project-marks.ts";
 import { activityNotchSnapshot } from "./activity-notch.ts";
+import { activitySources } from "./activity-sources.ts";
 import type { GatewayCapabilities } from "./gateway-capabilities.svelte.ts";
 
 export function watchActivityNotch(
@@ -34,40 +34,25 @@ export function watchActivityNotch(
 
   const stop = $effect.root(() => {
     $effect(() => {
-      if (
-        !active ||
-        devicePreferences.values.activityNotch !== "on" ||
-        overview.connection !== "live" ||
-        !overview.resyncs ||
-        gateway.state === "unavailable" ||
-        gateway.incompatible ||
-        !settings.loaded
-      ) {
+      const source =
+        active && devicePreferences.values.activityNotch === "on"
+          ? activitySources(overview, settings, gateway)
+          : undefined;
+
+      if (!source) {
         projectMarks.clear();
         publish([]);
 
         return;
       }
 
-      const threads = settings.moduleEnabled("threads") && gateway.supportsMethod("ListThreads");
-
-      const bots =
-        settings.moduleEnabled("bots") && gateway.supportsMethod("ListBots") && botList.synchronized && !botList.error;
-
       void timeRevision;
       void imageRevision;
 
-      const now = Date.now();
       const visibleImages = new Set<string>();
 
       const { items, expiresAt } = activityNotchSnapshot({
-        threads: threads ? overview.threads : undefined,
-        bots: bots ? botList.list : [],
-        computers: overview.computers,
-        staleBotHomes: new Set(
-          bots ? [...botList.unavailableComputers, ...botList.refreshingComputers].map((home) => home.nodeId) : [],
-        ),
-        botExecuting: (id) => botList.executing(id),
+        ...source,
         markForProject: (id) => projectMarks.mark(overview.project(id), visibleImages),
         projectOf: (id) => overview.project(id),
         workerOf: (thread) => {
@@ -77,7 +62,6 @@ export function watchActivityNotch(
 
           return worker?.name || overview.machine(thread.nodeId) || "Unknown worker";
         },
-        now,
       });
 
       projectMarks.retain(visibleImages);

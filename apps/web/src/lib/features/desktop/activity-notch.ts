@@ -23,7 +23,25 @@ type Activity = {
 
 type Placement = Pick<ActivityNotchItem, "project" | "worker" | "place" | "branch" | "branchLabel" | "provider">;
 
-type Identity = Pick<ActivityNotchItem, "title" | "botAppearance"> & Placement & { projectId?: string | undefined };
+type ActivitySubject = { thread: ui.Thread } | { bot: bots.Bot };
+
+type ActivityEntry = Activity & { path: string; subject: ActivitySubject };
+
+export interface ActivitySources {
+  threads: ReadonlyMap<string, ui.Thread> | undefined;
+  bots: readonly bots.Bot[];
+  computers: ReadonlyMap<string, ui.LinkedComputer>;
+  staleBotHomes: ReadonlySet<string>;
+  botExecuting: (id: string) => boolean;
+  now: number;
+}
+
+interface ActivityNotchSources extends ActivitySources {
+  markForProject: (id: string) => ActivityNotchProjectMark | undefined;
+  projectOf: (id: string) => ui.Project | undefined;
+  /** The worker the row names, or undefined when the sidebar row would not name one. */
+  workerOf: (thread: ui.Thread) => string | undefined;
+}
 
 const priority: Record<ActivityNotchItem["state"], number> = {
   approval: 0,
@@ -87,34 +105,13 @@ function botActivity(bot: bots.Bot, executing: boolean, now: number): Activity |
   return bot.unreadCount > 0 ? { state: "completed", at } : undefined;
 }
 
-export function activityNotchSnapshot({
-  threads,
-  bots,
-  computers,
-  staleBotHomes,
-  botExecuting,
-  markForProject,
-  projectOf,
-  workerOf,
-  now,
-}: {
-  threads: ReadonlyMap<string, ui.Thread> | undefined;
-  bots: readonly bots.Bot[];
-  computers: ReadonlyMap<string, ui.LinkedComputer>;
-  staleBotHomes: ReadonlySet<string>;
-  botExecuting: (id: string) => boolean;
-  markForProject: (id: string) => ActivityNotchProjectMark | undefined;
-  projectOf: (id: string) => ui.Project | undefined;
-  /** The worker the row names, or undefined when the sidebar row would not name one. */
-  workerOf: (thread: ui.Thread) => string | undefined;
-  now: number;
-}) {
-  const activities: (Activity & Identity & { path: string })[] = [];
+function collectActivity({ threads, bots, computers, staleBotHomes, botExecuting, now }: ActivitySources) {
+  const activities: ActivityEntry[] = [];
   let expiresAt = Infinity;
 
-  function add(path: string, activity: Activity | undefined, identity: Identity) {
+  function add(path: string, activity: Activity | undefined, subject: ActivitySubject) {
     if (!activity || !isDesktopActivityRoute(path)) return;
-    activities.push({ path, ...activity, ...identity });
+    activities.push({ path, ...activity, subject });
     expiresAt = Math.min(expiresAt, activity.expiresAt ?? Infinity);
   }
 
@@ -135,11 +132,7 @@ export function activityNotchSnapshot({
         isThreadSnoozed(thread, (id) => threads.get(id))
       )
         continue;
-      add(`/threads/${thread.id}`, threadActivity(thread), {
-        title: thread.title,
-        ...threadPlacement(thread, projectOf(thread.projectId), workerOf(thread)),
-        projectId: thread.projectId,
-      });
+      add(`/threads/${thread.id}`, threadActivity(thread), { thread });
     }
 
   for (const bot of bots) {
@@ -147,33 +140,47 @@ export function activityNotchSnapshot({
 
     if (bot.nodeId && (staleBotHomes.has(bot.nodeId) || !connectedHome(bot.nodeId)?.capabilities.includes(REMOTE_BOTS)))
       continue;
-    const { name, shape, color } = botParticipant(bot);
-    add(`/bots/${bot.id}`, botActivity(bot, botExecuting(bot.id), now), {
-      title: name,
-      botAppearance: { ...(shape && { shape }), ...(color && { color }) },
-    });
+    add(`/bots/${bot.id}`, botActivity(bot, botExecuting(bot.id), now), { bot });
   }
 
   activities.sort((a, b) => priority[a.state] - priority[b.state] || b.at - a.at || a.path.localeCompare(b.path));
 
-  const items: ActivityNotchItem[] = activities
-    .slice(0, maxActivityNotchItems)
-    .map(({ path, state, title, projectId, botAppearance, project, worker, place, branch, branchLabel, provider }) => {
-      const projectMark = projectId ? markForProject(projectId) : undefined;
+  return { activities, expiresAt };
+}
+
+/** Shared presentation order, without building destinations, labels or project imagery for consumers. */
+export function activityStatus(sources: ActivitySources) {
+  const { activities, expiresAt } = collectActivity(sources);
+
+  return { state: activities[0]?.state ?? "idle", expiresAt } as const;
+}
+
+export function activityNotchSnapshot(sources: ActivityNotchSources) {
+  const { activities, expiresAt } = collectActivity(sources);
+
+  const items: ActivityNotchItem[] = activities.slice(0, maxActivityNotchItems).map(({ path, state, subject }) => {
+    if ("thread" in subject) {
+      const { thread } = subject;
+      const projectMark = thread.projectId ? sources.markForProject(thread.projectId) : undefined;
 
       return {
         path,
         state,
-        ...(title && { title }),
-        ...(project && { project }),
-        ...(worker && { worker }),
-        ...(place && { place }),
-        ...(branch && { branch, branchLabel }),
-        ...(provider && { provider }),
+        ...(thread.title && { title: thread.title }),
+        ...threadPlacement(thread, sources.projectOf(thread.projectId), sources.workerOf(thread)),
         ...(projectMark && { projectMark }),
-        ...(botAppearance && { botAppearance }),
       };
-    });
+    }
+
+    const { name, shape, color } = botParticipant(subject.bot);
+
+    return {
+      path,
+      state,
+      ...(name && { title: name }),
+      botAppearance: { ...(shape && { shape }), ...(color && { color }) },
+    };
+  });
 
   return { items, expiresAt };
 }

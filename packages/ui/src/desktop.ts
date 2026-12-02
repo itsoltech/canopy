@@ -68,6 +68,27 @@ export interface ActivityNotchDisplay {
   main: boolean;
 }
 
+export const desktopPluginWidgetSize = 96;
+export const desktopPluginWidgetRasterSize = 192;
+export const desktopPluginWidgetFrameMaxLength = 200_000;
+export const maxDesktopPluginWidgets = 4;
+
+export interface DesktopPluginWidgetPlacement {
+  enabled: boolean;
+  display?: number;
+  /** Position between the leftmost and rightmost points in the display's work area. */
+  x: number;
+  /** Position between the topmost and bottommost points in the display's work area. */
+  y: number;
+}
+
+export interface DesktopPluginWidgetFrame {
+  /** Lowercase SHA-256 digest of the installed package. */
+  id: string;
+  png: string;
+  placement: DesktopPluginWidgetPlacement;
+}
+
 /** The notch fits the menu bar on a Mac. Windows has no camera to wrap, so its tab sits on the right edge. */
 export function defaultActivityNotchPlacement(platform: string): ActivityNotchPlacement {
   return platform === "darwin" ? { mode: "notch" } : { mode: "edge", edge: "right", offset: 0.25 };
@@ -294,6 +315,12 @@ export interface DesktopBridge {
   /** Connected displays; main reports each change, such as a display plugged in or a new resolution. */
   activityNotchDisplays?(): Promise<ActivityNotchDisplay[]>;
   onActivityNotchDisplays?(listener: (displays: ActivityNotchDisplay[]) => void): () => void;
+  /** Replaces the click-through desktop widgets using trusted Canvas rasters. */
+  pluginWidgets?: {
+    setFrames(frames: readonly DesktopPluginWidgetFrame[]): Promise<void>;
+    displays(): Promise<ActivityNotchDisplay[]>;
+    onDisplays(listener: (displays: ActivityNotchDisplay[]) => void): () => void;
+  };
   /** macOS notification authorization for this app bundle. */
   notificationPermission?: DesktopNotificationPermission;
   /** The path of a clicked notification, after main has focused this window. */

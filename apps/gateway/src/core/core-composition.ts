@@ -31,6 +31,7 @@ import { publishThreadVisual } from "./visual-publication.ts";
 import { answerBotThreadApproval } from "./bot-thread-approval.ts";
 import { linkedBotThreadApprovals } from "../computers/bot-thread-approvals.ts";
 import { publishThreadMedia } from "./image-publication.ts";
+import { publishThreadPluginProposal } from "./thread-plugin-proposal.ts";
 import { importImageReply } from "./image-markdown.ts";
 import { sendThreadMessageToBot } from "./bot-thread-message.ts";
 import { releaseFound } from "../updates/found.ts";
@@ -131,6 +132,8 @@ export function createCoreBus(core: GatewayCore): AgentBus {
     },
     requestSecret: (source, args, connection) => core.secrets.request(source, args, connection),
     publishMedia: (source, caller, request) => publishThreadMedia(core, source, caller, request),
+    proposePlugin: (source, caller, args, connection) =>
+      publishThreadPluginProposal(core, source, caller, args, connection),
     importImageReply: (source, caller, itemId) => importImageReply(core, source, caller, itemId),
     renderVisual: (source, caller, args) => publishThreadVisual(core, source, caller, args),
     interrupt: (threadId) => core.interrupt(threadId),

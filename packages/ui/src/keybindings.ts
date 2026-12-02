@@ -135,3 +135,39 @@ export function contextsOverlap(a: BindingContext, b: BindingContext): boolean {
 
   return (a === "thread" && b !== "models") || (b === "thread" && a !== "models");
 }
+
+const modifiers = ["Mod", "Ctrl", "Meta", "Alt", "Shift"] as const;
+
+const keyNames = [
+  "Enter",
+  "Tab",
+  "Escape",
+  "Space",
+  "Backspace",
+  "Delete",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+];
+
+export function normalizeBinding(value: string): string | undefined {
+  const parts = value.trim().split("+");
+  const raw = parts.pop() ?? "";
+
+  const key =
+    raw.length === 1
+      ? raw.toUpperCase()
+      : (keyNames.find((k) => k.toLowerCase() === raw.toLowerCase()) ?? raw.toUpperCase());
+
+  if (!/^[A-Z0-9]$|^F(?:[1-9]|1[0-2])$/.test(key) && !keyNames.includes(key)) return undefined;
+  const selected = parts.map((p) => modifiers.find((m) => m.toLowerCase() === p.toLowerCase()));
+
+  if (selected.some((p) => !p) || new Set(selected).size !== selected.length) return undefined;
+
+  return [...modifiers.filter((m) => selected.includes(m)), key].join("+");
+}

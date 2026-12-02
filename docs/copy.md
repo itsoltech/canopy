@@ -76,6 +76,7 @@ appear only as the literal name used by an external tool).
 | citation | an inline token containing a quoted passage; `Cite` inserts it, `quote` names its text | footnote, reference |
 | artifact | an image, gallery, video or visual the agent publishes in a thread | asset, deliverable |
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |
+| desktop widget | a plugin's floating display over other apps, placed by the owner from the plugin's settings | desktop app, visual |
 | shell command | an owner's command entered with a leading `!`; runs when delivered | terminal message, bash mode |
 | agent | a coding agent working in a thread, such as Claude, Codex, Grok, Antigravity or OpenCode | assistant, AI, model (a model is something else) |
 | agent role | project instructions and optional model settings for a thread or subagent. Use **role** once the context is clear | persona, agent preset |
@@ -135,6 +136,7 @@ appear only as the literal name used by an external tool).
 | custom theme | a named theme with its own light and dark colors, saved on the device | user theme, personal palette |
 | theme editor | the Appearance → Themes view that creates or edits a custom theme | theme builder, style editor, theme generator |
 | skill, plugin, marketplace | items in Agent environment | extension, add-on |
+| plugin, plugin package | a frontend extension or its local ZIP in Settings → Plugins | add-on, mod |
 | update channel | Stable, Beta, Nightly | track, ring, branch |
 | rewind | return the conversation to an earlier message in the same thread | rollback, reset |
 

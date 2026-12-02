@@ -28,6 +28,7 @@ import type { JsonValue } from "@canopy/domain";
 import { decodeJsonObject, jsonObject, jsonString } from "./json.ts";
 import { connectorImages } from "./mcp-connector-result.ts";
 import { threadSecretOutputGuard } from "../runtime/thread-secrets.ts";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 
 const McpRequest = Schema.Struct({
   id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
@@ -165,6 +166,7 @@ async function callTool(
 ): Promise<Response> {
   const itemId = options.toolUseId?.(rpc.params!.name!, rpc.params?.arguments ?? {}) ?? crypto.randomUUID();
   const turnId = options.turnId();
+  const toolName = rpc.params!.name!;
   const argumentsJson = JSON.stringify(rpc.params?.arguments ?? {});
   const connector = options.connectorTools?.find((t) => t.name === rpc.params!.name);
 
@@ -195,7 +197,12 @@ async function callTool(
                     }
                   : {
                       case: "agentBusCall",
-                      value: { toolName: rpc.params!.name!, argumentsJson, resultJson, isError },
+                      value: {
+                        toolName,
+                        argumentsJson: toolName === PLUGIN_PROPOSAL_TOOL ? "{}" : argumentsJson,
+                        resultJson,
+                        isError,
+                      },
                     },
               },
             },

@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-02, kod źródłowy). `propose_plugin` publikuje ZIP do przeglądu przez właściciela w prywatnym wątku. Gateway SQLite przyjmuje wywołanie tylko w aktywnej turze po bezpośrednim wejściu właściciela. Potwierdzenie i wpis transkryptu zapisują się atomowo z paczką. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
 Status (2026-12-01). Dla lokalnej delegacji tego samego bota gateway rozpoznaje
 wspólną rozmowę w Canopy, na Slacku, Telegramie i Discordzie. Bot może odnaleźć
 wcześniej założony wątek z innego kanału, przekazać mu dalsze informacje

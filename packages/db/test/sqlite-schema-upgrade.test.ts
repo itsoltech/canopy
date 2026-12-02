@@ -3,11 +3,41 @@ import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
-import { createSqliteSchemaV1, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
+import { createSqliteSchemaV1, createSqliteSchemaV5, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 
 const directory = tempDirs();
 const time = "2024-01-02T03:04:05.123456Z";
+
+test("v5 upgrades with existing bus receipts and opens the allowlist only for plugin proposals", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV5(db);
+  const owner = randomUUID();
+  const project = randomUUID();
+  const thread = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+  db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+    VALUES(?,?,?,?,'main','gateway','openai','idle')`).run(thread, project, thread, owner);
+
+  const store = (tool: string) =>
+    db
+      .query(
+        "INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,completed_at) VALUES(?,?,?,'{}','completed',?)",
+      )
+      .run(randomUUID(), thread, tool, time);
+
+  store("list_threads");
+  expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
+
+  upgradeSqliteSchema(db);
+  store("propose_plugin");
+  expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
+  expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
+    ["list_threads"],
+    ["propose_plugin"],
+  ]);
+});
 
 function connectors(db: Database, owner: string) {
   const account = randomUUID();

@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { ItemStatus } from "@canopy/contracts";
 import { taskListOf } from "@canopy/domain/task-list";
 import { ItemContent, useLazyItem } from "./item-content";
 import { LazyItemContent } from "./LazyItemContent";
 import type { ItemNode } from "./item-nodes";
-import { useColors } from "../../ui/theme";
+import { styles, useColors } from "../../ui/theme";
 import { AgentMessageView } from "./AgentMessageView";
 import { ItemChildren } from "./ItemFrame";
 import { AdvisorConsultationView } from "./items/AdvisorConsultationView";
@@ -119,6 +119,9 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       break;
     case "publishedVideo":
       view = <PublishedVideoView video={content.value} />;
+      break;
+    case "pluginProposal":
+      view = <Text style={[styles.meta, { color: c.muted }]}>Review this plugin in Canopy web or Desktop.</Text>;
       break;
     case "visual":
       view = <VisualView visual={content.value} />;

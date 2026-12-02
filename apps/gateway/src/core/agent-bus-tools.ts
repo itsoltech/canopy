@@ -37,7 +37,7 @@ export async function busAnnounced(hostContext: AgentBus, created: Promise<JsonV
 
 export async function busExecute(
   hostContext: AgentBus,
-  call: AgentBusCall,
+  call: Exclude<AgentBusCall, { tool: "propose_plugin" }>,
   source: CallSource,
   caller: ThreadRow,
   hops: number,

@@ -144,6 +144,8 @@
     "./skill-artifact": "./src/skill-artifact.ts",
     "./plugin-artifact": "./src/plugin-artifact.ts",
     "./plugin-components": "./src/plugin-components.ts",
+    "./plugin-package": "./src/plugin-package/index.ts",
+    "./plugin-proposal": "./src/plugin-proposal.ts",
     "./source-access": "./src/source-access.ts",
     "./source-command": "./src/source-command.ts",
     "./skill-source": "./src/skill-source.ts",
