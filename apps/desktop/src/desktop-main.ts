@@ -44,6 +44,7 @@ import { registerMigrationIpc } from "./migration-ipc.ts";
 import { DesktopUsagePing } from "./usage-ping.ts";
 import { NotificationBadge } from "./notification-badge.ts";
 import { DesktopOverlays } from "./desktop-overlays.ts";
+import { memoryLogArgs, startDesktopMemoryLog } from "./desktop-memory-log.ts";
 
 const identity = desktopIdentity();
 
@@ -304,7 +305,7 @@ app.on("before-quit", (event) => {
 
 function startController() {
   const paths = runtimePaths(runtime);
-  controller = spawn(paths.bun, [controllerEntry(runtime)], {
+  controller = spawn(paths.bun, [controllerEntry(runtime), ...memoryLogArgs], {
     stdio: "pipe",
     env: { ...serviceEnvironment(), SSH_AUTH_SOCK: process.env["SSH_AUTH_SOCK"] },
     cwd: runtime,
@@ -415,6 +416,7 @@ function registerIpc() {
 }
 
 async function start() {
+  startDesktopMemoryLog(logs);
   stopPower = monitorPower(powerMonitor, async (state) => {
     await rpc("presence", { state });
   });

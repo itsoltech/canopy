@@ -1,6 +1,7 @@
 import { LOG_LIMITS, type LogSource } from "./limits.ts";
 import { verifiedBotRecord } from "./bot-events.ts";
 import { verifiedConnectorRecord } from "./connector-events.ts";
+import { verifiedMemoryRecord } from "./memory-events.ts";
 
 const record =
   /^\{"at":\d{1,16},"source":"(desktop|gateway|worker|postgres|web|initdb)","event":"(?:process_started|process_stopped|process_restarting|migration_applied|link_changed|health_check|diagnostics_saved|startup_recovery|postgres_status|worker_events_not_stored|worker_events_dropped|worker_events_quarantined|worker_events_deferred)","legacy":(?:true|false)\}\n$/;
@@ -34,7 +35,8 @@ export async function* verifiedLogChunks(input: AsyncIterable<Uint8Array>, sourc
           !dropping &&
           (record.exec(line)?.[1] === source ||
             verifiedBotRecord(line, source) ||
-            verifiedConnectorRecord(line, source))
+            verifiedConnectorRecord(line, source) ||
+            verifiedMemoryRecord(line, source))
         ) {
           if (used + pending.length > output.length) {
             yield output.subarray(0, used);

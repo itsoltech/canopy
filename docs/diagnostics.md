@@ -1,5 +1,7 @@
 # Diagnostyka wydajności
 
+Status (2026-12-02, kod źródłowy). Eksport logów obejmuje opcjonalne próbki pamięci Desktop. [Próbki pamięci Desktop](#711-próbki-pamięci-desktop)
+
 Status (2026-12-01): **v1 wdrożone**: metryki RPC, procesu, DB, workerów i klientów,
 trwałe agregaty, findings, raport, zbieranie logów i czasowy tracing.
 W wariancie SQLite zapis minut, agregatów godzinowych i znaczników postępu korzysta z jednej transakcji. Reset czyta historię stronami po osiem rekordów i zapisuje zdarzenie audytu w tej samej transakcji co zmiana liczników.
@@ -895,6 +897,23 @@ jawnie skonfigurowany adapter do zarejestrowanego źródła. Bez dostępu raport
 `not_available`; nie odczytujemy dowolnego journala systemowego, nie używamy SSH,
 nie zmieniamy uprawnień i nie włączamy `log_statement` ani logowania parametrów SQL.
 Rotację źródeł zewnętrznych egzekwuje ich operator; stan nieweryfikowalny jest jawny.
+
+#### 7.1.1 Próbki pamięci Desktop
+
+Przy uruchomieniu z `--log-memory` Desktop pobiera próbkę od razu po starcie
+każdego kolektora, a potem co minutę. Próbek pominiętych podczas uśpienia nie
+odtwarza. `desktop.log` zawiera całkowitą i wolną pamięć fizyczną hosta oraz
+working set procesów Electronu według typu, PID i czasu startu. Na Windows
+zapisuje także private bytes. `web.log` zawiera RSS, używaną i zaalokowaną
+stertę JS oraz pamięć zewnętrzną kontrolera, który uruchamia BFF. Wszystkie
+rozmiary są w bajtach. Working set obejmuje współdzielone strony, więc sumowanie
+wartości procesów może je policzyć wielokrotnie. Wolna pamięć i pamięć dostępna
+do przydzielenia mogą się różnić przez reclaim i cache systemu.
+
+Zakres Electronu obejmuje procesy raportowane przez główną instancję aplikacji.
+Osobny widok HTML i procesy CLI dostawców wymagają pomiaru systemowego. Dla
+gatewaya i workerów obowiązują dotychczasowe agregaty w **Performance**.
+Eksporter zachowuje tylko opisane pola próbek i znacznik czasu. [Włączenie pomiaru](desktop.md#diagnostyka-pamięci-desktop)
 
 ### 7.2 Eksport, przepływ i granice
 

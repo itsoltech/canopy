@@ -138,6 +138,62 @@ describe("source log security and bounded exports", () => {
     expect(result!.coverage.redactedRecords).toBe(11);
   });
 
+  test("desktop memory samples preserve only fixed fields through source export and coordinator verification", async () => {
+    const root = join(directory, "desktop-memory");
+    const logs = new Logs(root);
+    const host = "memory host os=win32 total_bytes=17179869184 free_bytes=1024";
+    const renderer = "memory electron role=tab pid=42 started_at_ms=1796200000000 working_set_bytes=4096";
+
+    const controller =
+      "memory controller pid=43 started_at_ms=1796200000001 rss_bytes=8192 heap_used_bytes=2048 heap_total_bytes=4096 external_bytes=64";
+
+    logs.write("desktop", host);
+    logs.write("desktop", `${renderer} private_bytes=3072`);
+    logs.write("desktop", `${renderer} role=private-host`);
+    logs.write("desktop", controller);
+    logs.write("web", controller);
+    logs.write("web", host);
+    const baseline = new Date(Date.now() - 9 * 60 * 60 * 1000);
+
+    await writeFile(join(root, "desktop.log.1"), `${baseline.toISOString()} ${renderer}\n`);
+
+    const exporter = new LogExporter([
+      { source: "desktop", file: join(root, "desktop.log"), rotationVerified: true },
+      { source: "web", file: join(root, "web.log"), rotationVerified: true },
+    ]);
+
+    const results = await exporter.export(
+      join(root, "spool"),
+      { hours: 24, legacy: false, bytes: LOG_LIMITS.source },
+      signal(),
+    );
+
+    for (const result of results) {
+      const { source } = result.coverage;
+      const exported = await readFile(result.file, "utf8");
+      const lastRecord = exported.trimEnd().split("\n").at(-1) ?? "";
+      const forged = lastRecord.replace(/\}$/, ',"name":"private-host"}');
+      const checked = await verifyText(`${exported}${forged}\n`, source);
+      expect(checked).toEqual({ text: exported, omitted: 1 });
+      expect(exported).not.toContain("private-host");
+      expect(result.coverage.records).toBe(source === "desktop" ? 3 : 1);
+
+      if (source === "desktop") {
+        expect(result.coverage.firstAtMs).toBe(baseline.getTime());
+        expect(exported).toContain(
+          '"event":"memory_host","legacy":false,"os":"win32","totalBytes":17179869184,"freeBytes":1024',
+        );
+        expect(exported).toContain(
+          '"event":"memory_electron","legacy":false,"role":"tab","pid":42,"startedAtMs":1796200000000,"workingSetBytes":4096,"privateBytes":3072',
+        );
+      } else {
+        expect(exported).toContain(
+          '"event":"memory_controller","legacy":false,"pid":43,"startedAtMs":1796200000001,"rssBytes":8192,"heapUsedBytes":2048,"heapTotalBytes":4096,"externalBytes":64',
+        );
+      }
+    }
+  });
+
   test("bot diagnostics retain only closed dimensions from source to coordinator across split chunks", async () => {
     const root = join(directory, "bot-dimensions");
     await mkdir(root);

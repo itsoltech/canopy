@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-02, kod źródłowy). BFF zwalnia uchwyty anulowania po każdym odczycie współdzielonym i wykonywanym na żądanie. Zamknięcie sesji nadal przerywa oczekujące odczyty. [Współdzielone odczyty](#współdzielone-odczyty)
+
 Status (2026-12-02, kod źródłowy). Pickery doradcy zapisują `AdvisorConfig.effort`
 razem z modelem w ustawieniach, istniejącym wątku lub szkicu nowego wątku.
 Pole korzysta z poziomów z katalogu modelu doradcy.
@@ -3113,6 +3115,8 @@ protobuf JSON odpowiedzi; frontend stosuje je bez kolejnego HTTP ani cyklicznego
 odpytywania panelu i list PR. Pełna projekcja zastępuje starszą odpowiedź w toku
 bez końcowego odczytu. Zmiana celu gatewaya zamyka strumienie i czyści prywatny
 stan przed zmianą tożsamości; wyniki poprzedniej sesji nie mogą go odtworzyć.
+Sesja przechowuje uchwyty anulowania tylko dla odczytów w toku. Po zakończeniu
+odczytu jego uchwyt znika, zarówno przy użyciu cache, jak i przy odczycie na żądanie.
 Zmiana udostępnienia usuwa odpowiednie prywatne projekcje przed ponownym odczytem.
 Cache BFF obejmuje do 64 modeli / 8 MiB zakodowanego JSON; po przekroczeniu limitu
 wpis jest usuwany z cache i frontend otrzymuje reset. Zbyt duże lub wyparte modele

@@ -1,6 +1,7 @@
 import type { LogSource } from "./limits.ts";
 import { botEvent } from "./bot-events.ts";
 import { connectorEvent } from "./connector-events.ts";
+import { memoryEvent } from "./memory-events.ts";
 
 /** Local logs retain readable context. Export uses closed templates, never this blacklist alone. */
 export class LogRedactor {
@@ -84,7 +85,7 @@ export function exportedRecord(line: string, source: LogSource, at: number, lega
   const message = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim();
 
   if (/\b(?:STATEMENT|DETAIL|CONTEXT|parameters|stack|cause)\s*[:=]/i.test(message)) return undefined;
-  const projected = botEvent(message, source) ?? connectorEvent(message, source);
+  const projected = botEvent(message, source) ?? connectorEvent(message, source) ?? memoryEvent(message, source);
 
   if (projected) {
     const { event, ...dimensions } = projected;
