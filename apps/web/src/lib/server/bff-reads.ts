@@ -45,15 +45,11 @@ export class BffReads {
   readonly #workers = new Map<string, string>();
   readonly #computers = new Map<string, ui.LinkedComputer>();
   readonly #listeners = new Set<Listener>();
-  readonly #ended = Promise.withResolvers<never>();
+  readonly #pendingReads = new Set<() => void>();
   #encodedBytes = 0;
   #hasSnapshot = false;
   #privateGeneration = 0;
   #closed = false;
-
-  constructor() {
-    void this.#ended.promise.catch(() => {});
-  }
 
   /** Reads a protobuf response once per key while it fits the bounded reactive cache. */
   async read<D extends DescMessage>(
@@ -65,37 +61,22 @@ export class BffReads {
     if (this.#closed) throw new QueryCacheDisposed();
 
     const privateGeneration = privateKey(key) ? this.#privateGeneration : undefined;
+    const uncached = this.#uncached(key);
 
-    if (this.#uncached(key)) {
-      let result: MessageShape<D>;
-
-      try {
-        result = await this.#direct(fetch);
-      } catch (cause) {
-        this.#assertGeneration(privateGeneration);
-        throw cause;
-      }
-
-      this.#assertGeneration(privateGeneration);
-
-      return result;
-    }
-
-    if (this.#queries.snapshot<MessageShape<D>>(key).error) this.#queries.invalidate(key);
+    if (!uncached && this.#queries.snapshot<MessageShape<D>>(key).error) this.#queries.invalidate(key);
 
     let result: MessageShape<D>;
 
     try {
-      result = await Promise.race([
-        this.#queries.read<MessageShape<D>>(key, () => fetch(), maxAgeMs),
-        this.#ended.promise,
-      ]);
+      result = await this.#untilClose(uncached ? fetch() : this.#queries.read(key, fetch, maxAgeMs));
     } catch (cause) {
       this.#assertGeneration(privateGeneration);
       throw cause;
     }
 
     this.#assertGeneration(privateGeneration);
+
+    if (uncached) return result;
     const entry = this.#watch(key, schema, fetch);
 
     if (entry && !entry.frame) this.#publish(entry, schema, result);
@@ -153,7 +134,10 @@ export class BffReads {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#ended.reject(new QueryCacheDisposed());
+
+    for (const cancel of this.#pendingReads) cancel();
+
+    this.#pendingReads.clear();
     this.#queries.dispose();
     this.#entries.clear();
     this.#transient.clear();
@@ -391,8 +375,21 @@ export class BffReads {
     return true;
   }
 
-  async #direct<D>(fetch: () => Promise<D>): Promise<D> {
-    return Promise.race([fetch(), this.#ended.promise]);
+  async #untilClose<T>(read: Promise<T>): Promise<T> {
+    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    const cancel = () => reject(new QueryCacheDisposed());
+
+    // A race against a session-long promise retains its reaction even after the read wins.
+    this.#pendingReads.add(cancel);
+    void read.then(resolve, reject);
+
+    if (this.#closed) cancel();
+
+    try {
+      return await promise;
+    } finally {
+      this.#pendingReads.delete(cancel);
+    }
   }
 
   #markTransient(key: string, oversized: boolean): void {

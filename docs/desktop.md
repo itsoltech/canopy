@@ -1,5 +1,7 @@
 # Canopy Desktop
 
+Status (2026-12-02, kod źródłowy). Flaga `--log-memory` włącza zapis próbek pamięci hosta, Electronu i kontrolera Desktop. [Diagnostyka pamięci Desktop](#diagnostyka-pamięci-desktop)
+
 Aktualizacja na gałęzi rozwojowej (2026-12-02). Gdy pobieranie aktualizacji kończy się
 systemowym błędem `ENOSPC`, Desktop wskazuje problem z zapisem i prosi o sprawdzenie
 wolnego miejsca na woluminie używanym przez aktualizator. [Diagnostyka aktualizatora](#automatyczne-aktualizacje-desktopu)
@@ -925,6 +927,21 @@ dalej. Po nadejściu sumy aplikacji z workera zapasowy wiersz znika. Oba tryby u
 ograniczonego, asynchronicznego skanu najwyżej raz na minutę i zwracają cache bez
 czekania na odczyt dysku; częściowy wynik oraz czas próbki pozostają jawne.
 Szczegóły zakresu i limitów: [diagnostics.md](diagnostics.md#331-bieżąca-zajętość-plików-canopy).
+
+### Diagnostyka pamięci Desktop
+
+Zakończ Canopy i uruchom je ponownie z `--log-memory`. Na macOS użyj
+`open -a Canopy --args --log-memory`. Na Windows możesz dopisać ` --log-memory`
+po zamykającym cudzysłowie w polu **Target** skrótu do Canopy. Flaga działa do
+końca tego uruchomienia. Kolejne uruchomienie bez flagi wyłącza próbkowanie.
+
+Próbki trafiają do `desktop.log` (pamięć hosta i procesy Electronu) oraz `web.log`
+(RSS, sterta JS i pamięć zewnętrzna kontrolera). Przy połączonych komputerach
+włącz pomiar na obu maszynach. Gdy problem wystąpi, zapisz godzinę i użyj
+**Settings → Diagnostics → Reports and logs → Collect logs**, wybierając oba
+komputery i zakres **24 hours**. Pobierz ZIP, gdy komputery są dostępne. Menu
+**Open logs folder** otwiera lokalne pliki na wypadek niedostępności gatewaya.
+[Format i zakres próbek](diagnostics.md#711-próbki-pamięci-desktop)
 
 ### Settings → Linked computers
 
