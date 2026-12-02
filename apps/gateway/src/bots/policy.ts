@@ -328,7 +328,7 @@ const legacyTools: ToolSpec[] = [
   ]),
   tool(
     "start_thread",
-    "Start a coding agent on a project's worker. Copy project_id and workspace_id from list_projects. For a fresh scratch directory, copy the ID of the No project entry with kind scratch and select its workspace on the intended worker. workspace_mode defaults to the scoped setting; checkout uses the current checkout; new_worktree creates an isolated branch (optional base_ref); inherit_parent uses parent_thread_id's placement in this workspace. Linked computers support checkout only. model: an id from list_models for that worker and instance; omit it for the default. Permissions come from the owner's settings. Returns immediately; completion arrives as a follow-up.",
+    "Start a coding agent on a project's worker. Copy project_id and workspace_id from list_projects. For a fresh scratch directory, project_id may also be scratch. Use the No project workspace ID for the intended worker. workspace_mode defaults to the scoped setting; checkout uses the current checkout; new_worktree creates an isolated branch (optional base_ref); inherit_parent uses parent_thread_id's placement in this workspace. Linked computers support checkout only. model: an id from list_models for that worker and instance; omit it for the default. Permissions come from the owner's settings. Returns immediately; completion arrives as a follow-up.",
     {
       project_id: str,
       workspace_id: str,

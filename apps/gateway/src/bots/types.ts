@@ -147,6 +147,8 @@ export interface StoredCall {
 export interface PreparedBotTool {
   prompt?: string;
   statusPhrase?: string;
+  /** Resolved target IDs for approval rules. Keep the saved model arguments for replay. */
+  approvalArguments?: JsonObject;
   /** The tool asks for a card this time, whatever the bot's policy (e.g. a frequent event trigger). */
   requireApproval?: boolean;
   /** Gateway-verified exception for this call; an existing card still governs the decision. */

@@ -21,14 +21,16 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
       i.messages.at(-1)?.role === "tool" || lastInput(i).startsWith("Thread ") ? reply("Done") : tool(name, args);
   };
 
-  const approve = async (botId: string) => {
-    const card = (
+  const pendingApproval = async (botId: string) =>
+    (
       await eventually(
         () => read(botId),
         (s) => s.approvals.some((a) => a.status === "pending"),
       )
     ).approvals.find((a) => a.status === "pending")!;
 
+  const approve = async (botId: string) => {
+    const card = await pendingApproval(botId);
     await suite.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
     await settled(botId);
 
@@ -87,7 +89,7 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
     );
   });
 
-  test("a scratch thread requires the No project ID before asking for approval", async () => {
+  test("scratch starts in the selected No project workspace after approval", async () => {
     const bot = await add("Scratch placement", { approvalPolicy: "always" });
 
     const { projects } = await suite.gw.api.getOverview({});
@@ -105,9 +107,9 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
     suite.model = async (input) =>
       input.messages.at(-1)?.role === "tool"
         ? reply(input.messages.at(-1)!.text)
-        : tool("start_thread", { ...args, project_id: "scratch" });
+        : tool("start_thread", { ...args, project_id: "scratch", workspace_id: suite.workspaceId });
 
-    await send(bot.id, "Start with the project kind");
+    await send(bot.id, "Start with a workspace in a regular project");
 
     const rejected = await eventually(
       () => read(bot.id),
@@ -116,12 +118,15 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
 
     expect(rejected.approvals).toHaveLength(0);
     expect(
-      rejected.messages.some((m) => m.senderId === bot.id && m.text.includes("Use the project ID from list_projects")),
+      rejected.messages.some((m) => m.senderId === bot.id && m.text.includes("choose a workspace under No project")),
     ).toBe(true);
 
-    request("start_thread", { ...args, project_id: project.id });
-    await send(bot.id, "Start with the project ID");
-    await approve(bot.id);
+    request("start_thread", { ...args, project_id: "scratch" });
+    await send(bot.id, "Start with the No project workspace");
+    const card = await approve(bot.id);
+
+    expect(card.prompt).toContain("Starting a thread in No project");
+    expect(card.ruleOptions[0]?.targetId).toBe(project.id);
 
     const thread = (await suite.gw.api.listThreads({ projectId: project.id })).threads.find(
       (t) => t.title === args.title,
@@ -137,6 +142,40 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
       );
 
     expect(completed(await watchUntil(suite.gw.api, thread!.id, completed))).toBe(true);
+  }, 20_000);
+
+  test("approving scratch does not restore revoked project access", async () => {
+    const bot = await add("Scratch access changes", { approvalPolicy: "always" });
+    const { api } = suite.gw;
+    const project = (await api.getOverview({})).projects.find((entry) => entry.kind === "scratch")!;
+    const workspace = project.workspaces.find((entry) => entry.workerId === suite.gw.workerId)!;
+    const title = "Scratch with revoked access";
+    suite.model = async (input) =>
+      input.messages.at(-1)?.role === "tool"
+        ? reply(input.messages.at(-1)!.text)
+        : tool("start_thread", {
+            project_id: "scratch",
+            workspace_id: workspace.id,
+            provider: "codex",
+            provider_instance: "native",
+            title,
+            prompt: "Check the scratch thread",
+          });
+
+    await send(bot.id, "Start before revocation");
+    const card = await pendingApproval(bot.id);
+    await api.updateBot({
+      botId: bot.id,
+      configuration: bot.configuration,
+      projectScope: { allProjects: false, projectIds: [] },
+    });
+    await api.answerBotApproval({ approvalId: card.id, approve: true });
+
+    const state = await settled(bot.id);
+    expect(state.messages.some((m) => m.senderId === bot.id && m.text.includes("outside the bot’s access"))).toBe(true);
+    expect((await api.listThreads({ projectId: project.id })).threads.some((thread) => thread.title === title)).toBe(
+      false,
+    );
   }, 20_000);
 
   test("thread and schedule permissions come from the owner's bot setting", async () => {

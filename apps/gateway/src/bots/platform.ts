@@ -29,6 +29,7 @@ import { threadToolNames, usesThreadConnection } from "./thread-tools.ts";
 import { SettingsStore } from "../store/settings.ts";
 import { authorizeBotProjectCall, currentBotProjectIds } from "../core/bot-project-access.ts";
 import { usesBotProjectScope } from "./project-targets.ts";
+import { resolveBotThreadPlacement } from "./start-thread-placement.ts";
 
 /** Legacy tools: an unknown provider name keeps meaning Codex, as before. */
 const legacyProvider = (name: string) => providerOf(name) || Provider.CODEX;
@@ -135,7 +136,9 @@ export async function prepareBotTool(
     arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
   });
 
-  if (call.tool.name === "start_thread") validateThreadPlacement(call.arguments);
+  if (call.tool.name === "start_thread") validate(call.tool.parameters, call.arguments);
+  const requested = call;
+  call = await resolveBotThreadPlacement(core, turn, call);
 
   if (usesBotProjectScope(call))
     await authorizeBotProjectCall(core, turn, call, await currentBotProjectIds(core, turn));
@@ -143,7 +146,7 @@ export async function prepareBotTool(
   if (["start_thread", "send_message", "send_bot_message"].includes(call.tool.name)) nextReplyHop(turn.hops);
 
   if (["start_thread", "send_message"].includes(call.tool.name)) {
-    validate(call.tool.parameters, call.arguments);
+    if (call.tool.name === "send_message") validate(call.tool.parameters, call.arguments);
     const ids = forwardingIds(call.arguments);
     localForwardTarget(call.arguments, ids);
     const access = await authorizeBotThreadCall(core, turn, call, "prepare");
@@ -151,6 +154,7 @@ export async function prepareBotTool(
     const separateAudience = access && "projectControl" in access;
     const privateStatus = "Messaging a thread";
     const title = thread?.title.replace(/\s+/g, " ").trim();
+    const phrase = thread || separateAudience ? privateStatus : await describeBotTool(core, call.tool, call.arguments);
 
     const prompt = thread
       ? [
@@ -160,17 +164,16 @@ export async function prepareBotTool(
           `Delivery: ${call.arguments["delivery"] === "steer" ? "Send to active turn" : "Queue"}`,
           `Message: ${context(core, options, turn, call).string("text")}`,
         ].join("\n")
-      : approvalPrompt(
-          call.tool,
-          call.arguments,
-          separateAudience ? privateStatus : await describeBotTool(core, call.tool, call.arguments),
-        );
+      : approvalPrompt(call.tool, call.arguments, phrase);
 
     const forwarding = await forwardingApproval(core, turn, ids, prompt);
 
     if (thread) return { prompt: forwarding?.prompt ?? prompt, restrictedThreadId: thread.id };
 
     if (separateAudience) return { ...forwarding, prompt: forwarding?.prompt ?? prompt, statusPhrase: privateStatus };
+
+    if (call !== requested)
+      return { prompt: forwarding?.prompt ?? prompt, statusPhrase: phrase, approvalArguments: call.arguments };
 
     return forwarding;
   }
@@ -239,10 +242,10 @@ export async function replayBotPlatform(
     await authorizeBotProjectCall(
       core,
       turn,
-      {
+      await resolveBotThreadPlacement(core, turn, {
         ...call,
         arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
-      },
+      }),
       scope,
     );
 
@@ -270,7 +273,7 @@ export async function botPlatform(
     call = await availableBotCall(options, call);
     validate(call.tool.parameters, args);
 
-    if (call.tool.name === "start_thread") validateThreadPlacement(args);
+    call = await resolveBotThreadPlacement(core, turn, call);
 
     const projectScope = usesBotProjectScope(call) ? await currentBotProjectIds(core, turn) : undefined;
     await authorizeBotProjectCall(core, turn, call, projectScope);
@@ -343,7 +346,7 @@ export async function botPlatform(
       }
 
       case "start_thread":
-        return await startThread(core, turn, call, { string, optional });
+        return await startThread(core, turn, call, context(core, options, turn, call));
 
       case "send_message":
         return await core.sendBotThreadMessage(
@@ -383,20 +386,6 @@ export async function botPlatform(
     // Validation messages (bad model, offline worker, unknown thread) go back so the bot can correct itself.
     return platformError(error);
   }
-}
-
-/** Approval and execution both require the IDs returned by project discovery. */
-function validateThreadPlacement(args: JsonObject): void {
-  const project = args["project_id"];
-  const workspace = args["workspace_id"];
-
-  if (!Predicate.isString(project) || !isEntityId(project))
-    throw new Invalid(
-      "Use the project ID from list_projects. For No project, copy the ID of the entry with kind scratch.",
-    );
-
-  if (!Predicate.isString(workspace) || !isEntityId(workspace))
-    throw new Invalid("Use a workspace ID from list_projects for the intended project and worker.");
 }
 
 type Args = Pick<ReturnType<typeof context>, "string" | "optional">;
