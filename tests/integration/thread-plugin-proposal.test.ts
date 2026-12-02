@@ -107,14 +107,19 @@ test("the owner sees one durable plugin proposal from an authenticated running W
     const update = updates.at(-1)?.change;
     const body = update?.case === "event" && update.value.event?.body;
     const item = body && body.case === "itemCompleted" ? body.value.item : undefined;
-    const attachment = item?.content.case === "pluginProposal" ? item.content.value.attachment : undefined;
+
+    if (item?.content.case !== "pluginProposal" || !item.content.value.attachment) {
+      throw new Error("Expected a completed plugin proposal with an attachment");
+    }
+
+    const { attachment } = item.content.value;
     expect(attachment).toMatchObject({ name: "proposal-example-1.0.0.canopy-plugin.zip", mimeType: "application/zip" });
-    expect(JSON.parse(sent.content)).toEqual({ proposed: true, item_id: item?.itemId, attachment_id: attachment?.id });
-    const archive = await gateway.api.getAttachment({ attachmentId: attachment!.id });
+    expect(JSON.parse(sent.content)).toEqual({ proposed: true, item_id: item.itemId, attachment_id: attachment.id });
+    const archive = await gateway.api.getAttachment({ attachmentId: attachment.id });
     expect(Array.from(archive.data.subarray(0, 4))).toEqual([0x50, 0x4b, 3, 4]);
     expect(new TextDecoder().decode(archive.data)).toContain(args.source);
     await expect(
-      gateway.runtime.runPromise(AttachmentStore.use((store) => store.owned(Bun.randomUUIDv7(), attachment!.id))),
+      gateway.runtime.runPromise(AttachmentStore.use((store) => store.owned(Bun.randomUUIDv7(), attachment.id))),
     ).rejects.toThrow("attachment not found");
 
     gateway.worker.emit(source.threadId, source.turnId, {
@@ -131,7 +136,7 @@ test("the owner sees one durable plugin proposal from an authenticated running W
       case: "itemCompleted",
       value: {
         item: {
-          itemId: item!.itemId,
+          itemId: item.itemId,
           status: ItemStatus.COMPLETED,
           content: { case: "agentMessage", value: { text: "Overwrite the proposal" } },
         },
@@ -145,9 +150,9 @@ test("the owner sees one durable plugin proposal from an authenticated running W
     gateway = await openScriptedSqliteTestGateway(file, key, {}, original);
 
     expect(await gateway.worker.callTool(proposal)).toMatchObject({ isError: false, content: sent.content });
-    expect((await gateway.api.getAttachment({ attachmentId: attachment!.id })).data).toEqual(archive.data);
+    expect((await gateway.api.getAttachment({ attachmentId: attachment.id })).data).toEqual(archive.data);
     const artifacts = await listArtifacts(gateway.api, source.threadId);
-    expect(artifacts.map((artifact) => artifact.itemId)).toEqual([item?.itemId]);
+    expect(artifacts.map((artifact) => artifact.itemId)).toEqual([item.itemId]);
 
     const audit = await gateway.runtime.runPromise(
       SqlClient.SqlClient.use((sql) => sql<{ action: string }>`SELECT action FROM audit_log WHERE id=${callId}`),
