@@ -47,9 +47,10 @@ W PowerShell użyj polecenia.
 Compress-Archive -Path 'canopy.plugin.json', 'plugin.js' -DestinationPath 'hello.canopy-plugin.zip'
 ```
 
-1. W **Settings → Plugins** kliknij **Import ZIP** i wybierz paczkę.
-2. W **Review plugin** sprawdź nazwę, ID, deklaracje i SHA-256. Kliknij **Activate plugin**.
-3. Po zamknięciu ustawień otwórz paletę poleceń. Domyślny skrót to **⌘K** na Macu i **Ctrl+K** na pozostałych systemach. Wyszukaj **Say hello**. Polecenie otworzy panel z tekstem z pliku JS.
+1. W **Settings → Plugins** kliknij **Add plugin**. Wybierz **ZIP file** i kliknij **Continue**.
+2. Upuść paczkę w polu albo kliknij **Choose ZIP**. Kliknij **Review plugin**.
+3. W ostatnim kroku sprawdź nazwę, ID, deklaracje i SHA-256. Kliknij **Activate plugin**.
+4. Po zamknięciu ustawień otwórz paletę poleceń. Domyślny skrót to **⌘K** na Macu i **Ctrl+K** na pozostałych systemach. Wyszukaj **Say hello**. Polecenie otworzy panel z tekstem z pliku JS.
 
 Własny projekt może mieć dowolny układ plików roboczych. W ZIP-ie umieść manifest, plik `entry` (jeśli został zadeklarowany) i wszystkie unikalne ścieżki z `assets`. Listę i wielkość liter w ścieżkach dopasuj do manifestu. Archiwum przyjmuje zwykły ZIP z metodą store albo Deflate. [Format plików i limity](plugins-api.md#paczka-i-zasoby)
 
@@ -75,7 +76,7 @@ Napisz bezpośrednio do agenta w obsługiwanym prywatnym wątku lub do bota w pr
 
 > Przygotuj plugin z własnym poleceniem w palecie i stroną z polem tekstowym oraz przyciskiem. Naciśnięcie przycisku ma zmienić widok strony. Dodaj komplet plików do mojego repozytorium w układzie gotowym do importu z Git.
 
-Gdy narzędzie `propose_plugin` jest dostępne, agent lub bot może opublikować propozycję ZIP w rozmowie. W wątku znajdziesz ją też w **Thread details → Artifacts**. **Review plugin** sprawdza pakiet i otwiera przegląd. **Activate plugin** zatwierdza tę konkretną paczkę w lokalnym profilu klienta. Anulowanie pozostawia pakiet dostępny w **Settings → Plugins**. Jeśli narzędzie jest niedostępne, poproś o manifest, JS i zasoby lub o gotowy ZIP do **Import ZIP**. [Propozycje w wątkach](agent-bus.md) · [Propozycje botów](bots.md)
+Gdy narzędzie `propose_plugin` jest dostępne, agent lub bot może opublikować propozycję ZIP w rozmowie. W wątku znajdziesz ją też w **Thread details → Artifacts**. **Review plugin** sprawdza pakiet i otwiera przegląd. **Activate plugin** zatwierdza tę konkretną paczkę w lokalnym profilu klienta. Anulowanie pozostawia pakiet dostępny w **Settings → Plugins**. Jeśli narzędzie jest niedostępne, poproś o manifest, JS i zasoby lub o gotowy ZIP do dodania przez **Add plugin**. [Propozycje w wątkach](agent-bus.md) · [Propozycje botów](bots.md)
 
 Gateway udostępnia narzędzie wątkowi z obsługą tej funkcji na SQLite. Zapis propozycji wymaga wyraźnej prośby w aktywnej turze po bezpośredniej wiadomości właściciela. W czacie Canopy bot musi mieć włączone **Files**. Rozmowa przez zewnętrzny komunikator, harmonogram albo przekazanie między agentami nie udzielają takiej zgody. [Protokół](protocol.md)
 
@@ -93,8 +94,8 @@ Limit całości argumentów to 256 KiB. Pole kodu i każda wartość Base64 maj�
 
 Umieść `canopy.plugin.json` w katalogu głównym domyślnej gałęzi publicznego repozytorium GitHub lub GitLab.com. Opublikuj zadeklarowane zasoby i gotowy plik JS, jeśli manifest wskazuje `entry`. Canopy pobiera te pliki z jednego commitu. Budowanie pliku JS należy do autora.
 
-1. W **Settings → Plugins → Add plugins** wpisz adres HTTPS repozytorium w polu **Repository URL**, np. `https://github.com/owner/repository` albo `https://gitlab.com/group/subgroup/repository`. Możesz wkleić adres kończący się na `.git`. Kliknij **Review plugin**.
-2. Sprawdź repozytorium, commit, zgłaszane rozszerzenia i SHA-256. **Activate plugin** zatwierdza tę paczkę.
+1. W **Settings → Plugins** kliknij **Add plugin**, wybierz **Git repository** i kliknij **Continue**. Wpisz adres HTTPS repozytorium w polu **Repository URL**, np. `https://github.com/owner/repository` albo `https://gitlab.com/group/subgroup/repository`. Możesz wkleić adres kończący się na `.git`. Kliknij **Review plugin**.
+2. W ostatnim kroku sprawdź repozytorium, commit, zgłaszane rozszerzenia i SHA-256. **Activate plugin** zatwierdza tę paczkę. **Back** wraca do adresu bez aktywacji.
 3. Kliknij **Check for updates** przy paczce z Git, aby sprawdzić domyślną gałąź. Zmiana zawartości otwiera przegląd nowej paczki. Aktywna wersja działa do zatwierdzenia podmiany. Jeśli sprawdzenie starszej paczki prowadzi do już zatwierdzonej wersji, Canopy zachowuje zgodę i kieruje do sprawdzenia aktualizacji z jej pozycji. Commit zmieniający tylko pliki poza paczką zachowuje wcześniejszą zgodę.
 
 Canopy wiąże paczkę z tożsamością repozytorium nadaną przez serwis oraz z identyfikatorem pluginu. Sprawdzanie jest ręczne. Wcześniejszą paczkę możesz ponownie zatwierdzić na liście zainstalowanych. Publiczne repozytorium jest źródłem plików do dystrybucji. Klient przechowuje ZIP, adres i commit lokalnie.
