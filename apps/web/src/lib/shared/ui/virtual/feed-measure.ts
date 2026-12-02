@@ -3,13 +3,14 @@ import type { SizeIndex } from "./size-index.ts";
 import type { FeedViewport } from "./viewport.ts";
 
 /** Observe content independently of the scroller; publish its usable viewport height with each batch. */
-export function feedObserver(
+function feedObserver(
   index: SizeIndex,
   read: () => {
     positions: ReadonlyMap<string, number>;
     sized: readonly { group: string }[];
     scroller: HTMLElement | undefined;
   },
+  measured: WeakSet<HTMLElement>,
   publish: (viewport: number | undefined) => void,
 ): ResizeObserver | undefined {
   if (typeof ResizeObserver === "undefined") return;
@@ -28,8 +29,10 @@ export function feedObserver(
         const at = positions.get(target.dataset.key);
         const meta = at === undefined ? undefined : sized[at];
 
-        if (meta)
+        if (meta) {
           index.measure(target.dataset.key, meta.group, entry.borderBoxSize[0]?.blockSize ?? target.offsetHeight);
+          measured.add(target);
+        }
       }
     }
 
@@ -90,6 +93,7 @@ export function observeFeed(
 /** Batch observer state into one frame; synchronous settling still keeps the current rows anchored. */
 export class FeedMeasurements {
   viewport = 0;
+  readonly #measured = new WeakSet<HTMLElement>();
   #frame = 0;
   readonly observer: ResizeObserver | undefined;
 
@@ -104,12 +108,13 @@ export class FeedMeasurements {
     settle: () => void,
     publish: (size: { viewport: number; gutter: number; listTop: number }) => void,
   ) {
-    this.observer = feedObserver(index, read, (height) => {
+    this.observer = feedObserver(index, read, this.#measured, (height) => {
       this.viewport = height ?? this.viewport;
       settle();
       this.#frame ||= requestAnimationFrame(() => {
         this.#frame = 0;
         const { scroller, list } = read();
+
         publish({
           viewport: this.viewport,
           gutter: scroller ? scroller.offsetWidth - scroller.clientWidth : 0,
@@ -120,6 +125,11 @@ export class FeedMeasurements {
         });
       });
     });
+  }
+
+  hasMeasured(element: HTMLElement | undefined): boolean {
+    // The opening can use these measurements once the frame has published the new sizes.
+    return this.#frame === 0 && element !== undefined && this.#measured.has(element);
   }
 
   dispose() {
