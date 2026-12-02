@@ -1,6 +1,10 @@
 # Narzędzia automatyzacji agentów
 
-Status (2026-12-01, kod źródłowy). Automatyczny Mini Preview zachowuje działający
+Status (2026-12-02, kod źródłowy). Agent Desktop domyślnie pokazuje niebieski
+kursor nad widocznym celem akcji na pulpicie macOS i w podglądzie okna.
+Kliknięcie oznacza pierścieniem. [Kursor agenta](#kursor-agenta)
+
+Aktualizacja (2026-12-01). Automatyczny Mini Preview zachowuje działający
 podgląd podczas synchronizacji historii i między kolejnymi wywołaniami narzędzia.
 Ręczny Preview ponawia przechwytywanie po przejściowym błędzie zrzutu okna lub urządzenia.
 
@@ -471,11 +475,13 @@ Sterowanie należy do wątku, którego worker i sesja wyznaczają zakres podglą
 
 ## Kursor agenta
 
-Użytkownik może poprosić agenta o pokazanie kursora w bieżącym wątku.
-Wywołanie `desktop_cursor_overlay_enable` włącza prezentację w sesji Desktop
-po zwykłej autoryzacji. Worker zapamiętuje wybór dla tego wątku również po
-restarcie. Zakończenie sesji Desktop i archiwizacja wątku usuwają ten wybór.
-`desktop_cursor_overlay_disable` wyłącza prezentację. Worker wycofuje też
+Kursor pojawia się automatycznie od pierwszej akcji, dla której worker ustalił
+okno i położenie celu. Na Macu widać go także przy zamkniętym Preview.
+Użytkownik może poprosić agenta o ukrycie kursora w bieżącym wątku
+(`desktop_cursor_overlay_disable`), a później o jego przywrócenie
+(`desktop_cursor_overlay_enable`). Oba polecenia podlegają zwykłej autoryzacji.
+Worker zapamiętuje wybór również po restarcie. Zakończenie sesji Desktop
+i archiwizacja wątku usuwają ten wybór. Worker wycofuje też
 wcześniej włączoną nakładkę systemową Agent Desktop przed wykonaniem akcji.
 
 Pulpit macOS i Preview używają tej samej niebieskiej strzałki z ciemnym obrysem.
@@ -493,7 +499,8 @@ W Desktop Preview klient rysuje wskaźnik nad obrazem właściwego okna. Pozwala
 Worker przekazuje pozycję względem obrazu i informację o kliknięciu, jeśli
 potrafi powiązać dostarczoną akcję z tym oknem i ustalić jej położenie.
 Wizualizacja korzysta z pojedynczych wywołań na kwalifikowanych referencjach
-elementów. Przy szybkich akcjach na jedną klatkę przypada ostatnia znana pozycja. Przy zrzutach
+elementów. Kliknięcia po samych współrzędnych ekranu i operacje w `desktop_batch`
+nie pokazują miejsca kliknięcia. Przy szybkich akcjach na jedną klatkę przypada ostatnia znana pozycja. Przy zrzutach
 z cieniem dopasowuje obraz do rozmiaru okna, gdy potwierdza go geometria
 nieprzezroczystych pikseli. Klient animuje przesunięcie między pozycjami
 niezależnie od liczby klatek na sekundę i uwzględnia systemowe ograniczenie ruchu.
