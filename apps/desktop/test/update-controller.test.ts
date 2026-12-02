@@ -504,6 +504,53 @@ test("a stalled replacement preserves the previously staged version for restart"
   expect(await controller.prepareInstall()).toBe(true);
 });
 
+test("a download rejected with ENOSPC explains the write failure and remains retryable", async () => {
+  const { controller, updaters } = fixture();
+  const updater = updaters[0]!;
+  const download = updater.download;
+  const writeError = Object.assign(new Error("Fixture write failure with private file details"), { code: "ENOSPC" });
+  updater.download = async () => {
+    throw writeError;
+  };
+
+  const error = "Canopy could not write the update. Check available space where Canopy stores updates, then retry.";
+  expect(await controller.check()).toMatchObject({ phase: "error", message: error, error });
+
+  updater.download = download;
+  expect(await controller.check()).toMatchObject({ phase: "downloaded", stagedVersion: "0.3.0-nightly.2" });
+  updater.version = "0.3.0-nightly.3";
+  updater.download = async () => {
+    updater.emit("update-downloaded", { version: updater.version });
+    throw writeError;
+  };
+
+  expect(await controller.check()).toMatchObject({
+    phase: "downloaded",
+    stagedVersion: "0.3.0-nightly.2",
+    error,
+  });
+  expect(await controller.prepareInstall()).toBe(true);
+});
+
+test("only a structured ENOSPC from the download gets the storage message", async () => {
+  const { controller, updaters } = fixture();
+  const updater = updaters[0]!;
+  const check = updater.check;
+  updater.check = async () => {
+    throw Object.assign(new Error("Fixture check failure"), { code: "ENOSPC" });
+  };
+
+  const error = "Update failed. Check again to retry.";
+  expect(await controller.check()).toMatchObject({ phase: "error", error });
+
+  updater.check = check;
+  updater.download = async () => {
+    throw new Error("Untrusted message mentions ENOSPC");
+  };
+
+  expect(await controller.check()).toMatchObject({ phase: "error", error });
+});
+
 test("persisted overlap reports the live peer phase while genuine installation failures remain failed", async () => {
   const { controller, prepare } = fixture();
   const ready = Promise.withResolvers<boolean>();
