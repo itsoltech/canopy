@@ -135,6 +135,8 @@ export async function prepareBotTool(
     arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
   });
 
+  if (call.tool.name === "start_thread") validateThreadPlacement(call.arguments);
+
   if (usesBotProjectScope(call))
     await authorizeBotProjectCall(core, turn, call, await currentBotProjectIds(core, turn));
 
@@ -267,6 +269,9 @@ export async function botPlatform(
   try {
     call = await availableBotCall(options, call);
     validate(call.tool.parameters, args);
+
+    if (call.tool.name === "start_thread") validateThreadPlacement(args);
+
     const projectScope = usesBotProjectScope(call) ? await currentBotProjectIds(core, turn) : undefined;
     await authorizeBotProjectCall(core, turn, call, projectScope);
 
@@ -378,6 +383,20 @@ export async function botPlatform(
     // Validation messages (bad model, offline worker, unknown thread) go back so the bot can correct itself.
     return platformError(error);
   }
+}
+
+/** Approval and execution both require the IDs returned by project discovery. */
+function validateThreadPlacement(args: JsonObject): void {
+  const project = args["project_id"];
+  const workspace = args["workspace_id"];
+
+  if (!Predicate.isString(project) || !isEntityId(project))
+    throw new Invalid(
+      "Use the project ID from list_projects. For No project, copy the ID of the entry with kind scratch.",
+    );
+
+  if (!Predicate.isString(workspace) || !isEntityId(workspace))
+    throw new Invalid("Use a workspace ID from list_projects for the intended project and worker.");
 }
 
 type Args = Pick<ReturnType<typeof context>, "string" | "optional">;

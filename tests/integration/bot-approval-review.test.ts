@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { bots, PermissionMode } from "@canopy/contracts";
+import { bots, PermissionMode, type ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
@@ -11,7 +11,7 @@ import { PLATFORM_TOOLS } from "../../apps/gateway/src/bots/policy.ts";
 import { ruleOptions } from "../../apps/gateway/src/bots/approval-rules.ts";
 import { decode, encode } from "../../apps/web/src/lib/shared/wire.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
-import { eventually } from "./support/gateway.ts";
+import { eventually, watchUntil } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("approval review regressions through the gateway", () => {
   const { suite, add, read, send, settled } = botsSuite();
@@ -86,6 +86,58 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
       `a bot (${unknown})`,
     );
   });
+
+  test("a scratch thread requires the No project ID before asking for approval", async () => {
+    const bot = await add("Scratch placement", { approvalPolicy: "always" });
+
+    const { projects } = await suite.gw.api.getOverview({});
+    const project = projects.find((entry) => entry.kind === "scratch")!;
+    const workspace = project.workspaces.find((entry) => entry.workerId === suite.gw.workerId)!;
+
+    const args = {
+      workspace_id: workspace.id,
+      provider: "codex",
+      provider_instance: "native",
+      title: "Scratch thread for the bot",
+      prompt: "Check the scratch thread",
+    };
+
+    suite.model = async (input) =>
+      input.messages.at(-1)?.role === "tool"
+        ? reply(input.messages.at(-1)!.text)
+        : tool("start_thread", { ...args, project_id: "scratch" });
+
+    await send(bot.id, "Start with the project kind");
+
+    const rejected = await eventually(
+      () => read(bot.id),
+      (s) => !s.working || s.approvals.length > 0,
+    );
+
+    expect(rejected.approvals).toHaveLength(0);
+    expect(
+      rejected.messages.some((m) => m.senderId === bot.id && m.text.includes("Use the project ID from list_projects")),
+    ).toBe(true);
+
+    request("start_thread", { ...args, project_id: project.id });
+    await send(bot.id, "Start with the project ID");
+    await approve(bot.id);
+
+    const thread = (await suite.gw.api.listThreads({ projectId: project.id })).threads.find(
+      (t) => t.title === args.title,
+    );
+
+    expect(thread).toMatchObject({ projectId: project.id, workspaceId: workspace.id, workerId: suite.gw.workerId });
+
+    const completed = (updates: ui.ThreadUpdate[]) =>
+      updates.some(
+        ({ change }) =>
+          (change.case === "snapshot" && change.value.turns.some((turn) => turn.status === "completed")) ||
+          (change.case === "turn" && change.value.status === "completed"),
+      );
+
+    expect(completed(await watchUntil(suite.gw.api, thread!.id, completed))).toBe(true);
+  }, 20_000);
 
   test("thread and schedule permissions come from the owner's bot setting", async () => {
     for (const [ownerMode, expected] of [
