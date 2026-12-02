@@ -27,7 +27,6 @@
   import { FileIntake, provideFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
   import { provideCitationSource } from "#lib/features/quotes/citation-source.ts";
   import { revealBotCitation } from "../citation-source.ts";
-  import { seasonalScene } from "#lib/features/navigation/seasonal-scene.svelte.ts";
 
   /**
    * A whole bot chat: header, the scrolling conversation (opens at the "New" divider, else at the end) and
@@ -236,8 +235,7 @@
 <div
   data-mascot-chat
   class={[
-    "relative flex h-full min-h-0 flex-col [--feed-backdrop:var(--color-canvas)] [--feed-column-width:var(--bot-chat-width)]",
-    !seasonalScene.snow && "bg-canvas",
+    "relative flex h-full min-h-0 flex-col bg-canvas [--feed-backdrop:var(--color-canvas)] [--feed-column-width:var(--bot-chat-width)]",
     className,
   ]}
   {@attach intake.zone}

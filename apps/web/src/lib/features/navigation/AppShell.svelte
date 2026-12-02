@@ -13,7 +13,6 @@
   import { MediaQuery } from "svelte/reactivity";
   import AppSidebar from "#lib/features/navigation/AppSidebar.svelte";
   import SeasonalSnowfall from "#lib/features/navigation/SeasonalSnowfall.svelte";
-  import SeasonalSceneBackdrop from "#lib/features/navigation/SeasonalSceneBackdrop.svelte";
   import { seasonalScene } from "#lib/features/navigation/seasonal-scene.svelte.ts";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
@@ -114,7 +113,6 @@
   const threadsEnabled = $derived(settings.loaded && settings.moduleEnabled("threads"));
   const botsEnabled = $derived(settings.loaded && settings.moduleEnabled("bots"));
   const firstRun = $derived(firstRunView(page.url, overview, capabilities));
-  const winterSceneRoute = $derived(page.url.pathname.startsWith("/threads") || page.url.pathname.startsWith("/bots"));
   const showIntroduction = $derived(threadsEnabled && firstRun === "intro");
   const setupRoute = $derived(page.url.pathname === "/setup" || page.url.pathname.startsWith("/setup/"));
 
@@ -385,7 +383,6 @@
     class="relative flex min-h-0 min-w-0 flex-1 flex-col"
     data-window-offset={!ready || firstRun === "loading" || Boolean(page.error) || undefined}
   >
-    {#if seasonalScene.snow && winterSceneRoute}<SeasonalSceneBackdrop />{/if}
     {#if !ready || firstRun === "loading" || page.error}
       <!-- Keep banners, loading and error content below a static native title strip. -->
       <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
@@ -404,7 +401,7 @@
         </Alert>
       </div>
     {/if}
-    <main class="relative min-h-0 flex-1">
+    <main class="min-h-0 flex-1">
       <!-- A settings page loaded on its own shows in the settings dialog, until it goes over the new thread. -->
       {#if capabilities.incompatible}
         <GatewayCompatibility message={capabilities.message} />
@@ -434,7 +431,7 @@
     </main>
     {#if !focused}<WhatsNewHost />{/if}
   </div>
-  {#if seasonalScene.snow && !focused && winterSceneRoute}
+  {#if seasonalScene.snow && !focused && page.url.pathname.startsWith("/threads")}
     <SeasonalSnowfall />
   {/if}
 </div>

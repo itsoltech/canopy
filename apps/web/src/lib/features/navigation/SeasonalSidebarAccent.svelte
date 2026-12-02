@@ -23,20 +23,16 @@
            V-12 H18 Z"
       />
     </g>
-    <g {transform} class="lights" clip-path={"url(#" + crownClip + ")"}>
-      <path class="wire" d="M47 6 C67 25 86 34 107 42 S140 57 165 65 M0 55 C50 63 124 63 174 55" />
-      <circle class="bulb warm" cx="62" cy="20" r="2" />
-      <circle class="bulb red" cx="78" cy="31" r="2" />
-      <circle class="bulb green" cx="98" cy="39" r="2" />
-      <circle class="bulb warm" cx="119" cy="47" r="2" />
-      <circle class="bulb red" cx="139" cy="56" r="2" />
-      <circle class="bulb green" cx="158" cy="63" r="2" />
-      <circle class="bulb green" cx="31" cy="59" r="2" />
-      <circle class="bulb warm" cx="55" cy="60" r="2" />
-      <circle class="bulb red" cx="79" cy="61" r="2" />
-      <circle class="bulb green" cx="104" cy="61" r="2" />
-      <circle class="bulb warm" cx="129" cy="60" r="2" />
-      <circle class="bulb red" cx="150" cy="59" r="2" />
+    <g {transform} class="lights">
+      <path class="wire" d="M77 34 C95 47 122 48 146 37 M73 55 C99 66 126 62 151 52" />
+      <circle class="bulb warm" cx="82" cy="37" r="2" />
+      <circle class="bulb red" cx="100" cy="44" r="2" />
+      <circle class="bulb green" cx="121" cy="44" r="2" />
+      <circle class="bulb warm" cx="141" cy="39" r="2" />
+      <circle class="bulb green" cx="80" cy="58" r="2" />
+      <circle class="bulb warm" cx="102" cy="63" r="2" />
+      <circle class="bulb red" cx="126" cy="60" r="2" />
+      <circle class="bulb warm" cx="148" cy="54" r="2" />
     </g>
   </svg>
 {/if}
