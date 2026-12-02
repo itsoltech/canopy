@@ -13,7 +13,12 @@ import { storedQuestions } from "./questions.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
 
-export type InteractionAnswerer = { userId: string; bot?: { id: string; callId: string } } | { threadId: string };
+export interface InteractionBotAnswerer {
+  id: string;
+  callId?: string;
+}
+
+export type InteractionAnswerer = { userId: string; bot?: InteractionBotAnswerer } | { threadId: string };
 
 export interface InteractionStore {
   expireInteraction(requestId: string, threadId: string): Fx<ui.Interaction | undefined>;
@@ -268,7 +273,9 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
               message: answer.message,
               answerJson: answer.answerJson,
               cancelled: answer.cancelled,
-              ...(bot && current.question_call_id && current.question_wait === false && { botCallId: bot.callId }),
+              ...(bot?.callId &&
+                current.question_call_id &&
+                current.question_wait === false && { botCallId: bot.callId }),
             };
 
             const rows = yield* sql<InteractionRow>`
