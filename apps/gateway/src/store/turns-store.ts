@@ -58,8 +58,13 @@ export interface TurnStore {
   turnsOf(threadId: string, ids?: readonly string[]): Fx<ReadonlyArray<TurnRow>>;
   /** First task in the visible history, including the fork's inherited prefix. */
   titleInput(threadId: string): Fx<TurnRow | undefined>;
-  /** A queued or running turn fails here (e.g. it could not start): the error, where it came from, its code. */
-  failTurn(turnId: string, error: string, source: "platform" | "harness", code?: string): Fx<void>;
+  /** Fails a queued or running turn and returns its source if the state changed. */
+  failTurn(
+    turnId: string,
+    error: string,
+    source: "platform" | "harness",
+    code?: string,
+  ): Fx<Pick<TurnRow, "thread_id" | "trigger"> | undefined>;
   /**
    * Ends running worker turns that no longer run on their worker (docs/durability.md, 3.4): the given turns,
    * or every running turn of the worker's threads except `keep` (its Hello.running_turns). The turn ends as
@@ -191,9 +196,10 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
       ),
 
     failTurn: (turnId, error, source, code) =>
-      sql`
+      sql<Pick<TurnRow, "thread_id" | "trigger">>`
               UPDATE turns SET status = 'failed', error = ${error}, error_source = ${source}, error_code = ${code || null}, completed_at = ${databaseNow(sql)}
-               WHERE id = ${turnId} AND status IN ('queued', 'running')`.pipe(Effect.asVoid),
+               WHERE id = ${turnId} AND status IN ('queued', 'running')
+               RETURNING thread_id, trigger`.pipe(Effect.map((rows) => rows[0])),
 
     endLostTurns: (input) =>
       sql.withTransaction(
