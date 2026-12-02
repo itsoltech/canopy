@@ -1,5 +1,8 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-02, gałąź rozwojowa). Web i desktop odsłaniają historię
+po pomiarze wierszy w otwieranym widoku i odtworzeniu pozycji przewijania.
+
 Status (2026-12-01, gałąź rozwojowa). W SQLite odczyt okna historii i dogrzewanie
 transkryptu używają kluczy wątków z łańcucha forka do indeksowanych odczytów tur,
 elementów i powiązanych wiadomości sterujących.
@@ -277,7 +280,9 @@ Dostępność przycisku zmienia się wraz z dostępnym miejscem w oknie.
 W web/desktop podczas oczekiwania na pierwszy snapshot widać szkielet rozmowy
 lub ekran przygotowania wątku. Dwusekundowy limit odtwarzania pozycji zaczyna
 bieg po udostępnieniu danych i zakończeniu przygotowania. Obejmuje pomiar
-wierszy. Po ustawieniu pozycji klient może już pokazać historię i doczytać
+wierszy zamontowanych w bieżącym widoku. Zapamiętane wysokości pomagają wybrać
+początkowe okno, a do odsłonięcia historii klient używa aktualnych pomiarów.
+Po ustawieniu pozycji klient może już pokazać historię i doczytać
 brakującą pracę w pobliżu widoku. Watch porównuje
 status z overview z turami widoku dopiero po otrzymaniu snapshotu.
 Doczytanie zwykłej strony niepełnego okna trafia do miernika `Timeline recoveries`.

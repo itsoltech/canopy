@@ -49,10 +49,6 @@ export class SizeIndex {
     return true;
   }
 
-  isMeasured(key: string): boolean {
-    return this.#measured.has(key);
-  }
-
   estimate(group: string): number {
     const tally = this.#groups.get(group);
 

@@ -116,7 +116,7 @@
   const shown = $derived(viewport > 0 && rows.length > 0);
 
   $effect(() => {
-    if (!shown || overscanLimit >= fullOverscan) return;
+    if (!opening.positioned || !shown || overscanLimit >= fullOverscan) return;
 
     return whenIdle(() => (overscanLimit = Math.min(fullOverscan, overscanLimit + OVERSCAN_STEP)), 1000);
   });
@@ -200,7 +200,11 @@
   const measurements = new FeedMeasurements(
     index,
     () => ({ positions, sized, scroller, list }),
-    settle,
+    // Visible rows still need synchronous scroll correction within ResizeObserver. On opening,
+    // wait for its measurements to reach the virtual window and padding before revealing the feed.
+    () => {
+      if (opening.positioned) settle();
+    },
     (size) => {
       measured++;
       viewport = size.viewport;
@@ -232,6 +236,7 @@
   // Structural changes need a settle; content growth is already measured by ResizeObserver.
   // Reading scrollHeight for every text delta forces layout even when the row's height stays fixed.
   $effect(() => {
+    if (!opening.positioned) void measured;
     void padTop;
     void padBottom;
     void sized;
@@ -273,9 +278,14 @@
 
     if (!opening.positioned) {
       if (loading) return;
-      const restored = opening.place(scroller, elements, index, positions, visible.map(key), ready, viewport, setTop);
+
+      const currentWindowMeasured =
+        measured > 0 && visible.every((row) => measurements.hasMeasured(elements.get(key(row))));
+
+      const restored = opening.place(scroller, elements, positions, ready && currentWindowMeasured, viewport, setTop);
 
       if (restored === false) return;
+
       anchor = restored;
       stuck = !restored;
     }
