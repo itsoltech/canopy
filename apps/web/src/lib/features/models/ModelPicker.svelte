@@ -113,7 +113,9 @@
   const pillName = $derived(selected ? (adaptive ? compactModelName(selected.name) : selected.name) : "Choose a model");
 
   const modelLabel = $derived(
-    `Model: ${selected ? `${selected.name} · ${selected.profileName} · ${selected.model}` : "none"}${effort ? `, ${effort} effort` : ""}`,
+    selected
+      ? `Model: ${selected.name} · ${selected.profileName} · ${selected.model}${effort ? `, ${effort} effort` : ""}`
+      : pillName,
   );
 
   const instances = $derived(pickerInstances(options));

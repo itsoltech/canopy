@@ -59,6 +59,14 @@ export function botWizardInstances(
 
     const name = instanceName(instance);
     const models = new Map<string, ModelOption>();
+    const favorites = instance.models?.favorites ?? [];
+
+    const optionFor = (id: string, catalog?: ui.WorkerModels): ModelOption => {
+      const option = modelOption(provider, instance.id, name, id, catalog, catalog ? "catalog" : "custom", instance);
+      const favoriteIndex = favorites.findIndex((model) => model === option.model || option.aliases?.includes(model));
+
+      return { ...option, favoriteIndex: favoriteIndex < 0 ? undefined : favoriteIndex };
+    };
 
     for (const catalog of catalogs) {
       const profile = catalog.profiles.find((p) => p.provider === instance.harness && p.profileId === instance.id);
@@ -67,7 +75,7 @@ export function botWizardInstances(
         const id = info.id;
 
         if (info.hidden || !id || models.has(id)) continue;
-        models.set(id, modelOption(provider, instance.id, name, id, catalog, "catalog"));
+        models.set(id, optionFor(id, catalog));
       }
     }
 
@@ -75,22 +83,19 @@ export function botWizardInstances(
     for (const id of instance.models?.custom ?? []) {
       if (!models.has(id) && !instance.models?.hidden.includes(id))
         models.set(id, {
-          ...modelOption(provider, instance.id, name, id, undefined),
+          ...optionFor(id),
           efforts: [],
           defaultEffort: undefined,
           serviceTiers: [],
         });
     }
 
-    const favorites = instance.models?.favorites ?? [];
-    const rank = (id: string) => (favorites.includes(id) ? favorites.indexOf(id) : favorites.length);
-
     return [
       {
         id: instanceKeyOf(instance),
-        name,
-        provider,
-        models: [...models.values()].sort((a, b) => rank(a.model) - rank(b.model)),
+        models: [...models.values()].sort(
+          (a, b) => (a.favoriteIndex ?? favorites.length) - (b.favoriteIndex ?? favorites.length),
+        ),
         automaticModels: [...models.values()].filter(
           (model) =>
             instance.models?.custom.includes(model.model) ||
@@ -113,9 +118,7 @@ export function botWizardInstances(
 
             return [
               catalog.workerId,
-              (profile?.models ?? [])
-                .filter((m) => !m.hidden)
-                .map((m) => modelOption(provider, instance.id, name, m.id, catalog, "catalog")),
+              (profile?.models ?? []).filter((m) => !m.hidden).map((m) => optionFor(m.id, catalog)),
             ];
           }),
         ),

@@ -80,7 +80,15 @@
   dismissible={!busy}
 >
   <form class="grid gap-5" onsubmit={submit} aria-busy={busy || undefined}>
-    <ProviderModelFields {instances} bind:instanceId bind:option bind:effort bind:serviceTier disabled={busy} />
+    <ProviderModelFields
+      {instances}
+      bind:instanceId
+      bind:option
+      bind:effort
+      bind:serviceTier
+      showHeading={false}
+      disabled={busy}
+    />
     {#if error}<Alert tone="error">{error}</Alert>{/if}
     <DialogActions>
       <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
