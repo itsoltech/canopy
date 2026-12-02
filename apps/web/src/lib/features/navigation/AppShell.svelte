@@ -478,18 +478,15 @@
       {:else if showIntroduction && !page.error}
         <FirstRunIntro />
       {:else if !isSettingsRoute(page.route.id) || page.error}
-        {#if pluginsVisible}
-          <PluginPoint
-            target="app.content"
-            model={{ route: page.route.id ?? "" }}
-            instance={page.url.pathname}
-            preserveOriginal
-          >
-            <div class="min-h-0 flex-1">{@render children()}</div>
-          </PluginPoint>
-        {:else}
+        <PluginPoint
+          target="app.content"
+          model={{ route: page.route.id ?? "" }}
+          instance={page.url.pathname}
+          enabled={pluginsVisible}
+          preserveOriginal
+        >
           <div class="min-h-0 flex-1">{@render children()}</div>
-        {/if}
+        </PluginPoint>
       {/if}
     </main>
     {#if !focused}<WhatsNewHost />{/if}

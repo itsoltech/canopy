@@ -11,6 +11,7 @@
     instance,
     children,
     onaction,
+    enabled = true,
     preserveOriginal = false,
   }: {
     target: PluginComponentTarget;
@@ -18,15 +19,18 @@
     instance?: string;
     children: Snippet;
     onaction?: (action: string) => boolean;
+    enabled?: boolean;
     preserveOriginal?: boolean;
   } = $props();
 
   const contributions = $derived(
-    pluginInstallations.active.flatMap((plugin) =>
-      (plugin.manifest.contributions.components ?? [])
-        .filter((entry) => entry.target === target)
-        .map((entry) => ({ plugin, entry })),
-    ),
+    enabled
+      ? pluginInstallations.active.flatMap((plugin) =>
+          (plugin.manifest.contributions.components ?? [])
+            .filter((entry) => entry.target === target)
+            .map((entry) => ({ plugin, entry })),
+        )
+      : [],
   );
 
   const implementation = $derived(contributions.find(({ entry }) => entry.mode !== "decorate"));
