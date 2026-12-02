@@ -2,6 +2,7 @@ import { jsonRows, timestampText, messageTimestamp } from "../sql-values.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { Provider, ProviderUsageSnapshotSchema, ui, type ProviderUsageReport } from "@canopy/contracts";
 import { sanitizeProviderUsage } from "@canopy/domain/provider-usage";
+import { harnessOf } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "./core.ts";
@@ -40,7 +41,7 @@ export class ProviderUsage {
         LEFT JOIN worker_connections wc ON wc.worker_id=w.id
         JOIN worker_configs c ON c.worker_id=w.id AND c.version=u.config_version
         JOIN provider_instances i ON i.id=u.profile_id
-          AND i.harness=CASE u.provider WHEN 1 THEN 'claude' WHEN 2 THEN 'codex' WHEN 3 THEN 'grok' END
+          AND i.harness=CASE u.provider WHEN 1 THEN 'claude' WHEN 2 THEN 'codex' WHEN 3 THEN 'grok' WHEN 4 THEN 'antigravity' END
         LEFT JOIN provider_instance_workers a ON a.worker_id=w.id AND a.harness=i.harness AND a.instance_id=i.id
         WHERE i.kind='native' AND i.proxy_id IS NULL AND a.proxy_id IS NULL
           AND (w.owner_user_id=${owner} OR w.owner_user_id IS NULL)
@@ -53,6 +54,7 @@ export class ProviderUsage {
       rows.map((row) => {
         const snapshot = sanitizeProviderUsage(
           fromJson(ProviderUsageSnapshotSchema, row.snapshot, { ignoreUnknownFields: true }),
+          row.provider,
         );
 
         const quota = snapshot.codexQuota;
@@ -91,20 +93,21 @@ export class ProviderUsage {
   }
 
   async report(connection: WorkerConnection, report: ProviderUsageReport) {
+    const harness = harnessOf(report.provider);
+
     if (
       !report.snapshot ||
-      ![Provider.CLAUDE, Provider.CODEX].includes(report.provider) ||
+      (harness !== "claude" && harness !== "codex" && harness !== "antigravity") ||
       !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(report.profileId) ||
       !/^[a-f0-9]{64}$/.test(report.accountKey) ||
       this.core.link.connections.get(connection.workerId) !== connection
     )
       return;
-    const snapshot = sanitizeProviderUsage(report.snapshot);
+    const snapshot = sanitizeProviderUsage(report.snapshot, report.provider);
 
     if (!snapshot.observedAt) return;
     const { workerId } = connection;
     const owner = this.core[coreState].options.userId;
-    const harness = report.provider === Provider.CLAUDE ? "claude" : "codex";
 
     const saved = await this.core[coreState].actions.run(
       Effect.gen(function* () {

@@ -7,6 +7,7 @@ import {
   createSqliteSchemaV1,
   createSqliteSchemaV5,
   createSqliteSchemaV6,
+  createSqliteSchemaV7,
   SQLITE_SCHEMA_VERSION,
 } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
@@ -46,6 +47,64 @@ test("v6 backfills retained activity once, ignoring moved thread creation", () =
   expect(db.query("SELECT owner_user_id,day,provider,profile_id FROM owner_activity_agents").values()).toEqual([
     [owner, "2024-01-02", "openai", "native"],
   ]);
+});
+
+test("v7 opens provider usage for Antigravity and preserves saved quota, activity and bot limit behavior", () => {
+  using db = new Database(":memory:", { safeIntegers: true });
+  createSqliteSchemaV7(db);
+  const owner = randomUUID();
+  const worker = randomUUID();
+  const bot = randomUUID();
+  const routine = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO owner_activity_days(owner_user_id,day,turns) VALUES(?,'2024-01-02',4)").run(owner);
+  db.query("INSERT INTO workers(id,name,credential_hash) VALUES(?,'Worker','test')").run(worker);
+  db.query(
+    "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+  ).run(bot, owner);
+  db.query(`INSERT INTO bot_routines(id,bot_id,title,instructions,schedule_text,hops,kind,event,filter)
+    VALUES(?,?,'Quota','Review quota','',1,'trigger','provider.limit','{}')`).run(routine, bot);
+  db.query(`INSERT INTO bot_trigger_scopes(trigger_id,owner_user_id,event,kind,ref_id)
+    VALUES(?,?,'provider.limit','profile','codex/native'),(?,?,'provider.limit','profile','antigravity/native')`).run(
+    routine,
+    owner,
+    routine,
+    owner,
+  );
+  const account = "a".repeat(64);
+  const configVersion = 9007199254740993n;
+  const snapshot = '{"windows":[{"key":"daily","usedPercent":30}]}';
+
+  const insert =
+    db.query(`INSERT INTO provider_usage(worker_id,provider,profile_id,account_key,config_version,snapshot,observed_at)
+    VALUES(?,?,'native',?,?,?,?)`);
+
+  insert.run(worker, 2, account, configVersion, snapshot, time);
+  expect(() => insert.run(worker, 4, account, configVersion, snapshot, time)).toThrow("provider_usage_provider_check");
+
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(db.query("SELECT owner_user_id,day,turns FROM owner_activity_days").values()).toEqual([
+    [owner, "2024-01-02", 4n],
+  ]);
+  expect(
+    db
+      .query(`SELECT worker_id,provider,profile_id,account_key,config_version,snapshot,observed_at
+    FROM provider_usage`)
+      .values(),
+  ).toEqual([[worker, 2n, "native", account, configVersion, snapshot, time]]);
+  insert.run(worker, 4, account, configVersion, snapshot, time);
+  expect(() => insert.run(worker, 5, account, configVersion, snapshot, time)).toThrow("provider_usage_provider_check");
+  db.query("UPDATE provider_usage SET snapshot=?,observed_at=?").run(
+    '{"windows":[{"key":"daily","usedPercent":70}]}',
+    "2024-01-02T03:05:05.123456Z",
+  );
+  expect(
+    db
+      .query(`SELECT owner_user_id,event,facts->>'$.scope.profile',facts->>'$.fields.used_percent'
+    FROM bot_trigger_events`)
+      .values(),
+  ).toEqual([[owner, "provider.limit", "codex/native", 70]]);
 });
 
 test("v5 upgrades with existing bus receipts and opens the allowlist only for plugin proposals", () => {

@@ -1201,6 +1201,8 @@ message ProviderUsageWindow {
   uint32 window_minutes = 6;
   // Time of this window's upstream observation, when it differs from the enclosing report's timestamp.
   google.protobuf.Timestamp observed_at = 7;
+  // Display name of an Antigravity quota bucket. The key contains its stable digest.
+  string label = 8;
 }
 
 message ProviderUsageSnapshot {

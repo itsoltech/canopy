@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { dockerAvailable } from "@canopy/db/testing";
 import { ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
+import { sidebarUsageAccounts } from "@canopy/domain/sidebar-usage";
+import { usageSummary } from "@canopy/domain/usage-summary";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -13,17 +16,19 @@ import {
   cacheAntigravityPricing,
   carbonPriceFixture,
 } from "../../apps/worker/src/providers/fixtures/antigravity-pricing.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type ScriptedTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { snapshot } from "./support/thread-move.ts";
 
 const makeTemp = tempDirs();
 const executable = resolve(import.meta.dir, "../../apps/worker/src/providers/antigravity/fixtures/agent.ts");
 
 async function withWorker<T>(
-  gateway: TestGateway,
-  registration: Awaited<ReturnType<TestGateway["addWorker"]>>,
+  gateway: ScriptedTestGateway,
+  registration: Awaited<ReturnType<ScriptedTestGateway["addWorker"]>>,
   dataDir: string,
   run: () => Promise<T>,
+  version = "1.5.16",
 ): Promise<T> {
   const runtime = ManagedRuntime.make(Journal.layer(join(dataDir, "journal.db")));
 
@@ -38,7 +43,7 @@ async function withWorker<T>(
     },
     probe: {
       which: () => null,
-      version: (path) => (path === executable ? "1.5.16" : undefined),
+      version: (path) => (path === executable ? version : undefined),
       realDirectory: (p) => p,
       login: () => "fixture login",
     },
@@ -82,6 +87,114 @@ async function withWorker<T>(
     await runtime.dispose();
   }
 }
+
+test("Antigravity account quotas flow from agy into SQLite and the provider overview", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+
+  try {
+    const dataDir = makeTemp("canopy-agy-usage-worker-");
+    const root = makeTemp("canopy-agy-usage-workspace-");
+    const file = join(dataDir, "device-account-usage");
+    const reset = new Date(Date.now() + 3_600_000).toISOString();
+    const exhausted = { id: "shared-pro", name: "Gemini Pro", remaining_fraction: 0, reset_time: reset };
+
+    const writeUsage = (remaining: number) =>
+      Bun.write(
+        file,
+        JSON.stringify({
+          status: "SUCCESS",
+          command: {
+            name: "usage",
+            data: {
+              groups: [
+                {
+                  name: "Models",
+                  buckets: [
+                    exhausted,
+                    exhausted,
+                    { id: "flash", name: "Gemini Flash", remaining_fraction: remaining },
+                    { id: "credits", name: "Credits", remaining_amount: 37 },
+                    { id: "disabled", name: "Disabled", remaining_fraction: 0, disabled: true },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      );
+
+    await writeUsage(0.75);
+    const registration = await gateway.addWorker("Antigravity quotas", [root]);
+    const { workerId } = registration;
+
+    await gateway.runtime.runPromise(
+      GatewayStore.use((store) =>
+        store.setWorkerConfig(
+          workerId,
+          {
+            allowedRoots: [root],
+            antigravity: { enabled: true, executablePath: executable },
+          },
+          gateway.userId,
+        ),
+      ),
+    );
+    await gateway.api.saveProviderInstance({
+      harness: Provider.ANTIGRAVITY,
+      id: "native",
+      kind: ProviderProfileKind.NATIVE,
+      env: [{ name: "TEST_AGY_USAGE_FILE", value: file }],
+    });
+
+    await withWorker(
+      gateway,
+      registration,
+      dataDir,
+      async () => {
+        const refresh = async () => {
+          const result = await gateway.api.refreshProviders({
+            workerId,
+            harness: Provider.ANTIGRAVITY,
+            id: "native",
+            accountOnly: true,
+          });
+
+          expect(result.skipped).toEqual([]);
+        };
+
+        const readWorkers = async () =>
+          (await gateway.api.getOverview({})).workers.filter((worker) => worker.id === workerId);
+
+        const quotas = (workers: readonly ui.Worker[]) => sidebarUsageAccounts(workers)[0]?.usage.windows;
+        const workers = await eventually(readWorkers, (items) => !!quotas(items)?.length);
+        const windows = quotas(workers);
+
+        expect(windows?.map((window) => [window.label, window.usedPercent, window.reached])).toEqual([
+          ["Models · Gemini Pro", 100, true],
+          ["Models · Gemini Flash", 25, false],
+        ]);
+        expect(windows?.[0]?.resetsAt && timestampDate(windows[0].resetsAt).toISOString()).toBe(reset);
+        expect(usageSummary(sidebarUsageAccounts(workers), [])[0]).toMatchObject({
+          name: "Antigravity",
+          window: { percentLeft: 0 },
+        });
+
+        await writeUsage(0.5);
+        await refresh();
+        const updated = await eventually(readWorkers, (items) => quotas(items)?.[1]?.usedPercent === 50);
+        expect(quotas(updated)?.[1]?.usedPercent).toBe(50);
+
+        await Bun.write(file, "");
+        await refresh();
+
+        expect(quotas(await eventually(readWorkers, (items) => !quotas(items)?.length))).toBeUndefined();
+      },
+      "1.5.22",
+    );
+  } finally {
+    await gateway.close();
+  }
+}, 35_000);
 
 async function stateWhen(gateway: TestGateway, threadId: string, matches: (state: ui.ThreadSnapshot) => boolean) {
   const state = await eventually(() => snapshot(gateway, threadId), matches, 15_000);

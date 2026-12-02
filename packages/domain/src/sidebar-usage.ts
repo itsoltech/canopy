@@ -57,6 +57,7 @@ export function sidebarUsageGlance(accounts: readonly SidebarUsageAccount[], now
     { provider: Provider.CLAUDE, name: "Claude" },
     { provider: Provider.CODEX, name: "Codex" },
     { provider: Provider.GROK, name: "Grok" },
+    { provider: Provider.ANTIGRAVITY, name: "Antigravity" },
   ];
 
   return providers.flatMap(({ provider, name }) => {

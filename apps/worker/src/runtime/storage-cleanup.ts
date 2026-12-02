@@ -245,7 +245,7 @@ export class WorkerStorageCleanup {
 
     for (const id of state.claude.keys()) await this.ctx.ops.stopClaude(id);
 
-    for (const handle of state.acp.values()) await handle.runtime.close();
+    for (const handle of state.acp.values()) await handle.close();
     state.acp.clear();
 
     // Closing an idle runtime can flush its final journal entries; those must be ACKed first too.

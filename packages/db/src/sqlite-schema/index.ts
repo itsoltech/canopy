@@ -2,6 +2,7 @@
 /// <reference path="../sql-modules.d.ts" />
 import { Database } from "bun:sqlite";
 import { sqliteV1Base, sqliteV1Derived, sqliteV1Seeds } from "./v1.ts";
+import providerLimit from "./behavior/provider-limit.sql" with { type: "text" };
 import sqliteV2Base from "./v2-base.sql" with { type: "text" };
 import sqliteV2Derived from "./v2-derived.sql" with { type: "text" };
 import sqliteV3Base from "./v3-base.sql" with { type: "text" };
@@ -12,11 +13,14 @@ import sqliteV5WorkerReports from "./v5-worker-reports.sql" with { type: "text" 
 import sqliteV5MessengerDispatch from "./v5-messenger-dispatch.sql" with { type: "text" };
 import sqliteV6 from "./v6-plugin-proposals.sql" with { type: "text" };
 import sqliteV7 from "./v7-activity.sql" with { type: "text" };
+import providerUsageV8 from "./v8-provider-usage.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV4 = [sqliteV4Tools, sqliteV4Chat].join("\n");
 
 export const sqliteV5 = [sqliteV5WorkerReports, sqliteV5MessengerDispatch].join("\n");
+
+export const sqliteV8 = [providerUsageV8, providerLimit].join("\n");
 
 export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived, sqliteV6, sqliteV7 };
 
@@ -24,7 +28,7 @@ export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 7;
+export const SQLITE_SCHEMA_VERSION = 8;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -45,8 +49,9 @@ const v3 = {
 const v4 = { ...v3, version: 4, derived: v3.derived + "\n" + sqliteV4 };
 const v5 = { ...v4, version: 5, derived: v4.derived + "\n" + sqliteV5 };
 const v6 = { ...v5, version: 6, derived: v5.derived + "\n" + sqliteV6 };
-const current = { ...v6, version: SQLITE_SCHEMA_VERSION, derived: v6.derived + "\n" + sqliteV7 };
-const schemas = [v1, v2, v3, v4, v5, v6, current];
+const v7 = { ...v6, version: 7, derived: v6.derived + "\n" + sqliteV7 };
+const current = { ...v7, version: SQLITE_SCHEMA_VERSION, derived: v7.derived + "\n" + sqliteV8 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, current];
 
 type Schema = typeof current;
 
@@ -226,6 +231,10 @@ export function createSqliteSchemaV5(db: Database) {
 
 export function createSqliteSchemaV6(db: Database) {
   createSchema(db, v6);
+}
+
+export function createSqliteSchemaV7(db: Database) {
+  createSchema(db, v7);
 }
 
 // PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.
