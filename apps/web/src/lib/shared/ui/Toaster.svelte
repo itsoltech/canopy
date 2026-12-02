@@ -12,16 +12,20 @@
    */
   provideDensity("overlay");
 
-  let { children, inDialog = false }: { children?: Snippet; inDialog?: boolean } = $props();
+  let {
+    children,
+    inDialog = false,
+    layer = $bindable(),
+  }: { children?: Snippet; inDialog?: boolean; layer?: HTMLDivElement } = $props();
 </script>
 
 <div
+  bind:this={layer}
+  popover={inDialog ? "manual" : undefined}
   data-dialog-toasts={inDialog || undefined}
+  data-window-keep-drag={inDialog || undefined}
   class:window-toasts={!inDialog}
-  class={[
-    "toast-position density-overlay pointer-events-none right-[max(1rem,env(safe-area-inset-right))] left-[max(1rem,env(safe-area-inset-left))] z-50 flex flex-col sm:left-auto sm:w-96",
-    inDialog ? "absolute" : "fixed",
-  ]}
+  class="toast-position density-overlay pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] left-[max(1rem,env(safe-area-inset-left))] z-50 m-0 flex h-auto max-h-none w-auto max-w-none flex-col overflow-visible border-0 bg-transparent p-0 text-inherit sm:left-auto sm:w-96"
 >
   <div
     class="toast-cards -mx-1 grid max-h-full shrink-0 content-start overflow-y-auto overscroll-y-contain px-1 pt-1 pb-2"
@@ -104,9 +108,6 @@
     --toast-bottom-inset: max(1rem, env(safe-area-inset-bottom));
     top: calc(var(--toast-header-inset) + 0.75rem);
     bottom: var(--toast-bottom-inset);
-  }
-
-  .window-toasts {
     top: calc(
       max(var(--toast-header-inset), anchor(--toast-header bottom, 0px), anchor(--toast-thread-details bottom, 0px)) +
         0.75rem
@@ -114,12 +115,8 @@
     bottom: max(var(--toast-bottom-inset), calc(anchor(--conversation-composer top, 0px) + 1rem));
   }
 
-  .toast-position[data-dialog-toasts] {
-    top: calc(anchor(--settings-toast-header bottom, var(--toast-header-inset)) + 0.75rem);
-  }
-
   @supports not (top: anchor(bottom)) {
-    :global(body:has(.t-summary-pill)) .window-toasts {
+    :global(body:has(.t-summary-pill)) .toast-position {
       --toast-header-clearance: 3rem;
     }
   }
@@ -138,7 +135,8 @@
   }
 
   /* The main document is inert behind a native modal. Keep one copy of these messages visible. */
-  :global(body:has(dialog:modal [data-dialog-toasts])) .window-toasts {
+  :global(body:has(dialog:modal [data-dialog-toasts]:popover-open)) .window-toasts,
+  .toast-position[data-dialog-toasts]:not(:popover-open) {
     display: none;
   }
 </style>
