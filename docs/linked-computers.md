@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Status (2026-12-03, kod źródłowy). Gateway zapisuje migawkę połączonego komputera jako jedną pozycję w kolejce `WatchOverview`. Starsze klienty nadal dostają poszczególne rekordy, wysyłane w miarę odbioru strumienia. [Zsumowany widok](#zsumowany-widok)
+
 Na gałęzi rozwojowej (2026-12-01) SQLite znajduje forki po indeksie wątku źródłowego podczas publikacji zmian. Po ponownym połączeniu workera zmiana jego metadanych odświeża każdy powiązany wątek z aktywnym zegarem replikacji raz, również gdy fork i jego źródło działają na tym samym workerze.
 
 Na gałęzi rozwojowej (2026-12-01) podsumowanie prywatnej rozmowy zdalnego bota wykonuje jego gateway. Przeniesienie bota po podsumowaniu wymaga obsługi `bot_history_reset_v1` po stronie celu. Przenoszone są nowa historia i potwierdzenia zakończonych operacji. W trakcie podsumowywania przeniesienie czeka na ponowienie przez właściciela.
@@ -1133,7 +1135,9 @@ nie zapisuje payloadu, nagłówków uwierzytelniania ani transportowego cause.
   projektem/workerem — tylko dom. `ListModels` z niekwalifikowanym (lokalnym) workerem czyta tylko
   ten komputer: żaden partner nie ma jego katalogu, więc nie powstaje odczyt partnera.
 - `WatchOverview`: lokalny strumień plus, dla każdego udostępniającego partnera, jego `WatchOverview`
-  z `include_snapshot` rozpakowanym do zmian `worker`/`project`/`thread`. Zmiana obecności, nazwy
+  z `include_snapshot`. `computer_snapshot` zajmuje jedną pozycję w kolejce i wlicza się do jej limitu bajtów.
+  Dla zgodności ze starszymi klientami gateway wysyła po nim zmiany `worker`/`project`/`thread`, po jednej
+  w miarę odbioru strumienia, przed kolejnymi zdarzeniami z kolejki. Zmiana obecności, nazwy
   albo capabilities partnera to `OverviewUpdate.computer` (800), Unlink — `computer_removed` (801).
   Ustawienia, harmonogramy i urządzenia partnera nie są przekazywane. Podsumowania botów partnera
   (`bot`, `bot_removed`) są przekazywane z kwalifikowanymi id; `feeds` partnera decyduje, czy lokalny
