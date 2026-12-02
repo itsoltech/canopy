@@ -794,7 +794,6 @@
                               provider={thread.provider}
                               threadId={thread.id}
                               disabled={closed}
-                              embedded
                               compact={composer.compact}
                               onchange={(goal) => view.upsertGoal(goal)}
                               ondismiss={() => device.dismissGoal(shownGoal.id)}

@@ -1,5 +1,7 @@
 # Cele (goals)
 
+Aktualizacja (2026-12-02). W klientach web i desktop pasek celu nad kompozytorem rozwija się tak samo jak panele zadań i kolejki. Szczegóły celu można otworzyć także przy zwiniętym kompozytorze, tak jak listę zadań.
+
 Grok i Antigravity nie obsługują natywnego ewaluatora celów. Ustawienie lub wznowienie celu wymaga zgodnego dostawcy. Cel wstrzymany po zmianie dostawcy można usunąć na aktualnym koncie. [Adapter Groka](grok-adapter.md).
 
 Status: **zaimplementowane** (2026-11-28). Zmiana dostawcy zachowuje cel i rozlicza każdą sesję według reguł z §7. Web, desktop i mobile pamiętają ukrycie osiągniętego celu po ponownym otwarciu wątku. Wyłączenie Threads wstrzymuje aktywne cele właściciela. Po włączeniu gateway wznawia je po zakończeniu sprzątania poprzedniej sesji. Cele wstrzymane ręcznie, zablokowane i zakończone zachowują swój stan. Obsługa obejmuje również błąd celu przy odmowie
@@ -21,6 +23,7 @@ Powiązane: [execution.md](execution.md), [codex-adapter.md](codex-adapter.md), 
 - **Silnikiem jest harness** (Codex goals, Claude Code `/goal`). Platforma nie ma własnego silnika celów: nie zaczyna tur kontynuacji i nie ocenia warunku (decyzja użytkownika, 2026-11-01).
 - **Platforma śledzi i pokazuje** cel: treść, status, zużycie, budżet, tury celu, ostatni werdykt. Stan pochodzi z raportów harnessu (`GoalState`) i z decyzji użytkownika w UI.
 - **Użytkownik steruje** z UI: ustawia, wstrzymuje, wznawia i usuwa cel (`SetGoal`).
+- Na pasku celu nad kompozytorem pauza, wznowienie i usunięcie mają osobne przyciski. Usunięcie wymaga potwierdzenia.
 - Przycisk × ukrywa osiągnięty cel nad kompozytorem. Klient zapisuje jego identyfikator w lokalnych ustawieniach widoku. Zapis przetrwa powrót do wątku i restart klienta. Status celu i powiązane tury pozostają w historii.
 - Najwyżej jeden otwarty cel na wątek (`goals_one_open`). Nowy cel zastępuje otwarty (stary: `cancelled`, „replaced by a new goal”).
 
