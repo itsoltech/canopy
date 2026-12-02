@@ -68,14 +68,18 @@
 
     lastActivity = state;
 
-    const model = pluginModel(plugin, {
-      target: "desktop.widget",
-      width: desktopPluginWidgetSize,
-      height: desktopPluginWidgetSize,
-      colorScheme: dark ? "dark" : "light",
-      reducedMotion: reduced,
-      ...(state && { activity: state }),
-    });
+    const model = pluginModel(
+      plugin,
+      {
+        target: "desktop.widget",
+        width: desktopPluginWidgetSize,
+        height: desktopPluginWidgetSize,
+        colorScheme: dark ? "dark" : "light",
+        reducedMotion: reduced,
+        ...(state && { activity: state }),
+      },
+      false,
+    );
 
     const handler = widget.render;
     let cancelled = false;

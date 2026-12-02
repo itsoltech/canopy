@@ -1,4 +1,5 @@
 import type { JsonObject } from "@canopy/domain/json";
+import { MAX_PLUGIN_CANVAS_FRAME_RATE } from "../contract.ts";
 import { pluginInstallations, type PluginPackage } from "../installation/state.svelte.ts";
 import type { PluginRuntime } from "../runtime/client.ts";
 
@@ -38,10 +39,10 @@ export function pluginEnabled(plugin: PluginPackage): boolean {
   return pluginInstallations.active.includes(plugin);
 }
 
-export function pluginModel(plugin: PluginPackage, model: JsonObject): JsonObject {
-  if (!plugin.manifest.contributions.settings) return model;
+export function pluginModel(plugin: PluginPackage, model: JsonObject, hasWindowCanvas = true): JsonObject {
+  const data = hasWindowCanvas ? { ...model, maxCanvasFrameRate: MAX_PLUGIN_CANVAS_FRAME_RATE } : model;
 
-  return { ...model, settings: pluginInstallations.settingsFor(plugin) };
+  return plugin.manifest.contributions.settings ? { ...data, settings: pluginInstallations.settingsFor(plugin) } : data;
 }
 
 export function usePluginExecution(plugin: PluginPackage, group: keyof typeof executionGroups = "views") {
@@ -120,7 +121,7 @@ export async function callPluginCommand(plugin: PluginPackage, handler: string) 
   const session = usePluginExecution(plugin, "layers");
 
   try {
-    const model = plugin.manifest.contributions.settings ? pluginModel(plugin, {}) : undefined;
+    const model = plugin.manifest.contributions.settings ? pluginModel(plugin, {}, false) : undefined;
     await session.call(handler, { ...(model && { model }), event: { type: "command" } });
   } finally {
     session.close();

@@ -1,6 +1,6 @@
 # Plugins v1. Manifest, komponenty, polecenia i widoki
 
-Status (2026-12-02, kod źródłowy). Referencja API pluginów frontendu Canopy w web i Desktop. Dostępność według [procesu wydań](release.md).
+Status (2026-12-02, kod źródłowy). Referencja API v1 dla Canopy Web i Desktop uwzględnia obsługę `scene.frameRate` w oknach aplikacji. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases).
 
 [Przewodnik po pluginach](plugins.md) · [Kompletne przykłady](plugins-examples.md) · [Warstwy, Canvas, widget Desktopu i ustawienia](plugins-surfaces.md)
 
@@ -50,9 +50,11 @@ Walidator manifestu sprawdza składnię `target`. Montowanie zależy od katalogu
 
 Punkt wejścia to samodzielny skrypt JS. Eksporty ustaw przez `exports.nazwa = function (...) { ... }` lub przypisz obiekt eksportów do `module.exports`. Jeśli budujesz skrypt z kilku modułów, umieść całą logikę w wynikowym pliku. Interpreter rejestruje funkcje z własnych właściwości nazwanych na `module.exports`, w tym wyniki getterów obliczonych raz przy starcie. Handler dostaje jeden argument JSON, zwykle `{ model, event }`, i zwraca wynik synchronicznie. Wynik widoku to jeden obiekt; handler aktywacji warstwy może zwrócić `undefined`. Host przekazuje kopię danych przy każdym wywołaniu. Przy deklaracji `settings` dodaje do modelu `settings` z wartościami pod kluczami `field.id`. Szczegóły zdarzeń zależą od powierzchni. [Rejestr eksportów](../apps/web/src/lib/features/plugins/runtime/guest.ts) · [Dane i uruchamianie handlerów](../apps/web/src/lib/features/plugins/host/execution.ts)
 
+Host Web lub Desktop obsługujący wyższe częstotliwości Canvas dodaje `model.maxCanvasFrameRate: 120` przy wywołaniu handlera warstwy, komponentu, panelu lub strony polecenia, również przy obsłudze zdarzeń tych powierzchni. Gdy pole jest nieobecne, pomiń `scene.frameRate` w wyniku. Starszy klient v1 odrzuca dodatkowe pola sceny, a model widgetu Desktopu także pomija `maxCanvasFrameRate`. [Limity Canvas i przykład zgodny ze starszymi klientami](plugins-surfaces.md#częstotliwość-odświeżania)
+
 ## Punkty komponentów
 
-Eksport z `render` dostaje `{ model, event: { type: "render" } }`. Tabela podaje wszystkie pola modelu przekazywane w danym punkcie przed opcjonalnym `settings`. Host wewnętrznie wiąże widok z montowaniem i, w punktach z instancją, z odpowiednim elementem. ID instancji nie jest polem argumentu JS. [Host punktu](../apps/web/src/lib/features/plugins/host/PluginPoint.svelte) · [Host widoku](../apps/web/src/lib/features/plugins/host/PluginSurface.svelte)
+Eksport z `render` dostaje `{ model, event: { type: "render" } }`. Tabela podaje pola właściwe dla danego punktu, do których host dodaje wspólne opcjonalne `settings` i `maxCanvasFrameRate`. Host wewnętrznie wiąże widok z montowaniem i, w punktach z instancją, z odpowiednim elementem. ID instancji nie jest polem argumentu JS. [Host punktu](../apps/web/src/lib/features/plugins/host/PluginPoint.svelte) · [Host widoku](../apps/web/src/lib/features/plugins/host/PluginSurface.svelte)
 
 | `target` | Model | Zakres i zachowanie wbudowanego widoku |
 | --- | --- | --- |
@@ -111,11 +113,11 @@ Host dodaje polecenia aktywnej paczki do grupy **Actions** w palecie poleceń. I
 
 | Deklaracja | Wywołanie `run` |
 | --- | --- |
-| Brak `presentation` lub `presentation: "panel"` | Otwiera panel z nagłówkiem `<nazwa pluginu> · <tytuł polecenia>`. Host wywołuje `run({ model, event: { type: "command" } })` z modelem bazowym `{}`. Handler zwraca [widok](#drzewo-widoku). |
+| Brak `presentation` lub `presentation: "panel"` | Otwiera panel z nagłówkiem `<nazwa pluginu> · <tytuł polecenia>`. Host wywołuje `run({ model, event: { type: "command" } })`. Handler zwraca [widok](#drzewo-widoku). |
 | `presentation: "page"` | Przechodzi do `/plugins/<id pluginu>/<id polecenia>`. Tę trasę można otworzyć bezpośrednio, gdy paczka jest aktywna i deklaruje dane polecenie jako `"page"`. Argument i wynik jak w panelu. |
 | `activateLayer: "<id warstwy>"` | Otwiera **Start interactive plugin?**. Dopiero **Start** włącza tryb i wywołuje `run` z `event: { type: "command" }`. Gdy zadeklarowano ustawienia, wywołanie zawiera `model: { settings: … }`. W pozostałych przypadkach argument zawiera tylko `event`. Host ignoruje wynik spełniający limity protokołu, więc wystarczy `undefined`. Błąd zatrzymuje tryb, jeśli to nadal ta sama aktywacja. Host rejestruje polecenie tylko dla warstwy `app.window` o `position: "aboveContent"` i `input: "interactive"`. |
 
-Panel i strona używają tego samego hosta widoku co komponenty. `model` zawiera wyłącznie opcjonalne `settings`. Host odrzuca drzewo zawierające `Original`. Eksporty tej samej paczki obsługują zdarzenia kontrolek. Panel zamyka się przy nawigacji lub dezaktywacji paczki. Strona pokazuje **This plugin page is unavailable.**, jeśli po wczytaniu instalacji brakuje aktywnego polecenia z `presentation: "page"`. Błąd renderowania panelu lub strony pokazuje **Could not open this plugin view.** i **Open Plugins**. [Panel i potwierdzenie](../apps/web/src/lib/features/plugins/host/PluginInputHost.svelte) · [Trasa strony](../apps/web/src/routes/plugins/%5BpluginId%5D/%5BcommandId%5D/+page.svelte) · [Wywołanie aktywujące](../apps/web/src/lib/features/plugins/host/execution.ts)
+Panel i strona używają tego samego hosta widoku co komponenty. `model` zawiera wyłącznie opcjonalne `settings` i `maxCanvasFrameRate`. Host odrzuca drzewo zawierające `Original`. Eksporty tej samej paczki obsługują zdarzenia kontrolek. Panel zamyka się przy nawigacji lub dezaktywacji paczki. Strona pokazuje **This plugin page is unavailable.**, jeśli po wczytaniu instalacji brakuje aktywnego polecenia z `presentation: "page"`. Błąd renderowania panelu lub strony pokazuje **Could not open this plugin view.** i **Open Plugins**. [Panel i potwierdzenie](../apps/web/src/lib/features/plugins/host/PluginInputHost.svelte) · [Trasa strony](../apps/web/src/routes/plugins/%5BpluginId%5D/%5BcommandId%5D/+page.svelte) · [Wywołanie aktywujące](../apps/web/src/lib/features/plugins/host/execution.ts)
 
 ```js
 exports.openPanel = function ({ model }) {
@@ -144,7 +146,7 @@ Wynik renderowania komponentu, strony lub panelu jest jednym węzłem JSON z pol
 | `Input` | `label` (etykieta do 120 jednostek), `action` (identyfikator), `value?` (zwykły tekst do 1024 jednostek, domyślnie `""`), `placeholder?` (zwykły tekst do 120 jednostek, domyślnie pominięty). To jednoliniowe pole z limitem wpisu 1024 i bez autouzupełniania. Zdarzenie `change` przekazuje aktualny tekst. Enter w tym polu jest przechwytywany, aby nie wysłać otaczającego formularza Canopy. |
 | `Toggle` | `label` (etykieta do 120 jednostek), `action` (identyfikator), `checked` (wymagana wartość logiczna). Zmiana przekazuje nową wartość logiczną. |
 | `Original` | Samo `type`. Wstawia standardową zawartość w zwykłym punkcie komponentu. W pozostałych kontekstach obowiązują [reguły montowania punktu](#kolejność-potomkowie-i-powrót-do-widoku-hosta). |
-| `Canvas` | `scene` w postaci `{ items, audio? }`. Dopuszczalne kształty to `rect`, `circle`, `path` i `image`. W drzewie widoku renderer umieszcza Canvas w obszarze 16:9, bez obsługi zdarzeń wskaźnika i odtwarzania dźwięku. W warstwie i widgecie `Canvas` jest wymaganym typem korzenia. [Pola sceny, animacja i renderowanie](plugins-surfaces.md#canvas) |
+| `Canvas` | `scene` w postaci `{ items, audio?, frameRate? }`. Opcjonalne `frameRate` przyjmuje `30`, `60` lub `120`. Dopuszczalne kształty to `rect`, `circle`, `path` i `image`. W drzewie widoku renderer umieszcza Canvas w obszarze 16:9, bez obsługi zdarzeń wskaźnika i odtwarzania dźwięku. W warstwie i widgecie `Canvas` jest wymaganym typem korzenia. [Pola sceny i animacja](plugins-surfaces.md#canvas) · [Częstotliwość odświeżania](plugins-surfaces.md#częstotliwość-odświeżania) |
 | `Image` | `asset` (identyfikator klucza PNG z `assets`), `alt` (wymagany zwykły tekst do 250 jednostek, może być pusty), `fit?` z `"cover" \| "contain"` (domyślnie `"contain"`). Obraz jest ładowany w razie potrzeby, z limitem wysokości 20 rem. Jeśli klucz jest nieznany, plik ma inny typ lub dekodowanie obrazu się nie powiedzie, host wyświetla niepusty `alt` jako tekst. [Renderer obrazu](../apps/web/src/lib/features/plugins/render/PluginImage.svelte) |
 
 ### Zdarzenia kontrolek i aktualizacje widoku
