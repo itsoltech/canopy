@@ -47,20 +47,15 @@ export function FloatingComposer({
   const keyboard = useKeyboardFrame();
   const [block, setBlock] = useState(0);
 
-  // Keep the overlay's top below the fixed header as its bottom follows the keyboard. The safe-area padding
-  // sits outside the measured composer; its proportional sticky offset cancels it without resizing the reserve.
-  const bounds = useAnimatedStyle(() => {
-    const lift = keyboardLift(keyboard, insets.bottom);
-
-    return { top: insets.top + lift, transform: [{ translateY: -lift }] };
-  });
+  // Move the layout edge with the keyboard so Pressable measures its target where the button is drawn.
+  const bounds = useAnimatedStyle(() => ({ bottom: keyboardLift(keyboard, insets.bottom) }));
 
   return (
     <ComposerMotionContext.Provider value={motion}>
       <ComposerViewport>
         <Animated.View
           pointerEvents="box-none"
-          style={[{ position: "absolute", bottom: 0, left: 0, right: 0, justifyContent: "flex-end" }, bounds]}
+          style={[{ position: "absolute", top: insets.top, left: 0, right: 0, justifyContent: "flex-end" }, bounds]}
         >
           <View
             pointerEvents="box-none"
