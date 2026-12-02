@@ -217,16 +217,18 @@ async function harness() {
     ready,
     close,
     inventory,
+    hideCursor: () => client.callTool({ name: "desktop_cursor_overlay_disable", arguments: {} }),
     deny: (value: boolean) => {
       denied = value;
     },
   };
 }
 
-test("mini Desktop Preview follows the background app's AX snapshot, typing and click without cursor opt-in or physical input", async () => {
+test("mini Desktop Preview follows the background app's AX snapshot, typing and click with the cursor hidden and physical input off", async () => {
   const f = await harness();
 
   try {
+    await f.hideCursor();
     f.start("automatic", true);
     f.start("hinted", true, probe.app_name);
     await eventually(() => f.ready("automatic") && f.ready("hinted"));
