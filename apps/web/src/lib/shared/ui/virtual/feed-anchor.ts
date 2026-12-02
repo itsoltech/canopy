@@ -3,6 +3,8 @@ export interface FeedAnchor {
   key: string;
   /** Message identity can survive a segment slot being reassigned when older work is paged in. */
   identity?: string;
+  /** Opening work holds its header even if new measurements temporarily shorten the feed near its end. */
+  manualOpen?: boolean;
   element: HTMLElement;
   top: number;
 }
@@ -33,6 +35,7 @@ export function followScroll(
 ): boolean {
   if (!anchor || !elements.has(anchor.key)) return false;
   anchor.top -= moved;
+  anchor.manualOpen = false;
 
   return true;
 }

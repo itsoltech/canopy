@@ -184,7 +184,7 @@
   const entrances = new FeedEntrances();
 
   $effect.pre(() => {
-    entrances.update(
+    const expanded = entrances.update(
       sized.map((r) => r.key),
       (at) => {
         const row = rows[at];
@@ -192,6 +192,8 @@
         return row === undefined ? undefined : inserted?.(row);
       },
     );
+
+    if (expanded !== undefined && anchor?.key === expanded) anchor.manualOpen = true;
   });
 
   // --- Measuring ------------------------------------------------------------------------------------
@@ -324,7 +326,7 @@
       }
     }
 
-    if (!extent.follows(scroller, stuck)) return;
+    if (!extent.follows(scroller, stuck, anchor?.manualOpen)) return;
     stuck = true;
 
     footerReserve.follow(footerFit.margin);
@@ -575,8 +577,9 @@
   /**
    * Keeps this row (a header the reader just opened or closed) where it is on screen: what is below it grows or
    * shrinks, what is above stays. A reader following the end stops following, so the end does not pull it up.
+   * With `unfold`, newly exposed work rows expand below this header.
    */
-  export function keep(rowKey: string): void {
+  export function keep(rowKey: string, { unfold = false }: { unfold?: boolean } = {}): void {
     const element = elements.get(rowKey);
 
     if (!scroller || !element) return;
@@ -585,6 +588,8 @@
     rowTarget = undefined;
     anchor = { key: rowKey, element, top: element.getBoundingClientRect().top - scroller.getBoundingClientRect().top };
     identifyAnchor();
+
+    if (unfold) entrances.unfoldAfter(rowKey);
   }
 
   const onkeydown = (event: KeyboardEvent) => navigateFeedKey(event, footerElement, scroller, positions, focusRow);

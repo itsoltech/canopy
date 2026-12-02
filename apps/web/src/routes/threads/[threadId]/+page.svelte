@@ -422,7 +422,7 @@
    * A manual toggle always keeps its header on screen, including the latest turn while following the end.
    */
   function keepToggled(rowKey: string) {
-    feed?.keep(rowKey);
+    feed?.keep(rowKey, { unfold: true });
   }
 
   // A quote in a message shows where it came from: its item (in folded work or the inherited history: opened
