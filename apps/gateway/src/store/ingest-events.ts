@@ -30,6 +30,7 @@ import { applyGoalState } from "./goals.ts";
 import { databaseNow, rowLock } from "./storage-sql.ts";
 import { claimPreviews, type PreviewSource } from "./preview-uploads.ts";
 import { recordBackgroundFollowup } from "./background-followup.ts";
+import { recordStartedTurn, recordThreadMessage } from "../usage/owner-activity.ts";
 
 export { insertEvent } from "./event-insert.ts";
 
@@ -66,14 +67,18 @@ export const ensureTurn = (
 
     if (exists.length > 0) return;
     yield* supersede(sql, threadId, turnId);
+
     // A turn the harness starts while a goal is active works for it (e.g. Codex goal continuation).
-    yield* sql`
+    const inserted = yield* sql`
       INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, started_at, goal_id)
       SELECT ${turnId}, ${threadId}, coalesce(max(ordinal), 0) + 1, 'running', ${trigger}, '{}', ${databaseNow(sql)},
              (SELECT g.id FROM goals g WHERE g.thread_id = ${threadId} AND g.status = 'active' AND g.provider_resume_switch_id IS NULL)
         FROM turns WHERE thread_id = ${threadId}
       ON CONFLICT (id) DO NOTHING
+      RETURNING id
     `;
+
+    if (inserted.length) yield* recordStartedTurn(sql, turnId);
   });
 
 /**
@@ -137,6 +142,15 @@ export const applyItem = (
         SET type = EXCLUDED.type, status = EXCLUDED.status, content = EXCLUDED.content,
             parent_item_id = EXCLUDED.parent_item_id, last_seq = EXCLUDED.last_seq
     `;
+
+    if (
+      source &&
+      !current &&
+      !next.parentItemId &&
+      turnId &&
+      (next.content.case === "userMessage" || next.content.case === "agentMessage")
+    )
+      yield* recordThreadMessage(sql, threadId, seq, turnId);
 
     if (
       next.content.case === "backgroundTask" &&
@@ -228,10 +242,12 @@ export const applySideEffects = (
 
         return;
       case "turnStarted": {
-        const active = yield* sql`SELECT id FROM turns WHERE id = ${event.turnId}
+        const [active] = yield* sql<{
+          started: string | null;
+        }>`SELECT CAST(started_at AS text) AS started FROM turns WHERE id = ${event.turnId}
           AND thread_id = ${threadId} AND status IN ('queued', 'running') AND rewind_id IS NULL`;
 
-        if (!active.length) return;
+        if (!active) return;
         yield* supersede(sql, threadId, event.turnId);
         yield* sql`
           UPDATE turns SET status = 'running', started_at = coalesce(started_at, ${databaseNow(sql)}),
@@ -239,6 +255,8 @@ export const applySideEffects = (
                            first_seq = coalesce(first_seq, ${seq})
            WHERE id = ${event.turnId} AND thread_id = ${threadId}
         `;
+
+        if (active.started === null) yield* recordStartedTurn(sql, event.turnId);
         yield* sql`UPDATE threads SET status = 'running' WHERE id = ${threadId} AND status <> 'archived'`;
 
         return;

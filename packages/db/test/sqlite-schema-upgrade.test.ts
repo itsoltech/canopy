@@ -3,11 +3,50 @@ import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
-import { createSqliteSchemaV1, createSqliteSchemaV5, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
+import {
+  createSqliteSchemaV1,
+  createSqliteSchemaV5,
+  createSqliteSchemaV6,
+  SQLITE_SCHEMA_VERSION,
+} from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 
 const directory = tempDirs();
 const time = "2024-01-02T03:04:05.123456Z";
+
+test("v6 backfills retained activity once, ignoring moved thread creation", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV6(db);
+  const owner = randomUUID();
+  const project = randomUUID();
+  const thread = randomUUID();
+  const moved = randomUUID();
+  const turn = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+
+  const insertThread =
+    db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status,created_at,creation_request_id)
+    VALUES(?, ?, ?, ?, 'main','gateway','openai','idle',?,?)`);
+
+  insertThread.run(thread, project, thread, owner, time, null);
+  insertThread.run(moved, project, moved, owner, time, "move:receipt");
+  db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,started_at,author_user_id)
+    VALUES(?,?,1,'user','running','{}',?,?)`).run(turn, thread, time, owner);
+  db.query(`INSERT INTO thread_events(thread_id,seq,event_id,turn_id,origin,kind,item_id,payload,occurred_at)
+    VALUES(?,1,?,?,'worker','item_completed','reply','{}',?)`).run(thread, randomUUID(), turn, time);
+  db.query(`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+    VALUES(?,'reply',?,'agent_message','completed','{}',1,1)`).run(thread, turn);
+
+  upgradeSqliteSchema(db);
+  upgradeSqliteSchema(db);
+  expect(
+    db.query("SELECT owner_user_id,day,threads,subagents,turns,messages FROM owner_activity_days").values(),
+  ).toEqual([[owner, "2024-01-02", 1, 0, 1, 1]]);
+  expect(db.query("SELECT owner_user_id,day,provider,profile_id FROM owner_activity_agents").values()).toEqual([
+    [owner, "2024-01-02", "openai", "native"],
+  ]);
+});
 
 test("v5 upgrades with existing bus receipts and opens the allowlist only for plugin proposals", () => {
   using db = new Database(":memory:");

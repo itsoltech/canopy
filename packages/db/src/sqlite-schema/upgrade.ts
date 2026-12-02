@@ -5,6 +5,7 @@ import {
   sqliteV4,
   sqliteV5,
   sqliteV6,
+  sqliteV7,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -12,6 +13,7 @@ import {
   sqliteV3Derived,
 } from "./index.ts";
 import backfillV2 from "./v2-backfill.sql" with { type: "text" };
+import backfillV7 from "./v7-activity-backfill.sql" with { type: "text" };
 
 export { sqliteArchiveVersion };
 
@@ -46,7 +48,10 @@ export function upgradeSqliteSchema(db: Database) {
     if (version < 4) db.exec(sqliteV4);
 
     if (version < 5) db.exec(sqliteV5);
-    db.exec(sqliteV6);
+
+    if (version < 6) db.exec(sqliteV6);
+    db.exec(sqliteV7);
+    db.exec(backfillV7);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

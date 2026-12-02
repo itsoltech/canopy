@@ -421,7 +421,9 @@ export function coreCreateThread(
   input: ui.CreateThreadRequest,
   remoteParent?: RemoteParent,
   ownerInput = false,
-  automated = remoteParent ? { permissionModeNote: remoteParent.permissionModeNote ?? "" } : undefined,
+  automated: AutomatedAccess | undefined = remoteParent
+    ? { permissionModeNote: remoteParent.permissionModeNote ?? "", subagent: remoteParent.kind === "thread" }
+    : undefined,
   progress?: CreationProgress,
 ): Promise<ui.Thread> {
   const options = { remoteParent, ownerInput, automated, progress };

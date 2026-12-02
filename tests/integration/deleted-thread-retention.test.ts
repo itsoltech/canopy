@@ -171,7 +171,19 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
   });
 
   test("delete rejects restore before maintenance and purges history with archive retention disabled", async () => {
+    const beforeActivity = database === "sqlite" ? (await gateway.api.getOwnerActivity({})).totals : undefined;
     const thread = await createThread("history to purge");
+    const recordedActivity = beforeActivity ? (await gateway.api.getOwnerActivity({})).totals : undefined;
+
+    if (beforeActivity) {
+      expect(recordedActivity).toMatchObject({
+        threads: beforeActivity.threads + 1n,
+        turns: beforeActivity.turns + 1n,
+        messages: beforeActivity.messages + 1n,
+        agents: 1n,
+      });
+    }
+
     expect((await gateway.api.getSettings({})).user?.threadRetention?.archivedThreadDays).toBe(0);
     expect(await query("SELECT 1 FROM thread_events WHERE thread_id=$1", [thread])).not.toHaveLength(0);
     expect(await query("SELECT 1 FROM thread_items WHERE thread_id=$1", [thread])).not.toHaveLength(0);
@@ -187,6 +199,8 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
     expect(await query("SELECT 1 FROM thread_events WHERE thread_id=$1", [thread])).toHaveLength(0);
     expect(await query("SELECT 1 FROM thread_items WHERE thread_id=$1", [thread])).toHaveLength(0);
     expect(await failure(gateway.api.restoreThread({ threadId: thread }))).toContain("permanently deleted");
+
+    if (recordedActivity) expect((await gateway.api.getOwnerActivity({})).totals).toEqual(recordedActivity);
   });
 
   test("a retained archived fork keeps source history until the fork is deleted", async () => {

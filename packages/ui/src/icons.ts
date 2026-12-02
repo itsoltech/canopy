@@ -144,6 +144,7 @@ export const icons = {
     "M20 20l-5-5",
   ],
   "arrow-down-tray": ["M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2", "m7 11l5 5l5-5", "M12 4v12"],
+  share: ["M12 15V3m-4 4 4-4 4 4", "M8 9H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"],
   // arrow-left
   "arrow-left": ["M5 12h14M5 12l6 6m-6-6l6-6"],
   // player-stop

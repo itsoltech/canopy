@@ -3,9 +3,10 @@ import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
 import { getUsageStats, usageWindow } from "../usage/query.ts";
+import { getOwnerActivity } from "../usage/owner-activity-report.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
-export function usageHandlers(core: GatewayCore): Pick<UiHandlers, "getUsageStats"> {
+export function usageHandlers(core: GatewayCore): Pick<UiHandlers, "getUsageStats" | "getOwnerActivity"> {
   return {
     getUsageStats: (request) => {
       usageWindow(request);
@@ -16,6 +17,17 @@ export function usageHandlers(core: GatewayCore): Pick<UiHandlers, "getUsageStat
           const sql = yield* SqlClient.SqlClient;
 
           return yield* getUsageStats(sql, userId, request);
+        }),
+      );
+    },
+    getOwnerActivity: () => {
+      const { options, actions } = core[coreState];
+
+      return actions.run(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* getOwnerActivity(sql, options.userId);
         }),
       );
     },

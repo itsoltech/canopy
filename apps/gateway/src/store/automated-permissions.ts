@@ -12,6 +12,7 @@ import type { ThreadRow } from "./rows.ts";
 
 export interface AutomatedAccess {
   startedByBot?: string;
+  subagent?: boolean;
   memoryAudience?: string;
   permissionModeNote?: string;
 }

@@ -12,6 +12,10 @@ const sqliteCoveredTables = new Set([
   "canopy_postgres_import",
   // Snapshot membership expires with the reset lease. Only completed receipts travel.
   "bot_history_reset_turns",
+  // Owner-wide activity belongs to the source backup, outside the selected threads.
+  "owner_activity_days",
+  "owner_activity_agents",
+  "owner_activity_coverage",
 ]);
 
 /** SQLite stores generated keys outside its writable column list. Foreign key components are ordered by seq. */
