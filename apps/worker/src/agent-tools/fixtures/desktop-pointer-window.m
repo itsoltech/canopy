@@ -69,22 +69,27 @@ int main(void) {
                 return;
             }
 
-            // The first window covering this point must be the test's renderer, stacked above the target.
+            // Quartz lists transparent fullscreen system surfaces too. Inspect the panel directly above
+            // our window, and use AppKit hit-testing to check that the requested point is exposed.
             CGPoint point = CGPointMake(target.origin.x + 120, target.origin.y + 208);
-            for (NSUInteger i = 0; i < index; i++) {
-                NSDictionary *entry = stack[i];
+            NSPoint appKitPoint = NSMakePoint(point.x, NSMaxY(NSScreen.screens.firstObject.frame) - point.y);
+            NSInteger hit = [NSWindow windowNumberAtPoint:appKitPoint belowWindowWithWindowNumber:0];
+            if (index > 0) {
+                NSDictionary *entry = stack[index - 1];
                 CGRect rect = bounds(entry);
-                double alpha = [entry[(__bridge NSString *)kCGWindowAlpha] doubleValue];
-                if (alpha <= 0 || !CGRectContainsPoint(rect, point)) continue;
+                NSInteger marker = [entry[(__bridge NSString *)kCGWindowNumber] integerValue];
                 pid_t owner = [entry[(__bridge NSString *)kCGWindowOwnerPID] intValue];
                 struct proc_bsdinfo renderer;
-                if (proc_pidinfo(owner, PROC_PIDTBSDINFO, 0, &renderer, sizeof(renderer)) != sizeof(renderer) ||
-                    renderer.pbi_ppid != getppid() || owner == getpid() || alpha < 0.9 || !CGRectContainsRect(target, rect) ||
-                    rect.size.width <= 1 || rect.size.height <= 1 || rect.size.width > 128 || rect.size.height > 128)
-                    break;
-                if (!visibleSince) visibleSince = now;
-                if (now - visibleSince >= 0.25) exit(0);
-                return;
+                if ((hit == window.windowNumber || hit == marker) && CGRectContainsPoint(rect, point) &&
+                    CGRectContainsRect(target, rect) && rect.size.width > 1 && rect.size.height > 1 &&
+                    rect.size.width <= 128 && rect.size.height <= 128 &&
+                    [entry[(__bridge NSString *)kCGWindowAlpha] doubleValue] >= 0.9 && owner != getpid() &&
+                    proc_pidinfo(owner, PROC_PIDTBSDINFO, 0, &renderer, sizeof(renderer)) == sizeof(renderer) &&
+                    renderer.pbi_ppid == getppid()) {
+                    if (!visibleSince) visibleSince = now;
+                    if (now - visibleSince >= 0.25) exit(0);
+                    return;
+                }
             }
             visibleSince = 0;
         }];

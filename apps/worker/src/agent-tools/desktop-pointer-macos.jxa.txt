@@ -3,12 +3,6 @@ ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 ObjC.bindFunction("proc_pidinfo", ["int", ["int", "int", "unsigned long long", "void *", "int"]]);
 
-const observed = new Set();
-function trace(s) {
-  if (observed.has(s) || observed.size > 12) return;
-  observed.add(s);
-  console.log(s);
-}
 const idleMs = 6000;
 const ringMs = 340;
 const now = () => $.NSProcessInfo.processInfo.systemUptime * 1000;
@@ -19,7 +13,6 @@ function sameProcess(action, info) {
   if ($.proc_pidinfo(action.pid, 3, 0, info.mutableBytes, length) !== length) return false;
   const bytes = info.bytes;
   const data = new DataView(Uint8Array.from({ length }, (_, index) => bytes[index]).buffer);
-  trace("pid " + data.getUint32(12, true) + "/" + action.pid + " start " + data.getBigUint64(120,true) + ":" + data.getBigUint64(128,true) + "/" + action.processInstance);
   return (
     data.getUint32(12, true) === action.pid &&
     action.processInstance === "macos-proc-v1:" + data.getBigUint64(120, true) + ":" + data.getBigUint64(128, true)
@@ -60,15 +53,14 @@ function screenAt(x, y, desktopTop, screens) {
 function targetStack(targetId, action) {
   // This snapshot is front to back on the displayed Spaces. Read only geometry, identity and ordering.
   const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 /* kCGWindowListOptionOnScreenOnly */, 0));
-  const above = [];
+  let neighbor;
   for (let i = 0; i < list.count; i++) {
     const entry = list.objectAtIndex(i);
     const id = ObjC.unwrap(entry.objectForKey("kCGWindowNumber"));
     const layer = ObjC.unwrap(entry.objectForKey("kCGWindowLayer"));
-    const alpha = ObjC.unwrap(entry.objectForKey("kCGWindowAlpha"));
-    const bounds = boundsOf(ObjC.deepUnwrap(entry.objectForKey("kCGWindowBounds")));
     if (id === targetId) {
-      trace("target " + [layer,alpha,JSON.stringify(bounds),action.width,action.height]);
+      const alpha = ObjC.unwrap(entry.objectForKey("kCGWindowAlpha"));
+      const bounds = boundsOf(ObjC.deepUnwrap(entry.objectForKey("kCGWindowBounds")));
       // The onscreen-only list is authoritative. kCGWindowIsOnscreen is an optional key.
       if (!bounds || layer !== 0 || alpha !== 1 || ObjC.unwrap(entry.objectForKey("kCGWindowOwnerPID")) !== action.pid)
         return null;
@@ -78,9 +70,9 @@ function targetStack(targetId, action) {
         Math.abs(bounds.bottom - bounds.top - action.height) > 1
       )
         return null;
-      return { bounds, above };
+      return { bounds, neighbor };
     }
-    above.push({ id, layer, alpha, bounds });
+    neighbor = { id, layer };
   }
   return null;
 }
@@ -196,11 +188,11 @@ function visibleFrame(bounds, point, insets, panelId, targetId) {
   const x = Math.floor(bounds.left + point.x * (bounds.right - bounds.left));
   const y = Math.floor(bounds.top + point.y * (bounds.bottom - bounds.top));
   const screen = screenAt(x, y, desktopTop, screens);
-  if (!screen || !contains(bounds, x, y)) { trace("outside screen " + [x,y,desktopTop,JSON.stringify(primary),screens.count]); return null; }
+  if (!screen || !contains(bounds, x, y)) return null;
   const windowAt = (px, py, below) =>
     Number($.NSWindow.windowNumberAtPointBelowWindowWithWindowNumber($.NSMakePoint(px, desktopTop - py), below));
   const top = windowAt(x + 0.5, y + 0.5, 0);
-  if (top !== targetId && top !== panelId) { trace("covered hotspot " + [top, targetId, panelId]); return null; }
+  if (top !== targetId && top !== panelId) return null;
 
   // WindowServer composites all higher surfaces over this panel. Their rectangular bounds can include
   // transparent areas (including a whole display). Check the target's own shape below the adjacent panel.
@@ -209,7 +201,7 @@ function visibleFrame(bounds, point, insets, panelId, targetId) {
   for (const px of [box.left + 0.5, box.right - 0.5]) {
     for (const py of [box.top + 0.5, box.bottom - 0.5]) {
       const under = windowAt(px, py, panelId);
-      if (under !== targetId) { trace("corner " + [px,py,under,targetId]); return null; }
+      if (under !== targetId) return null;
     }
   }
   return { x, y, box, desktopTop };
@@ -223,7 +215,6 @@ function showFrame(marker, frame, glyph, colors, style, ring, reduced) {
     const rect = $.NSMakeRect(box.left, desktopTop - box.bottom, box.right - box.left, box.bottom - box.top);
     marker.panel.setFrameDisplay(rect, false);
     if (!$.NSEqualRects(marker.panel.frame, rect)) {
-      trace("rect mismatch " + JSON.stringify(marker.panel.frame) + " vs " + JSON.stringify(rect));
       marker.panel.alphaValue = 0;
       marker.lastPaint = null;
       return;
@@ -254,8 +245,7 @@ function animate(action, targetId, marker, info) {
 
     const elapsed = now() - start;
     // The panel stays transparent until WindowServer confirms adjacency at the target's ordinary level.
-    const neighbor = stack.above[stack.above.length - 1];
-    trace("neighbor " + [neighbor && neighbor.id,id,neighbor && neighbor.layer,panel.onActiveSpace]);
+    const { neighbor } = stack;
     if (!neighbor || neighbor.id !== id || neighbor.layer !== 0 || !panel.onActiveSpace) {
       panel.alphaValue = 0;
       panel.orderWindowRelativeTo($.NSWindowAbove, targetId);
@@ -268,7 +258,6 @@ function animate(action, targetId, marker, info) {
         action.click && style.ripple && elapsed >= travel && elapsed < travel + ringMs
           ? (elapsed - travel) / ringMs
           : -1;
-      trace("frame " + Boolean(frame));
       if (frame) showFrame(marker, frame, glyph, colors, style, ring, reduced);
       else panel.alphaValue = 0;
     }
@@ -280,7 +269,6 @@ function animate(action, targetId, marker, info) {
 }
 
 function run(argv) {
-  trace("run");
   const action = JSON.parse(argv[0]);
   const match = /^w-([1-9][0-9]{0,9})$/.exec(action.windowId);
   if (!match) return;
@@ -292,7 +280,6 @@ function run(argv) {
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
   app.finishLaunching;
   const initial = targetStack(targetId, action);
-  trace("initial " + Boolean(initial));
   if (!initial) return;
   const marker = makePanel(initial.bounds, action);
   try {
