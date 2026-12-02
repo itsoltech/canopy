@@ -1,5 +1,8 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-02, gałąź rozwojowa). W web i desktopie gradient kompozytora
+sięga lewej krawędzi rozmowy i biegnie pod znacznikami tur.
+
 Status (2026-12-02, gałąź rozwojowa). Web i desktop odsłaniają historię
 po pomiarze wierszy w otwieranym widoku i odtworzeniu pozycji przewijania.
 

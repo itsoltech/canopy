@@ -349,6 +349,9 @@ html[data-motion="off"] ::backdrop {
   margin-left: auto;
   margin-right: auto;
 }
+[data-chat-placement] {
+  --feed-footer-outset: var(--chat-area-start, 0px);
+}
 [data-chat-placement] .chat-column {
   --chat-room: calc(100% - var(--chat-card-space));
   --chat-span: min(var(--chat-width), var(--chat-room));
