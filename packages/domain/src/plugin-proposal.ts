@@ -43,7 +43,7 @@ export const PLUGIN_PROPOSAL_PARAMETERS = Schema.decodeUnknownSync(Schema.JsonOb
 
 export const PLUGIN_PROPOSAL_DESCRIPTION =
   "Create a reviewable Canopy web and desktop plugin ZIP only when the owner explicitly asks for a plugin. " +
-  "The owner opens Review plugin and chooses Activate plugin to enable it locally. Preferences → Plugins manages activation. " +
+  "The owner opens Review plugin and chooses Activate plugin to enable it locally. Settings → Plugins manages activation. " +
   'Use a manifest with id, name, version such as "1.0.0", apiVersion 1, and contributions. Add entry "plugin.js" for executable contributions. ' +
   "Write self-contained synchronous handlers such as exports.render = function ({ model, event }) { return { type: 'Text', text: 'Example' }; }. " +
   "Handlers run in an isolated client runtime without DOM, network, filesystem, or Node APIs. " +
@@ -54,7 +54,10 @@ export const PLUGIN_PROPOSAL_DESCRIPTION =
   'For a mascot or status indicator, subscribe a layer with events: ["activity.changed"]. Read model.activity for its current combined-work status. ' +
   "Possible states are idle, working, approval, answer, completed and failed. " +
   'Declare a single desktop widget with contributions.desktopWidget: {render: "exportName", events?: ["activity.changed"]}. ' +
-  "After activation, the owner opts in by choosing a placement in Settings → Plugin settings → [plugin name]. The widget reads model.activity only if it declares the activity event. " +
+  "After activation, the owner opts in by choosing a placement in Settings → Plugin settings → [plugin name]. " +
+  'To see individual actors, declare activity on the component, layer, widget, or command view. Choose a scope from "current", "project", and "gateway", and optionally select fields from "tools", "usage", "messages", and "messageText". ' +
+  'On render and activity.snapshot, read model.workActivity?.actors. Each actor has id, kind ("agent", "subagent", or "bot"), state, and optional tools, usage, and message metadata. ' +
+  'For a speech bubble containing actual replies, declare "messageText" and read actor.messages[].text, with textTruncated when abbreviated. ' +
   "For up to 24 settings, declare contributions.settings: {fields: [...]} with unique field IDs. Each field has id, label, optional description, type and default. " +
   'Use type "toggle" with a boolean default, "text" with a single-line default of up to 200 UTF-16 code units (empty allowed), or "select" with up to 24 options [{value, label}] and a matching default. ' +
   "Read the current values by field ID in model.settings. A settings-only plugin may omit entry and supply an empty source. " +

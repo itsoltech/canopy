@@ -26,7 +26,14 @@
   <div class="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
     {#if plugin && command}
       {#key plugin.digest + ":" + command.id}
-        <PluginSurface {plugin} render={command.run} model={{}} eventType="command" />
+        <PluginSurface
+          {plugin}
+          render={command.run}
+          activity={command.activity}
+          activityOrigin={page.state.pluginActivityOrigin}
+          model={{}}
+          eventType="command"
+        />
       {/key}
     {:else if pluginInstallations.ready}
       <div class="flex flex-col items-start gap-3">

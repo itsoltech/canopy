@@ -40,6 +40,7 @@
         <PluginSurface
           plugin={implementation.plugin}
           render={implementation.entry.render}
+          activity={implementation.entry.activity}
           {model}
           {instance}
           onhostaction={onaction}
@@ -54,6 +55,7 @@
     <PluginSurface
       plugin={implementation.plugin}
       render={implementation.entry.render}
+      activity={implementation.entry.activity}
       original={children}
       {model}
       {instance}
@@ -66,6 +68,14 @@
 {/if}
 {#each decorations as { plugin, entry } (plugin.digest + entry.render)}
   <div class="max-h-32 shrink-0 overflow-auto empty:hidden">
-    <PluginSurface {plugin} render={entry.render} {model} {instance} onhostaction={onaction} decoration />
+    <PluginSurface
+      {plugin}
+      render={entry.render}
+      activity={entry.activity}
+      {model}
+      {instance}
+      onhostaction={onaction}
+      decoration
+    />
   </div>
 {/each}

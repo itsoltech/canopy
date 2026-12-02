@@ -1,6 +1,6 @@
 # Plugins v1. Manifest, komponenty, polecenia i widoki
 
-Status (2026-12-02, kod źródłowy). Referencja API v1 dla Canopy Web i Desktop uwzględnia obsługę `scene.frameRate` w oknach aplikacji. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases).
+Status (2026-12-02, kod źródłowy). Referencja API v1 dla Canopy Web i Desktop uwzględnia subskrypcje aktywności z opcjonalnym tekstem odpowiedzi oraz obsługę `scene.frameRate` w oknach aplikacji. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases).
 
 [Przewodnik po pluginach](plugins.md) · [Kompletne przykłady](plugins-examples.md) · [Warstwy, Canvas, widget Desktopu i ustawienia](plugins-surfaces.md)
 
@@ -24,10 +24,10 @@ Plik `canopy.plugin.json` w katalogu głównym paczki zawiera obiekt JSON w UTF-
 
 | Pole | Postać i limity |
 | --- | --- |
-| `components?` | Do 128 obiektów `{ target, mode, render }`. `target` to identyfikator, `mode` to `"replace"`, `"wrap"` lub `"decorate"`, `render` to nazwa eksportu. Trójka `target`, `mode`, `render` musi być unikatowa w paczce. [Katalog i rozstrzyganie](#punkty-komponentów) |
-| `commands?` | Do 32 obiektów `{ id, title, run, shortcut?, activateLayer?, presentation? }`. `id` musi być unikatowy wśród poleceń. `title` to etykieta do 120 jednostek, `run` to nazwa eksportu. `shortcut` to etykieta do 80 jednostek w [obsługiwanej składni](#skróty). `activateLayer` wskazuje ID zadeklarowanej warstwy o `input: "interactive"` i wyklucza pole `presentation`. Dopuszczalne prezentacje to `"panel"` i `"page"`. [Wywołania](#polecenia) |
-| `layers?` | Do 32 obiektów `{ id, target, position, render, input?, events? }`. `id` i `target` to identyfikatory, `id` jest unikatowy wśród warstw, a `render` to nazwa eksportu. `position` przyjmuje `"belowContent"` lub `"aboveContent"`. `input` przyjmuje `"passthrough"` (również po pominięciu pola) lub `"interactive"`. Cele z montowaniem to `app.window`, `app.content` i `navigation.sidebar`. Jeśli podano `events`, jedyną akceptowaną wartością jest `["activity.changed"]`. [Warstwy](plugins-surfaces.md#warstwy) |
-| `desktopWidget?` | Jeden obiekt `{ render, events? }`. `render` to nazwa eksportu. Jeśli podano `events`, jedyną akceptowaną wartością jest `["activity.changed"]`. [Widget Desktopu](plugins-surfaces.md#widget-desktopu) |
+| `components?` | Do 128 obiektów `{ target, mode, render, activity? }`. `target` to identyfikator, `mode` to `"replace"`, `"wrap"` lub `"decorate"`, `render` to nazwa eksportu. Trójka `target`, `mode`, `render` musi być unikatowa w paczce. [Katalog i rozstrzyganie](#punkty-komponentów) |
+| `commands?` | Do 32 obiektów `{ id, title, run, shortcut?, activateLayer?, presentation?, activity? }`. `id` musi być unikatowy wśród poleceń. `title` to etykieta do 120 jednostek, `run` to nazwa eksportu. `shortcut` to etykieta do 80 jednostek w [obsługiwanej składni](#skróty). `activateLayer` wskazuje ID zadeklarowanej warstwy o `input: "interactive"` i wyklucza pola `presentation` i `activity`. Dopuszczalne prezentacje to `"panel"` i `"page"`. [Wywołania](#polecenia) |
+| `layers?` | Do 32 obiektów `{ id, target, position, render, input?, events?, activity? }`. `id` i `target` to identyfikatory, `id` jest unikatowy wśród warstw, a `render` to nazwa eksportu. `position` przyjmuje `"belowContent"` lub `"aboveContent"`. `input` przyjmuje `"passthrough"` (również po pominięciu pola) lub `"interactive"`. Cele z montowaniem to `app.window`, `app.content` i `navigation.sidebar`. Jeśli podano `events`, jedyną akceptowaną wartością jest `["activity.changed"]`. [Warstwy](plugins-surfaces.md#warstwy) |
+| `desktopWidget?` | Jeden obiekt `{ render, events?, activity? }`. `render` to nazwa eksportu. Jeśli podano `events`, jedyną akceptowaną wartością jest `["activity.changed"]`. [Widget Desktopu](plugins-surfaces.md#widget-desktopu) |
 | `settings?` | Obiekt `{ fields }` z tablicą do 24 pól. Każde ma unikatowy wśród ustawień identyfikator `id`, etykietę `label` do 120 jednostek, opcjonalny tekst `description` do 400 jednostek, `type` i wymagane `default`. Typ `"toggle"` ma domyślną wartość logiczną, `"text"` jednowierszowy tekst do 200 jednostek (także pusty), a `"select"` wymaga 1–24 opcji `{ value, label }` i domyślnej wartości zgodnej z jedną z nich. `value` to unikatowa w polu etykieta do 100 jednostek, a `label` to etykieta do 120. [Ustawienia pluginu](plugins-surfaces.md#ustawienia-pluginu) |
 
 Walidator manifestu sprawdza składnię `target`. Montowanie zależy od katalogu hosta i faktycznie wyświetlanego komponentu. Nieznany cel pojawia się w przeglądzie paczki jako **Unavailable in this version of Canopy**. Zawartość `entry` i nazwy dostępnych eksportów mają znaczenie podczas uruchomienia danego handlera. [Katalog hosta](../apps/web/src/lib/features/plugins/host/catalog.ts) · [Przegląd deklaracji](../apps/web/src/lib/features/plugins/installation/PluginContributions.svelte)
@@ -46,6 +46,24 @@ Walidator manifestu sprawdza składnię `target`. Montowanie zależy od katalogu
 }
 ```
 
+### Subskrypcja aktywności
+
+Opcjonalne `activity` deklaruje odczyt dla jednej powierzchni. Polecenie może je zadeklarować dla panelu (również gdy pomija `presentation`) albo strony. Przy `activateLayer` wpisz `activity` w deklaracji wskazanej warstwy.
+
+Obiekt `activity` wymaga pola `scope`. Opcjonalne `fields` przyjmuje unikatowe wartości spośród `"tools"`, `"usage"`, `"messages"` i `"messageText"`. Pominięcie `fields` i pusta tablica udostępniają podstawowy stan pracy. `"messages"` daje metadane wiadomości. `"messageText"` wybiera ostatnie opublikowane odpowiedzi agentów, subagentów i botów wraz z ich tekstem i metadanymi. Gdy manifest zawiera oba pola, zakres wiadomości wyznacza `"messageText"`. Przykład do dymków w aktualnym wątku lub czacie bota to `"activity": { "scope": "current", "fields": ["messageText"] }`.
+
+| `scope` | Zakres danych |
+| --- | --- |
+| `"current"` | Aktualna lokalna rodzina wątku (wątek główny i powiązane wątki boczne) lub aktualna lokalna rozmowa bota. |
+| `"project"` | Bieżący projekt na tym gatewayu. |
+| `"gateway"` | Własne wątki i boty właściciela na tym gatewayu. Dane połączonych komputerów są poza zakresem. |
+
+**Review plugin** pokazuje zakres i dodatkowe pola przy deklaracji powierzchni. **Activate plugin** zatwierdza odczyt zadeklarowany w paczce o tym SHA-256. Host stosuje deklarację osobno przy każdym montowaniu powierzchni.
+
+Manifest z `activity` wymaga klienta v1 obsługującego to pole. Starszy klient v1 odrzuci taki manifest podczas importu.
+
+Przy aktywnej subskrypcji kod pluginu odczytuje migawkę `{ actors, truncated }` z `model.workActivity`. Gdy dane są niedostępne, `model.workActivity` ma wartość `null`. Jeśli gateway jest gotowy, a dla `current` lub `project` brakuje lokalnego kontekstu, host przekazuje `{ actors: [], truncated: false }`. Aktualizację sygnalizuje zdarzenie `activity.snapshot`. Dotychczasowy zbiorczy sygnał warstw i widgetu nadal korzysta z osobnej deklaracji `events: ["activity.changed"]`. [Zdarzenia i model powierzchni](plugins-surfaces.md)
+
 ## Eksporty i dane wywołania
 
 Punkt wejścia to samodzielny skrypt JS. Eksporty ustaw przez `exports.nazwa = function (...) { ... }` lub przypisz obiekt eksportów do `module.exports`. Jeśli budujesz skrypt z kilku modułów, umieść całą logikę w wynikowym pliku. Interpreter rejestruje funkcje z własnych właściwości nazwanych na `module.exports`, w tym wyniki getterów obliczonych raz przy starcie. Handler dostaje jeden argument JSON, zwykle `{ model, event }`, i zwraca wynik synchronicznie. Wynik widoku to jeden obiekt; handler aktywacji warstwy może zwrócić `undefined`. Host przekazuje kopię danych przy każdym wywołaniu. Przy deklaracji `settings` dodaje do modelu `settings` z wartościami pod kluczami `field.id`. Szczegóły zdarzeń zależą od powierzchni. [Rejestr eksportów](../apps/web/src/lib/features/plugins/runtime/guest.ts) · [Dane i uruchamianie handlerów](../apps/web/src/lib/features/plugins/host/execution.ts)
@@ -54,7 +72,7 @@ Host Web lub Desktop obsługujący wyższe częstotliwości Canvas dodaje `model
 
 ## Punkty komponentów
 
-Eksport z `render` dostaje `{ model, event: { type: "render" } }`. Tabela podaje pola właściwe dla danego punktu, do których host dodaje wspólne opcjonalne `settings` i `maxCanvasFrameRate`. Host wewnętrznie wiąże widok z montowaniem i, w punktach z instancją, z odpowiednim elementem. ID instancji nie jest polem argumentu JS. [Host punktu](../apps/web/src/lib/features/plugins/host/PluginPoint.svelte) · [Host widoku](../apps/web/src/lib/features/plugins/host/PluginSurface.svelte)
+Eksport z `render` dostaje `{ model, event: { type: "render" } }`. Tabela podaje pola właściwe dla danego punktu, do których host dodaje opcjonalne `settings`, `maxCanvasFrameRate` i, przy subskrypcji, [`workActivity`](#subskrypcja-aktywności). Host wewnętrznie wiąże widok z montowaniem i, w punktach z instancją, z odpowiednim elementem. ID instancji nie jest polem argumentu JS. [Host punktu](../apps/web/src/lib/features/plugins/host/PluginPoint.svelte) · [Host widoku](../apps/web/src/lib/features/plugins/host/PluginSurface.svelte)
 
 | `target` | Model | Zakres i zachowanie wbudowanego widoku |
 | --- | --- | --- |
@@ -117,7 +135,7 @@ Host dodaje polecenia aktywnej paczki do grupy **Actions** w palecie poleceń. I
 | `presentation: "page"` | Przechodzi do `/plugins/<id pluginu>/<id polecenia>`. Tę trasę można otworzyć bezpośrednio, gdy paczka jest aktywna i deklaruje dane polecenie jako `"page"`. Argument i wynik jak w panelu. |
 | `activateLayer: "<id warstwy>"` | Otwiera **Start interactive plugin?**. Dopiero **Start** włącza tryb i wywołuje `run` z `event: { type: "command" }`. Gdy zadeklarowano ustawienia, wywołanie zawiera `model: { settings: … }`. W pozostałych przypadkach argument zawiera tylko `event`. Host ignoruje wynik spełniający limity protokołu, więc wystarczy `undefined`. Błąd zatrzymuje tryb, jeśli to nadal ta sama aktywacja. Host rejestruje polecenie tylko dla warstwy `app.window` o `position: "aboveContent"` i `input: "interactive"`. |
 
-Panel i strona używają tego samego hosta widoku co komponenty. `model` zawiera wyłącznie opcjonalne `settings` i `maxCanvasFrameRate`. Host odrzuca drzewo zawierające `Original`. Eksporty tej samej paczki obsługują zdarzenia kontrolek. Panel zamyka się przy nawigacji lub dezaktywacji paczki. Strona pokazuje **This plugin page is unavailable.**, jeśli po wczytaniu instalacji brakuje aktywnego polecenia z `presentation: "page"`. Błąd renderowania panelu lub strony pokazuje **Could not open this plugin view.** i **Open Plugins**. [Panel i potwierdzenie](../apps/web/src/lib/features/plugins/host/PluginInputHost.svelte) · [Trasa strony](../apps/web/src/routes/plugins/%5BpluginId%5D/%5BcommandId%5D/+page.svelte) · [Wywołanie aktywujące](../apps/web/src/lib/features/plugins/host/execution.ts)
+Panel i strona używają tego samego hosta widoku co komponenty. `model` może zawierać `settings`, `maxCanvasFrameRate` i, przy subskrypcji, [`workActivity`](#subskrypcja-aktywności). Host odrzuca drzewo zawierające `Original`. Eksporty tej samej paczki obsługują zdarzenia kontrolek. Panel zamyka się przy nawigacji lub dezaktywacji paczki. Strona pokazuje **This plugin page is unavailable.**, jeśli po wczytaniu instalacji brakuje aktywnego polecenia z `presentation: "page"`. Błąd renderowania panelu lub strony pokazuje **Could not open this plugin view.** i **Open Plugins**. [Panel i potwierdzenie](../apps/web/src/lib/features/plugins/host/PluginInputHost.svelte) · [Trasa strony](../apps/web/src/routes/plugins/%5BpluginId%5D/%5BcommandId%5D/+page.svelte) · [Wywołanie aktywujące](../apps/web/src/lib/features/plugins/host/execution.ts)
 
 ```js
 exports.openPanel = function ({ model }) {

@@ -1,12 +1,12 @@
 # Canopy Plugins SDK — warstwy, grafika, ustawienia i widget
 
-Status (2026-12-02, kod źródłowy). Referencja API v1 uwzględnia wyższe częstotliwości odświeżania Canvas w oknach Web i Desktop. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases). Natywne zachowanie widgetu i zakres jego weryfikacji opisuje sekcja [Widget Desktopu](#widget-desktopu).
+Status (2026-12-02, kod źródłowy). Referencja API v1 uwzględnia wyższe częstotliwości odświeżania Canvas w oknach Web i Desktop oraz migawki pracy agentów i botów z opcjonalnym tekstem odpowiedzi. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases). Natywne zachowanie widgetu i zakres jego weryfikacji opisuje sekcja [Widget Desktopu](#widget-desktopu).
 
 [Instalacja i aktywacja](plugins.md) · [Manifest, komponenty, polecenia i widoki](plugins-api.md) · [Przykłady kompletnych paczek](plugins-examples.md)
 
 ## Warstwy
 
-`contributions.layers` przyjmuje do 32 wpisów. Każdy ma unikalne w paczce `id`, `target`, `position` i nazwę eksportu `render`. Opcjonalne `input` przyjmuje `passthrough` (zachowanie domyślne) lub `interactive`. Opcjonalne `events` deklaruje [subskrypcję stanu aktywności](#zdarzenia-warstwy). [Schemat manifestu](../packages/domain/src/plugin-package/manifest.ts)
+`contributions.layers` przyjmuje do 32 wpisów. Każdy ma unikalne w paczce `id`, `target`, `position` i nazwę eksportu `render`. Opcjonalne `input` przyjmuje `passthrough` (zachowanie domyślne) lub `interactive`. Opcjonalne `events` deklaruje [subskrypcję stanu aktywności](#zdarzenia-warstwy), a `activity` udostępnia [migawki pracy](#migawki-pracy-agentów-i-botów). [Schemat manifestu](../packages/domain/src/plugin-package/manifest.ts)
 
 | `target` | Obszar | Etykieta katalogu |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ Status (2026-12-02, kod źródłowy). Referencja API v1 uwzględnia wyższe czę
 
 Każdy z tych obszarów ma pozycje `belowContent` i `aboveContent`. Host rozciąga warstwę do granic obszaru i przycina scenę do jego prostokąta. Przy nieprzezroczystej treści fragmenty sceny pod nią mogą być zasłonięte. Panel treści usuwa tło tylko z własnych elementów oznaczonych do tego celu, kiedy pod spodem ma Canvas warstwy. Na każde zamontowanie obszaru i każdą pozycję przypadają najwyżej dwie warstwy pasywne, w kolejności paczek w lokalnym rejestrze i deklaracji w paczce. Aktywna warstwa interaktywna jest montowana po warstwach pasywnych swojej pozycji. Host montuje warstwy tylko dla obszarów z tabeli, nawet jeżeli inny identyfikator przejdzie walidację składni manifestu. [Katalog](../apps/web/src/lib/features/plugins/host/catalog.ts) · [Powłoka](../apps/web/src/lib/features/navigation/AppShell.svelte) · [Pasek boczny](../apps/web/src/lib/features/navigation/AppSidebar.svelte) · [Montaż warstw](../apps/web/src/lib/features/plugins/host/PluginLayers.svelte)
 
-Handler jest wywoływany synchronicznie jako `render({ model, event })` i ma zwrócić dokładnie węzeł `{ type: "Canvas", scene: { items, audio?, frameRate? } }` opisany w sekcji [Canvas](#canvas). Pusta, poprawna scena ma `items: []`. Host korzysta z widocznego dokumentu i dodatnich wymiarów warstwy. W systemowym trybie wymuszonych kolorów wyłącza warstwy pasywne. Ukrycie karty, odmontowanie lub dezaktywacja zwalniają jej sesję wykonania. Wadliwy lub niezgodny wynik usuwa scenę. W interaktywnej warstwie błąd podczas obsługi `render` albo `activity.changed` kończy również tryb interaktywny. Host odrzuca spóźnione odpowiedzi, jeżeli zaczął już obsługiwać nowszą rewizję. [Host warstwy](../apps/web/src/lib/features/plugins/host/PluginLayerView.svelte)
+Handler jest wywoływany synchronicznie jako `render({ model, event })` i ma zwrócić dokładnie węzeł `{ type: "Canvas", scene: { items, audio?, frameRate? } }` opisany w sekcji [Canvas](#canvas). Pusta, poprawna scena ma `items: []`. Host korzysta z widocznego dokumentu i dodatnich wymiarów warstwy. W systemowym trybie wymuszonych kolorów wyłącza warstwy pasywne. Ukrycie karty, odmontowanie lub dezaktywacja zwalniają jej sesję wykonania. Wadliwy lub niezgodny wynik usuwa scenę. W interaktywnej warstwie błąd podczas obsługi `render` lub zdarzenia aktywności kończy również tryb interaktywny. Host odrzuca spóźnione odpowiedzi, jeżeli zaczął już obsługiwać nowszą rewizję. [Host warstwy](../apps/web/src/lib/features/plugins/host/PluginLayerView.svelte)
 
 | Pole `model` warstwy | Wartość |
 | --- | --- |
@@ -30,6 +30,7 @@ Handler jest wywoływany synchronicznie jako `render({ model, event })` i ma zwr
 | `calendar` | `{ year: number, month: number, day: number }` w lokalnej strefie klienta. Miesiąc od 1 do 12. Host sprawdza zmianę dnia co minutę i przy powrocie do widocznego dokumentu. |
 | `active` | Boolean informujący, czy ta warstwa ma włączony tryb interaktywny. Pasywna warstwa otrzymuje `false`. |
 | `activity` | Bieżący stan zbiorczy, dostępny przy deklaracji `events: ["activity.changed"]`. |
+| `workActivity` | [Migawka pracy](#migawki-pracy-agentów-i-botów) przy deklaracji `activity`. |
 | `settings` | Obiekt wartości podany tylko wtedy, gdy paczka deklaruje `contributions.settings`. |
 
 ### Tryb interaktywny
@@ -55,6 +56,7 @@ Wybór polecenia w **Command palette** lub użycie skrótu otwiera okno hosta **
 | `{ type: "move", x, y }` | Ruch wskaźnika nad aktywną warstwą. Host przyjmuje najwyżej jeden ruch na 50 ms i pomija następne ruchy, dopóki trwa obsługa poprzedniego. |
 | `{ type: "click", x, y }` | Kliknięcie obszaru aktywnej warstwy, również aktywacja przycisku hosta klawiaturą. Host pomija kolejne kliknięcia i ruchy podczas obsługi kliknięcia. |
 | `{ type: "activity.changed", state }` | Pierwszy dostępny lub zmieniony stan, przy zadeklarowanej subskrypcji. |
+| `{ type: "activity.snapshot" }` | Zmiana migawki pracy przy deklaracji `activity`. Bieżące dane są w `model.workActivity`. |
 
 `x` i `y` to liczby z zakresu 0–1, liczone od lewego górnego rogu prostokąta warstwy. Host ogranicza wartości do tego przedziału. Kliknięcie bez pozycji wskaźnika (np. z klawiatury) daje `x: 0.5, y: 0.5`. Aktywna warstwa korzysta z przycisku hosta pokrywającego jej obszar. Może odebrać tylko opisane fakty o wskaźniku. Skróty, klawisze, element pod wskaźnikiem i surowe zdarzenia DOM pozostają po stronie Canopy. Warstwa `passthrough` przepuszcza wejście do zwykłego interfejsu. [Obsługa wskaźnika](../apps/web/src/lib/features/plugins/host/PluginLayerView.svelte)
 
@@ -116,7 +118,7 @@ Opcjonalne `scene.audio` jest interpretowane wyłącznie w odpowiedzi na `click`
 
 ## Zdarzenia warstwy
 
-W wersji 1 jedyną deklarowaną subskrypcją jest `events: ["activity.changed"]`. Pole pomiń przy braku subskrypcji. Podana lista musi mieć dokładnie jeden element. Pole może wystąpić w warstwie i w `desktopWidget`. **Review plugin** ujawnia ten dostęp. Aktywacja danej paczki zatwierdza dostęp do zbiorczego statusu, a uruchomienie interaktywnej warstwy i pokazanie widgetu nadal wymagają osobnych działań użytkownika. [Manifest](../packages/domain/src/plugin-package/manifest.ts) · [Przegląd paczki](../apps/web/src/lib/features/plugins/installation/PluginContributions.svelte)
+Pole `events: ["activity.changed"]` w warstwie lub `desktopWidget` subskrybuje zbiorczy status. Podana lista musi mieć dokładnie jeden element. **Review plugin** ujawnia ten dostęp. Aktywacja danej paczki zatwierdza dostęp do zbiorczego statusu, a uruchomienie interaktywnej warstwy i pokazanie widgetu wymagają osobnych działań użytkownika. [Manifest](../packages/domain/src/plugin-package/manifest.ts) · [Przegląd paczki](../apps/web/src/lib/features/plugins/installation/PluginContributions.svelte)
 
 Jeżeli subskrypcja jest zadeklarowana, host czeka na dostępny stan. Pierwsze wywołanie i każda zmiana stanu mają postać `{ event: { type: "activity.changed", state }, model: { …, activity: state } }`. Kolejne wywołania z innych przyczyn niosą tę samą wartość w `model.activity`. Przy braku deklaracji host pomija pole i zdarzenie. Brak aktualnego źródła wstrzymuje wywołania subskrybującej sceny. Po wznowieniu host dostarcza bieżący stan bez odtwarzania historii. Status powstaje dopiero po synchronizacji przeglądu, przy połączeniu na żywo, dostępnych i zgodnych możliwościach gatewaya i załadowanych ustawieniach. Warstwa w ukrytym dokumencie przestaje subskrybować. Włączony widget może subskrybować także po zminimalizowaniu okna. [Źródło statusu](../apps/web/src/lib/features/desktop/activity-sources.ts) · [Subskrypcje](../apps/web/src/lib/features/plugins/host/activity.svelte.ts) · [Host widgetu](../apps/web/src/lib/features/plugins/host/DesktopPluginWidget.svelte)
 
@@ -130,6 +132,92 @@ Jeżeli subskrypcja jest zadeklarowana, host czeka na dostępny stan. Pierwsze w
 | `idle` | Źródło jest gotowe i nie ma kwalifikującej się aktywności. |
 
 Priorytet jest wspólny z Activity notch. `approval` i `answer` mają równy, najwyższy priorytet, następnie są `failed`, `working` i `completed`. Remis rozstrzyga czas aktywności (nowsza wygrywa), a potem ścieżka w porządku leksykograficznym stosowanym przez klienta. Źródło uwzględnia włączone moduły i obsługiwane metody gatewaya. Pomija zadania wątków utworzonych przez agenta, usunięte, odłożone i zarchiwizowane wątki oraz zarchiwizowane boty. Aktywność z innego komputera wymaga dostępnego połączenia i współdzielenia odpowiednich danych. Bot z innego komputera wypada podczas niedostępności albo odświeżania jego danych. Oczekująca karta bota powiązana z wątkiem podlega regułom wątku. Host przelicza stan także po wygaśnięciu prośby bota lub po upływie 10 minut od błędu bota. Publiczny model przekazuje wyłącznie wybrany stan, bez identyfikatorów, nazw, liczników, czasów i treści rozmów. [Reguły wyboru](../apps/web/src/lib/features/desktop/activity-notch.ts) · [Activity notch](desktop.md#activity-notch)
+
+## Migawki pracy agentów i botów
+
+Deklaracja [`activity`](plugins-api.md#subskrypcja-aktywności) działa w warstwach Canvas, widgetach Desktopu, komponentach, panelach i stronach poleceń. Dodaje do `model` pole `workActivity` z obiektem `{ actors, truncated }`. Każda powierzchnia dostaje zakres i pola podane w jej deklaracji. Host pomija `workActivity` na powierzchniach bez deklaracji. Wartość `null` sygnalizuje oczekiwanie na dane lub ich chwilową niedostępność.
+
+- `current` śledzi lokalny wątek główny wraz z jego wątkami bocznymi i subagentami dostawcy albo prywatną rozmowę z bieżącym botem. `project` śledzi lokalne wątki bieżącego projektu. Boty nie należą do projektów. `gateway` obejmuje lokalne wątki i boty właściciela gatewaya.
+- Panel dziedziczy kontekst otwartej trasy. Strona polecenia otwarta z palety przejmuje kontekst, w którym ją uruchomiono, dla tego samego profilu gatewaya. Bez kontekstu dla `current` lub `project` host przekazuje pustą migawkę.
+- Host pobiera pełną migawkę dla danego kontekstu, wykonując kolejne zapytanie sekundę po zakończeniu poprzedniego. Wywołuje handler zdarzeniem `{ type: "activity.snapshot" }` po zmianie danych. Pierwsze wywołanie zachowuje zwykłe zdarzenie powierzchni. Jeżeli zmienia się też zbiorczy status, `activity.changed` ma pierwszeństwo, a najnowsza migawka i tak trafia do modelu. Żądania ustają, gdy znika ostatni odbiorca. Zminimalizowany Desktop może nadal odświeżać włączony widget.
+- Migawka jest stanem do animacji i prezentacji. Szybkie wywołanie narzędzia może pojawić się od razu jako zakończone. Po wznowieniu host dostarcza bieżący stan.
+
+Migawka zawiera do 16 aktorów, z pierwszeństwem dla pracujących i oczekujących na odpowiedź lub zgodę. `truncated` jest prawdziwe, gdy więcej aktorów spełniło kryteria. Pola aktora:
+
+| Pole | Wartość |
+| --- | --- |
+| `id`, `kind` | Identyfikator aktora i rodzaj `agent`, `subagent` albo `bot`. |
+| `parentId?`, `name?` | Identyfikator aktora nadrzędnego i dostępna nazwa bota lub typ subagenta dostawcy. Tytuły wątków pozostają w Canopy. |
+| `state` | `idle`, `working`, `approval`, `answer`, `completed` albo `failed`. |
+| `tools?` | Do 4 ostatnich wpisów. Każdy ma `id`, `name`, `status` (`running`, `completed`, `failed`, `cancelled`), opcjonalnie `startedAt` i `finishedAt`. Dostępne przy polu `tools`. |
+| `usage?` | `inputTokens`, `outputTokens` i `cachedInputTokens` jako ciągi cyfr. Są to dane ostatniej tury z raportem zużycia w odczytywanym zakresie. Jeśli nie da się przypisać licznika aktorowi, host pomija pole. Dostępne przy polu `usage`. |
+| `messages?` | Do 2 ostatnich wpisów na aktora. Wpis zawiera `id`, `role` (`user`, `agent` albo `bot`) i opcjonalnie `createdAt`. Przy `messageText` lista zawiera odpowiedzi agentów lub botów z opcjonalnymi polami `text` i `textTruncated`. |
+
+Czasy mają format daty i czasu ISO 8601. Tekst dostępny przy `messageText` pochodzi z zakończonych odpowiedzi agentów i subagentów lub z prywatnych odpowiedzi botów. Gateway przekazuje do 1024 znaków Unicode na wiadomość. Host przeznacza do 24 KiB na pola tekstowe, uwzględniając rozmiar całego wywołania. Flaga `textTruncated` oznacza skróconą odpowiedź lub tekst pominięty po wyczerpaniu budżetu. Jeżeli metadane także się nie mieszczą, host pomija aktorów z końca listy i ustawia `truncated`. Argumenty i wyniki narzędzi, treść wiadomości użytkownika, rozmowy współdzielone botów i dane z połączonych komputerów pozostają poza projekcją. [Kontrakt gatewaya](../proto/canopy/ui/v1/gateway.proto)
+
+Do dymku przypisz odpowiedź do postaci przez `actor.id` i użyj `message.id`, żeby pokazać ją raz. Tekst jest danymi do wyświetlenia. Przy `textTruncated` możesz dopisać wielokropek. Odczyt działa w migawkach, więc szybkie serie wiadomości mogą wyjść poza widoczny zakres dwóch odpowiedzi pomiędzy odczytami.
+
+W handlerze powierzchni z deklaracją `"fields": ["messageText"]` wywołuj tę funkcję przy każdej migawce. Funkcja `showBubble` aktualizuje stan rysowania pluginu dla wskazanej postaci:
+
+```js
+const shownReplies = new Set();
+
+function showNewReplies(model, showBubble) {
+  for (const actor of model.workActivity?.actors ?? []) {
+    for (const message of [...(actor.messages ?? [])].reverse()) {
+      const key = JSON.stringify([actor.id, message.id]);
+      if (!message.text || shownReplies.has(key)) continue;
+
+      shownReplies.add(key);
+      if (shownReplies.size > 128) shownReplies.delete(shownReplies.values().next().value);
+      showBubble(actor.id, message.text + (message.textTruncated ? "…" : ""));
+    }
+  }
+}
+```
+
+### Przykład panelu z listą pracy
+
+Zapisz w paczce plik `canopy.plugin.json`:
+
+```json
+{
+  "id": "workboard",
+  "name": "Workboard",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "plugin.js",
+  "contributions": {
+    "commands": [{
+      "id": "open",
+      "title": "Open Workboard",
+      "run": "workboard",
+      "activity": { "scope": "gateway", "fields": ["tools"] }
+    }]
+  }
+}
+```
+
+W pliku `plugin.js` odczytaj migawkę przy każdym wywołaniu:
+
+```js
+exports.workboard = function ({ model }) {
+  const snapshot = model.workActivity;
+  if (!snapshot) return { type: "Text", text: "Work status is unavailable." };
+  if (!snapshot.actors.length) return { type: "Text", text: "No activity in this scope." };
+
+  return {
+    type: "Stack",
+    children: snapshot.actors.map((actor) => {
+      const tool = actor.tools?.find((entry) => entry.status === "running");
+      const status = tool ? " · " + tool.name : "";
+      return { type: "Text", text: (actor.name || actor.kind) + " · " + actor.state + status };
+    }),
+  };
+};
+```
+
+Po aktywacji uruchom **Open Workboard** z palety poleceń. Tę samą deklarację `activity` można przenieść do Canvas lub widgetu i wybrać animację na podstawie `actor.state` oraz nazwy bieżącego narzędzia.
 
 ## Ustawienia pluginu
 
@@ -155,7 +243,7 @@ Priorytet jest wspólny z Activity notch. `approval` i `answer` mają równy, na
 
 ## Widget Desktopu
 
-`contributions.desktopWidget` to jeden obiekt `{ render: string, events?: ["activity.changed"] }` na paczkę. `render` wskazuje eksport JS z wymaganego `entry`. Handler otrzymuje `{ model, event }` i zwraca `{ type: "Canvas", scene: … }`. Host wysyła `{ type: "render" }` lub, po zadeklarowaniu subskrypcji, `{ type: "activity.changed", state }` według tych samych zasad co dla warstw. Kliknięcia przechodzą do aplikacji pod widgetem. Canvas widgetu nie generuje zdarzeń wskaźnika ani dźwięku. [Deklaracja](../packages/domain/src/plugin-package/manifest.ts) · [Host widgetu](../apps/web/src/lib/features/plugins/host/DesktopPluginWidget.svelte) · [Okno natywne](../apps/desktop/src/plugin-widget-window.ts)
+`contributions.desktopWidget` to jeden obiekt `{ render: string, events?: ["activity.changed"], activity? }` na paczkę. `render` wskazuje eksport JS z wymaganego `entry`. Handler otrzymuje `{ model, event }` i zwraca `{ type: "Canvas", scene: … }`. Host wysyła `{ type: "render" }` lub zdarzenia aktywności według tych samych zasad co dla warstw. Kliknięcia przechodzą do aplikacji pod widgetem. Canvas widgetu nie generuje zdarzeń wskaźnika ani dźwięku. [Deklaracja](../packages/domain/src/plugin-package/manifest.ts) · [Host widgetu](../apps/web/src/lib/features/plugins/host/DesktopPluginWidget.svelte) · [Okno natywne](../apps/desktop/src/plugin-widget-window.ts)
 
 | Pole `model` widgetu | Wartość |
 | --- | --- |
@@ -164,6 +252,7 @@ Priorytet jest wspólny z Activity notch. `approval` i `answer` mają równy, na
 | `colorScheme` | `"light"` albo `"dark"` z tego samego źródła co w warstwie. |
 | `reducedMotion` | Boolean z preferencji klienta lub systemu, jak w warstwie. |
 | `activity` | Bieżący stan przy deklaracji `events`. |
+| `workActivity` | [Migawka pracy](#migawki-pracy-agentów-i-botów) przy deklaracji `activity`. |
 | `settings` | Bieżący obiekt preferencji tej paczki przy deklaracji `settings`. |
 
 Host pomija `maxCanvasFrameRate` w modelu widgetu. Położenie na monitorze ustala host. [Model widgetu](../apps/web/src/lib/features/plugins/host/DesktopPluginWidget.svelte)

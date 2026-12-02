@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-02, kod źródłowy). `GetPluginActivity` zwraca hostowi pluginów
+aktywność właściciela z bieżącego gatewaya i opcjonalny tekst ostatnich odpowiedzi.
+[Aktywność dla pluginów](#aktywność-dla-pluginów)
+
 Status (2026-12-02, kod źródłowy). BFF zwalnia uchwyty anulowania po każdym odczycie współdzielonym i wykonywanym na żądanie. Zamknięcie sesji nadal przerywa oczekujące odczyty. [Współdzielone odczyty](#współdzielone-odczyty)
 
 Status (2026-12-02, kod źródłowy). Pickery doradcy zapisują `AdvisorConfig.effort`
@@ -2154,6 +2158,7 @@ wobec procesu tego samego użytkownika: [desktop.md](desktop.md#granice-i-zgodno
 |---|---|
 | `GetOverview` | workery (online, OS, wykryte CLI, profile, wersja konfiguracji i raport) oraz projekty z workspace'ami; historyczne `allowed_roots` jest puste |
 | `WatchOverview` | strumień zmian workerów, projektów i wątków |
+| `GetPluginActivity` | [migawka aktywności właściciela dla hosta pluginów](#aktywność-dla-pluginów) |
 | `WatchThreadHeads` | head'y wybranych wątków (do 32) jako osobny lekki strumień: od razu bieżące, potem tylko zmiany; nowy zestaw otwiera nowy strumień, a `WatchOverview` trwa dalej |
 | `ListDirectory` | przeglądanie dowolnego dostępnego katalogu absolutnego na workerze; pusty `path` otwiera home; odpowiedź zawiera `entries` i rzeczywisty `path` |
 | `CreateProject`, `CreateWorkspace` | projekt; workspace = katalog na workerze |
@@ -2198,6 +2203,26 @@ potwierdzającego Full access, osadzonego w kompozytorze poza oboma widokami. Na
 lub wycofanie prośby o zgodę pozostawia dialog widocznym. Anulowanie zamyka dialog i
 przywraca dostęp do bieżącego widoku. Jeśli zmieni się wątek lub tura, której dotyczy
 zmiana uprawnień na żywo, dialog zamyka się bez zastosowania wyboru.
+
+### Aktywność dla pluginów
+
+`GetPluginActivity` odczytuje aktywność na bieżącym gatewayu. Zakres
+`current` wymaga identyfikatora wątku lub bota, `project` wymaga
+identyfikatora projektu, a `gateway` korzysta z całej lokalnej aktywności
+właściciela. Wskazanie wątku obejmuje jego rodzinę. Żądanie odrzuca
+identyfikatory połączonych komputerów. [API Plugins v1](plugins-api.md)
+
+Migawka zawiera do 16 aktorów, zaczynając od pracujących lub oczekujących
+na decyzję bądź odpowiedź. `truncated` sygnalizuje pominięcie kolejnych
+aktorów. Żądanie wybiera opcjonalne pola `tools`, `usage`, `messages` i `messageText`.
+Gateway odczytuje do czterech narzędzi i dwóch wpisów wiadomości na aktora.
+Zakończone wywołania narzędzi i metadane wiadomości wątku pochodzą z
+ostatnich 512 zdarzeń jego osi czasu. Liczniki wątku pochodzą z ostatniej
+widocznej tury, która raportowała użycie. Subagenci dostawcy nie mają
+osobnych liczników. Pole `messageText` wybiera ostatnie zakończone odpowiedzi
+agentów oraz prywatne odpowiedzi botów z tekstem ograniczonym do 1024 znaków
+Unicode. Migawka pomija tekst wiadomości użytkownika, argumenty i wyniki
+narzędzi oraz tytuły wątków.
 
 ### Harmonogramy tworzące nowe wątki
 

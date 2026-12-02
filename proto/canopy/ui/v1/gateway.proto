@@ -300,6 +300,8 @@ service GatewayService {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   rpc ListArchivedThreads(ListArchivedThreadsRequest) returns (ListArchivedThreadsResponse);
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  // Local, owner-scoped activity with optional reply text for the trusted plugin host.
+  rpc GetPluginActivity(GetPluginActivityRequest) returns (GetPluginActivityResponse);
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
   rpc CreateThreadWithProgress(CreateThreadRequest) returns (stream CreateThreadProgress);
   rpc ContinueThreadInWorktree(ContinueThreadInWorktreeRequest) returns (CreateThreadResponse);
@@ -1560,6 +1562,52 @@ message GetThreadRequest {
 
 message GetThreadResponse {
   Thread thread = 1;
+}
+
+message GetPluginActivityRequest {
+  string scope = 1; // current | project | gateway
+  string thread_id = 2;
+  string bot_id = 3;
+  string project_id = 4;
+  repeated string fields = 5; // tools | usage | messages | messageText
+}
+
+message GetPluginActivityResponse {
+  repeated PluginActivityActor actors = 1;
+  bool truncated = 2;
+}
+
+message PluginActivityActor {
+  string id = 1;
+  string kind = 2; // agent | subagent | bot
+  string parent_id = 3;
+  string name = 4;
+  string state = 5; // idle | working | approval | answer | completed | failed
+  repeated PluginActivityTool tools = 6;
+  PluginActivityUsage usage = 7;
+  repeated PluginActivityMessage messages = 8;
+}
+
+message PluginActivityTool {
+  string id = 1;
+  string name = 2;
+  string status = 3; // running | completed | failed | cancelled
+  string started_at = 4;
+  string finished_at = 5;
+}
+
+message PluginActivityUsage {
+  uint64 input_tokens = 1;
+  uint64 output_tokens = 2;
+  uint64 cached_input_tokens = 3;
+}
+
+message PluginActivityMessage {
+  string id = 1;
+  string role = 2; // user | agent | bot
+  string created_at = 3;
+  optional string text = 4; // only for eligible replies when messageText is requested
+  optional bool text_truncated = 5;
 }
 
 message ListThreadsResponse {
