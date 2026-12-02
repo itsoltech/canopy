@@ -15,6 +15,22 @@ const ActivityEvents = Schema.Array(Schema.Literal(PLUGIN_ACTIVITY_EVENT)).check
   Schema.isMaxLength(1),
 );
 
+const ActivityField = Schema.Literals(["tools", "usage", "messages", "messageText"]);
+
+const ActivitySubscription = Schema.Struct({
+  scope: Schema.Literals(["current", "project", "gateway"]),
+  fields: optional(
+    Schema.Array(ActivityField).check(
+      Schema.isMaxLength(4),
+      Schema.makeFilter((fields) => new Set(fields).size === fields.length || "Duplicate activity fields"),
+    ),
+  ),
+});
+
+export type PluginActivityField = typeof ActivityField.Type;
+
+export type PluginActivitySubscription = typeof ActivitySubscription.Type;
+
 export const PLUGIN_PACKAGE_PATH_MAX_UNITS = 240;
 
 const ExportName = Schema.String.check(
@@ -57,6 +73,7 @@ const Component = Schema.Struct({
   target: Identifier,
   mode: Schema.Literals(["replace", "wrap", "decorate"]),
   render: ExportName,
+  activity: optional(ActivitySubscription),
 });
 
 const Layer = Schema.Struct({
@@ -66,6 +83,7 @@ const Layer = Schema.Struct({
   render: ExportName,
   input: optional(Schema.Literals(["passthrough", "interactive"])),
   events: optional(ActivityEvents),
+  activity: optional(ActivitySubscription),
 });
 
 const Command = Schema.Struct({
@@ -75,6 +93,7 @@ const Command = Schema.Struct({
   shortcut: optional(caption(80)),
   activateLayer: optional(Identifier),
   presentation: optional(Schema.Literals(["panel", "page"])),
+  activity: optional(ActivitySubscription),
 });
 
 const Assets = Schema.Record(Identifier, PackagePath).check(Schema.isMaxProperties(128));
@@ -82,6 +101,7 @@ const Assets = Schema.Record(Identifier, PackagePath).check(Schema.isMaxProperti
 const DesktopWidget = Schema.Struct({
   render: ExportName,
   events: optional(ActivityEvents),
+  activity: optional(ActivitySubscription),
 });
 
 const Manifest = Schema.Struct({
@@ -142,12 +162,14 @@ export function parsePluginManifest(value: unknown): PluginManifest {
   );
   const layersById = new Map(layers?.map((layer) => [layer.id, layer]));
 
-  for (const { activateLayer, shortcut, presentation } of commands ?? []) {
+  for (const { activateLayer, shortcut, presentation, activity } of commands ?? []) {
     if (activateLayer && layersById.get(activateLayer)?.input !== "interactive") {
       throw new Error("Plugin commands can activate only a declared interactive layer.");
     }
 
     if (activateLayer && presentation) throw new Error("An interactive layer command cannot also open a view.");
+
+    if (activateLayer && activity) throw new Error("Declare activity on the layer activated by this command.");
 
     if (shortcut && !normalizeBinding(shortcut) && !(activateLayer && parsePluginShortcutSequence(shortcut))) {
       throw new Error("Use a single shortcut or a sequence of two or three letters to activate an interactive layer.");

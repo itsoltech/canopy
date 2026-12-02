@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { JsonObject } from "@canopy/domain/json";
+  import type { PluginActivitySubscription } from "@canopy/domain/plugin-package";
   import { untrack } from "svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import { parsePluginView, type PluginView as View } from "../contract.ts";
   import type { PluginPackage } from "../installation/state.svelte.ts";
   import PluginView from "../render/PluginView.svelte";
   import { pluginAssets, pluginEnabled, pluginModel, usePluginExecution } from "./execution.ts";
+  import { useWorkActivity, type WorkActivityOrigin } from "./work-activity.svelte.ts";
 
   let {
     plugin,
@@ -18,6 +20,8 @@
     decoration = false,
     instance,
     eventType = "render",
+    activity,
+    activityOrigin,
     preserveOriginal = false,
   }: {
     plugin: PluginPackage;
@@ -29,6 +33,8 @@
     decoration?: boolean;
     instance?: string;
     eventType?: "render" | "command";
+    activity?: PluginActivitySubscription | undefined;
+    activityOrigin?: WorkActivityOrigin | undefined;
     preserveOriginal?: boolean;
   } = $props();
 
@@ -37,6 +43,17 @@
   let failed = $state(false);
   let session: ReturnType<typeof usePluginExecution> | undefined;
   let revision = 0;
+  let lastWorkActivity: JsonObject | null | undefined;
+
+  const workActivity = useWorkActivity(
+    () => activity,
+    () => pluginEnabled(plugin),
+    () => activityOrigin,
+  );
+
+  function modelWithActivity(snapshot: JsonObject | null | undefined): JsonObject {
+    return pluginModel(plugin, snapshot === undefined ? model : { ...model, workActivity: snapshot });
+  }
 
   function usesOriginal(candidate: View): boolean {
     if (candidate.type === "Original") return true;
@@ -49,11 +66,12 @@
   async function renderView(handler: string, data: JsonObject, event: JsonObject) {
     const current = ++revision;
     const mounted = instance;
+    const sameActivity = workActivity.capture();
 
     try {
-      const result = await session?.call(handler, { model: data, event });
+      const result = await session?.call(handler, { model: data, event }, sameActivity);
 
-      if (revision !== current || mounted !== instance || !pluginEnabled(plugin)) return;
+      if (revision !== current || mounted !== instance || !pluginEnabled(plugin) || sameActivity?.() === false) return;
       const candidate = parsePluginView(result);
       const usesBuiltin = usesOriginal(candidate);
 
@@ -84,9 +102,11 @@
 
   $effect(() => {
     void instance;
-    const data = pluginModel(plugin, model);
+    const snapshot = workActivity.snapshot;
+    const data = modelWithActivity(snapshot);
     const handler = render;
-    const type = eventType;
+    const type = lastWorkActivity !== undefined && lastWorkActivity !== snapshot ? "activity.snapshot" : eventType;
+    lastWorkActivity = snapshot;
 
     untrack(() => void renderView(handler, data, { type }));
   });
@@ -95,7 +115,7 @@
     if (!pluginEnabled(plugin) || viewInstance !== instance) return;
 
     if (value === undefined && onhostaction?.(action)) return;
-    const data = pluginModel(plugin, model);
+    const data = modelWithActivity(workActivity.snapshot);
     void renderView(action, data, value === undefined ? { type: "action" } : { type: "action", value });
   }
 </script>

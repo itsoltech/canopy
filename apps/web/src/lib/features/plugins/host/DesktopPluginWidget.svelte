@@ -15,6 +15,7 @@
   import { pluginInstallations, type PluginPackage } from "../installation/state.svelte.ts";
   import { mountWidgetCanvas } from "../render/widget-canvas.ts";
   import { usePluginActivity } from "./activity.svelte.ts";
+  import { useWorkActivity } from "./work-activity.svelte.ts";
   import { pluginAssets, pluginModel, usePluginExecution } from "./execution.ts";
 
   let {
@@ -38,6 +39,13 @@
   let png = $state<string>();
   let session = $state.raw<ReturnType<typeof usePluginExecution>>();
   let lastActivity: PluginActivityState | undefined;
+  let lastWorkActivity: JsonObject | null | undefined;
+
+  const workActivity = useWorkActivity(
+    () => widget.activity,
+    () =>
+      pluginInstallations.backgroundApproved.includes(plugin) && pluginInstallations.widgetPlacementFor(plugin).enabled,
+  );
 
   $effect(() => {
     if (subscribed) return untrack(() => activity.subscribe());
@@ -55,18 +63,25 @@
 
     if (!execution) return;
     const state = subscribed ? activity.state : undefined;
+    const snapshot = workActivity.snapshot;
 
     if (subscribed && !state) {
       lastActivity = undefined;
+      lastWorkActivity = undefined;
       scene = undefined;
 
       return;
     }
 
+    const detailChanged = lastWorkActivity !== undefined && lastWorkActivity !== snapshot;
+
     const event: JsonObject =
-      state && state !== lastActivity ? { type: PLUGIN_ACTIVITY_EVENT, state } : { type: "render" };
+      state && state !== lastActivity
+        ? { type: PLUGIN_ACTIVITY_EVENT, state }
+        : { type: detailChanged ? "activity.snapshot" : "render" };
 
     lastActivity = state;
+    lastWorkActivity = snapshot;
 
     const model = pluginModel(
       plugin,
@@ -77,16 +92,18 @@
         colorScheme: dark ? "dark" : "light",
         reducedMotion: reduced,
         ...(state && { activity: state }),
+        ...(snapshot !== undefined && { workActivity: snapshot }),
       },
       false,
     );
 
     const handler = widget.render;
+    const sameActivity = workActivity.capture();
     let cancelled = false;
 
-    void execution.call(handler, { model, event }).then(
+    void execution.call(handler, { model, event }, sameActivity).then(
       (output) => {
-        if (cancelled) return;
+        if (cancelled || sameActivity?.() === false) return;
 
         try {
           const view = parsePluginView(output);

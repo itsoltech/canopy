@@ -381,7 +381,7 @@
     }),
   );
 
-  commands.add(() => (pluginsVisible ? pluginCommands() : []));
+  commands.add(() => (pluginsVisible ? pluginCommands(overview, () => capabilities.clientPreferencesScope) : []));
 
   $effect(() => {
     if (settings.loaded && !redirect) sectionMemory.visit(page.url);

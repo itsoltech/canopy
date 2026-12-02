@@ -68,6 +68,7 @@
       <PluginSurface
         plugin={pluginInput.panel.plugin}
         render={pluginInput.panel.command.run}
+        activity={pluginInput.panel.command.activity}
         model={{}}
         eventType="command"
       />

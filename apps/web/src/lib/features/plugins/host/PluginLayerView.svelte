@@ -14,9 +14,11 @@
   import { pluginInput } from "./input.svelte.ts";
   import { LayerAudio } from "./audio.ts";
   import { usePluginActivity } from "./activity.svelte.ts";
+  import { useWorkActivity } from "./work-activity.svelte.ts";
 
   type LayerEvent =
     | { type: "render" }
+    | { type: "activity.snapshot" }
     | { type: "click" | "move"; x: number; y: number }
     | { type: typeof PLUGIN_ACTIVITY_EVENT; state: PluginActivityState };
 
@@ -44,6 +46,7 @@
   let clicking = false;
   let lastMove = 0;
   let lastActivity: PluginActivityState | undefined;
+  let lastWorkActivity: JsonObject | null | undefined;
 
   const model = $derived({
     ...size,
@@ -58,6 +61,15 @@
   });
 
   const available = $derived(visible && (!forcedColors.current || active) && size.width > 0 && size.height > 0);
+
+  const workActivity = useWorkActivity(
+    () => layer.activity,
+    () => available && pluginEnabled(plugin),
+  );
+
+  function modelWithActivity(data: JsonObject, snapshot: JsonObject | null | undefined): JsonObject {
+    return pluginModel(plugin, snapshot === undefined ? data : { ...data, workActivity: snapshot });
+  }
 
   function refreshDate() {
     const now = new Date();
@@ -105,10 +117,12 @@
 
   $effect(() => {
     const data = $state.snapshot(model);
+    const snapshot = workActivity.snapshot;
 
     if (!available || (subscribed && !data.activity)) {
       revision++;
       lastActivity = undefined;
+      lastWorkActivity = undefined;
       scene = undefined;
 
       return;
@@ -116,11 +130,16 @@
 
     const state = data.activity;
 
+    const detailChanged = lastWorkActivity !== undefined && lastWorkActivity !== snapshot;
+
     const event: LayerEvent =
-      state && state !== lastActivity ? { type: PLUGIN_ACTIVITY_EVENT, state } : { type: "render" };
+      state && state !== lastActivity
+        ? { type: PLUGIN_ACTIVITY_EVENT, state }
+        : { type: detailChanged ? "activity.snapshot" : "render" };
 
     lastActivity = state;
-    const input = pluginModel(plugin, data);
+    lastWorkActivity = snapshot;
+    const input = modelWithActivity(data, snapshot);
     untrack(() => void update(input, event));
   });
 
@@ -130,11 +149,12 @@
 
   async function update(data: JsonObject, event: LayerEvent) {
     const current = ++revision;
+    const sameActivity = workActivity.capture();
 
     try {
-      const result = await session?.call(layer.render, { model: data, event });
+      const result = await session?.call(layer.render, { model: data, event }, sameActivity);
 
-      if (current !== revision || !pluginEnabled(plugin)) return;
+      if (current !== revision || !pluginEnabled(plugin) || sameActivity?.() === false) return;
       const view = parsePluginView(result);
 
       if (view.type !== "Canvas") throw new Error("Expected a Canvas view");
@@ -146,7 +166,7 @@
       if (current === revision) {
         scene = undefined;
 
-        if (active && (event.type === "render" || event.type === PLUGIN_ACTIVITY_EVENT)) pluginInput.stop();
+        if (active && event.type !== "move" && event.type !== "click") pluginInput.stop();
       }
     }
   }
@@ -171,7 +191,7 @@
 
     try {
       const data = $state.snapshot(model);
-      await update(pluginModel(plugin, data), {
+      await update(modelWithActivity(data, workActivity.snapshot), {
         type,
         x: Math.max(0, Math.min(1, x)),
         y: Math.max(0, Math.min(1, y)),

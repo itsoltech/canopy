@@ -2,6 +2,7 @@ import type { JsonObject } from "@canopy/domain/json";
 import { MAX_PLUGIN_CANVAS_FRAME_RATE } from "../contract.ts";
 import { pluginInstallations, type PluginPackage } from "../installation/state.svelte.ts";
 import type { PluginRuntime } from "../runtime/client.ts";
+import { fitWorkActivityInput } from "./work-activity-feed.ts";
 
 interface Session {
   count: number;
@@ -74,22 +75,22 @@ export function usePluginExecution(plugin: PluginPackage, group: keyof typeof ex
   let released = false;
 
   return {
-    call(handler: string, input: { model?: JsonObject; event: JsonObject }) {
+    call(handler: string, input: { model?: JsonObject; event: JsonObject }, isCurrent?: () => boolean) {
       if (released || !canRun()) return Promise.resolve(undefined);
 
       if (session.queued >= 256) return Promise.reject(new Error("Too many pending plugin renders"));
       session.queued++;
 
       const call = session.tail.then(async () => {
-        if (released || !canRun()) return;
+        if (released || !canRun() || isCurrent?.() === false) return;
         const runtime = await session.runtime;
         const delay = session.nextCall - performance.now();
 
         if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
 
-        if (released || !canRun()) return;
+        if (released || !canRun() || isCurrent?.() === false) return;
         session.nextCall = performance.now() + 20;
-        const result = await runtime.call(handler, input);
+        const result = await runtime.call(handler, fitWorkActivityInput(input));
 
         return !released && canRun() ? result : undefined;
       });

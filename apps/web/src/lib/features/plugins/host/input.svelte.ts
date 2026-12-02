@@ -1,9 +1,11 @@
 import type { Command } from "#lib/features/commands/registry.ts";
 import { bindingProblem, normalizeBinding } from "#lib/features/commands/binding-keys.ts";
 import { goto } from "$app/navigation";
+import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import { parsePluginShortcutSequence, type PluginCommand, type PluginLayer } from "../contract.ts";
 import { pluginInstallations, type PluginPackage } from "../installation/state.svelte.ts";
 import { callPluginCommand, pluginEnabled } from "./execution.ts";
+import { workActivityTarget } from "./work-activity.svelte.ts";
 
 export function layerKey(plugin: PluginPackage, layer: PluginLayer): string {
   return `${plugin.digest}:${layer.id}`;
@@ -135,7 +137,7 @@ function* interactiveCommands(): Generator<Request> {
   }
 }
 
-export function pluginCommands(): Command[] {
+export function pluginCommands(overview: OverviewState, getProfile: () => string): Command[] {
   return pluginInstallations.active.flatMap((plugin) =>
     (plugin.manifest.contributions.commands ?? []).flatMap((command): Command[] => {
       const layer = interactiveLayer(plugin, command.activateLayer);
@@ -152,8 +154,13 @@ export function pluginCommands(): Command[] {
           hotkey: hotkey && !bindingProblem(hotkey) ? hotkey : undefined,
           run: () => {
             if (layer) pluginInput.request({ plugin, layer, command });
-            else if (command.presentation === "page") return goto(pluginPagePath(plugin, command));
-            else pluginInput.openPanel(plugin, command);
+            else if (command.presentation === "page") {
+              const profile = getProfile();
+              const target = workActivityTarget(overview, command.activity?.scope);
+              const state = target && profile ? { pluginActivityOrigin: { profile, target } } : {};
+
+              return goto(pluginPagePath(plugin, command), { state });
+            } else pluginInput.openPanel(plugin, command);
           },
         },
       ];

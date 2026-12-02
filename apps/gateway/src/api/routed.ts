@@ -54,9 +54,10 @@ import { linkedArchive } from "./routed-archived.ts";
  *   draft contents never enter mirror/config feeds;
  * - heads of linked threads are this gateway's own visible mirror checkpoints, read owner-scoped and locally
  *   (overviewThreadHeads), as for WatchOverview.thread_head_ids.
+ * - the plugin activity handler validates its own local scope and rejects qualified IDs.
  */
 function servedHere(method: string): boolean {
-  return /ComposerDraft/.test(method) || method === "WatchThreadHeads";
+  return /ComposerDraft/.test(method) || method === "WatchThreadHeads" || method === "GetPluginActivity";
 }
 
 export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {

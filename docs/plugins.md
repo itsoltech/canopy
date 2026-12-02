@@ -1,10 +1,11 @@
 # Plugins. Poradnik dla użytkowników i autorów
 
-Status (2026-12-02, kod źródłowy). Plugins API v1 działa w Canopy Web i Desktop. Widget systemowy jest dostępny w Desktopie na macOS i Windows. Na telefonie karta propozycji odsyła do przeglądu w Web lub Desktop. Dostępność w wydaniach opisuje [proces wydań](release.md).
+Status (2026-12-02, kod źródłowy). Plugins API v1 w Canopy Web i Desktop udostępnia zatwierdzonym pluginom migawki pracy agentów i botów oraz opcjonalny tekst ostatnich odpowiedzi. Widget systemowy jest dostępny w Desktopie na macOS i Windows. Na telefonie karta propozycji odsyła do przeglądu w Web lub Desktop. Dostępność w wydaniach opisuje [proces wydań](release.md).
 
 - [Pierwszy plugin](#pierwszy-plugin) prowadzi od dwóch plików do polecenia w Canopy.
 - [Referencja API](plugins-api.md) opisuje manifest, katalog komponentów, modele, akcje, polecenia i typy widoków.
 - [Warstwy, Canvas, ustawienia i widgety](plugins-surfaces.md) opisują rysowanie, animację, statyczne zasoby, obsługę wskaźnika i subskrypcję statusu.
+- [Migawki pracy agentów i botów](plugins-surfaces.md#migawki-pracy-agentów-i-botów) opisują pola do zasilania statusów, maskotek i wizualizacji oraz zawierają przykład panelu.
 - [Kompletne przykłady](plugins-examples.md) zawierają pliki do skopiowania i kroki sprawdzenia efektu.
 - [Zlecenie agentowi lub botowi](#plugin-na-prośbę-użytkownika) opisuje prośbę, format propozycji i ścieżkę zatwierdzenia.
 
@@ -73,6 +74,10 @@ Napisz bezpośrednio do agenta w obsługiwanym prywatnym wątku lub do bota w pr
 > Przygotuj plugin Canopy API v1. Dodaj jasny i ciemny wariant dekoracji tła w widoku otwartego wątku. Użyj pasywnej warstwy `app.content` pod treścią i przełącznika `Show decoration` w ustawieniach pluginu. Sprawdź manifest i przygotuj paczkę do przeglądu przez `propose_plugin`.
 
 > Przygotuj maskotkę, która reaguje na `activity.changed`. Chcę wersję jako warstwę okna Canopy oraz widget na macOS i Windows. Dodaj wybór koloru w ustawieniach. Podaj instrukcję włączenia widgetu i przygotuj paczkę do przeglądu.
+
+> Przygotuj maskotkę Canvas, która pokazuje stan agentów i subagentów otwartego wątku. Użyj `activity: { scope: "current", fields: ["tools"] }`. Gdy aktor używa narzędzia `Read`, pokaż książkę. Gdy wykonuje polecenie, pokaż młotek. W pozostałych przypadkach wybierz animację według stanu aktora. Przygotuj paczkę do przeglądu.
+
+> Przygotuj maskotkę, która pokazuje w dymku tekst ostatniej odpowiedzi agenta, subagenta lub bota. Użyj `activity: { scope: "current", fields: ["messageText"] }`. Powiąż dymek z postacią przez ID aktora i pokaż każdą odpowiedź raz według ID wiadomości.
 
 > Przygotuj plugin z własnym poleceniem w palecie i stroną z polem tekstowym oraz przyciskiem. Naciśnięcie przycisku ma zmienić widok strony. Dodaj komplet plików do mojego repozytorium w układzie gotowym do importu z Git.
 
