@@ -146,7 +146,7 @@ const answerInteraction: PlatformTool = {
               answerJson: questions && !cancelled ? answerJson(c, questions).json : "",
               cancelled,
             }),
-            c.turn.bot_id,
+            { id: c.turn.bot_id, callId: c.call.id },
           ),
         );
       }),

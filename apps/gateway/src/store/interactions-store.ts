@@ -13,6 +13,13 @@ import { storedQuestions } from "./questions.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
 
+export interface InteractionBotAnswerer {
+  id: string;
+  callId?: string;
+}
+
+export type InteractionAnswerer = { userId: string; bot?: InteractionBotAnswerer } | { threadId: string };
+
 export interface InteractionStore {
   expireInteraction(requestId: string, threadId: string): Fx<ui.Interaction | undefined>;
   /** Pending interactions of the thread's finished turns expire (nothing can answer them any more). */
@@ -21,7 +28,7 @@ export interface InteractionStore {
   /** Answered by the user, or by the parent thread's agent (answer_interaction on the agent bus). */
   answerInteraction(
     requestId: string,
-    by: { userId: string; botId?: string } | { threadId: string },
+    by: InteractionAnswerer,
     answer: ui.AnswerInteractionRequest,
   ): Fx<ui.Interaction>;
   pendingInteractions(threadId: string, ids?: string[]): Fx<ui.Interaction[]>;
@@ -258,12 +265,24 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
             // Cancellation has no author (interaction_requests_answered_by).
             const userId = "userId" in by && !answer.cancelled ? target.owner_user_id : null;
             const threadId = "threadId" in by && !answer.cancelled ? by.threadId.toLowerCase() : null;
+            const bot = "bot" in by && !answer.cancelled ? by.bot : undefined;
+
+            const response = {
+              allow: answer.allow,
+              allowForSession: answer.allowForSession,
+              message: answer.message,
+              answerJson: answer.answerJson,
+              cancelled: answer.cancelled,
+              ...(bot?.callId &&
+                current.question_call_id &&
+                current.question_wait === false && { botCallId: bot.callId }),
+            };
 
             const rows = yield* sql<InteractionRow>`
                 UPDATE interaction_requests SET status = ${status}, answered_by = ${userId}, answered_by_thread_id = ${threadId},
-                       answered_by_bot_id = ${"botId" in by && by.botId && !answer.cancelled ? by.botId.toLowerCase() : null},
+                       answered_by_bot_id = ${bot?.id.toLowerCase() ?? null},
                        answered_at = ${databaseNow(sql)},
-                       response = ${JSON.stringify({ allow: answer.allow, allowForSession: answer.allowForSession, message: answer.message, answerJson: answer.answerJson, cancelled: answer.cancelled })},
+                       response = ${JSON.stringify(response)},
                        answer_delivery = CASE WHEN question_call_id IS NOT NULL THEN 'pending' ELSE NULL END
                  WHERE id = ${requestId} RETURNING *`.pipe(interactionRows(sql));
 

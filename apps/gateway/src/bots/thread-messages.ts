@@ -87,7 +87,7 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
 
     if (origin || withFiles) {
       const safe =
-        yield* sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${source.threadId}`, sql`${source.turnId.toLowerCase()}`, true)}`;
+        yield* sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${source.threadId}`, sql`${source.turnId.toLowerCase()}`, { requireSingleOrigin: true })}`;
 
       if (!safe.length) return yield* Effect.fail(new Invalid("This turn has multiple message origins."));
     }

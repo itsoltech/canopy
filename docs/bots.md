@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-02, kod źródłowy). Gdy zatwierdzona odpowiedź bota na pytanie asynchroniczne trafia do tej samej obserwowanej tury, gateway uwzględnia źródło wywołania przy sprawdzaniu, gdzie można dostarczyć raport końcowy. [Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-02, kod źródłowy). Bot może podać `scratch` jako projekt w `start_thread`, wskazując workspace **No project** na wybranym workerze. Gateway rozpoznaje projekt przed wyświetleniem karty zgody. [Wątki](#wątki)
 
 Status (2026-12-02, kod źródłowy). Tworzenie bota, jego ustawienia i zmiana modelu po błędzie odpowiedzi w webie i na desktopie używają kontrolek modelu, poziomu rozumowania i prędkości z kompozytora wątku. [Interakcje](bots-wizard.md#wygląd-i-interakcje)
@@ -1810,7 +1812,10 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    Oczekujące pytanie lub formularz obserwowanej lokalnej tury kolejkuje osobne
    powiadomienie dla bota raz na zakres odbiorcy i interakcję. Bot może odczytać pytanie
    przez `read_thread` i zaproponować odpowiedź przez `answer_interaction`. Zapis
-   powiadomienia i jego deduplikacja są atomowe. Subskrypcja pozostaje aktywna do
+   powiadomienia i jego deduplikacja są atomowe. Dla zatwierdzonej odpowiedzi
+   asynchronicznej dostarczonej przez steer do pytającej tury gateway sprawdza
+   źródło wywołania `answer_interaction` razem z pozostałymi wejściami. Raport
+   korzysta z istniejącej subskrypcji tej tury. Subskrypcja pozostaje aktywna do
    zakończenia tury lub [potwierdzonej kontynuacji](#wynik-pracy-kontynuowanej-przez-claude).
    Jeśli kilka wiadomości bota trafia do tej samej tury, gateway kolejkuje jeden
    raport końcowy na bota, turę i zakres odbiorcy. Dla wspólnej rozmowy Canopy
