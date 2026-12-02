@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-02, kod źródłowy). Gdy ponownie łączy się strumień przeglądu, powłoka Web i Desktop zachowuje otwarty widok, pozycję przewijania i fokus edytora. Dodatki pluginów w głównym obszarze treści wracają po wznowieniu strumienia.
+
 Status (2026-12-02, kod źródłowy). `GetPluginActivity` zwraca hostowi pluginów
 aktywność właściciela z bieżącego gatewaya i opcjonalny tekst ostatnich odpowiedzi.
 [Aktywność dla pluginów](#aktywność-dla-pluginów)
