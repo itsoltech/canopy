@@ -16,17 +16,15 @@
 
   const instances: readonly BotProviderInstance[] = [
     {
-      id: "codex-personal",
-      name: "Codex · Personal",
-      provider: "CODEX",
+      id: "CODEX:codex-personal",
       models: [
         {
-          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6.1-sol", undefined),
+          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6.1-sol", undefined, "catalog"),
           name: "GPT-6.1 Sol",
           isDefault: true,
         },
         {
-          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6-luna", undefined),
+          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6-luna", undefined, "catalog"),
           name: "GPT-6 Luna",
           efforts: [],
           defaultEffort: undefined,
@@ -34,19 +32,29 @@
       ],
     },
     {
-      id: "claude-team",
-      name: "Claude · Team",
-      provider: "CLAUDE",
+      id: "CODEX:codex-team",
       models: [
         {
-          ...modelOption("CLAUDE", "claude-team", "Team", "claude-opus-5-5", undefined),
+          ...modelOption("CODEX", "codex-team", "Research and product design", "gpt-6.1-sol", undefined, "catalog"),
+          name: "GPT-6.1 Sol",
+          accent: "#8b5cf6",
+          favoriteIndex: 0,
+          serviceTiers: [{ id: "fast", name: "Fast", description: "" }],
+        },
+      ],
+    },
+    {
+      id: "CLAUDE:claude-team",
+      models: [
+        {
+          ...modelOption("CLAUDE", "claude-team", "Team", "claude-opus-5-5", undefined, "catalog"),
           name: "Opus 5.5",
           isDefault: true,
         },
-        modelOption("CLAUDE", "claude-team", "Team", "sonnet", undefined),
+        modelOption("CLAUDE", "claude-team", "Team", "sonnet", undefined, "catalog"),
       ],
     },
-    { id: "codex-lab", name: "Codex · Lab", provider: "CODEX", models: [] },
+    { id: "CODEX:codex-lab", models: [] },
   ];
 
   let open = $state(false);
@@ -68,7 +76,7 @@
 
 <GallerySection
   title="Create and edit bots"
-  description="Live appearance, custom colour and the existing model/effort pickers. Canopy Bot, Sync Bot and Orbit are already taken. Mock saves take 900 ms; nothing is sent to a gateway."
+  description="Live appearance and the composer’s model picker. Canopy Bot, Sync Bot and Orbit are already taken. Saves use gallery data."
   class={className}
 >
   <div class="flex flex-wrap items-center gap-3">

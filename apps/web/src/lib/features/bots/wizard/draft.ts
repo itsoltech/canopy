@@ -1,15 +1,13 @@
 import { supportedServiceTier } from "#lib/features/models/service-tier.ts";
 import type { ModelOption } from "#lib/features/models/catalog.ts";
-import type { ProviderKey } from "#lib/features/threads/providers.ts";
 import type { BotAppearance } from "../mascot.ts";
 
 export { nameError, appearanceError } from "@canopy/domain/bot-draft";
 
 /** Adapter boundary: the caller supplies available instances and their existing picker options. */
 export interface BotProviderInstance {
+  /** The models' provider and profile key, for example `CODEX:native`. */
   readonly id: string;
-  readonly name: string;
-  readonly provider: ProviderKey;
   readonly models: readonly ModelOption[];
   readonly modelsByWorker?: ReadonlyMap<string, readonly ModelOption[]>;
   readonly automaticModels?: readonly ModelOption[];

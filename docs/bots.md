@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-02, kod źródłowy). Tworzenie bota, jego ustawienia i zmiana modelu po błędzie odpowiedzi w webie i na desktopie używają kontrolek modelu, poziomu rozumowania i prędkości z kompozytora wątku. [Interakcje](bots-wizard.md#wygląd-i-interakcje)
+
 Status (2026-12-01, kod źródłowy). Maskotki w aplikacji mobilnej współdzielą z webem i desktopem animacje stanów bota. [Zachowanie i ustawienia na telefonie](mobile.md)
 
 Status (2026-12-01). Na gałęzi rozwojowej lista botów odczytuje dla każdego bota ostatnią widoczną wiadomość od końca indeksu rozmowy. Ten sam filtr widoczności obejmuje odpowiedzi prywatne i wiadomości z komunikatorów.

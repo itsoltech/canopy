@@ -1,6 +1,8 @@
 # Tworzenie bota i edycja wyglądu
 
-Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego; wizard nie tworzy bota przez własne API i nie wymaga workera. Pickery modelu i effortu pochodzą z `features/models` i korzystają z kontekstu standardowej powłoki aplikacji (m.in. ulubione modele).
+Status (2026-12-02, kod źródłowy). Web i desktop używają `ModelControls` z kompozytora wątku przy tworzeniu bota, w ustawieniach i przy zmianie modelu po błędzie odpowiedzi.
+
+Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego. Pickery pochodzą z `features/models` i korzystają z kontekstu powłoki aplikacji (m.in. ulubione modele).
 
 Produkcyjna sekcja `/bots` podłącza `CreateBotWizard` do `CreateBot` przez BFF.
 Adapter instancji i modeli jest w `features/bots/live.ts`; szczegóły runtime'u i API:
@@ -30,12 +32,11 @@ z włączoną instancją; bez przypięcia pierwsza tura stosuje regułę domyśl
 <CreateBotWizard bind:open {instances} {existingNames} oncreate={create} />
 ```
 
-`BotProviderInstance` ma pola `{ id, name, provider, models, modelsByWorker? }`.
-`provider` to `ProviderKey` (`CODEX | CLAUDE | GROK`), a `models` to istniejące
-`readonly ModelOption[]`. `id` jest identyfikatorem instancji zwracanym w szkicu;
-nie wynika z etykiety ani modelu. Adapter odpowiada za spójność modeli z instancją.
-Device login i proxy są równoprawne. `modelsByWorker` zawęża modele po wyborze Runs on.
-Instancja bez modeli jest widoczna, ale nie pozwala utworzyć bota.
+`BotProviderInstance` ma pola `{ id, models, modelsByWorker?, automaticModels? }`.
+`id` to klucz dostawcy i profilu z opcji modelu, np. `CODEX:native`.
+Kreator zwraca go wraz z modelem w szkicu. Device login i proxy są równoprawne.
+`modelsByWorker` zawęża katalog po wyborze workera, a `automaticModels` dla opcji Automatic.
+Picker pokazuje instancje z dostępnymi modelami.
 
 Opcjonalne `loading`, `loadError` i `onreload` obsługują ładowanie oraz ponowienie pobrania.
 Podczas ładowania i błędu pobrania wybór providerów jest zastąpiony odpowiednim stanem,
@@ -72,7 +73,7 @@ workera i resynchronizacji strumienia. Dopiero zakończone pobranie może pokaza
 
 ## Wygląd i interakcje
 
-Tworzenie zaczyna się od gotowości modelu i wyboru instancji oraz modelu/effortu. Brak dostępnego modelu pokazuje od razu jeden komunikat i link do Settings → Providers; stopka wyjaśnia blokadę tworzenia. Instancje z modelami są pierwsze. Wybór „Runs on” zawęża listę do instancji dostępnych na wybranym workerze; kontrakt wyglądu się nie zmienia.
+Picker modelu ma zakładki instancji dostawców, ulubione i wyszukiwanie. Kliknięcie zakładki zmienia widok listy. Wybranie modelu ustawia też jego instancję. Poziom rozumowania i prędkość mają własne kontrolki, gdy model je obsługuje. Wybór „Runs on” zawęża katalog do wybranego workera. Przy pustym katalogu formularz pokazuje link do Settings → Providers i blokuje utworzenie bota.
 
 Podgląd 64 px sąsiaduje z nazwą. Tworzenie ukrywa 14 kształtów, 11 kolorów i picker HSV/HEX za „Customise appearance”; edycja samego wyglądu pokazuje je od razu, bez pól modelu. Niepoprawny kolor przy zatwierdzeniu rozwija sekcję i kieruje fokus do pola HEX. Siatka kształtów ma pięć kolumn na telefonie i siedem od `sm`. Stopka z akcjami pozostaje przy dolnej krawędzi. Telefon używa istniejącego bottom sheet `Dialog`; własne wrappery kontrolują odstępy bez nadpisywania pozycjonowania/paddingu pickerów.
 
