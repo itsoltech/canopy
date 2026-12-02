@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Provider } from "@canopy/contracts";
+import { bots as contracts, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
@@ -56,6 +56,22 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
     const result = "The patch is ready.";
     const worker = suite.currentWorker;
     const { bots } = suite.current;
+    const abort = new AbortController();
+
+    const changes = suite.gw.api
+      .watchBotConversation({ botId: bot.id }, { signal: abort.signal, timeoutMs: 15_000 })
+      [Symbol.asyncIterator]();
+
+    async function waitForActivity(activity: contracts.BotChatActivity) {
+      for (;;) {
+        const update = await changes.next();
+
+        if (update.done) throw new Error("The conversation stream ended");
+
+        if (update.value.chatActivity === activity) return;
+      }
+    }
+
     let followUpContext: { messages: string[]; tools: string[] } | undefined;
 
     suite.model = async (input) => {
@@ -118,13 +134,25 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
 
       await send(bot.id, "Revise the review procedure");
       const previous = await waitForAnswer(revisedSkill.instructions);
-      worker.finish(thread.id, turn!.id, result);
+      await waitForActivity(contracts.BotChatActivity.WAITING_FOR_THREAD_RESULT);
+      // The target's own terminal event must clear the status even before the bot can deliver its callback.
+      await bots.stop();
+
+      try {
+        worker.finish(thread.id, turn!.id, result);
+        await waitForActivity(contracts.BotChatActivity.IDLE);
+      } finally {
+        bots.start();
+      }
+
       await waitForAnswer(revisedSkill.instructions, previous);
       expect(followUpContext?.messages).toContain(ownerTask);
       expect(followUpContext?.tools).toEqual(expect.arrayContaining(["list_skills", "read_skill"]));
       expect(followUpContext?.tools).not.toContain("save_skill");
       expect(followUpContext?.tools).not.toContain("memory_save");
     } finally {
+      abort.abort();
+      await changes.return?.();
       worker.holdTurns = false;
       await bots.remove(bot.id);
     }

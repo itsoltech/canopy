@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ItemDeltaField, ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
+import { bots, ItemDeltaField, ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
 import { Provider } from "@canopy/contracts";
 import { GatewayCore } from "@canopy/gateway/core";
 import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
@@ -56,6 +56,7 @@ describe("stop a bot reply through the worker harness", () => {
     );
 
     expect(view.streamingText).toBe("Partial reply");
+    expect(view.chatActivity).toBe(bots.BotChatActivity.TYPING);
     const turn = f.records().findLast((r) => r.event === "turn" && r.home.includes(`/bots/${botId}/`));
     expect(turn).toBeDefined();
 
@@ -85,6 +86,7 @@ describe("stop a bot reply through the worker harness", () => {
       await f.gw.api.interruptBot({ botId: bot.id });
       const stopped = await read(bot.id);
       expect(stopped.working).toBe(false);
+      expect(stopped.chatActivity).toBe(bots.BotChatActivity.IDLE);
       expect(stopped.streamingText).toBe("");
       expect(stopped.messages.slice(-2).map((m) => m.text)).toEqual(["Partial reply", "Stopped by you"]);
       expect((await f.gw.core.bots.run((s) => s.harnessTurn(turn.turnId)))?.outcome).toBe(TurnOutcome.INTERRUPTED);

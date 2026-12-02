@@ -239,6 +239,22 @@ zaległe wystąpienia i pozostawia ręcznie wstrzymane rutyny w pauzie. Jednoraz
 przypomnienie, którego termin minął w czasie wyłączenia, trafia do kolejki jeden raz,
 o ile nadal jest aktywne. Anulowane przypomnienia pozostają anulowane.
 
+## Aktywność w rozmowie z botem
+
+Status (2026-12-02, kod źródłowy). W prywatnym czacie na webie i desktopie nad polem
+wiadomości jest jeden wiersz aktywności. **Working…** oznacza trwającą turę tego
+czatu. **Typing…** pojawia się po odebraniu fragmentu strumieniowanej odpowiedzi.
+Przy pytaniu lub zgodzie bota wiersz wskazuje, że potrzebna jest odpowiedź
+użytkownika. Przy braku połączenia z wykonawcą pokazuje **Waiting for a worker**.
+
+**Waiting for a thread result** pojawia się, gdy czat ma potwierdzone zlecenie
+z trasą zwrotną na tym samym gatewayu, a obserwowana tura wątku nadal jest w toku
+lub w kolejce. Ten status znika po zamknięciu obserwacji albo zakończeniu tej tury,
+także gdy żaden wynik nie trafi do czatu. Gdy w rozmowie nie ma potwierdzonej
+aktywności, wiersz jest pusty. Etykiety są ogólne i nie ujawniają szczegółów
+narzędzi. Aktualne statusy pochodzą z prywatnego czatu, z pominięciem
+rozmów zewnętrznych, wymian botów oraz rutyn.
+
 ## Aktywność zleconych wątków
 
 Na liście Bots dotychczasowe **Working** opisuje turę samego bota. Osobny

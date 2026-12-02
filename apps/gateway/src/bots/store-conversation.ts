@@ -6,6 +6,7 @@ import { bots, connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { conversationActivity } from "./conversation-activity.ts";
+import { chatActivity } from "./chat-activity.ts";
 import { lockModuleAdmission } from "../store/module-access.ts";
 import { Invalid } from "../store/store.ts";
 import { botHistory } from "./history.ts";
@@ -105,6 +106,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
               ...(yield* botThreadApprovals(sql).threadApprovals(user, id)),
             ],
             ...activity,
+            chatActivity: yield* chatActivity(sql, bot),
             revision: BigInt(bot.revision),
             cursor: checkpoint?.cursor ?? "",
             historyBeforeSeq: BigInt(messages[0]?.message_seq ?? messages[0]?.seq ?? 0),

@@ -1817,8 +1817,12 @@ odbywa się wyłącznie przez narzędzia bota. `Bot.owner_user_id` (560) pozwala
 lokalną preferencję panelu osobno dla właściciela. `BotApproval.routine_title` (560)
 opisuje pochodzenie widocznej karty. Szczegóły ukrytych tur: [bots.md](bots.md).
 
-`BotConversation.status_line` opisuje także pracę w tle. Klient wyświetla go pod
-osią czasu, a dostępność przycisku Stop ustala osobno na podstawie `working`.
+Status (2026-12-02, kod źródłowy). Web i desktop renderują wiersz nad polem
+wiadomości z `BotConversation.chat_activity` (1115). Pole niesie zamknięty zestaw
+stanów prywatnego czatu i przechodzi przez ten sam strumień co historia, również
+w aktualizacji bez nowych wiadomości. Wiersz jest pusty przy `IDLE` albo
+`UNSPECIFIED` (np. ze starszego gatewaya). `status_line` pozostaje dostępne
+dla podglądu pracy w tle, a dostępność przycisku Stop nadal zależy od `working`.
 Przyjęte wypowiedzi z komunikatorów i potwierdzone wysyłki przechodzą przez
 zwykłą paginację oraz przyrostowe aktualizacje historii. Pole
 `BotMessage.messenger_label` (456) podaje autora i źródło lub miejsce publikacji.

@@ -1,23 +1,17 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
-  import type { Mention, ui } from "@canopy/contracts";
+  import type { bots, Mention, ui } from "@canopy/contracts";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
   import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import type { ClassValue } from "svelte/elements";
   import type { ExchangeSegment } from "../chat-timeline.ts";
-  import type {
-    BotStatusView,
-    ChatEntry,
-    ChatMessageView,
-    ConversationView,
-    ParticipantView,
-  } from "@canopy/domain/bot-chat";
+  import type { ChatEntry, ChatMessageView, ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
   import type { ChatHistory } from "../chat-history.ts";
   import type { MascotState } from "../behaviour.ts";
-  import { stateForStatus } from "@canopy/ui/mascot-expression";
   import type { ApprovalAnswer, ApprovalPolicy } from "./ApprovalCard.svelte";
   import BotComposer from "./BotComposer.svelte";
+  import BotStatusRow from "./BotStatusRow.svelte";
   import ChatTimeline from "./ChatTimeline.svelte";
   import ConversationHeader from "./ConversationHeader.svelte";
   import WatchBar from "./WatchBar.svelte";
@@ -31,7 +25,7 @@
   /**
    * A whole bot chat: header, the scrolling conversation (opens at the "New" divider, else at the end) and
    * the composer, or the bar with "Close chat" in a bot ⇄ bot chat you only read. The conversation follows
-   * new messages (and what the bot is doing) only while you are at the bottom; scrolled up, a button takes
+   * new messages only while you are at the bottom; scrolled up, a button takes
    * you back down. Reply puts a quote of the message into the composer.
    */
   let {
@@ -44,7 +38,7 @@
     directory = [],
     subtitle,
     firstUnreadId,
-    status,
+    activity,
     answering,
     retrying = false,
     policy,
@@ -79,7 +73,7 @@
     directory?: readonly ParticipantView[];
     subtitle?: string | undefined;
     firstUnreadId?: string | undefined;
-    status?: BotStatusView | undefined;
+    activity?: bots.BotChatActivity | undefined;
     answering?: Readonly<Record<string, string>>;
     retrying?: boolean;
     policy?: ApprovalPolicy | undefined;
@@ -193,12 +187,9 @@
   });
 
   const mascotState = $derived.by((): MascotState => {
-    if (status) return status.waiting ? "waiting" : stateForStatus(status.text);
     const last = entries.at(-1);
 
     if (last?.kind === "error") return "error";
-
-    if (sending) return "working";
 
     return last?.kind === "message" && conversation.bots.some((bot) => bot.id === last.message.senderId)
       ? "done"
@@ -259,7 +250,6 @@
         {me}
         {directory}
         {firstUnreadId}
-        {status}
         {answering}
         {retrying}
         {policy}
@@ -282,6 +272,9 @@
         {/snippet}
         {#snippet footer()}
           <div bind:this={composerRegion}>
+            {#if conversation.kind === "direct" && !conversation.archived && conversation.bots[0]}
+              <BotStatusRow bot={conversation.bots[0]} {activity} {onchangeworker} />
+            {/if}
             {#if archived && conversation.archived}
               {@render archived()}
             {:else if conversation.kind === "watch"}

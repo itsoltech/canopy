@@ -166,14 +166,6 @@
     })),
   ]);
 
-  const waiting = $derived(snapshot.approvals.some((a) => a.status === "pending"));
-
-  const status = $derived(
-    snapshot.working || snapshot.statusLine
-      ? { bot: botParticipant(bot), text: snapshot.statusLine || (waiting ? "Waiting for you" : "Typing…"), waiting }
-      : undefined,
-  );
-
   const policy = $derived<ApprovalPolicy>(
     config.approvalPolicy === "always" || config.approvalPolicy === "full_auto" ? config.approvalPolicy : "safe",
   );
@@ -490,7 +482,7 @@
         subtitle={config.model
           ? `${modelDisplayName(config.model)}${config.provider === Provider.CODEX ? " · Codex" : config.provider === Provider.GROK ? " · Grok" : " · Claude"}`
           : undefined}
-        {status}
+        activity={canAct ? snapshot.chatActivity : undefined}
         {sending}
         running={snapshot.working}
         {stopping}

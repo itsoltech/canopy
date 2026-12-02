@@ -152,6 +152,15 @@ message DeleteBotApprovalRuleResponse {}
 message ListThreadApprovalsRequest { string thread_id = 1; repeated string other_thread_ids = 2; }
 message ListThreadApprovalsResponse { repeated BotApproval approvals = 1; }
 message BotApprovalField { string label = 1; string value = 2; }
+enum BotChatActivity {
+  BOT_CHAT_ACTIVITY_UNSPECIFIED = 0;
+  BOT_CHAT_ACTIVITY_IDLE = 1;
+  BOT_CHAT_ACTIVITY_WORKING = 2;
+  BOT_CHAT_ACTIVITY_TYPING = 3;
+  BOT_CHAT_ACTIVITY_WAITING_FOR_THREAD_RESULT = 4;
+  BOT_CHAT_ACTIVITY_WAITING_FOR_YOU = 5;
+  BOT_CHAT_ACTIVITY_WAITING_FOR_WORKER = 6;
+}
 message BotConversation {
   Bot bot = 1;
   repeated BotMessage messages = 2;
@@ -174,6 +183,8 @@ message BotConversation {
   uint64 history_before_seq = 1110;
   bool history_has_more = 1111;
   bool history_reset = 1112;
+  // Live activity of this private chat, independent of the bot's background activity and tool names.
+  BotChatActivity chat_activity = 1115;
 }
 message BotRoutine {
   string id = 1;
