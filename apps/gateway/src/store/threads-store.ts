@@ -2,6 +2,7 @@ import { threadRows } from "./thread-record.ts";
 import { databaseNow, isSqlite, textSet, uuidSet } from "./storage-sql.ts";
 import { storedAdvisor } from "./thread-advisor.ts";
 import { ownerModule } from "./module-access.ts";
+import { pluginProposalThread } from "./plugin-proposal-source.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ThreadSpecSchema, ui, type SandboxProfileBinding, type ThreadSpec } from "@canopy/contracts";
 import { DELEGATING_BOT_MESSAGE_GUIDANCE, SUBAGENT_REPORTING_RULES } from "@canopy/domain";
@@ -127,7 +128,7 @@ const archivedThreads = (sql: SqlClient.SqlClient, ownerUserId: string, request:
     };
   });
 
-function threadSpec(row: ThreadRow) {
+function threadSpec(row: ThreadRow, sqlite: boolean) {
   const memoryEnabled = row.runtime === "worker" && row.project_kind === "project" && row.memory_audience === "";
 
   return create(ThreadSpecSchema, {
@@ -163,6 +164,7 @@ function threadSpec(row: ThreadRow) {
     enableMemory: memoryEnabled,
     projectSecretsConfigured: row.project_secrets_configured ?? false,
     enableAgentBus: row.runtime === "worker",
+    enablePluginProposal: sqlite && pluginProposalThread(row),
     enableWorktreeSwitch:
       row.runtime === "worker" &&
       row.project_kind === "project" &&
@@ -242,7 +244,7 @@ export function threadStore(sql: SqlClient.SqlClient): Omit<ThreadStore, "create
     searchThreads: (ownerUserId, query, excludeThreadId, limit) =>
       searchThreads(sql, ownerUserId, query, excludeThreadId, limit),
 
-    threadSpec,
+    threadSpec: (row) => threadSpec(row, isSqlite(sql)),
 
     setThreadStatus: (threadId, status, detail) =>
       sql`UPDATE threads SET status = ${status}, status_detail = ${detail} WHERE id = ${threadId} AND deleted_at IS NULL AND archived_at IS NULL`.pipe(

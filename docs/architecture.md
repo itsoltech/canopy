@@ -2,6 +2,8 @@
 
 Status (2026-12-01). Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 
+Aktualizacja (2026-12-02, kod źródłowy). Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
+
 Status: opis zaimplementowanego kodu (2026-11-18): gateway, workery, web BFF,
 trwałe statystyki tokenów i zgłoszonych kosztów,
 Canopy Desktop (tryb lokalny, zdalny, sesja dostępu do BFF i połączone komputery),
@@ -64,6 +66,7 @@ Powiązane dokumenty:
 - [agent-visuals.md](agent-visuals.md) — obrazy w odpowiedziach (`show_images`) i interaktywne visuals (`render_visual`, `render_html`): format, sandbox klientów, trwały zapis
 - [thread-transfers.md](thread-transfers.md) — przenoszenie wątku z sesją harnessu i plikami na inny worker
 - [workspace.md](workspace.md) — zakładki wątku, karta podsumowania i panel Files/Preview
+- [plugins.md](plugins.md) — poradnik Plugins, referencja API i przykłady do uruchomienia w Web i Desktop
 - [desktop.md](desktop.md) — Canopy Desktop: kontroler, tryb lokalny, aktualizacje; [desktop-remote-frontend.md](desktop-remote-frontend.md) — tryb zdalny z lokalnym BFF
 - [linked-computers.md](linked-computers.md) — połączone komputery (wyłącznie lokalne gatewaye desktopu); [network-access.md](network-access.md) — wspólny port TLS dla telefonów, desktopów, workerów i komputerów
 - [deploy.md](deploy.md) — wdrożenie serwera (Docker Compose, binarki, reverse proxy)

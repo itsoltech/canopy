@@ -1,8 +1,9 @@
-import { isSqlite, uuidSet, messageRows } from "./storage.ts";
+import { isSqlite, jsonObjectFunction, uuidSet, messageRows } from "./storage.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { bots } from "@canopy/contracts";
+import { bots, ui } from "@canopy/contracts";
 import { type JsonObject } from "@canopy/domain";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
@@ -39,6 +40,7 @@ export interface MessageRow {
   message_key?: string;
   messenger_label?: string | null;
   messenger_body?: string | null;
+  plugin_proposal_file?: Pick<StoredAttachment, "id" | "name" | "mimeType" | "kind" | "sizeBytes" | "sha256"> | null;
   turn_status?: string;
   error_code?: string;
   error_source?: string;
@@ -158,6 +160,30 @@ export function chatPreview(sql: SqlClient.SqlClient) {
     OR (m.sender_id=CAST(m.bot_id AS TEXT) AND m.recipient_id='user' AND m.kind='message')))))`;
 }
 
+export const PLUGIN_PROPOSAL_MESSAGE_PREFIX = "plugin-proposal:";
+
+/** Project a ZIP only when the private timeline row has a completed platform receipt for a matching bot upload. */
+export function pluginProposalFile(sql: SqlClient.SqlClient) {
+  const callId = sql`substr(m.message_key,${PLUGIN_PROPOSAL_MESSAGE_PREFIX.length + 1})`;
+  const attachmentId = sql`c.result->>'attachment_id'`;
+
+  const uuidValue = (value: typeof callId) =>
+    isSqlite(sql) ? value : sql`CASE WHEN pg_input_is_valid(${value}, 'uuid') THEN (${value})::uuid END`;
+
+  return sql`CASE WHEN t.conversation_id IS NULL AND m.sender_id='activity' AND m.recipient_id='user'
+      AND m.kind='event' AND m.exchange_id IS NULL AND m.messenger_label IS NULL
+      AND substr(m.message_key,1,${PLUGIN_PROPOSAL_MESSAGE_PREFIX.length})=${PLUGIN_PROPOSAL_MESSAGE_PREFIX}
+    THEN (SELECT ${jsonObjectFunction(sql)}('id',a.id,'name',a.name,'mimeType',a.mime_type,
+      'kind',a.kind,'sizeBytes',a.size_bytes,'sha256',a.sha256)
+      FROM bot_tool_calls c JOIN attachments a ON a.id=${uuidValue(attachmentId)}
+      JOIN bots b ON b.id=m.bot_id AND b.owner_user_id=a.owner_user_id
+      WHERE c.id=${uuidValue(callId)} AND c.turn_id=m.turn_id AND c.status='completed'
+        AND c.tool->>'source'='platform' AND c.tool->>'name'=${PLUGIN_PROPOSAL_TOOL} AND c.result->>'status'='proposed'
+        AND a.bot_id=b.id AND a.bot_turn_id=t.id AND t.bot_id=b.id AND a.thread_id IS NULL
+        AND a.kind='file' AND a.mime_type='application/zip')
+    END AS plugin_proposal_file`;
+}
+
 export function messageView(row: MessageRow) {
   // The reserved event key distinguishes the encoded patch from ordinary chat text.
   const themeBuilderPatch =
@@ -193,6 +219,11 @@ export function messageView(row: MessageRow) {
     reactionsAvailable: !!botReactionActor(row),
     attachments: (row.attachments ?? []).map(toUiAttachment),
     themeBuilderPatch,
+    pluginProposal: row.plugin_proposal_file
+      ? create(ui.PluginProposalSchema, {
+          attachment: toUiAttachment({ ...row.plugin_proposal_file, hasThumbnail: false, path: "" }),
+        })
+      : undefined,
   });
 }
 

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { importPostgresToSqlite, isImportedSqlite } from "../src/sqlite-import/index.ts";
 import { sqliteArchiveVersion } from "../src/sqlite-schema/upgrade.ts";
+import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { migrate } from "../src/migrations/index.ts";
 import { dockerAvailable, startPostgres, type TestPostgres } from "../src/testing.ts";
 
@@ -252,7 +253,7 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
     if (process.platform !== "win32") expect(statSync(sqlitePath).mode & 0o777).toBe(0o600);
     {
       using db = new Database(sqlitePath, { readonly: true });
-      expect(sqliteArchiveVersion(db)).toBe(5);
+      expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);
       expect(
         db

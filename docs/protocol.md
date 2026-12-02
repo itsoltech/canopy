@@ -4,6 +4,8 @@ Status (2026-12-02, kod źródłowy). `AdvisorConfig.effort` (6) przekazuje pozi
 rozumowania doradcy. Pusta wartość oznacza domyślny poziom dostawcy. Starszy worker
 używa domyślnego poziomu.
 
+Status (2026-12-02, kod źródłowy). `ThreadSpec.enable_plugin_proposal` (18) ogłasza obsługę narzędzia `propose_plugin` przez gateway SQLite. Gateway sprawdza pochodzenie tury, zapisuje paczkę oraz publikuje `Item.plugin_proposal` (31). W prywatnym czacie analogiczna referencja przychodzi w `BotMessage.plugin_proposal` (457). Obie referencje zawierają metadane załącznika. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
 Status (2026-12-01, kod źródłowy). Gateway zachowuje kolejność klatek
 i aktualizacji celu w Preview. Gdy cel się zmieni, potwierdza odrzucenie
 oczekującej klatki poprzedniego celu, żeby worker mógł wysłać następną.

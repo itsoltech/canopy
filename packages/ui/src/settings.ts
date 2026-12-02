@@ -1,6 +1,13 @@
 import type { IconName } from "./icons.ts";
 
-export const settingsGroups = ["Preferences", "Workspace", "Agents", "Connections", "System"] as const;
+export const settingsGroups = [
+  "Preferences",
+  "Workspace",
+  "Agents",
+  "Connections",
+  "System",
+  "Plugin settings",
+] as const;
 
 /** Settings sections with labels and aliases shared by navigation and command search. */
 export interface SettingsSection {
@@ -264,6 +271,15 @@ const notchSection: SettingsSection = {
   keywords: "activity notch overlay position display screen edge docked floating pill",
 };
 
+const pluginsSection: SettingsSection = {
+  href: "/settings/plugins",
+  label: "Plugins",
+  icon: "code-bracket",
+  group: "Preferences",
+  keywords:
+    "frontend plugin local zip package import git github gitlab repository update activate disable remove safe mode interface contribution",
+};
+
 function accessibilitySection(modules: readonly string[]): SettingsSection {
   return {
     href: "/settings/accessibility",
@@ -299,6 +315,8 @@ export function rendererSettingsNavigation(client: "web" | "desktop", modules: r
 
       if (section.href === "/settings/app-updates") return [section, desktopSection];
     }
+
+    if (section.href === "/settings/keybindings") return [section, pluginsSection];
 
     return [section];
   });

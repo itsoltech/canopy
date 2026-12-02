@@ -525,7 +525,11 @@
     aria-hidden={handoff ? "true" : undefined}
   >
     <WorkspaceFrame state={workspaceState}>
-      <div class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface" {@attach intake.zone}>
+      <div
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+        data-plugin-content-background
+        {@attach intake.zone}
+      >
         <TopBar
           description={worktreeRemoved ? "Read-only · Worktree removed" : away ? `Read-only. ${away}` : undefined}
         >

@@ -100,6 +100,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
           ...(m.senderId === "system" && { detail: m.text }),
           actorId: m.senderId,
           themeBuilderPatch: m.themeBuilderPatch || undefined,
+          pluginProposal: m.pluginProposal,
         },
       };
 

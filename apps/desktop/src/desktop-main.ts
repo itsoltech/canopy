@@ -43,8 +43,7 @@ import { PreviewWindows } from "./preview-windows.ts";
 import { registerMigrationIpc } from "./migration-ipc.ts";
 import { DesktopUsagePing } from "./usage-ping.ts";
 import { NotificationBadge } from "./notification-badge.ts";
-import { ActivityNotch } from "./activity-notch.ts";
-import { activityNotchPlacementFile } from "./activity-notch-placement.ts";
+import { DesktopOverlays } from "./desktop-overlays.ts";
 
 const identity = desktopIdentity();
 
@@ -84,7 +83,7 @@ const configurationLock = new ConfigurationLock();
 const quitSettings = new QuitSettings(app.getPath("userData"));
 const usagePing = new DesktopUsagePing(app.getPath("userData"));
 const notificationBadge = new NotificationBadge();
-const activityNotch = new ActivityNotch(openRoute, activityNotchPlacementFile(app.getPath("userData")));
+const overlays = new DesktopOverlays(openRoute, app.getPath("userData"));
 const quitLog = (decision: string) => logs.write("desktop", `quit-guard ${decision}`);
 const quitKey = quitKeyEvent(quitLog);
 
@@ -116,7 +115,7 @@ function authorize(event: IpcMainInvokeEvent | IpcMainEvent, setupOnly = false) 
 function broadcast() {
   if (quitting) return;
   notificationBadge.statusChanged(status);
-  activityNotch.statusChanged(status);
+  overlays.statusChanged(status);
   remoteUpdate?.changed();
 
   if (remoteUpdate && !remoteUpdate.active) void remoteUpdate.publish().catch(() => {});
@@ -173,7 +172,7 @@ function createWindow(main = false) {
 
   if (main) {
     target.on("focus", sendUsagePing);
-    activityNotch.track(target);
+    overlays.track(target);
   }
 
   return target;
@@ -267,7 +266,7 @@ app.on("before-quit", (event) => {
   if (requestWorkspaceQuit()) return;
   quitting = true;
   notificationBadge.clear();
-  activityNotch.clear();
+  overlays.clear();
   webSession.revoke(appContents());
   previews.closeAll();
   stopPower();
@@ -347,7 +346,7 @@ function registerIpc() {
   registerHistoryIpc(history, authorize, () => status.phase === "running" && !status.needsPairing);
   registerWindowPreferencesIpc(authorize, iconPath);
   notificationBadge.register(authorize);
-  activityNotch.register(authorize);
+  overlays.register(authorize);
   registerWorkspaceClose(authorize);
   registerAppRouteIpc(appRoutes, authorize, () => window);
   registerQuitIpc({
@@ -371,7 +370,7 @@ function registerIpc() {
     authorize,
     avoidRestart: () => configurationLock.active || updates.installing || !!remoteUpdate?.active,
     onSwitch: async (client) => {
-      activityNotch.invalidate();
+      overlays.invalidate();
       previews.closeAll();
       await history.clear();
       startupError = "";
@@ -404,7 +403,7 @@ function registerIpc() {
         startupError = "";
         await rpc("configure", { configuration: config, remoteClient: client });
         notificationBadge.invalidate();
-        activityNotch.invalidate();
+        overlays.invalidate();
         sendUsagePing();
 
         if (status.phase === "running") await openApplication();

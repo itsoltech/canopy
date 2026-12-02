@@ -17,6 +17,7 @@ import { quitFallback } from "./quit-fallback.ts";
 import { desktopVersionArgument } from "./startup-version.ts";
 import { isDesktopRoute } from "@canopy/ui/desktop";
 import { trackComposerContext } from "./composer-context-preload.ts";
+import { pluginWidgetChannels, pluginWidgetsSupported } from "./plugin-widget-channels.ts";
 
 declare const CANOPY_DESKTOP_CHANNEL: AppChannel | undefined;
 
@@ -88,6 +89,13 @@ const bridge: DesktopBridge = {
     activityNotchDisplays: () => ipcRenderer.invoke("canopy:activity-notch-displays"),
     onActivityNotchDisplays: (listener) =>
       subscribe<ActivityNotchDisplay[]>("canopy:activity-notch-displays", listener),
+  }),
+  ...(pluginWidgetsSupported && {
+    pluginWidgets: {
+      setFrames: (frames) => ipcRenderer.invoke(pluginWidgetChannels.setFrames, frames),
+      displays: () => ipcRenderer.invoke(pluginWidgetChannels.displays),
+      onDisplays: (listener) => subscribe<ActivityNotchDisplay[]>(pluginWidgetChannels.displaysChanged, listener),
+    },
   }),
   ...(process.platform === "darwin" && {
     notificationPermission: {

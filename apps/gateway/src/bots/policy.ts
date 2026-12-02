@@ -1,4 +1,5 @@
 import { HARNESSES } from "@canopy/domain/harnesses";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { botMemoryTools, type BotMemoryAccess } from "./memory.ts";
 import { DEFAULT_BUS_LIMITS, type JsonObject, type JsonValue } from "@canopy/domain";
 import { botThreadConnectionEnabled } from "../store/module-access.ts";
@@ -68,7 +69,7 @@ const BACKGROUND_DENIED = new Set([
 
 const accountPreferenceNames = new Set(accountPreferenceTools.map(({ spec }) => spec.name));
 
-const ownerInputTools = new Set(["react_to_message", proposeCanopyTheme.spec.name]);
+const ownerInputTools = new Set(["react_to_message", proposeCanopyTheme.spec.name, PLUGIN_PROPOSAL_TOOL]);
 
 const messagingTools = new Set([
   readSlackChannelHistory.spec.name,
@@ -100,7 +101,7 @@ export async function currentBotTools(
       skillToolAvailable(tool.name, memory.skillAccess) &&
       (!ownerInputTools.has(tool.name) || memory.ownerInput) &&
       (!accountPreferenceNames.has(tool.name) || !turn.routine_id) &&
-      (config.files !== false || !BOT_FILE_TOOLS.includes(tool.name)) &&
+      (config.files !== false || (tool.name !== PLUGIN_PROPOSAL_TOOL && !BOT_FILE_TOOLS.includes(tool.name))) &&
       (config.webAccess !== false || tool.name !== "get_canopy_release_versions") &&
       (!turn.routine_id || !BACKGROUND_DENIED.has(tool.name)) &&
       (tool.name !== "message_user" || (turn.conversation_id ? memory.messagingTurn : !!turn.routine_id)),
@@ -130,6 +131,8 @@ export function needsApproval(tool: ToolSpec, policy: string, args: JsonObject =
   // Protected actions above still require the owner in full auto.
   if (policy === "full_auto") return false;
 
+  if (tool.source === "platform" && ownerInputTools.has(tool.name)) return false;
+
   if (
     tool.source === "platform" &&
     [
@@ -140,8 +143,6 @@ export function needsApproval(tool: ToolSpec, policy: string, args: JsonObject =
       "update_trigger",
       "delete_trigger",
       "message_user",
-      "react_to_message",
-      proposeCanopyTheme.spec.name,
       SKIP_SLACK_REPLY,
     ].includes(tool.name)
   )

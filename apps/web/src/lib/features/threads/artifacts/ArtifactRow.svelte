@@ -19,7 +19,14 @@
     return "";
   });
 
-  const icon = $derived(content.case === "visual" ? "window" : content.case === "publishedVideo" ? "play" : "photo");
+  const icons = { visual: "window", publishedVideo: "play", pluginProposal: "code-bracket" } as const;
+
+  const icon = $derived(
+    content.case === "visual" || content.case === "publishedVideo" || content.case === "pluginProposal"
+      ? icons[content.case]
+      : "photo",
+  );
+
   const title = $derived(artifactTitle(item));
 </script>
 

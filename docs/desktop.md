@@ -5,6 +5,10 @@ Status (2026-12-02, kod źródłowy). Na macOS i Windows ustawienia nakładki s�
 Status (2026-12-02). Activity notch pozostaje zwinięty, gdy pracę kończy wątek
 lub bot otwarty w aktywnym oknie Canopy. [Obsługa i weryfikacja](#activity-notch)
 
+Status (2026-12-02, kod źródłowy). Warstwa pluginu w oknie Desktopu może użyć zbiorczego statusu wątków i botów wybranego według reguł Activity notch. Aktywacja paczki zatwierdza dostęp do samego statusu. [Subskrypcje Plugins](plugins.md#zdarzenia-warstwy)
+
+Status (2026-12-02, kod źródłowy). Na macOS i Windows osobny widget pluginu może być widoczny nad innymi aplikacjami, również po zminimalizowaniu Canopy. Użytkownik włącza go i ustawia jego pozycję w sekcji ustawień danego pluginu. [Widgety pluginów](#widgety-pluginów)
+
 Status (2026-12-01). Na gałęzi rozwojowej Desktop po odświeżeniu listy botów usuwa z prywatnej pamięci podręcznej rozmowy i wymiany ze starej sesji podsumowanego bota. Spóźniony zapis z drugiego okna przechodzi tę samą kontrolę sesji.
 
 Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. Podczas pakowania limit rozmiaru sidecara wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
@@ -667,6 +671,12 @@ platformach:
   ekranami o różnym skalowaniu, przechwytywanie wskaźnika poza oknem, brak
   kliknięcia po upuszczeniu oraz zużycie procesora przy wysokim oknie panelu
   otwieranego w górę.
+
+### Widgety pluginów
+
+W Desktopie na macOS i Windows paczka może zadeklarować jedno przezroczyste okno widgetu. W **Settings → Plugin settings → nazwa pluginu** otwórz **Desktop widget** i włącz **Show on desktop**. Wybierz ekran i położenie w jego obszarze roboczym. Przy domyślnych współrzędnych widget pojawia się w prawym dolnym rogu. Pozycja jest zapisana względem obszaru roboczego wybranego ekranu. Po odłączeniu monitora Canopy używa głównego ekranu i pamięta poprzedni wybór.
+
+Okno ma 96 × 96 punktów logicznych. Pozostaje nad innymi aplikacjami po zminimalizowaniu Canopy, a kliknięcia i fokus obsługuje aplikacja znajdująca się pod nim. Canopy zamyka widget po odłączeniu gatewaya, wyłączeniu widgetu lub paczki i zamknięciu głównego okna. [Kontrakt widgetu](plugins.md#widget-desktopu)
 
 ### Pozycja i rozmiar okna
 

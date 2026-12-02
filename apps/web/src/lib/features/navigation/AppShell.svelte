@@ -67,6 +67,13 @@
   import { firstRunView } from "#lib/features/onboarding/first-run.ts";
   import { connectRecentThreadProject } from "#lib/features/projects/recent-thread-project.ts";
   import { forgetWorkspaceRefs } from "#lib/features/worktrees/refs-cache.ts";
+  import { pluginInstallations } from "#lib/features/plugins/installation/state.svelte.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
+  import PluginLayers from "#lib/features/plugins/host/PluginLayers.svelte";
+  import PluginInputHost from "#lib/features/plugins/host/PluginInputHost.svelte";
+  import DesktopPluginWidgets from "#lib/features/plugins/host/DesktopPluginWidgets.svelte";
+  import { pluginCommands } from "#lib/features/plugins/host/input.svelte.ts";
+  import { providePluginActivity } from "#lib/features/plugins/host/activity.svelte.ts";
 
   let { children }: { children: Snippet } = $props();
   let usageOpen = $state(false);
@@ -105,6 +112,8 @@
 
   provideSettings(settings);
 
+  providePluginActivity(overview, settings, capabilities);
+
   const redirect = $derived(settings.loaded ? moduleRedirect(page.url, settings.enabledModules) : undefined);
   const threadsEnabled = $derived(settings.loaded && settings.moduleEnabled("threads"));
   const botsEnabled = $derived(settings.loaded && settings.moduleEnabled("bots"));
@@ -121,6 +130,32 @@
   const focused = $derived(
     !page.error && (setupRoute || showIntroduction || (firstRun === "loading" && !initialGatewayUnavailable)),
   );
+
+  const pluginsVisible = $derived(
+    !focused && !page.error && !capabilities.incompatible && overview.connection === "live",
+  );
+
+  $effect(() => {
+    void overview.resyncs;
+    const connected = overview.connection === "live" && capabilities.state === "ready";
+    const previousScope = capabilities.clientPreferencesScope;
+
+    if (!connected || !previousScope) return;
+    let cancelled = false;
+    let disconnect: (() => void) | undefined;
+
+    // Desktop can replace the BFF target on the same origin. Use a scope read after the stream reconnects.
+    untrack(() => {
+      void capabilities.freshClientPreferencesScope().then((scope) => {
+        if (!cancelled && overview.connection === "live" && scope) disconnect = pluginInstallations.init(scope);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      disconnect?.();
+    };
+  });
 
   $effect(() => {
     // A settings overlay may have just disabled its background page. Keep it open until the user leaves it.
@@ -346,6 +381,8 @@
     }),
   );
 
+  commands.add(() => (pluginsVisible ? pluginCommands() : []));
+
   $effect(() => {
     if (settings.loaded && !redirect) sectionMemory.visit(page.url);
   });
@@ -366,6 +403,7 @@
   data-sidebar-collapsed={focused || sidebar.collapsed || undefined}
   data-sidebar-settling={sidebar.settling || undefined}
 >
+  {#if pluginsVisible}<PluginLayers target="app.window" position="belowContent" />{/if}
   {#if !focused}
     <SidebarColumn {sidebar}>
       {#if wide.current}<AppSidebar currentThreadId={page.params.threadId} onOpenUsage={openUsage} />{/if}
@@ -376,9 +414,10 @@
   {/if}
 
   <div
-    class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+    class="app-content-pane relative flex min-h-0 min-w-0 flex-1 flex-col"
     data-window-offset={!ready || firstRun === "loading" || Boolean(page.error) || undefined}
   >
+    {#if pluginsVisible}<PluginLayers target="app.content" position="belowContent" />{/if}
     {#if !ready || firstRun === "loading" || page.error}
       <!-- Keep banners, loading and error content below a static native title strip. -->
       <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
@@ -397,7 +436,7 @@
         </Alert>
       </div>
     {/if}
-    <main class="min-h-0 flex-1">
+    <main class="flex min-h-0 flex-1 flex-col">
       <!-- A settings page loaded on its own shows in the settings dialog, until it goes over the new thread. -->
       {#if capabilities.incompatible}
         <GatewayCompatibility message={capabilities.message} />
@@ -423,11 +462,28 @@
         </div>
       {:else if showIntroduction && !page.error}
         <FirstRunIntro />
-      {:else if !isSettingsRoute(page.route.id) || page.error}{@render children()}{/if}
+      {:else if !isSettingsRoute(page.route.id) || page.error}
+        {#if pluginsVisible}
+          <PluginPoint
+            target="app.content"
+            model={{ route: page.route.id ?? "" }}
+            instance={page.url.pathname}
+            preserveOriginal
+          >
+            <div class="min-h-0 flex-1">{@render children()}</div>
+          </PluginPoint>
+        {:else}
+          <div class="min-h-0 flex-1">{@render children()}</div>
+        {/if}
+      {/if}
     </main>
     {#if !focused}<WhatsNewHost />{/if}
+    {#if pluginsVisible}<PluginLayers target="app.content" position="aboveContent" />{/if}
   </div>
+  {#if pluginsVisible}<PluginLayers target="app.window" position="aboveContent" />{/if}
 </div>
+{#if pluginsVisible}<PluginInputHost />{/if}
+<DesktopPluginWidgets enabled={pluginsVisible} />
 <SettingsOverlay route={children} focused={focused && (setupRoute || showIntroduction)} />
 {#if settings.loaded}{#key threadsEnabled}<CommandPalette registry={commands} {palette} />{/key}{/if}
 {#if ready && threadsEnabled && !capabilities.incompatible}<AddProjectDialog state={addProject} />{/if}
@@ -441,3 +497,13 @@
 {/if}
 <WorkspaceExit />
 <UsageDialog bind:open={usageOpen} />
+
+<style>
+  .app-content-pane:has(> :global([data-plugin-layer-placement])) {
+    isolation: isolate;
+  }
+  .app-content-pane:has(> :global([data-plugin-layer-placement="belowContent"] canvas))
+    :global([data-plugin-content-background]) {
+    background-color: transparent;
+  }
+</style>

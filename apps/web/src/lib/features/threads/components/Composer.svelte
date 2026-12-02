@@ -18,6 +18,7 @@
   import FullAccessConfirm from "./FullAccessConfirm.svelte";
   import type { ComposerConnection } from "@canopy/domain/composer-connection";
   import type { TimelineEntry } from "../thread-types.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   let {
     thread,
@@ -205,29 +206,36 @@
     </div>
   {/if}
   <div class={["relative min-w-0", hideMessage && "hidden"]} inert={hideMessage}>
-    <MessageComposer
-      {thread}
-      {worker}
-      {running}
-      {editing}
-      {onsave}
-      {oncancel}
-      bind:saved
-      runningTurnId={runningTurn?.id}
-      {advisorConsultation}
-      {onconsultation}
-      permissions={permissionControl}
-      permissionMode={permissions.messageMode}
-      savingPermissions={permissions.busy}
-      {connection}
-      {disabled}
-      {note}
-      {onsent}
-      ongoal={permissions.sandboxProfile ? undefined : ongoal}
-      compact={folded || Boolean(approval)}
-      {panelsLabel}
-      {onexpand}
-    />
+    <PluginPoint
+      target="threads.composerBody"
+      model={{ running, compact: folded, disabled }}
+      instance={thread.id}
+      preserveOriginal
+    >
+      <MessageComposer
+        {thread}
+        {worker}
+        {running}
+        {editing}
+        {onsave}
+        {oncancel}
+        bind:saved
+        runningTurnId={runningTurn?.id}
+        {advisorConsultation}
+        {onconsultation}
+        permissions={permissionControl}
+        permissionMode={permissions.messageMode}
+        savingPermissions={permissions.busy}
+        {connection}
+        {disabled}
+        {note}
+        {onsent}
+        ongoal={permissions.sandboxProfile ? undefined : ongoal}
+        compact={folded || Boolean(approval)}
+        {panelsLabel}
+        {onexpand}
+      />
+    </PluginPoint>
   </div>
   <!-- The editor is hidden and the tray can unmount while this dialog is open. -->
   <FullAccessConfirm

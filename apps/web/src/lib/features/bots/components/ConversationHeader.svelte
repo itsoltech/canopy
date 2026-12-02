@@ -12,6 +12,7 @@
   import { openBotSettings } from "../settings/open.ts";
   import TouchTarget from "#lib/shared/ui/TouchTarget.svelte";
   import { useBotHome } from "../home.svelte.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   /**
    * Top bar of a bot chat, left-aligned like a messenger: the bot's avatar and name (1:1), the group's
@@ -112,9 +113,15 @@
         {/if}
       </h1>
       {#if home.reason}<p id={descriptionId} class="sr-only">Read-only. {home.reason}</p>{/if}
-      {#if subtitle}
-        <p class="truncate text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">{subtitle}</p>
-      {/if}
+      <PluginPoint
+        target="bots.conversationSubtitle"
+        model={{ title, kind: conversation.kind, subtitle: subtitle ?? "" }}
+        instance={conversation.id}
+      >
+        {#if subtitle}
+          <p class="truncate text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">{subtitle}</p>
+        {/if}
+      </PluginPoint>
     </div>
   </div>
   <div class="flex shrink-0 items-center gap-1">

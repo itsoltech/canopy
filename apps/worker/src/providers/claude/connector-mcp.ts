@@ -2,6 +2,7 @@ import { ASK_ADVISOR } from "../advisor-tool.ts";
 import type { McpServerConfig, Query } from "@anthropic-ai/claude-agent-sdk";
 import type { ConnectorTool } from "@canopy/contracts";
 import { connectorSessionCatalog } from "@canopy/domain/connector-session";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { threadMemoryTools } from "../memory-tools.ts";
 import { BUS_SERVER } from "./mapping.ts";
 
@@ -15,6 +16,7 @@ export function claudeConnectorRefresh(
   initialMemory = false,
   initialSwitch = false,
   initialAdvisor = false,
+  initialPluginProposal = false,
 ) {
   let catalog: string | undefined = JSON.stringify([
     connectorSessionCatalog(initial),
@@ -23,6 +25,7 @@ export function claudeConnectorRefresh(
     initialMemory,
     initialSwitch,
     initialAdvisor,
+    initialPluginProposal,
   ]);
 
   const toolNames = (
@@ -31,15 +34,24 @@ export function claudeConnectorRefresh(
     memory: boolean,
     worktreeSwitch: boolean,
     advisor: boolean,
+    pluginProposal: boolean,
   ) => [
     ...threadMemoryTools(memory).map((t) => t.name),
     ...(advisor ? [ASK_ADVISOR] : []),
+    ...(pluginProposal ? [PLUGIN_PROPOSAL_TOOL] : []),
     ...tools.map((t) => t.name),
     ...(worktreeSwitch ? ["switch_worktree"] : []),
     ...(delegatingBot ? ["message_delegating_bot"] : []),
   ];
 
-  let previous = toolNames(initial, initialDelegatingBot, initialMemory, initialSwitch, initialAdvisor);
+  let previous = toolNames(
+    initial,
+    initialDelegatingBot,
+    initialMemory,
+    initialSwitch,
+    initialAdvisor,
+    initialPluginProposal,
+  );
 
   return async (
     tools: readonly ConnectorTool[],
@@ -48,6 +60,7 @@ export function claudeConnectorRefresh(
     memory = initialMemory,
     worktreeSwitch = initialSwitch,
     advisor = initialAdvisor,
+    pluginProposal = initialPluginProposal,
   ) => {
     const next = JSON.stringify([
       connectorSessionCatalog(tools),
@@ -56,9 +69,10 @@ export function claudeConnectorRefresh(
       memory,
       worktreeSwitch,
       advisor,
+      pluginProposal,
     ]);
 
-    const names = toolNames(tools, delegatingBot, memory, worktreeSwitch, advisor);
+    const names = toolNames(tools, delegatingBot, memory, worktreeSwitch, advisor, pluginProposal);
 
     try {
       if (catalog !== next) {

@@ -2,6 +2,7 @@
   import HabitReviewBadge from "#lib/features/memory/HabitReviewBadge.svelte";
   import { habitsSettingsHref, memorySettingsPath } from "#lib/features/memory/habit-suggestions.svelte.ts";
   import { habitSuggestionCount } from "#lib/features/memory/habits-format.ts";
+  import { isPluginSettingsSection } from "#lib/features/plugins/settings/navigation.ts";
   import { goto } from "$app/navigation";
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -52,7 +53,7 @@
       class="relative flex min-h-(--settings-target) items-center gap-2 rounded-lg px-2 whitespace-nowrap text-zinc-950 focus-ring hover:bg-zinc-950/5 aria-expanded:bg-zinc-950/5 dark:text-white dark:hover:bg-white/5 dark:aria-expanded:bg-white/8"
       {...props}
     >
-      {current?.label ?? "Settings"}
+      <span class="max-w-[min(60vw,16rem)] truncate">{current?.label ?? "Settings"}</span>
       <span class="relative inline-flex">
         <Icon name="chevron-up-down" class="fill-zinc-500 dark:fill-zinc-400" />
         {#if waiting || habitCount}<span class="absolute -top-0.5 -right-1 flex"><StatusDot tone="amber" /></span>{/if}
@@ -84,7 +85,12 @@
     {#snippet option(section, state)}
       <span class="flex min-w-0 items-center gap-2">
         <Icon name={section.icon} tone="inherit" />
-        <span class="min-w-0 flex-1 truncate">{section.label}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate">{section.label}</span>
+          {#if isPluginSettingsSection(section) && section.duplicateName}
+            <span class="block truncate text-xs text-zinc-500 dark:text-zinc-400">{section.pluginId}</span>
+          {/if}
+        </span>
         {#if section.href === memorySettingsPath && habitCount}<HabitReviewBadge count={habitCount} />{/if}
         {#if sections.hinted(section.href)}
           <StatusDot tone="amber" /><span class="sr-only">Agent CLI updates available</span>

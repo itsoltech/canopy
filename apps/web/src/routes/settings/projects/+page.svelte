@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import type { ProjectChoice } from "@canopy/domain/projects";
   import ConfigNotices from "#lib/features/computers/ConfigNotices.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useAddProject } from "#lib/features/projects/add/add-project.svelte.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import ProjectAvatar from "#lib/shared/ui/ProjectAvatar.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
@@ -35,6 +37,14 @@
   };
 
   const localId = (project: ProjectChoice) => project.projectIds.find((id) => !id.includes("~"));
+
+  function projectAction(action: string, href: string | undefined) {
+    if (action !== "project.open") return false;
+
+    if (href) void goto(href);
+
+    return true;
+  }
 </script>
 
 <SettingsGroup title="Projects">
@@ -43,18 +53,28 @@
   {/snippet}
   {#each projects as project (project.id)}
     {@const id = localId(project)}
-    <SettingsRow
-      title={project.name}
-      description={overview.projectAway(project) ?? places(project)}
-      class={overview.projectAway(project) ? "opacity-50" : undefined}
-      href={id && `/settings/projects/${id}`}
+    {@const href = id && `/settings/projects/${id}`}
+    {@const away = overview.projectAway(project)}
+    <PluginPoint
+      target="projects.listRow"
+      model={{ title: project.name, canOpen: Boolean(href), offline: Boolean(away) }}
+      instance={project.id}
+      preserveOriginal={Boolean(href)}
+      onaction={(action) => projectAction(action, href)}
     >
-      {#snippet leading()}<ProjectAvatar
-          name={project.name}
-          color={project.color}
-          imageBase64={project.imageBase64}
-        />{/snippet}
-    </SettingsRow>
+      <SettingsRow
+        title={project.name}
+        description={away ?? places(project)}
+        class={away ? "opacity-50" : undefined}
+        {href}
+      >
+        {#snippet leading()}<ProjectAvatar
+            name={project.name}
+            color={project.color}
+            imageBase64={project.imageBase64}
+          />{/snippet}
+      </SettingsRow>
+    </PluginPoint>
   {:else}
     <SettingsRow
       title="No projects yet"

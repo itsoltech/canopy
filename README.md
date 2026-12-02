@@ -119,6 +119,7 @@ The guides below are in Polish.
 
 - **Run and maintain Canopy** · [Server deployment](docs/deploy.md) · [Desktop](docs/desktop.md) · [Updates](docs/updates.md) · [Configuration example](deploy/.env.example)
 - **Understand the system** · [Architecture](docs/architecture.md) · [Protocol between gateway and workers](docs/protocol.md) · [Data model](docs/data-model.md)
+- **Extend Canopy** · [Plugin guide](docs/plugins.md) · [Plugin API](docs/plugins-api.md) · [Plugin examples](docs/plugins-examples.md)
 
 <details>
 <summary>Build from source</summary>

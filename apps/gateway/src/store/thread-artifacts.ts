@@ -55,7 +55,7 @@ export function localThreadArtifacts(owner: string, thread: string) {
         const rows = yield* sql<{ content: JsonValue }>`SELECT CASE WHEN i.type='agent_message'
             THEN ${isSqlite(sql) ? sql`json_remove(i.content,'$.agentMessage.text')` : sql`i.content #- '{agentMessage,text}'`} ELSE i.content END AS content
           FROM thread_items i JOIN turns u ON u.id=i.turn_id
-          WHERE i.thread_id=${thread} AND i.status='completed' AND (i.type IN ('image_gallery','published_video','visual')
+          WHERE i.thread_id=${thread} AND i.status='completed' AND (i.type IN ('image_gallery','published_video','visual','plugin_proposal')
             OR (i.type='agent_message' AND i.content->'agentMessage'->'images'->0 IS NOT NULL))
             AND u.status IN ('completed','failed','interrupted','cancelled')
             AND u.rewind_id IS NULL

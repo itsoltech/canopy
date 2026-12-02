@@ -14,6 +14,7 @@
   import ThreadSuggestionSettings from "#lib/features/settings/ThreadSuggestionSettings.svelte";
   import ConfigNotices from "#lib/features/computers/ConfigNotices.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
   import ProjectAvatar from "#lib/shared/ui/ProjectAvatar.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
   import SettingsRow from "#lib/shared/ui/SettingsRow.svelte";
@@ -57,12 +58,16 @@
 </script>
 
 <SettingsHeading title={project?.name ?? "Project"}>
-  {#snippet leading()}<ProjectAvatar
-      name={project?.name ?? "?"}
-      color={project?.color}
-      imageBase64={project?.imageBase64}
-      class="size-8 rounded-md text-xs/none"
-    />{/snippet}
+  {#snippet leading()}
+    <PluginPoint target="projects.headerMark" model={{ title: project?.name ?? "Project" }} instance={projectId}>
+      <ProjectAvatar
+        name={project?.name ?? "?"}
+        color={project?.color}
+        imageBase64={project?.imageBase64}
+        class="size-8 rounded-md text-xs/none"
+      />
+    </PluginPoint>
+  {/snippet}
   {#snippet actions()}
     {#if project && project.workspaces.length > 0}
       <ButtonLink href="/threads/new?project={project.id}" variant="primary" icon="pencil-square">New thread</ButtonLink

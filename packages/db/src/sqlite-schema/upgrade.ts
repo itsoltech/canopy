@@ -4,6 +4,7 @@ import {
   sqliteArchiveVersion,
   sqliteV4,
   sqliteV5,
+  sqliteV6,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -43,7 +44,9 @@ export function upgradeSqliteSchema(db: Database) {
     }
 
     if (version < 4) db.exec(sqliteV4);
-    db.exec(sqliteV5);
+
+    if (version < 5) db.exec(sqliteV5);
+    db.exec(sqliteV6);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

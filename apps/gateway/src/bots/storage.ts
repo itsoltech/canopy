@@ -83,7 +83,7 @@ export const approvalRows = (sql: Client) =>
 export const messageRows = (sql: Client) =>
   sqliteRows(
     sql,
-    ["quotes", "attachments", "reactions", "mentions", "setting_changes"],
+    ["quotes", "attachments", "reactions", "mentions", "setting_changes", "plugin_proposal_file"],
     ["owner_message"],
     ["created_at"],
   );

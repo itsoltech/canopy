@@ -2,6 +2,7 @@
   import { CANOPY_VERSION } from "@canopy/domain/release/version";
   import HabitReviewBadge from "#lib/features/memory/HabitReviewBadge.svelte";
   import { habitsSettingsHref, memorySettingsPath } from "#lib/features/memory/habit-suggestions.svelte.ts";
+  import { isPluginSettingsSection } from "#lib/features/plugins/settings/navigation.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import SearchField from "#lib/shared/ui/SearchField.svelte";
   import StatusDot from "#lib/shared/ui/StatusDot.svelte";
@@ -51,7 +52,14 @@
                   {@attach sections.isActive(section.href) ? revealCurrent : undefined}
                 >
                   <Icon name={section.icon} tone="inherit" />
-                  {section.label}
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate" title={section.label}>{section.label}</span>
+                    {#if isPluginSettingsSection(section) && section.duplicateName}
+                      <span class="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={section.pluginId}>
+                        {section.pluginId}
+                      </span>
+                    {/if}
+                  </span>
                   {#if reviewHabits}
                     <HabitReviewBadge count={habitCount} class="ml-auto" />
                   {/if}
