@@ -62,11 +62,13 @@ describe("tool sets per level", () => {
   test("main thread gets everything; side threads cannot spawn, control or answer for others", () => {
     expect(agentBusToolsFor(0)).not.toContain("message_delegating_bot");
     expect(agentBusToolsFor(1, true)).toContain("message_delegating_bot");
-    expect([...agentBusToolsFor(0, true, true)].sort() as string[]).toEqual(Object.keys(AGENT_BUS_TOOLS).sort());
+    expect([...agentBusToolsFor(0, true, true, true)].sort() as string[]).toEqual(Object.keys(AGENT_BUS_TOOLS).sort());
 
     for (const depth of [0, 1]) {
       expect(agentBusToolsFor(depth)).not.toContain("switch_worktree");
       expect(agentBusToolsFor(depth, false, true)).toContain("switch_worktree");
+      expect(agentBusToolsFor(depth, true, true)).not.toContain("propose_plugin");
+      expect(agentBusToolsFor(depth, false, false, true)).toContain("propose_plugin");
     }
 
     expect(agentBusToolsFor(1).sort()).toEqual([
