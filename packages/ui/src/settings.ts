@@ -59,7 +59,7 @@ export const settingsSections: readonly SettingsSection[] = [
     icon: "bell",
     group: "Preferences",
     keywords:
-      "notifications alerts thread bot chats messages habit suggestions in-app system sound silent desktop activity notch overlay position edge floating push phone claude codex grok usage limit resets",
+      "notifications alerts thread bot chats messages habit suggestions in-app system sound silent desktop push phone claude codex grok usage limit resets",
   },
   {
     href: "/settings/keybindings",
@@ -254,6 +254,16 @@ const desktopSection: SettingsSection = {
   keywords: "desktop local remote worker computer privacy analytics telemetry usage ping gateway",
 };
 
+export const activityNotchSettingsPath = "/settings/notch";
+
+const notchSection: SettingsSection = {
+  href: activityNotchSettingsPath,
+  label: "Notch",
+  icon: "window",
+  group: "Preferences",
+  keywords: "activity notch overlay position display screen edge docked floating pill",
+};
+
 function accessibilitySection(modules: readonly string[]): SettingsSection {
   return {
     href: "/settings/accessibility",
@@ -272,7 +282,7 @@ function accessibilitySection(modules: readonly string[]): SettingsSection {
 
 export const motionSettingsKeywords = "animations speed timing transitions fast standard slow reduced motion";
 
-/** Web and desktop share the Motion topic. Only desktop offers Accessibility and Desktop sections. */
+/** Web and desktop share the Motion topic. Desktop has additional sections for app features. */
 export function rendererSettingsNavigation(client: "web" | "desktop", modules: readonly string[]): SettingsSection[] {
   return settingsSections.flatMap((section) => {
     if (section.href === "/settings/appearance") {
@@ -284,7 +294,11 @@ export function rendererSettingsNavigation(client: "web" | "desktop", modules: r
       return client === "desktop" ? [appearance, accessibilitySection(modules)] : [appearance];
     }
 
-    if (client === "desktop" && section.href === "/settings/app-updates") return [section, desktopSection];
+    if (client === "desktop") {
+      if (section.href === "/settings/notifications") return [section, notchSection];
+
+      if (section.href === "/settings/app-updates") return [section, desktopSection];
+    }
 
     return [section];
   });

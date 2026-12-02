@@ -211,7 +211,6 @@ export const notificationDeviceKeys = [
   "botNotifications",
   ...Object.values(limitResetDeviceKeys),
   "inAppNotifications",
-  "activityNotch",
 ] as const;
 
 export const appearanceDeviceKeys = [

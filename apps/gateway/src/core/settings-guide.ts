@@ -2,6 +2,7 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import { NETWORK_ACCESS_PURPOSE, type SettingsGuideArgs } from "@canopy/domain";
 import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
 import {
+  activityNotchSettingsPath,
   rendererSettingsNavigation,
   matchesSettingsSection,
   settingsSectionEnabled,
@@ -58,6 +59,7 @@ export function findCanopySettings(
 
     const conditions = [
       ...(!settingsSectionEnabled(exact.href, []) ? ["The Threads module must be enabled."] : []),
+      ...(exact.href === activityNotchSettingsPath ? ["Canopy Desktop must be running on macOS or Windows."] : []),
       ...(linked ? ["The connected gateway must support linked computers."] : []),
       ...(!linked && requiresMethods ? [`The connected gateway must support ${exact.label}.`] : []),
     ];

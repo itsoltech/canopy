@@ -1,5 +1,7 @@
 # Canopy Desktop
 
+Status (2026-12-02, kod źródłowy). Na macOS i Windows ustawienia nakładki są w osobnej sekcji **Settings → Notch**, bezpośrednio pod **Notifications**. [Activity notch](#activity-notch)
+
 Status (2026-12-02). Activity notch pozostaje zwinięty, gdy pracę kończy wątek
 lub bot otwarty w aktywnym oknie Canopy. [Obsługa i weryfikacja](#activity-notch)
 
@@ -487,7 +489,7 @@ ustawia nativeTheme; System reaguje na preferencję systemu.
 
 ### Activity notch
 
-**Settings → Notifications → Activity notch** to domyślnie wyłączona
+**Settings → Notch → Activity notch** to domyślnie wyłączona
 preferencja bieżącego profilu Desktop, w trybie lokalnym i zdalnym. Nakładka
 i przełącznik są dostępne wyłącznie w aplikacji desktopowej na macOS i Windows.
 Dopóki są pozycje do pokazania, czarny obrys jest widoczny również wtedy, gdy
@@ -527,8 +529,8 @@ główny wysyła listę ekranów do okna Canopy przy każdym podłączeniu, odł
 i zmianie rozdzielczości. Settings wysyła zawsze pełne położenie razem z ekranem.
 Po powrocie z położenia Notch zakładka lub pigułka wraca na ostatnio wybrany ekran.
 Przeciągnięcie na inny ekran również go zmienia.
-Reset w wierszu Position i **Restore device defaults** przywracają położenie
-domyślne.
+Reset w wierszu **Position** przywraca domyślne położenie. **Restore device defaults**
+w sekcji **Notch** przywraca domyślne położenie i wyłącza nakładkę.
 
 Przeciąganie zaczyna się po przesunięciu wskaźnika o 4 px po wciśnięciu nagłówka.
 Krótsze naciśnięcie pozostaje kliknięciem. Strona nakładki zgłasza tylko początek,
