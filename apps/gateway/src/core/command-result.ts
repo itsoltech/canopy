@@ -10,6 +10,7 @@ import { coreState, HARNESS_ERROR_CODES } from "./core-context.ts";
 import { coreRun } from "./core-broadcast.ts";
 import type { GatewayCore } from "./core.ts";
 import { publishStoredEvent } from "./core-work-loop.ts";
+import { threadDiagnostic } from "./thread-diagnostics.ts";
 
 /** A durable rejection ends the turn and publishes any undelivered review in the same commit. */
 async function recordStartFailure(
@@ -37,20 +38,33 @@ async function recordStartFailure(
               AND status IN ('queued','running')`.pipe(turnRows(sql))
               : [];
 
-          yield* store.failTurn(start.turnId, result.errorMessage || result.errorCode, source, result.errorCode);
+          const failed = yield* store.failTurn(
+            start.turnId,
+            result.errorMessage || result.errorCode,
+            source,
+            result.errorCode,
+          );
 
-          if (!turn) return {};
+          if (!turn) return { failed };
           const review = start.advisorReviewDelivery?.review;
 
           const resolved = review
             ? { ...turn, input: { advisorReview: review } }
             : yield* advisorFollowupTurn(sql, turn);
 
-          return { notice: yield* recordAdvisorReviewNotice(sql, resolved) };
+          return { failed, notice: yield* recordAdvisorReviewNotice(sql, resolved) };
         }),
       ),
     ),
   );
+
+  if (recorded?.failed)
+    threadDiagnostic(core, "turn_finished", {
+      threadId: recorded.failed.thread_id,
+      turnId: start.turnId,
+      source: recorded.failed.trigger,
+      status: "failed",
+    });
 
   if (recorded?.notice) publishStoredEvent(core, recorded.notice.threadId, recorded.notice);
 

@@ -488,16 +488,20 @@ async function commandFailed(
 
     case "startTurn": {
       const { turnId } = command.kind.value;
-      const thread = commandThreadSpec(command);
-      await coreBroadcastTurn(hostContext, thread?.threadId ?? "", turnId);
-      await coreBroadcastThread(hostContext, thread?.threadId ?? "");
-      await coreSettle(hostContext, thread?.threadId ?? "", SETTLE_TURN_ENDED);
+      const threadId = commandThreadSpec(command)?.threadId ?? "";
+      await coreBroadcastTurn(hostContext, threadId, turnId);
+      await coreBroadcastThread(hostContext, threadId);
+      const settled = await coreSettle(hostContext, threadId, SETTLE_TURN_ENDED);
+
+      // When the turn never started, there may be nothing for settle to clean up and wake the queue.
+      if (threadId && !settled) await hostContext.pump(threadId);
+
       // The request still says what the work is, also when its turn did not start.
-      coreNameBranchAfterTurn(hostContext, thread?.threadId ?? "");
+      coreNameBranchAfterTurn(hostContext, threadId);
 
       // A Claude /goal turn: the goal shows why it did not start.
       if (await coreGoals(hostContext, (s) => s.turnFailed(turnId, `${result.errorCode}: ${reason}`)))
-        await coreBroadcastGoal(hostContext, thread?.threadId ?? "");
+        await coreBroadcastGoal(hostContext, threadId);
       await hostContext.bus.onTurnFinished(turnId);
       break;
     }

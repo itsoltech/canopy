@@ -1,5 +1,9 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-02, kod źródłowy). Trwała odmowa `StartTurn` kończy turę i od razu
+pobudza kolejkę wątku, również gdy nie ma nic do posprzątania. Gateway zapisuje
+`turn_finished` ze statusem `failed` dla tury zakończonej przez odmowę.
+
 Status (2026-12-01). Przy sprawdzaniu kolejki i wznawianiu wątków po restarcie gateway na gałęzi rozwojowej wyszukuje cel wstrzymany przez wyłączenie modułu po identyfikatorze wątku w indeksie otwartych celów SQLite.
 
 Status (2026-12-01). Przy ponownej dostawie komend na gałęzi rozwojowej gateway oblicza budżet strony podczas odczytu indeksu outboxa w kolejności `(created_at, id)`. Strona mieści do 2048 komend i kończy się, gdy ich łączny rozmiar osiągnie lub przekroczy 512 KiB. Dzięki temu nawet pojedyncza większa komenda trafia do workera.
@@ -351,6 +355,10 @@ sequenceDiagram
 - przywraca `idle` wątkowi, który tylko wygląda na zajęty albo zepsuty: `running`/`waiting_input` bez działającej tury (sweep: dopiero po 60 s bez zmian i bez `StartTurn` w drodze), `interrupted`, `failed` z wątkiem dostawcy; kolejka wątku rusza.
 
 Sweep szuka tych samych niespójności w całej bazie i naprawia je tak samo (powód `sweep: the item's turn is over`). Jest idempotentny. Spóźnione zdarzenia workera (np. wynik jego rekoncyliacji) nadal ustawiają prawdziwy stan: `item_completed` zastępuje zamknięcie, `turn_finished` zastępuje koniec.
+
+Po trwałej odmowie `StartTurn` gateway podejmuje kolejkę jeszcze podczas obsługi
+wyniku komendy. Jeśli porządkowanie stanu tury już pobudziło kolejkę, obsługa
+wyniku korzysta z tego pobudzenia. Obowiązują zwykłe warunki gotowości wątku.
 
 ### 4.3.2 Diagnostyka granic tur
 

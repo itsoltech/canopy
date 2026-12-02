@@ -10,6 +10,8 @@ import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { dockerAvailable } from "@canopy/db/testing";
+import { GatewayStore } from "@canopy/gateway/store";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import {
   eventually,
   failure,
@@ -18,6 +20,88 @@ import {
   watchUntil,
   type TestGateway,
 } from "./support/gateway.ts";
+
+test("a rejected StartTurn finishes in diagnostics and advances the queue without a sweep", async () => {
+  const logs: string[] = [];
+  const gw = await startScriptedSqliteTestGateway({ log: (message) => logs.push(message) });
+
+  try {
+    const project = (await gw.api.createProject({ name: "Queue recovery" })).project!;
+
+    const workspace = (
+      await gw.api.createWorkspace({ projectId: project.id, workerId: gw.workerId, rootPath: "/repo" })
+    ).workspace!;
+
+    const ready = Promise.withResolvers<() => void>();
+    gw.worker.handlers.set("createThread", (value, reply) => {
+      if (!("thread" in value) || !value.thread) throw new Error("expected CreateThread");
+      const { threadId } = value.thread;
+      ready.resolve(() => {
+        gw.worker.emit(threadId, "", { case: "threadReady", value: { providerThreadId: "queue-recovery" } });
+        reply(true);
+      });
+    });
+
+    const thread = (
+      await gw.api.createThread({ projectId: project.id, workspaceId: workspace.id, provider: Provider.CODEX })
+    ).thread!;
+
+    const send = async (text: string) =>
+      (await gw.api.sendMessage({ threadId: thread.id, text, clientRequestId: crypto.randomUUID() })).turn!;
+
+    const first = await send("Unavailable model");
+    const second = await send("Continue with the available model");
+    expect([first.dispatched, second.dispatched]).toEqual([false, false]);
+
+    gw.worker.handlers.set("startTurn", (value, reply) => {
+      if (!("turnId" in value) || value.turnId !== first.id) throw new Error("expected the head of the queue");
+      gw.worker.handlers.delete("startTurn");
+      reply(false, { errorCode: "HARNESS_ERROR", errorMessage: "turn/start: model not found" });
+    });
+    (await ready.promise)();
+
+    const stored = await eventually(
+      () => gw.runtime.runPromise(GatewayStore.use((store) => store.turnsOf(thread.id, [first.id, second.id]))),
+      (turns) => turns[1]?.status === "completed",
+    );
+
+    expect(stored.map((turn) => [turn.id, turn.status])).toEqual([
+      [first.id, "failed"],
+      [second.id, "completed"],
+    ]);
+
+    const starts = gw.worker.commands.flatMap((command) =>
+      command.case === "startTurn" ? [command.value.turnId] : [],
+    );
+
+    expect(starts).toEqual([first.id, second.id]);
+
+    const firstFinished = JSON.stringify({
+      event: "turn_finished",
+      threadId: thread.id,
+      turnId: first.id,
+      source: "user",
+      status: "failed",
+    });
+
+    const secondStarted = JSON.stringify({
+      event: "turn_started",
+      threadId: thread.id,
+      turnId: second.id,
+      source: "user",
+      status: "running",
+    });
+
+    const lifecycle = await eventually(
+      async () => logs.filter((message) => message === firstFinished || message === secondStarted),
+      (events) => events.includes(secondStarted),
+    );
+
+    expect(lifecycle).toEqual([firstFinished, secondStarted]);
+  } finally {
+    await gw.close();
+  }
+}, 15_000);
 
 let gw: TestGateway;
 let projectId = "";
