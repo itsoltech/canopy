@@ -1,10 +1,38 @@
 <script lang="ts">
   import { sidebarIdentity } from "@canopy/ui/sidebar-art";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import SeasonalSidebarAccent from "./SeasonalSidebarAccent.svelte";
-  import { seasonalScene } from "./seasonal-scene.svelte.ts";
+  import { seasonalAccentFor, type SeasonalAccent } from "./seasonal-accents.ts";
 
   let { channel }: { channel: keyof typeof sidebarIdentity } = $props();
   const identity = $derived(sidebarIdentity[channel]);
+  let accent = $state<SeasonalAccent | null>(null);
+
+  $effect(() => {
+    if (devicePreferences.values.seasonalAccents === "off") {
+      accent = null;
+
+      return;
+    }
+
+    let timer: ReturnType<typeof setTimeout>;
+
+    function updateAccent() {
+      clearTimeout(timer);
+      const now = new Date();
+      accent = seasonalAccentFor(now);
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(updateAccent, midnight.getTime() - now.getTime());
+    }
+
+    updateAccent();
+    window.addEventListener("focus", updateAccent);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", updateAccent);
+    };
+  });
 </script>
 
 <div
@@ -15,7 +43,7 @@
   aria-hidden="true"
 >
   {@html identity.art}
-  {#if seasonalScene.snow}<SeasonalSidebarAccent accent="snow" />{/if}
+  {#if accent}<SeasonalSidebarAccent {accent} />{/if}
 </div>
 
 <style>
