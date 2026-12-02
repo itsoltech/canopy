@@ -7,9 +7,9 @@ Aktualizacja (2026-12-01, kod źródłowy). Na iOS i Androidzie przy włączonym
 przełącznik **Animated mascots** w **Appearance → Interface** steruje mimiką i ruchem
 botów na tym urządzeniu. Domyślnie jest włączony i respektuje systemowe ograniczenie ruchu.
 Aktualizacja (2026-11-24): Desktop ma sekcję Accessibility z lokalnym wyborem obrysu fokusu.
-Aktualizacja (2026-12-01): sezonowe akcenty webu i desktopu obejmują dwa sznurki lampek
-na drzewie panelu bocznego, wspólny opad śniegu przez listę wątków, botów i rozmowy oraz
-zimową scenę o stałym kadrze za nowym wątkiem i rozmowami, z osobnym wariantem dziennym i nocnym.
+Aktualizacja (2026-12-02, kod źródłowy). Sezonowe akcenty webu i desktopu obejmują lampki
+na drzewie panelu bocznego, wspólny opad śniegu przez listę i wątek oraz
+zimową scenę za ekranem nowego wątku i rozmową, z osobnym wariantem dziennym i nocnym.
 Domyślny font interfejsu web i desktop ma etykietę Inter.
 Oba pickery typografii współdzielą automatycznie wczytywaną listę rodzin, gdy klient ma do niej dostęp.
 W web i desktopie Thread width obejmuje także widok PR i podgląd `Rendered` plików Markdown.
@@ -249,17 +249,15 @@ Gdy odczyt listy jest niedostępny, nadal można wpisać nazwę rodziny i obejrz
 ## Sezonowe akcenty w web i desktopie
 
 **Settings → Appearance → Interface → Seasonal accents** steruje zimową dekoracją
-w panelu bocznym, wątkach i botach. Ustawienie jest domyślnie włączone i zapisuje się w
+w panelu bocznym i wątku. Ustawienie jest domyślnie włączone i zapisuje się w
 profilu klienta. **Reset appearance** przywraca wartość domyślną.
 
-Śnieg z jednym ciągłym brzegiem na koronie drzewa, dwa sznurki małych lampek, opad nad listą wątków,
-listą botów i rozmowami oraz pejzaż za ekranem nowego wątku, wątkiem i rozmową bota pojawiają się co roku od 1 grudnia o 00:00 do 7 stycznia
+Śnieg z jednym ciągłym brzegiem na koronie drzewa, małe lampki, opad nad listą wątków i rozmową oraz
+pejzaż za ekranem nowego wątku i treścią rozmowy pojawiają się co roku od 1 grudnia o 00:00 do 7 stycznia
 o 00:00 (koniec wyłączny), według czasu lokalnego urządzenia. Klient sprawdza
 datę o północy oraz po odzyskaniu fokusu okna. Pejzaż ma jasny wariant dzienny
 i ciemny wariant nocny z gwiazdami, zgodnie z aktywnym motywem. Opad jest jedną
-warstwą nad szerokim układem sidebara i treści, więc płatki mają wspólną fazę.
-Pejzaż jest zakotwiczony w obszarze treści aplikacji, zatem zachowuje kadr po
-przejściu między nowym wątkiem, otwartą rozmową i botami.
+warstwą nad szerokim układem sidebara i wątku, więc płatki mają wspólną fazę.
 Preferencja ograniczonego ruchu zatrzymuje płatki. Technologie asystujące
 pomijają dekorację, a systemowe wymuszone kolory ją ukrywają. Poza okresem i po
 wyłączeniu preferencji widok wygląda jak zwykle.
