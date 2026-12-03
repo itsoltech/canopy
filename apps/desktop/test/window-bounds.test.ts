@@ -11,8 +11,21 @@ test("bounds inside a display, including a left-side monitor with negative coord
 
   expect(restoredBounds(onLaptop, 1, [laptop, leftMonitor], limits)).toEqual(onLaptop);
   expect(restoredBounds(onLeft, 2, [laptop, leftMonitor], limits)).toEqual(onLeft);
-  // The display id only picks a target for bounds that need fixing.
+  // An unavailable saved ID still lets usable coordinates pick the display.
   expect(restoredBounds(onLeft, 99, [laptop, leftMonitor], limits)).toEqual(onLeft);
+});
+
+test("a monitor moved in the layout keeps the window even if the old bounds fit another display", () => {
+  const onLeft = { x: -2400, y: -200, width: 1600, height: 1000 };
+  const replacement: DisplayArea = { id: 3, workArea: leftMonitor.workArea };
+  const movedMonitor: DisplayArea = { id: 2, workArea: { x: 1512, y: 0, width: 2560, height: 1440 } };
+
+  expect(restoredBounds(onLeft, 2, [laptop, replacement, movedMonitor], limits)).toEqual({
+    x: 1992,
+    y: 220,
+    width: 1600,
+    height: 1000,
+  });
 });
 
 test("a removed monitor centres the window on the closest remaining display", () => {

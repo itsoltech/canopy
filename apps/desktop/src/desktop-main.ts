@@ -25,7 +25,7 @@ import { AppRoutes } from "./app-routes.ts";
 import { registerAppRouteIpc, showAppRoute } from "./app-route-ipc.ts";
 import { createDesktopWindow, isTrustedDesktopEvent, windowSizeLimits } from "./desktop-window.ts";
 import { registerHtmlViewer } from "./html-viewer-launcher.ts";
-import { windowPlacement } from "./window-state.ts";
+import { flushWindowPlacement, windowPlacement } from "./window-state.ts";
 import { DocumentPolicy } from "./document-policy.ts";
 import { DesktopWebSession } from "./web-session.ts";
 import type { RemoteAppUpdate } from "./remote-app-update.ts";
@@ -264,6 +264,8 @@ app.on("before-quit", (event) => {
 
   if (requestWorkspaceQuit()) return;
   quitting = true;
+  // Save while the main window is still visible, including when quitting to install an update.
+  flushWindowPlacement(window);
   notificationBadge.clear();
   overlays.clear();
   webSession.revoke(appContents());
