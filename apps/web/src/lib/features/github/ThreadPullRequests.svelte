@@ -2,13 +2,13 @@
   import type { ui, github } from "@canopy/contracts";
   import { tick } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { SharedRead, queries } from "#lib/shared/queries.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import LinkPullRequest from "./LinkPullRequest.svelte";
   import CreatePullRequest from "./CreatePullRequest.svelte";
   import LinkedPullRequestRow from "./LinkedPullRequestRow.svelte";
   import * as api from "./api.ts";
+  import { readThreadPullRequests } from "./thread-pull-requests.ts";
   import PanelRow from "#lib/features/threads/components/PanelRow.svelte";
 
   let { thread, class: className }: { thread: ui.Thread; class?: ClassValue } = $props();
@@ -19,18 +19,13 @@
   let unlinking = $state(false);
   let error = $state("");
   let heading = $state<HTMLHeadingElement>();
-  let previous = $state<{ thread: string; offset: number; value: github.ThreadPullRequestsResponse }>();
+  let previous = $state.raw<{ thread: string; offset: number; read: ReturnType<typeof readThreadPullRequests> }>();
   let identity = $state("");
 
-  const read = $derived(
-    new SharedRead<github.ThreadPullRequestsResponse>(
-      queries,
-      `ListThreadPullRequests:${thread.id}:${thread.pullRequestRevision}:${offset}`,
-      () => api.pullRequests(thread.id, 20, offset),
-    ),
-  );
+  const read = $derived(readThreadPullRequests(thread.id, offset));
 
-  const data = $derived(read.data ?? (previous?.thread === thread.id ? previous.value : undefined));
+  // Keep the previous page visible while paging. Both pages still honor cache resets.
+  const data = $derived(read.data ?? (previous?.thread === thread.id ? previous.read.data : undefined));
   const shownOffset = $derived(read.data ? offset : (previous?.offset ?? 0));
   const total = $derived(data?.totalCount ?? thread.pullRequestCount);
 
@@ -46,7 +41,7 @@
   });
 
   $effect(() => {
-    if (read.data) previous = { thread: thread.id, offset, value: read.data };
+    if (read.data) previous = { thread: thread.id, offset, read };
   });
 
   $effect(() => {
@@ -57,6 +52,13 @@
     expanded = false;
     offset = 0;
   };
+
+  function applyPageOne(value: github.ThreadPullRequestsResponse) {
+    offset = 0;
+    const revision = read.data?.revision ?? 0n;
+
+    if (value.revision >= revision && value.revision >= thread.pullRequestRevision) read.set(value);
+  }
 
   async function refresh(id: string) {
     const threadId = thread.id;
@@ -80,9 +82,7 @@
       if (threadId !== thread.id) return;
       const hadFocus = row?.contains(document.activeElement);
       // The mutation returns page one. Apply it without waiting for the overview event.
-      offset = 0;
-
-      if (updated.revision >= (read.data?.revision ?? thread.pullRequestRevision)) read.set(updated);
+      applyPageOne(updated);
 
       if (hadFocus) {
         await tick();
@@ -169,10 +169,7 @@
     threadId={thread.id}
     revision={data?.revision ?? thread.pullRequestRevision}
     disabled={unlinking || !!data?.stale}
-    onlinked={() => {
-      collapse();
-      void read.reload();
-    }}
+    onlinked={collapse}
   />
   {#if !data?.hasCurrentBranch && !links.some((link) => link.currentBranch)}<PanelRow
       icon="git-fork"

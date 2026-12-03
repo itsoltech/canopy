@@ -19,6 +19,8 @@ nie buforuje odpowiedzi, a karta PNG powstaje w kliencie.
 
 Status (2026-12-02, kod źródłowy). BFF zwalnia uchwyty anulowania po każdym odczycie współdzielonym i wykonywanym na żądanie. Zamknięcie sesji nadal przerywa oczekujące odczyty. [Współdzielone odczyty](#współdzielone-odczyty)
 
+Status (2026-12-03, kod źródłowy). Snapshot połączonego komputera zachowuje wczytany panel i listy PR wątków o potwierdzonym innym domu. Rewizja PR odświeża wczytaną stronę przez SSE. Wyparcie wpisu z cache BFF pozostawia ostatnią odpowiedź w widoku, a kolejne odświeżenie wyzwala zmiana jego danych. [Współdzielone odczyty](#współdzielone-odczyty)
+
 Status (2026-12-02, kod źródłowy). Pickery doradcy zapisują `AdvisorConfig.effort`
 razem z modelem w ustawieniach, istniejącym wątku lub szkicu nowego wątku.
 Pole korzysta z poziomów z katalogu modelu doradcy.
@@ -3168,13 +3170,20 @@ protobuf JSON odpowiedzi; frontend stosuje je bez kolejnego HTTP ani cyklicznego
 odpytywania panelu i list PR. Pełna projekcja zastępuje starszą odpowiedź w toku
 bez końcowego odczytu. Zmiana celu gatewaya zamyka strumienie i czyści prywatny
 stan przed zmianą tożsamości; wyniki poprzedniej sesji nie mogą go odtworzyć.
+Wersja listy PR jest częścią odpowiedzi. Klucz strony pozostaje ten sam dla danego
+wątku i offsetu, więc panel zachowuje ostatnią stronę do czasu nadejścia nowej odpowiedzi.
 Sesja przechowuje uchwyty anulowania tylko dla odczytów w toku. Po zakończeniu
 odczytu jego uchwyt znika, zarówno przy użyciu cache, jak i przy odczycie na żądanie.
-Zmiana udostępnienia usuwa odpowiednie prywatne projekcje przed ponownym odczytem.
-Cache BFF obejmuje do 64 modeli / 8 MiB zakodowanego JSON; po przekroczeniu limitu
-wpis jest usuwany z cache i frontend otrzymuje reset. Zbyt duże lub wyparte modele
-są odczytywane na żądanie; ograniczony rejestr invalidacji i reset całego prefiksu
-po jego przepełnieniu zapobiega zachowaniu starej prywatnej projekcji w rendererze.
+Snapshot partnera usuwa prywatne projekcje wątków z tego domu i wątków o nieznanym domu
+przed ponownym odczytem. Renderer stosuje reset z BFF raz, a projekcje wątków o potwierdzonym
+innym domu pozostają w cache. Odłączenie komputera i rzeczywista przerwa strumienia gatewaya
+czyszczą prywatne projekcje w BFF.
+Cache BFF obejmuje do 64 modeli / 8 MiB zakodowanego JSON. Renderer zachowuje ostatnią
+odpowiedź dla zbyt dużego lub wypartego wpisu. Przy zmianie danych BFF wysyła `read-model`
+z `refresh: true`. Obserwowany wpis jest wtedy odczytywany raz na serię zmian, a pozostałe
+odświeżają się przy kolejnym użyciu. Starszy renderer dostaje reset przy tej samej zmianie.
+Po przepełnieniu rejestru wyparć BFF odświeża odpowiedni prefiks. Przy cofnięciu dostępu
+reset usuwa zawartość, także dla wpisów wypartych lub objętych takim prefiksem.
 SSE `overview-snapshot` zawiera snapshot i rewizję przerw upstream. Zmiana zestawu
 headów nie zwiększa tej rewizji, więc nie unieważnia wszystkich pozostałych odczytów.
 Po zwolnieniu subskrypcji SSE BFF przez 500 ms nadal odbiera dotychczasowy zestaw

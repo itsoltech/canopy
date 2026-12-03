@@ -46,13 +46,16 @@ export class OverviewInvalidation {
   constructor(
     private readonly queries: QueryCache,
     private readonly managed: ManagedKey = () => false,
+    private readonly onInvalidate?: (prefixes?: readonly string[]) => void,
   ) {}
 
-  #invalidate(match: (key: string) => boolean): void {
+  #invalidate(prefixes?: readonly string[]): void {
+    const match = prefixes ? named(prefixes) : () => true;
     this.queries.invalidate((key) => !this.managed(key) && match(key));
+    this.onInvalidate?.(prefixes);
   }
 
-  apply(update: ui.OverviewUpdate): void {
+  apply(update: ui.OverviewUpdate, resetPrivate = true): void {
     const change = update.change;
 
     if (change.case === "computer") {
@@ -73,24 +76,18 @@ export class OverviewInvalidation {
 
       // Revision zero is the normal projection for a thread without PR links. A first event for it is not a PR
       // change, and a full overview seeds known revisions before live events arrive.
-      if (thread.pullRequestRevision !== 0n && previous !== thread.pullRequestRevision) {
-        this.#invalidate(named([`ListThreadPullRequests:${thread.id}`]));
-
+      if ((previous ?? 0n) !== thread.pullRequestRevision) {
         // The thread projection carries only its newest PR. Keep this conservative so an older linked PR whose
         // metadata changed remains fresh too; the list read is still scoped to the changed thread.
-        this.#invalidate(named(["GetPullRequest"]));
+        this.#invalidate([`ListThreadPullRequests:${thread.id}`, "GetPullRequest"]);
       }
     }
 
-    if (["computerRemoved", "computerSnapshot", "mobileSnapshot"].includes(change.case ?? ""))
-      this.queries.forget(
-        (key) =>
-          (change.case !== "mobileSnapshot" || !this.managed(key)) &&
-          named(["GetPullRequest", "ListThreadPullRequests"])(key),
-      );
+    if (resetPrivate && ["computerRemoved", "computerSnapshot", "mobileSnapshot"].includes(change.case ?? ""))
+      this.queries.forget((key) => !this.managed(key) && named(["GetPullRequest", "ListThreadPullRequests"])(key));
 
     if (change.case === "linkedReadCompleted") {
-      this.#invalidate(named([change.value]));
+      this.#invalidate([change.value]);
 
       return;
     }
@@ -100,8 +97,7 @@ export class OverviewInvalidation {
       const previous = this.#workers.get(change.value.id);
       this.#workers.set(change.value.id, signature);
 
-      if (previous !== undefined && previous !== signature)
-        this.#invalidate(named(["GetAgentEnvironment", "GetThreadPanel"]));
+      if (previous !== undefined && previous !== signature) this.#invalidate(["GetAgentEnvironment", "GetThreadPanel"]);
 
       return;
     }
@@ -115,7 +111,7 @@ export class OverviewInvalidation {
     if (change.case === "workerRemoved") this.#workers.delete(change.value);
     const stale = change.case ? STALE[change.case] : undefined;
 
-    if (stale) this.#invalidate(named(stale));
+    if (stale) this.#invalidate(stale);
   }
 
   /** One proxy's upstream accounts, applied to the loaded proxy list in place: no read of the whole list. */
@@ -142,6 +138,6 @@ export class OverviewInvalidation {
 
     for (const thread of threads) this.#pullRequests.set(thread.id, thread.pullRequestRevision);
 
-    if (gap) this.#invalidate(() => true);
+    if (gap) this.#invalidate();
   }
 }
