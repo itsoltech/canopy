@@ -1,38 +1,24 @@
 <script lang="ts">
-  import type { github, ui } from "@canopy/contracts";
+  import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import { checkLook, unknownPullRequestLook } from "@canopy/domain/github-pr";
   import { formatCount } from "#lib/shared/format.ts";
-  import { SharedRead, queries } from "#lib/shared/queries.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import CheckStateIcon from "./CheckStateIcon.svelte";
   import PullRequestState from "./PullRequestState.svelte";
   import { pullRequestHref } from "./presentation.ts";
-  import * as api from "./api.ts";
+  import { readThreadPullRequests } from "./thread-pull-requests.ts";
 
   /** Mounted only while the thread hover card is open; shares the first page with the details panel. */
   let { thread, class: className }: { thread: ui.Thread; class?: ClassValue } = $props();
-  let previous = $state<{ thread: string; value: github.ThreadPullRequestsResponse }>();
-
-  const read = $derived(
-    new SharedRead<github.ThreadPullRequestsResponse>(
-      queries,
-      `ListThreadPullRequests:${thread.id}:${thread.pullRequestRevision}:0`,
-      () => api.pullRequests(thread.id),
-    ),
-  );
-
-  const data = $derived(read.data ?? (previous?.thread === thread.id ? previous.value : undefined));
+  const read = $derived(readThreadPullRequests(thread.id));
+  const data = $derived(read.data);
 
   const links = $derived(data?.links ?? (thread.newestPullRequest ? [{ summary: thread.newestPullRequest }] : []));
 
   const total = $derived(data?.totalCount ?? Math.max(thread.pullRequestCount, thread.newestPullRequest ? 1 : 0));
-
-  $effect(() => {
-    if (read.data) previous = { thread: thread.id, value: read.data };
-  });
 </script>
 
 <section

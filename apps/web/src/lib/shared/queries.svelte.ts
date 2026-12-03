@@ -62,10 +62,12 @@ export function receiveBffRead(data: string) {
     throw new Error("Invalid read model update");
   const key = frame["key"];
 
-  if (frame["reset"] === true) {
-    queries.forget(
-      frame["prefix"] === true ? (candidate) => candidate === key || candidate.startsWith(`${key}:`) : key,
-    );
+  if (frame["reset"] === true || frame["refresh"] === true) {
+    const match =
+      frame["prefix"] === true ? (candidate: string) => candidate === key || candidate.startsWith(`${key}:`) : key;
+
+    if (frame["reset"] === true) queries.forget(match);
+    else queries.invalidate(match);
 
     return;
   }

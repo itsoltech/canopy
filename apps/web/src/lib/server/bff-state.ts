@@ -21,7 +21,7 @@ interface Lease {
 /** A single authenticated owner and gateway target: never shared across connection generations. */
 export class BffSession {
   readonly overview: BffOverview;
-  readonly reads = new BffReads();
+  readonly reads: BffReads;
   readonly warming: BffWarming;
   /** Renderer streams by an unguessable id, sent only on that stream: it alone can change its selection. */
   readonly #leases = new Map<string, Lease>();
@@ -32,6 +32,7 @@ export class BffSession {
 
   constructor(readonly api: Client<typeof ui.GatewayService>) {
     this.overview = new BffOverview(api);
+    this.reads = new BffReads((id) => this.overview.currentThread(id)?.nodeId);
     this.warming = new BffWarming(api, (id, update) => this.threadChanged(id, update));
     this.#stop = this.overview.listen((update) => {
       const generation = this.warming.generation;

@@ -318,7 +318,7 @@ export class OverviewState {
         this.#stream = undefined;
         opening = selectionKey(this.#selection);
 
-        return `/api/overview/events?${new URLSearchParams(this.#selection)}`;
+        return `/api/overview/events?${new URLSearchParams({ ...this.#selection, readRefresh: "1" })}`;
       },
       onstatus: (state) => {
         this.recovery = state;

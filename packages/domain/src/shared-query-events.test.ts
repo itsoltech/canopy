@@ -215,7 +215,7 @@ describe("overview events and shared reads", () => {
     queries.dispose();
   });
 
-  test("managed reads skip ordinary invalidation while private forget still clears them", async () => {
+  test("BFF-managed reads leave overview invalidation and snapshot resets to the BFF", async () => {
     const { queries, clock, reads, invalidation } = await watched(
       ["GetPullRequest:managed", "ListConnectors"],
       (key) => key === "GetPullRequest:managed",
@@ -239,7 +239,7 @@ describe("overview events and shared reads", () => {
       update({ case: "computerSnapshot", value: create(ui.LinkedComputerSnapshotSchema, { nodeId: "home" }) }),
     );
     await clock.advance(5);
-    expect(reads.get("GetPullRequest:managed")).toBe(1);
+    expect(reads.size).toBe(0);
     queries.dispose();
   });
 

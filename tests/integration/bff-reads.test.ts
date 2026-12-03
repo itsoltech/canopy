@@ -327,6 +327,101 @@ describe.skipIf(!dockerAvailable)("BFF shared reads", () => {
     }
   }, 20_000);
 
+  test.each([false, true])(
+    "evicted details only refresh on data changes and still clear on a private reset (overflow: %s)",
+    async (overflow) => {
+      const { thread } = await gateway.api.getThread({ threadId });
+
+      if (!thread) throw new Error("Missing thread");
+      const reads = new BffReads();
+      const panel = `GetThreadPanel:${threadId}`;
+      const list = `ListThreadPullRequests:${threadId}:0`;
+
+      const first = create(ui.OverviewUpdateSchema, {
+        change: { case: "mobileSnapshot", value: { threads: [thread] } },
+      });
+
+      reads.apply(first);
+      const frames: BffReadsFrame[] = [];
+
+      const stop = reads.listen((frame) => {
+        if (frame.key.startsWith("GetThreadPanel") || frame.key.startsWith("ListThreadPullRequests"))
+          frames.push(frame);
+      });
+
+      try {
+        await reads.read(panel, ui.ThreadPanelSchema, () => gateway.api.getThreadPanel({ threadId }));
+        await reads.read(list, github.ThreadPullRequestsResponseSchema, () =>
+          gateway.api.listThreadPullRequests({ threadId }),
+        );
+        expect(frames.map((frame) => frame.key)).toEqual([panel, list]);
+        frames.length = 0;
+        const fixture = create(bots.ListBotsResponseSchema);
+
+        for (let page = 0; page < (overflow ? 194 : 64); page++)
+          await reads.read(`ListBots:fixture-${page}`, bots.ListBotsResponseSchema, async () => fixture);
+
+        for (const lastSeq of [5n, 6n, 7n]) {
+          reads.apply(create(ui.OverviewUpdateSchema, { change: { case: "thread", value: { ...thread, lastSeq } } }));
+        }
+
+        expect(frames).toEqual([]);
+        reads.apply(
+          create(ui.OverviewUpdateSchema, {
+            change: { case: "thread", value: { ...thread, pullRequestRevision: thread.pullRequestRevision + 1n } },
+          }),
+        );
+        reads.invalidate(panel);
+        expect(frames.splice(0)).toEqual([
+          overflow
+            ? { key: `ListThreadPullRequests:${threadId}`, refresh: true, prefix: true }
+            : { key: list, refresh: true },
+          { key: panel, refresh: true },
+        ]);
+
+        const started = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const fetched = Promise.withResolvers<void>();
+
+        const pending = reads.read(panel, ui.ThreadPanelSchema, async () => {
+          started.resolve();
+          await release.promise;
+
+          try {
+            return await gateway.api.getThreadPanel({ threadId });
+          } finally {
+            fetched.resolve();
+          }
+        });
+
+        try {
+          await started.promise;
+          reads.apply(first);
+          await expect(pending).rejects.toThrow("The session ended");
+        } finally {
+          release.resolve();
+          await fetched.promise;
+        }
+
+        expect(frames).toEqual(
+          overflow
+            ? [
+                { key: "GetThreadPanel", reset: true, prefix: true },
+                { key: "ListThreadPullRequests", reset: true, prefix: true },
+              ]
+            : [
+                { key: panel, reset: true },
+                { key: list, reset: true },
+              ],
+        );
+      } finally {
+        stop();
+        reads.close();
+      }
+    },
+    20_000,
+  );
+
   test("a failed reactive refresh is retried by the next shared read", async () => {
     const reads = new BffReads();
     let calls = 0;

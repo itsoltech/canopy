@@ -4,6 +4,8 @@ Status (2026-11-28): po jednym logowaniu do GitHub właściciel może przyznać 
 i botom dostęp do wybranych repozytoriów. Odczyt jest domyślny. Zapis wymaga
 osobnego włączenia przy repozytorium. Dostępność w kanałach określa [promocja wydań](release.md).
 
+Status (2026-12-03, kod źródłowy): web i desktop odświeżają otwartą stronę listy PR w BFF i dostają nową rewizję przez SSE (§3).
+
 Aktualizacja (2026-11-28): kompozytor nowego i istniejącego wątku wyszukuje pod `#`
 zgłoszenia i pull requesty przez konto GitHub wybrane dla repozytorium workspace’u.
 Wpisanie numeru, np. `#1386`, obejmuje także zamknięte zgłoszenia i scalone PR.
@@ -1123,14 +1125,15 @@ treści ani pozycji przewijania; krótki ruch używa tokenów i znika przy reduc
 Każda zakładka zachowuje własną pozycję w cache sesji. Patche zachowują poziome
 przewijanie wewnątrz pliku, bez osobnego pionowego viewportu.
 
-Zmiana rewizji PR w overview wątku unieważnia tylko klucze `ListThreadPullRequests`
-tego wątku, także starsze wersje i strony. Pełny overview zasila mapę rewizji przed
+Zmiana rewizji PR w overview wątku unieważnia klucze `ListThreadPullRequests`
+tego wątku. Pełny overview zasila mapę rewizji przed
 obsługą zdarzeń live, więc pierwsze zdarzenie z rewizją 0 oraz powtórzona rewizja nie
 uruchamiają odczytów PR z innych wątków. Rzeczywista niezerowa zmiana rewizji nadal
 rewaliduje zachowawczo `GetPullRequest`, ponieważ overview przenosi tylko najnowsze
 podsumowanie, a powiązanie może obejmować starszy PR. Web/desktop materializuje
 wczytane listy w BFF; nowa odpowiedź przychodzi przez SSE `read-model`, bez pollingu
-panelu i hover card. Cache obejmuje wątek, rewizję i offset strony. Wznowienie overview po przerwie
+panelu i hover card. W web i desktop klucz cache obejmuje wątek i offset strony,
+a rewizja jest częścią odpowiedzi. Wznowienie overview po przerwie
 oznacza odświeżenie współdzielonego odczytu, bez usuwania ostatniego snapshotu. Web/desktop
 (panel oraz osobna strona PR) i mobile zachowują zamontowane sekcje, rozwinięcia
 i scroll podczas rewalidacji tego samego PR. Skeleton jest stanem pierwszego

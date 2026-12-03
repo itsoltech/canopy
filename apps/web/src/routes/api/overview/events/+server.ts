@@ -12,6 +12,7 @@ import type { RequestHandler } from "./$types";
  */
 export const GET: RequestHandler = async ({ request, url }) => {
   const session = bffSession();
+  const supportsReadRefresh = url.searchParams.get("readRefresh") === "1";
   await call(() => session.overview.overview());
 
   return sseResponse(
@@ -23,7 +24,17 @@ export const GET: RequestHandler = async ({ request, url }) => {
         signal,
       ),
     (event) => {
-      if (event.kind === "read-model") return event.projection;
+      if (event.kind === "read-model") {
+        const { projection } = event;
+
+        // A tab opened before the web update understands only resets and complete values.
+        if (!supportsReadRefresh && "refresh" in projection)
+          return projection.prefix
+            ? { key: projection.key, reset: true, prefix: true }
+            : { key: projection.key, reset: true };
+
+        return projection;
+      }
 
       if (event.kind === "subscription") return { id: event.id };
       const update = encode(ui.OverviewUpdateSchema, event.update);
