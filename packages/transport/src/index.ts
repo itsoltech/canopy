@@ -17,3 +17,7 @@ export {
 } from "./server.ts";
 
 export { routedPinnedTransport, pinnedOrigins, type PinnedRoutes } from "./routed-pinned.ts";
+
+export { WorkerLinkChannel } from "./worker-link-channel.ts";
+
+export { SnapshotWriter } from "./snapshot-writer.ts";

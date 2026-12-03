@@ -15,6 +15,7 @@ import { BlobRefSchema, ItemSchema, ItemStatus, type BlobRef, type ThreadEvent }
 import { INLINE_IMAGE_TYPES, previewRefs, type JsonValue, type JsonObject } from "@canopy/domain";
 import { Effect } from "effect";
 import { decodeJsonObject, isString, jsonObject } from "../providers/json.ts";
+import { writeWorkerFrame } from "../gateway-link/link.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import sharp from "sharp";
 import type { JournalError, ThreadEventInit } from "../journal/index.ts";
@@ -155,6 +156,24 @@ export class PreviewStore {
     event: ThreadEvent,
     send: (chunk: { sha256: string; offset: bigint; data: Uint8Array; last: boolean; mimeType: string }) => void,
   ): void {
+    for (const chunk of this.chunks(link, event)) send(chunk);
+  }
+
+  sendEventPreviews(link: GatewayLink, event: ThreadEvent, wait: boolean) {
+    const chunks = this.chunks(link, event);
+
+    if (wait)
+      return (async () => {
+        for (const chunk of chunks)
+          await writeWorkerFrame(link, { case: "blobChunk", value: { ...chunk, threadId: event.threadId } });
+      })();
+
+    for (const chunk of chunks) link.send({ case: "blobChunk", value: { ...chunk, threadId: event.threadId } });
+
+    return undefined;
+  }
+
+  private *chunks(link: GatewayLink, event: ThreadEvent) {
     const body = event.body;
 
     if (body.case !== "itemStarted" && body.case !== "itemCompleted") return;
@@ -178,13 +197,13 @@ export class PreviewStore {
 
       for (let offset = 0; offset < data.length; offset += CHUNK_BYTES) {
         const end = Math.min(offset + CHUNK_BYTES, data.length);
-        send({
+        yield {
           sha256: ref.sha256,
           offset: BigInt(offset),
           data: data.subarray(offset, end),
           last: end === data.length,
           mimeType: ref.mimeType,
-        });
+        };
       }
 
       sent.add(key);

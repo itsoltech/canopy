@@ -39,3 +39,5 @@ export * as computerLink from "./gen/canopy/link/v1/link_pb.ts";
 
 /** Public FailedPrecondition message recognized by clients while owner acknowledgment is pending. */
 export const SERVER_SQLITE_MIGRATION_REQUIRED = "Server SQLite migration acknowledgment required";
+
+export { workerFrameBytes, gatewayFrameBytes } from "./frame-bytes.ts";

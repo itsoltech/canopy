@@ -18,7 +18,7 @@ export const pendingWorkerResult = (message: GatewayMessage) => queued.get(messa
 
 /** Queue only a call ID. The stream reauthorizes and reads the payload when it can actually yield the frame. */
 export async function enqueueAuthorizedResult(
-  outbound: AsyncChannel<GatewayMessage>,
+  outbound: Pick<AsyncChannel<GatewayMessage>, "write">,
   callId: string,
   signal: AbortSignal,
   result: GuardedToolResult,
@@ -46,9 +46,12 @@ export async function enqueueAuthorizedResult(
   signal.addEventListener("abort", cancel, { once: true });
 
   try {
-    if (!outbound.push(marker)) throw new Error("WorkerLink closed before tool result delivery");
-
-    await promise;
+    await Promise.all([
+      promise,
+      outbound.write(marker, signal).then((accepted) => {
+        if (!accepted) throw new Error("WorkerLink closed before tool result delivery");
+      }),
+    ]);
   } finally {
     queued.set(marker, null);
     signal.removeEventListener("abort", cancel);

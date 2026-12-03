@@ -2,6 +2,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { EventAck, HelloSchema, ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import { Journal } from "../journal/index.ts";
+import { JournalWindow } from "./journal-window.ts";
 import type { GatewayLink } from "./link.ts";
 
 /**
@@ -21,37 +22,45 @@ export const journalHello = Effect.fn("delivery.journalHello")(function* () {
   } satisfies Pick<MessageInitShape<typeof HelloSchema>, "journalId" | "threads">;
 });
 
-/**
- * After Welcome: drop what the gateway already has, resend the rest in order. Returns how many were sent.
- * `before` sends what an event needs first (its image previews, WorkerHost.sendPreviews).
- */
-export const resendPending = Effect.fn("delivery.resendPending")(function* (
+const active = new WeakMap<Journal["Service"], JournalWindow>();
+
+export function journalWindow(
+  journal: Journal["Service"],
   link: GatewayLink,
-  before?: (event: ThreadEvent) => void,
+  before?: (event: ThreadEvent) => void | Promise<void>,
   canSend?: (event: ThreadEvent) => boolean,
 ) {
-  const journal = yield* Journal;
+  const previous = active.get(journal);
 
-  if (link.welcome.isolatedEventIngest) yield* journal.resumeDelivery();
-  const persisted = new Map(link.welcome.persisted.map((c) => [c.threadId, c.lastSeq] as const));
-  const events = yield* journal.pending(persisted);
+  if (previous?.link === link) return previous;
+  void previous?.close()?.catch(() => {});
+  const window = new JournalWindow(journal, link, before, canSend);
+  active.set(journal, window);
 
-  let sent = 0;
+  return window;
+}
 
-  for (const event of events) {
-    if (link.heldThreads?.has(event.threadId)) continue;
+export function closeJournalWindow(window: JournalWindow) {
+  if (active.get(window.journal) === window) active.delete(window.journal);
 
-    if (canSend && !canSend(event)) continue;
-    before?.(event);
-    link.send({ case: "threadEvent", value: event }, true);
-    sent++;
-  }
+  return window.close();
+}
 
-  return sent;
+/** Flush the current journal snapshot using transport backpressure. */
+export const resendPending = Effect.fn("delivery.resendPending")(function* (
+  link: GatewayLink,
+  before?: (event: ThreadEvent) => void | Promise<void>,
+  canSend?: (event: ThreadEvent) => boolean,
+) {
+  const window = journalWindow(yield* Journal, link, before, canSend);
+
+  return yield* Effect.promise(() => window.fill());
 });
 
 export const applyAck = Effect.fn("delivery.applyAck")(function* (ack: EventAck) {
   const journal = yield* Journal;
+  const removed = yield* journal.ack(ack.threadId, ack.ackSeq);
+  active.get(journal)?.ack(ack);
 
-  return yield* journal.ack(ack.threadId, ack.ackSeq);
+  return removed;
 });

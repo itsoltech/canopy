@@ -4,6 +4,7 @@ import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/doma
 import {
   DeviceLogin,
   HelloSchema,
+  gatewayFrameBytes,
   ItemDeltaField,
   PermissionMode,
   Provider,
@@ -11,7 +12,7 @@ import {
   WorkerMessageSchema,
   type GatewayMessage,
 } from "@canopy/contracts";
-import { AsyncChannel } from "@canopy/transport";
+import { AsyncChannel, WorkerLinkChannel } from "@canopy/transport";
 import { WorkerConnection } from "./connection.ts";
 
 test("outbox retries preserve command id across connections; concurrent sends share one acknowledgement", async () => {
@@ -271,5 +272,27 @@ test("configured ACP commands require the current worker capability and assigned
   } finally {
     current.close();
     legacy.close();
+  }
+});
+
+test("bulk writes stop at the byte budget and a heartbeat echo passes queued attachment chunks", async () => {
+  const outbound = new WorkerLinkChannel(gatewayFrameBytes);
+  const connection = new WorkerConnection("worker", create(HelloSchema), outbound);
+  const chunk = { case: "blobChunk" as const, value: { data: new Uint8Array(256 * 1024) } };
+  const consumer = outbound[Symbol.asyncIterator]();
+
+  try {
+    for (let i = 0; i < 63; i++) expect(await connection.write(chunk)).toBe(true);
+    let admitted = false;
+    const pending = connection.write(chunk).then((ok) => (admitted = ok));
+    connection.send({ case: "heartbeatEcho", value: { sequence: 17n } });
+    expect((await consumer.next()).value?.payload.case).toBe("heartbeatEcho");
+    expect(outbound.queuedItems).toBe(63);
+    expect(admitted).toBe(false);
+    expect((await consumer.next()).value?.payload.case).toBe("blobChunk");
+    expect(await pending).toBe(true);
+  } finally {
+    connection.close();
+    await consumer.return();
   }
 });

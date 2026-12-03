@@ -1,3 +1,5 @@
+import { SnapshotWriter } from "@canopy/transport";
+import { writeWorkerFrame, type GatewayLink } from "../gateway-link/link.ts";
 import { create, toJson } from "@bufbuild/protobuf";
 import {
   AgentEnvironmentReportSchema,
@@ -20,6 +22,23 @@ import { WorkerPlugins } from "./plugins.ts";
 import { copyChanged } from "./skill-directory.ts";
 import { previewLocalSkillCopy } from "./skill-preview.ts";
 import { deviceSkillInventoryRoots } from "./skill-targets.ts";
+
+export function environmentReporter(currentLink: () => GatewayLink | undefined) {
+  const writer = new SnapshotWriter();
+
+  return (value: AgentEnvironmentReport) => {
+    const link = currentLink();
+
+    if (link)
+      void writer
+        .write(
+          value.revision,
+          (signal) => writeWorkerFrame(link, { case: "agentEnvironment", value }, { signal }),
+          true,
+        )
+        .catch(() => link.close());
+  };
+}
 
 /** Reconcile only owner-approved immutable artifacts; never execute their scripts or install dependencies. */
 export class WorkerAgentEnvironment {

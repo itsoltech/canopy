@@ -28,7 +28,7 @@ import {
 } from "@canopy/contracts";
 import type { JsonValue } from "@canopy/domain";
 import { applyWorkerConfig } from "@canopy/worker/config";
-import type { GatewayLink } from "@canopy/worker/gateway-link";
+import { writeWorkerFrame, type GatewayLink } from "@canopy/worker/gateway-link";
 import { ThreadSecretFiles } from "../../../apps/worker/src/runtime/thread-secrets.ts";
 import type { LogPullSource } from "@canopy/logs";
 import type { WorkerTracing } from "../../../apps/worker/src/diagnostics/tracing.ts";
@@ -52,6 +52,13 @@ export const SCRIPTED_MODELS: MessageInitShape<typeof ProfileModelsSchema>[] = [
       { id: "gpt-5.5", displayName: "GPT-5.5", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
     ],
   },
+];
+
+type EventArgs = [
+  threadId: string,
+  turnId: string,
+  body: MessageInitShape<typeof ThreadEventSchema>["body"],
+  rawJson?: string,
 ];
 
 type CommandKind = Command["kind"];
@@ -165,11 +172,11 @@ export class ScriptedWorker {
     });
   }
 
-  emit(threadId: string, turnId: string, body: MessageInitShape<typeof ThreadEventSchema>["body"], rawJson = "{}") {
+  #event(...[threadId, turnId, body, rawJson = "{}"]: EventArgs) {
     const journalSeq = (this.#seq.get(threadId) ?? 0n) + 1n;
     this.#seq.set(threadId, journalSeq);
 
-    const event = create(ThreadEventSchema, {
+    return create(ThreadEventSchema, {
       threadId,
       turnId,
       journalSeq,
@@ -177,7 +184,14 @@ export class ScriptedWorker {
       ...(body && { body }),
       rawJson,
     });
+  }
 
+  writeEvent(...args: EventArgs) {
+    return writeWorkerFrame(this.link, { case: "threadEvent", value: this.#event(...args) });
+  }
+
+  emit(...args: EventArgs) {
+    const event = this.#event(...args);
     this.link.send({ case: "threadEvent", value: event });
 
     return event;

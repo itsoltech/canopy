@@ -1,3 +1,4 @@
+import { SnapshotWriter } from "@canopy/transport";
 import { jsonRows } from "../sql-values.ts";
 import { arrayParam, wallTime } from "../sql-values.ts";
 import { isSqlite, rowLock } from "../store/storage-sql.ts";
@@ -56,6 +57,7 @@ export interface AcceptedSkillReport {
 
 export class AgentEnvironment {
   readonly db: EnvironmentDatabase;
+  readonly #refreshes = new WeakMap<WorkerConnection, SnapshotWriter>();
   readonly skills: EnvironmentSkills;
   /** Only an accepted report on this live connection can authorize reading or moving a local copy. */
   readonly skillReports = new WeakMap<WorkerConnection, AcceptedSkillReport>();
@@ -251,7 +253,7 @@ export class AgentEnvironment {
     return snapshot;
   }
 
-  async sync(workerId?: string): Promise<ui.AgentEnvironmentSnapshot> {
+  async sync(workerId?: string, background = false): Promise<ui.AgentEnvironmentSnapshot> {
     const snapshot = await this.snapshot();
 
     for (const worker of snapshot.workers) {
@@ -263,7 +265,23 @@ export class AgentEnvironment {
       if (!connection?.isOpen || !connection.hello.capabilities.includes("agent_environment_v1")) continue;
 
       const desired = await this.desired(snapshot, worker, connection);
-      connection.send({ case: "agentEnvironment", value: desired });
+
+      let writer = this.#refreshes.get(connection);
+
+      if (!writer) {
+        writer = new SnapshotWriter();
+        this.#refreshes.set(connection, writer);
+      }
+
+      const sent = writer.write(
+        desired.revision,
+        (signal) => connection.write({ case: "agentEnvironment", value: desired }, signal),
+        background,
+      );
+
+      // Hello and CLI reports arrive on the inbound pump. Keep reading while the peer drains its outbound data.
+      if (background) void sent.catch(() => connection.close());
+      else await sent;
     }
 
     return snapshot;
@@ -353,7 +371,7 @@ export class AgentEnvironment {
       }),
     );
 
-    await this.sync(changed ? undefined : workerId);
+    await this.sync(changed ? undefined : workerId, true);
     this.options.changed();
   }
 

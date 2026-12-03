@@ -325,10 +325,10 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
 
     const operation = request(source, Provider.CLAUDE, "", "native", failed.id);
     const originalLink = f.workerLink;
-    const send = originalLink.send.bind(originalLink);
+    const write = originalLink.write.bind(originalLink);
     let preparedSession = "";
     // Lose the real ACK after the worker journals its result, before it reaches the gateway.
-    originalLink.send = (frame, replay) => {
+    originalLink.write = async (frame, ...options) => {
       if (frame.case === "commandResult" && frame.value.preparedThreadProvider?.providerThreadId) {
         preparedSession = frame.value.preparedThreadProvider.providerThreadId;
         originalLink.close();
@@ -336,7 +336,7 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
         return;
       }
 
-      send(frame, replay);
+      return write(frame, ...options);
     };
 
     let turnId: string;
@@ -373,7 +373,7 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
       expect(accountsSince(before)).toEqual(["source-account"]);
     } finally {
       Reflect.deleteProperty(updates, "draining");
-      originalLink.send = send;
+      originalLink.write = write;
       await f.restartGateway();
       await f.restartWorker();
     }
@@ -619,20 +619,20 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     const choice = request(source, Provider.CLAUDE, "Open a blank review.");
     const before = f.inputs().length;
     const connection = f.gw.core.link.connections.get(f.workerId)!;
-    const send = connection.send.bind(connection);
+    const write = connection.write.bind(connection);
     const originalLink = f.workerLink;
     let lostContext: string | undefined;
-    connection.send = (frame) => {
+    connection.write = async (frame, signal) => {
       const kind = frame.case === "command" && frame.value.kind;
 
       if (kind && kind.case === "startTurn" && kind.value.input?.text === choice.message.text) {
         lostContext = kind.value.priorContext ?? "";
         originalLink.close();
 
-        return;
+        return true;
       }
 
-      send(frame);
+      return write(frame, signal);
     };
 
     try {
@@ -655,7 +655,7 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
       expect((await active(source.id)).provider).toBe(Provider.CLAUDE);
       expect(f.inputs().slice(before)).toEqual([]);
     } finally {
-      connection.send = send;
+      connection.write = write;
       await f.disconnect();
       await f.reconnect();
     }

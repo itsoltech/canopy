@@ -12,7 +12,7 @@ import { workerCapabilities } from "./capabilities.ts";
 import { defaultConfigPath, defaultDataDir, loadLocalConfig } from "./config/local.ts";
 import { defaultAntigravityHome } from "./config/homes.ts";
 import { resolveWorktreeRoots, type WorktreeRoots } from "./git/worktree-roots.ts";
-import { journalHello, openGatewayLink, resendPending, type GatewayLink } from "./gateway-link/index.ts";
+import { journalHello, openGatewayLink, type GatewayLink } from "./gateway-link/index.ts";
 import { Journal } from "./journal/index.ts";
 import { workerServiceInvocation } from "./runtime/service-invocation.ts";
 import { serveLink, WorkerHost } from "./runtime/index.ts";
@@ -408,17 +408,7 @@ while (!stopping.signal.aborted) {
     desktopStatus("online");
     backoffMs = 1_000;
 
-    const resent = await runtime.runPromise(
-      resendPending(
-        link,
-        (event) => host.sendPreviews(link, event),
-        (event) => host.canSendEvent(event),
-      ),
-    );
-
-    console.info(
-      `connected to ${networkRoute.endpoint.gateway_url}${resent > 0 ? `, resent ${resent} journal event(s)` : ""}`,
-    );
+    console.info(`connected to ${networkRoute.endpoint.gateway_url}`);
 
     const heartbeat = setInterval(() => {
       desktopStatus("online");

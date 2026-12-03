@@ -1,3 +1,4 @@
+import { journalOutbox } from "./outbox.ts";
 import { advisorJournal } from "./advisors.ts";
 import { Database } from "bun:sqlite";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
@@ -98,7 +99,8 @@ export interface OpenTurn {
 
 export class Journal extends Context.Service<
   Journal,
-  ReturnType<typeof providerSwitchJournal> &
+  ReturnType<typeof journalOutbox> &
+    ReturnType<typeof providerSwitchJournal> &
     ReturnType<typeof advisorJournal> & {
       readonly journalId: string;
       codexSessionPath: ReturnType<typeof codexSessions>["codexSessionPath"];
@@ -140,15 +142,6 @@ export class Journal extends Context.Service<
         botId: string,
         turnId: string,
       ): Effect.Effect<ThreadEvent | undefined, JournalError>;
-      /** Gateway persisted everything up to ackSeq: drop it. Returns the number of removed events. */
-      ack(threadId: string, ackSeq: bigint): Effect.Effect<number, JournalError>;
-      /** Threads with unacked events and their last journal_seq (Hello.threads). */
-      cursors(): Effect.Effect<ReadonlyArray<ThreadCursor>, JournalError>;
-      /**
-       * Events to (re)send after Welcome: everything above the persisted cursor per thread, oldest first.
-       * Events at or below a persisted cursor are dropped on the way.
-       */
-      pending(persisted: ReadonlyMap<string, bigint>): Effect.Effect<ReadonlyArray<ThreadEvent>, JournalError>;
       /** Check durable references and prune synchronously so an append cannot race deletion. */
       prunePreviews(prune: (pending: ReadonlySet<string>) => void): Effect.Effect<void, JournalError>;
       goalResetCommand(
@@ -297,36 +290,6 @@ function botAdmission(db: Database, append: (botId: string, event: ThreadEventIn
   });
 }
 
-function journalOutbox(db: Database) {
-  const deleteUpTo = db.query("DELETE FROM events WHERE thread_id = $thread AND journal_seq <= $seq");
-
-  const cursorRows = db.query<{ thread_id: string; last_seq: number }, []>(
-    "SELECT thread_id, MAX(journal_seq) AS last_seq FROM events GROUP BY thread_id ORDER BY thread_id",
-  );
-
-  const threadsWithEvents = db.query<{ thread_id: string }, []>("SELECT DISTINCT thread_id FROM events");
-
-  const eventsAfter = db.query<{ payload: Uint8Array }, { thread: string; seq: number }>(
-    "SELECT payload FROM events WHERE thread_id = $thread AND journal_seq > $seq ORDER BY journal_seq",
-  );
-
-  const pendingTx = db.transaction((persisted: ReadonlyMap<string, bigint>) => {
-    const out: ThreadEvent[] = [];
-
-    for (const { thread_id: thread } of threadsWithEvents.all()) {
-      const cursor = Number(persisted.get(thread) ?? 0n);
-
-      if (cursor > 0) deleteUpTo.run({ thread, seq: cursor });
-
-      for (const row of eventsAfter.all({ thread, seq: cursor })) out.push(fromBinary(ThreadEventSchema, row.payload));
-    }
-
-    return out;
-  });
-
-  return { deleteUpTo, cursorRows, pendingTx };
-}
-
 function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: string): Journal["Service"] {
   let shuttingDown = false;
 
@@ -335,11 +298,13 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
 
   const journalId = db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'journal_id'").get()!.value;
 
-  const nextSeq = db.query<{ last_seq: number }, { thread: string }>(
-    `INSERT INTO thread_seq (thread_id, last_seq) VALUES ($thread, 1)
+  const nextSeq = db
+    .query<{ last_seq: bigint }, { thread: string }>(
+      `INSERT INTO thread_seq (thread_id, last_seq) VALUES ($thread, 1)
      ON CONFLICT (thread_id) DO UPDATE SET last_seq = last_seq + 1
      RETURNING last_seq`,
-  );
+    )
+    .safeIntegers(true);
 
   const insertEvent = db.query(
     "INSERT INTO events (thread_id, journal_seq, event_id, payload, created_at) VALUES ($thread, $seq, $id, $payload, $at)",
@@ -351,7 +316,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
   const homes = claudeSessionTracking(db, attempt);
 
   const appendTx = db.transaction((threadId: string, event: ThreadEventInit) => {
-    const seq = BigInt(nextSeq.get({ thread: threadId })!.last_seq);
+    const seq = nextSeq.get({ thread: threadId })!.last_seq;
 
     const { $typeName: _, ...fields } = event;
 
@@ -380,7 +345,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
 
     insertEvent.run({
       thread: threadId,
-      seq: Number(seq),
+      seq,
       id: full.eventId,
       payload: toBinary(ThreadEventSchema, full),
       at: Date.now(),
@@ -392,8 +357,6 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
 
     return full;
   });
-
-  const { deleteUpTo, cursorRows, pendingTx } = journalOutbox(db);
 
   const admit = botAdmission(db, appendTx);
 
@@ -415,15 +378,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     append: Effect.fn("Journal.append")((threadId: string, event: ThreadEventInit) =>
       attempt("append", () => measuredAppend(appendTx(threadId, redact(threadId, event)))),
     ),
-    ack: Effect.fn("Journal.ack")((threadId: string, ackSeq: bigint) =>
-      attempt("ack", () => deleteUpTo.run({ thread: threadId, seq: Number(ackSeq) }).changes),
-    ),
-    cursors: Effect.fn("Journal.cursors")(() =>
-      attempt("cursors", () => cursorRows.all().map((r) => ({ threadId: r.thread_id, lastSeq: BigInt(r.last_seq) }))),
-    ),
-    pending: Effect.fn("Journal.pending")((persisted: ReadonlyMap<string, bigint>) =>
-      attempt("pending", () => pendingTx(persisted)),
-    ),
+    ...journalOutbox(db, attempt),
     prunePreviews: (prune) => attempt("prunePreviews", () => prune(pendingPreviewHashes(db))),
     openBackgroundTasks: Effect.fn("Journal.openBackgroundTasks")(() =>
       attempt("openBackgroundTasks", () =>
