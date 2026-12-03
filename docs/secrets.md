@@ -1,5 +1,11 @@
 # Sekrety projektów i wątków
 
+Aktualizacja (2026-12-03, kod źródłowy). Gdy połączony worker podczas aktywnej
+tury odmawia dostępu do pliku sekretu projektu z powodu niegotowego filtra
+wyników, karta narzędzia w web, desktopie i mobile wyjaśnia przyczynę.
+Zapis odmowy zawiera wyłącznie stały komunikat, bez argumentów i prywatnego
+wyniku. [Ograniczenia Codexa](codex-adapter.md#sekrety-projektu)
+
 Aktualizacja (2026-11-28): projekt może przechowywać **loginy** (konta testowe), którymi
 agent loguje się w Agent Browser bez poznania hasła. Login ma listę stron, nazwę
 użytkownika, hasło, opcjonalny kod jednorazowy (TOTP) i tryb zgody.

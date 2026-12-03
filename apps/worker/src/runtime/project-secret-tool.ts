@@ -1,4 +1,4 @@
-import { decodeAgentBusCall } from "@canopy/domain";
+import { decodeAgentBusCall, PROJECT_SECRET_OUTPUT_UNPROTECTED } from "@canopy/domain";
 import { Result } from "effect";
 import type { ThreadEventInit } from "../journal/journal.ts";
 
@@ -43,7 +43,11 @@ export function hideProjectSecretCall(event: ThreadEventInit): ThreadEventInit {
 
   if (content?.case === "agentBusCall") {
     content.value.argumentsJson = "{}";
-    content.value.resultJson = "";
+    // Keep only the fixed local refusal. Other replies may include private delivery details.
+    content.value.resultJson =
+      content.value.isError && content.value.resultJson === PROJECT_SECRET_OUTPUT_UNPROTECTED
+        ? PROJECT_SECRET_OUTPUT_UNPROTECTED
+        : "";
   }
 
   if (content?.case === "toolCall") {

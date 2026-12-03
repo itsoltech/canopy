@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Aktualizacja (2026-12-03, kod źródłowy). Karta odmowy pliku sekretu projektu
+wyjaśnia brak ochrony wyników i wskazuje ograniczenia Codexa na Windows oraz
+przy natywnym logowaniu. [Sekrety projektu](#sekrety-projektu)
+
 Status gałęzi rozwojowej (2026-12-03). Worker zapisuje w logu etap
 błędu izolowanego generowania tekstu, w tym konsultacji doradcy. Rozróżnia
 przygotowanie, inicjalizację app-servera, żądania i przetwarzanie zdarzeń tury
