@@ -8,12 +8,54 @@ import {
   createSqliteSchemaV5,
   createSqliteSchemaV6,
   createSqliteSchemaV7,
+  createSqliteSchemaV8,
   SQLITE_SCHEMA_VERSION,
+  sqliteV9,
 } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 
 const directory = tempDirs();
 const time = "2024-01-02T03:04:05.123456Z";
+
+test("v9 keeps queued messages and allows a distinct quota continuation", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV8(db);
+  db.exec(sqliteV9);
+  db.exec("PRAGMA user_version=9");
+  const owner = randomUUID();
+  const project = randomUUID();
+  const thread = randomUUID();
+  const source = randomUUID();
+  const recovery = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+  db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+    VALUES(?, ?, ?, ?, 'main','gateway','openai','idle')`).run(thread, project, thread, owner);
+  db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id)
+    VALUES(?,?,1,'user','failed','{}',?),(?,?,3,'user','queued','{"text":"Queued prompt"}',?)`).run(
+    source,
+    thread,
+    owner,
+    randomUUID(),
+    thread,
+    owner,
+  );
+
+  const insert = db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,resumes_turn_id,resume_reason)
+    VALUES(?, ?, ?, 'recovery','queued','{}', ?, ?)`);
+
+  expect(sqliteArchiveVersion(db)).toBe(9);
+  expect(() => insert.run(recovery, thread, 2, source, "provider_quota")).toThrow("turns_provider_not_queued");
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  insert.run(recovery, thread, 2, source, "provider_quota");
+  expect(() => insert.run(randomUUID(), thread, 4, source, "provider_quota")).toThrow("UNIQUE");
+  expect(db.query("SELECT status,input FROM turns WHERE thread_id=? ORDER BY ordinal").values(thread)).toEqual([
+    ["failed", "{}"],
+    ["queued", "{}"],
+    ["queued", '{"text":"Queued prompt"}'],
+  ]);
+});
 
 test("v6 backfills retained activity once, ignoring moved thread creation", () => {
   using db = new Database(":memory:");

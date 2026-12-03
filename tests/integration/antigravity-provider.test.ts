@@ -89,7 +89,8 @@ async function withWorker<T>(
 }
 
 test("Antigravity account quotas flow from agy into SQLite and the provider overview", async () => {
-  const gateway = await startScriptedSqliteTestGateway();
+  let quotaNow: number | undefined;
+  const gateway = await startScriptedSqliteTestGateway({ quotaClock: () => quotaNow ?? Date.now() });
 
   try {
     const dataDir = makeTemp("canopy-agy-usage-worker-");
@@ -224,6 +225,29 @@ test("Antigravity account quotas flow from agy into SQLite and the provider over
         await refresh();
 
         expect(quotas(await eventually(readWorkers, (items) => !quotas(items)?.length))).toBeUndefined();
+
+        const projectId = (await gateway.api.createProject({ name: "Antigravity quota recovery" })).project!.id;
+        const workspaceId = (await gateway.api.createWorkspace({ projectId, workerId, rootPath: root })).workspace!.id;
+
+        const threadId = (
+          await gateway.api.createThread({
+            projectId,
+            workspaceId,
+            provider: Provider.ANTIGRAVITY,
+            model: "gemini-3.1-pro",
+          })
+        ).thread!.id;
+
+        const read = () => gateway.runtime.runPromise(GatewayStore.use((store) => store.turnsOf(threadId)));
+        const failed = (await gateway.api.sendMessage({ threadId, text: "Reach the individual quota" })).turn!;
+        const waiting = await eventually(read, (turns) => turns[1]?.trigger === "recovery", 15_000);
+        expect(waiting[0]).toMatchObject({ id: failed.id, status: "failed" });
+        expect(waiting[1]).toMatchObject({ status: "queued", resumes_turn_id: failed.id, input: { text: "Continue" } });
+
+        quotaNow = Date.now() + 8 * 60_000;
+        await gateway.core.usage.pumpDue();
+        const resumed = await eventually(read, (turns) => turns[1]?.status === "completed", 15_000);
+        expect(resumed[1]).toMatchObject({ id: waiting[1]!.id, status: "completed" });
       },
       "1.5.22",
     );

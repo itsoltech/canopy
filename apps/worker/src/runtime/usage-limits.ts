@@ -6,7 +6,7 @@ import {
   type CodexQuotaObservation,
   type ProviderUsageSnapshot,
 } from "@canopy/contracts";
-import { sanitizeProviderUsage, usageLimitCode } from "@canopy/domain/provider-usage";
+import { sanitizeProviderUsage, usageLimitCode, usageLimitFailure } from "@canopy/domain/provider-usage";
 import { harnessOf } from "@canopy/domain/harnesses";
 import type { ThreadEventInit } from "../journal/index.ts";
 import type { ResolvedProfile } from "../providers/profiles.ts";
@@ -93,7 +93,7 @@ export function usageReporter(
       );
       publish();
     },
-    failure: (init: ThreadEventInit) => usageFailure(latest, init),
+    failure: (init: ThreadEventInit) => usageFailure(latest, init, plan && provider === Provider.ANTIGRAVITY),
   };
 
   ctx.state.usageObservers.set(key, observer);
@@ -101,13 +101,34 @@ export function usageReporter(
   return observer;
 }
 
-function usageFailure(snapshot: ProviderUsageSnapshot | undefined, init: ThreadEventInit): ThreadEventInit {
+/** Antigravity can reject a prompt before its separate account read sees the exhausted bucket. */
+function antigravityQuotaFailure(reason: string) {
+  const reset =
+    /\bIndividual quota reached\.[^.]*\. Resets in (?:(\d{1,2})d\s*)?(?:(\d{1,2})h\s*)?(?:(\d{1,2})m\s*)?(?:(\d{1,2})s)?\.$/i.exec(
+      reason,
+    );
+
+  if (!reset) return;
+  const [, days, hours, minutes, seconds] = reset;
+  const wait = Number(days ?? 0) * 86400 + Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
+
+  return wait > 0 ? `usage_limit:usage:${Math.ceil(Date.now() / 1000) + wait}` : undefined;
+}
+
+function usageFailure(
+  snapshot: ProviderUsageSnapshot | undefined,
+  init: ThreadEventInit,
+  antigravity: boolean,
+): ThreadEventInit {
   if (init.body?.case === "turnFinished") {
     const end = init.body.value;
 
     // Throughput and max-turn failures are also classified as usage limits, but do not identify a plan window.
-    if (end.errorCode === "usage_limit" || end.errorCode === "usageLimitExceeded")
-      end.errorCode = usageLimitCode(snapshot, end.errorCode);
+    if (end.errorCode === "usage_limit" || end.errorCode === "usageLimitExceeded") {
+      const code = usageLimitCode(snapshot, end.errorCode);
+      const timed = antigravity && antigravityQuotaFailure(end.reason ?? "");
+      end.errorCode = timed && !usageLimitFailure(code) ? timed : code;
+    }
   }
 
   return init;

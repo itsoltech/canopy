@@ -1,4 +1,4 @@
-import { isSqlite, uuidSet } from "./storage-sql.ts";
+import { databaseNow, isSqlite, uuidSet } from "./storage-sql.ts";
 import { turnRows } from "./turn-record.ts";
 import { classifyFailure } from "@canopy/domain/failures";
 import type { Harness } from "@canopy/domain/harnesses";
@@ -105,11 +105,18 @@ export function prioritizeContinuation(
   intent: ProviderSwitchIntent,
 ) {
   return Effect.gen(function* () {
+    const superseded = isSqlite(sql)
+      ? yield* sql<{ id: string }>`UPDATE turns AS u SET status='cancelled', completed_at=${databaseNow(sql)}
+        WHERE u.thread_id=${threadId} AND u.status='queued' AND u.trigger='recovery'
+          AND u.resume_reason='provider_quota' AND u.resumes_turn_id=${intent.continueTurnId}
+          AND NOT ${sql.literal(DISPATCHED)} RETURNING id`
+      : [];
+
     const rows = yield* sql<{ id: string; ordinal: number }>`
       SELECT u.id,u.ordinal FROM turns u WHERE u.thread_id=${threadId} AND u.status='queued'
         AND u.rewind_id IS NULL AND NOT ${sql.literal(DISPATCHED)} AND NOT ${sql.literal(PREPARED_SWITCH)} ORDER BY u.ordinal`;
 
-    if (rows.length < 2) return [];
+    if (rows.length < 2) return superseded.map((turn) => turn.id);
     const rebound = rows.filter((row) => row.id !== turnId).map((row) => row.id);
     const ids = [turnId, ...rebound];
     yield* sql`UPDATE turns SET ordinal=-ordinal WHERE thread_id=${threadId} AND id IN (${uuidSet(sql, ids)})`;
@@ -126,6 +133,6 @@ export function prioritizeContinuation(
         rows.map((row) => row.ordinal),
       )}) AS o WHERE u.thread_id=${threadId} AND u.id=o.id`;
 
-    return rebound;
+    return [...superseded.map((turn) => turn.id), ...rebound];
   });
 }

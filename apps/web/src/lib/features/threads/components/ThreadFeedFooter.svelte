@@ -169,6 +169,7 @@
       {thread}
       {worker}
       running={view.running}
+      recoveryQueued={view.ownTurns.some((turn) => turn.trigger === "recovery" && turn.status === "queued")}
       runningTurn={view.ownTurns.find((turn) => turn.status === "running")}
       {advisorConsultation}
       onconsultation={(id) => onreveal(id)}

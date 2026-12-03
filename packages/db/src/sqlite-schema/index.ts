@@ -16,6 +16,7 @@ import sqliteV7 from "./v7-activity.sql" with { type: "text" };
 import providerUsageV8 from "./v8-provider-usage.sql" with { type: "text" };
 import advisorUsageV9 from "./v9-advisor-usage.sql" with { type: "text" };
 import usageActivityView from "./usage-activity-view.sql" with { type: "text" };
+import sqliteV10 from "./v10-quota-recovery.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV4 = [sqliteV4Tools, sqliteV4Chat].join("\n");
@@ -26,13 +27,13 @@ export const sqliteV8 = [providerUsageV8, providerLimit].join("\n");
 
 export const sqliteV9 = [advisorUsageV9, usageActivityView].join("\n");
 
-export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived, sqliteV6, sqliteV7 };
+export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived, sqliteV6, sqliteV7, sqliteV10 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 9;
+export const SQLITE_SCHEMA_VERSION = 10;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -55,8 +56,9 @@ const v5 = { ...v4, version: 5, derived: v4.derived + "\n" + sqliteV5 };
 const v6 = { ...v5, version: 6, derived: v5.derived + "\n" + sqliteV6 };
 const v7 = { ...v6, version: 7, derived: v6.derived + "\n" + sqliteV7 };
 const v8 = { ...v7, version: 8, derived: v7.derived + "\n" + sqliteV8 };
-const current = { ...v8, version: SQLITE_SCHEMA_VERSION, derived: v8.derived + "\n" + sqliteV9 };
-const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, current];
+const v9 = { ...v8, version: 9, derived: v8.derived + "\n" + sqliteV9 };
+const current = { ...v9, version: SQLITE_SCHEMA_VERSION, derived: v9.derived + "\n" + sqliteV10 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, current];
 
 type Schema = typeof current;
 

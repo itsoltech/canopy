@@ -992,6 +992,32 @@ stateDiagram-v2
 - `turn_id` generuje gateway przed wysłaniem, więc `StartTurn` jest idempotentne. `client_request_id` deduplikuje ponowione akcje z UI.
 - Każda komenda niesie pełny `ThreadSpec` (placement, ustawienia, `provider_thread_id`). Worker może więc wznowić wątek nawet po utracie lokalnego stanu. Baza jest źródłem prawdy, a SQLite workera to dziennik i cache.
 
+### Wznowienie po resecie limitu
+
+Status (2026-12-03, kod źródłowy). Gateway przechowuje wiadomości w kolejce, gdy
+natywna instancja Codexa, Claude lub Antigravity ma wyczerpany limit z terminem
+resetu. Ostrzeżenie o zbliżającym się limicie nie wstrzymuje wysyłki.
+
+Jeśli taki limit przerwie rozpoczętą turę użytkownika, Canopy kolejkuje jedno
+`Continue` w tej samej sesji przed zwykłymi wiadomościami. Kolejne prompty
+zachowują kolejność. Gateway zapisuje oczekiwanie w SQLite i sprawdza aktualny
+limit profilu przed wysyłką. Po resecie podejmuje próbę w ciągu 15 sekund,
+jeśli worker jest dostępny. Jeśli użytkownik odnowi limit u dostawcy wcześniej,
+świeży odczyt dostępnego limitu przyspiesza sprawdzenie kolejki, także gdy
+dostawca pozostawił pierwotną godzinę resetu. Wciąż wyczerpane okna mogą ją
+wstrzymać. Ręczne **Continue with…** dla tej samej tury
+zastępuje automatyczne wznowienie. Web i desktop pokazują zaplanowaną
+kontynuację jako zegar w wierszu ostrzeżenia o limicie. Wskazówka jest
+dostępna po najechaniu, uzyskaniu fokusu lub dotknięciu zegara. Gdy wiersz
+nie zawiera odczytu limitu, pokazuje etykietę stanu obok zegara. Dopóki
+kontynuacja czeka, pusty edytor ukrywa przycisk **Continue**.
+
+Limity o nieznanym terminie nie uruchamiają automatycznego wznowienia.
+Antigravity może raportować niezależne limity grup modeli. Gdy wyczerpała się
+tylko część grup, podstawą wstrzymania wątku jest błąd jego własnej tury.
+Jednorazowy tryb uprawnień obowiązuje tylko w pierwotnej turze. Zadania z celem
+mają własny cykl życia. [Limity kont](provider-accounts.md#limity-planu-i-dodatkowe-użycie)
+
 ### Przyjęcie wiadomości
 
 `SendMessage` ma trzy kroki. Tylko drugi trzyma blokadę wiersza wątku i połączenie z puli:

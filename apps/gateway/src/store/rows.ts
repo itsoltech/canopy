@@ -168,6 +168,8 @@ export interface ThreadWorktreeColumns {
 export interface TurnRow {
   provider_switch?: import("./provider-switch-intent.ts").ProviderSwitchIntent | null;
   resumes_turn_id?: string | null;
+  resume_reason?: string | null;
+  quota_wait_until?: string | null;
   rewind_id?: string | null;
   provider?: string | null;
   provider_profile_id?: string | null;

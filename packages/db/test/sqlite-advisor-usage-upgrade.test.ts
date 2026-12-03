@@ -84,7 +84,7 @@ test("v8 reclassifies retained advisor usage and replays remote usage without dr
   expect(sqliteArchiveVersion(db)).toBe(8);
   upgradeSqliteSchema(db);
   upgradeSqliteSchema(db);
-  expect(sqliteArchiveVersion(db)).toBe(9);
+  expect(sqliteArchiveVersion(db)).toBe(10);
   expect(counters.values()).toEqual(originalCounters);
   expect(
     db

@@ -366,6 +366,12 @@ resecie stary procent nie oznacza aktualnego wyczerpania. Błąd tury zachowuje
 rodzaj okna i reset w kodzie `usage_limit:<window>:<unix-seconds>`; późniejszy
 raport konta nie zmienia historycznej karty. Szczegóły są w „Show details”.
 
+Aktualizacja (2026-12-03, kod źródłowy). Świeży odczyt po ręcznym odnowieniu
+limitu pozwala kolejce wątku ruszyć przed zapowiedzianym resetem. Wystarczy
+potwierdzenie dostępnego limitu w tym samym oknie. Termin nowego okna może
+pozostać taki sam. Raporty trafiają do Canopy podczas zwykłych odczytów lub
+po użyciu **Refresh** w ustawieniach dostawcy. [Wznowienie kolejki](threads.md#wznowienie-po-resecie-limitu)
+
 Dolny pasek sidebara web/desktop i mobile rezerwuje stały slot na kompaktowy
 wskaźnik użycia. W web/desktop paski mają szerokość 2,5 rem (40 px przy domyślnej
 skali), a przycisk i rezerwowany slot mieszczą je z poziomym paddingiem bez zmiany

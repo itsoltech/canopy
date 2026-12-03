@@ -355,6 +355,8 @@ async function ingestReceived(
     if (stored.advisorFollowupTurnId || body.case === "turnStarted" || body.case === "turnFinished")
       await publishIngestTurn(hostContext, stored);
 
+    for (const turnId of stored.quotaTurnIds ?? []) await coreBroadcastTurn(hostContext, stored.threadId, turnId);
+
     if (
       body.case === "threadReady" ||
       body.case === "turnStarted" ||

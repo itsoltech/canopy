@@ -51,6 +51,7 @@ export interface StoredEvent {
   readonly event: ThreadEvent;
   readonly interaction?: ui.Interaction;
   readonly advisorFollowupTurnId?: string | undefined;
+  readonly quotaTurnIds?: readonly string[] | undefined;
 }
 
 export interface IngestResult {
@@ -93,6 +94,8 @@ function storedEventIds(sql: SqlClient.SqlClient, threadId: string, events: read
   );
 }
 
+type AppliedEvent = Effect.Success<ReturnType<typeof applySideEffects>>;
+
 /** Derive extra timeline entries under the same journal lock, before acknowledging the worker. */
 function appendWorkerEffects(
   sql: SqlClient.SqlClient,
@@ -100,15 +103,24 @@ function appendWorkerEffects(
   event: ThreadEvent,
   seq: bigint,
   ownerId: string,
-  finishedTrigger: string | undefined,
+  applied: AppliedEvent,
+  derive: boolean,
 ) {
   return Effect.gen(function* () {
     const { threadId } = event;
+    const quotaTurnIds = applied?.quotaTurnIds;
+
+    if (!derive || (event.body.case !== "itemCompleted" && applied?.trigger !== "advisor_review")) {
+      stored.push({ threadId, seq, event, quotaTurnIds });
+
+      return seq;
+    }
+
     const advisorFollowupTurnId = yield* queueAdvisorFollowup(sql, event, ownerId);
-    stored.push({ threadId, seq, event, advisorFollowupTurnId });
+    stored.push({ threadId, seq, event, advisorFollowupTurnId, quotaTurnIds });
 
     const extra =
-      finishedTrigger === "advisor_review"
+      applied?.trigger === "advisor_review"
         ? yield* reportUnansweredReview(sql, threadId, event.turnId, seq + 1n)
         : yield* recordMessageQuestions(sql, event, seq + 1n);
 
@@ -204,7 +216,7 @@ export const ingestThread = (
 
         const delta = !suppressed && event.body.case === "itemDelta" ? event.body.value : undefined;
 
-        let finishedTrigger: string | undefined;
+        let applied: AppliedEvent;
 
         if (delta?.itemId) {
           if (
@@ -228,15 +240,14 @@ export const ingestThread = (
         } else {
           yield* flushDeltaRun;
 
-          if (!suppressed) {
-            finishedTrigger = yield* applySideEffects(
+          if (!suppressed)
+            applied = yield* applySideEffects(
               sql,
               threadId,
               seq,
               event,
               origin === "worker" ? { workerId, journalId } : undefined,
             );
-          }
         }
 
         if (!suppressed) yield* applySteer(sql, threadId, seq, event);
@@ -246,13 +257,15 @@ export const ingestThread = (
 
         if (handoff && !rejection && !suppressed && receivedProviderContext(event)) received.add(event.turnId);
 
-        if (
-          !suppressed &&
-          origin === "worker" &&
-          (event.body.case === "itemCompleted" || finishedTrigger === "advisor_review")
-        )
-          last = yield* appendWorkerEffects(sql, stored, event, seq, thread.owner_user_id, finishedTrigger);
-        else stored.push({ threadId, seq, event });
+        last = yield* appendWorkerEffects(
+          sql,
+          stored,
+          event,
+          seq,
+          thread.owner_user_id,
+          applied,
+          !suppressed && origin === "worker",
+        );
 
         if (rejection) outcomes.push({ threadId, kind: "quarantined", reason: rejection.reason, count: 1 });
       }

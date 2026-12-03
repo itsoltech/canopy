@@ -113,7 +113,7 @@ export function sqliteCatalog(sql: Database) {
       ),
     );
 
-    if (signature !== "5c566f2b5cd190d091a469760061467ee7f25517e454c623be9b82cee8f464a6")
+    if (signature !== "407b95bd7416a0c68740a694b7bf59e70532328f9a076db9a88e806e3ec667e1")
       return yield* Effect.fail(
         consolidationError("The SQLite consolidation schema has unsupported columns or foreign keys."),
       );

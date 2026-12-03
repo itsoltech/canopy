@@ -21,7 +21,7 @@ export function fenceThreadWorkerCommands(sql: SqlClient.SqlClient, owner: strin
         turns.map((turn) => turn.id),
       )}) AND status IN ('queued','running')`;
     yield* sql`UPDATE turns SET status = 'cancelled', completed_at = ${databaseNow(sql)} WHERE thread_id IN (${uuidSet(sql, ids)})
-      AND status = 'queued' AND trigger = 'recovery' AND resume_reason = 'worker_oom'`;
+      AND status = 'queued' AND trigger = 'recovery' AND resume_reason IN ('worker_oom','provider_quota')`;
     yield* sql`UPDATE threads SET status = 'idle' WHERE id IN (${uuidSet(sql, ids)}) AND status IN ('running','waiting_input')`;
   });
 }

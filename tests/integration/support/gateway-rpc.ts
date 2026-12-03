@@ -26,6 +26,7 @@ export interface GatewayRpcOptions {
   botModel?: BotModel;
   botClock?: GatewayCoreOptions["botClock"];
   proxyAccountsClock?: GatewayCoreOptions["proxyAccountsClock"];
+  quotaClock?: GatewayCoreOptions["quotaClock"];
   messengerTransport?: GatewayCoreOptions["messengerTransport"];
   secretTtlMs?: number;
   watchProbeMs?: number;
@@ -89,6 +90,7 @@ export async function startGatewayRpc(
     ...(options.botModel && { botModel: options.botModel }),
     ...(options.botClock && { botClock: options.botClock }),
     ...(options.proxyAccountsClock && { proxyAccountsClock: options.proxyAccountsClock }),
+    ...(options.quotaClock && { quotaClock: options.quotaClock }),
     ...(options.attachmentLimits && { attachmentLimits: options.attachmentLimits }),
     ...(options.backgroundGraceMs !== undefined && { backgroundGraceMs: options.backgroundGraceMs }),
     log:

@@ -223,9 +223,38 @@ export function usageBillingNotice(snapshot: ProviderUsageSnapshot | undefined, 
 
 /** Stable machine-readable failure code; reset time survives persistence and later account changes. */
 export function usageLimitCode(snapshot: ProviderUsageSnapshot | undefined, fallback = "usage_limit"): string {
-  const window = activeUsageWindows(snapshot).find((w) => w.reached || (w.usedPercent ?? 0) >= 100);
+  const exhausted = exhaustedUsageWindows(snapshot);
+
+  // Antigravity buckets can belong to different models. Attach a bucket only when there's a single candidate.
+  if (exhausted.some((w) => isAntigravityQuota(w.key)) && exhausted.length !== 1) return fallback;
+  const window = exhausted.sort((a, b) => resetMs(b) - resetMs(a))[0];
 
   return window ? `usage_limit:${window.key}:${window.resetsAt?.seconds ?? ""}` : fallback;
+}
+
+export function exhaustedUsageWindows(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()) {
+  return activeUsageWindows(snapshot, now).filter((w) => w.reached || (w.usedPercent ?? 0) >= 100);
+}
+
+export function hasUsageCapacity(window: Pick<ProviderUsageWindow, "reached" | "usedPercent">): boolean {
+  return !window.reached && window.usedPercent !== undefined && window.usedPercent < 100;
+}
+
+export function resetMs(window: Pick<ProviderUsageWindow, "resetsAt">): number {
+  return window.resetsAt ? timestampDate(window.resetsAt).getTime() : 0;
+}
+
+export function usageLimitFailure(code: string, now = Date.now()) {
+  const match = /^usage_limit:([a-z0-9_]+):(\d{1,12})$/.exec(code);
+
+  if (!match) return;
+  const [, key = "", seconds = ""] = match;
+  const resetAt = Number(seconds) * 1000;
+
+  if ((names.has(key) || key === "duration" || isAntigravityQuota(key)) && isUsageResetPlausible(resetAt, now))
+    return { key, resetAt };
+
+  return undefined;
 }
 
 export function usageFailureHeading(code: string): string | undefined {
