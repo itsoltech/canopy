@@ -13,6 +13,7 @@ import {
   ItemStatus,
   Provider,
   ThreadSpecSchema,
+  type ThreadEvent,
   ThreadEventSchema,
   ThreadSecretDeliverySchema,
   TurnOutcome,
@@ -23,6 +24,7 @@ import { ManagedRuntime } from "effect";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import { HeadTracker } from "../git/heads.ts";
 import { Journal, type ThreadEventInit } from "../journal/index.ts";
+import { platformMcp } from "../providers/mcp-bus.ts";
 import { HostContext } from "./host-context.ts";
 import { HostState } from "./host-state.ts";
 import { WorkerHost } from "./host.ts";
@@ -190,6 +192,90 @@ test("thread output masking includes manual files independently of project filte
     expect(foreign.hasValues()).toBe(false);
   } finally {
     files.close();
+  }
+});
+
+test("project secret refusal without output protection reaches the transcript without private details", async () => {
+  const { dataDir, threadId, turnId } = setup();
+  const runtime = ManagedRuntime.make(Journal.layer(join(dataDir, "journal.db")));
+  const state = new HostState({ runtime, dataDir, clientVersion: "test" });
+  state.heads = new HeadTracker(() => {});
+  const { ops } = new HostContext(state, { applyConfig: async () => ({}), sendPreviews: () => {} });
+  const forwarded: string[] = [];
+  const recorded: ThreadEvent[] = [];
+  const name = "SYNTHETIC_PROJECT_KEY";
+
+  state.link = mockLink((payload) => {
+    if (payload.case !== "agentToolCall") return;
+    const { callId, toolName } = create(AgentToolCallSchema, payload.value);
+
+    forwarded.push(toolName);
+    ops.toolResult(create(AgentToolResultSchema, { callId, content: "Unexpected gateway reply" }));
+  });
+
+  const mcp = platformMcp({
+    threadId,
+    depth: 0,
+    agentBus: ["request_secret"],
+    turnId: () => turnId,
+    callTool: (call, signal) => ops.callTool(call, signal),
+    record: async (event) => {
+      recorded.push(await runtime.runPromise(Journal.use((j) => j.append(threadId, event))));
+    },
+  });
+
+  try {
+    const started = await runtime.runPromise(
+      Journal.use((j) => j.append(threadId, { turnId, body: { case: "turnStarted", value: {} } })),
+    );
+
+    ops.publish(started);
+
+    const response = await fetch(mcp.server.url, {
+      method: "POST",
+      headers: {
+        ...Object.fromEntries(mcp.server.headers.map(({ name, value }) => [name, value])),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "request_secret", arguments: { project_secret: name } },
+      }),
+    });
+
+    expect(await response.json()).toMatchObject({ result: { isError: true } });
+    expect(forwarded).toEqual([]);
+    expect(existsSync(join(dataDir, "thread-secrets", threadId))).toBe(false);
+    expect(recorded).toHaveLength(2);
+    expect(recorded[1]).toMatchObject({
+      rawJson: "",
+      body: {
+        case: "itemCompleted",
+        value: {
+          item: {
+            status: ItemStatus.FAILED,
+            content: {
+              case: "agentBusCall",
+              value: {
+                argumentsJson: "{}",
+                isError: true,
+                resultJson:
+                  "This thread can’t protect project secrets. Codex on Windows and Codex with native sign-in don’t support them. " +
+                  "Switch to a worker and agent profile that support project secrets.",
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(recorded.some((event) => toJsonString(ThreadEventSchema, event).includes(name))).toBe(false);
+  } finally {
+    mcp.close();
+    state.heads.close();
+    state.secrets.close();
+    await runtime.dispose();
   }
 });
 
@@ -485,30 +571,36 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
 
     const result = JSON.stringify({ name: "PROJECT_KEY", request_id: delivery.requestId, file: receipt.file });
 
-    const busItem = await append({
-      rawJson: result,
-      body: {
-        case: "itemCompleted",
-        value: {
-          item: {
-            itemId: "platform-tool",
-            content: {
-              case: "agentBusCall",
-              value: {
-                toolName: "request_secret",
-                argumentsJson: '{"project_secret":"PROJECT_KEY"}',
-                resultJson: result,
+    for (const isError of [false, true]) {
+      const privateReply = isError ? "Synthetic private reply" : result;
+
+      const busItem = await append({
+        rawJson: privateReply,
+        body: {
+          case: "itemCompleted",
+          value: {
+            item: {
+              itemId: `platform-tool-${isError}`,
+              status: isError ? ItemStatus.FAILED : ItemStatus.COMPLETED,
+              content: {
+                case: "agentBusCall",
+                value: {
+                  toolName: "request_secret",
+                  argumentsJson: '{"project_secret":"PROJECT_KEY"}',
+                  resultJson: privateReply,
+                  isError,
+                },
               },
             },
           },
         },
-      },
-    });
+      });
 
-    expect(busItem.rawJson).toBe("");
-    expect(busItem.body).toMatchObject({
-      value: { item: { content: { value: { argumentsJson: "{}", resultJson: "" } } } },
-    });
+      expect(busItem.rawJson).toBe("");
+      expect(busItem.body).toMatchObject({
+        value: { item: { content: { value: { argumentsJson: "{}", resultJson: "" } } } },
+      });
+    }
 
     const pathMention = await append({
       body: { case: "notice", value: { message: receipt.file } },
