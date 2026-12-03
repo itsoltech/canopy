@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { gatewayRuntime } from "./runtime.ts";
@@ -10,7 +11,9 @@ const USAGE = `Usage:
 
 status counts project secrets and logins per encryption key ID (env-v1 is CANOPY_SECRETS_KEY without a row binding).
 rotate re-encrypts them with CANOPY_SECRETS_ACTIVE_KEY_ID, bound to their rows; without it, back to CANOPY_SECRETS_KEY.
-Use the gateway's own environment, including CANOPY_SECRETS_KEYS. The gateway may keep running.`;
+Use the gateway's own environment, including CANOPY_SECRETS_KEYS. The gateway may keep running.
+Each rewritten row revokes that secret's or login's active grants and login approvals, as any change does.
+Agents in running turns must request them again; prefer a quiet period.`;
 
 interface SecretsOutput {
   readonly out: (line: string) => void;
@@ -44,6 +47,14 @@ export async function secretsCli(
   } catch (error) {
     // The key ring's messages name variables and key IDs only.
     output.error(error instanceof Error ? error.message : "Check CANOPY_SECRETS_KEY and CANOPY_SECRETS_KEYS.");
+
+    return 78;
+  }
+
+  const sqlitePath = env["CANOPY_SQLITE_PATH"];
+
+  if (sqlitePath && !existsSync(sqlitePath)) {
+    output.error("No gateway database at CANOPY_SQLITE_PATH. Check the path, then retry.");
 
     return 78;
   }

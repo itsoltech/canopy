@@ -445,6 +445,9 @@ nadal się otwiera: po nieudanej próbie v2 następuje próba v1. Bajty v2 nie p
 2. Uruchom `canopy-gateway secrets rotate` z tym samym środowiskiem. Gateway może działać.
    Polecenie przepisuje wiersze spoza aktywnego klucza warunkowo (porównanie z poprzednim
    szyfrogramem). Wiersz zmieniony w międzyczasie liczy się jako `changed`; wtedy powtórz polecenie.
+   Przepisanie wiersza to zmiana jak każda inna: wyzwalacze `AFTER UPDATE` cofają aktywne przydziały
+   tego sekretu lub loginu oraz oczekujące i udzielone zgody na login. Agent w trwającej turze musi
+   poprosić ponownie, dlatego najlepiej uruchomić rotację w spokojnym okresie.
 3. `canopy-gateway secrets status` liczy wiersze według ID klucza. Gdy zostało tylko B,
    usuń A z `CANOPY_SECRETS_KEYS` i zrestartuj gateway.
 
@@ -466,6 +469,8 @@ Pierścień bez aktywnego klucza przepisuje wiersze z powrotem do v1. Potem usu�
   Przy ustawionym `CANOPY_SECRETS_KEYS` odmawia startu i wskazuje powrót do v1. Ręczna migracja
   paczką wymaga przeniesienia obu zmiennych.
 - Kopia zapasowa bazy wymaga kopii każdego klucza, którym zaszyfrowano zawarte w niej wiersze.
+- `secrets rotate` nie omija wyzwalaczy cofających przydziały: przepisany wiersz cofa przydziały
+  i zgody bieżących tur tak samo jak nowa wartość wpisana przez właściciela.
 
 ## Weryfikacja
 
