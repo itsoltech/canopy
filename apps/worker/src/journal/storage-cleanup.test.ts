@@ -1,3 +1,4 @@
+import { claudeSessionHome, bindClaudeNativeHome } from "../providers/claude/session-state.ts";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { tempDir } from "@canopy/testing";
@@ -38,8 +39,8 @@ describe("durable storage cleanup grants", () => {
 
     await withJournal(path, (journal) =>
       Effect.gen(function* () {
-        yield* journal.bindClaudeNativeHome(grant.threadId, "session-1", grant.homePath);
-        yield* journal.bindClaudeNativeHome(grant.threadId, "session-2", other.homePath);
+        yield* bindClaudeNativeHome(journal, grant.threadId, "session-1", grant.homePath);
+        yield* bindClaudeNativeHome(journal, grant.threadId, "session-2", other.homePath);
         yield* journal.grantStorageCleanup(grant);
         yield* journal.grantStorageCleanup(other);
         yield* journal.completeStorageCleanup(grant, true);
@@ -48,8 +49,8 @@ describe("durable storage cleanup grants", () => {
     await withJournal(path, (journal) =>
       Effect.gen(function* () {
         expect(yield* journal.pendingStorageCleanup()).toEqual([other]);
-        expect(yield* journal.claudeSessionHome(grant.threadId, "session-1")).toBeUndefined();
-        expect(yield* journal.claudeSessionHome(grant.threadId, "session-2")).toBe(other.homePath);
+        expect(yield* claudeSessionHome(journal, grant.threadId, "session-1")).toBeUndefined();
+        expect(yield* claudeSessionHome(journal, grant.threadId, "session-2")).toBe(other.homePath);
         expect(
           yield* journal.pinnedCleanupHome(grant.threadId, grant.provider, grant.providerProfileId, "session-1"),
         ).toBe(grant.homePath);

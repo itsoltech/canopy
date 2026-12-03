@@ -1,3 +1,4 @@
+import { isClaudeSessionHomeBound } from "../providers/claude/session-state.ts";
 import { BackgroundTaskKind, Provider, ProviderConfigurationMode } from "@canopy/contracts";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { prepareClaudeHome } from "../providers/claude/home.ts";
@@ -62,7 +63,7 @@ export class ClaudeRuntimes {
     if (problem) throw new CommandError("PROVIDER_UNAVAILABLE", problem, false);
 
     const retained = await this.ctx.state.options.runtime.runPromise(
-      Journal.use((journal) => journal.isClaudeSessionHomeBound(selected.platformHome)),
+      Journal.use((journal) => isClaudeSessionHomeBound(journal, selected.platformHome)),
     );
 
     if (retained) requireClaudeSessionHome(selected.platformHome);

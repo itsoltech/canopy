@@ -8,3 +8,5 @@ export {
   type TurnHarness,
   type StorageCleanupGrant,
 } from "./journal.ts";
+
+export type { ProviderStateKey } from "./provider-state.ts";

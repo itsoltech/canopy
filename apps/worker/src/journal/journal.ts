@@ -1,6 +1,6 @@
 import { journalOutbox } from "./outbox.ts";
 import { advisorJournal } from "./advisors.ts";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import {
@@ -20,8 +20,8 @@ import { connectorCatalog } from "./connector-catalog.ts";
 import { heldDelivery } from "./held-delivery.ts";
 import { providerSwitchJournal, recordSessionReplacement } from "./provider-switch.ts";
 import { commandTracking } from "./commands.ts";
-import { claudeSessionTracking } from "./claude-session-homes.ts";
-import { codexSessions } from "./codex-sessions.ts";
+import { openJournal } from "./schema.ts";
+import { providerState } from "./provider-state.ts";
 import { secretEventRedactor } from "../runtime/secret-event-redactor.ts";
 import { journalStatistics, type JournalStatistics } from "./statistics.ts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
@@ -45,7 +45,7 @@ export type { StorageCleanupGrant } from "./storage-cleanup.ts";
  *   a turn whose start is journaled and whose end is not died with the previous process.
  * - For every open turn the journal also keeps where its harness writes its own record (turn_harness: the Codex
  *   rollout, the Claude session transcript, the offset the turn starts at) and which of its items are open or done
- *   (turn_items). Reconciliation (runtime/reconcile.ts) reads the harness record and journals only what is missing.
+ *   (turn_items). Reconciliation (providers/reconcile.ts) reads the harness record and journals only what is missing.
  *
  * SQLite in WAL mode with synchronous=FULL: a committed append survives power loss.
  */
@@ -70,14 +70,15 @@ export interface OpenBackgroundTask {
 
 /** Where the harness of a turn keeps its own record of it (docs/durability.md, "Rekoncyliacja z transkryptu harnessu"). */
 export interface TurnHarness {
-  readonly harness: "codex" | "claude" | "grok";
+  /** Adapter id used to select the transcript reader after restart. */
+  readonly harness: string;
   /** Codex: the rollout file (Thread.path); Claude: the config dir (CLAUDE_CONFIG_DIR) holding projects/<cwd>/<session>.jsonl. */
   readonly transcript: string;
-  /** Codex thread id or Claude session id. */
+  /** Native session identifier used by the adapter. */
   readonly sessionId: string;
   /** Size of the transcript when the turn started: its record comes after this. */
   readonly offset: number;
-  /** Codex turn id, once known (empty for Claude). */
+  /** Native turn identifier when the adapter has one. */
   readonly providerTurn: string;
 }
 
@@ -103,23 +104,8 @@ export class Journal extends Context.Service<
     ReturnType<typeof providerSwitchJournal> &
     ReturnType<typeof advisorJournal> & {
       readonly journalId: string;
-      codexSessionPath: ReturnType<typeof codexSessions>["codexSessionPath"];
-      hasCodexSessionHistory(threadId: string, sessionId: string): Effect.Effect<boolean, JournalError>;
-      /** A thread transfer adopted this session's rollout here: it has history even before its first turn here. */
-      setCodexSessionHistory(threadId: string, sessionId: string, present: boolean): Effect.Effect<void, JournalError>;
-      codexCliHome(id: string): Effect.Effect<string | undefined, JournalError>;
-      rememberCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
-      /** Undoes a binding a cancelled thread transfer wrote (only that exact one). */
-      forgetCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
-      claudeSessionHome: ReturnType<typeof claudeSessionTracking>["claudeSessionHome"];
-      isClaudeSessionHomeBound: ReturnType<typeof claudeSessionTracking>["isClaudeSessionHomeBound"];
-      bindClaudeNativeHome: ReturnType<typeof claudeSessionTracking>["bindClaudeNativeHome"];
-      bindClaudeSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeSessionHome"];
-      hasClaudeSessionHistory: ReturnType<typeof claudeSessionTracking>["hasClaudeSessionHistory"];
-      hasStartedClaudeThread: ReturnType<typeof claudeSessionTracking>["hasStartedClaudeThread"];
-      rememberClaudeSession: ReturnType<typeof claudeSessionTracking>["rememberClaudeSession"];
-      claudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["claudeImportedSessionHome"];
-      bindClaudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeImportedSessionHome"];
+      readonly providerState: ReturnType<typeof providerState>;
+      hasSettledTurn(threadId: string): Effect.Effect<boolean, JournalError>;
       rememberRequest: ReturnType<typeof retryContext>["rememberRequest"];
       forgetRequest: ReturnType<typeof retryContext>["forgetRequest"];
       recoveryInstructions: ReturnType<typeof retryContext>["recoveryInstructions"];
@@ -189,82 +175,10 @@ export class Journal extends Context.Service<
     Layer.effect(
       Journal,
       Effect.acquireRelease(
-        Effect.try({ try: () => open(path), catch: (cause) => new JournalError({ operation: "open", cause }) }),
+        Effect.try({ try: () => openJournal(path), catch: (cause) => new JournalError({ operation: "open", cause }) }),
         (db) => Effect.sync(() => db.close()),
       ).pipe(Effect.map((db) => makeJournal(db, diagnostics, serviceInvocation))),
     );
-}
-
-const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS codex_cli_homes (session_id TEXT PRIMARY KEY, home TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS thread_seq (thread_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS events (
-    thread_id   TEXT NOT NULL,
-    journal_seq INTEGER NOT NULL,
-    event_id    TEXT NOT NULL UNIQUE,
-    payload     BLOB NOT NULL,
-    created_at  INTEGER NOT NULL,
-    PRIMARY KEY (thread_id, journal_seq)
-  );
-  CREATE TABLE IF NOT EXISTS processed_commands (
-    command_id   TEXT PRIMARY KEY,
-    result       BLOB NOT NULL,
-    processed_at INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS processed_commands_age ON processed_commands (processed_at);
-  CREATE TABLE IF NOT EXISTS background_tasks (
-    thread_id TEXT NOT NULL,
-    item_id   TEXT NOT NULL,
-    item      BLOB NOT NULL,
-    PRIMARY KEY (thread_id, item_id)
-  );
-  CREATE TABLE IF NOT EXISTS open_turns (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    service_invocation TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  CREATE TABLE IF NOT EXISTS started_turns (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  INSERT OR IGNORE INTO started_turns SELECT thread_id, turn_id FROM open_turns;
-  CREATE TABLE IF NOT EXISTS turn_harness (
-    thread_id     TEXT NOT NULL,
-    turn_id       TEXT NOT NULL,
-    harness       TEXT NOT NULL,
-    transcript    TEXT NOT NULL,
-    session_id    TEXT NOT NULL,
-    start_offset  INTEGER NOT NULL,
-    provider_turn TEXT NOT NULL,
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  CREATE TABLE IF NOT EXISTS turn_interrupts (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  CREATE TABLE IF NOT EXISTS turn_items (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    item_id   TEXT NOT NULL,
-    item      BLOB NOT NULL,
-    done      INTEGER NOT NULL,
-    PRIMARY KEY (thread_id, item_id)
-  );
-`;
-
-function open(path: string): Database {
-  const db = new Database(path, { create: true, strict: true });
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec("PRAGMA synchronous = FULL");
-  db.exec("PRAGMA busy_timeout = 5000");
-  db.exec(SCHEMA);
-  db.query("INSERT OR IGNORE INTO meta (key, value) VALUES ('journal_id', $id)").run({ id: Bun.randomUUIDv7() });
-
-  return db;
 }
 
 function botAdmission(db: Database, append: (botId: string, event: ThreadEventInit) => ThreadEvent) {
@@ -313,7 +227,6 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
   const { trackBackground, selectBackground, backgroundTurn } = backgroundTracking(db);
   const turns = turnTracking(db, attempt, serviceInvocation);
   const redact = secretEventRedactor(turns.isProjectSecretTurn, backgroundTurn);
-  const homes = claudeSessionTracking(db, attempt);
 
   const appendTx = db.transaction((threadId: string, event: ThreadEventInit) => {
     const seq = nextSeq.get({ thread: threadId })!.last_seq;
@@ -361,10 +274,10 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
   const admit = botAdmission(db, appendTx);
 
   return Journal.of({
-    ...homes,
+    providerState: providerState(db, attempt),
+    hasSettledTurn: turns.hasSettledTurn,
     ...advisorJournal(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
     ...providerSwitchJournal(db, attempt),
-    ...codexSessions(db, attempt),
     ...commandTracking(db, attempt),
     hasStartedTurn: turns.hasStartedTurn,
     wasInterrupted: turns.wasInterrupted,
@@ -397,14 +310,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     hasProjectSecretTurn: turns.hasProjectSecretTurn,
     hasProjectSecretHistory: turns.hasProjectSecretHistory,
     noteInterrupt: turns.noteInterrupt,
-    noteHarness: (threadId, turnId, harness) =>
-      turns
-        .noteHarness(threadId, turnId, harness)
-        .pipe(
-          Effect.tap(() =>
-            harness.harness === "claude" ? homes.rememberClaudeSession(threadId, harness.sessionId) : Effect.void,
-          ),
-        ),
+    noteHarness: turns.noteHarness,
     ...storageCleanup(db, attempt),
   });
 }

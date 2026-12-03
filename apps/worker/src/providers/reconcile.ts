@@ -2,9 +2,7 @@ import { clone } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, TurnEndSource, TurnOutcome, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import { Journal, type OpenTurn, type ThreadEventInit } from "../journal/index.ts";
-import { readClaudeTurn } from "./claude/transcript.ts";
-import { readCodexTurn } from "./codex/transcript.ts";
-import { readGrokTurn } from "./grok/transcript.ts";
+import { transcriptReaders } from "./transcript-readers.ts";
 import type { HarnessRecord, TurnEnd } from "./harness-record.ts";
 
 /**
@@ -40,12 +38,7 @@ export async function readHarnessRecord(open: OpenTurn): Promise<HarnessRecord |
   if (!harness) return undefined;
 
   try {
-    if (harness.harness === "grok")
-      return await readGrokTurn(harness.transcript, harness.sessionId, harness.offset, open.turnId);
-
-    return harness.harness === "codex"
-      ? await readCodexTurn(harness.transcript, harness.offset, harness.providerTurn, open.turnId, harness.sessionId)
-      : await readClaudeTurn(harness.transcript, harness.sessionId, harness.offset);
+    return await transcriptReaders.get(harness.harness)?.(harness, open.turnId);
   } catch {
     return undefined;
   }

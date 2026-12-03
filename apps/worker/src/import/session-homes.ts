@@ -1,3 +1,4 @@
+import { claudeImportedSessionHome, bindClaudeImportedSessionHome } from "../providers/claude/session-state.ts";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Journal } from "../journal/index.ts";
@@ -11,7 +12,7 @@ export function durableImportHomes(journal: Journal["Service"], homes: ImportHom
     grokSessions: (profileId: string) => homes.grokSessions(profileId),
     claudeHome: (profileId: string, sessionId?: string) => {
       if (!sessionId) return homes.claudeHome(profileId);
-      const existing = Effect.runSync(journal.claudeImportedSessionHome(profileId, sessionId));
+      const existing = Effect.runSync(claudeImportedSessionHome(journal, profileId, sessionId));
 
       if (existing) {
         if (adopting) requireClaudeSessionHome(existing);
@@ -23,7 +24,7 @@ export function durableImportHomes(journal: Journal["Service"], homes: ImportHom
 
       if (adopting) mkdirSync(current, { recursive: true, mode: 0o700 });
 
-      return adopting ? Effect.runSync(journal.bindClaudeImportedSessionHome(profileId, sessionId, current)) : current;
+      return adopting ? Effect.runSync(bindClaudeImportedSessionHome(journal, profileId, sessionId, current)) : current;
     },
   };
 }

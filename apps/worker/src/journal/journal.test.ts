@@ -1,3 +1,4 @@
+import { claudeSessionHome, hasClaudeSessionHistory } from "../providers/claude/session-state.ts";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -233,8 +234,8 @@ describe("Journal", () => {
         expect(yield* j.providerMatches({ ...next, cwd: old.cwd })).toBe(false);
         expect(yield* j.providerMatches({ ...next, providerThreadId: "other-native" })).toBe(false);
         expect(yield* j.providerMatches(next)).toBe(true);
-        expect(yield* j.claudeSessionHome(next.threadId, next.providerThreadId)).toBe("target-home");
-        expect(yield* j.hasClaudeSessionHistory(next.threadId, next.providerThreadId)).toBe(true);
+        expect(yield* claudeSessionHome(j, next.threadId, next.providerThreadId)).toBe("target-home");
+        expect(yield* hasClaudeSessionHistory(j, next.threadId, next.providerThreadId)).toBe(true);
         expect(yield* j.committedTransferBinding("move")).toBe(true);
         expect(yield* j.providerMatches(old)).toBe(false);
       }),

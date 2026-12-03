@@ -1,3 +1,4 @@
+import { bindClaudeSessionHome, bindClaudeImportedSessionHome } from "../providers/claude/session-state.ts";
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -104,7 +105,7 @@ test("shared history survives policy replacement and restart while platform clea
   );
 
   try {
-    await first.runtime.runPromise(Journal.use((j) => j.bindClaudeSessionHome(threadId, source)));
+    await first.runtime.runPromise(Journal.use((j) => bindClaudeSessionHome(j, threadId, source)));
     // Hold the grant before restart, exactly as a worker with an admitted command does.
     first.state.admitting = 1;
     await request(first.storage);
@@ -161,10 +162,10 @@ test("old cleanup grants revalidate thread and import bindings after restart and
       await first.runtime.runPromise(
         Journal.use((j) =>
           Effect.gen(function* () {
-            if (binding === "thread" || binding === "conflict") yield* j.bindClaudeSessionHome(threadId, original);
+            if (binding === "thread" || binding === "conflict") yield* bindClaudeSessionHome(j, threadId, original);
 
             if (binding === "import" || binding === "conflict")
-              yield* j.bindClaudeImportedSessionHome("selected", sessionId, binding === "conflict" ? wrong : original);
+              yield* bindClaudeImportedSessionHome(j, "selected", sessionId, binding === "conflict" ? wrong : original);
             yield* j.grantStorageCleanup(grant);
           }),
         ),

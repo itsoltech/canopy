@@ -1,3 +1,4 @@
+import { claudeSessionHome, isClaudeSessionHomeBound } from "./session-state.ts";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -106,10 +107,10 @@ test("first creation prepares the home before binding and a restart never recrea
     Effect.gen(function* () {
       const threads = yield* ClaudeThreads;
       const journal = yield* Journal;
-      expect(yield* journal.isClaudeSessionHomeBound(home)).toBe(false);
+      expect(yield* isClaudeSessionHomeBound(journal, home)).toBe(false);
       yield* threads.create(thread);
       expect(statSync(home).isDirectory()).toBe(true);
-      expect(yield* journal.isClaudeSessionHomeBound(home)).toBe(true);
+      expect(yield* isClaudeSessionHomeBound(journal, home)).toBe(true);
     }),
   );
   rmSync(home, { recursive: true });
@@ -155,7 +156,7 @@ test("fork and rewind retain the source home after policy changes and journal re
           afterProviderTurnRef: transcript.ref,
         }),
       );
-      expect(yield* journal.claudeSessionHome(child.threadId)).toBe(original);
+      expect(yield* claudeSessionHome(journal, child.threadId)).toBe(original);
       expect(readFileSync(transcriptPath(original, child.providerThreadId)!, "utf8")).toContain(
         "durable source memory",
       );
@@ -163,7 +164,7 @@ test("fork and rewind retain the source home after policy changes and journal re
 
       const fresh = spec();
       yield* threads.create(fresh);
-      expect(yield* journal.claudeSessionHome(fresh.threadId)).toBe(changed);
+      expect(yield* claudeSessionHome(journal, fresh.threadId)).toBe(changed);
     }),
   );
   await withRuntime(
@@ -185,7 +186,7 @@ test("fork and rewind retain the source home after policy changes and journal re
       );
       expect(transcriptPath(changed, result.providerThreadId ?? "")).toBeUndefined();
       const journal = yield* Journal;
-      expect(yield* journal.claudeSessionHome(child.threadId)).toBe(original);
+      expect(yield* claudeSessionHome(journal, child.threadId)).toBe(original);
     }),
   );
   expect(readFileSync(transcript.path, "utf8")).toBe(before);
@@ -217,8 +218,8 @@ test("an unbound legacy source can be forked from its private home without bindi
         }),
       );
 
-      expect(yield* journal.claudeSessionHome(source.threadId)).toBeUndefined();
-      expect(yield* journal.claudeSessionHome(child.threadId)).toBe(original);
+      expect(yield* claudeSessionHome(journal, source.threadId)).toBeUndefined();
+      expect(yield* claudeSessionHome(journal, child.threadId)).toBe(original);
       expect(readFileSync(transcriptPath(original, sessionId)!, "utf8")).toContain("durable source memory");
       yield* threads.rewind(
         create(RewindThreadSchema, {
@@ -227,7 +228,7 @@ test("an unbound legacy source can be forked from its private home without bindi
           afterProviderTurnRef: transcript.ref,
         }),
       );
-      expect(yield* journal.claudeSessionHome(source.threadId)).toBe(original);
+      expect(yield* claudeSessionHome(journal, source.threadId)).toBe(original);
     }),
     original,
   );
@@ -336,7 +337,7 @@ test("a legacy used session without a transcript fails, while explicit empty rew
           );
 
           expect(resume).toBe(false);
-          expect(await Effect.runPromise(journal.hasStartedClaudeThread(thread.threadId))).toBe(true);
+          expect(await Effect.runPromise(journal.hasSettledTurn(thread.threadId))).toBe(true);
         }),
       ),
     );
@@ -389,8 +390,8 @@ test("a switched Claude profile owns a separate resumable transcript and refuses
     target,
     Effect.gen(function* () {
       const j = yield* Journal;
-      expect(yield* j.claudeSessionHome(thread.threadId, prepared.providerThreadId)).toBe(target);
-      expect(yield* j.claudeSessionHome(thread.threadId, thread.providerThreadId)).toBe(source);
+      expect(yield* claudeSessionHome(j, thread.threadId, prepared.providerThreadId)).toBe(target);
+      expect(yield* claudeSessionHome(j, thread.threadId, thread.providerThreadId)).toBe(source);
       yield* j.append(thread.threadId, { turnId: "protected", body: { case: "turnStarted", value: {} } });
       yield* j.noteHarness(thread.threadId, "protected", {
         harness: "claude",

@@ -1,3 +1,4 @@
+import { hasCodexSessionHistory } from "./session-state.ts";
 import { codexAdvisorScope, localReadScope } from "./advisor-permissions.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import type { ForkSpec, ThreadSpec, RewindThread } from "@canopy/contracts";
@@ -115,9 +116,9 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
 /** Codex may replace an empty thread after restart, but a completed turn or a workspace switch proves it had history. */
 function requireEmptyRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: string, moved = false) {
   return Effect.gen(function* () {
-    const used = yield* ctx.journal
-      .hasCodexSessionHistory(spec.threadId, id)
-      .pipe(Effect.mapError(fail(spec.threadId, "journal")));
+    const used = yield* hasCodexSessionHistory(ctx.journal, spec.threadId, id).pipe(
+      Effect.mapError(fail(spec.threadId, "journal")),
+    );
 
     if (moved || used)
       return yield* new CodexThreadError({

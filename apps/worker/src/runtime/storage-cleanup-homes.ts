@@ -1,3 +1,4 @@
+import { claudeSessionHome, claudeImportedSessionHome } from "../providers/claude/session-state.ts";
 import { Provider } from "@canopy/contracts";
 import { Effect } from "effect";
 import { isAbsolute, resolve } from "node:path";
@@ -32,8 +33,8 @@ export async function cleanupHome(ctx: HostContext, scope: CleanupScope): Promis
               id,
             );
 
-            const bound = pinned ?? (yield* journal.claudeSessionHome(scope.threadId, id));
-            const imported = yield* journal.claudeImportedSessionHome(scope.providerProfileId, id);
+            const bound = pinned ?? (yield* claudeSessionHome(journal, scope.threadId, id));
+            const imported = yield* claudeImportedSessionHome(journal, scope.providerProfileId, id);
 
             if (!bound && !imported) return "";
 
@@ -53,7 +54,7 @@ export async function cleanupHome(ctx: HostContext, scope: CleanupScope): Promis
               "",
             );
 
-            const bound = pinned ?? (yield* journal.claudeSessionHome(scope.threadId));
+            const bound = pinned ?? (yield* claudeSessionHome(journal, scope.threadId));
 
             if (bound && isAbsolute(bound)) return resolve(bound);
           }

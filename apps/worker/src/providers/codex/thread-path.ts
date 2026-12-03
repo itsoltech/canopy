@@ -1,3 +1,4 @@
+import { codexCliHome, rememberCodexCliHome } from "./session-state.ts";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, toNamespacedPath } from "node:path";
 import { Effect } from "effect";
@@ -24,7 +25,7 @@ export function rememberCliHome(ctx: CodexThreadContext, spec: ThreadSpec, id: s
 
   return Effect.gen(function* () {
     const home = yield* Effect.try(() => realpathSync(ctx.options.launch.env["CODEX_HOME"]!));
-    yield* ctx.journal.rememberCodexCliHome(id, home);
+    yield* rememberCodexCliHome(ctx.journal, id, home);
   }).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 }
 
@@ -103,7 +104,7 @@ function privateStore<A, E>(
 export function previousRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: string, provider: string) {
   return Effect.gen(function* () {
     const previous = ctx.options.previousPrivateHome;
-    const bound = yield* ctx.journal.codexCliHome(id);
+    const bound = yield* codexCliHome(ctx.journal, id);
 
     if (!previous && !bound) return undefined;
 
@@ -139,9 +140,9 @@ export function previousRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: s
           ),
         );
 
-      yield* ctx.journal.rememberCodexCliHome(id, activeHome);
+      yield* rememberCodexCliHome(ctx.journal, id, activeHome);
       // A concurrent resume on another instance can win the journal's insert-once binding.
-      const recorded = yield* ctx.journal.codexCliHome(id);
+      const recorded = yield* codexCliHome(ctx.journal, id);
 
       if (!recorded || !sameHome(recorded, activeHome)) return yield* Effect.fail(selectCliHome());
 

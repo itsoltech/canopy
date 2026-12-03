@@ -1,0 +1,14 @@
+import type { TurnHarness } from "../journal/index.ts";
+import { readClaudeTurn } from "./claude/transcript.ts";
+import { readCodexTurn } from "./codex/transcript.ts";
+import { readGrokTurn } from "./grok/transcript.ts";
+import type { HarnessRecord } from "./harness-record.ts";
+
+type TranscriptReader = (harness: TurnHarness, turnId: string) => Promise<HarnessRecord | undefined>;
+
+/** Register each adapter under the harness id it persists in the journal. */
+export const transcriptReaders = new Map<string, TranscriptReader>([
+  ["claude", (h) => readClaudeTurn(h.transcript, h.sessionId, h.offset)],
+  ["codex", (h, turnId) => readCodexTurn(h.transcript, h.offset, h.providerTurn, turnId, h.sessionId)],
+  ["grok", (h, turnId) => readGrokTurn(h.transcript, h.sessionId, h.offset, turnId)],
+]);
