@@ -3,9 +3,8 @@ import { Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { PermissionMode, ui } from "@canopy/contracts";
 import { modelDisplayName } from "@canopy/domain/model-name";
-import { queuePreview } from "@canopy/domain/queue";
+import { queuedSteerStatus, queuePreview } from "@canopy/domain/queue";
 import { Button, IconButton } from "../../../ui/components";
-import { Icon } from "../../../ui/Icon";
 import { useMotion } from "../../../ui/motion";
 import { styles, useColors } from "../../../ui/theme";
 import { effortLabel } from "../../models/catalog";
@@ -71,7 +70,7 @@ export function QueuePanel({
             <Animated.View key={turn.id} entering={rise.entering} exiting={rise.exiting} layout={layout}>
               <QueueRow
                 turn={turn}
-                fallback={Boolean(queue.fallback(turn.id))}
+                fallback={queue.fallback(turn.id)}
                 disabled={disabled}
                 onSteer={queue.steer ? () => void queue.steer?.(turn) : undefined}
                 onDelete={() => void queue.remove(turn)}
@@ -109,7 +108,7 @@ function QueueRow({
   onMore,
 }: {
   turn: ui.Turn;
-  fallback: boolean;
+  fallback: ui.Steer | undefined;
   disabled: boolean;
   onSteer?: () => void;
   onDelete: () => void;
@@ -129,10 +128,12 @@ function QueueRow({
         ) : preview.summary ? (
           <QueueSummary preview={preview} />
         ) : null}
-        {fallback ? (
-          <Icon name="exclamation-circle" size={16} color={c.warning} label="Could not join the running turn" />
-        ) : null}
       </View>
+      {fallback ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: c.warning }]}>
+          {queuedSteerStatus(fallback.reason)}
+        </Text>
+      ) : null}
       <View style={[styles.row, { justifyContent: "flex-end", gap: 8 }]}>
         {preview.text && preview.summary ? <QueueSummary preview={preview} /> : null}
         <View style={{ flex: 1 }} />

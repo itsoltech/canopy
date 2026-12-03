@@ -16,6 +16,19 @@ const tiers = [
   { id: "ultrafast", name: "Ultra fast", description: "Ultra tier" },
 ];
 
+const codexModel = {
+  id: "fixture",
+  model: "fixture",
+  displayName: "Fixture",
+  description: "",
+  hidden: false,
+  isDefault: true,
+  supportedReasoningEfforts: [],
+  defaultReasoningEffort: "medium",
+  additionalSpeedTiers: ["invented"],
+  serviceTiers: process.env["TIER_DISABLED"] ? [] : tiers,
+};
+
 async function codex() {
   const inspection = Boolean(process.env["TIER_ADVISOR_INSPECT"]);
 
@@ -55,26 +68,7 @@ async function codex() {
         },
       });
     } else if (method === "model/list") {
-      send({
-        id,
-        result: {
-          data: [
-            {
-              id: "fixture",
-              model: "fixture",
-              displayName: "Fixture",
-              description: "",
-              hidden: false,
-              isDefault: true,
-              supportedReasoningEfforts: [],
-              defaultReasoningEffort: "medium",
-              additionalSpeedTiers: ["invented"],
-              serviceTiers: process.env["TIER_DISABLED"] ? [] : tiers,
-            },
-          ],
-          nextCursor: null,
-        },
-      });
+      send({ id, result: { data: [codexModel], nextCursor: null } });
     } else if (["thread/start", "thread/fork", "thread/resume"].includes(method)) {
       send({
         id,
@@ -106,6 +100,10 @@ async function codex() {
           nextCursor: null,
         },
       });
+    } else if (method === "thread/goal/set") {
+      const turn = { id: crypto.randomUUID(), status: "inProgress", items: [], error: null };
+      send({ id, result: {} });
+      send({ method: "turn/started", params: { threadId: params["threadId"] ?? "", turn } });
     } else if (method === "turn/start") {
       const turn = { id: crypto.randomUUID(), status: "inProgress", items: [], error: null };
       send({ method: "turn/started", params: { threadId: params["threadId"] ?? "", turn } });

@@ -5,7 +5,8 @@
  * the scheduler starts only the head it read, with the input it read.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { MentionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { MentionKind, PermissionMode, ProfileModelsSchema, Provider, ServiceTierSchema, ui } from "@canopy/contracts";
 import { quotesNote } from "@canopy/domain";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { sqliteTimestamp } from "@canopy/db/sqlite-client";
@@ -14,6 +15,7 @@ import { SqlClient } from "effect/sql";
 import { GatewayStore, QueueStore } from "@canopy/gateway/store";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { eventually, failure, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { SCRIPTED_MODELS } from "./support/scripted-worker.ts";
 
 let gw: ScriptedTestGateway;
 let projectId = "";
@@ -53,7 +55,7 @@ const steers = (threadId: string) =>
   );
 
 /** A thread with a held (running) first turn and the given messages queued behind it. */
-async function busyThread(title: string, messages: string[]) {
+async function busyThread(title: string, messages: string[], serviceTier = "") {
   gw.worker.holdTurns = true;
 
   const thread = (
@@ -65,6 +67,7 @@ async function busyThread(title: string, messages: string[]) {
       permissionMode: PermissionMode.ASK,
       clientRequestId: `create-${title}`,
       initialMessage: "long task",
+      serviceTier,
     })
   ).thread!;
 
@@ -97,7 +100,19 @@ async function drain(threadId: string, runningId: string, count: number): Promis
 
 describe("managing the queue (gateway + scripted worker)", () => {
   beforeAll(async () => {
-    gw = await startScriptedSqliteTestGateway({ worker: { hello: { capabilities: [SERVICE_TIERS_CAPABILITY] } } });
+    gw = await startScriptedSqliteTestGateway({
+      worker: {
+        hello: { capabilities: [SERVICE_TIERS_CAPABILITY] },
+        models: SCRIPTED_MODELS.map((source) => {
+          const profile = create(ProfileModelsSchema, source);
+
+          for (const model of profile.models)
+            model.serviceTiers.push(create(ServiceTierSchema, { id: "fast", name: "Fast" }));
+
+          return profile;
+        }),
+      },
+    });
     projectId = (await gw.api.createProject({ name: "Queue" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/app", label: "" }))
       .workspace!.id;
@@ -455,6 +470,68 @@ describe("managing the queue (gateway + scripted worker)", () => {
     expect(await failure(gw.api.steerQueuedTurn({ turnId: e.id }))).toContain("already started");
     gw.worker.holdTurns = false;
     gw.worker.finish(thread.id, e.id);
+  });
+
+  test("a speed refusal returns the same queued turn and publishes the reason", async () => {
+    const { thread, runningId, queued } = await busyThread("steer-speed", ["A"], "fast");
+
+    const standard = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        text: "Standard follow-up",
+        clientRequestId: "steer-speed-standard",
+        serviceTier: "default",
+      })
+    ).turn!;
+
+    const ready = Promise.withResolvers<void>();
+
+    const watched = watchUntil(
+      gw.api,
+      thread.id,
+      (updates) =>
+        updates.some(
+          ({ change }) => change.case === "turn" && change.value.id === standard.id && change.value.status === "queued",
+        ),
+      ({ change }) => {
+        if (change.case === "snapshot") ready.resolve();
+      },
+    );
+
+    await Promise.race([ready.promise, watched]);
+    gw.worker.handlers.set("steerTurn", (_input, reply) => {
+      reply(false, {
+        errorCode: "STEER_REJECTED",
+        errorMessage: "A speed change starts a new turn; queue this message.",
+      });
+    });
+
+    try {
+      const admission = await gw.api.steerQueuedTurn({ turnId: standard.id });
+      const updates = await watched;
+      const results = updates.flatMap(({ change }) => (change.case === "steer" ? [change.value] : []));
+      expect(results.find((steer) => steer.status === "queued")).toMatchObject({
+        id: admission.steer!.id,
+        turnId: runningId,
+        fromTurnId: standard.id,
+        queuedTurnId: standard.id,
+        reason: "The running turn uses a different speed.",
+      });
+      expect(updates.at(-1)?.change).toMatchObject({
+        case: "turn",
+        value: { id: standard.id, ordinal: standard.ordinal, status: "queued", serviceTier: "default" },
+      });
+      expect(gw.worker.turnServiceTiers.get(runningId)).toBe("fast");
+      expect(gw.worker.commands.findLast((command) => command.case === "steerTurn")).toMatchObject({
+        value: { turnId: runningId, inputId: admission.steer!.id, serviceTier: "default" },
+      });
+      expect(await queuedTexts(thread.id)).toEqual([queued[0]!.inputText, standard.inputText]);
+      expect(await drain(thread.id, runningId, 2)).toEqual(["A", "Standard follow-up"]);
+      expect(gw.worker.turnServiceTiers.get(standard.id)).toBe("default");
+    } finally {
+      gw.worker.handlers.delete("steerTurn");
+      await watched;
+    }
   });
 
   test("a StartTurn on its way (not yet running) already counts as started", async () => {

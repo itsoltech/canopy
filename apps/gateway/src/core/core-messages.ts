@@ -119,8 +119,11 @@ export async function coreSteerAnswered(
   const reason = Match.value(result.errorCode).pipe(
     Match.when("STEER_ATTACHMENTS_UNSUPPORTED", () => result.errorMessage),
     Match.when("STEER_NOT_RUNNING", () => "the turn ended before the message could join it"),
-    Match.orElse(
-      () => `the provider did not take the message into the running turn: ${result.errorMessage || result.errorCode}`,
+    Match.orElse(() =>
+      result.errorCode === "STEER_REJECTED" &&
+      result.errorMessage === "A speed change starts a new turn; queue this message."
+        ? "The running turn uses a different speed."
+        : `the provider did not take the message into the running turn: ${result.errorMessage || result.errorCode}`,
     ),
   );
 

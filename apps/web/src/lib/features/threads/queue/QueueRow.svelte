@@ -1,11 +1,10 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
-  import { queuePreview } from "@canopy/domain/queue";
+  import { queuedSteerStatus, queuePreview } from "@canopy/domain/queue";
   import { tick } from "svelte";
   import type { DragPhase } from "./queue-drag.svelte.ts";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import { overrides, ownMessage } from "./queue.ts";
@@ -109,16 +108,6 @@
         <QueueSummary {...preview} class={preview.text ? "max-w-1/2" : "max-w-full"} />
       {/if}
     </div>
-    {#if fallback}
-      <span
-        class="flex shrink-0"
-        {@attach tooltip(
-          `Could not join the running turn${fallback.reason ? ` (${fallback.reason})` : ""}; it runs at its place in the queue.`,
-        )}
-      >
-        <Icon name="exclamation-circle" class="text-amber-500" label="Could not join the running turn" />
-      </span>
-    {/if}
     {#if hints.length > 0}
       <p
         class="max-w-[25%] min-w-0 shrink truncate text-xs/5 text-zinc-500 max-sm:hidden dark:text-zinc-400"
@@ -143,4 +132,13 @@
       <QueueRowMenu {index} {count} {hints} {delivery} onedit={own ? onedit : undefined} onmove={move} {ondelivery} />
     {/if}
   </div>
+  {#if fallback}
+    <p
+      class="px-8 pb-1 text-(length:--type-compact)/5 text-amber-700 sm:text-xs/5 dark:text-amber-400"
+      role="status"
+      title={fallback.reason || undefined}
+    >
+      {queuedSteerStatus(fallback.reason)}
+    </p>
+  {/if}
 </div>

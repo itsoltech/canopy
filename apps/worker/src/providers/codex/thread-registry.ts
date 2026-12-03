@@ -52,6 +52,8 @@ export function registerThread(
   const entry: Entry = {
     advisorPolicy,
     builtinReadScope: localReadScope(spec.cwd, response),
+    // A native goal can start a turn after loading the session, before any platform turn/start.
+    serviceTier: spec.serviceTier || "default",
     sandboxProfile,
     platformId,
     cwd: spec.cwd,

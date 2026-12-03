@@ -77,7 +77,7 @@ export interface Entry {
   advisorReadTurn?: import("./advisor-permissions.ts").AdvisorReadTurn;
   /** A prepared session accepts provider events only after the gateway commits this binding. */
   pendingBinding?: string;
-  serviceTier?: string;
+  serviceTier: string;
   readonly sandboxProfile: SandboxEvidence | undefined;
   sandboxProfileInvalid?: boolean;
   readonly platformId: string;

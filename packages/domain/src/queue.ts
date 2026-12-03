@@ -32,6 +32,17 @@ export const messageOf = (turn: ui.Turn): string => turn.messageText || turn.inp
 /** The message carries more than its text (files, quotes): it may be sent, and edited, without any. */
 export const carriesMore = (turn: ui.Turn): boolean => turn.attachments.length > 0 || turn.quotes.length > 0;
 
+/** Some gateways have already stored the original worker wording in the fallback reason. */
+export function queuedSteerStatus(reason: string): string {
+  if (
+    reason === "The running turn uses a different speed." ||
+    reason.endsWith("A speed change starts a new turn; queue this message.")
+  )
+    return "Still queued. The running turn uses a different speed.";
+
+  return "Still queued. The message could not join the running turn.";
+}
+
 /** `ids` with `id` at `index` (clamped). */
 export function moveTo(ids: readonly string[], id: string, index: number): string[] {
   const rest = ids.filter((x) => x !== id);
