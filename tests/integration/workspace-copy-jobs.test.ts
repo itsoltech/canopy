@@ -147,6 +147,28 @@ describe.skipIf(!dockerAvailable)("background workspace copies over real workers
     return { reached: reached.promise, release: () => gate.resolve(), frames: () => seen };
   }
 
+  /** Counts attempts of one job across all its runs: every attempt first moves the job to `copying`. */
+  function countAttempts(id: string) {
+    const store = gw.core.copyJobs.store;
+    const status = store.status.bind(store);
+    let attempts = 0;
+    store.status = (job, next, details) => {
+      if (job === id && next === "copying") attempts++;
+
+      return status(job, next, details);
+    };
+
+    return { count: () => attempts, restore: () => void (store.status = status) };
+  }
+
+  /** A cancelled copy leaves nothing at the target and stays cancelled. */
+  async function expectCancelled(id: string, name: string, cancelled: Promise<ui.WorkspaceCopyJob>) {
+    expect((await cancelled).status).toBe("cancelled");
+    expect((await job(id))?.status).toBe("cancelled");
+    expect(existsSync(join(target.dir, name))).toBe(false);
+    expect(readdirSync(target.dir).filter((p) => p.startsWith(".canopy-copy-"))).toEqual([]);
+  }
+
   function expectCopy(name: string) {
     const path = join(target.dir, name);
 
@@ -266,6 +288,61 @@ describe.skipIf(!dockerAvailable)("background workspace copies over real workers
     await gw.api.dismissWorkspaceCopyJob({ id: c.transferKey });
     expect(await job(c.transferKey)).toBeUndefined();
   }, 120_000);
+
+  test("parallel starts with one transfer key share a single run, and cancel stops it", async () => {
+    const input = await request("same-key");
+    const attempts = countAttempts(input.transferKey);
+    const pause = hold(2);
+
+    try {
+      // The second call arrives before the first has created the job and claimed its run.
+      const answers = await Promise.all([gw.core.copyJobs.startCopy(input), gw.core.copyJobs.startCopy(input)]);
+      expect(answers.map((a) => [a.id, a.status])).toEqual([
+        [input.transferKey, "copying"],
+        [input.transferKey, "copying"],
+      ]);
+      await pause.reached;
+      expect(attempts.count()).toBe(1);
+      const cancelling = gw.core.copyJobs.cancel(input.transferKey);
+      pause.release();
+      await expectCancelled(input.transferKey, "same-key", cancelling);
+      expect(attempts.count()).toBe(1);
+    } finally {
+      pause.release();
+      attempts.restore();
+    }
+  }, 60_000);
+
+  test("a tick during a client start or a running copy does not run the job twice", async () => {
+    const input = await request("tick-race");
+    const jobs = gw.core.copyJobs;
+    const attempts = countAttempts(input.transferKey);
+    const insert = jobs.store.insert.bind(jobs.store);
+    const pause = hold(2);
+
+    // The scheduler finds the new open job before the client's start has claimed its run.
+    jobs.store.insert = async (row) => {
+      const created = await insert(row);
+      await jobs.tick();
+
+      return created;
+    };
+
+    try {
+      expect((await jobs.startCopy(input)).status).toBe("copying");
+      await pause.reached;
+      await jobs.tick();
+      expect(attempts.count()).toBe(1);
+      const cancelling = jobs.cancel(input.transferKey);
+      pause.release();
+      await expectCancelled(input.transferKey, "tick-race", cancelling);
+      expect(attempts.count()).toBe(1);
+    } finally {
+      pause.release();
+      jobs.store.insert = insert;
+      attempts.restore();
+    }
+  }, 60_000);
 
   test("another owner's job is invisible and cannot be cancelled, retried or dismissed", async () => {
     const foreign = await gw.runtime.runPromise(
