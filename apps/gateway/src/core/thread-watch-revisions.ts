@@ -1,12 +1,9 @@
+import { watchRevisions } from "../store/thread-sequence-read.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { MIRROR_CURSOR } from "@canopy/domain/thread-mirror";
 import { syncMetrics } from "@canopy/transport";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import type { CoreRuntime } from "./core-context.ts";
-import { readWatchRevisions } from "../store/thread-watch-revision.ts";
-import { queryFamily } from "../diagnostics/query-context.ts";
 import { databaseMonitor } from "../diagnostics/database.ts";
 
 type Watch = { thread: string; cursor: string; send: (cursor: string) => void; fail: (error: Error) => void };
@@ -82,14 +79,7 @@ class ThreadWatchRevisions {
       const owner = this.owner;
       const ids = [...new Set(watches.map((watch) => watch.thread))];
 
-      const rows = await runDatabase(
-        this.runtime,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* readWatchRevisions(sql, owner, ids, after).pipe(queryFamily("watch.revision"));
-        }),
-      );
+      const rows = await runDatabase(this.runtime, watchRevisions(owner, ids, after));
 
       syncMetrics?.record("sync.watch_revision.query", 0);
       databaseMonitor(this.runtime)?.collector?.measure(30, 1);

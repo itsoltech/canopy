@@ -1,3 +1,4 @@
+import { pluginProposalsAvailable } from "../store/plugin-proposal.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import { THREADS_DISABLED_REASON } from "../store/module-worker-commands.ts";
 import { ACP_SECRETS_UNAVAILABLE, NotFound } from "../store/errors.ts";
@@ -13,8 +14,7 @@ import {
   type AgentBusCall,
   type SpawnResolution,
 } from "@canopy/domain";
-import { Effect, Result } from "effect";
-import { SqlClient } from "effect/sql";
+import { Result } from "effect";
 import {
   AgentBusStore,
   GatewayStore,
@@ -42,7 +42,6 @@ import type { WorkerConnection } from "../worker-link/index.ts";
 import { sourceToolRefusal } from "./source-tool-refusal.ts";
 import { isUuid } from "../store/agent-bus-queries.ts";
 import { pluginProposalThread, PLUGIN_PROPOSAL_TURN_REQUIRED } from "../store/plugin-proposal-source.ts";
-import { isSqlite } from "../store/storage-sql.ts";
 
 export interface BusRequestsMethods {
   handle(request: AgentToolCall, workerId?: string, connection?: WorkerConnection): Promise<AgentToolResult>;
@@ -86,7 +85,7 @@ export const busRequestsMethods: BusRequestsMethods = {
     )
       return failure(request.callId, PLUGIN_PROPOSAL_TURN_REQUIRED);
 
-    if (proposal && !(await this[busState].host.run(SqlClient.SqlClient.use((sql) => Effect.succeed(isSqlite(sql))))))
+    if (proposal && !(await this[busState].host.run(pluginProposalsAvailable())))
       return failure(request.callId, "Plugin proposals are unavailable on this gateway.");
 
     if (

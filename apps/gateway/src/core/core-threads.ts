@@ -1,4 +1,5 @@
-import { rowLock } from "../store/storage-sql.ts";
+import { lockThreadRow } from "../store/thread-lock.ts";
+import { readForkPoint } from "../store/thread-creation-admission.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
@@ -6,7 +7,6 @@ import { coreCreateThread } from "./create-thread.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import type { CreationProgress } from "./thread-progress.ts";
 import { ForkSpecSchema, Provider, ui } from "@canopy/contracts";
-import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { GatewayStore, NotFound, type ThreadRow } from "../store/index.ts";
 import { coreDeliver, coreDispatch } from "./core-commands.ts";
@@ -18,7 +18,6 @@ import { coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
 import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
-import { forkPoint } from "../store/thread-create.ts";
 import { providerOf } from "../store/instance-config.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import type { ArchiveReason, AuthorizeArchive } from "../store/thread-lifecycle.ts";
@@ -106,9 +105,7 @@ export async function coreForkRequest(
   if (threadSandbox(from)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
   const source = coreUiThread(hostContext, from);
 
-  const point = await hostContext[coreState].actions.run(
-    SqlClient.SqlClient.use((sql) => forkPoint(sql, from.owner_user_id, request)),
-  );
+  const point = await hostContext[coreState].actions.run(readForkPoint(from.owner_user_id, request));
 
   const permissionMode = automated ? request.permissionMode : source.permissionMode;
 
@@ -157,8 +154,7 @@ export async function coreStartThread(hostContext: GatewayCore, row: ThreadRow):
 
     const spec = await hostContext[coreState].actions.run(
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`SELECT id FROM threads WHERE id=${row.id} ${rowLock(sql)}`;
+        yield* lockThreadRow(row.id);
 
         return yield* GatewayStore.use((s) => s.thread(row.id).pipe(Effect.map(s.threadSpec)));
       }),

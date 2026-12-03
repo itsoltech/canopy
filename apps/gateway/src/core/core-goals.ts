@@ -1,14 +1,17 @@
-import { checkCheckoutAvailable } from "../store/checkout-commands.ts";
-import { isSqlite, rowLock } from "../store/storage-sql.ts";
+import { checkThreadCheckout, lockOwnerThread } from "../store/thread-lock.ts";
+import {
+  recordGoalControlFailure,
+  clearGoalControl,
+  lockGoalBinding,
+  nativeGoalCap,
+} from "../store/provider-goal-admission.ts";
 import { GOAL_BUDGET_USED, goalProviderLimit } from "../store/goal-provider-switch.ts";
-import { failGoalControl } from "../store/goal-provider-control.ts";
 import { queuedProviderSwitch } from "../store/provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "../store/errors.ts";
 import { providerOf, supportsNativeGoals } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import { create } from "@bufbuild/protobuf";
 import { GoalDirective, ItemStatus, ui, type CommandResult, type SetGoal } from "@canopy/contracts";
-import { SqlClient } from "effect/sql";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { SANDBOX_GOAL_UNAVAILABLE } from "./thread-sandbox.ts";
 import { Effect } from "effect";
@@ -84,15 +87,7 @@ export async function resumeHarnessGoal(core: GatewayCore, thread: ThreadRow, go
   if (goal.native_status && goal.native_status !== "cleared") {
     const [bucket] =
       thread.provider_binding_id && goal.token_budget !== null
-        ? await core[coreState].actions.run(
-            SqlClient.SqlClient.use(
-              (sql) => sql<{
-                cap: string;
-              }>`SELECT CAST(${isSqlite(sql) ? sql`max` : sql`greatest`}(0,g.token_budget-g.tokens_used+b.tokens_used) AS TEXT) AS cap
-        FROM goal_provider_usage b JOIN goals g ON g.id=b.goal_id WHERE b.goal_id=${goal.id} AND b.binding_id=${thread.provider_binding_id}
-        AND b.native_budget IS NOT NULL`,
-            ),
-          )
+        ? await core[coreState].actions.run(nativeGoalCap(goal.id, thread.provider_binding_id))
         : [];
 
     return coreGoalToHarness(core, thread, goal, GoalDirective.RUN, "", BigInt(bucket?.cap ?? 0));
@@ -126,22 +121,12 @@ export async function coreGoalAnswered(core: GatewayCore, command: SetGoal, resu
   await actions.transaction(async () => {
     const binding = command.thread?.providerBindingId ?? "";
 
-    const [current] = await actions.run(
-      SqlClient.SqlClient.use(
-        (sql) => sql`SELECT id FROM threads WHERE id=${threadId}
-      AND coalesce(CAST(provider_binding_id AS TEXT),'')=${binding} ${rowLock(sql)}`,
-      ),
-    );
+    const [current] = await actions.run(lockGoalBinding(threadId, binding));
 
     if (!current) return;
 
     if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
-      const [receipt] = await actions.run(
-        SqlClient.SqlClient.use(
-          (sql) => sql`UPDATE goal_provider_usage SET control_id=NULL
-        WHERE goal_id=${goalId} AND binding_id=${binding} AND control_id=${result.commandId || null} RETURNING goal_id`,
-        ),
-      );
+      const [receipt] = await actions.run(clearGoalControl(goalId, binding, result.commandId));
 
       if (!receipt) return;
     }
@@ -160,7 +145,7 @@ export async function coreGoalAnswered(core: GatewayCore, command: SetGoal, resu
 
     if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
       const [paused] = await actions.run(
-        SqlClient.SqlClient.use((sql) => failGoalControl(sql, goalId, binding, command.resetForProviderSwitch, error)),
+        recordGoalControlFailure(goalId, binding, command.resetForProviderSwitch, error),
       );
 
       if (paused)
@@ -204,13 +189,7 @@ export interface CoreGoalsMethods {
  *   running turn (the evaluator keeps a goal turn going) and queue `/goal clear`; resume sets it again.
  */
 async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Promise<string> {
-  await this[coreState].actions.run(
-    Effect.flatMap(
-      SqlClient.SqlClient,
-      (sql) =>
-        sql`SELECT id FROM threads WHERE id=${request.threadId} AND owner_user_id=${this[coreState].options.userId} ${rowLock(sql)}`,
-    ),
-  );
+  await this[coreState].actions.run(lockOwnerThread(request.threadId, this[coreState].options.userId));
   const thread = await coreRun(this, (s) => s.thread(request.threadId));
 
   if (thread.owner_user_id !== this[coreState].options.userId) throw new InvalidError("thread not found");
@@ -228,9 +207,7 @@ async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Pro
   if (threadSandbox(thread)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
 
   if (request.action === "set" && thread.cwd)
-    await this[coreState].actions.run(
-      SqlClient.SqlClient.use((sql) => checkCheckoutAvailable(sql, thread.worker_id!, thread.cwd!)),
-    );
+    await this[coreState].actions.run(checkThreadCheckout(thread.worker_id, thread.cwd));
 
   if (
     (request.action === "set" || request.action === "resume") &&

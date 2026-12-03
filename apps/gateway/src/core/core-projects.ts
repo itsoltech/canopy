@@ -1,3 +1,4 @@
+import { lockOwnerConfig } from "../store/config-lock.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -11,8 +12,6 @@ import { coreRun } from "./core-broadcast.ts";
 import { coreUiThread } from "./core-titles.ts";
 import { decorateOrigins } from "./workspace-origins.ts";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { configLock } from "../config-sync/persistence.ts";
 import { normalizeProjectImage } from "./project-image.ts";
 
 export async function coreValidateWorkspaceDirectory(
@@ -83,9 +82,7 @@ export async function planWorkspaceCreation(core: GatewayCore, request: ui.Creat
     path: request.rootPath,
     save: (rootPath: string) =>
       core[coreState].actions.transaction(async () => {
-        await core[coreState].actions.run(
-          Effect.flatMap(SqlClient.SqlClient, (sql) => configLock(sql, core[coreState].options.userId)),
-        );
+        await core[coreState].actions.run(lockOwnerConfig(core[coreState].options.userId));
         await authorize();
         await coreRun(core, (store) => store.lockProject(core[coreState].options.userId, projectId));
 

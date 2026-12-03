@@ -1,9 +1,8 @@
+import { threadSequenceClock, sequenceQuery } from "../store/thread-sequence-read.ts";
 import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "./core.ts";
 import { coreState } from "./core-context.ts";
 import type { RangeSourceStore } from "../computers/range-source.ts";
@@ -12,7 +11,6 @@ import { readClientWindow } from "./client-window.ts";
 import { sequenceControls, sequenceMetadata } from "./sequence-metadata.ts";
 import { rangeFailure } from "../computers/range-failure.ts";
 import { coreLog } from "./core-broadcast.ts";
-import { queryFamily } from "../diagnostics/query-context.ts";
 import { warmSequenceThread } from "./warm-sequence-thread.ts";
 
 /** Sequence reads use durable projections, independent of process-local fan-out. */
@@ -47,14 +45,7 @@ async function* sequenceThread(core: GatewayCore, input: ui.WatchThreadRequest, 
     owner,
     runtime,
     query<A extends object>(text: string, params: unknown[] = []) {
-      return runDatabase(
-        runtime,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* sql.unsafe<A>(text, params);
-        }).pipe(queryFamily("thread.read")),
-      );
+      return runDatabase(runtime, sequenceQuery<A>(text, params));
     },
   };
 
@@ -90,13 +81,7 @@ async function* sequenceView(
     return;
   }
 
-  const clock = (
-    await store.query<{ epoch: string; head: string; floor: string }>(
-      `SELECT c.epoch,CAST(c.head_seq AS text) AS head,CAST(c.replay_floor_seq AS text) AS floor FROM thread_replication_clock c
-    JOIN threads t ON t.id=c.thread_id WHERE c.thread_id=$1 AND t.owner_user_id=$2 AND t.deleted_at IS NULL`,
-      [input.threadId, owner],
-    )
-  )[0];
+  const clock = await runDatabase(store.runtime, threadSequenceClock(input.threadId, owner));
 
   // A live admission can arrive while the first history window is being read or delivered.
   const metadata = sequenceMetadata(core, input.threadId);

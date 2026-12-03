@@ -1,6 +1,5 @@
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { lockModuleAdmission, moduleDisabledMessage, ownerModule } from "../store/module-access.ts";
+import { readGenerationState } from "../store/thread-module-admission.ts";
+import { moduleDisabledMessage } from "../store/module-access.ts";
 import type { WorkerConnection, CommandInit } from "../worker-link/index.ts";
 import { coreState, InvalidError, UnavailableError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -11,19 +10,7 @@ function generationState(core: GatewayCore, lock: boolean) {
   const { actions, options } = core[coreState];
   const owner = options.userId;
 
-  return actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      if (lock) yield* lockModuleAdmission(sql, owner);
-
-      const [row] = yield* sql<{ enabled: boolean; version: string }>`
-      SELECT ${ownerModule(sql, owner, "threads")} AS enabled, coalesce((SELECT settings->>'threadsDisabledVersion'
-        FROM user_settings WHERE user_id = ${owner}), '0') AS version`;
-
-      return { enabled: Boolean(row!.enabled), version: BigInt(row!.version) };
-    }),
-  );
+  return actions.run(readGenerationState(owner, lock));
 }
 
 /** Serialize admission or application of a generated name with a module change, including a rapid off/on. */

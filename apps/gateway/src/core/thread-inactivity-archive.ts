@@ -1,7 +1,5 @@
+import { readInactiveCandidates } from "../store/thread-archive-candidates.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { inactiveArchiveCandidates } from "../store/thread-inactivity-archive.ts";
 import { coreLog } from "./core-broadcast.ts";
 import { coreState, describeError } from "./core-context.ts";
 import { coreArchiveThread } from "./core-threads.ts";
@@ -36,10 +34,7 @@ export class ThreadInactivityArchive {
   async #archiveBatch(): Promise<void> {
     const { runtime, userId } = this.core[coreState].options;
 
-    const candidates = await runDatabase(
-      runtime,
-      Effect.flatMap(SqlClient.SqlClient, (sql) => inactiveArchiveCandidates(sql, userId)),
-    );
+    const candidates = await runDatabase(runtime, readInactiveCandidates(userId));
 
     for (const { id } of candidates) {
       if (!this.#timer) return;

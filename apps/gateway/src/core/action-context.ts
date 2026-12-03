@@ -1,5 +1,5 @@
+import { withSqlTransaction } from "../store/transaction.ts";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { queryRpc } from "../diagnostics/query-context.ts";
 import { activeAction, detachDatabaseScope, runDatabase, withActionScope } from "../database-runner.ts";
 import { BotStore } from "../bots/store.ts";
@@ -9,7 +9,7 @@ import { assertWorkerRpcAllowed, inActionTransaction, runActionTransaction } fro
 
 type AfterCommit = () => void | Promise<void>;
 
-/** SqlClient's transaction connection is in the Effect context. Pass it to async gateway methods. */
+/** The transaction connection is in the Effect context. Pass it to async gateway methods. */
 function performAction<A>(runtime: CoreRuntime, after: AfterCommit[], perform: () => Promise<A>) {
   return Effect.flatMap(Effect.context<CoreServices>(), (context) =>
     Effect.tryPromise({
@@ -96,9 +96,7 @@ export class ActionContext {
     const after: AfterCommit[] = [];
 
     const result = await runActionTransaction(() =>
-      this.runtime.runPromise(
-        SqlClient.SqlClient.use((sql) => sql.withTransaction(performAction(this.runtime, after, perform))),
-      ),
+      this.runtime.runPromise(withSqlTransaction(performAction(this.runtime, after, perform))),
     );
 
     for (const notify of after) await detachDatabaseScope(notify);

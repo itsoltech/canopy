@@ -1,12 +1,11 @@
+import { lockThreadsModule } from "../store/thread-module-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
+import { moduleDisabledMessage } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type InteractionRequest } from "@canopy/contracts";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
-import { type WorkerConnection } from "../worker-link/index.ts";
+import { type WorkerConnection, createWorkerLink } from "../worker-link/index.ts";
 import { coreRedeliver } from "./redeliver.ts";
 import { coreState, describeError } from "./core-context.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
@@ -18,7 +17,6 @@ import { coreSaveModels } from "./core-models.ts";
 import { coreBackgroundFailure, coreBroadcastWorkers, coreLog, coreRun } from "./core-broadcast.ts";
 import { offerWorkerRoutes } from "../network/workers.ts";
 import { coreGitHeads } from "../worktrees/heads.ts";
-import { createWorkerLink } from "../worker-link/index.ts";
 import { workerJournalWelcome } from "./bot-harness.ts";
 import { WorkerIngestQueue } from "./worker-ingest-queue.ts";
 import { syncWorkerThreadLifecycle } from "./worker-thread-lifecycle.ts";
@@ -210,9 +208,7 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
   const actions = core[coreState].actions;
 
   const interaction = await actions.transaction(async () => {
-    const enabled = await actions.run(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => lockedOwnerModule(sql, thread.owner_user_id, "threads")),
-    );
+    const enabled = await actions.run(lockThreadsModule(thread.owner_user_id));
 
     if (!enabled) return;
 

@@ -1,10 +1,7 @@
+import { claimedThreadCreation, saveRemoteParent, type RemoteParent } from "../store/thread-creation-admission.ts";
 import { planCreation, type CreationPlan } from "./thread-creation-plan.ts";
-import { lockThreadCreationRequest } from "../store/thread-create.ts";
-import { isSqlite } from "../store/storage-sql.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { MentionKind, ui, type SandboxProfileBinding } from "@canopy/contracts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { ownWorkspace, corePrepareWorkspace, type PreparedWorkspace } from "../worktrees/core-worktrees.ts";
 import { coreNameBranchLater } from "../worktrees/branch-naming.ts";
 import { discardAgentWorktree, prepareAgentWorkspace } from "../worktrees/agent-start-worktree.ts";
@@ -36,14 +33,6 @@ import {
   reserveWorktreeThread,
   singleCreation,
 } from "./worktree-preparation.ts";
-
-interface RemoteParent {
-  ref: string;
-  kind: string;
-  instructions: string;
-  interactions: string;
-  permissionModeNote?: string;
-}
 
 interface CreationOptions {
   remoteParent: RemoteParent | undefined;
@@ -91,12 +80,7 @@ async function completedCreation(core: GatewayCore, input: ui.CreateThreadReques
 }
 
 async function annotateRemoteParent(core: GatewayCore, row: ThreadRow, parent: RemoteParent) {
-  await core[coreState].actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE threads SET remote_parent_ref=${parent.ref},remote_parent_kind=${parent.kind},interaction_route=${parent.interactions},settings=${isSqlite(sql) ? sql`json_set(settings,'$.instructions',${parent.instructions})` : sql`settings || ${JSON.stringify({ instructions: parent.instructions })}::jsonb`} WHERE id=${row.id}`;
-    }),
-  );
+  await core[coreState].actions.run(saveRemoteParent(row.id, parent));
   row.remote_parent_ref = parent.ref;
   row.remote_parent_kind = parent.kind;
   row.interaction_route = parent.interactions === "human" ? "human" : "parent";
@@ -387,9 +371,7 @@ export async function createThreadWithAgentTurn(
 
     if (previous !== undefined) return previous;
 
-    const claimed = await actions.run(
-      SqlClient.SqlClient.use((sql) => lockThreadCreationRequest(sql, userId, input.clientRequestId)),
-    );
+    const claimed = await actions.run(claimedThreadCreation(userId, input.clientRequestId));
 
     if (claimed) throw new InvalidError("This request already belongs to another thread.");
 
@@ -431,9 +413,7 @@ export async function planBotThreadCreation(
   if (workspace.projectId !== plan.request.projectId) throw new InvalidError("workspace not found");
 
   const claimed = await core[coreState].actions.run(
-    SqlClient.SqlClient.use((sql) =>
-      lockThreadCreationRequest(sql, core[coreState].options.userId, input.clientRequestId),
-    ),
+    claimedThreadCreation(core[coreState].options.userId, input.clientRequestId),
   );
 
   if (claimed) throw new InvalidError("This request already belongs to another thread.");
