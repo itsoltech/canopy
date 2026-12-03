@@ -442,6 +442,9 @@ jobs:
           name: binaries
           path: release-assets
       - name: checksums.txt and manifest.json
+        env:
+          CANOPY_RELEASE_SIGNING_KEY: ${{ secrets.CANOPY_RELEASE_SIGNING_KEY }}
+          CANOPY_RELEASE_SIGNING_KEY_ID: ${{ vars.CANOPY_RELEASE_SIGNING_KEY_ID }}
         run: |
           GITHUB_SHA="$EXPECTED_SHA" CANOPY_PROTOCOL_REVISION="$EXPECTED_SHA" bun scripts/release-manifest.ts release-assets
           ls -l release-assets
@@ -491,6 +494,9 @@ jobs:
         run: bun apps/desktop/scripts/merge-update-metadata.ts desktop-artifacts release-assets
       # Keep binaries locally for complete verification; matching draft assets are not uploaded again.
       - name: checksums.txt and manifest.json
+        env:
+          CANOPY_RELEASE_SIGNING_KEY: ${{ secrets.CANOPY_RELEASE_SIGNING_KEY }}
+          CANOPY_RELEASE_SIGNING_KEY_ID: ${{ vars.CANOPY_RELEASE_SIGNING_KEY_ID }}
         run: |
           GITHUB_SHA="$EXPECTED_SHA" CANOPY_PROTOCOL_REVISION="$EXPECTED_SHA" bun scripts/release-manifest.ts release-assets
           ls -l release-assets

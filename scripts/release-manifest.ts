@@ -7,9 +7,10 @@
  * gets published. Version, channel and release tag come from scripts/version.ts (CANOPY_VERSION and
  * CANOPY_CHANNEL/CANOPY_RELEASE_TAG override them), the repository from GITHUB_REPOSITORY.
  */
-import { createHash } from "node:crypto";
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { manifestSigningBytes, verifyManifestSignature } from "../packages/updater/src/manifest-signature.ts";
 import { currentVersion, resolveVersion } from "./version.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -37,7 +38,7 @@ export interface ReleaseManifest {
 export const binaryLicenseSuffix = ".licenses.txt";
 const BINARY = /^canopy-(gateway|worker)-(linux|darwin|windows)-(x64|arm64)(\.exe)?$/;
 const DESKTOP = /^Canopy-.+-(linux|darwin|windows)-(x64|arm64)\.(AppImage|deb|dmg|zip|exe)$/;
-const GENERATED = new Set(["checksums.txt", "manifest.json"]);
+const GENERATED = new Set(["checksums.txt", "manifest.json", "manifest.json.sig"]);
 
 function isDesktopUpdateMetadata(name: string, channel: string) {
   const feeds = channel === "stable" ? "latest|beta" : channel;
@@ -177,6 +178,36 @@ export async function releaseManifest(
   };
 }
 
+function publisherSignature(manifest: Buffer, env: Readonly<Record<string, string | undefined>>) {
+  const pem = env["CANOPY_RELEASE_SIGNING_KEY"];
+  const keyId = env["CANOPY_RELEASE_SIGNING_KEY_ID"];
+
+  if (!pem && !keyId) return undefined;
+
+  if (!pem || !keyId) throw new Error("Set both the release signing key and its key ID");
+
+  try {
+    const key = createPrivateKey(pem.includes("-----BEGIN") ? pem : Buffer.from(pem, "base64"));
+
+    if (key.asymmetricKeyType !== "ed25519") throw new Error("Expected an Ed25519 private key");
+    const publicPem = createPublicKey(key).export({ format: "pem", type: "spki" });
+
+    const envelope =
+      JSON.stringify({
+        schema: 1,
+        key_id: keyId,
+        algorithm: "ed25519",
+        signature: sign(null, manifestSigningBytes(manifest), key).toString("base64"),
+      }) + "\n";
+
+    verifyManifestSignature(manifest, envelope, new Map([[keyId, publicPem]]));
+
+    return envelope;
+  } catch {
+    throw new Error("Could not sign the release manifest with the configured Ed25519 PEM key");
+  }
+}
+
 /**
  * Writes `checksums.txt` and `manifest.json` for everything in the directory. Release publication runs it twice
  * (docs/release.md): with the server assets, then again once desktop assets are added; the server entries stay the same.
@@ -192,8 +223,14 @@ export async function writeReleaseFiles(
     .sort();
 
   const checksums = await Promise.all(names.map(async (name) => `${await sha256(join(directory, name))}  ${name}\n`));
+  const bytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
+  const signature = publisherSignature(bytes, env);
+  const signaturePath = join(directory, "manifest.json.sig");
+
+  if (signature) writeFileSync(signaturePath, signature);
+  else rmSync(signaturePath, { force: true });
   writeFileSync(join(directory, "checksums.txt"), checksums.join(""));
-  writeFileSync(join(directory, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  writeFileSync(join(directory, "manifest.json"), bytes);
 
   return manifest;
 }

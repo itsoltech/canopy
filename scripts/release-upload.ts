@@ -291,6 +291,11 @@ export async function uploadRelease(
   const expected = await localAssets(directory, names);
   const uploaded = new Map(adapters.assets(repo, release.id).map((asset) => [asset.name, asset]));
 
+  // A resumed unsigned publication must not expose the signature of an earlier draft manifest.
+  const staleSignature = !names.includes("manifest.json.sig") && uploaded.get("manifest.json.sig");
+
+  if (staleSignature) adapters.deleteAsset(repo, staleSignature.id);
+
   if (options.publish && channel !== "nightly") {
     for (const asset of uploaded.values())
       if (NIGHTLY_DESKTOP_FEED.test(asset.name)) adapters.deleteAsset(repo, asset.id);
@@ -308,6 +313,9 @@ export async function uploadRelease(
   }
 
   const verified = adapters.assets(repo, release.id);
+
+  if (!names.includes("manifest.json.sig") && verified.some((asset) => asset.name === "manifest.json.sig"))
+    throw new Error("A stale release manifest signature is still present on this draft");
 
   if (options.publish && channel !== "nightly" && verified.some((asset) => NIGHTLY_DESKTOP_FEED.test(asset.name)))
     throw new Error("A nightly feed is still present on this draft");

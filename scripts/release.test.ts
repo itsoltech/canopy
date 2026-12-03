@@ -297,6 +297,10 @@ test("publication reads the protocol constants from the release SHA instead of i
   mkdirSync(directory);
   mkdirSync(protocolPath, { recursive: true });
 
+  const verifier = "packages/updater/src/manifest-signature.ts";
+  mkdirSync(join(cwd, "packages/updater/src"), { recursive: true });
+  copyFileSync(join(root, verifier), join(cwd, verifier));
+
   for (const name of ["release-manifest.ts", "version.ts"])
     copyFileSync(join(root, "scripts", name), join(cwd, "scripts", name));
   writeFileSync(protocolFile, "export const WORKER_LINK_PROTOCOL = 4;\nexport const UPDATE_PROTOCOL = 1;\n");
