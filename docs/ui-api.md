@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-03, kod źródłowy). Web, Desktop i mobile usuwają wygasłe szkice przy wczytaniu. Migracja zachowuje dotychczasową kopię do potwierdzenia zapisu szkiców. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
+
 Status (2026-12-02, kod źródłowy). Gdy ponownie łączy się strumień przeglądu, powłoka Web i Desktop zachowuje otwarty widok, pozycję przewijania i fokus edytora. Dodatki pluginów w głównym obszarze treści wracają po wznowieniu strumienia.
 
 Status (2026-12-02, kod źródłowy). `GetPluginActivity` zwraca hostowi pluginów
@@ -678,8 +680,13 @@ brakuje wspólnego szkicu. Odzyskana oczekująca wysyłka zachowuje pierwotne ż
 Web/desktop zapisuje osobny protobuf JSON celu w localStorage rozdzielonym według
 `client_preferences_scope`; zdarzenie `storage` aktualizuje pozostałe karty.
 Mobile zapisuje osobny plik celu atomowo w Documents, według parowania i certyfikatu. Magazyn ma do 100 szkiców,
-4 MiB i retencję 30 dni; usuwa najstarsze wpisy po przekroczeniu limitów.
-Zawiera tekst, wzmianki, cytaty z notatkami i zakresami, metadane plików oraz jawne
+4 MiB i retencję 30 dni. Przy wczytaniu klient usuwa z urządzenia wygasły wpis,
+jeśli nadal zawiera odczytaną treść. Po przekroczeniu limitów sprząta najstarsze szkice.
+Migracja zbiorczego klucza lub pliku uzupełnia brakujące cele z zachowaniem daty szkicu.
+Klient usuwa źródło dopiero po potwierdzeniu wszystkich zapisów. Po błędzie ponawia zapis
+przy kolejnym opróżnieniu magazynu lub po uruchomieniu aplikacji.
+
+Szkic zawiera tekst, wzmianki, cytaty z notatkami i zakresami, metadane plików oraz jawne
 wybory modelu, wysiłku i uprawnień. Korzysta z dotychczasowych `AttachmentDraft`
 i `QuoteDrafts`; osobny magazyn `permission-drafts` zastępuje wspólny stan szkicu.
 Gotowe pliki odtwarzają się po ID bez uploadu. Niedokończony upload po restarcie
