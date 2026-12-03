@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tempDir } from "@canopy/testing";
 import {
   CodexTextError,
@@ -32,31 +33,46 @@ test.each([
       (entry) => entry.config.id === "fixture",
     )!.resolved!;
 
-    const failure = await generateCodexText(
-      { model: "fixture", effort: "", prompt: "fixture-private-prompt", onConsumedUsage: () => abort.abort() },
-      {
-        launch: {
-          command: [process.execPath, join(import.meta.dir, "codex/fixtures/text-generation-failure.ts"), mode],
-          env: isolatedHomeEnvironment(dataDir),
+    const scratchParent = join(dataDir, "text-generation");
+    const remove = fs.rmSync;
+
+    const removal = scratchRemoved
+      ? undefined
+      : spyOn(fs, "rmSync").mockImplementation((path, options) => {
+          if (dirname(String(path)) === scratchParent) throw new Error("fixture-private-scratch-error");
+
+          return remove(path, options);
+        });
+
+    try {
+      const failure = await generateCodexText(
+        { model: "fixture", effort: "", prompt: "fixture-private-prompt", onConsumedUsage: () => abort.abort() },
+        {
+          launch: {
+            command: [process.execPath, join(import.meta.dir, "codex/fixtures/text-generation-failure.ts"), mode],
+            env: isolatedHomeEnvironment(dataDir),
+          },
+          loginHome: join(dataDir, "fixture-login"),
+          profile,
+          dataDir,
+          clientVersion: "test",
         },
-        loginHome: join(dataDir, "fixture-login"),
-        profile,
-        dataDir,
-        clientVersion: "test",
-      },
-      AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
-    ).catch((cause: unknown) => cause);
+        AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
+      ).catch((cause: unknown) => cause);
 
-    expect(failure).toBeInstanceOf(CodexTextError);
-    expect(failure).toMatchObject({
-      stage,
-      secondaryCleanup,
-      message: `Codex text generation failed (stage=${stage})`,
-    });
-    expect(Bun.inspect(failure)).not.toContain("fixture-private-");
-    expect(abort.signal.aborted).toBe(mode === "cancelled");
+      expect(failure).toBeInstanceOf(CodexTextError);
+      expect(failure).toMatchObject({
+        stage,
+        secondaryCleanup,
+        message: `Codex text generation failed (stage=${stage})`,
+      });
+      expect(Bun.inspect(failure)).not.toContain("fixture-private-");
+      expect(abort.signal.aborted).toBe(mode === "cancelled");
 
-    if (scratchRemoved) expect(readdirSync(join(dataDir, "text-generation"))).toEqual([]);
+      if (scratchRemoved) expect(readdirSync(scratchParent)).toEqual([]);
+    } finally {
+      removal?.mockRestore();
+    }
   },
 );
 

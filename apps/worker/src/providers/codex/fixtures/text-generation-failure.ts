@@ -1,24 +1,22 @@
-import { renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import type { JsonObject } from "@canopy/domain";
-import { decodeJsonObject, jsonObject, jsonString } from "../../json.ts";
+import { decodeJsonObject } from "../../json.ts";
 
 const send = (message: JsonObject) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const mode = process.argv[2];
 const threadId = "fixture-thread";
 const turnId = "fixture-turn";
-let scratch = "";
 
 for await (const line of createInterface({ input: process.stdin })) {
   const request = decodeJsonObject(JSON.parse(line));
   const id = request["id"];
 
+  if (id === undefined) continue;
+
   if (request["method"] === "initialize") {
     if (mode === "initialize") send({ id, error: { code: -32603, message: "fixture-private-rpc-error" } });
     else send({ id, result: { userAgent: "fixture" } });
   } else if (request["method"] === "thread/start") {
-    scratch = jsonString(jsonObject(request["params"])?.["cwd"])!;
     send({ id, result: { thread: { id: threadId } } });
   } else if (request["method"] === "turn/start") {
     send({ id, result: { turn: { id: turnId } } });
@@ -55,10 +53,6 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
 
-    // Replace the parent with a file so recursive removal fails even when the test user is root.
-    const parent = dirname(scratch);
-    renameSync(parent, `${parent}-moved`);
-    writeFileSync(parent, "fixture-private-file-content");
     process.stderr.write("fixture-private-stderr\n");
     send({
       method: "turn/completed",
