@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import type { ThreadEvent } from "@canopy/contracts";
 import { decodeAgentBusCall } from "@canopy/domain";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
@@ -8,11 +9,13 @@ import type { WorkerConnection } from "../worker-link/connection.ts";
 type Persist = (events: ThreadEvent[], fallback?: IngestFallback) => Promise<string | undefined>;
 
 const BACKOFF = [250, 1_000, 4_000];
+const INGEST_YIELD_INTERVAL_MS = 40;
 
 /** Each thread has its own ordered lane. A failed write never drains unrelated running turns. */
 export class WorkerIngestQueue {
   readonly #pending = new Map<string, Promise<void>>();
   readonly #stop = new AbortController();
+  #lastYield = performance.now();
 
   constructor(
     readonly connection: WorkerConnection,
@@ -21,7 +24,7 @@ export class WorkerIngestQueue {
     void connection.closed.then(() => this.#stop.abort());
   }
 
-  enqueue(events: [ThreadEvent, ...ThreadEvent[]]) {
+  async enqueue(events: [ThreadEvent, ...ThreadEvent[]]) {
     for (const event of events) {
       removeProjectSecretResult(event);
       removePluginProposalSource(event);
@@ -38,7 +41,13 @@ export class WorkerIngestQueue {
 
     // Preserve stream ordering for successful writes (e.g. turn_started before a tool call).
     // Only failed lanes yield the stream while retaining their own event order.
-    return previous ? Promise.resolve() : Promise.race([next, firstFailure.promise]);
+    if (!previous) await Promise.race([next, firstFailure.promise]);
+
+    // Let socket I/O and timers run between sustained synchronous database writes.
+    if (performance.now() - this.#lastYield >= INGEST_YIELD_INTERVAL_MS) {
+      await setImmediate();
+      this.#lastYield = performance.now();
+    }
   }
 
   async finished() {

@@ -30,7 +30,13 @@ import { harnessCommandProblem } from "./harness-commands.ts";
 import { WorkerConfigurationCompatibility } from "./configuration-compatibility.ts";
 
 const MAX_BATCH_EVENTS = 32;
-const MAX_BATCH_TEXT_BYTES = 256 * 1024;
+const MAX_BATCH_DELTA_BYTES = 256 * 1024;
+
+function batchableDelta(event: ThreadEvent) {
+  const delta = event.body.case === "itemDelta" ? event.body.value : undefined;
+
+  return delta?.field === ItemDeltaField.TEXT || delta?.field === ItemDeltaField.OUTPUT ? delta : undefined;
+}
 
 type KindInit = NonNullable<MessageInitShape<typeof CommandSchema>["kind"]>;
 
@@ -74,8 +80,8 @@ export class WorkerConnection {
 
   readonly #outbound: AsyncChannel<GatewayMessage>;
   // Some control frames are handled inside deliver() and never reach the core's inbox.
-  readonly #firstText = new WeakSet<ThreadEvent>();
-  #previousTextThread = "";
+  readonly #firstDelta = new WeakSet<ThreadEvent>();
+  #previousDelta: { threadId: string; turnId: string; itemId: string; field: ItemDeltaField } | undefined;
   readonly #inbound = new AsyncChannel<WorkerMessage>();
   readonly #pending = new Map<string, PendingCommand>();
   readonly #unpersisted = new Map<string, bigint>();
@@ -229,16 +235,17 @@ export class WorkerConnection {
     this.#finish(undefined);
   }
 
-  /** Drain only adjacent text deltas already waiting behind this event. */
+  /** Drain only adjacent deltas already waiting behind this event. */
   eventBatch(first: ThreadEvent): [ThreadEvent, ...ThreadEvent[]] {
     const events: [ThreadEvent, ...ThreadEvent[]] = [first];
+    const delta = batchableDelta(first);
 
-    if (first.body.case !== "itemDelta" || first.body.value.field !== ItemDeltaField.TEXT || this.#firstText.has(first))
-      return events;
-    let textBytes = Buffer.byteLength(first.body.value.chunk) + Buffer.byteLength(first.rawJson);
+    if (!delta || this.#firstDelta.has(first)) return events;
+
+    let deltaBytes = Buffer.byteLength(delta.chunk) + Buffer.byteLength(first.rawJson);
     let nextSeq = first.journalSeq + 1n;
 
-    while (events.length < MAX_BATCH_EVENTS && textBytes < MAX_BATCH_TEXT_BYTES) {
+    while (events.length < MAX_BATCH_EVENTS && deltaBytes < MAX_BATCH_DELTA_BYTES) {
       const next = this.#inbound.takeIf(({ payload }) => {
         if (payload.case !== "threadEvent") return false;
         const event = payload.value;
@@ -248,13 +255,14 @@ export class WorkerConnection {
           event.turnId !== first.turnId ||
           event.journalSeq !== nextSeq ||
           event.body.case !== "itemDelta" ||
-          event.body.value.field !== ItemDeltaField.TEXT ||
-          this.#firstText.has(event)
+          event.body.value.field !== delta.field ||
+          (delta.field === ItemDeltaField.OUTPUT && event.body.value.itemId !== delta.itemId) ||
+          this.#firstDelta.has(event)
         )
           return false;
-        textBytes += Buffer.byteLength(event.body.value.chunk) + Buffer.byteLength(event.rawJson);
+        deltaBytes += Buffer.byteLength(event.body.value.chunk) + Buffer.byteLength(event.rawJson);
 
-        return textBytes <= MAX_BATCH_TEXT_BYTES;
+        return deltaBytes <= MAX_BATCH_DELTA_BYTES;
       });
 
       if (next?.payload.case !== "threadEvent") break;
@@ -273,11 +281,19 @@ export class WorkerConnection {
       const { threadId, journalSeq } = event;
 
       if (journalSeq > (this.#unpersisted.get(threadId) ?? 0n)) this.#unpersisted.set(threadId, journalSeq);
-      const text = event.body.case === "itemDelta" && event.body.value.field === ItemDeltaField.TEXT;
+      const delta = batchableDelta(event);
+      const previous = this.#previousDelta;
 
-      if (text && event.threadId !== this.#previousTextThread) this.#firstText.add(event);
-      this.#previousTextThread = text ? event.threadId : "";
-    } else this.#previousTextThread = "";
+      if (
+        delta &&
+        (previous?.threadId !== threadId ||
+          previous.field !== delta.field ||
+          (delta.field === ItemDeltaField.OUTPUT &&
+            (previous.turnId !== event.turnId || previous.itemId !== delta.itemId)))
+      )
+        this.#firstDelta.add(event);
+      this.#previousDelta = delta && { threadId, turnId: event.turnId, itemId: delta.itemId, field: delta.field };
+    } else this.#previousDelta = undefined;
 
     if (message.payload.case === "cliTools") this.latestCliTools = message.payload.value;
 
