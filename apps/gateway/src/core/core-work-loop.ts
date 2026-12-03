@@ -441,13 +441,12 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       imports: () => this.imports.runner.stop(),
       "workspace copies": () => this.copyJobs.stop(),
       "thread transfers": () => this.threadTransfers.stop(),
-      "PR check watches": () => this.checkWatches.stop(),
       "thread snoozes": () => this.snoozes.stop(),
       "inactive thread archive": () => this.inactivityArchive.stop(),
-      // A repair pass may deliver background notes; the deliveries in flight end before the runtime closes.
-      "thread repairs": async () => {
+      // A repair pass delivers notes: repairs stop first, then the note timers, their ticks and deliveries in flight.
+      "thread repairs and notes": async () => {
         await threadRepairs(this).stop();
-        await this.backgroundTasks.drain();
+        await Promise.all([this.backgroundTasks.stop(), this.checkWatches.stop()]);
       },
       GitHub: async () => {
         try {

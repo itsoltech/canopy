@@ -456,7 +456,6 @@ async function close(presence: string) {
     await closeGatewayStep("scheduler", () => core.scheduler.stop());
     await closeGatewayStep("database maintenance", () => maintenance.stop());
     await closeGatewayStep("background jobs", () => core.stopSweep());
-    core.backgroundTasks.stop();
     await closeGatewayStep("messengers", () => core.messengers.stop());
     await closeGatewayStep("bots", () => core.bots.stop());
     await closeGatewayStep("worker links", () => core.link.shutdown());

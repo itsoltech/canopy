@@ -92,6 +92,7 @@ export class PrCheckWatches {
   readonly #host: PrCheckWatchesHost;
   #timer: ReturnType<typeof setInterval> | undefined;
   #flight: Promise<void> | undefined;
+  #stopped = false;
   /** Per watch: the producer revision its checks were last read at, when, and how many there were (pending). */
   readonly #read = new Map<string, { revision: string; at: number; total: number; needsReread: boolean }>();
   readonly #automatic = new AutomaticPrChecks();
@@ -120,6 +121,8 @@ export class PrCheckWatches {
 
   /** Polls the active watches once, then hands waiting notes over (single flight). */
   tick(): Promise<void> {
+    if (this.#stopped) return Promise.resolve();
+
     return (this.#flight ??= this.#tick().finally(() => {
       this.#flight = undefined;
     }));
@@ -379,6 +382,8 @@ export class PrCheckWatches {
   }
 
   start(intervalMs = TICK_MS): void {
+    this.#stopped = false;
+
     const run = () =>
       void detachDatabaseScope(() =>
         this.tick().catch((cause: unknown) => this.#host.log(`CI check watches: ${String(cause)}`)),
@@ -388,9 +393,13 @@ export class PrCheckWatches {
     this.#timer.unref?.();
   }
 
+  /** No further tick; the running one and every delivery in flight (also those a finishing one started) end. */
   async stop(): Promise<void> {
+    this.#stopped = true;
     clearInterval(this.#timer);
     this.#timer = undefined;
     await this.#flight;
+
+    while (this.#delivering.size) await Promise.allSettled(this.#delivering.values());
   }
 }

@@ -128,6 +128,7 @@ export async function repairThread(core: GatewayCore, threadId: string, plan: Th
   for (const turnId of plan.finished) await step(() => core.bus.onTurnFinished(turnId));
   // A report or forwarded question may be committed while its recipient's wake-up failed; it is pending no more.
   await step(() => wakeRecipients(core, threadId, plan));
+  await step(() => resendNoteSteers(core, threadId));
   await step(() => core.backgroundTasks.attempt(threadId));
 
   if (plan.started) await step(() => core.checkWatches.attempt(threadId));
@@ -156,4 +157,17 @@ async function wakeRecipients(core: GatewayCore, threadId: string, plan: ThreadR
 
     await core.pump(thread);
   }
+}
+
+/**
+ * A note steer committed with its notes ("steering") whose send to the worker failed: deliveries pick only waiting
+ * notes, so the steer is sent again under its own id (idempotent, as the background tick does).
+ */
+async function resendNoteSteers(core: GatewayCore, threadId: string): Promise<void> {
+  for (const steer of await coreSteers(core, (s) => s.ofThread(threadId)))
+    if (
+      steer.status === "pending" &&
+      (steer.background_note || steer.input.prChecks?.length || steer.notification_call_id)
+    )
+      await coreSendSteer(core, steer.id);
 }

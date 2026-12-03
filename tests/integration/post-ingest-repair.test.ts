@@ -232,57 +232,142 @@ test("a committed report whose caller's queue start failed is started by the chi
   }
 }, 20_000);
 
+/** A held turn of a new idle thread, the items of its background tasks and the steers its worker got. */
+async function heldBackgroundTurn(gw: ScriptedTestGateway) {
+  const threadId = await newThread(gw, "Background");
+  await eventually(
+    () => gw.api.getThread({ threadId }),
+    (r) => r.thread?.status === "idle",
+  );
+  gw.worker.holdTurns = true;
+  const turn = (await gw.api.sendMessage({ threadId, text: "work", clientRequestId: crypto.randomUUID() })).turn!;
+  await eventually(async () => gw.worker.started.has(turn.id), Boolean);
+
+  const task = (itemId: string, status: ItemStatus) => ({
+    itemId,
+    status,
+    content: {
+      case: "backgroundTask" as const,
+      value: {
+        taskId: itemId,
+        processId: itemId,
+        kind: BackgroundTaskKind.PROCESS,
+        command: "python3 train.py",
+        startedInTurnId: turn.id,
+        ...(status === ItemStatus.COMPLETED && { exitCode: 0 }),
+      },
+    },
+  });
+
+  const steers = () =>
+    gw.worker.commands.flatMap((c) =>
+      c.case === "steerTurn" ? [{ id: c.value.inputId, turnId: c.value.turnId, text: c.value.input?.text ?? "" }] : [],
+    );
+
+  return { threadId, turn, task, steers };
+}
+
 test("two dropped background-note steers are delivered again without a delivery waiting for itself", async () => {
-  const gw = await startScriptedSqliteTestGateway();
+  const logs: string[] = [];
+  const gw = await startScriptedSqliteTestGateway({ log: (message) => logs.push(message) });
+  let closed = false;
 
   try {
-    const threadId = await newThread(gw, "Background");
-    await eventually(
-      () => gw.api.getThread({ threadId }),
-      (r) => r.thread?.status === "idle",
-    );
-    gw.worker.holdTurns = true;
     // Steers reach the worker but never join the turn: they are undelivered when it ends.
     gw.worker.handlers.set("steerTurn", () => undefined);
-
-    const turn = (await gw.api.sendMessage({ threadId, text: "work", clientRequestId: crypto.randomUUID() })).turn!;
-    await eventually(async () => gw.worker.started.has(turn.id), Boolean);
-
-    const task = (itemId: string, status: ItemStatus) => ({
-      itemId,
-      status,
-      content: {
-        case: "backgroundTask" as const,
-        value: {
-          taskId: itemId,
-          processId: itemId,
-          kind: BackgroundTaskKind.PROCESS,
-          command: "python3 train.py",
-          startedInTurnId: turn.id,
-          ...(status === ItemStatus.COMPLETED && { exitCode: 0 }),
-        },
-      },
-    });
+    const { threadId, turn, task, steers } = await heldBackgroundTurn(gw);
 
     for (const itemId of ["bg:a", "bg:b"])
       gw.worker.emit(threadId, turn.id, { case: "itemStarted", value: { item: task(itemId, ItemStatus.IN_PROGRESS) } });
 
     for (const [index, itemId] of ["bg:a", "bg:b"].entries()) {
       gw.worker.emit(threadId, "", { case: "itemCompleted", value: { item: task(itemId, ItemStatus.COMPLETED) } });
-      await eventually(
-        async () => gw.worker.commands.filter((c) => c.case === "steerTurn").length,
-        (count) => count === index + 1,
-      );
+      expect(
+        await eventually(
+          async () => steers().length,
+          (count) => count === index + 1,
+        ),
+      ).toBe(index + 1);
     }
+
+    // Two distinct steers, one note each, both for the running turn and both undelivered when it ends.
+    const sent = steers();
+
+    expect(new Set(sent.map((x) => x.id)).size).toBe(2);
+    expect(sent.map((x) => [x.turnId, x.text.includes("bg:a"), x.text.includes("bg:b")])).toEqual([
+      [turn.id, true, false],
+      [turn.id, false, true],
+    ]);
 
     gw.worker.finish(threadId, turn.id);
 
-    const notes = await eventually(
-      async () => (await turnsOf(gw, threadId)).filter((t) => t.trigger === "background_task"),
-      (rows) => rows.some((t) => gw.worker.started.has(t.id)),
+    // Both notes reach the agent again: in the note turn's input or a steer into it.
+    const delivered = await eventually(
+      async () => {
+        const noteTurns = (await turnsOf(gw, threadId)).filter(
+          (t) => t.trigger === "background_task" && gw.worker.started.has(t.id),
+        );
+
+        const texts = [
+          ...noteTurns.map((t) => gw.worker.started.get(t.id)?.text ?? ""),
+          ...steers().flatMap((x) => (noteTurns.some((t) => t.id === x.turnId) ? [x.text] : [])),
+        ].join("\n");
+
+        return ["bg:a", "bg:b"].filter((id) => texts.includes(id));
+      },
+      (found) => found.length === 2,
     );
 
-    expect(notes.some((t) => gw.worker.started.has(t.id))).toBe(true);
+    expect(delivered).toEqual(["bg:a", "bg:b"]);
+    const before = logs.length;
+    await gw.close();
+    closed = true;
+    expect(logs.slice(before).filter((m) => /not delivered|background notes|disposed|failed/i.test(m))).toEqual([]);
+  } finally {
+    if (!closed) await gw.close();
+  }
+}, 20_000);
+
+test("a note steer whose send failed is sent again by the repair under its own id", async () => {
+  const logs: string[] = [];
+
+  const gw = await startScriptedSqliteTestGateway({
+    log: (message) => logs.push(message),
+    threadRepairDelaysMs: [20, 40, 80, 160, 320, 640, 1_280],
+  });
+
+  try {
+    const { threadId, turn, task, steers } = await heldBackgroundTurn(gw);
+    gw.worker.emit(threadId, turn.id, { case: "itemStarted", value: { item: task("bg:a", ItemStatus.IN_PROGRESS) } });
+
+    // The note steer commits ("steering"), its SteerTurn command does not.
+    await execute(
+      gw,
+      "CREATE TRIGGER fail_steer BEFORE INSERT ON worker_commands WHEN NEW.kind = 'steerTurn' BEGIN SELECT RAISE(ABORT, 'fixture: database busy'); END",
+    );
+    gw.worker.emit(threadId, "", { case: "itemCompleted", value: { item: task("bg:a", ItemStatus.COMPLETED) } });
+    await failedEffects(logs, threadId);
+
+    // Deliveries pick only waiting notes: the repair fails until its steer is sent, it does not end as repaired.
+    expect(
+      await eventually(
+        async () => logs.filter((m) => m.startsWith(`thread ${threadId} repair failed, retrying`)).length,
+        (count) => count >= 2,
+      ),
+    ).toBeGreaterThanOrEqual(2);
+    expect(logs).not.toContain(`thread ${threadId} repaired after failed post-ingest effects`);
+    expect(steers()).toEqual([]);
+
+    await execute(gw, "DROP TRIGGER fail_steer");
+    await eventually(
+      async () => logs.includes(`thread ${threadId} repaired after failed post-ingest effects`),
+      Boolean,
+    );
+
+    const sent = steers();
+
+    expect(sent.map((x) => [x.turnId, x.text.includes("bg:a")])).toEqual([[turn.id, true]]);
+    expect((await turnsOf(gw, threadId)).map((t) => t.trigger)).toEqual(["user"]);
   } finally {
     await gw.close();
   }
