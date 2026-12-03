@@ -6,7 +6,7 @@ import type { JsonValue } from "@bufbuild/protobuf";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
-import { projectTransaction } from "../config-sync/project-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 
 /**
  * Git worktrees (docs/worktrees.md): the owner's settings in four scopes and the worktrees threads work in.
@@ -125,7 +125,7 @@ export interface FailedWorktreeReference {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function worktreeStore(sql: SqlClient.SqlClient): WorktreeStore {
+export function worktreeStore(sql: SqlClient.SqlClient, config: ConfigJournal): WorktreeStore {
   return {
     ...branchStore(sql),
     worktreeScopes: (ownerUserId, projectId, workerId) =>
@@ -161,7 +161,7 @@ export function worktreeStore(sql: SqlClient.SqlClient): WorktreeStore {
         if (!rows[0]) return yield* Effect.fail(new WorktreeSettingsConflict("worktree settings changed elsewhere"));
 
         return BigInt(rows[0].version);
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
     insertWorktree: (row) =>
       sql<WorktreeRow>`

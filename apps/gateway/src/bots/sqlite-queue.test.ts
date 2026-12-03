@@ -13,6 +13,7 @@ import { BotStore } from "./store.ts";
 import { databaseNow } from "./storage.ts";
 import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
 import { outboxStore } from "../store/outbox.ts";
+import { storeHooks } from "../store-hooks.ts";
 import { pruneDatabase } from "../maintenance/prune.ts";
 
 function open(file: string) {
@@ -580,7 +581,7 @@ test("pending bot commands keep their ordered tool versions across SQLite upgrad
     await runtime.runPromise(
       SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
-          const outbox = outboxStore(sql);
+          const outbox = outboxStore(sql, storeHooks.admitBotCommand);
 
           const put = (command: typeof changed) =>
             outbox.enqueueCommand({ workerId: worker, command, ttlSeconds: 86400 });

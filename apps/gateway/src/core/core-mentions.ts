@@ -24,7 +24,8 @@ import {
   numberAttachmentMarkers,
   composeQuotes,
 } from "@canopy/domain";
-import { isPlatformCommand, mentionsToJson, PLATFORM_COMMANDS, workerPath } from "./mentions.ts";
+import { isPlatformCommand, PLATFORM_COMMANDS, workerPath } from "./mentions.ts";
+import { mentionsToJson } from "../store/mentions.ts";
 import type { StoredQuote } from "../store/quotes.ts";
 import { withQuotes } from "./quotes.ts";
 import { providerOf } from "../store/instance-config.ts";
@@ -41,6 +42,7 @@ import { coreWorkers } from "./core-providers.ts";
 import { coreUiThread } from "./core-titles.ts";
 import type { PlacedFile } from "./core-attachments.ts";
 import { coreRun } from "./core-broadcast.ts";
+import { ConnectorStore } from "../connectors/store.ts";
 import { githubName } from "../github/discovery.ts";
 import type { IssueScope } from "../connectors/issue-access.ts";
 import { agentRoleMentions, type RoleMentionScope } from "./thread-project-agent-roles.ts";
@@ -156,8 +158,8 @@ export async function coreWorkerQuery(
 }
 
 async function checkIssueAccess(core: GatewayCore, scope: IssueScope, issues: Mention[]) {
-  const { accounts, placement } = await coreRun(core, (s) =>
-    s.connectors.issueSources(core[coreState].options.userId, scope),
+  const { accounts, placement } = await core[coreState].actions.run(
+    ConnectorStore.use((connectors) => connectors.issueSources(core[coreState].options.userId, scope)),
   );
 
   const remaining = issues.filter((m) => !accounts.some((a) => a.id === m.source && a.provider === m.issue?.provider));

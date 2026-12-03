@@ -8,7 +8,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { openGitHubSource, GitHubSource } from "./source-github.ts";
-import { GatewayStore } from "../store/store.ts";
+import { ConnectorStore } from "../connectors/store.ts";
 import type { AgentEnvironment } from "./service.ts";
 import { uuid } from "./composition.ts";
 import { connectorId } from "../config-sync/connector-apply.ts";
@@ -88,9 +88,9 @@ export class SourceDatabase {
     try {
       return await runDatabase(
         this.environment.options.runtime,
-        GatewayStore.use((store) =>
+        ConnectorStore.use((connectors) =>
           Effect.gen(function* () {
-            const account = yield* store.connectors.owned(owner, source.credentialAccountId);
+            const account = yield* connectors.owned(owner, source.credentialAccountId);
             const sourceOrigin = new URL(source.url).origin;
 
             if (
@@ -98,7 +98,7 @@ export class SourceDatabase {
               !matchesSourceOrigin(sourceOrigin, account.connector_type, account.url)
             )
               return yield* Effect.fail(new Error("Source connector access denied."));
-            const value = yield* store.connectors.credentials(account);
+            const value = yield* connectors.credentials(account);
 
             const authorization =
               Object.entries(value.headers ?? {}).find(([name]) => name.toLowerCase() === "authorization")?.[1] ??

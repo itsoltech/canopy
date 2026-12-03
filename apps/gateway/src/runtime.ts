@@ -11,6 +11,9 @@ import { databaseUrl } from "@canopy/db/database-credentials";
 import { selectedMigration } from "./migrate-cli.ts";
 import { BotStore } from "./bots/store.ts";
 import { MessengerStore } from "./messengers/store.ts";
+import { ConnectorStore } from "./connectors/store.ts";
+import { GitHubStore } from "./github/store.ts";
+import { storeHooksLayer } from "./store-hooks.ts";
 import {
   AgentBusStore,
   AttachmentStore,
@@ -111,7 +114,9 @@ export function gatewayServices(keys: Buffer | SecretsKeyRing) {
     PrCheckWatchStore.layer,
     BotStore.layer(secretsKey),
     MessengerStore.layer(secretsKey),
-  );
+    ConnectorStore.layer(secretsKey),
+    GitHubStore.layer(secretsKey),
+  ).pipe(Layer.provideMerge(storeHooksLayer));
 }
 
 export type GatewayRuntime = ReturnType<typeof gatewayRuntime>;

@@ -2,7 +2,7 @@ import { uuidSet } from "./storage-sql.ts";
 import { TurnOutcome, UsageScope, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventUsage } from "../usage/accounting.ts";
+import { eventUsage } from "./ingest-outcomes.ts";
 import { providerHistoryContext } from "./provider-history.ts";
 
 import { visibleBinding } from "./provider-context-binding.ts";

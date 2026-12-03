@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { fenceBotWorkerCommands } from "../store/module-worker-commands.ts";
 import { stoppedRoutineActivity } from "./routine-activity.ts";
-import { nextStoredCronRun } from "../core/cron.ts";
+import { nextStoredCronRun } from "../store/cron.ts";
 
 const reason = "Stopped because Bots was turned off";
 

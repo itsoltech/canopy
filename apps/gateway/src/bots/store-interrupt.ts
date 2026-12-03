@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { CommandSchema, TurnOutcome } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { outboxStore } from "../store/outbox.ts";
+import { commandEnqueue } from "../store/outbox.ts";
 import type { BotCore } from "./store-queue.ts";
 import type { BotTurn } from "./types.ts";
 import { routineActivity } from "./routine-activity.ts";
@@ -29,7 +29,7 @@ export function interruptBot(sql: SqlClient.SqlClient, core: BotCore, user: stri
         FROM bot_harness_turns WHERE turn_id = ${turn.id} ${rowLock(sql)}`)[0];
 
       if (harness) {
-        yield* outboxStore(sql).enqueueCommand({
+        yield* commandEnqueue(sql)({
           workerId: harness.worker_id,
           ttlSeconds: 365 * 86400,
           command: create(CommandSchema, {

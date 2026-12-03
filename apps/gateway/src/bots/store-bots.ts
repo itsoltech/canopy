@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { lockModuleAdmission, lockModuleChanges } from "../store/module-access.ts";
 import { configLock } from "../config-sync/persistence.ts";
 import { unpinBot } from "../store/settings.ts";
+import { configJournal } from "../store-hooks.ts";
 import { Invalid } from "../store/store.ts";
 import { harnessOf, providerOf, type InstanceRow } from "../store/instance-config.ts";
 import type { BotRow, BotTurn, StoredCall } from "./types.ts";
@@ -142,7 +143,7 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
             ))[0]!;
 
           const workers = archived ? yield* stopTurns(user, id, "Bot archived") : [];
-          const settings = archived ? yield* unpinBot(sql, user, id) : undefined;
+          const settings = archived ? yield* unpinBot(sql, configJournal, user, id) : undefined;
 
           return { bot: botView(row), workers, settings };
         }),
@@ -182,7 +183,7 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
           yield* sql`UPDATE bots SET deleted_at = ${databaseNow(sql)}, status_line = '', revision = revision + 1,
             updated_at = ${databaseNow(sql)} WHERE id = ${id}`;
           const workers = yield* stopTurns(user, id, "Bot deleted");
-          const settings = yield* unpinBot(sql, user, id);
+          const settings = yield* unpinBot(sql, configJournal, user, id);
           yield* retireBotResources(sql, user, id);
 
           return { workers, settings };

@@ -14,6 +14,7 @@ import { Effect, Layer, ManagedRuntime, Tracer } from "effect";
 import { SqlClient } from "effect/sql";
 import { createHash, randomBytes } from "node:crypto";
 import { GatewayStore, Ingest } from "../src/store/index.ts";
+import { storeHooksLayer } from "../src/store-hooks.ts";
 import { providerHistoryBudget, providerHistoryContext, readProviderHistory } from "../src/store/provider-history.ts";
 import { compactTranscript } from "../src/maintenance/transcript.ts";
 
@@ -73,7 +74,10 @@ describe.skipIf(!dockerAvailable)("transcript storage on PostgreSQL", () => {
   beforeAll(async () => {
     pg = await startPostgres({ migrated: true });
     runtime = ManagedRuntime.make(
-      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(Layer.provideMerge(pg.layer)),
+      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(
+        Layer.provide(storeHooksLayer),
+        Layer.provideMerge(pg.layer),
+      ),
     );
     await query(
       `CREATE TABLE projection_writes(thread_id uuid,item_id text,writes int,PRIMARY KEY(thread_id,item_id))`,
@@ -636,7 +640,10 @@ describe.skipIf(!dockerAvailable)("transcript storage on PostgreSQL", () => {
     expect(visible.some((row) => row.kind === "item_completed")).toBe(true);
 
     const fresh = ManagedRuntime.make(
-      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(Layer.provideMerge(pg.layer)),
+      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(
+        Layer.provide(storeHooksLayer),
+        Layer.provideMerge(pg.layer),
+      ),
     );
 
     try {

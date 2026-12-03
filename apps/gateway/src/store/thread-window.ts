@@ -1,4 +1,4 @@
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "./range-seed.ts";
 import { turnVisible } from "./thread-history-sql.ts";
 import { isSqlite } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";

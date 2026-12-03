@@ -1,5 +1,5 @@
 import { bindTurnAttachments } from "./attachments.ts";
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "./range-seed.ts";
 import { interactionRows } from "./interaction-record.ts";
 import { insertTurn, turnRows } from "./turn-record.ts";
 import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";

@@ -1,10 +1,10 @@
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import { issueSources, type IssueScope } from "./issue-access.ts";
 import { connectorAccounts } from "./accounts.ts";
 import { connectorSealing } from "./sealing.ts";
 import { connectorWrites } from "./store-writes.ts";
 import { connectorState } from "./store-state.ts";
-import type { Effect } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { connectorTransaction } from "../config-sync/connector-records.ts";
 import { connectorSlackMessaging } from "./store-slack-messaging.ts";
 import { connectorApps } from "./store-apps.ts";
@@ -15,10 +15,11 @@ import {
   suggestionPlacement,
   suggestionSettingsRow,
 } from "./thread-suggestion-access.ts";
+import { queryMethods } from "../diagnostics/query-context.ts";
 
 export { ConnectorFailure, digest, type AccountRow, type Credentials, type ExecutionSource } from "./records.ts";
 
-/** Attached to GatewayStore and shared with the legacy bot RPC adapter; one persistence model. */
+/** Connector accounts in the gateway database, shared with the legacy bot RPC adapter; one persistence model. */
 export function connectorStore(sql: SqlClient.SqlClient, key: Buffer) {
   const sealing = connectorSealing(sql, key);
   const base = { ...sealing, ...connectorAccounts(sql, sealing) };
@@ -52,4 +53,12 @@ export function connectorStore(sql: SqlClient.SqlClient, key: Buffer) {
   };
 }
 
-export type ConnectorStore = ReturnType<typeof connectorStore>;
+export class ConnectorStore extends Context.Service<ConnectorStore, ReturnType<typeof connectorStore>>()(
+  "canopy/gateway/ConnectorStore",
+) {
+  static readonly layer = (key: Buffer) =>
+    Layer.effect(
+      ConnectorStore,
+      Effect.map(SqlClient.SqlClient, (sql) => queryMethods("connectors.store", connectorStore(sql, key))),
+    );
+}

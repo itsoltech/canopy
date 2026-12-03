@@ -1,11 +1,12 @@
 import { jsonRows } from "../sql-values.ts";
 import { isSqlite } from "../store/storage-sql.ts";
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import type { JsonValue } from "@bufbuild/protobuf";
+import type { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { uuid } from "../agent-environment/composition.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
+import { readSuggestionSettings } from "../store/settings-row.ts";
 import type { IssueAccount } from "./issue-access.ts";
 import { projectConnectorAccess } from "./project-access.ts";
 
@@ -15,9 +16,6 @@ export function linearSuggestionAccount(sql: SqlClient.SqlClient, owner: string,
       AND a.status='connected' AND a.connector_type='linear'
       AND ${projectConnectorAccess(sql, owner, project, { id: sql`a.id`, allProjects: sql`a.all_projects` })}`;
 }
-
-export const readSuggestionSettings = (value: JsonValue) =>
-  fromJson(ui.ThreadSuggestionSettingsSchema, value, { ignoreUnknownFields: true });
 
 export function linearSelectionChanged(previous: JsonValue | undefined, next: ui.ThreadSuggestionSettings) {
   const stored = readSuggestionSettings(previous ?? {});

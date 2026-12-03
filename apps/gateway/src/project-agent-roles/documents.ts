@@ -1,10 +1,10 @@
-import { rowLock } from "./storage-sql.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { RoleDocumentError, roleSlug } from "@canopy/domain/project-agent-role-markdown";
-import { isUuid } from "./agent-bus-queries.ts";
-import { Invalid, NotFound } from "./errors.ts";
+import { isUuid } from "../store/agent-bus-queries.ts";
+import { Invalid, NotFound } from "../store/errors.ts";
 import { configLock } from "../config-sync/persistence.ts";
 import { recordRoleChange } from "../config-sync/project-role-records.ts";
 import { roleProviderBindings } from "../config-sync/project-role-bindings.ts";

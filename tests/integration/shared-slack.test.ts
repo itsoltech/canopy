@@ -9,7 +9,6 @@ import { SqlClient } from "effect/sql";
 import { applyConnector } from "../../apps/gateway/src/config-sync/connector-apply.ts";
 import { emptyRecord } from "../../apps/gateway/src/config-sync/persistence.ts";
 import { storeSecret } from "../../apps/gateway/src/config-sync/secrets.ts";
-import { GatewayStore } from "@canopy/gateway/store";
 import { uiRoutes } from "../../apps/gateway/src/api/ui-service.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import { encryptSecret } from "@canopy/db/secrets";
@@ -17,6 +16,7 @@ import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { slackOAuthFixture } from "./support/slack-oauth.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 
 const binding = "s".repeat(43);
 const redirectUri = "http://127.0.0.1:19112/api/connectors/oauth/callback";
@@ -31,8 +31,8 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
   const messenger = <A, E>(use: (s: MessengerStore["Service"]) => Effect.Effect<A, E>) =>
     gw.runtime.runPromise(MessengerStore.use(use));
 
-  const connector = <A, E>(use: (s: GatewayStore["Service"]["connectors"]) => Effect.Effect<A, E>) =>
-    gw.runtime.runPromise(GatewayStore.use((s) => use(s.connectors)));
+  const connector = <A, E>(use: (s: ConnectorStore["Service"]) => Effect.Effect<A, E>) =>
+    gw.runtime.runPromise(ConnectorStore.use(use));
 
   const sqlRun = <A>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, import("effect/sql/SqlError").SqlError>) =>
     gw.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, use));

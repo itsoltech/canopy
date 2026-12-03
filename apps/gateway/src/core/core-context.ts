@@ -24,6 +24,9 @@ import {
 } from "../store/index.ts";
 import { BotStore } from "../bots/store.ts";
 import { MessengerStore } from "../messengers/store.ts";
+import type { ConnectorStore } from "../connectors/store.ts";
+import type { GitHubStore } from "../github/store.ts";
+import type { StoreHooks } from "../store/hooks.ts";
 import type { BotModel } from "../bots/types.ts";
 import { ActionContext } from "./action-context.ts";
 import type { GatewayUpdatesOptions } from "../updates/options.ts";
@@ -58,6 +61,9 @@ export type CoreServices =
   | PrCheckWatchStore
   | BotStore
   | MessengerStore
+  | ConnectorStore
+  | GitHubStore
+  | StoreHooks
   | SqlClient.SqlClient;
 
 export type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, unknown>;

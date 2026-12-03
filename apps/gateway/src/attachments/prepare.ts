@@ -1,20 +1,15 @@
 import { createHash } from "node:crypto";
-import {
-  formatSize,
-  safeFileName,
-  sniff,
-  withExtension,
-  videoDurationMs,
-  type AttachmentKind,
-  type AttachmentLimits,
-} from "@canopy/domain";
+import { formatSize, safeFileName, sniff, withExtension, videoDurationMs, type AttachmentLimits } from "@canopy/domain";
 import { MAX_ATTACHMENT_IMAGE_PIXELS, isHeicAttachment } from "@canopy/domain/attachment-preview";
 import sharp, { type Metadata } from "sharp";
 import { Match } from "effect";
 import { AttachmentRejected } from "./rejected.ts";
 import { boundedImageOutput } from "./encoded-output.ts";
+import type { PreparedAttachment } from "../store/prepared-attachment.ts";
 
 export { AttachmentRejected } from "./rejected.ts";
+
+export type { PreparedAttachment } from "../store/prepared-attachment.ts";
 
 /**
  * An uploaded file as the gateway keeps it (docs/ui-api.md, "Załączniki"):
@@ -24,18 +19,6 @@ export { AttachmentRejected } from "./rejected.ts";
  * - uploaded HEIC/HEIF photos retain their original bytes; AVIF and TIFF become JPEG or PNG if decodable,
  * - images get a small WebP thumbnail for the UI.
  */
-
-export interface PreparedAttachment {
-  readonly durationMs?: number;
-  readonly name: string;
-  readonly mimeType: string;
-  readonly kind: AttachmentKind;
-  readonly data: Uint8Array;
-  readonly sha256: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly thumbnail?: { readonly data: Uint8Array; readonly sha256: string };
-}
 
 const THUMBNAIL_EDGE = 512;
 

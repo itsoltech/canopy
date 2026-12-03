@@ -3,8 +3,6 @@ import { confirmProviderContext, receivedProviderContext } from "./provider-cont
 import { ingestEventFence } from "./module-ingest.ts";
 import { recordMessageQuestions } from "./message-questions.ts";
 import { queueAdvisorFollowup, reportUnansweredReview } from "./advisor-followup.ts";
-import { lockUsageOwner } from "../usage/storage.ts";
-import { accountThreadUsage, eventUsage } from "../usage/accounting.ts";
 import { UsageScope, type ThreadEvent, type ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
@@ -17,9 +15,11 @@ import { recoverPreviews } from "./preview-uploads.ts";
 import { gatewayOwnedItem } from "./visuals.ts";
 import { modelChangeEvent } from "./turn-model-change.ts";
 import { queryFamily, queryMethods } from "../diagnostics/query-context.ts";
+import { StoreHooks, type UsageLedger } from "./hooks.ts";
 import {
   acknowledgeDeleted,
   acknowledgeEvents,
+  eventUsage,
   visibleUsageEvent,
   historicalEvent,
   archivedEventAllowed,
@@ -118,8 +118,13 @@ function appendWorkerEffects(
   });
 }
 
+/** Events that cannot advance a thread while a rewind is pending. */
+const pausedByRewind = (event: ThreadEvent) =>
+  event.body.case === "turnStarted" || event.body.case === "threadReady" || event.body.case === "goalState";
+
 export const ingestThread = (
   sql: SqlClient.SqlClient,
+  usage: UsageLedger,
   requestedWorker: string,
   journalId: string,
   requestedThread: string,
@@ -138,9 +143,10 @@ export const ingestThread = (
       const events = originals.map(canonicalEventIds);
 
       if (origin === "worker" && events.some((event) => eventUsage(event)?.scope === UsageScope.TURN))
-        yield* lockUsageOwner(sql, thread.owner_user_id);
+        yield* usage.lockOwner(sql, thread.owner_user_id);
 
-      if (thread.deleted_at) return yield* acknowledgeDeleted(sql, workerId, journalId, threadId, events, origin);
+      if (thread.deleted_at)
+        return yield* acknowledgeDeleted(sql, usage, workerId, journalId, threadId, events, origin);
       const outcomes: IngestOutcome[] = [];
       let last = BigInt(thread.last_seq);
       const known = yield* storedEventIds(sql, threadId, events);
@@ -180,20 +186,13 @@ export const ingestThread = (
               ? { code: "23514", reason: "archived_thread" as const }
               : fallback;
 
-        const suppressed =
-          fenced.suppressed(incoming) ||
-          Boolean(
-            thread.rewind_pending_id &&
-            (incoming.body.case === "turnStarted" ||
-              incoming.body.case === "threadReady" ||
-              incoming.body.case === "goalState"),
-          );
+        const suppressed = fenced.suppressed(incoming) || Boolean(thread.rewind_pending_id && pausedByRewind(incoming));
 
         const sourceEvent = rejection
           ? yield* quarantineEvent(sql, workerId, journalId, originals[index]!, rejection.code, rejection.reason)
           : yield* resolveTurn(sql, threadId, storageEvent(incoming), !suppressed);
 
-        if (origin === "worker" && !rejection) yield* accountThreadUsage(sql, threadId, sourceEvent);
+        if (origin === "worker" && !rejection) yield* usage.account(sql, threadId, sourceEvent);
 
         const event =
           !rejection && fenced.historical(sourceEvent)
@@ -296,6 +295,7 @@ export class Ingest extends Context.Service<
     Ingest,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const { usage } = yield* StoreHooks;
 
       return Ingest.of(
         queryMethods("ingest.events", {
@@ -349,6 +349,7 @@ export class Ingest extends Context.Service<
               // Isolate data exceptions; other failures keep the thread unacked for redelivery.
               const result = yield* ingestThread(
                 sql,
+                usage,
                 workerId,
                 journalId,
                 threadId,
@@ -358,7 +359,7 @@ export class Ingest extends Context.Service<
               ).pipe(
                 Effect.catchTag("SqlError", (error) =>
                   dataErrorCode(error)
-                    ? isolateDataErrors(sql, workerId, journalId, threadId, threadEvents)
+                    ? isolateDataErrors(sql, usage, workerId, journalId, threadId, threadEvents)
                     : Effect.fail(error),
                 ),
                 Effect.catchTag("SqlError", (error) => Effect.sync(() => void failedThreads.push({ threadId, error }))),
@@ -389,6 +390,7 @@ export class Ingest extends Context.Service<
 /** Slow path only: isolate bad events with savepoints, then commit originals, markers and cursor together. */
 const isolateDataErrors = (
   sql: SqlClient.SqlClient,
+  usage: UsageLedger,
   workerId: string,
   journalId: string,
   threadId: string,
@@ -400,7 +402,7 @@ const isolateDataErrors = (
         const owner = (yield* sql<{ owner_user_id: string }>`SELECT owner_user_id FROM threads
           WHERE id=${threadId} ${rowLock(sql)}`)[0];
 
-        if (owner) yield* lockUsageOwner(sql, owner.owner_user_id);
+        if (owner) yield* usage.lockOwner(sql, owner.owner_user_id);
       }
 
       const stored: StoredEvent[] = [];
@@ -408,14 +410,14 @@ const isolateDataErrors = (
       let ack = 0n;
 
       for (const event of events) {
-        const result = yield* ingestThread(sql, workerId, journalId, threadId, [event]).pipe(
+        const result = yield* ingestThread(sql, usage, workerId, journalId, threadId, [event]).pipe(
           Effect.catchTag("SqlError", (error) => {
             const code = dataErrorCode(error);
 
             if (!code) return Effect.fail(error);
 
             return Effect.gen(function* () {
-              const saved = yield* ingestThread(sql, workerId, journalId, threadId, [event], "worker", {
+              const saved = yield* ingestThread(sql, usage, workerId, journalId, threadId, [event], "worker", {
                 code,
                 reason: "data_error",
               });

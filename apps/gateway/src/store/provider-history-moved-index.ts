@@ -1,5 +1,5 @@
 import { BinaryReader, WireType } from "@bufbuild/protobuf/wire";
-import { StoredThreadFields } from "../computers/stored-thread-fields.ts";
+import { StoredThreadFields } from "./stored-thread-fields.ts";
 
 type Field = Awaited<ReturnType<StoredThreadFields["field"]>>;
 

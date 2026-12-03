@@ -9,6 +9,7 @@ import { SqlClient } from "effect/sql";
 import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { connectGitHub, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { GitHubStore } from "../../apps/gateway/src/github/store.ts";
 
 describe.skipIf(!dockerAvailable)("linked pull requests keep their last known summary", () => {
   let gw: TestGateway;
@@ -62,7 +63,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
             // READ COMMITTED sees a later claim, but now() remains the reader's transaction start.
             yield* db`SELECT now()`;
             yield* Effect.promise(() => gw.core.github.run((s) => s.cacheClaim(row, key, lease)));
-            const claimed = yield* GatewayStore.use((s) => s.github.prList(gw.userId, thread));
+            const claimed = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
             expect(claimed.links[0]!.summary!.title).toBe(previous.title);
             expect(claimed.links[0]!.stale).toBe(true);
 
@@ -70,7 +71,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
             yield* Effect.promise(() =>
               gw.core.github.run((s) => s.cacheFinish(row, key, lease, payload, "", Date.now(), 60_000)),
             );
-            const finished = yield* GatewayStore.use((s) => s.github.prList(gw.userId, thread));
+            const finished = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
             expect(finished.links[0]!.summary!.title).toBe(`${previous.title} · committed`);
             expect(finished.links[0]!.stale).toBe(false);
           }),

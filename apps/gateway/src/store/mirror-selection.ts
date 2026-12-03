@@ -1,4 +1,4 @@
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "./range-seed.ts";
 import { uuidSet } from "./storage-sql.ts";
 import { MIRROR_CURSOR } from "@canopy/domain/thread-mirror";
 import { Effect } from "effect";

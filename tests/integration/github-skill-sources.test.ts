@@ -4,12 +4,12 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { eligibleSourceAccounts } from "@canopy/domain/source-access";
-import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { librarySkill } from "./support/agent-skills.ts";
 import { connectGitHub, githubPrFixture } from "./support/github-pr.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually, failure, type TestGateway } from "./support/gateway.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 
 const rejectionCode = (call: Promise<unknown>) =>
   call.then(
@@ -158,8 +158,8 @@ describe.skipIf(!dockerAvailable)("private sources through the selected GitHub a
 
   test("a selected PAT can refresh its marketplace only while it can read the pinned repository", async () => {
     const legacy = await gw.runtime.runPromise(
-      GatewayStore.use((s) =>
-        s.connectors.save(
+      ConnectorStore.use((s) =>
+        s.save(
           gw.userId,
           create(connectors.SaveConnectorAccountRequestSchema, {
             connectorType: "github",

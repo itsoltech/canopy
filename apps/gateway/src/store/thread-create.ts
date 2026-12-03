@@ -3,7 +3,7 @@ import { jsonRows } from "../sql-values.ts";
 import { turnRows } from "./turn-record.ts";
 import { turnLocalProfile } from "./thread-placement-query.ts";
 import { turnVisible } from "./thread-history-sql.ts";
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "./range-seed.ts";
 import { isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { requireAcpInstance } from "./acp-instances.ts";
 import { permissionGuidance, sessionForkProblem, supportsThreadPermission } from "@canopy/domain/harnesses";
@@ -24,7 +24,7 @@ import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
 import type { AutomatedAccess } from "./automated-permissions.ts";
 import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
-import { recordCreatedThread } from "../usage/owner-activity.ts";
+import { recordCreatedThread } from "./owner-activity.ts";
 
 const creationAccess = (
   sql: SqlClient.SqlClient,

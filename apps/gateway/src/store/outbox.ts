@@ -1,4 +1,4 @@
-import { commandToolColumn, insertCommand } from "../bots/command-tools.ts";
+import { commandToolColumn, insertCommand } from "./command-tools.ts";
 import { readCommand, type StoredCommand } from "@canopy/db/stored-command";
 import { databaseNow, isSqlite, rowLock, secondsFromNow } from "./storage-sql.ts";
 import { create, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
@@ -9,7 +9,7 @@ import type { Fx } from "./errors.ts";
 import { storageJson } from "./event-text.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import { lockModuleAdmission, ownerModule } from "./module-access.ts";
-import { admitBotCommand } from "../bots/harness-admission.ts";
+import type { StoreHookSet } from "./hooks.ts";
 import { retryTurnStart } from "./retry-turn-start.ts";
 
 export interface PendingCommand {
@@ -37,11 +37,13 @@ export interface OutboxStore {
   turnStartDispatchable(commandId: string): Fx<boolean>;
 }
 
+type Admission = StoreHookSet["admitBotCommand"];
+
 /** An admitted attempt commits before the frame leaves, so an uncertain result never starts a fresh generation. */
-function botAttempt(sql: SqlClient.SqlClient, commandId: string, input: RunBotTurn) {
+function botAttempt(sql: SqlClient.SqlClient, admit: Admission, commandId: string, input: RunBotTurn) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* admitBotCommand(sql, commandId, input, false))) return;
+      if (!(yield* admit(sql, commandId, input, false))) return;
       yield* sql`UPDATE worker_commands AS c SET status='delivered', delivered_epoch=w.epoch FROM worker_connections w
       WHERE c.id=${commandId} AND c.status='pending' AND w.worker_id=c.worker_id`;
     }),
@@ -80,7 +82,34 @@ function pendingCommands(sql: SqlClient.SqlClient, workerId: string, afterId?: s
   );
 }
 
-export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
+/** Inserts a worker command into the durable outbox; the caller's transaction decides when it becomes visible. */
+export function commandEnqueue(sql: SqlClient.SqlClient): OutboxStore["enqueueCommand"] {
+  return ({ workerId, threadId, turnId, command, ttlSeconds }) =>
+    Effect.gen(function* () {
+      const message = create(CommandSchema, { ...command });
+      message.commandId ||= Bun.randomUUIDv7();
+      const kind = message.kind;
+
+      const sandboxDigest =
+        kind.case === "createThread" || kind.case === "startTurn"
+          ? kind.value.profiledThread?.binding?.digest
+          : undefined;
+
+      yield* insertCommand(
+        sql,
+        message,
+        (bytes) => sql<{ id: string }>`
+              INSERT INTO worker_commands (id, worker_id, thread_id, turn_id, kind, payload, expires_at, delivered_epoch, sandbox_digest)
+              VALUES (${message.commandId}, ${workerId}, ${threadId ?? null}, ${turnId ?? null},
+                      ${kind.case ?? "unknown"}, ${bytes}, ${secondsFromNow(sql, ttlSeconds)}, 0, ${sandboxDigest ?? null})
+              ON CONFLICT (id) DO NOTHING RETURNING id`,
+      );
+
+      return message;
+    }).pipe(queryFamily("commands.write"));
+}
+
+export function outboxStore(sql: SqlClient.SqlClient, admit: Admission): OutboxStore {
   return {
     commandDispatchable: (commandId) =>
       sql`SELECT id FROM worker_commands
@@ -103,7 +132,7 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
             UPDATE worker_commands AS c SET status = 'delivered', delivered_epoch = attempt.epoch FROM attempt
             WHERE c.id = attempt.id AND c.status = 'pending'`.pipe(Effect.asVoid)
           : command.kind.case === "runBotTurn"
-            ? botAttempt(sql, command.commandId, command.kind.value)
+            ? botAttempt(sql, admit, command.commandId, command.kind.value)
             : Effect.void,
         sql.withTransaction(
           Effect.gen(function* () {
@@ -127,10 +156,7 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
             WHERE c.id = ${command.commandId})`,
             );
 
-            if (
-              command.kind.case === "runBotTurn" &&
-              !(yield* admitBotCommand(sql, command.commandId, command.kind.value, true))
-            )
+            if (command.kind.case === "runBotTurn" && !(yield* admit(sql, command.commandId, command.kind.value, true)))
               return undefined;
 
             const pending = yield* sql`SELECT c.id FROM worker_commands c ${entity}
@@ -157,29 +183,7 @@ export function outboxStore(sql: SqlClient.SqlClient): OutboxStore {
           AND cleanup.kind = 'unloadThread' AND cleanup.status IN ('pending', 'delivered'))`.pipe(
         Effect.map((rows) => rows.length > 0),
       ),
-    enqueueCommand: ({ workerId, threadId, turnId, command, ttlSeconds }) =>
-      Effect.gen(function* () {
-        const message = create(CommandSchema, { ...command });
-        message.commandId ||= Bun.randomUUIDv7();
-        const kind = message.kind;
-
-        const sandboxDigest =
-          kind.case === "createThread" || kind.case === "startTurn"
-            ? kind.value.profiledThread?.binding?.digest
-            : undefined;
-
-        yield* insertCommand(
-          sql,
-          message,
-          (bytes) => sql<{ id: string }>`
-                INSERT INTO worker_commands (id, worker_id, thread_id, turn_id, kind, payload, expires_at, delivered_epoch, sandbox_digest)
-                VALUES (${message.commandId}, ${workerId}, ${threadId ?? null}, ${turnId ?? null},
-                        ${kind.case ?? "unknown"}, ${bytes}, ${secondsFromNow(sql, ttlSeconds)}, 0, ${sandboxDigest ?? null})
-                ON CONFLICT (id) DO NOTHING RETURNING id`,
-        );
-
-        return message;
-      }).pipe(queryFamily("commands.write")),
+    enqueueCommand: commandEnqueue(sql),
 
     pendingCommands: (workerId, afterId, cleanupOnly) => pendingCommands(sql, workerId, afterId, cleanupOnly),
     commandDone: (commandId, ok, result, legacyThrough) =>

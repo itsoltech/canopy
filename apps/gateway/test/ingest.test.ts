@@ -21,6 +21,7 @@ import { SqlClient } from "effect/sql";
 import { randomBytes } from "node:crypto";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { GatewayStore, Ingest, QueueStore } from "../src/store/index.ts";
+import { storeHooksLayer } from "../src/store-hooks.ts";
 
 let pg: TestPostgres;
 let runtime: ManagedRuntime.ManagedRuntime<Ingest | GatewayStore | SqlClient.SqlClient, unknown>;
@@ -64,7 +65,10 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
   beforeAll(async () => {
     pg = await startPostgres({ migrated: true });
     runtime = ManagedRuntime.make(
-      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(Layer.provideMerge(pg.layer)),
+      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(
+        Layer.provide(storeHooksLayer),
+        Layer.provideMerge(pg.layer),
+      ),
     );
     await runtime.runPromise(migrate);
   }, 60_000);
@@ -492,7 +496,9 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
 describe("SQLite worker storage", () => {
   const file = join(tempDir("canopy-ingest-sqlite-"), "gateway.sqlite");
   const layers = Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32)), QueueStore.layer);
-  const connect = () => ManagedRuntime.make(layers.pipe(Layer.provideMerge(sqliteLayer(file))));
+
+  const connect = () =>
+    ManagedRuntime.make(layers.pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))));
 
   async function withStore<T>(read: (session: ReturnType<typeof connect>) => Promise<T>) {
     const session = connect();

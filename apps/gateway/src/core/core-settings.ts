@@ -12,6 +12,7 @@ import type { GatewayCore } from "./core.ts";
 import { coreLog, coreRun } from "./core-broadcast.ts";
 import { configLock } from "../config-sync/persistence.ts";
 import { unpinBot, type AppearancePreferencePatch } from "../store/settings.ts";
+import { configJournal } from "../store-hooks.ts";
 import { validateSandboxProfiles, validateUserSettings } from "./settings-validation.ts";
 import type { ModuleChange } from "../store/module-transitions.ts";
 import { botModuleChanged } from "./bot-module-runtime.ts";
@@ -88,7 +89,7 @@ export async function coreUnpinRemoteBot(core: GatewayCore, botId: string) {
   const settings = await core[coreState].actions
     .run(
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
-        sql.withTransaction(Effect.andThen(configLock(sql, userId), unpinBot(sql, userId, botId))),
+        sql.withTransaction(Effect.andThen(configLock(sql, userId), unpinBot(sql, configJournal, userId, botId))),
       ),
     )
     .catch(() => {

@@ -18,7 +18,7 @@ import {
 import { allowedInboundSlackFile } from "../messengers/conversation-access.ts";
 import { downloadSlackFile } from "../messengers/slack-files.ts";
 import { SlackMessengerError, type SlackTransport } from "../messengers/slack-http.ts";
-import { GatewayStore } from "../store/store.ts";
+import { ConnectorStore } from "./store.ts";
 import { ConnectorFailure, type AccountRow, type ExecutionSource } from "./records.ts";
 
 function failure(text: string): JsonValue {
@@ -74,9 +74,9 @@ function downloadScope(source: ExecutionSource, accountId: string, fileId: strin
 function assertDownloadAccess(source: ExecutionSource, account: AccountRow, fileId: string, turn?: BotTurn) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const store = yield* GatewayStore;
-    const locked = yield* store.connectors.owned(source.userId, account.id, true);
-    const current = yield* store.connectors.authorize(source);
+    const connectors = yield* ConnectorStore;
+    const locked = yield* connectors.owned(source.userId, account.id, true);
+    const current = yield* connectors.authorize(source);
 
     if (BigInt(locked.revision) !== BigInt(account.revision) || current.id !== account.id)
       return yield* Effect.fail(new ConnectorFailure("Slack access changed. Try again with a connected account."));

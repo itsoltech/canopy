@@ -38,7 +38,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
   const botRun = <A, E>(use: (store: BotStore["Service"]) => Effect.Effect<A, E>) =>
     runtime.runPromise(BotStore.use(use));
 
-  const connectorRun = <A, E>(use: (store: ConnectorStore) => Effect.Effect<A, E>) =>
+  const connectorRun = <A, E>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E>) =>
     runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => use(connectorStore(sql, key))));
 
   const query = <A extends object>(statement: string, values: readonly (string | number)[] = []) =>

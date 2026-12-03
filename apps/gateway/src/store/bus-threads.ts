@@ -14,7 +14,7 @@ import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.
 import { Invalid, type ThreadRow, type TurnRow } from "./store.ts";
 import { finishedTurn } from "./notification-observation.ts";
 import { pendingMessages, waitingForMessage, type BusMessage } from "./bus-messages.ts";
-import { isJsonObject } from "../bots/json.ts";
+import { isJsonObject } from "@canopy/domain/json";
 
 import {
   busPermissionMode,
@@ -27,9 +27,9 @@ import {
 } from "./agent-bus-types.ts";
 import { insertCall, node, queueTurn, summary, thread } from "./agent-bus-queries.ts";
 import { stopThreadResources } from "./thread-cleanup.ts";
-import { outboxStore } from "./outbox.ts";
+import { commandEnqueue } from "./outbox.ts";
 import { subagentPermission } from "./automated-permissions.ts";
-import { recordCreatedThread } from "../usage/owner-activity.ts";
+import { recordCreatedThread } from "./owner-activity.ts";
 import {
   canDelegateWithAgentRole,
   preservedThreadAgentRole,
@@ -405,7 +405,7 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
       sql.withTransaction(
         Effect.gen(function* () {
           yield* sql`SELECT id FROM threads WHERE id = ${threadId} ${rowLock(sql)}`;
-          const commands = yield* stopThreadResources(sql, outboxStore(sql).enqueueCommand, [threadId]);
+          const commands = yield* stopThreadResources(sql, commandEnqueue(sql), [threadId]);
           yield* sql`UPDATE threads SET status = 'archived', archived_at = coalesce(archived_at, ${databaseNow(sql)}),
             archived_by = 'agent', archived_by_thread_id = ${callerId ?? null}
             WHERE id = ${threadId} AND archived_at IS NULL AND deleted_at IS NULL`;

@@ -1,5 +1,5 @@
 import { isSqlite, rowLock } from "../store/storage-sql.ts";
-import { seedRange } from "./range-seed.ts";
+import { seedRange } from "../store/range-seed.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";

@@ -1,6 +1,6 @@
 import { isSqlite, rowLock } from "./storage-sql.ts";
 import type { JsonValue } from "@canopy/domain";
-import { isJsonObject } from "../bots/json.ts";
+import { isJsonObject } from "@canopy/domain/json";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "./errors.ts";

@@ -7,6 +7,7 @@ import { Layer, ManagedRuntime } from "effect";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { GatewayStore } from "./store.ts";
+import { storeHooksLayer } from "../store-hooks.ts";
 
 test("SQLite worker config rotates the global secret independently and retains exact version after reopen", async () => {
   const dir = mkdtempSync(join(tmpdir(), "canopy-worker-config-"));
@@ -16,7 +17,9 @@ test("SQLite worker config rotates the global secret independently and retains e
     worker = Bun.randomUUIDv7();
 
   const open = () =>
-    ManagedRuntime.make(GatewayStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
+    ManagedRuntime.make(
+      GatewayStore.layer(Buffer.alloc(32)).pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))),
+    );
 
   const writer = open(),
     reader = open();

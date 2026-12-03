@@ -5,7 +5,7 @@ import { bots } from "@canopy/contracts";
 import cronstrue from "cronstrue";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { cronProblem, nextCronRun, nextStoredCronRun } from "../core/cron.ts";
+import { cronProblem, nextCronRun, nextStoredCronRun } from "../store/cron.ts";
 import { Invalid, NotFound } from "../store/store.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { stoppedRoutineActivity } from "./routine-activity.ts";

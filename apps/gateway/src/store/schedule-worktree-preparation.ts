@@ -4,7 +4,7 @@ import type { SqlClient } from "effect/sql";
 import { selectScheduleWorkspace } from "@canopy/domain";
 import { ui } from "@canopy/contracts";
 import { GatewayStore } from "./store.ts";
-import { resolveScope } from "../worktrees/settings.ts";
+import { resolveScope } from "./worktree-settings.ts";
 import type { ScheduleRow } from "./agent-bus-types.ts";
 import { lockedOwnerModule } from "./module-access.ts";
 

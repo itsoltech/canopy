@@ -1,9 +1,16 @@
 import { toJsonString } from "@bufbuild/protobuf";
-import { ThreadEventSchema, type ThreadEvent } from "@canopy/contracts";
+import { ThreadEventSchema, type ThreadEvent, type Usage } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { accountThreadUsage } from "../usage/accounting.ts";
 import { storageEvent } from "./event-text.ts";
+import type { UsageLedger } from "./hooks.ts";
+
+/** The usage an event reports, if any. */
+export function eventUsage(event: ThreadEvent): Usage | undefined {
+  const body = event.body;
+
+  return body.case === "usageUpdated" || body.case === "turnFinished" ? body.value.usage : undefined;
+}
 
 /** A delayed usage correction can count toward its turn without replacing the current session's context meter on replay. */
 export function visibleUsageEvent(event: ThreadEvent, suppressed: boolean): ThreadEvent {
@@ -53,6 +60,7 @@ export const acknowledgeEvents = (
 
 export function acknowledgeDeleted(
   sql: SqlClient.SqlClient,
+  usage: UsageLedger,
   workerId: string,
   journalId: string,
   threadId: string,
@@ -61,7 +69,7 @@ export function acknowledgeDeleted(
 ) {
   return Effect.gen(function* () {
     if (origin === "worker") {
-      for (const event of events) yield* accountThreadUsage(sql, threadId, storageEvent(event));
+      for (const event of events) yield* usage.account(sql, threadId, storageEvent(event));
     }
 
     const previous = yield* sql<{

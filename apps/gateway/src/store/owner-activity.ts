@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { isSqlite } from "../store/storage-sql.ts";
+import { isSqlite } from "./storage-sql.ts";
 
 /** Call only after a local creation, never when importing or receiving a moved thread. */
 export function recordCreatedThread(sql: SqlClient.SqlClient, threadId: string, delegated: boolean) {

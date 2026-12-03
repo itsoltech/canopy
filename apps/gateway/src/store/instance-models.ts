@@ -17,18 +17,19 @@ import { Invalid, NotFound } from "./store.ts";
 import { MAX_MODELS, checkBaseUrl, harnessOrFail, report, toUi, type InstanceApi } from "./instance-checks.ts";
 import type { InstanceCore } from "./instance-queries.ts";
 import { workerAgentId } from "./instance-branding.ts";
-import { configTransaction, recordProviders } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 
 /** Model choices, the per-worker view and endpoints registered by the CLI. */
 export function instanceModels(
   sql: SqlClient.SqlClient,
+  config: ConfigJournal,
   core: InstanceCore,
 ): Pick<InstanceApi, "setModels" | "sync" | "workerInstances" | "modelRules" | "registerEndpoint"> {
   const { instances, assignments, workers, sync } = core;
 
   return {
     setModels: (userId, request) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -62,9 +63,9 @@ export function instanceModels(
 
           if (rows.length === 0)
             return yield* Effect.fail(new NotFound(`provider instance ${harness}/${request.id} not found`));
-        }).pipe(Effect.tap(() => recordProviders(sql))),
+        }).pipe(Effect.tap(() => config.recordProviders(sql))),
       ),
-    sync: (userId, workerIds) => configTransaction(sql, sync(userId, workerIds)),
+    sync: (userId, workerIds) => config.transaction(sql, sync(userId, workerIds)),
     workerInstances: (userId) =>
       Effect.gen(function* () {
         const [all, rows, workerRows] = [yield* instances(userId), yield* assignments(userId), yield* workers(userId)];
@@ -109,7 +110,7 @@ export function instanceModels(
       }),
     modelRules: (userId) => instances(userId).pipe(Effect.map((rows) => rows.map(modelsRule))),
     registerEndpoint: ({ userId, workerId, baseUrl, apiKey }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const problem = checkBaseUrl(baseUrl);
@@ -143,7 +144,7 @@ export function instanceModels(
             overrides = {};
           }
 
-          yield* recordProviders(sql);
+          yield* config.recordProviders(sql);
         }),
       ),
   };

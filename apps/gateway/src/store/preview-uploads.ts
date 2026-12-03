@@ -5,7 +5,7 @@ import { ItemSchema } from "@canopy/contracts";
 import { previewRefs } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { acceptsPreview, THREAD_BLOB_BYTES } from "../attachments/preview-policy.ts";
+import { acceptsPreview, THREAD_BLOB_BYTES } from "./preview-policy.ts";
 import { blobWriter, matchesBlob } from "./blob-writes.ts";
 
 export interface PreviewSource {

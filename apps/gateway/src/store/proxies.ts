@@ -6,7 +6,7 @@ import type { SqlClient } from "effect/sql";
 import { Invalid } from "./store.ts";
 import { InstanceConflict, type Fx } from "./instance-checks.ts";
 import type { InstanceCore } from "./instance-queries.ts";
-import { configTransaction, recordProviders } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 import {
   proxyFingerprint,
   proxyOptions,
@@ -86,7 +86,7 @@ async function detectCliProxy(baseUrl: string): Promise<boolean> {
   }
 }
 
-export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: InstanceCore): ProxyApi {
+export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, config: ConfigJournal, core: InstanceCore): ProxyApi {
   const records = proxyRecords(sql, key);
 
   /** Only CLIProxyAPI has a management API. Omitted keeps the stored key, empty removes it. */
@@ -112,7 +112,7 @@ export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: Instance
         return yield* Effect.forEach(rows, records.toUi);
       }),
     saveProxy: (userId, request) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const previous = request.id ? yield* records.get(userId, request.id) : undefined;
@@ -185,7 +185,7 @@ export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: Instance
         }),
       ),
     deleteProxy: (userId, request) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const row = yield* records.get(userId, request.id);
@@ -201,7 +201,7 @@ export function proxyStore(sql: SqlClient.SqlClient, key: Buffer, core: Instance
           yield* sql`DELETE FROM proxies WHERE id = ${row.id} AND owner_user_id = ${userId}`;
           yield* records.audit(userId, row.id, "proxy.deleted");
           yield* core.dropUnusedSecrets(userId);
-          yield* recordProviders(sql);
+          yield* config.recordProviders(sql);
         }),
       ),
     testProxy: (userId, request) =>

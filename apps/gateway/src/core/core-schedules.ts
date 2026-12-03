@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
 import { AgentBusStore, harnessOf, toUiSchedule, type NewSchedule } from "../store/index.ts";
-import { cronProblem, nextCronRun } from "./cron.ts";
+import { cronProblem, nextCronRun } from "../store/cron.ts";
 import { scheduleConfiguration } from "./schedule-configuration.ts";
 import { PLACEMENTS } from "@canopy/domain";
 import { coreState, InvalidError, isTimeZone } from "./core-context.ts";

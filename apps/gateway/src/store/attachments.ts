@@ -9,7 +9,7 @@ import { uuidSet } from "./storage-sql.ts";
 import { blobWriter } from "./blob-writes.ts";
 import { stagePreview, type PreviewUpload } from "./preview-uploads.ts";
 import { threadBlobAccess } from "./thread-blob-access.ts";
-import { THREAD_BLOB_BYTES } from "../attachments/preview-policy.ts";
+import { THREAD_BLOB_BYTES } from "./preview-policy.ts";
 
 /**
  * Attachments and blobs (docs/ui-api.md, "Załączniki"; docs/data-model.md).

@@ -3,7 +3,7 @@ import { GalleryImageSchema, ItemSchema, ItemStatus, type GalleryImage } from "@
 import type { AgentBusArgs } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import type { PreparedAttachment } from "../attachments/prepare.ts";
+import type { PreparedAttachment } from "./prepared-attachment.ts";
 import { AttachmentStore, toUiAttachment } from "./attachments.ts";
 import { insertCall } from "./agent-bus-queries.ts";
 import {

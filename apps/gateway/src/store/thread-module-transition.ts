@@ -2,7 +2,7 @@ import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 import { interactionRows } from "./interaction-record.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { nextStoredCronRun } from "../core/cron.ts";
+import { nextStoredCronRun } from "./cron.ts";
 import type { InteractionRow } from "./rows.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
 import type { ScheduleRow } from "./agent-bus-types.ts";

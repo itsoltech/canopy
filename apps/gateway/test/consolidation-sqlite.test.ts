@@ -1,6 +1,7 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
 import { outboxStore } from "../src/store/outbox.ts";
+import { storeHooks } from "../src/store-hooks.ts";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
@@ -151,7 +152,7 @@ async function completedBotCommand(source: Awaited<ReturnType<typeof gateway>>, 
     SqlClient.SqlClient.use((sql) =>
       Effect.gen(function* () {
         yield* sql`INSERT INTO workers(id,name,credential_hash,owner_user_id) VALUES(${workerId},'Worker',${workerId},${source.owner})`;
-        const store = outboxStore(sql);
+        const store = outboxStore(sql, storeHooks.admitBotCommand);
         yield* store.enqueueCommand({ workerId, command, ttlSeconds: 86400 });
         yield* store.commandDone(command.commandId, true, {});
       }),

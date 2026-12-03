@@ -1,5 +1,6 @@
 import { botCommandUsage, prunedBotUsage } from "./bot-command.ts";
 import { isSqlite } from "../store/storage-sql.ts";
+import { eventUsage } from "../store/ingest-outcomes.ts";
 import { jsonRows } from "../sql-values.ts";
 import { harnessOf, supportsAdvisor } from "@canopy/domain/harnesses";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -87,12 +88,6 @@ export function recordUsage(sql: SqlClient.SqlClient, identity: UsageIdentity, u
       ON CONFLICT(owner_user_id,subject_id,provider,model,counter_id) DO UPDATE SET totals=excluded.totals,
         requested_service_tier=excluded.requested_service_tier,pricing_version=excluded.pricing_version,worker_name=excluded.worker_name`;
   });
-}
-
-export function eventUsage(event: ThreadEvent): Usage | undefined {
-  const body = event.body;
-
-  return body.case === "usageUpdated" || body.case === "turnFinished" ? body.value.usage : undefined;
 }
 
 /** Only existing local turns count: imports, mirrors and fork history cannot manufacture usage. */

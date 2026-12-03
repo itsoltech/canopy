@@ -1,4 +1,4 @@
-import { forkChain } from "./range-seed.ts";
+import { forkChain } from "../store/range-seed.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";

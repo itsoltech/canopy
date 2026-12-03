@@ -76,6 +76,16 @@ export default defineConfig({
       rules: { "canopy/no-cross-app-imports": "error" },
     },
     {
+      // The store is a leaf layer (docs/architecture.md). Its two shared helpers outside store/ stay leaves as well.
+      files: [
+        "apps/gateway/src/store/**/*.ts",
+        "apps/gateway/src/sql-values.ts",
+        "apps/gateway/src/diagnostics/query-context.ts",
+      ],
+      rules: { "canopy/no-store-upward-imports": "error" },
+    },
+    { files: ["apps/gateway/src/store/**/*.test.ts"], rules: { "canopy/no-store-upward-imports": "off" } },
+    {
       // Domain, backend and shared packages stay free of client-only packages (docs/architecture.md); each rule skips
       // its own package.
       files: ["packages/**", "apps/gateway/**", "apps/worker/**", "apps/push-relay/**"],

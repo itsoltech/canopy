@@ -17,11 +17,9 @@ import { SettingsConflict, writeSettingsRow } from "./settings-version.ts";
 import { NotFound } from "./store.ts";
 import { lockModuleChanges } from "./module-access.ts";
 import { reconcileModuleChanges, storeModules, type ModuleChange } from "./module-transitions.ts";
-import { configLock, configSettingsChanged } from "../config-sync/persistence.ts";
-import { recordProjects } from "../config-sync/project-records.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
 import { Invalid } from "./errors.ts";
-import { checkSuggestionChange } from "../connectors/thread-suggestion-access.ts";
+import { StoreHooks, type ConfigJournal, type StoreHookSet } from "./hooks.ts";
 
 /**
  * User and project settings (docs/ui-api.md): stored by the gateway, the browser only reads and writes
@@ -70,7 +68,7 @@ function threadDefaultsChange(
 }
 
 /** The caller holds the config clock before acquiring lifecycle or settings rows. */
-export function unpinBot(sql: SqlClient.SqlClient, owner: string, botId: string) {
+export function unpinBot(sql: SqlClient.SqlClient, config: ConfigJournal, owner: string, botId: string) {
   return Effect.gen(function* () {
     const [before] = yield* sql<Row>`SELECT settings, CAST(version AS TEXT) AS version, updated_at FROM user_settings
       WHERE user_id = ${owner} AND ${isSqlite(sql) ? sql`EXISTS(SELECT 1 FROM json_each(settings,'$.sidebar.pinnedBotIds') WHERE value=${botId})` : sql`settings #> '{sidebar,pinnedBotIds}' ? ${botId}`} ${rowLock(sql)}`.pipe(
@@ -91,7 +89,7 @@ export function unpinBot(sql: SqlClient.SqlClient, owner: string, botId: string)
       version = version + 1, updated_at = ${databaseNow(sql)} WHERE user_id = ${owner}
       RETURNING settings, CAST(version AS TEXT) AS version, updated_at`.pipe(Effect.map(jsonRows(sql, "settings")));
 
-    yield* configSettingsChanged(sql, owner, { ...before.settings }, { ...after!.settings });
+    yield* config.settingsChanged(sql, owner, { ...before.settings }, { ...after!.settings });
 
     return toUser(after);
   });
@@ -136,6 +134,7 @@ function readSettings(
 
 function updateProject(
   sql: SqlClient.SqlClient,
+  hooks: StoreHookSet,
   {
     userId,
     projectId,
@@ -148,7 +147,7 @@ function updateProject(
 ) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      yield* configLock(sql, userId);
+      yield* hooks.config.lock(sql, userId);
 
       const owned =
         yield* sql`SELECT 1 FROM projects WHERE id = ${projectId} AND owner_user_id = ${userId} AND archived_at IS NULL AND kind <> 'scratch'`;
@@ -186,7 +185,7 @@ function updateProject(
           ),
       });
 
-      yield* checkSuggestionChange(
+      yield* hooks.checkSuggestionChange(
         sql,
         userId,
         projectId,
@@ -194,7 +193,7 @@ function updateProject(
         threadSuggestions,
         suggestionAccountRevision,
       );
-      yield* recordProjects(sql);
+      yield* hooks.config.recordProjects(sql);
 
       return toProject(projectId, row);
     }),
@@ -258,6 +257,7 @@ export class SettingsStore extends Context.Service<
     SettingsStore,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const hooks = yield* StoreHooks;
 
       const store: SettingsStore["Service"] = {
         ...readSettings(sql),
@@ -291,7 +291,7 @@ export class SettingsStore extends Context.Service<
             Effect.gen(function* () {
               // Messenger file admission also depends on the owner’s current attachment limits.
               if (modules || attachmentLimits) yield* lockModuleChanges(sql, userId);
-              yield* configLock(sql, userId);
+              yield* hooks.config.lock(sql, userId);
 
               const current =
                 (yield* sql<Row>`SELECT settings, CAST(version AS TEXT) AS version, updated_at FROM user_settings WHERE user_id = ${userId} ${rowLock(sql)}`.pipe(
@@ -355,9 +355,11 @@ export class SettingsStore extends Context.Service<
                   ),
               });
 
-              const moduleChanges = modules ? yield* reconcileModuleChanges(sql, userId, stored, modules) : [];
+              const moduleChanges = modules
+                ? yield* reconcileModuleChanges(sql, hooks.modules, userId, stored, modules)
+                : [];
 
-              if (!synced) yield* configSettingsChanged(sql, userId, { ...stored }, { ...next });
+              if (!synced) yield* hooks.config.settingsChanged(sql, userId, { ...stored }, { ...next });
 
               if (receipt) yield* receipt(sql);
 
@@ -365,7 +367,7 @@ export class SettingsStore extends Context.Service<
             }),
           ),
 
-        updateProject: (input) => updateProject(sql, input),
+        updateProject: (input) => updateProject(sql, hooks, input),
       };
 
       return SettingsStore.of(queryMethods("settings.store", store));

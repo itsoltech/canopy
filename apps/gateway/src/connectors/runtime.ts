@@ -22,7 +22,7 @@ import {
   ConnectorFailure,
   digest,
   type AccountRow,
-  type ConnectorStore,
+  ConnectorStore,
   type Credentials,
   type ExecutionSource,
 } from "./store.ts";
@@ -62,11 +62,8 @@ export class ConnectorsRuntime {
   ) {
     this.threadSuggestions = new ThreadSuggestions(this, (id) => this.#connection(options.userId, id), options.github);
   }
-  run<A, E, R extends never>(use: (store: ConnectorStore) => Effect.Effect<A, E, R>): Promise<A> {
-    return runDatabase(
-      this.options.runtime,
-      GatewayStore.use((s) => use(s.connectors)),
-    );
+  run<A, E, R extends never>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E, R>): Promise<A> {
+    return runDatabase(this.options.runtime, ConnectorStore.use(use));
   }
   stop() {
     this.#stopped = true;

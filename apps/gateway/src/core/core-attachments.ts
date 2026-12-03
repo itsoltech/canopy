@@ -10,7 +10,7 @@ import { BLOB_CHUNK_BYTES, coreState, describeError, InvalidError, type TurnInpu
 import type { GatewayCore } from "./core.ts";
 import { ATTACHMENT_PREVIEW_BYTES } from "@canopy/domain/attachment-preview";
 import { previewBuffers } from "./preview-buffers.ts";
-import { acceptsPreview } from "../attachments/preview-policy.ts";
+import { acceptsPreview } from "../store/preview-policy.ts";
 
 /** What a badge of a placed file shows: the stored name and kind (image | file). */
 export interface PlacedFile {

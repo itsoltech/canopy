@@ -5,7 +5,7 @@ import { AgentBusStore, truncate, type CallSource, type ThreadRow } from "../sto
 import { BusRefusal, busState } from "./agent-bus-context.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { busAnnounced } from "./agent-bus-tools.ts";
-import { cronProblem, nextCronRun } from "./cron.ts";
+import { cronProblem, nextCronRun } from "../store/cron.ts";
 
 export async function busScheduleTool(
   hostContext: AgentBus,

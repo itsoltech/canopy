@@ -1,5 +1,5 @@
 import { runDatabase } from "../database-runner.ts";
-import { seedRange } from "./range-seed.ts";
+import { seedRange } from "../store/range-seed.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
