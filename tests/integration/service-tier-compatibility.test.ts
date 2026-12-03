@@ -185,7 +185,7 @@ describe.skipIf(!dockerAvailable)("speed capability with mixed worker versions",
     });
   }
 
-  test("an explicit Standard steer falls back without reaching the older worker", async () => {
+  test("an explicit Standard steer reaches an older worker as input to the active turn", async () => {
     const thread = await createThread();
     legacy.holdTurns = true;
     await gw.api.sendMessage({ threadId: thread.id, text: "Run", clientRequestId: crypto.randomUUID() });
@@ -196,26 +196,26 @@ describe.skipIf(!dockerAvailable)("speed capability with mixed worker versions",
     );
 
     try {
-      await gw.api.sendMessage({
+      const { steer } = await gw.api.sendMessage({
         threadId: thread.id,
         text: "Standard",
         serviceTier: "default",
         delivery: ui.MessageDelivery.STEER,
         clientRequestId: crypto.randomUUID(),
       });
-      await eventually(
-        () => threadTurns(thread.id),
-        (r) => r.length === 2,
-      );
-      expect(legacy.commands.some((c) => c.case === "steerTurn" && c.value.threadId === thread.id)).toBe(false);
+
+      expect(await eventually(async () => legacy.steered.get(steer!.id), Boolean)).toBe("Standard");
+      expect(legacy.commands.findLast((c) => c.case === "steerTurn")).toMatchObject({
+        value: { turnId: running[0]!.id, inputId: steer!.id, serviceTier: "" },
+      });
       legacy.finish(thread.id, running[0]!.id);
 
       const result = await eventually(
         () => threadTurns(thread.id),
-        (r) => r[1]?.status === "failed",
+        (r) => r[0]?.status === "completed",
       );
 
-      expect(result[1]?.error_code).toBe("SERVICE_TIERS_UNSUPPORTED");
+      expect(result).toHaveLength(1);
     } finally {
       legacy.holdTurns = false;
     }

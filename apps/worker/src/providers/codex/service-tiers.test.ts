@@ -82,9 +82,7 @@ for (const disabled of [false, true])
 
         expect(rejected.code).toBe("STEER_REJECTED");
         await runtime.runPromise(
-          threads.steer(spec.threadId, turnId, crypto.randomUUID(), create(UserInputSchema, { text: "Same speed" }), {
-            serviceTier: "ultrafast",
-          }),
+          threads.steer(spec.threadId, turnId, crypto.randomUUID(), create(UserInputSchema, { text: "Keep speed" })),
         );
       }
 

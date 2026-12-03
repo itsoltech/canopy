@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-03, kod źródłowy). Gateway wysyła `SteerTurn` bez nadpisania
+szybkości, także przy ponownej dostawie z outboxa. Wiadomość dołącza z ustawieniami
+aktywnej tury. Jej własny wybór szybkości obowiązuje, jeśli trafi do kolejki.
+
 Status (2026-12-03, kod źródłowy). Worker odtwarza dziennik stronami równolegle z obsługą heartbeat i poleceń. Potwierdzenia po zapisie otwierają jego okno wysyłki. WorkerLink ogranicza kolejki aplikacyjne po obu stronach strumienia HTTP/2. [Kontrola przepływu](#kontrola-przepływu)
 
 Status (2026-12-03, kod źródłowy). Gateway zapisuje partiami już odebrane
@@ -263,7 +267,7 @@ wynika z promocji wydań ([release.md](release.md)). Zmiana addytywna,
 bez podnoszenia `WORKER_LINK_PROTOCOL`.
 
 Worker ogłasza addytywną capability `service_tiers_v1`. Każde dostarczenie
-`StartTurn`, `SteerTurn` i `RunBotTurn` sprawdza ją względem zapisanego wyboru,
+`StartTurn` i `RunBotTurn` sprawdza ją względem zapisanego wyboru,
 także przy odtwarzaniu outboxa po restarcie lub połączeniu starszego workera.
 Jawny tryb, również `default` (Standard), bez tej capability kończy komendę
 błędem `SERVICE_TIERS_UNSUPPORTED`, zanim trafi ona do workera. Puste pole
@@ -276,7 +280,7 @@ i `description`, osobno dla modelu i konta instancji. Identyfikatory, np. `fast`
 `priority` i `ultrafast`, pochodzą z katalogu; gateway nie tworzy listy trybów
 na podstawie samej nazwy modelu. Pusty katalog nie uprawnia do przyspieszenia.
 
-`ThreadSpec`, `StartTurn` i `SteerTurn` przenoszą `service_tier` (43). Pusty
+`ThreadSpec` i `StartTurn` przenoszą `service_tier` (43). Pusty
 wybór wątku oznacza domyślne zachowanie profilu; pusty wybór wiadomości
 dziedziczy wątek. Jawne `default` wymusza standardowe wykonanie i pozwala
 wyłączyć przyspieszenie odziedziczone z wątku albo sesji dostawcy. Gateway
@@ -284,10 +288,10 @@ sprawdza przyspieszenie podczas tworzenia, zmiany i wysyłania oraz przed
 startem kolejki. Utrata możliwości kończy turę błędem
 `SERVICE_TIER_UNAVAILABLE`, nigdy cichym przejściem na standard.
 
-Wybór jest zapisywany w ustawieniach wątku, turach i steerach oraz w outboxie.
-Fallback steer → kolejka zachowuje nadpisanie, także po restarcie. Steer bez
-wyboru pozostaje przy działającej turze; adapter, który nie może zmienić
-wybranego trybu w trakcie tury, odrzuca steer, a gateway kolejkuje wejście.
+Wybór jest zapisywany w ustawieniach wątku, turach i steerach oraz w komendach
+startu tury w outboxie. Steer korzysta z szybkości działającej tury, więc gateway
+wysyła `SteerTurn.service_tier` (43) puste, także dla starszych zapisów w outboxie.
+Jeśli steer wróci do kolejki, zachowuje nadpisanie wiadomości także po restarcie.
 Przy zmianie modelu dziedziczone przyspieszenie pozostaje tylko wtedy, gdy nowy
 model je oferuje; inaczej nowa tura dostaje jawne `default`, aby wyłączyć też
 przyspieszenie zapisane w sesji. Jawny wybór spoza katalogu nadal daje odmowę.

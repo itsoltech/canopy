@@ -14,9 +14,10 @@ w ustawieniach. Zmiana publicznego originu cofa zgody. Wyłączenie nasłuchu
 pozostawia listę autoryzowanych aplikacji i pozwala cofnąć ich dostęp.
 [Serwer MCP gatewaya](external-mcp.md)
 
-Status (2026-12-03, kod źródłowy). Po odmowie **Steer** wiersz wiadomości
-w kolejce pokazuje jej stan i wyjaśnia różnicę szybkości. Web, Desktop i mobile
-odczytują wynik dostarczenia ze strumienia wątku. [Kolejka](#kolejka)
+Status (2026-12-03, kod źródłowy). **Steer** z kompozytora lub kolejki korzysta
+z ustawień aktywnej tury, także po zmianie szybkości. Gdy wiadomość wraca
+do kolejki, zachowuje wybór zapisany dla niej. Web, Desktop i mobile odczytują
+wynik dostarczenia ze strumienia wątku. [Kolejka](#kolejka)
 
 Status (2026-12-03, kod źródłowy). Web, Desktop i mobile usuwają wygasłe szkice przy wczytaniu. Migracja zachowuje dotychczasową kopię do potwierdzenia zapisu szkiców. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
 
@@ -2838,9 +2839,9 @@ Wiadomości czekające za turą w toku (tury `queued`) użytkownik układa. Kole
 Odpowiedź `SteerQueuedTurn` potwierdza przyjęcie próby. Panel kolejki
 stosuje aktualizacje tury i steera z `WatchThread`, więc opóźniona odpowiedź
 na kliknięcie nie może ukryć opublikowanej już odmowy. Gdy wiadomość wraca
-do kolejki, stan jest widoczny pod jej treścią. Jeśli wybrana szybkość różni się
-od szybkości aktywnej tury, wiersz wyjaśnia powód. Następna tura nadal używa
-jawnie wybranej szybkości wiadomości.
+do kolejki, stan jest widoczny pod jej treścią. Steer korzysta z ustawień
+aktywnej tury. Jeśli wiadomość wróci do kolejki, wystartuje z własnymi
+ustawieniami, w tym z jawnie wybraną szybkością.
 
 W web/desktop Settings → Threads → Conversation → Messages udostępnia „When the agent is working, send messages as”
 z wyborem Steer / Queue. Web, desktop i mobile zapisują istniejące

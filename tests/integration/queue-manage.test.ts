@@ -472,7 +472,54 @@ describe("managing the queue (gateway + scripted worker)", () => {
     gw.worker.finish(thread.id, e.id);
   });
 
-  test("a speed refusal returns the same queued turn and publishes the reason", async () => {
+  test("steering from the composer and queue inherits the active turn's speed", async () => {
+    const { thread, runningId } = await busyThread("steer-inherit-speed", ["A"], "fast");
+
+    const direct = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        text: "Steer from composer",
+        clientRequestId: "steer-inherit-speed-composer",
+        delivery: ui.MessageDelivery.STEER,
+        serviceTier: "default",
+      })
+    ).steer!;
+
+    const queued = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        text: "Steer from queue",
+        clientRequestId: "steer-inherit-speed-queue",
+        serviceTier: "default",
+      })
+    ).turn!;
+
+    const fromQueue = (await gw.api.steerQueuedTurn({ turnId: queued.id })).steer!;
+
+    await eventually(
+      () => steers(thread.id),
+      (rows) => rows.length === 2 && rows.every((row) => row.status === "delivered"),
+    );
+
+    const commands = gw.worker.commands.flatMap(({ case: kind, value }) =>
+      kind === "steerTurn" && value.threadId === thread.id ? [value] : [],
+    );
+
+    expect(commands).toHaveLength(2);
+
+    for (const inputId of [direct.id, fromQueue.id])
+      expect(commands.find((command) => command.inputId === inputId)).toMatchObject({
+        turnId: runningId,
+        serviceTier: "",
+      });
+
+    expect(gw.worker.turnServiceTiers.get(runningId)).toBe("fast");
+    expect(gw.worker.steered.get(direct.id)).toBe("Steer from composer");
+    expect(gw.worker.steered.get(fromQueue.id)).toBe("Steer from queue");
+    expect(await drain(thread.id, runningId, 1)).toEqual(["A"]);
+  });
+
+  test("a late steer returns the same queued turn with its speed and publishes the reason", async () => {
     const { thread, runningId, queued } = await busyThread("steer-speed", ["A"], "fast");
 
     const standard = (
@@ -499,12 +546,7 @@ describe("managing the queue (gateway + scripted worker)", () => {
     );
 
     await Promise.race([ready.promise, watched]);
-    gw.worker.handlers.set("steerTurn", (_input, reply) => {
-      reply(false, {
-        errorCode: "STEER_REJECTED",
-        errorMessage: "A speed change starts a new turn; queue this message.",
-      });
-    });
+    gw.worker.steerMode = "not_running";
 
     try {
       const admission = await gw.api.steerQueuedTurn({ turnId: standard.id });
@@ -515,21 +557,18 @@ describe("managing the queue (gateway + scripted worker)", () => {
         turnId: runningId,
         fromTurnId: standard.id,
         queuedTurnId: standard.id,
-        reason: "The running turn uses a different speed.",
+        reason: "the turn ended before the message could join it",
       });
       expect(updates.at(-1)?.change).toMatchObject({
         case: "turn",
         value: { id: standard.id, ordinal: standard.ordinal, status: "queued", serviceTier: "default" },
       });
       expect(gw.worker.turnServiceTiers.get(runningId)).toBe("fast");
-      expect(gw.worker.commands.findLast((command) => command.case === "steerTurn")).toMatchObject({
-        value: { turnId: runningId, inputId: admission.steer!.id, serviceTier: "default" },
-      });
       expect(await queuedTexts(thread.id)).toEqual([queued[0]!.inputText, standard.inputText]);
       expect(await drain(thread.id, runningId, 2)).toEqual(["A", "Standard follow-up"]);
       expect(gw.worker.turnServiceTiers.get(standard.id)).toBe("default");
     } finally {
-      gw.worker.handlers.delete("steerTurn");
+      gw.worker.steerMode = "accept";
       await watched;
     }
   });
