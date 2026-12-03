@@ -1,8 +1,29 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { define, json, jsonObject, label, object, str } from "./shared.ts";
+import { define, json, jsonObject, label, object, str, type ToolContext, type ToolResult } from "./shared.ts";
 import { currentBotProjectIds } from "../../core/bot-project-access.ts";
 import { projectInBotScope } from "../project-scope.ts";
+
+import { coreState } from "../../core/core-context.ts";
+import {
+  coreValidateWorkspaceDirectory,
+  planWorkspaceCreation,
+  planWorkspaceUpdate,
+} from "../../core/core-projects.ts";
+
+function workspaceAction(ctx: ToolContext, admit: () => ReturnType<typeof planWorkspaceCreation>): Promise<ToolResult> {
+  return ctx.core[coreState].actions.workerAction(
+    ctx.options.userId,
+    ctx.turn,
+    ctx.call,
+    admit,
+    async (plan, commit) => {
+      const path = await coreValidateWorkspaceDirectory(ctx.core, plan.workerId, plan.path);
+
+      return commit(async () => json(ui.WorkspaceSchema, await plan.save(path)));
+    },
+  );
+}
 
 export const projectTools = [
   define(
@@ -65,18 +86,16 @@ export const projectTools = [
     "Projects: add the project on an online worker at any existing absolute root_path accessible to its OS user (list_directory). Uses UI workspace validation. Directory creation is not supported by the UI; ask the user to create a missing directory on the worker.",
     object({ project_id: str, worker_id: str, root_path: str, label: str }, ["project_id", "worker_id", "root_path"]),
     (a) => `Adding ${label(a["project_name"], "a project")} to ${label(a["worker_name"], "a worker")}`,
-    ({ core, string, optional, action }) =>
-      action(async () =>
-        json(
-          ui.WorkspaceSchema,
-          await core.createWorkspace(
-            create(ui.CreateWorkspaceRequestSchema, {
-              projectId: string("project_id"),
-              workerId: string("worker_id"),
-              rootPath: string("root_path"),
-              label: optional("label"),
-            }),
-          ),
+    (ctx) =>
+      workspaceAction(ctx, () =>
+        planWorkspaceCreation(
+          ctx.core,
+          create(ui.CreateWorkspaceRequestSchema, {
+            projectId: ctx.string("project_id"),
+            workerId: ctx.string("worker_id"),
+            rootPath: ctx.string("root_path"),
+            label: ctx.optional("label"),
+          }),
         ),
       ),
   ),
@@ -85,19 +104,17 @@ export const projectTools = [
     "Projects: change a workspace label or directory on the same worker. Existing threads retain their cwd; a new root_path must be absolute, exist and be accessible on the online worker.",
     object({ workspace_id: str, root_path: str, label: str }, ["workspace_id"]),
     "Updating a workspace",
-    ({ core, string, optional, args, action }) =>
-      action(async () =>
-        json(
-          ui.WorkspaceSchema,
-          await core.updateWorkspace(
-            create(ui.UpdateWorkspaceRequestSchema, {
-              workspaceId: string("workspace_id"),
-              ...(args["root_path"] !== undefined && { rootPath: string("root_path") }),
-              ...(args["label"] !== undefined && { label: optional("label") }),
-            }),
-          ),
-        ),
-      ),
+    (ctx) => {
+      const request = create(ui.UpdateWorkspaceRequestSchema, {
+        workspaceId: ctx.string("workspace_id"),
+        ...(ctx.args["label"] !== undefined && { label: ctx.optional("label") }),
+      });
+
+      if (ctx.args["root_path"] === undefined)
+        return ctx.action(async () => json(ui.WorkspaceSchema, await ctx.core.updateWorkspace(request)));
+
+      return workspaceAction(ctx, () => planWorkspaceUpdate(ctx.core, request, ctx.string("root_path")));
+    },
   ),
   define(
     "remove_workspace",

@@ -1,3 +1,5 @@
+import { sqliteWorktreeFixture } from "./support/worktrees.ts";
+import { claimedBotAction, heldBotReply } from "./support/bot-action.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -549,3 +551,55 @@ describe.skipIf(!dockerAvailable)("automation worktrees over gRPC", () => {
     ).toContain("That computer is no longer linked");
   });
 });
+
+test("losing a bot lease during worktree creation discards the unattached checkout and leaves no thread", async () => {
+  const f = await sqliteWorktreeFixture(tempDir("canopy-bot-preparation-"));
+  const original = f.host.handleCommand.bind(f.host);
+
+  try {
+    const action = await claimedBotAction(f.gw, "start_thread", {
+      project_id: f.project.id,
+      workspace_id: f.workspace.id,
+      provider: "codex",
+      provider_instance: "native",
+      model: "gpt-6.1-sol",
+      prompt: "Code task",
+      workspace_mode: "new_worktree",
+      base_ref: "main",
+    });
+
+    const held = heldBotReply();
+    let path: string | undefined;
+    let creations = 0;
+    f.host.handleCommand = async (command) => {
+      const result = await original(command);
+
+      if (command.kind.case === "createWorktree" && result?.worktree?.path) {
+        creations++;
+        path = result.worktree.path;
+        await held.wait();
+      }
+
+      return result;
+    };
+
+    expect(await held.during(action.invoke(), action.expire)).toHaveProperty("error", "bot lease lost");
+    expect(path).toBeTruthy();
+    expect(git(f.repo, "worktree", "list", "--porcelain")).not.toContain(`worktree ${path}`);
+    expect(await f.sql((sql) => sql`SELECT id FROM threads WHERE creation_request_id=${action.call.id}`)).toEqual([]);
+    expect(
+      await f.sql((sql) => sql`SELECT removal_token FROM worktrees WHERE path=${path!} AND removed_at IS NOT NULL`),
+    ).toEqual([{ removal_token: null }]);
+    expect((await action.receipt()).status).toBe("pending");
+
+    const next = (await f.gw.core.bots.run((s) => s.claim(f.gw.userId)))!;
+    expect(next.id).toBe(action.turn.id);
+    const started = await action.invoke(next);
+    expect(started).toHaveProperty("thread_id", expect.any(String));
+    expect(await action.invoke(next)).toEqual(started);
+    expect(creations).toBe(2);
+  } finally {
+    f.host.handleCommand = original;
+    await f.close();
+  }
+}, 30_000);

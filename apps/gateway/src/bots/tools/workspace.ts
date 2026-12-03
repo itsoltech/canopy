@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { Invalid } from "../../store/store.ts";
 import { botConfiguration, BotStore } from "../store.ts";
 import { coreState } from "../../core/core-context.ts";
-import { define, object, str, type ToolContext } from "./shared.ts";
+import { define, object, str, type ToolContext, type ToolResult } from "./shared.ts";
 
 export const BOT_FILE_TOOLS = [
   "list_files",
@@ -20,7 +20,11 @@ export async function botFileCommand(ctx: ToolContext, operation: string) {
 }
 
 export async function botFileResponse(ctx: ToolContext, operation: string, offset = 0n) {
-  const workerId = await ctx.core[coreState].actions.run(
+  return sendBotFile(ctx, operation, await botFileConnection(ctx, operation), offset);
+}
+
+function botFileWorker(ctx: ToolContext) {
+  return ctx.core[coreState].actions.run(
     BotStore.use((store) =>
       Effect.gen(function* () {
         const owner = ctx.options.userId;
@@ -38,7 +42,10 @@ export async function botFileResponse(ctx: ToolContext, operation: string, offse
       }),
     ),
   );
+}
 
+async function botFileConnection(ctx: ToolContext, operation: string) {
+  const workerId = await botFileWorker(ctx);
   const connection = ctx.core.link.connections.get(workerId);
 
   if (!connection?.isOpen || !connection.hello.capabilities.includes("bot_workspace_v1"))
@@ -50,6 +57,15 @@ export async function botFileResponse(ctx: ToolContext, operation: string, offse
   )
     throw new Invalid("Update the bot's worker to download and send files, then retry.");
 
+  return connection;
+}
+
+async function sendBotFile(
+  ctx: ToolContext,
+  operation: string,
+  connection: Awaited<ReturnType<typeof botFileConnection>>,
+  offset = 0n,
+) {
   const result = await connection.sendCommand({
     case: "botFile",
     value: {
@@ -70,7 +86,24 @@ export async function botFileResponse(ctx: ToolContext, operation: string, offse
   return result.botFile;
 }
 
-const execute = (operation: string) => (ctx: ToolContext) => ctx.action(() => botFileCommand(ctx, operation));
+const execute =
+  (operation: string) =>
+  (ctx: ToolContext): Promise<ToolResult> =>
+    ctx.core[coreState].actions.workerAction(
+      ctx.options.userId,
+      ctx.turn,
+      ctx.call,
+      () => botFileConnection(ctx, operation),
+      async (connection, commit) => {
+        const response = await sendBotFile(ctx, operation, connection);
+
+        return commit(async () => {
+          if ((await botFileWorker(ctx)) !== connection.workerId) throw new Invalid("This bot turn changed workers.");
+
+          return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(response.resultJson);
+        });
+      },
+    );
 
 export const workspaceTools = [
   define(

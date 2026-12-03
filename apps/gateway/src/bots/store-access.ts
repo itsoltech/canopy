@@ -71,13 +71,14 @@ export function botAccess(sql: SqlClient.SqlClient, key: Buffer) {
       return workers;
     });
 
-  const fenced = (turn: BotTurn) =>
+  const fenced = (turn: BotTurn, expectedOwner?: string) =>
     Effect.gen(function* () {
       const owner = (yield* sql<{
         owner_user_id: string;
       }>`SELECT owner_user_id FROM bots WHERE id=${turn.bot_id}`)[0];
 
-      if (!owner) return yield* Effect.fail(new Invalid("bot lease lost"));
+      if (!owner || (expectedOwner !== undefined && owner.owner_user_id !== expectedOwner))
+        return yield* Effect.fail(new Invalid("bot lease lost"));
       yield* requireEnabled(owner.owner_user_id);
 
       // Lifecycle operations and claim() lock bot -> turn. Writers must use that order too,

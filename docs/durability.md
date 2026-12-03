@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-03, kod źródłowy). Gateway zwalnia transakcję SQLite, zanim akcja bota wyśle do workera operację plikową, sprawdzenie katalogu workspace’u lub przygotowanie worktree. W tym czasie inne żądania mogą zapisywać dane i odnawiać dzierżawy. Strażnik w połączeniu workera odrzuca bezpośrednie RPC z `actions.transaction` i `actions.action`. Dostępność w kanałach publikacji opisują [wydania](release.md).
+
 Status (2026-12-03, kod źródłowy). Adaptery workera korzystają ze wspólnego magazynu stanu sesji, który obsługuje trwałe usunięcie wątku i unieważnienie checkpointów przy jego przeniesieniu. Starsze i nowsze wersje odczytują te same powiązania w dzienniku SQLite. Rekoncyliacja wybiera czytnik transkryptu według identyfikatora adaptera. Dostępność w kanałach publikacji opisują [wydania](release.md).
 
 Status (2026-12-02, kod źródłowy). Trwała odmowa `StartTurn` kończy turę i od razu
@@ -18,8 +20,10 @@ do finalizacji. Treści nie trafiają do journalu ani bazy gatewaya.
 Szczegóły: [workspace-copy.md](workspace-copy.md).
 
 Boty mają odrębną kolejkę `bot_turns` i checkpoint pętli narzędzi w bazie gatewaya.
-Lease z tokenem blokuje zapis starego wykonawcy; platformowe efekty i wyniki są
-atomowe. MCP przerwane awarią wraca jako `interrupted`, bez ponowienia.
+Token dzierżawy blokuje zapis starego wykonawcy. Gateway zatwierdza mutację bazy i wynik narzędzia razem.
+Operacja na dysku workera może się zakończyć przed utratą dzierżawy lub awarią gatewaya.
+Po przejęciu dzierżawy zapis albo usunięcie pliku ze stanem `running` otrzymuje wynik
+`interrupted`, tak samo jak przerwane wywołanie MCP. Gateway nie ponawia tych operacji.
 Szczegóły implementacji i testów: [bots.md](bots.md#3-wykonanie-i-odtwarzanie).
 
 Kanały botów Slack mają trwały inbox, deduplikację zdarzeń, zegary buforów
