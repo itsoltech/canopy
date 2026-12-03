@@ -12,7 +12,7 @@ import { ItemStatus } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ItemStatusIcon } from "./ItemStatusIcon";
-import { activityHeader } from "./activity-header";
+import { activityHeader, compactActivityIconSize } from "./activity-header";
 import { useLiveTime } from "../../ui/time";
 import { useViewportVisibility } from "../../ui/viewport";
 import { useSettled } from "../../ui/useSettled";
@@ -167,7 +167,7 @@ export function WorkGroup({
       accessibilityLabel={`${state ? `${label}, ${statusCount} ${state}` : label}${running && !open ? `, ${hint}` : ""}`}
       accessibilityState={{ expanded: open }}
       onPress={() => toggle(onToggle)}
-      style={activityHeader.groupTarget}
+      style={activityHeader.compactTarget}
     >
       {({ pressed }) => (
         <Animated.View
@@ -175,13 +175,13 @@ export function WorkGroup({
           collapsable={false}
           style={[
             styles.row,
-            activityHeader.groupRow,
+            activityHeader.compactRow,
             open && activityHeader.open,
             pressed && { backgroundColor: c.pressed },
           ]}
         >
-          <Chevron open={open} size={14} color={c.faint} />
-          <Icon name={icon} size={14} color={c.icon} />
+          <Chevron open={open} size={compactActivityIconSize} color={c.faint} />
+          <Icon name={icon} size={compactActivityIconSize} color={c.icon} />
           {running ? (
             <LiveText containerStyle={{ flex: 1, minWidth: 0 }} style={styles.workMeta}>
               {label}
