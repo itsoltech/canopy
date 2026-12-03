@@ -134,7 +134,7 @@ export function threadsHandlers(
       guard(() => readRangeContent(core[coreState].options.runtime, actorUserId(core, context), request)),
 
     updateThread: (request) =>
-      guard(async () => create(ui.UpdateThreadResponseSchema, { thread: await core.updateThread(request, true) })),
+      guard(async () => create(ui.UpdateThreadResponseSchema, { thread: await core.updateThread(request, "owner") })),
 
     regenerateTitle: (request) =>
       guard(async () => {

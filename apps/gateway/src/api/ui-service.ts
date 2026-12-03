@@ -38,7 +38,7 @@ import { composerDraftHandlers } from "./ui-composer-drafts.ts";
 import { agentToolsHandlers } from "./ui-agent-tools.ts";
 import { acpRegistryHandlers } from "./ui-acp-registry.ts";
 import { withDraftDelivery } from "../drafts/delivery.ts";
-import { liveTurnPermissionHandlers } from "./ui-live-permissions.ts";
+import { threadPermissionHandlers } from "./ui-thread-permissions.ts";
 import { memoryHandlers } from "../memory/ui.ts";
 import { reflectionHandlers } from "../memory/reflection-ui.ts";
 import { projectAgentRolesHandlers } from "./ui-project-agent-roles.ts";
@@ -105,7 +105,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
       ...workersHandlers(core),
       ...threadsHandlers(core),
       createThreadWithProgress: (request, context) => createThreadProgress(core, request, context.signal),
-      ...liveTurnPermissionHandlers(core),
+      ...threadPermissionHandlers(core),
       ...mobileHandlers(core),
       ...networkHandlers(core),
       ...externalMcpHandlers(core),

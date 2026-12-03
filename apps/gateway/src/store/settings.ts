@@ -127,18 +127,18 @@ function readSettings(
       ),
 
     projectThreadDefaults: (ownerUserId, projectId) =>
-      sql<{ user: Stored | null; project: Stored | null }>`
-        SELECT u.settings AS "user", s.settings AS project FROM projects p
+      sql<{ kind: string; user: Stored | null; project: Stored | null }>`
+        SELECT p.kind, u.settings AS "user", s.settings AS project FROM projects p
           LEFT JOIN user_settings u ON u.user_id = p.owner_user_id
           LEFT JOIN project_settings s ON s.project_id = p.id
         WHERE p.id = ${projectId} AND p.owner_user_id = ${ownerUserId}
-          AND p.archived_at IS NULL AND p.kind <> 'scratch'`.pipe(
+          AND p.archived_at IS NULL`.pipe(
         Effect.map(jsonRows(sql, "user", "project")),
         Effect.map(
           ([row]) =>
             row && {
               user: threadDefaults(row.user ?? {}),
-              project: threadDefaults(row.project ?? {}),
+              project: row.kind === "scratch" ? undefined : threadDefaults(row.project ?? {}),
             },
         ),
       ),
@@ -224,7 +224,7 @@ export class SettingsStore extends Context.Service<
     ): Fx<
       | {
           user: ui.ThreadDefaults;
-          project: ui.ThreadDefaults;
+          project: ui.ThreadDefaults | undefined;
         }
       | undefined
     >;

@@ -1,13 +1,16 @@
 import { Code, ConnectError, type Transport } from "@connectrpc/connect";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { DELEGATED_DEFAULT_LIMIT, DELEGATED_TASK_LIMIT } from "../core/thread-permission-default.ts";
+import { FULL_ACCESS_REFUSED } from "../core/full-access.ts";
 import { botTools } from "./tools-bots.ts";
 import { ToolInputError } from "./tools-definition.ts";
+import { interactionTools } from "./tools-interactions.ts";
 import { projectTools } from "./tools-projects.ts";
 import { scheduleTools } from "./tools-schedules.ts";
 import { threadTools } from "./tools-threads.ts";
 
-const catalog = [...projectTools, ...threadTools, ...botTools, ...scheduleTools];
+const catalog = [...projectTools, ...threadTools, ...interactionTools, ...botTools, ...scheduleTools];
 const byName = new Map(catalog.map((tool) => [tool.definition.name, tool]));
 
 const maxResultBytes = 512 * 1_024;
@@ -26,7 +29,13 @@ function publicToolError(cause: unknown) {
   if (cause instanceof ToolInputError) return toolError(cause.message);
 
   // RPC messages, details and metadata may contain diagnostics from a worker or peer.
-  const code = ConnectError.from(cause).code;
+  const { code, rawMessage } = ConnectError.from(cause);
+
+  if (
+    code === Code.InvalidArgument &&
+    [DELEGATED_DEFAULT_LIMIT, DELEGATED_TASK_LIMIT, FULL_ACCESS_REFUSED].includes(rawMessage)
+  )
+    return toolError(rawMessage);
 
   switch (code) {
     case Code.InvalidArgument:

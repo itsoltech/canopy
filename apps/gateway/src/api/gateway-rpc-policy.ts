@@ -296,6 +296,7 @@ export const GATEWAY_RPC_POLICY = {
   updateProjectSettings: localOnly,
   listModels: customHome,
   updateThread: forwardHome,
+  setDelegatedThreadPermissions: forwardHome,
   updateTurnPermissions: forwardHome,
   reorderThread: localOnly,
   regenerateTitle: forwardHome,

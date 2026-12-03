@@ -61,6 +61,7 @@ export const projectTools = [
         ...protoFields(ui.WorkerSchema, worker, ["id", "name", "os", "arch", "nodeId"]),
         online: worker.online,
         worktrees: worker.worktrees,
+        fullAccess: worker.fullAccess,
       })),
     read,
     emptyRequest,

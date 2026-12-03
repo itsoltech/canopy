@@ -12,9 +12,7 @@ async function* snapshotOnly(messages: AsyncIterable<Message>) {
 
   for await (const message of messages) {
     const snapshot =
-      (isMessage(message, ui.ThreadUpdateSchema) &&
-        message.change.case === "snapshot" &&
-        !!message.change.value.thread) ||
+      (isMessage(message, ui.ThreadUpdateSchema) && message.change.case === "snapshot") ||
       (isMessage(message, bots.BotConversationSchema) && !!message.bot);
 
     if (snapshot) {
