@@ -362,7 +362,8 @@ export class PrCheckWatches {
 
   /** A platform note steer that did not join its turn: when it carried CI notes, they are delivered anew. */
   async release(threadId: string, steerId: string): Promise<void> {
-    if (await this.run((s) => s.release(steerId))) await this.deliver(threadId);
+    // Delivery can pump the queue and release more steers for this thread. Those releases must not wait for delivery.
+    if (await this.run((s) => s.release(steerId))) void this.deliver(threadId);
   }
 
   start(intervalMs = TICK_MS): void {

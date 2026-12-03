@@ -31,6 +31,7 @@ interface NoteRow {
   body: string;
   wake: boolean;
   hops: number;
+  turn_id: string | null;
 }
 
 const decodeNote = Schema.decodeUnknownSync(Schema.fromJsonString(PrChecksNote));
@@ -58,7 +59,7 @@ export const deliverCheckNotes = (sql: SqlClient.SqlClient, owner: string, threa
               AND l.pull_request_id=w.pull_request_id AND l.unlinked_at IS NULL))`;
 
       const notes = yield* sql<NoteRow>`
-        SELECT id, CAST(body AS TEXT) AS body, wake, hops FROM pr_check_notes
+        SELECT id, CAST(body AS TEXT) AS body, wake, hops, turn_id FROM pr_check_notes
          WHERE thread_id = ${threadId} AND status = 'waiting'
          ORDER BY created_at, id
            ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`;
@@ -77,7 +78,7 @@ export const deliverCheckNotes = (sql: SqlClient.SqlClient, owner: string, threa
 
       // A dispatched StartTurn owns the thread even before turn_started reaches the gateway.
       const running = yield* steerTarget(sql, threadId);
-      const ready = notes.filter((note) => running || note.wake);
+      const ready = notes.filter((note) => (running ? note.turn_id !== running.id : note.wake));
 
       // A dispatched start cannot accept a steer yet: the notes wait for turn_started (or the next tick).
       if (ready.length === 0 || running?.status === "queued") return { cancelled: 0 } satisfies CheckNoteDelivery;
@@ -94,7 +95,7 @@ export const deliverCheckNotes = (sql: SqlClient.SqlClient, owner: string, threa
           INSERT INTO turn_steers (id, thread_id, turn_id, input, hops, background_note)
           VALUES (${steerId}, ${threadId}, ${running.id}, ${input}, ${hops}, true)`;
         yield* sql`
-          UPDATE pr_check_notes SET status = 'steering', steer_id = ${steerId}, updated_at = ${databaseNow(sql)}
+          UPDATE pr_check_notes SET status = 'steering', steer_id = ${steerId}, turn_id = NULL, updated_at = ${databaseNow(sql)}
            WHERE id IN (${uuidSet(sql, ids)})`;
 
         return { steerId, cancelled: 0 } satisfies CheckNoteDelivery;
@@ -122,6 +123,7 @@ export const pendingCheckNoteThreads = (sql: SqlClient.SqlClient, owner: string)
       SELECT DISTINCT n.thread_id FROM pr_check_notes n JOIN threads t ON t.id = n.thread_id
        WHERE t.owner_user_id = ${owner} AND ${ownerModule(sql, owner, "threads")} AND n.status = 'waiting'
          AND (n.wake OR EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = n.thread_id AND r.status = 'running'))
+         AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.id = n.turn_id AND r.thread_id = n.thread_id AND r.status = 'running')
       UNION
       SELECT u.thread_id FROM turns u JOIN threads t ON t.id = u.thread_id
        WHERE t.owner_user_id = ${owner} AND ${ownerModule(sql, owner, "threads")} AND u.trigger = 'pr_checks' AND u.status = 'queued'
@@ -138,9 +140,10 @@ export const closeCheckWatches = (sql: SqlClient.SqlClient, threadIds: readonly 
       WHERE thread_id IN (${uuidSet(sql, threadIds)}) AND status = 'active'`;
   });
 
-/** A note steer that did not join its turn (its steer was already failed by the background notes' release). */
+/** Keep the rejected target on the waiting note so it can only join a different turn. */
 export const releaseCheckNotes = (sql: SqlClient.SqlClient, steerId: string) =>
   sql<{ id: string }>`
-    UPDATE pr_check_notes SET status = 'waiting', steer_id = NULL, updated_at = ${databaseNow(sql)}
-     WHERE steer_id = ${steerId} AND status = 'steering'
-    RETURNING id`.pipe(Effect.map((rows) => rows.length > 0));
+    UPDATE pr_check_notes SET status = 'waiting', steer_id = NULL, turn_id = s.turn_id,
+      updated_at = ${databaseNow(sql)}
+     FROM turn_steers s WHERE s.id = ${steerId} AND pr_check_notes.steer_id = s.id AND pr_check_notes.status = 'steering'
+    RETURNING pr_check_notes.id`.pipe(Effect.map((rows) => rows.length > 0));
