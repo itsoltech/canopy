@@ -35,13 +35,13 @@
     />
   </div>
 
-  <div class="grid min-h-0 scroll-stable content-start gap-3 overflow-y-auto px-3 pb-3">
+  <div class="grid min-h-0 scroll-stable grid-cols-1 content-start gap-3 overflow-y-auto px-3 pb-3">
     {#each settingsGroups as group (group)}
       {@const items = visible.filter((s) => s.group === group)}
       {#if items.length > 0}
         <div>
           <h2 class="px-2.5 text-sm/6 text-zinc-500 sm:text-xs/6">{group}</h2>
-          <ul role="list" class="mt-1 grid gap-0.5">
+          <ul role="list" class="mt-1 grid grid-cols-1 gap-0.5">
             {#each items as section (section.href)}
               {@const reviewHabits = section.href === memorySettingsPath && habitCount}
               <li>
