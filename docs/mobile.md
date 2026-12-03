@@ -4,6 +4,9 @@ Status (2026-12-03, kod źródłowy). Porcje strumienia z przypiętego transport
 z base64 przez `Uint8Array.fromBase64` albo blokowo, bez pętli po łańcuchu `atob`.
 [Transport](#transport-czy-react-native-obsługuje-grpc)
 
+Status (2026-12-03, kod źródłowy). Po odmowie **Steer** arkusz kolejki
+pokazuje, że wiadomość czeka. Różnicę szybkości wyjaśnia tekst pod wiadomością.
+
 Status (2026-12-03, kod źródłowy). Arkusz **Provider limits** pokazuje jeden
 pasek Antigravity z najniższym pozostałym limitem zgłoszonym przez workery.
 

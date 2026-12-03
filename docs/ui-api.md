@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-03, kod źródłowy). Po odmowie **Steer** wiersz wiadomości
+w kolejce pokazuje jej stan i wyjaśnia różnicę szybkości. Web, Desktop i mobile
+odczytują wynik dostarczenia ze strumienia wątku. [Kolejka](#kolejka)
+
 Status (2026-12-03, kod źródłowy). Web, Desktop i mobile usuwają wygasłe szkice przy wczytaniu. Migracja zachowuje dotychczasową kopię do potwierdzenia zapisu szkiców. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
 
 Status (2026-12-02, kod źródłowy). Gdy ponownie łączy się strumień przeglądu, powłoka Web i Desktop zachowuje otwarty widok, pozycję przewijania i fokus edytora. Dodatki pluginów w głównym obszarze treści wracają po wznowieniu strumienia.
@@ -2169,6 +2173,8 @@ wobec procesu tego samego użytkownika: [desktop.md](desktop.md#granice-i-zgodno
 
 ## 2. `GatewayService`
 
+Stan kodu (2026-12-03). Każda metoda ma wpis w `GATEWAY_RPC_POLICY`. Wpis określa trasowanie żądania, dostęp przez łącze komputerów oraz zakres odświeżenia danych właściciela po udanym zapisie. Na przykład szkice kompozytora obsługuje lokalny gateway, a połączony komputer może odpytać go o potwierdzenie dostarczenia. Handlery sprawdzają uprawnienia zależne od urządzenia i treści żądania. Dodanie metody do kontraktu wymaga uzupełnienia tabeli podczas kompilacji. [Tabela metod](../apps/gateway/src/api/gateway-rpc-policy.ts)
+
 | Metoda | Co robi |
 |---|---|
 | `GetOverview` | workery (online, OS, wykryte CLI, profile, wersja konfiguracji i raport) oraz projekty z workspace'ami; historyczne `allowed_roots` jest puste |
@@ -2810,6 +2816,13 @@ Wiadomości czekające za turą w toku (tury `queued`) użytkownik układa. Kole
 | `RestoreQueuedTurn` | cofnięcie usunięcia: tura wraca do kolejki na swoje miejsce (idempotentne) |
 | `SteerQueuedTurn` | wiadomość użytkownika (także z plikami, cytatami i wzmiankami; wejście takie, jakie dostałaby tura) idzie teraz do tury w toku: w jednej transakcji powstają steer (`Steer.from_turn_id` (160) = ta tura) i jego outbox, a tura wychodzi z kolejki (`withdrawn = steered`). Pliki trafiają do workera przed wywołaniem harnessu. Dalej jak steer z `SendMessage` (`pending` → `accepted` → `delivered`); gdy nie wejdzie, wraca ta sama tura na swoje miejsce w kolejce (`Steer.queued_turn_id = from_turn_id`), nie nowa na końcu. Bez tury w toku = `FailedPrecondition`, wiadomość zostaje w kolejce |
 | `UserSettings.composer` (160) | `ComposerSettings.running_delivery`: co robi Enter, gdy trwa tura — `STEER` (domyślnie; Mod+Enter = kolejka) albo `QUEUE` (Enter = kolejka, Mod+Enter = steer) |
+
+Odpowiedź `SteerQueuedTurn` potwierdza przyjęcie próby. Panel kolejki
+stosuje aktualizacje tury i steera z `WatchThread`, więc opóźniona odpowiedź
+na kliknięcie nie może ukryć opublikowanej już odmowy. Gdy wiadomość wraca
+do kolejki, stan jest widoczny pod jej treścią. Jeśli wybrana szybkość różni się
+od szybkości aktywnej tury, wiersz wyjaśnia powód. Następna tura nadal używa
+jawnie wybranej szybkości wiadomości.
 
 W web/desktop Settings → Threads → Conversation → Messages udostępnia „When the agent is working, send messages as”
 z wyborem Steer / Queue. Web, desktop i mobile zapisują istniejące

@@ -310,14 +310,12 @@
     (margin) => feed?.nearbyRows(margin),
   );
 
-  // Queued messages above the composer (reorder, edit, delete, steer now); confirmed changes go into the
-  // thread's state before the stream repeats them.
+  // Queued messages above the composer. The stream delivers the outcome of an admitted steer.
   const queue = $derived.by(() => {
     const state = view;
 
     return new QueueState(() => ({ threadId, turns: state.queued, steers: state.steers, running: state.running }), {
       turn: (turn) => state.upsertTurn(turn),
-      steer: (steer) => state.upsertSteer(steer),
     });
   });
 
@@ -811,7 +809,7 @@
                             <SubagentsPanel {subagents} compact={composer.compact} embedded />
                           </div>
                         {/if}
-                        <div inert={Boolean(away) || worktreeRemoved} class={away ? "opacity-60" : undefined}>
+                        <div inert={Boolean(away) || worktreeRemoved} class={["empty:hidden", away && "opacity-60"]}>
                           <QueuePanel
                             {queue}
                             compact={composer.compact}

@@ -194,7 +194,7 @@ function threadSteering(ctx: CodexThreadContext) {
           message: "This input cannot run under the loaded Codex sandbox profile.",
         });
 
-      if (settings?.serviceTier && settings.serviceTier !== (entry.serviceTier || "default"))
+      if (settings?.serviceTier && settings.serviceTier !== entry.serviceTier)
         return yield* new SteerError({
           code: "STEER_REJECTED",
           message: "A speed change starts a new turn; queue this message.",

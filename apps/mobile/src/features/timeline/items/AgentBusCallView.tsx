@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 import { ItemStatus, type AgentBusCall } from "@canopy/contracts";
+import { PROJECT_SECRET_OUTPUT_UNPROTECTED } from "@canopy/domain";
 import { isString, listOf, parseObject, str } from "@canopy/domain/json";
 import { plural } from "@canopy/domain/humanize";
 import { busError, busLook, summariesOf, transcriptOf } from "@canopy/domain/tools";
@@ -32,6 +33,10 @@ export function AgentBusCallView({ call, status }: { call: AgentBusCall; status:
   const result = parseObject(call.resultJson);
   const running = status === ItemStatus.IN_PROGRESS;
   const failed = call.isError || status === ItemStatus.FAILED;
+
+  const projectSecretRefused =
+    tool === "request_secret" && call.isError && call.resultJson === PROJECT_SECRET_OUTPUT_UNPROTECTED;
+
   const look = busLook(tool, args, running, call.isError, result);
   const target = call.targetThreadId || str(result["thread_id"]) || str(args["thread_id"]);
   const waitingFor = listOf(args["thread_ids"]).filter(isString);
@@ -95,11 +100,13 @@ export function AgentBusCallView({ call, status }: { call: AgentBusCall; status:
       {body ? (
         <View style={{ gap: 8 }}>
           {call.isError && <ErrorText text={busError(call.resultJson, tool) || "The call was refused."} />}
-          <BusBody tool={tool} args={args} result={result} refused={call.isError} running={running} />
+          {!projectSecretRefused && (
+            <BusBody tool={tool} args={args} result={result} refused={call.isError} running={running} />
+          )}
           <RawToggle
             parts={[
               { label: "Arguments", text: call.argumentsJson === "{}" ? "" : call.argumentsJson },
-              { label: "Result", text: call.resultJson },
+              { label: "Result", text: projectSecretRefused ? "" : call.resultJson },
             ]}
           />
           {subagent && <SubagentCard threadId={target} title={str(args["title"]) || "Subagent"} spawned={spawned} />}

@@ -13,6 +13,7 @@ import {
   ItemStatus,
   type ThreadEvent,
 } from "@canopy/contracts";
+import { PROJECT_SECRET_OUTPUT_UNPROTECTED } from "@canopy/domain";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import { Option, Schema } from "effect";
 
@@ -20,6 +21,7 @@ import type { HostContext } from "./host-context.ts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { gatewayToolRefusal } from "./tool-gates.ts";
 import {
+  projectSecretGuard,
   projectSecretJournalValues,
   projectSecretValues,
   redactSecretText,
@@ -66,12 +68,14 @@ function safeInteractionRequest(request: InteractionRequest): InteractionRequest
   return create(InteractionRequestSchema, { ...request, requestJson: JSON.stringify(safe) });
 }
 
-function projectSecretFailure(callId: string): AgentToolResult {
+function projectSecretFailure(
+  callId: string,
+  content = "The project secret is unavailable. Canopy needs an active turn, a gateway connection, and a working tool output filter.",
+): AgentToolResult {
   return create(AgentToolResultSchema, {
     callId,
     isError: true,
-    content:
-      "The project secret is unavailable. Canopy needs an active turn, a gateway connection, and a working tool output filter.",
+    content,
   });
 }
 
@@ -263,7 +267,17 @@ export class HostEvents {
     if (projectSecret) {
       const turn = secrets.requestProjectTurnSignal(call.threadId, call.turnId);
 
-      if (!link || !turn || call.botId || signal?.aborted) return Promise.resolve(projectSecretFailure(call.callId));
+      if (!link || call.botId || signal?.aborted) return Promise.resolve(projectSecretFailure(call.callId));
+
+      if (!turn) {
+        const lacksOutputProtection =
+          this.ctx.state.running.has(`${call.threadId}/${call.turnId}`) && !projectSecretGuard(call.threadId).isReady();
+
+        return Promise.resolve(
+          projectSecretFailure(call.callId, lacksOutputProtection ? PROJECT_SECRET_OUTPUT_UNPROTECTED : undefined),
+        );
+      }
+
       const deadline = AbortSignal.timeout(PROJECT_SECRET_REQUEST_TIMEOUT_MS);
       signal = AbortSignal.any(signal ? [signal, turn, deadline] : [turn, deadline]);
     }

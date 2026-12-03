@@ -1,5 +1,20 @@
 # Adapter Codex (app-server)
 
+Aktualizacja (2026-12-03, kod źródłowy). Steer do tury rozpoczętej przez
+natywny cel Codexa po wczytaniu sesji uwzględnia szybkość przekazaną przy
+wczytaniu. Kolejny `turn/start` zapisuje szybkość swojej tury.
+
+Aktualizacja (2026-12-03, kod źródłowy). Karta odmowy pliku sekretu projektu
+wyjaśnia brak ochrony wyników i wskazuje ograniczenia Codexa na Windows oraz
+przy natywnym logowaniu. [Sekrety projektu](#sekrety-projektu)
+
+Status gałęzi rozwojowej (2026-12-03). Worker zapisuje w logu etap
+błędu izolowanego generowania tekstu, w tym konsultacji doradcy. Rozróżnia
+przygotowanie, inicjalizację app-servera, żądania i przetwarzanie zdarzeń tury
+oraz zamykanie procesu i usuwanie katalogu tymczasowego. Gdy sprzątanie też
+się nie powiedzie, trafia do logu jako informacja dodatkowa. Log zawiera
+wyłącznie ustalone etykiety. Interfejs doradcy wyświetla ogólny komunikat.
+
 Status (2026-12-01). Dla wątku z doradcą adapter sprawdza, czy app-server potwierdza lokalne
 środowisko, wbudowany zakres odczytu i zgodną konfigurację zabezpieczeń dla tej tury.
 Zmiana powiązania sesji lub utrata potwierdzenia zamyka dostęp doradcy do nowych plików.
@@ -116,6 +131,9 @@ Gotowe:
 - **Katalog:** `model/list` zwraca katalog procesu instancji. Metadane poziomów szybkości zależą od jego konta; nie przenosimy uprawnień między instancjami. Dla profilu CLIProxyAPI worker pyta pośrednika (`GET /v1/models`, a o modalności `GET /v1beta/models`): modele katalogu, których pośrednik nie obsługuje, odpadają; jego pozostałe modele agenta dochodzą bez danych o wysiłku, a modele obrazów, wideo, mowy, embeddingów itd. są pomijane (`isAgentModel`). `default_effort` każdego modelu to skonfigurowany domyślny wysiłek, jeśli model go oferuje, inaczej `defaultReasoningEffort`.
 - **Szybkość:** `ModelInfo.service_tiers` kopiuje `model/list.serviceTiers` (identyfikator, nazwa i opis), np. `fast` lub `ultrafast` tylko wtedy, gdy oferuje je konto i model. Przestarzałe `additionalSpeedTiers` nie jest źródłem uprawnień. Katalog pośrednika nie dziedziczy poziomów konta OpenAI; brak potwierdzonego mechanizmu odkrywania poziomów przez proxy daje pustą listę. `thread/start`, `thread/resume`, `thread/fork` oraz każde `turn/start` dostają jawne `serviceTier`: wybór tury, w przeciwnym razie wybór wątku, w przeciwnym razie `default`. Wartość `default` wymusza zwykłą szybkość również po wznowieniu lub forku sesji fast; puste pole tury dziedziczy wybór wątku. Worker odrzuca poziom spoza katalogu bieżącego modelu/konta. Zmiana szybkości w steer daje `STEER_REJECTED`, więc wiadomość może przejść do kolejki kolejnej tury; `turn/steer` nie ma pola szybkości. Boty przekazują wybór również przy starcie/wznowieniu sesji i przy każdej turze. Przed dopuszczeniem botowej tury z niestandardową szybkością świeże `model/list` procesu potwierdza poziom dla modelu i konta; brak uprawnień kończy ją błędem `SERVICE_TIER_UNAVAILABLE` bez `turn/start`. `service-tiers.test.ts` sprawdza katalog konta, brak zgadywania z `additionalSpeedTiers`, start/resume/fork, reset i steer na granicy procesu.
 - **Steer:** `turn/steer` z `expectedTurnId` (Codex odmawia, gdy aktywna jest inna tura albo żadna) i `clientUserMessageId = input_id`. Codex emituje item `userMessage` z `clientId`, mapowany na `UserMessage.client_id`, i kontynuuje turę z tym wejściem (wejście przyjęte w trakcie odpowiedzi też trafia do tej tury). Tura już zakończona: `STEER_NOT_RUNNING`.
+  Canopy sprawdza szybkość przed wysłaniem RPC. Eksperymentalne
+  `turn/settings/update` Codexa jest osobnym RPC do ustawień kolejnych kroków
+  aktywnej tury. Adapter Canopy go nie wywołuje.
 - **Wznowienie:** wątek nieznany bieżącemu procesowi jest wznawiany przez `thread/resume` z `ThreadSpec.provider_thread_id` (źródłem prawdy jest gateway).
 - **Rekoncyliacja z rolloutu:** każda tura zapisuje w dzienniku workera ścieżkę rolloutu i id tury Codexa (`turn_harness`). Gdy worker przegapi koniec tury (restart, awaria app-servera), czyta rollout (`transcript.ts`): `event_msg item_completed` przez ten sam mapper co na żywo, koniec z `task_complete` (z `error`: błąd harnessu, kod z `codex_error_info`) albo `turn_aborted`. Gdy app-server kończy się sam, jego tury są rozliczane od razu (bez zapisanego końca: `failed`, `process_exit`), a następna komenda startuje nowy app-server. Przerwanie bez `turn/interrupt` od platformy jest systemowe (Codex przerywa turę także, gdy zamknie mu się wejście). Szczegóły: [durability.md](durability.md#35-rekoncyliacja-z-transkryptu-harnessu).
 - **Przeniesiony rollout.** Dla kanonicznej nazwy z identyfikatorem sesji z dziennika worker szuka tej samej nazwy

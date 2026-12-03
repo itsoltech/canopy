@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status gałęzi rozwojowej (2026-12-03). Kompozytor web i desktop pokazuje listę
+modeli doradcy po otwarciu pickera. **Configure advisor** otwiera ustawienia
+w tym samym panelu. [Doradca wątku](#doradca-wątku)
+
 Status gałęzi rozwojowej (2026-12-02). Dla modelu doradcy można wybrać poziom
 rozumowania w kompozytorze, ustawieniach i szczegółach wątku.
 [Doradca wątku](#doradca-wątku)
@@ -179,11 +183,13 @@ model i tryb przeglądu.
 
 Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. W web i desktop
 przycisk doradcy pozostaje w kompozytorze obok wyboru modelu także podczas pracy
-agenta. Pokazuje wybrany model lub **Advisor off**. W menu można zmienić model,
-wyłączyć doradcę lub zmienić zakres automatycznych przeglądów. Zmiany obowiązują od
-następnej tury. Menu pokazuje też stan ostatniej wczytanej konsultacji i pozwala
-przejść do jej wpisu w historii, również podczas zapisywania ustawień lub
-wysyłania wiadomości. W natywnej aplikacji mobilnej ustawienia doradcy są
+agenta. Pokazuje wybrany model lub **Advisor off**. Po otwarciu widać listę
+modeli, wyszukiwanie i opcję **Off**. **Configure advisor** otwiera poziom
+rozumowania i przełączniki przeglądów w osobnym widoku tego samego panelu.
+Powrót do modeli zachowuje wyszukiwanie i pozycję listy. Zmiany obowiązują od
+następnej tury. Ustawienia pokazują też stan ostatniej wczytanej konsultacji
+i pozwalają przejść do jej wpisu w historii, również podczas zapisywania ustawień
+lub wysyłania wiadomości. W natywnej aplikacji mobilnej ustawienia doradcy są
 dostępne w szczegółach wątku.
 Wątki boczne i forki dziedziczą zapisany wybór wątku źródłowego.
 Historia zachowuje model, który faktycznie uczestniczył w konsultacji.
