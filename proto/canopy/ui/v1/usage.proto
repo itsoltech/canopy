@@ -79,7 +79,7 @@ message GetUsageStatsRequest {
   string computer_id = 3;
   // Absent selects all; empty selects unknown. Native tier IDs are preserved.
   optional string requested_service_tier = 4;
-  // Empty selects all. Otherwise: thread | bot | generation | unattributed.
+  // Empty selects all. Otherwise: thread | advisor | bot | generation | unattributed.
   string activity_kind = 5;
   string bot_id = 6;
 }

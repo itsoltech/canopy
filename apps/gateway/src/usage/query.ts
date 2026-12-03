@@ -29,7 +29,10 @@ export function usageWindow(request: ui.GetUsageStatsRequest, now = new Date()) 
   if (request.provider && !isHarness(request.provider))
     throw new ConnectError("Choose an available provider", Code.InvalidArgument);
 
-  if (request.activityKind && !["thread", "bot", "generation", "unattributed"].includes(request.activityKind))
+  if (
+    request.activityKind &&
+    !["thread", "advisor", "bot", "generation", "unattributed"].includes(request.activityKind)
+  )
     throw new ConnectError("Choose an available activity", Code.InvalidArgument);
 
   if (request.botId && (!isUsageBotId(request.botId) || (request.activityKind && request.activityKind !== "bot")))

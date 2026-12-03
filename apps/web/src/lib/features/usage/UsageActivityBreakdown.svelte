@@ -21,7 +21,8 @@
     class={[
       "grid grid-cols-2 gap-3",
       activities.length === 3 && "@xl:grid-cols-3",
-      activities.length === 4 && "@xl:grid-cols-4",
+      activities.length >= 4 && "@xl:grid-cols-4",
+      activities.length === 5 && "@3xl:grid-cols-5",
     ]}
   >
     {#each activities as { value, label, amounts } (value)}

@@ -1,4 +1,5 @@
 import { botCommandUsage, prunedBotUsage } from "./bot-command.ts";
+import { isSqlite } from "../store/storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { harnessOf, supportsAdvisor } from "@canopy/domain/harnesses";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -160,7 +161,7 @@ function accountAdvisorUsage(sql: SqlClient.SqlClient, threadId: string, event: 
           counter: consultationId,
           provider,
           model: advisor.model,
-          activity: { key: "thread" },
+          activity: { key: isSqlite(sql) ? "advisor" : "thread" },
           worker: row,
           threadId,
           threadTurnId: event.turnId,

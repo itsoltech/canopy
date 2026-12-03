@@ -72,7 +72,13 @@ export class UsageSync {
 
     for (let page = 0; page < MAX_PAGES; page++) {
       signal.throwIfAborted();
-      const request = create(link.UsageBucketsRequestSchema, { afterRevision: cursor, limit: PAGE_SIZE });
+
+      const request = create(link.UsageBucketsRequestSchema, {
+        afterRevision: cursor,
+        limit: PAGE_SIZE,
+        splitAdvisorActivity: true,
+      });
+
       let response: link.UsageBucketsResponse | undefined;
 
       for await (const message of this.host.remote(node, link.UsageService.method.getUsageBuckets, request, signal)) {

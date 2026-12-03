@@ -379,7 +379,7 @@ export type GetUsageStatsRequest = Message<"canopy.ui.v1.GetUsageStatsRequest"> 
   requestedServiceTier?: string | undefined;
 
   /**
-   * Empty selects all. Otherwise: thread | bot | generation | unattributed.
+   * Empty selects all. Otherwise: thread | advisor | bot | generation | unattributed.
    *
    * @generated from field: string activity_kind = 5;
    */
