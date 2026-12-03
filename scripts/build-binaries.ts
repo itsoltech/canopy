@@ -32,6 +32,7 @@ import {
   type PackageNotice,
 } from "./open-source-licenses.ts";
 import { binaryLicenseSuffix } from "./release-manifest.ts";
+import { sqliteReadWorkerPlugin } from "./sqlite-read-worker.ts";
 import { noAgentClis } from "./agent-clis.ts";
 import { buildMacSqlite, isMacSqliteTarget, macSqlitePlugin, sqliteNotice } from "./macos-sqlite.ts";
 import { packWeb, webBuildVersion } from "../apps/gateway/src/web/archive.ts";
@@ -316,6 +317,7 @@ export async function compile(
     compile: { target: `bun-${target}`, outfile },
     plugins: [
       noAgentClis,
+      ...(resolve(entry) === join(root, APPS.gateway) ? [await sqliteReadWorkerPlugin(target)] : []),
       ...(sqlite ? [macSqlitePlugin({ kind: "embedded", path: sqlite })] : []),
       ...(web ? [embeddedWebPlugin(web)] : []),
       {

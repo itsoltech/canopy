@@ -77,6 +77,7 @@ export class ProcessDiagnostics {
       if (db.sqlite) {
         this.#samplePool(db.sqlite.reader, 46, weight);
         this.#samplePool(db.sqlite.writer, 49, weight);
+        this.#samplePool(db.sqlite.worker, 53, weight);
       }
 
       if (db.stats && !this.#statsBusy) {

@@ -1,4 +1,5 @@
 import { isSqlite, uuidSet } from "./storage-sql.ts";
+import { withSqliteReadOffload } from "@canopy/db/sqlite-client";
 import { threadRows } from "./thread-record.ts";
 import { fuzzyRank } from "@canopy/domain";
 import { Effect } from "effect";
@@ -41,5 +42,5 @@ export function searchThreads(sql: SqlClient.SqlClient, owner: string, query: st
 
       return row ? [row] : [];
     });
-  });
+  }).pipe(withSqliteReadOffload(2_000));
 }

@@ -67,6 +67,10 @@ const PROCESS_METRICS: MetricDefinition[] = [
   { id: 50, name: "SQLite writer in use", group: "database", unit: "count", kind: "gauge" },
   { id: 51, name: "SQLite writer capacity", group: "database", unit: "count", kind: "gauge" },
   { id: 52, name: "Post-ingest effect failures", group: "queues", unit: "count", kind: "counter" },
+  { id: 53, name: "Queued SQLite read thread requests", group: "database", unit: "count", kind: "gauge" },
+  { id: 54, name: "Active SQLite read threads", group: "database", unit: "count", kind: "gauge" },
+  { id: 55, name: "SQLite read thread capacity", group: "database", unit: "count", kind: "gauge" },
+  { id: 56, name: "SQLite reads over budget", group: "database", unit: "count", kind: "counter" },
 ];
 
 export const DATABASE_FAMILIES = [

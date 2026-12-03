@@ -1,6 +1,8 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
 Status na 2026-12-01. Gateway domyślnie używa SQLite od wydania `0.13.0-nightly.11`. Osobny dziennik SQLite pozostaje na każdym workerze. Dostępność w beta i stable podają [wydania](release.md).
+Status (2026-12-03, kod źródłowy). Gateway wykonuje kosztowne odczyty WAL w osobnym wątku. Binarka serwerowa i Desktop zawierają kod wątku oraz rozszerzenie do przerywania zapytań. Na macOS wszystkie wątki Bun korzystają z biblioteki SQLite wybranej przy starcie procesu. Uruchomienie ze źródeł buduje rozszerzenie przy pierwszym użyciu za pomocą Clang (na Linuksie i Windows również LLD). Kolejne uruchomienia korzystają z biblioteki zapisanej w prywatnym katalogu pamięci podręcznej dla danej platformy i wersji kodu. Gdy wątek nie może wystartować lub kończy pracę po błędzie, gateway podaje przyczynę w logu, korzysta z dotychczasowych połączeń i ponawia próbę po pięciu sekundach. [Zasady odczytu](durability.md#połączenia-sqlite-gatewaya)
+
 Aktualizacja (2026-12-01). Binarka i Desktop na macOS zawierają SQLite zgodne z zapytaniami gatewaya, w tym z sortowaniem wewnątrz agregacji. [Budowanie binarek](release.md#binaria-gateway-i-worker)
 Od wydania `0.13.0-nightly.12` kwalifikacja do kompakcji i wybór kluczy okna historii korzystają z indeksów wątków. [Retencja](database-retention.md) · [Transkrypt](transcript.md)
 

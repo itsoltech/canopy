@@ -22,6 +22,7 @@ import {
   readNotices,
   bunRuntimeNotice,
 } from "../../../scripts/open-source-licenses.ts";
+import { sqliteReadWorkerPlugin } from "../../../scripts/sqlite-read-worker.ts";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
 import { buildMacSqlite, isMacSqliteTarget, macSqlitePlugin, sqliteNotice } from "../../../scripts/macos-sqlite.ts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
@@ -155,6 +156,7 @@ async function buildSidecar(name: string, entry: string) {
     sourcemap: "none",
     plugins: [
       noAgentClis,
+      ...(name === "gateway" ? [await sqliteReadWorkerPlugin(target)] : []),
       ...(name === "gateway" && sqlite ? [macSqlitePlugin({ kind: "desktop", path: sqlite.name })] : []),
       {
         name: "desktop-native-modules",

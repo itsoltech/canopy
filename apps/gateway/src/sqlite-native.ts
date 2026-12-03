@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { bundledSqlite } from "./sqlite-native-asset.ts";
 
 function configureGatewaySqlite() {
-  if (process.platform !== "darwin") return;
+  if (!Bun.isMainThread || process.platform !== "darwin") return;
 
   if (bundledSqlite?.kind === "embedded") {
     const directory = mkdtempSync(join(tmpdir(), "canopy-sqlite-"));

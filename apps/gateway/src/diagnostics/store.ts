@@ -1,3 +1,4 @@
+import { withSqliteReadOffload } from "@canopy/db/sqlite-client";
 import { runDatabase } from "../database-runner.ts";
 import { isSqlite, rowLock } from "../store/storage-sql.ts";
 import { saveDiagnostics } from "./save.ts";
@@ -22,13 +23,19 @@ export class DiagnosticsStore {
     readonly computer: string,
   ) {}
 
-  query<A extends object>(text: string, params: readonly (string | number | Uint8Array | Date | boolean)[] = []) {
+  query<A extends object>(
+    text: string,
+    params: readonly (string | number | Uint8Array | Date | boolean)[] = [],
+    budgetMs?: number,
+  ) {
     return runDatabase(
       this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql.unsafe<A>(text, params).pipe(queryFamily("diagnostics.history"));
+        const query = sql.unsafe<A>(text, params).pipe(queryFamily("diagnostics.history"));
+
+        return yield* budgetMs ? query.pipe(withSqliteReadOffload(budgetMs)) : query;
       }).pipe(queryRpc),
     );
   }
@@ -66,6 +73,7 @@ export class DiagnosticsStore {
          AND resolution=60 AND bucket_start>$3 AND bucket_start<=$4
          ORDER BY bucket_start LIMIT 8`,
         [this.owner, this.computer, new Date(after), new Date(until)],
+        5_000,
       );
 
       for (const row of rows) {

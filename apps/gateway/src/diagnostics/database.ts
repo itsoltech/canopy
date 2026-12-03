@@ -41,8 +41,14 @@ export class DatabaseMonitor extends PoolGauges {
   }
 
   configureSqlite(readers: number) {
-    this.sqlite = { reader: new PoolGauges(readers), writer: new PoolGauges(1) };
+    this.sqlite = { reader: new PoolGauges(readers), writer: new PoolGauges(1), worker: new PoolGauges(0) };
     this.capacity = readers + 1;
+  }
+
+  workerCapacity(capacity: number) {
+    if (!this.sqlite) return;
+    this.capacity += capacity - this.sqlite.worker.capacity;
+    this.sqlite.worker.capacity = capacity;
   }
 
   lease(waiting: number, occupied: number, pool?: SqlitePool) {

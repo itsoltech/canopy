@@ -1,3 +1,4 @@
+import { withSqliteReadOffload } from "@canopy/db/sqlite-client";
 import { runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
@@ -75,7 +76,7 @@ export class GatewayStorage {
           ) paths LIMIT 4097`;
 
           // SQLite sizes come from the database, WAL and SHM files in the sampler's roots.
-          if (sqlite) return { sqlite, database: undefined, paths: yield* paths };
+          if (sqlite) return { sqlite, database: undefined, paths: yield* paths.pipe(withSqliteReadOffload(1_000)) };
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {

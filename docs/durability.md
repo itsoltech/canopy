@@ -1,6 +1,6 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
-Status (2026-12-03, kod źródłowy). Gateway wykonuje niezależne odczyty SQLite w trakcie zapisu. [Połączenia SQLite gatewaya](#połączenia-sqlite-gatewaya)
+Status (2026-12-03, kod źródłowy). Gateway wykonuje niezależne odczyty SQLite w trakcie zapisu, a kosztowne odczyty może przenieść do osobnego wątku. [Połączenia SQLite gatewaya](#połączenia-sqlite-gatewaya)
 
 Status (2026-12-03, kod źródłowy). Gateway zwalnia transakcję SQLite, zanim akcja bota wyśle do workera operację plikową, sprawdzenie katalogu workspace’u lub przygotowanie worktree. W tym czasie inne żądania mogą zapisywać dane i odnawiać dzierżawy. Strażnik w połączeniu workera odrzuca bezpośrednie RPC z `actions.transaction` i `actions.action`. Dostępność w kanałach publikacji opisują [wydania](release.md).
 
@@ -333,13 +333,27 @@ Adapter domyślnie otwiera cztery połączenia tylko do odczytu z `query_only=ON
 schematu. Wyjątki nadawane przez `withSqliteContext` obowiązują w jego transakcji.
 Zakończenie runtime zamyka najpierw czytniki, a następnie pisarza.
 
-Do puli trafia pojedynczy, jednoznaczny `SELECT` poza transakcją. Polecenia
-z `WITH`, sterowanie transakcją, `PRAGMA` oraz odczyty stanu połączenia
-wykonuje pisarz. Po zmianie ustawień sesji, dołączeniu bazy lub utworzeniu
+Do puli trafia pojedynczy, jednoznaczny odczyt poza transakcją, również z `WITH`.
+Sterowanie transakcją, zapisy, niejednoznaczne instrukcje i odczyty stanu
+połączenia, w tym `PRAGMA`, wykonuje pisarz. Po zmianie ustawień sesji, dołączeniu bazy lub utworzeniu
 obiektu tymczasowego dalsze odczyty tej sesji pozostają na pisarzu.
 Ponowne wejście przez świeży runtime z aktywnego kontekstu pisarza zachowuje
 kolejkę i detekcję zakleszczenia. Jawne `detachSqliteLease` pozwala rozpocząć
 niezależny odczyt zatwierdzonych danych.
+
+Przy pliku WAL gateway może zlecić zapytanie osobnemu wątkowi Bun przez
+`withSqliteReadOffload`. Wyszukiwanie wątków i tematów Slack ma budżet 2 s,
+odczyt ścieżek do pomiaru miejsca na dysku 1 s, a strony historii 5 s na zapytanie.
+Oczekiwanie na połączenie wchodzi do budżetu pierwszego zapytania. Po przekroczeniu budżetu
+wywołujący dostaje `SqlError`. Funkcja postępu SQLite sprawdza flagę anulowania
+co 1000 instrukcji maszyny wirtualnej. Wątek kończy poprzednie zapytanie przed
+przyjęciem kolejnego. Przy zamykaniu gateway czeka na zamknięcie połączenia i wątku.
+
+Migawki transkryptu, oczekujących interakcji i historii dostawcy mogą korzystać
+z jednej transakcji odczytu w tym wątku. Jeżeli wywołujący ma już transakcję zapisu,
+widzi własne zmiany i ustawienia wyzwalaczy na pisarzu. Projekcje publikujące
+odwołania do dużych treści i czynności retencji zachowują transakcję zapisu.
+[Test budżetu i izolacji migawki](../packages/db/test/sqlite-read-worker.test.ts)
 
 ### 4.2 Outbox komend
 

@@ -7,6 +7,8 @@ testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów, zasady pisa
 testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI oraz
 dobór lokalnych kontroli do zachowań, na które wpływa zmiana.
 
+Status (2026-12-03, kod źródłowy). Testy gatewaya z plikową bazą WAL używają rozszerzenia SQLite, które przerywa kosztowne zapytania. Przy uruchomieniu ze źródeł potrzebny jest Clang, a na Linuksie i Windows również LLD. Przed testami można przygotować rozszerzenie poleceniem `bun scripts/prepare-sqlite-reads.ts`. Procesy korzystają z gotowej biblioteki w katalogu cache użytkownika. `CANOPY_NATIVE_DIR` wskazuje alternatywny prywatny katalog z prawem wykonywania. Binarka gatewaya i Desktop zawierają już rozszerzenie.
+
 ## Zgłoszenia na GitHubie
 
 W **New issue** wybierz **Bug report**, aby opisać błąd, albo **Feature request**,

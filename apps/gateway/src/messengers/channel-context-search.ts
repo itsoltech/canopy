@@ -1,3 +1,4 @@
+import { withSqliteReadOffload } from "@canopy/db/sqlite-client";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { isSqlite, readStrings, slackTimeOrder, textArray } from "./sql.ts";
@@ -48,6 +49,7 @@ export function matchChannelTopics(
         EXISTS (SELECT 1 FROM json_each(p.authors) WHERE value IN ${sql.in(authors)}) DESC,
         p.is_open DESC, d.rank ASC NULLS LAST, n.rank ASC NULLS LAST,${slackTimeOrder(sql, sql`p.activity`)} DESC,p.id
       LIMIT 3`.pipe(
+      withSqliteReadOffload(2_000),
       Effect.map((rows) =>
         rows.map((row) => ({
           ...row,

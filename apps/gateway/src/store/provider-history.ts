@@ -1,3 +1,4 @@
+import { withReadSnapshot, withSqliteReadOffload } from "@canopy/db/sqlite-client";
 import { isSqlite } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
@@ -53,7 +54,7 @@ export function providerHistoryContext(
     });
 
     return summary.finish();
-  });
+  }).pipe(withSqliteReadOffload());
 }
 
 type HistoryRead = AgentBusArgs["read_provider_history"];
@@ -91,7 +92,8 @@ function pageBudget(row: SwitchWindow, requested: number) {
 }
 
 export function readProviderHistory(sql: SqlClient.SqlClient, owner: string, thread: string, args: HistoryRead) {
-  return sql.withTransaction(
+  return withReadSnapshot(
+    sql,
     Effect.gen(function* () {
       // Each request checks both the frozen cutoff and today's visibility under one database snapshot.
       if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;

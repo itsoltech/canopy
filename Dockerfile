@@ -42,6 +42,7 @@ FROM build AS web-build
 RUN bun scripts/build-web.ts --outdir /out/web
 
 FROM web-build AS gateway-build
+RUN apt-get update && apt-get install -y --no-install-recommends clang lld && rm -rf /var/lib/apt/lists/*
 ARG TARGETARCH
 ARG CANOPY_BUILD_SQLITE_RUNTIME
 RUN bun scripts/build-binaries.ts --app gateway --target "linux-$(echo "$TARGETARCH" | sed s/amd64/x64/)" --outdir /out \

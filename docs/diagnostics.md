@@ -1,6 +1,6 @@
 # Diagnostyka wydajności
 
-Status (2026-12-03, kod źródłowy). Gateway mierzy osobno zajętość i kolejkę czytników SQLite oraz pisarza. Starsze klienty nadal otrzymują łączne metryki puli.
+Status (2026-12-03, kod źródłowy). Gateway mierzy osobno zajętość i kolejkę puli odczytu SQLite, pisarza oraz wątku kosztownych odczytów. Zlicza odczyty przerwane po przekroczeniu budżetu czasu.
 
 Status (2026-12-03, kod źródłowy). **Ask an agent to investigate** tworzy wątek w checkoucie workspace. [Prywatność, raport i działania](#8-prywatność-raport-i-działania)
 
@@ -185,9 +185,11 @@ minimum używają dolnej granicy 0. Dodatkowy skalar mieści się w niezmieniony
 limitach: rezerwacja agregatu wynosi 1600 B, histogramu pojedynczej metryki 144 B.
 Dla SQLite dotychczasowe identyfikatory 7–9 podają sumę oczekujących,
 zajętych połączeń i pojemności. Identyfikatory 46–48 mierzą te same wartości
-w puli odczytu, a 49–51 na połączeniu pisarza. Otwarty strumień zajmuje
-połączenie aż do zakończenia lub przerwania odczytu. Cała transakcja zajmuje
-jedno połączenie pisarza, również gdy wykonuje same zapytania odczytowe.
+w puli odczytu, 49–51 na połączeniu pisarza, a 53–55 w osobnym wątku odczytu.
+Pojemność tego wątku wynosi 1 od chwili otwarcia połączenia. Licznik 56 rejestruje
+przekroczenie budżetu pojedynczego zapytania. Budżet obejmuje kolejkę i wykonanie. Metryka 1 mierzy opóźnienie głównej pętli gatewaya. Samodzielny
+strumień zajmuje czytnik do zakończenia lub przerwania odczytu. Migawka
+historii utrzymuje jedno połączenie przez wszystkie zapytania strony.
 
 Pula korzysta z oryginalnego PgClient i jego rezerwacji, z osobnym zakresem
 finalizacji do pomiaru rzeczywistego release; transakcje zachowują savepointy
