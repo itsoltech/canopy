@@ -4,7 +4,6 @@
   import type { VirtualFeedProps } from "./feed-props.ts";
   import type { NearbyRows } from "./viewport.ts";
   import { tick, untrack } from "svelte";
-  import { on } from "svelte/events";
   import { whenIdle } from "../../idle.ts";
   import FeedFooterActions from "./FeedFooterActions.svelte";
   import { UiMemory } from "../memory.ts";
@@ -21,6 +20,7 @@
   import { FEED_END_THRESHOLD, followingAfterScroll, ScrollIntent, scrollOrigin } from "./scroll.ts";
   import { FeedExtent } from "./feed-extent.svelte.ts";
   import { trackEmbedHover } from "./embed-hover.ts";
+  import { listenFeedWheel } from "./feed-wheel.ts";
   import { watchFooterEdge } from "./footer-edge.ts";
   import { FooterReserve } from "./footer-reserve.ts";
   import { FeedScrollOpening } from "./feed-scroll-memory.svelte.ts";
@@ -614,7 +614,7 @@
     tabindex="0"
     {onscroll}
     {onscrollend}
-    {@attach (node) => on(node, "wheel", onwheel, { passive: true })}
+    {@attach (node) => listenFeedWheel(node, scrollIntent, onwheel)}
     ontouchmove={readerGesture}
     onpointerdown={(event) => {
       if (event.target === scroller) readerGesture();
