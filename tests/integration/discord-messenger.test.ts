@@ -27,7 +27,7 @@ async function until(predicate: () => boolean) {
   }
 }
 
-function fixture(options?: { closeOnIdentify?: number }) {
+function fixture(options?: Parameters<typeof discordMessengerFixture>[0]) {
   const value = discordMessengerFixture(options);
   fixtures.push(value);
 
@@ -147,6 +147,32 @@ describe("Discord messenger adapter", () => {
     expect(events[1]).toMatchObject({ channelId: discordChannel, threadId: `thread:${discordThread}` });
     expect(events[2]).toMatchObject({ mention: true, replyTo: "700000000000000001" });
     expect(events[3]).toMatchObject({ channelId: "800000000000000001", direct: true, mention: false });
+  });
+
+  test("heartbeat acknowledgements are not queued behind a slow ingest", async () => {
+    const f = fixture({ heartbeatIntervalMs: 40 });
+    const release = Promise.withResolvers<void>();
+    const events: string[] = [];
+
+    const statuses = run(f, async (event) => {
+      await release.promise;
+      events.push(event.messageId);
+    });
+
+    await until(() => statuses.includes("connected"));
+    const seq = f.dispatch("MESSAGE_CREATE", message("600000000000000011"));
+    f.dispatch("MESSAGE_CREATE", message("600000000000000012"));
+    // Ingest stays blocked for many heartbeat intervals while Discord keeps acknowledging.
+    await until(() => f.heartbeats.length >= 8);
+    release.resolve();
+    await until(() => events.length === 2 && f.heartbeats.at(-1) === seq + 1);
+
+    expect(events).toEqual(["600000000000000011", "600000000000000012"]);
+    expect(f.identifies()).toBe(1);
+    expect(f.resumes).toEqual([]);
+    expect(statuses).not.toContain("retrying");
+    // A heartbeat never claims an event before its ingest completed.
+    expect(f.heartbeats.slice(0, 8).every((value) => (value ?? 0) < seq)).toBe(true);
   });
 
   test("replies reference the triggering message, post into threads and split with nonces", async () => {

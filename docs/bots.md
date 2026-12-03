@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-03, kod źródłowy). Restart gatewaya w trakcie wysyłki odpowiedzi do komunikatora oznacza jako niepewną tylko przerwaną odpowiedź, a nie całą zajętą partię. Potwierdzenia heartbeat Discorda nie czekają na zapis wolnych zdarzeń. [Odbiór i kolejka wiadomości](#odbiór-i-kolejka-wiadomości) · [Telegram i Discord](#telegram-i-discord)
+
 Status (2026-12-02, kod źródłowy). Gdy zatwierdzona odpowiedź bota na pytanie asynchroniczne trafia do tej samej obserwowanej tury, gateway uwzględnia źródło wywołania przy sprawdzaniu, gdzie można dostarczyć raport końcowy. [Połączenie z wątkami](#połączenie-z-wątkami)
 
 Status (2026-12-02, kod źródłowy). Bot może podać `scratch` jako projekt w `start_thread`, wskazując workspace **No project** na wybranym workerze. Gateway rozpoznaje projekt przed wyświetleniem karty zgody. [Wątki](#wątki)
@@ -642,12 +644,15 @@ Zakończenie tury z odpowiedzią do komunikatora zapisuje ją w outboxie w tej
 samej transakcji co wynik tury. Bezpośrednio przed wysyłką nadawca blokuje
 wiersz konta i ponownie sprawdza trasę oraz uprawnienia autorów wiadomości,
 które weszły do tury. Cofnięcie dostępu, gdy odpowiedź czekała w kolejce,
-zatrzymuje jej wysyłkę. Nadawca oznacza wpis jako wysyłany przed rozpoczęciem
+zatrzymuje jej wysyłkę. Nadawca zajmuje z kolejki konta jedną odpowiedź naraz,
+dopiero gdy przychodzi jej kolej. Oznacza wpis jako wysyłany przed rozpoczęciem
 żądania i zwalnia blokady przed oczekiwaniem na wynik. Potwierdzony błąd
 przejściowy może odroczyć wysyłkę.
 Nieznany wynik zapisu lub przerwany proces nie powoduje automatycznego wysłania
-kolejnej kopii. Właściciel otrzymuje jedną prywatną notkę o niepotwierdzonym
-dostarczeniu albo o jawnej odmowie dostawcy; pełna odpowiedź pozostaje w outboxie.
+kolejnej kopii. Po restarcie niepewna jest tylko odpowiedź przerwana w trakcie
+wysyłki; kolejne odpowiedzi z kolejki nowy proces wysyła normalnie. Właściciel
+otrzymuje jedną prywatną notkę o niepotwierdzonym dostarczeniu albo o jawnej
+odmowie dostawcy; pełna odpowiedź pozostaje w outboxie.
 Przy przenoszeniu bota na inny komputer konta, trasy i powiązane z nimi tury
 komunikatorów pozostają na komputerze źródłowym. W nowym domu trzeba ponownie
 podłączyć konta i przypisać trasy. [Kanały komunikatorów botów](linked-computers.md#kanały-komunikatorów-botów)
@@ -678,6 +683,11 @@ do grupy. Telegram nie zgłasza botom usunięć wiadomości.
 Discord działa przez gateway WebSocket z intencjami Guilds, Guild Messages, Direct
 Messages i Message Content. Gateway potwierdza sekwencję zdarzenia dopiero po jego
 zapisaniu. Po rozłączeniu wznawia sesję, a Discord powtarza niezapisane zdarzenia.
+Zdarzenia zapisuje po kolei, a ramki sterujące (heartbeat, jego potwierdzenie,
+żądanie ponownego połączenia) obsługuje od razu, więc wolny zapis nie zrywa zdrowego
+połączenia. Przy ponad 1000 niezapisanych zdarzeniach gateway kończy połączenie
+i wznawia sesję od ostatniego zapisanego zdarzenia. Nowe połączenie zaczyna się
+dopiero po zakończeniu zapisu, który trwał w chwili rozłączenia.
 Wiadomość w wątku Discorda trafia do trasy kanału nadrzędnego.
 Identyfikator wątku wyznacza miejsce domyślnej odpowiedzi. Trasa wybiera kanały i autorów po snowflake ID.
 
@@ -705,7 +715,7 @@ wysyła same pliki. Po odmowie dostawcy bot może na prośbę uczestnika odszuka
 przez `list_attachments` i ponownie podać zwrócony wcześniej `attachment_id` w
 `send_attachment` w tej samej rozmowie.
 
-Gateway czyta bajty plików przed zajęciem wiersza outboxa, poza blokadami. Brak pliku
+Gateway czyta bajty plików przed dopuszczeniem wysyłki, poza blokadami. Brak pliku
 oznacza odpowiedź niewysłaną i powiadomienie właściciela. Wysyłka zachowuje zasady
 outboxa: zapis nie jest ponawiany, a błąd po pierwszym widocznym zapisie oznacza
 dostarczenie niepewne.
