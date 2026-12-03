@@ -24,11 +24,12 @@
   import { createAttachmentKey } from "svelte/attachments";
   import type { Placement } from "./floating.ts";
   import { longPress } from "./long-press.ts";
+  import { runHoverIntent } from "./safe-polygon.ts";
   import Popover, { anchorOnly } from "./Popover.svelte";
 
   /**
    * Preview card for a trigger: opens after hovering it (`openDelay`, none while another card is open or just
-   * closed) or on keyboard focus, stays while the pointer is over the card, closes shortly after leaving both. Touch screens have no hover, so a
+   * closed) or on keyboard focus. The mouse can cross other triggers on its way to the card. On touch, a
    * tap toggles it (the trigger is a button) or, with `touch="press"`, a tap-and-hold opens it and a tap
    * keeps doing what the trigger does (a link navigates; it gets no popup semantics). Escape and a click
    * outside close it. It never takes focus.
@@ -99,13 +100,16 @@
   const menuOpen = () => document.querySelector(':popover-open[role="menu"], :popover-open [role="menu"]') !== null;
 
   const enter = (event: PointerEvent) => {
-    if (event.pointerType !== "mouse" || menuOpen()) return;
-    const warm = open || (shown !== undefined && shown !== self) || Date.now() - lastClosed < WARM_MS;
-    after(warm ? 0 : openDelay, true);
+    if (event.pointerType !== "mouse" || !(event.currentTarget instanceof HTMLElement)) return;
+    runHoverIntent(event, event.currentTarget, () => {
+      if (menuOpen()) return;
+      const warm = open || shown !== undefined || Date.now() - lastClosed < WARM_MS;
+      after(warm ? 0 : openDelay, true);
+    });
   };
 
   const leave = (event: PointerEvent) => {
-    if (event.pointerType === "mouse") after(closeDelay, false);
+    if (event.pointerType === "mouse" && !open) clearTimeout(timer);
   };
 
   $effect(() => () => {
@@ -119,7 +123,16 @@
 </script>
 
 <!-- A caller's class replaces the default width (no conflicting width utilities). -->
-<Popover bind:open {label} {placement} {maxHeight} focusOnOpen={false} morph={false} class={className ?? "w-72"}>
+<Popover
+  bind:open
+  {label}
+  {placement}
+  {maxHeight}
+  focusOnOpen={false}
+  morph={false}
+  onHoverExit={self.close}
+  class={className ?? "w-72"}
+>
   {#snippet trigger(props)}
     {@render renderTrigger({
       ...(touch === "press"
@@ -135,13 +148,7 @@
       onblur: () => after(closeDelay, false),
     })}
   {/snippet}
-  <div
-    role="presentation"
-    class="p-3"
-    onpointerenter={enter}
-    onpointerleave={leave}
-    onfocusin={() => clearTimeout(timer)}
-  >
+  <div role="presentation" class="p-3" onpointerenter={() => clearTimeout(timer)} onfocusin={() => clearTimeout(timer)}>
     {@render children()}
   </div>
 </Popover>

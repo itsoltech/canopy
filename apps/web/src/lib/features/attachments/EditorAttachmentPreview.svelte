@@ -2,6 +2,7 @@
   import { MentionKind, type ui } from "@canopy/contracts";
   import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
   import type { EditorControls } from "#lib/features/mentions/editor.ts";
+  import { runHoverIntent } from "#lib/shared/ui/safe-polygon.ts";
   import type { AttachmentDraft } from "./draft.svelte.ts";
   import AttachmentPreview from "./AttachmentPreview.svelte";
   import AttachmentChipCard from "./AttachmentChipCard.svelte";
@@ -32,7 +33,14 @@
 
       // pointerover also fires between the chip's children and when a resizing preview moves away.
       // Keep the same anchor so its hover listeners are not torn down (which closes the preview).
-      if (selected?.anchor !== chip || selected.key !== key) selected = { key, anchor: chip };
+      if (selected?.anchor !== chip || selected.key !== key) {
+        const choose = () => {
+          if (!open && root.contains(chip)) selected = { key, anchor: chip };
+        };
+
+        if (!opening && event instanceof PointerEvent) runHoverIntent(event, chip, choose);
+        else choose();
+      }
 
       if (opening) open = true;
     };

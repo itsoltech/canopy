@@ -1,5 +1,10 @@
 # Skala typografii i gęstości UI
 
+Status gałęzi rozwojowej (2026-12-03). W webie i desktopie można przejechać myszą
+po skosie z wiersza do podmenu lub z kontrolki do karty podglądu, także przez sąsiednie
+pozycje. Dotyczy to również paneli w stopce paska bocznego, podglądów załączników,
+cytatów i tur oraz komunikatów walidacji przy polach.
+
 Status gałęzi rozwojowej (2026-12-03). W webie i desktopie najechanie na pozycję
 w rozwijanym menu, pickerze lub na liście podpowiedzi podświetla ją bez przewijania.
 Nawigacja klawiaturą przewija listę, gdy aktywna pozycja jest poza widokiem.
@@ -176,6 +181,12 @@ i tryb ograniczonego ruchu zostają przy zanikaniu i skali z `t-dropdown` (`moti
 przy zamknięciu.
 Ten sam morph prowadzi kartę Thread details z pigułki i z powrotem (`ThreadSummary.svelte`),
 gdy otwiera ją albo zamyka naciśnięcie; opis w `workspace.md`.
+
+W panelach obsługujących najechanie `Popover` z `onHoverExit` wyznacza obszar
+przejścia (safe polygon) od ostatniej pozycji myszy do czterech rogów docelowego
+elementu. Każdy ruch uwzględnia aktualny prostokąt panelu, również po zmianie
+strony przy krawędzi okna. Powrót do kontrolki działa analogicznie. Sąsiedni
+wiersz lub przycisk reaguje po skręcie poza ten obszar albo po 50 ms bezruchu.
 
 ## Zaznaczanie tekstu
 

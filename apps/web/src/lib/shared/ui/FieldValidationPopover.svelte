@@ -3,6 +3,7 @@
   import type { HTMLAttributes } from "svelte/elements";
   import type { Attachment } from "svelte/attachments";
   import Popover, { anchorOnly } from "./Popover.svelte";
+  import { runHoverIntent } from "./safe-polygon.ts";
 
   /** Spread on the field: anchoring, description, focus and pointer handling, without button semantics. */
   interface FieldProps extends Pick<
@@ -44,6 +45,12 @@
 
     return () => clearTimeout(timer);
   });
+
+  function pointerLeave(event: PointerEvent) {
+    hovered = false;
+
+    if (event.pointerType !== "mouse") leave();
+  }
 </script>
 
 <span {id} class="sr-only" role="alert">{message ?? ""}</span>
@@ -53,6 +60,9 @@
   role="none"
   placement="bottom-start"
   focusOnOpen={false}
+  onHoverExit={() => {
+    if (!focused) open = false;
+  }}
   class="w-80 max-w-[calc(100vw-1rem)]"
 >
   {#snippet trigger(props)}
@@ -67,14 +77,13 @@
         focused = false;
         leave();
       },
-      onpointerenter: () => {
-        hovered = true;
-        show();
+      onpointerenter: (event) => {
+        runHoverIntent(event, event.currentTarget, () => {
+          hovered = true;
+          show();
+        });
       },
-      onpointerleave: () => {
-        hovered = false;
-        leave();
-      },
+      onpointerleave: pointerLeave,
       onpointerdown: show,
     })}
   {/snippet}
@@ -84,10 +93,7 @@
       hovered = true;
       show();
     }}
-    onpointerleave={() => {
-      hovered = false;
-      leave();
-    }}
+    onpointerleave={pointerLeave}
     class="p-3 text-sm/5 text-pretty wrap-anywhere text-rose-700 dark:text-rose-400"
     aria-hidden="true"
   >

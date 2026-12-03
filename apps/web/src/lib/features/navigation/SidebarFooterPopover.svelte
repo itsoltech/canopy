@@ -1,15 +1,18 @@
 <script lang="ts" module>
   import type { Attachment } from "svelte/attachments";
+  import type { FooterPopover } from "./footer-popovers.svelte.ts";
 
   /** Spread on the trigger: it anchors the panel, and its click (which opens the full page) closes it. */
-  export type FooterTriggerProps = Record<symbol, Attachment<HTMLElement>> & { onclick: () => void };
+  export type FooterTriggerProps = Record<symbol, Attachment<HTMLElement>> & {
+    onclick: () => void;
+    onpointerenter: FooterPopover["enter"];
+  };
 </script>
 
 <script lang="ts">
   import { onDestroy, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Popover, { anchorOnly } from "#lib/shared/ui/Popover.svelte";
-  import type { FooterPopover } from "./footer-popovers.svelte.ts";
 
   /**
    * A footer shortcut with a summary panel. The panel opens on mouse hover in a wider window; activating the
@@ -36,18 +39,19 @@
   onDestroy(() => panel.close());
 </script>
 
-<div role="group" aria-label={label} onpointerenter={panel.enter} onpointerleave={panel.leave} class={className}>
+<div role="group" aria-label={label} class={className}>
   <Popover
     bind:open={panel.isOpen, panel.setOpen}
     {label}
     placement="top-start"
     focusOnOpen={false}
     morph={false}
+    onHoverExit={panel.close}
     {scrollable}
     class={[panelClass, panel.superseded && "sidebar-footer-popover-superseded"]}
   >
     {#snippet trigger(props)}
-      {@render triggerButton({ ...anchorOnly(props), onclick: panel.close })}
+      {@render triggerButton({ ...anchorOnly(props), onclick: panel.close, onpointerenter: panel.enter })}
     {/snippet}
     {@render children()}
   </Popover>
