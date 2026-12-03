@@ -254,6 +254,7 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
     {
       using db = new Database(sqlitePath, { readonly: true });
       expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+      expect(db.query("SELECT owner_user_id FROM external_mcp_settings").values()).toEqual([]);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);
       expect(
         db

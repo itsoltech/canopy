@@ -6,6 +6,7 @@ import { type GatewayCore } from "../core/core.ts";
 import { mobileGuard } from "../core/mobile-devices.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { deviceOf, localService, ownerActor } from "./actor.ts";
+import { EXTERNAL_MCP_ADMIN_METHODS, mayManageExternalMcp } from "./ui-external-mcp.ts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { DESKTOP_CLIENT_PROTOCOL, MIN_DESKTOP_CLIENT_PROTOCOL } from "@canopy/domain/release/protocol";
 
@@ -86,7 +87,9 @@ export function mobileHandlers(
         gatewayName: core.computers?.hello().name || "your gateway",
         minProtocol: MIN_DESKTOP_CLIENT_PROTOCOL,
         maxProtocol: DESKTOP_CLIENT_PROTOCOL,
-        methods: ui.GatewayService.methods.map((method) => method.name),
+        methods: ui.GatewayService.methods
+          .map((method) => method.name)
+          .filter((name) => !EXTERNAL_MCP_ADMIN_METHODS.includes(name) || mayManageExternalMcp(core, context)),
         routes: core.mobile.networkRoutes(),
       }),
 

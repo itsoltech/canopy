@@ -5,6 +5,12 @@ ukryciem go przy wyjściu z aplikacji i przed instalacją aktualizacji. Przy pon
 uruchomieniu używa zapisanego monitora, jeśli nadal jest dostępny.
 [Pozycja i rozmiar okna](#pozycja-i-rozmiar-okna)
 
+Status gałęzi rozwojowej (2026-12-03). **Settings → MCP server** pozwala skonfigurować nasłuch
+oraz zatwierdzać i odwoływać dostęp zewnętrznych aplikacji. Gateway obsługuje
+automatyczny dobór portu i Tailscale Serve. W trybie Local ustawienie dotyczy
+gatewaya tej aplikacji, w trybie Remote dotyczy podłączonego gatewaya.
+[Serwer MCP gatewaya](external-mcp.md)
+
 Status (2026-12-03, kod źródłowy). Dzienny ping użycia jest domyślnie włączony
 w nowym profilu i używa stałego nagłówka User-Agent. Aktualizacja zachowuje
 dotychczasowe ustawienie.

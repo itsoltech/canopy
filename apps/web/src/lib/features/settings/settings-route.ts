@@ -17,6 +17,8 @@ export type SettingsForm = (typeof page)["form"];
 export interface SettingsRoute<Form = SettingsForm> {
   readonly url: ReadonlyURL;
   readonly params: Readonly<Record<string, string>>;
+  /** The route component has handed over to the Settings overlay. */
+  readonly inOverlay: boolean;
   /** The last form action result of this settings page (SvelteKit's `form`). */
   readonly form: Form;
   /** Removes a one-shot query parameter once the overlay is open, without adding a history entry. */

@@ -16,6 +16,12 @@ const sqliteCoveredTables = new Set([
   "owner_activity_days",
   "owner_activity_agents",
   "owner_activity_coverage",
+  // External OAuth credentials and issuer configuration belong to the serving installation.
+  "external_mcp_settings",
+  "external_mcp_clients",
+  "external_mcp_authorizations",
+  "external_mcp_grants",
+  "external_mcp_tokens",
 ]);
 
 /** SQLite stores generated keys outside its writable column list. Foreign key components are ordered by seq. */

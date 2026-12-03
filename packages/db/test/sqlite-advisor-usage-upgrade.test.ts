@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { createSqliteSchemaV8 } from "../src/sqlite-schema/index.ts";
+import { createSqliteSchemaV8, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 
 test("v8 reclassifies retained advisor usage and replays remote usage without dropping cached buckets", () => {
@@ -84,7 +84,7 @@ test("v8 reclassifies retained advisor usage and replays remote usage without dr
   expect(sqliteArchiveVersion(db)).toBe(8);
   upgradeSqliteSchema(db);
   upgradeSqliteSchema(db);
-  expect(sqliteArchiveVersion(db)).toBe(10);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
   expect(counters.values()).toEqual(originalCounters);
   expect(
     db

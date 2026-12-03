@@ -15,6 +15,7 @@ import { computersHandlers } from "./ui-computers.ts";
 import { connectorsHandlers } from "./ui-connectors.ts";
 import { mobileHandlers } from "./ui-mobile.ts";
 import { networkHandlers } from "./ui-network.ts";
+import { externalMcpHandlers } from "./ui-external-mcp.ts";
 import { projectsHandlers } from "./ui-projects.ts";
 import { providersHandlers } from "./ui-providers.ts";
 import { queueHandlers } from "./ui-queue.ts";
@@ -84,8 +85,8 @@ function withFeedNudges(core: GatewayCore, handlers: UiHandlers): UiHandlers {
 }
 
 /**
- * This computer's own GatewayService. Thin: validation and state live in the core and the store. The listener's
- * interceptor puts the caller's ActorContext (actor.ts) on every request; handlers read the caller from it.
+ * This computer's own GatewayService. Validation and state live in the core and the store.
+ * The process and Network access listeners provide an ActorContext for authenticated UI clients.
  */
 export function uiHandlers(core: GatewayCore): UiHandlers {
   return withFeedNudges(
@@ -107,6 +108,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
       ...liveTurnPermissionHandlers(core),
       ...mobileHandlers(core),
       ...networkHandlers(core),
+      ...externalMcpHandlers(core),
       ...connectorsHandlers(core),
       ...threadPanelHandlers(core),
       ...pluginActivityHandlers(core),

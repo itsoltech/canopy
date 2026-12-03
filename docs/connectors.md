@@ -1,5 +1,8 @@
 # Konektory Canopy
 
+Zewnętrzne aplikacje łączą się z Canopy przez [serwer MCP gatewaya](external-mcp.md).
+Ustawienia Connectors dotyczą kont usług, do których łączy się Canopy.
+
 Status (2026-12-01). Wbudowany konektor Atlassian korzysta z MCP v2. Po aktualizacji gatewaya istniejące konta Atlassian z domyślnym adresem v1 zachowują przypisania i wymagają ponownego logowania.
 
 Status (2026-12-01). Bot może wysłać tekst i załączniki z Canopy lub komunikatora na Slack,
