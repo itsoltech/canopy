@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import * as fs from "node:fs";
+import * as files from "node:fs/promises";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempDir } from "@canopy/testing";
@@ -22,7 +22,7 @@ test.each([
   { mode: "notification", stage: "notification_processing", secondaryCleanup: [], scratchRemoved: true },
   { mode: "cancelled", stage: "cancelled", secondaryCleanup: [], scratchRemoved: true },
   { mode: "turn", stage: "turn_result", secondaryCleanup: ["scratch_cleanup"], scratchRemoved: false },
-  { mode: "cleanup", stage: "scratch_cleanup", secondaryCleanup: [], scratchRemoved: false },
+  { mode: "cleanup", stage: null, secondaryCleanup: [], scratchRemoved: false },
 ])(
   "Codex text generation reports safe failure stages ($mode)",
   async ({ mode, stage, secondaryCleanup, scratchRemoved }) => {
@@ -34,18 +34,22 @@ test.each([
     )!.resolved!;
 
     const scratchParent = join(dataDir, "text-generation");
-    const remove = fs.rmSync;
+    const remove = files.rm;
+    const cleanupCodes: string[] = [];
 
     const removal = scratchRemoved
       ? undefined
-      : spyOn(fs, "rmSync").mockImplementation((path, options) => {
-          if (dirname(String(path)) === scratchParent) throw new Error("fixture-private-scratch-error");
+      : spyOn(files, "rm").mockImplementation(async (path, options) => {
+          if (dirname(String(path)) === scratchParent)
+            throw Object.assign(new Error("fixture-private-scratch-error"), {
+              code: mode === "cleanup" ? "EBUSY" : "fixture-private-code",
+            });
 
           return remove(path, options);
         });
 
     try {
-      const failure = await generateCodexText(
+      const result = await generateCodexText(
         { model: "fixture", effort: "", prompt: "fixture-private-prompt", onConsumedUsage: () => abort.abort() },
         {
           launch: {
@@ -56,17 +60,22 @@ test.each([
           profile,
           dataDir,
           clientVersion: "test",
+          onScratchCleanupFailure: (code: string) => cleanupCodes.push(code),
         },
         AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
       ).catch((cause: unknown) => cause);
 
-      expect(failure).toBeInstanceOf(CodexTextError);
-      expect(failure).toMatchObject({
-        stage,
-        secondaryCleanup,
-        message: `Codex text generation failed (stage=${stage})`,
-      });
-      expect(Bun.inspect(failure)).not.toContain("fixture-private-");
+      if (stage) {
+        expect(result).toBeInstanceOf(CodexTextError);
+        expect(result).toMatchObject({
+          stage,
+          secondaryCleanup,
+          message: `Codex text generation failed (stage=${stage})`,
+        });
+        expect(Bun.inspect(result)).not.toContain("fixture-private-");
+      } else expect(result).toBe("Fixture reply");
+
+      expect(cleanupCodes).toEqual(scratchRemoved ? [] : [mode === "cleanup" ? "EBUSY" : "unknown"]);
       expect(abort.signal.aborted).toBe(mode === "cancelled");
 
       if (scratchRemoved) expect(readdirSync(scratchParent)).toEqual([]);

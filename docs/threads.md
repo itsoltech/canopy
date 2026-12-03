@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status gałęzi rozwojowej (2026-12-03). Doradca Codex zwraca gotową odpowiedź
+również wtedy, gdy worker nie zdoła usunąć katalogu tymczasowego.
+[Adapter Codexa](codex-adapter.md)
+
 Status gałęzi rozwojowej (2026-12-03). Kompozytor web i desktop pokazuje listę
 modeli doradcy po otwarciu pickera. **Configure advisor** otwiera ustawienia
 w tym samym panelu. [Doradca wątku](#doradca-wątku)

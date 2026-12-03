@@ -10,13 +10,14 @@ import {
   ThreadSpecSchema,
   TurnOrigin,
   UserInputSchema,
+  type AgentToolCall,
   type InteractionRequest,
   type ThreadEvent,
 } from "@canopy/contracts";
 import { PROCESS_LIMITS, processGovernor } from "@canopy/process-governor";
 import { tempDirs } from "@canopy/testing";
-import { Effect, Layer } from "effect";
-import { Journal } from "../../journal/index.ts";
+import { Effect, Fiber, Layer } from "effect";
+import { Journal, JournalError } from "../../journal/index.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { CodexThreads, type CodexThreadsOptions } from "./threads.ts";
 
@@ -25,7 +26,7 @@ const temp = tempDirs();
 function fixture(
   events: ThreadEvent[],
   logs: string[],
-  options: Partial<Pick<CodexThreadsOptions, "recordEvent" | "interact">> = {},
+  options: Partial<Pick<CodexThreadsOptions, "recordEvent" | "interact" | "callTool">> = {},
 ) {
   const root = temp("canopy-codex-turn-boundaries-");
   const profile = resolveProfiles([{ id: "native", kind: "native", providers: ["codex"] }])[0]!.resolved!;
@@ -116,6 +117,115 @@ test("Codex's native blocking request sends its full question to the interaction
   });
 
   expect(replies).toEqual([{ answers }]);
+});
+
+for (const journalFails of [false, true])
+  test(`Codex spawn_thread ${journalFails ? "fails when its start cannot be published" : "waits for its own turn start"}`, async () => {
+    const events: ThreadEvent[] = [];
+    const calls: { call: AgentToolCall; startPublished: boolean }[] = [];
+    const thread = { ...spec(), enableAgentBus: true };
+    const turnId = Bun.randomUUIDv7();
+    const recordingStart = Promise.withResolvers<void>();
+    const releaseStart = Promise.withResolvers<void>();
+
+    const layer = fixture(events, [], {
+      recordEvent: (journal, threadId, init) => {
+        const append = journal.append(threadId, init);
+
+        if (init.body?.case !== "turnStarted") return append;
+        recordingStart.resolve();
+
+        return Effect.promise(() => releaseStart.promise).pipe(
+          Effect.andThen(
+            journalFails
+              ? Effect.fail(new JournalError({ operation: "append", cause: "fixture write failure" }))
+              : append,
+          ),
+        );
+      },
+      callTool: async (call) => {
+        const startPublished = events.some(
+          (event) => event.turnId === call.turnId && event.body.case === "turnStarted",
+        );
+
+        calls.push({ call, startPublished });
+
+        return create(AgentToolResultSchema, { content: "Child created" });
+      },
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const threads = yield* CodexThreads;
+        yield* threads.create(thread);
+
+        const start = yield* Effect.forkScoped(
+          threads.startTurn(thread, turnId, create(UserInputSchema, { text: "Spawn a helper" })),
+        );
+
+        try {
+          yield* Effect.promise(() => recordingStart.promise).pipe(Effect.timeout("5 seconds"));
+          // The fixture sends the spawn request on the same connection before answering the steer.
+          yield* threads.steer(thread.threadId, turnId, "spawn-steer", create(UserInputSchema, { text: "Delegate" }));
+          expect(calls).toHaveLength(0);
+        } finally {
+          releaseStart.resolve();
+        }
+
+        yield* Fiber.join(start);
+        yield* finished(events, turnId);
+      }).pipe(Effect.provide(layer), Effect.scoped),
+    );
+
+    if (journalFails) expect(calls).toHaveLength(0);
+    else
+      expect(calls).toMatchObject([
+        {
+          call: { toolName: "spawn_thread", threadId: thread.threadId, turnId, itemId: "spawn-item" },
+          startPublished: true,
+        },
+      ]);
+
+    const replies = events.flatMap(({ body }) => {
+      const content = body.case === "itemCompleted" && body.value.item?.content;
+
+      return content && content.case === "agentMessage" ? [JSON.parse(content.value.text)] : [];
+    });
+
+    expect(replies).toMatchObject([{ success: !journalFails }]);
+  });
+
+test("a native Codex wake-up spawns from its own published turn while another turn is being admitted", async () => {
+  const events: ThreadEvent[] = [];
+  const thread = { ...spec(), enableAgentBus: true };
+  const commandTurn = Bun.randomUUIDv7();
+  const spawned = Promise.withResolvers<string>();
+
+  const layer = fixture(events, [], {
+    callTool: async (call) => {
+      const start = events.find(
+        ({ turnId, body }) =>
+          turnId === call.turnId && body.case === "turnStarted" && body.value.providerTurnRef === "wake-1",
+      );
+
+      spawned.resolve(start?.turnId ?? "");
+
+      return create(AgentToolResultSchema, { content: "Child created" });
+    },
+  });
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      yield* threads.create(thread);
+      yield* threads.startTurn(thread, commandTurn, create(UserInputSchema, { text: "WAKE: Spawn a helper" }));
+      const wakeTurn = yield* Effect.promise(() => spawned.promise).pipe(Effect.timeout("5 seconds"));
+      expect(wakeTurn).not.toBe("");
+      expect(wakeTurn).not.toBe(commandTurn);
+      yield* finished(events, wakeTurn);
+      yield* finished(events, commandTurn);
+    }).pipe(Effect.provide(layer), Effect.scoped),
+  );
 });
 
 test("a completed Codex turn rejects late Stop and steer locally without interrupting the provider", async () => {

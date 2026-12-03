@@ -1,5 +1,12 @@
 # Adapter Codex (app-server)
 
+Aktualizacja (2026-12-03, kod źródłowy). Worker ponawia usuwanie katalogu
+tymczasowego po izolowanej generacji tekstu. Gdy nadal nie może go usunąć,
+przekazuje gotową odpowiedź doradcy, a w logu zapisuje `scratch_cleanup`
+i rozpoznany kod systemowy z zamkniętej listy. Ścieżki i treść wyjątku nie
+trafiają do logu. Błąd generowania lub zamknięcia app-servera nadal kończy
+operację błędem.
+
 Aktualizacja (2026-12-03, kod źródłowy). Steer do tury rozpoczętej przez
 natywny cel Codexa po wczytaniu sesji uwzględnia szybkość przekazaną przy
 wczytaniu. Kolejny `turn/start` zapisuje szybkość swojej tury.
@@ -13,7 +20,8 @@ błędu izolowanego generowania tekstu, w tym konsultacji doradcy. Rozróżnia
 przygotowanie, inicjalizację app-servera, żądania i przetwarzanie zdarzeń tury
 oraz zamykanie procesu i usuwanie katalogu tymczasowego. Gdy sprzątanie też
 się nie powiedzie, trafia do logu jako informacja dodatkowa. Log zawiera
-wyłącznie ustalone etykiety. Interfejs doradcy wyświetla ogólny komunikat.
+wyłącznie ustalone etykiety. Przy awarii konsultacji interfejs doradcy
+wyświetla ogólny komunikat.
 
 Status (2026-12-01). Dla wątku z doradcą adapter sprawdza, czy app-server potwierdza lokalne
 środowisko, wbudowany zakres odczytu i zgodną konfigurację zabezpieczeń dla tej tury.

@@ -53,6 +53,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
 
+    if (mode === "cleanup")
+      send({
+        method: "item/completed",
+        params: { threadId, turnId, item: { type: "agentMessage", id: "fixture-item", text: "Fixture reply" } },
+      });
+
     process.stderr.write("fixture-private-stderr\n");
     send({
       method: "turn/completed",

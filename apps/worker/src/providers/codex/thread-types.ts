@@ -21,6 +21,7 @@ import type { AutomationMcpOptions } from "../local-automation.ts";
 import type { SandboxEvidence } from "./sandbox-profile.ts";
 import type { codexProjectSecretProtection } from "./project-secret-protection.ts";
 import { projectSecretGuard } from "../../runtime/project-secret-guard.ts";
+import type { TurnStartPublication } from "./turn-start-publication.ts";
 
 export class CodexThreadError extends Schema.TaggedError<CodexThreadError>()("CodexThreadError", {
   threadId: Schema.String,
@@ -88,6 +89,7 @@ export interface Entry {
   readonly pendingTurns: string[];
   /** Notifications wait for admission to bind command turns, without blocking other threads. */
   readonly pendingNotifications: ServerNotification[];
+  readonly turnStartPublication: TurnStartPublication;
   readonly recording: Semaphore.Semaphore;
   recordingNotifications: boolean;
   /** Warn at most once per completed turn about unexpected late model events. */

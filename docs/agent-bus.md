@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-03, kod źródłowy). Worker przekazuje `spawn_thread` z Codexa po zapisaniu zdarzenia rozpoczęcia tej samej tury i przekazaniu go do publikacji. Dotyczy to także tur rozpoczętych przez Codexa.
+
 Status (2026-12-03, kod źródłowy). Gateway przygotowuje worktree dla lokalnego i połączonego `start_thread` oraz połączonego `spawn_thread` poza transakcją bazy. Przed zapisem ponownie sprawdza uprawnienia wywołującego lub powiązanie komputerów. Wątek, pierwsza tura, wynik wywołania i polecenie uruchomienia zapisują się razem. Gdy zapis się nie powiedzie, gateway zleca usunięcie nieużywanego checkoutu, o ile nie ma w nim zmian.
 
 Status (2026-12-03, kod źródłowy). Odrzucona notatka CI czeka na inną turę.
@@ -879,6 +881,7 @@ Regresje wiadomości: `tests/integration/agent-bus-messages.test.ts` — przerwa
 - **Codex:** `thread/start { dynamicTools }` ze specyfikacji `agentBusToolSpecs(agentBusToolsFor(depth))`. Pole jest eksperymentalne; plan B to lokalny serwer MCP.
   - `thread/resume` i `thread/fork` nie przyjmują `dynamicTools`. Codex trzyma narzędzia z wątkiem: działają po wznowieniu w nowym procesie i w forkach (sprawdzone na żywo).
   - Skutek: wątek boczny utworzony forkiem wątku głównego widzi też narzędzia orkiestratora (`spawn_thread` itd.). Gateway i tak odrzuca je według poziomu wywołującego (`authorizeBusCall`).
+  - `spawn_thread` czeka na zapis i publikację `turn_started` dla identyfikatora tury podanego przez Codexa. Gateway sprawdza następnie, czy wywołanie nadal dotyczy bieżącej tury.
   - Prywatny MCP `canopy_connectors` udostępnia konektory kont oraz `message_delegating_bot` we wątkach uruchomionych przez bota. Zmiana katalogu wchodzi na granicy tur przez unsubscribe/resume z historią. Szczegóły w [connectors.md](connectors.md#ograniczenia-sesji-harnessów).
 - **Grok ACP:** prywatny, uwierzytelniony serwer MCP workera udostępnia ten sam schemat `show_images` co pozostałe harnessy.
 - `ThreadSpec.instructions` odróżnia oglądanie przez model od publikowania dla użytkownika i zaleca reprezentatywne obrazy przed usunięciem źródeł. Stary wątek Codexa z utrwalonym katalogiem bez `show_images` wymaga nowego wątku; agent ma jawnie powiedzieć o braku narzędzia. Fork i samo resume nie odświeżają katalogu.

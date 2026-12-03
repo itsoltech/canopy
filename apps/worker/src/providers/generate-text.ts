@@ -1,10 +1,11 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeProviderSettings } from "@canopy/domain/provider-settings";
 import { claudeExecutable } from "./claude/executable.ts";
 import { spawnClaude } from "./claude/spawn.ts";
-import { Cause, Deferred, Effect, Exit, Option, Scope, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Predicate, Schema, Scope, Stream } from "effect";
 import { CodexAppServer } from "./codex/app-server.ts";
 import { codexThreadProvider, type CodexAppServerLaunch } from "./codex/launch.ts";
 import { prepareCodexHome } from "./codex/home.ts";
@@ -158,6 +159,14 @@ export async function generateClaudeText(
 
 type CodexTextCleanupStage = "server_cleanup" | "scratch_cleanup";
 
+const scratchCleanupCode = Schema.is(
+  Schema.Literals(["EACCES", "EBUSY", "EISDIR", "EMFILE", "ENFILE", "ENOTEMPTY", "EPERM"]),
+);
+
+function safeCleanupCode(cause: unknown) {
+  return Predicate.hasProperty(cause, "code") && scratchCleanupCode(cause.code) ? cause.code : "unknown";
+}
+
 type CodexTextStage =
   | "setup"
   | "initialize"
@@ -167,7 +176,7 @@ type CodexTextStage =
   | "notification_processing"
   | "turn_result"
   | "cancelled"
-  | CodexTextCleanupStage;
+  | "server_cleanup";
 
 export class CodexTextError extends Error {
   constructor(
@@ -186,6 +195,7 @@ interface CodexTextOptions {
   dataDir: string;
   clientVersion: string;
   pricing?: OpenAiPricingCatalog | undefined;
+  onScratchCleanupFailure?(code: ReturnType<typeof safeCleanupCode>): void;
 }
 
 /**
@@ -254,21 +264,22 @@ export async function generateCodexText(
   }
 
   // Capture the operation before releasing the process, and attempt scratch removal even if release fails.
+  const serverClosed = await Effect.runPromiseExit(Scope.close(scope, Exit.void));
   const cleanup: CodexTextCleanupStage[] = [];
 
-  if (Exit.isFailure(await Effect.runPromiseExit(Scope.close(scope, Exit.void)))) cleanup.push("server_cleanup");
-
-  try {
-    rmSync(scratch, { recursive: true, force: true });
-  } catch {
-    cleanup.push("scratch_cleanup");
+  if (Exit.isFailure(serverClosed)) {
+    if (failure) cleanup.push("server_cleanup");
+    else failure = "server_cleanup";
   }
 
-  const [first, ...rest] = cleanup;
+  try {
+    await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } catch (cause) {
+    cleanup.push("scratch_cleanup");
+    options.onScratchCleanupFailure?.(safeCleanupCode(cause));
+  }
 
   if (failure) throw new CodexTextError(failure, cleanup);
-
-  if (first) throw new CodexTextError(first, rest);
 
   return text;
 }
