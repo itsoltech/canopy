@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-03, kod źródłowy). Porcje strumienia z przypiętego transportu są dekodowane
+z base64 przez `Uint8Array.fromBase64` albo blokowo, bez pętli po łańcuchu `atob`.
+[Transport](#transport-czy-react-native-obsługuje-grpc)
+
 Status (2026-12-03, kod źródłowy). Po odmowie **Steer** arkusz kolejki
 pokazuje, że wiadomość czeka. Różnicę szybkości wyjaśnia tekst pod wiadomością.
 
@@ -910,6 +914,13 @@ Lokalny moduł Expo `modules/canopy-pinned-fetch` używa URLSession/Network na i
 OkHttp/SSLSocket na Androidzie. Weryfikuje dokładny SHA-256 certyfikatu komputera przed
 wysłaniem kodu lub tokenu; nie ufa systemowym CA ani nazwie hosta. Odrzuca przekierowania,
 nie używa cookies i przekazuje porcje odpowiedzi do `ReadableStream` z anulowaniem.
+Most przesyła każdą porcję jako standardowy base64 z dopełnieniem (`base64EncodedString` na iOS,
+`Base64.NO_WRAP` na Androidzie). `src/api/base64.ts` dekoduje ją przez `Uint8Array.fromBase64`,
+gdy silnik JS go udostępnia, a w przeciwnym razie blokowo (4 znaki na 3 bajty) do jednej
+alokacji, bez pośredniego łańcucha `atob`. Uszkodzona porcja kończy wywołanie błędem i anuluje
+je natywnie zamiast przekazywać Connectowi błędne bajty; puste porcje są pomijane. Logika
+mostu (`src/api/pinned-fetch.ts`) nie zależy od Expo: `src/api/pinned.ts` tylko wiąże ją
+z modułem `CanopyPinnedFetch`, więc testy integracyjne podstawiają atrapę na granicy mostu.
 `WatchOverview` i `WatchThread` nie czekają na zakończenie całej odpowiedzi. Moduł wymaga
 nowego development buildu; poprzedni build z samym `expo/fetch` nie wystarczy.
 
