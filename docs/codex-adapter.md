@@ -4,6 +4,13 @@ Aktualizacja (2026-12-03, kod źródłowy). Karta odmowy pliku sekretu projektu
 wyjaśnia brak ochrony wyników i wskazuje ograniczenia Codexa na Windows oraz
 przy natywnym logowaniu. [Sekrety projektu](#sekrety-projektu)
 
+Status gałęzi rozwojowej (2026-12-03). Worker zapisuje w logu etap
+błędu izolowanego generowania tekstu, w tym konsultacji doradcy. Rozróżnia
+przygotowanie, inicjalizację app-servera, żądania i przetwarzanie zdarzeń tury
+oraz zamykanie procesu i usuwanie katalogu tymczasowego. Gdy sprzątanie też
+się nie powiedzie, trafia do logu jako informacja dodatkowa. Log zawiera
+wyłącznie ustalone etykiety. Interfejs doradcy wyświetla ogólny komunikat.
+
 Status (2026-12-01). Dla wątku z doradcą adapter sprawdza, czy app-server potwierdza lokalne
 środowisko, wbudowany zakres odczytu i zgodną konfigurację zabezpieczeń dla tej tury.
 Zmiana powiązania sesji lub utrata potwierdzenia zamyka dostęp doradcy do nowych plików.

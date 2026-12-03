@@ -6,7 +6,7 @@ import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
 import { codexAppServerLaunch } from "../providers/codex/launch.ts";
 import { directCodexHome } from "../providers/codex/home.ts";
 import { generateGrokText } from "../providers/grok/generate-text.ts";
-import { generateClaudeText, generateCodexText } from "../providers/generate-text.ts";
+import { CodexTextError, generateClaudeText, generateCodexText } from "../providers/generate-text.ts";
 import { claudeProfileOptions } from "../providers/claude/profile.ts";
 import { prepareClaudeHome } from "../providers/claude/home.ts";
 
@@ -166,7 +166,9 @@ export class TextGeneration {
       );
 
       return { generatedText: text, consumedUsages: [...consumed.values()] };
-    } catch {
+    } catch (cause) {
+      if (provider === "codex") this.#logCodexFailure(cause, abort.signal);
+
       // Harness errors may contain an endpoint or auth env; do not forward them to logs or the gateway.
       throw new CommandError(
         abort.signal.aborted ? "TEXT_GENERATION_CANCELLED" : "TEXT_GENERATION_FAILED",
@@ -178,6 +180,15 @@ export class TextGeneration {
       this.ctx.state.generations.delete(abort);
       completed.resolve();
     }
+  }
+
+  #logCodexFailure(cause: unknown, signal: AbortSignal) {
+    if (cause instanceof CodexTextError) {
+      const { stage, secondaryCleanup } = cause;
+      const cleanup = secondaryCleanup.length ? ` secondary_cleanup=${secondaryCleanup.join(",")}` : "";
+
+      if (stage !== "cancelled" || cleanup) this.ctx.ops.log(`Codex text generation failed (stage=${stage}${cleanup})`);
+    } else if (!signal.aborted) this.ctx.ops.log("Codex text generation failed (stage=setup)");
   }
 }
 

@@ -1,15 +1,80 @@
-import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tempDir } from "@canopy/testing";
-import { codexTextCatalog, codexTextOverrides } from "./generate-text.ts";
-import { generateClaudeText, generateCodexText } from "./generate-text.ts";
+import {
+  CodexTextError,
+  codexTextCatalog,
+  codexTextOverrides,
+  generateClaudeText,
+  generateCodexText,
+} from "./generate-text.ts";
 import { claudeProfileOptions } from "./claude/profile.ts";
 import { codexAppServerLaunch } from "./codex/launch.ts";
 import { isolatedHomeEnvironment } from "./home.ts";
 import { resolveProfiles } from "./profiles.ts";
 
 const dir = tempDir("canopy-text-config-");
+
+test.each([
+  { mode: "initialize", stage: "initialize", secondaryCleanup: [], scratchRemoved: true },
+  { mode: "notification", stage: "notification_processing", secondaryCleanup: [], scratchRemoved: true },
+  { mode: "cancelled", stage: "cancelled", secondaryCleanup: [], scratchRemoved: true },
+  { mode: "turn", stage: "turn_result", secondaryCleanup: ["scratch_cleanup"], scratchRemoved: false },
+  { mode: "cleanup", stage: "scratch_cleanup", secondaryCleanup: [], scratchRemoved: false },
+])(
+  "Codex text generation reports safe failure stages ($mode)",
+  async ({ mode, stage, secondaryCleanup, scratchRemoved }) => {
+    const dataDir = join(dir, `failure-${mode}`);
+    const abort = new AbortController();
+
+    const profile = resolveProfiles([{ kind: "native", id: "fixture", providers: ["codex"] }]).find(
+      (entry) => entry.config.id === "fixture",
+    )!.resolved!;
+
+    const scratchParent = join(dataDir, "text-generation");
+    const remove = fs.rmSync;
+
+    const removal = scratchRemoved
+      ? undefined
+      : spyOn(fs, "rmSync").mockImplementation((path, options) => {
+          if (dirname(String(path)) === scratchParent) throw new Error("fixture-private-scratch-error");
+
+          return remove(path, options);
+        });
+
+    try {
+      const failure = await generateCodexText(
+        { model: "fixture", effort: "", prompt: "fixture-private-prompt", onConsumedUsage: () => abort.abort() },
+        {
+          launch: {
+            command: [process.execPath, join(import.meta.dir, "codex/fixtures/text-generation-failure.ts"), mode],
+            env: isolatedHomeEnvironment(dataDir),
+          },
+          loginHome: join(dataDir, "fixture-login"),
+          profile,
+          dataDir,
+          clientVersion: "test",
+        },
+        AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
+      ).catch((cause: unknown) => cause);
+
+      expect(failure).toBeInstanceOf(CodexTextError);
+      expect(failure).toMatchObject({
+        stage,
+        secondaryCleanup,
+        message: `Codex text generation failed (stage=${stage})`,
+      });
+      expect(Bun.inspect(failure)).not.toContain("fixture-private-");
+      expect(abort.signal.aborted).toBe(mode === "cancelled");
+
+      if (scratchRemoved) expect(readdirSync(scratchParent)).toEqual([]);
+    } finally {
+      removal?.mockRestore();
+    }
+  },
+);
 
 test("Claude generation reports requested default and explicitly disables inherited fast mode", async () => {
   const consumed: import("./token-usage.ts").ConsumedUsage[] = [];

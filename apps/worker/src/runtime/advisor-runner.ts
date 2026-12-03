@@ -234,6 +234,8 @@ export class AdvisorRunner {
       ({ advice, severity } = await this.#review(input, config, abort, usages));
     } catch (cause) {
       if (cause instanceof CommandError) addAdvisorUsage(usages, cause.consumedUsages, advisor.model);
+      else if (!abort.signal.aborted) this.ctx.ops.log("Advisor consultation failed (stage=review_processing)");
+
       error =
         abort.signal.reason === "timeout"
           ? "The advisor did not respond in time."
