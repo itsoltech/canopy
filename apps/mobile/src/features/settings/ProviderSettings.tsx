@@ -76,11 +76,11 @@ function useProviderPanel() {
     return { ...instances, ...records };
   });
 
-  const initial = useLocalSearchParams<{ worker?: string }>();
+  const initial = useLocalSearchParams<{ worker?: string; instance?: string }>();
   const route = useRoute();
-  const entry = initial.worker ? route.key : undefined;
+  const entry = initial.worker || initial.instance ? route.key : undefined;
   const [scope, setScope] = useProviderScope(entry, initial.worker ?? "");
-  const [selectedKey, setSelected] = useSelectedInstance(entry);
+  const [selectedKey, setSelected] = useSelectedInstance(entry, initial.instance);
   const workerOptions = useWorkerRecordOptions(resource.data?.records ?? []);
   const record = resource.data?.records.find((w) => w.workerId === scope);
 
@@ -103,7 +103,7 @@ function useProviderPanel() {
       : [])
   ).map((instance) => live(instance, overview.workers, resource.data?.records ?? []));
 
-  const selected = instances.find((i) => keyOf(i) === selectedKey);
+  const selected = resource.initialLoading ? undefined : instances.find((i) => keyOf(i) === selectedKey);
 
   const [toggling, setToggling] = useState<string>();
   const [refresh, setRefresh] = useState<{ busy: boolean; checked: boolean; skipped: string[] }>();

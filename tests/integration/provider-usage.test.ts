@@ -6,7 +6,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
-import { usageWarnings, usageFailureHeading } from "@canopy/domain/provider-usage";
+import { usageBillingNotice, usageFailureHeading, usageWarningWindows } from "@canopy/domain/provider-usage";
 import { eventually, watchUntil } from "./support/gateway.ts";
 import { startInstanceFixture } from "./support/instance-fixture.ts";
 import { usageReset } from "./fixtures/provider-usage.ts";
@@ -73,9 +73,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
           ),
         Boolean,
       );
-      expect(usageWarnings(await usage(Provider.CODEX)).some((text) => text.includes("Weekly limit 8% left"))).toBe(
-        true,
-      );
+      expect(usageWarningWindows(await usage(Provider.CODEX))).toMatchObject([{ key: "seven_day", usedPercent: 92 }]);
       expect((await usage(Provider.CODEX))?.codexQuota?.windows[0]?.usedPercent).toBe(20);
       const failed = await f.send(thread.id, "LIMIT:reached");
       const result = await f.finished(thread.id, failed.id);
@@ -85,7 +83,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
         errorCode: `usage_limit:seven_day:${usageReset}`,
       });
       expect(usageFailureHeading(result.errorCode)).toStartWith("Weekly limit reached · resets");
-      expect(usageWarnings(await usage(Provider.CODEX))).toContain(
+      expect(usageBillingNotice(await usage(Provider.CODEX))).toBe(
         "Plan limit reached. Further turns may use credits.",
       );
 
@@ -193,7 +191,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
       () => usage(Provider.CODEX),
       (u) => u?.windows.some((w) => w.usedPercent === 20) ?? false,
     );
-    expect(usageWarnings(await usage(Provider.CODEX))).toEqual([]);
+    expect(usageWarningWindows(await usage(Provider.CODEX))).toEqual([]);
   }, 60_000);
 
   test("a proxy instance never exposes or stores plan windows, and its limit failure names no plan window", async () => {
