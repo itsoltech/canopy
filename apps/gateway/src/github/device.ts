@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
@@ -23,11 +24,17 @@ export class GitHubDeviceFlow {
   start() {
     if (this.#timer || !this.http.config.configured) return;
     this.#stopped = false;
-    this.#timer = setInterval(() => {
-      void detachDatabaseScope(() => this.tick().catch(() => {}));
-    }, 1000);
+
+    const poll = () =>
+      void detachDatabaseScope(() =>
+        this.tick().catch((cause: unknown) => {
+          if (!this.#stopped) backgroundFailure("GitHub device authorization poll failed")(cause);
+        }),
+      );
+
+    this.#timer = setInterval(poll, 1000);
     this.#timer.unref();
-    void detachDatabaseScope(() => this.tick().catch(() => {}));
+    poll();
   }
   async stop() {
     this.#stopped = true;
@@ -169,6 +176,11 @@ export class GitHubDeviceFlow {
       s.connectAttempt(row, String(user.id), user.login, tokens, this.http.now(), user.type ?? "User"),
     );
 
-    if (account) void detachDatabaseScope(() => this.connected(account.id).catch(() => {}));
+    if (account)
+      void detachDatabaseScope(() =>
+        this.connected(account.id).catch((cause: unknown) => {
+          if (!this.#stopped) backgroundFailure("Could not refresh the newly connected GitHub account")(cause);
+        }),
+      );
   }
 }

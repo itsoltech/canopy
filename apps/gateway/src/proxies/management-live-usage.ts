@@ -38,6 +38,7 @@ async function readBody(response: Response): Promise<string | undefined> {
     if (done) return Buffer.concat(chunks).toString("utf8");
 
     if (size + value.byteLength > MAX_BYTES) {
+      // The byte limit or HTTP status is already known; the body may have closed.
       await reader.cancel().catch(() => {});
 
       return undefined;
@@ -115,6 +116,7 @@ export async function readClaudeProxyUsage(
 
     return Option.isSome(usage) ? usageWindows(usage.value, now) : undefined;
   } catch {
+    // A malformed usage response cannot provide a quota window.
     return undefined;
   }
 }

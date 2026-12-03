@@ -113,6 +113,7 @@ export async function downloadTelegramFile(
   }
 
   if (!response.ok) {
+    // The response has already been rejected; its body can already be closed.
     await response.body?.cancel().catch(() => {});
 
     throw telegramError("retryable", "file_unavailable");

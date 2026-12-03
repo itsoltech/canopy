@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "./core-broadcast.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { localMarkdownImages, type LocalMarkdownImage } from "@canopy/domain/markdown-images";
@@ -76,7 +77,7 @@ export async function importImageReply(core: GatewayCore, source: CallSource, ca
           ),
         ),
       )
-      .catch(() => undefined);
+      .catch(coreBackgroundFailure(core, "Could not persist the image processing failure"));
 
     if (failed)
       core.hub.publishThread(

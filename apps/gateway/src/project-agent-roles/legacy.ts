@@ -129,6 +129,7 @@ async function readSource(
         undefined,
         signal,
       )
+      // A missing reply produces the retryable role-file status below.
       .catch(() => undefined);
 
     signal?.throwIfAborted();

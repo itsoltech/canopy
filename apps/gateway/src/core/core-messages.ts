@@ -6,7 +6,7 @@ import { ui, type CommandResult } from "@canopy/contracts";
 import { Effect, Match } from "effect";
 import { mentionsFromJson } from "../store/mentions.ts";
 import { interruptTarget } from "../store/interrupt-target.ts";
-import { SteerStore, toUiDelivery, toUiSteer, turnEffort } from "../store/index.ts";
+import { NotFound, SteerStore, toUiDelivery, toUiSteer, turnEffort } from "../store/index.ts";
 import { coreDispatch } from "./core-commands.ts";
 import { checkedPermissionMode, coreState, InvalidError, TTL } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -16,7 +16,7 @@ import { withSandboxUpdate } from "./update-thread-sandbox.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { coreCheckModel, coreProfileModels } from "./core-models.ts";
 import { coreUiThread } from "./core-titles.ts";
-import { coreBroadcastThread, coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastThread, coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreBus } from "./core-schedules.ts";
 import type { TurnRow } from "../store/rows.ts";
 import { storedShellResult } from "../store/shell-input.ts";
@@ -61,6 +61,7 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
             shellResult: storedShellResult(steer.input.shellResult),
             authorUserId: steer.author_user_id ?? "",
             authorAgentId: steer.source_thread_id ?? "",
+            // A malformed stored mention can be skipped while delivering the text and remaining mentions.
             mentions: mentionsFromJson(steer.input.delivered),
             attachments: (steer.input.attachments ?? []).map((a) => ({
               attachmentId: a.id,
@@ -183,7 +184,10 @@ export async function corePublishSteer(hostContext: GatewayCore, steerId: string
   // A bot's send records its author in the same transaction after admitting the steer.
   if (hostContext[coreState].actions.defer(() => corePublishSteer(hostContext, steerId, consumed))) return;
 
-  const steer = await coreSteers(hostContext, (s) => s.steer(steerId)).catch(() => undefined);
+  const steer = await coreSteers(hostContext, (s) => s.steer(steerId)).catch((cause: unknown) => {
+    if (!(cause instanceof NotFound))
+      coreBackgroundFailure(hostContext, "Could not load a steer for publication")(cause);
+  });
 
   if (!steer) return;
 

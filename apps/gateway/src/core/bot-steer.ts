@@ -48,6 +48,7 @@ export async function deliverBotSteer(core: GatewayCore, { workerId, ...input }:
           // Hand off before deletion can commit. The ACK can arrive after the transaction ends.
           const pending = connection.sendCommand({ case: "steerBotTurn", value: input }, 10_000, input.inputId);
 
+          // Observe early rejection until the transaction returns the original ACK promise.
           void pending.catch(() => {});
 
           return { pending };

@@ -37,6 +37,7 @@ export class WorkerAnswers {
 
     if (!known)
       this.#missing.set(`worktrees:${key}`, async () => {
+        // The import plan can represent unavailable worktree information.
         const refs = await queryWorktrees(this.#core, workspace, knownPaths, true).catch(() => undefined);
         this.#worktrees.set(key, { refs });
       });

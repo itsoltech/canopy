@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
@@ -92,7 +93,7 @@ export class GatewayDepartures {
 
       if (departure) {
         this.publish(departure);
-        await this.presence("connected").catch(() => undefined);
+        await this.presence("connected").catch(backgroundFailure("Could not publish reconnection after update"));
       }
     });
   }
@@ -153,6 +154,7 @@ export class GatewayDepartures {
 
   private serialize(run: () => Promise<void>) {
     const next = this.queue.then(run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.queue = next.catch(() => {});
 
     return next;

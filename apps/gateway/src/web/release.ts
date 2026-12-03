@@ -33,6 +33,7 @@ async function writable(directory: string): Promise<boolean> {
 
     return true;
   } catch {
+    // A failed write probe selects the private fallback directory.
     return false;
   }
 }

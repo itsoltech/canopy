@@ -9,7 +9,7 @@ import { coreState, InvalidError, UnavailableError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreForPickers, coreModelCatalogs } from "./core-models.ts";
 import { coreWorkers } from "./core-providers.ts";
-import { coreBroadcastThread, coreLog, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastThread, coreLog, coreRun } from "./core-broadcast.ts";
 import { coreGoals } from "./core-goals.ts";
 import { coreSettings } from "./core-settings.ts";
 
@@ -45,11 +45,15 @@ export function coreLaunchTitle(hostContext: GatewayCore, thread: ThreadRow): vo
     .finally(() => {
       if (hostContext[coreState].titleJobs.get(thread.id) !== job) return;
       hostContext[coreState].titleJobs.delete(thread.id);
-      void coreBroadcastThread(hostContext, thread.id).catch(() => {}); // the UI stops showing it as generating
+      void coreBroadcastThread(hostContext, thread.id).catch(
+        coreBackgroundFailure(hostContext, "Could not broadcast thread title generation status"),
+      ); // the UI stops showing it as generating
     });
 
   hostContext[coreState].titleJobs.set(thread.id, job);
-  void coreBroadcastThread(hostContext, thread.id).catch(() => {});
+  void coreBroadcastThread(hostContext, thread.id).catch(
+    coreBackgroundFailure(hostContext, "Could not broadcast thread title generation status"),
+  );
 }
 
 export async function coreGenerateTitle(hostContext: GatewayCore, thread: ThreadRow): Promise<void> {

@@ -44,6 +44,7 @@ export async function receiveThreadImage(
 
     return { name: meta.name, data };
   } finally {
+    // Releasing the worker's temporary file must preserve the transfer outcome.
     await query("release", 0n).catch(() => undefined);
   }
 }

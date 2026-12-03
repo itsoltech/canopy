@@ -156,6 +156,7 @@ export async function scanEntry(
 
   if (row.external) {
     const { workspace } = await ownWorkspace(core, row.workspace_id);
+    // The stored worktrees remain visible when worker discovery is unavailable.
     const discovered = await discoverWorkspace(core, workspace).catch(() => undefined);
     entry.worktree =
       mergeWorktrees([row], discovered, workspace).find((tree) => tree.id === row.id) ?? toUiWorktree(row);

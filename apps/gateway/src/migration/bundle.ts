@@ -317,6 +317,7 @@ export async function importBundle(
       }
     } catch (error) {
       if (!receipt) throw error;
+      // Only a matching receipt can supersede the original restore error.
       const committed = await readRestoreReceipt(env, receipt.runId).catch(() => undefined);
 
       if (committed?.archiveSha256 !== receipt.archiveSha256) throw error;

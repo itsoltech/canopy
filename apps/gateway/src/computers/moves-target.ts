@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { afterDatabaseCommit } from "../database-runner.ts";
 import { storedAdvisor } from "../store/thread-advisor.ts";
 import { existingProfile, moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
@@ -114,7 +115,9 @@ export async function movesPrepare(hostContext: ComputerMoves, peer: string, pre
   if (files && files.peer_node_id !== peer) return reply("Invalid move");
 
   if (files && files.state !== "done" && !prepare.native) {
-    await dropMoveFiles(hostContext, prepare.moveId, peer).catch(() => {});
+    await dropMoveFiles(hostContext, prepare.moveId, peer).catch(
+      backgroundFailure("Could not discard staged computer move files"),
+    );
 
     if ((await reservation(hostContext, prepare.moveId))?.state !== "done")
       return reply("This computer is still removing the move's files. Try the move again in a moment.");
@@ -148,6 +151,7 @@ export async function movesPrepare(hostContext: ComputerMoves, peer: string, pre
         WHERE w.id=$1 AND p.owner_user_id=$2 AND w.archived_at IS NULL AND p.archived_at IS NULL`,
           [prepare.workspaceId, hostContext[movesState].store.owner],
         )
+        // The move cannot use a destination workspace it cannot verify.
         .catch(() => [])
     )[0];
 
@@ -397,7 +401,10 @@ export const movesTargetMethods: MovesTargetMethods = {
         const decided = await decideTarget(this[movesState].store, peer, decision.moveId, decision.decision);
 
         // Durable first, and only this partner's move: its files go with an abort.
-        if (decided === "aborted") await dropMoveFiles(this, decision.moveId, peer).catch(() => {});
+        if (decided === "aborted")
+          await dropMoveFiles(this, decision.moveId, peer).catch(
+            backgroundFailure("Could not discard staged computer move files"),
+          );
 
         return decided;
       });
@@ -410,7 +417,7 @@ export const movesTargetMethods: MovesTargetMethods = {
             this,
             movesApply(this, decision.moveId)
               .then(() => serialized(this, moveKey(decision.moveId), () => keepMoveFiles(this, decision.moveId)))
-              .catch(() => {}),
+              .catch(backgroundFailure("Could not apply the committed computer move")),
           );
         });
 

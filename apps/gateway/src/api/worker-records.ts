@@ -172,6 +172,7 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
             }),
           ];
         } catch {
+          // Skip unreadable stored settings for this project while projecting the rest of the worker.
           return [];
         }
       }),

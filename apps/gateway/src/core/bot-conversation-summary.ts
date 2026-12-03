@@ -101,6 +101,7 @@ async function generate(core: GatewayCore, job: SummaryJob, prompt: string) {
                 undefined,
                 signal,
               )
+              // A missing acknowledgement becomes a generation failure after the transaction.
               .catch(() => undefined),
           };
         }),
@@ -112,6 +113,7 @@ async function generate(core: GatewayCore, job: SummaryJob, prompt: string) {
 
   const cancel = () => {
     if (connection.hello.capabilities.includes("cancel_text_generation_v1"))
+      // Cancellation is best effort on the original worker link.
       void connection.sendCommand({ case: "cancelTextGeneration", value: { commandId: id } }).catch(() => {});
   };
 

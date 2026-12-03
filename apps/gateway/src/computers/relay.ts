@@ -119,6 +119,7 @@ export class ComputerRelay {
 
   #serial<A>(run: () => Promise<A>): Promise<A> {
     const next = this.#tail.then(run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.#tail = next.catch(() => {});
 
     return next;

@@ -418,6 +418,7 @@ export class ThreadMirror {
       try {
         await delay(250, undefined, { signal });
       } catch {
+        // An aborted idle wait ends this mirror subscription.
         return;
       }
     }

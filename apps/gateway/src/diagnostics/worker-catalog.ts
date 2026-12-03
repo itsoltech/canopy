@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import type { WorkerConnection } from "../worker-link/connection.ts";
 import type { GatewayCoreOptions } from "../core/core.ts";
 import { DiagnosticsStore } from "./store.ts";
 
@@ -7,6 +9,20 @@ export class WorkerCatalog {
   #at = 0;
   #loading = false;
   constructor(readonly options: GatewayCoreOptions) {}
+
+  withConnections(connections: Iterable<WorkerConnection>) {
+    const workers = new Map(this.values.map((worker) => [worker.id, worker]));
+
+    for (const connection of connections)
+      workers.set(connection.workerId, {
+        id: connection.workerId,
+        name: workers.get(connection.workerId)?.name ?? "Worker",
+        supported: connection.hello.capabilities.includes("diagnostics_v1"),
+        measured: connection.hello.capabilities.includes("worker_diagnostics_v1"),
+      });
+
+    return workers.values();
+  }
 
   async refresh() {
     if (this.#loading || Date.now() - this.#at < 30_000) return;
@@ -30,8 +46,8 @@ export class WorkerCatalog {
         .slice(0, 256)
         .map((row) => ({ id: row.id, name: row.name, supported: flag(row.diagnostics), measured: flag(row.measured) }));
       this.#at = Date.now();
-    } catch {
-      /* Keep the last owner-scoped catalog during a database outage. */
+    } catch (cause) {
+      backgroundFailure("Could not refresh the diagnostics worker catalog", this.options.log)(cause);
     } finally {
       this.#loading = false;
     }

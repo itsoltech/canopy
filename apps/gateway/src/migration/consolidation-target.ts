@@ -171,13 +171,16 @@ async function prepare(target: JoinTarget, input: CutoverInput, request: Prepare
     const prepared = { phase: "reviewed", review, candidate } as const;
     await writeJoinState(directory, prepared);
 
+    // Removing the temporary candidate is best effort after the journal decision.
     if (state) await removeCandidate(directory, state.candidate).catch(() => {});
 
     return respond(target, prepared);
   } catch (error) {
+    // Keep the original preparation error when checking which candidate was recorded.
     const current = await readJoinState(directory).catch(() => undefined);
 
     if (current?.phase !== "reviewed" || current.candidate.directoryId !== candidate.directoryId)
+      // Removing the temporary candidate is best effort after the journal decision.
       await removeCandidate(directory, candidate).catch(() => {});
 
     throw error;
@@ -247,6 +250,7 @@ async function recordApplied(
   await resumeTarget(target);
   const applied = { phase: "applied", receipt } as const;
   await writeJoinState(target.directory, applied);
+  // Removing the temporary candidate is best effort after the journal decision.
   await removeCandidate(target.directory, state.candidate).catch(() => {});
 
   return respond(target, applied);

@@ -194,6 +194,7 @@ export class WorkerConnection {
     timeout: number,
     id = Bun.randomUUIDv7(),
   ) {
+    // A missing ACK represents an unknown outcome after the handoff commits.
     const ack = this.#dispatchCommand(command, timeout, id).catch(() => undefined);
 
     return () => {

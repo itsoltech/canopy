@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { databaseNow, rowLock } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
@@ -247,10 +248,15 @@ export class WorkerSsh {
       client.destroy();
       events.close();
 
-      if (session.invitationId) await this.options.workers.revokeEnrollment(session.invitationId).catch(() => {});
+      if (session.invitationId)
+        await this.options.workers
+          .revokeEnrollment(session.invitationId)
+          .catch(backgroundFailure("Could not revoke the SSH worker enrollment"));
 
       if (!session.finished && request.action === "install")
-        await this.#audit("worker.ssh.install.interrupted").catch(() => {});
+        await this.#audit("worker.ssh.install.interrupted").catch(
+          backgroundFailure("Could not audit the interrupted SSH worker installation"),
+        );
       session.token = "";
     }
   }

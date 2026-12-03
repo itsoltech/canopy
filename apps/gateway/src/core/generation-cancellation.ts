@@ -72,6 +72,7 @@ export async function cancelStaleGenerations(core: GatewayCore, connections: Ite
     for (const [commandId, started] of jobs) {
       if (started >= version) continue;
       jobs.delete(commandId);
+      // Cancellation is best effort on the original worker link.
       void connection.sendCommand({ case: "cancelTextGeneration", value: { commandId } }).catch(() => {});
     }
   }

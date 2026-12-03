@@ -52,6 +52,7 @@ export async function describeBotTool(core: GatewayCore, tool: ToolSpec, args: J
   )
     return statusPhrase(tool);
   const ref = Object.values(args).find((v) => Predicate.isString(v) && splitId(v).node);
+  // The peer label is optional context for the action description.
   const node = Predicate.isString(ref) ? await core.linkedAgents.peer(ref).catch(() => "") : "";
   const machine = node ? ` on ${await core.linkedAgents.machine(node)}` : "";
   const phrase = (value: JsonObject) => statusPhrase(tool, value) + machine;

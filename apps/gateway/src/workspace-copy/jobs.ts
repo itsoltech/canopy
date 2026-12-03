@@ -352,6 +352,7 @@ export class WorkspaceCopyJobs {
           return;
         }
 
+        // Cancellation interrupts backoff so the loop can observe the stop signal.
         await abortableSleep(BACKOFF_MS[failures] ?? 5_000, running.stop.signal).catch(() => {});
 
         if (running.reason === "cancel") return this.#cancelled(row);
@@ -397,6 +398,7 @@ export class WorkspaceCopyJobs {
           () => false,
         );
 
+      // A missing worker is offline for the copy retry decision.
       return this.#core.link.connections.get(await worker().catch(() => ""))?.isOpen ?? false;
     };
 
@@ -407,6 +409,7 @@ export class WorkspaceCopyJobs {
   }
 
   async #workerName(workerId: string) {
+    // The worker name is an optional display label.
     return (await coreWorkers(this.#core).catch(() => [])).find((w) => w.id === workerId)?.name ?? "";
   }
 

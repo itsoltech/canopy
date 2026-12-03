@@ -128,6 +128,7 @@ export async function runWithReconnect(
     try {
       await (wait ? wait(milliseconds, signal) : delay(milliseconds, undefined, { signal }));
     } catch {
+      // Aborting the retry delay ends this session.
       return;
     }
   }

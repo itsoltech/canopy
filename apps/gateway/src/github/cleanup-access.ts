@@ -7,6 +7,7 @@ export async function cleanupAccess(accounts: GitHubAccounts, project: string, n
 
   for (const grant of await grants()) {
     const binding = () => accounts.agentBinding(grant.id, BigInt(grant.revision));
+    // A grant that cannot be verified cannot authorize a cleanup read.
     const first = await binding().catch(() => undefined);
 
     if (first?.repositoryName.toLowerCase() !== name.toLowerCase()) continue;

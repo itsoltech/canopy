@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { Schema } from "effect";
 import type { github } from "@canopy/contracts";
 import { SUMMARY_QUERY } from "./pull-request-query.ts";
@@ -98,8 +99,12 @@ export async function refreshLinkedBatch(prs: GitHubPullRequests, refs: readonly
               payload,
               source,
             })
-            .then(() => prs.pullRequestChanged(ref.id))
-            .catch(() => {});
+            .then(
+              () => prs.pullRequestChanged(ref.id),
+              // load records the refresh failure against the pull request.
+              () => undefined,
+            )
+            .catch(backgroundFailure("Could not publish the refreshed pull request"));
         }
       } catch (cause) {
         const error = githubFailure(cause);

@@ -249,6 +249,7 @@ export class TailscaleHttps {
 
   #serial<A>(run: () => Promise<A>): Promise<A> {
     const next = this.#queue.then(run, run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.#queue = next.catch(() => {});
 
     return next;

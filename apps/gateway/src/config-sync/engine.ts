@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { runDatabase } from "../database-runner.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { configRows } from "./record-query.ts";
@@ -223,7 +224,9 @@ export class ConfigSync {
     let changed = false;
 
     for (const hash of missing.slice(0, 64)) {
-      const content = await fetchBlob(peer, hash).catch(() => undefined);
+      const content = await fetchBlob(peer, hash).catch(
+        backgroundFailure("Could not fetch a missing configuration blob"),
+      );
 
       if (!content || skillDigest(content) !== hash) continue;
       const blobs = new Map([[hash, content]]);

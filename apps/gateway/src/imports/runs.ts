@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { afterDatabaseCommit } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type ImportScan, type ImportThreadSummary } from "@canopy/contracts";
@@ -308,7 +309,7 @@ export class ImportRuns {
           },
         },
         30_000,
-      ).catch(() => undefined);
+      ).catch(backgroundFailure("Could not remove the imported session copy"));
     }
   }
 

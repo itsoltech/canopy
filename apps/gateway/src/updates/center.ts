@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create, clone } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -60,10 +61,10 @@ export class UpdateCenter {
   start() {
     this.automatic?.start();
     this.timer ??= setInterval(() => {
-      void detachDatabaseScope(() => this.tick().catch(() => undefined));
+      void detachDatabaseScope(() => this.tick().catch(backgroundFailure("Could not advance the update run")));
     }, 2000);
     this.timer.unref?.();
-    void detachDatabaseScope(() => this.tick().catch(() => undefined));
+    void detachDatabaseScope(() => this.tick().catch(backgroundFailure("Could not advance the update run")));
   }
   stop() {
     this.automatic?.stop();
@@ -132,7 +133,7 @@ export class UpdateCenter {
       return snapshot;
     });
 
-    if (snapshot) await this.tick(snapshot).catch(() => undefined);
+    if (snapshot) await this.tick(snapshot).catch(backgroundFailure("Could not advance the update run"));
 
     return snapshot;
   }
@@ -477,7 +478,7 @@ export class UpdateCenter {
       // A person took over: automation may try these targets again after a later failure is dismissed.
       run.automatic = false;
       await this.options.write(run);
-    }).then(() => this.tick().catch(() => undefined));
+    }).then(() => this.tick().catch(backgroundFailure("Could not advance the update run")));
   }
 
   dismiss(requestId: string, acknowledge?: (step: ui.UpdateStep) => Promise<void>) {

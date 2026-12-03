@@ -137,6 +137,7 @@ function sendWorkerCommand(
       )
         return;
 
+      // A lost ACK leaves the command in the durable outbox for redelivery.
       return { ack: connection.sendCommand(outbound, timeout, command.commandId).catch(() => undefined) };
     };
 

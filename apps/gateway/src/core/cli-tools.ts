@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { parsePiAcpVersion, reachedAcpVersion } from "@canopy/domain/acp-agent-versions";
@@ -69,7 +70,7 @@ export class CliTools {
         this.checks
           .tick()
           .then(() => this.#options.changed())
-          .catch(() => undefined),
+          .catch(backgroundFailure("Could not refresh CLI tool status", this.#options.log)),
       );
 
     const first = run();
@@ -118,7 +119,7 @@ export class CliTools {
       this.checks
         .tick(workerId)
         .then(() => this.#options.changed(workerId))
-        .catch(() => undefined),
+        .catch(backgroundFailure("Could not refresh CLI tool status", this.#options.log)),
     );
     await this.#options.changed(workerId);
   }

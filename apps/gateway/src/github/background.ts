@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import type { GitHubPullRequests } from "./pull-requests.ts";
 import { pollMergeArchivePullRequests, pollVisiblePullRequests } from "./watch.ts";
@@ -12,7 +13,10 @@ export class GitHubBackground {
     readonly settleCheckNotes: () => Promise<void> = async () => {},
   ) {}
   start() {
-    this.#timer ??= setInterval(() => void detachDatabaseScope(() => this.tick().catch(() => {})), 60_000);
+    this.#timer ??= setInterval(
+      () => void detachDatabaseScope(() => this.tick().catch(backgroundFailure("GitHub maintenance sweep failed"))),
+      60_000,
+    );
     this.#timer.unref?.();
   }
   tick() {

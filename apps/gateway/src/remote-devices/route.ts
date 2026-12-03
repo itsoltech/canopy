@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, ui, type AgentToolSessionDefaults } from "@canopy/contracts";
@@ -424,7 +425,9 @@ export class DeviceRoute {
         stop();
       }
     } catch (error) {
-      await audit(error instanceof DeviceUncertain ? "uncertain" : "failed").catch(() => {});
+      await audit(error instanceof DeviceUncertain ? "uncertain" : "failed").catch(
+        coreBackgroundFailure(this.core, "Could not audit the failed remote device call"),
+      );
       throw error;
     }
   }

@@ -78,6 +78,7 @@ async function downloadResponse(start: URL, token: string, signal: AbortSignal, 
     });
 
     if (response.status === 200) return response;
+    // Only status and headers are needed to follow a redirect or report a download failure.
     await response.body?.cancel().catch(() => {});
 
     if ([401, 403, 404, 410].includes(response.status)) throw new SlackMessengerError("configuration", "access_denied");
@@ -126,6 +127,7 @@ export async function downloadSlackFile(
     );
 
     if (Number(response.headers.get("content-length")) > maxBytes) {
+      // The response has already been rejected; its body can already be closed.
       await response.body?.cancel().catch(() => {});
       throw new SlackMessengerError("configuration", "file_too_large");
     }

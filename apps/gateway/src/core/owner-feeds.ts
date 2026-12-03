@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "./core-broadcast.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create, equals } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
@@ -175,7 +176,7 @@ export class OwnerFeeds {
     this.#timer = undefined;
 
     if (!this.#watchers) return;
-    this.#running = this.#check().catch(() => {});
+    this.#running = this.#check().catch(coreBackgroundFailure(this.core, "Could not refresh owner overview feeds"));
     await this.#running;
     this.#running = undefined;
 
@@ -218,7 +219,7 @@ export class OwnerFeeds {
       this.#query(CONNECTOR_REVISION),
       this.#query(proxyRevision),
       this.#query(configRevision),
-      this.#checkHabitReviews().catch(() => {}),
+      this.#checkHabitReviews().catch(coreBackgroundFailure(this.core, "Could not refresh habit review notifications")),
     ]);
 
     await this.#compareBots(

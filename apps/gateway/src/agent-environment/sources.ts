@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { clone, create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -326,7 +327,9 @@ export class EnvironmentSources {
       if (this.#running) return;
       this.#running = detachDatabaseScope(() =>
         this.tick()
-          .catch(() => {})
+          .catch((cause: unknown) => {
+            if (!this.#abort.signal.aborted) backgroundFailure("Could not refresh skill sources")(cause);
+          })
           .finally(() => {
             this.#running = undefined;
           }),

@@ -82,6 +82,7 @@ export function messengerCredentials(sql: SqlClient.SqlClient, key: Buffer) {
           continue;
         }
 
+        // A failed rotation is persisted as a reconnect requirement below.
         const rotated = yield* Effect.tryPromise({
           try: () => exchangeSlackBot(result.app, { refreshToken: result.refreshToken }, transport),
           catch: () => new Invalid("Slack messaging needs reconnect"),

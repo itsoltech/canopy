@@ -18,6 +18,7 @@ interface RequestOptions {
 
 async function retryAfter(response: Response) {
   const parsed = Option.getOrUndefined(
+    // Use the fallback retry delay if the rate-limit response has no usable JSON.
     Schema.decodeUnknownOption(RateLimit)(await response.json().catch(() => undefined)),
   );
 
@@ -72,6 +73,7 @@ export async function discordRequest(
   if (!response.ok)
     throw write ? discordError("unknown_write", "provider_error") : discordError("retryable", "provider_error", 5000);
 
+  // A non-JSON response has no Discord error envelope.
   const body = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(await response.json().catch(() => null)));
 
   if (body === undefined || body === null)

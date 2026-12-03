@@ -77,6 +77,7 @@ export async function httpMcpFailure(
   } catch {
     // The HTTP status remains useful even if the response body is interrupted.
   } finally {
+    // The HTTP status already determines the failure if the response stream has closed.
     await reader?.cancel().catch(() => undefined);
   }
 

@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { moduleDisabledMessage } from "../store/module-access.ts";
 import { create, toJsonString } from "@bufbuild/protobuf";
@@ -54,12 +55,31 @@ const newProducer = (): Producer => ({
 
 const mergeFollowUpActive = (prs: GitHubPullRequests, p: Producer) => p.mergeFollowUpUntil > prs.accounts.http.now();
 
+function reportPollFailure(cause: unknown) {
+  // A watch can lose its viewer, repository access or upstream budget between polls.
+  if (
+    cause instanceof ConnectError &&
+    [
+      Code.Canceled,
+      Code.NotFound,
+      Code.PermissionDenied,
+      Code.Unauthenticated,
+      Code.FailedPrecondition,
+      Code.ResourceExhausted,
+      Code.Unavailable,
+      Code.DeadlineExceeded,
+    ].includes(cause.code)
+  )
+    return;
+  backgroundFailure("GitHub pull request watch poll failed")(cause);
+}
+
 /** The sweep and streams share the same deadlines and single flight; there is no second header poller. */
 export async function pollVisiblePullRequests(prs: GitHubPullRequests) {
   for (const [id, p] of producers.get(prs) ?? []) {
     if (!p.viewers && !p.panels && !p.agents && !p.autoArchive && !mergeFollowUpActive(prs, p)) continue;
     // One unavailable repository must not prevent maintenance of the remaining threads.
-    await poll(prs, id, p).catch(() => undefined);
+    await poll(prs, id, p).catch(reportPollFailure);
   }
 }
 
@@ -108,7 +128,9 @@ function scheduleMergeFollowUp(prs: GitHubPullRequests, id: string, p: Producer)
     void detachDatabaseScope(() =>
       poll(prs, id, p)
         .then(() => scheduleMergeFollowUp(prs, id, p))
-        .catch(() => {
+        .catch((cause: unknown) => {
+          reportPollFailure(cause);
+
           if (mergeFollowUpActive(prs, p)) {
             p.nextMergeFollowUp = prs.accounts.http.now() + jitter(MERGE_FOLLOW_UP_INTERVAL_MS);
             scheduleMergeFollowUp(prs, id, p);
@@ -129,7 +151,8 @@ export async function followPullRequestAfterChecks(prs: GitHubPullRequests, id: 
   p.mergeFollowUpUntil = Math.max(p.mergeFollowUpUntil, prs.accounts.http.now() + MERGE_FOLLOW_UP_MS);
   p.nextMergeFollowUp = prs.accounts.http.now();
 
-  await poll(prs, id, p).catch(() => {
+  await poll(prs, id, p).catch((cause: unknown) => {
+    reportPollFailure(cause);
     p.nextMergeFollowUp = prs.accounts.http.now() + jitter(MERGE_FOLLOW_UP_INTERVAL_MS);
   });
 
@@ -186,8 +209,8 @@ export async function pollMergeArchivePullRequests(prs: GitHubPullRequests, ids:
       }
 
       await poll(prs, id, p);
-    } catch {
-      // One denied repository cannot block the owner's remaining threads.
+    } catch (cause) {
+      reportPollFailure(cause);
     }
   }
 }

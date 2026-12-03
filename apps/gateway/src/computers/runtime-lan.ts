@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { LAN_ROUTES } from "@canopy/domain/computers";
 
@@ -35,7 +36,7 @@ export function computersAdvertise(hostContext: LinkedComputers) {
 
   if (key !== hostContext[computersState].network) {
     hostContext[computersState].network = key;
-    void hostContext[computersState].lan?.tick(true).catch(() => {});
+    void hostContext[computersState].lan?.tick(true).catch(backgroundFailure("LAN discovery tick failed"));
   }
 
   if (next.join() === hostContext[computersState].advertised.join()) {
@@ -207,6 +208,8 @@ export async function computersFound(hostContext: LinkedComputers, nodeId: strin
 
   if (!hostContext[computersState].active.get(nodeId)?.size) {
     hostContext[computersState].retry.delete(nodeId);
-    void detachDatabaseScope(() => computersTick(hostContext).catch(() => {}));
+    void detachDatabaseScope(() =>
+      computersTick(hostContext).catch(backgroundFailure("Linked computer heartbeat failed")),
+    );
   }
 }

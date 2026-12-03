@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui, type ThreadSecretDelivery, type ThreadSecretReceipt } from "@canopy/contracts";
@@ -332,6 +333,7 @@ export class ThreadSecrets {
 
             return true;
           } catch {
+            // A failed handoff keeps the secret lease pending for reconnect.
             return false;
           }
         }),
@@ -345,6 +347,7 @@ export class ThreadSecrets {
     if (!worker) return;
     const { runtime, userId } = this.options;
 
+    // Withhold the secret unless its delivery can be authorized.
     return runDatabase(
       runtime,
       GatewayStore.use((s) =>
@@ -352,7 +355,7 @@ export class ThreadSecrets {
           this.options.loginAdmitted(connection, delivery, authorization, name),
         ),
       ),
-    ).catch(() => undefined);
+    ).catch(backgroundFailure("Could not read the authorized thread secret delivery"));
   }
 
   async receipt(connection: WorkerConnection, receipt: ThreadSecretReceipt): Promise<void> {
@@ -413,7 +416,12 @@ export class ThreadSecrets {
   }
 
   refresh() {
-    if (!this.#stopped) void detachDatabaseScope(() => this.tick().catch(() => {}));
+    if (!this.#stopped)
+      void detachDatabaseScope(() =>
+        this.tick().catch((cause: unknown) => {
+          if (!this.#stopped) backgroundFailure("Could not refresh thread secret leases")(cause);
+        }),
+      );
   }
 
   start(): void {

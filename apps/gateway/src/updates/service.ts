@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from "@connectrpc/connect";
@@ -113,7 +114,7 @@ export class GatewayUpdateService {
           if (command && this.connections.get(hello.workerId) === connection && epoch === this.#epoch)
             this.push(hello.workerId, command);
         })
-        .catch(() => {}),
+        .catch(backgroundFailure("Could not look up the worker update command")),
     );
     const abort = () => channel.close();
     ctx.signal.addEventListener("abort", abort, { once: true });

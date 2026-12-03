@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import type { CopyAttemptProgress } from "./attempt.ts";
 import type { JobProgress, JobRow } from "./jobs-store.ts";
@@ -66,13 +67,19 @@ export class AttemptReporter {
 
     if (now - this.#persisted >= PERSIST_MS) {
       this.#persisted = now;
-      void detachDatabaseScope(() => this.persist(this.live.row.id, progressOf(this.live.row)).catch(() => {}));
+      void detachDatabaseScope(() =>
+        this.persist(this.live.row.id, progressOf(this.live.row)).catch(
+          backgroundFailure("Could not persist workspace copy progress"),
+        ),
+      );
     }
   };
 
   /** Stores the counters the clients last saw, so a failed or finished job shows them after a reload too. */
   async flush(done?: CopyAttemptProgress) {
     if (done) this.report(done);
-    await this.persist(this.live.row.id, progressOf(this.live.row)).catch(() => {});
+    await this.persist(this.live.row.id, progressOf(this.live.row)).catch(
+      backgroundFailure("Could not persist workspace copy progress"),
+    );
   }
 }

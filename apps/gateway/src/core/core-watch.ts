@@ -7,7 +7,7 @@ import { coreState } from "./core-context.ts";
 import { coreCheckProvider, coreStartThread } from "./core-threads.ts";
 import type { GatewayCore } from "./core.ts";
 import { OWNER_FEEDS } from "./owner-feeds.ts";
-import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreGoals } from "./core-goals.ts";
 import { coreSteers } from "./core-messages.ts";
 import { coreCheckModel, coreProfileModels } from "./core-models.ts";
@@ -69,7 +69,10 @@ export const coreWatchMethods: CoreWatchMethods = {
     /** The thread continues a harness session already on its worker: no CreateThread (docs/thread-transfers.md). */
     native?: { bindingId: string },
   ): Promise<void> {
-    const existing = await coreRun(this, (s) => s.thread(id)).catch(() => undefined);
+    // A missing row is expected on first creation; creation checks the durable identity.
+    const existing = await coreRun(this, (s) => s.thread(id)).catch((cause: unknown) => {
+      if (!(cause instanceof NotFound)) coreBackgroundFailure(this, "Could not check the existing moved thread")(cause);
+    });
 
     if (existing) {
       await prepare();

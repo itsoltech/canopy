@@ -1,5 +1,6 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { THREADS_DISABLED_REASON } from "../store/module-worker-commands.ts";
-import { ACP_SECRETS_UNAVAILABLE } from "../store/errors.ts";
+import { ACP_SECRETS_UNAVAILABLE, NotFound } from "../store/errors.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -59,7 +60,10 @@ export const busRequestsMethods: BusRequestsMethods = {
 
     const calling = await this[busState].host
       .run(GatewayStore.use((s) => s.thread(supplied.threadId)))
-      .catch(() => undefined);
+      // Fail closed if the calling thread cannot be verified.
+      .catch((cause: unknown) => {
+        if (!(cause instanceof NotFound)) backgroundFailure("Could not verify the calling agent thread")(cause);
+      });
 
     if (
       !calling ||

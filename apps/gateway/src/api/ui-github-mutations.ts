@@ -64,6 +64,7 @@ export function githubMutationHandlers(
           try {
             return mutationReceipt(await reconcileCreate(core, row));
           } catch {
+            // Preserve the accepted mutation receipt for a later reconciliation.
             return receipt;
           }
         }
