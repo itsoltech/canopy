@@ -4,7 +4,7 @@ import type { SqlClient } from "effect/sql";
 import type { ConnectorBase } from "./accounts.ts";
 import { fail, type AccountRow, type Credentials, type RegisteredApp } from "./records.ts";
 import { exchangeSlackBot } from "./slack-messaging-oauth.ts";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import {
   accountColumns,
   openMessengerCredentials,

@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
 import { Schema } from "effect";
-import { decryptSecret, loadSecretsKey } from "../store/secrets.ts";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { decryptSecret, loadSecretsKey } from "@canopy/db/secrets";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import type { RestoreReceipt } from "./postgres-target.ts";
 
 export interface DatabaseSnapshot {

@@ -1,10 +1,10 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
-import { isSqlite } from "../store/storage-sql.ts";
-import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
-import { sqlitePath } from "./migration-database.ts";
-import { decryptSecret, loadSecretsKey } from "../store/secrets.ts";
+import { isSqlite } from "@canopy/db/sql-dialect";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
+import { sqlitePath } from "@canopy/db/migration-source";
+import { decryptSecret, loadSecretsKey } from "@canopy/db/secrets";
 import {
   consolidationCatalog,
   consolidationDatabase,
@@ -13,7 +13,7 @@ import {
   keySql,
   publicTable,
   type Database,
-} from "./consolidation-catalog.ts";
+} from "./catalog.ts";
 import {
   projectionFrames,
   projectionOperation,
@@ -21,9 +21,9 @@ import {
   projectionSecretsTable,
   readProjectionManifest,
   type ProjectionManifest,
-} from "./consolidation-projection-format.ts";
-import { assertProjectionOffline, selectedOwner } from "./consolidation-projection-source.ts";
-import { consolidationSecretId, consolidationError } from "./consolidation-types.ts";
+} from "./projection-format.ts";
+import { assertProjectionOffline, selectedOwner } from "./projection-source.ts";
+import { consolidationSecretId, consolidationError } from "./types.ts";
 
 interface LoadOptions {
   operationId: string;

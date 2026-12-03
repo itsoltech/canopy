@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Schema } from "effect";
 import { CutoverError } from "./cutover-files.ts";
-import { decodeTargetState, type CutoverRequest } from "./cutover-protocol.ts";
+import { decodeTargetState, type CutoverRequest } from "@canopy/domain/cutover-protocol";
 
 export const sshConfig = Schema.Struct({
   destination: Schema.String.check(

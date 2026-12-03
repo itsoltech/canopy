@@ -1,7 +1,7 @@
 import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { ident, keySql, staged, type Database, type SelectedTable } from "./consolidation-catalog.ts";
-import { consolidationError, type ConsolidationBlocker, type ConsolidationInput } from "./consolidation-types.ts";
+import { ident, keySql, staged, type Database, type SelectedTable } from "@canopy/consolidation/catalog";
+import { consolidationError, type ConsolidationBlocker, type ConsolidationInput } from "@canopy/consolidation/types";
 
 // The source key records the original memory scope. The destination scope follows the
 // project, worker, bot and conversation when those foreign keys are rebased.

@@ -1,6 +1,6 @@
 import { Effect } from "effect";
-import type { Database } from "./consolidation-catalog.ts";
-import type { ConsolidationBlocker, ConsolidationInput } from "./consolidation-types.ts";
+import type { Database } from "@canopy/consolidation/catalog";
+import type { ConsolidationBlocker, ConsolidationInput } from "@canopy/consolidation/types";
 
 export function rebaseSqliteMemory(sql: Database, input: ConsolidationInput) {
   return Effect.gen(function* () {

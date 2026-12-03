@@ -11,7 +11,7 @@ import {
   sqliteRelocationAvailable,
 } from "../../../tests/integration/support/gateway-relocation.ts";
 import type { SshConfig } from "../../gateway/src/migration/cutover-ssh.ts";
-import { parseLocalConfig } from "../../worker/src/config/local.ts";
+import { parseLocalConfig } from "@canopy/domain/worker-local-config";
 import { remoteWorkerDirectory } from "../src/remote-client.ts";
 import { runtimePaths } from "../src/runtime/launch.ts";
 import { DesktopGatewayMigration } from "../src/runtime/migration-desktop.ts";

@@ -10,7 +10,7 @@ import { AsyncChannel } from "@canopy/transport";
 import { PgClient } from "@effect/sql-pg";
 import { Effect } from "effect";
 import { GatewayCore } from "../../apps/gateway/src/core/core.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { computersReconnect } from "../../apps/gateway/src/computers/runtime-connection.ts";
 import { computersState } from "../../apps/gateway/src/computers/runtime-context.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";

@@ -9,7 +9,7 @@ import { type SqlClient } from "effect/sql";
 import { INSTANCE_ID, type InstanceRow, type StoredEnvVar } from "../store/instance-config.ts";
 import { SECRET_PREFIX } from "../store/instance-checks.ts";
 import { proxyFingerprint, type ProxyRow } from "../store/proxy-records.ts";
-import { decryptSecret, SECRETS_KEY_ID } from "../store/secrets.ts";
+import { decryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import type { ConfigRow } from "./persistence.ts";
 import { alive } from "./provider-records.ts";
 import { instanceColumns, orderedEnv, proxyColumns, valuesOf } from "./provider-values.ts";

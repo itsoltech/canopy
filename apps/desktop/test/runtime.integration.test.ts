@@ -12,14 +12,14 @@ import { Result } from "effect";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel, startGrpcServer } from "@canopy/transport";
-import { generateIdentity } from "../../gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { tempDir } from "@canopy/testing";
 import { DesktopRuntime, type RuntimePaths, type Secrets } from "../src/runtime/runtime.ts";
 import { controllerEntry, runtimePaths } from "../src/runtime/launch.ts";
 import { until } from "../src/runtime/process.ts";
 import { postgresArchive, postgresRegistry } from "./postgres-fixture.ts";
 import { pairDesktop, remoteWorkerDirectory, type DesktopClientCredential } from "../src/remote-client.ts";
-import { parseLocalConfig } from "../../worker/src/config/local.ts";
+import { parseLocalConfig } from "@canopy/domain/worker-local-config";
 
 const webToken = randomBytes(32).toString("hex");
 

@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { isSqlite, uuidSet } from "../store/storage-sql.ts";
 import { one } from "../store/errors.ts";
-import { consolidationBlockers } from "./consolidation-blockers.ts";
+import { consolidationBlockers } from "@canopy/consolidation/blockers";
 
 type Source = { nodeId: string; ownerUserId: string; name: string };
 

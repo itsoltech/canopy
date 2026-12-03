@@ -14,10 +14,9 @@ import { dirname, resolve } from "node:path";
 import { createClient } from "@connectrpc/connect";
 import { WorkerEnrollmentService } from "@canopy/contracts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
-import { createGrpcClientTransport, pinnedCertificate } from "@canopy/transport";
-import type { LocalConfig } from "./config/local.ts";
-import { GATEWAY_TRANSPORT_MESSAGE, trustedGatewayOrigin } from "./config/gateway-origin.ts";
-import { isStandalone, serviceSnippet } from "@canopy/updater";
+import { createGrpcClientTransport, pinnedCertificate } from "./index.ts";
+import type { LocalConfig } from "@canopy/domain/worker-local-config";
+import { GATEWAY_TRANSPORT_MESSAGE, trustedGatewayOrigin } from "./worker-gateway-origin.ts";
 
 export interface EnrollmentOptions {
   gateway: string;
@@ -103,25 +102,4 @@ export async function enrollWorker(options: EnrollmentOptions): Promise<LocalCon
   } finally {
     closeSync(fd);
   }
-}
-
-/** How this worker is started again: the standalone binary itself (bun build --compile), else Bun with the source entry. */
-export function workerCommand(): readonly [string, ...string[]] {
-  const compiled = import.meta.dir.includes("$bunfs") || import.meta.dir.includes("~BUN");
-
-  return compiled ? [process.execPath] : [process.execPath, resolve(import.meta.dir, "main.ts")];
-}
-
-/** Snippets contain paths only; credentials stay in worker.json. No automatic service installation. */
-export function workerServiceSnippet(
-  platform: string,
-  configPath: string,
-  entrypoint = isStandalone() ? "" : resolve(import.meta.dir, "main.ts"),
-  bunPath = process.execPath,
-): string {
-  return serviceSnippet("worker", platform, bunPath, [
-    ...(entrypoint ? [entrypoint] : []),
-    "--config",
-    resolve(configPath),
-  ]);
 }

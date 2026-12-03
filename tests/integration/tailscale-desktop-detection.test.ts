@@ -5,7 +5,7 @@ import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { startGrpcServer } from "@canopy/transport";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { tailscaleMessage } from "../../apps/gateway/src/network/tailscale/addresses.ts";
 import { locateTailscale, runCli } from "../../apps/gateway/src/network/tailscale/cli.ts";
 import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts";

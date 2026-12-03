@@ -7,7 +7,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { createHash } from "node:crypto";
 import { Client } from "ssh2";
-import { decryptSecret, encryptSecret, loadSecretsKey, SECRETS_KEY_ID } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret, loadSecretsKey, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import type { CoreRuntime } from "./core.ts";
 import type { WorkerAdministration } from "./worker-administration.ts";
 import { ed25519KeyPair } from "./ssh-keys.ts";

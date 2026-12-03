@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "./store.ts";
 import { InstanceConflict } from "./instance-checks.ts";
-import { decryptSecret } from "./secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { storedAccounts } from "./proxy-management.ts";
 
 export type ProxyOptions = {

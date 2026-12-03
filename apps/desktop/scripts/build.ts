@@ -215,8 +215,8 @@ async function buildSidecar(name: string, entry: string) {
 
 const sidecars = {
   controller: "src/controller.ts",
-  gateway: "src/sidecars/gateway.ts",
-  worker: "src/sidecars/worker.ts",
+  gateway: "../gateway/src/desktop-sidecar.ts",
+  worker: "../worker/src/desktop-sidecar.ts",
 };
 
 const electron = installedNotice("apps/desktop", "electron");

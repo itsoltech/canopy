@@ -5,7 +5,7 @@ import type { SqlClient } from "effect/sql";
 import { connectorSealing } from "../connectors/sealing.ts";
 import type { RegisteredApp } from "../connectors/records.ts";
 import { exchangeSlackBot } from "../connectors/slack-messaging-oauth.ts";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { Invalid } from "../store/store.ts";
 import { linkedMessengerActive } from "./linked-account.ts";
 import { accountColumns, openMessengerCredentials, type AccountRow } from "./account-records.ts";

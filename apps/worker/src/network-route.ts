@@ -5,9 +5,9 @@ import { NetworkRouteStatusSchema, WorkerLinkService, type NetworkRoutes, ui } f
 import { createGrpcClientTransport, pinnedCertificate, pinnedOrigins, type PinnedRoutes } from "@canopy/transport";
 import { installKind } from "@canopy/updater";
 import type { GatewayLink } from "./gateway-link/index.ts";
-import type { GatewayEndpoint, LocalConfig } from "./config/local.ts";
+import type { GatewayEndpoint, LocalConfig } from "@canopy/domain/worker-local-config";
 import { saveMigratedConfig } from "./config/migration.ts";
-import { trustedGatewayOrigin } from "./config/gateway-origin.ts";
+import { trustedGatewayOrigin } from "@canopy/transport/worker-gateway-origin";
 
 export function endpointOptions(endpoint: GatewayEndpoint) {
   const ca = endpoint.gateway_certificate ?? (endpoint.ca_file ? readFileSync(endpoint.ca_file) : undefined);

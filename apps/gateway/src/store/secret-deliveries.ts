@@ -2,7 +2,7 @@ import { rowLock, isSqlite } from "./storage-sql.ts";
 import { messageTimestamp } from "../sql-values.ts";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { decryptSecret } from "./secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import type { ThreadSecretRow } from "./thread-secrets.ts";
 
 /** Advance the durable reconnect sweep. Revision/status/value and receipts remain authoritative. */

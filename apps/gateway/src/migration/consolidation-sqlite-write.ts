@@ -1,6 +1,6 @@
 import { Effect } from "effect";
-import { ident, keySql, staged, publicTable, type Database, type SelectedTable } from "./consolidation-catalog.ts";
-import { consolidationError } from "./consolidation-types.ts";
+import { ident, keySql, staged, publicTable, type Database, type SelectedTable } from "@canopy/consolidation/catalog";
+import { consolidationError } from "@canopy/consolidation/types";
 
 const suspended = new Map(
   Object.entries({

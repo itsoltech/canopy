@@ -3,7 +3,7 @@ import { isSqlite, rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { isRef, type StoredEnvVar } from "./instance-config.ts";
-import { encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 
 const CREDENTIAL_ENV = [
   "ANTHROPIC_AUTH_TOKEN",

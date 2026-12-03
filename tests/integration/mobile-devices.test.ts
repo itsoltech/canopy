@@ -16,7 +16,7 @@ import { nodePinnedTransport } from "./support/phone.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
 import { create } from "@bufbuild/protobuf";
 import { SERVICE_TOKEN, eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";

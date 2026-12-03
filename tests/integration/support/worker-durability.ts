@@ -9,8 +9,8 @@ import { Journal } from "@canopy/worker/journal";
 import { WorkerHost, serveLink } from "@canopy/worker/runtime";
 import { ManagedRuntime, Result } from "effect";
 import { SqlClient } from "effect/sql";
-import { loadLocalConfig } from "../../../apps/worker/src/config/local.ts";
-import { enrollWorker } from "../../../apps/worker/src/enroll.ts";
+import { loadLocalConfig } from "@canopy/domain/worker-local-config";
+import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { eventually, watchUntil, type TestGateway } from "./gateway.ts";
 
 async function connectWorker(gw: Pick<TestGateway, "grpcUrl">, directory: string, id: string, credential: string) {

@@ -2,7 +2,7 @@ import { databaseNow, rowLock } from "./sql.ts";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { Invalid, NotFound } from "../store/store.ts";
 import type { AccountLease } from "./types.ts";
 import { accountView, accountColumns, openMessengerCredentials, type AccountRow } from "./account-records.ts";

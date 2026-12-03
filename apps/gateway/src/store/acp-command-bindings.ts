@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { InstanceConflict } from "./instance-checks.ts";
 import { isRef, mergeEnv, type InstanceRow, type StoredOverrides, type StoredEnvVar } from "./instance-config.ts";
-import { decryptSecret } from "./secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 
 type Definition = Pick<InstanceRow, "runtime" | "env">;
 

@@ -11,7 +11,7 @@ import {
   SECRETS_KEY_ID_PATTERN,
   SecretEnvelopeError,
   type SecretContext,
-} from "./secrets.ts";
+} from "@canopy/db/secrets";
 
 type Env = Readonly<Record<string, string | undefined>>;
 

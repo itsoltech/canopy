@@ -30,6 +30,10 @@ for (const channel of ["stable", "beta", "nightly", "development"] as const) {
       .png()
       .toFile(join(directory, `icon-${size}.png`));
 
+  const tiles = join(root, "apps/mobile/assets/channels");
+  await mkdir(tiles, { recursive: true });
+  await copyFile(join(directory, "icon-256.png"), join(tiles, `${channel}.png`));
+
   await writeFile(join(directory, "icon.ico"), await ico(master));
 
   if (channel === "development") await writeFile(join(directory, "icon.icns"), await icns(master));

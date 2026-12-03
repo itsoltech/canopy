@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 
 export interface ConsolidationInput {
   sourceDatabaseUrl: string;

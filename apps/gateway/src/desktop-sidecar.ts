@@ -9,4 +9,4 @@ process.stdin.on("end", () => (process.listenerCount("SIGTERM") > 0 ? process.em
 
 process.stdin.resume();
 
-await import("../../../gateway/src/main.ts");
+await import("./main.ts");

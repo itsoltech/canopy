@@ -272,7 +272,8 @@ Dev używa neutralnej szarości z kryciem 8%, 3% i 0%. W Stable tło pod drzewem
 
 `bun scripts/icons/channel-icons.ts` odtwarza zasoby w
 `apps/web/static/channels/{stable,beta,nightly,development}` i domyślne ikony Stable
-w katalogu `static`. Opcja `--previews <katalog>` zapisuje plansze, małe rozmiary
+w katalogu `static`. Kafelki 256 px dla Metro zapisuje w `apps/mobile/assets/channels`.
+Opcja `--previews <katalog>` zapisuje plansze, małe rozmiary
 na jasnym i ciemnym pasku oraz podglądy pod maskami iOS i Androida.
 Repozytorium zawiera gotowe SVG, PNG, ICO, ekrany startowe i warstwy ikon
 adaptacyjnych. Wydania macOS i iOS kompilują [projekty Icon Composer](../design/brand/apple)
@@ -432,7 +433,7 @@ są wyłączone z tego przebiegu. Dla zmian źródeł TS/Svelte CI dołącza tes
 czytają pliki aplikacji z dysku i sprawdzają reguły dostępu do modeli oraz do sekretów BFF.
 Przykładowo zmiana koloru w `shared/ui/button.ts` uruchamia build web. CI pomija wtedy
 shardy platformy, kompilację gatewaya i workera oraz natywne smoke.
-Kontroler desktopu, katalogi `runtime/` i `sidecars/`, pakowanie, kod natywny, wspólne
+Kontroler desktopu, katalog `runtime/` i punkty wejścia procesów gatewaya i workera, pakowanie, kod natywny, wspólne
 pakiety, kontrakty, lockfile oraz usunięcia i przeniesienia kodu wybierają pełne CI.
 Kontroler uruchamia osobne procesy i ładuje gotowy BFF. Te zależności wykraczają poza graf importów.
 

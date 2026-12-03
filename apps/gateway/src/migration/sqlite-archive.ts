@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { sqliteArchiveVersion, POSTGRES_BASELINE_MIGRATION, publishSqliteRestore } from "@canopy/db/sqlite-bootstrap";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import { ownerError, verifiedIdentity, type DatabaseSnapshot } from "./postgres-metadata.ts";
 import { validateReceipt, type RestoreReceipt } from "./postgres-target.ts";
 import { openRelocationDatabase } from "./sqlite-relocation.ts";

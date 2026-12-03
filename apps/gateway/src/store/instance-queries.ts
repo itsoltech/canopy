@@ -21,7 +21,7 @@ import {
   type StoredEnvVar,
   type StoredRuntime,
 } from "./instance-config.ts";
-import { encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { Invalid, NotFound } from "./store.ts";
 import { SECRET_PREFIX, checkRuntime, toUi, type ConfigRow, type WorkerRow } from "./instance-checks.ts";
 import { migrateProxies } from "./proxy-migration.ts";

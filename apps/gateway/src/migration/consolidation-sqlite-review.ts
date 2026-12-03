@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { Database } from "./consolidation-catalog.ts";
+import type { Database } from "@canopy/consolidation/catalog";
 
 /** Keep an online target's WAL read snapshot while reviewing the projection in TEMP.
  * Closing the reservation rolls back the transaction and discards every staging write.

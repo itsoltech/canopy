@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createCipheriv, randomBytes } from "node:crypto";
-import { decryptSecret, encryptSecret, envelopeKeyId, loadSecretsKey, type SecretContext } from "./secrets.ts";
+import { decryptSecret, encryptSecret, envelopeKeyId, loadSecretsKey, type SecretContext } from "@canopy/db/secrets";
 import { loadSecretsKeyRing, SecretsKeyRing } from "./secrets-key-ring.ts";
 
 const context: SecretContext = { table: "project_secrets", column: "ciphertext", rowId: ["p1", "TOKEN"] };

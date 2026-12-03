@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { sqliteStatus, registerSqliteSchemaFunctions } from "@canopy/db/sqlite-bootstrap";
-import { acquireSqliteLifecycle, trySqliteShutdownClaim } from "./sqlite-lifecycle.ts";
+import { acquireSqliteLifecycle, trySqliteShutdownClaim } from "@canopy/db/sqlite-lifecycle";
 import type { RelocationFence } from "./relocation-fence.ts";
 
 export const sqliteRelocationIdleBeforeV4 = `NOT EXISTS (SELECT 1 FROM turns WHERE status='running')

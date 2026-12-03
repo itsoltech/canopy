@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit, Schema } from "effect";
 import { sqliteReviewSnapshot } from "./consolidation-sqlite-review.ts";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
-import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { isSqlite } from "../store/storage-sql.ts";
 import { SqlClient } from "effect/sql";
 import {
@@ -12,7 +12,7 @@ import {
   staged,
   type Database,
   type SelectedTable,
-} from "./consolidation-catalog.ts";
+} from "@canopy/consolidation/catalog";
 import { checkTableReferences, mergeConsolidation, validateApproval } from "./consolidation-merge.ts";
 import {
   persistConsolidationRoutes,
@@ -32,11 +32,11 @@ import {
   type ConsolidationInput,
   type ConsolidationReceipt,
   type ConsolidationReview,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 import { restoreHistoricalAdmission, writeConsolidation } from "./consolidation-write.ts";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 
-export { consolidationSecretId } from "./consolidation-types.ts";
+export { consolidationSecretId } from "@canopy/consolidation/types";
 
 export type {
   ApprovedConsolidationSecret,
@@ -44,7 +44,7 @@ export type {
   ConsolidationInput,
   ConsolidationReceipt,
   ConsolidationReview,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 
 export function inspectConsolidation(input: ConsolidationInput): Promise<ConsolidationReview> {
   validateConsolidation(input);

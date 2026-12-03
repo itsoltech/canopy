@@ -5,13 +5,22 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./web-ingress": "./src/web-ingress.ts"
+    "./web-ingress": "./src/web-ingress.ts",
+    "./web/faults": "./src/web/faults.ts",
+    "./web/probe": "./src/web/probe.ts",
+    "./web/requests": "./src/web/requests.ts",
+    "./computer-identity": "./src/computer-identity.ts",
+    "./worker-gateway-origin": "./src/worker-gateway-origin.ts",
+    "./worker-enrollment": "./src/worker-enrollment.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@canopy/contracts": "workspace:*",
+    "@canopy/domain": "workspace:*",
     "@connectrpc/connect": "2.3.0",
-    "@connectrpc/connect-node": "2.3.0"
+    "@connectrpc/connect-node": "2.3.0",
+    "@peculiar/x509": "1.14.2"
   }
 }

@@ -1,5 +1,5 @@
 import type { CoreRuntime } from "../core/core-context.ts";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { readMobilePushBadge } from "./badge.ts";
 import {
   claimPushDismissals,

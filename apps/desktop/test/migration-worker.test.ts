@@ -6,7 +6,7 @@ import { tempDirs } from "@canopy/testing";
 import { startGrpcServer } from "@canopy/transport";
 import { Effect, Result } from "effect";
 import { createWorkerLink, type WorkerLink } from "../../gateway/src/worker-link/service.ts";
-import { parseLocalConfig, type LocalConfig } from "../../worker/src/config/local.ts";
+import { parseLocalConfig, type LocalConfig } from "@canopy/domain/worker-local-config";
 import { Journal } from "../../worker/src/journal/journal.ts";
 import { remoteWorkerDirectory } from "../src/remote-client.ts";
 import { localGatewayTarget } from "../src/runtime/gateway-env.ts";
@@ -151,7 +151,7 @@ test("the restarted Remote worker replays the original journal after an interrup
       logs,
       services,
       bun: process.execPath,
-      entry: join(import.meta.dir, "../src/sidecars/worker.ts"),
+      entry: join(import.meta.dir, "../../worker/src/desktop-sidecar.ts"),
       env: {
         PATH: process.env["PATH"],
         SYSTEMROOT: process.env["SYSTEMROOT"],

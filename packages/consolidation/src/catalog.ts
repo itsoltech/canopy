@@ -1,9 +1,9 @@
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
-import { sqlitePath } from "./migration-database.ts";
-import { databaseUrl } from "../database-credentials.ts";
-import { isSqlite } from "../store/storage-sql.ts";
-import { sqliteCatalog, sqliteProjectedSchema } from "./consolidation-sqlite-catalog.ts";
+import { sqlitePath } from "@canopy/db/migration-source";
+import { databaseUrl } from "@canopy/db/database-credentials";
+import { isSqlite } from "@canopy/db/sql-dialect";
+import { sqliteCatalog, sqliteProjectedSchema } from "./sqlite-catalog.ts";
 import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { POSTGRES_BASELINE_MIGRATION } from "@canopy/db/sqlite-bootstrap";
 import { PgClient } from "@effect/sql-pg";
@@ -20,8 +20,8 @@ import {
   SLACK_CONTEXT_MIGRATION,
   THREAD_TRANSFERS_MIGRATION,
   type ImportTable,
-} from "./consolidation-tables.ts";
-import { consolidationDigest, consolidationError } from "./consolidation-types.ts";
+} from "./tables.ts";
+import { consolidationDigest, consolidationError } from "./types.ts";
 
 const INACTIVITY_ARCHIVE_MIGRATION = 239;
 

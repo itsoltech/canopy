@@ -3,7 +3,7 @@ import { daysFromNow, pushWallTime } from "./sql.ts";
 import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { retirePushGrant } from "./revocation-store.ts";
 
 export type PushPlatform = "ios" | "android";

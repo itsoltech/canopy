@@ -5,9 +5,9 @@ import { join, dirname } from "node:path";
 import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { Schema } from "effect";
-import { certificateIdentity } from "../computers/identity.ts";
-import { consolidationError } from "./consolidation-types.ts";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { certificateIdentity } from "@canopy/transport/computer-identity";
+import { consolidationError } from "./types.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 
 const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const integer = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));

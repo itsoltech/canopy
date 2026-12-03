@@ -7,12 +7,20 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./sqlite-client": "./src/sqlite-client/index.ts",
-    "./sqlite-bootstrap": "./src/sqlite-bootstrap/index.ts"
+    "./sqlite-bootstrap": "./src/sqlite-bootstrap/index.ts",
+    "./secrets": "./src/secrets.ts",
+    "./database-credentials": "./src/database-credentials.ts",
+    "./sqlite-lifecycle": "./src/sqlite-lifecycle.ts",
+    "./sql-dialect": "./src/sql-dialect.ts",
+    "./stored-command": "./src/stored-command.ts",
+    "./migration-source": "./src/migration-source.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@canopy/contracts": "workspace:*",
     "@effect/sql-pg": "4.1.5",
     "effect": "4.1.5"
   }

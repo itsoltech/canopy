@@ -288,7 +288,7 @@ Procesy dostawców w osobnym procesie, który przeżywa restart procesu workera.
 
 ### 4.1 Jeden gateway na lokalny plik
 
-Proces gatewaya utrzymuje wyłączną blokadę `.lifecycle` obok pliku bazy. Po jego zakończeniu nowy proces otwiera tę samą bazę. Trwałe komendy, kursory i dzierżawy pozostają na dysku. Workery buforują niepotwierdzone zdarzenia we własnych dziennikach do ponownego połączenia. [Blokada procesu](../apps/gateway/src/migration/sqlite-lifecycle.ts)
+Proces gatewaya utrzymuje wyłączną blokadę `.lifecycle` obok pliku bazy. Po jego zakończeniu nowy proces otwiera tę samą bazę. Trwałe komendy, kursory i dzierżawy pozostają na dysku. Workery buforują niepotwierdzone zdarzenia we własnych dziennikach do ponownego połączenia. [Blokada procesu](../packages/db/src/sqlite-lifecycle.ts)
 
 Klient SQLite włącza WAL, `synchronous=FULL` i klucze obce. Transakcja `BEGIN IMMEDIATE` rezerwuje zapis przed odczytem stanu potrzebnego do przyznania dzierżawy. Warunki dotyczące właściciela, rewizji, tokenu lub epoki pozostają częścią operacji. Po błędzie transakcji zewnętrzne żądanie może dostać połączenie dopiero po wycofaniu zmian. [Klient](../packages/db/src/sqlite-client/index.ts) · [Testy współbieżności](../packages/db/test/sqlite-client.test.ts)
 

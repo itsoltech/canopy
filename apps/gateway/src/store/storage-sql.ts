@@ -1,14 +1,12 @@
 import type { SqlClient, Statement } from "effect/sql";
+import { isSqlite } from "@canopy/db/sql-dialect";
 
-export const isSqlite = (sql: SqlClient.SqlClient) => sql.onDialectOrElse({ sqlite: () => true, orElse: () => false });
+export { isSqlite, databaseNow } from "@canopy/db/sql-dialect";
 
 /** SQLite's BEGIN IMMEDIATE reserves the writer before these transaction reads. */
 export function rowLock(sql: SqlClient.SqlClient, clause: Statement.Fragment = sql`FOR UPDATE`) {
   return isSqlite(sql) ? sql`` : clause;
 }
-
-export const databaseNow = (sql: SqlClient.SqlClient) =>
-  isSqlite(sql) ? sql`strftime('%Y-%m-%dT%H:%M:%f000Z','now')` : sql`now()`;
 
 export const secondsFromNow = (sql: SqlClient.SqlClient, seconds: number) =>
   isSqlite(sql)

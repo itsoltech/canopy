@@ -11,7 +11,7 @@ import {
   SQLITE_SCHEMA_VERSION,
 } from "@canopy/db/sqlite-bootstrap";
 import { Schema } from "effect";
-import { loadSecretsKey } from "../store/secrets.ts";
+import { loadSecretsKey } from "@canopy/db/secrets";
 import {
   dumpDatabase,
   requireOfflineSource,
@@ -19,8 +19,9 @@ import {
   type DatabaseSnapshot as PostgresSnapshot,
 } from "./postgres.ts";
 
-import { inspectDatabase, readRestoreReceipt, sqlitePath } from "./migration-database.ts";
-import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
+import { inspectDatabase, readRestoreReceipt } from "./migration-database.ts";
+import { sqlitePath } from "@canopy/db/migration-source";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { dumpSqlite, inspectSqliteArchive, restoreSqliteArchive, type SqliteSnapshot } from "./sqlite-archive.ts";
 
 type DatabaseSnapshot = PostgresSnapshot | SqliteSnapshot;

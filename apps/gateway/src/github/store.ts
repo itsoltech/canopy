@@ -2,7 +2,7 @@ import { githubRows } from "./storage.ts";
 import { isSqlite, rowLock, databaseNow } from "../store/storage-sql.ts";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { accountView, notFound, TokenPair, type AccountRow } from "./records.ts";
 import { githubAttempts } from "./store-attempts.ts";
 import { githubAgentAccessStore } from "./store-agent-access.ts";

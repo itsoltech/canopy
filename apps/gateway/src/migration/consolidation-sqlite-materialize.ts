@@ -11,15 +11,15 @@ import {
   ident,
   sqliteDatabaseFile,
   type SelectedTable,
-} from "./consolidation-catalog.ts";
+} from "@canopy/consolidation/catalog";
 import {
   requirePrivateProjectionDirectory,
   projectionFrames,
   type ProjectionManifest,
-} from "./consolidation-projection-format.ts";
-import { consolidationError } from "./consolidation-types.ts";
+} from "@canopy/consolidation/projection-format";
+import { consolidationError } from "@canopy/consolidation/types";
 
-import { extraProjectionTables } from "./consolidation-sqlite-row.ts";
+import { extraProjectionTables } from "@canopy/consolidation/sqlite-row";
 
 function createTables(db: NativeDatabase, manifest: ProjectionManifest, tables: readonly SelectedTable[]) {
   db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL,disabled_at TEXT) STRICT;

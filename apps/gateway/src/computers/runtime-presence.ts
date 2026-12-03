@@ -73,7 +73,7 @@ import {
   STEER_ATTACHMENTS,
 } from "@canopy/domain/computers";
 
-import { certificateIdentity, computerName, linkAddress } from "./identity.ts";
+import { certificateIdentity, computerName, linkAddress } from "@canopy/transport/computer-identity";
 
 import { computersBroadcast, computersPulse, computersTick } from "./runtime-connection.ts";
 import { computersState } from "./runtime-context.ts";

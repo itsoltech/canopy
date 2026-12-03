@@ -6,7 +6,7 @@ import { safeStorage } from "electron";
 import { Schema } from "effect";
 import { keychain } from "./client-vault.ts";
 import { syncDirectory, writePrivateFile } from "./runtime/private-file.ts";
-import { desktopDeviceSchema } from "../../gateway/src/migration/cutover-protocol.ts";
+import { desktopDeviceSchema } from "@canopy/domain/cutover-protocol";
 
 const decodeDevice = Schema.decodeUnknownSync(
   Schema.fromJsonString(

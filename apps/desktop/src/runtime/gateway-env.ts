@@ -10,7 +10,7 @@ import { writePrivateFile } from "./private-file.ts";
 
 /** New identity for each local configuration. Only the supervised gateway needs the private key on restart. */
 export async function localGatewayTarget(directory: string, port: number, serviceToken: string) {
-  const { generateIdentity } = await import("../../../gateway/src/computers/identity.ts");
+  const { generateIdentity } = await import("@canopy/transport/computer-identity");
   const { certificate, fingerprint, privateKey } = await generateIdentity();
   const tls = join(directory, "local-gateway-tls");
   mkdirSync(tls, { recursive: true, mode: 0o700 });

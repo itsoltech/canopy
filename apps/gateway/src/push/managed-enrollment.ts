@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { CoreRuntime } from "../core/core-context.ts";
-import { decryptSecret, encryptSecret } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 import {
   completeEnrollmentBody,
   requestPushChallenge,

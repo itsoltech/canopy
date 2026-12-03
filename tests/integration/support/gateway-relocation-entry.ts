@@ -2,7 +2,7 @@ import { lstat, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { Option, Schema } from "effect";
-import { decodeTargetState } from "../../../apps/gateway/src/migration/cutover-protocol.ts";
+import { decodeTargetState } from "@canopy/domain/cutover-protocol";
 
 export const gatewayEntry = join(import.meta.dir, "../../../apps/gateway/src/main.ts");
 export const relocationEntry = import.meta.path;

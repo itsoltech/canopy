@@ -10,4 +10,4 @@ process.once("SIGTERM", () => {
   if (process.listenerCount("SIGTERM") === 0) process.exit(143);
 });
 
-await import("../../../worker/src/main.ts");
+await import("./main.ts");

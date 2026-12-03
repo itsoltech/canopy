@@ -3,7 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { X509Certificate } from "node:crypto";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { normalizedRelayOrigin, PUSH_KEY, type PushRelayOptions } from "./relay.ts";
 
 const CERTIFICATE =

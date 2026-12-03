@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import { computerLink, Provider, ui } from "@canopy/contracts";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { tempDir } from "@canopy/testing";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { linkedComputers } from "./support/computers.ts";

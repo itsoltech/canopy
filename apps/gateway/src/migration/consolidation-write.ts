@@ -9,8 +9,8 @@ import {
   type SqliteAdmission,
 } from "./consolidation-sqlite-write.ts";
 import { Effect } from "effect";
-import { encryptSecret, SECRETS_KEY_ID } from "../store/secrets.ts";
-import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "./consolidation-catalog.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
+import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "@canopy/consolidation/catalog";
 import type { MergeMatch } from "./consolidation-merge.ts";
 import {
   consolidationError,
@@ -18,7 +18,7 @@ import {
   type ConsolidationApproval,
   type ConsolidationInput,
   type ConsolidationReview,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 
 export function writeConsolidation(
   target: Database,

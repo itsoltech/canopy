@@ -1,7 +1,7 @@
 import { type JsonValue } from "@bufbuild/protobuf";
 import { Effect, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { isRoleValue, ROLE_KIND } from "./project-role-values.ts";
 import { equalValue, type Field } from "./persistence.ts";
 import { secretField } from "./provider-values.ts";

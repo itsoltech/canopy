@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { decodeAccountRows, type AccountRow } from "../connectors/records.ts";
 import { connectorSealing } from "../connectors/sealing.ts";
-import { decryptSecret, encryptSecret } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 import { compareClock, nextClock } from "./clock.ts";
 import { accountIdentity, CONNECTOR_FIELDS, connectorIdentity, connectorProjectAccess } from "./connector-values.ts";
 import { compactTombstone } from "./merge.ts";

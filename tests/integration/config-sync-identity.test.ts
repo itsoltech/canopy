@@ -3,7 +3,7 @@ import { PermissionMode, Provider, ProviderProfileKind } from "@canopy/contracts
 import { nodeRef } from "@canopy/domain/computers";
 import { dockerAvailable } from "@canopy/db/testing";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
-import { decryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import {
   configComputer,
   createInstance,

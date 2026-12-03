@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { type SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 import type { ConfigRow, Field } from "./persistence.ts";
 
 /**

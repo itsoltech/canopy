@@ -16,7 +16,7 @@ import { allowedInboundSlackFile } from "../../apps/gateway/src/messengers/conve
 import { inboundSlackTurnFiles } from "../../apps/gateway/src/messengers/store-inbound-files.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import { connectorStore, type ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
-import { encryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import type { AccountLease, MessengerEvent, SaveMessengerRoute } from "../../apps/gateway/src/messengers/types.ts";
 
 function services(db: TestPostgres, key: Buffer) {

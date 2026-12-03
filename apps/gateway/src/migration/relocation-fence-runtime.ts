@@ -5,7 +5,7 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Exit, Redacted, Scope } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqliteRelocationGuard } from "./sqlite-relocation.ts";
-import { databaseUrl } from "../database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import {
   relocationIdle,
   relocationOperatorLock,

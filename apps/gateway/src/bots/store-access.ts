@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { fenceBotWorkerCommands } from "../store/module-worker-commands.ts";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { Invalid, NotFound } from "../store/store.ts";
 import { stoppedRoutineActivity } from "./routine-activity.ts";
 import { handoffStore } from "./handoffs.ts";

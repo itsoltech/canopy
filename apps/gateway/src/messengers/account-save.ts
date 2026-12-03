@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { connectorSealing } from "../connectors/sealing.ts";
 import type { RegisteredApp } from "../connectors/records.ts";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { Invalid, NotFound } from "../store/store.ts";
 import { connectorTransaction } from "../config-sync/connector-records.ts";
 import { accountView, openMessengerCredentials, type AccountRow } from "./account-records.ts";

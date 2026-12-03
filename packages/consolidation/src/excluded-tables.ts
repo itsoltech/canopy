@@ -1,4 +1,4 @@
-import { reflectionSourceTables } from "./consolidation-memory.ts";
+import { reflectionSourceTables } from "./memory-tables.ts";
 
 // Each table outside the import has an explicit disposition. Identity, client and peer state are
 // bound to the old gateway. Runtime projections, queues and clocks are local to their installation.

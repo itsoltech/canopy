@@ -194,7 +194,9 @@
     "./platform": "./src/platform.ts",
     "./failure-presentation": "./src/failure-presentation.ts",
     "./failures": "./src/failures.ts",
-    "./markdown": "./src/markdown/index.ts"
+    "./markdown": "./src/markdown/index.ts",
+    "./worker-local-config": "./src/worker-local-config.ts",
+    "./cutover-protocol": "./src/cutover-protocol.ts"
   },
   "scripts": {
     "gen": "bun scripts/visual-kit.ts",

@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { envelopeKeyId, type SecretContext } from "./secrets.ts";
+import { envelopeKeyId, type SecretContext } from "@canopy/db/secrets";
 import type { SecretsKeyRing } from "./secrets-key-ring.ts";
 
 /** Columns sealed through the key ring. Each row is bound to its table, column and primary key. */

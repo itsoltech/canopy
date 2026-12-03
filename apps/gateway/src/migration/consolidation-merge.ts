@@ -1,4 +1,4 @@
-import { sqliteColumnValue, sqliteObject } from "./consolidation-sqlite-row.ts";
+import { sqliteColumnValue, sqliteObject } from "@canopy/consolidation/sqlite-row";
 import { rebaseAgentMemory } from "./consolidation-memory.ts";
 import { Effect } from "effect";
 import {
@@ -9,7 +9,7 @@ import {
   staged,
   type Database,
   type SelectedTable,
-} from "./consolidation-catalog.ts";
+} from "@canopy/consolidation/catalog";
 import {
   consolidationDigest,
   consolidationSecretId,
@@ -20,7 +20,7 @@ import {
   type ConsolidationInput,
   type ConsolidationReview,
   type ConsolidationSecret,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 
 export interface MergeMatch extends ConsolidationConflict {
   targetDigest: string;

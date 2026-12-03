@@ -8,9 +8,9 @@ import { tempDir } from "@canopy/testing";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
-import { generateIdentity } from "../src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { inspectDatabase, restoreDatabase } from "../src/migration/postgres.ts";
-import { encryptSecret } from "../src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 
 const ownerEmail = "move-gateway@example.test";
 const secret = randomBytes(32);

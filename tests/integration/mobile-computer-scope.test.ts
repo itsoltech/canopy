@@ -3,7 +3,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { linkedComputers } from "./support/computers.ts";

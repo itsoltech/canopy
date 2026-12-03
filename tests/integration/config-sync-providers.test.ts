@@ -5,7 +5,7 @@ import { computerLink, Provider, ProviderConfigurationMode, ProviderProfileKind,
 import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
-import { decryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import {
   configComputer,
   createInstance,

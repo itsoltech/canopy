@@ -581,6 +581,7 @@ canopy/
 ├── packages/
 │   ├── contracts/        # kod TS wygenerowany z /proto (protoc-gen-es), strict
 │   ├── transport/        # serwer/klient HTTP/2 (Connect/gRPC), AsyncChannel
+│   ├── consolidation/   # projekcja danych źródłowych i katalog tabel dla migracji między gatewayami
 │   ├── db/               # schemat i klient SQLite, import z PostgreSQL
 │   ├── domain/           # typy domenowe i reguły wspólne dla aplikacji
 │   ├── codex-protocol/   # typy app-server generowane z przypiętej wersji Codexa
@@ -598,7 +599,7 @@ canopy/
 
 Zasady zależności:
 
-- `apps/*` → `packages/*`. Aplikacje nie importują siebie nawzajem w kodzie; gateway i desktop uruchamiają gotowy build `apps/web`.
+- `apps/*` → `packages/*`. W kodzie `apps/<aplikacja>/src` reguła `canopy/no-cross-app-imports` sprawdza importy względne i nazwy pakietów innych aplikacji. Kontroler, gateway i worker korzystają ze wspólnych punktów wejścia w `packages/*`. Gateway i desktop uruchamiają gotowy build `apps/web`.
 - Typy protokołu tylko z `@canopy/contracts`. Ręcznie pisane typy dublujące protokół są niedozwolone.
 - `tests/integration` może importować publiczne wejścia aplikacji (`exports` w `package.json`), np. `@canopy/gateway/worker-link`.
 

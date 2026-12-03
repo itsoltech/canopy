@@ -9,7 +9,7 @@ import { Layer, ManagedRuntime } from "effect";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { gatewayServices } from "../runtime.ts";
 import { ComputerStore } from "./store.ts";
-import { generateIdentity } from "./identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { Routes } from "./routes.ts";
 import { validateMoveContent } from "./move-validation.ts";
 import { ActionContext } from "../core/action-context.ts";

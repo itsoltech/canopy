@@ -1,5 +1,5 @@
 import type { InitializeResult, McpServer } from "@canopy/acp";
-import { workerCommand } from "../../enroll.ts";
+import { workerCommand } from "../../worker-command.ts";
 
 type HttpServer = Extract<McpServer, { type: "http" }>;
 

@@ -4,16 +4,12 @@ import { open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { bootstrapSqlite, sqliteStatus } from "@canopy/db/sqlite-bootstrap";
 import { tempDirs } from "@canopy/testing";
-import { generateIdentity } from "../src/computers/identity.ts";
-import { encryptSecret } from "../src/store/secrets.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
+import { encryptSecret } from "@canopy/db/secrets";
 import { exportBundle, importBundle, verifyBundle } from "../src/migration/bundle.ts";
 import { writeCutoverFile } from "../src/migration/cutover-files.ts";
-import {
-  bundleRequest,
-  decodeTargetState,
-  type MoveRequest,
-  type DesktopCutoverDevice,
-} from "../src/migration/cutover-protocol.ts";
+import { bundleRequest } from "../src/migration/cutover-protocol.ts";
+import { decodeTargetState, type MoveRequest, type DesktopCutoverDevice } from "@canopy/domain/cutover-protocol";
 import { handleCutoverTarget } from "../src/migration/cutover-target.ts";
 import { inspectLinks } from "../src/migration/inspect-links.ts";
 import { inspectDatabaseCapacity, readRestoreReceipt } from "../src/migration/migration-database.ts";

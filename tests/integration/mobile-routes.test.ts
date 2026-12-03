@@ -3,7 +3,7 @@ import { createServer, type AddressInfo, type Server, type Socket } from "node:n
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener, type Listener } from "../../apps/gateway/src/network/listener.ts";
 import { plannedDeparture } from "../../apps/mobile/src/api/departure.ts";
 import {

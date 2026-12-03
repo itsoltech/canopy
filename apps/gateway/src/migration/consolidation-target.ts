@@ -1,16 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { parseEnv } from "node:util";
-import { consolidationDatabase } from "./consolidation-catalog.ts";
-import { selectedOwner } from "./consolidation-projection-source.ts";
-import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
+import { consolidationDatabase } from "@canopy/consolidation/catalog";
+import { selectedOwner } from "@canopy/consolidation/projection-source";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { openRelocationDatabase } from "./sqlite-relocation.ts";
-import { sqlitePath, withTrialDatabase } from "./migration-database.ts";
-import { loadSecretsKey } from "../store/secrets.ts";
+import { sqlitePath } from "@canopy/db/migration-source";
+import { withTrialDatabase } from "./migration-database.ts";
+import { loadSecretsKey } from "@canopy/db/secrets";
 import { parseApprovedSecrets } from "./consolidation-approved.ts";
 import { importConsolidation, inspectConsolidation, readConsolidationReceipt } from "./consolidation-import.ts";
-import { materializeConsolidationProjection } from "./consolidation-projection.ts";
-import type { ApprovedConsolidationSecret, ConsolidationInput, ConsolidationReceipt } from "./consolidation-types.ts";
+import { materializeConsolidationProjection } from "./consolidation-projection-materialize.ts";
+import type {
+  ApprovedConsolidationSecret,
+  ConsolidationInput,
+  ConsolidationReceipt,
+} from "@canopy/consolidation/types";
 import {
   joinArchive,
   joinStateDirectory,
@@ -29,7 +34,8 @@ import {
   targetConfigPath,
   type CutoverHost,
 } from "./cutover-host.ts";
-import type { CutoverInput, DesktopCutoverDevice, JoinRequest } from "./cutover-protocol.ts";
+import type { CutoverInput } from "./cutover-protocol.ts";
+import type { DesktopCutoverDevice, JoinRequest } from "@canopy/domain/cutover-protocol";
 import { readMigrationOwner, requireOfflineSource } from "./postgres.ts";
 import { abortFence, readFence, requestDrain } from "./relocation-fence.ts";
 

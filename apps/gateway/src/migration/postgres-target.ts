@@ -1,5 +1,6 @@
 import { Schema } from "effect";
-import { DatabaseMigrationError, postgresOutput, psqlFlags, withPostgresConnection } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
+import { postgresOutput, psqlFlags, withPostgresConnection } from "./postgres-tools.ts";
 
 export const emptyDatabaseCheck = `
   EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('public', 'pg_catalog', 'pg_toast', 'information_schema')

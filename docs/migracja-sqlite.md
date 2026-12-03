@@ -68,7 +68,7 @@ Importer doprowadza obsługiwane źródło PostgreSQL do migracji 0246 i kopiuje
 | [x] | `memory/`, `drafts/`, `imports/`, `usage/`, `worktrees/` | Rewizje, konflikty zapisu, agregaty kosztów, import partiami, spójność z wątkiem. |
 | [x] | `maintenance/`, `diagnostics/`, `storage-cli.ts` | Retencja podczas zapisów, kontrola rozmiaru, odzyskiwanie przestrzeni, diagnostyka zapytań i blokad. |
 | [x] | `updates/`, `desktop-updates/`, `network/`, `remote-devices/`, `files/`, `attachments/`, `device-artifacts/` | Zapytania pomocnicze, powiązania plików, uprawnienia urządzeń oraz aktualizacje. |
-| [x] | `gateway.ts`, `runtime.ts`, `database-credentials.ts`, `migrate-cli.ts`, `migration/` | Pełny start, kontrola wyłącznego dostępu, eksport, odtwarzanie i konsolidacja instalacji SQLite. |
+| [x] | `gateway.ts`, `runtime.ts`, [poświadczenia bazy](../packages/db/src/database-credentials.ts), `migrate-cli.ts`, `migration/` | Pełny start, kontrola wyłącznego dostępu, eksport, odtwarzanie i konsolidacja instalacji SQLite. |
 
 Przy kolejnych zmianach SQL punktami wejścia do przeglądu są:
 

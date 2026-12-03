@@ -20,6 +20,7 @@ Aktualizacje porównujemy trójstronnie z przypiętym upstreamem. Politykę zmie
 w konfiguracji lub regule, zachowując lokalne poprawki.
 
 - `bun run lint` sprawdza cały kod.
+- W `apps/<aplikacja>/src` reguła `canopy/no-cross-app-imports` odrzuca importy i reeksporty z innej aplikacji, także przez nazwę pakietu, `import()` lub `require()`. Testy przekrojowe w `apps/*/test` i `tests/integration` mogą łączyć aplikacje.
 - `bun run lint:spacing` poprawia wyłącznie `require-readable-spacing` przez
   `oxlint.spacing.config.ts`. Nie uruchamiaj globalnego `oxlint --fix`.
 - `bun run format -- <pliki>` zapisuje formatowanie edytowanych plików;
