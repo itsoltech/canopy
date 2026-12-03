@@ -410,17 +410,6 @@ while (!stopping.signal.aborted) {
 
     console.info(`connected to ${networkRoute.endpoint.gateway_url}`);
 
-    const heartbeat = setInterval(() => {
-      desktopStatus("online");
-      link.send({
-        case: "heartbeat",
-        value: {
-          runningTurns: host.runningTurns().length,
-          state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
-        },
-      });
-    }, link.welcome.heartbeatIntervalSeconds * 1_000);
-
     try {
       startup?.ready();
 
@@ -431,6 +420,7 @@ while (!stopping.signal.aborted) {
         (m) => console.info(m),
         (routes) => networkRoute.offer(routes, link),
         logSource,
+        () => desktopStatus("online"),
       ));
 
       if (endpoint !== networkRoute.endpoint) {
@@ -439,7 +429,7 @@ while (!stopping.signal.aborted) {
       } else if (drainDelayMs !== undefined) workerDiagnostics.record(112, 1);
       else if (!stopping.signal.aborted) workerDiagnostics.record(114, 1);
     } finally {
-      clearInterval(heartbeat);
+      link.close();
       currentLink = undefined;
       desktopStatus("offline");
     }

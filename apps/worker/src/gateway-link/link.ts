@@ -29,6 +29,23 @@ export interface GatewayLinkOptions {
   readonly heldThreads?: readonly string[];
 }
 
+interface WriteOptions {
+  signal?: AbortSignal | undefined;
+  replay?: boolean;
+  lane?: "data";
+  /** Encoded ThreadEvent length from its SQLite journal row. */
+  eventBytes?: number;
+}
+
+function eventFrameBytes(eventBytes: number) {
+  // WorkerMessage.thread_event (field 12) has a one-byte key and a varint length.
+  let size = eventBytes + 2;
+
+  for (let n = eventBytes; n >= 128; n = Math.floor(n / 128)) size++;
+
+  return size;
+}
+
 /** The worker side of one WorkerLinkService.Connect stream, after a successful handshake. */
 export interface GatewayLink {
   readonly welcome: Welcome;
@@ -38,10 +55,7 @@ export interface GatewayLink {
   readonly closed: Promise<{ error?: ConnectError }>;
   readonly heldThreads?: ReadonlySet<string>;
   send(payload: WorkerPayloadInit, replay?: boolean): void;
-  write?(
-    payload: WorkerPayloadInit,
-    options?: { replay?: boolean; lane?: "data"; signal?: AbortSignal | undefined },
-  ): Promise<void>;
+  write?(payload: WorkerPayloadInit, options?: WriteOptions): Promise<void>;
   /** Cancels both directions when the application has stopped reading. */
   cancel?(): void;
   /** Half-closes the request stream. The gateway ends the call in response. */
@@ -164,12 +178,14 @@ export async function openGatewayLink(
       if (payload.case === "threadEvent")
         workerDiagnostics.sent(payload.value.threadId ?? "", payload.value.journalSeq ?? 0n, replay);
     },
-    async write(payload, { replay = false, lane, signal: admission } = {}) {
+    async write(payload, { replay = false, lane, eventBytes, signal: admission } = {}) {
       if (payload.case === "threadEvent" && heldThreads.has(payload.value.threadId ?? "")) return;
+
+      const size = payload.case === "threadEvent" && eventBytes !== undefined ? eventFrameBytes(eventBytes) : undefined;
 
       const writeSignal = admission ? AbortSignal.any([signal, admission]) : signal;
 
-      if (!(await outbound.write(workerMessage(payload), writeSignal, undefined, lane)))
+      if (!(await outbound.write(workerMessage(payload), writeSignal, size, lane)))
         throw new ConnectError("gateway link is closed", Code.Unavailable);
 
       if (payload.case === "threadEvent")
@@ -180,11 +196,7 @@ export async function openGatewayLink(
   };
 }
 
-export function writeWorkerFrame(
-  link: GatewayLink,
-  payload: WorkerPayloadInit,
-  options?: { replay?: boolean; lane?: "data"; signal?: AbortSignal | undefined },
-) {
+export function writeWorkerFrame(link: GatewayLink, payload: WorkerPayloadInit, options?: WriteOptions) {
   if (link.write) return link.write(payload, options);
 
   return link.send(payload, options?.replay);

@@ -8,7 +8,7 @@ import { Journal } from "../journal/index.ts";
 import type { Command, NetworkRoutes } from "@canopy/contracts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { create } from "@bufbuild/protobuf";
-import { ThreadSecretReceiptSchema, ui, type ThreadSecretDelivery } from "@canopy/contracts";
+import { WorkerState, ThreadSecretReceiptSchema, ui, type ThreadSecretDelivery } from "@canopy/contracts";
 import type { HostState } from "./host-state.ts";
 import type { LogPullSource } from "@canopy/logs";
 import { workerTracing } from "../diagnostics/tracing.ts";
@@ -45,6 +45,7 @@ export async function serveLink(
   log: (message: string) => void = () => {},
   networkRoutes?: (routes: NetworkRoutes) => Promise<void>,
   logs?: LogPullSource,
+  onHeartbeat?: () => void,
 ): Promise<SessionEnd> {
   const delivery = journalWindow(
     await runtime.runPromise(Journal),
@@ -54,6 +55,12 @@ export async function serveLink(
   );
 
   host.attach(link, delivery);
+
+  const heartbeat = sessionHeartbeat(link, host, () => {
+    delivery.releaseStalled();
+    onHeartbeat?.();
+  });
+
   void delivery.fill().catch(() => link.close());
   void link.closed.then(() => host.detach(link));
   let drainDelayMs: number | undefined;
@@ -133,6 +140,7 @@ export async function serveLink(
       }
     }
   } finally {
+    clearInterval(heartbeat);
     workerTracing.close();
     host.detach(link);
     link.cancel?.();
@@ -161,7 +169,7 @@ function answerCommand(
       const unloading = result.ok && command.kind.case === "unloadThread" ? command.kind.value.threadId : undefined;
 
       if (unloading && !link.heldThreads?.has(unloading)) {
-        await delivery.afterPublished(unloading);
+        if (delivery.hasUnsent(unloading)) await delivery.fill();
 
         if (delivery.hasUnsent(unloading))
           result = { commandId: command.commandId, errorCode: "THREAD_CLEANUP_PENDING" };
@@ -173,6 +181,27 @@ function answerCommand(
       // link closed: the gateway redelivers, the journal answers with the remembered result
     }
   });
+}
+
+function sessionHeartbeat(link: GatewayLink, host: WorkerHost, tick?: () => void) {
+  return setInterval(
+    () => {
+      tick?.();
+
+      try {
+        link.send({
+          case: "heartbeat",
+          value: {
+            runningTurns: host.runningTurns().length,
+            state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
+          },
+        });
+      } catch {
+        link.close();
+      }
+    },
+    (link.welcome.heartbeatIntervalSeconds || 15) * 1000,
+  );
 }
 
 function pullDiagnostics(command: ui.DiagnosticsLogSourceCommand, link: GatewayLink, logs?: LogPullSource) {
