@@ -15,8 +15,10 @@ on:
       - packages/domain/src/release/catalog.ts
       - packages/domain/src/oauth-return.ts
       - packages/domain/src/design/palette.json
+      - packages/domain/src/design/palette.ts
       - packages/domain/src/design/theme-builder.ts
       - packages/domain/src/design/themes.ts
+      - packages/ui/src/themes.ts
       - packages/ui/src/tokens.ts
       - .github/workflows/pages.yml
   workflow_dispatch:
