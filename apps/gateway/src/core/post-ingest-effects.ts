@@ -163,6 +163,9 @@ async function eventEffects(core: GatewayCore, steps: EffectSteps, stored: Store
     await steps.run(() => coreBroadcastTurn(core, threadId, event.turnId, phase));
   }
 
+  // Turns this event moved out of a provider-limit wait.
+  for (const turnId of stored.quotaTurnIds ?? []) await steps.run(() => coreBroadcastTurn(core, threadId, turnId));
+
   if (
     body.case === "threadReady" ||
     body.case === "turnStarted" ||
