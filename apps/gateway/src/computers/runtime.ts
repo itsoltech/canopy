@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { create } from "@bufbuild/protobuf";
 import { coreState } from "../core/core-context.ts";
 import { MirrorDiagnostics } from "../diagnostics/sync.ts";
@@ -202,7 +203,7 @@ export class LinkedComputers {
             context.values.get(remoteCertificate),
             request.shareConfig ?? true,
           );
-          void this[computersState].lan?.refresh().catch(() => {});
+          void this[computersState].lan?.refresh().catch(backgroundFailure("Could not refresh LAN discovery"));
 
           for (const c of this[computersState].active.get(request.hello.nodeId) ?? []) {
             c.retiring = true;

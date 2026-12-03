@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create, fromJsonString, toJson } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
@@ -88,7 +89,7 @@ export class GitHubPullRequests {
     this.#refreshing = true;
     void detachDatabaseScope(() =>
       (refs.length === 1 ? refreshLinked(this, refs[0]!) : refreshLinkedBatch(this, refs))
-        .catch(() => {})
+        .catch(backgroundFailure("Could not refresh linked pull requests"))
         .finally(() => {
           this.#refreshing = false;
         }),
@@ -286,7 +287,7 @@ export class GitHubPullRequests {
               .then(async (fresh) => {
                 if (source === "get" && fresh.summary?.ref?.id) await this.pullRequestChanged(fresh.summary.ref.id);
               })
-              .catch(() => {}),
+              .catch(backgroundFailure("Could not revalidate the cached pull request")),
           );
         }
 
@@ -323,7 +324,11 @@ export class GitHubPullRequests {
 
       await run((s) =>
         s.prRefreshFailed(owner, name, number, refreshReason(name, error), error.code === Code.PermissionDenied),
-      ).catch(() => []);
+      ).catch((cause: unknown) => {
+        backgroundFailure("Could not record the GitHub pull request refresh failure")(cause);
+
+        return [];
+      });
 
       if ([Code.PermissionDenied, Code.FailedPrecondition].includes(error.code)) {
         this.client.memory.clear();

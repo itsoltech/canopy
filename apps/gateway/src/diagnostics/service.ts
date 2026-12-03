@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { snapshotLimits } from "./losses.ts";
@@ -82,7 +83,12 @@ export class Diagnostics {
   }
 
   async start() {
-    if (this.logs.enabled) void detachDatabaseScope(() => this.logs.initialise().catch(() => {}));
+    if (this.logs.enabled)
+      void detachDatabaseScope(() =>
+        this.logs
+          .initialise()
+          .catch(backgroundFailure("Could not initialize diagnostics log collection", this.options.log)),
+      );
 
     if (!this.collector.enabled) return;
 
@@ -128,7 +134,7 @@ export class Diagnostics {
     });
     this.#timer = setInterval(() => this.tick(), 5000);
     this.#timer.unref();
-    void detachDatabaseScope(() => this.peers.catalog().catch(() => {}));
+    void detachDatabaseScope(this.#refreshPeerCatalog);
     void detachDatabaseScope(() => this.workers.refresh());
     this.history = new DiagnosticsHistory(this.persistence.store, (process, id) =>
       process === "gateway" ? this.collector.methods.has(id) : this.links.has(process) && id >= 1 && id <= 3,
@@ -216,7 +222,7 @@ export class Diagnostics {
         link.collector.measure(220, link.activeWatches, false, 0, weight);
     }
 
-    void detachDatabaseScope(() => this.peers.catalog().catch(() => {}));
+    void detachDatabaseScope(this.#refreshPeerCatalog);
     void detachDatabaseScope(() => this.peers.tick());
     void detachDatabaseScope(() => this.workers.refresh());
     const minute = Math.floor(Date.now() / 60_000);
@@ -325,17 +331,7 @@ export class Diagnostics {
     const result: ui.DiagnosticsLink[] = [];
     let dropped = Number(this.workers.limited);
 
-    const workers = new Map(this.workers.values.map((worker) => [worker.id, worker]));
-
-    for (const connection of this.core.link.connections.values())
-      workers.set(connection.workerId, {
-        id: connection.workerId,
-        name: workers.get(connection.workerId)?.name ?? "Worker",
-        supported: connection.hello.capabilities.includes("diagnostics_v1"),
-        measured: connection.hello.capabilities.includes("worker_diagnostics_v1"),
-      });
-
-    for (const worker of workers.values()) {
+    for (const worker of this.workers.withConnections(this.core.link.connections.values())) {
       const link = this.link(worker.id, "worker");
 
       if (link && worker.measured && (this.options.workerDiagnosticsEnabled ?? true)) link.measuresSupported = true;
@@ -447,6 +443,9 @@ export class Diagnostics {
 
     return this.local(request);
   }
+
+  #refreshPeerCatalog = () =>
+    this.peers.catalog().catch(backgroundFailure("Could not refresh the diagnostics peer catalog", this.options.log));
 
   #peerState = () => (Date.now() - this.#cacheSavedAt < 300_000 ? [] : this.peers.persisted());
 }

@@ -192,6 +192,7 @@ async function discoveredInventory(
       if (!allowedWorkers.has(workspace.workerId)) continue;
 
       if (workerId && workspace.workerId !== workerId) continue;
+      // The stored worktrees remain visible when worker discovery is unavailable.
       const discovered = await discoverWorkspace(core, workspace).catch(() => undefined);
 
       const rows = await coreRun(core, (s) =>

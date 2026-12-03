@@ -71,6 +71,7 @@ export async function previewSkill(c: ToolContext) {
 
           const ack = connection
             .sendCommand({ case: "generateText", value: { provider, profileId, model, effort, prompt } }, 32_000)
+            // A missing ACK is reported to the preview caller after the transaction.
             .catch(() => undefined);
 
           return { revision: skill.revision, ack, worker, provider, model };

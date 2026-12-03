@@ -196,6 +196,7 @@ export async function searchGitHubMentions(
   if (!selected) return page;
   page.connectedSources = 1;
   page.isCurrent = async () => {
+    // A result is usable only while its grant and repository selection can be revalidated.
     const current = await accounts.prs.repositories.selected(repository).catch(() => undefined);
 
     return (

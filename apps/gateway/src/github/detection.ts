@@ -4,7 +4,7 @@ import { GitPrContextSchema, type GitPrContext } from "@canopy/contracts";
 import { Schema } from "effect";
 import { GIT_PR_CONTEXT_CAPABILITY } from "@canopy/domain/release/protocol";
 import type { GatewayCore } from "../core/core.ts";
-import { coreLog } from "../core/core-broadcast.ts";
+import { coreBackgroundFailure, coreLog } from "../core/core-broadcast.ts";
 import { describeError } from "../core/core-context.ts";
 import { emptyRepairPlan } from "../core/thread-repair.ts";
 import { threadRepairs } from "../core/thread-repairs.ts";
@@ -63,7 +63,7 @@ export class GitHubDetection {
         this.core.github.run((s) => s.detectionSeed(this.core.github.owner)).then(() => this.tick()),
       ),
     );
-    this.#timer = setInterval(() => void detachDatabaseScope(() => this.tick().catch(() => {})), 5_000);
+    this.#timer = setInterval(() => void detachDatabaseScope(() => this.tick().catch(this.#reportFailure)), 5_000);
     this.#timer.unref?.();
   }
   async stop() {
@@ -76,9 +76,12 @@ export class GitHubDetection {
     await this.#flight;
     this.#contexts.clear();
   }
+  #reportFailure = (cause: unknown) => {
+    if (!this.#stopped) coreBackgroundFailure(this.core, "GitHub pull request detection failed")(cause);
+  };
   private track(work: Promise<void>) {
     this.#pending.add(work);
-    void work.catch(() => {}).finally(() => this.#pending.delete(work));
+    void work.catch(this.#reportFailure).finally(() => this.#pending.delete(work));
   }
   tick(): Promise<void> {
     if (this.#stopped) return Promise.resolve();
@@ -274,6 +277,7 @@ export class GitHubDetection {
       try {
         ref = pullRequestUrl(url);
       } catch {
+        // Text that is not a pull request URL supplies no discovery evidence.
         continue;
       }
 

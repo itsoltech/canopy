@@ -91,6 +91,7 @@ export async function sshCutover(config: SshConfig, input: AsyncIterable<Buffer>
       return output;
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill();
+      // Wait for the child to settle without replacing the SSH operation's result.
       await exited.catch(() => undefined);
     }
   } catch {

@@ -214,6 +214,7 @@ export async function moveNative(
     });
   } catch (error) {
     await discardNative(hostContext, move, target);
+    // The worker sweeps packages left behind by a failed move.
     await transferOperation(core, worker, { action: { case: "release", value: move.id } }).catch(() => undefined);
     throw new MoveRefused(
       `The thread's session and files could not move: ${reasonOf(error instanceof Error ? error : undefined)}`,

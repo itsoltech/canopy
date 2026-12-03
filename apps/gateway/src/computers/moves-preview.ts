@@ -160,6 +160,7 @@ export async function movesPreviewThread(
   if (counts.files) item.moves.push(counts.files === 1 ? "1 attachment" : `${counts.files} attachments`);
 
   // The same decision the move makes (docs/thread-transfers.md): said before the owner confirms.
+  // An unknown native family leaves native file transfer out of the preview.
   item.nativeFiles = Boolean(await nativeFamily(hostContext, facts.family, target).catch(() => undefined));
 
   if (item.nativeFiles) {
@@ -329,6 +330,7 @@ export const movesPreviewMethods: MovesPreviewMethods = {
 
     if (request.items.some((i) => splitId(i.id).node))
       throw new ConnectError("Open it on its own computer to move it", Code.InvalidArgument);
+    // An unavailable target can still be shown with its known move constraints.
     const inspection = unavailable ? undefined : await movesInspect(this, target, refs).catch(() => undefined);
 
     for (const ref of refs)

@@ -26,6 +26,7 @@ function credentialIdentity(plain: string | undefined, oauth: boolean) {
         .sort(([a], [b]) => a.localeCompare(b)),
     );
   } catch {
+    // Credentials without a decodable identity cannot match an existing connector.
     return undefined;
   }
 }

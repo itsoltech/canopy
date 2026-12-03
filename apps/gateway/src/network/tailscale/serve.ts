@@ -58,6 +58,7 @@ export function parseServeConfig(text: string): ServeConfig | undefined {
 
     return Option.getOrUndefined(decodeConfig(json));
   } catch {
+    // An unreadable serve configuration cannot identify a managed endpoint.
     return undefined;
   }
 }
@@ -114,6 +115,7 @@ function osUser() {
   try {
     return userInfo().username;
   } catch {
+    // The CLI can show its shell placeholder when the local username is unavailable.
     return "$USER";
   }
 }

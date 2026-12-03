@@ -189,6 +189,7 @@ export class DeviceLeases {
       cancelled = true;
       void worker
         .sendCommand({ case: "remoteDevice", value: leaseCommand(lease, { action: "cancel", callId: fields.callId }) })
+        // Cancellation is best effort after the invocation ends on this link.
         .catch(() => {});
     };
 
@@ -321,6 +322,7 @@ export class DeviceLeases {
             { case: "remoteDevice", value: leaseCommand(lease, { action: "release", callId: crypto.randomUUID() }) },
             20_000,
           )
+          // A missing release ACK schedules another retirement attempt on the current link.
           .catch(() => undefined);
 
         acknowledged = Boolean(result?.ok || result?.errorCode === "REMOTE_DEVICE_LEASE_LOST");

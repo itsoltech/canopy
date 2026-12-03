@@ -9,7 +9,7 @@ import { coreState, describeError, InvalidError } from "./core-context.ts";
 import { providerAuthTarget } from "./provider-auth.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreModelCatalogs, corePublishModels } from "./core-models.ts";
-import { coreBroadcastWorkers, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastWorkers, coreRun } from "./core-broadcast.ts";
 import { coreProxyMethods, type CoreProxyMethods } from "./core-proxies.ts";
 
 export async function coreInstance(
@@ -262,7 +262,9 @@ export const coreProvidersMethods: CoreProvidersMethods = {
     await coreConfigsChanged(this, [request.workerId]);
 
     const check = () => {
-      void this.cli.checks.tick(request.workerId).catch(() => undefined);
+      void this.cli.checks
+        .tick(request.workerId)
+        .catch(coreBackgroundFailure(this, "Could not refresh CLI tool status"));
     };
 
     if (!this[coreState].actions.defer(check)) check();

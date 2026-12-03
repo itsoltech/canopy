@@ -356,6 +356,7 @@ export class PrCheckWatches {
     const previous = this.#delivering.get(threadId);
 
     const next = (previous ?? Promise.resolve())
+      // The previous delivery's caller observes its failure; subsequent notes still get a turn.
       .catch(() => undefined)
       .then(async () => {
         const delivery = await this.run((s) => s.deliver(this.github.owner, threadId));

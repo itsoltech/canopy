@@ -124,6 +124,7 @@ export class BackgroundTasks {
     // After stop() nothing new starts: the notes are durable and the next start delivers them.
     if (this.#stopped) return;
     const previous = this.#running.get(threadId);
+    // A failed previous delivery was observed by its caller; it must not block this delivery.
     const next = (previous ?? Promise.resolve()).catch(() => undefined).then(() => this.#deliver(threadId));
     this.#running.set(threadId, next);
 
@@ -214,6 +215,7 @@ export class BackgroundTasks {
 
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
+    // The tick's caller reports failures; shutdown waits for settlement.
     await this.#ticking?.catch(() => undefined);
 
     while (this.#running.size) await Promise.allSettled(this.#running.values());

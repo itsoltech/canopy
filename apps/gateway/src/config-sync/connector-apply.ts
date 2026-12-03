@@ -74,6 +74,7 @@ export function applyConnector(sql: SqlClient.SqlClient, owner: string, key: Buf
 
       if (!secret) return void (row.unsupported = "A key is missing on this computer");
 
+      // An unreadable credential marks the synced item unsupported.
       const app = yield* Effect.try(() =>
         Schema.decodeUnknownSync(Schema.Struct({ client_id: Schema.String }))(JSON.parse(secret.plain)),
       ).pipe(Effect.catch(() => Effect.succeed(undefined)));
@@ -110,6 +111,7 @@ export function applyConnector(sql: SqlClient.SqlClient, owner: string, key: Buf
 
     const parsed = secret
       ? yield* Effect.try(() => ({ value: sharedCredentials(secret.plain) })).pipe(
+          // An unreadable credential marks the synced item unsupported.
           Effect.catch(() => Effect.succeed(undefined)),
         )
       : { value: undefined };

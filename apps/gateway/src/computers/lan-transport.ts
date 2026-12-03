@@ -82,6 +82,7 @@ export const multicastTransport: LanTransportFactory = async (receive) => {
             try {
               if (via) socket.setMulticastInterface(via);
             } catch {
+              // The interface can disappear between enumeration and multicast send.
               resolve();
 
               return;
@@ -95,6 +96,7 @@ export const multicastTransport: LanTransportFactory = async (receive) => {
         try {
           socket.close(() => resolve());
         } catch {
+          // Closing an already closed socket completes discovery shutdown.
           resolve();
         }
       }),

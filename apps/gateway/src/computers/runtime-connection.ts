@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -195,7 +196,7 @@ export async function computersTick(hostContext: LinkedComputers) {
 
     for (const p of hostContext.relay.entries.values()) computersSyncMirror(hostContext, p.node_id);
     await hostContext.relay.refresh();
-    void hostContext.moves?.tick().catch(() => {});
+    void hostContext.moves?.tick().catch(backgroundFailure("Computer move recovery failed"));
   } finally {
     hostContext[computersState].tickRunning = false;
   }

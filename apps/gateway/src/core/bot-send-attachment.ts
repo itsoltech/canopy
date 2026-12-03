@@ -49,6 +49,7 @@ async function receiveFile(ctx: ToolContext) {
       offset += result.data.length;
     } while (offset < size);
   } finally {
+    // Releasing the worker's temporary file must preserve the transfer outcome.
     await botFileResponse(ctx, "release").catch(() => undefined);
   }
 

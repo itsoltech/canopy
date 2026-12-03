@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { create, fromJsonString, toJson, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { github } from "@canopy/contracts";
@@ -94,7 +95,7 @@ export async function readScope(
             await accounts.run((s) => s.cacheInvalidate(accounts.owner, row.id));
           }
         })
-        .catch(() => {});
+        .catch(backgroundFailure("Could not invalidate the GitHub read cache after access changed"));
 
       return fromJsonString(schema, JSON.stringify(cached.payload));
     }

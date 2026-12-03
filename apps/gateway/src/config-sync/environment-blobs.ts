@@ -130,6 +130,7 @@ export function verifiedCatalog(bytes: Uint8Array, hash: string) {
 
     return { json, plugins };
   } catch {
+    // A malformed blob cannot supply an artifact for this digest.
     return undefined;
   }
 }

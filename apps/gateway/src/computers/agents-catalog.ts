@@ -58,6 +58,7 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
             get("ListModels", create(ui.ListModelsRequestSchema), ui.ListModelsResponseSchema),
           ];
 
+          // An unavailable peer can still appear in the catalog without its bot list.
           const botList =
             connected && reachable
               ? await this.ui(

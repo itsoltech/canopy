@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, ui } from "@canopy/contracts";
@@ -217,11 +218,14 @@ export class DiagnosticsLogs {
       await job.task;
       job.release();
       await rm(job.directory, { recursive: true, force: true });
-      await this.audit(job.request.actionId, reason, job.request.hours, Number(job.value.bytes)).catch(() => {});
+      await this.audit(job.request.actionId, reason, job.request.hours, Number(job.value.bytes)).catch(
+        backgroundFailure("Could not record the diagnostics log collection audit", this.options.log),
+      );
     }
   }
 
   async close() {
+    // Startup observes the failure; shutdown only waits for initialization to settle.
     await this.#initialised?.catch(() => {});
     this.home.close();
     await this.expire();

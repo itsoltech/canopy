@@ -21,6 +21,7 @@ export class EnvironmentMarketplaces {
   preview(request: ui.PreviewMarketplaceRequest) {
     const pending = this.fetch(request);
     this.#pending.add(pending);
+    // The caller receives pending; only this cleanup branch needs a rejection observer.
     void pending.finally(() => this.#pending.delete(pending)).catch(() => {});
 
     return pending;

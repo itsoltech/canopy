@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { afterDatabaseCommit } from "../database-runner.ts";
 import { moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { create } from "@bufbuild/protobuf";
@@ -68,11 +69,18 @@ export async function movesRefused(
   );
 }
 
+// The link already reports RPC failures. Local reads and decision writes have no other observer.
+function reportSettleFailure(cause: unknown) {
+  if (!(cause instanceof ConnectError)) backgroundFailure("Could not settle the computer move")(cause);
+}
+
 /** Thread and bot lists change when a thing freezes, leaves or arrives. */
 export async function movesChanged(hostContext: ComputerMoves, kind: string, id: string, family: string[] = [id]) {
   if (kind === "thread") await movesCore(hostContext).threadsChanged(family);
   else
-    await hostContext[movesState].store.query("UPDATE bots SET revision=revision+1 WHERE id=$1", [id]).catch(() => {});
+    await hostContext[movesState].store
+      .query("UPDATE bots SET revision=revision+1 WHERE id=$1", [id])
+      .catch(backgroundFailure("Could not publish the moved bot revision"));
 }
 
 // ------------------------------------------------------------------ source: drive one move
@@ -194,7 +202,7 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
 
       if ((await unfreezeSource(hostContext[movesState].store, moveId, reason)) === "aborting")
         await movesChanged(hostContext, move.kind, move.item_id, move.frozen.family);
-      await movesSettle(hostContext, moveId).catch(() => {});
+      await movesSettle(hostContext, moveId).catch(reportSettleFailure);
 
       return;
     }
@@ -214,10 +222,11 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
     try {
       await movesHook(hostContext, "committed", move);
     } catch {
+      // Recovery resumes a committed move from its durable decision.
       return;
     }
 
-    await movesSettle(hostContext, moveId).catch(() => {});
+    await movesSettle(hostContext, moveId).catch(reportSettleFailure);
   } finally {
     releaseCheckout(moveId);
     await releaseNative(moveId);

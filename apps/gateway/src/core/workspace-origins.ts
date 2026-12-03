@@ -51,6 +51,7 @@ export async function decorateOrigins(
           connection
             .sendCommand({ case: "readWorkspaceOrigin", value: { repoPath: workspace.rootPath } }, 2_500)
             .then((result) => (result.ok ? result.workspaceOrigin : undefined))
+            // Retain the stored origin when the worker cannot confirm a replacement.
             .catch(() => undefined),
         );
       }

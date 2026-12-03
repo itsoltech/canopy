@@ -57,6 +57,7 @@ function questionsOf(i: ui.Interaction): readonly UserQuestion[] | undefined {
     // user-input requests use the same id/question/options fields; answerJson re-validates every answer against them.
     return isJsonArray(questions) ? (questions as readonly UserQuestion[]) : undefined;
   } catch {
+    // Malformed stored questions cannot be used to validate an answer.
     return undefined;
   }
 }

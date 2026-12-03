@@ -383,6 +383,7 @@ export function loginAuthorized(
   try {
     ensureLive(core, lease);
   } catch {
+    // A lease that is no longer live cannot admit the action.
     return false;
   }
 

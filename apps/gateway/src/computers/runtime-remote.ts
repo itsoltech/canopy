@@ -123,6 +123,7 @@ function computersConnectionState(hostContext: LinkedComputers, result: ui.Linke
 }
 
 export async function computersTime(hostContext: LinkedComputers, since: Date) {
+  // Use UTC when the local time zone is unavailable.
   const zone = (await hostContext.options.zone?.().catch(() => undefined)) || "UTC";
 
   const today =

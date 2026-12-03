@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import type { BotRuntimeOptions } from "./runtime-options.ts";
 import { afterDatabaseCommit, detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { botModelContext, botModelReply, endSupersededTrigger, TriggerSuperseded } from "./runtime-reply.ts";
@@ -260,7 +261,7 @@ export class BotsRuntime {
             errorCode,
             errorSource,
           ),
-        ).catch(() => undefined);
+        ).catch(backgroundFailure("Could not record the bot turn outcome", this.#options.log));
       }
     } finally {
       clearInterval(heartbeat);
@@ -340,7 +341,7 @@ export class BotsRuntime {
             if (!accepted) await this.run((s) => s.rejectChatSteer(steer));
           })
           .catch(() => this.#options.log?.("bots: live update delivery is unconfirmed"));
-      void this.tick().catch(() => undefined);
+      void this.tick().catch(backgroundFailure("Could not wake the bot queue", this.#options.log));
     });
   }
   async abortInterrupted() {

@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { messengerAdapter } from "./adapters.ts";
@@ -59,7 +60,10 @@ export class MessengerAccountSession {
     this.#task = this.#connectWithRetry(credentials).catch(async () => {
       if (!this.abort.signal.aborted) {
         this.failed = true;
-        await this.status("needs_reconnect").catch(() => {});
+        await this.status("needs_reconnect").catch((cause: unknown) => {
+          if (!this.abort.signal.aborted)
+            backgroundFailure("Could not record the messenger reconnect requirement", this.runtime.options.log)(cause);
+        });
       }
     });
   }
@@ -113,7 +117,10 @@ export class MessengerAccountSession {
   pump(): void {
     if (!this.#connected || this.#sending || this.abort.signal.aborted || this.failed) return;
     this.#sending = this.#send()
-      .catch(() => {})
+      .catch((cause: unknown) => {
+        if (!this.abort.signal.aborted)
+          backgroundFailure("Could not process the messenger outbox", this.runtime.options.log)(cause);
+      })
       .finally(() => {
         this.#sending = undefined;
       });
@@ -130,6 +137,7 @@ export class MessengerAccountSession {
 
   async #deliver(row: OutboundMessage): Promise<void> {
     // File bytes are read before the send is admitted, so no row locks are held during the read.
+    // A file read failure refuses the message before it is sent.
     const message = await this.#withFiles(row).catch(() => undefined);
 
     if (!message) {

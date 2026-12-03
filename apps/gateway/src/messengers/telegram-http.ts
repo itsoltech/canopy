@@ -99,6 +99,7 @@ export async function telegramRequest(
     throw write ? telegramError("unknown_write", "network") : telegramError("retryable", "network", 5000);
   }
 
+  // A missing provider response envelope follows the invalid-response path below.
   const parsed = decodeResponse(await response.json().catch(() => undefined));
 
   if (Option.isNone(parsed))

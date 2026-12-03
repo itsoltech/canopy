@@ -109,6 +109,7 @@ function settleSteerNotice(sql: SqlClient.SqlClient, event: ThreadEvent, externa
 
     if (body.case !== "notice" || !["bot_steer_applied", "bot_steer_dropped"].includes(body.value.code)) return;
 
+    // A malformed notice cannot acknowledge the steer.
     const input = yield* Effect.try({
       try: () => steerNotice(JSON.parse(body.value.dataJson)),
       catch: () => undefined,

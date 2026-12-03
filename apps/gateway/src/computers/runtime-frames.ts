@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 
@@ -370,6 +371,12 @@ async function receiveHandshake(
   if (protocol && hostContext.moves && hello.capabilities.includes(MOVE_ITEMS)) {
     if (hostContext.redirects.size)
       connection.send({ body: { case: "moved", value: { items: hostContext.redirects.list() } } });
-    setTimeout(() => void detachDatabaseScope(() => hostContext.moves?.tick().catch(() => {})), 0);
+    setTimeout(
+      () =>
+        void detachDatabaseScope(() =>
+          hostContext.moves?.tick().catch(backgroundFailure("Computer move recovery failed")),
+        ),
+      0,
+    );
   }
 }

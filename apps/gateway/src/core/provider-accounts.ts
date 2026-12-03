@@ -12,7 +12,7 @@ import { REJECTED_LOGIN_DETAIL, sanitizeAccountStatus } from "@canopy/domain/pro
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreProvidersChanged } from "./core-providers.ts";
-import { coreBroadcastWorkers, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastWorkers, coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 
 interface Report {
@@ -114,6 +114,7 @@ export class ProviderAccounts {
 
   /** Runs after every earlier turn update of this worker; resolves when this one is done. */
   afterTurn(workerId: string, update: () => Promise<void>): Promise<void> {
+    // Turn updates report their own failures; keep later updates for this worker in order.
     const next = (this.#turnUpdates.get(workerId) ?? Promise.resolve()).then(update).catch(() => {});
     this.#turnUpdates.set(workerId, next);
     void next.then(() => {
@@ -211,7 +212,11 @@ export class ProviderAccounts {
 
         return true;
       })
-      .catch(() => false)
+      .catch((cause: unknown) => {
+        if (connection.isOpen) coreBackgroundFailure(this.core, "Could not refresh provider account status")(cause);
+
+        return false;
+      })
       .finally(() => {
         if (flights.get(key)?.task === task) flights.delete(key);
       });

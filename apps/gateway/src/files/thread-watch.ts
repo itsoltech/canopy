@@ -129,6 +129,7 @@ export class ThreadWatch {
       if (worker.isOpen)
         await worker
           .sendCommand({ case: "watchThreadFiles", value: { ...command, release: true } }, 5000)
+          // The subscription has already been removed locally and the link may have closed.
           .catch(() => {});
     }
   }

@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -110,6 +111,10 @@ export function coreLog(hostContext: GatewayCore, message: string): void {
   hostContext[coreState].options.log?.(message);
 }
 
+export function coreBackgroundFailure(core: GatewayCore, operation: string) {
+  return backgroundFailure(operation, core[coreState].options.log);
+}
+
 export interface CoreBroadcastMethods {
   threadsChanged(ids: readonly string[]): Promise<void>;
   botAction<A>(turn: BotTurn, call: StoredCall, perform: () => Promise<A>): Promise<A>;
@@ -118,7 +123,8 @@ export interface CoreBroadcastMethods {
 export const coreBroadcastMethods: CoreBroadcastMethods = {
   /** Threads changed outside the core's own actions (a move to or from a linked computer). */
   async threadsChanged(this: GatewayCore, ids: readonly string[]): Promise<void> {
-    for (const id of ids) await coreBroadcastThread(this, id).catch(() => undefined);
+    for (const id of ids)
+      await coreBroadcastThread(this, id).catch(coreBackgroundFailure(this, "Could not broadcast a changed thread"));
   },
 
   /** Reuse UI validation/mutations inside the bot's fenced, idempotent SQL action. */

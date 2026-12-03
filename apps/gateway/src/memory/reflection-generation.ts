@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { Provider, type ProfileModels } from "@canopy/contracts";
@@ -119,6 +120,7 @@ export async function cancelReflection(core: GatewayCore) {
   pending.delete(core);
   await job.connection
     .sendCommand({ case: "cancelTextGeneration", value: { commandId: job.id } }, 5000)
+    // The saved settings revision fences late generation results if cancellation misses the worker.
     .catch(() => {});
 }
 
@@ -169,6 +171,7 @@ export async function reflectionGenerate(
                 32_000,
                 id,
               )
+              // A missing ACK is recorded as an unknown outcome after commit.
               .catch(() => undefined),
           };
         }),
@@ -177,7 +180,14 @@ export async function reflectionGenerate(
   );
 
   if (!sent) return { state: "unsent" as const };
-  const cancellation = setInterval(() => void detachDatabaseScope(() => cancelReflection(core).catch(() => {})), 3000);
+
+  const cancellation = setInterval(
+    () =>
+      void detachDatabaseScope(() =>
+        cancelReflection(core).catch(coreBackgroundFailure(core, "Could not check cancellation of memory reflection")),
+      ),
+    3000,
+  );
 
   try {
     const result = await sent.ack;

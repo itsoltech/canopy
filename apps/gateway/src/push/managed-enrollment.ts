@@ -68,6 +68,7 @@ export async function beginManagedMobilePush(
     if (!refreshGrantId && new Date(grant.expires_at).getTime() <= Date.now() + RENEW_WITHIN_MS) {
       const key = pushGrantKey(secretsKey, owner, device, { origin, platform, tokenHash });
       const bearer = decryptSecret(key, grant.encrypted_bearer);
+      // Keep the existing grant until renewal succeeds or the relay explicitly rejects it.
       const renewal = await requestPushRenewal(options, bearer, signal).catch(() => null);
 
       if (renewal) {
@@ -99,6 +100,7 @@ export async function beginManagedMobilePush(
 
   const reply = await requestPushChallenge(options, platform, token, binding.toString("base64url"), signal).catch(
     (error) => {
+      // An existing grant remains usable while a replacement challenge is unavailable.
       if (!refreshExistingGrant) throw error;
     },
   );

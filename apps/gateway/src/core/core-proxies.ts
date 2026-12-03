@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "./core-broadcast.ts";
 import { afterDatabaseCommit } from "../database-runner.ts";
 import { ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
@@ -35,7 +36,9 @@ export const coreProxyMethods: CoreProxyMethods = {
       (request.managementKey !== undefined || request.baseUrl !== result.proxy.baseUrl)
     )
       afterDatabaseCommit(this[coreState].options.runtime, () => {
-        void this.proxyAccounts.refresh(result.proxy.id, true).catch(() => {});
+        void this.proxyAccounts
+          .refresh(result.proxy.id, true)
+          .catch(coreBackgroundFailure(this, "Could not refresh the changed proxy account"));
       });
 
     return result.proxy;

@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -120,7 +121,13 @@ export class EmbeddedWebServer {
       this.#storageDirectory = release.base;
 
       if (!this.options.standalone) containWebFaults(release.base, this.options.log);
-      this.#touch = setInterval(() => void touchWebRelease(release.directory).catch(() => {}), TOUCH_MS);
+      this.#touch = setInterval(
+        () =>
+          void touchWebRelease(release.directory).catch(
+            backgroundFailure("Could not renew the active web release marker", this.options.log),
+          ),
+        TOUCH_MS,
+      );
       this.#touch.unref();
 
       return {

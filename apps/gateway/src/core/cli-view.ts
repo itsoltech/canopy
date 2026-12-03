@@ -19,6 +19,7 @@ export const newer = (latest: string, current: string): boolean => {
   try {
     return compareVersions(latest, current) > 0;
   } catch {
+    // Versions that cannot be compared provide no evidence of an upgrade.
     return false;
   }
 };

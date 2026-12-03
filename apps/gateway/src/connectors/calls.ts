@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import {
@@ -186,7 +187,10 @@ export async function handleConnectorCall(
       attachments: slackDownloadAttachments(result, request.toolName),
     });
   } catch (error) {
-    if (source) await context.run((s) => s.audit(source!, request.toolName, "denied_or_failed")).catch(() => undefined);
+    if (source)
+      await context
+        .run((s) => s.audit(source!, request.toolName, "denied_or_failed"))
+        .catch(backgroundFailure("Could not record the connector tool audit", context.log));
 
     const network = error instanceof OAuthNetworkFailure;
 

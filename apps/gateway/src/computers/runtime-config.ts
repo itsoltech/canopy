@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
 import { CONFIG_SYNC } from "@canopy/domain/computers";
@@ -68,6 +69,7 @@ export async function exchangeConfigSharing(host: LinkedComputers, node: string,
 async function changeConfigAccess(host: LinkedComputers, node: string, change: () => Promise<void>) {
   const changes = host[computersState].configChanges;
   const next = (changes.get(node) ?? Promise.resolve()).then(change);
+  // The caller receives next; keep the queue available after a failed operation.
   const settled = next.catch(() => {});
   changes.set(node, settled);
 
@@ -252,8 +254,9 @@ export function syncConfig(host: LinkedComputers, node: string) {
 
         if (update.checkpoint) sync.syncing.set(node, false);
       }
-    } catch {
-      // The next heartbeat retries from the last transactionally stored checkpoint.
+    } catch (cause) {
+      if (!controller.signal.aborted && host.canCall(node))
+        backgroundFailure("Linked configuration stream failed")(cause);
     } finally {
       if (state.configWatching.get(node) === controller) state.configWatching.delete(node);
       sync.syncing.delete(node);

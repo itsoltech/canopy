@@ -163,6 +163,7 @@ async function probeProject(
     placement !== "history" && connection.hello.capabilities.includes("workspace_origin")
       ? await coreWorkerQuery(core, worker.id, { case: "readWorkspaceOrigin", value: { repoPath: directory } }, 5_000)
           .then((result) => result.workspaceOrigin)
+          // Project creation can proceed without a Git origin.
           .catch(() => "")
       : "";
 

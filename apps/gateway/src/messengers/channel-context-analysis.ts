@@ -173,6 +173,7 @@ async function generateTopics(core: GatewayCore, job: ChannelAnalysis, batch: An
                 32_000,
                 commandId,
               )
+              // The caller handles a missing ACK after leaving the transaction.
               .catch(() => undefined),
           };
         }),

@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState, InvalidError } from "../core/core-context.ts";
-import { coreRun } from "../core/core-broadcast.ts";
+import { coreBackgroundFailure, coreRun } from "../core/core-broadcast.ts";
 import { coreDeliver } from "../core/core-commands.ts";
 import { WorkerQueryError } from "../core/core-mentions.ts";
 import { NotFound } from "../store/errors.ts";
@@ -94,7 +94,9 @@ export async function prepareTransfer(
 
       if (Date.now() - reported > 1000) {
         reported = Date.now();
-        void detachDatabaseScope(() => progress({ bytes }).catch(() => undefined));
+        void detachDatabaseScope(() =>
+          progress({ bytes }).catch(coreBackgroundFailure(core, "Could not record thread transfer progress")),
+        );
       }
     },
   );

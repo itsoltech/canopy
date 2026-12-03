@@ -327,6 +327,7 @@ export class MobilePush {
 
   #serial<A>(run: () => Promise<A>) {
     const next = this.#queue.then(run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.#queue = next.catch(() => {});
 
     return next;

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
@@ -49,6 +49,7 @@ describe.skipIf(!dockerAvailable)("owner log collection over gRPC, worker link a
   const gateways: TestGateway[] = [];
   const nodes: ReturnType<typeof linkedComputers>[] = [];
   let workerSource: LogPullSource;
+  const messages: string[] = [];
 
   const ready = async (predicate: () => Promise<boolean> | boolean) =>
     expect(await eventually(async () => predicate(), Boolean, 45_000)).toBe(true);
@@ -108,6 +109,7 @@ describe.skipIf(!dockerAvailable)("owner log collection over gRPC, worker link a
       const gateway = await startTestGateway({
         role: "desktop",
         diagnostics: true,
+        ...(index === 0 && { log: (message: string) => messages.push(message) }),
         diagnosticsLogDirectory: join(directory, `home-${index}`),
         logSources: registeredLogs(logs.directory, ["gateway"]),
         ...(index === 2 && {
@@ -199,6 +201,26 @@ describe.skipIf(!dockerAvailable)("owner log collection over gRPC, worker link a
     const hello = wireHello(nodes[0]!.hello());
     expect(hello.capabilities.length).toBeLessThanOrEqual(32);
     expect(hello.additionalCapabilities).toContain("diagnostics_logs_v1");
+  });
+
+  test("audit storage failure preserves cancellation and logs only the failed operation", async () => {
+    const gateway = gateways[0]!;
+    const job = await collect([id(0)]);
+    expect(job.status).toBe("partial");
+    const detail = "private-audit-payload";
+    const audit = spyOn(gateway.core.diagnostics.logs, "audit").mockRejectedValue(new Error(detail));
+    const start = messages.length;
+
+    try {
+      expect((await gateway.api.cancelDiagnosticsLogs({ jobId: job.jobId })).status).toBe("cancelled");
+      expect(await code(gateway.api.getDiagnosticsLogsJob({ jobId: job.jobId }))).toBe(Code.NotFound);
+      expect(audit).toHaveBeenCalledTimes(1);
+      const logged = messages.slice(start);
+      expect(logged).toContain("Could not record the diagnostics log collection audit");
+      expect(logged.join("\n")).not.toContain(detail);
+    } finally {
+      audit.mockRestore();
+    }
   });
 
   test("cancel closes the source and ZIP, invalidates download, and a retry is a new bounded action", async () => {

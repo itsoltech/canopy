@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -31,8 +32,8 @@ export function computersEmit(hostContext: LinkedComputers, nodeId: string, remo
   for (const listener of hostContext[computersState].listeners) {
     try {
       listener({ nodeId, removed });
-    } catch {
-      /* a subscriber's failure is its own */
+    } catch (cause) {
+      backgroundFailure("Linked computer change subscriber failed")(cause);
     }
   }
 
@@ -44,8 +45,8 @@ export function computersEmit(hostContext: LinkedComputers, nodeId: string, remo
       for (const listener of hostContext[computersState].listeners) {
         try {
           listener({ nodeId: p.node_id, removed: false });
-        } catch {
-          /* subscriber owns errors */
+        } catch (cause) {
+          backgroundFailure("Linked computer change subscriber failed")(cause);
         }
       }
 
@@ -133,8 +134,8 @@ export function computersSyncMirror(hostContext: LinkedComputers, nodeId: string
         for (const listener of hostContext[computersState].listeners) {
           try {
             listener({ nodeId, removed: false });
-          } catch {
-            /* subscriber owns its errors */
+          } catch (cause) {
+            backgroundFailure("Linked computer change subscriber failed")(cause);
           }
         }
       };
@@ -182,8 +183,8 @@ export function computersSyncMirror(hostContext: LinkedComputers, nodeId: string
         for (const listener of hostContext[computersState].listeners) {
           try {
             listener({ nodeId, removed: false });
-          } catch {
-            /* subscriber owns its errors */
+          } catch (cause) {
+            backgroundFailure("Linked computer change subscriber failed")(cause);
           }
         }
       }
@@ -232,15 +233,19 @@ export function computersSyncBotMirror(hostContext: LinkedComputers, nodeId: str
           for (const listener of hostContext[computersState].listeners) {
             try {
               listener({ nodeId, removed: false, botsChanged: true });
-            } catch {
-              /* subscriber owns errors */
+            } catch (cause) {
+              backgroundFailure("Linked computer change subscriber failed")(cause);
             }
           }
         },
         controller.signal,
       );
-    } catch {
-      /* reconnect resumes from the last atomic checkpoint */
+    } catch (cause) {
+      // Revoking remote access can end the stream before the presence update arrives.
+      const revoked = cause instanceof ConnectError && cause.code === Code.PermissionDenied;
+
+      if (!revoked && !controller.signal.aborted && canMirror(hostContext, nodeId, "bots"))
+        backgroundFailure("Linked bot mirror stream failed")(cause);
     } finally {
       if (hostContext[computersState].botMirroring.get(nodeId) === controller)
         hostContext[computersState].botMirroring.delete(nodeId);

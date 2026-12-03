@@ -4,7 +4,7 @@ import { z } from "zod";
 import { copyTotals } from "@canopy/domain/workspace-copy";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState, InvalidError } from "../core/core-context.ts";
-import { coreRun } from "../core/core-broadcast.ts";
+import { coreBackgroundFailure, coreRun } from "../core/core-broadcast.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import { coreWorkers } from "../core/core-providers.ts";
 import { coreAddProject } from "../core/core-add-project.ts";
@@ -39,7 +39,11 @@ export async function copyTarget(core: GatewayCore, request: ui.WorkspaceCopyTar
   const resumed =
     action?.case === "prepare" &&
     action.value.resume &&
-    (await coreRun(core, (s) => s.copyJob(owner, token)).catch(() => undefined)) !== undefined;
+    // A copy without a verified previous job is prepared as a new job.
+    (await coreRun(core, (s) => s.copyJob(owner, token)).catch((cause: unknown) => {
+      if (!(cause instanceof NotFound))
+        coreBackgroundFailure(core, "Could not check the existing workspace copy")(cause);
+    })) !== undefined;
 
   if (action?.case === "prepare") {
     const totals = copyTotals(action.value.entries);

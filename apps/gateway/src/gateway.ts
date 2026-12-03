@@ -438,6 +438,7 @@ function stop(presence = "shutting_down") {
 
 async function close(presence: string) {
   clearInterval(relocationTimer);
+  // Startup reports its own failure; shutdown waits for it before closing dependent services.
   await closeGatewayStep("startup", () => startup.catch(() => {}));
   await closeGatewayStep("relocation check", () => polling);
 

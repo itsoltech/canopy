@@ -1,10 +1,11 @@
+import { NotFound } from "../store/errors.ts";
 import type { ui } from "@canopy/contracts";
 import { QUOTE_LIMITS, isQuoteSourceKind, joinNotes, composeQuotes, withAttachmentsNote } from "@canopy/domain";
 import type { StoredQuote } from "../store/quotes.ts";
 import type { TurnRow } from "../store/store.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreState, InvalidError } from "./core-context.ts";
-import { coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreRun } from "./core-broadcast.ts";
 import type { Mention } from "@canopy/contracts";
 import { resolvePullRequestCitation } from "../github/citations.ts";
 
@@ -86,7 +87,11 @@ export async function coreCheckQuoteSources(core: GatewayCore, quotes: StoredQuo
     }
 
     if (!quote.sourceThreadId) continue;
-    const source = await coreRun(core, (s) => s.thread(quote.sourceThreadId!)).catch(() => undefined);
+
+    // An unverifiable source cannot supply a quoted message.
+    const source = await coreRun(core, (s) => s.thread(quote.sourceThreadId!)).catch((cause: unknown) => {
+      if (!(cause instanceof NotFound)) coreBackgroundFailure(core, "Could not verify the quoted thread")(cause);
+    });
 
     if (!source || source.owner_user_id !== core[coreState].options.userId)
       throw new InvalidError("citation source not found");

@@ -218,6 +218,7 @@ export function safeJson(text: string): JsonValue {
   try {
     return Schema.decodeUnknownSync(Schema.MutableJson)(JSON.parse(text));
   } catch {
+    // Opaque tool output is retained as bounded text.
     return { raw: truncate(text, 2_000) };
   }
 }

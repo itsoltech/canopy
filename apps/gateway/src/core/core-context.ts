@@ -170,6 +170,7 @@ export function steerOf(event: ThreadEvent): string | undefined {
 
       return Predicate.isString(id) ? id : undefined;
     } catch {
+      // A malformed notice cannot identify a dropped steer.
       return undefined;
     }
   }
@@ -220,6 +221,7 @@ export function isTimeZone(zone: string): boolean {
 
     return true;
   } catch {
+    // Intl rejects unsupported time zones.
     return false;
   }
 }

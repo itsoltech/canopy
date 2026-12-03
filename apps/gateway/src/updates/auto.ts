@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import type { ui } from "@canopy/contracts";
 
@@ -50,7 +51,7 @@ export class AutoUpdates {
   start() {
     this.timer ??= detachDatabaseScope(() =>
       setInterval(() => {
-        void this.tick().catch(() => undefined);
+        void this.tick().catch(backgroundFailure("Automatic update check failed"));
       }, this.intervalMs),
     );
     this.timer.unref?.();

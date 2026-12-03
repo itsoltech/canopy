@@ -74,6 +74,7 @@ export async function downloadDiscordFile(
   }
 
   if (!response.ok || Number(response.headers.get("content-length")) > maxBytes) {
+    // The response has already been rejected; its body can already be closed.
     await response.body?.cancel().catch(() => {});
 
     throw response.ok ? discordError("configuration", "file_too_large") : discordError("retryable", "file_unavailable");

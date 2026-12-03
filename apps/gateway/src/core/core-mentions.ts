@@ -270,6 +270,7 @@ export async function coreMessageMentions(
     } else if (m.kind === MentionKind.FILE) {
       resolved.push(create(MentionSchema, { ...m, path: workerPath(thread.cwd, m.name) }));
     } else if (m.kind === MentionKind.THREAD) {
+      // An unreadable mention cannot pass the ownership check.
       const target = await coreRun(hostContext, (s) => s.thread(m.name)).catch(() => undefined);
 
       if (!target || target.owner_user_id !== hostContext[coreState].options.userId || target.id === thread.id)
@@ -379,6 +380,7 @@ export const coreMentionsMethods: CoreMentionsMethods = {
 
       if (!shared) {
         pending.set(key, read);
+        // All callers still await read. This observer only releases the shared lookup.
         void read.catch(() => {}).finally(() => pending.get(key) === read && pending.delete(key));
       }
 

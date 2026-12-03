@@ -52,6 +52,7 @@ export function agentToolRows(userId: string, ids?: readonly string[]) {
             ? fromJson(AgentToolsReportSchema, worker.tools, { ignoreUnknownFields: true })
             : undefined;
         } catch {
+          // An unreadable stored report leaves this worker without reported tools.
           report = undefined;
         }
 

@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary, type Message } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
@@ -432,7 +433,9 @@ export async function* watchOverview(
           if (value && !signal.aborted && revisions.get(nodeId) === revision)
             out.push(create(ui.OverviewUpdateSchema, { change: { case: "computer", value } }));
         })
-        .catch(() => {});
+        .catch((cause: unknown) => {
+          if (!signal.aborted) coreBackgroundFailure(core, "Could not publish the linked computer overview")(cause);
+        });
     sync();
   });
 

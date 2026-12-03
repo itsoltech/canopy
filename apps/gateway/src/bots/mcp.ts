@@ -76,6 +76,7 @@ export async function withMcp<A>(
   const client = new Client({ name: "Canopy", version: "1" }, { capabilities: {} });
 
   const abort = () => {
+    // Abort and finalization can both close this client.
     void client.close().catch(() => undefined);
   };
 
@@ -91,6 +92,7 @@ export async function withMcp<A>(
     throw protocolMcpFailure(failure ?? cause, phase, signal);
   } finally {
     signal.removeEventListener("abort", abort);
+    // Abort and finalization can both close this client.
     await client.close().catch(() => undefined);
   }
 }

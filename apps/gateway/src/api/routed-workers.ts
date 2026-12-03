@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
 import { randomUUID } from "node:crypto";
 import { isMessage, ScalarType, type DescMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { reflect } from "@bufbuild/protobuf/reflect";
@@ -101,7 +102,11 @@ export async function settled<A>(core: GatewayCore, method: DescMethod | undefin
   const value = await response;
 
   if (!method || (WORKER_SETTINGS.has(method.name) && !READ_ONLY.has(method.name)))
-    await core.computers?.config?.publishWorkers().catch(() => false);
+    await core.computers?.config?.publishWorkers().catch((cause: unknown) => {
+      coreBackgroundFailure(core, "Could not publish synced worker settings")(cause);
+
+      return false;
+    });
 
   return value;
 }
@@ -186,6 +191,10 @@ export async function receiveWorkerSetting(
 /** After the home applied a linked computer's worker setting: its records follow, and the edit is audited. */
 export async function receivedWorkerSetting(core: GatewayCore, method: DescMethod, request: Message, peer: string) {
   if (READ_ONLY.has(method.name)) return;
-  await core.computers?.config?.publishWorkers().catch(() => false);
+  await core.computers?.config?.publishWorkers().catch((cause: unknown) => {
+    coreBackgroundFailure(core, "Could not publish synced worker settings")(cause);
+
+    return false;
+  });
   await auditWorkerEdit(core, "received", method.name, peer, workerIdsOf(method.input, request), request);
 }

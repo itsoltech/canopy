@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ui, computerLink } from "@canopy/contracts";
@@ -73,7 +74,9 @@ export class DiagnosticsTracing {
       return await this.#start(request, actor);
     } catch (error) {
       if (error instanceof ConnectError && error.code === Code.PermissionDenied)
-        await this.#audit("denied", actor).catch(() => {});
+        await this.#audit("denied", actor).catch(
+          coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+        );
       throw error;
     } finally {
       this.#busy = false;
@@ -124,7 +127,11 @@ export class DiagnosticsTracing {
         this.#state.active = false;
         this.#worker = undefined;
         this.#purgeAfter();
-        void detachDatabaseScope(() => this.#audit("cancel", this.#actor).catch(() => {}));
+        void detachDatabaseScope(() =>
+          this.#audit("cancel", this.#actor).catch(
+            coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+          ),
+        );
       });
     }
 
@@ -139,7 +146,11 @@ export class DiagnosticsTracing {
       this.#state.active = false;
       this.core.diagnostics.collector.tracing.stop(leaseId);
       this.#purgeAfter();
-      void detachDatabaseScope(() => this.#audit("expiry", actor).catch(() => {}));
+      void detachDatabaseScope(() =>
+        this.#audit("expiry", actor).catch(
+          coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+        ),
+      );
     }, minutes * 60_000);
     this.#timer.unref();
 
@@ -291,8 +302,11 @@ export class DiagnosticsTracing {
               processId: this.#state.processId,
             }),
           )
+          // The worker trace lease expires even if the shutdown message misses its link.
           .catch(() => {});
-      await this.#audit("cancel", "shutdown").catch(() => {});
+      await this.#audit("cancel", "shutdown").catch(
+        coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+      );
     }
 
     this.#state = create(ui.DiagnosticsTraceStateSchema);

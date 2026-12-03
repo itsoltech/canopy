@@ -73,6 +73,7 @@ export class DeviceInventories {
       .then((result) => {
         if (result.ok && result.remoteDevice?.inventory) this.#remember(state, result.remoteDevice.inventory);
       })
+      // The probe expires the previous inventory below and allows a fresh query.
       .catch(() => {})
       .finally(() => {
         delete state.pending;

@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -238,7 +239,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     this[computersState].ready = true;
     this[computersState].timer = setInterval(() => {
       computersPulse(this);
-      void detachDatabaseScope(() => computersTick(this).catch(() => {}));
+      void detachDatabaseScope(() => computersTick(this).catch(backgroundFailure("Linked computer heartbeat failed")));
     }, this.options.heartbeatMs ?? PEER_HEARTBEAT_MS);
     await computersTick(this);
   },
@@ -340,8 +341,10 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     this[computersState].retry.delete(response.hello.nodeId);
     this[computersState].identityChecks.delete(response.hello.nodeId);
     this.reads.connected(response.hello.nodeId);
-    void detachDatabaseScope(() => this[computersState].lan?.refresh().catch(() => {}));
-    void detachDatabaseScope(() => computersTick(this).catch(() => {}));
+    void detachDatabaseScope(() =>
+      this[computersState].lan?.refresh().catch(backgroundFailure("Could not refresh LAN discovery")),
+    );
+    void detachDatabaseScope(() => computersTick(this).catch(backgroundFailure("Linked computer heartbeat failed")));
 
     return this.snapshot();
   },
@@ -390,7 +393,9 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       for (const connection of this[computersState].active.get(nodeId) ?? []) connection.close();
       this[computersState].dialing.get(nodeId)?.abort();
       this[computersState].retry.delete(nodeId);
-      void detachDatabaseScope(() => this[computersState].lan?.refresh().catch(() => {}));
+      void detachDatabaseScope(() =>
+        this[computersState].lan?.refresh().catch(backgroundFailure("Could not refresh LAN discovery")),
+      );
     } else if (action === "revoke_pairing") {
       await this.store.dialectQuery(
         (d) => `UPDATE computer_pairings SET revoked_at=${d.now} WHERE owner_user_id=$1 AND used_at IS NULL`,

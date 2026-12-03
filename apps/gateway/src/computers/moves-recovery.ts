@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import type { ComputerDialect } from "./storage.ts";
 import { dropMoveFiles, moveKey, serialized, sweepMoveFiles } from "./move-native-files.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
@@ -100,7 +101,7 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
 
     try {
       // Staged session and files follow their move's decision here, also when it was learned while offline.
-      await sweepMoveFiles(this).catch(() => {});
+      await sweepMoveFiles(this).catch(backgroundFailure("Could not sweep staged computer move files"));
 
       for (const move of await movesRows(this, (d) => `state IN (${d.set(2, "text")})`, [ACTIVE])) {
         if (this[movesState].closed) break;
@@ -129,7 +130,10 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
               const decided = await serialized(this, moveKey(move.id), async () => {
                 const state = await decideTarget(this[movesState].store, move.peer_node_id, move.id, outcome.state);
 
-                if (state === "aborted") await dropMoveFiles(this, move.id, move.peer_node_id).catch(() => {});
+                if (state === "aborted")
+                  await dropMoveFiles(this, move.id, move.peer_node_id).catch(
+                    backgroundFailure("Could not discard staged computer move files"),
+                  );
 
                 return state;
               });
@@ -137,8 +141,9 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
               if (decided === "committed") await movesApply(this, move.id);
             }
           }
-        } catch {
-          /* the link dropped again; the next heartbeat retries */
+        } catch (cause) {
+          if (this[movesState].host.ready(move.peer_node_id) && !this[movesState].closed)
+            backgroundFailure("Could not reconcile the peer move")(cause);
         }
       }
     } finally {
@@ -171,7 +176,9 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
         // Through the row-locking decision, in the move's serialized work: only a move still undecided rolls back.
         await serialized(this, moveKey(move.id), async () => {
           if ((await decideTarget(this[movesState].store, nodeId, move.id, "abort")) === "aborted")
-            await dropMoveFiles(this, move.id, nodeId).catch(() => {});
+            await dropMoveFiles(this, move.id, nodeId).catch(
+              backgroundFailure("Could not discard staged computer move files"),
+            );
         });
       } else await movesApply(this, move.id);
     }

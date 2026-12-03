@@ -9,7 +9,7 @@ import { storedSidebarWidth } from "@canopy/domain";
 import { SettingsStore } from "../store/index.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { coreLog, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreLog, coreRun } from "./core-broadcast.ts";
 import { unpinBot, type AppearancePreferencePatch } from "../store/settings.ts";
 import { StoreHooks } from "../store/hooks.ts";
 import { validateSandboxProfiles, validateUserSettings } from "./settings-validation.ts";
@@ -137,7 +137,7 @@ export async function coreCliDefaultsChanged(host: GatewayCore) {
   );
 
   const check = () => {
-    void host.cli.checks.tick().catch(() => undefined);
+    void host.cli.checks.tick().catch(coreBackgroundFailure(host, "Could not refresh CLI tool status"));
   };
 
   if (!host[coreState].actions.defer(check)) check();

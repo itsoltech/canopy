@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -323,7 +324,9 @@ class SourceCutover {
     if (fence && fence.operationId !== state.runId)
       throw new CutoverError("The source database is fenced by a different operation.");
 
-    const target = await this.#request(state, { action: "status" }).catch(() => undefined);
+    const target = await this.#request(state, { action: "status" }).catch(
+      backgroundFailure("Could not confirm the remote cutover state before abort"),
+    );
 
     if (target?.phase === "activating" || target?.phase === "active")
       throw new CutoverError("The destination may have received writes. Keep the source fenced.");
@@ -345,6 +348,7 @@ class SourceCutover {
     if (state.phase !== "aborted") state = await this.#save({ ...state, phase: "aborted" });
 
     await this.#clean();
+    // A missing abort reply leaves target cleanup pending in the journal.
     const cleanup = await this.#request(state, { action: "abort" }).catch(() => undefined);
 
     return this.#save({ ...state, targetCleanupPending: cleanup?.phase !== "aborted" });
@@ -373,6 +377,7 @@ class SourceCutover {
 
     if (action === "status") {
       const fence = await readFence(this.#host.env);
+      // Status reports an unreachable destination alongside the local fence.
       const target = await this.#request(state, { action: "status" }).catch(() => undefined);
 
       return { ...state, fence: fence?.state, targetPhase: target?.phase ?? "unreachable" };

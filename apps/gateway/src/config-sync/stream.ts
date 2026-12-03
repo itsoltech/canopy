@@ -90,6 +90,7 @@ export async function* watchConfig(sync: ConfigSync, cursor: string, signal: Abo
       checkpoint = next;
     }
 
+    // Aborting the stream interrupts its idle wait.
     if (rows.length < 100) await setTimeout(250, undefined, { signal }).catch(() => {});
   }
 }

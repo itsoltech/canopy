@@ -51,6 +51,7 @@ export async function scopedConnectorCatalog(
       try {
         catalog = (await service.test(row.id, user)).tools;
       } catch {
+        // An unavailable connector contributes no tools to this catalog.
         continue;
       }
     }

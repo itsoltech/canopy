@@ -15,7 +15,7 @@ import type { GatewayCore } from "./core.ts";
 import { coreReceiveBlob, coreSendBlob } from "./core-attachments.ts";
 import { corePublishInteraction, coreSendAnswer } from "./core-interactions.ts";
 import { coreSaveModels } from "./core-models.ts";
-import { coreBroadcastWorkers, coreLog, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastWorkers, coreLog, coreRun } from "./core-broadcast.ts";
 import { offerWorkerRoutes } from "../network/workers.ts";
 import { coreGitHeads } from "../worktrees/heads.ts";
 import { createWorkerLink } from "../worker-link/index.ts";
@@ -69,7 +69,9 @@ async function workerConnected(hostContext: GatewayCore, connection: WorkerConne
   await coreBroadcastWorkers(hostContext);
   void hostContext.worktreeCleanup.tick(workerId);
   // A paused import continues on this worker (docs/import.md).
-  void hostContext.imports.runner.tick(workerId).catch(() => undefined);
+  void hostContext.imports.runner
+    .tick(workerId)
+    .catch(coreBackgroundFailure(hostContext, "Could not resume worker imports"));
   // A background copy waiting for this worker continues (docs/workspace-copy.md).
   void hostContext.copyJobs.tick();
   await hostContext.secrets.sync(workerId, true);
@@ -188,11 +190,15 @@ export async function coreServe(hostContext: GatewayCore, connection: WorkerConn
   } catch (error) {
     coreLog(hostContext, `worker ${workerId} stream failed: ${describeError(error)}`);
   } finally {
-    await coreRun(hostContext, (s) => s.workerDisconnected(workerId, epoch)).catch(() => {});
+    await coreRun(hostContext, (s) => s.workerDisconnected(workerId, epoch)).catch(
+      coreBackgroundFailure(hostContext, "Could not record the worker disconnect"),
+    );
     await ingest.finished();
     hostContext.feeds.nudge();
     coreLog(hostContext, `worker ${workerId} disconnected`);
-    await coreBroadcastWorkers(hostContext).catch(() => {});
+    await coreBroadcastWorkers(hostContext).catch(
+      coreBackgroundFailure(hostContext, "Could not broadcast the worker disconnect"),
+    );
   }
 }
 

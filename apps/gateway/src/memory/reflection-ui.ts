@@ -1,3 +1,4 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
 import { rowLock, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
 import { messageTimestamp, jsonRows, wallTime, arrayParam } from "../sql-values.ts";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
@@ -289,7 +290,9 @@ export function reflectionHandlers(
 
         const cancel = () => {
           // The saved revision fences stale results even if the worker misses cancellation.
-          void cancelReflection(core).catch(() => undefined);
+          void cancelReflection(core).catch(
+            coreBackgroundFailure(core, "Could not check cancellation of memory reflection"),
+          );
         };
 
         if (!actions.defer(cancel)) cancel();

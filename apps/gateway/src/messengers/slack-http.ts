@@ -165,6 +165,7 @@ export async function readSlackBody(response: Response, maxBytes: number) {
       chunks.push(next.value);
     }
   } finally {
+    // A closed response needs no further cancellation.
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }

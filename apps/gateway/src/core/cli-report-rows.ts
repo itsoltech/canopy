@@ -78,6 +78,7 @@ export function cliReportRows(userId: string, ids: readonly string[]) {
       try {
         report = w.cli ? fromJson(CliToolsReportSchema, w.cli, { ignoreUnknownFields: true }) : undefined;
       } catch {
+        // An unreadable stored report leaves this worker without reported tools.
         report = undefined;
       }
 
