@@ -499,8 +499,13 @@ function fakeMcpTailscale() {
     }
 
     mutations.push([...args]);
-    const httpsArg = args.find((arg) => /^--https=\d+$/.test(arg));
-    const port = required(httpsArg, "Serve HTTPS argument").slice("--https=".length);
+
+    const httpsArg = required(
+      args.find((arg) => /^--https=\d+$/.test(arg)),
+      "Serve HTTPS argument",
+    );
+
+    const port = httpsArg.slice("--https=".length);
     const authority = `${tailnetHost}:${port}`;
 
     if (args.at(-1) === "off") {
