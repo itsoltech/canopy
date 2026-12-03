@@ -125,7 +125,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
       accepted = await handshake(options, requests, ctx, helloTimeoutMs);
 
       // No await between this check and registration: a rotation/revoke cannot leave a stale handshake live.
-      if (check.revoked(accepted.connection.workerId))
+      if (check.revoked(workerKey(accepted.connection.workerId)))
         throw new ConnectError("worker credentials changed; reconnect", Code.Unauthenticated);
     } finally {
       check.end();
@@ -204,10 +204,16 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
       }),
     connections,
     disconnect: (workerId) => {
-      credentialEpochs.revoke(workerId);
-      providerSupport.delete(workerId);
-      connections.get(workerId)?.close();
-      connections.delete(workerId);
+      const key = workerKey(workerId);
+      credentialEpochs.revoke(key);
+
+      // Ids compare case-insensitively in the database; a differently cased id must not miss the live link.
+      for (const id of [...connections.keys(), ...providerSupport.keys()]) {
+        if (workerKey(id) !== key) continue;
+        providerSupport.delete(id);
+        connections.get(id)?.close();
+        connections.delete(id);
+      }
     },
     pushConfig: (workerId, config) => {
       const connection = connections.get(workerId);
@@ -336,6 +342,11 @@ function workerMetricsSupported(options: WorkerLinkOptions, hello: Hello) {
     hello.capabilities.includes("diagnostics_v1") &&
     hello.capabilities.includes("worker_diagnostics_v1")
   );
+}
+
+/** Worker ids are UUIDs that the database compares without case. */
+function workerKey(workerId: string) {
+  return workerId.toLowerCase();
 }
 
 function bearerToken(header: string | null): string | undefined {

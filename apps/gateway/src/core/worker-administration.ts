@@ -274,52 +274,56 @@ export class WorkerAdministration {
     const nextName = action === "rename" ? machineName(name ?? "") : "";
     const credential = action === "rotate" ? secret() : "";
 
-    const found = await runtime.runPromise(
+    // The database matches ids case-insensitively; everything after it uses the stored id.
+    const id = await runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            const rows =
-              yield* sql`SELECT id FROM workers WHERE id = ${workerId} AND owner_user_id = ${userId} AND archived_at IS NULL ${rowLock(sql)}`;
+            const rows = yield* sql<{
+              id: string;
+            }>`SELECT id FROM workers WHERE id = ${workerId} AND owner_user_id = ${userId} AND archived_at IS NULL ${rowLock(sql)}`;
 
-            if (!rows.length) return false;
+            const stored = rows[0]?.id;
 
-            if (action === "rename") yield* sql`UPDATE workers SET name = ${nextName} WHERE id = ${workerId}`;
+            if (!stored) return undefined;
+
+            if (action === "rename") yield* sql`UPDATE workers SET name = ${nextName} WHERE id = ${stored}`;
 
             if (action === "rotate") {
               const active =
-                yield* sql`UPDATE workers SET credential_hash = ${digest(credential)} WHERE id = ${workerId} AND revoked_at IS NULL RETURNING id`;
+                yield* sql`UPDATE workers SET credential_hash = ${digest(credential)} WHERE id = ${stored} AND revoked_at IS NULL RETURNING id`;
 
-              if (!active.length) return false;
-              yield* sql`UPDATE worker_connections SET epoch=epoch+1 WHERE worker_id=${workerId}`;
+              if (!active.length) return undefined;
+              yield* sql`UPDATE worker_connections SET epoch=epoch+1 WHERE worker_id=${stored}`;
             }
 
             if (action === "revoke")
-              yield* sql`UPDATE workers SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${workerId}`;
+              yield* sql`UPDATE workers SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${stored}`;
 
             if (action === "archive") {
-              yield* sql`UPDATE workers SET archived_at = ${databaseNow(sql)}, revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${workerId}`;
-              yield* sql`UPDATE project_workspaces SET archived_at = coalesce(archived_at, ${databaseNow(sql)}) WHERE worker_id = ${workerId}`;
+              yield* sql`UPDATE workers SET archived_at = ${databaseNow(sql)}, revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${stored}`;
+              yield* sql`UPDATE project_workspaces SET archived_at = coalesce(archived_at, ${databaseNow(sql)}) WHERE worker_id = ${stored}`;
             }
 
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`worker.${action}`}, 'worker', ${workerId})`;
+          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`worker.${action}`}, 'worker', ${stored})`;
 
-            return true;
+            return stored;
           }),
         );
       }),
     );
 
-    if (!found) throw new ConnectError("Active worker not found", Code.NotFound);
+    if (!id) throw new ConnectError("Active worker not found", Code.NotFound);
 
     if (action !== "rename") {
-      link.disconnect(workerId);
-      this.options.disconnectUpdates?.(workerId);
+      link.disconnect(id);
+      this.options.disconnectUpdates?.(id);
     }
 
-    if (action === "archive") await this.options.removed(workerId);
+    if (action === "archive") await this.options.removed(id);
     await this.options.changed();
 
     return credential;

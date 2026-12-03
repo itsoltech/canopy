@@ -59,6 +59,17 @@ const pairing = (row: PairingRow) =>
     ...(row.revoked_at && { revokedAt: messageTimestamp(row.revoked_at) }),
   });
 
+/** The trimmed device name, after checking the name and the platform for this client kind. */
+function pairingName(request: ui.ExchangeMobilePairingRequest, kind: "mobile" | "desktop") {
+  const name = request.name.trim();
+  const platforms = kind === "desktop" ? ["linux", "darwin", "win32"] : ["ios", "android"];
+
+  if (!name || name.length > 100 || /[\p{Cc}]/u.test(name) || !platforms.includes(request.platform))
+    throw new ConnectError("Enter a device name (1–100 characters) and a supported platform", Code.InvalidArgument);
+
+  return name;
+}
+
 /** Keep SQL/driver diagnostics away from the pairing and bearer-secret boundary. */
 export async function mobileGuard<A>(run: () => Promise<A>): Promise<A> {
   try {
@@ -183,35 +194,30 @@ export class MobileDevices {
 
   /** `peer` is the socket's remote address; without one the request shares the unknown-peer budget. */
   async exchange(request: ui.ExchangeMobilePairingRequest, kind: "mobile" | "desktop" = "mobile", peer?: string) {
+    // Metadata errors spend no budget, so they cannot use up the process ceiling for other clients.
+    const name = pairingName(request, kind);
     // Budgets per client address and per process: proxy headers and caller-supplied codes cannot reset them.
     const refund = this.#attempts.reserve(pairingClient(peer));
 
     try {
-      const response = await this.#pair(request, kind);
+      const response = await this.#pair(request, kind, name);
       refund();
 
       return response;
     } catch (error) {
-      // Only a rejected code costs the client an attempt; bad names, platforms and outages do not.
+      // Only a rejected code costs the client an attempt; outages do not.
       if (!(error instanceof ConnectError && error.code === Code.Unauthenticated)) refund();
       throw error;
     }
   }
 
-  async #pair(request: ui.ExchangeMobilePairingRequest, kind: "mobile" | "desktop") {
+  async #pair(request: ui.ExchangeMobilePairingRequest, kind: "mobile" | "desktop", name: string) {
     const invalid = () =>
       new ConnectError("Pairing code is invalid, expired, revoked or already used", Code.Unauthenticated);
 
     const code = request.code.replace(/[\s-]/g, "").toUpperCase();
 
     if (!/^[A-F0-9]{16}$/.test(code)) throw invalid();
-    const name = request.name.trim();
-
-    const platforms = kind === "desktop" ? ["linux", "darwin", "win32"] : ["ios", "android"];
-
-    if (!name || name.length > 100 || /[\p{Cc}]/u.test(name) || !platforms.includes(request.platform)) {
-      throw new ConnectError("Enter a device name (1–100 characters) and a supported platform", Code.InvalidArgument);
-    }
 
     const { runtime, userId } = this.options;
     const token = `canopy_${kind === "desktop" ? "desktop" : "device"}_${randomBytes(32).toString("base64url")}`;

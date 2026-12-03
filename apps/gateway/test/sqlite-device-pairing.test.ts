@@ -125,6 +125,15 @@ test("one client address exhausting its pairing budget does not block another ad
     );
 
   try {
+    // Bad names and platforms spend neither the client's budget nor the process ceiling.
+    const metadata = create(ui.ExchangeMobilePairingRequestSchema, { code: "0", name: "Phone", platform: "web" });
+
+    for (let i = 0; i < PAIRING_GLOBAL_LIMIT + 10; i++)
+      expect(await code(devices.exchange(metadata, "mobile", "192.0.2.200"))).toBe(Code.InvalidArgument);
+
+    const early = await devices.create();
+    expect(await code(devices.exchange(request(early.code), "mobile", "198.51.100.200"))).toBeUndefined();
+
     for (let i = 0; i < PAIRING_CLIENT_LIMIT; i++)
       expect(await code(devices.exchange(wrong, "mobile", "::ffff:192.0.2.1"))).toBe(Code.Unauthenticated);
 
@@ -138,7 +147,7 @@ test("one client address exhausting its pairing budget does not block another ad
     expect(await code(devices.exchange(request(invitation.code), "mobile", "198.51.100.7"))).toBeUndefined();
 
     // A higher process ceiling still bounds many addresses together.
-    let spent = 2 * PAIRING_CLIENT_LIMIT + 2;
+    let spent = 2 * PAIRING_CLIENT_LIMIT + 3;
 
     for (let host = 1; spent < PAIRING_GLOBAL_LIMIT; host++, spent++)
       expect(await code(devices.exchange(wrong, "mobile", `203.0.113.${host}`))).toBe(Code.Unauthenticated);

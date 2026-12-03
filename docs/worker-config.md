@@ -345,7 +345,10 @@ przez administratora. launchd uruchamia worker w sesji zalogowanego użytkownika
   ID/workspace'y/historię, natychmiast zamyka link i pokazuje nowy fragment `worker.json`
   tylko raz. Podmień credential, zachowując lokalne `data_dir`/`ca_file`, i zrestartuj worker.
   Revoke ustawia `revoked_at`, odłącza i blokuje reconnect. Obejmuje też rozpoczęty handshake
-  tego workera. Rotacja albo revoke jednego workera nie przerywa handshake'u innych.
+  tego workera, także gdy żądanie podało jego UUID wielkimi literami. Rotacja albo revoke jednego
+  workera nie przerywa handshake'u innych. Gateway pamięta odwołania z czasu trwających handshake'ów
+  dla co najwyżej 1024 workerów. Po przekroczeniu tej liczby odrzuca wszystkie trwające handshake'i,
+  więc żadne odwołanie nie ginie; workery łączą się ponownie.
 - Archive dodatkowo ustawia `archived_at` workera i jego workspace'ów. Wątki i transkrypty
   pozostają czytelne, ale nie mogą pracować na tym workerze. Katalogi na urządzeniu nie są
   kasowane. **Revoke/Archive nie kończą procesów na urządzeniu**; worker po utracie linku

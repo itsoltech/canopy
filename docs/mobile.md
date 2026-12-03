@@ -1036,8 +1036,10 @@ wyścigowi z revoke i zużyciu po wygaśnięciu. Maksymalnie 20 aktywnych zapros
 Wymiana ma limit 10 odrzuconych kodów/min na adres klienta (IPv4 albo prefiks IPv6 /64) oraz
 wspólny sufit 60 wymian/min na proces, liczący także udane. Adres to peer gniazda TCP; nagłówki
 proxy (`X-Forwarded-For`) go nie zmieniają. Zmiana kodu nie resetuje limitu, a wyczerpany limit
-jednego adresu nie blokuje innych. Udana wymiana oraz zła nazwa lub platforma nie zużywają limitu
-adresu. Żądania bez znanego peera, a więc też ruch za lokalnym proxy, dzielą jeden limit adresu.
+jednego adresu nie blokuje innych. Udana wymiana nie zużywa limitu adresu. Zła nazwa lub platforma
+dostaje `InvalidArgument` przed sprawdzeniem kodu i nie zużywa żadnego z limitów. Za lokalnym
+reverse proxy kluczem jest adres samego proxy, więc wszyscy jego klienci dzielą jeden limit adresu.
+Wspólny klucz `unknown` dostają tylko żądania bez adresu gniazda.
 Restarty resetują liczniki. Architektura zakłada jeden proces gatewaya.
 
 Migracja **0056_mobile_network** odwołuje starsze tokeny i niewykorzystane kody. Urządzenia
