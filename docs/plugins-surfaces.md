@@ -1,5 +1,7 @@
 # Canopy Plugins SDK — warstwy, grafika, ustawienia i widget
 
+Status (2026-12-03, kod źródłowy). Długie nazwy w pasku bocznym ustawień kończą się wielokropkiem. Pełna nazwa pojawia się po najechaniu na etykietę.
+
 Status (2026-12-02, kod źródłowy). Referencja API v1 uwzględnia wyższe częstotliwości odświeżania Canvas w oknach Web i Desktop oraz migawki pracy agentów i botów z opcjonalnym tekstem odpowiedzi. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases). Natywne zachowanie widgetu i zakres jego weryfikacji opisuje sekcja [Widget Desktopu](#widget-desktopu).
 
 [Instalacja i aktywacja](plugins.md) · [Manifest, komponenty, polecenia i widoki](plugins-api.md) · [Przykłady kompletnych paczek](plugins-examples.md)
