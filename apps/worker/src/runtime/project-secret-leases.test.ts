@@ -207,10 +207,10 @@ test("project secret refusal without output protection reaches the transcript wi
 
   state.link = mockLink((payload) => {
     if (payload.case !== "agentToolCall") return;
-    forwarded.push(payload.value.toolName);
-    ops.toolResult(
-      create(AgentToolResultSchema, { callId: payload.value.callId, content: "Unexpected gateway reply" }),
-    );
+    const { callId, toolName } = create(AgentToolCallSchema, payload.value);
+
+    forwarded.push(toolName);
+    ops.toolResult(create(AgentToolResultSchema, { callId, content: "Unexpected gateway reply" }));
   });
 
   const mcp = platformMcp({
@@ -270,7 +270,7 @@ test("project secret refusal without output protection reaches the transcript wi
         },
       },
     });
-    expect(JSON.stringify(recorded)).not.toContain(name);
+    expect(recorded.some((event) => toJsonString(ThreadEventSchema, event).includes(name))).toBe(false);
   } finally {
     mcp.close();
     state.heads.close();
