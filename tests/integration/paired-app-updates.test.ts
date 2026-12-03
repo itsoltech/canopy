@@ -139,6 +139,8 @@ describe("paired client updates its SQLite gateway's own desktop app", () => {
     );
 
     await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [other, deviceId]);
+    // Edits outside revoke() must reset cached device authentication.
+    gateway.core.mobile.reset();
     expect(await errorCode(phone.manageUpdates({ action: "app", confirmRestart: true }))).toBe(Code.Unauthenticated);
     await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [gateway.userId, deviceId]);
     expect(await errorCode(phone.reportAppControl({ sessionId: "fake", state: { phase: "succeeded" } }))).toBe(

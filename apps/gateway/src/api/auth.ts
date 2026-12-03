@@ -43,18 +43,17 @@ export function serviceTokenAuth(token: string, web?: (webVersion: string) => vo
 export function deviceTokenAuth(mobile: MobileDevices): Interceptor {
   return (next) => async (request) => {
     if (request.service.typeName !== ui.GatewayService.typeName) return next(request);
-    const bearer = bearerOf(request.header);
-    const identity = await mobile.authenticate(bearer);
-
-    if (!identity) throw new ConnectError("Invalid or revoked device token", Code.Unauthenticated);
-
-    request.contextValues.set(mobileIdentity, identity);
     const controller = new AbortController();
-    const release = mobile.track(identity.deviceId, controller);
+    // Checks the token and registers the stream in one step: a concurrent revoke fails it or aborts it.
+    const admitted = await mobile.admit(bearerOf(request.header), controller);
+
+    if (!admitted) throw new ConnectError("Invalid or revoked device token", Code.Unauthenticated);
+
+    request.contextValues.set(mobileIdentity, admitted.identity);
+    const { release } = admitted;
 
     try {
-      // Register before rechecking: a concurrent revoke cannot leave an authenticated stream open.
-      if (!(await mobile.authenticate(bearer))) throw new ConnectError("Device revoked", Code.Unauthenticated);
+      controller.signal.throwIfAborted();
       const signal = AbortSignal.any([request.signal, controller.signal]);
       const response = await next({ ...request, signal });
 

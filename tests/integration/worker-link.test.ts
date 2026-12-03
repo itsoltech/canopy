@@ -90,14 +90,14 @@ describe("WorkerLink over h2c (cleartext HTTP/2)", () => {
     }
   });
 
-  test("credential invalidation also rejects a handshake already authenticated but waiting for config", async () => {
-    const entered = Promise.withResolvers<void>();
+  test("credential invalidation rejects that worker's pending handshake and leaves another worker's handshake alone", async () => {
+    const entered = new Map(["worker-1", "worker-2"].map((id) => [id, Promise.withResolvers<void>()]));
     const release = Promise.withResolvers<void>();
 
     const isolated = await startGateway({
       link: {
-        welcome: async () => {
-          entered.resolve();
+        welcome: async (workerId) => {
+          entered.get(workerId)?.resolve();
           await release.promise;
 
           return { heartbeatIntervalSeconds: 15 };
@@ -106,12 +106,25 @@ describe("WorkerLink over h2c (cleartext HTTP/2)", () => {
     });
 
     try {
-      const pending = connectWorker(isolated.server.url);
-      await entered.promise;
+      const revoked = connectWorker(isolated.server.url);
+
+      const other = connectWorker(isolated.server.url, {
+        credential: "secret-worker-2",
+        hello: {
+          workerId: "worker-2",
+          host: { hostname: "other-host", os: process.platform, arch: process.arch, workerVersion: "0.0.0-test" },
+          providers: [{ provider: Provider.CLAUDE, available: true }],
+        },
+      });
+
+      await Promise.all([...entered.values()].map((waiting) => waiting.promise));
       isolated.link.disconnect("worker-1");
       release.resolve();
-      await expectConnectError(pending, Code.Unauthenticated);
-      expect(isolated.link.connections.size).toBe(0);
+      await expectConnectError(revoked, Code.Unauthenticated);
+      const link = await other;
+      expect(link.welcome.heartbeatIntervalSeconds).toBe(15);
+      expect([...isolated.link.connections.keys()]).toEqual(["worker-2"]);
+      link.close();
     } finally {
       release.resolve();
       await isolated.link.shutdown();

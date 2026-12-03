@@ -599,7 +599,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     ).toBeDefined();
   });
 
-  test("exchange rate limit cannot be bypassed by changing code or forwarding headers", async () => {
+  test("the socket peer's exchange budget cannot be bypassed by changing code or forwarding headers", async () => {
     let limited = false;
 
     for (let i = 0; i < 31; i++) {
@@ -617,5 +617,14 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     }
 
     expect(limited).toBe(true);
+
+    // The budget belongs to the socket peer: a caller without one still has its own.
+    const unknownPeer = create(ui.ExchangeMobilePairingRequestSchema, {
+      code: (await invite()).code,
+      name: "Unknown peer",
+      platform: "android",
+    });
+
+    expect((await gw.core.mobile.exchange(unknownPeer)).deviceToken).toStartWith("canopy_device_");
   });
 });

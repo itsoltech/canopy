@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Aktualizacja (2026-12-03, kod źródłowy). Rotacja lub odwołanie credentiala przerywa tylko trwający handshake tego workera; równoległe handshake'i innych workerów przechodzą. [Tokeny i zarządzanie dostępem](#tokeny-i-zarządzanie-dostępem)
+
 Status gałęzi rozwojowej (2026-12-01). Po ponownym połączeniu worker wysyła raporty CLI i narzędzi automatyzacji. Gateway zapisuje czas sprawdzenia każdego raportu. Jeśli zmienił się tylko `CliToolsReport.checked_at` lub `AgentToolsReport.checked_at`, lustra zachowują dotychczasowe rewizje. Zmiana wersji narzędzia, jego dostępności lub czasu sprawdzenia wydania konkretnego CLI odświeża dane na połączonych komputerach. [Schemat SQLite](migracja-sqlite.md)
 
 Aktualizacja (2026-12-01). Gdy worker odrzuca turę z powodu wyłączonego profilu, komunikat w wątku wskazuje ten stan i kieruje do ustawień dostawcy. Szczegóły zachowują kod i powód zwrócone przez workera.
@@ -342,7 +344,8 @@ przez administratora. launchd uruchamia worker w sesji zalogowanego użytkownika
 - Menu **…**: **Rename**, **Rotate credential**, **Revoke**, **Archive**. Rotacja zachowuje
   ID/workspace'y/historię, natychmiast zamyka link i pokazuje nowy fragment `worker.json`
   tylko raz. Podmień credential, zachowując lokalne `data_dir`/`ca_file`, i zrestartuj worker.
-  Revoke ustawia `revoked_at`, odłącza i blokuje reconnect. Obejmuje też rozpoczęty handshake.
+  Revoke ustawia `revoked_at`, odłącza i blokuje reconnect. Obejmuje też rozpoczęty handshake
+  tego workera. Rotacja albo revoke jednego workera nie przerywa handshake'u innych.
 - Archive dodatkowo ustawia `archived_at` workera i jego workspace'ów. Wątki i transkrypty
   pozostają czytelne, ale nie mogą pracować na tym workerze. Katalogi na urządzeniu nie są
   kasowane. **Revoke/Archive nie kończą procesów na urządzeniu**; worker po utracie linku
