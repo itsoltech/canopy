@@ -14,7 +14,8 @@ import { codexMessagePermission, composerChoices } from "@canopy/domain/composer
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 import { connectGitHub, githubPrData, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { linkedRead } from "./support/github-read.ts";
@@ -39,17 +40,17 @@ async function startExplicitWatchGateway(options: Parameters<typeof startTestGat
   }
 }
 
-const turns = (gw: TestGateway, threadId: string) =>
+const turns = (gw: ScriptedTestGateway, threadId: string) =>
   gw.runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
       return yield* sql<{ id: string; status: string; trigger: string; hops: number; text: string }>`
-        SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = ${threadId}::uuid ORDER BY ordinal`;
+        SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`;
     }),
   );
 
-const noteTurns = async (gw: TestGateway, threadId: string, count: number) =>
+const noteTurns = async (gw: ScriptedTestGateway, threadId: string, count: number) =>
   (
     await eventually(
       () => turns(gw, threadId),
@@ -58,7 +59,11 @@ const noteTurns = async (gw: TestGateway, threadId: string, count: number) =>
   ).filter((x) => x.trigger === "pr_checks");
 
 /** Moves the fixture clock past the producer's deadlines and polls until `done`. */
-async function pollUntil(gw: TestGateway, fixture: ReturnType<typeof pollingFixture>, done: () => Promise<boolean>) {
+async function pollUntil(
+  gw: ScriptedTestGateway,
+  fixture: ReturnType<typeof pollingFixture>,
+  done: () => Promise<boolean>,
+) {
   for (let round = 0; round < 12; round++) {
     fixture.advance(20_000);
     await gw.core.checkWatches.tick();
@@ -68,6 +73,128 @@ async function pollUntil(gw: TestGateway, fixture: ReturnType<typeof pollingFixt
 
   throw new Error("the watch did not reach the expected state");
 }
+
+test("a rejected CI note waits until the active turn finishes", async () => {
+  const fixture = pollingFixture();
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const { thread } = await linkedRead(gw, fixture);
+    await eventually(
+      () => gw.api.getThread({ threadId: thread }),
+      (r) => r.thread?.status === "idle",
+    );
+
+    const watch = await gw.worker.callTool({
+      threadId: thread,
+      tool: "watch_pr_checks",
+      args: { pull_request: "#42" },
+    });
+
+    expect(watch.isError).toBe(false);
+    gw.worker.holdTurns = true;
+    gw.worker.handlers.set("steerTurn", (_steer, reply) =>
+      reply(false, { errorCode: "STEER_REJECTED", errorMessage: "Antigravity accepts new input on the next turn" }),
+    );
+
+    const { turn } = await gw.api.sendMessage({ threadId: thread, text: "Check CI", clientRequestId: "before-ci" });
+    const turnId = turn!.id;
+    await eventually(
+      () => turns(gw, thread),
+      (rows) => rows.some((row) => row.id === turnId && row.status === "running"),
+    );
+    fixture.state.running = false;
+    fixture.state.conclusion = "FAILURE";
+    fixture.state.version++;
+
+    const attempts = () =>
+      gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql<{ status: string }>`
+          SELECT status FROM turn_steers WHERE thread_id = ${thread} AND turn_id = ${turnId} AND background_note`,
+        ),
+      );
+
+    await pollUntil(gw, fixture, async () => (await attempts()).some((row) => row.status === "failed"));
+    await gw.core.checkWatches.tick();
+    await gw.core.checkWatches.deliver(thread);
+    expect(await attempts()).toEqual([{ status: "failed" }]);
+    expect((await turns(gw, thread)).filter((row) => row.trigger === "pr_checks")).toEqual([]);
+
+    gw.worker.holdTurns = false;
+    gw.worker.finish(thread, turnId);
+    await pollUntil(gw, fixture, async () => (await turns(gw, thread)).some((row) => row.trigger === "pr_checks"));
+    const [note] = await noteTurns(gw, thread, 1);
+    expect(note?.text).toContain("Every check finished; these failed");
+    expect(await attempts()).toEqual([{ status: "failed" }]);
+  } finally {
+    await gw.close();
+    fixture.close();
+  }
+}, 30_000);
+
+test("finishing a turn with two undelivered CI steers keeps WorkerLink event processing moving", async () => {
+  const fixture = pollingFixture();
+  fixture.state.tests = "pending";
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const { thread } = await linkedRead(gw, fixture);
+    await eventually(
+      () => gw.api.getThread({ threadId: thread }),
+      (r) => r.thread?.status === "idle",
+    );
+
+    const watch = await gw.worker.callTool({
+      threadId: thread,
+      tool: "watch_pr_checks",
+      args: { pull_request: "#42", notify_on: ["each"] },
+    });
+
+    expect(watch.isError).toBe(false);
+    gw.worker.holdTurns = true;
+    const replyToSteers: (() => void)[] = [];
+    gw.worker.handlers.set("steerTurn", (_steer, reply) => {
+      replyToSteers.push(() => reply(false, { errorCode: "STEER_NOT_RUNNING" }));
+    });
+
+    const { turn } = await gw.api.sendMessage({ threadId: thread, text: "Check CI", clientRequestId: "before-ci" });
+    const turnId = turn!.id;
+    await eventually(
+      () => turns(gw, thread),
+      (rows) => rows.some((row) => row.id === turnId && row.status === "running"),
+    );
+    fixture.state.running = false;
+    fixture.state.conclusion = "FAILURE";
+    fixture.state.version++;
+    await pollUntil(gw, fixture, async () => replyToSteers.length === 1);
+    fixture.state.tests = "success";
+    fixture.state.version++;
+    await pollUntil(gw, fixture, async () => replyToSteers.length === 2);
+
+    gw.worker.holdTurns = false;
+    gw.worker.finish(thread, turnId);
+
+    const completedChecks = (rows: Awaited<ReturnType<typeof turns>>) =>
+      rows
+        .filter((row) => row.trigger === "pr_checks" && row.status === "completed")
+        .map((row) => row.text)
+        .join("\n");
+
+    const result = await eventually(
+      () => turns(gw, thread),
+      (rows) => completedChecks(rows).includes('"Build"') && completedChecks(rows).includes('"Tests"'),
+    );
+
+    expect(completedChecks(result)).toContain('"Build"');
+    expect(completedChecks(result)).toContain('"Tests"');
+
+    for (const reply of replyToSteers) reply();
+  } finally {
+    await gw.close();
+    fixture.close();
+  }
+}, 30_000);
 
 describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker + GitHub fixture)", () => {
   test("a failed run, a followed commit and the passing run that ends the watch", async () => {

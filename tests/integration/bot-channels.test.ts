@@ -461,7 +461,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     await botRun((s) => s.finish(later, "completed", "Later summary"));
   });
 
-  test("bounded batches retain every Unicode fragment and unknown outbound sends never repeat", async () => {
+  test("bounded batches retain every Unicode fragment and only an interrupted outbound send is uncertain", async () => {
     const f = await fixture();
     const text = "🌲".repeat(20_000) + "TAIL PRESERVED";
     await f.ingest("large", text);
@@ -479,27 +479,34 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
 
     expect(combined).toContain("TAIL PRESERVED");
     expect(combined.match(/🌲/gu)).toHaveLength(20_000);
-    const pending = await run((s) => s.outbound(owner, f.lease, f.at(50_000)));
-    expect(pending.length).toBeGreaterThan(0);
+
+    const outbox = () =>
+      query<{ id: string; status: string }>(
+        "SELECT id,status FROM messenger_outbound WHERE account_id=$1 ORDER BY available_at,id",
+        [f.account.id],
+      );
+
+    const claimed = async (l: AccountLease) => (await run((s) => s.outbound(owner, l, f.at(50_000)))).map((r) => r.id);
+
+    const [interrupted, ...later] = (await outbox()).map((row) => row.id);
+    expect(later.length).toBeGreaterThan(0);
+    // The gateway stops while the first reply is in flight; later replies were never claimed.
+    expect(await claimed(f.lease)).toEqual([interrupted!]);
     await run((s) => s.releaseAccount(owner, f.lease));
 
-    const nextLease: AccountLease = (await run((s) =>
-      s.claimAccount(owner, f.account.id, "restarted-gateway", f.at(50_000)),
-    ))!;
+    const nextLease = (await run((s) => s.claimAccount(owner, f.account.id, "restarted", f.at(50_000))))!;
 
-    expect(await run((s) => s.outbound(owner, nextLease, f.at(50_000)))).toEqual([]);
+    for (const id of later) {
+      expect(await claimed(nextLease)).toEqual([id]);
+      await run((s) => s.settleOutbound(owner, nextLease, id, { sent: true }, f.at(50_000)));
+    }
 
-    const statuses = await query<{ status: string }>("SELECT status FROM messenger_outbound WHERE account_id=$1", [
-      f.account.id,
-    ]);
-
-    expect(statuses.every((row) => row.status === "uncertain")).toBe(true);
+    expect(await claimed(nextLease)).toEqual([]);
+    expect((await outbox()).map((row) => row.status)).toEqual(["uncertain", ...later.map(() => "sent")]);
     expect((await f.receipts()).map((m) => m.text)).toEqual([text]);
-    const notes = await f.chatMessages();
-    expect(notes).toHaveLength(pending.length);
-    expect(notes.every((message) => message.text.includes("Check Slack before resending"))).toBe(true);
-    await run((s) => s.outbound(owner, nextLease, f.at(51_000)));
-    expect(await f.chatMessages()).toHaveLength(notes.length);
+    // Later polls by the new lease did not repeat the notice.
+    const notes = (await f.chatMessages()).filter((message) => message.text.includes("Check Slack before resending"));
+    expect(notes).toHaveLength(1);
   });
   test("explicit send refusal creates one owner notice and retains the complete response audit", async () => {
     const f = await fixture();

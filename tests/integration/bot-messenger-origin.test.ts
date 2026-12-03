@@ -9,7 +9,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import sharp from "sharp";
 import { MessengerStore, type OutboundResult } from "../../apps/gateway/src/messengers/store.ts";
-import type { AccountLease, MessengerRoute } from "../../apps/gateway/src/messengers/types.ts";
+import type { AccountLease, MessengerRoute, OutboundMessage } from "../../apps/gateway/src/messengers/types.ts";
 import { conversationFiles } from "../../apps/gateway/src/core/bot-files.ts";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
@@ -36,6 +36,18 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
 
   const messenger = <A, E>(use: (s: MessengerStore["Service"]) => Effect.Effect<A, E>) =>
     suite.gw.runtime.runPromise(MessengerStore.use(use));
+
+  /** Claims every due reply, one per poll as the account session does. */
+  async function claimAll(lease: AccountLease) {
+    const rows: OutboundMessage[] = [];
+
+    while (true) {
+      const [row] = await messenger((s) => s.outbound(suite.gw.userId, lease, new Date()));
+
+      if (!row) return rows;
+      rows.push(row);
+    }
+  }
 
   beforeEach(async () => {
     await suite.current.bots.stop();
@@ -329,9 +341,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     expect(queued.queued_for_reply).toBe(1);
     await bots.run((s) => s.finish(callback, "completed", "The report is attached"));
 
-    const reply = (await messenger((s) => s.outbound(gw.userId, f.lease, new Date()))).find(
-      (o) => o.text === "The report is attached",
-    )!;
+    const reply = (await claimAll(f.lease)).find((o) => o.text === "The report is attached")!;
 
     expect(reply.threadId).toBe("100.1");
     expect(await messenger((s) => s.outboundFiles(gw.userId, reply.id))).toMatchObject([{ name: "report.txt" }]);
@@ -384,7 +394,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       await messenger((s) => s.slackHistoryAuthors(suite.gw.userId, followup, f.lease.accountId, "CPRODUCT")),
     ).toEqual(["UREPORTER"]);
     await suite.current.bots.run((s) => s.finish(followup, "completed", "The repair is ready for review"));
-    const outbound = await messenger((s) => s.outbound(suite.gw.userId, f.lease, new Date()));
+    const outbound = await claimAll(f.lease);
 
     expect(outbound.map((o) => o.threadId)).toEqual(["100.1", "100.1"]);
     const pending = await read(f.botId);
@@ -660,7 +670,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       await suite.current.bots.run((s) => s.deliver(userId));
       const followup = (await suite.current.bots.run((s) => s.claim(userId)))!;
       await suite.current.bots.run((s) => s.finish(followup, "completed", "Reviewed"));
-      const rows = await messenger((s) => s.outbound(userId, f.lease, new Date()));
+      const rows = await claimAll(f.lease);
       expect(rows).toHaveLength(2);
       const sent: string[] = [];
 

@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-12-03, kod źródłowy). Samodzielny gateway i worker na Linux i macOS mogą ponowić pobieranie po nagłym zakończeniu procesu aktualizacji. [Wymiana, restart i rollback](#wymiana-restart-i-rollback)
+
 Aktualizacja na gałęzi rozwojowej (2026-12-01). Przy zdalnie zleconym pobieraniu aplikacja desktopowa wysyła sam postęp najwyżej raz na sekundę. Zmianę etapu wysyła od razu. Okna web i Electron korzystające z tego samego BFF współdzielą odczyt postępu wykonany w ostatniej sekundzie. [Wskaźnik w pasku bocznym](#wskaźnik-w-pasku-bocznym)
 
 Aktualizacja na gałęzi rozwojowej (2026-12-01). Web i Electron pozwalają anulować
@@ -1001,6 +1003,22 @@ executable ani jego `.bak`, `.next` lub rekordu aktualizacji obok binarki.
    `allow_downgrade` administratora oraz dozwolonego przejścia między wydaniami opisanego
    powyżej. Stan i identyfikator polecenia zapisuje
    prywatny plik `.update.json` obok binarki.
+
+Przed odczytem `.update.json` aktualizator zakłada wyłączną blokadę `flock` na
+katalogu `.update.lock` obok binarki. Trzyma otwarty deskryptor aż do zakończenia
+wymiany i sprzątania. Po `SIGKILL`, awarii procesu lub restarcie hosta jądro
+zwalnia blokadę. Kolejna próba może zająć pozostawiony katalog. Jeżeli rekord
+oczekuje na start, aktualizator pozostawia pliki kandydata i rollbacku.
+W przeciwnym razie usuwa pozostałe po przerwanym pobieraniu lub kopiowaniu zwykłe
+pliki `<binarka>.<UUID>.next` i `<binarka>.<UUID>.backup`.
+
+W starszej wersji `.update.lock` jest pustym plikiem utworzonym na wyłączność.
+Przy pierwszym napotkaniu takiego pliku aktualizator tworzy do niego dowiązanie
+twarde z identyfikatorem bieżącego uruchomienia systemu w nazwie i odmawia
+wymiany. Jeśli starszy proces wciąż pracuje, usunie plik po zakończeniu.
+Jeśli zginął, należy ponownie uruchomić host po pierwszej odmowie. Następna
+próba sprawdzi dowiązanie i rozpozna, że ten sam plik istniał przed restartem.
+Identyfikator uruchomienia pozostaje wiarygodny również po korekcie zegara.
 
 Zapis rekordu używa osobnego pliku tymczasowego z prawami `0600`, `fsync`
 i atomowego `rename` w tym samym katalogu. Czytelnik widzi poprzedni albo cały

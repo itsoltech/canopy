@@ -168,6 +168,7 @@ export function messengerOutbound(sql: SqlClient.SqlClient, accounts: MessengerA
           return { completion: send() };
         }),
       ),
+    /** Recovers abandoned sends, then claims at most one due message. */
     outbound: (owner: string, lease: AccountLease, now: Date) =>
       Effect.gen(function* () {
         // Polled for every account several times a second: an idle account must not take row locks, which write WAL.
@@ -264,11 +265,13 @@ function claimOutbound(
 
       for (const row of abandoned) yield* deliveryNotice(sql, row.id, false);
 
+      // Claim one message at a time, right before its send. Recovery marks every row it finds as uncertain,
+      // so a row claimed ahead of its turn would be reported as possibly sent after a crash it never reached.
       return yield* sql<OutboundMessage>`UPDATE messenger_outbound AS o SET status='sending',lease_token=${lease.token}
         WHERE o.id IN (SELECT x.id FROM messenger_outbound x
           WHERE x.account_id=${lease.accountId} AND x.status='pending' AND x.available_at<=${now}
           AND EXISTS (${replyRoute(sql, owner)})
-          ORDER BY x.available_at,x.id ${rowLock(sql, sql`FOR UPDATE OF x SKIP LOCKED`)} LIMIT 10)
+          ORDER BY x.available_at,x.id ${rowLock(sql, sql`FOR UPDATE OF x SKIP LOCKED`)} LIMIT 1)
         RETURNING id,account_id AS "accountId",channel_id AS "channelId",thread_id AS "threadId",text`;
     }),
   );

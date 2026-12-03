@@ -14,6 +14,8 @@ import {
   type ReleaseSource,
   type ReleaseSourceOptions,
 } from "./release.ts";
+import { acquireBinaryUpdateLock } from "./binary-lock.ts";
+import { removeAbandonedStaging } from "./binary-staging.ts";
 import { assertBinaryUpdateForward } from "./upgrade-policy.ts";
 import { awaitsStartup, readUpdateRecord, recordUpdate, type UpdateRecord } from "./binary-record.ts";
 
@@ -143,12 +145,13 @@ export async function stageBinaryUpdate(options: StageUpdateOptions): Promise<vo
 
   await assertBinaryUpdateForward(options.source?.catalog ?? releaseCatalog, options.currentVersion, options);
 
+  using _lock = acquireBinaryUpdateLock(binaryPath);
+
   if (!(await lstat(binaryPath)).isFile()) throw new Error("Executable must be a regular file, not a symlink");
   const existing = await readUpdateRecord(binaryPath);
 
   if (awaitsStartup(existing)) throw new Error("An update is already awaiting a successful restart");
-  const lockPath = `${binaryPath}.update.lock`;
-  const lock = await open(lockPath, "wx", 0o600);
+  await removeAbandonedStaging(binaryPath);
   const next = `${binaryPath}.${crypto.randomUUID()}.next`;
   const backup = `${binaryPath}.${crypto.randomUUID()}.backup`;
 
@@ -194,8 +197,6 @@ export async function stageBinaryUpdate(options: StageUpdateOptions): Promise<vo
       await directory.close();
     }
   } finally {
-    await lock.close();
-    await rm(lockPath, { force: true });
     await rm(next, { force: true });
     await rm(backup, { force: true });
   }

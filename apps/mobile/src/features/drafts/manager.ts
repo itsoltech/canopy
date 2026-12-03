@@ -55,8 +55,7 @@ export class MobileDrafts {
     }
   }
   async close() {
-    this.local.dispose();
-    await this.flush();
+    await this.local.dispose();
     this.#live.clear();
   }
   removeThread(threadId: string) {
@@ -76,8 +75,10 @@ export class MobileDrafts {
     readonly local: ComposerLocalStore,
     readonly deviceId: string,
     readonly deviceName: string,
-    readonly flush: () => Promise<void>,
   ) {}
+  flush() {
+    return this.local.checkpoint();
+  }
   get(target: ui.ComposerDraftTarget) {
     const key = composerTargetKey(target);
     let current = this.#live.get(key);
