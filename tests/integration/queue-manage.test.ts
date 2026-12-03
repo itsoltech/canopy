@@ -5,7 +5,8 @@
  * the scheduler starts only the head it read, with the input it read.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { MentionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { MentionKind, PermissionMode, ProfileModelsSchema, Provider, ServiceTierSchema, ui } from "@canopy/contracts";
 import { quotesNote } from "@canopy/domain";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { sqliteTimestamp } from "@canopy/db/sqlite-client";
@@ -102,10 +103,14 @@ describe("managing the queue (gateway + scripted worker)", () => {
     gw = await startScriptedSqliteTestGateway({
       worker: {
         hello: { capabilities: [SERVICE_TIERS_CAPABILITY] },
-        models: SCRIPTED_MODELS.map((profile) => ({
-          ...profile,
-          models: (profile.models ?? []).map((model) => ({ ...model, serviceTiers: [{ id: "fast", name: "Fast" }] })),
-        })),
+        models: SCRIPTED_MODELS.map((source) => {
+          const profile = create(ProfileModelsSchema, source);
+
+          for (const model of profile.models)
+            model.serviceTiers.push(create(ServiceTierSchema, { id: "fast", name: "Fast" }));
+
+          return profile;
+        }),
       },
     });
     projectId = (await gw.api.createProject({ name: "Queue" })).project!.id;
