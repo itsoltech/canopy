@@ -3,6 +3,7 @@
 Status (2026-12-03, kod źródłowy). Oba etapy publikacji mogą podpisywać manifest kluczem Ed25519 środowiska `release-publication`. Podpisy pojawią się w kanałach po skonfigurowaniu klucza i publikacji wydania. [Podpis wydawcy](#podpis-wydawcy)
 
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
+Aktualizacja (2026-12-03). Testy PR-a na Linux x64 kompilują rozszerzenie SQLite do przerywania odczytów dla Linux ARM64 i Windows x64 oraz sprawdzają typ i architekturę obu bibliotek.
 Aktualizacja (2026-12-02). Rulesety gałęzi wydaniowych wymagają akceptacji `@nixuuu` dla PR-ów innych autorów, gdy gałąź docelowa zawiera `CODEOWNERS`. PR-y wystawione przez `@nixuuu` mogą scalić się bez review po spełnieniu pozostałych wymagań.
 Aktualizacja (2026-12-01). Gateway na macOS zawiera przypiętą kompilację SQLite. Pełne CI PR-a sprawdza na macOS 15 start, ponowne otwarcie i aktualizację bazy oraz uruchamia skompilowany gateway.
 Aktualizacja (2026-12-01). Na gałęzi migracji testy binarek i obrazu gatewaya sprawdzają SQLite. Wydania z tym formatem bazy czekają na publikację. [Stan migracji](migracja-sqlite.md)
@@ -184,6 +185,8 @@ bez kompresji. Zawartość:
   zachowującym rpath sharp; przy braku zapisu — unikalny katalog w `TMPDIR`.
   Pakiety sharp innych platform pobierane są z rejestru npm i weryfikowane `dist.integrity`
   (cache w `.tmp/release-native`),
+- gateway na każdej z pięciu platform osadza rozszerzenie do przerywania odczytów SQLite.
+  Kompilacja korzysta z nagłówków C dostarczanych przez kompilator (`-ffreestanding`), a SQLite przekazuje rozszerzeniu tablicę funkcji przy ładowaniu.
 - gateway dla macOS osadza SQLite z FTS5 z przypiętego archiwum źródłowego weryfikowanego sumą SHA3-256.
   Przy operacji na bazie ładuje bibliotekę z prywatnego katalogu tymczasowego. Na macOS kompiluje ją `cc` z Xcode Command Line Tools.
   Budowanie gatewaya dla macOS na innym systemie wymaga `zig` 0.15.2 w `PATH`. CI instaluje tę wersję przed kompilacją dla wielu platform.
