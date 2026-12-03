@@ -130,7 +130,7 @@ zawsze pokazuje i pozwala edytować to, czego używa aplikacja.
 
 ## Palety i tokeny
 
-Źródłem jest `packages/ui/src/themes.ts`. Każdy motyw ma osobną skalę neutralną
+Źródłem jest `packages/domain/src/design/themes.ts` (reeksport w `@canopy/ui/themes`). Każdy motyw ma osobną skalę neutralną
 Light / Dark, akcent i semantyczne tokeny: canvas, surface, panel, hover, ink,
 muted, border, accent, action, action-hover, on-accent, on-control. Kolory statusów zachowują
 znaczenie (zielony sukces, różowy błąd itd.), z domieszką palety i mocniejszym

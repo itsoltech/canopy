@@ -1,5 +1,5 @@
 import { MentionKind, type Mention } from "@canopy/contracts";
-import type { IconName } from "@canopy/ui/icons";
+import type { IconName } from "./design/icon-names.ts";
 
 export interface ComposerPendingItem {
   readonly key: string;

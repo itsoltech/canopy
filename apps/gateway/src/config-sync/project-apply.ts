@@ -2,7 +2,7 @@ import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { fromJson, toJson } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { normalizeColor } from "@canopy/ui/color";
+import { normalizeColor } from "@canopy/domain/design/color";
 import { Effect, Predicate, Result, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { equalValue, type ConfigRow } from "./persistence.ts";

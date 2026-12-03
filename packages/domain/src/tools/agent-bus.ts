@@ -13,7 +13,7 @@ import {
 } from "../json.ts";
 import { humanizeEnum, humanizeToolName } from "../humanize.ts";
 import { previewLine } from "../first-line.ts";
-import type { IconName } from "@canopy/ui/icons";
+import type { IconName } from "../design/icon-names.ts";
 import { describeTool } from "./registry.ts";
 
 /**

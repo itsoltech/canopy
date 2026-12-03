@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { normalizeBinding } from "@canopy/ui/keybindings";
+import { normalizeBinding } from "../design/keybindings.ts";
 import { checkPluginJson, freezePluginJson, isPluginKey } from "./contract-json.ts";
 import { caption, Identifier, lineBreak, unsafeDisplay } from "./fields.ts";
 import { Settings } from "./settings.ts";

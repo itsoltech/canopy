@@ -785,7 +785,7 @@ do wątku i świadomie otwartych linków, bez dziesiątek wpisów po przeglądan
 
 ### Klawiatura i dostępność
 
-Nowe komendy trafiają do wspólnego `@canopy/ui/keybindings` i istniejącej palety.
+Nowe komendy trafiają do wspólnego `@canopy/domain/design/keybindings` (reeksport w `@canopy/ui/keybindings`) i istniejącej palety.
 Dodajemy konteksty workspace/file oraz wykrywanie kolizji; obecne `Mod+K`, `Mod+B`,
 `Mod+Shift+O`, skróty modeli i cytowania zachowują znaczenie. Desktop domyślnie
 zamyka aktywną kartę przez `Mod+W` (`⌘W` na macOS, `Ctrl+W` na Windows/Linux),

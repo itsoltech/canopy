@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { agentCursor } from "@canopy/ui/agent-cursor";
+import { agentCursor } from "@canopy/domain/design/agent-cursor";
 import { z } from "zod";
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";

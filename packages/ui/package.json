@@ -38,7 +38,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@canopy/contracts": "workspace:*"
+    "@canopy/contracts": "workspace:*",
+    "@canopy/domain": "workspace:*"
   },
   "devDependencies": {
     "tailwindcss": "4.3.5"

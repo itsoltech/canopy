@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import type { IconName } from "@canopy/ui/icons";
+import type { IconName } from "./design/icon-names.ts";
 import { plural } from "./humanize.ts";
 import { listOf, str, type JsonObject } from "./json.ts";
 import { checkOutcome, type PrCheckEvent } from "./pr-check-watch.ts";

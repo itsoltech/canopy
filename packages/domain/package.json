@@ -4,6 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./design/agent-cursor": "./src/design/agent-cursor.ts",
+    "./design/color": "./src/design/color.ts",
+    "./design/icon-names": "./src/design/icon-names.ts",
+    "./design/keybindings": "./src/design/keybindings.ts",
+    "./design/palette": "./src/design/palette.ts",
+    "./design/settings": "./src/design/settings.ts",
+    "./design/theme-builder": "./src/design/theme-builder.ts",
+    "./design/theme-color-math": "./src/design/theme-color-math.ts",
+    "./design/themes": "./src/design/themes.ts",
     "./advisor-review": "./src/advisor-review.ts",
     "./acp-agents": "./src/acp-agents.ts",
     "./acp-agent-versions": "./src/acp-agent-versions.ts",
@@ -206,7 +215,6 @@
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
     "@canopy/contracts": "workspace:*",
-    "@canopy/ui": "workspace:*",
     "@noble/hashes": "2.0.1",
     "diff": "9.0.0",
     "effect": "4.1.5",

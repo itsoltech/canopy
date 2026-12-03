@@ -1,6 +1,6 @@
 import { modelDisplayName } from "./model-name.ts";
 import { AdvisorTrigger, ItemStatus, type Item } from "@canopy/contracts";
-import type { IconName } from "@canopy/ui/icons";
+import type { IconName } from "./design/icon-names.ts";
 import { previewLine } from "./first-line.ts";
 import { busWorkLabel } from "./tools/agent-bus.ts";
 import { describeTool } from "./tools/registry.ts";

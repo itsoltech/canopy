@@ -3,6 +3,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseObject, str } from "@canopy/domain/json";
 import { defineRule, type ESTree } from "@oxlint/plugins";
+import { importSourceVisitors, modulePath } from "./import-sources.ts";
 
 const appsRoot = fileURLToPath(new URL("../../apps/", import.meta.url));
 const packageDirectories = new Map<string, string>();
@@ -15,31 +16,6 @@ for (const manifest of globSync("*/package.json", { cwd: appsRoot })) {
 }
 
 const appDirectories = new Set(packageDirectories.values());
-
-function isStringLiteral(node: ESTree.Node): node is ESTree.StringLiteral {
-  return node.type === "Literal" && typeof node.value === "string";
-}
-
-function specifier(node: ESTree.Node) {
-  if (isStringLiteral(node)) return node.value;
-
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) return node.quasis[0]?.value.cooked;
-
-  return undefined;
-}
-
-function isRequire(callee: ESTree.CallExpression["callee"]) {
-  if (callee.type === "Identifier") return callee.name === "require";
-
-  return (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.object.type === "Identifier" &&
-    callee.object.name === "require" &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "resolve"
-  );
-}
 
 export const noCrossAppImports = defineRule({
   meta: {
@@ -59,10 +35,9 @@ export const noCrossAppImports = defineRule({
     const source = parts[index + 1];
 
     function check(node: ESTree.Node | null | undefined) {
-      if (!node) return;
-      const path = specifier(node)?.split(/[?#]/, 1)[0];
+      const path = modulePath(node);
 
-      if (!path) return;
+      if (!node || !path) return;
 
       const destination = path.startsWith(".")
         ? relative(apps, resolve(dirname(file), path)).split(sep)[0]
@@ -72,16 +47,6 @@ export const noCrossAppImports = defineRule({
         context.report({ node, messageId: "crossApp", data: { app: destination } });
     }
 
-    return {
-      ImportDeclaration: (node) => check(node.source),
-      ExportNamedDeclaration: (node) => check(node.source),
-      ExportAllDeclaration: (node) => check(node.source),
-      ImportExpression: (node) => check(node.source),
-      TSImportType: (node) => check(node.source),
-      TSExternalModuleReference: (node) => check(node.expression),
-      CallExpression(node) {
-        if (isRequire(node.callee)) check(node.arguments[0]);
-      },
-    };
+    return importSourceVisitors(check);
   },
 });

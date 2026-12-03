@@ -1,6 +1,6 @@
 import { hexLuminance, normalizeColor } from "./color.ts";
 import { hashString } from "./hash.ts";
-import palette from "./palette.json";
+import { palette } from "@canopy/domain/design/palette";
 
 /** Shared semantic working colours; the activity mark is one step lighter than text in light mode. */
 export const workingColors = {

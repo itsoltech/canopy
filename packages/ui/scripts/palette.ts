@@ -66,7 +66,9 @@ const palette = Object.fromEntries(
 );
 
 const output = JSON.stringify(palette, null, 2) + "\n";
-const file = Bun.file(new URL("../src/palette.json", import.meta.url));
+
+// The palette is pure data: @canopy/domain owns the file so backend code can use it without the UI package.
+const file = Bun.file(new URL("../../domain/src/design/palette.json", import.meta.url));
 
 if (Bun.argv.includes("--check")) {
   if ((await file.text()) !== output)
