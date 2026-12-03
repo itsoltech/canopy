@@ -134,7 +134,7 @@ test("quota failure queues one continuation before prompts and survives a gatewa
     const resumed = await openScriptedSqliteTestGateway(
       file,
       key,
-      { ...options, worker: { hello: { journalId: "quota-test-reconnected" } } },
+      { ...options, worker: { resumeJournal: true } },
       first,
     );
 
