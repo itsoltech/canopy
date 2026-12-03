@@ -1,36 +1,30 @@
+import { planCreation, type CreationPlan } from "./thread-creation-plan.ts";
 import { lockThreadCreationRequest } from "../store/thread-create.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { MentionKind, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { corePrepareWorkspace, resolveWorkspaceMode, type PreparedWorkspace } from "../worktrees/core-worktrees.ts";
+import { ownWorkspace, corePrepareWorkspace, type PreparedWorkspace } from "../worktrees/core-worktrees.ts";
 import { coreNameBranchLater } from "../worktrees/branch-naming.ts";
 import { discardAgentWorktree, prepareAgentWorkspace } from "../worktrees/agent-start-worktree.ts";
-import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
+import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
-import { harnessOf, turnEffort, type ThreadRow } from "../store/index.ts";
+import { harnessOf, type ThreadRow } from "../store/index.ts";
 import { coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
-import { coreCheckProvider, coreForkRequest, coreStartThread } from "./core-threads.ts";
+import { coreStartThread } from "./core-threads.ts";
 import { coreAutoTitle, coreUiThread } from "./core-titles.ts";
-import { prepareInitialMessage, checkCreationInput, type InitialMessage } from "./thread-creation-input.ts";
+import { prepareInitialMessage, type InitialMessage } from "./thread-creation-input.ts";
 import { coreComposeInput } from "./core-mentions.ts";
-import { coreCheckModel, coreProfileModels } from "./core-models.ts";
 import { coreGoals } from "./core-goals.ts";
 import { SANDBOX_GOAL_UNAVAILABLE, SANDBOX_SHELL_UNAVAILABLE } from "./thread-sandbox.ts";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import type { GatewayCore } from "./core.ts";
 import { isPlatformCommand } from "./mentions.ts";
 import type { CreationProgress } from "./thread-progress.ts";
-import { checkAdvisorPlacement } from "./thread-advisor.ts";
-import { inheritThreadServiceTier } from "./thread-service-tier.ts";
 import { titleContext } from "./thread-titles.ts";
-import {
-  hasProjectRoleMention,
-  prepareCreationAgentRole,
-  requireProjectAgentRoles,
-} from "./thread-project-agent-roles.ts";
+import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import {
   canDelegateWithAgentRole,
   FORK_ROLE_UNAVAILABLE,
@@ -59,6 +53,7 @@ interface CreationOptions {
   initialTurn?: (row: ThreadRow) => Promise<void>;
   handoff?: string;
   agentCall?: boolean;
+  botAttachments?: () => Promise<string[]>;
   beforeCommit?: () => Promise<void>;
 }
 
@@ -93,43 +88,6 @@ async function completedCreation(core: GatewayCore, input: ui.CreateThreadReques
   if (previous.status === "creating") await coreStartThread(core, previous);
 
   return coreUiThread(core, previous);
-}
-
-async function checkPlacement(core: GatewayCore, request: ui.CreateThreadRequest, automated?: AutomatedAccess) {
-  const input = {
-    ...request,
-    projectId: request.projectId.toLowerCase(),
-    workspaceId: request.workspaceId.toLowerCase(),
-    parentThreadId: request.parentThreadId.toLowerCase(),
-    forkThreadId: request.forkThreadId.toLowerCase(),
-    forkAtTurnId: request.forkAtTurnId.toLowerCase(),
-  };
-
-  if (input.parentThreadId) {
-    const parent = await coreRun(core, (s) => s.thread(input.parentThreadId));
-
-    if (parent.owner_user_id === core[coreState].options.userId && threadSandbox(parent))
-      throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
-  }
-
-  const source =
-    input.forkAtTurnId && !input.parentThreadId ? await coreForkRequest(core, input, automated !== undefined) : input;
-
-  return resolveWorkspaceMode(core, source);
-}
-
-async function resolveCreationRole(core: GatewayCore, scoped: ui.CreateThreadRequest, automated?: AutomatedAccess) {
-  const selection = await prepareCreationAgentRole(core, scoped);
-  const asked = await inheritThreadServiceTier(core, selection?.request ?? scoped);
-
-  await coreCheckProvider(core, asked, automated !== undefined);
-  await checkAdvisorPlacement(core, asked.advisor, asked.workspaceId);
-
-  const where = { workspaceId: asked.workspaceId, provider: asked.provider, profileId: asked.providerProfileId };
-  await coreCheckModel(core, where, asked.model, asked.effort, asked.serviceTier);
-  const effort = turnEffort((await coreProfileModels(core, where)).models, asked.model, asked.effort);
-
-  return { request: effort === asked.effort ? asked : { ...asked, effort }, role: selection?.role };
 }
 
 async function annotateRemoteParent(core: GatewayCore, row: ThreadRow, parent: RemoteParent) {
@@ -288,24 +246,24 @@ async function createOnce(
     return previous;
   }
 
-  return withPreparedThread(core, input, options, (start) => start(), fingerprint);
+  return withPreparedThread(
+    core,
+    await planCreation(core, input, options.automated),
+    options,
+    (start) => start(),
+    fingerprint,
+  );
 }
 
 async function withPreparedThread<T>(
   core: GatewayCore,
-  input: ui.CreateThreadRequest,
+  plan: CreationPlan,
   options: CreationOptions,
   accept: (start: () => Promise<ui.Thread>) => Promise<T>,
   fingerprint?: string,
 ) {
   const { progress } = options;
-  const scoped = await checkPlacement(core, input, options.automated);
-
-  if (scoped.agentRole || hasProjectRoleMention(scoped.initialMentions))
-    await requireProjectAgentRoles(core, scoped.projectId);
-
-  const { request: asked, role } = await resolveCreationRole(core, scoped, options.automated);
-  const sandbox = await checkCreationInput(core, asked);
+  const { request: asked, role, sandbox } = plan;
 
   const pending =
     fingerprint && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
@@ -317,7 +275,7 @@ async function withPreparedThread<T>(
   try {
     const prepared =
       options.agentCall && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-        ? await prepareAgentWorkspace(core, asked, !options.remoteParent)
+        ? await prepareAgentWorkspace(core, asked, !options.remoteParent && !options.automated?.startedByBot)
         : await corePrepareWorkspace(core, asked, progress);
 
     const worktree = prepared.createdWorktree;
@@ -350,7 +308,14 @@ async function withPreparedThread<T>(
     let started = false;
 
     const result = await accept(async () => {
-      const thread = await startPreparedThread(core, prepared, message, options, pending, sandbox, role);
+      // Bot forwards become thread-owned references only inside the fenced creation transaction.
+      const ids = await options.botAttachments?.();
+
+      const initial = ids?.length
+        ? await prepareInitialMessage(core, { ...prepared.request, initialAttachmentIds: ids }, false)
+        : message;
+
+      const thread = await startPreparedThread(core, prepared, initial, options, pending, sandbox, role);
       started = true;
 
       return thread;
@@ -435,13 +400,51 @@ export async function createThreadWithAgentTurn(
 
   if (previous !== undefined) return previous;
 
-  return withPreparedThread(core, input, options, (start) =>
+  return withPreparedThread(core, await planCreation(core, input, options.automated), options, (start) =>
     actions.transaction(async () => {
       const saved = await check();
 
       return saved !== undefined ? saved : call.record(await start());
     }),
   );
+}
+
+export async function planBotThreadCreation(
+  core: GatewayCore,
+  input: ui.CreateThreadRequest,
+  automated: AutomatedAccess,
+  botAttachments: () => Promise<string[]>,
+) {
+  const options = {
+    remoteParent: undefined,
+    ownerInput: false,
+    automated,
+    progress: undefined,
+    agentCall: true,
+    botAttachments,
+  };
+
+  validateCreation(input, options);
+  const plan = await planCreation(core, input, options.automated);
+  const { workspace } = await ownWorkspace(core, plan.request.workspaceId);
+
+  if (workspace.projectId !== plan.request.projectId) throw new InvalidError("workspace not found");
+
+  const claimed = await core[coreState].actions.run(
+    SqlClient.SqlClient.use((sql) =>
+      lockThreadCreationRequest(sql, core[coreState].options.userId, input.clientRequestId),
+    ),
+  );
+
+  if (claimed) throw new InvalidError("This request already belongs to another thread.");
+
+  return {
+    request: plan.request,
+    rootPath: workspace.rootPath,
+    workerId: workspace.workerId,
+    prepare: <T>(accept: (start: () => Promise<ui.Thread>) => Promise<T>) =>
+      withPreparedThread(core, plan, options, accept),
+  };
 }
 
 export function createThreadWithHandoff(

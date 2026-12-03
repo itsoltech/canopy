@@ -1,4 +1,4 @@
-import { create, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, equals, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { GatewayStore, SettingsStore } from "../store/index.ts";
@@ -16,7 +16,8 @@ import { coreState, InvalidError } from "./core-context.ts";
 import { corePublishSteer } from "./core-messages.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreBroadcastThread } from "./core-broadcast.ts";
-import { copyConversationFiles, forwardedNotice } from "./bot-files.ts";
+import { conversationFiles, forwardingIds, copyConversationFiles, forwardedNotice } from "./bot-files.ts";
+import { planBotThreadCreation } from "./create-thread.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 
 export interface CoreBotThreadsMethods {
@@ -51,39 +52,69 @@ export interface CoreBotThreadsMethods {
 export const coreBotThreadsMethods: CoreBotThreadsMethods = {
   /** Bot actions use the UI's validation, with creation, worker outbox, watch and result in one transaction. */
   async startBotThread(this: GatewayCore, turn: BotTurn, call: StoredCall, request: ui.CreateThreadRequest) {
-    return this.botAction(turn, call, async () => {
+    const { actions, options } = this[coreState];
+
+    const plan = async () => {
       const memoryAudience = await botThreadAudience(this, turn);
 
       if (request.forkThreadId || request.parentThreadId)
         await requireThreadAudience(this, request.forkThreadId || request.parentThreadId, [memoryAudience], true);
-      const initialAttachmentIds = await copyConversationFiles(this, turn, call);
-      const { actions, options } = this[coreState];
       const bot = await actions.run(BotStore.use((store) => store.owned(options.userId, turn.bot_id)));
       const defaults = await actions.run(SettingsStore.use((store) => store.user(options.userId)));
       const permissionMode = botThreadPermission(botConfiguration(bot), defaults.threadDefaults?.permissionMode);
 
-      const thread = await this.createThread(
+      const creation = await planBotThreadCreation(
+        this,
         create(ui.CreateThreadRequestSchema, {
           ...request,
+          clientRequestId: call.id,
+          initialAttachmentIds: [],
           initialMessage: delegationPrompt(turn, request.initialMessage),
-          initialAttachmentIds,
           permissionMode,
         }),
-        undefined,
-        false,
         { startedByBot: turn.bot_id, memoryAudience },
+        () => copyConversationFiles(this, turn, call),
       );
 
-      const turnId = await this.watchBotThread(turn, call, thread.id);
-      await forwardedNotice(this, turn, call, thread.title);
+      return { ...creation, memoryAudience };
+    };
 
-      return {
-        thread_id: thread.id,
-        turn_id: turnId,
-        worker_id: thread.workerId,
-        ...(request.forkThreadId && { thread: toJson(ui.ThreadSchema, thread) }),
-      };
-    });
+    return actions.workerAction(
+      options.userId,
+      turn,
+      call,
+      async () => {
+        const ids = forwardingIds(call.arguments);
+
+        if (ids.length) await conversationFiles(this, turn, ids);
+
+        return plan();
+      },
+      (admitted, commit) =>
+        admitted.prepare((start) =>
+          commit(async () => {
+            const current = await plan();
+
+            if (
+              current.memoryAudience !== admitted.memoryAudience ||
+              current.workerId !== admitted.workerId ||
+              current.rootPath !== admitted.rootPath ||
+              !equals(ui.CreateThreadRequestSchema, current.request, admitted.request)
+            )
+              throw new InvalidError("The thread placement or permissions changed during preparation.");
+            const thread = await start();
+            const turnId = await this.watchBotThread(turn, call, thread.id);
+            await forwardedNotice(this, turn, call, thread.title);
+
+            return {
+              thread_id: thread.id,
+              turn_id: turnId,
+              worker_id: thread.workerId,
+              ...(request.forkThreadId && { thread: toJson(ui.ThreadSchema, thread) }),
+            };
+          }),
+        ),
+    );
   },
 
   async watchBotThread(

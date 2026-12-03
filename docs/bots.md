@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-03, kod źródłowy). Operacje plikowe bota, sprawdzanie katalogu workspace’u i przygotowanie worktree zwalniają transakcję na czas oczekiwania na workera. Gateway ponownie sprawdza dzierżawę i uprawnienia przed zapisem wyniku. [Wykonanie i odtwarzanie](#3-wykonanie-i-odtwarzanie)
+
 Status (2026-12-03, kod źródłowy). Po zatwierdzonej odpowiedzi asynchronicznej dostarczonej do tej samej obserwowanej tury gateway sprawdza pochodzenie odpowiedzi także przy przekazywaniu kolejnego pytania. Gdy źródło pasuje do obserwacji, bot otrzymuje pytanie w trakcie tury. [Wykonanie i odtwarzanie](#3-wykonanie-i-odtwarzanie)
 
 Status (2026-12-03, kod źródłowy). Restart gatewaya w trakcie wysyłki odpowiedzi do komunikatora oznacza jako niepewną tylko przerwaną odpowiedź, a nie całą zajętą partię. Potwierdzenia heartbeat Discorda nie czekają na zapis wolnych zdarzeń. [Odbiór i kolejka wiadomości](#odbiór-i-kolejka-wiadomości) · [Telegram i Discord](#telegram-i-discord)
@@ -1830,6 +1832,15 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    przed publikacją; gateway deduplikuje je i potwierdza po commicie. Wywołanie MCP
    przechodzi przez szynę z identyfikatorem bota i tury, kontrolą właściciela,
    przypięcia workera i lease. Zatwierdzone wyniki są odczytywane zamiast wykonywane.
+   Przed wysłaniem `botFile` dla `list_files`, `read_file`, `write_file` i `delete_file`,
+   sprawdzeniem katalogu dla `add_workspace` lub `update_workspace` oraz przygotowaniem
+   worktree dla `start_thread` lub `fork_thread` gateway sprawdza w krótkiej transakcji
+   właściciela, dzierżawę tury, uprawnienia i zapisany wynik wywołania. Powtórzenie
+   zakończonego wywołania zwraca ten wynik. W pozostałych przypadkach worker wykonuje RPC
+   poza transakcją. Druga transakcja ponownie sprawdza dzierżawę, dostęp i wynik przed
+   zatwierdzeniem zmian. Po odmowie gateway rezerwuje do bezpiecznego usunięcia nowo
+   przygotowane worktree, jeśli nadal jest nieprzypisane. Worker sprawdza stan checkoutu
+   przed usunięciem. Zmiana samej etykiety workspace’u wymaga tylko jednej transakcji akcji.
 4. Utworzenie wątku, pierwszej tury, komendy workera, subskrypcji wyniku i zapis wyniku
    funkcji platformy są jedną transakcją. Kolejkowanie kolejnej wiadomości do wątku
    również zatwierdza turę i subskrypcję razem. `steer` obserwuje dostarczenie do aktywnej
@@ -1854,7 +1865,7 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    W lokalnych powiadomieniach tytuł zajmuje do 200 jednostek
    UTF-16, a treść raportu końcowego do 80 000. Pełny tytuł i wynik pozostają
    zapisane w wątku. Prośby o uprawnienia nadal obsługują karty zgód.
-5. Przed zdalnym MCP zapisujemy `running`. Gdy lease zostaje przejęty po awarii,
+5. Przed zdalnym MCP oraz zapisem lub usunięciem pliku bota zapisujemy `running`. Gdy lease zostaje przejęty po awarii,
    takie wywołanie staje się `interrupted`, z opisem nieznanego wyniku. Model dostaje
    ten wynik, a nie ponowione żądanie MCP. Dokładnie jednokrotnego wykonania obcego
    serwera HTTP nie można obiecać bez jego własnego klucza idempotencji.
@@ -2152,7 +2163,7 @@ Mutacje używają **tych samych metod `GatewayCore` i walidacji co UI API**.
 metody rdzenia. `BotStore.action` sprawdza lease i zatwierdza mutację oraz wynik razem;
 komendy pozostają w istniejącym outboxie. Hub, wysyłka komend, konfiguracja workera,
 uruchamianie kolejki i generacja tytułu następują po commicie. Awaria przed commitem
-cofa całą zmianę, po commicie replay odczytuje zapisany wynik zamiast powielać akcję.
+cofa mutację bazy, po commicie replay odczytuje zapisany wynik zamiast powielać akcję.
 Odpowiedzi na interakcje pozostają w bazie i odtwarzają się przez ponowienie żądania
 workera, a generacja tytułu zachowuje dotychczasowy asynchroniczny charakter.
 
