@@ -80,16 +80,20 @@ export class CopyJobStore {
     private readonly owner: () => string,
   ) {}
 
+  /** Returns whether this call created the job; a job with the same id already stored stays as it is. */
   async insert(job: NewJob) {
-    await this.run(
+    const rows = await this.run(
       (sql) => sql`
       INSERT INTO workspace_copy_jobs (id, owner_user_id, source_ref, target_ref, project_ref, parent_path, name,
         target_name, ignored_hashes, secret_hashes)
       VALUES (${job.id}, ${this.owner()}, ${job.sourceRef}, ${job.targetRef}, ${job.projectRef},
         ${job.parentPath}, ${job.name}, ${job.targetName}, ${JSON.stringify(job.ignoredHashes)},
         ${JSON.stringify(job.secretHashes)})
-      ON CONFLICT (id) DO NOTHING`,
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id`,
     );
+
+    return rows.length > 0;
   }
 
   async get(id: string): Promise<JobRow | undefined> {

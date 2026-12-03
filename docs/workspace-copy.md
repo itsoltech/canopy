@@ -144,6 +144,16 @@ nazwę workera celu, liczniki i stan (`queued`, `copying`, `finishing`, `waiting
 ścieżek wybranych plików ignorowanych i potwierdzonych sekretów, bez nazw;
 bieżąca ścieżka nie jest zapisywana.
 
+`transfer_key` jest identyfikatorem zadania. Ponowne i równoległe
+`StartWorkspaceCopy` z tym samym kluczem nie zakładają drugiego zadania:
+wiersz zakłada tylko wywołanie, którego `INSERT` go utworzył, a pozostałe
+czekają na pierwsze kroki tego samego przebiegu i dostają tę samą odpowiedź
+albo ten sam błąd. Zadanie ma w gatewayu najwyżej jeden przebieg. Start
+z RPC i wznowienie z harmonogramu przejmują go tą samą ścieżką, a harmonogram
+pomija zadanie, którego start klienta jeszcze trwa. Wpis przebiegu usuwa tylko
+przebieg, który go założył, więc **Cancel copy** zawsze trafia w działający
+transfer.
+
 Zamknięcie dialogu, przeładowanie strony i restart gatewaya nie przerywają
 kopii. Runner (`WorkspaceCopyJobs`) prowadzi do trzech kopii naraz, kolejne
 czekają jako `queued`. Każda próba czyta świeżą listę plików, wybiera pliki
