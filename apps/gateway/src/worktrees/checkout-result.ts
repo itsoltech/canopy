@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { ui, type Command, type CommandResult } from "@canopy/contracts";
 import { coreBroadcastThread, coreRun } from "../core/core-broadcast.ts";
 import { coreState } from "../core/core-context.ts";
-import { coreWorkerQuery, WorkerQueryError } from "../core/core-mentions.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { finishCheckoutCommand } from "../store/checkout-commands.ts";
 import { branchSwitchNotices, saveWorkspaceBranch } from "../store/thread-branches.ts";
@@ -82,24 +81,13 @@ export async function reconcileCheckout(core: GatewayCore, worker: string, comma
   let head: GitHeadValue | undefined;
 
   if (result.errorCode === "SWITCH_EXPIRED") {
-    const refs = (
-      await coreWorkerQuery(
-        core,
-        worker,
-        {
-          case: "listGitRefs",
-          value: { repoPath: kind.value.cwd, freshWorktrees: true },
-        },
-        30_000,
-      ).catch((error) => {
-        if (
-          error instanceof WorkerQueryError &&
-          ["CWD_NOT_FOUND", "CWD_NOT_DIRECTORY", "NOT_A_REPOSITORY"].includes(error.code)
-        )
-          return undefined;
-        throw error;
-      })
-    )?.gitRefs;
+    // A worker refusal leaves HEAD unknown. Transport failures still propagate for the next outbox retry.
+    const probe = await connection.sendCommand(
+      { case: "listGitRefs", value: { repoPath: kind.value.cwd, freshWorktrees: true } },
+      30_000,
+    );
+
+    const refs = probe.ok ? probe.gitRefs : undefined;
 
     if (refs?.repoRoot === kind.value.expectedCheckout) {
       const current = refs.worktrees.find((entry) => entry.path === refs.repoRoot);

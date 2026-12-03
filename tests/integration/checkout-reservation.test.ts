@@ -1,10 +1,35 @@
 import { expect, test } from "bun:test";
+import { create } from "@bufbuild/protobuf";
+import { CommandResultSchema } from "@canopy/contracts";
+import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { join } from "node:path";
+import { checkoutReserved } from "../../apps/gateway/src/store/checkout-commands.ts";
 import { Journal } from "@canopy/worker/journal";
 import { tempDir } from "@canopy/testing";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { coreWorkerQuery } from "../../apps/gateway/src/core/core-mentions.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { git, sqliteWorktreeFixture } from "./support/worktrees.ts";
+
+test("SQLite looks up checkout reservations in the live worker command index during queue admission", async () => {
+  const file = join(tempDir("canopy-checkout-plan-"), "gateway.sqlite");
+  await bootstrapSqlite({ sqlitePath: file });
+
+  const plan = await Effect.runPromise(
+    SqlClient.SqlClient.use(
+      (sql) =>
+        sql<{ detail: string }>`EXPLAIN QUERY PLAN SELECT t.id FROM threads t WHERE t.id=${Bun.randomUUIDv7()}
+        AND NOT ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}`,
+    ).pipe(Effect.provide(sqliteLayer(file, { existing: true }))),
+  );
+
+  expect(plan.map((row) => row.detail).join("\n")).toMatch(
+    /SEARCH c USING INDEX worker_commands_(live_expiry|redelivery_expiry) \(worker_id=\?\)/,
+  );
+});
 
 test("a held Git reply fences its checkout while SQLite accepts a write and a preview on the same link", async () => {
   const f = await sqliteWorktreeFixture(tempDir("canopy-checkout-reservation-"), {
@@ -111,9 +136,9 @@ test("a held Git reply fences its checkout while SQLite accepts a write and a pr
   }
 }, 45_000);
 
-test.each([false, true])(
-  "reconnect settles a lost branch switch reply without running Git twice (missing receipt: %s)",
-  async (lostReceipt) => {
+test.each(["journal", "read HEAD", "HEAD unavailable"] as const)(
+  "reconnect settles a lost branch switch reply without running Git twice (%s)",
+  async (recovery) => {
     const f = await sqliteWorktreeFixture(tempDir("canopy-checkout-reconcile-"), {
       capabilities: ["git_branch_switch_v1"],
     });
@@ -125,7 +150,19 @@ test.each([false, true])(
       git(thread.cwd, "branch", "recovered");
       let commandId = "";
       let replayed = false;
+      let headRefused = false;
       f.host.handleCommand = async (command) => {
+        if (
+          replayed &&
+          recovery === "HEAD unavailable" &&
+          command.kind.case === "listGitRefs" &&
+          command.kind.value.freshWorktrees
+        ) {
+          headRefused = true;
+
+          return create(CommandResultSchema, { commandId: command.commandId, errorCode: "GIT_UNAVAILABLE" });
+        }
+
         if (command.kind.case !== "switchThreadBranch") return handle(command);
 
         if (commandId) {
@@ -157,7 +194,7 @@ test.each([false, true])(
 
       expect(reserved).toHaveLength(1);
 
-      if (lostReceipt) await f.runtime.runPromise(Journal.use((journal) => journal.purgeCommands(-1)));
+      if (recovery !== "journal") await f.runtime.runPromise(Journal.use((journal) => journal.purgeCommands(-1)));
       await f.connect();
 
       const pending = await eventually(
@@ -167,12 +204,24 @@ test.each([false, true])(
 
       expect(pending).toHaveLength(0);
       expect(replayed).toBe(true);
-      expect((await f.gw.api.getThread({ threadId: thread.id })).thread?.worktree?.branch).toBe("recovered");
+      expect(headRefused).toBe(recovery === "HEAD unavailable");
+
+      if (!headRefused)
+        expect((await f.gw.api.getThread({ threadId: thread.id })).thread?.worktree?.branch).toBe("recovered");
       expect(
         await f.sql(
           (sql) => sql`SELECT id FROM threads WHERE id=${thread.id} AND settings->>'branchNote' LIKE '%recovered%'`,
         ),
-      ).toHaveLength(lostReceipt ? 0 : 1);
+      ).toHaveLength(recovery === "journal" ? 1 : 0);
+
+      if (headRefused) {
+        expect(
+          await f.sql((sql) => sql`SELECT status, client_request_id FROM worker_commands WHERE id=${commandId}`),
+        ).toEqual([{ status: "failed", client_request_id: null }]);
+        f.host.handleCommand = handle;
+        const next = await f.gw.api.switchThreadBranch({ threadId: thread.id, branch: thread.worktree!.branch });
+        expect(next.thread?.worktree?.branch).toBe(thread.worktree!.branch);
+      }
     } finally {
       f.host.handleCommand = handle;
       await f.close();

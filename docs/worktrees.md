@@ -427,10 +427,10 @@ Po potwierdzeniu kończy rezerwację pod warunkiem zgodności identyfikatora kom
 Po utracie odpowiedzi lub restarcie odczyt outboxa przy połączeniu lub heartbeat
 podejmuje rezerwację po upływie terminu Git. Wysyła ten sam identyfikator z wygasłym terminem,
 więc worker może dołączyć do trwającej komendy, zwrócić zapisany wynik lub zgłosić wygaśnięcie.
-W ostatnim przypadku gateway odczytuje bieżący HEAD. Tylko potwierdzony sukces daje komunikat
-o przełączeniu lub pobraniu zmian. Po wyniku
-HEAD i status są odświeżone, a współdzielące checkout wątki otrzymują notatkę do
-wejścia następnej tury o pobraniu zmian przez użytkownika.
+W ostatnim przypadku gateway pyta o bieżący HEAD. Gdy worker odmówi odczytu, gateway zwalnia
+rezerwację bez zapisu HEAD. Po błędzie transportu uzgadnianie wraca przy następnym kontakcie.
+Po potwierdzonym sukcesie gateway odświeża HEAD i status. Wątki współdzielące checkout
+otrzymują komunikat o przełączeniu lub pobraniu zmian oraz notatkę do wejścia następnej tury.
 
 ## Protokół workera
 

@@ -3,7 +3,7 @@ import { toBinary } from "@bufbuild/protobuf";
 import { CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { Effect, Schema } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
-import { lockBranchAdmission } from "./archived-branch.ts";
+import { deliveredCheckoutCommand, lockBranchAdmission } from "./archived-branch.ts";
 import { Invalid } from "./errors.ts";
 import { databaseNow, isSqlite, rowLock, textSet, uuidSet } from "./storage-sql.ts";
 
@@ -18,7 +18,7 @@ type Placement = typeof placement.Type;
 export const checkoutBusy = "A Git operation is in progress in this checkout. Wait for it to finish.";
 
 const active = (sql: SqlClient.SqlClient) =>
-  sql`c.kind IN ('switchThreadBranch','pullThreadOrigin') AND c.status='delivered'`;
+  sql`c.kind IN ('switchThreadBranch','pullThreadOrigin') AND ${deliveredCheckoutCommand(sql)}`;
 
 export function checkoutReserved(sql: SqlClient.SqlClient, worker: Statement.Fragment, path: Statement.Fragment) {
   return sql`EXISTS (SELECT 1 FROM worker_commands c WHERE c.worker_id=${worker} AND ${active(sql)} AND
