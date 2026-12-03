@@ -93,6 +93,10 @@ function accumulateNamed(
   addTotals(row.totals, amounts);
 }
 
+/** `getUsageStats` for callers outside the database layer. */
+export const ownerUsageStats = (owner: string, request: ui.GetUsageStatsRequest) =>
+  SqlClient.SqlClient.use((sql) => getUsageStats(sql, owner, request));
+
 /** Local database only: peer snapshots are refreshed independently by linked-computer sync. */
 export function getUsageStats(sql: SqlClient.SqlClient, owner: string, request: ui.GetUsageStatsRequest) {
   return Effect.gen(function* () {

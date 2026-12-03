@@ -16,6 +16,9 @@ interface ActivityRow {
   tracking_since: string;
 }
 
+/** `getOwnerActivity` for callers outside the database layer. */
+export const ownerActivity = (owner: string) => SqlClient.SqlClient.use((sql) => getOwnerActivity(sql, owner));
+
 export function getOwnerActivity(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
     if (!isSqlite(sql)) return yield* Effect.fail(new ConnectError("Activity requires SQLite.", Code.Unimplemented));

@@ -2,7 +2,7 @@ import { workerToolReports } from "../store/agent-tool-reports.ts";
 import { fromJson } from "@bufbuild/protobuf";
 import { AgentToolsReportSchema, type AgentToolsReport, type DeviceSharing } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
-import { initialDeviceRevision, readDeviceSharing } from "./device-sharing-store.ts";
+import { initialDeviceRevision, readDeviceSharing } from "../store/device-sharing.ts";
 
 const enabledOf = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Boolean));
 

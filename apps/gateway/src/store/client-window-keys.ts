@@ -1,7 +1,7 @@
 import { Effect } from "effect";
-import { forkChain } from "../store/range-seed.ts";
-import { turnVisible } from "../store/thread-history-sql.ts";
-import { isSqlite, textSet } from "../store/storage-sql.ts";
+import { forkChain } from "./range-seed.ts";
+import { turnVisible } from "./thread-history-sql.ts";
+import { isSqlite, textSet } from "./storage-sql.ts";
 import type { SqlClient, Statement } from "effect/sql";
 import { ui } from "@canopy/contracts";
 

@@ -4,7 +4,7 @@ import type { AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { BotTurn } from "../bots/types.ts";
-import { sharedBotFiles } from "../core/bot-share-file.ts";
+import { sharedBotFiles } from "../bots/store-files.ts";
 import { MAX_REPLY_BYTES } from "../messengers/provider.ts";
 import { slackAdapter } from "../messengers/slack.ts";
 import { AttachmentStore } from "../store/attachments.ts";

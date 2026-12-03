@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { sharedBotFiles } from "../../core/bot-share-file.ts";
+import { sharedBotFiles } from "../store-files.ts";
 import { messengerAdapter } from "../../messengers/adapters.ts";
 import { MAX_REPLY_BYTES, MAX_REPLY_FILES, type MessengerProvider } from "../../messengers/provider.ts";
 import { AttachmentStore, type AttachmentRow } from "../../store/attachments.ts";

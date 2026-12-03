@@ -96,3 +96,58 @@ export const noStoreUpwardImports = defineRule({
     return importSourceVisitors(check);
   },
 });
+
+/** SQL clients and dialect helpers that only repositories (store/ and domain store modules) may use. */
+function sqlModule(path: string) {
+  return (
+    path === "effect/sql" ||
+    path.startsWith("effect/sql/") ||
+    path.startsWith("@effect/sql") ||
+    path === "@canopy/db/sql-dialect"
+  );
+}
+
+/** `store/storage-sql` with any TypeScript or JavaScript extension Bun resolves, or none. */
+const storageSql = /^store\/storage-sql(\.[cm]?[jt]s)?$/;
+
+export const noSqlInCoreApi = defineRule({
+  meta: {
+    type: "problem",
+    messages: {
+      sql:
+        "Gateway API and core code pass repository effects to actions.run or runDatabase; " +
+        "move SQL into store/ or a domain store module ({{path}}).",
+      computed: "Gateway API and core code need a literal module path in import() and require().",
+    },
+  },
+  create(context) {
+    const file = resolve(context.filename);
+    const source = gatewaySource(file);
+
+    if (!source) return {};
+
+    function check(node: ESTree.Node | null | undefined) {
+      if (!node) return;
+      const path = modulePath(node);
+
+      if (!path) {
+        context.report({ node, messageId: "computed" });
+
+        return;
+      }
+
+      // Windows separators in a specifier still name the same module.
+      const spec = path.replaceAll("\\", "/");
+
+      const target = spec.startsWith(".")
+        ? relative(source, resolve(dirname(file), spec))
+            .split(sep)
+            .join("/")
+        : "";
+
+      if (sqlModule(spec) || storageSql.test(target)) context.report({ node, messageId: "sql", data: { path } });
+    }
+
+    return importSourceVisitors(check);
+  },
+});

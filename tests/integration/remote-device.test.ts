@@ -20,7 +20,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { saveToolEnabled } from "../../apps/gateway/src/core/device-sharing-store.ts";
+import { saveToolEnabled } from "../../apps/gateway/src/store/device-sharing.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import {
   devicePreview,

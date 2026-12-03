@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
 import type { AttachmentLimits } from "@canopy/domain";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
 import { AttachmentStore, type AttachmentRow } from "../store/attachments.ts";
 import { messengerAdapter } from "../messengers/adapters.ts";
 import { MessengerStore } from "../messengers/store.ts";
 import { messengerLabel } from "../messengers/provider.ts";
 import { BotStore, botConfiguration } from "../bots/store.ts";
-import { storedBotImage } from "../bots/attachments.ts";
+import { auditQueuedAttachment, bindBotAttachment, insertAttachmentMessage } from "../bots/store-owner-messages.ts";
 import { botFileResponse } from "../bots/tools/workspace.ts";
 import type { ToolContext } from "../bots/tools/shared.ts";
 import { coreState } from "./core-context.ts";
@@ -78,15 +76,7 @@ async function queueReplyFile(ctx: ToolContext, row: AttachmentRow, limits: Atta
     ),
   );
 
-  await actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-        VALUES (${ctx.call.id},${ctx.options.userId},'bot.send_attachment','bot',${ctx.turn.bot_id},
-        ${JSON.stringify({ attachment_id: row.id, name: row.name, size_bytes: Number(row.size_bytes), mime_type: row.mime_type, conversation_id: ctx.turn.conversation_id })})
-        ON CONFLICT(id) DO NOTHING`;
-    }),
-  );
+  await actions.run(auditQueuedAttachment(ctx.options.userId, ctx.turn, ctx.call.id, row));
 
   return {
     attachment_id: row.id,
@@ -118,29 +108,12 @@ export async function sendBotAttachment(ctx: ToolContext) {
     const limits = await ctx.core.attachmentLimits;
     const row = file ? await storeUploadedBotFile(ctx, file) : await copySharedBotFile(ctx, id, limits);
 
-    await actions.run(
-      SqlClient.SqlClient.use(
-        (sql) => sql`UPDATE attachments SET bot_id=${ctx.turn.bot_id}, bot_turn_id=${ctx.turn.id}
-          WHERE id=${row.id} AND owner_user_id=${ctx.options.userId} AND bot_id IS NULL AND thread_id IS NULL`,
-      ),
-    );
+    await actions.run(bindBotAttachment(ctx.options.userId, ctx.turn, row.id));
 
     if (ctx.turn.conversation_id) return queueReplyFile(ctx, row, limits);
     const caption = ctx.optional("caption").slice(0, 4000);
 
-    await actions.run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text,attachments)
-        VALUES (${Bun.randomUUIDv7()},${ctx.turn.bot_id},${ctx.turn.id},${`attachment:${ctx.call.id}`},${ctx.turn.bot_id},'user','message',${caption},${JSON.stringify([storedBotImage(row)])})
-        ON CONFLICT(turn_id,message_key) DO NOTHING`;
-        yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-        VALUES (${ctx.call.id},${ctx.options.userId},'bot.send_attachment','bot',${ctx.turn.bot_id},
-        ${JSON.stringify({ attachment_id: row.id, name: row.name, size_bytes: Number(row.size_bytes), mime_type: row.mime_type })})
-        ON CONFLICT(id) DO NOTHING`;
-        yield* BotStore.use((s) => s.changed(ctx.turn.bot_id));
-      }),
-    );
+    await actions.run(insertAttachmentMessage(ctx.options.userId, ctx.turn, ctx.call.id, caption, row));
 
     return {
       attachment_id: row.id,

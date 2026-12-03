@@ -4,7 +4,8 @@ import { create } from "@bufbuild/protobuf";
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
+import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { SettingsConflict } from "../store/settings.ts";
 import { uuid } from "./model.ts";
@@ -36,6 +37,10 @@ interface SuggestionRow {
   suspended: boolean;
   noteRevision: number;
 }
+
+/** The owner's open habit review suggestions, read for the overview feed. */
+export const habitReviewSuggestions = (owner: string) =>
+  SqlClient.SqlClient.use((sql) => suggestionsFor(sql, owner)).pipe(queryFamily("overview.feeds"), queryRpc);
 
 export function suggestionsFor(sql: SqlClient.SqlClient, owner: string) {
   const entries = isSqlite(sql)

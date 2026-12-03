@@ -2,7 +2,7 @@ import { isSqlite, jsonObjectFunction, jsonRows, messageRows } from "./storage.t
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn, ModelMessage } from "./types.ts";
-import { availableBotFile } from "../core/bot-share-file.ts";
+import { availableBotFile } from "./store-files.ts";
 import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { resetConversationScope, resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "./shared-origin.ts";

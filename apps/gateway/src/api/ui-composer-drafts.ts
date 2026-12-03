@@ -2,14 +2,11 @@ import { create } from "@bufbuild/protobuf";
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { notifyDrafts, subscribeDrafts } from "../drafts/events.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
 import { actorUserId } from "./actor.ts";
-import { composerDraftStore } from "../drafts/store.ts";
-import { draftClock, listComposerDrafts } from "../drafts/query.ts";
+import { ownerComposerDrafts } from "../drafts/repository.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { SettingsConflict } from "../store/settings.ts";
 import { InvalidError, UnavailableError } from "../core/core.ts";
@@ -58,33 +55,19 @@ export function composerDraftHandlers(
         const userId = actorUserId(core, context);
         const title = await remoteDraftTitle(core, request.draft?.target, context.signal);
 
-        const saved = await core[coreState].actions.run(
-          Effect.gen(function* () {
-            return yield* composerDraftStore(yield* SqlClient.SqlClient, userId).save(request, title);
-          }),
-        );
+        const saved = await core[coreState].actions.run(ownerComposerDrafts(userId).save(request, title));
 
         notifyDrafts(core);
 
         return saved;
       }),
     listComposerDrafts: (request, context) =>
-      draftGuard(() =>
-        core[coreState].actions.run(
-          Effect.gen(function* () {
-            return yield* listComposerDrafts(yield* SqlClient.SqlClient, actorUserId(core, context), request);
-          }),
-        ),
-      ),
+      draftGuard(() => core[coreState].actions.run(ownerComposerDrafts(actorUserId(core, context)).list(request))),
     continueComposerDraft: (request, context) =>
       draftGuard(async () => {
         const userId = actorUserId(core, context);
 
-        const saved = await core[coreState].actions.run(
-          Effect.gen(function* () {
-            return yield* composerDraftStore(yield* SqlClient.SqlClient, userId).continue(request);
-          }),
-        );
+        const saved = await core[coreState].actions.run(ownerComposerDrafts(userId).continue(request));
 
         notifyDrafts(core);
 
@@ -93,11 +76,7 @@ export function composerDraftHandlers(
     deleteComposerDraft: (request, context) =>
       draftGuard(async () => {
         const userId = actorUserId(core, context);
-        await core[coreState].actions.run(
-          Effect.gen(function* () {
-            yield* composerDraftStore(yield* SqlClient.SqlClient, userId).remove(request);
-          }),
-        );
+        await core[coreState].actions.run(ownerComposerDrafts(userId).remove(request));
 
         notifyDrafts(core);
 
@@ -115,13 +94,7 @@ export function composerDraftHandlers(
         for await (const _change of subscription.channel) {
           if (context.signal.aborted) return;
 
-          const next = await draftGuard(() =>
-            core[coreState].actions.run(
-              Effect.gen(function* () {
-                return yield* draftClock(yield* SqlClient.SqlClient, userId);
-              }),
-            ),
-          );
+          const next = await draftGuard(() => core[coreState].actions.run(ownerComposerDrafts(userId).clock()));
 
           if (next !== revision) {
             revision = next;
