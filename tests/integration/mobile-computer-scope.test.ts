@@ -8,7 +8,7 @@ import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.t
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { failure, SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("phone administration of linked computers is owner-scoped", () => {
   let gw: TestGateway;
@@ -27,7 +27,7 @@ describe.skipIf(!dockerAvailable)("phone administration of linked computers is o
     });
     gw.core.computers = computers;
     gw.core.network = computers.options.network;
-    unmount = mountMobileNetwork(gw.core, computers.options.network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, computers.options.network);
     await computers.start();
   }, 60_000);
   afterAll(async () => {

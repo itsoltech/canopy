@@ -5,7 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { UiHandlers } from "./ui-service.ts";
 import { manageConfigNotice } from "../config-sync/notices.ts";
 import { listWorkerRecords } from "./worker-records.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
+import { localService } from "./auth.ts";
 import { coreState } from "../core/core-context.ts";
 import { readRangeDiagnostics } from "../computers/range-diagnostics.ts";
 
@@ -51,7 +51,7 @@ export function computersHandlers(
         const linked = computers(core);
 
         if (r.action === "presence") {
-          if (context.values.get(mobileIdentity))
+          if (!localService(context))
             throw new ConnectError("Only this computer can announce its departure", Code.PermissionDenied);
 
           if (r.name === "updating" || r.name === "restarting")

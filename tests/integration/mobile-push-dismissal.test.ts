@@ -7,7 +7,7 @@ import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
-import { SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { finishPushThread, openBadge, relayFixture, seedBotPushes } from "./support/mobile-push.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 
@@ -70,7 +70,7 @@ describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another de
     gw = await startTestGateway({ mobilePush: input.options });
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }, 60_000);

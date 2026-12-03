@@ -9,6 +9,7 @@ import { settleInterruptedWorktreePreparations } from "./core/worktree-preparati
 import { initializeModuleExecution } from "./store/module-transitions.ts";
 import { offerGatewayOnboarding } from "./store/gateway-onboarding.ts";
 import { healthcheck } from "./healthcheck.ts";
+import { exposedProcessWarning, processHost } from "./process-listener.ts";
 import { ensureDevUser, gatewayRuntime, migrateDatabase, networkPort, webOrigin } from "./runtime.ts";
 import {
   awaitsStartup,
@@ -278,7 +279,7 @@ async function start(serviceToken: string): Promise<number | undefined> {
   await pollRelocation();
 
   if (stopping) return undefined;
-  unmountMobile = mountMobileNetwork(core, network, serviceToken, admission);
+  unmountMobile = mountMobileNetwork(core, network, admission);
 
   await startComputerLinks(core, computerStore, network, {
     transport: multicastTransport,
@@ -298,7 +299,8 @@ async function start(serviceToken: string): Promise<number | undefined> {
   server = await startGrpcServer({
     routes: processApi.routes,
     interceptors: [admission, core.diagnostics.interceptor, processApi.auth],
-    host: env["CANOPY_HOST"] ?? "0.0.0.0",
+    readMaxBytes: processApi.readMaxBytes,
+    host: processHost(env),
     port: Number(env["CANOPY_PORT"] ?? 7443),
     health: () => ({
       healthy: !relocation.draining && core.updates.service.verdict().healthy,
@@ -307,6 +309,9 @@ async function start(serviceToken: string): Promise<number | undefined> {
     ...(certFile && keyFile && { tls: { cert: readFileSync(certFile), key: readFileSync(keyFile) } }),
   });
   console.info(`gateway ${CANOPY_VERSION} listening on ${server.url}`);
+  const exposed = exposedProcessWarning(env, installKind());
+
+  if (exposed) console.warn(exposed);
 
   // A candidate's web must answer before updates.start confirms this version.
   const candidate = awaitsStartup(record) && record.version === CANOPY_VERSION;

@@ -1,4 +1,4 @@
-export { serviceTokenAuth } from "./auth.ts";
+export { deviceTokenAuth, serviceTokenAuth } from "./auth.ts";
 
 export { toConnectError, uiHandlers, uiRoutes } from "./ui-service.ts";
 

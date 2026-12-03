@@ -815,7 +815,7 @@ luster ani historii konfiguracji. Ukończony download jest już plikiem właści
 
 Wiadomości znajdują się w `proto/canopy/ui/v1/diagnostics.proto`, a metody
 w istniejącym **`GatewayService`**. Dzięki temu mobilny transport,
-service token BFF, odwołanie tokenu urządzenia i `serviceTokenAuth` mają tę samą
+service token BFF, odwołanie tokenu urządzenia, `serviceTokenAuth` i `deviceTokenAuth` mają tę samą
 granicę; nowa publiczna usługa wymagałaby jawnego rozszerzenia auth.
 
 | RPC/protokół | Zakres |

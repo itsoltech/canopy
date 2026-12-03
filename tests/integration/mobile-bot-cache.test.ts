@@ -16,7 +16,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { DiskThreadStorage } from "./support/thread-cache.ts";
 import { botsSuite, reply, tool } from "./support/bots.ts";
-import { eventually, SERVICE_TOKEN } from "./support/gateway.ts";
+import { eventually } from "./support/gateway.ts";
 
 const directory = tempDirs();
 
@@ -154,7 +154,7 @@ describe.skipIf(!dockerAvailable)("paired device bot history and approval safety
       host: "127.0.0.1",
     });
     suite.gw.core.network = network;
-    unmount = mountMobileNetwork(suite.gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(suite.gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   });

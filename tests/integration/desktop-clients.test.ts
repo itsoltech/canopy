@@ -16,7 +16,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
 import { pairDesktop } from "../../apps/desktop/src/remote-client.ts";
 import { configuration } from "../../apps/desktop/src/runtime/config.ts";
-import { SERVICE_TOKEN, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinned UI gRPC", () => {
   let gw: TestGateway;
@@ -46,7 +46,7 @@ describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinn
   async function openNetwork() {
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
   }
 

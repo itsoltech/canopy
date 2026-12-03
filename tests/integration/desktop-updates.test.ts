@@ -19,7 +19,7 @@ import { RemoteDesktopControl } from "../../apps/desktop/src/remote-control.ts";
 import { RemoteAppUpdate } from "../../apps/desktop/src/remote-app-update.ts";
 import { DesktopUpdateStore } from "../../apps/gateway/src/desktop-updates/store.ts";
 import { UpdateRunStore } from "../../apps/gateway/src/updates/run-store.ts";
-import { SERVICE_TOKEN, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { failure, type ScriptedTestGateway } from "./support/gateway.ts";
 import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const makeTemp = tempDirs();
@@ -62,7 +62,7 @@ describe("SQLite gateway ↔ desktop app updates over pinned TLS", () => {
   async function openNetwork() {
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }

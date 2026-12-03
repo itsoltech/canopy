@@ -5,6 +5,11 @@ które uruchamiają agentów. Od stable v0.4.0 gateway zawiera również web. Te
 pobierania domyślnie wybierają stable. Wersje i kanały: [release.md](release.md). Wszystko pochodzi z
 `ghcr.io/itsoltech/canopy-*` albo z GitHub Releases `itsoltech/canopy`.
 
+Aktualizacja (2026-12-03). Bez `CANOPY_HOST` port procesu gatewaya słucha tylko na `127.0.0.1`
+(wcześniej `0.0.0.0`). Obraz, compose, desktop i przykładowy `gateway.env` ustawiają tę zmienną jawnie.
+Port procesu odrzuca zbyt duże wiadomości przed uwierzytelnieniem i przyjmuje wyłącznie token usługi BFF.
+[Port procesu](#port-procesu-gatewaya-canopy_host)
+
 Status (2026-12-01). Instalator serwera w tej rewizji automatycznie rozpoznaje obsługę SQLite w wybranym obrazie. Po imporcie z PostgreSQL właściciel musi zaakceptować informację o zmianie bazy. Ekran dla Dockera podaje katalog, który musi przetrwać odtworzenie kontenera. Wcześniejsze obrazy działają z PostgreSQL. Dostępność przełączenia w nightly, beta i stable zależy od opublikowania zgodnego gatewaya w danym kanale. [SQLite w Compose i systemd](#sqlite-w-compose-i-systemd) · [Instalacja bez Dockera](#gateway-z-wbudowanym-web-jedna-binarka)
 
 Aktualizacja (2026-11-30). Na Windows gateway ponawia zmianę nazwy katalogu z rozpakowanym webem,
@@ -308,7 +313,9 @@ W starszych wydaniach port web publikuje osobna usługa `web`, która dostaje `G
 - **gateway** (`GATEWAY_PORT`, 7443; wewnątrz procesu `CANOPY_PORT`): port dla BFF i istniejących
   lokalnych oraz zdalnych workerów. Nadal obsługuje WorkerLink, Enrollment i zamrożony UpdateService.
   Zachowaj dotychczasowe publikowanie i przekazywanie TCP (również przez tailnet); aktualizacja
-  gatewaya ani workera nie wymaga zmiany konfiguracji lub ponownego enrollmentu.
+  gatewaya ani workera nie wymaga zmiany konfiguracji lub ponownego enrollmentu. Obraz ustawia
+  `CANOPY_HOST=0.0.0.0` wewnątrz kontenera, a compose publikuje port na `127.0.0.1` hosta
+  (`GATEWAY_BIND`).
 - **Network access** (`CANOPY_NETWORK_PORT`, domyślnie 24443 w compose): surowy TCP dla telefonów,
   sparowanych klientów desktopowych i zdalnych workerów. Włącz go w Settings → Network access i dodaj nazwę/IP hosta.
   Nie kończ TLS na proxy; klient przypina certyfikat gatewaya. Adresy workerów i limity uploadów
@@ -604,6 +611,23 @@ CANOPY_UPDATE_CHANNEL=stable
 | `CANOPY_WEB_ORIGIN` | origin wbudowanego web | Cel HTTPS over Tailscale. Bez tej zmiennej gateway używa `http://127.0.0.1:$CANOPY_WEB_PORT`; nie trafia do web. |
 
 `HOST`, `PORT` i `GATEWAY_SERVICE_TOKEN` web wylicza sam z `CANOPY_WEB_*` i `CANOPY_UI_SERVICE_TOKEN`.
+
+#### Port procesu gatewaya (`CANOPY_HOST`)
+
+| Zmienna | Domyślnie | Znaczenie |
+| --- | --- | --- |
+| `CANOPY_HOST` | `127.0.0.1` | Adres nasłuchu portu procesu (BFF, WorkerLink, Enrollment, UpdateService). Bez TLS port mówi h2c. Adres spoza loopbacku bez `CANOPY_TLS_CERT` i `CANOPY_TLS_KEY` daje przy starcie ostrzeżenie w logu, poza kontenerem Docker. |
+| `CANOPY_PORT` | `7443` | Port procesu. |
+| `CANOPY_TLS_CERT`, `CANOPY_TLS_KEY` | brak | Certyfikat i klucz PEM portu procesu; bez nich h2c. |
+
+Starsze wersje bez `CANOPY_HOST` słuchały na `0.0.0.0`. Jeśli zdalne workery łączą się z
+portem procesu bezpośrednio (bez Network access), ustaw `CANOPY_HOST` jawnie, najlepiej razem z TLS.
+
+`GatewayService` na porcie procesu przyjmuje wyłącznie `CANOPY_UI_SERVICE_TOKEN`; tokeny telefonów
+i desktopów działają tylko na Network access. Connect sprawdza rozmiar wiadomości przed
+interceptorami uwierzytelniania. Limit portu procesu to 128 MiB na wiadomość, tyle ile gateway
+przyjmuje w raporcie środowiska agenta od workera. `GatewayService` ma 42 MiB, jak na Network access
+(załącznik do 40 MiB z zapasem na pola protobuf). Większa wiadomość kończy się `ResourceExhausted`.
 
 `/etc/systemd/system/canopy-gateway.service`:
 

@@ -32,7 +32,7 @@ const server = await startGrpcServer({
     workerRoutes(core, router);
     uiRoutes(core)(router);
   },
-  interceptors: [serviceTokenAuth(token, core.mobile)],
+  interceptors: [serviceTokenAuth(token)],
 });
 
 const lag = monitorEventLoopDelay({ resolution: 20 });

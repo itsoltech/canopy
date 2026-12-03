@@ -2,10 +2,11 @@ import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { mobileIdentity } from "../core/mobile-devices.ts";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
+import { localService } from "./auth.ts";
 
 /** Source registration is a private service-token channel. A paired renderer/phone cannot register paths or sources. */
 export function requireLocalLogSource(context: HandlerContext) {
-  if (context.values.get(mobileIdentity) || context.protocolName === "canopy.link")
+  if (!localService(context))
     throw new ConnectError("Log sources require the private local service channel", Code.PermissionDenied);
 }
 
