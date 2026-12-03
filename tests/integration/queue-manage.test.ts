@@ -515,8 +515,11 @@ describe("managing the queue (gateway + scripted worker)", () => {
         turnId: runningId,
         fromTurnId: standard.id,
         queuedTurnId: standard.id,
-        serviceTier: "default",
         reason: "The running turn uses a different speed.",
+      });
+      expect(updates.at(-1)?.change).toMatchObject({
+        case: "turn",
+        value: { id: standard.id, ordinal: standard.ordinal, status: "queued", serviceTier: "default" },
       });
       expect(gw.worker.turnServiceTiers.get(runningId)).toBe("fast");
       expect(gw.worker.commands.findLast((command) => command.case === "steerTurn")).toMatchObject({
