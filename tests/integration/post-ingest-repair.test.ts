@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { BackgroundTaskKind, ItemStatus, Provider } from "@canopy/contracts";
+import { measureKey } from "@canopy/domain/diagnostics";
 import { SqlClient } from "effect/sql";
 import { emptyRepairPlan, type ThreadRepairPlan } from "../../apps/gateway/src/core/thread-repair.ts";
 import { ThreadRepairs, threadRepairs } from "../../apps/gateway/src/core/thread-repairs.ts";
@@ -49,6 +50,12 @@ const failedEffects = (logs: string[], threadId: string) =>
     (found) => found.length > 0,
   );
 
+/** How many post-ingest effect failures the diagnostics counter (52) recorded. */
+const effectFailures = (gw: ScriptedTestGateway) =>
+  gw.core.diagnostics.collector.minutes
+    .between(0, Infinity)
+    .reduce((sum, slot) => sum + (slot.measures?.get(measureKey(52))?.events ?? 0n), 0n);
+
 test("a failed queue start after a committed turn end keeps the ack and is repaired without a sweep", async () => {
   const logs: string[] = [];
 
@@ -62,6 +69,12 @@ test("a failed queue start after a committed turn end keeps the ack and is repai
     const finished = gw.worker.finish(threadId, first);
 
     expect(await failedEffects(logs, threadId)).toHaveLength(1);
+    expect(
+      await eventually(
+        async () => effectFailures(gw),
+        (count) => count > 0n,
+      ),
+    ).toBe(1n);
     expect(
       await eventually(
         async () => gw.worker.acks.get(threadId),
@@ -149,6 +162,24 @@ const turnsOf = (gw: ScriptedTestGateway, threadId: string) =>
       (sql) =>
         sql<{ id: string; status: string; trigger: string }>`
           SELECT id, status, trigger FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`,
+    ),
+  );
+
+const noteSteers = (gw: ScriptedTestGateway, threadId: string) =>
+  gw.runtime.runPromise(
+    SqlClient.SqlClient.use(
+      (sql) =>
+        sql<{ id: string; status: string }>`
+          SELECT id, status FROM turn_steers WHERE thread_id = ${threadId} AND background_note ORDER BY created_at`,
+    ),
+  );
+
+const steerCommands = (gw: ScriptedTestGateway, threadId: string) =>
+  gw.runtime.runPromise(
+    SqlClient.SqlClient.use(
+      (sql) =>
+        sql<{ id: string }>`
+          SELECT id FROM worker_commands WHERE thread_id = ${threadId} AND kind = 'steerTurn' ORDER BY created_at`,
     ),
   );
 
@@ -348,6 +379,12 @@ test("a note steer whose send failed is sent again by the repair under its own i
     gw.worker.emit(threadId, "", { case: "itemCompleted", value: { item: task("bg:a", ItemStatus.COMPLETED) } });
     await failedEffects(logs, threadId);
 
+    // The note steer is committed and pending; only its command is missing.
+    const [noteSteer, ...others] = await noteSteers(gw, threadId);
+
+    expect(others).toEqual([]);
+    expect(noteSteer?.status).toBe("pending");
+
     // Deliveries pick only waiting notes: the repair fails until its steer is sent, it does not end as repaired.
     expect(
       await eventually(
@@ -359,14 +396,21 @@ test("a note steer whose send failed is sent again by the repair under its own i
     expect(steers()).toEqual([]);
 
     await execute(gw, "DROP TRIGGER fail_steer");
+
+    // The worker gets that same steer: its command and input carry the committed steer's id.
+    const sent = await eventually(
+      async () => steers(),
+      (received) => received.length > 0,
+    );
+
+    expect(sent.map((x) => [x.id.toLowerCase(), x.turnId, x.text.includes("bg:a")])).toEqual([
+      [noteSteer!.id.toLowerCase(), turn.id, true],
+    ]);
+    expect((await steerCommands(gw, threadId)).map((c) => c.id.toLowerCase())).toEqual([noteSteer!.id.toLowerCase()]);
     await eventually(
       async () => logs.includes(`thread ${threadId} repaired after failed post-ingest effects`),
       Boolean,
     );
-
-    const sent = steers();
-
-    expect(sent.map((x) => [x.turnId, x.text.includes("bg:a")])).toEqual([[turn.id, true]]);
     expect((await turnsOf(gw, threadId)).map((t) => t.trigger)).toEqual(["user"]);
   } finally {
     await gw.close();

@@ -446,7 +446,11 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       // A repair pass delivers notes: repairs stop first, then the note timers, their ticks and deliveries in flight.
       "thread repairs and notes": async () => {
         await threadRepairs(this).stop();
-        await Promise.all([this.backgroundTasks.stop(), this.checkWatches.stop()]);
+        // One failing stop must not skip the other's drain; the first failure still reaches the close log.
+        const stopped = await Promise.allSettled([this.backgroundTasks.stop(), this.checkWatches.stop()]);
+        const failed = stopped.find((r) => r.status === "rejected");
+
+        if (failed) throw failed.reason;
       },
       GitHub: async () => {
         try {

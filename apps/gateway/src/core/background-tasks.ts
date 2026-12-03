@@ -121,6 +121,8 @@ export class BackgroundTasks {
 
   /** deliver() whose failure reaches the caller (post-ingest effects and their thread repair retry it). */
   async attempt(threadId: string): Promise<void> {
+    // After stop() nothing new starts: the notes are durable and the next start delivers them.
+    if (this.#stopped) return;
     const previous = this.#running.get(threadId);
     const next = (previous ?? Promise.resolve()).catch(() => undefined).then(() => this.#deliver(threadId));
     this.#running.set(threadId, next);
@@ -157,7 +159,7 @@ export class BackgroundTasks {
 
     // A delivery pumps the queue, and the pump releases the thread's next dropped steer. Waiting here would wait
     // for the delivery that is waiting for this release.
-    if (mine)
+    if (mine && !this.#stopped)
       this.#host.afterCommit(() => {
         void this.deliver(threadId);
       });
@@ -212,7 +214,7 @@ export class BackgroundTasks {
 
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
-    await this.#ticking;
+    await this.#ticking?.catch(() => undefined);
 
     while (this.#running.size) await Promise.allSettled(this.#running.values());
   }
