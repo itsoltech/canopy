@@ -6,6 +6,10 @@ osobnego włączenia przy repozytorium. Dostępność w kanałach określa [prom
 
 Status (2026-12-03, kod źródłowy): web i desktop odświeżają otwartą stronę listy PR w BFF i dostają nową rewizję przez SSE (§3).
 
+Status (2026-12-03, kod źródłowy): lista powiązanych PR odświeża też wygasłe
+podsumowania scalonych lub zamkniętych PR-ów, jeśli GitHub ostatnio zgłaszał
+oczekujące checki (§3). Wynik trafia do popovera w sidebarze.
+
 Aktualizacja (2026-11-28): kompozytor nowego i istniejącego wątku wyszukuje pod `#`
 zgłoszenia i pull requesty przez konto GitHub wybrane dla repozytorium workspace’u.
 Wpisanie numeru, np. `#1386`, obejmuje także zamknięte zgłoszenia i scalone PR.
@@ -560,7 +564,7 @@ Wiele kart/urządzeń i watchy agenta współdzieli najszybszy potrzebny harmono
 | Aktywny `watch_pr_checks` | Ten sam współdzielony harmonogram warunkowy | Działa także bez panelu; kończy się m.in. po wykryciu konfliktu, zamknięciu/merge PR, upływie terminu lub anulowaniu |
 | Automatyczne powiadomienia podlinkowanego PR | Ten sam współdzielony harmonogram warunkowy | Jeden komunikat o trwającym konflikcie i zwięzłe podsumowanie po ustabilizowaniu końcowego wyniku CI |
 | Zakończenie CI z aktywnym auto-merge | Natychmiastowy probe metadanych, potem co około 10 s przez najwyżej 2 min | Tylko warunkowe REST metadata; pełne podsumowanie i publikacja do overview po wykryciu zmiany |
-| Closed/merged, także widoczny | Brak okresowego pollingu | Zmiany po ręcznym Refresh lub własnej mutacji |
+| Closed/merged, także widoczny | Brak okresowego pollingu | Ręczny Refresh, własna mutacja lub odczyt listy z wygasłym podsumowaniem nadal oczekujących checków |
 | Aktywny wątek w tle, bez watcha CI | Bez okresowego odświeżania danych PR | Rozpoznanie po zmianie checkoutu/pushu pozostaje osobnym zdarzeniem |
 | Brak obserwatorów i aktywności albo archiwum | Brak okresowego pollingu | Wznowienie po otwarciu, zmianie gałęzi/pushu lub ręcznym Refresh |
 
@@ -1090,7 +1094,9 @@ oraz `has_current_branch` dla całej listy. `page_size` ma domyślny i maksymaln
 `offset` wybiera stronę. Overview/WatchThread nadal przenosi tylko licznik, rewizję
 i jedno najnowsze podsumowanie przez istniejący sync po seq. Zmiana PR-a nie dokłada
 pełnej listy do snapshotu wątku. Odczyt strony nie pobiera danych z GitHub synchronicznie.
-Nieaktualne otwarte powiązania z żądanej strony odświeżają się w tle, najwyżej jedna
+Nieaktualne podsumowania otwartych PR-ów z żądanej strony odświeżają się w tle.
+Scalone i zamknięte PR-y korzystają z tej samej ścieżki, jeśli ostatni zbiorczy
+status checków to `PENDING` lub `EXPECTED`. Jednocześnie działa najwyżej jedna
 partia na właściciela. GraphQL grupuje po 4 PR-y na żądanie, żeby ograniczyć także
 koszt zagnieżdżonych połączeń checks/reviews. Obowiązują wspólne sloty, budżety,
 backoff i trwałe roszczenia odświeżenia na 5 minut; błąd partii zatrzymuje resztę.
@@ -1133,7 +1139,9 @@ rewaliduje zachowawczo `GetPullRequest`, ponieważ overview przenosi tylko najno
 podsumowanie, a powiązanie może obejmować starszy PR. Web/desktop materializuje
 wczytane listy w BFF; nowa odpowiedź przychodzi przez SSE `read-model`, bez pollingu
 panelu i hover card. W web i desktop klucz cache obejmuje wątek i offset strony,
-a rewizja jest częścią odpowiedzi. Wznowienie overview po przerwie
+a rewizja jest częścią odpowiedzi. Ponowne otwarcie widoku listy po minucie od
+ostatniego odczytu pozwala sprawdzić dane w gatewayu także bez zdarzenia overview.
+Wznowienie overview po przerwie
 oznacza odświeżenie współdzielonego odczytu, bez usuwania ostatniego snapshotu. Web/desktop
 (panel oraz osobna strona PR) i mobile zachowują zamontowane sekcje, rozwinięcia
 i scroll podczas rewalidacji tego samego PR. Skeleton jest stanem pierwszego

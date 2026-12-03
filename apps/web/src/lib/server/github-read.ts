@@ -3,7 +3,7 @@ import { readMessage } from "./body.ts";
 import { bffSession } from "./bff-session.ts";
 import { gateway } from "./gateway.ts";
 import { encode } from "#lib/shared/wire.ts";
-import { threadPullRequestsKey } from "#lib/shared/bff-reads.ts";
+import { threadPullRequestsKey, threadPullRequestsMaxAgeMs } from "#lib/shared/bff-reads.ts";
 
 export async function githubRead(api: ReturnType<typeof gateway>, operation: string, request: Request) {
   const options = { timeoutMs: 120_000 };
@@ -38,8 +38,11 @@ export async function githubRead(api: ReturnType<typeof gateway>, operation: str
 
       return encode(
         github.ThreadPullRequestsResponseSchema,
-        await session.reads.read(key, github.ThreadPullRequestsResponseSchema, () =>
-          api.listThreadPullRequests(requestMessage, options),
+        await session.reads.read(
+          key,
+          github.ThreadPullRequestsResponseSchema,
+          () => api.listThreadPullRequests(requestMessage, options),
+          threadPullRequestsMaxAgeMs,
         ),
       );
     }

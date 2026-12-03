@@ -81,7 +81,12 @@ export class GitHubPullRequests {
     if (this.#refreshing) return;
 
     const refs = response.links
-      .filter((link) => link.stale && !["closed", "merged"].includes(link.summary?.state ?? ""))
+      .filter(({ stale, summary }) => {
+        if (!stale || !summary) return false;
+
+        // Optional checks can finish after a merge, when the normal PR watcher has already stopped.
+        return !["closed", "merged"].includes(summary.state) || ["pending", "expected"].includes(summary.checksState);
+      })
       .flatMap((link) => (link.summary?.ref?.id ? [link.summary.ref] : []))
       .slice(0, 20);
 
