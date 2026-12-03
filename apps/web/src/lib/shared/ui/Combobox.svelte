@@ -90,6 +90,7 @@
   let input = $state<HTMLInputElement>();
   let open = $state(false);
   let activeKey = $state<string>();
+  let activeFromPointer = $state(false);
 
   const defaultFilter = (item: T, q: string) => {
     const haystack = text(item).toLowerCase();
@@ -138,7 +139,8 @@
   const optionId = (index: number) => `${id}-option-${index}`;
 
   $effect(() => {
-    if (!listOpen || activeIndex < 0) return;
+    // Hover can change while the list scrolls under the pointer. Keep that scroll position.
+    if (!listOpen || activeIndex < 0 || activeFromPointer) return;
 
     // The first option scrolls to the very top, so a heading above it stays in view.
     if (activeIndex === 0)
@@ -149,13 +151,18 @@
     else document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
   });
 
+  function setActive(key: string | undefined, fromPointer = false) {
+    activeKey = key;
+    activeFromPointer = fromPointer;
+  }
+
   function choose(item: T) {
     if (disabled?.(item)) return;
 
     if (multiple) {
       if (!inline) {
         query = "";
-        activeKey = undefined;
+        setActive(undefined);
       }
 
       onselect?.(item);
@@ -164,7 +171,7 @@
     }
 
     value = key(item);
-    activeKey = value;
+    setActive(value);
 
     if (!inline) {
       query = text(item);
@@ -181,7 +188,7 @@
     const next =
       activeIndex < 0 ? (delta > 0 ? 0 : visible.length - 1) : (activeIndex + delta + visible.length) % visible.length;
 
-    activeKey = key(visible[next]!);
+    setActive(key(visible[next]!));
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -195,6 +202,7 @@
         event.preventDefault();
 
         if (!listOpen) {
+          activeFromPointer = false;
           open = true;
 
           return;
@@ -225,6 +233,7 @@
         } else if (inline && query) {
           event.preventDefault();
           event.stopPropagation();
+          activeFromPointer = false;
           query = "";
         }
 
@@ -265,7 +274,7 @@
             data-active={isActive || undefined}
             class={["group/option relative", listboxOptionClasses, disabled?.(item) && "opacity-50"]}
             onpointerdown={(event) => event.preventDefault()}
-            onpointermove={() => (activeKey = key(item))}
+            onpointermove={() => setActive(key(item), true)}
             onclick={() => choose(item)}
           >
             {#if option}
@@ -314,7 +323,7 @@
         spellcheck="false"
         data-autofocus={autofocus || undefined}
         bind:value={query}
-        oninput={() => (activeKey = undefined)}
+        oninput={() => setActive(undefined)}
         {onkeydown}
         class="min-w-0 flex-1"
         {@attach focusOnMount}
@@ -343,11 +352,14 @@
       spellcheck="false"
       bind:value={query}
       oninput={() => {
-        activeKey = undefined;
+        setActive(undefined);
         typed = true;
         open = true;
       }}
-      onclick={() => (open = !open)}
+      onclick={() => {
+        activeFromPointer = false;
+        open = !open;
+      }}
       onblur={() => {
         open = false;
         typed = false;

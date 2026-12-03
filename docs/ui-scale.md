@@ -1,5 +1,9 @@
 # Skala typografii i gęstości UI
 
+Status gałęzi rozwojowej (2026-12-03). W webie i desktopie najechanie na pozycję
+w rozwijanym menu, pickerze lub na liście podpowiedzi podświetla ją bez przewijania.
+Nawigacja klawiaturą przewija listę, gdy aktywna pozycja jest poza widokiem.
+
 Status (2026-12-02). Pozycje rozwiniętej kolejki wiadomości mają wysokość nagłówków paneli
 nad rozwiniętym composerem w web i desktopie (48 px w wąskim widoku, 28 px od `sm`).
 
