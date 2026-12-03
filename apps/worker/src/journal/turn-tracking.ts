@@ -49,6 +49,11 @@ export function turnTracking(
 
   const insertStarted = db.query("INSERT OR IGNORE INTO started_turns (thread_id, turn_id) VALUES ($thread, $turn)");
   const selectStarted = db.query("SELECT 1 FROM started_turns WHERE thread_id = $thread AND turn_id = $turn");
+
+  // The shell can start the current turn before its session opens. Only settled admissions prove prior use.
+  const settled = db.query(`SELECT 1 FROM started_turns AS s WHERE s.thread_id=?
+    AND NOT EXISTS (SELECT 1 FROM open_turns AS o WHERE o.thread_id=s.thread_id AND o.turn_id=s.turn_id) LIMIT 1`);
+
   const deleteTurn = db.query("DELETE FROM open_turns WHERE thread_id = $thread AND turn_id = $turn");
 
   const selectTurns = db.query<{ thread_id: string; turn_id: string; service_invocation: string }, []>(
@@ -128,6 +133,7 @@ export function turnTracking(
     ...projectSecrets,
     wasInterrupted: (threadId: string, turnId: string) =>
       attempt("wasInterrupted", () => (selectInterrupt.get({ thread: threadId, turn: turnId })?.n ?? 0) > 0),
+    hasSettledTurn: (threadId: string) => attempt("hasSettledTurn", () => Boolean(settled.get(threadId))),
     hasStartedTurn: (threadId: string, turnId: string) =>
       attempt("hasStartedTurn", () => selectStarted.get({ thread: threadId, turn: turnId }) !== null),
     openTurns: Effect.fn("Journal.openTurns")(() =>

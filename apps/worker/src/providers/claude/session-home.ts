@@ -1,3 +1,10 @@
+import {
+  claudeSessionHome,
+  bindClaudeSessionHome,
+  hasClaudeSessionHistory,
+  rememberClaudeSession,
+  claudeImportedSessionHome,
+} from "./session-state.ts";
 import { mkdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ThreadSpec } from "@canopy/contracts";
@@ -20,7 +27,7 @@ export function requireClaudeSessionHome(home: string): void {
 /** Current policy selects a home only once; existing threads and imported copies retain their location. */
 export function claudeSessionHomes(journal: Journal["Service"]) {
   const lookup = (threadId: string, sessionId = "") =>
-    Effect.runPromise(journal.claudeSessionHome(threadId, sessionId));
+    Effect.runPromise(claudeSessionHome(journal, threadId, sessionId));
 
   const bind = async (threadId: string, proposed: string, spec?: ThreadSpec): Promise<string> => {
     const existing = await lookup(threadId, spec?.providerThreadId);
@@ -32,18 +39,18 @@ export function claudeSessionHomes(journal: Journal["Service"]) {
     }
 
     const imported = spec?.providerThreadId
-      ? await Effect.runPromise(journal.claudeImportedSessionHome(spec.providerProfileId, spec.providerThreadId))
+      ? await Effect.runPromise(claudeImportedSessionHome(journal, spec.providerProfileId, spec.providerThreadId))
       : undefined;
 
     if (imported) requireClaudeSessionHome(imported);
     else {
       const destination = resolve(proposed);
 
-      if (await Effect.runPromise(journal.hasStartedClaudeThread(threadId))) requireClaudeSessionHome(destination);
+      if (await Effect.runPromise(journal.hasSettledTurn(threadId))) requireClaudeSessionHome(destination);
       else mkdirSync(destination, { recursive: true, mode: 0o700 });
     }
 
-    const home = await Effect.runPromise(journal.bindClaudeSessionHome(threadId, resolve(imported || proposed)));
+    const home = await Effect.runPromise(bindClaudeSessionHome(journal, threadId, resolve(imported || proposed)));
 
     // Another admission may already have bound this thread while the lookup was awaiting the journal.
     if (home !== resolve(imported || proposed)) requireClaudeSessionHome(home);
@@ -60,11 +67,11 @@ export function claudeSessionHomes(journal: Journal["Service"]) {
     const found = await exists(sessionId, home);
 
     if (found) {
-      await Effect.runPromise(journal.rememberClaudeSession(spec.threadId, sessionId));
+      await Effect.runPromise(rememberClaudeSession(journal, spec.threadId, sessionId));
     } else {
-      const history = await Effect.runPromise(journal.hasClaudeSessionHistory(spec.threadId, sessionId));
-      const legacy = history === undefined && (await Effect.runPromise(journal.hasStartedClaudeThread(spec.threadId)));
-      const imported = await Effect.runPromise(journal.claudeImportedSessionHome(spec.providerProfileId, sessionId));
+      const history = await Effect.runPromise(hasClaudeSessionHistory(journal, spec.threadId, sessionId));
+      const legacy = history === undefined && (await Effect.runPromise(journal.hasSettledTurn(spec.threadId)));
+      const imported = await Effect.runPromise(claudeImportedSessionHome(journal, spec.providerProfileId, sessionId));
 
       if (history || legacy || imported)
         throw new Error(

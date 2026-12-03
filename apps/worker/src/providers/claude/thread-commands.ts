@@ -1,3 +1,4 @@
+import { rememberClaudeSession } from "./session-state.ts";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { workerDiagnostics } from "../../diagnostics/worker.ts";
 import { type ForkSpec, type ThreadSpec, type UserInput } from "@canopy/contracts";
@@ -56,7 +57,7 @@ export function threadCreation(ctx: ClaudeThreadContext, runtime: ReturnType<typ
             : spec.providerThreadId || spec.threadId;
 
           if (fork || sessionId !== spec.threadId)
-            await Effect.runPromise(journal.rememberClaudeSession(spec.threadId, sessionId));
+            await Effect.runPromise(rememberClaudeSession(journal, spec.threadId, sessionId));
 
           return sessionId;
         },

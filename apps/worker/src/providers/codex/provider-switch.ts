@@ -1,3 +1,4 @@
+import { codexSessionPath } from "./session-state.ts";
 import type { ThreadSpec } from "@canopy/contracts";
 import { Effect } from "effect";
 import { openedSwitchRollout, switchRollout } from "./provider-rollout.ts";
@@ -25,9 +26,9 @@ export function prepareCodexProvider(ctx: CodexThreadContext, spec: ThreadSpec, 
     const recorded =
       candidate &&
       !protectedHistory &&
-      (yield* ctx.journal
-        .codexSessionPath(spec.threadId, candidate)
-        .pipe(Effect.mapError(fail(spec.threadId, "check history"))));
+      (yield* codexSessionPath(ctx.journal, spec.threadId, candidate).pipe(
+        Effect.mapError(fail(spec.threadId, "check history")),
+      ));
 
     const lastTurn =
       recorded &&

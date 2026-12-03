@@ -1,3 +1,4 @@
+import { rememberGrokSession } from "../providers/grok/session-state.ts";
 import { clone } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ItemSchema, ItemStatus, Provider, type Item } from "@canopy/contracts";
@@ -63,7 +64,7 @@ export class ProviderRuntimes {
             Journal.use((j) =>
               Effect.try(() => grokCheckpoint(state.grokSessions(profile.id), spec.cwd, id)).pipe(
                 Effect.orElseSucceed(() => ""),
-                Effect.flatMap((checkpoint) => j.rememberGrokSession(spec, id, checkpoint)),
+                Effect.flatMap((checkpoint) => rememberGrokSession(j, spec, id, checkpoint)),
               ),
             ),
           ),

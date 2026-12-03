@@ -1,7 +1,9 @@
+import { claudeSessionHome, bindClaudeNativeHome } from "../providers/claude/session-state.ts";
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { tempDir } from "@canopy/testing";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { Journal, type StorageCleanupGrant } from "./journal.ts";
 
 const dir = tempDir("canopy-storage-journal-");
@@ -38,8 +40,8 @@ describe("durable storage cleanup grants", () => {
 
     await withJournal(path, (journal) =>
       Effect.gen(function* () {
-        yield* journal.bindClaudeNativeHome(grant.threadId, "session-1", grant.homePath);
-        yield* journal.bindClaudeNativeHome(grant.threadId, "session-2", other.homePath);
+        yield* bindClaudeNativeHome(journal, grant.threadId, "session-1", grant.homePath);
+        yield* bindClaudeNativeHome(journal, grant.threadId, "session-2", other.homePath);
         yield* journal.grantStorageCleanup(grant);
         yield* journal.grantStorageCleanup(other);
         yield* journal.completeStorageCleanup(grant, true);
@@ -48,14 +50,63 @@ describe("durable storage cleanup grants", () => {
     await withJournal(path, (journal) =>
       Effect.gen(function* () {
         expect(yield* journal.pendingStorageCleanup()).toEqual([other]);
-        expect(yield* journal.claudeSessionHome(grant.threadId, "session-1")).toBeUndefined();
-        expect(yield* journal.claudeSessionHome(grant.threadId, "session-2")).toBe(other.homePath);
+        expect(yield* claudeSessionHome(journal, grant.threadId, "session-1")).toBeUndefined();
+        expect(yield* claudeSessionHome(journal, grant.threadId, "session-2")).toBe(other.homePath);
         expect(
           yield* journal.pinnedCleanupHome(grant.threadId, grant.provider, grant.providerProfileId, "session-1"),
         ).toBe(grant.homePath);
       }),
     );
   });
+  test("a completed purge removes the thread's adapter fields across profiles and preserves other scopes", async () => {
+    const path = fresh();
+
+    const key = {
+      provider: "adapter",
+      key: "session",
+      scope: ["profileId", "threadId"] as const,
+      codec: Schema.String,
+    };
+
+    const global = { ...key, key: "profile", scope: ["profileId"] as const };
+    // A row written before provider_state tracked ownership acquires it on the next bind.
+    const db = new Database(path);
+
+    try {
+      db.exec(`CREATE TABLE provider_state (provider TEXT NOT NULL, key TEXT NOT NULL, scope TEXT NOT NULL, value ANY NOT NULL,
+        PRIMARY KEY(provider,key,scope)) STRICT, WITHOUT ROWID`);
+      db.query("INSERT INTO provider_state VALUES (?,?,?,?)").run(
+        "adapter",
+        "session",
+        JSON.stringify(["first", grant.threadId]),
+        "existing",
+      );
+    } finally {
+      db.close();
+    }
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.providerState.bind(key, ["first", grant.threadId], "replacement")).toBe("existing");
+        yield* j.providerState.set(key, ["second", grant.threadId], "second");
+        yield* j.providerState.set(key, ["first", "other-thread"], "other");
+        yield* j.providerState.set(global, [grant.threadId], "profile");
+        yield* j.grantStorageCleanup(grant);
+        yield* j.completeStorageCleanup({ ...grant, homePath: "stale" });
+        expect(yield* j.providerState.get(key, ["first", grant.threadId])).toBe("existing");
+        yield* j.completeStorageCleanup(grant);
+      }),
+    );
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        expect(yield* j.providerState.get(key, ["first", grant.threadId])).toBeUndefined();
+        expect(yield* j.providerState.get(key, ["second", grant.threadId])).toBeUndefined();
+        expect(yield* j.providerState.get(key, ["first", "other-thread"])).toBe("other");
+        expect(yield* j.providerState.get(global, [grant.threadId])).toBe("profile");
+      }),
+    );
+  });
+
   test("preserves the exact home across restart and leaves a completed tombstone", async () => {
     const path = fresh();
     await withJournal(path, (journal) => journal.grantStorageCleanup(grant));

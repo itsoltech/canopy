@@ -1,3 +1,4 @@
+import { claudeSessionHome } from "./session-state.ts";
 import { expect, test } from "bun:test";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
@@ -177,7 +178,7 @@ async function turn(
       outcome: TurnOutcome.COMPLETED,
       reason: "",
     });
-    const bound = yield* journal.claudeSessionHome(spec.threadId);
+    const bound = yield* claudeSessionHome(journal, spec.threadId);
 
     if (finished) yield* journal.ack(spec.threadId, finished.journalSeq);
 

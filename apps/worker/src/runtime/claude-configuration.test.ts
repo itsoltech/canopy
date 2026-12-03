@@ -1,3 +1,4 @@
+import { bindClaudeSessionHome } from "../providers/claude/session-state.ts";
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ProviderConfigurationMode, ProviderProfileKind, WorkerConfigSchema } from "@canopy/contracts";
@@ -108,7 +109,7 @@ test("runtime restart does not recreate a deleted private home bound to older se
   try {
     mkdirSync(f.privateHome);
     await f.runtime.runPromise(
-      Journal.use((journal) => journal.bindClaudeSessionHome("retained-thread", f.privateHome)),
+      Journal.use((journal) => bindClaudeSessionHome(journal, "retained-thread", f.privateHome)),
     );
     rmSync(f.privateHome, { recursive: true });
     await expect(f.ctx.ops.startClaude(f.profile, "fixture")).rejects.toThrow("session home is unavailable");

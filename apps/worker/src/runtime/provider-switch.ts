@@ -1,3 +1,4 @@
+import { grokSessionCheckpoint } from "../providers/grok/session-state.ts";
 import { Provider, type PrepareThreadProvider, type ThreadSpec } from "@canopy/contracts";
 import { Context, Effect } from "effect";
 import { adoptGrokHistory, grokCheckpoint } from "../providers/grok/provider-copy.ts";
@@ -65,7 +66,7 @@ async function prepareSession(ctx: HostContext, spec: ThreadSpec, candidate: str
         Effect.gen(function* () {
           if (yield* j.hasProjectSecretHistory(spec.threadId, candidate)) return;
 
-          return yield* j.grokSessionCheckpoint(spec.threadId, profileId, candidate);
+          return yield* grokSessionCheckpoint(j, spec.threadId, profileId, candidate);
         }),
       ),
     );

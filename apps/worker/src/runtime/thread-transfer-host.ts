@@ -1,3 +1,15 @@
+import {
+  hasCodexSessionHistory,
+  setCodexSessionHistory,
+  codexCliHome,
+  rememberCodexCliHome,
+  forgetCodexCliHome,
+} from "../providers/codex/session-state.ts";
+import {
+  claudeSessionHome,
+  hasClaudeSessionHistory,
+  claudeImportedSessionHome,
+} from "../providers/claude/session-state.ts";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
@@ -58,14 +70,16 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
     },
     locate: {
       claudeHomes: async (session) => {
-        const bound = await journal((j) => j.claudeSessionHome(session.threadId, session.providerThreadId));
+        const bound = await journal((j) => claudeSessionHome(j, session.threadId, session.providerThreadId));
 
-        const imported = await journal((j) => j.claudeImportedSessionHome(session.profileId, session.providerThreadId));
+        const imported = await journal((j) =>
+          claudeImportedSessionHome(j, session.profileId, session.providerThreadId),
+        );
 
         return unique([bound, imported, state.claudeHome(session.profileId)]);
       },
       codexHomes: async (session) => {
-        const remembered = await journal((j) => j.codexCliHome(session.providerThreadId));
+        const remembered = await journal((j) => codexCliHome(j, session.providerThreadId));
         let direct: string | undefined;
 
         try {
@@ -78,11 +92,11 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
       },
       secretHistory: (session) => journal((j) => j.hasProjectSecretHistory(session.threadId, session.providerThreadId)),
     },
-    bindCliHome: (sessionId, home) => journal((j) => j.rememberCodexCliHome(sessionId, home)),
-    unbindCliHome: (sessionId, home) => journal((j) => j.forgetCodexCliHome(sessionId, home)),
+    bindCliHome: (sessionId, home) => journal((j) => rememberCodexCliHome(j, sessionId, home)),
+    unbindCliHome: (sessionId, home) => journal((j) => forgetCodexCliHome(j, sessionId, home)),
     codexHistory: {
-      has: (threadId, sessionId) => journal((j) => j.hasCodexSessionHistory(threadId, sessionId)),
-      set: (threadId, sessionId, present) => journal((j) => j.setCodexSessionHistory(threadId, sessionId, present)),
+      has: (threadId, sessionId) => journal((j) => hasCodexSessionHistory(j, threadId, sessionId)),
+      set: (threadId, sessionId, present) => journal((j) => setCodexSessionHistory(j, threadId, sessionId, present)),
     },
     adoptionHome: async (session) => {
       if (await journal((j) => j.hasProjectSecretHistory(session.threadId, session.providerThreadId)))
@@ -90,13 +104,13 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
 
       if (session.provider === "claude") {
         profileOf(session, "claude");
-        const bound = await journal((j) => j.claudeSessionHome(session.threadId, session.providerThreadId));
+        const bound = await journal((j) => claudeSessionHome(j, session.threadId, session.providerThreadId));
 
         if (session.providerBindingId) {
           const target = state.claudeHome(session.profileId);
           mkdirSync(target, { recursive: true, mode: 0o700 });
           const home = realpathSync(target);
-          const known = await journal((j) => j.hasClaudeSessionHistory(session.threadId, session.providerThreadId));
+          const known = await journal((j) => hasClaudeSessionHistory(j, session.threadId, session.providerThreadId));
 
           return {
             home,
@@ -124,7 +138,7 @@ export function threadTransferHost(ctx: HostContext): ThreadTransferHost {
       if (session.provider === "codex") {
         const shared = cliHome(session);
         // A binding to a shared CLI home decides where resume looks: any other destination is refused before apply.
-        const remembered = await journal((j) => j.codexCliHome(session.providerThreadId));
+        const remembered = await journal((j) => codexCliHome(j, session.providerThreadId));
 
         // Canopy's private CODEX_HOME: only Canopy writes rollouts there.
         if (!shared) {

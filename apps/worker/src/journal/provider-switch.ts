@@ -143,10 +143,6 @@ export function providerSwitchJournal(db: Database, attempt: Attempt) {
 }
 
 function nativeCheckpoints(db: Database, attempt: Attempt) {
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS grok_session_profiles(thread_id TEXT,profile_id TEXT,session_id TEXT,checkpoint TEXT NOT NULL,PRIMARY KEY(thread_id,profile_id,session_id))",
-  );
-
   return {
     lastNativeTurn: (threadId: string, harness: string, id: string) =>
       attempt(
@@ -157,25 +153,6 @@ function nativeCheckpoints(db: Database, attempt: Attempt) {
               "SELECT turn_ref FROM native_session_ends WHERE thread_id=? AND harness=? AND session_id=?",
             )
             .get(threadId, harness, id)?.turn_ref,
-      ),
-    rememberGrokSession: (spec: ThreadSpec, id: string, checkpoint: string) =>
-      attempt("rememberGrokSession", () => {
-        db.query("INSERT OR REPLACE INTO grok_session_profiles VALUES (?,?,?,?)").run(
-          spec.threadId,
-          spec.providerProfileId || "native",
-          id,
-          checkpoint,
-        );
-      }),
-    grokSessionCheckpoint: (threadId: string, profileId: string, id: string) =>
-      attempt(
-        "grokSessionCheckpoint",
-        () =>
-          db
-            .query<{ checkpoint: string }, [string, string, string]>(
-              "SELECT checkpoint FROM grok_session_profiles WHERE thread_id=? AND profile_id=? AND session_id=?",
-            )
-            .get(threadId, profileId || "native", id)?.checkpoint,
       ),
   };
 }

@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-03, kod źródłowy). Adaptery workera korzystają ze wspólnego magazynu stanu sesji, który obsługuje trwałe usunięcie wątku i unieważnienie checkpointów przy jego przeniesieniu. Starsze i nowsze wersje odczytują te same powiązania w dzienniku SQLite. Rekoncyliacja wybiera czytnik transkryptu według identyfikatora adaptera. Dostępność w kanałach publikacji opisują [wydania](release.md).
+
 Status (2026-12-02, kod źródłowy). Trwała odmowa `StartTurn` kończy turę i od razu
 pobudza kolejkę wątku, również gdy nie ma nic do posprzątania. Gateway zapisuje
 `turn_finished` ze statusem `failed` dla tury zakończonej przez odmowę.
@@ -154,6 +156,24 @@ Tura przerwana restartem nadal podlega rekoncyliacji i polityce sekcji 3.4.
 - **Codex:** `thread.id` trafia do dziennika i do gateway (`thread_ready`) zaraz po `thread/start` / `thread/fork`, przed pierwszą turą. Wznowienie przez `thread/resume`.
 - Dziennik i rejestr wątków są aktualizowane, zanim zdarzenie wyjdzie do gateway.
 
+Adapter określa dostawcę, klucz, typ wartości oraz zakres wpisu, na przykład
+parę identyfikatorów wątku i sesji. Nowe klucze trafiają do tabeli
+`provider_state`. Dla dotychczasowych kluczy Codexa, Claude’a i Groka magazyn
+czyta i zapisuje wiersze w oryginalnych tabelach. Po aktualizacji i po
+powrocie do wcześniejszej wersji worker widzi te same powiązania katalogów,
+flagi historii, ścieżki rolloutów oraz checkpointy. Otwarte tury zachowują
+rekordy `turn_harness` wraz z offsetem i identyfikatorem tury dostawcy.
+
+Dla nowych kluczy adapter deklaruje kolejność wymiarów zakresu. Wymiar
+`threadId` wiąże wpis z wątkiem. Zakończenie czyszczenia wątku usuwa jego
+wpisy ze wszystkich profili w tej samej transakcji co potwierdzenie czyszczenia.
+Potwierdzenie przeniesienia wątku usuwa wpisy z flagą `clearOnTransfer`,
+np. checkpoint z poprzedniego pobytu na workerze. Samo przygotowanie transferu
+zachowuje checkpoint. Wpisy globalne i przypisania innych wątków pozostają dostępne.
+Starsze wiersze `provider_state` otrzymują powiązanie przy następnym zapisie
+lub przypisaniu klucza z wymiarem `threadId`. Dla historycznych tabel obowiązują
+dotychczasowe reguły czyszczenia, również po rollbacku binarki.
+
 **Claude — dom historii (zaimplementowane):** lokalny journal zapisuje pierwsze
 przypisanie `(thread_id, home)` w `claude_session_homes`. Wiersze nie znikają wraz
 z turą ani ACK. Nowa konfiguracja instancji wybiera dom nowych wątków, ale resume,
@@ -217,7 +237,7 @@ sequenceDiagram
 
 ### 3.5 Rekoncyliacja z transkryptu harnessu
 
-**Zaimplementowane:** `apps/worker/src/providers/reconcile.ts` (wspólne), `codex/transcript.ts`, `claude/transcript.ts`. Gdy tura kończy się bez tego, że worker zobaczył jej koniec, worker (który ma pliki harnessu na dysku) czyta, co harness sam zapisał, i zgłasza to, co naprawdę się stało.
+Gdy worker przeoczy koniec tury, rekoncyliacja wybiera czytnik według identyfikatora adaptera z dziennika. Rejestr zawiera czytniki Codexa, Claude’a i Groka. Kolejny adapter może zarejestrować własny czytnik. Jeśli go brakuje, worker zamyka otwarte itemy z dziennika i kończy turę z przyczyną zgłoszoną przez runtime. [Rekoncyliacja](../apps/worker/src/providers/reconcile.ts) · [Rejestr czytników](../apps/worker/src/providers/transcript-readers.ts)
 
 **Kiedy.** Start workera po restarcie albo awarii (`recover`, przyczyna: przerwanie przez system, `worker restarted mid-turn`). Proces Codex app-server kończy się sam, a worker żyje (przyczyna: błąd harnessu, `harness process exited (code …)`, kod `process_exit`; runtime Codexa startuje od nowa przy następnej komendzie, wątki są wznawiane przez `thread/resume`). Proces Claude Code kończy się w trakcie tury bez `result` (ta sama przyczyna). Zatrzymanie workera (drain, shutdown) kończy turę Claude jako przerwaną przez system (`worker stopped mid-turn`); tura Codexa zostaje otwarta w dzienniku i rozlicza ją następny start.
 
@@ -226,7 +246,7 @@ sequenceDiagram
 | Tabela | Treść |
 |---|---|
 | `open_turns` | identyfikatory wątku i tury oraz uruchomienia usługi systemd, jeśli jest dostępny |
-| `turn_harness` | harness, ścieżka transkryptu (Codex: plik rolloutu z `Thread.path`; Claude: katalog konfiguracji `CLAUDE_CONFIG_DIR`), id wątku Codexa albo sesji Claude, offset w pliku na starcie tury, id tury Codexa |
+| `turn_harness` | identyfikator adaptera, lokalizacja transkryptu wskazana przez adapter, identyfikator sesji, offset na początku tury i identyfikator tury dostawcy, jeśli jest znany |
 | `turn_items` | ostatni stan każdego itemu tury (bez zadań w tle) i czy się skończył |
 | `turn_interrupts` | platforma poprosiła o przerwanie (`InterruptTurn`) |
 
