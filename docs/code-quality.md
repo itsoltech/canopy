@@ -8,13 +8,17 @@ bez powtarzania pełnej bramki CI.
 
 Status (2026-12-03, kod źródłowy). Gateway wykonuje operacje bazy przez
 `actions.run` lub `runDatabase(runtime, effect)`. Oba wywołania zachowują
-połączenie otwartej akcji dla danego runtime’u. Zadania uruchamiane w tle
-z wnętrza akcji rejestrujemy przez `actions.defer`, aby ruszyły po commicie.
-Reguła `canopy/no-raw-runtime` sprawdza kod w `apps/gateway/src/core/`,
-z wyjątkiem implementacji kontekstu i testów. W ciele transakcji SQLite próba
-ponownego pobrania własnej dzierżawy kończy się błędem. Zagnieżdżona transakcja
-na tym połączeniu używa savepointu. Jeśli odbiorca `sql.stream` potrzebuje tej
-samej bazy, całość odczytu i obsługę wierszy obejmujemy jednym `withTransaction`
+połączenie otwartej akcji dla danego runtime’u. Pracę zależną od zapisu
+rejestrujemy przez `actions.defer` lub `afterDatabaseCommit`. Niezależne zadanie
+lub pętlę uruchamiamy przez `detachDatabaseScope`, także gdy rozpoczyna je timer
+lub synchroniczny listener. Reguła `canopy/no-raw-runtime` sprawdza metody
+uruchamiania efektów w `apps/gateway/src/core/`, z wyjątkiem kontekstu i testów.
+SQLite kolejkuje żądanie nowej dzierżawy. Jeśli po `reentrancyTimeoutMs`
+(domyślnie 10 s) wciąż trzyma ją przodek wywołania, próba kończy się błędem.
+Niezależna praca uruchamiana bezpośrednio przez adapter może jawnie wyjść
+z tego kontekstu przez `detachSqliteLease`. Zagnieżdżona transakcja na tym
+połączeniu używa savepointu. Jeśli odbiorca `sql.stream` potrzebuje tej samej
+bazy, całość odczytu i obsługę wierszy obejmujemy jednym `withTransaction`
 i przekazujemy dalej jego kontekst. Odbiorca samodzielnego strumienia może działać
 poza kontekstem dzierżawy producenta.
 

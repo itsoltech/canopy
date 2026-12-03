@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { parsePiAcpVersion, reachedAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -65,10 +65,12 @@ export class CliTools {
   /** Polls each worker's durable schedule; registry requests never hold up the worker link. */
   start(): Promise<void> {
     const run = () =>
-      this.checks
-        .tick()
-        .then(() => this.#options.changed())
-        .catch(() => undefined);
+      detachDatabaseScope(() =>
+        this.checks
+          .tick()
+          .then(() => this.#options.changed())
+          .catch(() => undefined),
+      );
 
     const first = run();
     this.#timer ??= setInterval(run, Math.min(this.#options.latest?.cacheMs ?? CLI_CACHE_MS, 60_000));
@@ -112,10 +114,12 @@ export class CliTools {
     this.#liveReports.set(connection, report);
 
     // A registry may take 15 seconds to time out. The same link carries turns, approvals and command replies.
-    void this.checks
-      .tick(workerId)
-      .then(() => this.#options.changed(workerId))
-      .catch(() => undefined);
+    void detachDatabaseScope(() =>
+      this.checks
+        .tick(workerId)
+        .then(() => this.#options.changed(workerId))
+        .catch(() => undefined),
+    );
     await this.#options.changed(workerId);
   }
 

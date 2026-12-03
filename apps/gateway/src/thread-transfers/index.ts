@@ -1,3 +1,4 @@
+import { afterDatabaseCommit, detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
@@ -94,7 +95,7 @@ export class ThreadTransfers {
     );
 
     // Launched before anything else can fail; the periodic tick rolls back a preparation nobody runs.
-    this.#launch(id);
+    afterDatabaseCommit(this.core[coreState].options.runtime, () => this.#launch(id));
 
     for (const threadId of plan.family) await coreBroadcastThread(this.core, threadId).catch(() => undefined);
 
@@ -111,8 +112,13 @@ export class ThreadTransfers {
 
   /** After a restart: preparations roll back, committed moves release their packages. */
   resume(): void {
-    void this.#recover().catch((cause: unknown) => coreLog(this.core, `thread transfers: ${describeError(cause)}`));
-    this.#timer ??= setInterval(() => void this.#release().catch(() => undefined), RELEASE_INTERVAL_MS);
+    void detachDatabaseScope(() =>
+      this.#recover().catch((cause: unknown) => coreLog(this.core, `thread transfers: ${describeError(cause)}`)),
+    );
+    this.#timer ??= setInterval(
+      () => void detachDatabaseScope(() => this.#release().catch(() => undefined)),
+      RELEASE_INTERVAL_MS,
+    );
   }
 
   async stop() {

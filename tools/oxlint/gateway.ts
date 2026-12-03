@@ -1,3 +1,4 @@
+import { isString } from "@canopy/domain/json";
 import { defineRule, type ESTree } from "@oxlint/plugins";
 
 function memberName(node: ESTree.MemberExpression) {
@@ -5,6 +6,8 @@ function memberName(node: ESTree.MemberExpression) {
 
   return node.computed && node.property.type === "Literal" ? node.property.value : undefined;
 }
+
+const entryPoints = new Set(["runPromise", "runPromiseExit", "runFork", "runCallback", "runSync", "runSyncExit"]);
 
 export const noRawRuntime = defineRule({
   meta: {
@@ -14,7 +17,9 @@ export const noRawRuntime = defineRule({
   createOnce(context) {
     return {
       MemberExpression(node) {
-        if (memberName(node) !== "runPromise") return;
+        const name = memberName(node);
+
+        if (!isString(name) || !entryPoints.has(name)) return;
         const target = node.object;
 
         if (

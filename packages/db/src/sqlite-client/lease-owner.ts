@@ -1,38 +1,62 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Effect, Tracer } from "effect";
 
+interface Lease {
+  active: boolean;
+}
+
+const leases = new AsyncLocalStorage<ReadonlyMap<symbol, Lease>>();
+
+export function detachSqliteLease<A>(start: () => A): A {
+  return leases.exit(start);
+}
+
 /** Keep the owner across JS promise callbacks, including ones which start a fresh Effect runtime. */
-export function sqliteLeaseOwner() {
-  const storage = new AsyncLocalStorage<{ active: boolean }>();
+export function sqliteLeaseOwner(reentrancyTimeoutMs: number) {
+  const client = Symbol("SQLite client");
 
   function checked<A, E, R>(acquire: Effect.Effect<A, E, R>) {
     return Effect.suspend(() => {
-      if (storage.getStore()?.active)
-        return Effect.die(
-          new Error("Cannot reacquire the SQLite connection from its active lease. Reuse the transaction context."),
-        );
+      const held = leases.getStore()?.get(client);
 
-      return acquire;
+      if (!held?.active) return acquire;
+
+      // ALS records ancestry. A detached child can legally queue while the owner commits.
+      const watchdog = Effect.andThen(Effect.sleep(reentrancyTimeoutMs), () =>
+        held.active
+          ? Effect.die(
+              new Error(
+                `Cannot reacquire the SQLite connection: its enclosing lease is still active after ${reentrancyTimeoutMs} ms. Reuse the transaction context or detach independent work.`,
+              ),
+            )
+          : Effect.never,
+      );
+
+      return Effect.raceFirst(acquire, watchdog);
     });
   }
 
   // Effect resumes the same fiber in pieces. Its tracer context hook scopes each
   // synchronous evaluation (including creating promises) without replacing the fiber.
-  function bridge(tracer: Tracer.Tracer, owner: { active: boolean }): Tracer.Tracer {
+  // An explicit replacement of Tracer.Tracer inside work must forward its context hook
+  // to preserve ownership across subsequent promise callbacks.
+  function bridge(tracer: Tracer.Tracer, owner: Lease): Tracer.Tracer {
+    const inherited = new Map(leases.getStore()).set(client, owner);
+
     return {
       span: (options) => tracer.span(options),
       context: (primitive, fiber) => {
         const evaluate = () =>
           tracer.context ? tracer.context(primitive, fiber) : primitive["~effect/Effect/evaluate"](fiber);
 
-        return owner.active ? storage.run(owner, evaluate) : evaluate();
+        return owner.active && leases.getStore()?.get(client) !== owner ? leases.run(inherited, evaluate) : evaluate();
       },
     };
   }
 
   function owned<A, E, R>(work: Effect.Effect<A, E, R>) {
     return Effect.suspend(() => {
-      if (storage.getStore()?.active) return work;
+      if (leases.getStore()?.get(client)?.active) return work;
       const owner = { active: true };
 
       return work.pipe(

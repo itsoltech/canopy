@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled } from "../store/module-access.ts";
 import type { Effect } from "effect";
 import { BotStore } from "../bots/store.ts";
@@ -54,7 +54,7 @@ export class MessengerRuntime {
     if (refresh) this.#refreshAt = 0;
 
     if (this.#stopped || this.#running) return;
-    this.#running = this.tick()
+    this.#running = detachDatabaseScope(() => this.tick())
       .catch(() => {
         this.options.log?.("messengers: queue processing will retry");
       })

@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ImportSnapshotSchema } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -64,8 +65,8 @@ export class ImportRunner {
   }
 
   start(): void {
-    this.#timer ??= setInterval(() => void this.tick(), CHECK_MS);
-    void this.tick();
+    this.#timer ??= setInterval(() => void detachDatabaseScope(() => this.tick()), CHECK_MS);
+    void detachDatabaseScope(() => this.tick());
   }
 
   async stop(): Promise<void> {
@@ -84,7 +85,7 @@ export class ImportRunner {
 
       // Only from paused: a run cancelled or undone since the list was read stays so.
       if (run.status === "paused" && !(await this.#sql((sql) => resumePaused(sql, owner, run.id)))) continue;
-      void this.drive(run.id);
+      void detachDatabaseScope(() => this.drive(run.id));
     }
   }
 

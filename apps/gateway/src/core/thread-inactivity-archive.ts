@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { inactiveArchiveCandidates } from "../store/thread-inactivity-archive.ts";
@@ -26,7 +26,7 @@ export class ThreadInactivityArchive {
   }
 
   #tick(): void {
-    this.#running ??= this.#archiveBatch()
+    this.#running ??= detachDatabaseScope(() => this.#archiveBatch())
       .catch((cause: unknown) => coreLog(this.core, `Inactive thread archive sweep failed: ${describeError(cause)}`))
       .finally(() => {
         this.#running = undefined;

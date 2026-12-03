@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create, equals } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
 import { Effect, Predicate } from "effect";
@@ -168,7 +168,7 @@ export class OwnerFeeds {
     }
 
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => void this.#run(), delay);
+    this.#timer = detachDatabaseScope(() => setTimeout(() => void this.#run(), delay));
   }
 
   async #run(): Promise<void> {

@@ -13,7 +13,9 @@ test("gateway core rejects direct database runs while action context, bootstrap 
   mkdirSync(join(cwd, src, "core"), { recursive: true });
 
   const direct = [
-    "runtime.runPromise(work);",
+    ...["runPromise", "runPromiseExit", "runFork", "runCallback", "runSync", "runSyncExit"].map(
+      (method) => `runtime.${method}(work);`,
+    ),
     "options.runtime?.runPromise(work);",
     "this['runtime']['runPromise'](work);",
   ];

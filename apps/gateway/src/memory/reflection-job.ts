@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { rowLock, isSqlite, uuidSet } from "../store/storage-sql.ts";
 import { jsonRows, canonicalTime, timestampParam } from "../sql-values.ts";
 import { Effect } from "effect";
@@ -220,15 +220,17 @@ export class ReflectionJob {
   #running: Promise<void> | undefined;
   constructor(readonly core: GatewayCore) {}
   start() {
-    this.#timer ??= setInterval(() => {
-      this.#running ??= tickReflection(this.core)
-        .catch(() => {
-          this.core[coreState].options.log?.("Memory reflection could not finish its scheduled check");
-        })
-        .finally(() => {
-          this.#running = undefined;
-        });
-    }, 30_000);
+    this.#timer ??= detachDatabaseScope(() =>
+      setInterval(() => {
+        this.#running ??= tickReflection(this.core)
+          .catch(() => {
+            this.core[coreState].options.log?.("Memory reflection could not finish its scheduled check");
+          })
+          .finally(() => {
+            this.#running = undefined;
+          });
+      }, 30_000),
+    );
   }
   async stop() {
     clearInterval(this.#timer);

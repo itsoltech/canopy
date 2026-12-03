@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { queryRpc } from "../diagnostics/query-context.ts";
-import { activeAction, runDatabase, withActionScope } from "../database-runner.ts";
+import { activeAction, detachDatabaseScope, runDatabase, withActionScope } from "../database-runner.ts";
 import { BotStore } from "../bots/store.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import type { CoreRuntime, CoreServices } from "./core.ts";
@@ -48,7 +48,7 @@ export class ActionContext {
 
     // A replay skips perform and queues nothing. A savepoint publishes only when its parent commits.
     if (parent) parent.after.push(...after);
-    else for (const notify of after) await notify();
+    else for (const notify of after) await detachDatabaseScope(notify);
 
     return result;
   }
@@ -67,7 +67,7 @@ export class ActionContext {
       ),
     );
 
-    for (const notify of after) await notify();
+    for (const notify of after) await detachDatabaseScope(notify);
 
     return result;
   }

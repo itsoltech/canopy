@@ -1,3 +1,4 @@
+import { runDetachedDatabaseExit } from "../database-runner.ts";
 import { reconcileCheckout } from "../worktrees/checkout-result.ts";
 import { recordCommandResult } from "./command-result.ts";
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
@@ -85,29 +86,28 @@ export async function coreDeliver(hostContext: GatewayCore, workerId: string, co
 
   // Callers detach delivery. Observe the whole job, including SQL before dispatch and after the ACK,
   // so disposing the gateway runtime cannot turn interruption into an unhandled promise rejection.
-  const exit = await state.options.runtime
-    .runPromiseExit(
-      Effect.gen(function* () {
-        let next: Command | undefined = command;
+  const exit = await runDetachedDatabaseExit(
+    state.options.runtime,
+    Effect.gen(function* () {
+      let next: Command | undefined = command;
 
-        while (next) {
-          const current: Command = next;
+      while (next) {
+        const current: Command = next;
 
-          if (current.kind.case === "switchThreadBranch" || current.kind.case === "pullThreadOrigin") {
-            yield* Effect.promise(() => reconcileCheckout(hostContext, workerId, current));
+        if (current.kind.case === "switchThreadBranch" || current.kind.case === "pullThreadOrigin") {
+          yield* Effect.promise(() => reconcileCheckout(hostContext, workerId, current));
 
-            return;
-          }
-
-          next = yield* Effect.promise(() => deliverCommand(hostContext, workerId, current));
-
-          if (next) yield* Effect.sleep("1 second");
+          return;
         }
-      }),
-    )
-    .finally(() => {
-      state.commandDeliveries--;
-    });
+
+        next = yield* Effect.promise(() => deliverCommand(hostContext, workerId, current));
+
+        if (next) yield* Effect.sleep("1 second");
+      }
+    }),
+  ).finally(() => {
+    state.commandDeliveries--;
+  });
 
   if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause))
     coreLog(hostContext, `command ${command.kind.case ?? "unknown"}: delivery or result handling failed`);

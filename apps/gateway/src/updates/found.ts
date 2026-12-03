@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { FoundRelease } from "../desktop-updates/control.ts";
 import { versionAhead } from "./versions.ts";
@@ -9,8 +10,8 @@ const nudged = new WeakMap<GatewayCore, string>();
  * feed now, once per release, instead of at its next timer. Each still verifies and downloads its own build.
  */
 export function releaseFound(core: GatewayCore, release: FoundRelease): void {
-  void core.desktopControl.check(release).catch(() => {});
-  void checkGateway(core, release).catch(() => {});
+  void detachDatabaseScope(() => core.desktopControl.check(release).catch(() => {}));
+  void detachDatabaseScope(() => checkGateway(core, release).catch(() => {}));
 }
 
 /** A bundled gateway updates with its app; a standalone one on the same channel checks once unless it knows it. */

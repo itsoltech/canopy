@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -49,7 +50,7 @@ export function createCoreWorkerLink(core: GatewayCore) {
     welcome: (workerId, hello) => workerJournalWelcome(core, workerId, hello.journalId),
     config: async (workerId) => (await coreRun(core, (s) => s.workerConfig(workerId))) ?? undefined,
     onConnected: (connection) =>
-      coreServe(core, connection).catch((cause: unknown) => {
+      detachDatabaseScope(() => coreServe(core, connection)).catch((cause: unknown) => {
         coreLog(
           core,
           `worker ${connection.workerId} session failed: ${cause instanceof Error ? cause.message : "initialization failed"}`,
@@ -408,7 +409,8 @@ async function ingestReceived(
     if (stored.event.body.case !== "turnFinished") continue;
     await hostContext.bus.onTurnFinished(stored.event.turnId);
     // Reads the account on the worker again: never holds up ingestion.
-    void coreTurnLogin(hostContext, connection.workerId, stored.threadId, stored.event.body.value);
+    const finished = stored.event.body.value;
+    void detachDatabaseScope(() => coreTurnLogin(hostContext, connection.workerId, stored.threadId, finished));
   }
 
   // A background task ended (its note waits) or a turn started (notes that wait for one can join it).

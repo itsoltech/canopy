@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { GatewayCore } from "../core/core.ts";
@@ -93,7 +94,7 @@ export async function prepareTransfer(
 
       if (Date.now() - reported > 1000) {
         reported = Date.now();
-        void progress({ bytes }).catch(() => undefined);
+        void detachDatabaseScope(() => progress({ bytes }).catch(() => undefined));
       }
     },
   );

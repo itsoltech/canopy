@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { ui } from "@canopy/contracts";
 
 const AUTO_UPDATE_INTERVAL_MS = 60_000;
@@ -47,9 +48,11 @@ export class AutoUpdates {
   ) {}
 
   start() {
-    this.timer ??= setInterval(() => {
-      void this.tick().catch(() => undefined);
-    }, this.intervalMs);
+    this.timer ??= detachDatabaseScope(() =>
+      setInterval(() => {
+        void this.tick().catch(() => undefined);
+      }, this.intervalMs),
+    );
     this.timer.unref?.();
   }
 

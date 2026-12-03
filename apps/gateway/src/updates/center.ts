@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, clone } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
@@ -59,10 +60,10 @@ export class UpdateCenter {
   start() {
     this.automatic?.start();
     this.timer ??= setInterval(() => {
-      void this.tick().catch(() => undefined);
+      void detachDatabaseScope(() => this.tick().catch(() => undefined));
     }, 2000);
     this.timer.unref?.();
-    void this.tick().catch(() => undefined);
+    void detachDatabaseScope(() => this.tick().catch(() => undefined));
   }
   stop() {
     this.automatic?.stop();
@@ -208,13 +209,15 @@ export class UpdateCenter {
             };
 
             this.launching.set(`${run.id}/${index}`, launch);
-            void this.launch(launch.step, snapshot, run.id)
-              .catch((cause: Error) => {
-                launch.error = cause;
-              })
-              .finally(() => {
-                launch.settled = true;
-              });
+            void detachDatabaseScope(() =>
+              this.launch(launch.step, snapshot, run.id)
+                .catch((cause: Error) => {
+                  launch.error = cause;
+                })
+                .finally(() => {
+                  launch.settled = true;
+                }),
+            );
           }
         } catch (cause) {
           this.fail(step, cause);

@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   MIRROR_PAUSED,
@@ -238,7 +238,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     this[computersState].ready = true;
     this[computersState].timer = setInterval(() => {
       computersPulse(this);
-      void computersTick(this).catch(() => {});
+      void detachDatabaseScope(() => computersTick(this).catch(() => {}));
     }, this.options.heartbeatMs ?? PEER_HEARTBEAT_MS);
     await computersTick(this);
   },
@@ -340,8 +340,8 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     this[computersState].retry.delete(response.hello.nodeId);
     this[computersState].identityChecks.delete(response.hello.nodeId);
     this.reads.connected(response.hello.nodeId);
-    void this[computersState].lan?.refresh().catch(() => {});
-    void computersTick(this).catch(() => {});
+    void detachDatabaseScope(() => this[computersState].lan?.refresh().catch(() => {}));
+    void detachDatabaseScope(() => computersTick(this).catch(() => {}));
 
     return this.snapshot();
   },
@@ -390,7 +390,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       for (const connection of this[computersState].active.get(nodeId) ?? []) connection.close();
       this[computersState].dialing.get(nodeId)?.abort();
       this[computersState].retry.delete(nodeId);
-      void this[computersState].lan?.refresh().catch(() => {});
+      void detachDatabaseScope(() => this[computersState].lan?.refresh().catch(() => {}));
     } else if (action === "revoke_pairing") {
       await this.store.dialectQuery(
         (d) => `UPDATE computer_pairings SET revoked_at=${d.now} WHERE owner_user_id=$1 AND used_at IS NULL`,

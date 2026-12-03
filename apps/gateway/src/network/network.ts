@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
@@ -96,14 +97,14 @@ export class NetworkAccess {
       this.#settings = await loadSettings(this.options.store);
       this.#detect();
       await this.#apply();
-      this.#timer = setInterval(() => void this.refresh(), this.options.pollMs ?? 10_000);
+      this.#timer = setInterval(() => void detachDatabaseScope(() => this.refresh()), this.options.pollMs ?? 10_000);
       this.#timer.unref?.();
       this.#unsubscribe = this.options.tailscale?.onChange(() => {
-        void this.refresh();
-        void this.#https?.sync();
+        void detachDatabaseScope(() => this.refresh());
+        void detachDatabaseScope(() => this.#https?.sync());
       });
       // Serve commands can be slow: the gateway doesn't wait; the next change waits in line behind them.
-      void this.#https?.start();
+      void detachDatabaseScope(() => this.#https?.start());
     });
   }
 

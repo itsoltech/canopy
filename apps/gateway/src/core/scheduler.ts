@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { Effect } from "effect";
 import type { ui } from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, type ScheduleRow, type TurnRow } from "../store/index.ts";
@@ -59,12 +60,14 @@ export class Scheduler {
   }
 
   start(): void {
-    this.#timer ??= setInterval(() => {
-      if (this.#ticking) return;
-      this.#running = this.tick().catch((cause: unknown) =>
-        this.#host.log(`scheduler tick failed: ${cause instanceof Error ? cause.message : String(cause)}`),
-      );
-    }, this.#tickMs);
+    this.#timer ??= detachDatabaseScope(() =>
+      setInterval(() => {
+        if (this.#ticking) return;
+        this.#running = this.tick().catch((cause: unknown) =>
+          this.#host.log(`scheduler tick failed: ${cause instanceof Error ? cause.message : String(cause)}`),
+        );
+      }, this.#tickMs),
+    );
   }
 
   /** Stops ticking and waits for the current tick (graceful shutdown). */

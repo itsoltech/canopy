@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { AgentBusCall } from "@canopy/domain";
 import type { Effect } from "effect";
@@ -168,7 +169,9 @@ export class BackgroundTasks {
   /** Delivers now and then every few seconds (main.ts; tests call tick() or start a short interval). */
   start(intervalMs = TICK_MS): void {
     const run = () =>
-      void this.tick().catch((cause: unknown) => this.#host.log(`background notes: ${describe(cause)}`));
+      void detachDatabaseScope(() =>
+        this.tick().catch((cause: unknown) => this.#host.log(`background notes: ${describe(cause)}`)),
+      );
 
     run();
     this.#timer ??= setInterval(run, intervalMs);

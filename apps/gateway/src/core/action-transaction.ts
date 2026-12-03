@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 const transaction = new AsyncLocalStorage<{ open: boolean }>();
 
+export const detachActionTransaction = <A>(start: () => A): A => transaction.exit(start);
+
 export const inActionTransaction = () => transaction.getStore()?.open === true;
 
 export function assertWorkerRpcAllowed(command: string | undefined) {

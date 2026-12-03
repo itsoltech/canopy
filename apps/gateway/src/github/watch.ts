@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { moduleDisabledMessage } from "../store/module-access.ts";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
@@ -104,14 +105,16 @@ function scheduleMergeFollowUp(prs: GitHubPullRequests, id: string, p: Producer)
   const delay = Math.max(250, p.nextMergeFollowUp - prs.accounts.http.now());
   p.mergeFollowUpTimer = setTimeout(() => {
     p.mergeFollowUpTimer = undefined;
-    void poll(prs, id, p)
-      .then(() => scheduleMergeFollowUp(prs, id, p))
-      .catch(() => {
-        if (mergeFollowUpActive(prs, p)) {
-          p.nextMergeFollowUp = prs.accounts.http.now() + jitter(MERGE_FOLLOW_UP_INTERVAL_MS);
-          scheduleMergeFollowUp(prs, id, p);
-        }
-      });
+    void detachDatabaseScope(() =>
+      poll(prs, id, p)
+        .then(() => scheduleMergeFollowUp(prs, id, p))
+        .catch(() => {
+          if (mergeFollowUpActive(prs, p)) {
+            p.nextMergeFollowUp = prs.accounts.http.now() + jitter(MERGE_FOLLOW_UP_INTERVAL_MS);
+            scheduleMergeFollowUp(prs, id, p);
+          }
+        }),
+    );
   }, delay);
   p.mergeFollowUpTimer.unref?.();
 }

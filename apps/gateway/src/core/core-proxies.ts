@@ -1,3 +1,4 @@
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import type { GatewayCore } from "./core.ts";
@@ -33,7 +34,9 @@ export const coreProxyMethods: CoreProxyMethods = {
       result.proxy.managementKeySet &&
       (request.managementKey !== undefined || request.baseUrl !== result.proxy.baseUrl)
     )
-      void this.proxyAccounts.refresh(result.proxy.id, true).catch(() => {});
+      afterDatabaseCommit(this[coreState].options.runtime, () => {
+        void this.proxyAccounts.refresh(result.proxy.id, true).catch(() => {});
+      });
 
     return result.proxy;
   },

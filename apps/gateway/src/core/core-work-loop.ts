@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { withSqliteContext } from "@canopy/db/sqlite-client";
 import { isSqlite } from "../store/storage-sql.ts";
 import { closeGatewayStep, closeGatewaySteps } from "../shutdown.ts";
@@ -386,7 +387,9 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
   /** Sweeps now and then periodically (main.ts); tests call sweep() directly. */
   startSweep(this: GatewayCore, intervalMs = SWEEP_INTERVAL_MS): void {
     const run = () =>
-      void this.sweep().catch((cause: unknown) => coreLog(this, `sweep failed: ${describeError(cause)}`));
+      void detachDatabaseScope(() =>
+        this.sweep().catch((cause: unknown) => coreLog(this, `sweep failed: ${describeError(cause)}`)),
+      );
 
     run();
     this[coreState].sweepTimer ??= setInterval(run, intervalMs);

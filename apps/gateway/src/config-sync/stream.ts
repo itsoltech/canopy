@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDetachedDatabase } from "../database-runner.ts";
 import { configRows } from "./record-query.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
@@ -25,10 +25,12 @@ export async function* watchConfig(sync: ConfigSync, cursor: string, signal: Abo
     if (!allowed()) throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
 
     const clock = (
-      await sync.store.query<ClockRow>(
-        "SELECT epoch,CAST(revision AS TEXT) AS revision,hlc FROM config_clock WHERE owner_user_id=$1",
-        [sync.store.owner],
-        "config.sync",
+      await detachDatabaseScope(() =>
+        sync.store.query<ClockRow>(
+          "SELECT epoch,CAST(revision AS TEXT) AS revision,hlc FROM config_clock WHERE owner_user_id=$1",
+          [sync.store.owner],
+          "config.sync",
+        ),
       )
     )[0]!;
 
@@ -37,7 +39,7 @@ export async function* watchConfig(sync: ConfigSync, cursor: string, signal: Abo
     const after = reset ? "0" : revision!;
 
     // A commit can overtake the clock read. Bound this batch by the committed clock, so no cursor skips it.
-    const rows = await runDatabase(
+    const rows = await runDetachedDatabase(
       sync.store.runtime,
       SqlClient.SqlClient.use((sql) =>
         configRows(
@@ -55,7 +57,7 @@ export async function* watchConfig(sync: ConfigSync, cursor: string, signal: Abo
       if (!allowed()) throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
 
       // Secret values are decrypted for this batch only and exist nowhere else in plain form.
-      const secrets = await runDatabase(
+      const secrets = await runDetachedDatabase(
         sync.store.runtime,
         Effect.flatMap(SqlClient.SqlClient, (sql) => outgoingSecrets(sql, sync.store.owner, sync.store.key, rows)).pipe(
           queryFamily("config.sync"),

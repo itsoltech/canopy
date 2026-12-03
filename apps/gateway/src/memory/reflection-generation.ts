@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { Provider, type ProfileModels } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -177,7 +177,7 @@ export async function reflectionGenerate(
   );
 
   if (!sent) return { state: "unsent" as const };
-  const cancellation = setInterval(() => void cancelReflection(core).catch(() => {}), 3000);
+  const cancellation = setInterval(() => void detachDatabaseScope(() => cancelReflection(core).catch(() => {})), 3000);
 
   try {
     const result = await sent.ack;

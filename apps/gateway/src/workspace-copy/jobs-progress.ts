@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { CopyAttemptProgress } from "./attempt.ts";
 import type { JobProgress, JobRow } from "./jobs-store.ts";
 
@@ -65,7 +66,7 @@ export class AttemptReporter {
 
     if (now - this.#persisted >= PERSIST_MS) {
       this.#persisted = now;
-      void this.persist(this.live.row.id, progressOf(this.live.row)).catch(() => {});
+      void detachDatabaseScope(() => this.persist(this.live.row.id, progressOf(this.live.row)).catch(() => {}));
     }
   };
 

@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import type { gatewayRuntime } from "../runtime.ts";
 import { pruneDatabase } from "./prune.ts";
 import { notifyDraftOwner } from "../drafts/events.ts";
@@ -15,20 +15,22 @@ export class DatabaseMaintenance {
   ) {}
 
   start() {
-    this.#timer ??= setInterval(() => {
-      this.#running ??= runDatabase(this.runtime, pruneDatabase(this.owner, this.threadsChanged))
-        .then(
-          (touched) => {
-            if (touched) notifyDraftOwner(this.runtime, this.owner);
-          },
-          () => {
-            console.warn("Database maintenance deferred; durable progress will retry");
-          },
-        )
-        .finally(() => {
-          this.#running = undefined;
-        });
-    }, 5_000);
+    this.#timer ??= detachDatabaseScope(() =>
+      setInterval(() => {
+        this.#running ??= runDatabase(this.runtime, pruneDatabase(this.owner, this.threadsChanged))
+          .then(
+            (touched) => {
+              if (touched) notifyDraftOwner(this.runtime, this.owner);
+            },
+            () => {
+              console.warn("Database maintenance deferred; durable progress will retry");
+            },
+          )
+          .finally(() => {
+            this.#running = undefined;
+          });
+      }, 5_000),
+    );
     this.#timer.unref();
   }
 

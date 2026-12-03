@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, ui } from "@canopy/contracts";
 import { LOG_LIMITS, LogZip, logFileChunks, logJsonChunks, logChecksum } from "@canopy/logs";
@@ -118,7 +119,7 @@ export class DiagnosticsLogs {
     this.#job = job;
 
     if (device) job.release = this.core.mobile.track(device, abort);
-    this.#timer = setTimeout(() => void this.expire(), LOG_LIMITS.ttlMs);
+    this.#timer = setTimeout(() => void detachDatabaseScope(() => this.expire()), LOG_LIMITS.ttlMs);
     this.#timer.unref();
     job.task = this.#run(job).catch(async () => {
       job.value.status = abort.signal.aborted ? "cancelled" : "unavailable";

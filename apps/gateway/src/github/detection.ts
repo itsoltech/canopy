@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { fromJsonString } from "@bufbuild/protobuf";
 import { GitPrContextSchema, type GitPrContext } from "@canopy/contracts";
 import { Schema } from "effect";
@@ -30,7 +31,11 @@ export class GitHubDetection {
 
     const timer = setTimeout(() => {
       this.#timers.delete(id);
-      this.track(this.core.github.run((s) => s.detectionRequest(this.core.github.owner, id)).then(() => this.tick()));
+      this.track(
+        detachDatabaseScope(() =>
+          this.core.github.run((s) => s.detectionRequest(this.core.github.owner, id)).then(() => this.tick()),
+        ),
+      );
     }, 1_000);
 
     timer.unref?.();
@@ -38,8 +43,12 @@ export class GitHubDetection {
   }
   start() {
     if (this.#timer || this.#stopped) return;
-    this.track(this.core.github.run((s) => s.detectionSeed(this.core.github.owner)).then(() => this.tick()));
-    this.#timer = setInterval(() => void this.tick().catch(() => {}), 5_000);
+    this.track(
+      detachDatabaseScope(() =>
+        this.core.github.run((s) => s.detectionSeed(this.core.github.owner)).then(() => this.tick()),
+      ),
+    );
+    this.#timer = setInterval(() => void detachDatabaseScope(() => this.tick().catch(() => {})), 5_000);
     this.#timer.unref?.();
   }
   async stop() {

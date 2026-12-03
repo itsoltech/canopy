@@ -1,3 +1,4 @@
+import { afterDatabaseCommit, detachDatabaseScope } from "../database-runner.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { github } from "@canopy/contracts";
 import { Code } from "@connectrpc/connect";
@@ -363,11 +364,17 @@ export class PrCheckWatches {
   /** A platform note steer that did not join its turn: when it carried CI notes, they are delivered anew. */
   async release(threadId: string, steerId: string): Promise<void> {
     // Delivery can pump the queue and release more steers for this thread. Those releases must not wait for delivery.
-    if (await this.run((s) => s.release(steerId))) void this.deliver(threadId);
+    if (await this.run((s) => s.release(steerId)))
+      afterDatabaseCommit(this.github.runtime, () => {
+        void this.deliver(threadId);
+      });
   }
 
   start(intervalMs = TICK_MS): void {
-    const run = () => void this.tick().catch((cause: unknown) => this.#host.log(`CI check watches: ${String(cause)}`));
+    const run = () =>
+      void detachDatabaseScope(() =>
+        this.tick().catch((cause: unknown) => this.#host.log(`CI check watches: ${String(cause)}`)),
+      );
 
     this.#timer ??= setInterval(run, intervalMs);
     this.#timer.unref?.();

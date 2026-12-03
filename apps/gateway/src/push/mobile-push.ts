@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -219,13 +219,15 @@ export class MobilePush {
   #schedule() {
     if (!this.#intakeActive || !this.#relay || this.#timer || this.#closed) return;
 
-    this.#timer = setInterval(() => {
-      this.#running ??= this.dispatch()
-        .catch(() => this.log?.("Mobile push processing deferred"))
-        .finally(() => {
-          this.#running = undefined;
-        });
-    }, 2000);
+    this.#timer = detachDatabaseScope(() =>
+      setInterval(() => {
+        this.#running ??= this.dispatch()
+          .catch(() => this.log?.("Mobile push processing deferred"))
+          .finally(() => {
+            this.#running = undefined;
+          });
+      }, 2000),
+    );
     this.#timer.unref();
   }
 

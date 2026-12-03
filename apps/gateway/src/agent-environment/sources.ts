@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { clone, create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -323,11 +324,13 @@ export class EnvironmentSources {
 
     const run = () => {
       if (this.#running) return;
-      this.#running = this.tick()
-        .catch(() => {})
-        .finally(() => {
-          this.#running = undefined;
-        });
+      this.#running = detachDatabaseScope(() =>
+        this.tick()
+          .catch(() => {})
+          .finally(() => {
+            this.#running = undefined;
+          }),
+      );
     };
 
     run();

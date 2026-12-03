@@ -1,3 +1,6 @@
+import { activeAction, detachDatabaseScope, runDatabase, withActionScope } from "../src/database-runner.ts";
+import type { CoreServices } from "../src/core/core-context.ts";
+import { BotStore } from "../src/bots/store.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, PermissionMode, Provider, ui } from "@canopy/contracts";
@@ -62,6 +65,186 @@ beforeAll(async () => {
 afterAll(async () => {
   await peer?.dispose();
   await runtime?.dispose();
+});
+
+test("independent actions queued by a timer and a microtask commit after the caller rolls back", async () => {
+  const actions = new ActionContext(runtime);
+  const sql = await runtime.runPromise(SqlClient.SqlClient);
+  await actions.run(sql`CREATE TEMP TABLE action_writes(name TEXT)`);
+  const after: string[] = [];
+  const jobs: Promise<void>[] = [];
+  const attempted = Promise.withResolvers<void>();
+
+  const write = (name: string) => {
+    const job = (async () => {
+      expect(actions.inTransaction()).toBe(false);
+      expect(
+        actions.defer(() => {
+          after.push("inherited");
+        }),
+      ).toBe(false);
+      await actions.transaction(async () => {
+        expect(await actions.run(sql`SELECT name FROM action_writes WHERE name='outer'`)).toEqual([]);
+        await actions.run(sql`INSERT INTO action_writes VALUES (${name})`);
+        actions.defer(() => {
+          after.push(name);
+        });
+      });
+    })();
+
+    jobs.push(job);
+
+    if (jobs.length === 2) attempted.resolve();
+  };
+
+  await expect(
+    actions.transaction(async () => {
+      await actions.run(sql`INSERT INTO action_writes VALUES ('outer')`);
+      actions.defer(() => {
+        after.push("outer");
+      });
+      queueMicrotask(() => {
+        void detachDatabaseScope(() => write("microtask"));
+      });
+      detachDatabaseScope(() =>
+        setTimeout(() => {
+          void write("timer");
+        }, 0),
+      );
+      await attempted.promise;
+      expect(after).toEqual([]);
+      throw new Error("rollback caller");
+    }),
+  ).rejects.toThrow("rollback caller");
+  await Promise.all(jobs);
+  expect(after.sort()).toEqual(["microtask", "timer"]);
+  expect(await actions.run(sql`SELECT name FROM action_writes ORDER BY name`.values)).toEqual([
+    ["microtask"],
+    ["timer"],
+  ]);
+});
+
+test("bot input wakes the queue only after the accepting transaction commits", async () => {
+  const { user } = await setupOwner();
+  const core = new GatewayCore({ runtime, instanceId: id(), userId: user });
+  const actions = new ActionContext(runtime);
+  const observed: string[][] = [];
+  const sql = await actions.run(SqlClient.SqlClient);
+
+  const bots = core.bots;
+  core.linkedAgents.tick = async () => {
+    const rows = await runDatabase(runtime, sql<{ name: string }>`SELECT name FROM bot_wakes`);
+    observed.push(rows.map((row) => row.name));
+  };
+
+  await actions.run(sql`CREATE TEMP TABLE bot_wakes(name TEXT)`);
+  await expect(
+    actions.transaction(async () => {
+      await actions.run(sql`INSERT INTO bot_wakes VALUES ('cancelled')`);
+      bots.dispatchInput();
+      throw new Error("cancel input");
+    }),
+  ).rejects.toThrow("cancel input");
+  await actions.transaction(async () => {
+    await actions.run(sql`INSERT INTO bot_wakes VALUES ('accepted')`);
+    bots.dispatchInput();
+    expect(bots.idle).toBe(true);
+  });
+  await bots.stop();
+  expect(observed).toEqual([["accepted"]]);
+});
+
+test("a callback inheriting a closed action waits for the enclosing SQLite commit", async () => {
+  const sql = await runtime.runPromise(SqlClient.SqlClient);
+  const entered = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+
+  const { result } = await runtime.runPromise(
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const context = yield* Effect.context<CoreServices>();
+        yield* sql`CREATE TEMP TABLE close_window(id INTEGER)`;
+
+        const pending = yield* Effect.promise(() =>
+          withActionScope(
+            runtime,
+            {
+              open: true,
+              run: Effect.runPromiseWith(context),
+              after: [],
+            },
+            async () => ({
+              result: closed.promise.then(() => {
+                expect(activeAction(runtime)).toBeUndefined();
+                const read = runDatabase(runtime, sql`SELECT id FROM close_window`.values);
+                entered.resolve();
+
+                return read;
+              }),
+            }),
+          ),
+        );
+
+        closed.resolve();
+        yield* Effect.promise(() => entered.promise);
+        yield* sql`INSERT INTO close_window VALUES (42)`;
+
+        return pending;
+      }),
+    ),
+  );
+
+  expect(await result).toEqual([[42]]);
+});
+
+test("a bot action savepoint sees outer writes and only publishes effects of committed actions", async () => {
+  const { user } = await setupOwner();
+  const actions = new ActionContext(runtime);
+  const sql = await actions.run(SqlClient.SqlClient);
+  const bot = id();
+  await actions.run(sql`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
+    VALUES(${bot},${user},'create','{}','codex','native')`);
+  await actions.run(BotStore.use((store) => store.enqueue(user, bot, "nested", id())));
+  const turn = (await actions.run(BotStore.use((store) => store.claim(user))))!;
+
+  const call = await actions.run(
+    BotStore.use((store) =>
+      store.planCall(turn, id(), { source: "platform", name: "create_project", parameters: {}, description: "" }, {}),
+    ),
+  );
+
+  const after: string[] = [];
+  await actions.transaction(async () => {
+    await actions.run(sql`CREATE TEMP TABLE nested_writes(name TEXT)`);
+    await actions.run(sql`INSERT INTO nested_writes VALUES ('outer')`);
+    await expect(
+      actions.action(turn, call, async () => {
+        expect(await actions.run(sql`SELECT name FROM nested_writes`.values)).toEqual([["outer"]]);
+        actions.defer(() => {
+          after.push("rolled back");
+        });
+        await actions.run(sql`INSERT INTO nested_writes VALUES ('rolled back')`);
+        throw new Error("discard savepoint");
+      }),
+    ).rejects.toThrow("discard savepoint");
+    await actions.action(turn, call, async () => {
+      expect(await actions.run(sql`SELECT name FROM nested_writes`.values)).toEqual([["outer"]]);
+      actions.defer(async () => {
+        expect(activeAction(runtime)).toBeUndefined();
+        expect(actions.inTransaction()).toBe(false);
+        expect(await actions.run(sql`SELECT name FROM nested_writes ORDER BY name`.values)).toEqual([
+          ["inner"],
+          ["outer"],
+        ]);
+        after.push("committed");
+      });
+      await actions.run(sql`INSERT INTO nested_writes VALUES ('inner')`);
+
+      return "stored";
+    });
+    expect(after).toEqual([]);
+  });
+  expect(after).toEqual(["committed"]);
 });
 
 test("a rolled-back action cannot publish its memory search index under a reused SQLite revision", async () => {

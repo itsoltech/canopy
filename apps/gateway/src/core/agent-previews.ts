@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, AgentTool, type AgentPreviewEvent } from "@canopy/contracts";
 import { AGENT_PREVIEW_FOLLOW_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -119,7 +120,7 @@ export class AgentPreviews {
     this.#sessions.set(id, preview);
     worker.previewWatches.set(id, (event) => this.#receive(preview, event));
     signal.addEventListener("abort", preview.abort, { once: true });
-    preview.timer = setInterval(() => void this.#heartbeat(preview), 1000);
+    preview.timer = detachDatabaseScope(() => setInterval(() => void this.#heartbeat(preview), 1000));
 
     try {
       worker.send({

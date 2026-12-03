@@ -12,8 +12,9 @@ export function sqliteLeases(
   db: Database,
   transaction: SqlClient.SqlClient["transactionService"],
   levels: SqliteTransactionLevels,
+  reentrancyTimeoutMs: number,
 ) {
-  const owner = sqliteLeaseOwner();
+  const owner = sqliteLeaseOwner(reentrancyTimeoutMs);
   const connection = sqliteConnection(db, transaction, levels);
 
   const access = SqlClient.makeSqliteAcquirers({

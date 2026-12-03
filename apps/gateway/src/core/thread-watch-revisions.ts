@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { MIRROR_CURSOR } from "@canopy/domain/thread-mirror";
 import { syncMetrics } from "@canopy/transport";
@@ -62,7 +62,7 @@ class ThreadWatchRevisions {
     if (this.#probing || !this.#watches.size) return;
     const next = [...this.#watches].reduce((minimum, watch) => Math.min(minimum, watch.next), Infinity);
 
-    this.#timer = setTimeout(() => void this.#probe(), Math.max(0, next - Date.now()));
+    this.#timer = detachDatabaseScope(() => setTimeout(() => void this.#probe(), Math.max(0, next - Date.now())));
     this.#timer.unref();
   }
 

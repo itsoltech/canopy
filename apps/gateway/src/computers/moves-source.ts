@@ -1,3 +1,4 @@
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { create } from "@bufbuild/protobuf";
 
@@ -348,12 +349,14 @@ export const movesSourceMethods: MovesSourceMethods = {
     }
 
     // One move at a time: a laptop's worth of threads should not compete for the link.
-    void movesRun(
-      this,
-      (async () => {
-        for (const id of started) await movesDrive(this, id);
-      })(),
-    );
+    afterDatabaseCommit(this[movesState].store.runtime, () => {
+      void movesRun(
+        this,
+        (async () => {
+          for (const id of started) await movesDrive(this, id);
+        })(),
+      );
+    });
 
     return this.list(batchId ?? "", all);
   },

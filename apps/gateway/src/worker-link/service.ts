@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from "@connectrpc/connect";
 import {
@@ -145,7 +146,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
     ctx.signal.addEventListener("abort", () => connection.finish(undefined), { once: true });
 
     // Inbound pump runs alongside the outbound generator below.
-    void (async () => {
+    void detachDatabaseScope(async () => {
       try {
         for (let next = await inbound.next(); !next.done; next = await inbound.next()) {
           if (!connection.isOpen) break;
@@ -175,7 +176,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
       } catch (error) {
         connection.finish(error);
       }
-    })();
+    });
 
     const serving = Promise.resolve()
       .then(() => options.onConnected?.(connection))

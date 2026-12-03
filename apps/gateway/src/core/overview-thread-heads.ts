@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
@@ -118,7 +118,7 @@ export function followOverviewHeads(
     }
   };
 
-  if (ids.length) void poll();
+  if (ids.length) void detachDatabaseScope(() => poll());
 
   return () => {
     closed = true;

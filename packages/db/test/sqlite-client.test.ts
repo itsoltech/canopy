@@ -1,16 +1,17 @@
+import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { tempDir } from "@canopy/testing";
 import { Deferred, Effect, Fiber, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
-import { sqliteLayer, withSqliteContext } from "../src/sqlite-client/index.ts";
+import { detachSqliteLease, sqliteLayer, withSqliteContext } from "../src/sqlite-client/index.ts";
 
 const directory = tempDir("canopy-sqlite-client-");
 const immediate = { startImmediately: true };
 
 test("a fresh runtime call cannot reacquire its own SQLite lease", async () => {
-  const runtime = ManagedRuntime.make(sqliteLayer(":memory:"));
+  const runtime = ManagedRuntime.make(sqliteLayer(":memory:", { reentrancyTimeoutMs: 50 }));
   const peer = ManagedRuntime.make(sqliteLayer(":memory:"));
 
   try {
@@ -24,6 +25,21 @@ test("a fresh runtime call cannot reacquire its own SQLite lease", async () => {
       expect(await peer.runPromise(SqlClient.SqlClient.use((other) => other`SELECT 2`.values))).toEqual([[2]]);
     });
 
+    // A real timed-out waiter is also a barrier: the detached read outlives the same threshold.
+    const { independent } = await runtime.runPromise(
+      sql.withTransaction(
+        Effect.promise(async () => {
+          const independent = detachSqliteLease(read);
+          await expect(runtime.runPromise(Effect.uninterruptible(Effect.scoped(sql.reserve)))).rejects.toThrow(
+            "Cannot reacquire",
+          );
+
+          return { independent };
+        }),
+      ),
+    );
+
+    expect(await independent).toEqual([[1]]);
     let afterCommit: readonly (readonly unknown[])[] | undefined;
     await runtime.runPromise(
       sql.withTransaction(
@@ -45,6 +61,103 @@ test("a fresh runtime call cannot reacquire its own SQLite lease", async () => {
     expect(await Promise.all([read(), read()])).toEqual([[[1]], [[1]]]);
   } finally {
     await peer.dispose();
+    await runtime.dispose();
+  }
+});
+
+test("timer, microtask and synchronous listener can queue for a lease before its transaction commits", async () => {
+  const queued = Promise.withResolvers<void>();
+  let waiting = 0;
+  let recording = false;
+
+  const runtime = ManagedRuntime.make(
+    sqliteLayer(":memory:", {
+      observe: {
+        transaction: (work) => work,
+        reserve: (acquire) => acquire,
+        borrow: (borrow) => (work) =>
+          Effect.suspend(() => {
+            if (recording && ++waiting === 3) queued.resolve();
+
+            return borrow(work);
+          }),
+      },
+    }),
+  );
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+    await runtime.runPromise(sql`CREATE TABLE edits(id INTEGER)`);
+    const callbacks: Promise<readonly (readonly unknown[])[]>[] = [];
+    await runtime.runPromise(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO edits VALUES (42)`;
+          yield* Effect.promise(() => {
+            recording = true;
+
+            const read = () => {
+              callbacks.push(runtime.runPromise(sql`SELECT id FROM edits`.values));
+            };
+
+            const events = new EventEmitter();
+            events.once("read", read);
+            events.emit("read");
+            queueMicrotask(read);
+            setTimeout(read, 0);
+
+            return queued.promise;
+          });
+        }),
+      ),
+    );
+    expect(await Promise.all(callbacks)).toEqual([[[42]], [[42]], [[42]]]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("a queued reservation keeps its permit until its own scope closes", async () => {
+  const runtime = ManagedRuntime.make(sqliteLayer(":memory:"));
+  const entered = Promise.withResolvers<void>();
+  const acquired = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+    await runtime.runPromise(sql`CREATE TABLE edits(id INTEGER)`);
+
+    const reserve = Effect.scoped(
+      Effect.gen(function* () {
+        entered.resolve();
+        const connection = yield* sql.reserve;
+        yield* connection.executeUnprepared("BEGIN IMMEDIATE", [], undefined);
+        yield* connection.executeUnprepared("INSERT INTO edits VALUES (42)", [], undefined);
+        acquired.resolve();
+        yield* Effect.promise(() => finish.promise);
+        yield* connection.executeUnprepared("COMMIT", [], undefined);
+      }),
+    );
+
+    const { writer } = await runtime.runPromise(
+      sql.withTransaction(
+        Effect.promise(async () => {
+          const writer = runtime.runPromise(reserve);
+          await entered.promise;
+
+          return { writer };
+        }),
+      ),
+    );
+
+    await acquired.promise;
+    // The reservation's release rolls back unfinished manual transactions before lending the permit.
+    const read = runtime.runPromise(sql`SELECT id FROM edits`.values);
+    finish.resolve();
+    await writer;
+    expect(await read).toEqual([[42]]);
+  } finally {
+    finish.resolve();
     await runtime.dispose();
   }
 });

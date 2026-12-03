@@ -123,7 +123,7 @@ class RemoteDevices {
 
       return previewBinding(lease);
     } catch {
-      void this.#leases.retire(lease);
+      this.#leases.retireInBackground(lease);
 
       return undefined;
     }

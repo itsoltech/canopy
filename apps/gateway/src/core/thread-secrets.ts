@@ -1,4 +1,4 @@
-import { runDatabase } from "../database-runner.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui, type ThreadSecretDelivery, type ThreadSecretReceipt } from "@canopy/contracts";
 import { PROJECT_SECRET_LEASES, type AgentBusArgs } from "@canopy/domain";
@@ -413,7 +413,7 @@ export class ThreadSecrets {
   }
 
   refresh() {
-    if (!this.#stopped) void this.tick().catch(() => {});
+    if (!this.#stopped) void detachDatabaseScope(() => this.tick().catch(() => {}));
   }
 
   start(): void {
