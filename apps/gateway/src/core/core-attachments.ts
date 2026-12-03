@@ -142,14 +142,12 @@ export async function coreSendBlob(
   connection: WorkerConnection,
   request: FetchBlob,
 ): Promise<void> {
-  const reply = (value: { offset?: bigint; data?: Uint8Array; last: boolean; error?: string }) => {
+  const reply = async (value: { offset?: bigint; data?: Uint8Array; last: boolean; error?: string }) => {
     try {
-      connection.send({
+      return await connection.write({
         case: "blobChunk",
         value: { requestId: request.requestId, sha256: request.sha256, ...value },
       });
-
-      return true;
     } catch {
       return false; // link closed: the worker asks again with the redelivered StartTurn
     }
@@ -164,7 +162,7 @@ export async function coreSendBlob(
         : s.workerBlob(connection.workerId, request.threadId, request.sha256),
     );
   } catch (error) {
-    reply({
+    await reply({
       last: true,
       error: error instanceof NotFound ? "attachment not found" : `attachment not readable: ${describeError(error)}`,
     });
@@ -175,7 +173,7 @@ export async function coreSendBlob(
   for (let offset = 0; offset < data.length || offset === 0; offset += BLOB_CHUNK_BYTES) {
     const end = Math.min(offset + BLOB_CHUNK_BYTES, data.length);
 
-    if (!reply({ offset: BigInt(offset), data: data.subarray(offset, end), last: end >= data.length })) return;
+    if (!(await reply({ offset: BigInt(offset), data: data.subarray(offset, end), last: end >= data.length }))) return;
 
     if (end >= data.length) break;
   }

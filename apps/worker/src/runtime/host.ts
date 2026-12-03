@@ -1,3 +1,4 @@
+import type { JournalWindow } from "../gateway-link/journal-window.ts";
 import { trackGeneration } from "./text-generation.ts";
 import { applyLinkSecretDelivery } from "./session.ts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
@@ -18,7 +19,7 @@ import { CliTools } from "../cli-tools/index.ts";
 import { CLIS, systemCliProbe } from "../cli-tools/discovery.ts";
 import { installKind } from "@canopy/updater";
 import { AttachmentError } from "../attachments/files.ts";
-import { WorkerAgentEnvironment } from "../agent-environment/index.ts";
+import { environmentReporter, WorkerAgentEnvironment } from "../agent-environment/index.ts";
 
 import {
   successResult,
@@ -112,9 +113,10 @@ export class WorkerHost {
     this.storage = new WorkerStorageCleanup(this.#ctx);
     this.secrets = state.secrets;
     state.heads = new HeadTracker((heads) => this.#ctx.ops.send({ case: "gitHeads", value: { heads } }));
+
     this.environment = new WorkerAgentEnvironment({
       homes: () => ({ dataDir: options.dataDir, deviceHomes: state.deviceHomes, config: state.config }),
-      send: (report) => this.#ctx.ops.send({ case: "agentEnvironment", value: report }),
+      send: environmentReporter(() => state.link),
     });
     this.cli = this.#ctx.state.cli = new CliTools({
       dataDir: options.dataDir,
@@ -168,13 +170,14 @@ export class WorkerHost {
     );
   }
 
-  attach(link: GatewayLink): void {
+  attach(link: GatewayLink, delivery?: JournalWindow): void {
     if (this.#ctx.state.link && this.#ctx.state.link !== link) this.detach(this.#ctx.state.link);
 
     if (link.welcome.threadLifecycle) this.applyThreadLifecycle(link.welcome.threadLifecycle);
     this.#ctx.remoteDevices.attach(link);
     this.previews.attach(link);
     this.#ctx.state.link = link;
+    this.#ctx.state.delivery = delivery;
     this.storage.start();
 
     for (const report of this.#ctx.state.usage.values())
@@ -258,10 +261,8 @@ export class WorkerHost {
   }
 
   /** Previews an event points to, sent on `link` before the event (journal resend after Welcome). */
-  sendPreviews(link: GatewayLink, event: ThreadEvent): void {
-    this.#ctx.state.previews.sendFor(link, event, (chunk) =>
-      link.send({ case: "blobChunk", value: { ...chunk, threadId: event.threadId } }),
-    );
+  sendPreviews(link: GatewayLink, event: ThreadEvent, wait = false) {
+    return this.#ctx.state.previews.sendEventPreviews(link, event, wait);
   }
 
   canSendEvent(event: ThreadEvent): boolean {

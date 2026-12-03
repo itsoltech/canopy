@@ -20,6 +20,7 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
       maxItems: number;
       maxBytes?: number;
       reservedItems?: number;
+      reservedBytes?: number;
       sizeOf?: (value: T) => number;
       /** At capacity, return discardable indices and the count of input entries sealed against future pushes. */
       compact?: (pending: readonly T[]) => { removed: ReadonlySet<number>; fixedPrefix: number };
@@ -98,7 +99,7 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
   async write(value: T, signal: AbortSignal, size?: number): Promise<boolean> {
     const bytes = size ?? this.limits?.sizeOf?.(value) ?? 1;
 
-    const availableBytes = this.limits?.maxBytes ?? Infinity;
+    const availableBytes = (this.limits?.maxBytes ?? Infinity) - (this.limits?.reservedBytes ?? 0);
 
     if (this.limits && bytes > availableBytes) throw this.limits.overflow();
 

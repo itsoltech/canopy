@@ -1,9 +1,11 @@
 import type { GatewayLink } from "../gateway-link/index.ts";
+import { writeWorkerFrame } from "../gateway-link/link.ts";
+import { closeJournalWindow, journalWindow } from "../gateway-link/delivery.ts";
 import { applyAck } from "../gateway-link/index.ts";
 import type { WorkerHost } from "./host.ts";
 import type { ManagedRuntime } from "effect";
 import { Journal } from "../journal/index.ts";
-import type { NetworkRoutes } from "@canopy/contracts";
+import type { Command, NetworkRoutes } from "@canopy/contracts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { create } from "@bufbuild/protobuf";
 import { ThreadSecretReceiptSchema, ui, type ThreadSecretDelivery } from "@canopy/contracts";
@@ -44,7 +46,15 @@ export async function serveLink(
   networkRoutes?: (routes: NetworkRoutes) => Promise<void>,
   logs?: LogPullSource,
 ): Promise<SessionEnd> {
-  host.attach(link);
+  const delivery = journalWindow(
+    await runtime.runPromise(Journal),
+    link,
+    (event) => host.sendPreviews(link, event, true),
+    (event) => host.canSendEvent(event),
+  );
+
+  host.attach(link, delivery);
+  void delivery.fill().catch(() => link.close());
   void link.closed.then(() => host.detach(link));
   let drainDelayMs: number | undefined;
 
@@ -63,36 +73,9 @@ export async function serveLink(
         case "diagnosticsTraceCommand":
           link.send({ case: "diagnosticsTraceReply", value: workerTracing.receive(message.payload.value) });
           break;
-        case "diagnosticsLogCommand": {
-          const command = message.payload.value;
-
-          // Explicit exporter work yields independently of transcript ACK and heartbeat handling.
-          if (logs)
-            void logs
-              .receive(command)
-              .then((part) => {
-                link.send({
-                  case: "diagnosticsLogReply",
-                  value: { session: command.session, requestId: command.requestId, part },
-                });
-              })
-              .catch(() => {
-                try {
-                  link.send({
-                    case: "diagnosticsLogReply",
-                    value: {
-                      session: command.session,
-                      requestId: command.requestId,
-                      part: create(ui.DiagnosticsLogPartSchema, { end: true }),
-                    },
-                  });
-                } catch {
-                  /* Link closed. No journal/outbox retry for log payloads. */
-                }
-              });
+        case "diagnosticsLogCommand":
+          pullDiagnostics(message.payload.value, link, logs);
           break;
-        }
-
         case "networkRoutes":
           // Probe concurrently: commands, heartbeats and journal acks stay on the working link.
           void networkRoutes?.(message.payload.value);
@@ -114,19 +97,7 @@ export async function serveLink(
 
         case "command": {
           const command = message.payload.value;
-          const tracing = workerTracing.command(command.kind.case);
-          // Commands run concurrently (a long turn must not block an interrupt); results go back when ready.
-          void host.handleCommand(command, link).then((result) => {
-            tracing?.(!result?.ok);
-
-            if (!result) return; // the worker is stopping: redelivered to the next process
-
-            try {
-              link.send({ case: "commandResult", value: result });
-            } catch {
-              // link closed: the gateway redelivers, the journal answers with the remembered result
-            }
-          });
+          answerCommand(command, host, link, delivery);
           break;
         }
 
@@ -164,8 +135,69 @@ export async function serveLink(
   } finally {
     workerTracing.close();
     host.detach(link);
+    link.cancel?.();
+    link.close();
+    await closeJournalWindow(delivery)?.catch(() => {});
     await logs?.close();
   }
 
   return drainDelayMs === undefined ? {} : { drainDelayMs };
+}
+
+function answerCommand(
+  command: Command,
+  host: WorkerHost,
+  link: GatewayLink,
+  delivery: ReturnType<typeof journalWindow>,
+) {
+  const tracing = workerTracing.command(command.kind.case);
+  // Commands run concurrently (a long turn must not block an interrupt); results go back when ready.
+  void host.handleCommand(command, link).then(async (result) => {
+    tracing?.(!result?.ok);
+
+    if (!result) return; // the worker is stopping: redelivered to the next process
+
+    try {
+      const unloading = result.ok && command.kind.case === "unloadThread" ? command.kind.value.threadId : undefined;
+
+      if (unloading && !link.heldThreads?.has(unloading)) {
+        await delivery.afterPublished(unloading);
+
+        if (delivery.hasUnsent(unloading))
+          result = { commandId: command.commandId, errorCode: "THREAD_CLEANUP_PENDING" };
+      }
+
+      // The gateway registers preceding events for ingest before processing the unload result.
+      await writeWorkerFrame(link, { case: "commandResult", value: result }, unloading ? { lane: "data" } : undefined);
+    } catch {
+      // link closed: the gateway redelivers, the journal answers with the remembered result
+    }
+  });
+}
+
+function pullDiagnostics(command: ui.DiagnosticsLogSourceCommand, link: GatewayLink, logs?: LogPullSource) {
+  // Explicit exporter work yields independently of transcript ACK and heartbeat handling.
+  if (logs)
+    void logs
+      .receive(command)
+      .then((part) => {
+        link.send({
+          case: "diagnosticsLogReply",
+          value: { session: command.session, requestId: command.requestId, part },
+        });
+      })
+      .catch(() => {
+        try {
+          link.send({
+            case: "diagnosticsLogReply",
+            value: {
+              session: command.session,
+              requestId: command.requestId,
+              part: create(ui.DiagnosticsLogPartSchema, { end: true }),
+            },
+          });
+        } catch {
+          /* Link closed. No journal/outbox retry for log payloads. */
+        }
+      });
 }

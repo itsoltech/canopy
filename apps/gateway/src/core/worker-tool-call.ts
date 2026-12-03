@@ -40,7 +40,7 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
     const result = await callTool(core, connection, call);
 
     try {
-      connection.send({ case: "agentToolResult", value: result });
+      await connection.write({ case: "agentToolResult", value: result });
     } catch {
       // A worker whose link closed re-sends the call and gets the stored result.
     }

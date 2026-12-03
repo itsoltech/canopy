@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-03, kod źródłowy). WorkerLink ogranicza kolejki aplikacyjne po obu stronach strumienia HTTP/2. [Kontrola przepływu](#kontrola-przepływu)
+
 Status (2026-12-03, kod źródłowy). Gateway zapisuje partiami już odebrane
 fragmenty wyjścia tego samego polecenia lub narzędzia. Limity partii i
 potwierdzenie po zatwierdzeniu transakcji są wspólne z deltami tekstu.
@@ -1624,7 +1626,9 @@ Szczegóły: [etap 4](agent-environment.md#marketplace-i-pluginy--protokół-eta
 
 ## Kontrola przepływu
 
-- HTTP/2 ma flow control na poziomie strumienia. Dodatkowo worker ogranicza liczbę niepotwierdzonych zdarzeń (np. 1000). Po przekroczeniu buforuje tylko w dzienniku.
+- Pompy wejściowe pobierają następną wiadomość dopiero po przyjęciu poprzedniej do kolejki FIFO (256 ramek, 16 MiB zakodowanych danych). Przy wysyłaniu nadawcy asynchroniczni czekają po zapełnieniu 256 miejsc lub 16 MiB. Nadawcy synchroniczni mogą wykorzystać dodatkowe 1024 miejsca i 16 MiB. Koszt pojedynczej większej ramki synchronicznej jest ograniczony do rezerwy, więc mieści się obok pełnego budżetu zapisów asynchronicznych. Oba końce czekają na miejsce przy wysyłaniu środowiska agenta. Podczas zatoru kolejne odświeżenia zachowują najnowszy oczekujący stan. Gateway czeka również na miejsce dla wyników narzędzi. Limit rozmiaru wiadomości RPC nadal obowiązuje.
+- Wyjście obsługuje w pierwszej kolejności osobną kolejkę sterującą (256 ramek, 8 MiB, w tym 128 miejsc i 4 MiB zarezerwowane dla nadawców synchronicznych). Obejmuje handshake, heartbeat i echo, potwierdzenia, interakcje, wyniki poleceń, raporty CLI i konfiguracji, postęp poleceń oraz Drain. Ramki od 64 KiB przechodzą kolejką danych, z wyjątkiem Welcome. Fragmenty załączników, klatki podglądu, polecenia i ich wyniki oraz potwierdzenia zapisu czekają na miejsce. Interakcja oraz pomyślny wynik UnloadThread zachowują kolejność za zdarzeniami własnego wątku.
+- Po Welcome worker od razu odbiera wiadomości. Wspólna pompa odczytuje zdarzenia zaległe i bieżące z dziennika w kolejności wątku, również gdy musi czekać na miejsce w kolejce wyjściowej.
 - Duże treści (output komendy, diff, obraz) nie są przycinane. Worker wysyła je jako `BlobChunk` (sha256), a zdarzenie wskazuje blob przez `BlobRef` ([transcript.md](transcript.md#5-zapis-po-stronie-gateway)). Zaimplementowane dla podglądów obrazów ([Załączniki](#załączniki)); output i diff są na razie inline.
 
 ### Oczyszczanie sesji workera po purge

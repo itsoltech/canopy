@@ -292,7 +292,8 @@ async function ingestReceived(
     Ingest.use((i) => i.ingest(connection.workerId, journalId, threads, fallback)),
   );
 
-  for (const [threadId, ackSeq] of result.acks) connection.send({ case: "eventAck", value: { threadId, ackSeq } });
+  for (const [threadId, ackSeq] of result.acks)
+    await connection.write({ case: "eventAck", value: { threadId, ackSeq } });
   observation?.ack(result.acks, result.stored.filter((stored) => !stored.interaction).length);
 
   if (result.unknownThreads.length) releaseUnknownEvents(hostContext, connection, threads, result.unknownThreads);
@@ -466,7 +467,7 @@ async function ingestBotEvents(
 
     if (!handled) threads.push(event);
     else {
-      connection.send({ case: "eventAck", value: { threadId: event.threadId, ackSeq: event.journalSeq } });
+      await connection.write({ case: "eventAck", value: { threadId: event.threadId, ackSeq: event.journalSeq } });
 
       if (event.body.case === "turnStarted" || event.body.case === "turnFinished") host.feeds.nudge();
       // BotStore's boolean includes replayed events; only regular ingest exposes newly stored counts.

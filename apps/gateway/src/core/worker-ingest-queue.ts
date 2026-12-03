@@ -1,5 +1,6 @@
 import { setImmediate } from "node:timers/promises";
-import type { ThreadEvent } from "@canopy/contracts";
+import { toBinary } from "@bufbuild/protobuf";
+import { ThreadEventSchema, type ThreadEvent } from "@canopy/contracts";
 import { decodeAgentBusCall } from "@canopy/domain";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { Result } from "effect";
@@ -14,6 +15,9 @@ const INGEST_YIELD_INTERVAL_MS = 40;
 /** Each thread has its own ordered lane. A failed write never drains unrelated running turns. */
 export class WorkerIngestQueue {
   readonly #pending = new Map<string, Promise<void>>();
+  #released: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  #items = 0;
+  #bytes = 0;
   readonly #stop = new AbortController();
   #lastYield = performance.now();
 
@@ -32,15 +36,32 @@ export class WorkerIngestQueue {
 
     const { threadId } = events[0];
     const previous = this.#pending.get(threadId);
+
+    // A legacy worker has no EventAck window. Bound batches retained behind failed writes as well.
+    const bytes = this.#pending.size
+      ? events.reduce((n, event) => n + toBinary(ThreadEventSchema, event).length, 0)
+      : 0;
+
+    this.#items += events.length;
+    this.#bytes += bytes;
+
     const firstFailure = Promise.withResolvers<void>();
     const next = (previous ?? Promise.resolve()).then(() => this.#storeBatch(events, firstFailure.resolve));
     this.#pending.set(threadId, next);
     void next.finally(() => {
+      this.#items -= events.length;
+      this.#bytes -= bytes;
+      this.#released?.resolve();
+      this.#released = undefined;
+
       if (this.#pending.get(threadId) === next) this.#pending.delete(threadId);
     });
 
     // Preserve stream ordering for successful writes (e.g. turn_started before a tool call).
     // Only failed lanes yield the stream while retaining their own event order.
+    while (this.#items >= 256 || this.#bytes >= 16 * 1024 * 1024)
+      await (this.#released ??= Promise.withResolvers<void>()).promise;
+
     if (!previous) await Promise.race([next, firstFailure.promise]);
 
     // Let socket I/O and timers run between sustained synchronous database writes.

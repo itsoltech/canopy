@@ -277,8 +277,8 @@ async function deliverCommand(
   if (lifecycleCommand(command) && !(await coreRun(hostContext, (s) => s.commandDispatchable(command.commandId))))
     return;
 
-  // Workers replay their journal before serving commands. Keep cleanup pending until events ahead of its ACK
-  // have also committed, including native goal turns that had no gateway turn ID when Threads was disabled.
+  // The worker queues its thread events before the unload reply. Finish cleanup after the gateway commits them,
+  // including native goal turns that had no gateway turn ID when Threads was disabled.
   if (result.ok && kind.case === "unloadThread" && connection.hasUnpersistedEvents(kind.value.threadId)) return command;
 
   // Cleanup failures are transient; the worker must not cache this result as a final ACK.

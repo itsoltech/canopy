@@ -1,3 +1,4 @@
+import type { JournalWindow } from "../gateway-link/journal-window.ts";
 import { providersOf } from "../providers/profiles.ts";
 import { AcpRegistry } from "../acp-registry/registry.ts";
 import { ThreadSecretFiles } from "./thread-secrets.ts";
@@ -85,6 +86,7 @@ export class HostState {
   readonly loginOutcomes = new Map<string, { loginId: string; outcome: "pending" | "signed_in" | "failed" }>();
   /** Finished sign-ins per instance id: a new one restarts the instance's Codex process once it is idle. */
   readonly loginGenerations = new Map<string, number>();
+  delivery: JournalWindow | undefined;
   link: GatewayLink | undefined;
   /** Runtime snapshots per instance; configuration changes drain only the affected instance. */
   readonly codex = new Map<string, ProviderRuntimeHandle<CodexThreads>>();

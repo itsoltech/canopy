@@ -6,12 +6,13 @@ import {
   WorkerLinkService,
   type BlobChunk,
   type GatewayMessage,
+  gatewayFrameBytes,
   type Hello,
   type WorkerMessage,
   type ProbeNetworkRouteRequest,
   type ThreadSecretDelivery,
 } from "@canopy/contracts";
-import { AsyncChannel } from "@canopy/transport";
+import { WorkerLinkChannel } from "@canopy/transport";
 import {
   ACP_THREADS_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
@@ -142,7 +143,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
       );
     }
 
-    const outbound = new AsyncChannel<GatewayMessage>();
+    const outbound = new WorkerLinkChannel(gatewayFrameBytes);
     outbound.push(gatewayMessage({ case: "welcome", value: await welcomeMessage(options, workerId, hello) }));
     const connection = new WorkerConnection(workerId, hello, outbound, options.observeCommand);
     const config = await options.config?.(workerId);
@@ -186,7 +187,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
             continue;
           }
 
-          connection.deliver(next.value);
+          await connection.deliver(next.value);
         }
 
         connection.finish(undefined);
@@ -253,7 +254,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
 }
 
 async function* workerMessages(
-  outbound: AsyncChannel<GatewayMessage>,
+  outbound: AsyncIterable<GatewayMessage>,
   connection: WorkerConnection,
   options: WorkerLinkOptions,
 ) {

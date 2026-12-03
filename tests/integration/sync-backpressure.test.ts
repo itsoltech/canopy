@@ -95,7 +95,7 @@ describe.skipIf(!dockerAvailable)("linked sync isolation and negotiation", () =>
       const { turn, worker } = await begin(b.gateway, id);
 
       for (let i = 0; i < 600; i++)
-        worker.emit(id, turn, {
+        await worker.writeEvent(id, turn, {
           case: "itemDelta",
           value: { itemId: "stream", field: ItemDeltaField.TEXT, chunk: "token " },
         });

@@ -17,11 +17,12 @@ import {
   type GatewayMessage,
   type Hello,
   type WorkerMessage,
+  workerFrameBytes,
   type NetworkRouteStatus,
   type ThreadFilesUpdate,
   type AgentPreviewEvent,
 } from "@canopy/contracts";
-import { AsyncChannel } from "@canopy/transport";
+import { WorkerLinkChannel, type AsyncChannel } from "@canopy/transport";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
 import { enqueueAuthorizedResult, type GuardedToolResult } from "./authorized-result.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
@@ -79,11 +80,11 @@ export class WorkerConnection {
   readonly logSource: LogPullClient;
   readonly tracing: TraceWorkerClient;
 
-  readonly #outbound: AsyncChannel<GatewayMessage>;
+  readonly #outbound: Pick<AsyncChannel<GatewayMessage>, "push" | "write" | "close" | "closed">;
   // Some control frames are handled inside deliver() and never reach the core's inbox.
   readonly #firstDelta = new WeakSet<ThreadEvent>();
   #previousDelta: { threadId: string; turnId: string; itemId: string; field: ItemDeltaField } | undefined;
-  readonly #inbound = new AsyncChannel<WorkerMessage>();
+  readonly #inbound = new WorkerLinkChannel(workerFrameBytes, false);
   readonly #pending = new Map<string, PendingCommand>();
   readonly #unpersisted = new Map<string, bigint>();
   readonly #acpProfiles = new Map<string, boolean>();
@@ -93,7 +94,7 @@ export class WorkerConnection {
   constructor(
     workerId: string,
     hello: Hello,
-    outbound: AsyncChannel<GatewayMessage>,
+    outbound: Pick<AsyncChannel<GatewayMessage>, "push" | "write" | "close" | "closed">,
     readonly observeCommand?: (kind: string) => RpcObservation | undefined,
   ) {
     this.workerId = workerId;
@@ -136,6 +137,17 @@ export class WorkerConnection {
       throw new ConnectError(`worker ${this.workerId} is offline`, Code.Unavailable);
     }
   }
+
+  async write(payload: GatewayPayloadInit, signal = this.#lifetime.signal) {
+    const accepted = await this.#outbound.write(gatewayMessage(payload), signal);
+
+    if (accepted && payload.case === "eventAck" && payload.value.threadId)
+      this.finishedIngest(payload.value.threadId, BigInt(payload.value.ackSeq ?? 0));
+
+    return accepted;
+  }
+
+  readonly #lifetime = new AbortController();
 
   sendAuthorizedResult(callId: string, signal: AbortSignal, result: GuardedToolResult) {
     return enqueueAuthorizedResult(this.#outbound, callId, signal, result);
@@ -217,7 +229,10 @@ export class WorkerConnection {
     const observation = this.observeCommand?.(command.case);
     const { promise, resolve, reject } = Promise.withResolvers<CommandResult>();
 
+    const admission = new AbortController();
+
     const timer = setTimeout(() => {
+      admission.abort();
       this.#pending.delete(commandId);
       observation?.finish(Code.DeadlineExceeded);
       reject(new ConnectError(`command ${commandId} timed out`, Code.DeadlineExceeded));
@@ -233,14 +248,19 @@ export class WorkerConnection {
       ...(queryProgress && { queryProgress }),
     });
 
-    try {
-      this.send({ case: "command", value: create(CommandSchema, { commandId, kind: command }) });
-    } catch (error) {
-      clearTimeout(timer);
-      this.#pending.delete(commandId);
-      observation?.finish(ConnectError.from(error).code);
-      reject(error);
-    }
+    const value = create(CommandSchema, { commandId, kind: command });
+    const admissionSignal = signal ? AbortSignal.any([signal, admission.signal]) : admission.signal;
+    void this.write({ case: "command", value }, admissionSignal)
+      .then((accepted) => {
+        if (!accepted) throw new ConnectError("WorkerLink closed", Code.Unavailable);
+      })
+      .catch((error: Error) => {
+        if (this.#pending.get(commandId)?.promise !== promise) return;
+        clearTimeout(timer);
+        this.#pending.delete(commandId);
+        observation?.finish(ConnectError.from(error).code);
+        reject(error);
+      });
 
     if (!signal) return promise;
 
@@ -303,7 +323,7 @@ export class WorkerConnection {
   }
 
   /** @internal Called by the service for every inbound message. */
-  deliver(message: WorkerMessage): void {
+  deliver(message: WorkerMessage) {
     if (message.payload.case === "threadEvent") {
       const event = message.payload.value;
       // A command ACK can otherwise overtake earlier events queued for ingest.
@@ -329,12 +349,11 @@ export class WorkerConnection {
     if (message.payload.case === "configApplied") {
       const report = this.#configuration.report(message.payload.value);
       this.sandboxConfigReport = report;
-      this.#inbound.push({
+
+      return this.#inbound.write({
         ...message,
         payload: { case: "configApplied", value: report },
       });
-
-      return;
     }
 
     if (message.payload.case === "agentPreview") {
@@ -386,7 +405,7 @@ export class WorkerConnection {
       }
     }
 
-    this.#inbound.push(message);
+    return this.#inbound.write(message);
   }
 
   /** @internal Called by the service when the inbound side ends. */
@@ -396,6 +415,7 @@ export class WorkerConnection {
   }
 
   #finish(cause: unknown): void {
+    this.#lifetime.abort();
     this.tracing.close();
     this.logSource.close();
     this.#inbound.close(cause);

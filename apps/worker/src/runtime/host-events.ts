@@ -149,6 +149,12 @@ export class HostEvents {
 
     if (!link) return; // journaled: resent (with its previews) after the next Welcome
 
+    if (this.ctx.state.delivery) {
+      this.ctx.state.delivery.publish(event);
+
+      return;
+    }
+
     try {
       this.ctx.ops.sendPreviews(link, event);
     } catch {
@@ -362,7 +368,15 @@ export class HostEvents {
       if ((mediaPublication || projectSecret || automation) && link) {
         // These calls are bound to their original connection and cannot resume after reconnect.
         try {
-          link.send({ case: "agentToolCall", value: call });
+          const publish = () => {
+            if (this.ctx.state.link === link && toolCalls.get(call.callId)?.call === call)
+              link.send({ case: "agentToolCall", value: call });
+          };
+
+          const fence = this.ctx.state.delivery?.afterPublished(call.threadId);
+
+          if (fence) void fence.then(publish).catch(() => link.close());
+          else publish();
         } catch {
           if (projectSecret) secrets.fenceProjectTurns();
           this.toolResult(projectSecret ? projectSecretFailure(call.callId) : disconnectedToolResult(call));
@@ -374,6 +388,7 @@ export class HostEvents {
   detachGateway(link: GatewayLink): boolean {
     if (this.ctx.state.link !== link) return false;
     this.ctx.state.link = undefined;
+    this.ctx.state.delivery = undefined;
     this.ctx.state.secrets.fenceProjectTurns();
 
     for (const { call } of this.ctx.state.toolCalls.values())
@@ -401,7 +416,25 @@ export class HostEvents {
 
   send(payload: Parameters<GatewayLink["send"]>[0]): void {
     try {
-      this.ctx.state.link?.send(payload);
+      const { link, delivery } = this.ctx.state;
+
+      if (!link) return;
+
+      if (payload.case === "interactionRequest" || payload.case === "agentToolCall") {
+        const fence = delivery?.afterPublished(payload.value.threadId ?? "");
+
+        if (fence) {
+          void fence
+            .then(() => {
+              if (this.ctx.state.link === link) link.send(payload);
+            })
+            .catch(() => link.close());
+
+          return;
+        }
+      }
+
+      link.send(payload);
     } catch {
       // Link closed meanwhile: events are in the journal, interactions are re-sent on attach.
     }

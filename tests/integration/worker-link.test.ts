@@ -181,7 +181,7 @@ describe("WorkerLink over h2c (cleartext HTTP/2)", () => {
     const started = performance.now();
 
     for (let seq = 1; seq <= total; seq++) {
-      link.send({
+      await link.write({
         case: "threadEvent",
         value: {
           threadId: "t-1",
@@ -569,4 +569,127 @@ describe("WorkerLink over TLS (HTTP/2 + ALPN h2)", () => {
     link.close();
     await connection.closed;
   });
+});
+
+test("a paused blob receiver leaves the response stream live and prioritizes heartbeat on resume", async () => {
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const received = Promise.withResolvers<void>();
+  let blobs = 0;
+  let atHeartbeat = 0;
+  let synchronousChunks = 0;
+
+  const gateway = await startGateway({
+    link: {
+      async onBlobChunk(_connection, chunk) {
+        blobs++;
+
+        if (chunk.requestId === "sync") synchronousChunks++;
+
+        if (blobs === 1) {
+          entered.resolve();
+          await resume.promise;
+        }
+
+        if (blobs === 91) received.resolve();
+      },
+      onMessage(_connection, message) {
+        if (message.payload.case === "heartbeat") atHeartbeat = blobs;
+
+        return false;
+      },
+    },
+  });
+
+  const link = await connectWorker(gateway.server.url);
+
+  try {
+    const connection = await gateway.nextConnection();
+    const part = { case: "blobChunk" as const, value: { data: new Uint8Array(256 * 1024) } };
+    await link.write(part);
+    await entered.promise;
+    // The full duplex response stream still progresses while the request reader is suspended.
+    connection.send({ case: "interactionResponse", value: { requestId: "waiting" } });
+    expect((await take(link.messages, 1))[0]?.payload.case).toBe("interactionResponse");
+    const writes = Array.from({ length: 70 }, () => link.write(part));
+
+    for (let i = 0; i < 20; i++) link.send({ case: "blobChunk", value: { ...part.value, requestId: "sync" } });
+    link.send({ case: "heartbeat", value: {} });
+    resume.resolve();
+    await Promise.all(writes);
+    await received.promise;
+    expect(atHeartbeat).toBeGreaterThanOrEqual(1);
+    expect(atHeartbeat).toBeLessThan(64);
+    expect(synchronousChunks).toBe(20);
+  } finally {
+    resume.resolve();
+    link.close();
+    await link.closed;
+    await gateway.link.shutdown();
+    await gateway.server.close(0);
+  }
+});
+
+test("a 40 MiB synchronous environment frame crosses HTTP/2 beside a full bulk write budget", async () => {
+  const gateway = await startGateway();
+  const link = await connectWorker(gateway.server.url);
+
+  try {
+    const connection = await gateway.nextConnection();
+    const chunk = { case: "blobChunk" as const, value: { data: new Uint8Array(256 * 1024) } };
+    // Issue all writes in one turn, before the response generator can consume a chunk.
+    const writes = Array.from({ length: 64 }, () => connection.write(chunk));
+    const content = new Uint8Array(1024 * 1024).fill(17);
+    const files = Array.from({ length: 20 }, (_, i) => ({ path: `asset-${i}`, content }));
+    const skill = { artifact: { files } };
+    connection.send({ case: "agentEnvironment", value: { skills: [skill], plugins: [skill] } });
+
+    for (let i = 0; i < 63; i++) expect((await take(link.messages, 1))[0]?.payload.case).toBe("blobChunk");
+    const environment = (await take(link.messages, 1))[0]?.payload;
+
+    if (environment?.case !== "agentEnvironment") throw new Error("expected environment before the blocked chunk");
+    const bundles = [...environment.value.skills, ...environment.value.plugins];
+    const assets = bundles.flatMap((entry) => entry.artifact?.files ?? []);
+    expect(assets.reduce((sum, file) => sum + file.content.byteLength, 0)).toBe(40 * 1024 * 1024);
+    expect((await take(link.messages, 1))[0]?.payload.case).toBe("blobChunk");
+    expect(await Promise.all(writes)).toEqual(Array(64).fill(true));
+    expect(connection.isOpen).toBe(true);
+  } finally {
+    link.close();
+    await link.closed;
+    await gateway.link.shutdown();
+    await gateway.server.close(0);
+  }
+}, 15_000);
+
+test("the final acknowledgement remains readable after the worker half-closes", async () => {
+  const entered = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+
+  const gateway = await startGateway({
+    link: {
+      async onBlobChunk(connection) {
+        entered.resolve();
+        await finish.promise;
+        connection.send({ case: "eventAck", value: { threadId: "final", ackSeq: 13n } });
+      },
+    },
+  });
+
+  const link = await connectWorker(gateway.server.url);
+
+  try {
+    link.send({ case: "blobChunk", value: { last: true } });
+    await entered.promise;
+    link.close();
+    finish.resolve();
+    const [last] = await take(link.messages, 1);
+    expect(last?.payload).toMatchObject({ case: "eventAck", value: { threadId: "final", ackSeq: 13n } });
+    expect(await link.closed).toEqual({});
+  } finally {
+    finish.resolve();
+    link.cancel?.();
+    await gateway.link.shutdown();
+    await gateway.server.close(0);
+  }
 });
