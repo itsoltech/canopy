@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-03, kod źródłowy). Nagłówki **Thinking** i **Thought** mają
+ten sam rozmiar tekstu i ikon oraz tę samą wysokość tła co grupy narzędzi.
+Obszar dotyku ma co najmniej 44 dp.
+
 Status (2026-12-03, kod źródłowy). Dzienny ping użycia jest domyślnie włączony
 w nowej instalacji i używa stałego nagłówka User-Agent. Aktualizacja zachowuje
 dotychczasowe ustawienie.
@@ -2409,7 +2413,9 @@ retencji widoków; nie są zapisywane na dysku. Pomiary wysokości komórek nada
 do instancji natywnej `FlatList` i nie przechodzą między ekranami. Preferencje dotyczą tego
 telefonu i leżą w `device-preferences.json` w katalogu dokumentów aplikacji
 (`src/storage/preferences.ts`), nie w ustawieniach gatewaya. Wiersze pracy mają
-stopień `work` (15/13), komendy są monospace. Tura powłoki (`Turn.shell_command`) ma kartę
+stopień `work` (15/13), komendy są monospace. Nagłówki rozumowania i grup narzędzi
+używają wariantu 13 dp z ikonami 14 dp i tłem wysokim na co najmniej 40 dp.
+Tura powłoki (`Turn.shell_command`) ma kartę
 z kodem wyjścia, 4 wierszami wyniku i „Show output”. Po karcie pokazuje tę samą pracę
 i odpowiedź agenta co zwykła tura; odpowiedź pozostaje poza foldem, a zakończona praca
 bez wierszy ma nieinteraktywny nagłówek „Worked for …”. `!` na początku kompozytora włącza tryb
