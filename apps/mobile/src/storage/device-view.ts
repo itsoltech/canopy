@@ -4,6 +4,16 @@ import { deviceViewStorageKey } from "@canopy/domain/device-view";
 
 const viewFile = (scope: string) => new File(Paths.document, `${deviceViewStorageKey(scope)}.json`);
 
+export const mobileUpdateHistoryScope = "updates.mobile";
+
+export function hasMobileUpdateHistory() {
+  try {
+    return viewFile(mobileUpdateHistoryScope).exists;
+  } catch {
+    return true;
+  }
+}
+
 /** Filters may exceed SecureStore's value limit; keep view state in the existing document storage. */
 export async function loadDeviceView(scope: string): Promise<string | null> {
   const file = viewFile(scope);

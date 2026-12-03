@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
+import { hasMobileUpdateHistory } from "../storage/device-view";
 import { readUsagePingEnabled, saveUsagePingEnabled, sendUsagePingIfDue } from "../storage/usage-ping";
 import { useSession } from "./session";
 
@@ -15,6 +16,8 @@ const UsagePing = createContext<UsagePingPreference | undefined>(undefined);
 export function UsagePingProvider({ children }: { children: ReactNode }) {
   const { ready, session, internetReachable } = useSession();
   const paired = ready && !!session;
+  // Capture the previous launch before What's New records this one.
+  const [hasUpdateHistory] = useState(hasMobileUpdateHistory);
   const [enabled, setEnabled] = useState<boolean>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -24,7 +27,7 @@ export function UsagePingProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    void readUsagePingEnabled().then(
+    void readUsagePingEnabled(hasUpdateHistory).then(
       (value) => {
         if (!mounted) return;
         current.current = value;
@@ -38,7 +41,7 @@ export function UsagePingProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [hasUpdateHistory]);
 
   useEffect(() => {
     if (__DEV__ || !paired || !loaded || !internetReachable) return;

@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-03, kod źródłowy). Dzienny ping użycia jest domyślnie włączony
+w nowej instalacji i używa stałego nagłówka User-Agent. Aktualizacja zachowuje
+dotychczasowe ustawienie.
+[Dzienny ping użycia](#dzienny-ping-użycia)
+
 Status (2026-12-03, kod źródłowy). Limit wymiany kodu parowania liczy próby osobno dla adresu
 klienta, pod wspólnym sufitem procesu. [Parowanie](#parowanie-i-granica-uprawnień)
 
@@ -465,15 +470,21 @@ z gatewayem nie decyduje o wysyłce pingu. Żądanie ma limit 10 s. Po błędzie
 zdarzenie może ponowić próbę po co najmniej 15 minutach. Aplikacja nie odpytuje
 sieci cyklicznie. Deweloperskie sesje Metro pomijają ping.
 
-Przełącznik **Send daily usage ping** jest domyślnie wyłączony. Można go zmienić
-podczas parowania albo w **Settings → General → Privacy**. Wybór działa bez
-restartu i pozostaje lokalnie po aktualizacji lub zmianie parowania.
+Przełącznik **Send daily usage ping** jest domyślnie włączony w nowej instalacji.
+Dotychczasowe instalacje bez zapisanego wyboru zachowują ustawienie wyłączone.
+Aplikacja sprawdza datę instalacji, a na Androidzie także datę aktualizacji.
+Historia uruchomień, zapisane parowanie lub data poprzedniego pingu również
+wskazują istniejącą instalację. Przy braku wiarygodnej daty instalacji ping
+pozostaje wyłączony do ręcznego włączenia.
+Ustawienie można zmienić podczas parowania albo w **Settings → General → Privacy**.
+Wybór działa bez restartu i pozostaje lokalnie po aktualizacji lub zmianie parowania.
 
 Sygnał zawiera wersję Canopy, platformę `ios` lub `android`, język,
 rozmiar ekranu w dp i rodzinę architektury CPU, jeśli klient ją rozpoznaje.
-Stały User-Agent `Canopy Mobile` pomija model urządzenia. Żądanie nie zawiera
-identyfikatora użytkownika ani urządzenia, tokenu parowania, ciasteczek ani danych
-o aktywności w Canopy. Odbiorca widzi adres IP połączenia HTTPS.
+Stały User-Agent `Mozilla/5.0 (compatible; Canopy)` pomija model urządzenia i
+wersję systemu. Żądanie nie zawiera identyfikatora użytkownika ani urządzenia,
+tokenu parowania, ciasteczek ani danych o aktywności w Canopy. Odbiorca widzi
+adres IP połączenia HTTPS.
 
 ## Instalacja i dostępność
 
