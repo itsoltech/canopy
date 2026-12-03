@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
+import * as posix from "./posix-lock.ts";
+import { acquireBinaryUpdateLock } from "./binary-lock.ts";
+import * as records from "./binary-record.ts";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { confirmStartup, readUpdateRecord, stageBinaryUpdate, superviseBinary } from "./binary.ts";
 import { whenIdle } from "./idle.ts";
@@ -61,6 +64,207 @@ describe.skipIf(process.platform === "win32")("binary update and independent rol
     await confirmStartup(binaryPath, "2.0.0");
     expect(await readUpdateRecord(binaryPath)).toMatchObject({ commandId: "update-1", state: "succeeded" });
   });
+  test("a killed staging process releases its kernel lock and its partial download is reclaimed", async () => {
+    const binaryPath = await fixture();
+    const next = "#!/bin/sh\nexit 0\n";
+
+    const options = {
+      binaryPath,
+      currentVersion: "1.0.0",
+      version: "2.0.0",
+      commandId: "retry",
+      asset: artifact(next),
+    };
+
+    const locked = Promise.withResolvers<void>();
+
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `
+      import { stageBinaryUpdate } from ${JSON.stringify(import.meta.resolve("./binary.ts"))};
+      await stageBinaryUpdate({
+        ...${JSON.stringify(options)},
+        chunks: (async function* () {
+          yield Buffer.from("#!");
+          process.send("downloading");
+          await Bun.stdin.text();
+        })(),
+      });
+    `,
+      ],
+      {
+        ipc(message) {
+          if (message === "downloading") locked.resolve();
+        },
+        stdin: "pipe",
+        stderr: "pipe",
+      },
+    );
+
+    try {
+      await Promise.race([
+        locked.promise,
+        child.exited.then(async () => {
+          throw new Error("Updater exited before staging: " + (await new Response(child.stderr).text()));
+        }),
+      ]);
+      await expect(stageBinaryUpdate({ ...options, chunks: chunks(next) })).rejects.toMatchObject({ code: "EEXIST" });
+      expect(await readFile(binaryPath, "utf8")).toBe(oldBinary);
+      expect(await readUpdateRecord(binaryPath)).toBeUndefined();
+      expect((await fs.readdir(dirname(binaryPath))).filter((name) => name.endsWith(".next"))).toHaveLength(1);
+    } finally {
+      child.kill("SIGKILL");
+      await child.exited;
+    }
+
+    const abandoned = `${binaryPath}.${crypto.randomUUID()}.backup`;
+    const unrelated = `${binaryPath}.keep.next`;
+    await writeFile(abandoned, "partial backup");
+    await writeFile(unrelated, "keep");
+    await stageBinaryUpdate({ ...options, chunks: chunks(next) });
+    expect(await readFile(binaryPath, "utf8")).toBe(next);
+    expect(await readFile(`${binaryPath}.bak`, "utf8")).toBe(oldBinary);
+    expect(await readFile(unrelated, "utf8")).toBe("keep");
+    expect((await fs.readdir(dirname(binaryPath))).sort()).toEqual([
+      "canopy-worker",
+      "canopy-worker.bak",
+      "canopy-worker.keep.next",
+      "canopy-worker.update.json",
+    ]);
+  });
+
+  test("an anonymous O_EXCL marker survives same-boot retries and is retired after a witnessed reboot", async () => {
+    const binaryPath = await fixture();
+    const path = binaryPath + ".update.lock";
+    const old = await fs.open(path, "wx", 0o600);
+    const next = "#!/bin/sh\nexit 0\n";
+
+    const options = {
+      binaryPath,
+      currentVersion: "1.0.0",
+      version: "2.0.0",
+      commandId: "legacy",
+      asset: artifact(next),
+    };
+
+    try {
+      await expect(stageBinaryUpdate({ ...options, chunks: chunks(next) })).rejects.toThrow("reboot the host");
+      await expect(stageBinaryUpdate({ ...options, chunks: chunks(next) })).rejects.toMatchObject({ code: "EEXIST" });
+      expect((await fs.lstat(path)).ino).toBe((await old.stat()).ino);
+    } finally {
+      await old.close();
+    }
+
+    const reboot = spyOn(posix, "hostBootId").mockReturnValue(crypto.randomUUID());
+
+    try {
+      await stageBinaryUpdate({ ...options, chunks: chunks(next) });
+    } finally {
+      reboot.mockRestore();
+    }
+
+    expect(await readFile(binaryPath, "utf8")).toBe(next);
+    expect(await readFile(binaryPath + ".bak", "utf8")).toBe(oldBinary);
+  });
+
+  test("a prior-boot witness cannot retire a different legacy writer's marker at the same path", async () => {
+    const binaryPath = await fixture();
+    const path = binaryPath + ".update.lock";
+    await writeFile(path, "", { flag: "wx" });
+
+    const attempt = () => {
+      using _lock = acquireBinaryUpdateLock(binaryPath);
+    };
+
+    expect(attempt).toThrow("reboot the host");
+    await fs.unlink(path);
+    const newWriter = await fs.open(path, "wx", 0o600);
+    const reboot = spyOn(posix, "hostBootId").mockReturnValue(crypto.randomUUID());
+
+    try {
+      expect(attempt).toThrow("reboot the host");
+      expect((await fs.lstat(path)).ino).toBe((await newWriter.stat()).ino);
+    } finally {
+      reboot.mockRestore();
+      await newWriter.close();
+    }
+  });
+
+  test("cleanup leaves a replacement owner's lock intact", async () => {
+    const binaryPath = await fixture();
+    const path = binaryPath + ".update.lock";
+    const next = "#!/bin/sh\nexit 0\n";
+    let replacement: Disposable | undefined;
+
+    async function* replaceLock() {
+      await fs.rename(path, path + ".displaced");
+      replacement = acquireBinaryUpdateLock(binaryPath);
+      yield Buffer.from("corrupt");
+    }
+
+    try {
+      await expect(
+        stageBinaryUpdate({
+          binaryPath,
+          currentVersion: "1.0.0",
+          version: "2.0.0",
+          commandId: "displaced",
+          asset: artifact(next),
+          chunks: replaceLock(),
+        }),
+      ).rejects.toThrow("size");
+      expect(() => {
+        using _unexpected = acquireBinaryUpdateLock(binaryPath);
+      }).toThrow("Another binary update");
+    } finally {
+      replacement?.[Symbol.dispose]();
+    }
+  });
+
+  test("the authoritative record is read under the lock before cleanup or a second stage", async () => {
+    const binaryPath = await fixture();
+    const backup = `${binaryPath}.${crypto.randomUUID()}.backup`;
+    await writeFile(backup, "pending backup");
+    const next = "#!/bin/sh\nexit 0\n";
+    await records.recordUpdate(binaryPath, {
+      commandId: "first",
+      previousVersion: "1.0.0",
+      version: "1.5.0",
+      state: "restarting",
+      reason: "",
+    });
+    const read = records.readUpdateRecord;
+
+    const reading = spyOn(records, "readUpdateRecord").mockImplementation((path) => {
+      expect(() => {
+        using _probe = acquireBinaryUpdateLock(binaryPath);
+      }).toThrow("Another binary update");
+
+      return read(path);
+    });
+
+    try {
+      await expect(
+        stageBinaryUpdate({
+          binaryPath,
+          currentVersion: "1.0.0",
+          version: "2.0.0",
+          commandId: "second",
+          asset: artifact(next),
+          chunks: chunks(next),
+        }),
+      ).rejects.toThrow("already awaiting a successful restart");
+      expect(reading).toHaveBeenCalledWith(binaryPath);
+    } finally {
+      reading.mockRestore();
+    }
+
+    expect(await readFile(binaryPath, "utf8")).toBe(oldBinary);
+    expect(await readFile(backup, "utf8")).toBe("pending backup");
+  });
+
   test("rejects SHA/size mismatches and downgrades without changing the current executable", async () => {
     const binaryPath = await fixture(),
       next = "#!/bin/sh\nexit 0\n";
