@@ -1,8 +1,8 @@
+import type { StoreDatabase } from "../store/transaction.ts";
 import { ModuleStreams } from "./module-streams.ts";
 import { isErrorObject } from "./error-cause.ts";
 import { PermissionMode, Provider, ui, type MentionCatalog, type ThreadEvent } from "@canopy/contracts";
 import { Predicate, Schema, type ManagedRuntime } from "effect";
-import { SqlClient } from "effect/sql";
 import { type AttachmentLimits } from "@canopy/domain";
 import { AttachmentStore } from "../store/attachments.ts";
 import {
@@ -65,7 +65,7 @@ export type CoreServices =
   | ConnectorStore
   | GitHubStore
   | StoreHooks
-  | SqlClient.SqlClient;
+  | StoreDatabase;
 
 export type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, unknown>;
 

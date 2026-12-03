@@ -1,4 +1,5 @@
-import { isSqlite } from "../store/storage-sql.ts";
+import { saveWorkerToolReport } from "../store/agent-tool-reports.ts";
+import type { StoreDatabase } from "../store/transaction.ts";
 import { create, toJson } from "@bufbuild/protobuf";
 import {
   AgentTool,
@@ -11,7 +12,6 @@ import { DEVICE_INVENTORY_PROBE_MS, isShareablePhysicalDevice } from "@canopy/do
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
 import type { GatewayCore } from "./core.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
@@ -37,7 +37,7 @@ const deviceAvailable = (info: AgentToolsReport["tools"][number] | undefined) =>
   Boolean(info?.installed && info.version === VERSIONS.get(AgentTool.DEVICE) && info.install?.state !== "running");
 
 export interface AgentToolsOptions {
-  readonly run: <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) => Promise<A>;
+  readonly run: <A, E>(effect: Effect.Effect<A, E, StoreDatabase>) => Promise<A>;
   readonly userId: string;
   readonly instanceId: string;
   readonly link: WorkerLink;
@@ -55,7 +55,7 @@ export class AgentTools {
     this.#options = options;
   }
 
-  #run<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
+  #run<A, E>(effect: Effect.Effect<A, E, StoreDatabase>): Promise<A> {
     return this.#options.run(effect.pipe(queryFamily("workers.store"), queryRpc));
   }
 
@@ -99,15 +99,7 @@ export class AgentTools {
     const userId = this.#options.userId;
     const instance = this.#options.instanceId;
 
-    const rows = await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql`UPDATE workers SET capabilities = ${isSqlite(sql) ? sql`json_set(capabilities,'$.agentTools',json(${json}))` : sql`capabilities || jsonb_build_object('agentTools', ${json}::jsonb)`}
-          WHERE id = ${id} AND owner_user_id = ${userId} AND archived_at IS NULL AND revoked_at IS NULL
-          AND EXISTS (SELECT 1 FROM worker_connections WHERE worker_id=${id} AND instance_id=${instance} AND epoch=${registrationEpoch}) RETURNING id`;
-      }),
-    );
+    const rows = await this.#run(saveWorkerToolReport(id, userId, instance, registrationEpoch, json));
 
     if (rows.length && connection === this.#options.link.connections.get(id) && connection.isOpen) {
       const device = report.tools.find((tool) => tool.tool === AgentTool.DEVICE);

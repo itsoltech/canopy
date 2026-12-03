@@ -1,10 +1,9 @@
+import { saveAdvisorReviewNotice } from "../store/start-turn-failure.ts";
+import { withProviderSwitchStart } from "../store/provider-switch-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
-import { withSqliteContext } from "@canopy/db/sqlite-client";
-import { isSqlite } from "../store/storage-sql.ts";
 import { closeGatewayStep, closeGatewaySteps } from "../shutdown.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type Command } from "@canopy/contracts";
-import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { joinNotes } from "@canopy/domain";
 import { mentionsToJson } from "../store/mentions.ts";
@@ -37,7 +36,7 @@ import { checkQuotaAdmission } from "../store/quota-recovery.ts";
 import { startTurnCommand } from "./turn-start-command.ts";
 import { takeBranchNote } from "../store/thread-branches.ts";
 import { recordTurnModelChange } from "../store/turn-model-change.ts";
-import { admitAdvisorFollowup, recordAdvisorReviewNotice } from "../store/advisor-followup.ts";
+import { admitAdvisorFollowup } from "../store/advisor-followup.ts";
 import type { StoredEvent } from "../store/ingest.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
 import { threadRepairs } from "./thread-repairs.ts";
@@ -265,8 +264,7 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
               if (problem) {
                 yield* s.failTurn(turn.id, problem, "platform", code);
 
-                if (turn.trigger === "advisor_review")
-                  advisorNotice = yield* SqlClient.SqlClient.use((sql) => recordAdvisorReviewNotice(sql, inputTurn));
+                if (turn.trigger === "advisor_review") advisorNotice = yield* saveAdvisorReviewNotice(inputTurn);
                 rejectedGoal = Boolean(
                   yield* GoalStore.use((goals) => goals.turnFailed(turn.id, `${code}: ${problem}`)),
                 );
@@ -305,13 +303,7 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
                 ttlSeconds: TTL.startTurn,
               });
 
-              const start = yield* turn.provider_switch
-                ? SqlClient.SqlClient.use((sql) =>
-                    isSqlite(sql)
-                      ? withSqliteContext(sql, "canopy.provider_switch_start", turn.id, enqueue)
-                      : Effect.andThen(sql`SELECT set_config('canopy.provider_switch_start',${turn.id},true)`, enqueue),
-                  )
-                : enqueue;
+              const start = yield* turn.provider_switch ? withProviderSwitchStart(turn.id, enqueue) : enqueue;
 
               return {
                 command: start,

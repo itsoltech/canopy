@@ -32,6 +32,8 @@ export { SettingsConflict } from "./settings-version.ts";
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | NotFound | SettingsConflict>;
 
+export type SettingsReceipt = (sql: SqlClient.SqlClient) => Effect.Effect<void>;
+
 /** Internal bot write. Merge the single protobuf field without normalizing neighboring stored fields. */
 export type AppearancePreferencePatch =
   | { colorScheme: ui.ColorScheme; chatWidth?: never }
@@ -65,6 +67,17 @@ function threadDefaultsChange(
   if (enabled !== undefined && enabled !== null) next["agentRolesEnabled"] = enabled;
 
   return { threadDefaults: next };
+}
+
+export function unpinRemoteBot(userId: string, botId: string) {
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const hooks = yield* StoreHooks;
+
+    return yield* sql.withTransaction(
+      Effect.andThen(hooks.config.lock(sql, userId), unpinBot(sql, hooks.config, userId, botId)),
+    );
+  });
 }
 
 /** The caller holds the config clock before acquiring lifecycle or settings rows. */
@@ -240,7 +253,7 @@ export class SettingsStore extends Context.Service<
       attachmentLimits?: ui.AttachmentLimits;
       expectedVersion: bigint;
       /** Runs last in the same transaction (an import records what it changed, docs/import.md "Blokady"). */
-      receipt?: (sql: SqlClient.SqlClient) => Effect.Effect<void>;
+      receipt?: SettingsReceipt;
     }): Fx<{ settings: ui.UserSettings; moduleChanges: ModuleChange[] }>;
     updateProject(input: {
       userId: string;

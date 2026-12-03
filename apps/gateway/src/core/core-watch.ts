@@ -1,7 +1,6 @@
+import { movedThreadHistory } from "../store/thread-sequence-read.ts";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { NotFound, toUiDelivery, toUiGoal, toUiSchedule, toUiSteer, toUiTurn, turnEffort } from "../store/index.ts";
 import { coreState } from "./core-context.ts";
 import { coreCheckProvider, coreStartThread } from "./core-threads.ts";
@@ -43,15 +42,7 @@ export interface CoreWatchMethods {
 export const coreWatchMethods: CoreWatchMethods = {
   /** The history a thread had on the linked computer it moved from (docs/linked-computers.md, stage 8). */
   async movedHistory(this: GatewayCore, threadId: string): Promise<ui.ThreadSnapshot | undefined> {
-    const rows = await this[coreState].actions.run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql<{
-          history: Uint8Array;
-        }>`SELECT history FROM computer_moved_threads WHERE thread_id = ${threadId}`;
-      }),
-    );
+    const rows = await this[coreState].actions.run(movedThreadHistory(threadId));
 
     return rows[0] ? fromBinary(ui.ThreadSnapshotSchema, rows[0].history) : undefined;
   },

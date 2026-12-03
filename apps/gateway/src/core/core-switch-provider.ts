@@ -1,3 +1,4 @@
+import { checkAcpSwitchInstance } from "../store/provider-switch-admission.ts";
 import { createHash } from "node:crypto";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { MentionKind, ui } from "@canopy/contracts";
@@ -15,8 +16,6 @@ import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
-import { requireAcpInstance } from "../store/acp-instances.ts";
-import { SqlClient } from "effect/sql";
 import { coreInstance } from "./core-providers.ts";
 import { prepareMessage } from "./core-send-message.ts";
 import type { GatewayCore } from "./core.ts";
@@ -49,9 +48,7 @@ async function checkSwitchWorker(
   if (update) throw new InvalidError(update);
 
   if (harnessOf(request.provider) === "acp")
-    await core[coreState].actions.run(
-      SqlClient.SqlClient.use((sql) => requireAcpInstance(sql, core[coreState].options.userId, workerId, profileId)),
-    );
+    await core[coreState].actions.run(checkAcpSwitchInstance(core[coreState].options.userId, workerId, profileId));
   const instance = await coreInstance(core, request.provider, profileId);
   const placement = instance.workers.find((worker) => worker.workerId === workerId);
 

@@ -1,4 +1,4 @@
-import { jsonRows } from "../sql-values.ts";
+import { sandboxCommandPlacement, sandboxWorkerVersion } from "../store/thread-sandbox-admission.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   CommandResultSchema,
@@ -9,10 +9,7 @@ import {
 } from "@canopy/contracts";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY, THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SANDBOX_PROFILES_CAPABILITY, sandboxBinding, sandboxSupportProblem } from "@canopy/domain/sandbox-profiles";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { providerOf } from "../store/instance-config.ts";
-import type { ThreadRow } from "../store/rows.ts";
 import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 
@@ -30,17 +27,7 @@ const CONFIG_PENDING = "Wait for this worker to report sandbox support, then try
 const INSTANCE_UNAVAILABLE = "This provider instance is unavailable on this worker.";
 
 function configuredWorkerVersion(core: GatewayCore, workerId: string, owner: string) {
-  return core[coreState].actions.run(
-    Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      sql<{
-        version: string;
-      }>`SELECT CAST(c.version AS TEXT) AS version FROM worker_configs c JOIN workers w ON w.id=c.worker_id
-        WHERE w.id=${workerId} AND (w.owner_user_id IS NULL OR w.owner_user_id=${owner})
-          AND w.archived_at IS NULL AND w.revoked_at IS NULL`.pipe(
-        Effect.map((rows) => rows[0] && BigInt(rows[0].version)),
-      ),
-    ),
-  );
+  return core[coreState].actions.run(sandboxWorkerVersion(workerId, owner));
 }
 
 function supportProblem(
@@ -133,35 +120,12 @@ export async function threadCommandCheck(core: GatewayCore, connection: WorkerCo
   const compatible = connection.hello.capabilities.includes(THREAD_WORKTREE_SWITCH_CAPABILITY);
 
   const row = await core[coreState].actions.run(
-    Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      sql<
-        Pick<ThreadRow, "settings" | "owner_user_id" | "worker_id" | "provider" | "provider_profile_id" | "cwd"> & {
-          provider_switched: boolean;
-          switched: boolean;
-          startedInSource: boolean;
-        }
-      >`
-        SELECT settings,owner_user_id,worker_id,provider,provider_profile_id,cwd,
-          ${
-            connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
-              ? sql`false`
-              : sql`(threads.provider_binding_id IS NOT NULL OR EXISTS (SELECT 1 FROM thread_provider_switches s
-                    WHERE s.thread_id=${threadId} AND s.state='completed'))`
-          } AS provider_switched,
-          CASE WHEN ${!compatible} OR cwd IS DISTINCT FROM coalesce(CAST(${placement?.cwd ?? null} AS TEXT),cwd)
-            THEN EXISTS (SELECT 1 FROM turns WHERE thread_id=${threadId} AND worktree_switch_source_cwd IS NOT NULL)
-            ELSE false END AS switched,
-          ${
-            kind.case === "startTurn" && placement
-              ? sql`CASE WHEN cwd <> ${placement.cwd} THEN EXISTS (
-            SELECT 1 FROM turns WHERE thread_id=${threadId} AND id=${kind.value.turnId}
-              AND worktree_switch_source_cwd=${placement.cwd}) ELSE false END`
-              : sql`false`
-          } AS "startedInSource"
-        FROM threads WHERE id=${threadId}`.pipe(
-        Effect.map(jsonRows(sql, "settings")),
-        Effect.map((rows) => rows[0]),
-      ),
+    sandboxCommandPlacement(
+      threadId,
+      connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY),
+      compatible,
+      placement?.cwd,
+      kind.case === "startTurn" ? kind.value.turnId : undefined,
     ),
   );
 

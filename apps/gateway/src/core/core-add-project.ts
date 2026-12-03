@@ -1,3 +1,4 @@
+import { lockOwnerConfig } from "../store/config-lock.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { NotFound } from "../store/index.ts";
@@ -9,9 +10,6 @@ import { coreWorkerQuery } from "./core-mentions.ts";
 import { corePublishProject } from "./core-projects.ts";
 import { cacheWorkspaceOrigin } from "./workspace-origins.ts";
 import { coreWorkers } from "./core-providers.ts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { configLock } from "../config-sync/persistence.ts";
 import { safeCloneUrl } from "@canopy/domain/clone-url";
 import { coreCloneRepository, type CloneObserver } from "./core-clone.ts";
 
@@ -183,7 +181,7 @@ function saveWorkspace(
   return core[coreState].actions.transaction(async () => {
     observer?.signal.throwIfAborted();
     const userId = core[coreState].options.userId;
-    await core[coreState].actions.run(Effect.flatMap(SqlClient.SqlClient, (sql) => configLock(sql, userId)));
+    await core[coreState].actions.run(lockOwnerConfig(userId));
     const overview = await core.overview();
 
     if (!overview.workers.some((w) => w.id === worker.id && (!importedDirectory(request) || w.owned)))

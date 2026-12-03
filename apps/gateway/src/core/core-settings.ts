@@ -1,4 +1,5 @@
-import { databaseNow, isSqlite } from "../store/storage-sql.ts";
+import { refreshInheritedCliIntervals } from "../store/worker-config-defaults.ts";
+import { type SettingsReceipt, unpinRemoteBot, type AppearancePreferencePatch } from "../store/settings.ts";
 import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { create } from "@bufbuild/protobuf";
@@ -10,14 +11,11 @@ import { SettingsStore } from "../store/index.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreBackgroundFailure, coreLog, coreRun } from "./core-broadcast.ts";
-import { unpinBot, type AppearancePreferencePatch } from "../store/settings.ts";
-import { StoreHooks } from "../store/hooks.ts";
 import { validateSandboxProfiles, validateUserSettings } from "./settings-validation.ts";
 import type { ModuleChange } from "../store/module-transitions.ts";
 import { botModuleChanged } from "./bot-module-runtime.ts";
 import { reconcileThreadModule } from "./thread-module-runtime.ts";
 import { coreConfigsChanged } from "./core-providers.ts";
-import { SqlClient } from "effect/sql";
 import { isEntityId, nodeRef, splitId } from "@canopy/domain/computers";
 import { checkAdvisor } from "./thread-advisor.ts";
 import { uuid } from "../agent-environment/composition.ts";
@@ -85,27 +83,16 @@ export function coreSettings<A, E>(
 export async function coreUnpinRemoteBot(core: GatewayCore, botId: string) {
   const { userId } = core[coreState].options;
 
-  const settings = await core[coreState].actions
-    .run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const hooks = yield* StoreHooks;
-
-        return yield* sql.withTransaction(
-          Effect.andThen(hooks.config.lock(sql, userId), unpinBot(sql, hooks.config, userId, botId)),
-        );
-      }),
-    )
-    .catch(() => {
-      coreLog(core, "bots: could not remove a local pin after remote deletion");
-    });
+  const settings = await core[coreState].actions.run(unpinRemoteBot(userId, botId)).catch(() => {
+    coreLog(core, "bots: could not remove a local pin after remote deletion");
+  });
 
   if (settings)
     core.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "userSettings", value: settings } }));
 }
 
 type UserSettingsOptions = {
-  readonly receipt?: (sql: SqlClient.SqlClient) => Effect.Effect<void>;
+  readonly receipt?: SettingsReceipt;
   /** Internal single-field update. No public RPC accepts a partial appearance section. */
   readonly appearancePreference?: AppearancePreferencePatch;
 };
@@ -120,16 +107,7 @@ export interface CoreSettingsMethods {
 export async function coreCliDefaultsChanged(host: GatewayCore) {
   const userId = host[coreState].options.userId;
 
-  const changed = await host[coreState].actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      return yield* sql<{ worker_id: string }>`UPDATE worker_configs AS c SET version = c.version + 1,
-        updated_by = ${userId}, updated_at = ${databaseNow(sql)} FROM workers w
-        WHERE w.id = c.worker_id AND w.owner_user_id = ${userId}
-          AND ${isSqlite(sql) ? sql`json_type(c.config,'$.cliUpdateCheckMinutes') IS NULL` : sql`NOT (c.config ? 'cliUpdateCheckMinutes')`} RETURNING worker_id`;
-    }),
-  );
+  const changed = await host[coreState].actions.run(refreshInheritedCliIntervals(userId));
 
   await coreConfigsChanged(
     host,

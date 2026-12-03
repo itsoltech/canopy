@@ -1,15 +1,13 @@
+import { recordAgentStart } from "../store/agent-thread-start.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { resolveSpawnTarget, type AgentBusArgs, type SpawnTarget } from "@canopy/domain";
 import { splitId } from "@canopy/domain/computers";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { localAgentSender } from "../computers/agents-senders.ts";
 import { AGENT_START_THREAD } from "../computers/capabilities.ts";
 import { AgentBusStore, GatewayStore, type CallSource, type ThreadRow } from "../store/index.ts";
-import { insertCall, queueTurn } from "../store/agent-bus-queries.ts";
 import { busPermissionMode } from "../store/agent-bus-types.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
@@ -207,40 +205,6 @@ export async function startAgentThread(
       throw new BusRefusal(cause.rawMessage);
     throw cause;
   }
-}
-
-function recordAgentStart(source: CallSource, caller: ThreadRow, args: StartArgs, hops: number, row: ThreadRow) {
-  return Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const notify = args.notify ?? true;
-
-    yield* insertCall(sql, { source, tool: "start_thread", args, status: "completed", hops, notify });
-
-    const note = `[canopy] Task from the thread "${caller.title}" (thread_id: ${caller.id}).`;
-
-    const turn = yield* queueTurn(sql, {
-      threadId: row.id,
-      input: { note, message: args.prompt },
-      trigger: "agent_bus",
-      callId: source.callId,
-      hops,
-    });
-
-    const result = {
-      thread_id: row.id,
-      turn_id: turn.id,
-      project_id: row.project_id,
-      workspace_id: row.workspace_id ?? "",
-      worker_id: row.worker_id ?? "",
-      provider: `${row.provider}/${row.provider_profile_id ?? "native"}`,
-      model: row.settings.model ?? "",
-      permission_mode: busPermissionMode(row.settings.permissionMode),
-      note: notify ? "You will receive a report when the first turn finishes." : "Follow the thread with get_thread.",
-    };
-
-    yield* sql`UPDATE agent_bus_calls SET target_thread_id = ${row.id}, target_turn_id = ${turn.id},
-      result = ${JSON.stringify(result)} WHERE id = ${source.callId}`;
-  });
 }
 
 async function startLinkedAgentThread(
