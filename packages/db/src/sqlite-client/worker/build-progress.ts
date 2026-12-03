@@ -1,8 +1,12 @@
+import { runProcess } from "@canopy/process-governor";
 import { dirname, join } from "node:path";
 
-// A freestanding extension. SQLite supplies its own ABI table, including on macOS
-// with the custom dylib. Neither a system SQLite nor target libc is linked.
-export async function buildProgress(directory: string, target = `${process.platform}-${process.arch}`) {
+// SQLite supplies its own ABI table, including on macOS with the custom dylib.
+export async function buildProgress(
+  directory: string,
+  target = `${process.platform}-${process.arch}`,
+  signal?: AbortSignal,
+) {
   const [os, arch] = target.split("-");
   const cpu = arch === "arm64" ? "aarch64" : "x86_64";
   const windows = os === "windows" || os === "win32";
@@ -15,28 +19,34 @@ export async function buildProgress(directory: string, target = `${process.platf
       ? ["zig", "cc", "-target", cpu + "-macos.13.0"]
       : ["clang", "--target=" + triple, ...(os === "darwin" ? [] : ["-fuse-ld=lld"])];
 
-  const build = Bun.spawn(
-    [
-      ...compiler,
-      "-std=c11",
-      "-O2",
-      ...(windows ? [] : ["-fPIC"]),
-      "-nostdlib",
-      "-shared",
-      ...(windows ? ["-Wl,/noentry"] : []),
-      ...(os === "darwin" ? ["-Wl,-install_name,@rpath/read-progress.dylib"] : []),
-      "-I",
-      dirname(require.resolve("sqlite-source/package.json")),
-      join(import.meta.dir, "progress.c"),
-      "-o",
-      output,
-    ],
-    { stdout: "ignore", stderr: "pipe" },
+  signal?.throwIfAborted();
+
+  const build = await runProcess(
+    {
+      argv: [
+        ...compiler,
+        "-std=c11",
+        "-O2",
+        ...(windows ? [] : ["-fPIC"]),
+        ...(os === "darwin" ? ["-dynamiclib"] : ["-nostdlib", "-shared"]),
+        ...(windows ? ["-Wl,/noentry"] : []),
+        ...(os === "darwin" ? ["-Wl,-install_name,@rpath/read-progress.dylib"] : []),
+        "-I",
+        dirname(require.resolve("sqlite-source/package.json")),
+        join(import.meta.dir, "progress.c"),
+        "-o",
+        output,
+      ],
+
+      cwd: directory,
+      env: { ...process.env, TMPDIR: directory, TEMP: directory, TMP: directory },
+      timeoutMs: 60_000,
+      ...(signal && { signal }),
+    },
+    { kind: "utility", ...(signal && { signal }) },
   );
 
-  const [code, errors] = await Promise.all([build.exited, new Response(build.stderr).text()]);
-
-  if (code !== 0) throw new Error("Building SQLite read progress handler failed: " + errors);
+  if (build.code !== 0) throw new Error("Building SQLite read progress handler failed: " + build.stderr);
 
   return output;
 }

@@ -2,7 +2,10 @@ import { Context, Deferred, Effect, Fiber, Semaphore } from "effect";
 import type { SqlClient, SqlConnection, SqlError } from "effect/sql";
 import type { SqliteObservation } from "./index.ts";
 import type { SqliteAccess } from "./read-routing.ts";
-import { ReadChannel } from "./worker/channel.ts";
+import { sqliteLeaseOwner } from "./lease-owner.ts";
+import { readBudget } from "./worker/budget.ts";
+import { ReadWorkerHost } from "./worker/host.ts";
+import type { ReadChannel } from "./worker/channel.ts";
 import { readConnection, readError } from "./worker/connection.ts";
 
 const budget = Context.Reference<number>("canopy/db/read-budget-ms", { defaultValue: () => 0 });
@@ -26,41 +29,49 @@ export function withReadSnapshot<A, E, R>(sql: SqlClient.SqlClient, work: Effect
 }
 
 export function sqliteReadWorker(
-  path: string,
+  host: ReadWorkerHost,
+  timeout: number,
   client: SqlClient.SqlClient,
   readers: SqliteAccess,
   available: () => boolean,
   eligible: (sql: string) => boolean,
   observer?: SqliteObservation,
 ) {
-  let opening: Promise<ReadChannel | undefined> | undefined;
   const stopped = Deferred.makeUnsafe<never, SqlError.SqlError>();
 
-  const channel = Effect.suspend(() => {
-    if (Deferred.isDoneUnsafe(stopped)) return Deferred.await(stopped);
+  const channel = Effect.suspend(() =>
+    Deferred.isDoneUnsafe(stopped)
+      ? Deferred.await(stopped)
+      : Effect.tryPromise({ try: () => host.get(), catch: readError }),
+  );
 
-    const started = (opening ??= ReadChannel.open(path)
-      .then((value) => {
-        observer?.workerCapacity?.(1);
-
-        return value;
-      })
-      .catch(() => {
-        console.warn("SQLite read worker could not start. Using the gateway SQLite connections.");
-
-        return undefined;
-      }));
-
-    return Effect.promise(() => started);
-  });
-
+  const owner = sqliteLeaseOwner(timeout);
   const permits = Semaphore.makeUnsafe(1);
 
   const makeLease = (ch: ReadChannel) => {
     const lease = readConnection(ch, budget, eligible, () => observer?.budgetExceeded?.());
 
     const checkout: SqlConnection.Borrower = (work) =>
-      Effect.raceFirst(permits.withPermit(Effect.suspend(() => work(lease.connection))), Deferred.await(stopped));
+      Effect.raceFirst(
+        Effect.scoped(
+          Effect.flatMap(budget, (ms) => {
+            const start = performance.now();
+            const time = readBudget(ms, () => observer?.budgetExceeded?.());
+
+            const take = Effect.timeoutOrElse(owner.checked(permits.takeScoped(1)), {
+              duration: ms,
+              orElse: () => Effect.fail(time.timeout()),
+            });
+
+            return Effect.andThen(take, () => {
+              lease.waited(performance.now() - start);
+
+              return owner.owned(Effect.suspend(() => work(lease.connection)));
+            });
+          }),
+        ),
+        Deferred.await(stopped),
+      );
 
     const observed = observer?.borrow(checkout, "worker") ?? checkout;
     const borrow: SqlConnection.Borrower = (work) => observed(work).pipe(Effect.ensuring(Effect.sync(lease.end)));
@@ -109,10 +120,11 @@ export function sqliteReadWorker(
     close: Effect.andThen(
       Deferred.fail(stopped, readError(new Error("SQLite read worker closed"))),
       Effect.promise(async () => {
-        const ch = await opening;
-        await ch?.close();
-        observer?.workerCapacity?.(0);
-        snapshots.delete(client);
+        try {
+          await host.close();
+        } finally {
+          snapshots.delete(client);
+        }
       }),
     ),
   };

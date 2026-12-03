@@ -187,8 +187,7 @@ Dla SQLite dotychczasowe identyfikatory 7–9 podają sumę oczekujących,
 zajętych połączeń i pojemności. Identyfikatory 46–48 mierzą te same wartości
 w puli odczytu, 49–51 na połączeniu pisarza, a 53–55 w osobnym wątku odczytu.
 Pojemność tego wątku wynosi 1 od chwili otwarcia połączenia. Licznik 56 rejestruje
-przekroczenie budżetu pojedynczego zapytania. Czas w kolejce poprzedza pomiar
-budżetu. Metryka 1 mierzy opóźnienie głównej pętli gatewaya. Samodzielny
+przekroczenie budżetu pojedynczego zapytania. Budżet obejmuje kolejkę i wykonanie. Metryka 1 mierzy opóźnienie głównej pętli gatewaya. Samodzielny
 strumień zajmuje czytnik do zakończenia lub przerwania odczytu. Migawka
 historii utrzymuje jedno połączenie przez wszystkie zapytania strony.
 

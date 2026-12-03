@@ -1,5 +1,5 @@
 import { Database, SQLiteError, type SQLQueryBindings } from "bun:sqlite";
-import { dlopen } from "bun:ffi";
+import { ptr } from "bun:ffi";
 import { Cause, Effect, Exit } from "effect";
 import type { SqlConnection } from "effect/sql";
 import { registerSqliteSchemaFunctions } from "../../sqlite-schema/functions.ts";
@@ -9,8 +9,6 @@ import type { Command, Query, Reply } from "./protocol.ts";
 
 declare const self: Worker;
 
-const symbols = { canopy_watch_read: { args: ["ptr"], returns: "void" } } as const;
-let library: ReturnType<typeof dlopen<typeof symbols>> | undefined;
 let db: Database | undefined;
 let flag: Int32Array<SharedArrayBuffer> | undefined;
 let snapshot = false;
@@ -18,8 +16,6 @@ let snapshot = false;
 function close() {
   db?.close(true);
   db = undefined;
-  library?.close();
-  library = undefined;
   flag = undefined;
 }
 
@@ -55,16 +51,24 @@ function execute(command: Command): Reply {
   if (command.kind === "open") {
     close();
     flag = command.flag;
-    library = dlopen(command.library, symbols);
-    library.symbols.canopy_watch_read(flag);
     // Bun selects the SQLite implementation once per process, before the writer opens.
     db = new Database(command.path, { readonly: true, strict: true });
     db.run("PRAGMA busy_timeout = 0");
     db.run("PRAGMA query_only = ON");
-    db.loadExtension(command.library, "sqlite3_canopy_init");
+    // Only the fixed extension initializer runs while this direct-only getter is active.
+    const options = { directOnly: true, safeIntegers: true };
+    const address = BigInt(ptr(command.flag));
+    db.function("canopy_initial_read_flag", options, () => address);
+
+    try {
+      db.loadExtension(command.library, "sqlite3_canopy_init");
+    } finally {
+      db.function("canopy_initial_read_flag", options, () => null);
+    }
+
     registerSqliteSchemaFunctions(db);
 
-    return { kind: "ok" };
+    return { kind: "ready", sourceId: db.query<{ id: string }, []>("SELECT sqlite_source_id() AS id").get()!.id };
   }
 
   if (!db || !flag) throw new Error("SQLite read worker is closed");

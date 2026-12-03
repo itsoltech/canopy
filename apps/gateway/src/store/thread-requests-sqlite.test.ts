@@ -62,7 +62,8 @@ test("SQLite approval polling detects same-sequence item edits, redacts output a
       value: { command: "before", output: "" },
     });
     expect(await read(owner, first!.revision)).toBeUndefined();
-    await expect(read(Bun.randomUUIDv7(), first!.revision)).rejects.toThrow("Thread not found");
+    const denial = await read(Bun.randomUUIDv7(), first!.revision).then(() => "", String);
+    expect(denial).toContain("Thread not found");
     db.query("UPDATE thread_items SET content=? WHERE thread_id=? AND item_id='cmd'").run(command("after"), thread);
     const changed = await read(owner, first!.revision);
     expect(changed?.snapshot.items[0]?.item?.content).toMatchObject({

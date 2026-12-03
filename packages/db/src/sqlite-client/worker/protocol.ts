@@ -16,6 +16,7 @@ export type Command =
   | Query;
 
 export type Reply =
+  | { kind: "ready"; sourceId: string }
   | { kind: "ok" }
   | { kind: "rows"; rows: SqlConnection.Row[] }
   | { kind: "values"; values: unknown[][] }

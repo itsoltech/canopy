@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -10,7 +11,8 @@ export async function sqliteReadWorkerPlugin(target: string): Promise<Bun.BunPlu
 
   try {
     const library = await buildProgress(directory, target);
-    const bytes = Buffer.from(await Bun.file(library).arrayBuffer()).toString("base64");
+    const bytes = Buffer.from(await Bun.file(library).arrayBuffer());
+    const digest = createHash("sha256").update(bytes).digest("hex");
 
     const result = await Bun.build({
       entrypoints: [resolve(import.meta.dir, "../packages/db/src/sqlite-client/worker/entry.ts")],
@@ -25,14 +27,12 @@ export async function sqliteReadWorkerPlugin(target: string): Promise<Bun.BunPlu
     return {
       name: "canopy-sqlite-read-worker",
       setup(build) {
-        build.onLoad({ filter: /[/\\]sqlite-client[/\\]worker[/\\]resources\.ts$/ }, () => ({
+        build.onLoad({ filter: /[/\\]sqlite-client[/\\]worker[/\\]asset\.ts$/ }, () => ({
           loader: "js",
           contents: `import {join} from "node:path";
-export async function readWorkerResources(directory) {
-  const library = join(directory, ${JSON.stringify(basename(library))});
-  await Bun.write(library, Buffer.from(${JSON.stringify(bytes)}, "base64"));
-  return {library, entry: URL.createObjectURL(new Blob([${JSON.stringify(source)}], {type:"text/javascript"}))};
-}`,
+export const progressKey = () => ${JSON.stringify(digest)};
+export const workerEntry = () => URL.createObjectURL(new Blob([${JSON.stringify(source)}], {type:"text/javascript"}));
+export const writeProgress = (directory) => Bun.write(join(directory, ${JSON.stringify(basename(library))}), Buffer.from(${JSON.stringify(bytes.toString("base64"))}, "base64"));`,
         }));
       },
     };

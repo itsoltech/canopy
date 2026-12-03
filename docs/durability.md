@@ -344,7 +344,7 @@ niezależny odczyt zatwierdzonych danych.
 Przy pliku WAL gateway może zlecić zapytanie osobnemu wątkowi Bun przez
 `withSqliteReadOffload`. Wyszukiwanie wątków i tematów Slack ma budżet 2 s,
 odczyt ścieżek do pomiaru miejsca na dysku 1 s, a strony historii 5 s na zapytanie.
-Licznik czasu zaczyna biec po przydzieleniu połączenia. Po przekroczeniu budżetu
+Oczekiwanie na połączenie wchodzi do budżetu pierwszego zapytania. Po przekroczeniu budżetu
 wywołujący dostaje `SqlError`. Funkcja postępu SQLite sprawdza flagę anulowania
 co 1000 instrukcji maszyny wirtualnej. Wątek kończy poprzednie zapytanie przed
 przyjęciem kolejnego. Przy zamykaniu gateway czeka na zamknięcie połączenia i wątku.

@@ -112,6 +112,8 @@ jobs:
       # keep registry layer caching instead of maintaining Docker archives in the Actions cache.
       - name: Pull the test database image
         run: docker pull --quiet postgres:17
+      - name: Prepare the SQLite read extension
+        run: bun scripts/prepare-sqlite-reads.ts
       - name: Unit and integration tests, with temp-directory check
         run: >-
           bun scripts/test-shards.ts ${{ matrix.shard }}

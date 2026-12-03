@@ -31,6 +31,7 @@ jobs:
       - name: Bootstrap, reopen and upgrade the gateway SQLite database
         shell: bash
         run: |
+          bun scripts/prepare-sqlite-reads.ts
           CANOPY_SQLITE_LIBRARY="$(bun scripts/macos-sqlite.ts)"
           export CANOPY_SQLITE_LIBRARY
           export BUN_OPTIONS="--preload=$GITHUB_WORKSPACE/apps/gateway/src/sqlite-native.ts"
@@ -159,7 +160,9 @@ jobs:
         run: bun test ./packages/process-governor/src/windows-command.test.ts
       - name: Interrupt a SQLite worker read and release its WAL on Windows
         if: matrix.target == 'windows-x64'
-        run: bun test ./packages/db/test/sqlite-read-worker.test.ts
+        run: |
+          bun scripts/prepare-sqlite-reads.ts
+          bun test ./packages/db/test/sqlite-read-worker.test.ts
       - name: Install and run ACP Registry distributions on the native filesystem
         run: >-
           bun test ./apps/worker/src/acp-registry/registry.test.ts

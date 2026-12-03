@@ -3,6 +3,7 @@ import { SqlClient, type SqlConnection, SqlError } from "effect/sql";
 import { sqliteCall } from "../execute.ts";
 import { sqliteBindings } from "../bindings.ts";
 import { ReadChannel } from "./channel.ts";
+import { readBudget } from "./budget.ts";
 import type { Command } from "./protocol.ts";
 
 export const readError = (cause: unknown) =>
@@ -17,12 +18,16 @@ export function readConnection(
   exceeded: () => void,
 ) {
   let active = true;
+  let queueMs = 0;
 
   const query = (sql: string, params: readonly unknown[], values: boolean, cached: boolean) =>
     Effect.withFiber((fiber) =>
       Effect.tryPromise({
         try: (signal) => {
           if (!active || !eligible(sql)) throw new Error("Statement outside the SQLite read lease");
+
+          const time = readBudget(fiber.getRef(budget), exceeded, queueMs);
+          queueMs = 0;
 
           return channel.request(
             {
@@ -33,8 +38,7 @@ export function readConnection(
               cached,
               safe: fiber.getRef(SqlClient.SafeIntegers),
             },
-            fiber.getRef(budget),
-            exceeded,
+            time,
             signal,
           );
         },
@@ -75,9 +79,12 @@ export function readConnection(
 
   return {
     connection,
+    waited: (ms: number) => {
+      queueMs = ms;
+    },
     control: (kind: Extract<Command["kind"], "begin" | "release">) =>
       Effect.tryPromise({
-        try: () => channel.request({ kind }, 0, exceeded),
+        try: () => channel.request({ kind }),
         catch: readError,
       }),
     end: () => {

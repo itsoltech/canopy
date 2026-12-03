@@ -14,6 +14,7 @@ import { sqliteLeases } from "./leases.ts";
 
 import { sqliteTransactionLevels } from "./transaction-levels.ts";
 
+import { ReadWorkerHost } from "./worker/host.ts";
 import { sqliteReadWorker } from "./read-worker.ts";
 
 export { withReadSnapshot, withSqliteReadOffload } from "./read-worker.ts";
@@ -40,6 +41,7 @@ export interface SqliteOptions {
   readonly existing?: boolean;
   readonly readConnections?: number;
   readonly reentrancyTimeoutMs?: number;
+  readonly readWorkerRetryMs?: number;
   readonly observe?: SqliteObservation;
 }
 
@@ -152,8 +154,11 @@ export const sqliteLayer = (filePath: string, options: SqliteOptions = {}) =>
           ? { acquirer: observer.reserve(pool.acquirer, "reader"), borrower: observer.borrow(pool.borrower, "reader") }
           : pool;
 
+        const sourceId = db.query<{ id: string }, []>("SELECT sqlite_source_id() AS id").get()!.id;
+
         const worker = sqliteReadWorker(
-          filePath,
+          new ReadWorkerHost(filePath, sourceId, options.readWorkerRetryMs ?? 5_000, observer),
+          timeout,
           client,
           readers,
           () => !owner.active() && routing.shared(),

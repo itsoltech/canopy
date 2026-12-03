@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { tempDir } from "@canopy/testing";
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import { ReadChannel } from "../src/sqlite-client/worker/channel.ts";
 import { sqliteLayer, withReadSnapshot, withSqliteContext, withSqliteReadOffload } from "../src/sqlite-client/index.ts";
 
 const directory = tempDir("canopy-read-worker-test-");
@@ -11,7 +12,7 @@ const directory = tempDir("canopy-read-worker-test-");
 const sum = (sql: SqlClient.SqlClient, limit: number) => sql<{ total: number }>`WITH RECURSIVE n(i) AS
   (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${limit}) SELECT sum(i) AS total FROM n`;
 
-function fixture(name: string, onWorker?: () => void) {
+function fixture(name: string, onWorker?: () => void, retryMs?: number) {
   const pools: string[] = [];
   const capacities: number[] = [];
   let expired = 0;
@@ -19,6 +20,7 @@ function fixture(name: string, onWorker?: () => void) {
 
   const runtime = ManagedRuntime.make(
     sqliteLayer(path, {
+      ...(retryMs !== undefined && { readWorkerRetryMs: retryMs }),
       observe: {
         reserve: (acquire) => acquire,
         transaction: (work) => work,
@@ -52,16 +54,24 @@ test("a recursive WAL read lets the gateway handle timers; a timed-out VM drains
     expect(await runtime.runPromise(version.pipe(withSqliteReadOffload()))).toEqual(await runtime.runPromise(version));
     expect(capacities).toEqual([1]);
     let ticks = 0;
+    const start = performance.now();
+    let last = start;
+    let longestGap = 0;
 
     const timer = setInterval(() => {
       ticks++;
+      const now = performance.now();
+      longestGap = Math.max(longestGap, now - last);
+      last = now;
     }, 5);
 
     try {
-      expect(await runtime.runPromise(sum(sql, 1_000_000).pipe(withSqliteReadOffload()))).toEqual([
-        { total: 500000500000 },
+      expect(await runtime.runPromise(sum(sql, 2_000_000).pipe(withSqliteReadOffload()))).toEqual([
+        { total: 2000001000000 },
       ]);
-      expect(ticks).toBeGreaterThan(1);
+      const end = performance.now();
+      expect(ticks).toBeGreaterThanOrEqual(4);
+      expect(Math.max(longestGap, end - last)).toBeLessThan((end - start) * 0.8);
     } finally {
       clearInterval(timer);
     }
@@ -194,5 +204,154 @@ test("closing the client interrupts an outstanding worker read and releases its 
     expect(existsSync(path + "-shm")).toBe(false);
   } finally {
     await runtime.dispose();
+  }
+});
+
+test("a dead worker falls back for the next read and reopens its WAL connection", async () => {
+  const { runtime, pools, capacities } = fixture("crash", undefined, 0);
+  const started: ReadChannel[] = [];
+  const open = ReadChannel.open;
+
+  const capture = spyOn(ReadChannel, "open").mockImplementation(async (...args) => {
+    const channel = await open(...args);
+    started.push(channel);
+
+    return channel;
+  });
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+    const read = sql`SELECT 42`.values.pipe(withSqliteReadOffload());
+    expect(await runtime.runPromise(read)).toEqual([[42]]);
+    expect(started).toHaveLength(1);
+    await started[0]!.terminate();
+    expect(await runtime.runPromise(read)).toEqual([[42]]);
+    expect(pools.at(-1)).toBe("reader");
+    expect(await runtime.runPromise(read)).toEqual([[42]]);
+    expect(pools.at(-1)).toBe("worker");
+    expect(capacities).toEqual([1, 0, 1]);
+  } finally {
+    capture.mockRestore();
+    await runtime.dispose();
+  }
+});
+
+test("interrupting a fiber cancels its native read without closing the client", async () => {
+  const started = Promise.withResolvers<void>();
+  let running = false;
+
+  const { runtime, pools, capacities, expired } = fixture("interrupt", () => {
+    if (running) started.resolve();
+  });
+
+  const controller = new AbortController();
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+    const read = sql`SELECT 2`.values.pipe(withSqliteReadOffload());
+    await runtime.runPromise(read);
+    running = true;
+
+    const pending = runtime.runPromiseExit(sum(sql, 1_000_000_000).pipe(withSqliteReadOffload(30_000)), {
+      signal: controller.signal,
+    });
+
+    await started.promise;
+    await Bun.sleep(20);
+    controller.abort();
+    expect((await pending)._tag).toBe("Failure");
+    expect(await runtime.runPromise(read)).toEqual([[2]]);
+    expect(pools.at(-1)).toBe("worker");
+    expect(capacities).toEqual([1]);
+    expect(expired()).toBe(0);
+  } finally {
+    controller.abort();
+    await runtime.dispose();
+  }
+});
+
+test("a queued query exhausts its budget while a pinned read retains its permit", async () => {
+  const { runtime, expired } = fixture("wait");
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+
+    const pinned = runtime.runPromise(
+      withReadSnapshot(
+        sql,
+        Effect.gen(function* () {
+          yield* sql`SELECT 1`;
+          ready.resolve();
+          yield* Effect.promise(() => finish.promise);
+        }),
+      ),
+    );
+
+    try {
+      await Promise.race([pinned, ready.promise]);
+      const rejected = await runtime.runPromise(sql`SELECT 42`.pipe(withSqliteReadOffload(30), Effect.flip));
+      expect(rejected.reason._tag).toBe("StatementTimeoutError");
+      expect(expired()).toBe(1);
+    } finally {
+      finish.resolve();
+      await pinned;
+    }
+
+    expect(await runtime.runPromise(sql`SELECT 42`.values.pipe(withSqliteReadOffload()))).toEqual([[42]]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("a timeout inside a snapshot rolls back before the same worker serves another snapshot", async () => {
+  const { runtime, expired, capacities } = fixture("rollback");
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+
+    const timeout = await runtime.runPromise(
+      withReadSnapshot(sql, sum(sql, 1_000_000_000).pipe(withSqliteReadOffload(20))).pipe(Effect.flip),
+    );
+
+    expect(timeout.reason._tag).toBe("StatementTimeoutError");
+    expect(expired()).toBe(1);
+    expect(await runtime.runPromise(withReadSnapshot(sql, sql`SELECT 42`.values))).toEqual([[42]]);
+    expect(capacities).toEqual([1]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("two WAL clients sharing the native extension interrupt only their own read", async () => {
+  const first = fixture("independent-first");
+  const second = fixture("independent-second");
+
+  try {
+    const [left, right] = await Promise.all([
+      first.runtime.runPromise(SqlClient.SqlClient),
+      second.runtime.runPromise(SqlClient.SqlClient),
+    ]);
+
+    const warm = (sql: SqlClient.SqlClient) =>
+      sql`SELECT canopy_initial_read_flag()`.values.pipe(withSqliteReadOffload());
+
+    expect(await Promise.all([first.runtime.runPromise(warm(left)), second.runtime.runPromise(warm(right))])).toEqual([
+      [[null]],
+      [[null]],
+    ]);
+    expect([first.pools.at(-1), second.pools.at(-1)]).toEqual(["worker", "worker"]);
+
+    const [failure, rows] = await Promise.all([
+      first.runtime.runPromise(sum(left, 1_000_000_000).pipe(withSqliteReadOffload(30), Effect.flip)),
+      second.runtime.runPromise(sum(right, 2_000_000).pipe(withSqliteReadOffload())),
+    ]);
+
+    expect(failure.reason._tag).toBe("StatementTimeoutError");
+    expect(rows).toEqual([{ total: 2_000_001_000_000 }]);
+    expect([first.expired(), second.expired()]).toEqual([1, 0]);
+  } finally {
+    await Promise.all([first.runtime.dispose(), second.runtime.dispose()]);
   }
 });
