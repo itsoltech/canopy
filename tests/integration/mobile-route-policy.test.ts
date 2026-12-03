@@ -127,6 +127,36 @@ describe("sticky mobile route policy", () => {
     expect(resets()).toBe(1);
   });
 
+  test("a staggered race takes the first verified route and cancels the handshakes that lost", async () => {
+    const third = "https://192.0.2.12:24443";
+    const signals = new Map<string, AbortSignal>();
+
+    const transport: PinnedTransport = {
+      probe(address, _pin, signal) {
+        signals.set(address, signal!);
+
+        // The first route blackholes its handshake; the second answers after the stagger launches it.
+        return address === first ? new Promise(() => {}) : Promise.resolve();
+      },
+      async fetch() {
+        throw new Error("Policy tests must not send an RPC");
+      },
+      reset() {},
+    };
+
+    const selector = new RouteSelector({ fingerprint, addresses: [first, second, third] }, transport, () => false);
+    const [one, two] = await Promise.all([selector.select(), selector.select()]);
+
+    expect(one).toBe(two);
+    expect(one.address).toBe(second);
+    expect([...signals.keys()]).toEqual([first, second]);
+    expect(signals.get(first)!.aborted).toBe(true);
+    expect(selector.diagnostics.snapshot().lastRace?.map(({ address, outcome }) => [address, outcome])).toEqual([
+      [second, "ok"],
+    ]);
+    expect(selector.diagnostics.snapshot().routes.some((route) => route.checking)).toBe(false);
+  });
+
   test("old pairings drop private LAN .0 candidates, while public and tailnet host routes are preserved", () => {
     expect(
       normalizedRoutes([
