@@ -1,4 +1,5 @@
 import { getContext, setContext } from "svelte";
+import { runHoverIntent } from "#lib/shared/ui/safe-polygon.ts";
 
 /**
  * Shared behaviour of `DropdownMenu` and its items: the menu a item belongs to (to close the whole
@@ -45,8 +46,10 @@ export function hoverFocus(onhover: () => void): (event: PointerEvent & { curren
     if (event.pointerType !== "mouse") return;
     const row = event.currentTarget;
 
-    if (document.activeElement !== row) row.focus({ preventScroll: true });
-    onhover();
+    runHoverIntent(event, row, () => {
+      if (document.activeElement !== row) row.focus({ preventScroll: true });
+      onhover();
+    });
   };
 }
 

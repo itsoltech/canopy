@@ -34,6 +34,7 @@
   import { exitDuration } from "./motion.ts";
   import OverlayScope from "./OverlayScope.svelte";
   import { openedByPress, popoverMorph } from "./popover-morph.ts";
+  import { trackHoverPolygon } from "./safe-polygon.ts";
   import SheetHandle from "./SheetHandle.svelte";
 
   /**
@@ -71,6 +72,8 @@
     initialFocus,
     triggerKeydown,
     panelKeydown,
+    onHoverExit,
+    hoverAnchor,
     onclose,
     class: className,
     trigger,
@@ -102,6 +105,10 @@
     triggerKeydown?: ((event: KeyboardEvent) => void) | undefined;
     /** Key handling inside the panel, before Escape closes it (menu navigation). */
     panelKeydown?: ((event: KeyboardEvent) => void) | undefined;
+    /** A mouse leaving both trigger and panel, accounting for travel between them. */
+    onHoverExit?: (() => void) | undefined;
+    /** Hit area when positioning the panel against a decorative marker. */
+    hoverAnchor?: HTMLElement | undefined;
     /** After the panel closed (its exit transition finished). */
     onclose?: (() => void) | undefined;
     class?: ClassValue;
@@ -238,6 +245,13 @@
     if (!open || !panel || narrow || !target) return;
 
     return autoPosition(target, panel, positioning, morpher.reposition);
+  });
+
+  $effect(() => {
+    if (!open || narrow || !onHoverExit || !panel) return;
+    const target = hoverAnchor ?? anchorElement ?? anchor;
+
+    if (target) return trackHoverPolygon(target, panel, onHoverExit);
   });
 
   // A sheet keeps its backdrop through the click so the tap cannot activate a control underneath.
