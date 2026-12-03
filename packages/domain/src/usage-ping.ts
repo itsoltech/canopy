@@ -2,6 +2,9 @@ export const usagePingEndpoint = "https://analytics.itsol.tech/api/send";
 export const usagePingTimeoutMs = 10_000;
 export const usagePingRetryMs = 15 * 60 * 1000;
 
+// Umami's default bot filter flags bare product names as bots.
+export const usagePingUserAgent = "Mozilla/5.0 (compatible; Canopy)";
+
 interface UsagePingDetails {
   version: string;
   os: string;

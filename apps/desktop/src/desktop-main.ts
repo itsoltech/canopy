@@ -14,7 +14,7 @@ import { savedRemoteClient } from "./client-vault.ts";
 import { closeModeChooser, ConfigurationLock, openModeChooser, registerModeIpc } from "./mode-configuration.ts";
 import { Logs } from "./runtime/log.ts";
 import { controllerEntry, runtimePaths } from "./runtime/launch.ts";
-import { desktopIdentity, desktopUserData } from "./identity.ts";
+import { desktopIdentity } from "./identity.ts";
 import { DesktopUpdates } from "./updates.ts";
 import { quitKeyEvent } from "./quit-key-event.ts";
 import { createDesktopQuitGuard, registerQuitIpc } from "./quit-ipc.ts";
@@ -41,7 +41,6 @@ import { showShutdownWindow } from "./shutdown-window.ts";
 import { shutdownDesktop } from "./shutdown.ts";
 import { PreviewWindows } from "./preview-windows.ts";
 import { registerMigrationIpc } from "./migration-ipc.ts";
-import { DesktopUsagePing } from "./usage-ping.ts";
 import { NotificationBadge } from "./notification-badge.ts";
 import { DesktopOverlays } from "./desktop-overlays.ts";
 import { memoryLogArgs, startDesktopMemoryLog } from "./desktop-memory-log.ts";
@@ -51,9 +50,7 @@ const identity = desktopIdentity();
 // Electron also uses this name for Keychain / Secret Service encryption keys.
 app.setName(identity.productName);
 
-app.setPath("userData", desktopUserData(app.getPath("appData")));
-
-const ownsInstance = configureDesktopApplication(identity);
+const { ownsInstance, usagePing } = configureDesktopApplication(identity);
 
 let window: BrowserWindow | undefined;
 let settingsWindow: BrowserWindow | undefined;
@@ -82,7 +79,6 @@ const startupFailed = startupFailure(logs, () => quitting);
 const history = desktopHistory();
 const configurationLock = new ConfigurationLock();
 const quitSettings = new QuitSettings(app.getPath("userData"));
-const usagePing = new DesktopUsagePing(app.getPath("userData"));
 const notificationBadge = new NotificationBadge();
 const overlays = new DesktopOverlays(openRoute, app.getPath("userData"));
 const quitLog = (decision: string) => logs.write("desktop", `quit-guard ${decision}`);

@@ -1,5 +1,10 @@
 # Canopy Desktop
 
+Status (2026-12-03, kod źródłowy). Dzienny ping użycia jest domyślnie włączony
+w nowym profilu i używa stałego nagłówka User-Agent. Aktualizacja zachowuje
+dotychczasowe ustawienie.
+[Dzienny ping użycia](#dzienny-ping-użycia)
+
 Status (2026-12-02, kod źródłowy). Flaga `--log-memory` włącza zapis próbek pamięci hosta, Electronu i kontrolera Desktop. [Diagnostyka pamięci Desktop](#diagnostyka-pamięci-desktop)
 
 Aktualizacja na gałęzi rozwojowej (2026-12-02). Gdy pobieranie aktualizacji kończy się
@@ -163,10 +168,12 @@ Produkt: **Canopy** — jedna instalacja z lokalnym wyborem kanału aktualizacji
 
 ## Dzienny ping użycia
 
-Dzienny ping użycia jest domyślnie wyłączony. Można go włączyć lub wyłączyć
-bez restartu podczas pierwszej konfiguracji albo w **Settings → Desktop → Privacy**
-przełącznikiem **Send daily usage ping**. Po aktualizacji z wcześniejszych
-buildów, które włączały ping domyślnie, Desktop wymaga ponownego włączenia.
+Dzienny ping użycia jest domyślnie włączony w nowym profilu. Aktualizacja
+zachowuje zapisany wybór oraz ustawienie wyłączone w istniejącym profilu bez
+zapisanego wyboru. Wpis z dawnego automatycznego pingu bez potwierdzonego
+włączenia pozostaje wyłączony. Ustawienie można zmienić bez restartu podczas
+pierwszej konfiguracji albo w **Settings → Desktop → Privacy** przełącznikiem
+**Send daily usage ping**.
 Po włączeniu Canopy Desktop wysyła do `https://analytics.itsol.tech/api/send`
 sygnał `/ping` w Umami, najwyżej raz na dobę UTC na profil aplikacji. Służy do
 szacowania liczby aktywnych instalacji i używanych wersji.
@@ -181,9 +188,10 @@ najmniej 15 minutach. Aplikacja nie odpytuje sieci cyklicznie.
 
 Ping zachowuje identyfikator witryny i format istniejącego raportu Umami. Zawiera
 wersję aplikacji, platformę, architekturę procesora, język aplikacji, rozmiar głównego
-ekranu i standardowy nagłówek User-Agent Electrona. Canopy nie dodaje identyfikatora
-użytkownika ani urządzenia, ciasteczek, poświadczeń, danych projektów ani zdarzeń
-interakcji. Odbiorca widzi adres IP połączenia HTTPS. Ustawienie i data pingu
+ekranu i stały nagłówek User-Agent `Mozilla/5.0 (compatible; Canopy)`, wspólny
+z aplikacją mobilną. Nagłówek pomija wersje systemu i Electrona. Canopy nie dodaje
+identyfikatora użytkownika ani urządzenia, ciasteczek, poświadczeń, danych projektów
+ani zdarzeń interakcji. Odbiorca widzi adres IP połączenia HTTPS. Ustawienie i data pingu
 są lokalne dla profilu desktopu, wspólne dla trybów Local i Remote oraz kanałów
 aktualizacji. Ping działa w pakowanej aplikacji desktopowej.
 

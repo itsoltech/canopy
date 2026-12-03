@@ -20,6 +20,10 @@ export interface DeviceSession extends MobileConnection {
 
 const key = "canopy.device.v1";
 
+export async function hasSavedSession() {
+  return (await SecureStore.getItemAsync(key)) !== null;
+}
+
 function isDeviceSession(value: unknown): value is DeviceSession {
   return (
     !!value &&

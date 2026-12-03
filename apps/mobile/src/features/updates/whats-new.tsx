@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { AppUpdateHistory } from "@canopy/domain/release/app-history";
 import { aggregateNotes } from "@canopy/domain/release/note-range";
 import { fetchReleaseNotes, recentNotes, type NotesIndex } from "@canopy/domain/release/notes";
-import { loadDeviceView, saveDeviceView } from "../../storage/device-view";
+import { loadDeviceView, mobileUpdateHistoryScope, saveDeviceView } from "../../storage/device-view";
 import { CANOPY_VERSION } from "../../version";
 
 /** The bundled JS version changes after OTA and store updates. History belongs to the install, not pairing. */
@@ -31,17 +31,16 @@ function useWhatsNewState() {
   useEffect(() => {
     let active = true;
     let writes = Promise.resolve();
-    const scope = "updates.mobile";
 
     const history = new AppUpdateHistory((raw) => {
       writes = writes
-        .then(() => saveDeviceView(scope, raw))
+        .then(() => saveDeviceView(mobileUpdateHistoryScope, raw))
         .catch(() => {
           // Advisory history must not interrupt startup. This launch keeps the baseline in memory.
         });
     });
 
-    void loadDeviceView(scope)
+    void loadDeviceView(mobileUpdateHistoryScope)
       .catch(() => null)
       .then((raw) => {
         if (!active) return;
