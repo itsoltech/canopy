@@ -256,6 +256,120 @@ test("Antigravity account quotas flow from agy into SQLite and the provider over
   }
 }, 35_000);
 
+test("Antigravity recovers from a quota notice with end_turn when the account confirms exhaustion", async () => {
+  let quotaNow: number | undefined;
+  const gateway = await startScriptedSqliteTestGateway({ quotaClock: () => quotaNow ?? Date.now() });
+
+  try {
+    const dataDir = makeTemp("canopy-agy-notice-worker-");
+    const root = makeTemp("canopy-agy-notice-workspace-");
+    const file = join(dataDir, "device-account-usage");
+    const reset = Math.ceil((Date.now() + 436_000) / 1000) * 1000;
+
+    const writeUsage = (path: string, remaining: number) =>
+      Bun.write(
+        path,
+        JSON.stringify({
+          status: "SUCCESS",
+          command: {
+            name: "usage",
+            data: {
+              groups: [
+                {
+                  name: "Models",
+                  buckets: [
+                    {
+                      id: "pro",
+                      name: "Gemini Pro",
+                      remaining_fraction: remaining,
+                      reset_time: new Date(reset).toISOString(),
+                    },
+                    { id: "flash", name: "Gemini Flash", remaining_fraction: 1 },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      );
+
+    await writeUsage(file, 0.05);
+    const registration = await gateway.addWorker("Antigravity quota notice", [root]);
+    const { workerId } = registration;
+
+    await gateway.runtime.runPromise(
+      GatewayStore.use((store) =>
+        store.setWorkerConfig(
+          workerId,
+          { allowedRoots: [root], antigravity: { enabled: true, executablePath: executable } },
+          gateway.userId,
+        ),
+      ),
+    );
+    await gateway.api.saveProviderInstance({
+      harness: Provider.ANTIGRAVITY,
+      id: "native",
+      kind: ProviderProfileKind.NATIVE,
+      env: [{ name: "TEST_AGY_USAGE_FILE", value: file }],
+    });
+
+    await withWorker(
+      gateway,
+      registration,
+      dataDir,
+      async () => {
+        const readUsage = async () => sidebarUsageAccounts((await gateway.api.getOverview({})).workers);
+        const usage = await eventually(readUsage, (accounts) => accounts[0]?.usage.windows[0]?.usedPercent === 95);
+        expect(usage[0]?.usage.windows[0]?.usedPercent).toBe(95);
+
+        const projectId = (await gateway.api.createProject({ name: "Antigravity quota notice" })).project!.id;
+        const workspaceId = (await gateway.api.createWorkspace({ projectId, workerId, rootPath: root })).workspace!.id;
+
+        const threadId = (
+          await gateway.api.createThread({
+            projectId,
+            workspaceId,
+            provider: Provider.ANTIGRAVITY,
+            model: "gemini-3.1-pro",
+          })
+        ).thread!.id;
+
+        const read = () => gateway.runtime.runPromise(GatewayStore.use((store) => store.turnsOf(threadId)));
+
+        const sendNotice = async () =>
+          (await gateway.api.sendMessage({ threadId, text: "Emit the quota notice" })).turn!;
+
+        const unconfirmed = await sendNotice();
+        const completed = await eventually(read, (turns) => turns[0]?.status === "completed", 15_000);
+        expect(completed.map(({ id, status }) => ({ id, status }))).toEqual([
+          { id: unconfirmed.id, status: "completed" },
+        ]);
+
+        await writeUsage(file + ".after-prompt", 0);
+        const blocked = await sendNotice();
+        const waiting = await eventually(read, (turns) => turns[2]?.trigger === "recovery", 15_000);
+        expect(waiting[1]).toMatchObject({ id: blocked.id, status: "failed" });
+        expect(waiting[1]?.error_code).toMatch(
+          new RegExp(`^usage_limit:antigravity_quota_[a-f0-9]{24}:${reset / 1000}$`),
+        );
+        expect(waiting[2]).toMatchObject({
+          status: "queued",
+          resumes_turn_id: blocked.id,
+          input: { text: "Continue" },
+        });
+
+        quotaNow = reset + 1000;
+        await gateway.core.usage.pumpDue();
+        const resumed = await eventually(read, (turns) => turns[2]?.status === "completed", 15_000);
+        expect(resumed[2]).toMatchObject({ id: waiting[2]!.id, status: "completed" });
+      },
+      "1.5.22",
+    );
+  } finally {
+    await gateway.close();
+  }
+}, 35_000);
+
 async function stateWhen(gateway: TestGateway, threadId: string, matches: (state: ui.ThreadSnapshot) => boolean) {
   const state = await eventually(() => snapshot(gateway, threadId), matches, 15_000);
 

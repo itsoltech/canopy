@@ -1,12 +1,20 @@
 import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import {
   ProviderUsageReportSchema,
   Provider,
   type CodexQuotaObservation,
   type ProviderUsageSnapshot,
+  type ProviderUsageWindow,
 } from "@canopy/contracts";
-import { sanitizeProviderUsage, usageLimitCode, usageLimitFailure } from "@canopy/domain/provider-usage";
+import {
+  resetMs,
+  sanitizeProviderUsage,
+  usageLimitCode,
+  usageLimitFailure,
+  usageWarningWindows,
+} from "@canopy/domain/provider-usage";
 import { harnessOf } from "@canopy/domain/harnesses";
 import type { ThreadEventInit } from "../journal/index.ts";
 import type { ResolvedProfile } from "../providers/profiles.ts";
@@ -16,6 +24,7 @@ import type { HostContext } from "./host-context.ts";
 export interface UsageObserver {
   report(snapshot: ProviderUsageSnapshot, quota?: CodexQuotaObservation | null): void;
   failure(init: ThreadEventInit): ThreadEventInit;
+  snapshot(): ProviderUsageSnapshot | undefined;
 }
 
 // A key or base URL replaces the device login: the harness then talks to an endpoint whose account is unknown.
@@ -94,6 +103,7 @@ export function usageReporter(
       publish();
     },
     failure: (init: ThreadEventInit) => usageFailure(latest, init, plan && provider === Provider.ANTIGRAVITY),
+    snapshot: () => latest,
   };
 
   ctx.state.usageObservers.set(key, observer);
@@ -101,8 +111,7 @@ export function usageReporter(
   return observer;
 }
 
-/** Antigravity can reject a prompt before its separate account read sees the exhausted bucket. */
-function antigravityQuotaFailure(reason: string) {
+function antigravityQuotaReset(reason: string, now: number) {
   const reset =
     /\bIndividual quota reached\.[^.]*\. Resets in (?:(\d{1,2})d\s*)?(?:(\d{1,2})h\s*)?(?:(\d{1,2})m\s*)?(?:(\d{1,2})s)?\.$/i.exec(
       reason,
@@ -112,7 +121,52 @@ function antigravityQuotaFailure(reason: string) {
   const [, days, hours, minutes, seconds] = reset;
   const wait = Number(days ?? 0) * 86400 + Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
 
-  return wait > 0 ? `usage_limit:usage:${Math.ceil(Date.now() / 1000) + wait}` : undefined;
+  return wait > 0 ? (Math.ceil(now / 1000) + wait) * 1000 : undefined;
+}
+
+const quotaNotice =
+  /^⚠\uFE0F? (Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in [\ddhms ]+\.)$/;
+
+const maxReadingAge = 5 * 60_000;
+const resetTolerance = 60_000;
+
+function recentUsage(snapshot: ProviderUsageSnapshot | undefined, now: number) {
+  if (!snapshot?.observedAt) return;
+  const age = now - timestampDate(snapshot.observedAt).getTime();
+
+  return age >= 0 && age <= maxReadingAge ? snapshot : undefined;
+}
+
+/** A successful ACP result sometimes includes agy's quota notice as a standalone agent message. */
+export async function antigravityCompletionFailure(
+  text: string,
+  readLatest: UsageObserver["snapshot"],
+  refresh: () => Promise<void>,
+) {
+  const reason = quotaNotice.exec(text.trim())?.[1];
+
+  if (!reason) return;
+  const now = Date.now();
+  const expectedReset = antigravityQuotaReset(reason, now);
+
+  if (!expectedReset) return;
+
+  const resetMatches = (window: ProviderUsageWindow) => Math.abs(resetMs(window) - expectedReset) <= resetTolerance;
+
+  const latest = recentUsage(readLatest(), now);
+  let matching = usageWarningWindows(latest, now).filter(resetMatches);
+
+  if (!latest || matching.some((window) => !window.reached)) {
+    await refresh();
+    const refreshedAt = Date.now();
+    matching = usageWarningWindows(recentUsage(readLatest(), refreshedAt), refreshedAt).filter(resetMatches);
+  }
+
+  const [window] = matching;
+
+  if (matching.length !== 1 || !window?.reached) return;
+
+  return { reason, errorCode: `usage_limit:${window.key}:${Math.ceil(resetMs(window) / 1000)}` };
 }
 
 function usageFailure(
@@ -126,8 +180,9 @@ function usageFailure(
     // Throughput and max-turn failures are also classified as usage limits, but do not identify a plan window.
     if (end.errorCode === "usage_limit" || end.errorCode === "usageLimitExceeded") {
       const code = usageLimitCode(snapshot, end.errorCode);
-      const timed = antigravity && antigravityQuotaFailure(end.reason ?? "");
-      end.errorCode = timed && !usageLimitFailure(code) ? timed : code;
+      // Antigravity can reject a prompt before its separate account read sees the exhausted bucket.
+      const reset = antigravity && antigravityQuotaReset(end.reason ?? "", Date.now());
+      end.errorCode = reset && !usageLimitFailure(code) ? `usage_limit:usage:${reset / 1000}` : code;
     }
   }
 
