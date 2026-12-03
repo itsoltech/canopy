@@ -53,7 +53,6 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
           threadId: steer.thread_id,
           turnId: steer.turn_id,
           inputId: steer.id,
-          serviceTier: steer.service_tier ?? "",
           input: {
             text: steer.input.text,
             shellCommand: steer.input.shellCommand,

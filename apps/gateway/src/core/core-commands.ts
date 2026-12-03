@@ -137,8 +137,14 @@ function sendWorkerCommand(
       )
         return;
 
+      // Older outbox entries carry the message's speed. Steering inherits the active turn's settings.
+      const workerKind =
+        outbound.case === "steerTurn" && outbound.value.serviceTier
+          ? { case: outbound.case, value: { ...outbound.value, serviceTier: "" } }
+          : outbound;
+
       // A lost ACK leaves the command in the durable outbox for redelivery.
-      return { ack: connection.sendCommand(outbound, timeout, command.commandId).catch(() => undefined) };
+      return { ack: connection.sendCommand(workerKind, timeout, command.commandId).catch(() => undefined) };
     };
 
     // Commit the outbox handoff under its module fence. Release the lock before waiting for the ACK.

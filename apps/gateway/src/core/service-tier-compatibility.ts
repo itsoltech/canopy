@@ -26,7 +26,6 @@ export function serviceTierRefusal(capabilities: readonly string[], command: Com
 function commandServiceTier(command: Command): string {
   switch (command.kind.case) {
     case "runBotTurn":
-    case "steerTurn":
       return command.kind.value.serviceTier;
     case "startTurn":
       return command.kind.value.serviceTier || commandThreadSpec(command)?.serviceTier || "";
