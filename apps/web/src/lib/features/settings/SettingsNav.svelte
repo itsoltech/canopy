@@ -35,7 +35,7 @@
     />
   </div>
 
-  <div class="grid min-h-0 grid-cols-1 scroll-stable content-start gap-3 overflow-y-auto px-3 pb-3">
+  <div class="grid min-h-0 scroll-stable grid-cols-1 content-start gap-3 overflow-y-auto px-3 pb-3">
     {#each settingsGroups as group (group)}
       {@const items = visible.filter((s) => s.group === group)}
       {#if items.length > 0}
