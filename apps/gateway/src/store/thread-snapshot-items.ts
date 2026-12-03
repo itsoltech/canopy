@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "./range-seed.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite, textSet, uuidSet } from "./storage-sql.ts";
 import { turnVisible } from "./thread-history-sql.ts";

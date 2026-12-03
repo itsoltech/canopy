@@ -18,7 +18,7 @@ import type { GatewayCore } from "./core.ts";
 import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { attachmentsInput, coreMessageAttachments } from "./core-attachments.ts";
 import { coreComposeInput, coreMessageMentions } from "./core-mentions.ts";
-import { mentionsFromJson } from "./mentions.ts";
+import { mentionsFromJson } from "../store/mentions.ts";
 import { coreSendSteer, coreSteers } from "./core-messages.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreShellInput } from "./core-shell.ts";

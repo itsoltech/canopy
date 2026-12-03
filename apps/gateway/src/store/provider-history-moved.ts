@@ -3,7 +3,7 @@ import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { historyInput, historyItem, historyOutcome, historyRole } from "./provider-history-items.ts";
-import { StoredThreadFields } from "../computers/stored-thread-fields.ts";
+import { StoredThreadFields } from "./stored-thread-fields.ts";
 import { movedKeys, type MovedKey } from "./provider-history-moved-index.ts";
 import type { HistorySummary } from "./provider-history-summary.ts";
 import { cleanHistoryText } from "./provider-history-redaction.ts";

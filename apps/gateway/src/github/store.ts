@@ -1,7 +1,7 @@
 import { githubRows } from "./storage.ts";
 import { isSqlite, rowLock, databaseNow } from "../store/storage-sql.ts";
-import { Effect, Schema } from "effect";
-import type { SqlClient } from "effect/sql";
+import { Context, Effect, Layer, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { accountView, notFound, TokenPair, type AccountRow } from "./records.ts";
 import { githubAttempts } from "./store-attempts.ts";
@@ -126,4 +126,12 @@ export function githubStore(sql: SqlClient.SqlClient, key: Buffer) {
   };
 }
 
-export type GitHubStore = ReturnType<typeof githubStore>;
+export class GitHubStore extends Context.Service<GitHubStore, ReturnType<typeof githubStore>>()(
+  "canopy/gateway/GitHubStore",
+) {
+  static readonly layer = (key: Buffer) =>
+    Layer.effect(
+      GitHubStore,
+      Effect.map(SqlClient.SqlClient, (sql) => queryMethods("github.accounts", githubStore(sql, key))),
+    );
+}

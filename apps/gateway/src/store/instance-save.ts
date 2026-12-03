@@ -5,7 +5,7 @@ import { HARNESS_NAMES, type Harness } from "@canopy/domain/harnesses";
 import { ProviderProfileKind, type ui } from "@canopy/contracts";
 import { storedUserConfiguration } from "./instance-user-configuration.ts";
 import { settingsFrom } from "./instance-settings.ts";
-import { configTransaction } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -33,6 +33,7 @@ import { proxySupports, proxyRecords } from "./proxies.ts";
 /** Creating or changing an instance. */
 export function instanceSave(
   sql: SqlClient.SqlClient,
+  config: ConfigJournal,
   core: InstanceCore,
   secretsKey: Buffer,
 ): Pick<InstanceApi, "save"> {
@@ -40,7 +41,7 @@ export function instanceSave(
 
   return {
     save: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -213,6 +214,7 @@ function workerRuntimeOverrides(harness: Harness, input: ui.InstanceOverridesInp
 /** Deleting an instance and enabling it on workers. */
 export function instanceMutations(
   sql: SqlClient.SqlClient,
+  config: ConfigJournal,
   core: InstanceCore,
   secretsKey: Buffer,
 ): Pick<InstanceApi, "remove" | "setWorkers" | "setWorker"> {
@@ -220,7 +222,7 @@ export function instanceMutations(
 
   return {
     remove: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -265,7 +267,7 @@ export function instanceMutations(
         }),
       ),
     setWorkers: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -277,7 +279,7 @@ export function instanceMutations(
         }),
       ),
     setWorker: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);

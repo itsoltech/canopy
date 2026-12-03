@@ -5,7 +5,7 @@ import { advisorFollowupPrompt } from "../store/advisor-followup.ts";
 import { sandboxCommandThread } from "../store/thread-sandbox.ts";
 import { storedShellResult } from "../store/shell-input.ts";
 import { permissionModeOf, type TurnRow } from "../store/index.ts";
-import { mentionsFromJson } from "./mentions.ts";
+import { mentionsFromJson } from "../store/mentions.ts";
 import type { queuedTurnSettings } from "./turn-start-settings.ts";
 
 function queuedTurnInput(turn: TurnRow, userId: string) {

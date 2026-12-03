@@ -11,6 +11,7 @@ import { exportBot } from "../../apps/gateway/src/computers/move-source.ts";
 import { botRowsJson } from "../../apps/gateway/src/computers/move-payload.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
+import { storeHooksLayer } from "../../apps/gateway/src/store-hooks.ts";
 import type { BotTurn } from "../../apps/gateway/src/bots/types.ts";
 import { allowedInboundSlackFile } from "../../apps/gateway/src/messengers/conversation-access.ts";
 import { inboundSlackTurnFiles } from "../../apps/gateway/src/messengers/store-inbound-files.ts";
@@ -20,9 +21,9 @@ import { encryptSecret } from "@canopy/db/secrets";
 import type { AccountLease, MessengerEvent, SaveMessengerRoute } from "../../apps/gateway/src/messengers/types.ts";
 
 function services(db: TestPostgres, key: Buffer) {
-  return ManagedRuntime.make(
-    Layer.mergeAll(BotStore.layer(key), MessengerStore.layer(key)).pipe(Layer.provideMerge(db.layer)),
-  );
+  const stores = Layer.mergeAll(BotStore.layer(key), MessengerStore.layer(key));
+
+  return ManagedRuntime.make(stores.pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(db.layer)));
 }
 
 describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
@@ -38,7 +39,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
   const botRun = <A, E>(use: (store: BotStore["Service"]) => Effect.Effect<A, E>) =>
     runtime.runPromise(BotStore.use(use));
 
-  const connectorRun = <A, E>(use: (store: ConnectorStore) => Effect.Effect<A, E>) =>
+  const connectorRun = <A, E>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E>) =>
     runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => use(connectorStore(sql, key))));
 
   const query = <A extends object>(statement: string, values: readonly (string | number)[] = []) =>

@@ -9,13 +9,17 @@ import { SqlClient, Statement } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { GatewayStore } from "./store.ts";
+import { storeHooksLayer } from "../store-hooks.ts";
 import { snapshotItems } from "./thread-snapshot-items.ts";
 import { providerHistoryContext, readProviderHistory } from "./provider-history.ts";
 
 test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind and exact projection bytes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "canopy-fork-history-"));
   const file = join(dir, "gateway.sqlite");
-  const runtime = ManagedRuntime.make(GatewayStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
+
+  const runtime = ManagedRuntime.make(
+    GatewayStore.layer(Buffer.alloc(32)).pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))),
+  );
 
   const owner = Bun.randomUUIDv7(),
     project = Bun.randomUUIDv7(),

@@ -1,6 +1,7 @@
 import { uuidSet } from "./storage.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { StoreHooks, type ConfigJournal } from "../store/hooks.ts";
 import type { bots } from "@canopy/contracts";
 import type { AgentBusArgs, AttachmentLimits } from "@canopy/domain";
 import type { ThreadFileTransfer } from "../core/thread-file-transfer.ts";
@@ -43,7 +44,7 @@ export {
   type WakeupRow,
 } from "./store-views.ts";
 
-function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
+function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal) {
   const access = botAccess(sql, key);
   const config = botConfig(sql, access);
   const { routines, ...methods } = botQueue(sql, access);
@@ -89,7 +90,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
     servers: core.servers,
     resolvedServer: core.resolvedServer,
     ...queue.routines,
-    ...botMethods(sql, core),
+    ...botMethods(sql, journal, core),
     ...botSelfUpdate(sql, core),
     ...botConversation(sql, core),
     ...botExchange(sql, core),
@@ -128,7 +129,9 @@ export class BotStore extends Context.Service<BotStore, ReturnType<typeof makeSt
     Layer.effect(
       BotStore,
       Effect.gen(function* () {
-        return queryMethods("bots.store", makeStore(yield* SqlClient.SqlClient, key));
+        const hooks = yield* StoreHooks;
+
+        return queryMethods("bots.store", makeStore(yield* SqlClient.SqlClient, key, hooks.config));
       }),
     );
 }

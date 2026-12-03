@@ -1,6 +1,6 @@
 import type { JsonValue } from "@bufbuild/protobuf";
 import { Predicate } from "effect";
-import { isJsonArray, isJsonObject } from "../bots/json.ts";
+import { isJsonArray, isJsonObject } from "@canopy/domain/json";
 
 export const finishedTurn = (status: string): boolean =>
   ["completed", "interrupted", "failed", "cancelled"].includes(status);

@@ -7,7 +7,7 @@ import { ui, type Command } from "@canopy/contracts";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { joinNotes } from "@canopy/domain";
-import { mentionsToJson } from "./mentions.ts";
+import { mentionsToJson } from "../store/mentions.ts";
 import { GatewayStore, GoalStore, Ingest, QueueStore, type ThreadRow, type TurnRow } from "../store/index.ts";
 import { queuedTurnSettings, turnStartContext } from "./turn-start-settings.ts";
 import { expireProviderSwitch } from "../store/provider-switch-expiry.ts";

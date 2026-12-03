@@ -31,7 +31,7 @@ import { applyGoalState } from "./goals.ts";
 import { databaseNow, rowLock } from "./storage-sql.ts";
 import { claimPreviews, type PreviewSource } from "./preview-uploads.ts";
 import { recordBackgroundFollowup } from "./background-followup.ts";
-import { recordStartedTurn, recordThreadMessage } from "../usage/owner-activity.ts";
+import { recordStartedTurn, recordThreadMessage } from "./owner-activity.ts";
 
 export { insertEvent } from "./event-insert.ts";
 

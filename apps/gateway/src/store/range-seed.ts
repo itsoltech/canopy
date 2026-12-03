@@ -1,5 +1,5 @@
 import type { SqlClient } from "effect/sql";
-import { isSqlite } from "../store/storage-sql.ts";
+import { isSqlite } from "./storage-sql.ts";
 
 /** Each fork's cutoff belongs to the sequence domain of its immediate source. */
 export function forkChain(sql: SqlClient.SqlClient, thread: string) {

@@ -14,6 +14,7 @@ import { incomingSecrets, mergeRecord, readItem } from "./merge.ts";
 import { maxClock, saveRecord, type ConfigRow } from "./persistence.ts";
 import { applyInstance, applyProxy, applyWaiting, NOT_SUPPORTED } from "./provider-apply.ts";
 import { PROVIDER_KINDS, protectIncomingEnv } from "./provider-values.ts";
+import { recordProviders } from "./provider-records.ts";
 import { cipherOf, encryptIncoming, pruneSecrets, recordCiphers, storeSecret } from "./secrets.ts";
 import { PROJECT_KINDS } from "./project-values.ts";
 import { applyProject, applyProjectConfiguration } from "./project-apply.ts";
@@ -241,6 +242,6 @@ export function syncWorkers(sql: SqlClient.SqlClient, owner: string, key: Buffer
   return Effect.gen(function* () {
     yield* applyWaiting(sql, owner);
 
-    return yield* instanceSync(sql, instanceReads(sql), key).sync(owner);
+    return yield* instanceSync(sql, instanceReads(sql), key, recordProviders).sync(owner);
   });
 }

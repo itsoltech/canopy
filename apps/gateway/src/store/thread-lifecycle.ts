@@ -1,10 +1,9 @@
 import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
-import { startDeletedThreadPurge } from "../maintenance/thread-retention.ts";
 import { lockedOwnerModule } from "./module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, type Fx } from "./errors.ts";
-import { configLock } from "../config-sync/persistence.ts";
+import type { StoreHookSet } from "./hooks.ts";
 import { mergeArchiveAllowed, mergeArchiveIdle } from "./thread-merge-archive.ts";
 import { inactiveArchiveAllowed, lockInactiveArchiveFamily } from "./thread-inactivity-archive.ts";
 import { stopThreadResources, type Dispatch } from "./thread-cleanup.ts";
@@ -70,7 +69,7 @@ export const authorizeArchiveSelection =
   (_, ids) =>
     ids.some((id) => !approved.has(id)) ? Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS)) : Effect.void;
 
-function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
+function threadArchiving(sql: SqlClient.SqlClient, hooks: StoreHookSet, dispatch: Dispatch) {
   return (
     ownerInput: string,
     threadInput: string,
@@ -85,7 +84,7 @@ function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
 
         if (reason !== "user") {
           if (!(yield* lockedOwnerModule(sql, userId, "threads"))) return { ids: [], commands: [] };
-          yield* configLock(sql, userId);
+          yield* hooks.config.lock(sql, userId);
         }
 
         if (reason === "inactivity" && !(yield* lockInactiveArchiveFamily(sql, userId, threadId)))
@@ -154,7 +153,7 @@ function threadArchiving(sql: SqlClient.SqlClient, dispatch: Dispatch) {
 
 /** All lifecycle transitions lock the same thread rows as the turn queue. Interrupts go into the durable
  * outbox before a thread is hidden, including an offline worker. Delete is irreversible as soon as the transaction commits. */
-export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
+export function threadLifecycle(sql: SqlClient.SqlClient, hooks: StoreHookSet, dispatch: Dispatch) {
   return {
     setThreadRead: (userId: string, threadId: string, unread: boolean) =>
       sql.withTransaction(
@@ -165,7 +164,7 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
         ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = EXCLUDED.seen_seq, marked_unread = EXCLUDED.marked_unread, seen_at = ${databaseNow(sql)}`;
         }),
       ),
-    setThreadArchived: threadArchiving(sql, dispatch),
+    setThreadArchived: threadArchiving(sql, hooks, dispatch),
     deleteThread: (userId: string, threadId: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -185,7 +184,7 @@ export function threadLifecycle(sql: SqlClient.SqlClient, dispatch: Dispatch) {
           yield* sql`UPDATE threads SET deleted_at = ${databaseNow(sql)}, deletion_batch_id = ${threadId.toLowerCase()}, title_requested = false,
         title_revision = title_revision + 1 WHERE id IN (${uuidSet(sql, ids)})`;
 
-          yield* startDeletedThreadPurge(sql, userId, ids);
+          yield* hooks.purgeDeletedThreads(sql, userId, ids);
 
           return { ids, commands };
         }),

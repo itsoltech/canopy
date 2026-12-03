@@ -1,7 +1,7 @@
 import { databaseNow, rowLock, uuidSet } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { outboxStore } from "./outbox.ts";
+import { commandEnqueue } from "./outbox.ts";
 import { stopThreadWorkerResources } from "./thread-cleanup.ts";
 
 export const THREADS_DISABLED_REASON = "Threads was turned off";
@@ -13,7 +13,7 @@ export function fenceThreadWorkerCommands(sql: SqlClient.SqlClient, owner: strin
       AND worker_id IS NOT NULL AND archived_at IS NULL AND deleted_at IS NULL ORDER BY id ${rowLock(sql)}`;
 
     const ids = threads.map((thread) => thread.id);
-    const { turns } = yield* stopThreadWorkerResources(sql, outboxStore(sql).enqueueCommand, ids, true);
+    const { turns } = yield* stopThreadWorkerResources(sql, commandEnqueue(sql), ids, true);
     yield* sql`UPDATE turns SET status = 'interrupted', interrupt_source = 'system',
       interrupt_reason = ${THREADS_DISABLED_REASON}, completed_at = ${databaseNow(sql)}
       WHERE id IN (${uuidSet(
@@ -40,10 +40,10 @@ export function fenceBotWorkerCommands(sql: SqlClient.SqlClient, owner: string, 
         sql,
         active.map((row) => row.command_id),
       )}) AND status IN ('pending','delivered')`;
-    const outbox = outboxStore(sql);
+    const enqueue = commandEnqueue(sql);
 
     for (const turn of active)
-      yield* outbox.enqueueCommand({
+      yield* enqueue({
         workerId: turn.worker_id,
         ttlSeconds: 365 * 86400,
         command: { kind: { case: "interruptBotTurn", value: { threadId: turn.bot_id, turnId: turn.turn_id } } },

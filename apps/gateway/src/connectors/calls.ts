@@ -31,7 +31,7 @@ export const failed = (result: ReadonlyJsonValue) => isJsonObject(result) && Boo
 
 export interface PermissionContext {
   runtime: CoreRuntime;
-  run<A, E>(use: (store: ConnectorStore) => Effect.Effect<A, E, never>): Promise<A>;
+  run<A, E>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E, never>): Promise<A>;
   interaction(interaction: ui.Interaction): Promise<void>;
   stopped(): boolean;
 }

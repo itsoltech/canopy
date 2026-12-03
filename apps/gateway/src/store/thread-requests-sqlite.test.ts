@@ -9,12 +9,16 @@ import { Layer, ManagedRuntime } from "effect";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { GatewayStore } from "./store.ts";
+import { storeHooksLayer } from "../store-hooks.ts";
 import { threadRequestSnapshot } from "./thread-request-snapshot.ts";
 
 test("SQLite approval polling detects same-sequence item edits, redacts output and checks the owner on resume", async () => {
   const dir = mkdtempSync(join(tmpdir(), "canopy-request-revision-"));
   const file = join(dir, "gateway.sqlite");
-  const runtime = ManagedRuntime.make(GatewayStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
+
+  const runtime = ManagedRuntime.make(
+    GatewayStore.layer(Buffer.alloc(32)).pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))),
+  );
 
   const owner = Bun.randomUUIDv7(),
     project = Bun.randomUUIDv7(),

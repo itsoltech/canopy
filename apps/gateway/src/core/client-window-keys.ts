@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "../store/range-seed.ts";
 import { turnVisible } from "../store/thread-history-sql.ts";
 import { isSqlite, textSet } from "../store/storage-sql.ts";
 import type { SqlClient, Statement } from "effect/sql";

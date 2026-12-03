@@ -6,7 +6,8 @@ import { bots, Provider } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { dockerAvailable, startPostgres } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { storeHooksLayer } from "../store-hooks.ts";
 import { SqlClient } from "effect/sql";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { handoffStore } from "./handoffs.ts";
@@ -139,7 +140,7 @@ const checkVisibility = SqlClient.SqlClient.use((sql) =>
       expect(withdrawn).not.toContain(second.text);
     }),
   ),
-).pipe(Effect.provide(BotStore.layer(Buffer.alloc(32))));
+).pipe(Effect.provide(BotStore.layer(Buffer.alloc(32)).pipe(Layer.provide(storeHooksLayer))));
 
 test("SQLite handoffs and thread reports follow the active audience across two messenger conversations", async () => {
   const file = join(tempDir("canopy-handoff-audience-"), "gateway.sqlite");

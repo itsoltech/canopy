@@ -5,13 +5,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Cause, Effect, Exit } from "effect";
 import { SqlClient } from "effect/sql";
 import type { CoreRuntime } from "../core/core.ts";
-import { GatewayStore } from "../store/store.ts";
+import { ConnectorStore } from "../connectors/store.ts";
 import type { AccountRow } from "./records.ts";
 import type { AccountRow as ConnectorAccount } from "../connectors/records.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 
 export class GitHubPat {
-  readonly run: <A, E>(effect: Effect.Effect<A, E, GatewayStore | SqlClient.SqlClient>) => Promise<A>;
+  readonly run: <A, E>(effect: Effect.Effect<A, E, ConnectorStore | SqlClient.SqlClient>) => Promise<A>;
   constructor(
     readonly runtime: CoreRuntime,
     readonly owner: string,
@@ -55,7 +55,7 @@ export class GitHubPat {
     const owner = this.owner;
 
     return this.run(
-      GatewayStore.use((s) =>
+      ConnectorStore.use((connectors) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
@@ -68,7 +68,7 @@ export class GitHubPat {
             return yield* Effect.fail(
               new ConnectError("Choose a GitHub personal access token from Connectors.", Code.FailedPrecondition),
             );
-          const credentials = yield* s.connectors.credentials(row);
+          const credentials = yield* connectors.credentials(row);
 
           // Only an explicitly selected official GitHub connector's bearer token is eligible.
           const header = Object.entries(credentials.headers ?? {}).find(

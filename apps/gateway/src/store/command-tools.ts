@@ -4,7 +4,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { CommandSchema, RunBotTurnSchema, type Command } from "@canopy/contracts";
 import { Array as Arr, Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { isSqlite } from "../store/storage-sql.ts";
+import { isSqlite } from "./storage-sql.ts";
 
 export const commandToolColumn = (sql: SqlClient.SqlClient) =>
   isSqlite(sql) ? sql`CASE WHEN c.kind='runBotTurn' THEN ${sql.unsafe(packedBotTools("c.id"))} END` : sql`NULL`;

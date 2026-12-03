@@ -1,12 +1,12 @@
 import { isSqlite, uuidSet, textSet } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "./range-seed.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ItemSchema, ThreadEventSchema, type Item } from "@canopy/contracts";
 import { attachmentPath, reduceItem } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
-import { THREAD_BLOB_BYTES } from "../attachments/preview-policy.ts";
+import { THREAD_BLOB_BYTES } from "./preview-policy.ts";
 import type { HistorySummary } from "./provider-history-summary.ts";
 import {
   historyBlobRefs,

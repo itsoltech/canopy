@@ -26,7 +26,7 @@ import { Invalid, NotFound } from "./store.ts";
 import { SECRET_PREFIX, checkRuntime, toUi, type ConfigRow, type WorkerRow } from "./instance-checks.ts";
 import { migrateProxies } from "./proxy-migration.ts";
 import { isCredentialEnv, protectCredentialEnv } from "./credential-env.ts";
-import { recordProviders } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 import { storedUserConfiguration } from "./instance-user-configuration.ts";
 import { settingsFrom } from "./instance-settings.ts";
 
@@ -233,7 +233,13 @@ export function instanceWrites(sql: SqlClient.SqlClient, secretsKey: Buffer, rea
 }
 
 /** Writes the workers' effective instances into their configurations. */
-export function instanceSync(sql: SqlClient.SqlClient, reads: InstanceReads, secretsKey: Buffer) {
+/** `recordProviders` publishes the result to linked computers in the same transaction. */
+export function instanceSync(
+  sql: SqlClient.SqlClient,
+  reads: InstanceReads,
+  secretsKey: Buffer,
+  recordProviders: ConfigJournal["recordProviders"],
+) {
   const { instances, assignments, threadUse } = reads;
 
   /** Secrets of this store (and of the per-worker profiles before it) that nothing references any more. */

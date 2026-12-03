@@ -1,7 +1,6 @@
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { AgentToolSessionDefaultsSchema, ui } from "@canopy/contracts";
-import { readSuggestionSettings } from "../connectors/thread-suggestion-access.ts";
 import { moduleSettings, type StoredModuleState } from "./module-transitions.ts";
 
 export interface SettingsRow {
@@ -97,6 +96,10 @@ export const toUser = (row: SettingsRow | undefined) => {
     ...(row && { updatedAt: timestampFromDate(new Date(row.updated_at)) }),
   });
 };
+
+/** Stored project `threadSuggestions`, read leniently. */
+export const readSuggestionSettings = (value: JsonValue) =>
+  fromJson(ui.ThreadSuggestionSettingsSchema, value, { ignoreUnknownFields: true });
 
 export const toProject = (projectId: string, row: SettingsRow | undefined) =>
   create(ui.ProjectSettingsSchema, {

@@ -4,8 +4,8 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { createHash } from "node:crypto";
 import { isSqlite } from "../store/storage-sql.ts";
-import { enqueueLegacy } from "./range-seed.ts";
-import { StoredThreadFields } from "./stored-thread-fields.ts";
+import { enqueueLegacy } from "../store/range-seed.ts";
+import { StoredThreadFields } from "../store/stored-thread-fields.ts";
 import { contentHash } from "./range-leases.ts";
 
 /** Called under the source barrier when legacy_ready is false. Converts moved history entity by entity. */

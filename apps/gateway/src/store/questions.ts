@@ -16,7 +16,7 @@ import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, NotFound, toInteraction, type InteractionRow, type TurnRow } from "./store.ts";
 import type { CallSource } from "./agent-bus.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
-import { isJsonArray, isJsonObject } from "../bots/json.ts";
+import { isJsonArray, isJsonObject } from "@canopy/domain/json";
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | NotFound | Invalid>;
 

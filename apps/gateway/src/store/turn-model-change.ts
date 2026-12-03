@@ -6,7 +6,7 @@ import { eventItemId } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { applyItem, insertEvent } from "./ingest-events.ts";
-import { forkChain } from "../computers/range-seed.ts";
+import { forkChain } from "./range-seed.ts";
 import { turnVisible } from "./thread-history-sql.ts";
 import { findModel } from "./models.ts";
 

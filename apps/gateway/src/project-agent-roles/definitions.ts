@@ -16,12 +16,7 @@ import { unwrap } from "../api/ui-errors.ts";
 import { coreState } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { Invalid } from "../store/errors.ts";
-import {
-  mutateRoleDocument,
-  ProjectRoleConflict,
-  readRoleDocuments,
-  validatedRole,
-} from "../store/project-agent-roles.ts";
+import { mutateRoleDocument, ProjectRoleConflict, readRoleDocuments, validatedRole } from "./documents.ts";
 
 type ListOptions = { slug?: string; metadataOnly?: boolean };
 

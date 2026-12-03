@@ -1,5 +1,8 @@
-import { isString } from "@canopy/domain/json";
+import { readFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { isString, parseObject, str } from "@canopy/domain/json";
 import { defineRule, type ESTree } from "@oxlint/plugins";
+import { importSourceVisitors, modulePath } from "./import-sources.ts";
 
 function memberName(node: ESTree.MemberExpression) {
   if (!node.computed && node.property.type === "Identifier") return node.property.name;
@@ -29,5 +32,67 @@ export const noRawRuntime = defineRule({
           context.report({ node, messageId: "raw" });
       },
     };
+  },
+});
+
+/** Leaf helpers outside `store/` that store code may import; they are linted as part of the store layer. */
+const storeLeaves = new Set(["sql-values.ts", "diagnostics/query-context.ts"]);
+
+function gatewayPackage(source: string) {
+  return str(parseObject(readFileSync(join(source, "../package.json"), "utf8"))["name"]);
+}
+
+/** Gateway source root (`apps/gateway/src`) containing `file`; empty outside the gateway. */
+function gatewaySource(file: string) {
+  const parts = file.split(sep);
+  const index = parts.findIndex((part, i) => part === "apps" && parts[i + 1] === "gateway" && parts[i + 2] === "src");
+
+  return index < 0 ? "" : parts.slice(0, index + 3).join(sep);
+}
+
+export const noStoreUpwardImports = defineRule({
+  meta: {
+    type: "problem",
+    messages: {
+      upward:
+        "The gateway store is a leaf layer: import only store/, sql-values.ts or diagnostics/query-context.ts, " +
+        "and reach other modules through store/hooks.ts ({{path}}).",
+      computed: "The gateway store is a leaf layer: import() and require() in store code need a literal module path.",
+    },
+  },
+  create(context) {
+    const file = resolve(context.filename);
+    const source = gatewaySource(file);
+
+    if (!source) return {};
+    const self = gatewayPackage(source);
+
+    function check(node: ESTree.Node | null | undefined) {
+      if (!node) return;
+      const path = modulePath(node);
+
+      if (!path) {
+        // Only import() and require() take expressions; a path the rule cannot read could escape the store.
+        context.report({ node, messageId: "computed" });
+
+        return;
+      }
+
+      if (!path.startsWith(".")) {
+        if (self && (path === self || path.startsWith(`${self}/`)))
+          context.report({ node, messageId: "upward", data: { path } });
+
+        return;
+      }
+
+      const target = relative(source, resolve(dirname(file), path))
+        .split(sep)
+        .join("/");
+
+      if (!target.startsWith("store/") && !storeLeaves.has(target))
+        context.report({ node, messageId: "upward", data: { path } });
+    }
+
+    return importSourceVisitors(check);
   },
 });

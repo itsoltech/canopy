@@ -4,12 +4,11 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { setTimeout as delay } from "node:timers/promises";
 import type { CoreRuntime } from "../core/core.ts";
-import { GatewayStore } from "../store/store.ts";
 import { oauthEgress } from "./oauth-egress.ts";
 import { OAuthNetworkFailure } from "./oauth-network.ts";
 import { authorizeOAuth } from "./oauth.ts";
 import { ConnectorFailure, oauthIdentityChanged, type AccountRow, type Credentials } from "./records.ts";
-import type { ConnectorStore } from "./store.ts";
+import { ConnectorStore } from "./store.ts";
 
 const failure = () => new ConnectorFailure("Connector needs reconnect");
 const usable = (row: AccountRow, testing: boolean) => row.status === "connected" || (testing && row.status === "error");
@@ -26,14 +25,14 @@ export async function slackUserCredentials(runtime: CoreRuntime, owner: string, 
 }
 
 async function refreshCredentials(runtime: CoreRuntime, owner: string, id: string, testing: boolean) {
-  const run = <A, E>(use: (store: ConnectorStore, sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
+  const run = <A, E>(use: (store: ConnectorStore["Service"], sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
     runDatabase(
       runtime,
       Effect.gen(function* () {
-        const gateway = yield* GatewayStore;
+        const connectors = yield* ConnectorStore;
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* use(gateway.connectors, sql);
+        return yield* use(connectors, sql);
       }),
     );
 

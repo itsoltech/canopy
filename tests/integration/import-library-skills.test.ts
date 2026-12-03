@@ -13,6 +13,7 @@ import { importFixture } from "./support/imports.ts";
 import { sourceRepository } from "./support/skill-sources.ts";
 import { undoSkill } from "../../apps/gateway/src/imports/library-apply-skills.ts";
 import type { LibraryRow } from "../../apps/gateway/src/imports/library-store.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 
 /**
  * CLI import, stack B stage 7 (docs/import.md, "Skille i pluginy"): skills of every CLI and of ~/.agents into the
@@ -390,8 +391,8 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
 
   test("Replace and Undo restore the entire repository source and commit the receipt atomically", async () => {
     const account = await f.gw.runtime.runPromise(
-      GatewayStore.use((s) =>
-        s.connectors.save(
+      ConnectorStore.use((s) =>
+        s.save(
           f.gw.userId,
           create(connectors.SaveConnectorAccountRequestSchema, {
             name: "Skill source",

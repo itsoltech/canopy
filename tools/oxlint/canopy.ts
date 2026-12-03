@@ -1,6 +1,6 @@
 import { definePlugin } from "@oxlint/plugins";
 import { noCrossAppImports } from "./app-boundaries.ts";
-import { noRawRuntime } from "./gateway.ts";
+import { noRawRuntime, noStoreUpwardImports } from "./gateway.ts";
 import { noClientStateImports, noUiImports } from "./ui-boundaries.ts";
 
 export default definePlugin({
@@ -9,6 +9,7 @@ export default definePlugin({
     "no-client-state-imports": noClientStateImports,
     "no-cross-app-imports": noCrossAppImports,
     "no-raw-runtime": noRawRuntime,
+    "no-store-upward-imports": noStoreUpwardImports,
     "no-ui-imports": noUiImports,
   },
 });

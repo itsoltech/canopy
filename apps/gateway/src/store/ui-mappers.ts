@@ -8,7 +8,7 @@ import { Match, Predicate } from "effect";
 import { classifyFailure, safeFailureDetail } from "@canopy/domain";
 import { toUiAttachment } from "./attachments.ts";
 import { toUiQuote } from "./quotes.ts";
-import { mentionsFromJson } from "../core/mentions.ts";
+import { mentionsFromJson } from "./mentions.ts";
 import { providerOf } from "./instance-config.ts";
 import { threadSandbox } from "./thread-sandbox.ts";
 import { threadNotice } from "./thread-notice.ts";

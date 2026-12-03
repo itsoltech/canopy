@@ -7,9 +7,8 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
 import { isAbsolutePath, normalizePath, pathKey, pathStyle, scratchBase } from "./paths.ts";
-import { projectTransaction } from "../config-sync/project-records.ts";
-import { configLock } from "../config-sync/persistence.ts";
-import { UUID } from "../config-sync/project-values.ts";
+import type { ConfigJournal } from "./hooks.ts";
+import { isUuid } from "./uuid.ts";
 
 export interface ProjectStore {
   /** Optional local id; config_items keeps the shared identity separately. */
@@ -183,11 +182,17 @@ const listProjects = (sql: SqlClient.SqlClient, ownerUserId: string) =>
     }),
   );
 
-const setProjectColor = (sql: SqlClient.SqlClient, ownerUserId: string, projectId: string, color: string) =>
-  projectTransaction(
+const setProjectColor = (
+  sql: SqlClient.SqlClient,
+  config: ConfigJournal,
+  ownerUserId: string,
+  projectId: string,
+  color: string,
+) =>
+  config.projectTransaction(
     sql,
     Effect.gen(function* () {
-      if (!UUID.test(projectId)) return yield* Effect.fail(new Invalid("Choose a valid project."));
+      if (!isUuid(projectId)) return yield* Effect.fail(new Invalid("Choose a valid project."));
       const trimmed = color.trim();
       const normalized = trimmed ? normalizeColor(trimmed) : "";
 
@@ -197,11 +202,17 @@ const setProjectColor = (sql: SqlClient.SqlClient, ownerUserId: string, projectI
     }),
   );
 
-const setProjectImage = (sql: SqlClient.SqlClient, ownerUserId: string, projectId: string, imageBase64: string) =>
-  projectTransaction(
+const setProjectImage = (
+  sql: SqlClient.SqlClient,
+  config: ConfigJournal,
+  ownerUserId: string,
+  projectId: string,
+  imageBase64: string,
+) =>
+  config.projectTransaction(
     sql,
     Effect.gen(function* () {
-      if (!UUID.test(projectId)) return yield* Effect.fail(new Invalid("Choose a valid project."));
+      if (!isUuid(projectId)) return yield* Effect.fail(new Invalid("Choose a valid project."));
 
       return yield* updateProjectAppearance(sql, ownerUserId, projectId, "image_base64", imageBase64);
     }),
@@ -226,7 +237,7 @@ function updateProjectAppearance(
   });
 }
 
-export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
+export function projectStore(sql: SqlClient.SqlClient, config: ConfigJournal): ProjectStore {
   return {
     createProject: (ownerUserId, name, shared) =>
       Effect.gen(function* () {
@@ -241,11 +252,11 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
         yield* sql`INSERT INTO projects (id, owner_user_id, name, slug) VALUES (${id}, ${ownerUserId.toLowerCase()}, ${trimmed}, ${slug})`;
 
         return create(ui.ProjectSchema, { id, name: trimmed, slug, kind: "project", workspaces: [] });
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
     lockProject: (ownerUserId, projectId) =>
       Effect.gen(function* () {
-        yield* configLock(sql, ownerUserId);
+        yield* config.lock(sql, ownerUserId);
 
         const rows = yield* sql`SELECT id FROM projects WHERE id = ${projectId}
               AND owner_user_id = ${ownerUserId} AND kind = 'project' AND archived_at IS NULL ${rowLock(sql)}`;
@@ -265,11 +276,12 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
               AND owner_user_id = ${ownerUserId} AND kind = 'project' AND archived_at IS NULL RETURNING id`;
 
         if (!rows.length) return yield* Effect.fail(new NotFound("project not found or is system-managed"));
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
-    setProjectColor: (ownerUserId, projectId, color) => setProjectColor(sql, ownerUserId, projectId, color),
+    setProjectColor: (ownerUserId, projectId, color) => setProjectColor(sql, config, ownerUserId, projectId, color),
 
-    setProjectImage: (ownerUserId, projectId, imageBase64) => setProjectImage(sql, ownerUserId, projectId, imageBase64),
+    setProjectImage: (ownerUserId, projectId, imageBase64) =>
+      setProjectImage(sql, config, ownerUserId, projectId, imageBase64),
 
     archiveProject: (ownerUserId, projectId) =>
       Effect.gen(function* () {
@@ -280,7 +292,7 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
         if (!rows.length) return yield* Effect.fail(new NotFound("project not found or is system-managed"));
         yield* sql`UPDATE schedules SET status = 'cancelled', next_run_at = NULL, lease_owner = NULL, lease_until = NULL, version = version + 1
               WHERE project_id = ${projectId} AND status IN ('active', 'paused')`;
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
     createWorkspace: ({ projectId: projectInput, workerId: workerInput, rootPath, label }) =>
       Effect.gen(function* () {
@@ -303,7 +315,7 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
                 VALUES (${id}, ${projectId}, ${workerId}, ${root}, ${label})`;
 
         return create(ui.WorkspaceSchema, { id, projectId, workerId, rootPath: root, label });
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
     updateWorkspace: (ownerUserId, { workspaceId, rootPath, label }) =>
       Effect.gen(function* () {
@@ -330,7 +342,7 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
           rootPath: root,
           label: nextLabel,
         });
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
     removeWorkspace: (ownerUserId, workspaceId) =>
       Effect.gen(function* () {
@@ -344,7 +356,7 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
           rootPath: current.root_path,
           label: current.label,
         });
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
     listProjects: (ownerUserId) => listProjects(sql, ownerUserId.toLowerCase()),
     projectsWithOrigin: (ownerUserId, origin) => sql<{ id: string }>`SELECT p.id FROM projects p
@@ -360,7 +372,7 @@ export function projectStore(sql: SqlClient.SqlClient): ProjectStore {
         WHERE w.id = ${workspace.id} AND w.project_id = p.id AND p.owner_user_id = ${ownerUserId}
           AND w.worker_id = ${workspace.workerId} AND w.root_path = ${workspace.rootPath}
           AND w.archived_at IS NULL AND p.archived_at IS NULL AND p.kind <> 'scratch'`.pipe(Effect.asVoid, (fx) =>
-        projectTransaction(sql, fx),
+        config.projectTransaction(sql, fx),
       ),
   };
 }

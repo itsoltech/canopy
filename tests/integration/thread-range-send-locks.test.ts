@@ -10,6 +10,7 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { readThreadRange } from "../../apps/gateway/src/computers/range-source.ts";
 import { freezeThread } from "../../apps/gateway/src/computers/move-source.ts";
 import { ingestThread } from "../../apps/gateway/src/store/ingest.ts";
+import { usageLedger } from "../../apps/gateway/src/store-hooks.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
@@ -142,7 +143,7 @@ describe.skipIf(!dockerAvailable)("thread publication, sends and moves lock orde
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* ingestThread(sql, gateway.workerId, "lock-order-regression", thread, [
+        return yield* ingestThread(sql, usageLedger, gateway.workerId, "lock-order-regression", thread, [
           create(ThreadEventSchema, {
             threadId: thread,
             eventId: crypto.randomUUID(),

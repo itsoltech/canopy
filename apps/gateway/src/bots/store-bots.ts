@@ -5,8 +5,8 @@ import { bots, Provider } from "@canopy/contracts";
 import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockModuleAdmission, lockModuleChanges } from "../store/module-access.ts";
-import { configLock } from "../config-sync/persistence.ts";
 import { unpinBot } from "../store/settings.ts";
+import type { ConfigJournal } from "../store/hooks.ts";
 import { Invalid } from "../store/store.ts";
 import { harnessOf, providerOf, type InstanceRow } from "../store/instance-config.ts";
 import type { BotRow, BotTurn, StoredCall } from "./types.ts";
@@ -75,7 +75,7 @@ function listBots(sql: SqlClient.SqlClient, user: string, includeArchived: boole
 }
 
 /** Bots: handoffs, models, lifecycle and creation by another bot. */
-export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
+export function botMethods(sql: SqlClient.SqlClient, journal: ConfigJournal, core: BotCore) {
   const { owned, active, stopTurns, fenced, catalogs, save, creationHop } = core;
 
   return {
@@ -133,7 +133,7 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
         Effect.gen(function* () {
           yield* lockModuleAdmission(sql, user);
 
-          if (archived) yield* configLock(sql, user);
+          if (archived) yield* journal.lock(sql, user);
           yield* owned(user, id, true);
 
           const row =
@@ -142,7 +142,7 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
             ))[0]!;
 
           const workers = archived ? yield* stopTurns(user, id, "Bot archived") : [];
-          const settings = archived ? yield* unpinBot(sql, user, id) : undefined;
+          const settings = archived ? yield* unpinBot(sql, journal, user, id) : undefined;
 
           return { bot: botView(row), workers, settings };
         }),
@@ -175,14 +175,14 @@ export function botMethods(sql: SqlClient.SqlClient, core: BotCore) {
           // Slack ingest locks the account before its conversations and never locks the bot.
           // Serialize admission before acquiring the rows needed to retire those conversations.
           yield* lockModuleChanges(sql, user);
-          yield* configLock(sql, user);
+          yield* journal.lock(sql, user);
           const bot = yield* owned(user, id, true);
 
           if (bot.moved_to) return yield* Effect.fail(new Invalid("this bot is moving to another computer"));
           yield* sql`UPDATE bots SET deleted_at = ${databaseNow(sql)}, status_line = '', revision = revision + 1,
             updated_at = ${databaseNow(sql)} WHERE id = ${id}`;
           const workers = yield* stopTurns(user, id, "Bot deleted");
-          const settings = yield* unpinBot(sql, user, id);
+          const settings = yield* unpinBot(sql, journal, user, id);
           yield* retireBotResources(sql, user, id);
 
           return { workers, settings };

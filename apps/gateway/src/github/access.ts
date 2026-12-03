@@ -4,7 +4,7 @@ import { GitHubHttp, GitHubHttpFailure } from "./http.ts";
 import { reconnect, type AccountRow, type TokenPair } from "./records.ts";
 import { TokenResponse } from "./schemas.ts";
 
-export type RunGitHub = <A, E>(use: (store: GitHubStore) => Effect.Effect<A, E>) => Promise<A>;
+export type RunGitHub = <A, E>(use: (store: GitHubStore["Service"]) => Effect.Effect<A, E>) => Promise<A>;
 
 export interface AccessToken {
   row: AccountRow;

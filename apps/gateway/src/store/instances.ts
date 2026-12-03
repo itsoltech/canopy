@@ -8,6 +8,7 @@ import { proxyManagementStore } from "./proxy-management.ts";
 import { proxyStore } from "./proxies.ts";
 import { proxyEnvMove } from "./proxy-env-move.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
+import { StoreHooks } from "./hooks.ts";
 
 /**
  * Global provider instances (docs/worker-config.md, section 9). An instance (harness + id) is defined once here
@@ -27,21 +28,28 @@ export class InstanceStore extends Context.Service<InstanceStore, InstanceApi>()
       InstanceStore,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        const { config } = yield* StoreHooks;
         const reads = instanceReads(sql);
-        const core = { ...reads, ...instanceWrites(sql, secretsKey, reads), ...instanceSync(sql, reads, secretsKey) };
-        const saves = instanceSave(sql, core, secretsKey);
-        const proxies = proxyStore(sql, secretsKey, core);
+
+        const core = {
+          ...reads,
+          ...instanceWrites(sql, secretsKey, reads),
+          ...instanceSync(sql, reads, secretsKey, config.recordProviders),
+        };
+
+        const saves = instanceSave(sql, config, core, secretsKey);
+        const proxies = proxyStore(sql, secretsKey, config, core);
 
         return InstanceStore.of(
           queryMethods("settings.store", {
             list: core.list,
             get: core.get,
             ...saves,
-            ...instanceMutations(sql, core, secretsKey),
-            ...instanceModels(sql, core),
+            ...instanceMutations(sql, config, core, secretsKey),
+            ...instanceModels(sql, config, core),
             ...proxies,
             ...proxyManagementStore(sql, secretsKey),
-            moveInstanceToProxy: proxyEnvMove(sql, secretsKey, core, { ...saves, ...proxies }),
+            moveInstanceToProxy: proxyEnvMove(sql, secretsKey, config, core, { ...saves, ...proxies }),
           }),
         );
       }),

@@ -10,7 +10,7 @@ import { readSteers, steerRows } from "./steer-select.ts";
 import { insertTurn, turnRows } from "./turn-record.ts";
 import { databaseNow, rowLock, uuidSet } from "./storage-sql.ts";
 import { createSteer } from "./steer-create.ts";
-import { mentionsFromJson, type StoredMentions } from "../core/mentions.ts";
+import { mentionsFromJson, type StoredMentions } from "./mentions.ts";
 import { storedShellResult } from "./shell-input.ts";
 import { toUiChecksNote } from "./pr-check-ui.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";

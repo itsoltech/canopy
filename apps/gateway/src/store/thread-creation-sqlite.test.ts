@@ -11,6 +11,7 @@ import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/in
 import { removedBranchCandidates, reserveRemovedBranch, finishRemovedBranch } from "./removed-branch-cleanup.ts";
 import { switchThreadWorktree } from "./thread-worktree-switch.ts";
 import { GatewayStore } from "./store.ts";
+import { storeHooksLayer } from "../store-hooks.ts";
 
 const directory = tempDir("canopy-thread-admission-");
 
@@ -42,7 +43,10 @@ function setup(name: string) {
     );
   }
 
-  const layer = GatewayStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file, { existing: true })));
+  const layer = GatewayStore.layer(Buffer.alloc(32)).pipe(
+    Layer.provide(storeHooksLayer),
+    Layer.provideMerge(sqliteLayer(file, { existing: true })),
+  );
 
   return { owner, other, project, workspace, worker, layer };
 }

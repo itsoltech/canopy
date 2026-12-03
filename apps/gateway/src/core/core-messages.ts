@@ -4,7 +4,7 @@ import { permissionGuidance, providerOf, supportsThreadPermission } from "@canop
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui, type CommandResult } from "@canopy/contracts";
 import { Effect, Match } from "effect";
-import { mentionsFromJson } from "./mentions.ts";
+import { mentionsFromJson } from "../store/mentions.ts";
 import { interruptTarget } from "../store/interrupt-target.ts";
 import { SteerStore, toUiDelivery, toUiSteer, turnEffort } from "../store/index.ts";
 import { coreDispatch } from "./core-commands.ts";

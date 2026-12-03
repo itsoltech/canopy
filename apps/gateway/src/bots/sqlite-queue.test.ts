@@ -13,10 +13,13 @@ import { BotStore } from "./store.ts";
 import { databaseNow } from "./storage.ts";
 import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
 import { outboxStore } from "../store/outbox.ts";
+import { storeHooks, storeHooksLayer } from "../store-hooks.ts";
 import { pruneDatabase } from "../maintenance/prune.ts";
 
 function open(file: string) {
-  return ManagedRuntime.make(BotStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
+  return ManagedRuntime.make(
+    BotStore.layer(Buffer.alloc(32)).pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))),
+  );
 }
 
 test("SQLite delivers a follow-up question after the watching bot's approved answer", async () => {
@@ -580,7 +583,7 @@ test("pending bot commands keep their ordered tool versions across SQLite upgrad
     await runtime.runPromise(
       SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
-          const outbox = outboxStore(sql);
+          const outbox = outboxStore(sql, storeHooks.admitBotCommand);
 
           const put = (command: typeof changed) =>
             outbox.enqueueCommand({ workerId: worker, command, ttlSeconds: 86400 });

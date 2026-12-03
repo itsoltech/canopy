@@ -6,8 +6,6 @@ import { projectSecretsStore } from "./project-secrets.ts";
 import { projectSecretLeasesStore } from "./project-secret-leases.ts";
 import { projectLoginLeasesStore } from "./project-login-leases.ts";
 import { SecretsKeyRing } from "./secrets-key-ring.ts";
-import { connectorStore } from "../connectors/store.ts";
-import { githubStore } from "../github/store.ts";
 import { workerStore, type WorkerStore } from "./workers-store.ts";
 import { workerConfigStore, type WorkerConfigStore } from "./worker-config-store.ts";
 import { projectStore, type ProjectStore } from "./projects-store.ts";
@@ -23,6 +21,7 @@ import { workspaceCopyStore } from "./workspace-copy.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
 import { rewindStore, type RewindStore } from "./rewinds.ts";
 import { threadSnoozeStore } from "./thread-snooze.ts";
+import { StoreHooks } from "./hooks.ts";
 
 /**
  * Gateway data access through Effect SQL. One service, grouped by concern. SQLite is the default
@@ -49,10 +48,8 @@ export class GatewayStore extends Context.Service<
   ThreadSecretsStore &
     ReturnType<typeof projectSecretsStore> &
     ReturnType<typeof projectSecretLeasesStore> &
-    ReturnType<typeof projectLoginLeasesStore> & {
-      connectors: ReturnType<typeof connectorStore>;
-      github: ReturnType<typeof githubStore>;
-    } & WorkerStore &
+    ReturnType<typeof projectLoginLeasesStore> &
+    WorkerStore &
     WorkerConfigStore &
     ProjectStore &
     ThreadStore &
@@ -73,23 +70,22 @@ export class GatewayStore extends Context.Service<
       GatewayStore,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        const hooks = yield* StoreHooks;
         const ring = SecretsKeyRing.from(keys);
         const secretsKey = ring.root;
 
         const store: GatewayStore["Service"] = {
-          connectors: queryMethods("connectors.store", connectorStore(sql, secretsKey)),
-          github: queryMethods("github.accounts", githubStore(sql, secretsKey)),
           ...queryMethods("secrets.store", threadSecretsStore(sql, secretsKey)),
           ...queryMethods("secrets.store", projectSecretsStore(sql, ring)),
           ...queryMethods("secrets.store", projectSecretLeasesStore(sql, ring)),
           ...queryMethods("secrets.store", projectLoginLeasesStore(sql)),
           ...queryMethods(
             "threads.lifecycle",
-            threadLifecycle(sql, (input) => store.enqueueCommand(input)),
+            threadLifecycle(sql, hooks, (input) => store.enqueueCommand(input)),
           ),
           ...queryMethods("workers.store", workerStore(sql)),
           ...queryMethods("settings.store", workerConfigStore(sql, secretsKey)),
-          ...queryMethods("projects.store", projectStore(sql)),
+          ...queryMethods("projects.store", projectStore(sql, hooks.config)),
           ...queryMethods(
             "threads.create",
             threadCreation(sql, () => store),
@@ -101,13 +97,13 @@ export class GatewayStore extends Context.Service<
             "events.history",
             threadSnapshot(sql, () => store),
           ),
-          ...queryMethods("commands.write", outboxStore(sql)),
+          ...queryMethods("commands.write", outboxStore(sql, hooks.admitBotCommand)),
           ...queryMethods(
             "threads.lifecycle",
             rewindStore(sql, () => store),
           ),
           ...queryMethods("interactions.store", interactionStore(sql)),
-          ...queryMethods("worktrees.store", worktreeStore(sql)),
+          ...queryMethods("worktrees.store", worktreeStore(sql, hooks.config)),
           ...queryMethods("worktrees.store", worktreeLifecycleStore(sql)),
           ...queryMethods("worktrees.store", workspaceCopyStore(sql)),
         };

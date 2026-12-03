@@ -10,8 +10,8 @@ import { SettingsStore } from "../store/index.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreLog, coreRun } from "./core-broadcast.ts";
-import { configLock } from "../config-sync/persistence.ts";
 import { unpinBot, type AppearancePreferencePatch } from "../store/settings.ts";
+import { StoreHooks } from "../store/hooks.ts";
 import { validateSandboxProfiles, validateUserSettings } from "./settings-validation.ts";
 import type { ModuleChange } from "../store/module-transitions.ts";
 import { botModuleChanged } from "./bot-module-runtime.ts";
@@ -87,9 +87,14 @@ export async function coreUnpinRemoteBot(core: GatewayCore, botId: string) {
 
   const settings = await core[coreState].actions
     .run(
-      Effect.flatMap(SqlClient.SqlClient, (sql) =>
-        sql.withTransaction(Effect.andThen(configLock(sql, userId), unpinBot(sql, userId, botId))),
-      ),
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const hooks = yield* StoreHooks;
+
+        return yield* sql.withTransaction(
+          Effect.andThen(hooks.config.lock(sql, userId), unpinBot(sql, hooks.config, userId, botId)),
+        );
+      }),
     )
     .catch(() => {
       coreLog(core, "bots: could not remove a local pin after remote deletion");

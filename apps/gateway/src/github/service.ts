@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Cause, Effect, Exit, Schema } from "effect";
 import type { CoreRuntime } from "../core/core.ts";
-import { GatewayStore } from "../store/store.ts";
+import { GitHubStore } from "./store.ts";
 import { GitHubHttp, type GitHubOptions } from "./http.ts";
 import { GitHubAccess, type RunGitHub } from "./access.ts";
 import { GitHubDeviceFlow } from "./device.ts";
@@ -38,7 +38,7 @@ export class GitHubAccounts {
     settleCheckNotes?: () => Promise<void>,
   ) {
     this.run = async (use) => {
-      const result = await runDatabase(runtime, Effect.exit(GatewayStore.use((s) => use(s.github)).pipe(queryRpc)));
+      const result = await runDatabase(runtime, Effect.exit(GitHubStore.use(use).pipe(queryRpc)));
 
       if (Exit.isFailure(result)) throw Cause.squash(result.cause);
 

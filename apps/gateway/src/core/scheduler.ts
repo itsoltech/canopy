@@ -3,7 +3,7 @@ import type { Effect } from "effect";
 import type { ui } from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, type ScheduleRow, type TurnRow } from "../store/index.ts";
 import type { FiredSchedule } from "../store/agent-bus.ts";
-import { nextStoredCronRun } from "./cron.ts";
+import { nextStoredCronRun } from "../store/cron.ts";
 
 /**
  * Platform scheduler (docs/agent-bus.md#5-harmonogram): replaces provider-native timers. Due schedules

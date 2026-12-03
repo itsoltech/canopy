@@ -1,4 +1,4 @@
-import { commandToolColumn, insertCommand } from "./command-tools.ts";
+import { commandToolColumn, insertCommand } from "../store/command-tools.ts";
 import { readCommand, type StoredCommand } from "@canopy/db/stored-command";
 import { BotHistoryChanged } from "./harness-admission.ts";
 import { jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow } from "./storage.ts";
