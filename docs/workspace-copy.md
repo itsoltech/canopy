@@ -115,7 +115,14 @@ Na Windows pustą rezerwację celu usuwa tuż przed rename, ponieważ system nie
 pozwala zastąpić istniejącego katalogu; ukończony checkout nadal publikuje atomowo.
 Receipt zapisuje wyłącznie identyfikator transferu, ścieżki i tożsamości
 (device/inode) katalogów, stan i czas ostatniego prepare. Anulowanie albo błąd
-sumy całości usuwa tylko katalogi o zapisanej tożsamości. Przerwany transfer
+sumy całości usuwa tylko katalogi o zapisanej tożsamości. Prywatny `.canopy-copy-*`
+znika razem z zawartością, a rezerwacja celu wyłącznie nierekurencyjnym `rmdir`,
+gdy jest pusta. Pliki dodane do niej po prepare zostają razem z katalogiem, a receipt
+i tak jest usuwany, więc odzyskiwanie nie wraca do niego przy kolejnych startach.
+Publikacja odrzuca niepusty cel komunikatem **The destination is no longer empty.**
+Katalogu, którego nie da się teraz usunąć (zajęty, brak uprawnień), odzyskiwanie
+nie przerywa: jego receipt zostaje do następnej próby i nie blokuje innych
+transferów. Przerwany transfer
 w stanie `writing` (restart workera, bezczynność, wyłączenie) zostaje na
 `COPY_RESUME_MS` (24 h): `WorkspaceCopyPrepare.resume` z tym samym tokenem
 podejmuje go, cel usuwa pliki spoza nowego wyboru, innego typu i rozmiaru,
