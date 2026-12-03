@@ -156,6 +156,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     ctx.connectorMcp = codexConnectorMcp(ctx);
     yield* Effect.addFinalizer(() =>
       Effect.promise(async () => {
+        for (const entry of ctx.byPlatform.values()) entry.turnStartPublication.close();
         await ctx.connectorMcp?.close();
       }),
     );
@@ -193,6 +194,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
 
           if (notification.method === "thread/closed" && entry) {
             ctx.projectSecrets?.reset(entry.platformId);
+            entry.turnStartPublication.cancelPending();
             entry.onClosed?.();
           }
 

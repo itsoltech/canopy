@@ -6,9 +6,10 @@ import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
 import { codexAppServerLaunch } from "../providers/codex/launch.ts";
 import { directCodexHome } from "../providers/codex/home.ts";
 import { generateGrokText } from "../providers/grok/generate-text.ts";
-import { CodexTextError, generateClaudeText, generateCodexText } from "../providers/generate-text.ts";
+import { CodexTextError, generateClaudeText, generateCodexText, type TextInput } from "../providers/generate-text.ts";
 import { claudeProfileOptions } from "../providers/claude/profile.ts";
 import { prepareClaudeHome } from "../providers/claude/home.ts";
+import type { ResolvedProfile } from "../providers/profiles.ts";
 
 import { CommandError, usableBy, type CommandOutput } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
@@ -141,28 +142,7 @@ export class TextGeneration {
             abort.signal,
           ),
         ),
-        Match.orElse(() =>
-          generateCodexText(
-            chosen,
-            {
-              dataDir: this.ctx.state.options.dataDir,
-              profile,
-              pricing: this.ctx.state.pricing,
-              clientVersion: this.ctx.state.options.clientVersion,
-              loginHome: directCodexHome(profile, config.codex.linkDeviceLogin, this.ctx.state.deviceHomes.codex),
-              launch: codexAppServerLaunch(
-                [profile],
-                process.env,
-                executable,
-                undefined,
-                sourceHome,
-                profile.env,
-                runtime.launchArgs,
-              ),
-            },
-            abort.signal,
-          ),
-        ),
+        Match.orElse(() => this.#runCodex(chosen, profile, config, sourceHome, executable, abort.signal)),
       );
 
       return { generatedText: text, consumedUsages: [...consumed.values()] };
@@ -180,6 +160,40 @@ export class TextGeneration {
       this.ctx.state.generations.delete(abort);
       completed.resolve();
     }
+  }
+
+  #runCodex(
+    input: TextInput,
+    profile: ResolvedProfile,
+    config: AppliedConfig,
+    sourceHome: string,
+    executable: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const { state, ops } = this.ctx;
+
+    return generateCodexText(
+      input,
+      {
+        dataDir: state.options.dataDir,
+        profile,
+        pricing: state.pricing,
+        clientVersion: state.options.clientVersion,
+        onScratchCleanupFailure: (code) =>
+          ops.log(`Codex text generation cleanup failed (stage=scratch_cleanup code=${code})`),
+        loginHome: directCodexHome(profile, config.codex.linkDeviceLogin, state.deviceHomes.codex),
+        launch: codexAppServerLaunch(
+          [profile],
+          process.env,
+          executable,
+          undefined,
+          sourceHome,
+          profile.env,
+          profile.runtime.launchArgs,
+        ),
+      },
+      signal,
+    );
   }
 
   #logCodexFailure(cause: unknown, signal: AbortSignal) {

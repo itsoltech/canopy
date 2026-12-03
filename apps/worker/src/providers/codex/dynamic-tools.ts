@@ -100,6 +100,13 @@ function approvalDetails(detail: typeof ApprovalDetails.Type): JsonObject {
   return { ...(detail.command && { command: detail.command }), ...(reason && { reason }) };
 }
 
+const unconfirmedSpawnTurn = {
+  contentItems: [
+    { type: "inputText", text: "Canopy could not confirm the turn for this subagent. Try again in an active turn." },
+  ],
+  success: false,
+} satisfies v2.DynamicToolCallResponse;
+
 export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHandler {
   const { options, byCodex, mcpSpecs } = ctx;
 
@@ -200,15 +207,25 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
           ) satisfies v2.DynamicToolCallResponse;
         }
 
+        const connectorAccountId =
+          mcpSpecs.get(entry.platformId)?.connectorTools.find((tool) => tool.name === call.tool)?.accountId ?? "";
+
+        const delegates = call.tool === "spawn_thread" && !connectorAccountId;
+
+        const turnId = delegates
+          ? await entry.turnStartPublication.wait(call.turnId)
+          : entry.codexToPlatform.get(call.turnId);
+
+        if (delegates && (!turnId || byCodex.get(call.threadId) !== entry)) return unconfirmedSpawnTurn;
+
         const result = await options.callTool(
           create(AgentToolCallSchema, {
             callId: toolCallId(entry.platformId, call.callId),
             threadId: entry.platformId,
-            turnId: entry.codexToPlatform.get(call.turnId) ?? "",
+            turnId: turnId ?? "",
             itemId: call.callId,
             toolName: call.tool,
-            connectorAccountId:
-              mcpSpecs.get(entry.platformId)?.connectorTools.find((t) => t.name === call.tool)?.accountId ?? "",
+            connectorAccountId,
             argumentsJson: JSON.stringify(call.arguments ?? {}),
           }),
         );

@@ -8,6 +8,7 @@ import { RolloutTail } from "./rollout.ts";
 
 import type { Entry, CodexThreadContext } from "./thread-types.ts";
 import type { SandboxEvidence } from "./sandbox-profile.ts";
+import { TurnStartPublication } from "./turn-start-publication.ts";
 
 export function registerThread(
   ctx: CodexThreadContext,
@@ -61,6 +62,7 @@ export function registerThread(
     mapper,
     pendingTurns,
     pendingNotifications: [],
+    turnStartPublication: new TurnStartPublication(),
     recording: Semaphore.makeUnsafe(1),
     recordingNotifications: false,
     warnedLateTurns: new Set(),
