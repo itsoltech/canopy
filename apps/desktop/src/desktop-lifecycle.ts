@@ -1,16 +1,15 @@
 import { app } from "electron";
 import { resolve } from "node:path";
-import { desktopUserData, type desktopIdentity } from "./identity.ts";
+import type { desktopIdentity } from "./identity.ts";
 import { registerSecondInstance } from "./relaunch.ts";
 import { DesktopUsagePing } from "./usage-ping.ts";
 
 /** Configure the shell before taking the instance lock, which depends on userData. */
 export function configureDesktopApplication(identity: ReturnType<typeof desktopIdentity>) {
-  const userDataOverride = process.env["CANOPY_USER_DATA"];
-  const userData = userDataOverride ? resolve(userDataOverride) : desktopUserData(app.getPath("appData"));
+  const userData = process.env["CANOPY_USER_DATA"];
 
-  app.setPath("userData", userData);
-  const usagePing = new DesktopUsagePing(userData);
+  if (userData) app.setPath("userData", resolve(userData));
+  const usagePing = new DesktopUsagePing(app.getPath("userData"));
   app.setAboutPanelOptions({ applicationName: identity.displayName });
 
   if (process.platform === "win32") app.setAppUserModelId(identity.appId);

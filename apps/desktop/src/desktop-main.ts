@@ -14,7 +14,7 @@ import { savedRemoteClient } from "./client-vault.ts";
 import { closeModeChooser, ConfigurationLock, openModeChooser, registerModeIpc } from "./mode-configuration.ts";
 import { Logs } from "./runtime/log.ts";
 import { controllerEntry, runtimePaths } from "./runtime/launch.ts";
-import { desktopIdentity } from "./identity.ts";
+import { desktopIdentity, desktopUserData } from "./identity.ts";
 import { DesktopUpdates } from "./updates.ts";
 import { quitKeyEvent } from "./quit-key-event.ts";
 import { createDesktopQuitGuard, registerQuitIpc } from "./quit-ipc.ts";
@@ -49,6 +49,8 @@ const identity = desktopIdentity();
 
 // Electron also uses this name for Keychain / Secret Service encryption keys.
 app.setName(identity.productName);
+
+app.setPath("userData", desktopUserData(app.getPath("appData")));
 
 const { ownsInstance, usagePing } = configureDesktopApplication(identity);
 
