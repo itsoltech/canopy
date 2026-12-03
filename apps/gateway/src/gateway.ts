@@ -447,6 +447,7 @@ async function close(presence: string) {
     core.updateCenter.stop();
     core.updates.close();
     core.desktopControl.close();
+    core.mobile.close();
     core.appControl.close();
     core.secrets.stop();
     await closeGatewayStep("memory reflection", () => reflection.stop());

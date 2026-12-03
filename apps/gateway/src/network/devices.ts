@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import type { Interceptor } from "@connectrpc/connect";
+import { createContextValues, type Interceptor } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { MAX_ATTACHMENT_RPC_BYTES } from "@canopy/domain";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
@@ -9,6 +9,7 @@ import type { GatewayCore } from "../core/core.ts";
 import type { Handler } from "./listener.ts";
 import type { NetworkAccess } from "./network.ts";
 import { offerWorkerRoutes } from "./workers.ts";
+import { pairingPeer } from "../core/pairing-attempts.ts";
 import { workerRoutes } from "../worker-link/routes.ts";
 
 /** Native RPCs only: reject browser origins and authenticate every service at its boundary. The BFF service token is never valid here. */
@@ -23,6 +24,8 @@ export function mountMobileNetwork(core: GatewayCore, network: NetworkAccess, ma
     },
     interceptors: [...interceptors, deviceTokenAuth(core.mobile)],
     readMaxBytes: DEFAULT_READ_MAX_BYTES,
+    // The pairing budget keys on the TCP peer; forwarded headers are caller-controlled.
+    contextValues: (request) => createContextValues().set(pairingPeer, request.socket.remoteAddress),
   });
 
   const workers = connectNodeAdapter({

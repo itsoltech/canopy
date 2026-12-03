@@ -200,6 +200,8 @@ describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinn
     expect((await desktop.getOverview({})).projects.some((p) => p.id === project)).toBe(false);
     expect(await failure(desktop.renameProject({ projectId: project, name: "Stolen" }))).toContain("not found");
     await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [foreign, client.deviceId]);
+    // Edits outside revoke() must reset cached device authentication.
+    gw.core.mobile.reset();
     expect(await failure(desktop.getOverview({}))).toContain("revoked");
     expect(await failure(gw.api.revokeMobileDevice({ id: client.deviceId }))).toContain("not found");
     await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [gw.userId, client.deviceId]);

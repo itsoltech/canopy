@@ -15,6 +15,7 @@ import { WorkerAdministration } from "../../apps/gateway/src/core/worker-adminis
 import { loadLocalConfig } from "@canopy/domain/worker-local-config";
 import { Result } from "effect";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { connectWorker, startGateway } from "./helpers.ts";
 
 let gw: TestGateway;
 let dir = "";
@@ -206,6 +207,60 @@ describe.skipIf(!dockerAvailable)("worker enrollment and credential lifecycle ov
     expect(audit).toContain("worker.archive");
     expect(audit).not.toContain(rotated.credential);
   }, 30_000);
+
+  test("an upper-case worker id still closes that worker's live link and pending handshake", async () => {
+    const invitation = await gw.api.createWorkerEnrollment({ name: "Case-insensitive" });
+    const enrolled = await client.enroll({ enrollmentToken: invitation.token, host });
+    const upper = enrolled.workerId.toUpperCase();
+    const live = await gw.connect(enrolled.workerId, enrolled.workerCredential, "linux");
+    expect(gw.core.link.connections.has(enrolled.workerId)).toBe(true);
+
+    const rotated = await gw.api.rotateWorkerCredential({ workerId: upper });
+    await live.link.closed;
+    expect(gw.core.link.connections.has(enrolled.workerId)).toBe(false);
+
+    // A handshake that authenticated before the revoke must not register afterwards.
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    const isolated = await startGateway({
+      link: {
+        authenticate: async (credential) => (credential === rotated.credential ? enrolled.workerId : undefined),
+        welcome: async () => {
+          entered.resolve();
+          await release.promise;
+
+          return { heartbeatIntervalSeconds: 15 };
+        },
+      },
+    });
+
+    const admin = new WorkerAdministration({
+      runtime: gw.runtime,
+      userId: gw.userId,
+      link: isolated.link,
+      publish: () => {},
+      removed: () => {},
+      changed: async () => {},
+    });
+
+    try {
+      const pending = connectWorker(isolated.server.url, {
+        credential: rotated.credential,
+        hello: { workerId: enrolled.workerId, host, providers: [{ provider: Provider.CLAUDE, available: true }] },
+      });
+
+      await entered.promise;
+      await admin.manage(upper, "revoke");
+      release.resolve();
+      expect(await failure(pending)).toContain("worker credentials changed");
+      expect(isolated.link.connections.size).toBe(0);
+    } finally {
+      release.resolve();
+      await isolated.link.shutdown();
+      await isolated.server.close();
+    }
+  });
 
   test("concurrent exchange has one winner; expired/revoked tokens and other owners cannot mutate enrollment or workers", async () => {
     const invitation = await gw.api.createWorkerEnrollment({ name: "Race" });

@@ -1,5 +1,9 @@
 # Dostęp sieciowy (Network access)
 
+Aktualizacja (2026-12-03, kod źródłowy): uwierzytelnienie tokenu urządzenia jest pamiętane
+krótko i unieważniane synchronicznie przy odwołaniu
+([Uwierzytelnianie](#uwierzytelnianie-na-listenerze)).
+
 Aktualizacja (2026-12-03): listener Network access przyjmuje dla `GatewayService`
 wyłącznie odwoływalne tokeny sparowanych urządzeń. Token usługi BFF
 (`CANOPY_UI_SERVICE_TOKEN`) daje tu `Unauthenticated`. Operacje lokalne wymagają
@@ -129,6 +133,14 @@ urządzeń. Token usługi BFF (`CANOPY_UI_SERVICE_TOKEN`) nie jest akceptowany n
 dla odczytów i kończy się `Unauthenticated`. Główny port gRPC (`serviceTokenAuth`)
 przyjmuje wyłącznie token usługi BFF i pozwala BFF zmienić ustawienie także przy
 wyłączonym Network access. Tokeny urządzeń nie działają na porcie procesu.
+
+Interceptor sprawdza token i rejestruje strumień urządzenia w jednym synchronicznym kroku.
+Gateway pamięta przez 15 s do 1024 zweryfikowanych tokenów, kluczowanych SHA-256 tokenu.
+Kolejne RPC urządzenia w tym czasie nie czytają bazy. `last_seen_at` może więc spóźniać się
+o ten czas ponad minutową dokładność zapisu. Odwołanie urządzenia (także `UnpairMobileDevice`)
+od razu usuwa jego wpisy i przerywa jego strumienie. Odczyt bazy rozpoczęty przed odwołaniem
+nie dopuści już tego urządzenia. Zmiany tabeli urządzeń poza odwołaniem wymagają
+`MobileDevices.reset()`. Zamknięcie gatewaya wyłącza tę pamięć.
 
 Operacje lokalne wymagają pozytywnej tożsamości usługi z portu procesu
 (`localService`: `serviceIdentity === true` i protokół inny niż `canopy.link`).

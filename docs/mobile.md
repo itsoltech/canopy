@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-03, kod źródłowy). Limit wymiany kodu parowania liczy próby osobno dla adresu
+klienta, pod wspólnym sufitem procesu. [Parowanie](#parowanie-i-granica-uprawnień)
+
 Status (2026-12-03, kod źródłowy). Porcje strumienia z przypiętego transportu są dekodowane
 z base64 przez `Uint8Array.fromBase64` albo blokowo, bez pętli po łańcuchu `atob`.
 [Transport](#transport-czy-react-native-obsługuje-grpc)
@@ -1030,8 +1033,14 @@ Migracja **0046_mobile_devices** tworzy `mobile_pairings` i `mobile_devices`:
 właściciel, nazwa/platforma, utworzenie, last seen, revocation, hash kodu/tokenu.
 Transakcja z blokadą wiersza i ponownym sprawdzeniem czasu zapobiega podwójnej wymianie,
 wyścigowi z revoke i zużyciu po wygaśnięciu. Maksymalnie 20 aktywnych zaproszeń właściciela.
-Wymiana ma wspólny limit 30 prób/min na proces; zmiana kodu/IP/forwarded headers nie resetuje go.
-Restarty resetują licznik. Architektura zakłada jeden proces gatewaya.
+Wymiana ma limit 10 odrzuconych kodów/min na adres klienta (IPv4 albo prefiks IPv6 /64) oraz
+wspólny sufit 60 wymian/min na proces, liczący także udane. Adres to peer gniazda TCP; nagłówki
+proxy (`X-Forwarded-For`) go nie zmieniają. Zmiana kodu nie resetuje limitu, a wyczerpany limit
+jednego adresu nie blokuje innych. Udana wymiana nie zużywa limitu adresu. Zła nazwa lub platforma
+dostaje `InvalidArgument` przed sprawdzeniem kodu i nie zużywa żadnego z limitów. Za lokalnym
+reverse proxy kluczem jest adres samego proxy, więc wszyscy jego klienci dzielą jeden limit adresu.
+Wspólny klucz `unknown` dostają tylko żądania bez adresu gniazda.
+Restarty resetują liczniki. Architektura zakłada jeden proces gatewaya.
 
 Migracja **0056_mobile_network** odwołuje starsze tokeny i niewykorzystane kody. Urządzenia
 z `pairing_version=1` mają w Settings jasne „Pair again”; zapis telefonu bez pinu prowadzi
