@@ -69,12 +69,13 @@
 
   let open = $state(false);
   let active = $state(-1);
+  let activeFromPointer = $state(false);
   let button = $state<HTMLButtonElement>();
   let typeahead = selectTypeahead();
   const optionId = (index: number) => `${uid}-option-${index}`;
 
   $effect(() => {
-    if (!open || !options[active] || options[active]?.disabled) active = selectedIndex(options, selected?.value);
+    if (!open || !options[active] || options[active]?.disabled) setActive(selectedIndex(options, selected?.value));
   });
 
   $effect(() => {
@@ -86,7 +87,8 @@
   });
 
   $effect(() => {
-    if (open && active >= 0) document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
+    if (open && active >= 0 && !activeFromPointer)
+      document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
   });
 
   $effect(() => {
@@ -102,6 +104,11 @@
 
     return () => owner?.removeEventListener("reset", reset);
   });
+
+  function setActive(index: number, fromPointer = false) {
+    active = index;
+    activeFromPointer = fromPointer;
+  }
 
   function choose(index: number) {
     const option = options[index];
@@ -127,15 +134,16 @@
         event.preventDefault();
         open = true;
 
-        if (wasOpen) active = moveOption(options, active, event.key === "ArrowDown" ? 1 : -1);
+        if (wasOpen) setActive(moveOption(options, active, event.key === "ArrowDown" ? 1 : -1));
 
         return;
       case "Home":
       case "End":
         event.preventDefault();
         open = true;
-        active =
-          event.key === "Home" ? options.findIndex((o) => !o.disabled) : options.findLastIndex((o) => !o.disabled);
+        setActive(
+          event.key === "Home" ? options.findIndex((o) => !o.disabled) : options.findLastIndex((o) => !o.disabled),
+        );
 
         return;
       case "Enter":
@@ -165,7 +173,7 @@
 
     if (event.key.length === 1 && !event.altKey) {
       event.preventDefault();
-      active = typeahead(options, wasOpen ? active : selectedIndex(options, selected?.value), event.key);
+      setActive(typeahead(options, wasOpen ? active : selectedIndex(options, selected?.value), event.key));
       open = true;
     }
   }
@@ -255,7 +263,7 @@
                 ]}
                 onpointerdown={(event) => event.preventDefault()}
                 onpointermove={() => {
-                  if (!option.disabled) active = index;
+                  if (!option.disabled) setActive(index, true);
                 }}
                 onclick={() => choose(index)}
               >

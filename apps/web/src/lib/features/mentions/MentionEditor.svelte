@@ -150,7 +150,7 @@
   let trigger = $state<ActiveTrigger>();
 
   let dismissed = $state<string>();
-  let active = $state(0);
+  let active = $state({ index: 0, fromPointer: false });
   let popupOpen = $state(false);
 
   const blocks = new CodeBlocks({
@@ -233,7 +233,7 @@
   });
 
   $effect(() => {
-    if (active >= options.length) active = Math.max(0, options.length - 1);
+    if (active.index >= options.length) active.index = Math.max(0, options.length - 1);
   });
 
   /** While inline code is written again (its own input events come back here). */
@@ -289,7 +289,7 @@
     dismissed = undefined;
 
     if (found.char === trigger?.char && found.query === trigger?.query) return;
-    active = 0;
+    active = { index: 0, fromPointer: false };
     trigger = found;
 
     // Catalog triggers query from the effect above (it also follows the catalog arriving).
@@ -422,16 +422,17 @@
     if (trigger && popupOpen) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
 
         if (options.length > 0)
-          active = (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+          active = { index: (active.index + step + options.length) % options.length, fromPointer: false };
 
         return;
       }
 
-      if ((event.key === "Enter" || event.key === "Tab") && plainKey && options[active]) {
+      if ((event.key === "Enter" || event.key === "Tab") && plainKey && options[active.index]) {
         event.preventDefault();
-        choose(options[active]!);
+        choose(options[active.index]!);
 
         return;
       }
@@ -566,9 +567,13 @@
         id="{id}-popup"
         {...list}
         {optionIcon}
-        {active}
+        active={active.index}
+        revealActive={!active.fromPointer}
         onchoose={choose}
-        onactive={(index) => (active = index)}
+        onhover={(index) => {
+          active.index = index;
+          active.fromPointer = true;
+        }}
       />
     {/if}
   </MentionSuggestions>
@@ -604,7 +609,7 @@
     aria-disabled={disabled || undefined}
     aria-autocomplete={sources ? "list" : undefined}
     aria-controls={sources ? `${id}-popup-list` : undefined}
-    aria-activedescendant={popupOpen && options.length > 0 ? `${id}-popup-option-${active}` : undefined}
+    aria-activedescendant={popupOpen && options.length > 0 ? `${id}-popup-option-${active.index}` : undefined}
     contenteditable={disabled ? "false" : "true"}
     data-composer-editor
     spellcheck="true"

@@ -18,11 +18,12 @@
     label,
     options,
     active,
+    revealActive,
     loading,
     error,
     empty,
     onchoose,
-    onactive,
+    onhover,
     optionIcon,
     class: className,
   }: {
@@ -30,12 +31,13 @@
     label: string;
     options: readonly MentionOption[];
     active: number;
+    revealActive: boolean;
     loading: boolean;
     error: string | undefined;
     /** Shown when nothing matches (says what this trigger lists). */
     empty: string;
     onchoose: (option: MentionOption) => void;
-    onactive: (index: number) => void;
+    onhover: (index: number) => void;
     optionIcon?: Snippet<[MentionOption]>;
     class?: ClassValue;
   } = $props();
@@ -79,7 +81,7 @@
   });
 
   $effect(() => {
-    if (active < 0) return;
+    if (!revealActive || active < 0) return;
 
     if (active === 0)
       document
@@ -139,7 +141,7 @@
           data-active={index === active || undefined}
           class={["flex items-start gap-2.5", listboxOptionClasses]}
           onpointermove={(event) => {
-            if (event.pointerType !== "touch") onactive(index);
+            if (event.pointerType !== "touch") onhover(index);
           }}
           onpointerup={(event) => pick(event, option)}
           onclick={(event) => {
