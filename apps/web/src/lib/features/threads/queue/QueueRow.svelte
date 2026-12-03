@@ -13,9 +13,9 @@
   import QueueSummary from "./QueueSummary.svelte";
 
   /**
-   * One queued message: its handle (the queue icon; the grip on hover or focus, always on touch), the text on
-   * one line, what it overrides, and its actions — Steer (into the running turn now), delete, and "…". Drag the
-   * handle to reorder, or press Alt+↑/↓ anywhere in the row (↑/↓ on the handle). While dragged (`drag`) the row
+   * One queued message: the text on one line, what it overrides, and its actions — Steer (into the running turn
+   * now), delete, and "…". With multiple messages, drag the handle (the queue icon; the grip on hover or focus,
+   * always on touch), or press Alt+↑/↓ anywhere in the row (↑/↓ on the handle). While dragged (`drag`) the row
    * lifts, tilts and follows the pointer (`offset`), the rows it passes slide aside, and on release it settles
    * into its new slot (QueueDrag).
    */
@@ -70,7 +70,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (count < 2 || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
 
     // ↑/↓ alone on the handle; Alt+↑/↓ anywhere in the row.
     if (!event.altKey && event.target !== handle) return;
@@ -94,7 +94,11 @@
   {onkeydown}
 >
   <div class="flex min-h-12 items-center gap-1 px-3 sm:min-h-7 sm:[&_.ui-button]:focus-visible:-outline-offset-2">
-    <QueueHandle label={text} bind:element={handle} {ondragstart} />
+    {#if count > 1}
+      <QueueHandle label={text} bind:element={handle} {ondragstart} />
+    {:else}
+      <span class="size-4 shrink-0" aria-hidden="true"></span>
+    {/if}
     <div class="flex min-w-0 flex-1 items-center gap-1">
       {#if preview.text}
         <p
