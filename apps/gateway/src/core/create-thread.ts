@@ -1,5 +1,6 @@
 import { claimedThreadCreation, saveRemoteParent, type RemoteParent } from "../store/thread-creation-admission.ts";
 import { planCreation, type CreationPlan } from "./thread-creation-plan.ts";
+import { defaultThreadPermission } from "./thread-permission-default.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { MentionKind, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import type { PreparedWorkspace } from "../worktrees/index.ts";
@@ -228,9 +229,15 @@ async function createOnce(
     return previous;
   }
 
+  // Placement validation owns the rejection for a missing or inaccessible workspace.
+  const request =
+    options.ownerInput && !options.automated && !input.parentThreadId && !input.forkAtTurnId && !input.permissionMode
+      ? { ...input, permissionMode: (await defaultThreadPermission(core, input.projectId)) ?? input.permissionMode }
+      : input;
+
   return withPreparedThread(
     core,
-    await planCreation(core, input, options.automated),
+    await planCreation(core, request, options.automated),
     options,
     (start) => start(),
     fingerprint,

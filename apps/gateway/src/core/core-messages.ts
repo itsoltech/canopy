@@ -1,3 +1,4 @@
+import { checkDelegatedPermission } from "./thread-permission-default.ts";
 import { checkAdvisorPlacement } from "./thread-advisor.ts";
 import { storeAdvisor } from "../store/thread-advisor.ts";
 import { permissionGuidance, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
@@ -232,15 +233,19 @@ export interface CoreMessagesMethods {
     linked?: LinkedMessageInput,
     ownerInput?: boolean,
   ): Promise<MessageResponse>;
-  updateThread(request: ui.UpdateThreadRequest, ownerInput?: boolean): Promise<ui.Thread>;
+  updateThread(request: ui.UpdateThreadRequest, source?: "owner" | "delegated"): Promise<ui.Thread>;
   interrupt(threadId: string): Promise<void>;
 }
 
 const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
   /** The thread's default model, effort and permission mode for turns without an override. */
-  async updateThread(this: GatewayCore, request: ui.UpdateThreadRequest, ownerInput = false): Promise<ui.Thread> {
-    const row = await withSandboxUpdate(this, request, ownerInput, (binding) =>
-      updateThreadDefaults(this, request, binding),
+  async updateThread(
+    this: GatewayCore,
+    request: ui.UpdateThreadRequest,
+    source?: "owner" | "delegated",
+  ): Promise<ui.Thread> {
+    const row = await withSandboxUpdate(this, request, source === "owner", (binding) =>
+      updateThreadDefaults(this, request, binding, source === "delegated"),
     );
 
     await coreBroadcastThread(this, row.id);
@@ -269,7 +274,12 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
   },
 };
 
-async function updateThreadDefaults(thisCore: GatewayCore, request: ui.UpdateThreadRequest, binding?: JsonValue) {
+async function updateThreadDefaults(
+  thisCore: GatewayCore,
+  request: ui.UpdateThreadRequest,
+  binding?: JsonValue,
+  delegated = false,
+) {
   const thread = await coreRun(thisCore, (s) => s.thread(request.threadId));
 
   if (thread.owner_user_id !== thisCore[coreState].options.userId || thread.archived_at)
@@ -295,8 +305,7 @@ async function updateThreadDefaults(thisCore: GatewayCore, request: ui.UpdateThr
   if (request.model !== undefined || request.serviceTier !== undefined)
     await coreCheckModel(thisCore, { thread }, model, "", request.serviceTier ?? thread.settings.serviceTier ?? "");
 
-  // Only the owner (UI) changes the mode; agents have no bus tool for it (docs/ui-api.md, FULL_AUTO and
-  // FULL_ACCESS only deliberately).
+  if (delegated) await checkDelegatedPermission(thisCore, thread, request.permissionMode);
   const permissionMode = request.permissionMode === undefined ? "" : checkedPermissionMode(request.permissionMode);
 
   if (request.permissionMode !== undefined) {

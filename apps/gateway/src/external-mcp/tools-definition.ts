@@ -58,6 +58,14 @@ export const provider = Schema.Literals([
   "PROVIDER_ACP",
 ]);
 
+export const permissionMode = Schema.Literals([
+  "PERMISSION_MODE_READ_ONLY",
+  "PERMISSION_MODE_ASK",
+  "PERMISSION_MODE_ACCEPT_EDITS",
+  "PERMISSION_MODE_FULL_AUTO",
+  "PERMISSION_MODE_FULL_ACCESS",
+]);
+
 export const byThread = Schema.Struct({ threadId: identifier });
 
 export const pageFields = {
@@ -167,7 +175,7 @@ export function snapshotTool<S extends JsonInput, I extends DescMessage, O exten
   method: DescMethodServerStreaming<I, O>,
   input: S & { readonly DecodingServices: never },
   prepare: (args: S["Type"]) => JsonObject,
-  view: (message: MessageShape<O>) => JsonObject | undefined,
+  view: (message: MessageShape<O>, args: S["Type"]) => JsonObject | undefined,
 ): CanopyTool {
   return tool(
     name,
@@ -195,7 +203,7 @@ export function snapshotTool<S extends JsonInput, I extends DescMessage, O exten
 
         // The MCP bridge finishes the watch after its first snapshot. Read to the
         // end so the Connect router drains and closes the server-side iterator.
-        for await (const message of response.message) snapshot ??= view(message);
+        for await (const message of response.message) snapshot ??= view(message, args);
 
         if (snapshot) return snapshot;
 

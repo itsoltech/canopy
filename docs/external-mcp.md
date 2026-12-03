@@ -3,7 +3,8 @@
 Status gałęzi rozwojowej (2026-12-03). Gateway z SQLite udostępnia **Settings → MCP server**
 w webie i Canopy Desktop. Ustawienie należy do wybranego gatewaya i jest domyślnie
 wyłączone. Gateway obsługuje ręcznie skonfigurowane proxy HTTPS lub zarządzany
-Tailscale Serve. Dostępność w wydaniach sprawdzisz w GitHub Releases. [Kanały wydań](release.md)
+Tailscale Serve. Wątki tworzone przez MCP dziedziczą uprawnienia projektu lub konta,
+a klient może odczytywać pytania i prośby o zgodę na narzędzia. Dostępność w wydaniach sprawdzisz w GitHub Releases. [Kanały wydań](release.md)
 
 ## Podłączenie klienta
 
@@ -34,6 +35,29 @@ unieważnia powiązane tokeny dostępu i odświeżania. Zadania wcześniej przyj
 przez gateway zachowują swój stan i można je zatrzymać z ich wątku lub bota.
 Wyłączenie serwera zamyka port i zachowuje zgody. Zmiana publicznego originu
 unieważnia zgody i oczekujące żądania poprzedniego originu.
+
+## Uprawnienia i pytania wątku
+
+`create_thread` stosuje domyślne uprawnienia projektu. Jeśli projekt dziedziczy
+ustawienia, gateway używa trybu zapisanego na koncie. Przy braku obu ustawień
+wybiera **Ask first**. Worker musi obsługiwać **Full access**, aby uruchomić turę
+w tym trybie. `list_workers` pokazuje tę możliwość w polu `fullAccess`.
+Parametr `workspaceMode` pozwala wybrać bieżący checkout lub nowe worktree
+od opcjonalnego `baseRef`. Wynik utworzenia i `get_thread` podają katalog roboczy,
+a przy worktree także ścieżkę i gałąź.
+
+`set_thread_permissions` zmienia domyślny tryb kolejnych tur. Klient może
+obniżyć uprawnienia, a w samodzielnym wątku właściciela również podnieść je do
+poziomu ustawionego dla projektu lub konta. Gateway sprawdza tryb dla danego
+dostawcy, workera i profilu sandboxa. `get_thread` pokazuje domyślny tryb wątku,
+a `read_thread_history` podaje tryb wykonania rozpoczętej tury.
+
+Kiedy `get_thread` zwróci `hasPendingRequests`, klient odczytuje
+`list_thread_interactions` dla tego samego wątku. Wynik zawiera oczekujące
+pytania z opcjami odpowiedzi i nazwy narzędzi wymagających zgody. Użytkownik
+odpowiada lub zatwierdza operację w Canopy. Kolejne odczyty pokazują aktualny
+stan. Pytania i zgody utrwalone na osi czasu można odczytać z ich statusem
+na odpowiedniej stronie `read_thread_history`.
 
 ## Nasłuch i wdrożenie
 

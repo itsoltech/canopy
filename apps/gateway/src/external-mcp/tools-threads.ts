@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Schema } from "effect";
+import { historyInteractions } from "./tools-interactions.ts";
 import {
   ToolInputError,
   byThread,
@@ -13,6 +14,7 @@ import {
   nonBlank,
   optional,
   pageFields,
+  permissionMode,
   positiveInt,
   prompt,
   protoFields,
@@ -26,7 +28,7 @@ import {
 const method = ui.GatewayService.method;
 
 function threadView(thread: ui.Thread) {
-  return protoFields(ui.ThreadSchema, thread, [
+  const fields = protoFields(ui.ThreadSchema, thread, [
     "id",
     "projectId",
     "workspaceId",
@@ -36,6 +38,9 @@ function threadView(thread: ui.Thread) {
     "provider",
     "providerProfileId",
     "model",
+    "permissionMode",
+    "permissionModeNote",
+    "cwd",
     "status",
     "lastTurnStatus",
     "parentThreadId",
@@ -46,6 +51,13 @@ function threadView(thread: ui.Thread) {
     "pendingInteractions",
     "hasPendingRequests",
   ]);
+
+  return {
+    ...fields,
+    ...(thread.worktree && {
+      worktree: protoFields(ui.ThreadWorktreeSchema, thread.worktree, ["id", "path", "branch", "baseRef"]),
+    }),
+  };
 }
 
 function oneThread(result: { thread?: ui.Thread | undefined }) {
@@ -56,6 +68,7 @@ function turnView(turn: ui.Turn) {
   return protoFields(ui.TurnSchema, turn, [
     "id",
     "ordinal",
+    "permissionMode",
     "status",
     "trigger",
     "queuedAt",
@@ -100,9 +113,12 @@ function historyView(update: ui.ThreadUpdate) {
   const snapshot = update.change.value;
   const hasOlderHistory = snapshot.historyHasMore || snapshot.historyItemsHasMore;
   const shellTurns = new Set(snapshot.turns.filter((turn) => turn.shellCommand !== undefined).map((turn) => turn.id));
+  const visible = snapshot.items.filter((item) => !shellTurns.has(item.turnId));
+  const history = historyInteractions(visible, update.change.value.thread.id);
+  const beforeItemId = history.beforeItemId || snapshot.historyBeforeItemId;
   const nextPage: JsonObject = { historyVersion: snapshot.historyVersion };
 
-  if (snapshot.historyBeforeItemId) nextPage["beforeItemId"] = snapshot.historyBeforeItemId;
+  if (beforeItemId) nextPage["beforeItemId"] = beforeItemId;
 
   if (snapshot.historyBeforeTurnId) nextPage["beforeTurnId"] = snapshot.historyBeforeTurnId;
 
@@ -111,10 +127,11 @@ function historyView(update: ui.ThreadUpdate) {
     turns: snapshot.turns
       .filter((turn) => turn.shellCommand === undefined)
       .map((turn) => ({ ...turnView(turn), ...messagePreview(turn.messageText) })),
-    messages: snapshot.items.filter((item) => !shellTurns.has(item.turnId)).flatMap(conversationItem),
+    messages: visible.flatMap(conversationItem),
+    interactions: history.interactions,
     syncing: update.syncing,
     historyReset: snapshot.historyReset,
-    nextPage: hasOlderHistory ? nextPage : null,
+    nextPage: hasOlderHistory || history.beforeItemId ? nextPage : null,
   };
 }
 
@@ -139,10 +156,17 @@ export const threadTools = [
     (result) => ({ threads: result.threads.map(threadView) }),
     read,
   ),
-  unaryTool("get_thread", "Get a thread's current metadata and status.", method.getThread, byThread, oneThread, read),
+  unaryTool(
+    "get_thread",
+    "Get a thread's current metadata and status. When hasPendingRequests is true, poll list_thread_interactions.",
+    method.getThread,
+    byThread,
+    oneThread,
+    read,
+  ),
   snapshotTool(
     "read_thread_history",
-    "Read a bounded page of conversation text and turn metadata. Start at the latest page and pass nextPage for older history. Long text is marked as truncated. Use IDs to merge overlapping turn metadata.",
+    "Read a bounded page of conversation text, turn metadata and recorded question or permission cards with their status. Start at the latest page and pass nextPage for older history. Long text is marked as truncated. Use IDs to merge overlapping history. Poll list_thread_interactions for current questions and tool approvals.",
     method.watchThread,
     Schema.Struct({ threadId: identifier, pageSize: optional(positiveInt(20)), page: optional(historyPage) }),
     ({ threadId, pageSize, page }) => {
@@ -155,7 +179,7 @@ export const threadTools = [
   ),
   unaryTool(
     "create_thread",
-    "Create a thread on a project's workspace with the selected provider. Supply initialMessage to queue the first task. Canopy applies the workspace and account permission defaults.",
+    "Create a thread on a project's workspace with the selected provider. Supply initialMessage to queue the first task. Permissions inherit the project or account default. Canopy prepares the workspace before the first task. Use WORKSPACE_MODE_NEW_WORKTREE to request a new worktree and read its path and branch in the result.",
     method.createThread,
     Schema.Struct({
       projectId: identifier,
@@ -166,6 +190,8 @@ export const threadTools = [
       effort: optional(nonBlank(64)),
       title: optional(name),
       initialMessage: optional(prompt),
+      workspaceMode: optional(Schema.Literals(["WORKSPACE_MODE_CHECKOUT", "WORKSPACE_MODE_NEW_WORKTREE"])),
+      baseRef: optional(nonBlank(256)).annotate({ description: "Starting Git ref for a new worktree." }),
       clientRequestId,
     }),
     oneThread,
@@ -194,6 +220,14 @@ export const threadTools = [
     byThread,
     success,
     { destructiveHint: true },
+  ),
+  unaryTool(
+    "set_thread_permissions",
+    "Set permissions for future turns of a thread. A running turn keeps its mode. Increases are limited by the project or account default and the worker's capabilities. Use read_thread_history to check the mode of a turn.",
+    method.setDelegatedThreadPermissions,
+    Schema.Struct({ threadId: identifier, permissionMode }),
+    oneThread,
+    { destructiveHint: true, idempotentHint: true },
   ),
   unaryTool(
     "rename_thread",

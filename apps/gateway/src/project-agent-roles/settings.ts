@@ -10,7 +10,9 @@ export async function projectAgentRolesEnabled(core: GatewayCore, projectId: str
   const owner = core[coreState].options.userId;
   const defaults = await coreSettings(core, (store) => store.projectThreadDefaults(owner, projectId));
 
-  return defaults ? effectiveThreadDefaults(defaults.user, defaults.project).agentRolesEnabled === true : false;
+  return defaults?.project
+    ? effectiveThreadDefaults(defaults.user, defaults.project).agentRolesEnabled === true
+    : false;
 }
 
 export async function requireProjectAgentRoles(core: GatewayCore, projectId: string): Promise<void> {

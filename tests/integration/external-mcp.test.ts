@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { ui } from "@canopy/contracts";
+import { PermissionMode, Provider, ui } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { routedPinnedTransport } from "@canopy/transport";
 import { Code, createClient } from "@connectrpc/connect";
@@ -28,6 +28,7 @@ import { createExternalMcpStore } from "../../apps/gateway/src/external-mcp/stor
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts";
+import { checkMcpInteractions } from "./support/external-mcp-interactions.ts";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { statusJson, type FakeServe } from "./support/tailscale.ts";
@@ -55,7 +56,12 @@ async function withGateway<A>(
   worker?: Pick<ScriptedTestGateway, "workerId" | "workerCredential">,
   options?: Partial<Pick<ConstructorParameters<typeof ExternalMcpService>[0], "host" | "tailscale" | "pollMs">>,
 ): Promise<A> {
-  const gateway = await openScriptedSqliteTestGateway(file, key, {}, worker);
+  const gateway = await openScriptedSqliteTestGateway(
+    file,
+    key,
+    { worker: { hello: { capabilities: ["full_access"] } } },
+    worker,
+  );
 
   const service = new ExternalMcpService({
     ownerId: gateway.userId,
@@ -274,6 +280,11 @@ async function runWorkflow(gateway: ScriptedTestGateway, client: Client) {
   });
   const title = "Release checklist";
   const initialMessage = "Draft a release checklist.";
+  const settings = required((await api.getSettings({})).user, "owner settings");
+  await api.updateUserSettings({
+    expectedVersion: settings.version,
+    threadDefaults: { permissionMode: PermissionMode.FULL_ACCESS },
+  });
 
   const created = await client.callTool({
     name: "create_thread",
@@ -307,9 +318,91 @@ async function runWorkflow(gateway: ScriptedTestGateway, client: Client) {
   expect(worker.inputs.get(thread.id)).toContain(initialMessage);
   const history = await client.callTool({ name: "read_thread_history", arguments: { threadId: thread.id } });
   expect(history.isError).toBeUndefined();
+  expect(history.structuredContent).toMatchObject({
+    thread: { permissionMode: "PERMISSION_MODE_FULL_ACCESS" },
+    turns: [{ permissionMode: "PERMISSION_MODE_FULL_ACCESS" }],
+  });
   expect(JSON.stringify(history.structuredContent)).toContain(initialMessage);
 
+  await api.updateProjectSettings({
+    projectId: project.id,
+    expectedVersion: 0n,
+    threadDefaults: { permissionMode: PermissionMode.READ_ONLY },
+  });
+  const placement = { projectId: project.id, workspaceId: workspace.id, provider: Provider.CODEX };
+  expect((await api.createThread(placement)).thread?.permissionMode).toBe(PermissionMode.READ_ONLY);
+  expect((await api.createThread({ ...placement, permissionMode: PermissionMode.ASK })).thread?.permissionMode).toBe(
+    PermissionMode.ASK,
+  );
+
+  await checkPermissionChange(gateway, client, thread.id, project.id);
+
   return project.id;
+}
+
+async function checkPermissionChange(
+  gateway: ScriptedTestGateway,
+  client: Client,
+  threadId: string,
+  projectId: string,
+) {
+  const { api, worker } = gateway;
+
+  const change = (permissionMode: string) =>
+    client.callTool({ name: "set_thread_permissions", arguments: { threadId, permissionMode } });
+
+  expect((await change("PERMISSION_MODE_ASK")).structuredContent).toMatchObject({
+    thread: { permissionMode: "PERMISSION_MODE_ASK" },
+  });
+  const denied = await change("PERMISSION_MODE_FULL_ACCESS");
+  expect(denied).toMatchObject({
+    isError: true,
+    content: [{ type: "text", text: expect.stringContaining("exceed the project's effective thread default") }],
+  });
+  expect((await api.getThread({ threadId })).thread?.permissionMode).toBe(PermissionMode.ASK);
+
+  worker.holdTurns = true;
+
+  const { turn } = await api.sendMessage({
+    threadId,
+    text: "Check the release permissions.",
+    clientRequestId: crypto.randomUUID(),
+  });
+
+  const turnId = required(turn?.id, "active turn ID");
+
+  const started = await eventually(
+    () => api.getThread({ threadId }),
+    (result) => result.thread?.status === "running",
+  );
+
+  expect(started.thread?.status).toBe("running");
+  expect(worker.turnModes.get(turnId)?.turn).toBe(PermissionMode.ASK);
+  await checkMcpInteractions(gateway, client, threadId, turnId);
+
+  const project = required(
+    (await api.getSettings({})).projects.find((item) => item.projectId === projectId),
+    "project settings",
+  );
+
+  await api.updateProjectSettings({ projectId, expectedVersion: project.version, threadDefaults: {} });
+  expect((await change("PERMISSION_MODE_FULL_ACCESS")).structuredContent).toMatchObject({
+    thread: { permissionMode: "PERMISSION_MODE_FULL_ACCESS" },
+  });
+  const history = await client.callTool({ name: "read_thread_history", arguments: { threadId } });
+  expect(history.structuredContent).toMatchObject({
+    thread: { permissionMode: "PERMISSION_MODE_FULL_ACCESS" },
+    turns: expect.arrayContaining([expect.objectContaining({ id: turnId, permissionMode: "PERMISSION_MODE_ASK" })]),
+  });
+  worker.holdTurns = false;
+  worker.finish(threadId, turnId);
+
+  const completed = await eventually(
+    () => api.getThread({ threadId }),
+    (result) => result.thread?.status === "idle",
+  );
+
+  expect(completed.thread?.status).toBe("idle");
 }
 
 async function exhaustRegistration(endpoint: string) {
