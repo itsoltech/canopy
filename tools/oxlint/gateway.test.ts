@@ -205,6 +205,8 @@ test("gateway worktrees reach the core only through their host port, while tests
     'import { coreState } from "..\\\\core\\\\core-context.ts";',
     'import { GatewayCore as Core } from "@canopy/gateway/core";',
     'import { CliTools } from "@canopy/gateway/core/cli-tools";',
+    'import type { GatewayCore as CoreJs } from "@canopy/gateway/core.js";',
+    'export * from "@canopy/gateway/core.ts";',
     'const coreModule = "../core/core.ts"; void import(coreModule);',
     'const name = "core"; require(`../${name}/core.ts`);',
   ];

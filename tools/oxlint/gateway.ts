@@ -152,8 +152,8 @@ export const noSqlInCoreApi = defineRule({
   },
 });
 
-/** `core/` itself or a module inside it, relative to the gateway source root. */
-const coreModule = /^core(\/|$)/;
+/** `core/` itself, a module inside it, or `core` with an extension Bun resolves, relative to the gateway source root. */
+const coreModule = /^core(\.[cm]?[jt]s)?(\/|$)/;
 
 export const noCoreImports = defineRule({
   meta: {
