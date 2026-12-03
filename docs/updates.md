@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-12-03, kod źródłowy). Etap 1 dodaje opcjonalną weryfikację podpisu Ed25519 przy pobieraniu manifestu przez `ReleaseSource`. Uruchomienie jej w wydanych binarkach wymaga przypięcia klucza wydawcy. [Podpis manifestu](#podpis-manifestu)
+
 Status (2026-12-03, kod źródłowy). Gateway usuwa nieaktualne błędy zbiorczej aktualizacji binarek po potwierdzeniu nowszej wersji. [Historia przebiegu](#wskaźnik-w-pasku-bocznym)
 
 Status (2026-12-03, kod źródłowy). Samodzielny gateway i worker na Linux i macOS mogą ponowić pobieranie po nagłym zakończeniu procesu aktualizacji. [Wymiana, restart i rollback](#wymiana-restart-i-rollback)
@@ -977,6 +979,26 @@ Nie obejmuje pozostałości częściowych pobrań po awarii. Koordynacja działa
 procesie gatewaya: osobne procesy muszą mieć osobne katalogi cache. Nie sprząta
 executable ani jego `.bak`, `.next` lub rekordu aktualizacji obok binarki.
 
+### Podpis manifestu
+
+W Etapie 1 `ReleaseSource` przyjmuje starsze wydania bez podpisu. Jeśli katalog wymienia
+`manifest.json.sig` i updater ma przypięte klucze, pobiera podpis i weryfikuje dokładne bajty
+manifestu przed odczytem adresów i SHA-256 binariów. Błędny format, nieznany identyfikator klucza,
+niezgodny podpis lub błąd pobrania podpisu przerywa aktualizację. Dla oficjalnego źródła oba pliki
+muszą pochodzić spod tego samego tagu. Rejestr produkcyjny jest początkowo pusty. W tej konfiguracji
+domyślny resolver pomija podpis, także gdy katalog go wymienia. [Format pliku i konfiguracja kluczy](release.md#podpis-wydawcy)
+
+Gateway stosuje tę samą weryfikację przy pobieraniu manifestu dla mirrora workerów.
+Prywatny cache dyskowy zachowuje dotychczasowy format i pozwala domyślnie obsłużyć
+zachowane wydanie offline. Przy trafieniu w ten cache mirror ufa zapisanej kopii i pomija odczyt
+katalogu wydań. Worker nadal sprawdza rozmiar i SHA-256 pobranej binarki.
+
+Opcja biblioteki `requireSignature: true` wymaga obecności podpisu i co najmniej jednego
+zaufanego klucza. W tym trybie mirror po restarcie wymaga ponownego pobrania i weryfikacji,
+ponieważ lokalny plik zawiera tylko przetworzony manifest. Planowany Etap 2 włączy wymaganie podpisu
+po wdrożeniu kluczy i podpisanych wydań. Do tego czasu usunięcie wpisu podpisu z katalogu
+pozwala przedstawić wydanie jako niepodpisane.
+
 ## Wymiana, restart i rollback
 
 1. Administrator aktualizuje gateway w **Settings → App updates**.
@@ -1150,8 +1172,7 @@ instalacje i aktualizacje na kliknięcie, źródła najnowszych wersji i przepis
 ## Granice i dalsze prace
 
 - SHA-256 zabezpiecza integralność względem manifestu dostarczonego z zaufanego
-  HTTPS/gatewaya. Niezależny podpis manifestu wymaga zaufanego klucza wydawcy
-  i wdrożenia w kolejnych wydaniach; obecny pipeline nie publikuje takiego podpisu.
+  HTTPS/gatewaya. Opcjonalny podpis wydawcy wymaga przypięcia zaufanego klucza. [Podpis manifestu](#podpis-manifestu)
 - Samoczynna wymiana Windows wymaga osobnego instalatora, który przeżywa zatrzymanie
   procesu i potrafi uruchomić usługę oraz rollback.
 - Rollback obejmuje executable, nie migracje bazy. Release wymagający nieodwracalnej

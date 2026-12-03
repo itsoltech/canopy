@@ -7,6 +7,7 @@ import {
   type CatalogRelease,
 } from "@canopy/domain/release/catalog";
 import { ReleaseHttp, ReleaseHttpError, secureReleaseUrl } from "@canopy/domain/release/http";
+import { PUBLISHER_MANIFEST_KEYS, verifyManifestSignature } from "./manifest-signature.ts";
 
 export type InstallKind = "binary" | "docker" | "source" | "desktop";
 
@@ -33,6 +34,8 @@ export type ReleaseManifest = {
 export interface ReleaseSourceOptions {
   /** GitHub API repository URL, or explicit mirror/test endpoint with the same layout. */
   baseUrl?: string;
+  trustedManifestKeys?: ReadonlyMap<string, string>;
+  requireSignature?: boolean;
   indexUrl?: string | false;
   now?: () => number;
   cacheMs?: number;
@@ -131,6 +134,23 @@ export async function releaseFetch(url: string, options: ReleaseSourceOptions = 
   throw new Error("Too many release redirects");
 }
 
+async function readReleaseMetadata(url: string, options: ReleaseSourceOptions, limit: number): Promise<Buffer> {
+  const { body } = await releaseFetch(url, options);
+
+  if (!body) throw new Error("Missing release metadata");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+
+  for await (const chunk of body) {
+    size += chunk.length;
+
+    if (size > limit) throw new Error("Release manifest metadata is too large");
+    chunks.push(chunk);
+  }
+
+  return Buffer.concat(chunks, size);
+}
+
 export function parseManifest(value: JsonValue, options: ReleaseSourceOptions = {}): ReleaseManifest {
   if (!value || (!isJsonObject(value) && !isJsonArray(value))) throw new Error("Invalid release manifest");
 
@@ -202,9 +222,13 @@ export class ReleaseSource {
   readonly options: ReleaseSourceOptions;
   readonly baseUrl: string;
   readonly catalog: ReleaseCatalog;
+  readonly requireSignature: boolean;
+  private readonly trustedKeys: ReadonlyMap<string, string>;
   private readonly manifests = new Map<string, Promise<ReleaseManifest>>();
   constructor(options: ReleaseSourceOptions = {}) {
     this.options = options;
+    this.requireSignature = options.requireSignature === true;
+    this.trustedKeys = new Map(options.trustedManifestKeys ?? PUBLISHER_MANIFEST_KEYS);
     this.baseUrl = secureUrl(options.baseUrl ?? RELEASE_API_URL, options.allowHttpForTests).href.replace(/\/$/, "");
     this.catalog = Object.keys(options).length
       ? new ReleaseCatalog({
@@ -274,11 +298,19 @@ export class ReleaseSource {
     return this.#manifest(release);
   }
   #manifest(release: CatalogRelease): Promise<ReleaseManifest> {
-    const key = release.tag_name;
+    const signatures = release.assets.filter((asset) => asset.name === "manifest.json.sig");
+
+    if (signatures.length > 1) throw new Error("Ambiguous release manifest signature");
+    const signatureUrl = signatures[0]?.browser_download_url;
+
+    if (this.requireSignature && !signatureUrl) throw new Error("Release manifest signature is required");
+
+    if (this.requireSignature && !this.trustedKeys.size) throw new Error("No trusted release manifest signing keys");
+    const key = JSON.stringify([release.tag_name, signatureUrl]);
     let pending = this.manifests.get(key);
 
     if (!pending) {
-      pending = this.#readManifest(release).catch((error: Error) => {
+      pending = this.#readManifest(release, signatureUrl).catch((error: Error) => {
         this.manifests.delete(key);
         throw error;
       });
@@ -287,7 +319,7 @@ export class ReleaseSource {
 
     return pending;
   }
-  async #readManifest(release: CatalogRelease): Promise<ReleaseManifest> {
+  async #readManifest(release: CatalogRelease, signatureUrl: string | undefined): Promise<ReleaseManifest> {
     const asset = release.assets?.find((a) => a.name === "manifest.json");
 
     if (!asset) throw new Error("Release has no manifest.json");
@@ -296,11 +328,16 @@ export class ReleaseSource {
       this.baseUrl === RELEASE_API_URL ? canonicalReleaseManifestUrl(release.tag_name) : asset.browser_download_url;
 
     if (url !== asset.browser_download_url) throw new Error("Release manifest must belong to its GitHub release");
-    const response = await releaseFetch(url, this.options);
-    const json = await response.text();
+    const bytes = await readReleaseMetadata(url, this.options, 2 * 1024 * 1024);
 
-    if (json.length > 2 * 1024 * 1024) throw new Error("Release manifest is too large");
-    const manifest = parseManifest(JSON.parse(json), this.options);
+    if (signatureUrl !== undefined && this.trustedKeys.size) {
+      if (this.baseUrl === RELEASE_API_URL && signatureUrl !== `${url}.sig`)
+        throw new Error("Release manifest signature must belong to its GitHub release");
+      const signature = await readReleaseMetadata(signatureUrl, this.options, 4096);
+      verifyManifestSignature(bytes, new TextDecoder().decode(signature), this.trustedKeys);
+    }
+
+    const manifest = parseManifest(JSON.parse(new TextDecoder().decode(bytes)), this.options);
 
     if (manifest.version !== release.tag_name.replace(/^v/, ""))
       throw new Error("Release tag and manifest version differ");

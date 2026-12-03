@@ -1,5 +1,7 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-03, kod źródłowy). Oba etapy publikacji mogą podpisywać manifest kluczem Ed25519 środowiska `release-publication`. Podpisy pojawią się w kanałach po skonfigurowaniu klucza i publikacji wydania. [Podpis wydawcy](#podpis-wydawcy)
+
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
 Aktualizacja (2026-12-02). Rulesety gałęzi wydaniowych wymagają akceptacji `@nixuuu` dla PR-ów innych autorów, gdy gałąź docelowa zawiera `CODEOWNERS`. PR-y wystawione przez `@nixuuu` mogą scalić się bez review po spełnieniu pozostałych wymagań.
 Aktualizacja (2026-12-01). Gateway na macOS zawiera przypiętą kompilację SQLite. Pełne CI PR-a sprawdza na macOS 15 start, ponowne otwarcie i aktualizację bazy oraz uruchamia skompilowany gateway.
@@ -294,7 +296,7 @@ użytkownika wraz z instalacją kolejnego IPA lub APK. [Ikony mobilne](mobile.md
 Wymaga tagu wydania na HEAD albo jawnych `CANOPY_VERSION` i `CANOPY_RELEASE_TAG`.
 Kanał wynika z tagu; sprzeczny `CANOPY_CHANNEL` lub numer wersji zatrzymuje publikację.
 
-- `checksums.txt`: linie `sha256  nazwa` dla wszystkich assetów (bez samych `checksums.txt`/`manifest.json`),
+- `checksums.txt`: linie `sha256  nazwa` dla wszystkich assetów (z pominięciem generowanych `checksums.txt`, `manifest.json` i `manifest.json.sig`),
 - `manifest.json`:
 
 ```json
@@ -322,6 +324,43 @@ Format manifestu i zamrożony protokół aktualizacji gatewaya/workera pozostaj�
 Ukryty draft dostaje oba pliki dwukrotnie: najpierw z samymi binariami (`publish-server`), potem
 przeliczone z assetami desktop (`publish-desktop`); wpisy serwerowe w obu wersjach są identyczne.
 Publiczny release od początku zawiera komplet assetów i feedów wszystkich wymaganych platform.
+
+### Podpis wydawcy
+
+Opcjonalny asset `manifest.json.sig` zawiera JSON z polami `schema: 1`, `algorithm: "ed25519"`,
+`key_id` oraz `signature` (64 bajty podpisu w standardowym base64 z dopełnieniem).
+Wiadomość podpisywana przez Ed25519 składa się z bajtów UTF-8 tekstu
+`canopy-release-manifest-v1`, pojedynczego bajtu LF i całej zawartości `manifest.json`,
+włącznie z końcowym LF. Podpis powstaje od nowa i przechodzi samoweryfikację zarówno
+dla plików serwera, jak i dla końcowego manifestu z instalatorami desktopu.
+
+1. W prywatnym katalogu poza repozytorium utwórz parę Ed25519 i wyeksportuj klucz publiczny SPKI.
+
+   ```sh
+   umask 077
+   openssl genpkey -algorithm ED25519 -out publisher-private.pem
+   openssl pkey -in publisher-private.pem -pubout -out publisher-public.pem
+   ```
+
+2. Wybierz stabilny identyfikator (1–128 liter ASCII, cyfr, kropek, podkreśleń lub łączników).
+   Dodaj parę identyfikator i treść `publisher-public.pem` do mapy `PUBLISHER_MANIFEST_KEYS`
+   w `packages/updater/src/manifest-signature.ts`. Wydaj updater z tym wpisem.
+3. Dla środowiska GitHub Actions `release-publication` ustaw zmienną
+   `CANOPY_RELEASE_SIGNING_KEY_ID` na ten identyfikator. Zawartość prywatnego PEM
+   zapisz jako sekret bez wypisywania jej w terminalu. Skrypt przyjmuje również base64 całego pliku PEM.
+
+   ```sh
+   gh secret set CANOPY_RELEASE_SIGNING_KEY --env release-publication < publisher-private.pem
+   ```
+
+Bez obu ustawień workflow publikuje zwykły manifest. Ustawienie wyłącznie jednego
+z nich zatrzymuje generowanie. Przy wznowieniu draftu publikacja zastępuje podpis aktualnym
+albo usuwa poprzedni podpis, jeśli końcowy manifest powstał bez klucza. Przy rotacji najpierw wydaj updater z oboma kluczami i poczekaj na jego wdrożenie.
+Następnie zmień klucz i identyfikator w publikacji. Zachowaj stary klucz publiczny tak długo,
+jak długo updater ma weryfikować wydania nim podpisane.
+
+Etap 1 domyślnie obsługuje wydania bez podpisu. Etap 2 przewiduje włączenie
+`requireSignature: true` po adopcji. [Weryfikacja podczas aktualizacji](updates.md#podpis-manifestu)
 
 ## Workflowy GitHub Actions
 
@@ -708,7 +747,7 @@ commity zbiera następny cykl godzinowy lub dispatch, nie sam push.
    sam workflow, bez publikowania pustych kopii ani przełączania istniejących wydań.
 2. `publish-server` wgrywa binaria i pliki zbiorcze wyłącznie na draft. Nie udostępnia jeszcze
    aktualizacji gatewaya/workera, instalatora workera ani nowych aliasów obrazów.
-3. Kolejność uploadu: binaria/instalatory/blockmapy → feedy `*.yml` → `checksums.txt` → `manifest.json`.
+3. Kolejność uploadu: binaria/instalatory/blockmapy i opcjonalny podpis → feedy `*.yml` → `checksums.txt` → `manifest.json`.
    Skrypt odczytuje identyfikator draftu z paginowanej listy wydań i wysyła pliki przez REST
    bezpośrednio pod ten identyfikator. Przy ponowieniu pomija pasujące pliki, a pozostałe
    zastępuje wyłącznie na drafcie. Po przejściowym błędzie uploadu sprawdza stan i sumę pliku

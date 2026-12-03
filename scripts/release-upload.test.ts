@@ -218,6 +218,26 @@ for (const channel of ["nightly", "beta", "stable"] as const) {
   });
 }
 
+test.each([true, false])("a resumed draft publishes its final signature set (signed: %s)", async (signed) => {
+  const f = fixture();
+  const path = join(f.directory, "manifest.json.sig");
+  await f.generate();
+  writeFileSync(path, "server signature");
+  await f.stage();
+  expect(f.uploaded.has("manifest.json.sig")).toBe(true);
+  f.desktop();
+  await f.generate();
+
+  if (signed) writeFileSync(path, "final signature");
+  await f.publish();
+
+  if (signed)
+    expect(f.uploaded.get("manifest.json.sig")?.digest).toBe(
+      `sha256:${createHash("sha256").update("final signature").digest("hex")}`,
+    );
+  else expect(f.uploaded.has("manifest.json.sig")).toBe(false);
+});
+
 test("a resumed stable draft drops nightly feed aliases before it becomes visible", async () => {
   const f = fixture("stable");
   f.desktop();
