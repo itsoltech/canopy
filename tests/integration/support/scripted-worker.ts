@@ -138,6 +138,8 @@ export class ScriptedWorker {
   readonly turnServiceTiers = new Map<string, string>();
   /** StartTurn.permission_mode and the thread's mode (ThreadSpec) per turn. */
   readonly turnModes = new Map<string, { turn: PermissionMode; thread: PermissionMode }>();
+  /** The latest EventAck per thread. */
+  readonly acks = new Map<string, bigint>();
   /** Steers this worker got: input id -> text. */
   readonly steered = new Map<string, string>();
   /** Turns stay running until finish() (to steer into them). */
@@ -405,6 +407,11 @@ export class ScriptedWorker {
           );
         }
 
+        continue;
+      }
+
+      if (payload.case === "eventAck") {
+        this.acks.set(payload.value.threadId, payload.value.ackSeq);
         continue;
       }
 

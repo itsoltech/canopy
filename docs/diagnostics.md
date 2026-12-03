@@ -1008,7 +1008,8 @@ Pierwszy obejmuje też wcześniejszy komunikat `events of thread … not stored`
 Eksport zachowuje wyłącznie typ zdarzenia, źródło i czas; identyfikatory wątku
 i workera, treść i szczegóły błędu nie opuszczają lokalnego filtra.
 W szczegółach kolejek gatewaya są liczniki nieudanych prób zapisu (41), zdarzeń
-odrzuconych po usunięciu (42) i kwarantanny (43). Worker raportuje liczbę journali
+odrzuconych po usunięciu (42), kwarantanny (43) i wątków z nieudanymi skutkami
+po zapisie zdarzeń (46, naprawiane celowanym sweepem, [durability.md](durability.md#432-skutki-po-zapisie-zdarzeń)). Worker raportuje liczbę journali
 wstrzymanych po drainie starego gatewaya (116); ich wznowienie wymaga aktualizacji
 gatewaya i następuje automatycznie. Liczniki nie zawierają identyfikatorów wątków.
 

@@ -27,6 +27,7 @@ import { MessengerStore } from "../messengers/store.ts";
 import type { BotModel } from "../bots/types.ts";
 import { ActionContext } from "./action-context.ts";
 import type { GatewayUpdatesOptions } from "../updates/options.ts";
+import type { ThreadRepairs } from "./thread-repairs.ts";
 import { type CliLatestOptions } from "./cli-tools.ts";
 import type { GatewayRole } from "../role.ts";
 
@@ -98,6 +99,8 @@ export interface GatewayCoreOptions {
   readonly attachmentLimits?: AttachmentLimits;
   /** How long a Claude task that completed by itself waits for Claude's own wake-up turn (core/background-tasks.ts). */
   readonly backgroundGraceMs?: number;
+  /** Test-only backoff of targeted thread repairs after failed post-ingest effects (core/thread-repairs.ts). */
+  readonly threadRepairDelaysMs?: readonly number[];
   readonly botModel?: BotModel;
   readonly botClock?: () => Date;
   /** Test-only clock for provider proxy account reads, cache age and persisted read spacing. */
@@ -257,6 +260,7 @@ export class GatewayCoreState {
   replayOriginProjects = false;
 
   sweepTimer!: ReturnType<typeof setInterval> | undefined;
+  threadRepairs: ThreadRepairs | undefined;
 
   pumpAdmissions = 0;
   commandDeliveries = 0;

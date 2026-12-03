@@ -1,0 +1,201 @@
+import { detachDatabaseScope } from "../database-runner.ts";
+import { isTaskListItem } from "@canopy/domain/task-list";
+import type { StoredEvent } from "../store/ingest.ts";
+import { coreNameBranchAfterTurn } from "../worktrees/branch-naming.ts";
+import { coreBroadcastThread, coreBroadcastTurn, coreLog } from "./core-broadcast.ts";
+import { coreState, describeError, SETTLE_TURN_ENDED, steerOf } from "./core-context.ts";
+import { coreBroadcastGoal } from "./core-goals.ts";
+import { corePublishInteraction } from "./core-interactions.ts";
+import { corePublishSteer } from "./core-messages.ts";
+import { coreSettle, publishStoredEvent } from "./core-work-loop.ts";
+import type { GatewayCore } from "./core.ts";
+import { settleTurnPermissions } from "./live-turn-permissions.ts";
+import { publishShellInput, repairPlanOf } from "./thread-repair.ts";
+import { threadRepairs } from "./thread-repairs.ts";
+import { coreTurnLogin } from "./turn-logins.ts";
+import { permissionsChanged } from "./turn-permission-state.ts";
+
+/** Diagnostics counter of threads whose post-ingest effects failed (packages/domain metrics). */
+const POST_INGEST_EFFECT_FAILURES = 46;
+
+/** Runs effects one by one; a failed step is recorded and the next one still runs. */
+class EffectSteps {
+  readonly failures: unknown[] = [];
+
+  async run<A>(effect: () => A | PromiseLike<A>): Promise<void> {
+    try {
+      await effect();
+    } catch (error) {
+      this.failures.push(error);
+    }
+  }
+}
+
+/**
+ * The effects of events that are already committed and acknowledged: live updates, settling, the queue, agent bus
+ * reports and notes. They never fail the ingest (a retry would find every event stored and skip them). A thread
+ * whose effects failed is logged and gets a targeted repair from the database (core/thread-repairs.ts).
+ */
+export async function applyIngestEffects(
+  core: GatewayCore,
+  workerId: string,
+  stored: readonly StoredEvent[],
+): Promise<void> {
+  const threads = new Map<string, StoredEvent[]>();
+
+  for (const event of stored) {
+    const events = threads.get(event.threadId);
+
+    if (events) events.push(event);
+    else threads.set(event.threadId, [event]);
+  }
+
+  for (const [threadId, events] of threads) {
+    const steps = new EffectSteps();
+    await threadEffects(core, steps, workerId, threadId, events);
+
+    if (!steps.failures.length) continue;
+    coreLog(
+      core,
+      `post-ingest effects failed: worker ${workerId} thread ${threadId} steps ${steps.failures.length}, repair scheduled: ${describeError(steps.failures[0])}`,
+    );
+    core.diagnostics.collector.measure(POST_INGEST_EFFECT_FAILURES, 1);
+    threadRepairs(core).schedule(threadId, repairPlanOf(events));
+  }
+}
+
+async function threadEffects(
+  core: GatewayCore,
+  steps: EffectSteps,
+  workerId: string,
+  threadId: string,
+  events: readonly StoredEvent[],
+): Promise<void> {
+  let touched = false;
+  let goal = false;
+
+  for (const stored of events) {
+    const interaction = stored.interaction;
+
+    if (interaction) {
+      await steps.run(async () => {
+        await corePublishInteraction(core, interaction, stored);
+        await core.bus.onInteraction(interaction);
+      });
+      continue;
+    }
+
+    await steps.run(() => publishStoredEvent(core, threadId, stored));
+    const changes = await eventEffects(core, steps, stored);
+    touched ||= changes.touched;
+    goal ||= changes.goal;
+  }
+
+  if (goal) await steps.run(() => coreBroadcastGoal(core, threadId));
+  const finished = events.flatMap(({ event }) => (event.body.case === "turnFinished" ? [event] : []));
+
+  // A turn ended: what it left open is closed (the worker's own reconciliation came before its turn_finished).
+  if (finished.length) {
+    await steps.run(() => coreSettle(core, threadId, SETTLE_TURN_ENDED, { publishThread: false }));
+    // A provisional branch name may be named now that the turn says more about the work.
+    coreNameBranchAfterTurn(core, threadId);
+  }
+
+  if (touched) {
+    await steps.run(() => coreBroadcastThread(core, threadId));
+    await steps.run(() => core.pump(threadId));
+  }
+
+  for (const event of finished) {
+    await steps.run(() => core.bus.onTurnFinished(event.turnId));
+
+    // Reads the account on the worker again: never holds up ingestion.
+    if (event.body.case === "turnFinished") {
+      const value = event.body.value;
+      void detachDatabaseScope(() => coreTurnLogin(core, workerId, threadId, value));
+    }
+  }
+
+  // A background task ended (its note waits) or a turn started (notes that wait for one can join it).
+  const started = events.some(({ event }) => event.body.case === "turnStarted");
+
+  const notes = events.some(
+    ({ event: { body } }) =>
+      body.case === "turnStarted" ||
+      (body.case === "itemCompleted" && body.value.item?.content.case === "backgroundTask"),
+  );
+
+  if (notes) await steps.run(() => core.backgroundTasks.deliver(threadId));
+
+  // CI check notes waiting for a turn (hop limit, a dispatched start) can join one that started.
+  if (started) await steps.run(() => core.checkWatches.deliver(threadId));
+}
+
+/** One stored event's own effects; returns whether the thread header or its goal changed. */
+async function eventEffects(core: GatewayCore, steps: EffectSteps, stored: StoredEvent) {
+  const { threadId, event, advisorFollowupTurnId } = stored;
+  const body = event.body;
+  let touched = false;
+
+  if (body.case === "turnPermissionsChanged") {
+    await steps.run(async () => {
+      permissionsChanged(core[coreState].options.runtime);
+      await coreBroadcastTurn(core, threadId, event.turnId);
+    });
+    await steps.run(() => settleTurnPermissions(core, threadId, event.turnId));
+    touched = true;
+  }
+
+  if (
+    body.case === "threadReady" ||
+    body.case === "turnStarted" ||
+    body.case === "turnFinished" ||
+    body.case === "itemCompleted"
+  )
+    await steps.run(() => core.githubDetection.request(threadId));
+
+  if (body.case === "shellInputPrepared") await steps.run(() => publishShellInput(core, threadId, body.value.inputId));
+
+  if (advisorFollowupTurnId) await steps.run(() => coreBroadcastTurn(core, threadId, advisorFollowupTurnId));
+
+  if (body.case === "turnStarted" || body.case === "turnFinished") {
+    const phase = body.case === "turnStarted" ? "started" : "finished";
+    await steps.run(() => coreBroadcastTurn(core, threadId, event.turnId, phase));
+  }
+
+  if (
+    body.case === "threadReady" ||
+    body.case === "turnStarted" ||
+    body.case === "turnFinished" ||
+    body.case === "activity" ||
+    advisorFollowupTurnId ||
+    (body.case === "usageUpdated" && Boolean(body.value.contextUsage))
+  )
+    touched = true;
+
+  // Thread.goal_status follows goals.
+  const goal = body.case === "goalState";
+
+  if (goal) {
+    touched = true;
+
+    if (event.turnId) await steps.run(() => coreBroadcastTurn(core, threadId, event.turnId));
+  }
+
+  // Thread.tasks follows checklist items (update_tasks, harness plans and todo lists).
+  if (
+    (body.case === "itemStarted" || body.case === "itemCompleted") &&
+    body.value.item &&
+    (body.value.item.content.case === "backgroundTask" || isTaskListItem(body.value.item))
+  )
+    touched = true;
+  // A steer entered its turn (user_message with its id) or never did (steer_dropped: queued by pump).
+  const steerId = steerOf(event);
+
+  if (steerId) {
+    await steps.run(() => corePublishSteer(core, steerId, body.case === "itemCompleted"));
+    touched = true;
+  }
+
+  return { touched, goal };
+}

@@ -6,6 +6,8 @@ Status (2026-12-03, kod źródłowy). Gateway zwalnia transakcję SQLite, zanim 
 
 Status (2026-12-03, kod źródłowy). Adaptery workera korzystają ze wspólnego magazynu stanu sesji, który obsługuje trwałe usunięcie wątku i unieważnienie checkpointów przy jego przeniesieniu. Starsze i nowsze wersje odczytują te same powiązania w dzienniku SQLite. Rekoncyliacja wybiera czytnik transkryptu według identyfikatora adaptera. Dostępność w kanałach publikacji opisują [wydania](release.md).
 
+Status (2026-12-03, kod źródłowy). Błąd skutku po zatwierdzeniu i potwierdzeniu zdarzeń (`EventAck`) nie jest już błędem zapisu: gateway nie loguje `worker events not stored` i nie ponawia paczki, tylko planuje celowaną naprawę wątku z krótkim backoffem (§4.3.2). Dostępność w kanałach publikacji opisują [wydania](release.md).
+
 Status (2026-12-02, kod źródłowy). Trwała odmowa `StartTurn` kończy turę i od razu
 pobudza kolejkę wątku, również gdy nie ma nic do posprzątania. Gateway zapisuje
 `turn_finished` ze statusem `failed` dla tury zakończonej przez odmowę.
@@ -407,7 +409,25 @@ Po trwałej odmowie `StartTurn` gateway podejmuje kolejkę jeszcze podczas obsł
 wyniku komendy. Jeśli porządkowanie stanu tury już pobudziło kolejkę, obsługa
 wyniku korzysta z tego pobudzenia. Obowiązują zwykłe warunki gotowości wątku.
 
-### 4.3.2 Diagnostyka granic tur
+### 4.3.2 Skutki po zapisie zdarzeń
+
+Przyjęcie paczki zdarzeń ma dwie fazy:
+
+1. **Zapis trwały.** Zdarzenia botów, wzbogacenie konektorów i `Ingest.ingest` w transakcji na wątek. Błąd tej fazy oznacza, że zdarzenia nie zostały zapisane: zostają w dzienniku workera, gateway loguje `worker events not stored … reason retry_pending`, zwiększa licznik 41 i ponawia zapis w kolejce danego wątku.
+2. **Skutki po commicie.** Po commicie gateway wysyła `EventAck`, a następnie publikuje zdarzenia, interakcje, tury, steery, cel i nagłówek wątku. Wykonuje też settle po końcu tury i pobudza kolejkę (`pump`). Na koniec dostarcza raporty szyny agentów (`onTurnFinished`, przekazanie interakcji rodzicowi), notatki zadań w tle i notatki checków CI. Każdy krok działa niezależnie, więc błąd jednego nie zatrzymuje następnych.
+
+Błąd w drugiej fazie nie cofa `EventAck` i nie jest raportowany jako niezapisane zdarzenia. Ponowienie paczki i tak by nie pomogło: deduplikacja `event_id` zwraca pustą listę zapisanych zdarzeń, więc skutki nie wykonałyby się drugi raz. Gateway loguje `post-ingest effects failed: … repair scheduled` i zwiększa licznik diagnostyczny 46. Następnie planuje celowaną naprawę wątku (`core/thread-repairs.ts`):
+
+- jeden wpis na wątek; kolejne błędy dołączają swoje tury, steery i wejścia shell do zaplanowanego przebiegu;
+- przebieg po 100 ms, a po kolejnych błędach po 0,5 s, 2 s, 5 s i 15 s; potem wpis znika z logiem i zostaje okresowy sweep;
+- przebieg odczytuje stan z bazy i jest idempotentny: settle wątku (po końcu tury bez progu 60 s, w innym wypadku z progiem sweepu), ponowna publikacja i przekazanie oczekujących interakcji, uprawnienia tur ze zmianą trybu, tury i steery z paczki, cel, nagłówek wątku, `pump`, `onTurnFinished` zakończonych tur, notatki zadań w tle oraz, po starcie tury, notatki checków CI;
+- zamknięcie gatewaya (`stopSweep`) kasuje zaplanowane timery i czeka na trwający przebieg, zanim zamknie runtime bazy; później zaplanowane naprawy są pomijane.
+
+Zdarzenia na żywo (`ThreadUpdate.event`) nie są publikowane ponownie: UI wznawia odczyt historii od swojego `seq`. Diagnostyczne linie `turn_started`/`turn_finished` pochodzą tylko z pierwszego przebiegu. Gdy wysłanie `EventAck` po commicie się nie uda, gateway loguje `worker events stored but not acknowledged`, wykonuje skutki i ponawia paczkę. Ponowienie deduplikuje zdarzenia i potwierdza je jeszcze raz. Zdarzenia tur botów mają osobną ścieżkę: powtórzone zdarzenie jest potwierdzane ponownie i znów pobudza kanał przeglądu.
+
+[Test naprawy](../tests/integration/post-ingest-repair.test.ts)
+
+### 4.3.3 Diagnostyka granic tur
 
 Diagnostyka granic tur: gateway zapisuje pojedyncze linie JSON `message_decision`
 (nowa tura / steer / kolejka i powód), `steer_delivery` (przyjęcie RPC, potwierdzone
@@ -578,6 +598,7 @@ Eksport SQLite używa `VACUUM INTO`, aby uzyskać spójne archiwum. Kopię offli
 | Proces harnessu kończy się sam (Codex app-server, Claude Code), worker żyje | tura rozliczona z transkryptu: zapisany koniec albo `failed` przez harness (`process_exit`); następna komenda dostaje nowy proces harnessu, wątek wznawiany | reszta tury |
 | Niedostępny plik SQLite po przełączeniu | start zatrzymuje się przy weryfikacji tożsamości bazy. Workery buforują zdarzenia do przywrócenia dostępu | odzyskanie zapisanych danych wymaga sprawnej bazy lub jej kopii |
 | Zerwanie sieci worker ↔ gateway | ponowne połączenie, dosłanie dziennika | brak |
+| Przejściowy błąd bazy po zapisie i `EventAck` (publikacja, settle, `pump`, raporty szyny) | celowana naprawa wątku z bazy po 100 ms, ponawiana z backoffem ([4.3.2](#432-skutki-po-zapisie-zdarzeń)); po wyczerpaniu prób okresowy sweep | brak; zdarzenia na żywo UI dociąga z historii |
 | Zerwanie sieci przy oczekującej zgodzie/pytaniu | gdy ten sam proces workera nadal prowadzi turę, interakcja pozostaje `pending` bez własnego terminu; po `Welcome` worker ponawia prośbę z tym samym `request_id`, gateway zachowuje jeden item i odsyła zapisaną odpowiedź (także udzieloną offline lub utraconą w drodze), worker stosuje ją raz; sweep/settle nie wygasza interakcji działającej tury | brak przy zachowaniu procesu workera; restart procesu podlega regułom [3.4](#34-start-po-awarii) |
 | Aktualizacja CLI dostawcy na urządzeniu | nowe tury na nowej wersji (wznowienie wątku); restart Codex app-server przechodzi przez drain wątków | brak |
 | Restart lub zerwanie łącza w trakcie przeniesienia wątku/bota na inny komputer | przed decyzją ruch jest cofany, po decyzji kończony; trwałe rekordy po obu stronach ([etap 8](linked-computers.md#konkretny-protokół-etapu-8)) | brak; zawsze dokładnie jeden dom |

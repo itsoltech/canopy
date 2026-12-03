@@ -40,6 +40,7 @@ import { recordTurnModelChange } from "../store/turn-model-change.ts";
 import { admitAdvisorFollowup, recordAdvisorReviewNotice } from "../store/advisor-followup.ts";
 import type { StoredEvent } from "../store/ingest.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
+import { threadRepairs } from "./thread-repairs.ts";
 
 /** Turns that no longer run on their worker end as interrupted; the threads go on with what is queued. */
 export async function coreEndLostTurns(
@@ -443,6 +444,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       "PR check watches": () => this.checkWatches.stop(),
       "thread snoozes": () => this.snoozes.stop(),
       "inactive thread archive": () => this.inactivityArchive.stop(),
+      "thread repairs": () => threadRepairs(this).stop(),
       GitHub: async () => {
         try {
           await closeGatewayStep("GitHub PR detection", () => this.githubDetection.stop());
