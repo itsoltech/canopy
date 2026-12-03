@@ -18,6 +18,9 @@ Status (2026-12-03, kod źródłowy). Po odmowie **Steer** wiersz wiadomości
 w kolejce pokazuje jej stan i wyjaśnia różnicę szybkości. Web, Desktop i mobile
 odczytują wynik dostarczenia ze strumienia wątku. [Kolejka](#kolejka)
 
+Status (2026-12-03, kod źródłowy). Web i Desktop pokazują uchwyt przeciągania
+w kolejce dopiero od dwóch wiadomości. [Kolejka](#kolejka)
+
 Status (2026-12-03, kod źródłowy). Web, Desktop i mobile usuwają wygasłe szkice przy wczytaniu. Migracja zachowuje dotychczasową kopię do potwierdzenia zapisu szkiców. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
 
 Status (2026-12-02, kod źródłowy). Gdy ponownie łączy się strumień przeglądu, powłoka Web i Desktop zachowuje otwarty widok, pozycję przewijania i fokus edytora. Dodatki pluginów w głównym obszarze treści wracają po wznowieniu strumienia.
@@ -2825,6 +2828,10 @@ pozostawiony nieaktywny wiersz mógł odczytywać jej propsy po otrzymaniu fragm
 i generować ostrzeżenia Svelte `derived_inert`.
 
 Wiadomości czekające za turą w toku (tury `queued`) użytkownik układa. Kolejność kolejki to `Turn.ordinal` (gateway startuje najniższą). Operacje działają tylko na turach `queued`, których gateway jeszcze nie wystartował (jego `StartTurn` nie jest w outboxie); taka tura, albo tura, która już wyszła z kolejki, daje `FailedPrecondition` z powodem („this message already started running”, „this message is no longer in the queue”). Każda zmiana idzie do wszystkich klientów jako `ThreadUpdate.turn`.
+
+W webie i desktopie przeciąganie i skróty zmiany kolejności w wierszu są dostępne
+od dwóch wiadomości. Panel zachowuje miejsce na uchwyt, aby tekst nie przesuwał
+się przy dodaniu lub usunięciu drugiej wiadomości.
 
 | Metoda | Co robi |
 |---|---|
