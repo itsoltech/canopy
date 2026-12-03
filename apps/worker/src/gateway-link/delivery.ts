@@ -29,12 +29,13 @@ export function journalWindow(
   link: GatewayLink,
   before?: (event: ThreadEvent) => void | Promise<void>,
   canSend?: (event: ThreadEvent) => boolean,
+  now?: () => number,
 ) {
   const previous = active.get(journal);
 
   if (previous?.link === link) return previous;
   void previous?.close()?.catch(() => {});
-  const window = new JournalWindow(journal, link, before, canSend);
+  const window = new JournalWindow(journal, link, before, canSend, now);
   active.set(journal, window);
 
   return window;
@@ -46,7 +47,7 @@ export function closeJournalWindow(window: JournalWindow) {
   return window.close();
 }
 
-/** Flush the current journal snapshot using transport backpressure. */
+/** Send the portion admitted by current credits. Subsequent ACKs continue the same session. */
 export const resendPending = Effect.fn("delivery.resendPending")(function* (
   link: GatewayLink,
   before?: (event: ThreadEvent) => void | Promise<void>,

@@ -30,17 +30,27 @@ export function journalOutbox(
     return snapshot();
   });
 
+  function page(thread: string, since: bigint, through: bigint, count: number, bytes: number) {
+    const rows: { event: ThreadEvent; bytes: number }[] = [];
+
+    for (const { payload } of after.iterate(thread, since, through, count)) {
+      if (rows.length && payload.byteLength > bytes) break;
+      rows.push({ event: fromBinary(ThreadEventSchema, payload), bytes: payload.byteLength });
+      bytes -= payload.byteLength;
+
+      if (bytes <= 0) break;
+    }
+
+    return rows;
+  }
+
   return {
     ack: (thread: string, seq: bigint) => attempt("ack", () => remove.run(thread, seq).changes),
     cursors: () => attempt("cursors", snapshot),
     reconcileDelivery: (persisted: ReadonlyMap<string, bigint>) =>
       attempt("reconcileDelivery", () => reconcile(persisted)),
-    nextDelivery: (thread: string, since: bigint, through: bigint) =>
-      attempt("nextDelivery", () => {
-        const row = after.get(thread, since, through, 1);
-
-        return row && fromBinary(ThreadEventSchema, row.payload);
-      }),
+    deliveryPage: (thread: string, since: bigint, through: bigint, count: number, bytes: number) =>
+      attempt("deliveryPage", () => page(thread, since, through, count, bytes)),
     hasUnsent: (thread: string, sent: bigint) => attempt("hasUnsent", () => !!unsent.get(thread, sent)),
     pending: (persisted: ReadonlyMap<string, bigint>) =>
       attempt("pending", () => {
