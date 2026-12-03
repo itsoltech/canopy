@@ -18,7 +18,10 @@ const customHome = { ...forwardHome, routing: "customHome" } as const;
 const customLocal = { ...localOnly, routing: "customLocal" } as const;
 const localServiceOnly = { ...localOnly, auth: "localServiceOnly" } as const;
 
-/** In gateway.proto order. Handlers enforce request-, device- and role-specific authorization. */
+/**
+ * In gateway.proto order. actor-policy.ts enforces `localServiceOnly`; handlers enforce request-, device- and
+ * role-specific authorization from the caller's ActorContext.
+ */
 export const GATEWAY_RPC_POLICY = {
   getProjectAgentRoles: forwardHome,
   saveProjectAgentRole: forwardHome,

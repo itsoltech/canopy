@@ -32,7 +32,7 @@ async function processListener(readMaxBytes?: number) {
           return create(ui.UploadAttachmentResponseSchema);
         },
       }),
-    interceptors: [count, serviceTokenAuth(SERVICE_TOKEN)],
+    interceptors: [count, serviceTokenAuth(SERVICE_TOKEN, crypto.randomUUID())],
     ...(readMaxBytes !== undefined && { readMaxBytes }),
   });
 

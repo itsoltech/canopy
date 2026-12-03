@@ -5,25 +5,17 @@ import { isUuid } from "@canopy/domain/humanize";
 import { ACP_THREADS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError, createContextKey, type HandlerContext } from "@connectrpc/connect";
 import { coreRun } from "../core/core-broadcast.ts";
-import { coreState } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
 import { workerGuard } from "../core/worker-administration.ts";
 import type { CommandInit } from "../worker-link/index.ts";
-import { serviceIdentity } from "./auth.ts";
+import { ownerActor, ownerUserId } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
 /** Set by the worker's home after an authenticated peer passes its configuration and ownership checks. */
 export const linkedWorkerSetting = createContextKey(false);
 
 export function softwareOwner(core: GatewayCore, context: HandlerContext) {
-  const owner = core[coreState].options.userId;
-
-  return context.values.get(serviceIdentity) ||
-    context.values.get(mobileIdentity)?.userId === owner ||
-    context.values.get(linkedWorkerSetting)
-    ? owner
-    : undefined;
+  return ownerActor(core, context) || context.values.get(linkedWorkerSetting) ? ownerUserId(core) : undefined;
 }
 
 export function requireSoftwareOwner(core: GatewayCore, context: HandlerContext, action: string) {

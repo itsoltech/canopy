@@ -42,6 +42,7 @@ import { memoryHandlers } from "../memory/ui.ts";
 import { reflectionHandlers } from "../memory/reflection-ui.ts";
 import { projectAgentRolesHandlers } from "./ui-project-agent-roles.ts";
 import { pluginActivityHandlers } from "./ui-plugin-activity.ts";
+import { withLocalServicePolicy } from "./actor-policy.ts";
 
 export { toConnectError } from "./ui-errors.ts";
 
@@ -82,44 +83,50 @@ function withFeedNudges(core: GatewayCore, handlers: UiHandlers): UiHandlers {
   return handlers;
 }
 
-/** This computer's own GatewayService. Thin: validation and state live in the core and the store. */
+/**
+ * This computer's own GatewayService. Thin: validation and state live in the core and the store. The listener's
+ * interceptor puts the caller's ActorContext (actor.ts) on every request; handlers read the caller from it.
+ */
 export function uiHandlers(core: GatewayCore): UiHandlers {
-  return withFeedNudges(core, {
-    ...memoryHandlers(core),
-    ...reflectionHandlers(core),
-    ...usageHandlers(core),
-    ...composerDraftHandlers(core),
-    ...agentToolsHandlers(core),
-    ...acpRegistryHandlers(core),
-    ...diagnosticsHandlers(core),
-    ...diagnosticsLogHandlers(core),
-    ...agentEnvironmentHandlers(core),
-    ...computersHandlers(core),
-    ...workersHandlers(core),
-    ...threadsHandlers(core),
-    createThreadWithProgress: (request, context) => createThreadProgress(core, request, context.signal),
-    ...liveTurnPermissionHandlers(core),
-    ...mobileHandlers(core),
-    ...networkHandlers(core),
-    ...connectorsHandlers(core),
-    ...threadPanelHandlers(core),
-    ...pluginActivityHandlers(core),
-    ...botsHandlers(core),
-    ...botTriggerHandlers(core),
-    ...botChannelHandlers(core),
-    ...projectsHandlers(core),
-    ...projectAgentRolesHandlers(core),
-    ...settingsHandlers(core),
-    ...providersHandlers(core),
-    ...attachmentsHandlers(core),
-    ...queueHandlers(core),
-    ...worktreesHandlers(core),
-    ...importsHandlers(core),
-    ...workspaceCopyHandlers(core),
-    ...threadTransferHandlers(core),
-    ...githubHandlers(core),
-    ...pullRequestHandlers(core),
-    ...githubReadHandlers(core),
-    ...githubMutationHandlers(core),
-  });
+  return withFeedNudges(
+    core,
+    withLocalServicePolicy({
+      ...memoryHandlers(core),
+      ...reflectionHandlers(core),
+      ...usageHandlers(core),
+      ...composerDraftHandlers(core),
+      ...agentToolsHandlers(core),
+      ...acpRegistryHandlers(core),
+      ...diagnosticsHandlers(core),
+      ...diagnosticsLogHandlers(core),
+      ...agentEnvironmentHandlers(core),
+      ...computersHandlers(core),
+      ...workersHandlers(core),
+      ...threadsHandlers(core),
+      createThreadWithProgress: (request, context) => createThreadProgress(core, request, context.signal),
+      ...liveTurnPermissionHandlers(core),
+      ...mobileHandlers(core),
+      ...networkHandlers(core),
+      ...connectorsHandlers(core),
+      ...threadPanelHandlers(core),
+      ...pluginActivityHandlers(core),
+      ...botsHandlers(core),
+      ...botTriggerHandlers(core),
+      ...botChannelHandlers(core),
+      ...projectsHandlers(core),
+      ...projectAgentRolesHandlers(core),
+      ...settingsHandlers(core),
+      ...providersHandlers(core),
+      ...attachmentsHandlers(core),
+      ...queueHandlers(core),
+      ...worktreesHandlers(core),
+      ...importsHandlers(core),
+      ...workspaceCopyHandlers(core),
+      ...threadTransferHandlers(core),
+      ...githubHandlers(core),
+      ...pullRequestHandlers(core),
+      ...githubReadHandlers(core),
+      ...githubMutationHandlers(core),
+    }),
+  );
 }

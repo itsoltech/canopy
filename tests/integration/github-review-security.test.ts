@@ -7,7 +7,7 @@ import { mutationRequest } from "@canopy/domain/github-mutations";
 import { reviewRevision } from "@canopy/domain/github-review";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
 import { startGrpcServer } from "@canopy/transport";
 import { SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { githubBrowser, connectGitHub } from "./support/github-pr.ts";
@@ -88,7 +88,7 @@ describe.skipIf(!dockerAvailable)("GitHub full review security", () => {
     });
     server = await startGrpcServer({
       routes: uiRoutes(other),
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(other))],
       host: "127.0.0.1",
       port: 0,
     });

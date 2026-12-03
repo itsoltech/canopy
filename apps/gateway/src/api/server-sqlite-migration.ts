@@ -5,8 +5,7 @@ import { SERVER_SQLITE_MIGRATION_REQUIRED, ui } from "@canopy/contracts";
 import { acknowledgeServerSqliteMigration, serverSqliteMigrationNotice } from "@canopy/db/sqlite-bootstrap";
 import { installKind } from "@canopy/updater";
 import type { GatewayRole } from "../role.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
-import { serviceIdentity } from "./auth.ts";
+import { actorOf } from "./actor.ts";
 import type { Handler } from "./routed-context.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
@@ -105,7 +104,7 @@ export function guardServerSqliteMigration(gate: ServerSqliteMigration | undefin
           throw new ConnectError(SERVER_SQLITE_MIGRATION_REQUIRED, Code.FailedPrecondition);
 
         // Only an authenticated owner client may enable the listener or mint an owner credential via pairing.
-        if (!context.values.get(serviceIdentity) && !context.values.get(mobileIdentity))
+        if (!actorOf(context))
           throw new ConnectError("Gateway owner authentication is required", Code.PermissionDenied);
       }
 

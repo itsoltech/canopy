@@ -3,7 +3,7 @@ import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import { wallTime, messageTimestamp } from "../sql-values.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError, createContextKey, type ConnectRouter } from "@connectrpc/connect";
+import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -15,8 +15,6 @@ import { PairingAttempts, pairingClient, pairingPeer } from "./pairing-attempts.
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const uuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-
-export const mobileIdentity = createContextKey<DeviceIdentity | undefined>(undefined);
 
 type DeviceRow = {
   id: string;

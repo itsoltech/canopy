@@ -3,6 +3,7 @@ import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
 import { guard } from "./ui-errors.ts";
+import { actorUserId } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { watchLocalThread } from "../core/local-thread-watch.ts";
 import { coreState } from "../core/core-context.ts";
@@ -129,8 +130,8 @@ export function threadsHandlers(
           );
     },
 
-    getThreadSyncContent: (request) =>
-      guard(() => readRangeContent(core[coreState].options.runtime, core[coreState].options.userId, request)),
+    getThreadSyncContent: (request, context) =>
+      guard(() => readRangeContent(core[coreState].options.runtime, actorUserId(core, context), request)),
 
     updateThread: (request) =>
       guard(async () => create(ui.UpdateThreadResponseSchema, { thread: await core.updateThread(request, true) })),

@@ -2,7 +2,7 @@
 
 ## Status
 
-Stan kodu źródłowego na 2026-12-02. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
+Stan kodu źródłowego na 2026-12-03. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
 - **Baza danych (2026-12-01).** Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 - **Komponenty (2026-11-18).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna z ręcznym Preview Browser/Desktop/Device. Wątek ma interaktywny i automatyczny mini podgląd automatyzacji.
@@ -16,6 +16,7 @@ Stan kodu źródłowego na 2026-12-02. Dokument opisuje zaimplementowane zachowa
 - **Konektory (2026-11-23).** Dostęp wątków do konektorów wynika z grantów projektów (2026-11-22). Wątki poza projektami korzystają z osobnego grantu No project. [Konektory](connectors.md)
 - **Zużycie.** Statystyki tokenów i zgłoszonych kosztów są trwałe i zawierają szacunki według stawek API OpenAI, xAI, Google i Anthropic. [Zużycie](usage.md)
 - **Granice pakietów (2026-12-03).** Domena, gateway, worker i pakiety współdzielone nie zależą od `@canopy/ui` ani `@canopy/client-state`. Czyste dane projektowe leżą w `@canopy/domain/design/*`, a stan UI i prezentacja wspólne dla web, desktopu i mobile w `@canopy/client-state`. [Zasady zależności](#zasady-zależności)
+- **Tożsamość żądań (2026-12-03).** Warstwa RPC gatewaya przekazuje niezmienny `ActorContext` każdego żądania: token usługi BFF na porcie procesu albo token sparowanego urządzenia na Network access, zawsze w roli właściciela. To przygotowanie pod wielu użytkowników; zachowanie jednego właściciela się nie zmienia. [GatewayService](ui-api.md#2-gatewayservice)
 - **Logowanie użytkowników** nie istnieje. Otwarte decyzje: [§11](#11-decyzje).
 
 Powiązane dokumenty:
@@ -498,6 +499,8 @@ Szczegóły i tabele: [data-model.md](data-model.md#reguły-dostępu).
 
 Gateway sprawdza właściciela przy każdym odczycie i zapisie danych prywatnych. Zapytania i ograniczenia bazy pilnują powiązań projektów, wątków i workerów.
 
+Wdrożone (2026-12-03): interceptor listenera ustawia dla każdego żądania `GatewayService` niezmienny `ActorContext` (`userId`, rola `owner`, rodzaj uwierzytelnienia, a dla urządzenia jego identyfikator i rodzaj klienta). Handlery w `apps/gateway/src/api/` biorą z niego tożsamość i użytkownika danych, zamiast czytać właściciela z konfiguracji rdzenia. Rdzeń (`core/`) nadal działa dla jednego właściciela instalacji. Logowanie użytkowników i sesje BFF z kontem pozostają otwartą decyzją ([§11](#11-decyzje)). [Aktor żądania](ui-api.md#2-gatewayservice)
+
 ## 7. Transkrypt i normalizacja zdarzeń
 
 Worker zamienia natywne zdarzenia dostawców na `ThreadEvent` z ściśle typowanymi **itemami** (wiadomość, rozumowanie, komenda, zmiana pliku, narzędzie, subagent, zadanie w tle, plan, zgoda, wywołanie agenta, ...). Każde zdarzenie, także między turami i bez mapowania, trafia do bazy razem z oryginałem. Duże treści idą do blobów, nic nie jest przycinane. Gateway nadaje jedną kolejność (`seq`) zdarzeniom workera i platformy, a projekcja `thread_items` daje frontendowi gotowy stan.
@@ -624,6 +627,6 @@ Zasady zależności:
 
 ### Otwarte
 
-1. **Logowanie użytkowników.** Własne konta, OAuth/OIDC czy biblioteka zewnętrzna. Do tego czasu dostęp do serwerowego web chroni loopback, ACL Tailscale lub uwierzytelnianie na reverse proxy, lokalny BFF desktopu wymaga sekretu sesji uruchomienia, a klienci zdalni używają tokenów urządzeń ([deploy.md](deploy.md), [desktop.md](desktop.md#granice-i-zgodność)).
+1. **Logowanie użytkowników.** Własne konta, OAuth/OIDC czy biblioteka zewnętrzna. Warstwa RPC ma już `ActorContext` każdego żądania ([§6](#6-wielu-użytkowników-agenci-globalni-i-prywatni)), ale każdy aktor to właściciel instalacji. Do tego czasu dostęp do serwerowego web chroni loopback, ACL Tailscale lub uwierzytelnianie na reverse proxy, lokalny BFF desktopu wymaga sekretu sesji uruchomienia, a klienci zdalni używają tokenów urządzeń ([deploy.md](deploy.md), [desktop.md](desktop.md#granice-i-zgodność)).
 2. **Organizacje/zespoły.** Teraz: użytkownicy + role `admin`/`user`. Czy potrzebny poziom organizacji (tenant)? Dodanie `org_id` później jest kosztowne.
 3. **Czy admin widzi prywatnych agentów i rozmowy innych użytkowników?** Wpływa na prywatność i audyt.

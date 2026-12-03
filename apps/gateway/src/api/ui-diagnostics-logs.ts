@@ -1,8 +1,7 @@
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
-import { localService } from "./auth.ts";
+import { deviceOf, localService } from "./actor.ts";
 
 /** Source registration is a private service-token channel. A paired renderer/phone cannot register paths or sources. */
 export function requireLocalLogSource(context: HandlerContext) {
@@ -32,7 +31,7 @@ export function diagnosticsLogHandlers(
 > {
   return {
     collectDiagnosticsLogs: (request, context) =>
-      logsGuard(() => core.diagnostics.logs.collect(request, context.values.get(mobileIdentity)?.deviceId)),
+      logsGuard(() => core.diagnostics.logs.collect(request, deviceOf(context)?.deviceId)),
     getDiagnosticsLogsJob: (request) => core.diagnostics.logs.get(request.jobId),
     cancelDiagnosticsLogs: (request) => logsGuard(() => core.diagnostics.logs.cancel(request.jobId)),
     downloadDiagnosticsLogs: (request, context) => core.diagnostics.logs.download(request.jobId, context.signal),

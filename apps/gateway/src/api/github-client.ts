@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { reflect } from "@bufbuild/protobuf/reflect";
 import type { DescMethod, Message } from "@bufbuild/protobuf";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
-import { mobileIdentity } from "../core/mobile-devices.ts";
-import { localService } from "./auth.ts";
+import { deviceOf, localService } from "./actor.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -18,7 +17,7 @@ export function githubClient(context: HandlerContext, forwarded = "") {
     return digest(`peer:${peer}:${forwarded}`);
   }
 
-  const device = context.values.get(mobileIdentity);
+  const device = deviceOf(context);
 
   if (device) return digest(`device:${device.deviceId}`);
   const session = context.requestHeader.get("canopy-github-client") ?? "";

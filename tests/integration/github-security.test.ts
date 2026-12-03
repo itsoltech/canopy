@@ -5,7 +5,7 @@ import { ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
 import { startGrpcServer } from "@canopy/transport";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
@@ -54,7 +54,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
 
     const grpc = await startGrpcServer({
       routes: uiRoutes(core),
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(core))],
       host: "127.0.0.1",
       port: 0,
     });

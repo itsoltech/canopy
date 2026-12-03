@@ -5,7 +5,7 @@ import { ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { serviceTokenAuth, uiRoutes, remoteServe, uiHandlers } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiRoutes, remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { startGrpcServer } from "@canopy/transport";
 import { DEPARTURE_WINDOW_MS } from "@canopy/domain/computer-presence";
 import { SERVICE_TOKEN, startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
@@ -94,7 +94,7 @@ describe.skipIf(!dockerAvailable)("gateway planned departures", () => {
       routes: uiRoutes(other),
       host: "127.0.0.1",
       port: 0,
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(other))],
     });
 
     cleanups.push(() => server.close());
