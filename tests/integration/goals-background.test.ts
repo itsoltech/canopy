@@ -109,27 +109,33 @@ describe("harness goals and background work (gateway)", () => {
       thread: { threadId },
     });
 
-    // Codex confirms, then continues the thread by itself.
-    worker.emit(threadId, "", {
-      case: "goalState",
-      value: { nativeStatus: "active", objective: "Ship the release", tokenBudget: 50_000n },
-    });
     const turnId = Bun.randomUUIDv7();
-    worker.emit(threadId, turnId, {
-      case: "turnStarted",
-      value: { providerTurnRef: "c1", origin: TurnOrigin.PROVIDER },
-    });
-    worker.emit(threadId, turnId, {
-      case: "goalState",
-      value: { nativeStatus: "active", objective: "Ship the release", tokensUsed: 1200n, timeUsedSeconds: 3n },
-    });
-    worker.emit(threadId, turnId, {
-      case: "turnFinished",
-      value: { outcome: TurnOutcome.COMPLETED, providerTurnRef: "c1" },
-    });
 
-    const live = await watchUntil(api, threadId, (u) =>
-      u.some((x) => x.change.case === "goal" && x.change.value.tokensUsed === 1200n),
+    const live = await watchUntil(
+      api,
+      threadId,
+      (updates) => updates.some((u) => u.change.case === "goal" && u.change.value.tokensUsed === 1200n),
+      (update) => {
+        if (update.change.case !== "snapshot") return;
+
+        // Codex confirms, then continues the thread by itself.
+        worker.emit(threadId, "", {
+          case: "goalState",
+          value: { nativeStatus: "active", objective: "Ship the release", tokenBudget: 50_000n },
+        });
+        worker.emit(threadId, turnId, {
+          case: "turnStarted",
+          value: { providerTurnRef: "c1", origin: TurnOrigin.PROVIDER },
+        });
+        worker.emit(threadId, turnId, {
+          case: "goalState",
+          value: { nativeStatus: "active", objective: "Ship the release", tokensUsed: 1200n, timeUsedSeconds: 3n },
+        });
+        worker.emit(threadId, turnId, {
+          case: "turnFinished",
+          value: { outcome: TurnOutcome.COMPLETED, providerTurnRef: "c1" },
+        });
+      },
     );
 
     expect(live.some((u) => u.change.case === "goal")).toBe(true);
