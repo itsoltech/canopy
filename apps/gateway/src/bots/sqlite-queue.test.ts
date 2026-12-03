@@ -13,11 +13,13 @@ import { BotStore } from "./store.ts";
 import { databaseNow } from "./storage.ts";
 import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
 import { outboxStore } from "../store/outbox.ts";
-import { storeHooks } from "../store-hooks.ts";
+import { storeHooks, storeHooksLayer } from "../store-hooks.ts";
 import { pruneDatabase } from "../maintenance/prune.ts";
 
 function open(file: string) {
-  return ManagedRuntime.make(BotStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
+  return ManagedRuntime.make(
+    BotStore.layer(Buffer.alloc(32)).pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))),
+  );
 }
 
 test("SQLite delivers a follow-up question after the watching bot's approved answer", async () => {

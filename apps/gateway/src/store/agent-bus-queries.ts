@@ -1,4 +1,5 @@
 import { jsonRows } from "../sql-values.ts";
+import { isUuid } from "./uuid.ts";
 import { threadRows } from "./thread-record.ts";
 import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { insertTurn, turnRows } from "./turn-record.ts";
@@ -63,7 +64,7 @@ export const node = (row: ThreadNodeRow): ThreadNode => ({
   archived: row.archived_at != null,
 });
 
-export const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+export { isUuid };
 
 export const turnRef = (sql: SqlClient.SqlClient, source: Pick<CallSource, "threadId" | "turnId">) =>
   sql`(SELECT id FROM turns WHERE id = ${isUuid(source.turnId) ? source.turnId : null} AND thread_id = ${source.threadId})`;

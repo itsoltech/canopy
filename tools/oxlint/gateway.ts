@@ -57,6 +57,7 @@ export const noStoreUpwardImports = defineRule({
       upward:
         "The gateway store is a leaf layer: import only store/, sql-values.ts or diagnostics/query-context.ts, " +
         "and reach other modules through store/hooks.ts ({{path}}).",
+      computed: "The gateway store is a leaf layer: import() and require() in store code need a literal module path.",
     },
   },
   create(context) {
@@ -67,9 +68,15 @@ export const noStoreUpwardImports = defineRule({
     const self = gatewayPackage(source);
 
     function check(node: ESTree.Node | null | undefined) {
+      if (!node) return;
       const path = modulePath(node);
 
-      if (!node || !path) return;
+      if (!path) {
+        // Only import() and require() take expressions; a path the rule cannot read could escape the store.
+        context.report({ node, messageId: "computed" });
+
+        return;
+      }
 
       if (!path.startsWith(".")) {
         if (self && (path === self || path.startsWith(`${self}/`)))

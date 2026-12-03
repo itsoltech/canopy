@@ -8,7 +8,7 @@ import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
 import { isAbsolutePath, normalizePath, pathKey, pathStyle, scratchBase } from "./paths.ts";
 import type { ConfigJournal } from "./hooks.ts";
-import { isUuid } from "./agent-bus-queries.ts";
+import { isUuid } from "./uuid.ts";
 
 export interface ProjectStore {
   /** Optional local id; config_items keeps the shared identity separately. */

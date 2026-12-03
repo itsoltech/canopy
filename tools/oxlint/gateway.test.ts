@@ -63,6 +63,9 @@ test("gateway store imports stay inside store/ and its leaf helpers, while tests
     'import { storeHooks } from "../store-hooks.ts";',
     'import { observedSql } from "../diagnostics/database.ts";',
     'import { GatewayStore } from "@canopy/gateway/store";',
+    'const hooksPath = "../store-hooks.ts"; void import(hooksPath);',
+    'const cronModule = "cron"; require(`../core/${cronModule}.ts`);',
+    'void require.resolve(["..", "bots", "json.ts"].join("/"));',
   ];
 
   const nestedGood = ['import { Invalid } from "../errors.ts";', 'import { jsonRows } from "../../sql-values.ts";'];

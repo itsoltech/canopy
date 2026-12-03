@@ -1,7 +1,8 @@
 import { migrate } from "@canopy/db";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { GatewayStore, InstanceStore } from "../../apps/gateway/src/store/index.ts";
+import { InstanceStore } from "../../apps/gateway/src/store/index.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 import * as imports from "../../apps/gateway/src/imports/store.ts";
 import { instanceReads, instanceWrites } from "../../apps/gateway/src/store/instance-queries.ts";
 import { database } from "./database.ts";
@@ -27,12 +28,12 @@ const operations: Operation[] = [
     name: "connectors/list-32",
     run: async (r) => {
       await r.runPromise(
-        GatewayStore.use((s) =>
+        ConnectorStore.use((s) =>
           Effect.gen(function* () {
-            const rows = yield* s.connectors.list(ids.owner, {}, !baseline);
+            const rows = yield* s.list(ids.owner, {}, !baseline);
 
-            if (baseline) yield* Effect.forEach(rows, s.connectors.view);
-            else yield* s.connectors.views(rows);
+            if (baseline) yield* Effect.forEach(rows, s.view);
+            else yield* s.views(rows);
           }),
         ),
       );

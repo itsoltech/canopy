@@ -6,6 +6,7 @@ import { CommandSchema, Provider, UsageScope, ItemDeltaField, ThreadEventSchema,
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDir } from "@canopy/testing";
 import { Effect, Layer, ManagedRuntime } from "effect";
+import { storeHooksLayer } from "../store-hooks.ts";
 import { SqlClient } from "effect/sql";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { botHistoryResetStore } from "./store-history-reset.ts";
@@ -38,7 +39,10 @@ function fixture() {
 
   const db = new Database(file, { create: true });
   createSqliteSchema(db);
-  const runtime = ManagedRuntime.make(BotStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
+
+  const runtime = ManagedRuntime.make(
+    BotStore.layer(Buffer.alloc(32)).pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))),
+  );
 
   for (const [id, b] of [
     [owner, bot],
