@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-03, kod źródłowy). Po zatwierdzonej odpowiedzi asynchronicznej dostarczonej do tej samej obserwowanej tury gateway sprawdza pochodzenie odpowiedzi także przy przekazywaniu kolejnego pytania. Gdy źródło pasuje do obserwacji, bot otrzymuje pytanie w trakcie tury. [Wykonanie i odtwarzanie](#3-wykonanie-i-odtwarzanie)
+
 Status (2026-12-03, kod źródłowy). Restart gatewaya w trakcie wysyłki odpowiedzi do komunikatora oznacza jako niepewną tylko przerwaną odpowiedź, a nie całą zajętą partię. Potwierdzenia heartbeat Discorda nie czekają na zapis wolnych zdarzeń. [Odbiór i kolejka wiadomości](#odbiór-i-kolejka-wiadomości) · [Telegram i Discord](#telegram-i-discord)
 
 Status (2026-12-02, kod źródłowy). Gdy zatwierdzona odpowiedź bota na pytanie asynchroniczne trafia do tej samej obserwowanej tury, gateway uwzględnia źródło wywołania przy sprawdzaniu, gdzie można dostarczyć raport końcowy. [Połączenie z wątkami](#połączenie-z-wątkami)
@@ -1840,8 +1842,9 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    przez `read_thread` i zaproponować odpowiedź przez `answer_interaction`. Zapis
    powiadomienia i jego deduplikacja są atomowe. Dla zatwierdzonej odpowiedzi
    asynchronicznej dostarczonej przez steer do pytającej tury gateway sprawdza
-   źródło wywołania `answer_interaction` razem z pozostałymi wejściami. Raport
-   korzysta z istniejącej subskrypcji tej tury. Subskrypcja pozostaje aktywna do
+   źródło wywołania `answer_interaction` razem z pozostałymi wejściami przy
+   dostarczaniu kolejnych pytań i raportu końcowego. Korzystają one z istniejącej
+   subskrypcji tej tury. Subskrypcja pozostaje aktywna do
    zakończenia tury lub [potwierdzonej kontynuacji](#wynik-pracy-kontynuowanej-przez-claude).
    Jeśli kilka wiadomości bota trafia do tej samej tury, gateway kolejkuje jeden
    raport końcowy na bota, turę i zakres odbiorcy. Dla wspólnej rozmowy Canopy

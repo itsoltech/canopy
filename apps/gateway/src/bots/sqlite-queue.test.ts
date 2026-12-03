@@ -10,6 +10,7 @@ import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { createSqliteSchema, createSqliteSchemaV3 } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { BotStore } from "./store.ts";
+import { databaseNow } from "./storage.ts";
 import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
 import { outboxStore } from "../store/outbox.ts";
 import { pruneDatabase } from "../maintenance/prune.ts";
@@ -17,6 +18,129 @@ import { pruneDatabase } from "../maintenance/prune.ts";
 function open(file: string) {
   return ManagedRuntime.make(BotStore.layer(Buffer.alloc(32)).pipe(Layer.provideMerge(sqliteLayer(file))));
 }
+
+test("SQLite delivers a follow-up question after the watching bot's approved answer", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-question-"));
+  const file = join(dir, "gateway.sqlite");
+  const runtime = open(file);
+
+  try {
+    using db = new Database(file, { create: true });
+    createSqliteSchema(db);
+    await runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        BotStore.use((store) =>
+          Effect.gen(function* () {
+            const owner = Bun.randomUUIDv7();
+            const bot = Bun.randomUUIDv7();
+            const otherBot = Bun.randomUUIDv7();
+            const project = Bun.randomUUIDv7();
+            const thread = Bun.randomUUIDv7();
+            const turn = Bun.randomUUIDv7();
+            const questionCall = Bun.randomUUIDv7();
+            const steer = Bun.randomUUIDv7();
+            const first = Bun.randomUUIDv7();
+            const next = Bun.randomUUIDv7();
+
+            yield* sql`INSERT INTO users(id,email,display_name,role) VALUES(${owner},'owner@example.test','Owner','user')`;
+            yield* sql`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
+              VALUES(${bot},${owner},'watcher','{}','codex','native'),(${otherBot},${owner},'other','{}','codex','native')`;
+
+            const callFromChat = (botId: string, name: string) =>
+              Effect.gen(function* () {
+                yield* store.enqueue(owner, botId, name, Bun.randomUUIDv7());
+                const source = (yield* store.claim(owner))!;
+
+                const call = yield* store.planCall(
+                  source,
+                  name,
+                  { name, source: "platform", description: "", parameters: {} },
+                  {},
+                );
+
+                yield* sql`UPDATE bot_tool_calls SET status='completed',result='{}' WHERE id=${call.id}`;
+                yield* store.finish(source, "completed", "");
+
+                return call.id;
+              });
+
+            const watch = yield* callFromChat(bot, "start_thread");
+            const approved = yield* callFromChat(bot, "answer_interaction");
+            const otherAnswer = yield* callFromChat(otherBot, "answer_interaction");
+
+            yield* sql`INSERT INTO projects(id,name,slug,owner_user_id)
+              VALUES(${project},'Reports','reports',${owner})`;
+            yield* sql`INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,title,kind,runtime,provider)
+              VALUES(${thread},${thread},${project},${owner},'Sample export','main','gateway','openai')`;
+            yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,bot_call_id,hops,input,status,started_at,first_seq)
+              VALUES(${turn},${thread},1,'bot',${watch},1,'{}','running',${databaseNow(sql)},1)`;
+            yield* sql`INSERT INTO bot_thread_watches(call_id,bot_id,target_thread_id,target_turn_id,hops)
+              VALUES(${watch},${bot},${thread},${turn},2)`;
+            yield* sql`INSERT INTO agent_bus_calls(id,source_thread_id,source_turn_id,tool,arguments,hops)
+              VALUES(${questionCall},${thread},${turn},'ask_user','{}',2)`;
+            yield* sql`INSERT INTO turn_steers(id,thread_id,turn_id,input,status,agent_call_id,hops)
+              VALUES(${steer},${thread},${turn},'{}','delivered',${questionCall},2)`;
+            yield* sql`INSERT INTO interaction_requests
+              (id,thread_id,turn_id,kind,tool_name,request,status,routed_to,question_call_id,question_wait,
+                answered_by,answered_by_bot_id,answered_at,response,answer_delivery,answer_steer_id)
+              VALUES(${first},${thread},${turn},'question','ask_user','{}','answered','human',${questionCall},false,
+                ${owner},${otherBot},${databaseNow(sql)},${JSON.stringify({ botCallId: otherAnswer })},'delivered',${steer})`;
+            yield* sql`INSERT INTO interaction_requests(id,thread_id,turn_id,kind,request,routed_to)
+              VALUES(${next},${thread},${turn},'question','{"question":"Which columns should I include?"}','human')`;
+
+            const notices = () =>
+              sql`SELECT bot_id, client_request_id, input FROM bot_turns
+                WHERE client_request_id LIKE 'thread-question:%' OR client_request_id LIKE 'thread:%'
+                ORDER BY client_request_id`;
+
+            const ready = () => store.poll(owner, new Date());
+            const deliver = () => store.deliver(owner);
+            expect((yield* ready()).ready).toBe(false);
+            yield* deliver();
+            expect(yield* notices()).toEqual([]);
+
+            yield* sql`UPDATE interaction_requests SET answered_by_bot_id=${bot},
+              response=${JSON.stringify({ botCallId: approved })},answer_steer_id=NULL WHERE id=${first}`;
+            expect((yield* ready()).ready).toBe(false);
+            yield* deliver();
+            expect(yield* notices()).toEqual([]);
+
+            yield* sql`UPDATE interaction_requests SET answer_steer_id=${steer} WHERE id=${first}`;
+            expect((yield* ready()).ready).toBe(true);
+            yield* deliver();
+            yield* deliver();
+
+            const questionNotice = {
+              bot_id: bot,
+              client_request_id: `thread-question:${watch}:${next}`,
+              input: expect.stringContaining(next),
+            };
+
+            expect(yield* notices()).toEqual([questionNotice]);
+
+            yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+              VALUES(${thread},'result',${turn},'agent_message','completed',
+                '{"agentMessage":{"text":"The sample export is ready."}}',2,2)`;
+            yield* sql`UPDATE turns SET status='completed', last_seq=2, completed_at=${databaseNow(sql)} WHERE id=${turn}`;
+            yield* deliver();
+            yield* deliver();
+            expect(yield* notices()).toEqual([
+              questionNotice,
+              {
+                bot_id: bot,
+                client_request_id: `thread:${watch}`,
+                input: expect.stringContaining("The sample export is ready."),
+              },
+            ]);
+          }),
+        ),
+      ),
+    );
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("SQLite bot drafts, replies and reactions use the owned bot UUID for mixed-case requests", async () => {
   const dir = mkdtempSync(join(tmpdir(), "canopy-bot-draft-"));
