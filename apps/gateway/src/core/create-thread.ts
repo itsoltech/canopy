@@ -229,9 +229,10 @@ async function createOnce(
     return previous;
   }
 
+  // Placement validation owns the rejection for a missing or inaccessible workspace.
   const request =
     options.ownerInput && !options.automated && !input.parentThreadId && !input.forkAtTurnId && !input.permissionMode
-      ? { ...input, permissionMode: await defaultThreadPermission(core, input.projectId) }
+      ? { ...input, permissionMode: (await defaultThreadPermission(core, input.projectId)) ?? input.permissionMode }
       : input;
 
   return withPreparedThread(

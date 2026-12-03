@@ -7,11 +7,14 @@ import { coreState, InvalidError } from "./core-context.ts";
 import { coreSettings } from "./core-settings.ts";
 import type { GatewayCore } from "./core.ts";
 
-export async function defaultThreadPermission(core: GatewayCore, projectId: string): Promise<PermissionMode> {
+export async function defaultThreadPermission(
+  core: GatewayCore,
+  projectId: string,
+): Promise<PermissionMode | undefined> {
   const owner = core[coreState].options.userId;
   const defaults = await coreSettings(core, (store) => store.projectThreadDefaults(owner, projectId.toLowerCase()));
 
-  if (!defaults) throw new InvalidError("project not found");
+  if (!defaults) return;
 
   return effectiveThreadDefaults(defaults.user, defaults.project).permissionMode || PermissionMode.ASK;
 }
@@ -31,6 +34,8 @@ export async function checkDelegatedPermission(core: GatewayCore, thread: Thread
     throw new InvalidError(DELEGATED_TASK_LIMIT);
 
   const ceiling = await defaultThreadPermission(core, thread.project_id);
+
+  if (ceiling === undefined) throw new InvalidError("project not found");
 
   if (requested > permissionRank(busPermissionMode(PermissionMode[ceiling])))
     throw new InvalidError(DELEGATED_DEFAULT_LIMIT);
