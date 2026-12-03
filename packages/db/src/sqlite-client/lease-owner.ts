@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Effect, Tracer } from "effect";
+import { Effect, Fiber, Tracer } from "effect";
 
 interface Lease {
   active: boolean;
@@ -15,9 +15,22 @@ export function detachSqliteLease<A>(start: () => A): A {
 export function sqliteLeaseOwner(reentrancyTimeoutMs: number) {
   const client = Symbol("SQLite client");
 
+  // Stream pulls restore the enclosing Effect context before calling downstream
+  // consumers on the same fiber. Keep their scoped checkout visible there too.
+  const reservations = new WeakMap<Fiber.Fiber<unknown, unknown>, Set<Lease>>();
+
+  function current() {
+    const inherited = leases.getStore()?.get(client);
+
+    if (inherited?.active) return inherited;
+    const fiber = Fiber.getCurrent();
+
+    return fiber && reservations.get(fiber)?.values().next().value;
+  }
+
   function checked<A, E, R>(acquire: Effect.Effect<A, E, R>) {
     return Effect.suspend(() => {
-      const held = leases.getStore()?.get(client);
+      const held = current();
 
       if (!held?.active) return acquire;
 
@@ -72,13 +85,19 @@ export function sqliteLeaseOwner(reentrancyTimeoutMs: number) {
 
   const reserve = Effect.gen(function* () {
     const owner = { active: true };
-    yield* Effect.updateServiceScoped(Tracer.Tracer, (tracer) => bridge(tracer, owner));
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        owner.active = false;
-      }),
+    const fiber = yield* Effect.fiber;
+    const held = reservations.get(fiber) ?? new Set<Lease>();
+    reservations.set(fiber, held);
+    yield* Effect.acquireRelease(
+      Effect.sync(() => held.add(owner)),
+      () =>
+        Effect.sync(() => {
+          owner.active = false;
+          held.delete(owner);
+        }),
     );
+    yield* Effect.updateServiceScoped(Tracer.Tracer, (tracer) => bridge(tracer, owner));
   });
 
-  return { checked, owned, reserve };
+  return { checked, owned, reserve, active: () => current()?.active === true };
 }

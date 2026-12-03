@@ -1,5 +1,7 @@
 # Diagnostyka wydajności
 
+Status (2026-12-03, kod źródłowy). Gateway mierzy osobno zajętość i kolejkę czytników SQLite oraz pisarza. Starsze klienty nadal otrzymują łączne metryki puli.
+
 Status (2026-12-03, kod źródłowy). **Ask an agent to investigate** tworzy wątek w checkoucie workspace. [Prywatność, raport i działania](#8-prywatność-raport-i-działania)
 
 Status (2026-12-02, kod źródłowy). Eksport logów obejmuje opcjonalne próbki pamięci Desktop. [Próbki pamięci Desktop](#711-próbki-pamięci-desktop)
@@ -181,6 +183,12 @@ Histogramy zapisują opcjonalne minimum i maksimum; wspólny helper ogranicza
 każdy percentyl do tych granic, także dla underflow/overflow. Starsze rollupy bez
 minimum używają dolnej granicy 0. Dodatkowy skalar mieści się w niezmienionych
 limitach: rezerwacja agregatu wynosi 1600 B, histogramu pojedynczej metryki 144 B.
+Dla SQLite dotychczasowe identyfikatory 7–9 podają sumę oczekujących,
+zajętych połączeń i pojemności. Identyfikatory 46–48 mierzą te same wartości
+w puli odczytu, a 49–51 na połączeniu pisarza. Otwarty strumień zajmuje
+połączenie aż do zakończenia lub przerwania odczytu. Cała transakcja zajmuje
+jedno połączenie pisarza, również gdy wykonuje same zapytania odczytowe.
+
 Pula korzysta z oryginalnego PgClient i jego rezerwacji, z osobnym zakresem
 finalizacji do pomiaru rzeczywistego release; transakcje zachowują savepointy
 i rollback po błędzie COMMIT. Liczniki faz mogą się różnić: transakcja może

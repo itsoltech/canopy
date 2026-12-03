@@ -2,9 +2,9 @@
 
 ## Status
 
-Stan kodu źródłowego na 2026-12-02. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
+Stan kodu źródłowego na 2026-12-03. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
-- **Baza danych (2026-12-01).** Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
+- **Baza danych (2026-12-03).** W kodzie źródłowym samodzielny odczyt pliku WAL może korzystać z osobnego połączenia podczas transakcji pisarza. Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 - **Komponenty (2026-11-18).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna z ręcznym Preview Browser/Desktop/Device. Wątek ma interaktywny i automatyczny mini podgląd automatyzacji.
 - **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia Appearance są preferencjami klienta. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
 - **Pluginy (2026-12-02).** Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
@@ -90,7 +90,7 @@ gotowe projekcje wczytanych paneli i list. Cache i odczyty w toku są współdzi
 między oknami procesu; historia ma ograniczony ogon oraz strony na żądanie.
 Zmiana celu zamyka strumienie i usuwa prywatny stan. Szczegóły: [ui-api.md](ui-api.md#współdzielone-odczyty).
 
-Jedną bazę na lokalnym dysku obsługuje jeden proces gatewaya. Worker łączy się z gatewayem przez WorkerLink i prowadzi własny dziennik SQLite. Połączone komputery mają osobne bazy i synchronizują dane przez protokół Canopy.
+Jedną bazę na lokalnym dysku obsługuje jeden proces gatewaya. Gateway ma jedno połączenie do zapisu i domyślnie cztery do odczytu. Transakcje, savepointy i jawne rezerwacje korzystają z pisarza. Worker łączy się z gatewayem przez WorkerLink i prowadzi własny dziennik SQLite. Połączone komputery mają osobne bazy i synchronizują dane przez protokół Canopy. [Widoczność zmian i zamykanie puli](durability.md#połączenia-sqlite-gatewaya)
 
 Nowy desktop tworzy plik w profilu użytkownika. Przy aktualizacji profilu z PostgreSQL kontroler może uruchomić dotychczasowy klaster na czas importu. Starsze wdrożenia Compose z wolumenem poświadczeń tylko do odczytu aktualizuje instalator uruchamiany na hoście. Dobiera on konfigurację obrazu i trwały wolumen zapisywalny przez gateway. [Uruchamianie bazy desktopu](../apps/desktop/src/runtime/local-database.ts) · [Wdrożenie serwerowe](deploy.md#sqlite-w-compose-i-systemd)
 

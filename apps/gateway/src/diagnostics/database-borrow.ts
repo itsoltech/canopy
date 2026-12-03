@@ -1,10 +1,15 @@
+import type { SqlitePool } from "@canopy/db/sqlite-client";
 import { Cause, Effect, Exit } from "effect";
 import type { SqlConnection, SqlError } from "effect/sql";
 import type { DatabaseMonitor } from "./database.ts";
 import { QueryFamily, QueryRpc } from "./query-context.ts";
 
 /** Observe the native borrow without adding a scope or changing its release semantics. */
-export function observedBorrow(borrow: SqlConnection.Borrower, monitor: DatabaseMonitor): SqlConnection.Borrower {
+export function observedBorrow(
+  borrow: SqlConnection.Borrower,
+  monitor: DatabaseMonitor,
+  pool?: SqlitePool,
+): SqlConnection.Borrower {
   return <A, E, R>(
     work: (connection: SqlConnection.Connection) => Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | SqlError.SqlError, R> =>
@@ -17,15 +22,12 @@ export function observedBorrow(borrow: SqlConnection.Borrower, monitor: Database
       let releaseStart = start;
       let workReasons = 0;
       let workDefects = 0;
-      monitor.waiting++;
-      monitor.peakWaiting = Math.max(monitor.peakWaiting, monitor.waiting);
+      monitor.lease(1, 0, pool);
 
       return Effect.onExit(
         borrow((connection) => {
           acquired = true;
-          monitor.waiting--;
-          monitor.occupied++;
-          monitor.peakOccupied = Math.max(monitor.peakOccupied, monitor.occupied);
+          monitor.lease(-1, 1, pool);
           monitor.record(family, "reserve", start, false, rpc);
 
           return Effect.onExit(
@@ -46,10 +48,10 @@ export function observedBorrow(borrow: SqlConnection.Borrower, monitor: Database
         }),
         (exit) => {
           if (!acquired) {
-            monitor.waiting--;
+            monitor.lease(-1, 0, pool);
             monitor.record(family, "reserve", start, Exit.isFailure(exit), rpc);
           } else {
-            monitor.occupied--;
+            monitor.lease(0, -1, pool);
             // Effect unions cleanup reasons, but elects defects over typed failures.
             // Counting defects separately also detects a failed cleanup replacing a work error.
             let releaseError = false;

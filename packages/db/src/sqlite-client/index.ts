@@ -8,6 +8,8 @@ import { registerSqliteSchemaFunctions } from "../sqlite-schema/functions.ts";
 import { setSqliteReplicationDeferred } from "../sqlite-schema/behavior/replication.ts";
 import { sqliteCurrentSetting } from "./context.ts";
 import { retryBusy, sqliteCall } from "./execute.ts";
+import { sqliteReadConnections, sqliteReaders } from "./read-pool.ts";
+import { routedConnection, sqliteReadRouting, type SqliteAccess } from "./read-routing.ts";
 import { sqliteLeases } from "./leases.ts";
 
 import { sqliteTransactionLevels } from "./transaction-levels.ts";
@@ -18,14 +20,19 @@ export { sqliteTimestamp } from "./bindings.ts";
 
 export { withSqliteContext } from "./context.ts";
 
+export { sqliteReadConnections } from "./read-pool.ts";
+
+export type SqlitePool = "reader" | "writer";
+
 export interface SqliteObservation {
-  readonly reserve: (acquire: SqlConnection.Acquirer) => SqlConnection.Acquirer;
-  readonly borrow: (borrow: SqlConnection.Borrower, connection: SqlConnection.Connection) => SqlConnection.Borrower;
+  readonly reserve: (acquire: SqlConnection.Acquirer, pool: SqlitePool) => SqlConnection.Acquirer;
+  readonly borrow: (borrow: SqlConnection.Borrower, pool: SqlitePool) => SqlConnection.Borrower;
   readonly transaction: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 }
 
 export interface SqliteOptions {
   readonly existing?: boolean;
+  readonly readConnections?: number;
   readonly reentrancyTimeoutMs?: number;
   readonly observe?: SqliteObservation;
 }
@@ -59,24 +66,34 @@ export const sqliteLayer = (filePath: string, options: SqliteOptions = {}) =>
 
       const levels = sqliteTransactionLevels(transactionService);
 
-      const { connection, owner, ...access } = sqliteLeases(
+      const timeout = options.reentrancyTimeoutMs ?? 10_000;
+      const count = sqliteReadConnections(filePath, options.readConnections);
+      const routing = sqliteReadRouting();
+
+      const { owner, ...access } = sqliteLeases(
         db,
         transactionService,
         levels,
-        options.reentrancyTimeoutMs ?? 10_000,
+        timeout,
+        count ? routing.writerStatement : undefined,
       );
 
       const observer = options.observe;
-      const acquire = observer ? observer.reserve(access.acquirer) : access.acquirer;
-
+      const acquire = observer?.reserve(access.acquirer, "writer") ?? access.acquirer;
       const reserve = Effect.tap(acquire, () => owner.reserve);
+      const writer = { acquirer: reserve, borrower: observer?.borrow(access.borrower, "writer") ?? access.borrower };
+      let readers: SqliteAccess | undefined;
+
+      const dispatch = routedConnection((sql) =>
+        readers && !owner.active() && routing.eligible(sql) ? readers : writer,
+      );
 
       const client = yield* SqlClient.make({
         ...access,
         transactionService,
-        acquirer: reserve,
+        acquirer: count ? Effect.succeed(dispatch) : reserve,
         transactionAcquirer: acquire,
-        borrower: observer ? observer.borrow(access.borrower, connection) : access.borrower,
+        borrower: count ? (work) => work(dispatch) : writer.borrower,
         driver: "sqlite-bun",
         compiler: Statement.makeCompilerSqlite(),
         spanAttributes: [["db.system.name", "sqlite"]],
@@ -117,6 +134,18 @@ export const sqliteLayer = (filePath: string, options: SqliteOptions = {}) =>
             throw new Error("SQLite could not enable the requested journal mode");
         }),
       );
+
+      if (count) {
+        yield* retryBusy(sqliteCall("configure", () => routing.initialize(db)));
+
+        const pool = yield* sqliteReaders(filePath, count, timeout, transactionService, levels, (name) =>
+          sqliteCurrentSetting(client, name),
+        );
+
+        readers = observer
+          ? { acquirer: observer.reserve(pool.acquirer, "reader"), borrower: observer.borrow(pool.borrower, "reader") }
+          : pool;
+      }
 
       return client;
     }),

@@ -60,6 +60,12 @@ const PROCESS_METRICS: MetricDefinition[] = [
   { id: 43, name: "Events quarantined", group: "queues", unit: "count", kind: "counter" },
   { id: 44, name: "Turn starts requeued", group: "queues", unit: "count", kind: "counter" },
   { id: 45, name: "Dropped measurements per second", group: "process", unit: "count", kind: "gauge" },
+  { id: 46, name: "Waiting for a SQLite reader", group: "database", unit: "count", kind: "gauge" },
+  { id: 47, name: "SQLite readers in use", group: "database", unit: "count", kind: "gauge" },
+  { id: 48, name: "SQLite reader capacity", group: "database", unit: "count", kind: "gauge" },
+  { id: 49, name: "Waiting for the SQLite writer", group: "database", unit: "count", kind: "gauge" },
+  { id: 50, name: "SQLite writer in use", group: "database", unit: "count", kind: "gauge" },
+  { id: 51, name: "SQLite writer capacity", group: "database", unit: "count", kind: "gauge" },
 ];
 
 export const DATABASE_FAMILIES = [

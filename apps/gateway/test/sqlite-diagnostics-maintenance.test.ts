@@ -8,10 +8,12 @@ import { Provider, ui } from "@canopy/contracts";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { tempDir } from "@canopy/testing";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { join } from "node:path";
 import { GatewayCore } from "../src/core/core.ts";
+import { ProcessDiagnostics } from "../src/diagnostics/process.ts";
+import { RpcCollector } from "../src/diagnostics/collector.ts";
 import { DiagnosticsStore } from "../src/diagnostics/store.ts";
 import { DiagnosticsHistory } from "../src/diagnostics/history.ts";
 import { decodeRollup, encodeRollup } from "../src/diagnostics/rollup.ts";
@@ -637,3 +639,56 @@ test("competing SQLite investigations create one ordinary thread, attachment and
     await runtime.dispose();
   }
 }, 15000);
+
+test("gateway diagnostics sample simultaneous SQLite reader and writer leases", async () => {
+  const { runtime } = await fresh();
+  const collector = new RpcCollector([], { utc: () => 0, monotonic: () => 0 });
+  const process = new ProcessDiagnostics(collector, runtime);
+
+  try {
+    await runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        Effect.gen(function* () {
+          const reading = yield* Deferred.make<void>();
+          const writing = yield* Deferred.make<void>();
+          const finish = yield* Deferred.make<void>();
+
+          const writer = yield* Effect.forkChild(
+            sql.withTransaction(Effect.andThen(Deferred.succeed(writing, undefined), Deferred.await(finish))),
+          );
+
+          yield* Deferred.await(writing);
+
+          const reader = yield* Effect.forkChild(
+            sql`SELECT 1`.stream.pipe(
+              Stream.runForEach(() => Effect.andThen(Deferred.succeed(reading, undefined), Deferred.await(finish))),
+            ),
+          );
+
+          yield* Deferred.await(reading);
+          const waiter = yield* Effect.forkChild(sql.withTransaction(sql`SELECT 1`), { startImmediately: true });
+          process.sample();
+          const rows = collector.rollup(0)?.measures;
+          const last = (id: number) => rows?.find((row) => row.metricId === id)?.last;
+          expect([last(7), last(8), last(9)]).toEqual([1, 2, 5]);
+          expect([last(46), last(47), last(48)]).toEqual([0, 1, 4]);
+          expect([last(49), last(50), last(51)]).toEqual([1, 1, 1]);
+          yield* Deferred.succeed(finish, undefined);
+          yield* Fiber.join(writer);
+          yield* Fiber.join(reader);
+          yield* Fiber.join(waiter);
+          process.sample();
+          expect(
+            collector
+              .rollup(0)
+              ?.measures.filter((row) => [7, 8, 46, 47, 49, 50].includes(row.metricId))
+              .map((row) => row.last),
+          ).toEqual([0, 0, 0, 0, 0, 0]);
+        }),
+      ),
+    );
+  } finally {
+    process.stop();
+    await runtime.dispose();
+  }
+});

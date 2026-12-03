@@ -1,6 +1,6 @@
 import type { Database, SQLQueryBindings, Statement } from "bun:sqlite";
 import { Context, Effect, Fiber, Option, Stream } from "effect";
-import { SqlClient, type SqlConnection } from "effect/sql";
+import { SqlClient, type SqlConnection, type SqlError } from "effect/sql";
 import { sqliteBindings } from "./bindings.ts";
 import { retryBusy, sqliteCall } from "./execute.ts";
 import { sqlitePlaceholders } from "./placeholders.ts";
@@ -20,11 +20,27 @@ function bindings(statement: Prepared, params: ReadonlyArray<unknown>): SQLQuery
   return sqliteBindings(params);
 }
 
+type Cursor = ReturnType<Prepared["iterate"]>;
+
+function nextBatch(cursor: Cursor, transform: Transform) {
+  const batch: SqlConnection.Row[] = [];
+
+  while (batch.length < 64) {
+    const next = cursor.next();
+
+    if (next.done) return [transform ? transform(batch) : batch, Option.none<Cursor>()] as const;
+    batch.push(next.value);
+  }
+
+  return [transform ? transform(batch) : batch, Option.some(cursor)] as const;
+}
+
 export function sqliteConnection(
   db: Database,
   transaction: SqlClient.SqlClient["transactionService"],
   levels: SqliteTransactionLevels,
   assertLease?: () => void,
+  writerStatement?: (sql: string) => void,
 ): SqlConnection.Connection {
   function assertTransactionActive() {
     assertLease?.();
@@ -38,6 +54,10 @@ export function sqliteConnection(
       throw new Error("SQLite rolled back the active transaction");
   }
 
+  // Retrying inside a transaction belongs to its caller's rollback boundary.
+  const standalone = <A>(attempt: Effect.Effect<A, SqlError.SqlError>) =>
+    db.inTransaction ? attempt : retryBusy(attempt);
+
   const query = <A>(
     sql: string,
     params: ReadonlyArray<unknown>,
@@ -49,6 +69,7 @@ export function sqliteConnection(
         const attempt = sqliteCall("execute", () => {
           assertTransactionActive();
 
+          writerStatement?.(sql);
           const nativeSql = sqlitePlaceholders(sql);
 
           const statement = cached
@@ -65,9 +86,7 @@ export function sqliteConnection(
           }
         });
 
-        // BEGIN IMMEDIATE can be retried before the transaction body runs. A failed
-        // statement inside the transaction belongs to its caller's rollback boundary.
-        return db.inTransaction ? attempt : retryBusy(attempt);
+        return standalone(attempt);
       }),
       sql,
     );
@@ -95,11 +114,15 @@ export function sqliteConnection(
 
           const statement = yield* Effect.acquireRelease(
             levels.gated(
-              sqliteCall("prepare", () => {
-                assertTransactionActive();
+              standalone(
+                sqliteCall("prepare", () => {
+                  assertTransactionActive();
 
-                return db.prepare<SqlConnection.Row, SQLQueryBindings[]>(sqlitePlaceholders(sql));
-              }),
+                  writerStatement?.(sql);
+
+                  return db.prepare<SqlConnection.Row, SQLQueryBindings[]>(sqlitePlaceholders(sql));
+                }),
+              ),
               sql,
             ),
             (stmt) => Effect.sync(() => stmt.finalize()),
@@ -111,33 +134,20 @@ export function sqliteConnection(
             return Stream.fromArray(result);
           }
 
-          const cursor = yield* levels.gated(
-            sqliteCall("iterate", () => {
+          return Stream.paginate(undefined, (cursor: Cursor | undefined) => {
+            const read = sqliteCall("iterate", () => {
               assertTransactionActive();
 
-              return statement.safeIntegers(safe).iterate(...bindings(statement, params));
-            }),
-            sql,
-          );
+              return nextBatch(
+                cursor ?? statement.safeIntegers(safe).iterate(...bindings(statement, params)),
+                transform,
+              );
+            });
 
-          return Stream.paginate(cursor, (iterator) =>
-            levels.gated(
-              sqliteCall("iterate", () => {
-                assertTransactionActive();
-                const batch: SqlConnection.Row[] = [];
-
-                while (batch.length < 64) {
-                  const next = iterator.next();
-
-                  if (next.done) return [transform ? transform(batch) : batch, Option.none<typeof iterator>()] as const;
-                  batch.push(next.value);
-                }
-
-                return [transform ? transform(batch) : batch, Option.some(iterator)] as const;
-              }),
-              sql,
-            ),
-          );
+            // A busy first step can start a fresh cursor. Never replay a batch after rows
+            // have escaped to the consumer, or change its pinned WAL snapshot mid-stream.
+            return levels.gated(cursor ? read : standalone(read), sql);
+          });
         }),
       ),
   };
