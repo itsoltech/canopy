@@ -1,5 +1,10 @@
 # Canopy Desktop
 
+Status (2026-12-03, kod źródłowy). Desktop zapisuje położenie głównego okna przed
+ukryciem go przy wyjściu z aplikacji i przed instalacją aktualizacji. Przy ponownym
+uruchomieniu używa zapisanego monitora, jeśli nadal jest dostępny.
+[Pozycja i rozmiar okna](#pozycja-i-rozmiar-okna)
+
 Status (2026-12-03, kod źródłowy). Dzienny ping użycia jest domyślnie włączony
 w nowym profilu i używa stałego nagłówka User-Agent. Aktualizacja zachowuje
 dotychczasowe ustawienie.
@@ -694,21 +699,24 @@ Okno ma 96 × 96 punktów logicznych. Pozostaje nad innymi aplikacjami po zminim
 
 ### Pozycja i rozmiar okna
 
-Główne okno zapisuje `window-state.json` w userData: normalne bounds
-(`getNormalBounds`), maksymalizację, pełny ekran i id ekranu. Zapis jest atomowy,
-z opóźnieniem 500 ms po przesunięciu, zmianie rozmiaru i zmianie stanu, oraz
-natychmiast przy zamknięciu okna i w `before-quit` (ukryte okno zapisuje ostatni stan sprzed ukrycia).
-Stan ukrytego lub zminimalizowanego okna nie jest zapisywany; minimalizacja nigdy
-nie jest odtwarzana.
+Główne okno zapisuje `window-state.json` w userData. Plik zawiera położenie i
+rozmiar okna w zwykłym stanie (`getNormalBounds`), flagi maksymalizacji i pełnego
+ekranu oraz ID monitora, na którym okno jest widoczne. Zapis jest atomowy.
+Następuje 500 ms po ostatnim przesunięciu, zmianie rozmiaru lub zmianie stanu
+oraz natychmiast przy zamknięciu okna. Przy zwykłym wyjściu i restarcie do
+aktualizacji Desktop zapisuje stan po potwierdzeniu wyjścia, przed ukryciem
+okien i zatrzymaniem usług. Dla ukrytego lub zminimalizowanego okna zachowuje
+ostatni stan widocznego okna. Minimalizacja nie jest przywracana.
 
-Przy tworzeniu okna `restoredBounds` (`window-bounds.ts`, czysta funkcja z testem)
-sprawdza zapis względem obszarów roboczych ekranów. Bounds w całości na jednym
-ekranie zostają. W pozostałych przypadkach (odłączony monitor, mniejsza
-rozdzielczość, okno częściowo poza ekranem) okno trafia na zapisany ekran, a gdy go
-nie ma, na ten, który pokazuje największą część okna, albo na najbliższy. Rozmiar
-mieści się w obszarze roboczym, ale nie spada poniżej minimum okna; pozycja jest
-przycinana tak, by lewy górny róg był widoczny, a okno całkiem poza ekranem jest
-centrowane. Bez ekranów okno dostaje domyślny rozmiar i centrowanie systemu.
+Przy tworzeniu okna `restoredBounds` (`window-bounds.ts`) najpierw wybiera zapisany
+monitor, jeśli jest dostępny, także po zmianie układu ekranów. Jeśli go brakuje,
+wybiera monitor z największą widoczną częścią zapisanego prostokąta, a gdy cały
+prostokąt jest poza ekranami, najbliższy monitor. Pozycja i rozmiar mieszczące się
+w obszarze roboczym wybranego monitora zostają zachowane. Pozycja częściowo poza
+tym obszarem jest korygowana tak, by lewy górny róg był widoczny. Jeśli okno jest
+w całości poza tym obszarem, Desktop je centruje. Rozmiar może się zmniejszyć do
+rozmiaru obszaru roboczego z zachowaniem minimalnego rozmiaru okna. Gdy system
+nie udostępnia listy ekranów, stosuje się domyślny rozmiar i centrowanie systemu.
 Maksymalizacja i pełny ekran są przywracane po pierwszym `show()` w normalnych
 bounds, więc cofnięcie maksymalizacji wraca do zapisanego rozmiaru. Okno wyboru
 trybu ma stały, domyślny rozmiar. Na Linux pod Waylandem kompozytor może pominąć

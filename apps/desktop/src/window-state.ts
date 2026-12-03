@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, screen, type BrowserWindow } from "electron";
+import { screen, type BrowserWindow } from "electron";
 import { Schema } from "effect";
 import { restoredBounds, type Rect, type SizeLimits } from "./window-bounds.ts";
 
@@ -14,6 +14,7 @@ const Stored = Schema.Struct({
 type SavedWindowState = typeof Stored.Type;
 
 const SAVE_DELAY_MS = 500;
+const windowSaves = new WeakMap<BrowserWindow, () => void>();
 
 function usable(state: SavedWindowState) {
   const { x, y, width, height } = state.bounds;
@@ -62,30 +63,22 @@ function snapshot(target: BrowserWindow): SavedWindowState {
     bounds,
     maximized: target.isMaximized(),
     fullScreen: target.isFullScreen(),
-    displayId: screen.getDisplayMatching(bounds).id,
+    // The visible window and its normal bounds can be on different displays.
+    displayId: screen.getDisplayMatching(target.getBounds()).id,
   };
 }
 
-export function windowPlacement(directory: string, limits: SizeLimits): WindowPlacement {
-  const store = new WindowStateStore(directory);
-  const saved = store.read();
+export function flushWindowPlacement(target: BrowserWindow | undefined) {
+  if (target) windowSaves.get(target)?.();
+}
 
-  const bounds =
-    saved &&
-    restoredBounds(
-      saved.bounds,
-      saved.displayId,
-      screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
-      limits,
-    );
-
-  let tracked: BrowserWindow | undefined;
+function trackWindowPlacement(target: BrowserWindow, store: WindowStateStore) {
   let latest: SavedWindowState | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   // A hidden or minimized window reports unreliable flags on some platforms; keep the last real state.
   const capture = () => {
-    if (tracked && !tracked.isDestroyed() && tracked.isVisible() && !tracked.isMinimized()) latest = snapshot(tracked);
+    if (!target.isDestroyed() && target.isVisible() && !target.isMinimized()) latest = snapshot(target);
   };
 
   const flush = () => {
@@ -106,6 +99,33 @@ export function windowPlacement(directory: string, limits: SizeLimits): WindowPl
     timer = setTimeout(flush, SAVE_DELAY_MS);
   };
 
+  windowSaves.set(target, flush);
+  target.on("move", schedule);
+  target.on("resize", schedule);
+  target.on("maximize", schedule);
+  target.on("unmaximize", schedule);
+  target.on("enter-full-screen", schedule);
+  target.on("leave-full-screen", schedule);
+  target.on("close", flush);
+  target.once("closed", () => {
+    clearTimeout(timer);
+    windowSaves.delete(target);
+  });
+}
+
+export function windowPlacement(directory: string, limits: SizeLimits): WindowPlacement {
+  const store = new WindowStateStore(directory);
+  const saved = store.read();
+
+  const bounds =
+    saved &&
+    restoredBounds(
+      saved.bounds,
+      saved.displayId,
+      screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
+      limits,
+    );
+
   return {
     bounds: bounds ?? {},
     restore: (target) => {
@@ -114,23 +134,6 @@ export function windowPlacement(directory: string, limits: SizeLimits): WindowPl
       if (saved.fullScreen) target.setFullScreen(true);
       else if (saved.maximized) target.maximize();
     },
-    track: (target) => {
-      tracked = target;
-
-      target.on("move", schedule);
-      target.on("resize", schedule);
-      target.on("maximize", schedule);
-      target.on("unmaximize", schedule);
-      target.on("enter-full-screen", schedule);
-      target.on("leave-full-screen", schedule);
-      target.on("close", flush);
-      // Quit hides windows first; the hidden window keeps the state captured before.
-      app.on("before-quit", flush);
-      target.once("closed", () => {
-        clearTimeout(timer);
-        app.removeListener("before-quit", flush);
-        tracked = undefined;
-      });
-    },
+    track: (target) => trackWindowPlacement(target, store),
   };
 }
