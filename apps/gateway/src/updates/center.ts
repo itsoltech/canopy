@@ -19,6 +19,7 @@ import { computerUpdated } from "./computer-completion.ts";
 import { gatewayUpdateLifecycle } from "@canopy/domain/release/update-status";
 import { updateBusyState } from "./versions.ts";
 import { automaticRunDue, AutoUpdates, type AutoUpdateOptions } from "./auto.ts";
+import { needsRetry, reconcileStoppedRun } from "./stopped-run.ts";
 
 const UPDATE_TIMEOUT_MS = 35 * 60_000;
 
@@ -366,31 +367,11 @@ export class UpdateCenter {
   private async currentStatus(snapshot?: ui.UpdatesSnapshot) {
     const run = await this.readRun();
 
-    if (run && ["failed", "blocked"].includes(run.state)) {
-      const failed = run.steps.filter((step) => ["failed", "blocked"].includes(step.state));
+    if (run && needsRetry(run)) {
       const current = snapshot ?? (await this.options.snapshot());
 
-      let resolved = false;
-
-      for (const step of failed) {
-        const dismissed = remoteStepDismissed(step, current);
-
-        if (!dismissed && !remoteStepCurrent(step, current)) continue;
-
-        if (dismissed) step.state = "dismissed";
-        else succeedUpdate(step);
-        step.reason = "";
-        resolved = true;
-      }
-
-      if (resolved) {
-        const remaining = run.steps.find((step) => ["failed", "blocked"].includes(step.state));
-        run.state =
-          remaining?.state ??
-          (run.steps.every((step) => ["succeeded", "skipped"].includes(step.state)) ? "succeeded" : "superseded");
-        run.reason = remaining ? `${remaining.label}: ${remaining.reason}` : "";
-        await this.options.write(run);
-      }
+      if (reconcileStoppedRun(run, current)) await this.options.write(run);
+      const failed = run.steps.filter(needsRetry);
 
       // Hide only the obsolete external-gateway failure; real failures keep their history.
       if (
@@ -437,11 +418,7 @@ export class UpdateCenter {
 
   /** Retry failed: every failed or blocked step of the current stopped run, in one durable change. */
   retryFailed(requestId: string, confirmRestart = false) {
-    return this.requeue(
-      requestId,
-      (run) => run.steps.filter((step) => ["failed", "blocked"].includes(step.state)),
-      confirmRestart,
-    );
+    return this.requeue(requestId, (run) => run.steps.filter(needsRetry), confirmRestart);
   }
 
   private requeue(requestId: string, choose: (run: ui.UpdateRun) => ui.UpdateStep[], confirmRestart: boolean) {
@@ -449,13 +426,18 @@ export class UpdateCenter {
       const run = await this.readRun();
       const steps = run && run.id === requestId && run.state !== "running" ? choose(run) : [];
 
-      if (!run || !steps.length || steps.some((step) => !["failed", "blocked"].includes(step.state)))
+      if (!run || !steps.length || steps.some((step) => !needsRetry(step)))
         throw new ConnectError("Choose a failed update from the current results.", Code.FailedPrecondition);
 
       const snapshot = await this.options.snapshot();
+      const candidates = retryUpdateSteps(run.steps, steps);
+
+      if (reconcileStoppedRun(run, snapshot)) await this.options.write(run);
+      const retry = candidates.filter(needsRetry);
+
+      if (!retry.length) return;
       const plan = plannedUpdateRun(snapshot, "").steps;
       const skipped = new Map<ui.UpdateStep, string>();
-      const retry = retryUpdateSteps(run.steps, steps);
 
       for (const step of retry) {
         const offline = knownUpdateOffline(step, snapshot);

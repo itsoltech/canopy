@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-12-03, kod źródłowy). Gateway usuwa nieaktualne błędy zbiorczej aktualizacji binarek po potwierdzeniu nowszej wersji. [Historia przebiegu](#wskaźnik-w-pasku-bocznym)
+
 Status (2026-12-03, kod źródłowy). Samodzielny gateway i worker na Linux i macOS mogą ponowić pobieranie po nagłym zakończeniu procesu aktualizacji. [Wymiana, restart i rollback](#wymiana-restart-i-rollback)
 
 Aktualizacja na gałęzi rozwojowej (2026-12-01). Przy zdalnie zleconym pobieraniu aplikacja desktopowa wysyła sam postęp najwyżej raz na sekundę. Zmianę etapu wysyła od razu. Okna web i Electron korzystające z tego samego BFF współdzielą odczyt postępu wykonany w ostatniej sekundzie. [Wskaźnik w pasku bocznym](#wskaźnik-w-pasku-bocznym)
@@ -157,8 +159,14 @@ Dla własnej aplikacji potwierdzenie jest zapisane w prywatnym
 `user_settings.settings.appUpdateDismissal` przed przekazaniem do journala;
 dla sparowanego zdalnego desktopu przechowuje je `desktop_updates.command`.
 Zatrzymany przebieg ponownie porównuje cele ze snapshotem, także po restarcie
-gatewaya. Po usunięciu nieaktualnego błędu ma `succeeded`, jeśli wszystkie kroki
-są wykonane, albo `superseded`, jeśli późniejsze kroki nadal czekają. Odrzucony
+gatewaya i bezpośrednio przed ponowieniem. Wersja gatewaya albo podłączonego
+workera ze zgodnym protokołem potwierdza cel binarny, jeśli jest mu równa lub
+nowsza. Jeśli gateway przeszedł na nowszą wersję, krok workera zablokowany przed
+uruchomieniem przez ten gateway znika z listy ponowień. Aktualizację do nowej
+wersji można zlecić z aktualnego planu. Błąd rozpoczętej instalacji workera
+pozostaje widoczny, dopóki worker nie potwierdzi swojego celu lub właściciel
+nie odrzuci błędu. Po usunięciu nieaktualnego błędu przebieg ma `succeeded`, jeśli
+wszystkie kroki są wykonane, albo `superseded`, jeśli późniejsze kroki nadal czekają. Odrzucony
 przebieg ma `dismissed`; jego akcja odrzuca także błąd tego samego żądania aplikacji,
 jeśli nadal jest bieżący. Żadna z tych zmian nie uruchamia kolejnych instalacji.
 Klienci ignorują odczyt rozpoczęty przed nowszą akcją, aby stary cache nie
