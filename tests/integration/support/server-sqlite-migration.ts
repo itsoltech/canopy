@@ -100,6 +100,8 @@ export async function acknowledgeAfterRestart(file: string, key: Buffer, install
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use((sql) => sql`UPDATE mobile_devices SET owner_user_id=${otherOwner} WHERE id=${id}`),
     );
+    // Edits outside revoke() must reset cached device authentication.
+    gateway.core.mobile.reset();
     await assertError(acknowledge(phone), Code.Unauthenticated);
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use((sql) => sql`UPDATE mobile_devices SET owner_user_id=${gateway.userId} WHERE id=${id}`),
