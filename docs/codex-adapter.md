@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Aktualizacja (2026-12-03, kod źródłowy). Karta odmowy pliku sekretu projektu
+wyjaśnia brak ochrony wyników i wskazuje ograniczenia Codexa na Windows oraz
+przy natywnym logowaniu. [Sekrety projektu](#sekrety-projektu)
+
 Status (2026-12-01). Dla wątku z doradcą adapter sprawdza, czy app-server potwierdza lokalne
 środowisko, wbudowany zakres odczytu i zgodną konfigurację zabezpieczeń dla tej tury.
 Zmiana powiązania sesji lub utrata potwierdzenia zamyka dostęp doradcy do nowych plików.

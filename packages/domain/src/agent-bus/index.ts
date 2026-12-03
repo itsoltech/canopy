@@ -60,7 +60,12 @@ export { BACKGROUND_TASK_TOOLS, isBackgroundTaskTool, type BackgroundTaskToolNam
 
 export { PR_CHECK_TOOLS, isPrCheckTool, type PrCheckToolName } from "./pr-checks.ts";
 
-export { PROJECT_SECRET_LEASES, PROJECT_SECRET_MAX_BYTES, PROJECT_SECRET_NAME_PATTERN } from "./secrets.ts";
+export {
+  PROJECT_SECRET_LEASES,
+  PROJECT_SECRET_MAX_BYTES,
+  PROJECT_SECRET_NAME_PATTERN,
+  PROJECT_SECRET_OUTPUT_UNPROTECTED,
+} from "./secrets.ts";
 
 export {
   TASK_LIST_MAX,
