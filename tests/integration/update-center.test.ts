@@ -334,6 +334,11 @@ describe("ordered update all through SQLite gateway and worker gRPC", () => {
     expect(run?.steps[0]?.reason).toContain("SHA-256 mismatch");
     expect(run?.steps).toHaveLength(1);
     expect(f.gateway.worker.commands.some((c) => c.case === "installCli")).toBe(false);
+
+    await f.client.check({ ...f.hello, version: "2.0.0" }, { headers: f.headers });
+    const resolved = (await f.gateway.api.getUpdates({})).run;
+    expect(resolved).toMatchObject({ id: run!.id, state: "succeeded", reason: "" });
+    expect(resolved?.steps[0]?.state).toBe("succeeded");
   });
 
   test("a remote app and an unrelated binary worker update together; a current app is omitted", async () => {
@@ -497,6 +502,59 @@ describe("ordered update all through SQLite gateway and worker gRPC", () => {
     run.steps.push(create(ui.UpdateStepSchema, { kind: "worker", state: "failed", reason: "SHA-256 mismatch" }));
     await store.write(run);
     expect((await f.gateway.api.getUpdates({})).run?.id).toBe(run.id);
+  });
+
+  test("retrying an older bulk run leaves a newer standalone worker update in progress", async () => {
+    const f = await fixture();
+    await f.gateway.api.manageUpdates({ action: "worker", workerId: f.gateway.workerId });
+    const command = await workerCommand(f);
+    await f.client.report(
+      { workerId: f.gateway.workerId, commandId: command.id, state: "waiting_idle", version: command.version },
+      { headers: f.headers },
+    );
+
+    const run = create(ui.UpdateRunSchema, {
+      id: crypto.randomUUID(),
+      state: "failed",
+      steps: [
+        {
+          kind: "gateway",
+          label: "Gateway",
+          version: "1.5.0",
+          state: "failed",
+          reason: "The selected gateway release changed; check for updates and retry",
+        },
+        {
+          kind: "worker",
+          workerId: f.gateway.workerId,
+          version: "1.5.0",
+          state: "blocked",
+          reason: "Update Gateway successfully before retrying this item.",
+        },
+      ],
+    });
+
+    const store = new UpdateRunStore(f.gateway.runtime, f.gateway.userId);
+    await store.write(run);
+
+    const result = await f.gateway.api.manageUpdates({ action: "canopy_retry_failed", desktopRequestId: run.id });
+
+    expect(result.run).toMatchObject({ id: run.id, state: "superseded", reason: "" });
+    expect(result.run?.steps.map((step) => [step.state, step.version])).toEqual([
+      ["succeeded", "1.5.0"],
+      ["dismissed", "1.5.0"],
+    ]);
+    expect(await store.read()).toEqual(result.run!);
+    expect(result.workers.find((worker) => worker.workerId === f.gateway.workerId)).toMatchObject({
+      version: "1.0.0",
+      targetVersion: "2.0.0",
+      state: "waiting_idle",
+    });
+    const [stored] = await f.gateway.core.updates.options.persistence.workers();
+
+    expect(stored?.command?.id).toBe(command.id);
+    expect(f.downloads()).toBe(0);
+    expect(f.restarted()).toBe(false);
   });
 
   test("a self-updatable gateway stages and restarts first; the chain waits for its new running version", async () => {
