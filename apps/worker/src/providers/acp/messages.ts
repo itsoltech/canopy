@@ -7,12 +7,19 @@ import type { ThreadEventInit } from "../../journal/index.ts";
 export class AcpMessages {
   readonly #named = new Map<string, Item>();
   #anonymous: Item | undefined;
+  #lastAgentMessage: Item | undefined;
   #sequence = 0;
 
   constructor(
     readonly turnId: string,
     readonly provider: string,
   ) {}
+
+  get lastAgentMessage() {
+    const content = this.#lastAgentMessage?.content;
+
+    return content?.case === "agentMessage" ? content.value.text : "";
+  }
 
   update(update: SessionUpdate): ThreadEventInit[] | undefined {
     const { turnId } = this;
@@ -65,6 +72,8 @@ export class AcpMessages {
     }
 
     if (item.content.case !== "reasoning" && item.content.case !== "agentMessage") return [{ turnId, rawJson }];
+
+    if (item.content.case === "agentMessage") this.#lastAgentMessage = item;
 
     if (snapshot) {
       if (text !== undefined) item.content.value.text = text;

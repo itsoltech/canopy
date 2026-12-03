@@ -90,6 +90,14 @@ export async function runAcpTurn(
       outcome = TurnOutcome.FAILED;
       reason = `${provider.name} stopped: ${known.includes(stop) ? stop : "unknown stop reason"}`;
       errorCode = classifyFailure(reason);
+    } else if (options.completionFailure && !signal.aborted) {
+      const failure = await options.completionFailure(mapper.lastAgentMessage);
+
+      if (failure) {
+        outcome = TurnOutcome.FAILED;
+        reason = failure.reason;
+        errorCode = failure.errorCode;
+      }
     }
   } catch (error) {
     outcome = TurnOutcome.FAILED;

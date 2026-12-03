@@ -153,6 +153,18 @@ async function prompt(id: number, params: JsonObject) {
   } else if (text.includes("Wait for interruption")) {
     activePrompt = id;
     say("Waiting for interruption");
+  } else if (text.includes("Emit the quota notice")) {
+    const file = process.env["TEST_AGY_USAGE_FILE"];
+
+    if (file) {
+      const afterPrompt = Bun.file(file + ".after-prompt");
+
+      if (await afterPrompt.exists()) await Bun.write(file, afterPrompt);
+    }
+
+    say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. ");
+    say("Resets in 7m16s.\n");
+    send({ id, result: { stopReason: "end_turn" } });
   } else if (text.includes("Reach the individual quota")) {
     send({
       id,

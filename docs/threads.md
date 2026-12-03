@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status gałęzi rozwojowej (2026-12-03). Worker rozpoznaje komunikat Antigravity
+o wyczerpaniu limitu także przy zwykłym zakończeniu tury przez ACP.
+[Wznowienie po resecie limitu](#wznowienie-po-resecie-limitu)
+
 Status gałęzi rozwojowej (2026-12-03). Doradca Codex zwraca gotową odpowiedź
 również wtedy, gdy worker nie zdoła usunąć katalogu tymczasowego.
 [Adapter Codexa](codex-adapter.md)
@@ -1015,6 +1019,11 @@ kontynuacja czeka, pusty edytor ukrywa przycisk **Continue**.
 Limity o nieznanym terminie nie uruchamiają automatycznego wznowienia.
 Antigravity może raportować niezależne limity grup modeli. Gdy wyczerpała się
 tylko część grup, podstawą wstrzymania wątku jest błąd jego własnej tury.
+W natywnej instancji Antigravity worker rozpoznaje też samodzielny komunikat
+CLI o wyczerpaniu limitu w turze zakończonej przez ACP jako `end_turn`.
+Do wznowienia wymaga, by odczyt konta potwierdził wyczerpanie jednej pasującej
+puli z terminem resetu zgodnym z komunikatem. Gdy ostatni odczyt wskazuje
+zbliżające się wyczerpanie, worker odświeża go przed rozstrzygnięciem.
 Jednorazowy tryb uprawnień obowiązuje tylko w pierwotnej turze. Zadania z celem
 mają własny cykl życia. [Limity kont](provider-accounts.md#limity-planu-i-dodatkowe-użycie)
 

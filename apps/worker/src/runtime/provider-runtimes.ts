@@ -27,7 +27,7 @@ import {
   wantedRuntimes,
 } from "./instance-runtimes.ts";
 import type { HostContext } from "./host-context.ts";
-import { usageReporter } from "./usage-limits.ts";
+import { antigravityCompletionFailure, usageReporter } from "./usage-limits.ts";
 
 export class ProviderRuntimes {
   constructor(readonly ctx: HostContext) {}
@@ -58,6 +58,7 @@ export class ProviderRuntimes {
       linkDeviceLogin: provider.linkDeviceLogin,
       idleUnloadMs: config.limits.idleUnloadSeconds * 1000,
       profile: (id) => matchingProfile(profile, id),
+      ...(usage && { completionFailure: usage.completionFailure }),
       ...(harness === "grok" && {
         sessionSettled: (spec, id) =>
           state.options.runtime.runPromise(
@@ -133,12 +134,16 @@ export class ProviderRuntimes {
       true,
     );
 
+    const usage = antigravityUsageRefresh(
+      { dataDir: state.options.dataDir, profile, executable, linkDeviceLogin },
+      observer.report,
+    );
+
     return {
-      ...antigravityUsageRefresh(
-        { dataDir: state.options.dataDir, profile, executable, linkDeviceLogin },
-        observer.report,
-      ),
+      ...usage,
       failure: observer.failure,
+      completionFailure: (text: string) =>
+        antigravityCompletionFailure(text, observer.snapshot, () => usage.refresh(true)),
     };
   }
 

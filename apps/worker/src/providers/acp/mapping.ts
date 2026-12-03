@@ -29,6 +29,10 @@ export class AcpEventMapper {
     this.#messages = new AcpMessages(turnId, provider);
   }
 
+  get lastAgentMessage() {
+    return this.#messages.lastAgentMessage;
+  }
+
   async complete(event: Extract<PromptEvent, { type: "complete" }>): Promise<ThreadEventInit[]> {
     return [{ turnId: this.turnId, rawJson: JSON.stringify(event) }];
   }
