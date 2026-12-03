@@ -4,10 +4,9 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
-import { ui, type InteractionRequest, type ThreadEvent } from "@canopy/contracts";
+import { ui, type InteractionRequest } from "@canopy/contracts";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { type WorkerConnection } from "../worker-link/index.ts";
-import { Ingest, type IngestResult } from "../store/index.ts";
 import { coreRedeliver } from "./redeliver.ts";
 import { coreState, describeError } from "./core-context.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
@@ -21,16 +20,13 @@ import { offerWorkerRoutes } from "../network/workers.ts";
 import { coreGitHeads } from "../worktrees/heads.ts";
 import { createWorkerLink } from "../worker-link/index.ts";
 import { workerJournalWelcome } from "./bot-harness.ts";
-import type { IngestObservation } from "../diagnostics/ingest.ts";
-import type { IngestFallback } from "../store/ingest-outcomes.ts";
-import { sqlErrorCode } from "../store/event-quarantine.ts";
 import { WorkerIngestQueue } from "./worker-ingest-queue.ts";
 import { syncWorkerThreadLifecycle } from "./worker-thread-lifecycle.ts";
 import { offerWorkerStorage, completeWorkerStorage } from "./worker-storage.ts";
 import { handleWorkerToolCall } from "./worker-tool-call.ts";
 import { expireLocalAutomationLeases, finishLocalAutomation } from "./automation-permissions.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
-import { applyIngestEffects } from "./post-ingest-effects.ts";
+import { coreIngest } from "./worker-ingest.ts";
 
 export function createCoreWorkerLink(core: GatewayCore) {
   return createWorkerLink({
@@ -243,154 +239,7 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
   else await core.bus.onInteraction(interaction);
 }
 
-export async function coreIngest(
-  hostContext: GatewayCore,
-  connection: WorkerConnection,
-  incoming: ThreadEvent[],
-  fallback?: IngestFallback,
-): Promise<string | undefined> {
-  const observation = hostContext.diagnostics.ingest.start(connection, incoming);
-
-  try {
-    let stored: Awaited<ReturnType<typeof storeReceived>>;
-
-    try {
-      stored = await storeReceived(hostContext, connection, incoming, observation, fallback);
-    } catch {
-      // Enrichment and bot persistence failures also retain the journal and use the per-thread retry lane.
-      for (const threadId of new Set(incoming.map((event) => event.threadId)))
-        notStored(hostContext, connection, threadId, fallback);
-
-      return "58000";
-    }
-
-    if (!stored) return;
-    const { events, result } = stored;
-    const acknowledged = await acknowledge(hostContext, connection, events, result, observation, fallback);
-
-    // Committed: effects never fail the ingest (a retry finds the events stored and would skip them).
-    await applyIngestEffects(hostContext, connection.workerId, result.stored);
-    const failure = result.failedThreads[0];
-
-    return failure ? (sqlErrorCode(failure.error) ?? "58000") : acknowledged ? undefined : "58000";
-  } finally {
-    observation?.finish();
-  }
-}
-
-/** Bot events, enrichment and the durable write. Throws before anything of the regular events is committed. */
-async function storeReceived(
-  hostContext: GatewayCore,
-  connection: WorkerConnection,
-  incoming: ThreadEvent[],
-  observation: IngestObservation | undefined,
-  fallback?: IngestFallback,
-): Promise<{ events: ThreadEvent[]; result: IngestResult } | undefined> {
-  const journalId = connection.hello.journalId;
-  const events = await ingestBotEvents(hostContext, connection, journalId, incoming, observation);
-
-  if (events.length === 0) return;
-  await hostContext.connectors.enrich(events);
-
-  const result = await hostContext[coreState].actions.run(
-    Ingest.use((i) => i.ingest(connection.workerId, journalId, events, fallback)),
-  );
-
-  return { events, result };
-}
-
-/** EventAck after the commit; false when an acknowledgement was not sent (the retry re-acknowledges). */
-async function acknowledge(
-  hostContext: GatewayCore,
-  connection: WorkerConnection,
-  events: ThreadEvent[],
-  result: IngestResult,
-  observation: IngestObservation | undefined,
-  fallback?: IngestFallback,
-): Promise<boolean> {
-  let acknowledged = true;
-
-  for (const [threadId, ackSeq] of result.acks) {
-    try {
-      await connection.write({ case: "eventAck", value: { threadId, ackSeq } });
-    } catch (cause) {
-      acknowledged = false;
-      coreLog(
-        hostContext,
-        `worker events stored but not acknowledged: worker ${connection.workerId} thread ${threadId}: ${describeError(cause)}`,
-      );
-    }
-  }
-
-  observation?.ack(result.acks, result.stored.filter((stored) => !stored.interaction).length);
-
-  if (result.unknownThreads.length) releaseUnknownEvents(hostContext, connection, events, result.unknownThreads);
-
-  for (const outcome of result.outcomes) {
-    coreLog(
-      hostContext,
-      `worker events ${outcome.kind}: worker ${connection.workerId} thread ${outcome.threadId} count ${outcome.count} reason ${outcome.reason}`,
-    );
-    hostContext.diagnostics.collector.measure(outcome.kind === "dropped" ? 42 : 43, outcome.count);
-  }
-
-  for (const { threadId } of result.failedThreads) notStored(hostContext, connection, threadId, fallback);
-
-  return acknowledged;
-}
-
-function notStored(
-  hostContext: GatewayCore,
-  connection: WorkerConnection,
-  threadId: string,
-  fallback?: IngestFallback,
-) {
-  coreLog(
-    hostContext,
-    `worker events not stored: worker ${connection.workerId} thread ${threadId} reason ${fallback ? "quarantine_unavailable" : "retry_pending"}`,
-  );
-  hostContext.diagnostics.collector.measure(41, 1);
-}
-
-function releaseUnknownEvents(
-  hostContext: GatewayCore,
-  connection: WorkerConnection,
-  events: ThreadEvent[],
-  ids: readonly string[],
-) {
-  const unknown = new Set(ids);
-
-  for (const event of events)
-    if (unknown.has(event.threadId)) connection.finishedIngest(event.threadId, event.journalSeq);
-
-  for (const id of unknown)
-    coreLog(hostContext, `events for unknown thread ${id} kept on worker ${connection.workerId}`);
-}
-
-async function ingestBotEvents(
-  host: GatewayCore,
-  connection: WorkerConnection,
-  journalId: string,
-  events: ThreadEvent[],
-  observation: IngestObservation | undefined,
-) {
-  const threads: ThreadEvent[] = [];
-
-  for (const event of events) {
-    const handled = event.turnId && (await host.bots.run((s) => s.harnessEvent(connection.workerId, journalId, event)));
-
-    if (!handled) threads.push(event);
-    else {
-      await connection.write({ case: "eventAck", value: { threadId: event.threadId, ackSeq: event.journalSeq } });
-
-      if (event.body.case === "turnStarted" || event.body.case === "turnFinished") host.feeds.nudge();
-      // BotStore's boolean includes replayed events; only regular ingest exposes newly stored counts.
-      observation?.ack(new Map([[event.threadId, event.journalSeq]]), 0);
-    }
-  }
-
-  return threads;
-}
+export { coreIngest };
 
 function ingestQueue(host: GatewayCore, connection: WorkerConnection) {
   return new WorkerIngestQueue(connection, (events, fallback) => coreIngest(host, connection, events, fallback));

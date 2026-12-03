@@ -1,10 +1,11 @@
+import { AgentBusStore } from "../store/index.ts";
 import type { StoredEvent } from "../store/ingest.ts";
 import { coreNameBranchAfterTurn } from "../worktrees/branch-naming.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
-import { SETTLE_SWEEP, SETTLE_TURN_ENDED, SWEEP_STALE_SECONDS, steerOf } from "./core-context.ts";
+import { coreState, SETTLE_SWEEP, SETTLE_TURN_ENDED, SWEEP_STALE_SECONDS, steerOf } from "./core-context.ts";
 import { coreBroadcastGoal } from "./core-goals.ts";
 import { corePublishInteraction } from "./core-interactions.ts";
-import { corePublishSteer, coreSteers } from "./core-messages.ts";
+import { corePublishSteer, coreSendSteer, coreSteers } from "./core-messages.ts";
 import { coreSettle } from "./core-work-loop.ts";
 import type { GatewayCore } from "./core.ts";
 import { settleTurnPermissions } from "./live-turn-permissions.ts";
@@ -18,6 +19,8 @@ export interface ThreadRepairPlan {
   readonly steers: Set<string>;
   readonly shellInputs: Set<string>;
   started: boolean;
+  /** GitHub PR detection was requested (thread ready, turn boundaries, completed items). */
+  detect: boolean;
 }
 
 export function emptyRepairPlan(): ThreadRepairPlan {
@@ -28,6 +31,7 @@ export function emptyRepairPlan(): ThreadRepairPlan {
     steers: new Set(),
     shellInputs: new Set(),
     started: false,
+    detect: false,
   };
 }
 
@@ -35,6 +39,7 @@ export function mergeRepairPlan(into: ThreadRepairPlan, from: ThreadRepairPlan):
   for (const key of ["turns", "finished", "permissions", "steers", "shellInputs"] as const)
     for (const id of from[key]) into[key].add(id);
   into.started ||= from.started;
+  into.detect ||= from.detect;
 }
 
 export function repairPlanOf(stored: readonly StoredEvent[]): ThreadRepairPlan {
@@ -50,6 +55,14 @@ export function repairPlanOf(stored: readonly StoredEvent[]): ThreadRepairPlan {
     if (body.case === "turnFinished") plan.finished.add(event.turnId);
 
     if (body.case === "turnStarted") plan.started = true;
+
+    if (
+      body.case === "threadReady" ||
+      body.case === "turnStarted" ||
+      body.case === "turnFinished" ||
+      body.case === "itemCompleted"
+    )
+      plan.detect = true;
 
     if (body.case === "turnPermissionsChanged") plan.permissions.add(event.turnId);
 
@@ -113,11 +126,34 @@ export async function repairThread(core: GatewayCore, threadId: string, plan: Th
   await step(() => core.pump(threadId));
 
   for (const turnId of plan.finished) await step(() => core.bus.onTurnFinished(turnId));
-  await step(() => core.backgroundTasks.deliver(threadId));
+  // A report or forwarded question may be committed while its recipient's wake-up failed; it is pending no more.
+  await step(() => wakeRecipients(core, threadId, plan));
+  await step(() => core.backgroundTasks.attempt(threadId));
 
-  if (plan.started) await step(() => core.checkWatches.deliver(threadId));
+  if (plan.started) await step(() => core.checkWatches.attempt(threadId));
+
+  if (plan.detect) await step(() => core.githubDetection.record(threadId));
 
   if (ended) coreNameBranchAfterTurn(core, threadId);
 
   if (failures.length) throw failures[0];
+}
+
+/** Recipients the thread's committed reports and questions woke: their turn starts, their steer is sent. */
+async function wakeRecipients(core: GatewayCore, threadId: string, plan: ThreadRepairPlan): Promise<void> {
+  const { actions, options } = core[coreState];
+
+  const woken = await actions.run(
+    AgentBusStore.use((s) => s.wokenThreads(options.userId, threadId, [...plan.finished])),
+  );
+
+  for (const thread of new Set(woken.map((w) => w.thread_id))) {
+    for (const { turn_id, steer_id } of woken.filter((w) => w.thread_id === thread)) {
+      if (turn_id) await coreBroadcastTurn(core, thread, turn_id);
+
+      if (steer_id) await coreSendSteer(core, steer_id);
+    }
+
+    await core.pump(thread);
+  }
 }

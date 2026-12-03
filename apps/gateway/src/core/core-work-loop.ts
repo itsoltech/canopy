@@ -444,7 +444,11 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       "PR check watches": () => this.checkWatches.stop(),
       "thread snoozes": () => this.snoozes.stop(),
       "inactive thread archive": () => this.inactivityArchive.stop(),
-      "thread repairs": () => threadRepairs(this).stop(),
+      // A repair pass may deliver background notes; the deliveries in flight end before the runtime closes.
+      "thread repairs": async () => {
+        await threadRepairs(this).stop();
+        await this.backgroundTasks.drain();
+      },
       GitHub: async () => {
         try {
           await closeGatewayStep("GitHub PR detection", () => this.githubDetection.stop());

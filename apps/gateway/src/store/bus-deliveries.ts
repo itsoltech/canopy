@@ -44,6 +44,15 @@ export interface BusDeliveryStore {
     turnStatus: string,
   ): Fx<{ turn?: TurnRow; steerId?: string } | undefined>;
   /**
+   * Threads woken by `threadId` that may still wait for their wake-up: callers that got the report of one of
+   * `turnIds` (its turn or steer), and parents with a queued turn for a question of `threadId`.
+   */
+  wokenThreads(
+    owner: string,
+    threadId: string,
+    turnIds: readonly string[],
+  ): Fx<ReadonlyArray<{ thread_id: string; turn_id: string | null; steer_id: string | null }>>;
+  /**
    * A side thread with interaction_route = parent asks: queue a turn in the parent (trigger = interaction)
    * unless one exists already or the automated chain reached its limit (then the user answers in the UI).
    */
@@ -170,6 +179,19 @@ const deliverNotification = (
     }),
   );
 
+const wokenThreads = (sql: SqlClient.SqlClient, owner: string, threadId: string, turnIds: readonly string[]) =>
+  sql<{ thread_id: string; turn_id: string | null; steer_id: string | null }>`
+        SELECT c.source_thread_id AS thread_id,
+               CASE WHEN c.notify_status = 'delivered' THEN c.notified_turn_id END AS turn_id,
+               CASE WHEN c.notify_status = 'steering' THEN c.notified_steer_id END AS steer_id
+          FROM agent_bus_calls c JOIN threads t ON t.id = c.source_thread_id
+         WHERE t.owner_user_id = ${owner} AND c.target_thread_id = ${threadId}
+           AND c.notify_status IN ('delivered', 'steering') AND c.target_turn_id IN (${uuidSet(sql, turnIds)})
+        UNION ALL
+        SELECT u.thread_id, u.id AS turn_id, NULL AS steer_id
+          FROM turns u JOIN interaction_requests i ON i.id = u.interaction_request_id JOIN threads t ON t.id = u.thread_id
+         WHERE t.owner_user_id = ${owner} AND i.thread_id = ${threadId} AND u.status = 'queued'`;
+
 export function busDeliveryStore(sql: SqlClient.SqlClient): BusDeliveryStore {
   const store: BusDeliveryStore = {
     parentInteractions: (callerId) =>
@@ -255,6 +277,8 @@ export function busDeliveryStore(sql: SqlClient.SqlClient): BusDeliveryStore {
              AND (s.status = 'dropped' OR u.status IN ('completed', 'interrupted', 'failed', 'cancelled')
                   OR w.status = 'failed' OR (w.status IN ('pending', 'delivered') AND w.expires_at <= ${databaseNow(sql)}))
            ORDER BY s.id LIMIT 64`.pipe(Effect.map((rows) => rows.map((r) => r.id))),
+
+    wokenThreads: (owner, threadId, turnIds) => wokenThreads(sql, owner, threadId, turnIds),
 
     deliverNotification: (owner, callId, input, turnStatus) =>
       deliverNotification(sql, owner, callId, input, turnStatus),

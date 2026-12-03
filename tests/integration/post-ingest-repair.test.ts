@@ -1,8 +1,10 @@
 /** Effects after a committed ingest are repaired per thread instead of failing the ingest (docs/durability.md). */
 import { expect, test } from "bun:test";
-import { Provider } from "@canopy/contracts";
+import type { JsonValue } from "@bufbuild/protobuf";
+import { BackgroundTaskKind, ItemStatus, Provider } from "@canopy/contracts";
 import { SqlClient } from "effect/sql";
-import { threadRepairs } from "../../apps/gateway/src/core/thread-repairs.ts";
+import { emptyRepairPlan, type ThreadRepairPlan } from "../../apps/gateway/src/core/thread-repair.ts";
+import { ThreadRepairs, threadRepairs } from "../../apps/gateway/src/core/thread-repairs.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 
@@ -71,8 +73,16 @@ test("a failed queue start after a committed turn end keeps the ack and is repai
 
     await execute(gw, "DROP TRIGGER fail_turn_start");
     expect(await eventually(async () => gw.worker.started.has(second), Boolean)).toBe(true);
-    expect(logs).toContain(`thread ${threadId} repaired after failed post-ingest effects`);
-    expect(threadRepairs(gw.core).pending).toBe(0);
+    // The pass goes on after StartTurn (bus reports, notes); it ends with its log and an empty schedule.
+    expect(
+      await eventually(
+        async () => [
+          logs.includes(`thread ${threadId} repaired after failed post-ingest effects`),
+          threadRepairs(gw.core).pending,
+        ],
+        ([repaired, pending]) => repaired === true && pending === 0,
+      ),
+    ).toEqual([true, 0]);
 
     // The worker re-sends the acknowledged turn end (e.g. after a lost ack): stored once, acknowledged again.
     gw.worker.acks.delete(threadId);
@@ -132,3 +142,235 @@ test("closing the gateway cancels a scheduled thread repair", async () => {
     if (!closed) await gw.close();
   }
 }, 20_000);
+
+const turnsOf = (gw: ScriptedTestGateway, threadId: string) =>
+  gw.runtime.runPromise(
+    SqlClient.SqlClient.use(
+      (sql) =>
+        sql<{ id: string; status: string; trigger: string }>`
+          SELECT id, status, trigger FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`,
+    ),
+  );
+
+async function newThread(gw: ScriptedTestGateway, title: string, initialMessage?: string) {
+  const project = (await gw.api.createProject({ name: title })).project!;
+
+  const workspace = (await gw.api.createWorkspace({ projectId: project.id, workerId: gw.workerId, rootPath: "/repo" }))
+    .workspace!;
+
+  return (
+    await gw.api.createThread({
+      projectId: project.id,
+      workspaceId: workspace.id,
+      provider: Provider.CODEX,
+      title,
+      ...(initialMessage && { initialMessage }),
+    })
+  ).thread!.id;
+}
+
+test("a committed report whose caller's queue start failed is started by the child's repair", async () => {
+  const logs: string[] = [];
+
+  const gw = await startScriptedSqliteTestGateway({
+    log: (message) => logs.push(message),
+    threadRepairDelaysMs: [20, 40, 80, 160, 320, 640, 1_280],
+  });
+
+  try {
+    gw.worker.holdTurns = true;
+    const parentId = await newThread(gw, "Parent", "delegate");
+
+    const [parentTurn] = await eventually(
+      () => turnsOf(gw, parentId),
+      (rows) => rows[0]?.status === "running",
+    );
+
+    const spawned = await gw.worker.callTool({
+      threadId: parentId,
+      turnId: parentTurn!.id,
+      tool: "spawn_thread",
+      args: { title: "Child", prompt: "read file", notify: true } satisfies JsonValue,
+    });
+
+    expect(spawned.isError).toBe(false);
+    const child = JSON.parse(spawned.resultJson) as { thread_id: string; turn_id: string };
+    await eventually(async () => gw.worker.started.has(child.turn_id), Boolean);
+
+    gw.worker.holdTurns = false;
+    gw.worker.finish(parentId, parentTurn!.id);
+    await eventually(
+      () => turnsOf(gw, parentId),
+      (rows) => rows.every((r) => r.status === "completed"),
+    );
+
+    // Only the caller's StartTurn fails: the report turn is committed, its wake-up is not.
+    await execute(
+      gw,
+      `CREATE TRIGGER fail_parent_start BEFORE INSERT ON worker_commands WHEN NEW.kind = 'startTurn' AND lower(NEW.thread_id) = lower('${parentId}') BEGIN SELECT RAISE(ABORT, 'fixture: database busy'); END`,
+    );
+    gw.worker.finish(child.thread_id, child.turn_id, "child result");
+    await failedEffects(logs, child.thread_id);
+
+    const queued = await turnsOf(gw, parentId);
+
+    expect(queued.map((t) => [t.trigger, t.status])).toEqual([
+      ["user", "completed"],
+      ["agent_bus", "queued"],
+    ]);
+
+    await execute(gw, "DROP TRIGGER fail_parent_start");
+
+    const reported = await eventually(
+      () => turnsOf(gw, parentId),
+      (rows) => rows[1]?.status === "completed",
+    );
+
+    expect(reported[1]).toMatchObject({ trigger: "agent_bus", status: "completed" });
+  } finally {
+    await gw.close();
+  }
+}, 20_000);
+
+test("two dropped background-note steers are delivered again without a delivery waiting for itself", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+
+  try {
+    const threadId = await newThread(gw, "Background");
+    await eventually(
+      () => gw.api.getThread({ threadId }),
+      (r) => r.thread?.status === "idle",
+    );
+    gw.worker.holdTurns = true;
+    // Steers reach the worker but never join the turn: they are undelivered when it ends.
+    gw.worker.handlers.set("steerTurn", () => undefined);
+
+    const turn = (await gw.api.sendMessage({ threadId, text: "work", clientRequestId: crypto.randomUUID() })).turn!;
+    await eventually(async () => gw.worker.started.has(turn.id), Boolean);
+
+    const task = (itemId: string, status: ItemStatus) => ({
+      itemId,
+      status,
+      content: {
+        case: "backgroundTask" as const,
+        value: {
+          taskId: itemId,
+          processId: itemId,
+          kind: BackgroundTaskKind.PROCESS,
+          command: "python3 train.py",
+          startedInTurnId: turn.id,
+          ...(status === ItemStatus.COMPLETED && { exitCode: 0 }),
+        },
+      },
+    });
+
+    for (const itemId of ["bg:a", "bg:b"])
+      gw.worker.emit(threadId, turn.id, { case: "itemStarted", value: { item: task(itemId, ItemStatus.IN_PROGRESS) } });
+
+    for (const [index, itemId] of ["bg:a", "bg:b"].entries()) {
+      gw.worker.emit(threadId, "", { case: "itemCompleted", value: { item: task(itemId, ItemStatus.COMPLETED) } });
+      await eventually(
+        async () => gw.worker.commands.filter((c) => c.case === "steerTurn").length,
+        (count) => count === index + 1,
+      );
+    }
+
+    gw.worker.finish(threadId, turn.id);
+
+    const notes = await eventually(
+      async () => (await turnsOf(gw, threadId)).filter((t) => t.trigger === "background_task"),
+      (rows) => rows.some((t) => gw.worker.started.has(t.id)),
+    );
+
+    expect(notes.some((t) => gw.worker.started.has(t.id))).toBe(true);
+  } finally {
+    await gw.close();
+  }
+}, 20_000);
+
+const plan = (...turns: string[]): ThreadRepairPlan => {
+  const value = emptyRepairPlan();
+
+  for (const id of turns) value.turns.add(id);
+
+  return value;
+};
+
+test("work scheduled during the last failing repair attempt gets attempts of its own", async () => {
+  const calls: string[][] = [];
+  const last = Promise.withResolvers<void>();
+
+  const repairs = new ThreadRepairs(
+    {
+      repair: async (_, value) => {
+        calls.push([...value.turns]);
+
+        if (calls.length === 1) throw new Error("busy");
+
+        if (calls.length === 2) return last.promise;
+      },
+      log: () => undefined,
+    },
+    [5, 5],
+  );
+
+  repairs.schedule("thread", plan("first"));
+  await eventually(
+    async () => calls.length,
+    (n) => n === 2,
+  );
+  repairs.schedule("thread", plan("second"));
+  last.reject(new Error("still busy"));
+
+  expect(
+    await eventually(
+      async () => calls.length,
+      (n) => n === 3,
+    ),
+  ).toBe(3);
+  expect(calls[2]?.toSorted()).toEqual(["first", "second"]);
+  expect(
+    await eventually(
+      async () => repairs.pending,
+      (n) => n === 0,
+    ),
+  ).toBe(0);
+  await repairs.stop();
+});
+
+test("stop waits for the running repair and schedules nothing after it", async () => {
+  let calls = 0;
+  const running = Promise.withResolvers<void>();
+
+  const repairs = new ThreadRepairs(
+    {
+      repair: () => {
+        calls++;
+
+        return running.promise;
+      },
+      log: () => undefined,
+    },
+    [5, 5],
+  );
+
+  repairs.schedule("thread", plan("turn"));
+  await eventually(
+    async () => calls,
+    (n) => n === 1,
+  );
+
+  let stopped = false;
+
+  const stopping = repairs.stop().then(() => {
+    stopped = true;
+  });
+
+  await Bun.sleep(20);
+  expect(stopped).toBe(false);
+  repairs.schedule("thread", plan("late"));
+  running.reject(new Error("runtime closing"));
+  await stopping;
+  await Bun.sleep(20);
+  expect([calls, repairs.pending]).toEqual([1, 0]);
+});

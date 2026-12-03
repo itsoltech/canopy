@@ -16,7 +16,7 @@ import { coreTurnLogin } from "./turn-logins.ts";
 import { permissionsChanged } from "./turn-permission-state.ts";
 
 /** Diagnostics counter of threads whose post-ingest effects failed (packages/domain metrics). */
-const POST_INGEST_EFFECT_FAILURES = 46;
+const POST_INGEST_EFFECT_FAILURES = 52;
 
 /** Runs effects one by one; a failed step is recorded and the next one still runs. */
 class EffectSteps {
@@ -125,10 +125,10 @@ async function threadEffects(
       (body.case === "itemCompleted" && body.value.item?.content.case === "backgroundTask"),
   );
 
-  if (notes) await steps.run(() => core.backgroundTasks.deliver(threadId));
+  if (notes) await steps.run(() => core.backgroundTasks.attempt(threadId));
 
   // CI check notes waiting for a turn (hop limit, a dispatched start) can join one that started.
-  if (started) await steps.run(() => core.checkWatches.deliver(threadId));
+  if (started) await steps.run(() => core.checkWatches.attempt(threadId));
 }
 
 /** One stored event's own effects; returns whether the thread header or its goal changed. */

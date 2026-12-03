@@ -7,6 +7,12 @@ import { emptyRepairPlan, mergeRepairPlan, repairThread, type ThreadRepairPlan }
 /** Delays before each repair attempt; afterwards the periodic sweep remains the safety net. */
 export const THREAD_REPAIR_DELAYS_MS: readonly number[] = [100, 500, 2_000, 5_000, 15_000];
 
+/** What a repair pass runs and where the scheduler reports (the core, or a test's fakes). */
+export interface ThreadRepairsHost {
+  repair(threadId: string, plan: ThreadRepairPlan): Promise<void>;
+  log(message: string): void;
+}
+
 interface Entry {
   plan: ThreadRepairPlan;
   attempt: number;
@@ -27,7 +33,7 @@ export class ThreadRepairs {
   #closed = false;
 
   constructor(
-    readonly core: GatewayCore,
+    readonly host: ThreadRepairsHost,
     readonly delays: readonly number[] = THREAD_REPAIR_DELAYS_MS,
   ) {}
 
@@ -74,7 +80,7 @@ export class ThreadRepairs {
     const plan = entry.plan;
     entry.plan = emptyRepairPlan();
 
-    const pass = detachDatabaseScope(() => repairThread(this.core, threadId, plan))
+    const pass = detachDatabaseScope(() => this.host.repair(threadId, plan))
       .then(() => undefined)
       .catch((cause: unknown) => describeError(cause))
       .then((failure) => this.#settled(threadId, entry, plan, failure));
@@ -90,7 +96,7 @@ export class ThreadRepairs {
     if (this.#closed || this.#entries.get(threadId) !== entry) return;
 
     if (failure === undefined) {
-      coreLog(this.core, `thread ${threadId} repaired after failed post-ingest effects`);
+      this.host.log(`thread ${threadId} repaired after failed post-ingest effects`);
 
       if (!entry.again) {
         this.#entries.delete(threadId);
@@ -105,19 +111,20 @@ export class ThreadRepairs {
     }
 
     mergeRepairPlan(entry.plan, plan);
-    entry.attempt++;
+    // Work scheduled during this pass gets its own attempts; only a plan that failed alone runs out of them.
+    entry.attempt = entry.again ? 0 : entry.attempt + 1;
+    entry.again = false;
 
     if (entry.attempt >= this.delays.length) {
       this.#entries.delete(threadId);
-      coreLog(
-        this.core,
+      this.host.log(
         `thread ${threadId} repair gave up after ${entry.attempt} attempt(s), left to the periodic sweep: ${failure}`,
       );
 
       return;
     }
 
-    coreLog(this.core, `thread ${threadId} repair attempt ${entry.attempt} failed: ${failure}`);
+    this.host.log(`thread ${threadId} repair failed, retrying (attempt ${entry.attempt + 1}): ${failure}`);
     this.#arm(threadId, entry);
   }
 }
@@ -126,5 +133,8 @@ export class ThreadRepairs {
 export function threadRepairs(core: GatewayCore): ThreadRepairs {
   const state = core[coreState];
 
-  return (state.threadRepairs ??= new ThreadRepairs(core, state.options.threadRepairDelaysMs));
+  return (state.threadRepairs ??= new ThreadRepairs(
+    { repair: (threadId, plan) => repairThread(core, threadId, plan), log: (message) => coreLog(core, message) },
+    state.options.threadRepairDelaysMs,
+  ));
 }

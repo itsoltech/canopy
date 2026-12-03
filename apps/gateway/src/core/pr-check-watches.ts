@@ -341,24 +341,32 @@ export class PrCheckWatches {
 
   /** Hands the thread's waiting notes to its agent (idempotent; one pass per thread at a time). */
   async deliver(threadId: string): Promise<void> {
+    await this.attempt(threadId).catch((cause: unknown) =>
+      this.#host.log(`CI check notes of thread ${threadId} not delivered: ${String(cause)}`),
+    );
+  }
+
+  /** deliver() whose failure reaches the caller (post-ingest effects and their thread repair retry it). */
+  async attempt(threadId: string): Promise<void> {
     const previous = this.#delivering.get(threadId);
 
     const next = (previous ?? Promise.resolve())
+      .catch(() => undefined)
       .then(async () => {
         const delivery = await this.run((s) => s.deliver(this.github.owner, threadId));
 
         if (delivery.turn) await this.#host.queued(threadId, delivery.turn);
 
         if (delivery.steerId) await this.#host.steered(delivery.steerId);
-      })
-      .catch((cause: unknown) =>
-        this.#host.log(`CI check notes of thread ${threadId} not delivered: ${String(cause)}`),
-      );
+      });
 
     this.#delivering.set(threadId, next);
-    await next;
 
-    if (this.#delivering.get(threadId) === next) this.#delivering.delete(threadId);
+    try {
+      await next;
+    } finally {
+      if (this.#delivering.get(threadId) === next) this.#delivering.delete(threadId);
+    }
   }
 
   /** A platform note steer that did not join its turn: when it carried CI notes, they are delivered anew. */
