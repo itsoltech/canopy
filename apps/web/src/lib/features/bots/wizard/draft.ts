@@ -2,7 +2,7 @@ import { supportedServiceTier } from "#lib/features/models/service-tier.ts";
 import type { ModelOption } from "#lib/features/models/catalog.ts";
 import type { BotAppearance } from "../mascot.ts";
 
-export { nameError, appearanceError } from "@canopy/domain/bot-draft";
+export { nameError, appearanceError } from "@canopy/client-state/bot-draft";
 
 /** Adapter boundary: the caller supplies available instances and their existing picker options. */
 export interface BotProviderInstance {

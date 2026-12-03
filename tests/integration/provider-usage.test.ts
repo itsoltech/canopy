@@ -4,7 +4,7 @@ import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { Provider, ProviderProfileKind, ProviderUsageReportSchema, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
-import { failurePresentation } from "@canopy/domain/failure-presentation";
+import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
 import { usageWarnings, usageFailureHeading } from "@canopy/domain/provider-usage";
 import { eventually, watchUntil } from "./support/gateway.ts";

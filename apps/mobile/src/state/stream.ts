@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ConnectionRecovery } from "@canopy/domain/connection-recovery";
+import { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 import { useSession } from "./session";
 import { plannedDeparture } from "../api/departure";
 import { useGatewayDeparture } from "./gateway-departure";

@@ -41,7 +41,7 @@ import { useComposerSettings } from "./useComposerSettings";
 import { useThreadSend } from "./useThreadSend";
 import { useThreadStop } from "./useThreadStop";
 import { useMobileOpening } from "../settings/client-diagnostics";
-import { threadCacheCurrent } from "@canopy/domain/thread-warm-set";
+import { threadCacheCurrent } from "@canopy/client-state/thread-warm-set";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { WorkspaceContext } from "../workspace/context";
 import { WorkspaceFile } from "../workspace/WorkspaceFile";

@@ -6,7 +6,7 @@ import {
   matchesBotHistory,
   botHistoryDirectory,
   sameBotDirectory,
-} from "@canopy/domain/bot-cache";
+} from "@canopy/client-state/bot-cache";
 import type { ThreadCacheStorage, CacheFile } from "./thread-cache";
 import { clearPairingCache } from "./thread-cache";
 

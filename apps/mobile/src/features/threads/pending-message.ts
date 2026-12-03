@@ -1,6 +1,6 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ui } from "@canopy/contracts";
-import { resolvePendingSend } from "@canopy/domain/pending-send";
+import { resolvePendingSend } from "@canopy/client-state/pending-send";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
 
 export function uncertainDelivery(cause: unknown) {

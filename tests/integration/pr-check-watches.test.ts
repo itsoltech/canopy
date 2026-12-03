@@ -10,7 +10,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { GitPrContextSchema, PermissionMode, type AgentToolResult, ui } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
-import { codexMessagePermission, composerChoices } from "@canopy/domain/composer-choices";
+import { codexMessagePermission, composerChoices } from "@canopy/client-state/composer-choices";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";

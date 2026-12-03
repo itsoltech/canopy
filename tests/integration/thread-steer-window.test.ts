@@ -3,7 +3,7 @@ import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { prependThreadPage } from "@canopy/domain/history-pages";
-import { threadCacheTail } from "@canopy/domain/thread-cache-tail";
+import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 import { GatewayStore, SteerStore } from "@canopy/gateway/store";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 

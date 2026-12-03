@@ -16,7 +16,7 @@ import {
 } from "@canopy/ui/themes";
 import type { DesktopAppearance } from "@canopy/ui/desktop";
 import { packThemeColors, unpackThemeColors } from "@canopy/ui/theme-builder";
-import type { DeviceViewValues } from "@canopy/domain/device-view";
+import type { DeviceViewValues } from "@canopy/client-state/device-view";
 import { themeCustomizationDefaults, themeOverridesOf, type WebAppearance } from "./theme-customization.ts";
 import type { ThemePreview } from "./settings-theme-preview.ts";
 

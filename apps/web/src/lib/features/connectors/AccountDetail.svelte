@@ -18,7 +18,7 @@
   import MenuSeparator from "#lib/shared/ui/MenuSeparator.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { expand } from "#lib/shared/ui/motion.ts";
-  import type { AccessChoice } from "@canopy/domain/access-picker";
+  import type { AccessChoice } from "@canopy/client-state/access-picker";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import AccountSummary from "./AccountSummary.svelte";

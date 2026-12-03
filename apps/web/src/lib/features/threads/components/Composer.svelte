@@ -19,7 +19,7 @@
   import { ComposerPermissionsState } from "./composer-permissions.svelte.ts";
   import ComposerPermissions from "./ComposerPermissions.svelte";
   import FullAccessConfirm from "./FullAccessConfirm.svelte";
-  import type { ComposerConnection } from "@canopy/domain/composer-connection";
+  import type { ComposerConnection } from "@canopy/client-state/composer-connection";
   import type { TimelineEntry } from "../thread-types.ts";
   import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 

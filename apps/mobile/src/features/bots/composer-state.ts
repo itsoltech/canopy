@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { bots, MentionKind, MentionSchema, type ui } from "@canopy/contracts";
-import { BotComposerSync } from "@canopy/domain/bot-draft";
+import { BotComposerSync } from "@canopy/client-state/bot-draft";
 import * as Crypto from "expo-crypto";
 import type { useSession } from "../../state/session";
 import { emptyValue, type MessageValue } from "../composer/message-value";

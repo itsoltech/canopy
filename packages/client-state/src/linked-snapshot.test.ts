@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { qualifyId } from "./computers.ts";
+import { qualifyId } from "@canopy/domain/computers";
 import {
   replaceComputerProjects,
   replaceComputerRows,
@@ -9,7 +9,7 @@ import {
   retainProjects,
   upsertLinkedRows,
 } from "./linked-snapshot.ts";
-import { projectChoices } from "./projects.ts";
+import { projectChoices } from "@canopy/domain/projects";
 
 const nodeId = "abcdef0123456789abcdef0123456789";
 const computers = [create(ui.LinkedComputerSchema, { nodeId })];

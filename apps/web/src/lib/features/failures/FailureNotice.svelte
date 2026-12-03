@@ -5,7 +5,7 @@
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CopyButton from "#lib/shared/ui/CopyButton.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
-  import { failurePresentation } from "@canopy/domain/failure-presentation";
+  import { failurePresentation } from "@canopy/client-state/failure-presentation";
   import { usageFailureHeading } from "@canopy/domain/provider-usage";
 
   let {

@@ -8,7 +8,7 @@ import type { Mention, ui } from "@canopy/contracts";
 import type { BadgeTone } from "../composer/MessageText";
 import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
 import { ComposerInput } from "../composer/ComposerInput";
-import type { ComposerPendingItem } from "@canopy/domain/composer-pending";
+import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
 import { SendButtons } from "./SendButtons";
 import { startsWithShellCommand } from "./sandbox";

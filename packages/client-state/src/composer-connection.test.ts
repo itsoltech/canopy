@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { ComposerConnection, COMPOSER_DISCONNECT_GRACE_MS } from "./composer-connection";
+import { ComposerConnection, COMPOSER_DISCONNECT_GRACE_MS } from "./composer-connection.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { threadWatchReady } from "./thread-watch-state";
+import { threadWatchReady } from "@canopy/domain/thread-watch-state";
 
 afterEach(() => jest.useRealTimers());
 

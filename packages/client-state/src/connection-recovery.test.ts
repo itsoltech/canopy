@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConnectionRecovery, retryDelay, UNAVAILABLE_AFTER_MS } from "./connection-recovery";
+import { ConnectionRecovery, retryDelay, UNAVAILABLE_AFTER_MS } from "./connection-recovery.ts";
 
 describe("connection recovery hysteresis", () => {
   test("failed attempts latch unavailable; retries and network/foreground resets cannot clear it", () => {

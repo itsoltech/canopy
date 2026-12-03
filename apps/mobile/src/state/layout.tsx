@@ -6,7 +6,7 @@ import { useAppearance } from "./appearance";
 import { useSession } from "./session";
 import { useDevicePreferences } from "../features/settings/device-preferences";
 import { useOverview } from "./overview";
-import { threadCacheCurrent } from "@canopy/domain/thread-warm-set";
+import { threadCacheCurrent } from "@canopy/client-state/thread-warm-set";
 import { mobileThreadTapped } from "../features/settings/client-diagnostics";
 
 /**

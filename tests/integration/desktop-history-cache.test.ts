@@ -5,7 +5,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { DesktopHistoryCache } from "../../apps/desktop/src/history-cache.ts";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
-import { applyBotConversation } from "@canopy/domain/bot-snapshot";
+import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { stat } from "node:fs/promises";
 import {

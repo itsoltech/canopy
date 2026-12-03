@@ -9,8 +9,8 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import SidebarThreadChildren from "./SidebarThreadChildren.svelte";
   import SidebarThread from "./SidebarThread.svelte";
-  import { sidebarThreads } from "@canopy/domain/sidebar-threads";
-  import { sameSidebarRow, sidebarRows, type SidebarRow } from "@canopy/domain/sidebar-rows";
+  import { sidebarThreads } from "@canopy/client-state/sidebar-threads";
+  import { sameSidebarRow, sidebarRows, type SidebarRow } from "@canopy/client-state/sidebar-rows";
   import { Keyed } from "#lib/shared/keyed.svelte.ts";
   import SidebarArchivedThreads from "./SidebarArchivedThreads.svelte";
   import SidebarSnoozedThreads from "./SidebarSnoozedThreads.svelte";

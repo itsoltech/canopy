@@ -6,7 +6,7 @@ import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { mergeThreadHistoryPage } from "@canopy/domain/history-pages";
 import { loadThreadItem } from "@canopy/domain/thread-content";
 import { threadWatchReady } from "@canopy/domain/thread-watch-state";
-import { ComposerConnection } from "@canopy/domain/composer-connection";
+import { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { confirmMessage } from "../../apps/mobile/src/features/threads/pending-message.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";

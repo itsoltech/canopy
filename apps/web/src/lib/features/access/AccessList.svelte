@@ -5,7 +5,7 @@
     accessToggled,
     accessWithAll,
     type AccessChoice,
-  } from "@canopy/domain/access-picker";
+  } from "@canopy/client-state/access-picker";
   import ChoiceControl from "#lib/shared/ui/ChoiceControl.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import SearchField from "#lib/shared/ui/SearchField.svelte";

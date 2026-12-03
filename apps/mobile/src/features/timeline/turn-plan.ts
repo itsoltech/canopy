@@ -1,6 +1,6 @@
 import { ItemStatus, type Item, type ui } from "@canopy/contracts";
 import { turnProgress, workSegments, type WorkBoundary, type WorkSegment } from "@canopy/domain/work-fold";
-import { currentWorkHint, groupSummary, isToolItem, workCounts, workStatus } from "@canopy/domain/work-summary";
+import { currentWorkHint, groupSummary, isToolItem, workCounts, workStatus } from "@canopy/client-state/work-summary";
 import type { IconName } from "@canopy/ui/icons";
 import type { NoticeState } from "@canopy/domain/turn-notices";
 import { itemNodes, type ItemNode } from "./item-nodes";

@@ -1,6 +1,6 @@
 import type { ui } from "@canopy/contracts";
-import type { ArchivedFilter, ArchivedPageState } from "@canopy/domain/archived-threads";
-import { isArchivedSidebarThread } from "@canopy/domain/sidebar-threads";
+import type { ArchivedFilter, ArchivedPageState } from "@canopy/client-state/archived-threads";
+import { isArchivedSidebarThread } from "@canopy/client-state/sidebar-threads";
 
 /** Keep known rows in place; insert new archives in gateway keyset order without sorting the list. */
 export function mergeArchivedThread(

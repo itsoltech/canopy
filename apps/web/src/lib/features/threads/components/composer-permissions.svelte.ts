@@ -1,6 +1,6 @@
 import { PermissionMode, Provider, type ui } from "@canopy/contracts";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
-import { codexMessagePermission, composerMessagePermission } from "@canopy/domain/composer-choices";
+import { codexMessagePermission, composerMessagePermission } from "@canopy/client-state/composer-choices";
 import type { WebComposerDraft } from "#lib/features/drafts/state.svelte.ts";
 import { HttpError } from "#lib/shared/http.ts";
 import { updateThread, updateTurnPermissions } from "../api.ts";

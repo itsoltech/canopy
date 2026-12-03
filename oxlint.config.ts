@@ -76,9 +76,10 @@ export default defineConfig({
       rules: { "canopy/no-cross-app-imports": "error" },
     },
     {
-      // Domain, backend and shared packages stay free of the UI kit (docs/architecture.md); the rule skips packages/ui.
+      // Domain, backend and shared packages stay free of client-only packages (docs/architecture.md); each rule skips
+      // its own package.
       files: ["packages/**", "apps/gateway/**", "apps/worker/**", "apps/push-relay/**"],
-      rules: { "canopy/no-ui-imports": "error" },
+      rules: { "canopy/no-ui-imports": "error", "canopy/no-client-state-imports": "error" },
     },
     {
       // Effect policy only where a package depends on `effect` directly; elsewhere `Match` is not available.
@@ -86,6 +87,7 @@ export default defineConfig({
         "apps/gateway/**",
         "apps/web/**",
         "apps/worker/**",
+        "packages/client-state/**",
         "packages/db/**",
         "packages/consolidation/**",
         "packages/domain/**",

@@ -1,7 +1,7 @@
 import { Text, View } from "react-native";
 import type { github } from "@canopy/contracts";
 import { lifecycleLabel, lifecycleEffect, mergeMethodLabel } from "@canopy/domain/github-lifecycle";
-import { methodSegmentLabel } from "@canopy/domain/github-lifecycle-display";
+import { methodSegmentLabel } from "@canopy/client-state/github-lifecycle-display";
 import { Button, Field, Notice, Sheet } from "../../ui/components";
 import { Segmented } from "../../ui/Segmented";
 import { AutoGrowingField } from "../../ui/AutoGrowingField";

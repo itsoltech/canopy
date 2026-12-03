@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
-import { applyBotExchange } from "@canopy/domain/bot-snapshot";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { applyBotExchange } from "@canopy/client-state/bot-snapshot";
+import { botViewKey } from "@canopy/client-state/bot-cache";
 import { useSession } from "./session";
 import { useStream } from "./stream";
 import { useBotHistoryPage } from "./history-page";

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ui } from "@canopy/contracts";
-import { composerChoices, composerMessagePermission } from "@canopy/domain/composer-choices";
+import { composerChoices, composerMessagePermission } from "@canopy/client-state/composer-choices";
 import { availablePermission } from "./permissions";
 import { findChoice, useModelCatalog, type ModelChoice } from "../models/catalog";
 import type { ComposerChoices } from "../composer/draft-snapshot";

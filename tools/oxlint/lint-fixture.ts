@@ -7,7 +7,8 @@ const plugins = ["canopy.ts", "app-boundaries.ts", "gateway.ts", "import-sources
 
 /**
  * Lints `targets` in a throwaway repository with the real config and Canopy plugins. `files` maps relative paths to
- * contents and must include the `apps/*\/package.json` and `packages/ui/package.json` manifests the plugins read.
+ * contents and must include the `apps/*\/package.json`, `packages/ui/package.json` and
+ * `packages/client-state/package.json` manifests the plugins read.
  */
 export async function lintFixture(files: Readonly<Record<string, string>>, targets: readonly string[]) {
   const cwd = await mkdtemp(join(tmpdir(), "canopy-lint-fixture-"));

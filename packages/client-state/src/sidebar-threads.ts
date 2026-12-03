@@ -1,8 +1,8 @@
 import type { ui } from "@canopy/contracts";
-import { needsYou } from "./thread-activity.ts";
-import { compareThreadOrder, type ThreadSortMode } from "./thread-order.ts";
-import { isThreadSnoozed } from "./thread-snooze.ts";
-import { groupSideThreads, isSide } from "./thread-tree.ts";
+import { needsYou } from "@canopy/domain/thread-activity";
+import { compareThreadOrder, type ThreadSortMode } from "@canopy/domain/thread-order";
+import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
+import { groupSideThreads, isSide } from "@canopy/domain/thread-tree";
 
 export const isArchivedSidebarThread = (thread: ui.Thread | undefined): thread is ui.Thread =>
   !!thread && !thread.spawnedByAgent && !thread.deletedAt && thread.status === "archived";

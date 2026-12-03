@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { CommandSchema, Provider, TurnOutcome, type bots } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { applyBotConversation } from "@canopy/domain/bot-snapshot";
+import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { eventually } from "./support/gateway.ts";
 import { harnessBots } from "./support/harness-bots.ts";
 

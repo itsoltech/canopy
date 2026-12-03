@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
-import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { useOverview } from "../../state/overview";
 import { Button, Sheet } from "../../ui/components";
 import { SettingsTopics } from "./SettingsTopics";

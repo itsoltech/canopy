@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SkillArtifact } from "@canopy/contracts";
-  import { environmentFileDiff, environmentFileText } from "@canopy/domain/environment-review";
+  import { environmentFileDiff, environmentFileText } from "@canopy/client-state/environment-review";
   import { skillChanges } from "@canopy/domain/skill-source";
   import Diff from "#lib/features/threads/components/Diff.svelte";
   import { languageOfPath } from "#lib/shared/ui/code/languages.ts";

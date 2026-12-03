@@ -1,4 +1,4 @@
-import { normalizeColor } from "./design/color.ts";
+import { normalizeColor } from "@canopy/domain/design/color";
 
 /** Ignore exactly one original name when editing; other duplicates still count. */
 export function nameError(name: string, existingNames: readonly string[], originalName?: string): string | undefined {

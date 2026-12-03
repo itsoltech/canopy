@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import type { AgentPreviewTarget, AgentTool, ui } from "@canopy/contracts";
 import type { PreviewSelection } from "#lib/features/preview/automatic-preview.svelte.ts";
-import { FILES_PANEL_WIDTH } from "@canopy/domain/device-view";
+import { FILES_PANEL_WIDTH } from "@canopy/client-state/device-view";
 import { useShell } from "#lib/features/navigation/shell.ts";
 import type { Workspace, WorkspaceTab } from "@canopy/domain/workspace";
 import { fileTab, tabBusy, tabDirty } from "@canopy/domain/workspace-modules";

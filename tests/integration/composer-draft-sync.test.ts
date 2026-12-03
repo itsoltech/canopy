@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { ComposerSync } from "@canopy/domain/composer-sync";
+import { ComposerSync } from "@canopy/client-state/composer-sync";
 import { MobileRemoteDrafts } from "../../apps/mobile/src/features/drafts/remote.ts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";

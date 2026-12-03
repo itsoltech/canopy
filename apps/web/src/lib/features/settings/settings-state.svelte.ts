@@ -9,7 +9,7 @@ import {
   ui,
 } from "@canopy/contracts";
 import { enabledModules, type ModuleId } from "@canopy/domain";
-import { deviceSidebarSettings, type DeviceSidebarValues } from "@canopy/domain/device-view";
+import { deviceSidebarSettings, type DeviceSidebarValues } from "@canopy/client-state/device-view";
 import { devicePreferences } from "./device-preferences.svelte.ts";
 import { appearanceState } from "./appearance-state.svelte.ts";
 import type { WebAppearance } from "./theme-customization.ts";

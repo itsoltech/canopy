@@ -5,7 +5,7 @@ import { Diff } from "../../ui/Diff";
 import { SettingsValue } from "./SettingsValue";
 import { SettingsRow } from "./SettingsGroup";
 import { skillChanges, skillScript } from "@canopy/domain/skill-source";
-import { environmentFileDiff, environmentFileText } from "@canopy/domain/environment-review";
+import { environmentFileDiff, environmentFileText } from "@canopy/client-state/environment-review";
 import { VersionComparison } from "./VersionComparison";
 
 export function EnvironmentFiles({

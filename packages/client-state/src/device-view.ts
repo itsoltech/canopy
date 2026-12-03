@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { storedSidebarWidth } from "./appearance/sidebar.ts";
-import type { ThreadSortMode } from "./thread-order.ts";
+import { storedSidebarWidth } from "@canopy/domain";
+import type { ThreadSortMode } from "@canopy/domain/thread-order";
 import { savedThreadScroll, THREAD_SCROLL_LIMIT, type SavedThreadScroll } from "./thread-scroll.ts";
 
 /** Desktop PR geometry in pixels; a narrow window may clamp below the preferred minimum. */

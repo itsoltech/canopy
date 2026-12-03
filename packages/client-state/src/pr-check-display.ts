@@ -1,8 +1,8 @@
 import type { ui } from "@canopy/contracts";
-import type { IconName } from "./design/icon-names.ts";
-import { plural } from "./humanize.ts";
-import { listOf, str, type JsonObject } from "./json.ts";
-import { checkOutcome, type PrCheckEvent } from "./pr-check-watch.ts";
+import type { IconName } from "@canopy/domain/design/icon-names";
+import { plural } from "@canopy/domain/humanize";
+import { listOf, str, type JsonObject } from "@canopy/domain/json";
+import { checkOutcome, type PrCheckEvent } from "@canopy/domain";
 
 /**
  * CI check notes and watch calls for the timeline (docs/agent-bus.md, "Checki CI"), shared by web and mobile:

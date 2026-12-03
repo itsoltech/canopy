@@ -19,7 +19,7 @@ import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { gatewayFailure } from "../../apps/web/src/lib/server/gateway-errors.ts";
 import { sseResponse } from "../../apps/web/src/lib/server/sse.ts";
 import { awayLabel } from "@canopy/domain/computer-presence";
-import { resolvePendingSend } from "@canopy/domain/pending-send";
+import { resolvePendingSend } from "@canopy/client-state/pending-send";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   answers,

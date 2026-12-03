@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import { configNotice } from "@canopy/domain/config-notice";
+import { configNotice } from "@canopy/client-state/config-notice";
 import { Text } from "react-native";
 import { useAppearance } from "../../state/appearance";
 import { Button, Notice } from "../../ui/components";

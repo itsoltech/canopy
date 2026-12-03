@@ -10,7 +10,7 @@ import {
   type AgentPreviewTarget,
   type RunAgentTool,
 } from "@canopy/contracts";
-import { retryDelay } from "@canopy/domain/connection-recovery";
+import { retryDelay } from "@canopy/client-state/connection-recovery";
 import { HttpError } from "#lib/shared/http.ts";
 import { PreviewInputQueue } from "./preview-input.ts";
 import { PreviewImages } from "./preview-images.svelte.ts";

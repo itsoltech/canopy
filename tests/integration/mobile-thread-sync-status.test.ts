@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { ConnectionRecovery, UNAVAILABLE_AFTER_MS } from "@canopy/domain/connection-recovery";
+import { ConnectionRecovery, UNAVAILABLE_AFTER_MS } from "@canopy/client-state/connection-recovery";
 import { ThreadWatchRecovery } from "@canopy/domain/thread-watch-recovery";
 import { threadWatchReady } from "@canopy/domain/thread-watch-state";
 import { startConnectHttpServer } from "@canopy/transport";

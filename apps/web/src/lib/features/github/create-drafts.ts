@@ -1,3 +1,3 @@
-import { GitHubCreateDrafts } from "@canopy/domain/github-create-drafts";
+import { GitHubCreateDrafts } from "@canopy/client-state/github-create-drafts";
 
 export const createDrafts = new GitHubCreateDrafts();

@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import { rememberThreadScroll, type ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import { rememberThreadScroll, type ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { devicePreferences as device } from "../settings/device-preferences.svelte.ts";
 import type { ComposerCompaction } from "./components/composer-compaction.ts";
 import { feedScrollKey, resolveFeedScrollKey, type FeedRow } from "./feed.ts";

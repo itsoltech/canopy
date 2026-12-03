@@ -3,13 +3,13 @@ import { create } from "@bufbuild/protobuf";
 import { useGlobalSearchParams, usePathname } from "expo-router";
 import { ui } from "@canopy/contracts";
 import { expandProjectIds } from "@canopy/domain/projects";
-import { sidebarThreads } from "@canopy/domain/sidebar-threads";
+import { sidebarThreads } from "@canopy/client-state/sidebar-threads";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
 import { useOverviewThreads } from "../../state/overview-threads";
 import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
-import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { useDevicePreferences } from "../settings/device-preferences";
 
 export function useSidebarThreads(query: string) {

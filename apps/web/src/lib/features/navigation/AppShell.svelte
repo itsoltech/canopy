@@ -56,12 +56,12 @@
   import { useDesktopStatus } from "#lib/features/desktop/desktop-status.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
-  import { legacyDeviceView } from "@canopy/domain/device-view";
+  import { legacyDeviceView } from "@canopy/client-state/device-view";
   import { watchNotifications } from "#lib/features/notifications/watch.svelte.ts";
   import { watchActivityNotch } from "#lib/features/desktop/activity-notch.svelte.ts";
   import WhatsNewHost from "#lib/features/updates/WhatsNewHost.svelte";
-  import { threadWarmSet } from "@canopy/domain/thread-warm-set";
-  import { sidebarThreads } from "@canopy/domain/sidebar-threads";
+  import { threadWarmSet } from "@canopy/client-state/thread-warm-set";
+  import { sidebarThreads } from "@canopy/client-state/sidebar-threads";
   import { expandProjectIds } from "@canopy/domain/projects";
   import { receiveThreadHeads } from "#lib/features/threads/warming.ts";
   import FirstRunIntro from "#lib/features/onboarding/FirstRunIntro.svelte";

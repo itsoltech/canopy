@@ -1,4 +1,4 @@
-import type { IconName } from "./design/icon-names.ts";
+import type { IconName } from "@canopy/domain/design/icon-names";
 
 interface MergeBlocker {
   label: string;

@@ -11,7 +11,7 @@ import {
   type ThreadSummary,
 } from "@canopy/domain/tools";
 import { statusLook } from "@canopy/domain/status-look";
-import { watchCallFacts } from "@canopy/domain/pr-check-display";
+import { watchCallFacts } from "@canopy/client-state/pr-check-display";
 import { Badge, StatusDot } from "../../../../ui/Badge";
 import { Markdown } from "../../../../ui/markdown";
 import { font, styles, useColors } from "../../../../ui/theme";

@@ -1,6 +1,6 @@
 import { FlatList, Pressable, Text, View } from "react-native";
 import type { github } from "@canopy/contracts";
-import { pullRequestPickerItems } from "@canopy/domain/github-pr-picker";
+import { pullRequestPickerItems } from "@canopy/client-state/github-pr-picker";
 import { SearchField } from "../../ui/SearchField";
 import { Icon } from "../../ui/Icon";
 import { Overlay } from "../../ui/Overlay";

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { github } from "@canopy/contracts";
-  import { accessSummary, sameAccess, type AccessChoice } from "@canopy/domain/access-picker";
+  import { accessSummary, sameAccess, type AccessChoice } from "@canopy/client-state/access-picker";
   import { agentProjectOptions, agentBotOptions } from "@canopy/domain/github-agent-access";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";

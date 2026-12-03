@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ComposerPendingItem } from "@canopy/domain/composer-pending";
+  import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";

@@ -1,6 +1,6 @@
 import { File, Paths } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
-import { deviceViewStorageKey } from "@canopy/domain/device-view";
+import { deviceViewStorageKey } from "@canopy/client-state/device-view";
 
 const viewFile = (scope: string) => new File(Paths.document, `${deviceViewStorageKey(scope)}.json`);
 

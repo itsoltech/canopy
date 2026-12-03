@@ -18,7 +18,7 @@ import { ThreadHistory } from "./history.svelte.ts";
 import { classifyFailure, safeFailureDetail } from "@canopy/domain";
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { isFinished, upsertSchedule } from "#lib/features/schedules/schedules.ts";
-import { ComposerConnection } from "@canopy/domain/composer-connection";
+import { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { lastResult } from "#lib/shared/last-result.ts";
 import { ReplySuggestionsState } from "./reply-suggestions.svelte.ts";
 import { ThreadPreviewActivity } from "#lib/features/preview/thread-preview-activity.svelte.ts";

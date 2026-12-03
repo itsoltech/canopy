@@ -5,7 +5,7 @@ import { useOverview } from "../../state/overview";
 import { useOverviewThreads } from "../../state/overview-threads";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { needsYou } from "@canopy/domain/thread-activity";
-import { sidebarChildren } from "@canopy/domain/sidebar-threads";
+import { sidebarChildren } from "@canopy/client-state/sidebar-threads";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { useAppearance } from "../../state/appearance";
 import { useSession } from "../../state/session";

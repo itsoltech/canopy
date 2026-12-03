@@ -33,6 +33,7 @@ test("oxlint rejects cross-app imports, re-exports and asset requires in applica
     {
       ...manifests,
       "packages/ui/package.json": JSON.stringify({ name: "@canopy/ui" }),
+      "packages/client-state/package.json": JSON.stringify({ name: "@canopy/client-state" }),
       "apps/desktop/src/example.ts": [...good, ...bad].join("\n"),
       "apps/desktop/test/example.ts": bad.join("\n"),
       "apps/desktop/src/Example.svelte": '<script lang="ts">import "@canopy/web";</script>',

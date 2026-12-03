@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ConnectionRecovery } from "@canopy/domain/connection-recovery";
+import { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 import { runStream, type StreamClock } from "../../apps/mobile/src/state/stream-loop.ts";
 
 type Step = "ready" | "partial" | { elapse: number } | "fail" | "stop";

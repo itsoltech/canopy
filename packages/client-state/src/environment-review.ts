@@ -1,5 +1,5 @@
 import type { SkillFile } from "@canopy/contracts";
-import { unifiedTextDiff } from "./text-diff.ts";
+import { unifiedTextDiff } from "@canopy/domain/text-diff";
 
 /** Keep common context outside the changed block, including empty and trailing lines. */
 export function textChanges(before: string, after: string) {

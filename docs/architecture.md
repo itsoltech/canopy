@@ -15,7 +15,7 @@ Stan kodu źródłowego na 2026-12-02. Dokument opisuje zaimplementowane zachowa
 - **Szyna agentów (2026-11-26).** Szyna uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach. Od 2026-11-24 wątki projektowe Codexa i Claude mogą przez nią zmieniać worktree. [Szyna agentów](agent-bus.md)
 - **Konektory (2026-11-23).** Dostęp wątków do konektorów wynika z grantów projektów (2026-11-22). Wątki poza projektami korzystają z osobnego grantu No project. [Konektory](connectors.md)
 - **Zużycie.** Statystyki tokenów i zgłoszonych kosztów są trwałe i zawierają szacunki według stawek API OpenAI, xAI, Google i Anthropic. [Zużycie](usage.md)
-- **Granice pakietów (2026-12-03).** Domena, gateway, worker i pakiety współdzielone nie zależą od `@canopy/ui`; czyste dane projektowe leżą w `@canopy/domain/design/*`. [Zasady zależności](#zasady-zależności)
+- **Granice pakietów (2026-12-03).** Domena, gateway, worker i pakiety współdzielone nie zależą od `@canopy/ui` ani `@canopy/client-state`. Czyste dane projektowe leżą w `@canopy/domain/design/*`, a stan UI i prezentacja wspólne dla web, desktopu i mobile w `@canopy/client-state`. [Zasady zależności](#zasady-zależności)
 - **Logowanie użytkowników** nie istnieje. Otwarte decyzje: [§11](#11-decyzje).
 
 Powiązane dokumenty:
@@ -128,7 +128,7 @@ Lokalny odczyt nie czeka na I/O połączonego komputera. Listy korzystają z zat
 luster i ostatnich odpowiedzi, a odświeżanie partnerów działa w tle z ograniczeniem
 współbieżności i backoffem. Obecność jest oddzielona od danych: utrata łącza wyłącza
 akcje wymagające domu, ale nie usuwa jego wątków, workerów ani projektów. Web/desktop
-i mobile stosują wspólne reguły `domain/linked-snapshot.ts`. BFF ma oddzielne pule
+i mobile stosują wspólne reguły `@canopy/client-state/linked-snapshot`. BFF ma oddzielne pule
 HTTP/2 dla lokalnych i zdalnych unary oraz lokalnych i zdalnych subskrypcji, więc wisząca zdalna
 akcja lub stream nie zajmuje lokalnych slotów. Szczegóły i czasy: [linked-computers.md](linked-computers.md#zsumowany-widok).
 
@@ -585,6 +585,7 @@ canopy/
 │   ├── consolidation/   # projekcja danych źródłowych i katalog tabel dla migracji między gatewayami
 │   ├── db/               # schemat i klient SQLite, import z PostgreSQL
 │   ├── domain/           # typy domenowe i reguły wspólne dla aplikacji
+│   ├── client-state/     # stan UI i prezentacja wspólne dla web, desktopu i mobile
 │   ├── codex-protocol/   # typy app-server generowane z przypiętej wersji Codexa
 │   ├── acp/              # klient ACP v1 i v2 Preview przez stdio
 │   ├── updater/          # katalog wydań, weryfikacja i mirror binarek
@@ -604,6 +605,7 @@ Zasady zależności:
 
 - `apps/*` → `packages/*`. W kodzie `apps/<aplikacja>/src` reguła `canopy/no-cross-app-imports` sprawdza importy względne i nazwy pakietów innych aplikacji. Kontroler, gateway i worker korzystają ze wspólnych punktów wejścia w `packages/*`. Gateway i desktop uruchamiają gotowy build `apps/web`.
 - `@canopy/ui` jest pakietem klientów UI: zależą od niego tylko `apps/web`, `apps/mobile` i `apps/desktop`. `packages/domain`, gateway, worker, `apps/push-relay` i pozostałe pakiety nie importują go ani nie zależą od niego, także pośrednio przez inny pakiet. Czyste dane projektowe potrzebne poza UI leżą w `@canopy/domain/design/*`: kolory i ich normalizacja, paleta, motywy i schemat kreatora motywów, katalog ustawień, składnia skrótów, geometria kursora agenta i nazwy ikon (`IconName`). Bez zależności od DOM, Svelte ani React Native. `@canopy/ui` reeksportuje je pod dotychczasowymi ścieżkami, a geometria ikon zostaje w `@canopy/ui/icons` i musi definiować dokładnie nazwy z `IconName`. Importy pilnuje reguła `canopy/no-ui-imports`, a zależności w `package.json` test `tools/workspace-dependencies.test.ts`.
+- `@canopy/client-state` zawiera czysty stan UI i prezentację wspólne dla klientów: listy i drzewo wątków w sidebarze, przewijanie i dogrzewanie wątków, cache historii, wątków i botów, ponawianie połączenia, szkice i stan kompozytora, wybory dostępu i pull requestów oraz teksty ekranów harmonogramów, CI, błędów i podsumowań pracy. Zależy tylko od `@canopy/domain` i `@canopy/contracts`, bez `@canopy/ui`, DOM, Svelte ani React Native. Korzystają z niego wyłącznie `apps/web`, `apps/mobile`, `apps/desktop` i testy przekrojowe. `packages/domain`, gateway, worker, `apps/push-relay` i pozostałe pakiety go nie importują ani nie zależą od niego, także pośrednio. Reguła używana także przez gateway lub worker zostaje w `@canopy/domain`. Importy pilnuje reguła `canopy/no-client-state-imports`, a zależności test `tools/workspace-dependencies.test.ts`.
 - Typy protokołu tylko z `@canopy/contracts`. Ręcznie pisane typy dublujące protokół są niedozwolone.
 - `tests/integration` może importować publiczne wejścia aplikacji (`exports` w `package.json`), np. `@canopy/gateway/worker-link`.
 

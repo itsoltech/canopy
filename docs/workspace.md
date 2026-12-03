@@ -766,7 +766,7 @@ i akcję `Open thread`; nie przełączają samoczynnie i nie kradną fokusu edyt
 
 **Stan widoku jest per urządzenie, nie synchronizuje się.** Nie dodajemy pól
 zakładek do `UserSettings`, snapshotów ani wspólnej konfiguracji linked computers.
-Web/desktop rozszerzają istniejące `DevicePreferences` / `domain/device-view`,
+Web/desktop rozszerzają istniejące `DevicePreferences` / `client-state/device-view`,
 w zakresie `clientPreferencesScope` i właściciela. Mobile używa istniejącego pliku
 preferencji w zakresie parowania i pinu. Dwa urządzenia zaczynają z własnym układem.
 Po utracie storage pozostaje działająca sesja i informacja o braku zapisu preferencji.

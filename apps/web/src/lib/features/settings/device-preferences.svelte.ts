@@ -5,7 +5,7 @@ import {
   deviceViewDefaults,
   deviceViewStorageKey,
   type DeviceViewValues,
-} from "@canopy/domain/device-view";
+} from "@canopy/client-state/device-view";
 
 /** Values are strings at the storage boundary; only declared choices are accepted. */
 export const deviceChoices = {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { github } from "@canopy/contracts";
 import { GITHUB_HOME, splitId } from "@canopy/domain/computers";
-import type { PullRequestPickerItem } from "@canopy/domain/github-pr-picker";
+import type { PullRequestPickerItem } from "@canopy/client-state/github-pr-picker";
 import { useSession } from "../../state/session";
 
 export function usePullRequestPicker(

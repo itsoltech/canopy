@@ -1,4 +1,4 @@
-import { botHistoryDirectory, BotViewCache } from "@canopy/domain/bot-cache";
+import { botHistoryDirectory, BotViewCache } from "@canopy/client-state/bot-cache";
 import { bots } from "@canopy/contracts";
 import { loadHistory, saveBotHistory, reconcileBotHistory } from "../desktop/history.ts";
 

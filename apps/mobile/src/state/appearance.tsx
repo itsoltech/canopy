@@ -5,7 +5,7 @@ import { enabledModules } from "@canopy/domain";
 import { useSession } from "./session";
 import { useOverviewEvents } from "./overview-bus";
 import { useDevicePreferences } from "../features/settings/device-preferences";
-import { deviceSidebarSettings, legacyDeviceView, type DeviceSidebarValues } from "@canopy/domain/device-view";
+import { deviceSidebarSettings, legacyDeviceView, type DeviceSidebarValues } from "@canopy/client-state/device-view";
 
 /** Settings versions only grow: an older read or event never replaces a newer value. */
 function newer(current: ui.UserSettings | undefined, next: ui.UserSettings | undefined) {

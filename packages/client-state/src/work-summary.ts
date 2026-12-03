@@ -1,9 +1,8 @@
-import { modelDisplayName } from "./model-name.ts";
+import { modelDisplayName } from "@canopy/domain/model-name";
 import { AdvisorTrigger, ItemStatus, type Item } from "@canopy/contracts";
-import type { IconName } from "./design/icon-names.ts";
-import { previewLine } from "./first-line.ts";
-import { busWorkLabel } from "./tools/agent-bus.ts";
-import { describeTool } from "./tools/registry.ts";
+import type { IconName } from "@canopy/domain/design/icon-names";
+import { previewLine } from "@canopy/domain/first-line";
+import { busWorkLabel, describeTool } from "@canopy/domain/tools";
 
 /**
  * What a turn's work fold says about the work under it (docs/timeline-folding.md), the same on every client:

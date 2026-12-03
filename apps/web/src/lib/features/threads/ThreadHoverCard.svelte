@@ -10,7 +10,7 @@
   import { unfinishedThreadTasks } from "@canopy/domain/task-list";
   import TaskProgressMark from "./tasks/TaskProgressMark.svelte";
   import { headLabel } from "@canopy/domain/git-heads";
-  import { composerChoices } from "@canopy/domain/composer-choices";
+  import { composerChoices } from "@canopy/client-state/composer-choices";
   import type { ui } from "@canopy/contracts";
   import type { Snippet } from "svelte";
   import { goalLook } from "#lib/features/goals/goals.ts";

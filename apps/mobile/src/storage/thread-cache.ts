@@ -1,7 +1,7 @@
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { ThreadCache } from "@canopy/domain/thread-cache";
-import { RetainedThreads } from "@canopy/domain/retained-threads";
+import { RetainedThreads } from "@canopy/client-state/retained-threads";
 import { MobileThreadView } from "./thread-view";
 
 export interface CacheFile {
