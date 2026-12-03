@@ -1,39 +1,31 @@
 import { create } from "@bufbuild/protobuf";
 import { ui, type Command, type CommandResult } from "@canopy/contracts";
-import { coreBroadcastThread, coreRun } from "../core/core-broadcast.ts";
-import { coreState } from "../core/core-context.ts";
-import type { GatewayCore } from "../core/core.ts";
 import { finishCheckoutCommand } from "../store/checkout-commands.ts";
 import { branchSwitchNotices, saveWorkspaceBranch } from "../store/thread-branches.ts";
 import type { GitHeadValue } from "../store/worktrees.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 /** With older workers a lost success has no journal receipt. Record only the HEAD actually observed. */
 export async function finishCheckout(
-  core: GatewayCore,
+  host: WorktreeHost,
   worker: string,
   result: CommandResult,
   observedHead?: GitHeadValue,
 ) {
-  const { actions, options } = core[coreState];
+  const { actions, userId } = host;
   const head = observedHead ?? result.switchedHead;
 
   const stored = await actions.transaction(async () => {
-    const scope = await actions.run(finishCheckoutCommand(options.userId, worker, result));
+    const scope = await actions.run(finishCheckoutCommand(userId, worker, result));
 
     if (!scope) return;
 
     if (head) {
-      await coreRun(core, (s) => s.saveGitHead(worker, scope.ids, head));
+      await storeRun(host, (s) => s.saveGitHead(worker, scope.ids, head));
 
       if (scope.workspace)
         await actions.run(
-          saveWorkspaceBranch(
-            options.userId,
-            scope.workspace.id,
-            scope.workspace.worktreeId,
-            head,
-            scope.workspace.rootPath,
-          ),
+          saveWorkspaceBranch(userId, scope.workspace.id, scope.workspace.worktreeId, head, scope.workspace.rootPath),
         );
     }
 
@@ -48,7 +40,7 @@ export async function finishCheckout(
   if (!stored) return;
 
   for (const event of stored.events) {
-    core.hub.publishThread(
+    host.publishThread(
       event.threadId,
       create(ui.ThreadUpdateSchema, {
         change: { case: "event", value: { seq: event.seq, event: event.event } },
@@ -58,19 +50,19 @@ export async function finishCheckout(
 
   for (const id of stored.ids) {
     if (head) {
-      core.githubDetection.request(id);
-      await coreBroadcastThread(core, id);
+      host.detectGitHub(id);
+      await host.broadcastThread(id);
     }
 
-    await core.pump(id);
+    await host.pump(id);
   }
 }
 
-export async function reconcileCheckout(core: GatewayCore, worker: string, command: Command) {
+export async function reconcileCheckout(host: WorktreeHost, worker: string, command: Command) {
   const kind = command.kind;
 
   if (kind.case !== "switchThreadBranch" && kind.case !== "pullThreadOrigin") return;
-  const connection = core.link.connections.get(worker);
+  const connection = host.connection(worker);
 
   if (!connection?.isOpen) return;
 
@@ -97,5 +89,5 @@ export async function reconcileCheckout(core: GatewayCore, worker: string, comma
     }
   }
 
-  await finishCheckout(core, worker, result, head);
+  await finishCheckout(host, worker, result, head);
 }

@@ -403,7 +403,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     this[coreState].sweepTimer ??= setInterval(run, intervalMs);
     this.cli.start();
     this.environment.sources.start();
-    this.worktreeCleanup.start();
+    this.worktrees.cleanup.start();
     this.imports.runner.start();
     this.copyJobs.start();
     this.threadTransfers.resume();
@@ -429,7 +429,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     await closeGatewaySteps({
       "environment sources": () => this.environment.sources.stop(),
       "environment marketplaces": () => this.environment.marketplaces.stop(),
-      "worktree cleanup": () => this.worktreeCleanup.stop(),
+      "worktree cleanup": () => this.worktrees.cleanup.stop(),
       imports: () => this.imports.runner.stop(),
       "workspace copies": () => this.copyJobs.stop(),
       "thread transfers": () => this.threadTransfers.stop(),

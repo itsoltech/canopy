@@ -4,7 +4,6 @@ import { PLAIN } from "../api/routed-context.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { coreState, InvalidError } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { ownWorkspace } from "../worktrees/core-worktrees.ts";
 import { deleteDefinition, importDefinition, listDefinitions, saveDefinition } from "./definitions.ts";
 import { adoptLegacyRoles } from "./legacy.ts";
 import { requireProjectAgentRoles } from "./settings.ts";
@@ -34,7 +33,7 @@ async function resolveProject(core: GatewayCore, scope: ProjectRoleScope) {
     if (projectId && projectId !== thread.project_id) throw new InvalidError("The thread is not in this project.");
     projectId = thread.project_id;
   } else if (scope.workspaceId) {
-    const { project } = await ownWorkspace(core, scope.workspaceId);
+    const { project } = await core.worktrees.ownWorkspace(scope.workspaceId);
 
     if (projectId && projectId !== project.id) throw new InvalidError("The workspace is not in this project.");
     projectId = project.id;

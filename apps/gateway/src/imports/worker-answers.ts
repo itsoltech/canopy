@@ -2,7 +2,6 @@ import type { GitRefs, ui } from "@canopy/contracts";
 import { probeImportDirectory, type ProbedProject } from "../core/core-add-project.ts";
 import { coreState } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { queryWorktrees } from "../worktrees/discovery.ts";
 
 /**
  * What the worker said about directories and worktrees an import plan uses. The plan runs in one transaction and
@@ -38,7 +37,7 @@ export class WorkerAnswers {
     if (!known)
       this.#missing.set(`worktrees:${key}`, async () => {
         // The import plan can represent unavailable worktree information.
-        const refs = await queryWorktrees(this.#core, workspace, knownPaths, true).catch(() => undefined);
+        const refs = await this.#core.worktrees.queryWorktrees(workspace, knownPaths, true).catch(() => undefined);
         this.#worktrees.set(key, { refs });
       });
 

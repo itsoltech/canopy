@@ -1,12 +1,10 @@
 import { runDetachedDatabaseExit } from "../database-runner.ts";
-import { reconcileCheckout } from "../worktrees/checkout-result.ts";
 import { recordCommandResult } from "./command-result.ts";
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
 import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
 import { hasDeviceSharing } from "./device-sharing.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
-import { coreNameBranchAfterTurn } from "../worktrees/branch-naming.ts";
 import { SHELL_INPUT_CAPABILITY, SHELL_INPUT_TIMEOUT_MS } from "@canopy/domain";
 import {
   STEER_ATTACHMENTS_CAPABILITY,
@@ -95,7 +93,7 @@ export async function coreDeliver(hostContext: GatewayCore, workerId: string, co
         const current: Command = next;
 
         if (current.kind.case === "switchThreadBranch" || current.kind.case === "pullThreadOrigin") {
-          yield* Effect.promise(() => reconcileCheckout(hostContext, workerId, current));
+          yield* Effect.promise(() => hostContext.worktrees.reconcileCheckout(workerId, current));
 
           return;
         }
@@ -445,7 +443,7 @@ async function commandFailed(
       if (threadId && !settled) await hostContext.pump(threadId);
 
       // The request still says what the work is, also when its turn did not start.
-      coreNameBranchAfterTurn(hostContext, threadId);
+      hostContext.worktrees.nameBranchAfterTurn(threadId);
 
       // A Claude /goal turn: the goal shows why it did not start.
       if (await coreGoals(hostContext, (s) => s.turnFailed(turnId, `${result.errorCode}: ${reason}`)))

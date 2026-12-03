@@ -10,7 +10,7 @@ import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { createSqliteSchema } from "../../../packages/db/src/sqlite-schema/index.ts";
 import { accountFingerprint, creationEpoch } from "../src/imports/sql.ts";
-import { handoffTurns } from "../src/worktrees/continuation-handoff.ts";
+import { handoffTurns } from "../src/worktrees/index.ts";
 import { memoryFor } from "../src/memory/store.ts";
 import { createRun, items, runs } from "../src/imports/store.ts";
 import { libraryItems } from "../src/imports/library-store.ts";

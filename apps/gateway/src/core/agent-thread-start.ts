@@ -11,7 +11,7 @@ import { AgentBusStore, GatewayStore, type CallSource, type ThreadRow } from "..
 import { busPermissionMode } from "../store/agent-bus-types.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
-import { automationMode, createWorktreeRefusal } from "../worktrees/automation.ts";
+import { automationMode, createWorktreeRefusal } from "../worktrees/index.ts";
 import { BusRefusal } from "./agent-bus-context.ts";
 import { resolveAgentThreadPlacement } from "./agent-thread-placement.ts";
 import { coreState, InvalidError } from "./core-context.ts";

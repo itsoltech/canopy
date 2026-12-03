@@ -1,16 +1,14 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { CommandSchema, PermissionMode, ui, type GitRefs } from "@canopy/contracts";
-import { BusRefusal } from "../core/agent-bus-context.ts";
-import type { GatewayCore } from "../core/core.ts";
 import { initialBranch } from "./branch-names.ts";
-import { corePrepareWorkspace, createWorktree, type PreparedWorkspace } from "./core-worktrees.ts";
+import { createWorktree, listGitRefs, prepareWorkspace, type PreparedWorkspace } from "./workspace.ts";
 import { SqlClient } from "effect/sql";
-import { coreRun, coreLog } from "../core/core-broadcast.ts";
-import { coreState, InvalidError } from "../core/core-context.ts";
 import { databaseNow, rowLock } from "../store/storage-sql.ts";
 import type { WorktreeRow } from "../store/worktrees.ts";
 import { deliverRemoval, worktreeTarget } from "./lifecycle.ts";
 import { discoveredId } from "./discovery.ts";
+import { BusRefusal, InvalidError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 const fullCommit = /^[a-f0-9]{40}$|^[a-f0-9]{64}$/i;
 
@@ -28,14 +26,14 @@ function localBase(refs: GitRefs, baseRef: string) {
 
 /** Resolve an immutable local base before using the worker's hook-free agent checkout. */
 async function prepareAgentStartWorktree(
-  core: GatewayCore,
+  host: WorktreeHost,
   request: ui.CreateThreadRequest,
   id: string,
 ): Promise<PreparedWorkspace> {
   if (request.permissionMode === PermissionMode.READ_ONLY)
     throw new BusRefusal("Choose checkout to start a read-only thread.");
 
-  const listing = await core.listGitRefs(create(ui.ListGitRefsRequestSchema, { workspaceId: request.workspaceId }));
+  const listing = await listGitRefs(host, create(ui.ListGitRefsRequestSchema, { workspaceId: request.workspaceId }));
 
   if (!listing.supported || !listing.refs?.isRepo)
     throw new BusRefusal(listing.detail || "Choose a Git workspace to create a worktree.");
@@ -54,7 +52,7 @@ async function prepareAgentStartWorktree(
     random: suffix,
   });
 
-  const { row } = await createWorktree(core, { ...request, baseRef: base }, undefined, {
+  const { row } = await createWorktree(host, { ...request, baseRef: base }, undefined, {
     id,
     branch: branch.endsWith(suffix) ? branch : `${branch}-${suffix}`,
     commandId: `start-thread-worktree/${id}`,
@@ -64,8 +62,8 @@ async function prepareAgentStartWorktree(
 }
 
 /** A lost worker acknowledgement reuses its command ID. A removed checkout needs a fresh journal entry. */
-export async function prepareAgentWorkspace(core: GatewayCore, request: ui.CreateThreadRequest, independent: boolean) {
-  const { actions, options } = core[coreState];
+export async function prepareAgentWorkspace(host: WorktreeHost, request: ui.CreateThreadRequest, independent: boolean) {
+  const { actions, userId } = host;
   let id = discoveredId(request.workspaceId, request.clientRequestId);
 
   for (;;) {
@@ -76,7 +74,7 @@ export async function prepareAgentWorkspace(core: GatewayCore, request: ui.Creat
             removed_at: string | null;
             removal_token: string | null;
           }>`SELECT removed_at, removal_token FROM worktrees
-        WHERE id=${id} AND owner_user_id=${options.userId}`,
+        WHERE id=${id} AND owner_user_id=${userId}`,
       ),
     );
 
@@ -90,8 +88,8 @@ export async function prepareAgentWorkspace(core: GatewayCore, request: ui.Creat
   }
 
   const prepared = independent
-    ? await prepareAgentStartWorktree(core, request, id)
-    : await corePrepareWorkspace(core, request, undefined, id);
+    ? await prepareAgentStartWorktree(host, request, id)
+    : await prepareWorkspace(host, request, undefined, id);
 
   if (prepared.createdWorktree?.id !== id)
     throw new InvalidError("The prepared worktree already belongs to another request.");
@@ -100,11 +98,8 @@ export async function prepareAgentWorkspace(core: GatewayCore, request: ui.Creat
 }
 
 /** Reserve only our unattached checkout. A committed thread (including the replay winner) keeps its worktree. */
-export async function discardAgentWorktree(core: GatewayCore, tree: WorktreeRow) {
-  const {
-    actions,
-    options: { userId },
-  } = core[coreState];
+export async function discardAgentWorktree(host: WorktreeHost, tree: WorktreeRow) {
+  const { actions, userId } = host;
 
   const pending = await actions.transaction(async () => {
     await actions.run(
@@ -112,7 +107,7 @@ export async function discardAgentWorktree(core: GatewayCore, tree: WorktreeRow)
         (sql) => sql`SELECT id FROM worktrees WHERE id=${tree.id} AND owner_user_id=${userId} ${rowLock(sql)}`,
       ),
     );
-    const [row] = await coreRun(core, (s) => s.worktreeInventory(userId, "", "", tree.id));
+    const [row] = await storeRun(host, (s) => s.worktreeInventory(userId, "", "", tree.id));
 
     if (!row || row.busy || row.external || row.removed_at || row.removal_token) return;
 
@@ -144,10 +139,10 @@ export async function discardAgentWorktree(core: GatewayCore, tree: WorktreeRow)
 
   if (pending) {
     try {
-      await deliverRemoval(core, pending.row, pending.command);
+      await deliverRemoval(host, pending.row, pending.command);
     } catch {
       // Disconnects leave the reservation for the cleanup scheduler; Git refuses changed checkouts.
-      coreLog(core, `Could not remove the prepared worktree ${tree.id}; check its cleanup status.`);
+      host.log(`Could not remove the prepared worktree ${tree.id}; check its cleanup status.`);
     }
   }
 }

@@ -6,7 +6,7 @@ import type { T3Worktree } from "@canopy/domain/t3-settings";
 import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "../core/core.ts";
 import { libraryReceipt, type LibraryRow } from "./library-store.ts";
-import { storedSettings } from "../worktrees/settings.ts";
+import { storedSettings } from "../worktrees/index.ts";
 import type { WorktreeScopeRow } from "../store/worktrees.ts";
 import { t3Replace } from "./t3-settings.ts";
 
@@ -67,7 +67,8 @@ export async function saveWorktreePreference(
   undo: boolean,
 ) {
   const scope = { workerId: row.worker_id, projectId };
-  const { settings, version } = await core.getWorktreeSettings(create(ui.GetWorktreeSettingsRequestSchema, scope));
+  const { worktrees } = core;
+  const { settings, version } = await worktrees.getWorktreeSettings(create(ui.GetWorktreeSettingsRequestSchema, scope));
   const own = settings ?? create(ui.WorktreeSettingsSchema);
   const previous = worktreeValue(own, setting.field);
 
@@ -83,7 +84,7 @@ export async function saveWorktreePreference(
     changeScope(own, setting.field, setting.value);
   }
 
-  await core.updateWorktreeSettings(
+  await worktrees.updateWorktreeSettings(
     create(ui.UpdateWorktreeSettingsRequestSchema, { ...scope, settings: own, expectedVersion: version }),
   );
   await core.imports.sql(

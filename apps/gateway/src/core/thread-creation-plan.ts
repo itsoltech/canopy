@@ -1,5 +1,4 @@
 import type { ui } from "@canopy/contracts";
-import { resolveWorkspaceMode } from "../worktrees/core-worktrees.ts";
 import { threadSandbox, SANDBOX_DERIVATION_UNAVAILABLE } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import { turnEffort } from "../store/index.ts";
@@ -37,7 +36,7 @@ async function checkPlacement(core: GatewayCore, request: ui.CreateThreadRequest
   const source =
     input.forkAtTurnId && !input.parentThreadId ? await coreForkRequest(core, input, automated !== undefined) : input;
 
-  return resolveWorkspaceMode(core, source);
+  return core.worktrees.resolveWorkspaceMode(source);
 }
 
 async function resolveCreationRole(core: GatewayCore, scoped: ui.CreateThreadRequest, automated?: AutomatedAccess) {

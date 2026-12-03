@@ -1,7 +1,7 @@
 import type { StoreDatabase } from "../store/transaction.ts";
 import { ModuleStreams } from "./module-streams.ts";
 import type { ExternalMcpService } from "../external-mcp/service.ts";
-import { isErrorObject } from "./error-cause.ts";
+import { describeError, InvalidError, isErrorObject, UnavailableError } from "../errors.ts";
 import { PermissionMode, Provider, ui, type MentionCatalog, type ThreadEvent } from "@canopy/contracts";
 import { Predicate, Schema, type ManagedRuntime } from "effect";
 import { type AttachmentLimits } from "@canopy/domain";
@@ -227,29 +227,7 @@ export function isTimeZone(zone: string): boolean {
   }
 }
 
-/** Message with its causes (driver errors keep the useful part, e.g. the violated constraint, in the cause). */
-export function describeError(cause: unknown): string {
-  const parts: string[] = [];
-
-  for (let current = cause, i = 0; current && i < 5; i++) {
-    const message = current instanceof Error ? current.message : String(current);
-    const detail = isErrorObject(current) ? current.detail : undefined;
-    parts.push(Predicate.isString(detail) && detail ? `${message} (${detail})` : message);
-
-    if (!isErrorObject(current)) break;
-    current = current.cause;
-  }
-
-  return [...new Set(parts)].join(": ");
-}
-
-export class UnavailableError extends Error {
-  override readonly name = "UnavailableError";
-}
-
-export class InvalidError extends Error {
-  override readonly name = "InvalidError";
-}
+export { describeError, InvalidError, UnavailableError };
 
 export const coreState: unique symbol = Symbol("GatewayCore state");
 

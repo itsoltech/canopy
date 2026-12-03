@@ -1,8 +1,7 @@
 import type { GitHeads } from "@canopy/contracts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreBroadcastThread, coreLog, coreRun } from "../core/core-broadcast.ts";
-import { describeError } from "../core/core-context.ts";
 import type { GitHeadValue } from "../store/worktrees.ts";
+import { describeError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 /**
  * The live branch of the threads' checkouts (docs/worktrees.md, "Bieżąca gałąź"). The worker reports it; the
@@ -22,7 +21,7 @@ function parsedHead(branch: string, detachedCommit: string): GitHeadValue | unde
   return /^[0-9a-f]{4,64}$/.test(detachedCommit) ? { branch: "", detachedCommit } : undefined;
 }
 
-export async function coreGitHeads(hostContext: GatewayCore, workerId: string, report: GitHeads): Promise<void> {
+export async function saveGitHeads(host: WorktreeHost, workerId: string, report: GitHeads): Promise<void> {
   const changed = new Set<string>();
 
   for (const reported of report.heads.slice(0, MAX_HEADS)) {
@@ -31,18 +30,18 @@ export async function coreGitHeads(hostContext: GatewayCore, workerId: string, r
     if (!head) continue;
 
     try {
-      const threads = await coreRun(hostContext, (s) =>
+      const threads = await storeRun(host, (s) =>
         s.saveGitHead(workerId, reported.threadIds.slice(0, MAX_THREADS), head, reported.cwd),
       );
 
       for (const id of threads) changed.add(id);
     } catch (cause) {
-      coreLog(hostContext, `git head of worker ${workerId} not stored: ${describeError(cause)}`);
+      host.log(`git head of worker ${workerId} not stored: ${describeError(cause)}`);
     }
   }
 
   for (const id of changed) {
-    hostContext.githubDetection.request(id);
-    await coreBroadcastThread(hostContext, id);
+    host.detectGitHub(id);
+    await host.broadcastThread(id);
   }
 }

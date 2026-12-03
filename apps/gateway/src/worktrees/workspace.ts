@@ -1,6 +1,5 @@
 import { messageTimestamp } from "../sql-values.ts";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
-import type { CreationProgress } from "../core/thread-progress.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import {
@@ -11,13 +10,10 @@ import {
 } from "@canopy/domain/worktree-timing";
 import type { WorktreeRow } from "../store/index.ts";
 import { isAbsolutePath, isWithinWorkspace, normalizePath, pathStyle } from "../store/paths.ts";
-import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreRun } from "../core/core-broadcast.ts";
-import { coreWorkerQuery } from "../core/core-mentions.ts";
-import { coreWorkers } from "../core/core-providers.ts";
+import { InvalidError, UnavailableError } from "../errors.ts";
+import { storeRun, type WorktreeHost, type WorktreeProgress } from "./ports.ts";
+import { worktreeScope } from "./settings-scope.ts";
 import { initialBranch } from "./branch-names.ts";
-import { resolveScope, settingsJson, settingsProblem, type ResolvedScope } from "./settings.ts";
 import { selectWorktree, mergeWorktrees } from "./discovery.ts";
 
 /** Git worktrees in the gateway (docs/worktrees.md): settings scopes, refs for the composer, new worktrees. */
@@ -25,54 +21,18 @@ import { selectWorktree, mergeWorktrees } from "./discovery.ts";
 const REFS_TIMEOUT_MS = 20_000;
 
 /** The owner's workspace and its project; a workspace of someone else's project is not found. */
-export async function ownWorkspace(hostContext: GatewayCore, workspaceInput: string) {
+export async function ownWorkspace(host: WorktreeHost, workspaceInput: string) {
   const workspaceId = workspaceInput.toLowerCase();
-  const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
+  const projects = await storeRun(host, (s) => s.listProjects(host.userId));
   const project = projects.find((p) => p.workspaces.some((w) => w.id === workspaceId));
   const workspace = project?.workspaces.find((w) => w.id === workspaceId);
 
   if (!project || !workspace) throw new InvalidError("workspace not found");
-  const worker = (await coreWorkers(hostContext)).find((w) => w.id === workspace.workerId && !w.nodeId);
+  const worker = (await host.workers()).find((w) => w.id === workspace.workerId && !w.nodeId);
 
   if (!worker) throw new InvalidError("worker not found");
 
   return { project, workspace, worker };
-}
-
-/** A scope names the owner's project and a worker the owner may use (empty = all). */
-async function checkScope(hostContext: GatewayCore, projectId: string, workerId: string): Promise<void> {
-  if (projectId) {
-    const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
-
-    if (!projects.some((p) => p.id === projectId && p.kind !== "scratch")) throw new InvalidError("project not found");
-  }
-
-  if (workerId && !(await coreWorkers(hostContext)).some((w) => w.id === workerId && !w.nodeId))
-    throw new InvalidError("worker not found");
-}
-
-export async function coreWorktreeScope(
-  hostContext: GatewayCore,
-  projectId: string,
-  workerId: string,
-): Promise<ResolvedScope> {
-  const rows = await coreRun(hostContext, (s) =>
-    s.worktreeScopes(hostContext[coreState].options.userId, projectId || null, workerId || null),
-  );
-
-  return resolveScope(rows, projectId || null, workerId || null);
-}
-
-function scopeResponse(projectId: string, workerId: string, scope: ResolvedScope): ui.WorktreeSettingsResponse {
-  return create(ui.WorktreeSettingsResponseSchema, {
-    projectId,
-    workerId,
-    settings: scope.own,
-    inherited: scope.inherited,
-    effective: scope.effective,
-    version: scope.version,
-    inheritedSources: scope.inheritedSources,
-  });
 }
 
 export function toUiWorktree(row: WorktreeRow): ui.ThreadWorktree {
@@ -92,8 +52,8 @@ export function toUiWorktree(row: WorktreeRow): ui.ThreadWorktree {
 }
 
 /** The worker's open link when it offers worktrees; otherwise why not (offline is Unavailable). */
-function worktreeLink(hostContext: GatewayCore, workerId: string) {
-  const connection = hostContext.link.connections.get(workerId);
+function worktreeLink(host: WorktreeHost, workerId: string) {
+  const connection = host.connection(workerId);
 
   if (connection?.isOpen && !connection.hello.capabilities.includes("worktrees"))
     return { connection: undefined, detail: "This worker's Canopy version does not support worktrees. Update it." };
@@ -102,12 +62,12 @@ function worktreeLink(hostContext: GatewayCore, workerId: string) {
 }
 
 export async function createWorktree(
-  hostContext: GatewayCore,
+  host: WorktreeHost,
   request: ui.CreateThreadRequest,
-  progress?: CreationProgress,
+  progress?: WorktreeProgress,
   creation?: { id: string; commandId: string; branch?: string; expectedRoot?: string },
 ) {
-  const { project, workspace, worker } = await ownWorkspace(hostContext, request.workspaceId);
+  const { project, workspace, worker } = await ownWorkspace(host, request.workspaceId);
 
   if (project.id !== request.projectId) throw new InvalidError("workspace not found");
 
@@ -115,10 +75,10 @@ export async function createWorktree(
     throw new InvalidError("The workspace changed. Retry from its current checkout.");
 
   if (project.kind === "scratch") throw new InvalidError("a no-project thread has no repository for a worktree");
-  const { connection, detail } = worktreeLink(hostContext, workspace.workerId);
+  const { connection, detail } = worktreeLink(host, workspace.workerId);
 
   if (connection === undefined && detail) throw new InvalidError(detail);
-  const settings = (await coreWorktreeScope(hostContext, project.id, workspace.workerId)).effective;
+  const settings = (await worktreeScope(host, project.id, workspace.workerId)).effective;
   const id = creation?.id ?? Bun.randomUUIDv7();
 
   const branch =
@@ -136,8 +96,7 @@ export async function createWorktree(
 
   if (!detailed) progress?.("create_worktree", "running");
 
-  const result = await coreWorkerQuery(
-    hostContext,
+  const result = await host.workerQuery(
     workspace.workerId,
     {
       case: "createWorktree",
@@ -182,10 +141,10 @@ export async function createWorktree(
   )
     throw new InvalidError("the worker created the worktree outside its root");
 
-  const row = await coreRun(hostContext, (s) =>
+  const row = await storeRun(host, (s) =>
     s.insertWorktree({
       id,
-      owner_user_id: hostContext[coreState].options.userId,
+      owner_user_id: host.userId,
       project_id: project.id,
       workspace_id: workspace.id,
       worker_id: workspace.workerId,
@@ -211,14 +170,14 @@ export interface PreparedWorkspace {
   readonly nameLater?: { worktree: WorktreeRow; location: string };
 }
 
-export async function resolveWorkspaceMode(hostContext: GatewayCore, request: ui.CreateThreadRequest) {
+export async function resolveWorkspaceMode(host: WorktreeHost, request: ui.CreateThreadRequest) {
   if (request.workspaceMode || request.parentThreadId) return request;
-  const { project, workspace } = await ownWorkspace(hostContext, request.workspaceId);
+  const { project, workspace } = await ownWorkspace(host, request.workspaceId);
 
   const mode =
     project.kind === "scratch"
       ? ui.WorkspaceMode.CHECKOUT
-      : (await coreWorktreeScope(hostContext, project.id, workspace.workerId)).effective.defaultMode;
+      : (await worktreeScope(host, project.id, workspace.workerId)).effective.defaultMode;
 
   return create(ui.CreateThreadRequestSchema, { ...request, workspaceMode: mode });
 }
@@ -227,16 +186,16 @@ export async function resolveWorkspaceMode(hostContext: GatewayCore, request: ui
  * CreateThread's workspace: create a requested worktree now; side threads inherit unless explicitly placed.
  * Resolve the directory here too so first-message file mentions use that placement.
  */
-export async function corePrepareWorkspace(
-  hostContext: GatewayCore,
+export async function prepareWorkspace(
+  host: WorktreeHost,
   request: ui.CreateThreadRequest,
-  progress?: CreationProgress,
+  progress?: WorktreeProgress,
   journalId?: string,
 ): Promise<PreparedWorkspace> {
   if (request.parentThreadId) {
-    const parent = await coreRun(hostContext, (s) => s.thread(request.parentThreadId));
+    const parent = await storeRun(host, (s) => s.thread(request.parentThreadId));
 
-    if (parent.owner_user_id !== hostContext[coreState].options.userId) throw new InvalidError("thread not found");
+    if (parent.owner_user_id !== host.userId) throw new InvalidError("thread not found");
 
     if (parent.workspace_id !== request.workspaceId || parent.project_id !== request.projectId)
       throw new InvalidError("a side thread runs in its parent's workspace");
@@ -247,13 +206,13 @@ export async function corePrepareWorkspace(
     throw new InvalidError("inherit_parent requires a parent thread");
   }
 
-  request = await resolveWorkspaceMode(hostContext, request);
+  request = await resolveWorkspaceMode(host, request);
 
   if (request.parentThreadId && request.workspaceMode === ui.WorkspaceMode.CHECKOUT)
     request = create(ui.CreateThreadRequestSchema, { ...request, cwd: "", worktreeId: "" });
 
   if (request.workspaceMode === ui.WorkspaceMode.EXISTING_WORKTREE) {
-    const row = await selectWorktree(hostContext, request);
+    const row = await selectWorktree(host, request);
 
     return { request: create(ui.CreateThreadRequestSchema, { ...request, worktreeId: row.id, cwd: row.path }) };
   }
@@ -261,7 +220,7 @@ export async function corePrepareWorkspace(
   if (request.workspaceMode !== ui.WorkspaceMode.NEW_WORKTREE) return { request };
 
   const made = await createWorktree(
-    hostContext,
+    host,
     request,
     progress,
     journalId ? { id: journalId, commandId: `schedule-worktree/${journalId}` } : undefined,
@@ -277,87 +236,45 @@ export async function corePrepareWorkspace(
   };
 }
 
-export interface CoreWorktreesMethods {
-  getWorktreeSettings(request: ui.GetWorktreeSettingsRequest): Promise<ui.WorktreeSettingsResponse>;
-  updateWorktreeSettings(request: ui.UpdateWorktreeSettingsRequest): Promise<ui.WorktreeSettingsResponse>;
-  listGitRefs(request: ui.ListGitRefsRequest): Promise<ui.ListGitRefsResponse>;
-}
+/** Refs of the workspace's repository and earlier worktrees there, for the new-thread composer. */
+export async function listGitRefs(host: WorktreeHost, request: ui.ListGitRefsRequest): Promise<ui.ListGitRefsResponse> {
+  const { project, workspace } = await ownWorkspace(host, request.workspaceId);
+  const settings = (await worktreeScope(host, project.id, workspace.workerId)).effective;
 
-export const coreWorktreesMethods: CoreWorktreesMethods = {
-  async getWorktreeSettings(this: GatewayCore, request) {
-    const projectId = request.projectId.toLowerCase();
-    const workerId = request.workerId.toLowerCase();
-    await checkScope(this, projectId, workerId);
+  if (project.kind === "scratch")
+    return create(ui.ListGitRefsResponseSchema, { supported: false, detail: "No project has no repository" });
+  const { detail } = worktreeLink(host, workspace.workerId);
 
-    return scopeResponse(projectId, workerId, await coreWorktreeScope(this, projectId, workerId));
-  },
+  if (detail) return create(ui.ListGitRefsResponseSchema, { supported: false, detail, settings });
 
-  async updateWorktreeSettings(this: GatewayCore, request) {
-    const projectId = request.projectId.toLowerCase();
-    const workerId = request.workerId.toLowerCase();
-    await checkScope(this, projectId, workerId);
-    const settings = request.settings ?? create(ui.WorktreeSettingsSchema);
-    const worker = (await coreWorkers(this)).find((w) => w.id === workerId);
-    const style = pathStyle(worker?.os ?? "", settings.location ?? "");
-    const problem = settingsProblem(settings, (path) => isAbsolutePath(path, style));
+  const worktrees = await storeRun(host, (s) =>
+    s.listWorktrees(host.userId, project.id, workspace.workerId, workspace.id),
+  );
 
-    if (problem) throw new InvalidError(problem);
-    await coreRun(this, (s) =>
-      s.saveWorktreeScope({
-        ownerUserId: this[coreState].options.userId,
-        projectId: projectId || null,
-        workerId: workerId || null,
-        settings: settingsJson(settings),
-        expectedVersion: request.expectedVersion,
-      }),
-    );
-
-    return this.getWorktreeSettings(create(ui.GetWorktreeSettingsRequestSchema, { projectId, workerId }));
-  },
-
-  /** Refs of the workspace's repository and earlier worktrees there, for the new-thread composer. */
-  async listGitRefs(this: GatewayCore, request) {
-    const { project, workspace } = await ownWorkspace(this, request.workspaceId);
-    const settings = (await coreWorktreeScope(this, project.id, workspace.workerId)).effective;
-
-    if (project.kind === "scratch")
-      return create(ui.ListGitRefsResponseSchema, { supported: false, detail: "No project has no repository" });
-    const { detail } = worktreeLink(this, workspace.workerId);
-
-    if (detail) return create(ui.ListGitRefsResponseSchema, { supported: false, detail, settings });
-
-    const worktrees = await coreRun(this, (s) =>
-      s.listWorktrees(this[coreState].options.userId, project.id, workspace.workerId, workspace.id),
-    );
-
-    const result = await coreWorkerQuery(
-      this,
-      workspace.workerId,
-      {
-        case: "listGitRefs",
-        value: {
-          repoPath: workspace.rootPath,
-          remote: settings.remote ?? "origin",
-          knownPaths: worktrees.map((row) => row.path),
-        },
+  const result = await host.workerQuery(
+    workspace.workerId,
+    {
+      case: "listGitRefs",
+      value: {
+        repoPath: workspace.rootPath,
+        remote: settings.remote ?? "origin",
+        knownPaths: worktrees.map((row) => row.path),
       },
-      REFS_TIMEOUT_MS,
-    );
+    },
+    REFS_TIMEOUT_MS,
+  );
 
-    if (!result.gitRefs) throw new UnavailableError("the worker did not list the refs");
+  if (!result.gitRefs) throw new UnavailableError("the worker did not list the refs");
 
-    const discovered = this.link.connections
-      .get(workspace.workerId)
-      ?.hello.capabilities.includes("git_worktree_discovery")
-      ? result.gitRefs
-      : undefined;
+  const discovered = host.connection(workspace.workerId)?.hello.capabilities.includes("git_worktree_discovery")
+    ? result.gitRefs
+    : undefined;
 
-    return create(ui.ListGitRefsResponseSchema, {
-      supported: true,
-      refs: result.gitRefs,
-      worktrees: mergeWorktrees(worktrees, discovered, workspace),
-      detail: discovered?.worktreesDetail ?? "",
-      settings,
-    });
-  },
-};
+  return create(ui.ListGitRefsResponseSchema, {
+    supported: true,
+    refs: result.gitRefs,
+    worktrees: mergeWorktrees(worktrees, discovered, workspace),
+    detail: discovered?.worktreesDetail ?? "",
+    settings,
+  });
+}

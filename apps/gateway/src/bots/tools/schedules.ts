@@ -9,7 +9,7 @@ import { ui } from "@canopy/contracts";
 import { Schema } from "effect";
 import { botConfiguration, BotStore, type WakeupRow } from "../store.ts";
 import { Invalid, NotFound } from "../../store/store.ts";
-import { automationMode } from "../../worktrees/automation.ts";
+import { automationMode } from "../../worktrees/index.ts";
 import { botThreadPermission } from "../thread-permission.ts";
 import { bool, decoded, define, json, object, provider, providerSchema, str, type ToolContext } from "./shared.ts";
 

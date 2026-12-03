@@ -7,7 +7,7 @@ import type { ConfigRow } from "../config-sync/persistence.ts";
 import { computerRecord, foreignWorkerRecords, ownerWorkerRecordIds } from "../config-sync/owner-ids.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { providerOf } from "../store/instance-config.ts";
-import { storedSettings } from "../worktrees/settings.ts";
+import { storedSettings } from "../worktrees/index.ts";
 import { ConfigIds } from "./routed-config.ts";
 
 const strings = Schema.is(Schema.Array(Schema.String));

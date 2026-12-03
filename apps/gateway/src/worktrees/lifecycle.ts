@@ -5,37 +5,28 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { CommandSchema, WorktreeTargetSchema, ui, type Command, type WorktreeStatus } from "@canopy/contracts";
 import type { WorktreeLifecycleRow } from "../store/worktree-lifecycle.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
-import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
-import { coreBroadcastThread, coreRun } from "../core/core-broadcast.ts";
-import { coreWorkerQuery } from "../core/core-mentions.ts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreWorktreeScope, toUiWorktree } from "./core-worktrees.ts";
+import { toUiWorktree } from "./workspace.ts";
+import { worktreeScope } from "./settings-scope.ts";
 import { cleanupReason, closedThreadCleanup, lastActivity, matchesCleanup } from "./cleanup-policy.ts";
 import { discoverWorkspace, mergeWorktrees } from "./discovery.ts";
-import { ownWorkspace } from "./core-worktrees.ts";
+import { ownWorkspace } from "./workspace.ts";
 import { githubCleanupProof } from "../github/cleanup-proof.ts";
+import { InvalidError, UnavailableError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 export async function mergedProof(
-  core: GatewayCore,
+  host: WorktreeHost,
   row: Pick<WorktreeLifecycleRow, "owner_user_id" | "project_id" | "worker_id">,
   repository: string,
   branch: string,
   head: string,
   signal?: AbortSignal,
 ) {
-  if (await githubCleanupProof(core.github, row.owner_user_id, row.project_id, repository, branch, head, signal))
+  if (await githubCleanupProof(host.github, row.owner_user_id, row.project_id, repository, branch, head, signal))
     return true;
   signal?.throwIfAborted();
 
-  return core.connectors.worktreeMerged(
-    row.owner_user_id,
-    row.project_id,
-    row.worker_id,
-    repository,
-    branch,
-    head,
-    signal,
-  );
+  return host.connectorMerged(row.owner_user_id, row.project_id, row.worker_id, repository, branch, head, signal);
 }
 
 export function worktreeTarget(
@@ -60,16 +51,16 @@ export function worktreeTarget(
 }
 
 /** Complete a reserved removal, preserving its command id across disconnects and gateway restarts. */
-export async function deliverRemoval(core: GatewayCore, row: WorktreeLifecycleRow, command: Command) {
+export async function deliverRemoval(host: WorktreeHost, row: WorktreeLifecycleRow, command: Command) {
   if (row.external) throw new InvalidError("Canopy cannot remove worktrees created outside Canopy.");
-  const owner = core[coreState].options.userId;
-  const connection = core.link.connections.get(row.worker_id);
+  const owner = host.userId;
+  const connection = host.connection(row.worker_id);
 
   if (!connection?.isOpen) throw new UnavailableError("Worker offline; cleanup will retry when it reconnects");
 
   if (command.kind.case !== "removeWorktree") throw new InvalidError("Invalid worktree removal command");
 
-  if (!(await core[coreState].actions.run(ownerModuleEnabled(owner, "threads"))))
+  if (!(await host.actions.run(ownerModuleEnabled(owner, "threads"))))
     throw new InvalidError(moduleDisabledMessage("threads"));
   const kind = command.kind;
   const removal = kind.value;
@@ -78,8 +69,7 @@ export async function deliverRemoval(core: GatewayCore, row: WorktreeLifecycleRo
   if (removal.deleteBranch && !supportsCleanup && removal.target) {
     // Legacy recovery compares every receipt byte. If the checkout is gone, only an upgraded worker can
     // reconcile the original receipt with a narrowed permission without risking another branch deletion.
-    const scanned = await coreWorkerQuery(
-      core,
+    const scanned = await host.workerQuery(
       row.worker_id,
       {
         case: "scanWorktrees",
@@ -97,15 +87,15 @@ export async function deliverRemoval(core: GatewayCore, row: WorktreeLifecycleRo
   removal.trackBranchForCleanup &&= supportsCleanup;
   removal.deleteArchivedBranch &&= removal.trackBranchForCleanup && row.branch === removal.target?.branch;
 
-  await core[coreState].actions.transaction(async () => {
-    await coreRun(core, (s) => s.requirePendingRemoval(row, command.commandId));
+  await host.actions.transaction(async () => {
+    await storeRun(host, (s) => s.requirePendingRemoval(row, command.commandId));
 
     if (removal.deleteArchivedBranch)
-      removal.deleteArchivedBranch = await coreRun(core, (s) => s.lockRemovalBranch(row, command.commandId));
+      removal.deleteArchivedBranch = await storeRun(host, (s) => s.lockRemovalBranch(row, command.commandId));
 
     if (
       removal.trackBranchForCleanup &&
-      !(await coreWorktreeScope(core, row.project_id, row.worker_id)).effective.deleteLocalBranch
+      !(await worktreeScope(host, row.project_id, row.worker_id)).effective.deleteLocalBranch
     ) {
       removal.deleteArchivedBranch = false;
       removal.trackBranchForCleanup = false;
@@ -115,11 +105,11 @@ export async function deliverRemoval(core: GatewayCore, row: WorktreeLifecycleRo
   const result = await connection.sendCommand(kind, 90_000, command.commandId);
 
   if (!result.ok) {
-    await coreRun(core, (s) => s.cancelWorktreeRemoval(owner, row.id, command.commandId));
+    await storeRun(host, (s) => s.cancelWorktreeRemoval(owner, row.id, command.commandId));
     throw new InvalidError(result.errorMessage || "Worktree removal failed");
   }
 
-  const threads = await coreRun(core, (s) =>
+  const threads = await storeRun(host, (s) =>
     s.finishWorktreeRemoval(
       owner,
       row.id,
@@ -129,21 +119,21 @@ export async function deliverRemoval(core: GatewayCore, row: WorktreeLifecycleRo
     ),
   );
 
-  for (const threadId of threads) await coreBroadcastThread(core, threadId);
+  for (const threadId of threads) await host.broadcastThread(threadId);
 
   return result.worktreeBranchDeleted;
 }
 
 export async function scanEntry(
-  core: GatewayCore,
+  host: WorktreeHost,
   row: WorktreeLifecycleRow,
   fetch: boolean,
   scheduled?: { stop: AbortSignal; fetched: Map<string, WorkerConnection> },
 ) {
-  const settings = (await coreWorktreeScope(core, row.project_id, row.worker_id)).effective;
+  const settings = (await worktreeScope(host, row.project_id, row.worker_id)).effective;
   const stop = scheduled?.stop;
   stop?.throwIfAborted();
-  const connection = core.link.connections.get(row.worker_id);
+  const connection = host.connection(row.worker_id);
   const online = Boolean(connection?.isOpen);
 
   const entry = create(ui.WorktreeEntrySchema, {
@@ -155,9 +145,9 @@ export async function scanEntry(
   });
 
   if (row.external) {
-    const { workspace } = await ownWorkspace(core, row.workspace_id);
+    const { workspace } = await ownWorkspace(host, row.workspace_id);
     // The stored worktrees remain visible when worker discovery is unavailable.
-    const discovered = await discoverWorkspace(core, workspace).catch(() => undefined);
+    const discovered = await discoverWorkspace(host, workspace).catch(() => undefined);
     entry.worktree =
       mergeWorktrees([row], discovered, workspace).find((tree) => tree.id === row.id) ?? toUiWorktree(row);
     entry.detail = entry.worktree.unavailableReason || "Created outside Canopy";
@@ -176,8 +166,7 @@ export async function scanEntry(
     const target = worktreeTarget(row, settings);
     const key = JSON.stringify([row.worker_id, target.repoRoot, target.remote]);
 
-    const result = await coreWorkerQuery(
-      core,
+    const result = await host.workerQuery(
       row.worker_id,
       {
         case: "scanWorktrees",
@@ -200,7 +189,7 @@ export async function scanEntry(
       entry.status &&
       !entry.detail &&
       !entry.status.merged &&
-      (await mergedProof(core, row, entry.status.githubRepository, entry.status.branch, entry.status.headCommit, stop))
+      (await mergedProof(host, row, entry.status.githubRepository, entry.status.branch, entry.status.headCommit, stop))
     ) {
       entry.status.merged = true;
       entry.status.unpushed = false;
@@ -231,7 +220,7 @@ export async function scanEntry(
 }
 
 export async function removeEntry(
-  core: GatewayCore,
+  host: WorktreeHost,
   row: WorktreeLifecycleRow,
   status: WorktreeStatus,
   settings: ui.WorktreeSettings,
@@ -255,13 +244,13 @@ export async function removeEntry(
 
   const confirmedPr =
     status.githubRepository &&
-    (await mergedProof(core, row, status.githubRepository, status.branch, status.headCommit, stop));
+    (await mergedProof(host, row, status.githubRepository, status.branch, status.headCommit, stop));
 
   const trackBranch = Boolean(
     settings.deleteLocalBranch &&
     !row.detached_commit &&
     row.branch &&
-    core.link.connections.get(row.worker_id)?.hello.capabilities.includes("archived_branch_cleanup"),
+    host.connection(row.worker_id)?.hello.capabilities.includes("archived_branch_cleanup"),
   );
 
   const command = create(CommandSchema, {
@@ -288,9 +277,9 @@ export async function removeEntry(
 
   stop?.throwIfAborted();
 
-  const current = await coreRun(core, (s) =>
+  const current = await storeRun(host, (s) =>
     s.reserveWorktreeRemoval(
-      core[coreState].options.userId,
+      host.userId,
       row,
       command,
       policy
@@ -299,7 +288,7 @@ export async function removeEntry(
     ),
   );
 
-  return deliverRemoval(core, current, fromBinary(CommandSchema, current.removal_command));
+  return deliverRemoval(host, current, fromBinary(CommandSchema, current.removal_command));
 }
 
 export function pendingRemoval(row: WorktreeLifecycleRow): Command | undefined {

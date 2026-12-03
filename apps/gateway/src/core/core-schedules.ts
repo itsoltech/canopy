@@ -16,7 +16,7 @@ import { coreInstances, coreWorkers } from "./core-providers.ts";
 import { coreBackgroundFailure, coreRun } from "./core-broadcast.ts";
 import { splitId } from "@canopy/domain/computers";
 import { scheduleSandboxSelection } from "./schedule-sandbox.ts";
-import { refuseRemoteAutomation } from "../worktrees/remote.ts";
+import { refuseRemoteAutomation } from "../worktrees/index.ts";
 
 type ScheduleAuthor = "owner" | "bot";
 
