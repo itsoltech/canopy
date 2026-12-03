@@ -161,7 +161,10 @@ Dotyczy to rejestracji źródeł logów (`WatchDiagnosticsLogSource`,
 `ReplyDiagnosticsLogSource`), ogłoszenia obecności
 (`ManageComputer` z `action: "presence"`), otwierania i pokazywania plików, kanału
 sterowania aplikacją desktopową oraz diagnostyki i powiązania GitHub sesji
-przeglądarki bez urządzenia. Odwołanie urządzenia anuluje jego strumienie.
+przeglądarki bez urządzenia. Metod spoza listy dozwolonej dla łącza (`acceptLinked: false`,
+na przykład `OpenThreadFile` i `RevealThreadFile`) połączony komputer w ogóle nie wywoła:
+warstwa łącza odrzuca je kodem `Unimplemented`, zanim żądanie dotrze do sprawdzenia
+z `PermissionDenied`. Odwołanie urządzenia anuluje jego strumienie.
 Gateway opróżnia kolejkę anulowanej subskrypcji overview i sprawdza odwołanie
 przed wysłaniem odpowiedzi. `UnpairMobileDevice` po skutecznym odwołaniu własnego
 tokena zwraca puste potwierdzenie. Pakiety wcześniej przekazane transportowi

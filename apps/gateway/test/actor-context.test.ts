@@ -217,6 +217,32 @@ describe("per-request ActorContext on the process and Network access listeners",
     }
   });
 
+  test("an admitted device with a client kind outside the schema is refused and its stream released", async () => {
+    let releases = 0;
+    let handled = 0;
+
+    const admit: MobileDevices["admit"] = async () => ({
+      identity: { deviceId: randomUUID(), userId: owner, clientKind: "tablet" },
+      release: () => void releases++,
+    });
+
+    const server = await startGrpcServer({
+      routes: (router) =>
+        router.service(ui.GatewayService, {
+          getOverview: () => {
+            handled++;
+
+            return create(ui.GetOverviewResponseSchema);
+          },
+        }),
+      interceptors: [deviceTokenAuth({ admit })],
+    });
+
+    servers.push(server);
+    expect(await outcome(api(server.url, "any-token").getOverview({}))).toBe(Code.Unauthenticated);
+    expect({ releases, handled }).toEqual({ releases: 1, handled: 0 });
+  });
+
   test("a request without an actor is refused before any handler work", async () => {
     const reached = service.reached.length;
     const anonymous = api(anonymousUrl, SERVICE_TOKEN);

@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { notifyDrafts, subscribeDrafts } from "../drafts/events.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
+import { actorUserId } from "./actor.ts";
 import { composerDraftStore } from "../drafts/store.ts";
 import { draftClock, listComposerDrafts } from "../drafts/query.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
@@ -49,13 +50,12 @@ export function composerDraftHandlers(
   | "watchComposerDrafts"
   | "getComposerDraftDelivery"
 > {
-  const { userId } = core[coreState].options;
-
   return {
     getComposerDraftDelivery: (request, context) =>
       draftGuard(() => reconcileDraftDelivery(core, request, context.signal)),
     saveComposerDraft: (request, context) =>
       draftGuard(async () => {
+        const userId = actorUserId(core, context);
         const title = await remoteDraftTitle(core, request.draft?.target, context.signal);
 
         const saved = await core[coreState].actions.run(
@@ -68,16 +68,18 @@ export function composerDraftHandlers(
 
         return saved;
       }),
-    listComposerDrafts: (request) =>
+    listComposerDrafts: (request, context) =>
       draftGuard(() =>
         core[coreState].actions.run(
           Effect.gen(function* () {
-            return yield* listComposerDrafts(yield* SqlClient.SqlClient, userId, request);
+            return yield* listComposerDrafts(yield* SqlClient.SqlClient, actorUserId(core, context), request);
           }),
         ),
       ),
-    continueComposerDraft: (request) =>
+    continueComposerDraft: (request, context) =>
       draftGuard(async () => {
+        const userId = actorUserId(core, context);
+
         const saved = await core[coreState].actions.run(
           Effect.gen(function* () {
             return yield* composerDraftStore(yield* SqlClient.SqlClient, userId).continue(request);
@@ -88,8 +90,9 @@ export function composerDraftHandlers(
 
         return saved;
       }),
-    deleteComposerDraft: (request) =>
+    deleteComposerDraft: (request, context) =>
       draftGuard(async () => {
+        const userId = actorUserId(core, context);
         await core[coreState].actions.run(
           Effect.gen(function* () {
             yield* composerDraftStore(yield* SqlClient.SqlClient, userId).remove(request);
@@ -101,6 +104,7 @@ export function composerDraftHandlers(
         return create(EmptySchema);
       }),
     watchComposerDrafts: async function* (request, context) {
+      const userId = actorUserId(core, context);
       let revision = request.afterRevision;
       const subscription = subscribeDrafts(core);
       const close = () => subscription.close();

@@ -37,7 +37,7 @@ export function serviceTokenAuth(token: string, ownerUserId: string, web?: (webV
  * desktops, scoped to the single owner. Each core service enforces ownership independently. The BFF service
  * token is never valid here, so no caller on this listener can reach the private local channel.
  */
-export function deviceTokenAuth(mobile: MobileDevices): Interceptor {
+export function deviceTokenAuth(mobile: Pick<MobileDevices, "admit">): Interceptor {
   return (next) => async (request) => {
     if (request.service.typeName !== ui.GatewayService.typeName) return next(request);
     const controller = new AbortController();
