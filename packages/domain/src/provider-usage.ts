@@ -132,6 +132,10 @@ export function activeUsageWindows(snapshot: Pick<ProviderUsageSnapshot, "window
   return snapshot?.windows.filter((w) => !w.resetsAt || timestampDate(w.resetsAt).getTime() > now) ?? [];
 }
 
+export function usageWarningWindows(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()) {
+  return activeUsageWindows(snapshot, now).filter((w) => w.reached || w.warning || (w.usedPercent ?? 0) >= 90);
+}
+
 const windowDurations = new Map([
   ["five_hour", 300],
   ["one_day", 1440],
@@ -185,23 +189,18 @@ export function usageReset(window: Pick<ProviderUsageWindow, "resetsAt">, relati
 }
 
 export function usageWarnings(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()): string[] {
-  if (!snapshot) return [];
-  const windows = activeUsageWindows(snapshot, now);
+  const warnings = usageWarningWindows(snapshot, now).map((w) => {
+    const left = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(100 - (w.usedPercent ?? 0));
 
-  const warnings = windows
-    .filter((w) => w.reached || w.warning || (w.usedPercent ?? 0) >= 90)
-    .map((w) => {
-      const left = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(100 - (w.usedPercent ?? 0));
+    const title =
+      w.reached || (w.usedPercent ?? 0) >= 100
+        ? `${usageWindowLabel(w)} limit reached`
+        : w.usedPercent === undefined
+          ? `${usageWindowLabel(w)} limit is close`
+          : `${usageWindowLabel(w)} limit ${left}% left`;
 
-      const title =
-        w.reached || (w.usedPercent ?? 0) >= 100
-          ? `${usageWindowLabel(w)} limit reached`
-          : w.usedPercent === undefined
-            ? `${usageWindowLabel(w)} limit is close`
-            : `${usageWindowLabel(w)} limit ${left}% left`;
-
-      return [title, usageReset(w)].filter(Boolean).join(" · ");
-    });
+    return [title, usageReset(w)].filter(Boolean).join(" · ");
+  });
 
   const billing = usageBillingNotice(snapshot, now);
 

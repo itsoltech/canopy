@@ -811,7 +811,7 @@
                             <SubagentsPanel {subagents} compact={composer.compact} embedded />
                           </div>
                         {/if}
-                        <div inert={Boolean(away) || worktreeRemoved} class={away ? "opacity-60" : undefined}>
+                        <div inert={Boolean(away) || worktreeRemoved} class={["empty:hidden", away && "opacity-60"]}>
                           <QueuePanel
                             {queue}
                             compact={composer.compact}
