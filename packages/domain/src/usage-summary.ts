@@ -19,13 +19,14 @@ export interface SummaryWindow {
 }
 
 /**
- * One account's column in a row's bars: as wide as its plan units in the main window, in the same place in
- * every bar. When there is no reading, only a confirmed plan rule can set `noLimit`.
+ * A track in the meter. Account columns keep the same width and position in every bar.
+ * A summary track repeats the window heading. Only a confirmed plan rule can set `noLimit`.
  */
 export interface SummarySegment {
   readonly noLimit: boolean;
   readonly units: number;
   readonly percentLeft: number | undefined;
+  readonly summary?: true;
 }
 
 /** A shorter window of a row with one column per account, lined up with the main bar. */
@@ -43,8 +44,7 @@ export interface UsageSummaryRow {
   /** A shorter window with less left than `window`: the limit that binds first. */
   readonly binding: SummaryWindow | undefined;
   /**
-   * One column per account in `window`, largest plan first. Proxy accounts weigh their plan's units; a direct
-   * sign-in has no known plan and counts as 1, like an unknown proxy plan.
+   * Main window tracks. Account columns are ordered by plan units, with unknown plans counting as 1.
    */
   readonly segments: readonly SummarySegment[];
   /**
@@ -166,26 +166,23 @@ const proxyAccounts = (proxy: ui.Proxy) =>
   proxy.kind === "cliproxyapi" && proxy.usedBy.length && proxy.accounts?.state === "ok" ? proxy.accounts.accounts : [];
 
 function antigravitySummary(direct: readonly SidebarUsageAccount[], now: number): UsageSummaryRow[] {
-  const readings = direct.flatMap((account) => {
-    if (account.provider !== Provider.ANTIGRAVITY) return [];
+  // agy usage --json reports quotas without an account identifier.
+  const windows = direct.flatMap(({ provider, usage }) =>
+    provider === Provider.ANTIGRAVITY ? activeUsageWindows(usage, now) : [],
+  );
 
-    return [
-      activeUsageWindows(account.usage, now).reduce<SummaryWindow | undefined>((lowest, window) => {
-        const left = window.reached ? 0 : window.usedPercent === undefined ? undefined : 100 - window.usedPercent;
+  const window = windows.reduce<SummaryWindow | undefined>((lowest, reading) => {
+    const left = reading.reached ? 0 : reading.usedPercent === undefined ? undefined : 100 - reading.usedPercent;
 
-        if (left === undefined) return lowest;
+    if (left === undefined) return lowest;
 
-        return lowestRemaining(lowest, {
-          name: "Most used limit",
-          minutes: 0,
-          percentLeft: left,
-          resetsAt: window.resetsAt,
-        });
-      }, undefined),
-    ];
-  });
-
-  const window = readings.reduce<SummaryWindow | undefined>(lowestRemaining, undefined);
+    return lowestRemaining(lowest, {
+      name: "Most used limit",
+      minutes: 0,
+      percentLeft: left,
+      resetsAt: reading.resetsAt,
+    });
+  }, undefined);
 
   if (!window) return [];
 
@@ -195,7 +192,7 @@ function antigravitySummary(direct: readonly SidebarUsageAccount[], now: number)
       name: "Antigravity",
       window,
       binding: undefined,
-      segments: readings.map((reading) => ({ units: 1, noLimit: false, percentLeft: reading?.percentLeft })),
+      segments: [{ units: 1, noLimit: false, percentLeft: window.percentLeft, summary: true }],
       shorter: [],
       fiveHourPlaceholder: [],
       tone: usageTone(100 - window.percentLeft),
@@ -316,7 +313,9 @@ export const segmentValueText = (segment: SummarySegment): string =>
       : "No reading";
 
 export const segmentUsageLabel = (segment: SummarySegment, index: number, period: string) =>
-  `Account ${index + 1}, ${period}, ${segmentValueText(segment)}${segment.percentLeft === undefined ? "" : " left"}`;
+  segment.summary
+    ? undefined
+    : `Account ${index + 1}, ${period}, ${segmentValueText(segment)}${segment.percentLeft === undefined ? "" : " left"}`;
 
 export const percentLeftText = (window?: SummaryWindow) =>
   window ? `${whole.format(window.percentLeft)}% left` : "No reading";

@@ -5,7 +5,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { dockerAvailable } from "@canopy/db/testing";
 import { ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { sidebarUsageAccounts } from "@canopy/domain/sidebar-usage";
-import { usageSummary } from "@canopy/domain/usage-summary";
+import { accountsText, segmentUsageLabel, usageSummary } from "@canopy/domain/usage-summary";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -124,21 +124,29 @@ test("Antigravity account quotas flow from agy into SQLite and the provider over
       );
 
     await writeUsage(0.75);
-    const registration = await gateway.addWorker("Antigravity quotas", [root]);
-    const { workerId } = registration;
 
-    await gateway.runtime.runPromise(
-      GatewayStore.use((store) =>
-        store.setWorkerConfig(
-          workerId,
-          {
-            allowedRoots: [root],
-            antigravity: { enabled: true, executablePath: executable },
-          },
-          gateway.userId,
+    async function registerWorker(name: string) {
+      const registration = await gateway.addWorker(name, [root]);
+
+      await gateway.runtime.runPromise(
+        GatewayStore.use((store) =>
+          store.setWorkerConfig(
+            registration.workerId,
+            {
+              allowedRoots: [root],
+              antigravity: { enabled: true, executablePath: executable },
+            },
+            gateway.userId,
+          ),
         ),
-      ),
-    );
+      );
+
+      return registration;
+    }
+
+    const registration = await registerWorker("Antigravity quotas");
+    const second = await registerWorker("Another Antigravity worker");
+    const { workerId } = registration;
     await gateway.api.saveProviderInstance({
       harness: Provider.ANTIGRAVITY,
       id: "native",
@@ -151,9 +159,9 @@ test("Antigravity account quotas flow from agy into SQLite and the provider over
       registration,
       dataDir,
       async () => {
-        const refresh = async () => {
+        const refresh = async (targetWorkerId = workerId) => {
           const result = await gateway.api.refreshProviders({
-            workerId,
+            workerId: targetWorkerId,
             harness: Provider.ANTIGRAVITY,
             id: "native",
             accountOnly: true,
@@ -178,6 +186,34 @@ test("Antigravity account quotas flow from agy into SQLite and the provider over
           name: "Antigravity",
           window: { percentLeft: 0 },
         });
+
+        await withWorker(
+          gateway,
+          second,
+          makeTemp("canopy-agy-usage-second-worker-"),
+          async () => {
+            await refresh(second.workerId);
+
+            const readBoth = async () => sidebarUsageAccounts((await gateway.api.getOverview({})).workers);
+
+            const readings = await eventually(
+              readBoth,
+              (items) =>
+                items.some((reading) => reading.key.startsWith(`${workerId}:`)) &&
+                items.some((reading) => reading.key.startsWith(`${second.workerId}:`)),
+            );
+
+            expect(readings).toHaveLength(2);
+            const row = usageSummary(readings, []).find((item) => item.provider === Provider.ANTIGRAVITY);
+
+            expect(row?.segments.map((segment) => segment.percentLeft)).toEqual([0]);
+            expect(row && accountsText(row)).toBe("");
+            expect(row?.segments.map((segment, index) => segmentUsageLabel(segment, index, "Most used limit"))).toEqual(
+              [undefined],
+            );
+          },
+          "1.5.22",
+        );
 
         await writeUsage(0.5);
         await refresh();

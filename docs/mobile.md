@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-03, kod źródłowy). Arkusz **Provider limits** pokazuje jeden
+pasek Antigravity z najniższym pozostałym limitem zgłoszonym przez workery.
+
 Status (2026-12-02, kod źródłowy). W ustawieniach doradcy można wybrać poziom
 rozumowania dostępny dla jego modelu. Poziom można zapisać dla nowych wątków,
 projektu lub jednego wątku. [Doradca wątku](threads.md#doradca-wątku)
@@ -786,8 +789,8 @@ nie przesuwa przycisków stopki. W wąskiej stopce licznik workerów i tekst sta
 połączenia są dostępne dla czytnika ekranu, a widoczne pozostają ikona i kropka.
 Osobny arkusz **Provider limits** zachowuje pełną szerokość
 telefonu i kartę do 420 dp na tablecie, kompaktowy tekst zgodny z preferencjami
-fontu i rozmiaru interfejsu oraz zawijanie statusów i resetu. Segmenty mają statyczne
-etykiety dla czytnika ekranu z numerem konta i pozostałym limitem.
+fontu i rozmiaru interfejsu oraz zawijanie statusów i resetu. Segmenty kont mają
+statyczne etykiety dla czytnika ekranu z numerem konta i pozostałym limitem.
 [Stany i proporcje pasków](provider-accounts.md#limity-planu-i-dodatkowe-użycie). Konta proxy pokazują
 pace i steady-use target tak jak web. Limit osiągnięty oznacza 0% pozostałego
 limitu również bez liczby użytego procentu.
