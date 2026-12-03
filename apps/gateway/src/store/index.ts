@@ -32,7 +32,9 @@ export {
   type TurnRow,
 } from "./store.ts";
 
-export { decryptSecret, encryptSecret, loadSecretsKey } from "./secrets.ts";
+export { decryptSecret, encryptSecret, loadSecretsKey, type SecretContext } from "./secrets.ts";
+
+export { loadSecretsKeyRing, SecretsKeyRing } from "./secrets-key-ring.ts";
 
 export { ModelStore, modelProblem, inheritedServiceTier, serviceTierProblem, turnEffort } from "./models.ts";
 

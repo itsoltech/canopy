@@ -16,7 +16,9 @@ import {
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "./errors.ts";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { envelopeKeyId } from "./secrets.ts";
+import type { SecretsKeyRing } from "./secrets-key-ring.ts";
+import { projectCredentialContext } from "./secret-rotation.ts";
 
 const LoginMetadata = Schema.Struct({
   websites: Schema.Array(Schema.String),
@@ -69,8 +71,14 @@ export function agentLogin(name: string, metadata: ProjectLoginMetadata) {
 }
 
 /** The value a worker or an outside-browser file receives. */
-export function loginValue(key: Buffer, name: string, metadata: ProjectLoginMetadata, ciphertext: Uint8Array): string {
-  const secret = decodeSecret(decryptSecret(key, ciphertext));
+export function loginValue(
+  ring: SecretsKeyRing,
+  projectId: string,
+  name: string,
+  metadata: ProjectLoginMetadata,
+  ciphertext: Uint8Array,
+): string {
+  const secret = decodeSecret(ring.open(ciphertext, projectCredentialContext("project_logins", projectId, name)));
 
   const value: ProjectLoginValue = {
     name,
@@ -127,7 +135,9 @@ function validate({ name, login, password, setup }: LoginInput) {
 type LoginRow = { name: string; updated_at: Date | string; login: JsonValue };
 
 /** Insert or update one login. A missing password or setup key keeps the saved one. */
-export function writeLogin(sql: SqlClient.SqlClient, key: Buffer, projectId: string, input: LoginInput) {
+export function writeLogin(sql: SqlClient.SqlClient, ring: SecretsKeyRing, projectId: string, input: LoginInput) {
+  const context = projectCredentialContext("project_logins", projectId, input.name);
+
   return Effect.gen(function* () {
     const login = yield* validate(input);
 
@@ -139,7 +149,7 @@ export function writeLogin(sql: SqlClient.SqlClient, key: Buffer, projectId: str
       WHERE project_id=${projectId} AND name=${input.name} ${rowLock(sql)}`;
 
     const previous: ProjectLoginSecret | undefined = existing
-      ? decodeSecret(decryptSecret(key, existing.ciphertext))
+      ? decodeSecret(ring.open(existing.ciphertext, context))
       : undefined;
 
     const password = input.password ?? previous?.password;
@@ -158,10 +168,10 @@ export function writeLogin(sql: SqlClient.SqlClient, key: Buffer, projectId: str
       one_time_code: Boolean(setup),
     };
 
-    const ciphertext = encryptSecret(key, JSON.stringify(secret));
+    const ciphertext = ring.seal(JSON.stringify(secret), context);
 
     return yield* sql<LoginRow>`INSERT INTO project_logins(project_id,name,ciphertext,key_id,login)
-      VALUES (${projectId},${input.name},${ciphertext},${SECRETS_KEY_ID},${JSON.stringify(metadata)})
+      VALUES (${projectId},${input.name},${ciphertext},${envelopeKeyId(ciphertext)},${JSON.stringify(metadata)})
       ON CONFLICT(project_id,name) DO UPDATE SET ciphertext=excluded.ciphertext, key_id=excluded.key_id,
         login=excluded.login, updated_at=${wallTime(sql)}
       RETURNING name,updated_at,login`.pipe(Effect.map(jsonRows(sql, "login")));

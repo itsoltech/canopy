@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { loadSecretsKey } from "../store/secrets.ts";
+import { loadSecretsKeyRing, type SecretsKeyRing } from "../store/secrets-key-ring.ts";
 import { exportBundle, verifyBundle } from "./bundle.ts";
 import {
   CutoverError,
@@ -123,11 +123,21 @@ class SourceCutover {
   }
 
   #key() {
+    let ring: SecretsKeyRing;
+
     try {
-      return loadSecretsKey(this.#host.env).toString("base64");
+      ring = loadSecretsKeyRing(this.#host.env);
     } catch {
       throw new CutoverError("Load the source gateway's existing CANOPY_SECRETS_KEY.");
     }
+
+    // The target gets CANOPY_SECRETS_KEY only, so rows sealed with CANOPY_SECRETS_KEYS would not open there.
+    if (ring.keyIds.length)
+      throw new CutoverError(
+        "Unset CANOPY_SECRETS_ACTIVE_KEY_ID, run `canopy-gateway secrets rotate`, then remove CANOPY_SECRETS_KEYS before moving.",
+      );
+
+    return ring.root.toString("base64");
   }
 
   async #request(state: SourceState, payload: SourceRequest) {

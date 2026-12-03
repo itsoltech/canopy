@@ -8,7 +8,8 @@ import { isUuid } from "./agent-bus-queries.ts";
 import type { CallSource } from "./agent-bus.ts";
 import { Invalid, NotFound } from "./errors.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "./module-access.ts";
-import { decryptSecret } from "./secrets.ts";
+import type { SecretsKeyRing } from "./secrets-key-ring.ts";
+import { projectCredentialContext } from "./secret-rotation.ts";
 import { loginMetadata, loginValue } from "./project-logins.ts";
 import { decideLogin, lockedLogin, type LoginLeaseOpened } from "./project-login-leases.ts";
 
@@ -235,7 +236,7 @@ function deliverDue(
 
 function deliveryValue(
   sql: SqlClient.SqlClient,
-  key: Buffer,
+  ring: SecretsKeyRing,
   owner: string,
   worker: ProjectSecretWorker,
   delivery: ThreadSecretDelivery,
@@ -246,11 +247,12 @@ function deliveryValue(
       if (!(yield* lockWorker(sql, owner, worker)).length) return;
 
       const [secret] = yield* sql<{
+        project_id: string;
         ciphertext: Uint8Array;
         login: JsonValue | null;
         name: string;
         admission: string | null;
-      }>`SELECT coalesce(g.ciphertext,s.ciphertext) AS ciphertext,g.login,l.name,l.admission
+      }>`SELECT l.project_id,coalesce(g.ciphertext,s.ciphertext) AS ciphertext,g.login,l.name,l.admission
         FROM project_secret_leases l JOIN threads t ON t.id=l.thread_id AND t.provider<>'acp'
         LEFT JOIN project_secrets s ON NOT l.login AND s.project_id=l.project_id AND s.name=l.name
         LEFT JOIN project_logins g ON l.login AND g.project_id=l.project_id AND g.name=l.name
@@ -272,8 +274,8 @@ function deliveryValue(
 
       const value =
         secret.login === null
-          ? decryptSecret(key, secret.ciphertext)
-          : loginValue(key, secret.name, loginMetadata(secret.login), secret.ciphertext);
+          ? ring.open(secret.ciphertext, projectCredentialContext("project_secrets", secret.project_id, secret.name))
+          : loginValue(ring, secret.project_id, secret.name, loginMetadata(secret.login), secret.ciphertext);
 
       yield* sql`UPDATE project_secret_leases SET value_released=true
         WHERE id=${delivery.requestId} AND value_released IS DISTINCT FROM true`;
@@ -317,7 +319,7 @@ function receiptLease(
   );
 }
 
-export function projectSecretLeasesStore(sql: SqlClient.SqlClient, key: Buffer) {
+export function projectSecretLeasesStore(sql: SqlClient.SqlClient, ring: SecretsKeyRing) {
   return {
     openProjectSecretLease: (
       owner: string,
@@ -387,7 +389,7 @@ export function projectSecretLeasesStore(sql: SqlClient.SqlClient, key: Buffer) 
       worker: ProjectSecretWorker,
       delivery: ThreadSecretDelivery,
       admitted: (authorization: string, name: string) => boolean,
-    ) => deliveryValue(sql, key, owner, worker, delivery, admitted),
+    ) => deliveryValue(sql, ring, owner, worker, delivery, admitted),
     receiptProjectSecretLease: (owner: string, worker: ProjectSecretWorker, receipt: ThreadSecretReceipt) =>
       receiptLease(sql, owner, worker, receipt),
   };

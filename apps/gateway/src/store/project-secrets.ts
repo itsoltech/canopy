@@ -8,7 +8,9 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { isUuid } from "./agent-bus-queries.ts";
 import { Invalid, NotFound } from "./errors.ts";
-import { encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { envelopeKeyId } from "./secrets.ts";
+import type { SecretsKeyRing } from "./secrets-key-ring.ts";
+import { projectCredentialContext } from "./secret-rotation.ts";
 import { agentLogin, loginMetadata, loginValue, toUiLogin, writeLogin } from "./project-logins.ts";
 
 type ProjectSecretMetadata = { name: string; updated_at: Date | string; kind: string; login: JsonValue | null };
@@ -52,7 +54,7 @@ function validateName(name: string) {
       );
 }
 
-export function projectSecretsStore(sql: SqlClient.SqlClient, key: Buffer) {
+export function projectSecretsStore(sql: SqlClient.SqlClient, ring: SecretsKeyRing) {
   return {
     listProjectSecrets: (owner: string, requestedId: string) =>
       sql.withTransaction(
@@ -79,10 +81,10 @@ export function projectSecretsStore(sql: SqlClient.SqlClient, key: Buffer) {
           const taken = yield* sql`SELECT 1 FROM project_logins WHERE project_id=${projectId} AND name=${name}`;
 
           if (taken.length) return yield* Effect.fail(new Invalid("a login already uses this name; edit the login"));
-          const ciphertext = encryptSecret(key, value);
+          const ciphertext = ring.seal(value, projectCredentialContext("project_secrets", projectId, name));
 
           const rows = yield* sql<ProjectSecretMetadata>`INSERT INTO project_secrets(project_id,name,ciphertext,key_id)
-            VALUES (${projectId},${name},${ciphertext},${SECRETS_KEY_ID})
+            VALUES (${projectId},${name},${ciphertext},${envelopeKeyId(ciphertext)})
             ON CONFLICT(project_id,name) DO UPDATE SET ciphertext=excluded.ciphertext, key_id=excluded.key_id,
               updated_at=${wallTime(sql)}
             RETURNING name,updated_at,'value' AS kind,NULL AS login`;
@@ -97,7 +99,7 @@ export function projectSecretsStore(sql: SqlClient.SqlClient, key: Buffer) {
         Effect.gen(function* () {
           const projectId = yield* ownedProject(sql, owner, request.projectId);
 
-          const rows = yield* writeLogin(sql, key, projectId, {
+          const rows = yield* writeLogin(sql, ring, projectId, {
             name: request.name,
             login: request.login,
             password: request.password,
@@ -128,13 +130,14 @@ export function projectSecretsStore(sql: SqlClient.SqlClient, key: Buffer) {
       ),
     /** The owner's own fill in Browser Preview: the login of the thread's project, for its worker only. */
     projectLoginValue: (owner: string, threadId: string, name: string) =>
-      sql<{ ciphertext: Uint8Array; login: JsonValue }>`SELECT s.ciphertext,s.login FROM project_logins s
+      sql<{ project_id: string; ciphertext: Uint8Array; login: JsonValue }>`SELECT s.project_id,s.ciphertext,s.login
+        FROM project_logins s
         JOIN projects p ON p.id=s.project_id JOIN threads t ON t.project_id=p.id
         WHERE t.id=${threadId} AND t.owner_user_id=${owner} AND p.owner_user_id=t.owner_user_id AND t.provider<>'acp'
           AND p.kind='project' AND p.archived_at IS NULL AND s.name=${name}
           AND t.deleted_at IS NULL AND t.archived_at IS NULL AND t.moved_to IS NULL`.pipe(
         Effect.map(jsonRows(sql, "login")),
-        Effect.map(([row]) => row && loginValue(key, name, loginMetadata(row.login), row.ciphertext)),
+        Effect.map(([row]) => row && loginValue(ring, row.project_id, name, loginMetadata(row.login), row.ciphertext)),
       ),
     projectSecretNames: (owner: string, threadId: string) =>
       sql<{ name: string; kind: string; login: JsonValue | null }>`WITH credentials AS (

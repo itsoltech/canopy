@@ -429,7 +429,7 @@ sequenceDiagram
 
 ## 4. Sekrety
 
-- Klucze (np. CLIProxyAPI) i zmienne profilu oznaczone jako sekret są w tabeli `secrets`, zaszyfrowane przez gateway (szyfrowanie kopertowe, `key_id` do rotacji). `worker_configs.config` (i historia) ma tylko odwołania `{"secretRef": "<id>"}` w `profiles[].apiKey` i `profiles[].env[].value`.
+- Klucze (np. CLIProxyAPI) i zmienne profilu oznaczone jako sekret są w tabeli `secrets`, zaszyfrowane przez gateway kopertą v1 pod `CANOPY_SECRETS_KEY` (`key_id = env-v1`). Pierścień kluczy z kopertą v2 obejmuje na razie tylko sekrety i loginy projektu: [Koperta i rotacja klucza](secrets.md#koperta-i-rotacja-klucza). `worker_configs.config` (i historia) ma tylko odwołania `{"secretRef": "<id>"}` w `profiles[].apiKey` i `profiles[].env[].value`.
 - Gateway rozwiązuje odwołania przy wysyłce. Konfiguracja idzie jednym strumieniem gRPC po TLS do tego jednego workera.
 - Worker trzyma klucze **tylko w pamięci**: nie zapisuje ich na dysk, do argv ani do logów. Po restarcie procesu `Hello.config_version = 0`, więc gateway wysyła konfigurację ponownie.
 - Rotacja: `worker_config_secrets` wskazuje workery, którym trzeba wysłać nową wersję.
