@@ -6,6 +6,7 @@ import { createThreadProgress } from "../core/thread-progress.ts";
 import { ui } from "@canopy/contracts";
 import { type ConnectRouter, type ServiceImpl } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
+import { gatewayRpcMethods } from "./gateway-rpc-policy.ts";
 import { routed } from "./routed.ts";
 import { attachmentsHandlers } from "./ui-attachments.ts";
 import { botChannelHandlers } from "./ui-bot-channels.ts";
@@ -59,30 +60,20 @@ export function uiRoutes(core: GatewayCore, options?: { readMaxBytes: number }):
     );
 }
 
-/** Writes that can change a bot summary, a connector or a proxy: the owner feed compares at once afterwards. */
-const FEED_WRITE = /Bot|Connector|Prox/;
-const READ = /^(List|Get|Watch|Read|Search|Preview)|Draft/;
-
 /** Nudges the owner feed after successful writes, so other clients see them within ~100 ms, not 2 s. */
 function withFeedNudges(core: GatewayCore, handlers: UiHandlers): UiHandlers {
   // SAFETY: Entries are replaced by wrappers that call the same handler with the same arguments.
   const own = handlers as Record<string, (...args: never[]) => object>;
 
-  for (const method of ui.GatewayService.methods) {
-    if (method.methodKind !== "unary" || !FEED_WRITE.test(method.name) || READ.test(method.name)) continue;
+  for (const [method, policy] of gatewayRpcMethods) {
+    if (method.methodKind !== "unary" || policy.feedNudge === "none") continue;
     const handler = own[method.localName];
 
     if (!handler) continue;
 
-    // Grants and moves change which accounts a bot must reconnect: compare every bot.
-    const full =
-      /^(SaveConnectorAccount|SetConnectorAccess|SetThreadConnectorGrant|DeleteConnectorAccount|DisconnectConnector)$|Move/.test(
-        method.name,
-      );
-
     own[method.localName] = async (...args: never[]) => {
       const result = await handler(...args);
-      core.feeds.nudge(full);
+      core.feeds.nudge(policy.feedNudge === "full");
 
       return result;
     };
