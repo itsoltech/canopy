@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { createHash } from "node:crypto";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
@@ -15,7 +16,8 @@ export function desktopMigrationRoutes(core: GatewayCore, router: ConnectRouter,
         const bearer = /^Bearer\s+(\S+)$/i.exec(context.requestHeader.get("authorization") ?? "")?.[1] ?? "";
         const hash = createHash("sha256").update(bearer).digest("hex");
 
-        const workers = await runtime.runPromise(
+        const workers = await runDatabase(
+          runtime,
           SqlClient.SqlClient.use(
             (sql) => sql`SELECT id FROM workers
             WHERE CAST(id AS TEXT) = ${request.workerId} AND credential_hash = ${hash}

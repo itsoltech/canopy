@@ -260,7 +260,12 @@ export const coreProvidersMethods: CoreProvidersMethods = {
   async setWorkerCliUpdateSettings(this: GatewayCore, request: ui.SetWorkerCliUpdateSettingsRequest): Promise<void> {
     await this.cli.checks.setWorker(request);
     await coreConfigsChanged(this, [request.workerId]);
-    void this.cli.checks.tick(request.workerId).catch(() => undefined);
+
+    const check = () => {
+      void this.cli.checks.tick(request.workerId).catch(() => undefined);
+    };
+
+    if (!this[coreState].actions.defer(check)) check();
   },
 
   /** Login of an instance through the harness's API (Codex: ChatGPT device code); the worker finishes it. */

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { createHmac } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -57,7 +58,7 @@ export async function beginManagedMobilePush(
   const { origin, secretsKey } = options;
   const tokenHash = expoTokenHash(token);
   const input = { origin, tokenHash, encryptedToken: encryptSecret(secretsKey, token) };
-  let state = await runtime.runPromise(reservePushEnrollment(owner, device, input), { signal });
+  let state = await runDatabase(runtime, reservePushEnrollment(owner, device, input), { signal });
 
   if (state?.kind === "grant") {
     const { grant, platform } = state;
@@ -70,7 +71,7 @@ export async function beginManagedMobilePush(
       const renewal = await requestPushRenewal(options, bearer, signal).catch(() => null);
 
       if (renewal) {
-        if (!(await runtime.runPromise(renewPushGrant(owner, device, grant.id, renewal), { signal })))
+        if (!(await runDatabase(runtime, renewPushGrant(owner, device, grant.id, renewal), { signal })))
           throw enrollmentRequired();
 
         if (renewal.reattest) refreshGrantId = grant.id;
@@ -78,7 +79,8 @@ export async function beginManagedMobilePush(
     }
 
     if (refreshGrantId || rejectedGrantId)
-      state = await runtime.runPromise(
+      state = await runDatabase(
+        runtime,
         reservePushEnrollment(owner, device, { ...input, refreshGrantId, rejectedGrantId }),
         { signal },
       );
@@ -103,7 +105,7 @@ export async function beginManagedMobilePush(
 
   if (!reply) return create(ui.BeginManagedMobilePushResponseSchema);
   const claim = encryptSecret(secretsKey, reply.claim);
-  const saved = await runtime.runPromise(savePushChallenge(owner, device, requestId, reply.id, claim), { signal });
+  const saved = await runDatabase(runtime, savePushChallenge(owner, device, requestId, reply.id, claim), { signal });
 
   if (!saved) throw enrollmentRequired();
 
@@ -135,7 +137,7 @@ export async function completeManagedMobilePush(
   )
     throw new ConnectError("Invalid push attestation", Code.InvalidArgument);
   const { origin, secretsKey } = options;
-  const pending = await runtime.runPromise(claimPushChallenge(owner, device, origin, enrollmentId), { signal });
+  const pending = await runDatabase(runtime, claimPushChallenge(owner, device, origin, enrollmentId), { signal });
 
   if (!pending) throw enrollmentRequired();
 
@@ -151,7 +153,8 @@ export async function completeManagedMobilePush(
   const key = pushGrantKey(secretsKey, owner, device, scope);
   const bearer = encryptSecret(key, grant.bearer);
 
-  const stored = await runtime.runPromise(
+  const stored = await runDatabase(
+    runtime,
     registerManagedPush(
       owner,
       device,
@@ -166,7 +169,7 @@ export async function completeManagedMobilePush(
   );
 
   if (!stored) {
-    await runtime.runPromise(enqueuePushRevocation(owner, device, scope, bearer));
+    await runDatabase(runtime, enqueuePushRevocation(owner, device, scope, bearer));
     throw enrollmentRequired();
   }
 

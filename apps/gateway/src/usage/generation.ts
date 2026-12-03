@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import type { Provider, CommandResult } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -25,7 +26,8 @@ export function accountGeneration(
 
   if (!harness || !usages.length) return Promise.resolve();
 
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.withTransaction(

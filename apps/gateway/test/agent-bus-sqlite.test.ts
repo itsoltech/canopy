@@ -7,6 +7,8 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { ActionContext } from "../src/core/action-context.ts";
+import { memoryFor, type MemoryScope } from "../src/memory/store.ts";
 import { GatewayCore } from "../src/core/core.ts";
 import { gatewayRuntime } from "../src/runtime.ts";
 import { AgentBusStore, GatewayStore } from "../src/store/index.ts";
@@ -60,6 +62,24 @@ beforeAll(async () => {
 afterAll(async () => {
   await peer?.dispose();
   await runtime?.dispose();
+});
+
+test("a rolled-back action cannot publish its memory search index under a reused SQLite revision", async () => {
+  const { project, user } = await setupOwner();
+  const actions = new ActionContext(runtime);
+  const memory = memoryFor(runtime);
+  const scope: MemoryScope = { kind: "project", projectId: project };
+  const search = async () => (await memory.search(user, [scope], ["handover"])).map((note) => note.body);
+
+  await expect(
+    actions.transaction(async () => {
+      await memory.save(user, scope, { title: "handover", body: "uncommitted" });
+      expect(await search()).toEqual(["uncommitted"]);
+      throw new Error("cancel handover");
+    }),
+  ).rejects.toThrow("cancel handover");
+  await memory.save(user, scope, { title: "handover", body: "committed" });
+  expect(await search()).toEqual(["committed"]);
 });
 
 test("a child inherits the calling turn's ceiling and only one completion is delivered across gateways", async () => {

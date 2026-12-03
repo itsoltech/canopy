@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite, uuidSet, secondsFromNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -27,7 +28,8 @@ export class AutoUpdateStore {
   async due(online: readonly string[]): Promise<boolean> {
     const owner = this.owner;
 
-    const rows = await this.runtime.runPromise(
+    const rows = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import type { gatewayRuntime } from "../runtime.ts";
 import { pruneDatabase } from "./prune.ts";
 import { notifyDraftOwner } from "../drafts/events.ts";
@@ -15,8 +16,7 @@ export class DatabaseMaintenance {
 
   start() {
     this.#timer ??= setInterval(() => {
-      this.#running ??= this.runtime
-        .runPromise(pruneDatabase(this.owner, this.threadsChanged))
+      this.#running ??= runDatabase(this.runtime, pruneDatabase(this.owner, this.threadsChanged))
         .then(
           (touched) => {
             if (touched) notifyDraftOwner(this.runtime, this.owner);

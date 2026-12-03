@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { rowLock } from "./storage.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -16,7 +17,8 @@ export function allowThreadConnector(
   interaction: ui.Interaction,
   tool: ConnectorTool,
 ) {
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

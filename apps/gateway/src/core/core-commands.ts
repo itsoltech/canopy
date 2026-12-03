@@ -147,10 +147,10 @@ function sendWorkerCommand(
 
 /** A bot turn command goes only while its turn runs; an unsent trigger command also needs its events current. */
 async function botTurnDispatchable(hostContext: GatewayCore, command: Command) {
-  const { options } = hostContext[coreState];
+  const { actions, options } = hostContext[coreState];
   const draining = options.relocation?.draining;
 
-  if (!(await options.runtime.runPromise(BotStore.use((s) => s.harnessDispatchable(command.commandId, draining))))) {
+  if (!(await actions.run(BotStore.use((s) => s.harnessDispatchable(command.commandId, draining))))) {
     if (!draining)
       await coreRun(hostContext, (s) => s.commandDone(command.commandId, false, { errorCode: "TURN_NOT_RUNNING" }));
 
@@ -161,7 +161,7 @@ async function botTurnDispatchable(hostContext: GatewayCore, command: Command) {
   // recorded with the check.
   const now = hostContext.bots.now();
 
-  return options.runtime.runPromise(BotStore.use((s) => s.triggerDispatchable(command.commandId, now)));
+  return actions.run(BotStore.use((s) => s.triggerDispatchable(command.commandId, now)));
 }
 
 // A previous connection may already have applied the rewind. Wait for a worker that can return its binding receipt.
@@ -204,7 +204,7 @@ async function deliverCommand(
     const epoch = connection.registrationEpoch;
 
     if (command.kind.case === "runBotTurn" && epoch !== undefined)
-      await hostContext[coreState].options.runtime.runPromise(
+      await hostContext[coreState].actions.run(
         BotStore.use((s) => s.refuseBotCommand(command.commandId, workerId, epoch)),
       );
 
@@ -419,7 +419,7 @@ async function commandFailed(
       await coreRun(hostContext, (s) => s.setThreadStatus(threadId, "failed", `${result.errorCode}: ${reason}`));
       await coreBroadcastThread(hostContext, threadId);
 
-      const failed = await hostContext[coreState].options.runtime.runPromise(
+      const failed = await hostContext[coreState].actions.run(
         AgentBusStore.use((s) =>
           s.failQueuedTurns(threadId, `the thread could not be created: ${result.errorCode}: ${reason}`),
         ),

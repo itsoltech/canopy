@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { MIRROR_CURSOR } from "@canopy/domain/thread-mirror";
 import { syncMetrics } from "@canopy/transport";
@@ -81,7 +82,8 @@ class ThreadWatchRevisions {
       const owner = this.owner;
       const ids = [...new Set(watches.map((watch) => watch.thread))];
 
-      const rows = await this.runtime.runPromise(
+      const rows = await runDatabase(
+        this.runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 

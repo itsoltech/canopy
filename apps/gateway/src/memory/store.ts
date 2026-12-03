@@ -1,3 +1,4 @@
+import { activeAction, runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { timestampParam } from "../sql-values.ts";
 import { Effect, Predicate } from "effect";
@@ -73,18 +74,28 @@ class MemoryStore {
 
   constructor(readonly runtime: MemoryRuntime) {}
 
+  readonly run: MemoryRunner = (effect) => runDatabase(this.runtime, effect);
+
   async search(
     owner: string,
     scopes: readonly MemoryScope[],
     queries: readonly string[],
     limit?: number,
     automatic = false,
-    run: MemoryRunner = this.runtime.runPromise,
+    run: MemoryRunner = this.run,
   ) {
     const keys = [...new Set(scopes.map(scopeKey))].sort();
     const count = pageLimit(limit, 5, 20);
 
     if (!keys.length || !queries.some((query) => query.trim())) return [];
+
+    // Uncommitted revisions can roll back and be reused. Keep that snapshot out of the shared index.
+    if (activeAction(this.runtime)) {
+      const view = await run(SqlClient.SqlClient.use((sql) => snapshot(sql, owner, keys)));
+
+      return new MemoryIndex(view.notes).search(queries, count, automatic);
+    }
+
     const cacheKey = JSON.stringify([owner, keys]);
     const [probe] = await run(SqlClient.SqlClient.use((sql) => scopeVersion(sql, owner, keys)));
     // SAFETY: The ungrouped revision aggregate always yields exactly one row.
@@ -108,7 +119,7 @@ class MemoryStore {
     const keys = scopes.map(scopeKey);
     const count = pageLimit(limit, 5, 20);
 
-    const rows = await this.runtime.runPromise(
+    const rows = await this.run(
       SqlClient.SqlClient.use(
         (sql) => sql<NoteRow>`
       SELECT * FROM agent_memory_notes WHERE owner_user_id=${owner} AND pinned AND scope_key IN ${sql.in(keys)}
@@ -129,7 +140,7 @@ class MemoryStore {
 
     if (text.length > 200 || text.includes("\0")) throw new Invalid("Use up to 200 characters to search notes.");
 
-    const rows = await this.runtime.runPromise(
+    const rows = await this.run(
       SqlClient.SqlClient.use((sql) => {
         const filter = Predicate.isString(scope)
           ? sql`AND scope_key LIKE ${`${scope}:%`}`
@@ -168,7 +179,7 @@ class MemoryStore {
   }
 
   async filterScopes(owner: string) {
-    const rows = await this.runtime.runPromise(
+    const rows = await this.run(
       SqlClient.SqlClient.use(
         (sql) => sql<{ scope_key: string }>`SELECT s.scope_key FROM agent_memory_scopes s
           WHERE s.owner_user_id=${owner} AND s.project_id IS NOT NULL
@@ -184,7 +195,7 @@ class MemoryStore {
     scope: MemoryScope,
     draft: MemoryDraft,
     options: SaveOptions = {},
-    run: MemoryRunner = this.runtime.runPromise,
+    run: MemoryRunner = this.run,
   ) {
     return run(SqlClient.SqlClient.use((sql) => saveNote(sql, owner, scope, draft, options)));
   }
@@ -192,13 +203,11 @@ class MemoryStore {
   async edit(owner: string, id: string, draft: MemoryDraft, expectedRevision: number) {
     const validated = checkedDraft(draft);
 
-    return this.runtime.runPromise(
-      SqlClient.SqlClient.use((sql) => editNote(sql, owner, id, validated, expectedRevision)),
-    );
+    return this.run(SqlClient.SqlClient.use((sql) => editNote(sql, owner, id, validated, expectedRevision)));
   }
 
   async remove(owner: string, id: string, expectedRevision: number) {
-    await this.runtime.runPromise(SqlClient.SqlClient.use((sql) => removeNote(sql, owner, id, expectedRevision)));
+    await this.run(SqlClient.SqlClient.use((sql) => removeNote(sql, owner, id, expectedRevision)));
   }
 }
 

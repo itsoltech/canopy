@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { computerQuery, type ComputerColumns, type ComputerQuery, type ComputerDialect } from "./storage.ts";
 import { rowLock, databaseNow, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
 import { hostname } from "node:os";
@@ -82,7 +83,7 @@ export class ComputerStore {
 
   /** Preserve the request's SQL connection when peer/config lookups run during linked agent admission. */
   run<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A> {
-    return this.actions ? this.actions.run(effect) : this.runtime.runPromise(effect);
+    return this.actions ? this.actions.run(effect) : runDatabase(this.runtime, effect);
   }
   query<A extends object>(
     text: string,
@@ -178,7 +179,8 @@ export class ComputerStore {
     const secret = randomBytes(16).toString("hex");
     // A new code revokes all outstanding invitations. No plaintext is persisted.
     const { owner } = this;
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(
@@ -204,7 +206,8 @@ export class ComputerStore {
     const { owner } = this;
 
     // Commit failed attempts as well as successful exchanges. Locks serialize revoke/replay.
-    const result = await this.runtime.runPromise(
+    const result = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -276,7 +279,8 @@ export class ComputerStore {
     const identity = certificateIdentity(certificate);
     const hello = this.validateHello(input, identity.nodeId);
     const { owner } = this;
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       SqlClient.SqlClient.use((sql) =>
         sql.withTransaction(
           Effect.gen(function* () {
@@ -324,7 +328,8 @@ export class ComputerStore {
   }
   async remove(nodeId: string, revoke: boolean) {
     const { owner } = this;
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(

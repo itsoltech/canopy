@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
@@ -15,7 +16,8 @@ export async function overviewThreadHeads(core: GatewayCore, ids: readonly strin
   const requested = [...new Set(ids)].map((key) => ({ key, ...splitId(key) }));
   const { runtime, userId } = core[coreState].options;
 
-  const rows = await runtime.runPromise(
+  const rows = await runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

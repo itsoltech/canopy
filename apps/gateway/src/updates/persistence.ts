@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -36,7 +37,8 @@ export class UpdatePersistence {
   async admin(): Promise<boolean> {
     const userId = this.userId;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const rows = yield* sql<{ role: string }>`SELECT role FROM users WHERE id = ${userId}`;
@@ -48,7 +50,8 @@ export class UpdatePersistence {
   async channel(): Promise<string | undefined> {
     const userId = this.userId;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -62,7 +65,8 @@ export class UpdatePersistence {
   }
   async setChannel(channel: string): Promise<void> {
     const userId = this.userId;
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${userId}, ${JSON.stringify({ updateChannel: channel })}, 1)
@@ -73,7 +77,8 @@ export class UpdatePersistence {
   async workers(includeCommands = true): Promise<WorkerUpdateRow[]> {
     const userId = this.userId;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -115,7 +120,8 @@ export class UpdatePersistence {
       workerLinkProtocol: hello.workerLinkProtocol,
     };
 
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE workers SET version = ${hello.version}, os = ${hello.os}, arch = ${hello.arch},
@@ -130,7 +136,8 @@ export class UpdatePersistence {
   }
   async saveCommand(workerId: string, command: update.UpdateCommand): Promise<void> {
     const userId = this.userId;
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const nextCommand = JSON.stringify(toJson(update.UpdateCommandSchema, command));
@@ -161,7 +168,8 @@ export class UpdatePersistence {
         : { downloadProgress: progress },
     );
 
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE workers SET capabilities = ${

@@ -2,12 +2,93 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { tempDir } from "@canopy/testing";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer, withSqliteContext } from "../src/sqlite-client/index.ts";
 
 const directory = tempDir("canopy-sqlite-client-");
 const immediate = { startImmediately: true };
+
+test("a fresh runtime call cannot reacquire its own SQLite lease", async () => {
+  const runtime = ManagedRuntime.make(sqliteLayer(":memory:"));
+  const peer = ManagedRuntime.make(sqliteLayer(":memory:"));
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+    const read = () => runtime.runPromise(sql`SELECT 1`.values);
+
+    const nested = Effect.promise(async () => {
+      await Promise.resolve();
+      await expect(read()).rejects.toThrow("Cannot reacquire the SQLite connection");
+      await expect(runtime.runPromise(sql.withTransaction(sql`SELECT 1`))).rejects.toThrow("Cannot reacquire");
+      expect(await peer.runPromise(SqlClient.SqlClient.use((other) => other`SELECT 2`.values))).toEqual([[2]]);
+    });
+
+    let afterCommit: readonly (readonly unknown[])[] | undefined;
+    await runtime.runPromise(
+      sql.withTransaction(
+        sql.withTransaction(
+          Effect.andThen(
+            nested,
+            sql.afterCommit(
+              Effect.promise(async () => {
+                afterCommit = await read();
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(afterCommit).toEqual([[1]]);
+    await runtime.runPromise(Effect.scoped(Effect.andThen(sql.reserve, nested)));
+
+    expect(await Promise.all([read(), read()])).toEqual([[[1]], [[1]]]);
+  } finally {
+    await peer.dispose();
+    await runtime.dispose();
+  }
+});
+
+test("independent promises queue for a lease and detached descendants can read after release", async () => {
+  const runtime = ManagedRuntime.make(sqliteLayer(":memory:"));
+  const entered = Promise.withResolvers<void>();
+  const resumeOwner = Promise.withResolvers<void>();
+  const committed = Promise.withResolvers<void>();
+
+  try {
+    const sql = await runtime.runPromise(SqlClient.SqlClient);
+    await runtime.runPromise(sql`CREATE TABLE edits(id INTEGER)`);
+    const read = () => runtime.runPromise(sql`SELECT id FROM edits`.values);
+
+    const owner = runtime.runPromise(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO edits VALUES (42)`;
+
+          return yield* Effect.promise(async () => {
+            const detached = committed.promise.then(read);
+            entered.resolve();
+            await resumeOwner.promise;
+
+            return { detached };
+          });
+        }),
+      ),
+    );
+
+    await entered.promise;
+    const waiter = read();
+    resumeOwner.resolve();
+    const [result, rows] = await Promise.all([owner, waiter]);
+    committed.resolve();
+    expect(rows).toEqual([[42]]);
+    expect(await result.detached).toEqual([[42]]);
+  } finally {
+    resumeOwner.resolve();
+    committed.resolve();
+    await runtime.dispose();
+  }
+});
 
 test("outside reads and writes wait for an interrupted owner's transaction to roll back", async () => {
   await Effect.runPromise(

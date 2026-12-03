@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { noticeRows, historyRows, type HistoryRow, type NoticeRow } from "./history-query.ts";
 import { rowLock, secondsFromNow } from "../store/storage-sql.ts";
 import { configRows } from "./record-query.ts";
@@ -32,7 +33,8 @@ import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 
 /** Old releases also stored equal values in history. Reconcile on read, including after restart. */
 async function unresolved(sync: ConfigSync, rows: readonly NoticeRow[]) {
-  return sync.store.runtime.runPromise(
+  return runDatabase(
+    sync.store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const same = yield* configEquality(sql, sync.store.owner, sync.store.key);
@@ -90,7 +92,8 @@ const nameOf = (fields: Record<string, { value: JsonValue } | undefined> | null 
 };
 
 export async function configNotices(sync: ConfigSync) {
-  const rows = await sync.store.runtime.runPromise(
+  const rows = await runDatabase(
+    sync.store.runtime,
     SqlClient.SqlClient.use((sql) => noticeRows(sql, sync.store.owner)).pipe(queryFamily("config.sync"), queryRpc),
   );
 
@@ -216,7 +219,8 @@ export async function manageConfigNotice(sync: ConfigSync, id: string, action: s
     throw new ConnectError("Choose Restore or Dismiss", Code.InvalidArgument);
   const { store, host } = sync;
 
-  const outcome = await store.runtime.runPromise(
+  const outcome = await runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

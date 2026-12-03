@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -101,7 +102,8 @@ async function sendPost(c: ToolContext, provider: MessengerProvider) {
   const credentials = await c.core.messengers.run((s) => s.credentials(userId, accountId, messengerTransport));
 
   const files = attachmentIds.length
-    ? await runtime.runPromise(
+    ? await runDatabase(
+        runtime,
         SqlClient.SqlClient.use((sql) =>
           postFileRows(sql, c, provider, attachmentIds).pipe(Effect.flatMap(readPostFiles)),
         ),
@@ -174,7 +176,8 @@ function subscriptionPost(provider: MessengerProvider) {
 
       if (!attachmentIds.length) return { requireApproval: true };
 
-      const files = await c.options.runtime.runPromise(
+      const files = await runDatabase(
+        c.options.runtime,
         SqlClient.SqlClient.use((sql) => postFileRows(sql, c, provider, attachmentIds)),
       );
 

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { arrayParam, jsonRows, wallTime } from "../sql-values.ts";
 import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import { createHash, randomBytes } from "node:crypto";
@@ -85,8 +86,12 @@ export class WorkerAdministration {
     const { runtime, userId } = this.options;
 
     const [settings, enrollments] = await Promise.all([
-      runtime.runPromise(SettingsStore.use((s) => s.user(userId))),
-      runtime.runPromise(
+      runDatabase(
+        runtime,
+        SettingsStore.use((s) => s.user(userId)),
+      ),
+      runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
@@ -114,7 +119,8 @@ export class WorkerAdministration {
     const { runtime, userId } = this.options;
     const token = enrollmentSecret();
 
-    const enrollment = await runtime.runPromise(
+    const enrollment = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -151,7 +157,8 @@ export class WorkerAdministration {
     if (!uuid(id)) throw new ConnectError("Enrollment not found", Code.NotFound);
     const { runtime, userId } = this.options;
 
-    const rows = await runtime.runPromise(
+    const rows = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -204,7 +211,8 @@ export class WorkerAdministration {
 
     const { runtime } = this.options;
 
-    const result = await runtime.runPromise(
+    const result = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -275,7 +283,8 @@ export class WorkerAdministration {
     const credential = action === "rotate" ? secret() : "";
 
     // The database matches ids case-insensitively; everything after it uses the stored id.
-    const id = await runtime.runPromise(
+    const id = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 

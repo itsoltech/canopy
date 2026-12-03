@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
 import { slackPostFileRows } from "../connectors/slack-post-files.ts";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
@@ -47,7 +48,7 @@ export async function describeBotTool(core: GatewayCore, tool: ToolSpec, args: J
 
   if (
     (usesThreadConnection(tool.name) || args["thread_id"] || args["project_id"]) &&
-    !(await options.runtime.runPromise(botThreadConnectionEnabled(options.userId)))
+    !(await runDatabase(options.runtime, botThreadConnectionEnabled(options.userId)))
   )
     return statusPhrase(tool);
   const ref = Object.values(args).find((v) => Predicate.isString(v) && splitId(v).node);
@@ -119,7 +120,8 @@ export async function prepareBotTool(
   ) {
     if (!slackPostChannel(call.arguments)) throw new Invalid("Choose a Slack conversation and valid attachment IDs.");
 
-    const files = await options.runtime.runPromise(
+    const files = await runDatabase(
+      options.runtime,
       slackPostFileRows(
         { userId: options.userId, botId: turn.bot_id, turnId: turn.id, botLease: turn.lease_token },
         forwardingIds(call.arguments),
@@ -206,7 +208,7 @@ function localBotMessageArgs(core: GatewayCore, name: string, args: JsonObject):
 async function availableBotCall(options: GatewayCoreOptions, call: StoredCall): Promise<StoredCall> {
   const name = call.tool.name;
 
-  if (!usesThreadConnection(name) || (await options.runtime.runPromise(botThreadConnectionEnabled(options.userId))))
+  if (!usesThreadConnection(name) || (await runDatabase(options.runtime, botThreadConnectionEnabled(options.userId))))
     return call;
 
   if (threadToolNames.has(name) || call.arguments["scope"] === "platform") throw new Invalid(BOT_THREADS_DISCONNECTED);
@@ -271,7 +273,10 @@ export async function botPlatform(
   const user = options.userId;
 
   const action = <A, E>(effect: Effect.Effect<A, E, GatewayStore | BotStore>) =>
-    options.runtime.runPromise(BotStore.use((s) => s.action(turn, call, effect)));
+    runDatabase(
+      options.runtime,
+      BotStore.use((s) => s.action(turn, call, effect)),
+    );
 
   try {
     call = await availableBotCall(options, call);
@@ -431,7 +436,7 @@ async function listBotModels(core: GatewayCore, turn: BotTurn, { string, optiona
 async function startThread(core: GatewayCore, turn: BotTurn, call: StoredCall, { string, optional }: Args) {
   const owner = core[coreState].options.userId;
   const config = (await core.bots.get(turn.bot_id)).configuration!;
-  const defaults = await core[coreState].options.runtime.runPromise(SettingsStore.use((s) => s.user(owner)));
+  const defaults = await core[coreState].actions.run(SettingsStore.use((s) => s.user(owner)));
 
   const permission = botThreadPermission(config, defaults.threadDefaults?.permissionMode);
 

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { agentBinding } from "./agent-access.ts";
 import { ownerModuleEnabled } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
@@ -37,7 +38,7 @@ export class GitHubAccounts {
     settleCheckNotes?: () => Promise<void>,
   ) {
     this.run = async (use) => {
-      const result = await runtime.runPromise(Effect.exit(GatewayStore.use((s) => use(s.github)).pipe(queryRpc)));
+      const result = await runDatabase(runtime, Effect.exit(GatewayStore.use((s) => use(s.github)).pipe(queryRpc)));
 
       if (Exit.isFailure(result)) throw Cause.squash(result.cause);
 
@@ -69,7 +70,7 @@ export class GitHubAccounts {
     return agentBinding(this, connectorId, expectedRevision);
   }
   threadsEnabled() {
-    return this.runtime.runPromise(ownerModuleEnabled(this.owner, "threads"));
+    return runDatabase(this.runtime, ownerModuleEnabled(this.owner, "threads"));
   }
   async list() {
     await this.pat.invalidate();

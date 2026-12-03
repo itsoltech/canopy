@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
@@ -131,7 +132,7 @@ async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Auth
   ensureLive(core, lease);
   const { runtime, userId } = core[coreState].options;
 
-  if (!(await runtime.runPromise(ownerModuleEnabled(userId, "threads"))))
+  if (!(await runDatabase(runtime, ownerModuleEnabled(userId, "threads"))))
     throw new Error(moduleDisabledMessage("threads"));
   const thread = await coreRun(core, (store) => store.thread(request.threadId));
   const turn = await coreRun(core, (store) => store.runningTurn(request.threadId));

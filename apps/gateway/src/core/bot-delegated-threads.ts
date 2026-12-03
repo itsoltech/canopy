@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import type { bots } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -14,7 +15,8 @@ export type DelegatedThreadCounts = Pick<bots.BotDelegatedThreads, "working" | "
 export function delegatedThreadCounts(core: GatewayCore): Promise<ReadonlyMap<string, DelegatedThreadCounts>> {
   const { runtime, userId } = core[coreState].options;
 
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     SqlClient.SqlClient.use(
       (sql) => sql<DelegatedThreadCounts & { id: string }>`
         WITH delegated AS (

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { SqlClient } from "effect/sql";
 import { botConversationAccessKey } from "./conversation-access-key.ts";
 import { Provider } from "@canopy/contracts";
@@ -30,7 +31,8 @@ export async function botModelContext(
   const access = await runtime.run((s) => s.memoryAccess(options.userId, turn));
 
   const conversationAccessKey = access.messagingTurn
-    ? await options.runtime.runPromise(
+    ? await runDatabase(
+        options.runtime,
         SqlClient.SqlClient.use((sql) => botConversationAccessKey(sql, options.userId, turn.bot_id)),
       )
     : undefined;

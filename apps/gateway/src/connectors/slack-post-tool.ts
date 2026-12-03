@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ConnectorToolSchema, type ConnectorTool } from "@canopy/contracts";
 import type { AttachmentLimits, JsonObject } from "@canopy/domain";
@@ -125,7 +126,8 @@ export async function prepareSlackPost(
 ) {
   const input = decode(args);
 
-  const credentials = await runtime.runPromise(
+  const credentials = await runDatabase(
+    runtime,
     MessengerStore.use((s) => s.credentials(source.userId, senderId, transport)),
   );
 
@@ -133,7 +135,7 @@ export async function prepareSlackPost(
 
   if (input.attachment_ids) {
     try {
-      files = await runtime.runPromise(slackPostFiles(source, input.attachment_ids, await attachmentLimits()));
+      files = await runDatabase(runtime, slackPostFiles(source, input.attachment_ids, await attachmentLimits()));
     } catch (error) {
       const text =
         error instanceof Invalid

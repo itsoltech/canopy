@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { GitHubToolFailure } from "../connectors/github-repository-tools.ts";
 import { Schema, type Effect } from "effect";
 import { DEFAULT_BUS_LIMITS, SETTINGS_REPLY_GUIDANCE } from "@canopy/domain";
@@ -203,7 +204,12 @@ export async function turnInstructions(
     return "You have received private feedback on a message in your conversation. Read the reaction notification silently. No further action is needed.";
 
   const timezone =
-    (await ctx.options.runtime.runPromise(SettingsStore.use((s) => s.user(ctx.options.userId)))).timezone || "UTC";
+    (
+      await runDatabase(
+        ctx.options.runtime,
+        SettingsStore.use((s) => s.user(ctx.options.userId)),
+      )
+    ).timezone || "UTC";
 
   const now = clock();
 

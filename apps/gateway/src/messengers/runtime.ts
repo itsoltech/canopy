@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled } from "../store/module-access.ts";
 import type { Effect } from "effect";
 import { BotStore } from "../bots/store.ts";
@@ -30,11 +31,11 @@ export class MessengerRuntime {
   }
 
   run<A, E>(use: (store: MessengerStore["Service"]) => Effect.Effect<A, E>): Promise<A> {
-    return this.options.runtime.runPromise(MessengerStore.use(use));
+    return runDatabase(this.options.runtime, MessengerStore.use(use));
   }
 
   enabled(): Promise<boolean> {
-    return this.options.runtime.runPromise(ownerModuleEnabled(this.owner, "bots"));
+    return runDatabase(this.options.runtime, ownerModuleEnabled(this.owner, "bots"));
   }
 
   now(): Date {
@@ -149,7 +150,10 @@ export class MessengerRuntime {
   }
 
   async #steer(input: SteerInput): Promise<void> {
-    const job = await this.options.runtime.runPromise(BotStore.use((s) => s.harnessTurn(input.turnId)));
+    const job = await runDatabase(
+      this.options.runtime,
+      BotStore.use((s) => s.harnessTurn(input.turnId)),
+    );
 
     const accepted =
       job?.outcome === null &&

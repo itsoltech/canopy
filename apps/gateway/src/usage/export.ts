@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { messageTimestamp } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, ui } from "@canopy/contracts";
@@ -58,7 +59,8 @@ function groupUsageBuckets(
 export async function exportUsageBuckets(store: ComputerStore, request: link.UsageBucketsRequest) {
   const identity = await store.identity();
 
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const state = yield* ensureUsageState(sql, store.owner);

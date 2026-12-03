@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { fromBinary, type DescMessage, type Message } from "@bufbuild/protobuf";
@@ -22,7 +23,8 @@ export async function* publishMirrorInstances(
 ) {
   for await (const update of updates) {
     if (update.overview && host.config) {
-      const rows = await host.store.runtime.runPromise(
+      const rows = await runDatabase(
+        host.store.runtime,
         SqlClient.SqlClient.use(
           (sql) =>
             sql<{ global_id: string; local_id: string }>`SELECT i.global_id,i.local_id FROM config_items i
@@ -87,7 +89,8 @@ export function readMirrorInstances(
   desc: DescMessage,
   messages: readonly Message[],
 ) {
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     SqlClient.SqlClient.use((sql) => localizeMirrorInstances(sql, store.owner, node, desc, messages)),
   );
 }

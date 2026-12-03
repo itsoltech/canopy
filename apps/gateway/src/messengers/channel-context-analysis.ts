@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { matchChannelTopics } from "./channel-context-search.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -153,7 +154,8 @@ async function generateTopics(core: GatewayCore, job: ChannelAnalysis, batch: An
   const { connection, worker, provider, profileId, model, effort } = target;
   const commandId = Bun.randomUUIDv7();
 
-  const sent = await runtime.runPromise(
+  const sent = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -189,19 +191,27 @@ async function generateTopics(core: GatewayCore, job: ChannelAnalysis, batch: An
 /** Runs beside delivery and ingestion. A gateway restart can reclaim an expired batch. */
 export async function analyzeSlackChannel(core: GatewayCore, now: () => Date) {
   const { runtime, userId: owner } = core[coreState].options;
-  const job = await runtime.runPromise(SqlClient.SqlClient.use((sql) => reserveChannelAnalysis(sql, owner, now())));
+
+  const job = await runDatabase(
+    runtime,
+    SqlClient.SqlClient.use((sql) => reserveChannelAnalysis(sql, owner, now())),
+  );
 
   if (!job) return;
   let finished = false;
 
   try {
-    const batch = await runtime.runPromise(SqlClient.SqlClient.use((sql) => analysisBatch(sql, job)));
+    const batch = await runDatabase(
+      runtime,
+      SqlClient.SqlClient.use((sql) => analysisBatch(sql, job)),
+    );
 
     if (!batch) return;
     const topics = batch.prompt ? await generateTopics(core, job, batch, now) : [];
 
     if (!topics) return;
-    finished = await runtime.runPromise(
+    finished = await runDatabase(
+      runtime,
       SqlClient.SqlClient.use((sql) =>
         sql.withTransaction(
           Effect.gen(function* () {
@@ -214,6 +224,10 @@ export async function analyzeSlackChannel(core: GatewayCore, now: () => Date) {
       ),
     );
   } finally {
-    if (!finished) await runtime.runPromise(SqlClient.SqlClient.use((sql) => retryChannelAnalysis(sql, job, now())));
+    if (!finished)
+      await runDatabase(
+        runtime,
+        SqlClient.SqlClient.use((sql) => retryChannelAnalysis(sql, job, now())),
+      );
   }
 }

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -40,7 +41,8 @@ export class GatewayDepartures {
   async snapshot(): Promise<ui.GatewayDeparture | undefined> {
     const owner = this.owner;
 
-    const rows = await this.runtime.runPromise(
+    const rows = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -138,7 +140,8 @@ export class GatewayDepartures {
   private async write(value: ui.GatewayDeparture) {
     const owner = this.owner;
     const json = JSON.stringify({ gatewayDeparture: toJson(ui.GatewayDepartureSchema, value) });
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}, ${json}, 1)

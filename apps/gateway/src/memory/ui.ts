@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { uuidSet } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { EmptySchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -36,7 +37,8 @@ function scopeFilter(scope: ui.MemoryNoteScope): MemoryScope["kind"] | undefined
 }
 
 function scopeLabels(runtime: CoreRuntime, ownerId: string, scopes: readonly MemoryScope[]) {
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const projects = new Set<string>();

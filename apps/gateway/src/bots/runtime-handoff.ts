@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { fromJson } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { SettingsStore } from "../store/settings.ts";
@@ -33,7 +34,12 @@ export async function runHandoff(
       const context = await runtime.run((s) => s.handoffContext(turn));
 
       const timezone =
-        (await options.runtime.runPromise(SettingsStore.use((s) => s.user(options.userId)))).timezone || "UTC";
+        (
+          await runDatabase(
+            options.runtime,
+            SettingsStore.use((s) => s.user(options.userId)),
+          )
+        ).timezone || "UTC";
 
       const time = `Current time: ${runtime.now().toISOString()} (UTC). User timezone: ${timezone}.`;
 

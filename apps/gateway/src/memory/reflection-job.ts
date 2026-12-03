@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { rowLock, isSqlite, uuidSet } from "../store/storage-sql.ts";
 import { jsonRows, canonicalTime, timestampParam } from "../sql-values.ts";
 import { Effect } from "effect";
@@ -175,7 +176,11 @@ export async function tickReflection(core: GatewayCore, now = new Date()) {
 
   if (relocation?.draining) return;
   const started = performance.now();
-  const run = await runtime.runPromise(SqlClient.SqlClient.use((sql) => prepare(sql, userId, now)));
+
+  const run = await runDatabase(
+    runtime,
+    SqlClient.SqlClient.use((sql) => prepare(sql, userId, now)),
+  );
 
   if (!run) return;
 
@@ -183,7 +188,8 @@ export async function tickReflection(core: GatewayCore, now = new Date()) {
 
   if (relocation?.draining) return;
 
-  const id = await runtime.runPromise(
+  const id = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) => reserve(sql, run, !!target?.connection.isOpen, now)),
   );
 
@@ -201,7 +207,10 @@ export async function tickReflection(core: GatewayCore, now = new Date()) {
   );
 
   const finished = currentTime();
-  await runtime.runPromise(SqlClient.SqlClient.use((sql) => finish(sql, run, id, result, finished)));
+  await runDatabase(
+    runtime,
+    SqlClient.SqlClient.use((sql) => finish(sql, run, id, result, finished)),
+  );
 
   if (result.state === "completed") core.feeds.habitsChanged();
 }

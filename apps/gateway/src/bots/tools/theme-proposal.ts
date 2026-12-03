@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import {
   cornerRadiusNames,
   encodeThemeBuilderPatch,
@@ -47,7 +48,8 @@ export const proposeCanopyTheme = define(
     )
       throw new Invalid("Include at least one color, corner radius, or spacing change.");
 
-    return c.options.runtime.runPromise(
+    return runDatabase(
+      c.options.runtime,
       BotStore.use((s) =>
         s.action(
           c.turn,

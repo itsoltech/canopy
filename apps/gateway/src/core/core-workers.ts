@@ -288,7 +288,7 @@ async function ingestReceived(
   if (threads.length === 0) return;
   await hostContext.connectors.enrich(threads);
 
-  const result = await hostContext[coreState].options.runtime.runPromise(
+  const result = await hostContext[coreState].actions.run(
     Ingest.use((i) => i.ingest(connection.workerId, journalId, threads, fallback)),
   );
 

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { databaseNow, uuidSet } from "../store/storage-sql.ts";
 import { SqlClient } from "effect/sql";
 import { create, fromBinary, toBinary, type Message } from "@bufbuild/protobuf";
@@ -82,7 +83,7 @@ export class ThreadMirror {
       return { snapshot: create(ui.ThreadSnapshotSchema, { thread: threadHeader }), cursor: "" };
     }
 
-    const saved = await this.store.runtime.runPromise(readMirrorSnapshot(this.store.owner, node, thread));
+    const saved = await runDatabase(this.store.runtime, readMirrorSnapshot(this.store.owner, node, thread));
 
     if (saved) {
       await readMirrorInstances(this.store, node, ui.ThreadSnapshotSchema, [saved.snapshot]);
@@ -161,7 +162,7 @@ export class ThreadMirror {
   ) {
     // A revoked relay home is re-inserted as a callback-only origin in the same catalog
     // transaction that purged its mirror. A late subscription must not recreate it.
-    const [state] = await this.store.runtime.runPromise(fenceMirrorSubscription(this.store.owner, node));
+    const [state] = await runDatabase(this.store.runtime, fenceMirrorSubscription(this.store.owner, node));
 
     if (!state) throw new ConnectError("Thread mirror subscription superseded", Code.Aborted);
     let generation = state.generation;
@@ -216,7 +217,10 @@ export class ThreadMirror {
           generation = crypto.randomUUID();
 
           if (
-            !(await this.store.runtime.runPromise(registerMirrorGeneration(this.store.owner, node, generation, state)))
+            !(await runDatabase(
+              this.store.runtime,
+              registerMirrorGeneration(this.store.owner, node, generation, state),
+            ))
           )
             throw new ConnectError("Thread mirror subscription superseded", Code.Aborted);
           resetting = true;
@@ -272,7 +276,8 @@ export class ThreadMirror {
       }
     } finally {
       if (resetting)
-        await this.store.runtime.runPromise(
+        await runDatabase(
+          this.store.runtime,
           SqlClient.SqlClient.use(
             (sql) =>
               sql`UPDATE computer_mirror_generations SET lease_until=${databaseNow(sql)} WHERE owner_user_id=${this.store.owner}
@@ -365,7 +370,8 @@ export class ThreadMirror {
         // Coalesce repeated invalidations (e.g. streaming deltas) into one projection per poll.
         // Forks inherit source items/turns: reconciliation of the source also invalidates descendants.
         const ids = changes!.threads.length
-          ? await this.store.runtime.runPromise(
+          ? await runDatabase(
+              this.store.runtime,
               SqlClient.SqlClient.use(
                 (sql) =>
                   sql<{ id: string }>`WITH RECURSIVE affected(id) AS (

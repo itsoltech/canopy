@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { databaseNow, rowLock } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -56,7 +57,8 @@ export class WorkerSsh {
     const { runtime, userId } = this.options;
     const master = this.options.secretsKey ?? loadSecretsKey(Bun.env);
 
-    return runtime.runPromise(
+    return runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -86,7 +88,8 @@ export class WorkerSsh {
   async #pin(target: SshTarget, fingerprint?: string): Promise<string | undefined> {
     const { runtime, userId } = this.options;
 
-    return runtime.runPromise(
+    return runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -108,7 +111,8 @@ export class WorkerSsh {
   }
   async #audit(action: string) {
     const { runtime, userId } = this.options;
-    await runtime.runPromise(
+    await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)

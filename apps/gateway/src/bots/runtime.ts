@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { botModelContext, botModelReply, endSupersededTrigger, TriggerSuperseded } from "./runtime-reply.ts";
 import { create } from "@bufbuild/protobuf";
 import { bots, type ui } from "@canopy/contracts";
@@ -76,7 +77,7 @@ export class BotsRuntime {
     return botModelReply(this, this.#model, botId, input, instanceLabel);
   }
   run<A, E>(use: (store: BotStore["Service"]) => Effect.Effect<A, E>): Promise<A> {
-    return this.#options.runtime.runPromise(BotStore.use(use));
+    return runDatabase(this.#options.runtime, BotStore.use(use));
   }
   get idle(): boolean {
     return !this.#ticking && !this.#active.size && !this.#summaries.size;

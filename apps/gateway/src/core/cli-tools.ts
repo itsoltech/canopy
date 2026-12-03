@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { parsePiAcpVersion, reachedAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -82,7 +83,7 @@ export class CliTools {
   }
 
   #run<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
-    return this.#options.runtime.runPromise(effect.pipe(queryFamily("workers.store"), queryRpc));
+    return runDatabase(this.#options.runtime, effect.pipe(queryFamily("workers.store"), queryRpc));
   }
 
   /** A worker's report (CliToolsReport) replaces the previous one. */

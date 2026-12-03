@@ -82,9 +82,7 @@ export async function coreSettle(
 ): Promise<boolean> {
   if (!threadId) return false;
 
-  const settled = await hostContext[coreState].options.runtime.runPromise(
-    Ingest.use((i) => i.settle(threadId, reason, options)),
-  );
+  const settled = await hostContext[coreState].actions.run(Ingest.use((i) => i.settle(threadId, reason, options)));
 
   const expired = await coreRun(hostContext, (s) => s.expireEndedInteractions(threadId));
 
@@ -369,9 +367,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     await this.bus.deliverAnswers();
     await this.bus.deliverNotifications();
 
-    const threads = await this[coreState].options.runtime.runPromise(
-      Ingest.use((i) => i.unsettledThreads(SWEEP_STALE_SECONDS)),
-    );
+    const threads = await this[coreState].actions.run(Ingest.use((i) => i.unsettledThreads(SWEEP_STALE_SECONDS)));
 
     const changed: string[] = [];
 

@@ -130,7 +130,12 @@ export async function coreCliDefaultsChanged(host: GatewayCore) {
     host,
     changed.map((row) => row.worker_id),
   );
-  void host.cli.checks.tick().catch(() => undefined);
+
+  const check = () => {
+    void host.cli.checks.tick().catch(() => undefined);
+  };
+
+  if (!host[coreState].actions.defer(check)) check();
 }
 
 export async function coreModulesChanged(
@@ -139,6 +144,8 @@ export async function coreModulesChanged(
   changes: readonly ModuleChange[],
 ) {
   if (!changes.length) return;
+
+  if (core[coreState].actions.defer(() => coreModulesChanged(core, settings, changes))) return;
   core[coreState].moduleStreams.update(settings);
   core.computers?.setMirrorModules(settings);
 

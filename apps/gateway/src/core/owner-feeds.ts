@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create, equals } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
 import { Effect, Predicate } from "effect";
@@ -187,7 +188,8 @@ export class OwnerFeeds {
   #query(text: string | ((sqlite: boolean) => string), ...params: string[]): Promise<readonly Row[]> {
     const { runtime, userId } = this.core[coreState].options;
 
-    return runtime.runPromise(
+    return runDatabase(
+      runtime,
       Effect.flatMap(SqlClient.SqlClient, (sql) => {
         const statement = Predicate.isString(text)
           ? text
@@ -210,7 +212,7 @@ export class OwnerFeeds {
 
     const [clock, cards, executing, delegated, connectors, proxies, config] = await Promise.all([
       this.#query(BOT_CLOCK),
-      runtime.runPromise(botCards(userId)),
+      runDatabase(runtime, botCards(userId)),
       executingBotIds(this.core),
       delegatedThreadCounts(this.core),
       this.#query(CONNECTOR_REVISION),
@@ -249,7 +251,8 @@ export class OwnerFeeds {
     this.#habitReviewsDueAt = now + HABIT_REVIEW_CHECK_MS;
     const { runtime, userId } = this.core[coreState].options;
 
-    const suggestions = await runtime.runPromise(
+    const suggestions = await runDatabase(
+      runtime,
       SqlClient.SqlClient.use((sql) => suggestionsFor(sql, userId)).pipe(queryFamily("overview.feeds"), queryRpc),
     );
 

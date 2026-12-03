@@ -31,7 +31,7 @@ export default defineConfig({
     "artifacts/**",
   ],
   jsPlugins: [
-    { name: "canopy", specifier: "./tools/oxlint/app-boundaries.ts" },
+    { name: "canopy", specifier: "./tools/oxlint/canopy.ts" },
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
   ],
@@ -61,6 +61,16 @@ export default defineConfig({
     "max-lines-per-function": ["error", { max: 120, skipBlankLines: true, skipComments: true, IIFEs: true }],
   },
   overrides: [
+    // The gateway entry point and runtime bootstrap live outside core/.
+    { files: ["apps/gateway/src/core/**/*.ts"], rules: { "canopy/no-raw-runtime": "error" } },
+    {
+      files: [
+        "apps/gateway/src/core/action-context.ts",
+        "apps/gateway/src/core/**/*.test.ts",
+        "apps/gateway/src/core/**/test/**",
+      ],
+      rules: { "canopy/no-raw-runtime": "off" },
+    },
     {
       files: ["apps/*/src/**"],
       rules: { "canopy/no-cross-app-imports": "error" },

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { fromBinary, type Message } from "@bufbuild/protobuf";
 import { ui, type Item } from "@canopy/contracts";
@@ -38,7 +39,8 @@ export async function* linkedArtifacts(
     }
   }
 
-  const items = await computers.store.runtime.runPromise(
+  const items = await runDatabase(
+    computers.store.runtime,
     mirrorArtifacts(computers.store.owner, node, splitId(request.threadId).id),
   );
 

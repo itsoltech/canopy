@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { inactiveArchiveCandidates } from "../store/thread-inactivity-archive.ts";
@@ -35,7 +36,8 @@ export class ThreadInactivityArchive {
   async #archiveBatch(): Promise<void> {
     const { runtime, userId } = this.core[coreState].options;
 
-    const candidates = await runtime.runPromise(
+    const candidates = await runDatabase(
+      runtime,
       Effect.flatMap(SqlClient.SqlClient, (sql) => inactiveArchiveCandidates(sql, userId)),
     );
 

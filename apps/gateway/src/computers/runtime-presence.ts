@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   MIRROR_PAUSED,
@@ -210,7 +211,11 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
   async start(this: LinkedComputers) {
     this[computersState].identity = await this.store.identity();
 
-    const settings = await this.store.runtime.runPromise(SettingsStore.use((s) => s.user(this.store.owner)));
+    const settings = await runDatabase(
+      this.store.runtime,
+      SettingsStore.use((s) => s.user(this.store.owner)),
+    );
+
     this.setMirrorModules(settings);
 
     for (const peer of await this.store.peers()) this[computersState].capabilities.set(peer.node_id, peer.capabilities);

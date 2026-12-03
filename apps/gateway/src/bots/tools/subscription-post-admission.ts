@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { isSqlite, rowLock, uuidSet } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -84,7 +85,8 @@ export async function admittedPost<R>(
   let completion: Promise<R> | undefined;
 
   try {
-    await c.options.runtime.runPromise(
+    await runDatabase(
+      c.options.runtime,
       SqlClient.SqlClient.use((sql) =>
         sql.withTransaction(
           Effect.gen(function* () {

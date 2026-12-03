@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { secondsFromNow, databaseNow } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -23,7 +24,8 @@ export async function reconcileDraftDelivery(
     throw new ConnectError("Delivery unavailable", Code.InvalidArgument);
 
   const receipt = request.id
-    ? await runtime.runPromise(
+    ? await runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
@@ -62,7 +64,8 @@ export async function reconcileDraftDelivery(
 
     if (threadId && response.inFlight) preparing = true;
   } else if (!request.threadId) {
-    const creation = await runtime.runPromise(
+    const creation = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -82,7 +85,8 @@ export async function reconcileDraftDelivery(
     threadId = creation?.id ?? "";
     preparing = creation?.preparing == null ? undefined : Boolean(creation.preparing);
   } else if (uuid.test(request.threadId)) {
-    confirmed = await runtime.runPromise(
+    confirmed = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -105,7 +109,8 @@ export async function reconcileDraftDelivery(
   }
 
   if (confirmed && receipt && !receipt.sent)
-    await runtime.runPromise(
+    await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(

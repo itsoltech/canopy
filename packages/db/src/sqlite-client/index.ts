@@ -55,15 +55,17 @@ export const sqliteLayer = (filePath: string, options: SqliteOptions = {}) =>
       >(`canopy/db/sqlite/transaction/${randomUUID()}`);
 
       const levels = sqliteTransactionLevels(transactionService);
-      const { connection, ...access } = sqliteLeases(db, transactionService, levels);
+      const { connection, owner, ...access } = sqliteLeases(db, transactionService, levels);
 
       const observer = options.observe;
       const acquire = observer ? observer.reserve(access.acquirer) : access.acquirer;
 
+      const reserve = Effect.tap(acquire, () => owner.reserve);
+
       const client = yield* SqlClient.make({
         ...access,
         transactionService,
-        acquirer: acquire,
+        acquirer: reserve,
         transactionAcquirer: acquire,
         borrower: observer ? observer.borrow(access.borrower, connection) : access.borrower,
         driver: "sqlite-bun",
@@ -83,8 +85,9 @@ export const sqliteLayer = (filePath: string, options: SqliteOptions = {}) =>
 
       const transaction = client.withTransaction;
       Object.assign(client, {
+        reserve,
         withTransaction: <A, E, R>(work: Effect.Effect<A, E, R>) => {
-          const scoped = levels.transaction(transaction, work);
+          const scoped = levels.transaction(transaction, owner.owned(work));
 
           return observer ? observer.transaction(scoped) : scoped;
         },

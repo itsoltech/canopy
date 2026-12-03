@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -17,7 +18,8 @@ export class UpdateRunStore {
   async read(): Promise<ui.UpdateRun | undefined> {
     const owner = this.owner;
 
-    const rows = await this.runtime.runPromise(
+    const rows = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -41,7 +43,8 @@ export class UpdateRunStore {
       ...(departure && { gatewayDeparture: toJson(ui.GatewayDepartureSchema, departure) }),
     });
 
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 

@@ -5,6 +5,7 @@ import { sqliteConnection } from "./connection.ts";
 import { finishTransaction } from "./statement-transaction.ts";
 import { sqliteCall } from "./execute.ts";
 
+import { sqliteLeaseOwner } from "./lease-owner.ts";
 import type { SqliteTransactionLevels } from "./transaction-levels.ts";
 
 export function sqliteLeases(
@@ -12,6 +13,7 @@ export function sqliteLeases(
   transaction: SqlClient.SqlClient["transactionService"],
   levels: SqliteTransactionLevels,
 ) {
+  const owner = sqliteLeaseOwner();
   const connection = sqliteConnection(db, transaction, levels);
 
   const access = SqlClient.makeSqliteAcquirers({
@@ -32,7 +34,7 @@ export function sqliteLeases(
 
   // A scoped reservation may contain an unfinished manual BEGIN. Roll back before its permit is returned.
   const acquirer = Effect.andThen(
-    access.acquirer,
+    owner.checked(access.acquirer),
     Effect.gen(function* () {
       let active = true;
       yield* Effect.addFinalizer(() => {
@@ -48,16 +50,20 @@ export function sqliteLeases(
   );
 
   const borrower: SqlConnection.Borrower = (work) =>
-    access.borrower((conn) =>
-      work(conn).pipe(
-        Effect.tap(() =>
-          sqliteCall("execute", () => {
-            if (db.inTransaction) throw new Error("Manual SQLite transactions require a scoped sql.reserve");
-          }),
+    owner.checked(
+      access.borrower((conn) =>
+        owner.owned(
+          work(conn).pipe(
+            Effect.tap(() =>
+              sqliteCall("execute", () => {
+                if (db.inTransaction) throw new Error("Manual SQLite transactions require a scoped sql.reserve");
+              }),
+            ),
+            Effect.ensuring(release),
+          ),
         ),
-        Effect.ensuring(release),
       ),
     );
 
-  return { ...access, acquirer, borrower, connection };
+  return { ...access, acquirer, borrower, connection, owner };
 }

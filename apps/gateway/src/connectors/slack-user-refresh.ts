@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -26,7 +27,8 @@ export async function slackUserCredentials(runtime: CoreRuntime, owner: string, 
 
 async function refreshCredentials(runtime: CoreRuntime, owner: string, id: string, testing: boolean) {
   const run = <A, E>(use: (store: ConnectorStore, sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
-    runtime.runPromise(
+    runDatabase(
+      runtime,
       Effect.gen(function* () {
         const gateway = yield* GatewayStore;
         const sql = yield* SqlClient.SqlClient;

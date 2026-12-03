@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -85,7 +86,8 @@ export class SourceDatabase {
 
     // Store credentials are decrypted only inside the gateway. Only this closure returns the auth header.
     try {
-      return await this.environment.options.runtime.runPromise(
+      return await runDatabase(
+        this.environment.options.runtime,
         GatewayStore.use((store) =>
           Effect.gen(function* () {
             const account = yield* store.connectors.owned(owner, source.credentialAccountId);

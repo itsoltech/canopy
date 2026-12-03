@@ -6,6 +6,18 @@ także [AGENTS.md](../AGENTS.md).
 Lokalnie stosujemy [kontrole dobrane do zmiany](contributing.md#lokalna-kontrola),
 bez powtarzania pełnej bramki CI.
 
+Status (2026-12-03, kod źródłowy). Gateway wykonuje operacje bazy przez
+`actions.run` lub `runDatabase(runtime, effect)`. Oba wywołania zachowują
+połączenie otwartej akcji dla danego runtime’u. Zadania uruchamiane w tle
+z wnętrza akcji rejestrujemy przez `actions.defer`, aby ruszyły po commicie.
+Reguła `canopy/no-raw-runtime` sprawdza kod w `apps/gateway/src/core/`,
+z wyjątkiem implementacji kontekstu i testów. W ciele transakcji SQLite próba
+ponownego pobrania własnej dzierżawy kończy się błędem. Zagnieżdżona transakcja
+na tym połączeniu używa savepointu. Jeśli odbiorca `sql.stream` potrzebuje tej
+samej bazy, całość odczytu i obsługę wierszy obejmujemy jednym `withTransaction`
+i przekazujemy dalej jego kontekst. Odbiorca samodzielnego strumienia może działać
+poza kontekstem dzierżawy producenta.
+
 ## Narzędzia i polecenia
 
 | Narzędzie | Pin | Rola |
