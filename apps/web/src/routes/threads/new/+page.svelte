@@ -1,21 +1,17 @@
 <script lang="ts">
   import { projectNameForTitle, usePageTitle } from "#lib/page-title.svelte.ts";
-  import { enhance } from "$app/forms";
   import { onNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import { Provider, PermissionMode, ui } from "@canopy/contracts";
-  import { toJsonString } from "@bufbuild/protobuf";
+  import { Provider, type ui } from "@canopy/contracts";
   import { hasComposerContent, newThreadDraftTarget } from "@canopy/domain/composer-drafts";
   import { splitId } from "@canopy/domain/computers";
-  import { headLabel } from "@canopy/domain/git-heads";
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
   import DraftActions from "#lib/features/drafts/DraftActions.svelte";
   import PendingDraft from "#lib/features/drafts/PendingDraft.svelte";
-  import DraftMoveNotice from "#lib/features/drafts/DraftMoveNotice.svelte";
   import { startingPath, threadCreations } from "#lib/features/threads/thread-creation.svelte.ts";
-  import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
+  import { focusComposerOnEntry } from "#lib/features/threads/new-thread-composer-entry.svelte.ts";
   import type { ProjectChoice } from "@canopy/domain/projects";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { awayReason } from "#lib/features/computers/computers.ts";
@@ -23,12 +19,9 @@
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
-  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
-  import { observedCheckoutHead } from "#lib/features/projects/placement.ts";
   import { useNewThreadPlacement } from "#lib/features/projects/new-thread-placement.svelte.ts";
   import ProjectPicker from "#lib/features/projects/ProjectPicker.svelte";
-  import WorkerPicker from "#lib/features/projects/WorkerPicker.svelte";
   import ComposerBox from "#lib/features/threads/components/ComposerBox.svelte";
   import NewThreadHeading from "#lib/features/threads/components/NewThreadHeading.svelte";
   import { useNewThreadSuggestion } from "#lib/features/threads/new-thread-suggestion.svelte.ts";
@@ -37,38 +30,22 @@
   import FileDropOverlay from "#lib/features/attachments/FileDropOverlay.svelte";
   import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
-  import { modelOptions, type ModelOption } from "#lib/features/models/catalog.ts";
-  import { supportedServiceTier } from "#lib/features/models/service-tier.ts";
-  import { newThreadModel } from "#lib/features/models/new-thread-model.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
-  import FirstSendNotice from "#lib/features/onboarding/FirstSendNotice.svelte";
-  import { setupAgentModels } from "#lib/features/onboarding/setup-agent.ts";
-  import ModelControls from "#lib/features/models/ModelControls.svelte";
-  import AgentRolePicker from "#lib/features/agent-roles/AgentRolePicker.svelte";
   import { NewThreadRole } from "#lib/features/agent-roles/new-thread-role.svelte.ts";
-  import { agentRolesEnabled, hasRoleMentions, ROLE_MENTIONS_OFF } from "#lib/features/agent-roles/enabled.ts";
-  import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
+  import { agentRolesEnabled, hasRoleMentions } from "#lib/features/agent-roles/enabled.ts";
   import { advisorPlacement } from "#lib/features/models/advisor.ts";
-  import { advisorCopy } from "@canopy/ui/advisor";
-  import type { AdvisorConfig } from "@canopy/contracts";
-  import PermissionPicker from "#lib/features/threads/components/PermissionPicker.svelte";
-  import SandboxProfileMenu from "#lib/features/threads/components/SandboxProfileMenu.svelte";
-  import { newThreadSandboxPicker } from "#lib/features/threads/new-thread-sandbox.ts";
-  import { sandboxShellUnavailable } from "#lib/features/threads/sandbox-profiles.ts";
-  import { availablePermissionMode, fullAutoAvailable, permissionKey } from "#lib/features/threads/labels.ts";
-  import Alert from "#lib/shared/ui/Alert.svelte";
-  import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
-  import HintIcon from "#lib/shared/ui/HintIcon.svelte";
-  import RefPicker from "#lib/features/worktrees/RefPicker.svelte";
-  import WorkspacePicker from "#lib/features/worktrees/WorkspacePicker.svelte";
-  import WorkspaceBranch from "#lib/features/worktrees/WorkspaceBranch.svelte";
   import ImportSuggestion from "#lib/features/imports/ImportSuggestion.svelte";
-  import ComposerContextRow from "#lib/features/threads/components/ComposerContextRow.svelte";
   import { WorkspaceDraft } from "#lib/features/worktrees/workspace-draft.svelte.ts";
+  import { NewThreadModelChoice } from "#lib/features/models/new-thread-model-choice.svelte.ts";
+  import { NewThreadPermissions } from "#lib/features/threads/new-thread-permissions.svelte.ts";
+  import NewThreadAgentControls from "#lib/features/threads/components/NewThreadAgentControls.svelte";
+  import NewThreadContextRow from "#lib/features/threads/components/NewThreadContextRow.svelte";
+  import NewThreadForm from "#lib/features/threads/components/NewThreadForm.svelte";
+  import { NewThreadBlockers } from "#lib/features/threads/new-thread-blockers.svelte.ts";
   import type { PageProps } from "./$types";
 
   /**
@@ -122,17 +99,6 @@
       : undefined,
   );
 
-  const workspaceForm = $derived(place.form);
-
-  const observedBranch = $derived.by(() => {
-    if (!workspace || project?.kind === "scratch" || place.hasWorktreeTarget || place.gitRefs?.currentBranch) return "";
-
-    if (place.refs && !place.gitRefs) return "";
-    const observed = observedCheckoutHead(workspace, overview.agentChoiceThreads);
-
-    return observed && (!place.refs || observed.detachedCommit) ? headLabel(observed) : "";
-  });
-
   onNavigate(({ from, to, type }) => {
     if (to?.route.id === "/threads/new" && (type === "link" || from?.url.search !== to.url.search)) {
       return () => {
@@ -145,27 +111,11 @@
   let branchBusy = $state(false);
 
   let composer = $state<ComposerBox>();
-  let focusOnEntry = false;
-  let mounted = $state(false);
 
-  onMount(() => {
-    focusOnEntry = !newThreadComposerFocus.fromSidebar;
-    mounted = true;
-  });
-
-  $effect(() => {
-    const editor = composer;
-
-    if (!mounted || !editor || busy || saved.locked) return;
-
-    if (focusOnEntry) {
-      focusOnEntry = false;
-
-      if (!newThreadComposerFocus.fromSidebar) untrack(() => editor.focus());
-    }
-
-    return untrack(() => newThreadComposerFocus.bind(editor.focus));
-  });
+  focusComposerOnEntry(
+    () => composer,
+    () => busy || saved.locked,
+  );
 
   const pickProject = (next: ProjectChoice) => {
     if (!branchBusy && !saved.locked) placement.pickProject(next);
@@ -175,15 +125,18 @@
     if (!branchBusy && !saved.locked) placement.pickWorkspace(next);
   };
 
-  // Model options (provider × profile × model) from the worker's catalog. Until you pick one: the defaults'
-  // provider, profile and model (the profile's default model when the list lacks it), else the defaults'
-  // provider, else the first option (also when your pick is not offered on this workspace's worker).
   const models = useModelCatalog();
   const workerId = $derived(workspace?.workerId ?? "");
 
-  const options = $derived(
-    modelOptions({ worker, catalog: models.of(workerId), threads: overview.threads.values(), defaults }),
-  );
+  const modelChoice = new NewThreadModelChoice({
+    worker: () => worker,
+    catalog: () => models.of(workerId),
+    threads: () => overview.threads.values(),
+    agentChoiceThreads: () => overview.agentChoiceThreads,
+    defaults: () => defaults,
+    setup: () => page.url.searchParams.get("setup") === "1",
+    draft: () => saved,
+  });
 
   $effect(() => {
     const draft = saved;
@@ -191,51 +144,7 @@
     if (pendingRequestId && webDrafts.ready) untrack(() => threadCreations.resume(pendingRequestId, draft));
   });
 
-  const picked = $derived(
-    options.find(
-      (o) =>
-        o.model === saved.choices.model &&
-        Provider[o.provider] === saved.choices.provider &&
-        o.profileId === saved.choices.providerProfileId,
-    ),
-  );
-
-  function pickModel(option: ModelOption | undefined) {
-    if (!option) return;
-
-    if (option.provider === "ACP" && saved.choices.sandboxProfile)
-      saved.selectSandboxPermissions(PermissionMode.ASK, undefined);
-    saved.choices = {
-      ...saved.choices,
-      model: option.model,
-      provider: Provider[option.provider],
-      providerProfileId: option.profileId,
-      effort: effort && option.efforts.some((e) => e.id === effort) ? effort : "",
-      serviceTier: supportedServiceTier(option, serviceTier),
-    };
-  }
-
-  const setupOptions = $derived(
-    page.url.searchParams.get("setup") === "1" ? setupAgentModels(worker, models.of(workerId)) : [],
-  );
-
-  const initial = $derived(
-    newThreadModel(setupOptions.length ? setupOptions : options, defaults, overview.agentChoiceThreads),
-  );
-
-  const selected = $derived(picked ?? initial.option);
-
-  // Not picked and the profile's default: "" (the thread follows the profile's default model).
-  const model = $derived(!selected || (!picked && !initial.remembered && selected.isDefault) ? "" : selected.model);
-  const requestedEffort = $derived(saved.choices.effort ?? (!picked ? initial.effort : undefined));
-
-  const effort = $derived(
-    requestedEffort && selected?.efforts.some((e) => e.id === requestedEffort) ? requestedEffort : undefined,
-  );
-
-  const serviceTier = $derived(
-    supportedServiceTier(selected, saved.choices.serviceTier ?? (!picked ? initial.serviceTier : undefined)),
-  );
+  const selected = $derived(modelChoice.selected);
 
   // The advisor follows the defaults (Settings → Threads, the project's) until you choose one here; the choice stays
   // with the new-thread draft and goes with its content (`composerContent.advisor`).
@@ -248,50 +157,16 @@
     ).advisor,
   );
 
-  const pickAdvisor = (advisor: AdvisorConfig | undefined) => {
-    if (!saved.locked) saved.choices = { ...saved.choices, advisor };
-  };
+  const permissions = new NewThreadPermissions({
+    selected: () => selected,
+    worker: () => worker,
+    draft: () => saved,
+    defaults: () => defaults,
+    profiles: () => settings.sandboxProfiles,
+    profilesLoaded: () => settings.loaded,
+  });
 
-  // Only an effort the model takes (switching the workspace can change the model).
-  const sentEffort = $derived(effort ?? "");
-
-  // Your pick stays with the new-thread draft (leave and come back); unset = the defaults (Settings → Threads).
-  const selectedProvider = $derived(selected && Provider[selected.provider]);
-  const fullAuto = $derived(fullAutoAvailable(selectedProvider, worker?.os));
-  const sandboxProfile = $derived(selectedProvider === Provider.ACP ? undefined : saved.choices.sandboxProfile);
-  const sandboxProfileId = $derived(sandboxProfile?.id ?? "");
-  const shellUnavailable = $derived(sandboxProfile ? sandboxShellUnavailable : undefined);
-
-  const permissionMode = $derived(
-    sandboxProfile
-      ? "FULL_AUTO"
-      : availablePermissionMode(
-          permissionKey(saved.choices.permissionMode ?? defaults.permissionMode),
-          fullAuto,
-          selectedProvider,
-        ),
-  );
-
-  const sandboxPicker = $derived(
-    newThreadSandboxPicker(sandboxProfile, settings.sandboxProfiles, settings.loaded, {
-      worker,
-      provider: selected && Provider[selected.provider],
-      profileId: selected?.profileId ?? "",
-    }),
-  );
-
-  const sandboxRefusal = $derived(sandboxPicker.refusal);
-
-  function pickPermissions(mode: typeof permissionMode) {
-    saved.selectSandboxPermissions(PermissionMode[mode], mode === "FULL_AUTO" ? sandboxProfile : undefined);
-  }
-
-  function pickSandboxProfile(id: string) {
-    const profile = settings.sandboxProfiles.find((item) => item.id === id);
-
-    if (id && !profile) return;
-    saved.selectSandboxPermissions(PermissionMode.FULL_AUTO, profile);
-  }
+  const sandboxRefusal = $derived(permissions.sandboxRefusal);
 
   // A merged project choice may include a workspace from another home gateway.
   const roleProjectId = $derived(workspace?.homeProjectId || workspace?.projectId || project?.id);
@@ -307,10 +182,10 @@
     scope: () => roleScope,
     choices: () => saved.choices,
     setChoices: (next) => (saved.choices = next),
-    options: () => options,
+    options: () => modelChoice.options,
     selected: () => selected,
-    effort: () => effort,
-    pickModel,
+    effort: () => modelChoice.effort,
+    pickModel: modelChoice.pick,
   });
 
   let modelOpen = $state(false);
@@ -340,7 +215,6 @@
   // Files pasted anywhere on the page (outside a text field) or dropped on it attach to the message.
   const intake = provideFileIntake(new FileIntake());
   let busy = $state(false);
-  const clientRequestId = $derived(saved.requestId);
   const quotes = useQuoteDrafts();
 
   const suggestions = useNewThreadSuggestion(
@@ -360,62 +234,22 @@
     if (suggestions.current?.issue === issue) composer?.useIssueSuggestion(issue);
   }
 
-  // Why the message cannot go yet (the send button is disabled and this says why).
-  const blocker = $derived.by(() => {
-    if (!project) return undefined;
-
-    if (!workspace) return "no-worker" as const;
-
-    if (unavailable || !worker?.online) return "offline" as const;
-
-    if (overview.connection !== "live") return "gateway-offline" as const;
-
-    if (place.loading || !workspaceForm) return "workspace-options" as const;
-
-    if (!selected) return "no-agent" as const;
-
-    return undefined;
+  // Why the message cannot go yet: the send button is disabled and these say why.
+  const blockers = new NewThreadBlockers({
+    project: () => project,
+    workspace: () => workspace,
+    worker: () => worker,
+    unavailable: () => unavailable,
+    live: () => overview.connection === "live",
+    place,
+    missingWorkspace: () => placement.missingWorkspace,
+    selected: () => selected,
+    branchBusy: () => branchBusy,
+    sandboxRefusal: () => sandboxRefusal,
+    roleProblem: () => role.problem,
+    roleMentionsOff: () => !rolesOn && hasRoleMentions(saved.mentions),
+    filesBlocker: () => draft.blocker,
   });
-
-  const workerNote = $derived(
-    blocker === "no-worker" && !placement.missingWorkspace
-      ? project?.kind === "scratch"
-        ? "Choose a worker with an allowed directory to start a scratch thread. Configure a worker in Settings."
-        : `${project?.name} is not on any worker yet, so there is nowhere to run the thread. Add it to a worker in project settings.`
-      : blocker === "offline"
-        ? unavailable
-          ? `${unavailable} Choose another worker to send.`
-          : `${worker?.name ?? "This worker"} is offline. Start it or choose another worker to send.`
-        : blocker === "gateway-offline"
-          ? "Reconnect to the gateway to send."
-          : blocker === "no-agent"
-            ? `${worker?.name} reports no available agents. Check the worker in Settings.`
-            : undefined,
-  );
-
-  const workspaceNote = $derived(place.loading ? undefined : place.error || place.refs?.detail || undefined);
-
-  const placementNote = $derived(
-    placement.missingWorkspace
-      ? "This workspace is unavailable. Choose another worker."
-      : place.worktreeUnavailable
-        ? "This worktree is unavailable. Choose another workspace or start from the project header."
-        : undefined,
-  );
-
-  const blockedReason = $derived(
-    branchBusy
-      ? "Switching branch…"
-      : (placementNote ??
-          workerNote ??
-          (blocker === "workspace-options" && !place.loading
-            ? (workspaceNote ?? "Workspace options are unavailable.")
-            : undefined) ??
-          sandboxRefusal ??
-          role.problem?.text ??
-          (!rolesOn && hasRoleMentions(saved.mentions) ? ROLE_MENTIONS_OFF : undefined) ??
-          draft.blocker),
-  );
 
   usePageTitle(() => [projectNameForTitle(project), "New thread"]);
 </script>
@@ -457,61 +291,25 @@
         <ButtonLink href="/settings/projects" variant="primary">Open project settings</ButtonLink>
       </div>
     {:else}
-      <form
-        method="POST"
-        action="?/createThread"
-        class="grid gap-3 [anchor-name:--conversation-composer]"
-        use:enhance={({ cancel, formData }) => {
-          cancel();
-          if (blocker || blockedReason || busy || saved.preparing || (shellUnavailable && saved.text.startsWith("!")))
-            return;
-          if (selectedProvider === Provider.ACP && saved.choices.sandboxProfile) {
-            saved.selectSandboxPermissions(PermissionMode[permissionMode], undefined);
-            formData.set("composerContent", toJsonString(ui.ComposerDraftContentSchema, saved.outgoing()));
-          }
-          busy = true;
-          const projectId = workspace?.projectId ?? project?.id;
-          void threadCreations
-            .start(saved, formData, () => {
-              if (projectId) placement.remember(projectId);
-            })
-            .catch(() => {
-              busy = false;
-            });
-        }}
+      <NewThreadForm
+        draft={saved}
+        projectId={workspace?.projectId ?? project.id}
+        workspaceId={workspace?.id ?? ""}
+        model={modelChoice}
+        {permissions}
+        agentRole={role.slug}
+        {place}
+        error={form?.error}
+        placementNote={blockers.placementNote}
+        sandboxNotice={blockers.workerNote ? undefined : sandboxRefusal}
+        blocked={Boolean(blockers.blocker || blockers.reason)}
+        bind:busy
+        onremember={(id) => placement.remember(id)}
       >
-        <input type="hidden" name="projectId" value={workspace?.projectId ?? project.id} />
-        <input type="hidden" name="clientRequestId" value={clientRequestId} />
-        <input
-          type="hidden"
-          name="composerContent"
-          value={toJsonString(ui.ComposerDraftContentSchema, saved.outgoing())}
-        />
-        <input type="hidden" name="provider" value={selected?.provider ?? ""} />
-        <input type="hidden" name="profileId" value={selected?.profileId ?? ""} />
-        <input type="hidden" name="model" value={model} />
-        <input type="hidden" name="effort" value={sentEffort} />
-        <input type="hidden" name="serviceTier" value={serviceTier} />
-        <input type="hidden" name="workspaceId" value={workspace?.id ?? ""} />
-        <input type="hidden" name="permissionMode" value={permissionMode} />
-        <input type="hidden" name="sandboxProfileId" value={sandboxProfileId} />
-        <input type="hidden" name="agentRole" value={role.slug} />
-        <input type="hidden" name="workspaceMode" value={workspaceForm?.workspaceMode ?? ""} />
-        <input type="hidden" name="baseRef" value={workspaceForm?.baseRef ?? ""} />
-        <input type="hidden" name="worktreeId" value={workspaceForm?.worktreeId ?? ""} />
-        {#each draft.ids as id (id)}<input type="hidden" name="attachmentId" value={id} />{/each}
-        {#if form?.error}<Alert tone="error">{form.error}</Alert>{/if}
-        {#if placementNote}<Alert tone="warning">{placementNote}</Alert>{/if}
-        {#if sandboxRefusal && !workerNote}<Alert tone="warning" title="Selected sandbox profile unavailable">
-            {sandboxRefusal}
-          </Alert>{/if}
-        {#if devicePreferences.viewLoaded && !devicePreferences.view.onboardingSent && (capabilities?.offerOnboarding || page.url.searchParams.get("setup") === "1")}
-          <FirstSendNotice />
-        {/if}
         <ComposerBox
           bind:this={composer}
           shell
-          {shellUnavailable}
+          shellUnavailable={permissions.shellUnavailable}
           bind:value={saved.text}
           bind:mentions={saved.mentions}
           quoteKey={saved.quoteKey}
@@ -519,186 +317,44 @@
           sending={busy}
           readonly={busy || saved.locked}
           progressHref={saved.preparing && pendingRequestId ? startingPath(pendingRequestId) : undefined}
-          canSend={!blocker &&
-            !placementNote &&
-            !sandboxRefusal &&
-            !role.problem &&
-            (rolesOn || !hasRoleMentions(saved.mentions)) &&
-            !draft.blocker &&
-            !branchBusy}
-          {blockedReason}
+          canSend={blockers.canSend}
+          blockedReason={blockers.reason}
           label="Task for the agent"
           {draft}
         >
           {#snippet drafts()}<DraftActions draft={saved} disabled={busy} />{/snippet}
           {#snippet controls()}
-            <AgentRolePicker
-              roles={role.roles}
-              value={role.slug}
-              {options}
-              current={selected}
-              overridden={role.overridden}
-              notice={role.problem?.text}
-              manageHref={project.kind === "project" && !project.nodeId
-                ? `/settings/projects/${project.id}#roles`
-                : undefined}
-              loading={role.catalog.loading}
-              error={role.catalog.error}
-              onselect={(next) => role.select(next)}
-              onreset={() => role.reset()}
-              onchoosemodel={selected && role.problem?.chooseModel ? () => (modelOpen = true) : undefined}
-              class="max-w-40"
+            <NewThreadAgentControls
+              {project}
+              hasWorkspace={Boolean(workspace)}
+              {worker}
+              {workerId}
+              {role}
+              choice={modelChoice}
+              draft={saved}
+              {advisorDefault}
+              disabled={busy || saved.locked}
+              bind:modelOpen
             />
-            {#if workspace && selected}
-              <ModelControls
-                adaptive
-                {options}
-                bind:modelOpen
-                bind:option={
-                  () => selected,
-                  (next) => {
-                    pickModel(next);
-                    role.changed();
-                  }
-                }
-                bind:effort={
-                  () => effort,
-                  (next) => {
-                    saved.choices = { ...saved.choices, effort: next ?? "" };
-                    role.changed();
-                  }
-                }
-                bind:serviceTier={
-                  () => serviceTier, (next) => (saved.choices = { ...saved.choices, serviceTier: next ?? "" })
-                }
-                showSpeed
-                preferFavorites
-                {workerId}
-                class="flex-1 justify-end"
-              >
-                {#snippet after()}
-                  <AdvisorPicker
-                    variant="pill"
-                    adaptive
-                    {options}
-                    value={saved.choices.advisor}
-                    inherited={advisorDefault}
-                    inheritLabel={advisorCopy.inherit}
-                    {workerId}
-                    {worker}
-                    disabled={busy || saved.locked}
-                    onchange={pickAdvisor}
-                  />
-                {/snippet}
-              </ModelControls>
-            {/if}
           {/snippet}
           {#snippet meta()}
-            <ComposerContextRow
-              hasWorkspace={Boolean(
-                observedBranch || place.gitRefs || (worker?.worktrees && project.kind !== "scratch"),
-              )}
-              stackPlacement
-            >
-              {#snippet projectControl()}
-                <ProjectPicker
-                  projects={overview.projectChoices}
-                  value={project.id}
-                  onselect={pickProject}
-                  class="w-full max-w-full"
-                />
-              {/snippet}
-              {#snippet computerControl()}
-                <div class="flex min-w-0 items-center">
-                  <WorkerPicker
-                    {project}
-                    value={workspace?.id}
-                    onselect={pickWorkspace}
-                    warning={workerNote}
-                    class="min-w-0 flex-1"
-                  />
-                </div>
-              {/snippet}
-              {#snippet workspaceControl()}
-                {#if place.loading}
-                  <div class="ml-2 w-24 max-w-full" role="status" aria-label="Workspace options" aria-busy="true">
-                    <Skeleton class="h-4 w-full" />
-                  </div>
-                {:else if place.gitRefs}
-                  <WorkspacePicker
-                    choice={place.choice}
-                    worktrees={place.worktrees}
-                    disabled={!place.ready || !place.gitRefs}
-                    onopen={() => void place.refresh()}
-                    onselect={(choice) => {
-                      if (branchBusy) return;
-                      placement.freeze();
-                      place.choose(choice);
-                    }}
-                    class="w-full max-w-full"
-                    note={workspaceNote}
-                    warning={Boolean(place.error)}
-                  />
-                {:else if workspaceNote}
-                  <div class="flex min-w-0 items-center">
-                    <HintIcon label="Workspace information" text={workspaceNote} warning={Boolean(place.error)} />
-                    {#if place.error && !workspaceForm}
-                      <Button size="xs" variant="ghost" onclick={() => void place.refresh()}>Retry</Button>
-                    {/if}
-                  </div>
-                {/if}
-              {/snippet}
-              {#snippet branchControl()}
-                {#if place.gitRefs && place.choice?.kind === "new"}
-                  <RefPicker
-                    refs={place.gitRefs}
-                    branch={place.branch}
-                    editable={place.ready}
-                    onselect={(ref) => {
-                      placement.freeze();
-                      place.chooseBase(ref.name);
-                    }}
-                    class="w-full max-w-full"
-                  />
-                {:else if place.gitRefs && workspace && place.choice}
-                  <WorkspaceBranch
-                    {place}
-                    {workspace}
-                    {worker}
-                    {observedBranch}
-                    onbusy={(value) => {
-                      if (value) placement.freeze();
-                      branchBusy = value;
-                    }}
-                  />
-                {:else if observedBranch}
-                  <RefPicker branch={observedBranch} editable={false} />
-                {/if}
-              {/snippet}
-              {#snippet permissionControl()}
-                <PermissionPicker
-                  provider={selectedProvider}
-                  value={permissionMode}
-                  {fullAuto}
-                  disabled={busy || saved.locked}
-                  sandboxProfileName={sandboxProfile?.name}
-                  onselect={pickPermissions}
-                >
-                  {#snippet sandboxProfiles()}
-                    <SandboxProfileMenu
-                      options={sandboxPicker.options}
-                      value={sandboxPicker.value}
-                      onselect={pickSandboxProfile}
-                    />
-                  {/snippet}
-                </PermissionPicker>
-              {/snippet}
-            </ComposerContextRow>
+            <NewThreadContextRow
+              {project}
+              {workspace}
+              {worker}
+              {place}
+              {permissions}
+              workerNote={blockers.workerNote}
+              workspaceNote={blockers.workspaceNote}
+              disabled={busy || saved.locked}
+              bind:branchBusy
+              onproject={pickProject}
+              onworkspace={pickWorkspace}
+              onfreeze={() => placement.freeze()}
+            />
           {/snippet}
         </ComposerBox>
-        <PendingDraft draft={saved} />
-        <DraftMoveNotice draft={saved} />
-      </form>
+      </NewThreadForm>
     {/if}
     {#if !project}<PendingDraft draft={saved} />{/if}
   </CenteredContent>

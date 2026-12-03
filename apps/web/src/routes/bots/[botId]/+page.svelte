@@ -5,34 +5,29 @@
   import { page } from "$app/state";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import BotApprovalRules from "#lib/features/bots/settings/BotApprovalRules.svelte";
-  import { bots, Provider, ui, type Mention } from "@canopy/contracts";
-  import { mentionsToWire } from "#lib/features/mentions/wire.ts";
+  import { bots, Provider, ui } from "@canopy/contracts";
   import { create } from "@bufbuild/protobuf";
   import { modelDisplayName } from "#lib/features/models/catalog.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
-  import type { ApprovalAnswer, ApprovalPolicy } from "#lib/features/bots/components/ApprovalCard.svelte";
+  import type { ApprovalPolicy } from "#lib/features/bots/components/ApprovalCard.svelte";
   import BotSummaryDialog from "#lib/features/bots/components/BotSummaryDialog.svelte";
   import ChatView from "#lib/features/bots/components/ChatView.svelte";
   import BotDetailsLayout from "#lib/features/bots/details/BotDetailsLayout.svelte";
   import BotDetailsPanel from "#lib/features/bots/details/BotDetailsPanel.svelte";
   import { botConversation, botEntries, botParticipant, botWizardInstances } from "#lib/features/bots/live.ts";
-  import { botSummaryCopy, learnFromConversation, type ChatEntry } from "@canopy/domain/bot-chat";
+  import { learnFromConversation, type ChatEntry } from "@canopy/domain/bot-chat";
   import ChangeModelDialog, { type BotModelChoice } from "#lib/features/bots/wizard/ChangeModelDialog.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { botComposerDraft } from "#lib/features/bots/composer-draft.svelte.ts";
   import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
   import { watchBot } from "#lib/features/bots/watch.svelte.ts";
-  import { canAnswerBotApproval } from "@canopy/domain/bot-snapshot";
   import Button from "#lib/shared/ui/Button.svelte";
-  import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
-  import IconButton from "#lib/shared/ui/IconButton.svelte";
-  import MenuItem from "#lib/shared/ui/MenuItem.svelte";
-  import { openBotDeletion, openBotSettings } from "#lib/features/bots/settings/open.ts";
+  import { openBotSettings } from "#lib/features/bots/settings/open.ts";
   import { archiveBot, reportLifecycleError } from "#lib/features/bots/settings/lifecycle.ts";
-  import { decode, encode } from "#lib/shared/wire.ts";
+  import { decode } from "#lib/shared/wire.ts";
   import type { PageProps } from "./$types";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import { useBotHome } from "#lib/features/bots/home.svelte.ts";
@@ -40,6 +35,8 @@
   import { nodeRef, splitId } from "@canopy/domain/computers";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { rememberOpenedBot } from "#lib/features/bots/last-opened.ts";
+  import BotActionsMenu from "#lib/features/bots/components/BotActionsMenu.svelte";
+  import { BotChatRequests, expiredAnswer, pendingEntries } from "#lib/features/bots/bot-chat-requests.svelte.ts";
 
   let { data }: PageProps = $props();
   const settings = useSettings();
@@ -65,34 +62,12 @@
     return { ...current, approvals: current.approvals.filter((a) => !a.threadId || a.status !== "pending") };
   });
 
-  const reactionError = "Could not save the reaction. Try again.";
-  let connection = $state("");
-  const expiredNotice = $derived(connection === "This request expired. No answer was sent.");
-  let sending = $state(false);
-  let retrying = $state(false);
-  let stopping = $state(false);
-  let answering = $state<Record<string, string>>({});
   let ruleDialog = $state(false);
   let summaryDialog = $state<ReturnType<typeof BotSummaryDialog>>();
 
   $effect(() => {
     ruleDialog = !!page.url.searchParams.get("rule");
   });
-
-  /** Your messages until the conversation has them; a failed one keeps its request id for Retry. */
-  let pending = $state<
-    {
-      id: string;
-      text: string;
-      mentions: Mention[];
-      quotes: ui.Quote[];
-      attachments: ui.Attachment[];
-      revision: bigint | undefined;
-      at: Date;
-      baseline: number;
-      failed: boolean;
-    }[]
-  >([]);
 
   let instances = $state.raw<ui.ProviderInstance[]>([]);
   let changingModel = $state(false);
@@ -127,44 +102,27 @@
   const directory = $derived(botList.list.filter((b) => b.id !== bot.id).map(botParticipant));
   const yours = $derived(snapshot.messages.filter((m) => m.senderId === "user"));
 
-  const visiblePending = $derived(
-    pending.filter(
-      (p) =>
-        !yours
-          .slice(p.baseline)
-          .some(
-            (m) =>
-              m.text === p.text &&
-              m.attachments.map((a) => a.id).join() === p.attachments.map((a) => a.id).join() &&
-              JSON.stringify(m.quotes.map((q) => encode(ui.QuoteSchema, q))) ===
-                JSON.stringify(p.quotes.map((q) => encode(ui.QuoteSchema, q))) &&
-              m.mentions.length === p.mentions.length &&
-              m.mentions.every(
-                (mention, index) =>
-                  mention.name === p.mentions[index]?.name &&
-                  mention.start === p.mentions[index]?.start &&
-                  mention.end === p.mentions[index]?.end,
-              ),
-          ),
-    ),
+  const chat = new BotChatRequests(
+    () => ({
+      view: lifetime,
+      botId: data.bot.id,
+      canAct,
+      live: history.live,
+      snapshot,
+      sent: yours.length,
+      draft: composerDraft,
+    }),
+    (id) => {
+      snapshot = {
+        ...snapshot,
+        approvals: snapshot.approvals.map((a) => (a.id === id ? { ...a, status: "expired" } : a)),
+      };
+    },
   );
 
-  const entries = $derived<ChatEntry[]>([
-    ...botEntries(snapshot),
-    ...visiblePending.map((p): ChatEntry => ({
-      kind: "message",
-      message: {
-        id: p.id,
-        senderId: "me",
-        at: p.at,
-        text: p.text,
-        mentions: p.mentions,
-        quotes: p.quotes,
-        attachments: p.attachments,
-        delivery: p.failed ? "failed" : "sending",
-      },
-    })),
-  ]);
+  const expiredNotice = $derived(chat.connection === expiredAnswer);
+
+  const entries = $derived<ChatEntry[]>([...botEntries(snapshot), ...pendingEntries(chat.pending, yours)]);
 
   const policy = $derived<ApprovalPolicy>(
     config.approvalPolicy === "always" || config.approvalPolicy === "full_auto" ? config.approvalPolicy : "safe",
@@ -215,10 +173,7 @@
 
   $effect(() => {
     const view = lifetime;
-    pending = [];
-    answering = {};
-    connection = "";
-    sending = false;
+    chat.reset();
 
     return () => {
       view.active = false;
@@ -226,127 +181,6 @@
       if (observedBotId === view.botId) observedBotId = undefined;
     };
   });
-
-  async function deliver(
-    view: { botId: string; active: boolean },
-    item: {
-      id: string;
-      text: string;
-      mentions: Mention[];
-      quotes: ui.Quote[];
-      attachments: ui.Attachment[];
-      revision: bigint | undefined;
-    },
-  ) {
-    if (view.active) sending = true;
-
-    try {
-      await requestJson("POST", `/api/bots/${view.botId}/messages`, {
-        text: item.text,
-        mentions: mentionsToWire(item.mentions),
-        quotes: item.quotes.map((q) => encode(ui.QuoteSchema, q)),
-        clientRequestId: item.id,
-        attachmentIds: item.attachments.map((a) => a.id),
-        draftRevision: item.revision?.toString(),
-      });
-
-      return true;
-    } catch {
-      if (view.active) pending = pending.map((p) => (p.id === item.id ? { ...p, failed: true } : p));
-
-      return false;
-    } finally {
-      if (view.active) sending = false;
-    }
-  }
-
-  function send() {
-    if (!canAct) return;
-    // The draft flush may finish after navigation. Delivery belongs to the bot selected now.
-    const view = lifetime;
-    const baseline = yours.length;
-
-    return composerDraft.send((text, mentions, quotes, attachments, requestId, revision) => {
-      const item = {
-        id: requestId,
-        text,
-        mentions,
-        quotes,
-        attachments,
-        revision,
-        at: new Date(),
-        baseline,
-        failed: false,
-      };
-
-      if (view.active) pending = [...pending.filter((p) => p.id !== item.id), item];
-
-      return deliver(view, item);
-    });
-  }
-
-  function resend() {
-    const failed = pending.find((p) => p.failed);
-
-    if (!failed) return;
-    const draft = composerDraft;
-    const view = lifetime;
-    pending = pending.map((p) => (p === failed ? { ...p, failed: false } : p));
-    void deliver(view, failed).then(async (accepted) => {
-      if (accepted && draft.sync.value.clientRequestId === failed.id) await draft.sync.sent(draft.sync.value);
-    });
-  }
-
-  async function reply(id: string, body: { approve: boolean; answer: string; ruleOptionId?: string }, mark: string) {
-    if (!canAct || !canAnswerBotApproval(snapshot, id, history.live)) return;
-    const view = lifetime;
-    answering = { ...answering, [id]: mark };
-
-    try {
-      await requestJson(
-        "POST",
-        `/api/bot-approvals/${id}`,
-        encode(
-          bots.AnswerBotApprovalRequestSchema,
-          create(bots.AnswerBotApprovalRequestSchema, { approvalId: id, ...body }),
-        ),
-      );
-    } catch (cause) {
-      if (!view.active) return;
-      connection = cause instanceof Error ? cause.message : "Could not send your answer";
-
-      if (connection.includes("This request expired.")) {
-        snapshot = {
-          ...snapshot,
-          approvals: snapshot.approvals.map((a) => (a.id === id ? { ...a, status: "expired" } : a)),
-        };
-        connection = "This request expired. No answer was sent.";
-      }
-    } finally {
-      if (view.active) {
-        const { [id]: _, ...rest } = answering;
-        answering = rest;
-      }
-    }
-  }
-
-  function answer(id: string, option: string) {
-    const question = snapshot.approvals.find((a) => a.id === id);
-
-    if (option === "discard") return reply(id, { approve: false, answer: "" }, option);
-
-    const text = option.startsWith("text:")
-      ? option.slice(5)
-      : (question?.options[Number(option.replace("option:", ""))] ?? "");
-
-    return reply(id, { approve: true, answer: text }, option);
-  }
-
-  function approve(id: string, choice: ApprovalAnswer) {
-    if (choice.approve) return reply(id, { approve: true, answer: "", ruleOptionId: choice.ruleOptionId }, "approve");
-
-    return reply(id, { approve: false, answer: choice.edited ?? "" }, choice.edited ? "edit" : "discard");
-  }
 
   async function save(configuration: bots.BotConfiguration) {
     await botList.save(bot, configuration);
@@ -356,7 +190,7 @@
     try {
       await save(create(bots.BotConfigurationSchema, { ...config, approvalPolicy: next }));
     } catch {
-      connection = "Could not change when this bot asks";
+      chat.connection = "Could not change when this bot asks";
 
       return;
     }
@@ -386,48 +220,7 @@
       ).instances;
       changingModel = true;
     } catch {
-      connection = "Could not load your provider instances";
-    }
-  }
-
-  async function retry() {
-    retrying = true;
-
-    try {
-      await requestJson("POST", `/api/bots/${data.bot.id}/retry`, {});
-    } catch (cause) {
-      connection = cause instanceof Error ? cause.message : "Could not retry";
-    } finally {
-      retrying = false;
-    }
-  }
-
-  async function setReaction(messageId: string, emoji: string, active: boolean) {
-    if (!canAct) return;
-    const view = lifetime;
-
-    try {
-      await requestJson("PUT", `/api/bots/${view.botId}/messages/${encodeURIComponent(messageId)}/reactions`, {
-        emoji,
-        active,
-      });
-
-      if (view.active && connection === reactionError) connection = "";
-    } catch {
-      if (view.active) connection = reactionError;
-    }
-  }
-
-  async function interrupt() {
-    if (stopping) return;
-    stopping = true;
-
-    try {
-      await requestJson("POST", `/api/bots/${data.bot.id}/interrupt`, {});
-    } catch {
-      connection = "Could not stop the reply. Check the connection and retry.";
-    } finally {
-      stopping = false;
+      chat.connection = "Could not load your provider instances";
     }
   }
 
@@ -483,23 +276,23 @@
           ? `${modelDisplayName(config.model)}${config.provider === Provider.CODEX ? " · Codex" : config.provider === Provider.GROK ? " · Grok" : " · Claude"}`
           : undefined}
         activity={canAct ? snapshot.chatActivity : undefined}
-        {sending}
+        sending={chat.sending}
         running={snapshot.working}
-        {stopping}
-        onstop={canAct ? interrupt : undefined}
-        {answering}
-        {retrying}
+        stopping={chat.stopping}
+        onstop={canAct ? chat.interrupt : undefined}
+        answering={chat.answering}
+        retrying={chat.retrying}
         {policy}
         composerDisabledReason={home.reason || (!history.live ? "Syncing…" : undefined)}
         loading={!history.snapshot}
         syncing={!history.live}
-        onreact={canAct ? setReaction : undefined}
-        onanswer={canAct ? answer : undefined}
-        onapprove={canAct ? approve : undefined}
+        onreact={canAct ? chat.setReaction : undefined}
+        onanswer={canAct ? chat.answer : undefined}
+        onapprove={canAct ? chat.approve : undefined}
         onpolicy={canAct ? setPolicy : undefined}
         exchangeHref={(segment) => `/bots/${data.bot.id}/exchanges/${segment.exchangeId}`}
-        onsend={send}
-        onretry={canAct ? retry : undefined}
+        onsend={chat.send}
+        onretry={canAct ? chat.retry : undefined}
         onchangemodel={canAct ? openChangeModel : undefined}
         onchangeworker={canAct ? () => openBotSettings(bot.id) : undefined}
         class="flex-1"
@@ -516,58 +309,21 @@
           {/if}
         {/snippet}
         {#snippet actions()}
-          <IconButton
-            icon="information-circle"
-            label="Bot details"
-            aria-expanded={detailsLayout?.isExpanded() ?? false}
-            onclick={(event) => {
-              detailsToggle = event.currentTarget;
+          <BotActionsMenu
+            {bot}
+            pinned={conversation.pinned}
+            {canAct}
+            readOnly={Boolean(home.reason)}
+            hasMessages={snapshot.messages.length > 0}
+            learnDisabled={!canAct || !composerDraft.loaded || composerDraft.sending || chat.sending}
+            detailsExpanded={detailsLayout?.isExpanded() ?? false}
+            ondetails={(toggle) => {
+              detailsToggle = toggle;
               detailsLayout?.toggle();
             }}
+            onlearn={learn}
+            onsummary={() => summaryDialog?.show()}
           />
-          <DropdownMenu label="Bot actions" placement="bottom-end" class="w-max max-w-[calc(100vw-1rem)]">
-            {#snippet trigger(props)}<IconButton icon="ellipsis-horizontal" label="Bot actions" {...props} />{/snippet}
-            {#if !bot.archived && snapshot.messages.length}
-              <MenuItem
-                icon="light-bulb"
-                disabled={!canAct || !composerDraft.loaded || composerDraft.sending || sending}
-                onselect={learn}
-              >
-                {learnFromConversation.label}
-              </MenuItem>
-              {#if capabilities?.supportsMethod("SummarizeBotConversation") !== false}
-                <MenuItem icon="document-text" disabled={!canAct} onselect={() => summaryDialog?.show()}>
-                  {botSummaryCopy.action}
-                </MenuItem>
-              {/if}
-            {/if}
-            <MenuItem icon="pencil-square" disabled={Boolean(home.reason)} onselect={() => openBotSettings(bot.id)}
-              >Edit bot…</MenuItem
-            >
-            {#if !bot.archived}<MenuItem
-                icon="star"
-                onselect={() => {
-                  void settings.pinBot(bot.id, !conversation.pinned);
-                }}>{conversation.pinned ? "Unpin" : "Pin to top"}</MenuItem
-              >{/if}
-            <MenuItem
-              icon="archive-box"
-              disabled={Boolean(home.reason)}
-              onselect={() => {
-                void archiveBot(bot, !bot.archived)
-                  .then(() => settings.pinBot(bot.id, false))
-                  .catch(reportLifecycleError);
-              }}>{bot.archived ? "Unarchive bot" : "Archive bot"}</MenuItem
-            >
-            <MenuItem icon="trash" disabled={Boolean(home.reason)} onselect={() => openBotDeletion(bot)}
-              >Delete bot</MenuItem
-            >
-            {#if capabilities?.linkedComputers && !bot.nodeId}<MenuItem
-                icon="arrows-right-left"
-                onselect={() => window.dispatchEvent(new CustomEvent("move-bot", { detail: bot.id }))}
-                >Move to…</MenuItem
-              >{/if}
-          </DropdownMenu>
         {/snippet}
         {#snippet archived()}
           {#if bot.archived}<div
@@ -584,7 +340,7 @@
       </ChatView>
     </BotDetailsLayout>
   {/key}
-  {#if connection || pending.some((p) => p.failed)}
+  {#if chat.connection || chat.pending.some((p) => p.failed)}
     <div
       role={expiredNotice ? "status" : "alert"}
       class={[
@@ -592,8 +348,8 @@
         expiredNotice ? "text-zinc-500 dark:text-zinc-400" : "text-rose-600 dark:text-rose-400",
       ]}
     >
-      {connection || "Your message was not sent."}
-      {#if !bot.archived && pending.some((p) => p.failed)}<Button size="sm" variant="ghost" onclick={resend}
+      {chat.connection || "Your message was not sent."}
+      {#if !bot.archived && chat.pending.some((p) => p.failed)}<Button size="sm" variant="ghost" onclick={chat.resend}
           >Send again</Button
         >{/if}
     </div>
