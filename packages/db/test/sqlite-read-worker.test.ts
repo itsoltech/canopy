@@ -4,10 +4,36 @@ import { expect, spyOn, test } from "bun:test";
 import { tempDir } from "@canopy/testing";
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import { buildProgress } from "../src/sqlite-client/worker/build-progress.ts";
 import { ReadChannel } from "../src/sqlite-client/worker/channel.ts";
 import { sqliteLayer, withReadSnapshot, withSqliteContext, withSqliteReadOffload } from "../src/sqlite-client/index.ts";
 
 const directory = tempDir("canopy-read-worker-test-");
+
+const linuxX64Clang = process.platform === "linux" && process.arch === "x64" && Bun.which("clang");
+
+test.skipIf(!linuxX64Clang || !Bun.which("ld.lld"))(
+  "cross-builds the SQLite extension as a Linux ARM64 shared object",
+  async () => {
+    const path = await buildProgress(directory, "linux-arm64");
+    const elf = Buffer.from(await Bun.file(path).arrayBuffer());
+    expect(elf.subarray(0, 6)).toEqual(Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1])); // ELF64, little endian
+    expect(elf.readUInt16LE(16)).toBe(3); // ET_DYN
+    expect(elf.readUInt16LE(18)).toBe(183); // EM_AARCH64
+  },
+);
+
+test.skipIf(!linuxX64Clang || !Bun.which("lld-link"))(
+  "cross-builds the SQLite extension as a Windows x64 DLL",
+  async () => {
+    const path = await buildProgress(directory, "windows-x64");
+    const dll = Buffer.from(await Bun.file(path).arrayBuffer());
+    const pe = dll.readUInt32LE(0x3c);
+    expect(dll.toString("ascii", pe, pe + 4)).toBe("PE\0\0");
+    expect(dll.readUInt16LE(pe + 4)).toBe(0x8664); // IMAGE_FILE_MACHINE_AMD64
+    expect(dll.readUInt16LE(pe + 22) & 0x2000).toBe(0x2000); // IMAGE_FILE_DLL
+  },
+);
 
 const sum = (sql: SqlClient.SqlClient, limit: number) => sql<{ total: number }>`WITH RECURSIVE n(i) AS
   (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${limit}) SELECT sum(i) AS total FROM n`;

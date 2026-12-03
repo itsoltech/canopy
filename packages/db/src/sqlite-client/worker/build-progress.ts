@@ -26,6 +26,8 @@ export async function buildProgress(
       argv: [
         ...compiler,
         "-std=c11",
+        // SQLite supplies the ABI. Use Clang's freestanding C headers even when the host has libc headers.
+        "-ffreestanding",
         "-O2",
         ...(windows ? [] : ["-fPIC"]),
         ...(os === "darwin" ? ["-dynamiclib"] : ["-nostdlib", "-shared"]),
