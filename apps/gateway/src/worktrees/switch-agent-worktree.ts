@@ -4,30 +4,26 @@ import type { AgentBusArgs } from "@canopy/domain";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { BusRefusal } from "../core/agent-bus-context.ts";
-import { coreBroadcastThread, coreBroadcastTurn, coreRun } from "../core/core-broadcast.ts";
-import { coreState } from "../core/core-context.ts";
-import { coreWorkerQuery, WorkerQueryError } from "../core/core-mentions.ts";
-import type { GatewayCore } from "../core/core.ts";
 import { callerMode, insertCall, queueTurn, thread } from "../store/agent-bus-queries.ts";
 import { AgentBusStore, type CallSource, type ThreadRow } from "../store/index.ts";
 import { isAbsolutePath, normalizePath, pathStyle } from "../store/paths.ts";
 import { lockThreadWorktreeSource, switchThreadWorktree } from "../store/thread-worktree-switch.ts";
 import { createWorktreeRefusal, UNSAFE_WORKTREE_DESTINATION } from "./automation.ts";
-import { createWorktree, ownWorkspace } from "./core-worktrees.ts";
+import { createWorktree, ownWorkspace } from "./workspace.ts";
 import { adoptWorktree, discoverWorkspace, mergeWorktrees } from "./discovery.ts";
+import { BusRefusal, WorkerQueryError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 type SwitchArgs = AgentBusArgs["switch_worktree"];
 
 async function checkoutRoot(
-  core: GatewayCore,
+  host: WorktreeHost,
   workerId: string,
   repoPath: string,
   validateWorktreeDestination = false,
 ) {
   try {
-    const result = await coreWorkerQuery(
-      core,
+    const result = await host.workerQuery(
       workerId,
       {
         case: "listGitRefs",
@@ -45,18 +41,18 @@ async function checkoutRoot(
   }
 }
 
-async function switchTarget(core: GatewayCore, source: CallSource, caller: ThreadRow, args: SwitchArgs) {
-  const { project, workspace, worker } = await ownWorkspace(core, caller.workspace_id ?? "");
+async function switchTarget(host: WorktreeHost, source: CallSource, caller: ThreadRow, args: SwitchArgs) {
+  const { project, workspace, worker } = await ownWorkspace(host, caller.workspace_id ?? "");
 
   if (project.id !== caller.project_id || project.kind !== "project" || workspace.workerId !== caller.worker_id)
     throw new BusRefusal("Choose a worktree in this thread's project workspace.");
 
-  const discovered = await discoverWorkspace(core, workspace, true);
+  const discovered = await discoverWorkspace(host, workspace, true);
 
   if (!discovered?.isRepo || discovered.worktreesDetail)
     throw new BusRefusal("The worker could not verify the worktrees of this workspace.");
 
-  const currentRoot = await checkoutRoot(core, workspace.workerId, caller.cwd ?? "");
+  const currentRoot = await checkoutRoot(host, workspace.workerId, caller.cwd ?? "");
   const current = discovered.worktrees.find((tree) => tree.path === currentRoot);
 
   if (!current || current.unavailableReason || !current.headCommit)
@@ -70,7 +66,7 @@ async function switchTarget(core: GatewayCore, source: CallSource, caller: Threa
     });
 
     try {
-      const { row } = await createWorktree(core, request, undefined, {
+      const { row } = await createWorktree(host, request, undefined, {
         id: source.callId,
         branch: args.branch,
         commandId: `switch-worktree/${caller.id}/${source.callId}`,
@@ -104,7 +100,7 @@ async function switchTarget(core: GatewayCore, source: CallSource, caller: Threa
   const head = { branch: live.branch, detachedCommit: live.detached ? live.headCommit.slice(0, 12) : "" };
 
   const verifyDestination = async (cwd: string) => {
-    if ((await checkoutRoot(core, workspace.workerId, cwd, true)) !== live.path)
+    if ((await checkoutRoot(host, workspace.workerId, cwd, true)) !== live.path)
       throw new BusRefusal("The destination changed. Refresh and choose a worktree.");
   };
 
@@ -114,7 +110,7 @@ async function switchTarget(core: GatewayCore, source: CallSource, caller: Threa
     return { workspaceRoot: workspace.rootPath, id: null, ...head };
   }
 
-  const rows = await coreRun(core, (s) =>
+  const rows = await storeRun(host, (s) =>
     s.listWorktrees(caller.owner_user_id, project.id, workspace.workerId, workspace.id),
   );
 
@@ -127,7 +123,7 @@ async function switchTarget(core: GatewayCore, source: CallSource, caller: Threa
   await verifyDestination(selected.path);
 
   const row = await adoptWorktree(
-    core,
+    host,
     workspace,
     selected,
     rows.find((tree) => tree.id === selected.id),
@@ -137,23 +133,23 @@ async function switchTarget(core: GatewayCore, source: CallSource, caller: Threa
 }
 
 export async function switchAgentWorktree(
-  core: GatewayCore,
+  host: WorktreeHost,
   source: CallSource,
   caller: ThreadRow,
   args: SwitchArgs,
   hops: number,
 ): Promise<JsonValue> {
-  const { actions, options } = core[coreState];
+  const { actions, userId } = host;
   const workerId = caller.worker_id;
 
-  if (!workerId || !caller.cwd || !source.turnId || caller.owner_user_id !== options.userId)
+  if (!workerId || !caller.cwd || !source.turnId || caller.owner_user_id !== userId)
     throw new BusRefusal("Only the running thread can switch its worktree.");
 
-  if (!core.link.connections.get(workerId)?.hello.capabilities.includes(THREAD_WORKTREE_SWITCH_CAPABILITY))
+  if (!host.connection(workerId)?.hello.capabilities.includes(THREAD_WORKTREE_SWITCH_CAPABILITY))
     throw new BusRefusal("Update and reconnect this worker to switch worktrees.");
 
   const input = {
-    owner: options.userId,
+    owner: userId,
     workerId,
     threadId: caller.id,
     turnId: source.turnId,
@@ -175,7 +171,7 @@ export async function switchAgentWorktree(
   }
 
   await actions.transaction(() => actions.run(lockThreadWorktreeSource(input)));
-  const target = await switchTarget(core, source, caller, args);
+  const target = await switchTarget(host, source, caller, args);
 
   const stored = await actions.transaction(async () => {
     const changed = await actions.run(
@@ -184,7 +180,7 @@ export async function switchAgentWorktree(
 
     if (changed.cwd === input.expectedCwd && changed.worktreeId === input.expectedWorktreeId)
       throw new BusRefusal("This thread is already using that worktree.");
-    const headChanged = await coreRun(core, (s) => s.saveGitHead(workerId, [caller.id], target, changed.cwd));
+    const headChanged = await storeRun(host, (s) => s.saveGitHead(workerId, [caller.id], target, changed.cwd));
 
     const result = {
       cwd: changed.cwd,
@@ -228,11 +224,11 @@ export async function switchAgentWorktree(
   });
 
   for (const id of new Set([caller.id, ...stored.headChanged])) {
-    core.githubDetection.request(id);
-    await coreBroadcastThread(core, id);
+    host.detectGitHub(id);
+    await host.broadcastThread(id);
   }
 
-  if (stored.turnId) await coreBroadcastTurn(core, caller.id, stored.turnId);
+  if (stored.turnId) await host.broadcastTurn(caller.id, stored.turnId);
 
   return stored.result;
 }

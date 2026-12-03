@@ -138,7 +138,7 @@ export async function coreModulesChanged(
       // Both jobs re-read current settings; a later commit may already have superseded this notice.
       await core.copyJobs.tick();
 
-      if (enabled) void core.worktreeCleanup.tick();
+      if (enabled) void core.worktrees.cleanup.tick();
       await reconcileThreadModule(core, enabled);
 
       if (enabled) await core.imports.runner.tick();

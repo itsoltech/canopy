@@ -100,6 +100,12 @@ export default defineConfig({
       rules: { "canopy/no-sql-in-core-api": "off" },
     },
     {
+      // Domain services reach the core through their host port (docs/architecture.md, "Usługi domenowe").
+      files: ["apps/gateway/src/worktrees/**/*.ts"],
+      rules: { "canopy/no-core-imports": "error" },
+    },
+    { files: ["apps/gateway/src/worktrees/**/*.test.ts"], rules: { "canopy/no-core-imports": "off" } },
+    {
       // Domain, backend and shared packages stay free of client-only packages (docs/architecture.md); each rule skips
       // its own package.
       files: ["packages/**", "apps/gateway/**", "apps/worker/**", "apps/push-relay/**"],

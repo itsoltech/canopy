@@ -2,9 +2,7 @@ import { claimedThreadCreation, saveRemoteParent, type RemoteParent } from "../s
 import { planCreation, type CreationPlan } from "./thread-creation-plan.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { MentionKind, ui, type SandboxProfileBinding } from "@canopy/contracts";
-import { ownWorkspace, corePrepareWorkspace, type PreparedWorkspace } from "../worktrees/core-worktrees.ts";
-import { coreNameBranchLater } from "../worktrees/branch-naming.ts";
-import { discardAgentWorktree, prepareAgentWorkspace } from "../worktrees/agent-start-worktree.ts";
+import type { PreparedWorkspace } from "../worktrees/index.ts";
 import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import { harnessOf, type ThreadRow } from "../store/index.ts";
@@ -178,7 +176,7 @@ async function startPreparedThread(
 
   if (prepared.nameLater) {
     const { worktree } = prepared.nameLater;
-    const name = () => coreNameBranchLater(core, row, request.initialMessage, worktree);
+    const name = () => core.worktrees.nameBranchLater(row, request.initialMessage, worktree);
 
     if (!actions.defer(name)) name();
   }
@@ -259,12 +257,12 @@ async function withPreparedThread<T>(
   try {
     const prepared =
       options.agentCall && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-        ? await prepareAgentWorkspace(core, asked, !options.remoteParent && !options.automated?.startedByBot)
-        : await corePrepareWorkspace(core, asked, progress);
+        ? await core.worktrees.prepareAgentWorkspace(asked, !options.remoteParent && !options.automated?.startedByBot)
+        : await core.worktrees.prepareWorkspace(asked, progress);
 
     const worktree = prepared.createdWorktree;
 
-    if (options.agentCall && worktree) discard = () => discardAgentWorktree(core, worktree);
+    if (options.agentCall && worktree) discard = () => core.worktrees.discardAgentWorktree(worktree);
 
     progress?.("check_workspace", "completed");
 
@@ -408,7 +406,7 @@ export async function planBotThreadCreation(
 
   validateCreation(input, options);
   const plan = await planCreation(core, input, options.automated);
-  const { workspace } = await ownWorkspace(core, plan.request.workspaceId);
+  const { workspace } = await core.worktrees.ownWorkspace(plan.request.workspaceId);
 
   if (workspace.projectId !== plan.request.projectId) throw new InvalidError("workspace not found");
 

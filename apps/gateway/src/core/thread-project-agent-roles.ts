@@ -10,7 +10,6 @@ import {
   type SpawnTarget,
 } from "@canopy/domain";
 import { harnessOf, providerOf } from "@canopy/domain/harnesses";
-import { ownWorkspace } from "../worktrees/core-worktrees.ts";
 import { getProjectAgentRoles } from "../project-agent-roles/catalog.ts";
 import { requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
 import { projectAgentToolPolicyProblem } from "../worker-link/harness-commands.ts";
@@ -138,7 +137,7 @@ function inferredProvider(base: SpawnTarget, instances: readonly SpawnInstance[]
 
 export async function prepareCreationAgentRole(core: GatewayCore, request: ui.CreateThreadRequest) {
   if (!request.agentRole) return;
-  const { project, workspace } = await ownWorkspace(core, request.workspaceId);
+  const { project, workspace } = await core.worktrees.ownWorkspace(request.workspaceId);
 
   if (project.id !== request.projectId || project.kind === "scratch")
     throw new InvalidError("Choose a project workspace to use an agent role.");
@@ -273,7 +272,7 @@ export async function agentRoleMentions(
   if (thread && thread.owner_user_id !== core[coreState].options.userId) throw new InvalidError("Thread unavailable.");
 
   const projectId =
-    thread?.project_id ?? scope.projectId ?? (await ownWorkspace(core, scope.workspaceId ?? "")).project.id;
+    thread?.project_id ?? scope.projectId ?? (await core.worktrees.ownWorkspace(scope.workspaceId ?? "")).project.id;
 
   await requireProjectAgentRoles(core, projectId);
 

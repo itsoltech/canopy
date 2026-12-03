@@ -179,3 +179,70 @@ test("gateway API and core code reach SQL only through repositories, while tests
     ].toSorted(),
   );
 });
+
+test("gateway worktrees reach the core only through their host port, while tests and other modules are unaffected", async () => {
+  const good = [
+    'import { InvalidError } from "../errors.ts";',
+    'import type { ThreadRow } from "../store/index.ts";',
+    'import type { CommandInit } from "../worker-link/index.ts";',
+    'import { storeRun } from "./ports.ts";',
+    'export { mergeWorktrees } from "./discovery.ts";',
+    'import { linkedMessage } from "../computers/remote-policy.ts";',
+    'import { coreFixtures } from "../core-fixtures.ts";',
+    'import { create } from "@bufbuild/protobuf";',
+    'import { WorkerLink } from "@canopy/gateway/worker-link";',
+  ];
+
+  const bad = [
+    'import { coreRun } from "../core/core-broadcast.ts";',
+    'import type { GatewayCore } from "../core/core.ts";',
+    'export { BusRefusal } from "../core/agent-bus-context.ts";',
+    'export * from "../core/core-context.ts";',
+    'void import("../core/core-titles.ts");',
+    'type Host = import("../core/core.ts").GatewayCore;',
+    'require("../core/core-mentions.ts");',
+    'import "../core";',
+    'import { coreState } from "..\\\\core\\\\core-context.ts";',
+    'import { GatewayCore as Core } from "@canopy/gateway/core";',
+    'import { CliTools } from "@canopy/gateway/core/cli-tools";',
+    'import type { GatewayCore as CoreJs } from "@canopy/gateway/core.js";',
+    'export * from "@canopy/gateway/core.ts";',
+    'const coreModule = "../core/core.ts"; void import(coreModule);',
+    'const name = "core"; require(`../${name}/core.ts`);',
+  ];
+
+  const nestedBad = ['import "../../core/core.ts";', 'export * from "../../core/hub.ts";'];
+
+  const result = await lintFixture(
+    {
+      ...Object.fromEntries(
+        ["gateway", "worker", "web"].map((app) => [
+          `apps/${app}/package.json`,
+          JSON.stringify({ name: `@canopy/${app}` }),
+        ]),
+      ),
+      "packages/ui/package.json": JSON.stringify({ name: "@canopy/ui" }),
+      "packages/client-state/package.json": JSON.stringify({ name: "@canopy/client-state" }),
+      "apps/gateway/src/worktrees/example.ts": [...good, ...bad].join("\n"),
+      "apps/gateway/src/worktrees/sub/nested.ts": nestedBad.join("\n"),
+      "apps/gateway/src/worktrees/example.test.ts": bad.join("\n"),
+      "apps/gateway/src/threads/example.ts": bad.slice(0, 2).join("\n"),
+    },
+    ["apps/gateway/src"],
+  );
+
+  expect(result.exitCode, result.stderr).toBe(1);
+
+  const errors = result.stdout
+    .split("\n")
+    .filter((line) => line.includes("canopy(no-core-imports)"))
+    .map((line) => /^(.+?):(\d+):/.exec(line.replaceAll("\\", "/"))!.slice(1, 3).join(":"))
+    .toSorted();
+
+  expect(errors).toEqual(
+    [
+      ...bad.map((_, i) => `apps/gateway/src/worktrees/example.ts:${good.length + i + 1}`),
+      ...nestedBad.map((_, i) => `apps/gateway/src/worktrees/sub/nested.ts:${i + 1}`),
+    ].toSorted(),
+  );
+});

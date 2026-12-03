@@ -1,3 +1,4 @@
+import { coreWorktreeHost } from "../../apps/gateway/src/core/core-composition.ts";
 import { WorktreeCleanupSchedule } from "../../apps/gateway/src/worktrees/cleanup-schedule.ts";
 import { setModules } from "./support/module-settings.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -48,7 +49,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
 
     const expectSkipped = async (detail: string) => {
       scanned = false;
-      await f.gw.core.worktreeCleanup.tick(f.workerId);
+      await f.gw.core.worktrees.cleanup.tick(f.workerId);
       expect(scanned).toBe(false);
       const preview = (await f.cleanup()).entries.find((entry) => entry.worktree?.id === id);
       expect(preview).toMatchObject({ detail, wouldRemove: false, status: { headCommit: head, unchanged: true } });
@@ -68,7 +69,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
       await expectSkipped("Kept: archived less than 24 hours ago");
 
       await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${thread.id}::uuid`);
-      await f.gw.core.worktreeCleanup.tick(f.workerId);
+      await f.gw.core.worktrees.cleanup.tick(f.workerId);
       expect(existsSync(thread.cwd)).toBe(false);
     } finally {
       f.host.handleCommand = handle;
@@ -122,7 +123,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
       }
 
       if (rule === "archived") {
-        await f.gw.core.worktreeCleanup.tick(f.workerId);
+        await f.gw.core.worktrees.cleanup.tick(f.workerId);
         expect(existsSync(join(t.cwd, "local.txt"))).toBe(true);
         expect((await f.entry(t.worktree!.id)).removed).toBe(false);
       }
@@ -405,10 +406,10 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     expect(existsSync(t.cwd)).toBe(true);
     await setModules(f.gw, "bots");
     await f.connect();
-    await f.gw.core.worktreeCleanup.tick(f.workerId);
+    await f.gw.core.worktrees.cleanup.tick(f.workerId);
     expect(existsSync(t.cwd)).toBe(true);
     await setModules(f.gw, "threads", "bots");
-    await f.gw.core.worktreeCleanup.tick(f.workerId);
+    await f.gw.core.worktrees.cleanup.tick(f.workerId);
     await eventually(
       () => f.gw.api.listWorktrees({}),
       (r) => !r.entries.some((e) => e.worktree?.id === t.worktree!.id),
@@ -710,7 +711,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
       return result;
     };
 
-    const schedule = new WorktreeCleanupSchedule(f.gw.core);
+    const schedule = new WorktreeCleanupSchedule(coreWorktreeHost(f.gw.core, { userId: f.gw.userId }));
     const cleanup = schedule.tick(f.workerId);
 
     const removal = () =>
@@ -758,7 +759,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
       return result;
     };
 
-    const cleanup = f.gw.core.worktreeCleanup.tick(f.workerId);
+    const cleanup = f.gw.core.worktrees.cleanup.tick(f.workerId);
     let stopped: Promise<void> | undefined;
 
     try {

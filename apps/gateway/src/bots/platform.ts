@@ -22,7 +22,7 @@ import { fileApprovalPrompt, forwardingApproval, forwardingIds, localForwardTarg
 import type { BotTurn, PreparedBotTool, StoredCall, ToolSpec } from "./types.ts";
 import { areaTool } from "./tools/index.ts";
 import { context, validate, type ToolResult } from "./tools/shared.ts";
-import { automationMode, inheritedWorkspace } from "../worktrees/automation.ts";
+import { automationMode } from "../worktrees/index.ts";
 import { coreState } from "../core/core-context.ts";
 import { botThreadPermission } from "./thread-permission.ts";
 import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/module-access.ts";
@@ -464,8 +464,7 @@ async function startThread(core: GatewayCore, turn: BotTurn, call: StoredCall, {
   return await core.startBotThread(
     turn,
     call,
-    await inheritedWorkspace(
-      core,
+    await core.worktrees.inheritedWorkspace(
       create(ui.CreateThreadRequestSchema, {
         projectId: string("project_id"),
         workspaceId: string("workspace_id"),

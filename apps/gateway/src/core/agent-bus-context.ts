@@ -149,10 +149,7 @@ export function callerTarget(thread: ThreadRow, turn?: TurnRow): SpawnTarget {
   };
 }
 
-/** A reason for the model, found while executing (e.g. a cron the parser rejects). */
-export class BusRefusal extends Error {
-  override readonly name = "Invalid";
-}
+export { BusRefusal } from "../errors.ts";
 
 export function scheduleIdOf(result: JsonValue): string | undefined {
   return Predicate.isObject(result) && Predicate.isString(result["schedule_id"]) ? result["schedule_id"] : undefined;

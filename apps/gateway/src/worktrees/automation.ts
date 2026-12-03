@@ -4,17 +4,13 @@ import { ui } from "@canopy/contracts";
 import { providerOf } from "../store/instance-config.ts";
 import type { AgentBusArgs } from "@canopy/domain";
 import type { ThreadRow } from "../store/index.ts";
-import { BusRefusal } from "../core/agent-bus-context.ts";
-import { requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
-import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
-import { coreLog, coreRun } from "../core/core-broadcast.ts";
-import type { GatewayCore } from "../core/core.ts";
-import { WorkerQueryError } from "../core/core-mentions.ts";
-import { corePrepareWorkspace } from "./core-worktrees.ts";
-import { coreWorktreeScope } from "./core-worktrees.ts";
-import { coreNameBranchLater } from "./branch-naming.ts";
+import { prepareWorkspace } from "./workspace.ts";
+import { getWorktreeSettings, worktreeScope } from "./settings-scope.ts";
+import { nameBranchLater } from "./branch-naming.ts";
 import { splitId } from "@canopy/domain/computers";
 import { refuseRemoteAutomation } from "./remote.ts";
+import { BusRefusal, InvalidError, UnavailableError, WorkerQueryError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 export const automationModes = {
   checkout: ui.WorkspaceMode.CHECKOUT,
@@ -92,8 +88,8 @@ export function createWorktreeRefusal(cause: unknown): string | undefined {
 }
 
 /** Called only after bus authorization. An omitted option always inherits, even if the scoped default is new. */
-export async function prepareSpawnWorkspace(core: GatewayCore, caller: ThreadRow, args: AgentBusArgs["spawn_thread"]) {
-  if (caller.owner_user_id !== core[coreState].options.userId) throw new InvalidError("thread not found");
+export async function prepareSpawnWorkspace(host: WorktreeHost, caller: ThreadRow, args: AgentBusArgs["spawn_thread"]) {
+  if (caller.owner_user_id !== host.userId) throw new InvalidError("thread not found");
 
   if (
     (args.project_id && args.project_id !== caller.project_id) ||
@@ -103,7 +99,8 @@ export async function prepareSpawnWorkspace(core: GatewayCore, caller: ThreadRow
   let mode = automationModes[args.workspace_mode ?? "inherit_parent"];
 
   if (args.workspace_mode === "default") {
-    const scope = await core.getWorktreeSettings(
+    const scope = await getWorktreeSettings(
+      host,
       create(ui.GetWorktreeSettingsRequestSchema, {
         projectId: caller.project_id,
         workerId: caller.worker_id ?? "",
@@ -125,9 +122,9 @@ export async function prepareSpawnWorkspace(core: GatewayCore, caller: ThreadRow
   });
 
   try {
-    if (args.role) await requireProjectAgentRoles(core, caller.project_id);
+    if (args.role) await host.requireProjectAgentRoles(caller.project_id);
 
-    return await corePrepareWorkspace(core, request);
+    return await prepareWorkspace(host, request);
   } catch (cause) {
     const refusal = mode === ui.WorkspaceMode.NEW_WORKTREE && createWorktreeRefusal(cause);
 
@@ -140,27 +137,27 @@ export async function prepareSpawnWorkspace(core: GatewayCore, caller: ThreadRow
 
 /** A schedule creates a main thread; its optional source supplies placement only, never provider history. */
 export async function prepareScheduledWorkspace(
-  core: GatewayCore,
+  host: WorktreeHost,
   request: ui.CreateThreadRequest,
   userId: string,
   sourceId: string,
 ) {
-  request = await inheritedWorkspace(core, request, userId, sourceId);
+  request = await inheritedWorkspace(host, request, userId, sourceId);
 
-  return (await corePrepareWorkspace(core, request, undefined, request.clientRequestId || undefined)).request;
+  return (await prepareWorkspace(host, request, undefined, request.clientRequestId || undefined)).request;
 }
 
 export async function inheritedWorkspace(
-  core: GatewayCore,
+  host: WorktreeHost,
   request: ui.CreateThreadRequest,
   userId: string,
   sourceId: string,
 ) {
-  if (userId !== core[coreState].options.userId) throw new InvalidError("project not found");
+  if (userId !== host.userId) throw new InvalidError("project not found");
 
   if (request.workspaceMode === ui.WorkspaceMode.INHERIT_PARENT) {
     if (splitId(sourceId).node) refuseRemoteAutomation("inherit_parent");
-    const parent = await coreRun(core, (s) => s.thread(sourceId));
+    const parent = await storeRun(host, (s) => s.thread(sourceId));
 
     if (
       parent.owner_user_id !== userId ||
@@ -180,20 +177,20 @@ export async function inheritedWorkspace(
 }
 
 /** Only a newly created automation worktree gets a generated name; inherited worktrees keep theirs. */
-export async function nameAutomationBranch(core: GatewayCore, thread: ThreadRow, prompt: string) {
+export async function nameAutomationBranch(host: WorktreeHost, thread: ThreadRow, prompt: string) {
   if (!thread.worktree_id || !thread.workspace_id || !thread.worker_id) return;
 
   try {
-    const settings = (await coreWorktreeScope(core, thread.project_id, thread.worker_id)).effective;
+    const settings = (await worktreeScope(host, thread.project_id, thread.worker_id)).effective;
 
     if (settings.branchNaming !== ui.BranchNaming.SEMANTIC) return;
 
-    const worktree = await coreRun(core, (s) =>
+    const worktree = await storeRun(host, (s) =>
       s.ownWorktree(thread.owner_user_id, thread.worktree_id!, thread.project_id, thread.workspace_id!),
     );
 
-    coreNameBranchLater(core, thread, prompt, worktree);
+    nameBranchLater(host, thread, prompt, worktree);
   } catch {
-    coreLog(core, `worktree ${thread.worktree_id}: semantic branch name unavailable; kept`);
+    host.log(`worktree ${thread.worktree_id}: semantic branch name unavailable; kept`);
   }
 }

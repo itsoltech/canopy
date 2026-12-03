@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ReplySuggestionExpired, RequestExpired } from "../store/errors.ts";
 import { Predicate } from "effect";
-import { isErrorObject } from "../core/error-cause.ts";
+import { isErrorObject } from "../errors.ts";
 import { ConnectorFailure } from "../connectors/store.ts";
 import { InvalidError, UnavailableError } from "../core/core-context.ts";
 import {

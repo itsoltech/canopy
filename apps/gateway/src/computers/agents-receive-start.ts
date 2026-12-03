@@ -8,8 +8,7 @@ import { BusRefusal } from "../core/agent-bus-context.ts";
 import { agentStartRequest } from "../core/agent-thread-start.ts";
 import { createThreadWithAgentTurn } from "../core/create-thread.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
-import { createWorktreeRefusal } from "../worktrees/automation.ts";
-import { ownWorkspace } from "../worktrees/core-worktrees.ts";
+import { createWorktreeRefusal } from "../worktrees/index.ts";
 import { fail, requireLinkedChainCapacity, uuid, type Arguments } from "./agents-context.ts";
 import { receivedAgentSender } from "./agents-senders.ts";
 import { delegatedInstanceId, delegatedSelector, requireLinkedAcpSupport } from "./agents-provider.ts";
@@ -43,7 +42,7 @@ export async function receiveAgentThreadStart(
   requireLinkedChainCapacity(call.hops, selection.notify ?? true);
 
   try {
-    const placement = await ownWorkspace(host.core, selection.workspace);
+    const placement = await host.core.worktrees.ownWorkspace(selection.workspace);
 
     if (placement.worker.id !== selection.worker) return fail("The workspace does not belong to the chosen worker.");
 

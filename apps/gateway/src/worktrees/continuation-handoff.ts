@@ -1,8 +1,7 @@
 import { forkChain } from "../store/range-seed.ts";
 import { SqlClient } from "effect/sql";
-import { coreState } from "../core/core-context.ts";
-import type { GatewayCore } from "../core/core.ts";
 import type { ThreadRow } from "../store/rows.ts";
+import type { WorktreeHost } from "./ports.ts";
 
 const BUDGET = 24_000;
 const PER_MESSAGE = 2000;
@@ -24,8 +23,8 @@ export function handoffTurns(sql: SqlClient.SqlClient, source: Pick<ThreadRow, "
 
 /** Platform-visible messages only, with the same fork/rewind visibility as the conversation reader.
  * Never read provider payloads, tools, interactions, attachments or thread secrets. */
-export async function removedWorktreeHandoff(core: GatewayCore, source: ThreadRow): Promise<string> {
-  const turns = await core[coreState].actions.run(SqlClient.SqlClient.use((sql) => handoffTurns(sql, source)));
+export async function removedWorktreeHandoff(host: WorktreeHost, source: ThreadRow): Promise<string> {
+  const turns = await host.actions.run(SqlClient.SqlClient.use((sql) => handoffTurns(sql, source)));
 
   const excerpts: string[] = [];
   let size = 0;

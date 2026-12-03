@@ -1,7 +1,6 @@
 import { detachDatabaseScope } from "../database-runner.ts";
 import { isTaskListItem } from "@canopy/domain/task-list";
 import type { StoredEvent } from "../store/ingest.ts";
-import { coreNameBranchAfterTurn } from "../worktrees/branch-naming.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog } from "./core-broadcast.ts";
 import { coreState, describeError, SETTLE_TURN_ENDED, steerOf } from "./core-context.ts";
 import { coreBroadcastGoal } from "./core-goals.ts";
@@ -98,7 +97,7 @@ async function threadEffects(
   if (finished.length) {
     await steps.run(() => coreSettle(core, threadId, SETTLE_TURN_ENDED, { publishThread: false }));
     // A provisional branch name may be named now that the turn says more about the work.
-    coreNameBranchAfterTurn(core, threadId);
+    core.worktrees.nameBranchAfterTurn(threadId);
   }
 
   if (touched) {

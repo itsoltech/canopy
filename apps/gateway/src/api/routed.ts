@@ -26,7 +26,7 @@ import { toConnectError } from "./ui-errors.ts";
 import { ConfigIds, localProjectIds, refuseMissingInstance } from "./routed-config.ts";
 import { harnessOf } from "../store/instance-config.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { refuseRemoteWorktree, refuseRemoteBranchSwitch } from "../worktrees/remote.ts";
+import { refuseRemoteWorktree, refuseRemoteBranchSwitch } from "../worktrees/index.ts";
 import { validateUserSettings } from "../core/settings-validation.ts";
 import {
   coreCheckThreadDefaults,

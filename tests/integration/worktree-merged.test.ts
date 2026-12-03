@@ -52,7 +52,7 @@ describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRP
     };
 
     try {
-      await f.gw.core.worktreeCleanup.tick(f.workerId);
+      await f.gw.core.worktrees.cleanup.tick(f.workerId);
       expect(rejectedId).not.toBe("");
 
       for (const tree of trees) expect(existsSync(tree.cwd)).toBe(tree.worktree!.id === rejectedId);

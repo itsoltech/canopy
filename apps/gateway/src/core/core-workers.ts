@@ -16,7 +16,6 @@ import { corePublishInteraction, coreSendAnswer } from "./core-interactions.ts";
 import { coreSaveModels } from "./core-models.ts";
 import { coreBackgroundFailure, coreBroadcastWorkers, coreLog, coreRun } from "./core-broadcast.ts";
 import { offerWorkerRoutes } from "../network/workers.ts";
-import { coreGitHeads } from "../worktrees/heads.ts";
 import { workerJournalWelcome } from "./bot-harness.ts";
 import { WorkerIngestQueue } from "./worker-ingest-queue.ts";
 import { syncWorkerThreadLifecycle } from "./worker-thread-lifecycle.ts";
@@ -65,7 +64,7 @@ async function workerConnected(hostContext: GatewayCore, connection: WorkerConne
       coreLog(hostContext, `environment of worker ${workerId} not synced: ${describeError(cause)}`),
     );
   await coreBroadcastWorkers(hostContext);
-  void hostContext.worktreeCleanup.tick(workerId);
+  void hostContext.worktrees.cleanup.tick(workerId);
   // A paused import continues on this worker (docs/import.md).
   void hostContext.imports.runner
     .tick(workerId)
@@ -120,7 +119,7 @@ export async function coreServe(hostContext: GatewayCore, connection: WorkerConn
           await hostContext.environment.report(connection, message.payload.value);
           break;
         case "gitHeads":
-          await coreGitHeads(hostContext, workerId, message.payload.value);
+          await hostContext.worktrees.saveGitHeads(workerId, message.payload.value);
           break;
         case "threadSecretReceipt":
           await hostContext.secrets.receipt(connection, message.payload.value);

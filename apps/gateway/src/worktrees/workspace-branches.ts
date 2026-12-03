@@ -1,19 +1,18 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreRun } from "../core/core-broadcast.ts";
-import { coreState, InvalidError } from "../core/core-context.ts";
-import { ownWorkspace } from "./core-worktrees.ts";
+import { ownWorkspace } from "./workspace.ts";
 import { discoverWorkspace, mergeWorktrees } from "./discovery.ts";
 import { branchSwitchReason, listCheckoutBranches, switchCheckoutBranch } from "./branch-checkout.ts";
+import { InvalidError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 /** Resolve ids against fresh Git discovery, without adopting an external worktree during a read or switch. */
 export class WorkspaceBranches {
-  constructor(readonly core: GatewayCore) {}
+  constructor(readonly host: WorktreeHost) {}
 
   async #target(request: ui.WorkspaceBranchesRequest | ui.SwitchWorkspaceBranchRequest) {
-    const { workspace, project } = await ownWorkspace(this.core, request.workspaceId);
-    const owner = this.core[coreState].options.userId;
+    const { workspace, project } = await ownWorkspace(this.host, request.workspaceId);
+    const owner = this.host.userId;
 
     if (project.kind === "scratch") throw new InvalidError("workspace not found");
 
@@ -25,8 +24,8 @@ export class WorkspaceBranches {
     };
 
     if (!request.worktreeId) return target;
-    const rows = await coreRun(this.core, (s) => s.listWorktrees(owner, project.id, workspace.workerId, workspace.id));
-    const discovered = await discoverWorkspace(this.core, workspace, true);
+    const rows = await storeRun(this.host, (s) => s.listWorktrees(owner, project.id, workspace.workerId, workspace.id));
+    const discovered = await discoverWorkspace(this.host, workspace, true);
 
     if (!discovered || discovered.worktreesDetail)
       throw new InvalidError(discovered?.worktreesDetail || "Update and reconnect this computer to select a worktree.");
@@ -40,25 +39,25 @@ export class WorkspaceBranches {
   }
 
   async list(request: ui.WorkspaceBranchesRequest): Promise<ui.ListGitRefsResponse> {
-    const { workspace } = await ownWorkspace(this.core, request.workspaceId);
-    const detail = branchSwitchReason(this.core, workspace.workerId, false, true);
+    const { workspace } = await ownWorkspace(this.host, request.workspaceId);
+    const detail = branchSwitchReason(this.host, workspace.workerId, false, true);
 
     if (detail) return create(ui.ListGitRefsResponseSchema, { detail });
     const target = await this.#target(request);
 
-    return listCheckoutBranches(this.core, target.worker_id, target.cwd);
+    return listCheckoutBranches(this.host, target.worker_id, target.cwd);
   }
 
   async switch(request: ui.SwitchWorkspaceBranchRequest): Promise<ui.SwitchWorkspaceBranchResponse> {
     const target = await this.#target(request);
 
-    const detail = await switchCheckoutBranch(this.core, target, request, {
+    const detail = await switchCheckoutBranch(this.host, target, request, {
       id: request.workspaceId,
       worktreeId: request.worktreeId,
       rootPath: target.workspaceRepo,
     });
 
-    const listed = await listCheckoutBranches(this.core, target.worker_id, target.cwd);
+    const listed = await listCheckoutBranches(this.host, target.worker_id, target.cwd);
 
     return create(ui.SwitchWorkspaceBranchResponseSchema, { refs: listed.refs, detail });
   }

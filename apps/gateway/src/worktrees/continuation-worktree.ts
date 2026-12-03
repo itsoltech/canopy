@@ -1,12 +1,12 @@
 import type { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { coreState, InvalidError } from "../core/core-context.ts";
-import type { GatewayCore } from "../core/core.ts";
 import type { ThreadRow } from "../store/rows.ts";
 import { rowLock } from "../store/storage-sql.ts";
-import { createWorktree } from "./core-worktrees.ts";
+import { createWorktree } from "./workspace.ts";
 import { discoveredId } from "./discovery.ts";
+import { InvalidError } from "../errors.ts";
+import type { WorktreeHost } from "./ports.ts";
 
 /**
  * The new checkout of a removed worktree's continuation. Its id follows from the request, so the worktree registered
@@ -22,13 +22,13 @@ const UNAVAILABLE = "The new worktree for this request is no longer available. T
 
 /** An earlier attempt's worktree, when one was registered; it must still be live, in place and unused. */
 export async function registeredContinuationWorktree(
-  core: GatewayCore,
+  host: WorktreeHost,
   source: ThreadRow,
   requestId: string,
 ): Promise<ContinuationWorktree | undefined> {
   const id = discoveredId(source.workspace_id ?? "", requestId);
 
-  const rows = await core[coreState].actions.run(
+  const rows = await host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -52,19 +52,19 @@ export async function registeredContinuationWorktree(
 
 /** The worker's Git query: call it outside a transaction. The row is registered as soon as Git succeeds. */
 export async function createContinuationWorktree(
-  core: GatewayCore,
+  host: WorktreeHost,
   request: ui.CreateThreadRequest,
   requestId: string,
 ): Promise<ContinuationWorktree> {
   const id = discoveredId(request.workspaceId, requestId);
-  const { row } = await createWorktree(core, request, undefined, { id, commandId: `worktree-continuation/${id}` });
+  const { row } = await createWorktree(host, request, undefined, { id, commandId: `worktree-continuation/${id}` });
 
   return { id: row.id, path: row.path };
 }
 
 /** In the thread's transaction: nobody started removing or attached another thread to the prepared worktree. */
-export async function liveContinuationWorktree(core: GatewayCore, source: ThreadRow, worktree: ContinuationWorktree) {
-  const rows = await core[coreState].actions.run(
+export async function liveContinuationWorktree(host: WorktreeHost, source: ThreadRow, worktree: ContinuationWorktree) {
+  const rows = await host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

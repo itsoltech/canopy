@@ -1,6 +1,5 @@
 import { AgentBusStore } from "../store/index.ts";
 import type { StoredEvent } from "../store/ingest.ts";
-import { coreNameBranchAfterTurn } from "../worktrees/branch-naming.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreState, SETTLE_SWEEP, SETTLE_TURN_ENDED, SWEEP_STALE_SECONDS, steerOf } from "./core-context.ts";
 import { coreBroadcastGoal } from "./core-goals.ts";
@@ -137,7 +136,7 @@ export async function repairThread(core: GatewayCore, threadId: string, plan: Th
 
   if (plan.detect) await step(() => core.githubDetection.record(threadId));
 
-  if (ended) coreNameBranchAfterTurn(core, threadId);
+  if (ended) core.worktrees.nameBranchAfterTurn(threadId);
 
   if (failures.length) throw failures[0];
 }

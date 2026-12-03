@@ -7,8 +7,6 @@ import { coreBackgroundFailure, coreRun } from "../core/core-broadcast.ts";
 import { coreDeliver } from "../core/core-commands.ts";
 import { WorkerQueryError } from "../core/core-mentions.ts";
 import { NotFound } from "../store/errors.ts";
-import { createWorktree } from "../worktrees/core-worktrees.ts";
-import { removeEntry, scanEntry } from "../worktrees/lifecycle.ts";
 import { totalDigest, transferFiles } from "../workspace-copy/transfer.ts";
 import { commandStatuses, pendingThreadCommands } from "./fences.ts";
 import {
@@ -258,8 +256,7 @@ export async function newWorktree(
 
 /** The worker remembers an agent checkout's result by its command id, so a replay returns the same worktree. */
 async function attemptWorktree(core: GatewayCore, workspace: ui.Workspace, attempt: WorktreeAttempt) {
-  const { row } = await createWorktree(
-    core,
+  const { row } = await core.worktrees.createWorktree(
     create(ui.CreateThreadRequestSchema, {
       projectId: workspace.projectId,
       workspaceId: workspace.id,
@@ -332,14 +329,14 @@ export async function removeTargetWorktree(core: GatewayCore, worktreeId: string
   const worktree = rows[0];
 
   if (!worktree) return false;
-  const { entry, settings } = await scanEntry(core, worktree, true);
+  const { entry, settings } = await core.worktrees.scanEntry(worktree, true);
 
   if (entry.removed) return true;
 
   // The transfer created this worktree. A successful scan can describe its staged or unpushed files in entry.detail.
   if (!entry.status || entry.status.detail)
     throw new InvalidError(entry.detail || "The worktree can't be removed yet.");
-  await removeEntry(core, worktree, entry.status, settings, true, entry.status.headCommit);
+  await core.worktrees.removeEntry(worktree, entry.status, settings, true, entry.status.headCommit);
 
   return true;
 }

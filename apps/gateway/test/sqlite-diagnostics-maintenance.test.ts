@@ -591,7 +591,7 @@ test("competing SQLite investigations create one ordinary thread, attachment and
 
     // New threads of this project default to a worktree. The investigation transaction must not wait on the
     // (offline) worker to create one.
-    await core.updateWorktreeSettings(
+    await core.worktrees.updateWorktreeSettings(
       create(ui.UpdateWorktreeSettingsRequestSchema, {
         projectId: project.id,
         settings: { defaultMode: ui.WorkspaceMode.NEW_WORKTREE },

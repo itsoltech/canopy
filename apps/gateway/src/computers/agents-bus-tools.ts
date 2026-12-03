@@ -29,7 +29,7 @@ import type { LinkedAgents } from "./agents.ts";
 import { messageLinkedDelegatingBot } from "./delegating-bot.ts";
 import { gather } from "../api/routed-overview.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
-import { refuseRemoteAutomation } from "../worktrees/remote.ts";
+import { refuseRemoteAutomation } from "../worktrees/index.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { coreState } from "../core/core-context.ts";
 import { withTurnPermissionMutation } from "../core/turn-permission-state.ts";

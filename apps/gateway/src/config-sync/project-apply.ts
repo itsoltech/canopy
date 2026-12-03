@@ -13,7 +13,7 @@ import { mapSettingsInstances, type SettingsJson } from "./settings.ts";
 import { DEFAULT_FIELDS, knownProjectOrigin, patchLeaves, POLICY_FIELDS, UUID } from "./project-values.ts";
 import { receiveAgentDefaults } from "./agent-defaults.ts";
 import { valuesOf } from "./provider-values.ts";
-import { settingsProblem } from "../worktrees/settings.ts";
+import { settingsProblem } from "../worktrees/index.ts";
 import type { SharedHost } from "./host.ts";
 import { isProjectImage } from "../core/project-image.ts";
 

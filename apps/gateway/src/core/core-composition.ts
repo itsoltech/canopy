@@ -20,15 +20,15 @@ import { UpdatePersistence } from "../updates/persistence.ts";
 import { coreDeliver } from "./core-commands.ts";
 import { coreRedeliver } from "./redeliver.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
-import { coreStartThread } from "./core-threads.ts";
+import { coreCheckProvider, coreStartThread } from "./core-threads.ts";
 import { coreAnswer, corePublishInteraction } from "./core-interactions.ts";
 import { coreQueueSteer, coreSendSteer, coreSteers } from "./core-messages.ts";
 import { coreSpawnInstances } from "./core-models.ts";
-import { coreAutoTitle, coreUiThread } from "./core-titles.ts";
+import { coreAutoTitle, coreGenerateText, coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
 import { corePublishSchedule } from "./core-schedules.ts";
 import type { GatewayCore } from "./core.ts";
-import { nameAutomationBranch, prepareScheduledWorkspace, prepareSpawnWorkspace } from "../worktrees/automation.ts";
+import { WorktreeService, type WorktreeHost } from "../worktrees/index.ts";
 import { runBotHarness } from "./bot-harness.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { publishThreadVisual } from "./visual-publication.ts";
@@ -39,10 +39,19 @@ import { publishThreadPluginProposal } from "./thread-plugin-proposal.ts";
 import { importImageReply } from "./image-markdown.ts";
 import { sendThreadMessageToBot } from "./bot-thread-message.ts";
 import { releaseFound } from "../updates/found.ts";
-import { switchAgentWorktree } from "../worktrees/switch-agent-worktree.ts";
+import { coreWorkerQuery } from "./core-mentions.ts";
+import { coreWorkers } from "./core-providers.ts";
+import { withGenerationVersion } from "./generation-cancellation.ts";
+import { requireThreadModule } from "./thread-module-runtime.ts";
+import { requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
+import { coreCheckModel } from "./core-models.ts";
 import { withTurnPermissionMutation } from "./turn-permission-state.ts";
 import { agentThreadCatalog } from "./agent-thread-placement.ts";
-import { cataloguedSubagentRoles, resolveSubagentRole } from "./thread-project-agent-roles.ts";
+import {
+  assertProjectAgentToolPolicy,
+  cataloguedSubagentRoles,
+  resolveSubagentRole,
+} from "./thread-project-agent-roles.ts";
 import { startAgentThread } from "./agent-thread-start.ts";
 
 export function createCoreConnectors(core: GatewayCore, options: GatewayCoreOptions): ConnectorsRuntime {
@@ -116,12 +125,12 @@ export function createCoreBus(core: GatewayCore): AgentBus {
       return { ...placement, ...roles };
     },
     resolveSubagentRole: (caller, args, base) => resolveSubagentRole(core, caller, args, base),
-    prepareWorkspace: async (caller, args) => (await prepareSpawnWorkspace(core, caller, args)).request,
+    prepareWorkspace: async (caller, args) => (await core.worktrees.prepareSpawnWorkspace(caller, args)).request,
     switchWorktree: (source, caller, args, hops) =>
       withTurnPermissionMutation(core[coreState].options.runtime, caller.id, () =>
-        switchAgentWorktree(core, source, caller, args, hops),
+        core.worktrees.switchAgentWorktree(source, caller, args, hops),
       ),
-    nameWorkspace: (thread, prompt) => nameAutomationBranch(core, thread, prompt),
+    nameWorkspace: (thread, prompt) => core.worktrees.nameAutomationBranch(thread, prompt),
     queued: async (threadId, turn) => {
       await coreBroadcastTurn(core, threadId, turn.id); // re-read: the UI gets the turn with its source
       await core.pump(threadId);
@@ -221,7 +230,8 @@ export function createCoreScheduler(core: GatewayCore, options: GatewayCoreOptio
     draining: () => options.relocation?.draining ?? false,
     log: (message) => coreLog(core, message),
     changed: (scheduleId) => corePublishSchedule(core, scheduleId),
-    prepareWorkspace: (request, userId, sourceId) => prepareScheduledWorkspace(core, request, userId, sourceId),
+    prepareWorkspace: (request, userId, sourceId) =>
+      core.worktrees.prepareScheduledWorkspace(request, userId, sourceId),
     eligibleWorkers: (schedule) =>
       eligibleScheduleWorkers(core, fromJson(ui.NewThreadScheduleSchema, schedule.new_thread!)),
     confirmSandboxWorker: (workerId, spec) => confirmScheduleSandboxWorker(core, workerId, spec),
@@ -232,7 +242,7 @@ export function createCoreScheduler(core: GatewayCore, options: GatewayCoreOptio
       void coreDeliver(core, thread.worker_id!, command);
       coreAutoTitle(core, thread.id, titleContext({ text: prompt }));
 
-      if (newWorktree) await nameAutomationBranch(core, thread, prompt);
+      if (newWorktree) await core.worktrees.nameAutomationBranch(thread, prompt);
     },
   });
 }
@@ -270,4 +280,43 @@ export function createCoreUpdates(core: GatewayCore, options: GatewayCoreOptions
     found: (release) => releaseFound(core, release),
     authenticate: (credential) => coreRun(core, (s) => s.authenticateWorker(credential)),
   });
+}
+
+export function createCoreWorktrees(core: GatewayCore, options: GatewayCoreOptions): WorktreeService {
+  return new WorktreeService(coreWorktreeHost(core, options));
+}
+
+/** The worktrees service's host: narrow gateway operations, never the core itself (docs/architecture.md). */
+export function coreWorktreeHost(core: GatewayCore, options: Pick<GatewayCoreOptions, "userId">): WorktreeHost {
+  return {
+    userId: options.userId,
+    get actions() {
+      return core[coreState].actions;
+    },
+    get github() {
+      return core.github;
+    },
+    log: (message) => coreLog(core, message),
+    connection: (workerId) => core.link.connections.get(workerId),
+    workerQuery: (workerId, kind, timeoutMs, query) => coreWorkerQuery(core, workerId, kind, timeoutMs, query),
+    workers: () => coreWorkers(core),
+    broadcastThread: (threadId) => coreBroadcastThread(core, threadId),
+    broadcastTurn: (threadId, turnId) => coreBroadcastTurn(core, threadId, turnId),
+    publishThread: (threadId, update) => core.hub.publishThread(threadId, update),
+    pump: (threadId) => core.pump(threadId),
+    detectGitHub: (threadId) => core.githubDetection.request(threadId),
+    uiThread: (row) => coreUiThread(core, row),
+    generateText: (thread, prompt) => coreGenerateText(core, thread, prompt),
+    withGenerationVersion: (version, use) => withGenerationVersion(core, version, use),
+    admitCheckoutWrite: (workerId, cwd, work) => core.threadTransfers.writes.admit(workerId, cwd, work),
+    connectorMerged: (owner, projectId, workerId, repository, branch, head, signal) =>
+      core.connectors.worktreeMerged(owner, projectId, workerId, repository, branch, head, signal),
+    requireThreadModule: () => requireThreadModule(core),
+    requireProjectAgentRoles: (projectId) => requireProjectAgentRoles(core, projectId),
+    checkProvider: (request) => coreCheckProvider(core, request),
+    checkModel: (where, model, effort, serviceTier) => coreCheckModel(core, where, model, effort, serviceTier),
+    assertAgentToolPolicy: (workerId, provider, policy) =>
+      assertProjectAgentToolPolicy(core, workerId, provider, policy),
+    startThread: (row) => coreStartThread(core, row),
+  };
 }

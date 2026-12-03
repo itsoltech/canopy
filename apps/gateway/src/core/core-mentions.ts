@@ -1,4 +1,5 @@
 import { assertWorkerRpcAllowed } from "./action-transaction.ts";
+import { WorkerQueryError } from "../errors.ts";
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -88,14 +89,7 @@ export async function coreMentionScope(
   };
 }
 
-export class WorkerQueryError extends InvalidError {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { WorkerQueryError };
 
 /** A command sent directly to an online worker, with a bounded wait for the result. */
 export async function coreWorkerQuery(

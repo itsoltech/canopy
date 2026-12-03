@@ -1,13 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { ui, type GitRefs, type GitWorktree } from "@canopy/contracts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreRun } from "../core/core-broadcast.ts";
-import { coreState, InvalidError } from "../core/core-context.ts";
-import { coreWorkerQuery } from "../core/core-mentions.ts";
 import type { WorktreeRow } from "../store/worktrees.ts";
-import { ownWorkspace, toUiWorktree } from "./core-worktrees.ts";
-import { coreWorkers } from "../core/core-providers.ts";
+import { ownWorkspace, toUiWorktree } from "./workspace.ts";
 import { inspectFailedWorktrees, type FailedWorktreeCandidate } from "./failed-cleanup.ts";
+import { InvalidError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 /** A stable opaque id before adoption; includes the workspace so it grants no cross-project authority. */
 export function discoveredId(workspaceId: string, path: string): string {
@@ -16,38 +13,37 @@ export function discoveredId(workspaceId: string, path: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-export async function discoverWorkspace(core: GatewayCore, workspace: ui.Workspace, fresh = false) {
-  if (!canDiscover(core, workspace.workerId)) return undefined;
+export async function discoverWorkspace(host: WorktreeHost, workspace: ui.Workspace, fresh = false) {
+  if (!canDiscover(host, workspace.workerId)) return undefined;
 
-  const rows = await coreRun(core, (s) =>
-    s.listWorktrees(core[coreState].options.userId, workspace.projectId, workspace.workerId, workspace.id),
+  const rows = await storeRun(host, (s) =>
+    s.listWorktrees(host.userId, workspace.projectId, workspace.workerId, workspace.id),
   );
 
   return queryWorktrees(
-    core,
+    host,
     workspace,
     rows.map((row) => row.path),
     fresh,
   );
 }
 
-function canDiscover(core: GatewayCore, workerId: string) {
-  const connection = core.link.connections.get(workerId);
+function canDiscover(host: WorktreeHost, workerId: string) {
+  const connection = host.connection(workerId);
 
   return Boolean(connection?.isOpen && connection.hello.capabilities.includes("git_worktree_discovery"));
 }
 
 /** The worker's git worktrees of a workspace, given the registered paths it should also report on. */
 export async function queryWorktrees(
-  core: GatewayCore,
+  host: WorktreeHost,
   workspace: ui.Workspace,
   knownPaths: readonly string[],
   fresh = false,
 ) {
-  if (!canDiscover(core, workspace.workerId)) return undefined;
+  if (!canDiscover(host, workspace.workerId)) return undefined;
 
-  const result = await coreWorkerQuery(
-    core,
+  const result = await host.workerQuery(
     workspace.workerId,
     {
       case: "listGitRefs",
@@ -118,19 +114,19 @@ export function mergeWorktrees(
 }
 
 /** A selection is re-discovered without cache; no client-supplied path reaches a worker command. */
-export async function selectWorktree(core: GatewayCore, request: ui.CreateThreadRequest): Promise<WorktreeRow> {
-  const { project, workspace } = await ownWorkspace(core, request.workspaceId);
+export async function selectWorktree(host: WorktreeHost, request: ui.CreateThreadRequest): Promise<WorktreeRow> {
+  const { project, workspace } = await ownWorkspace(host, request.workspaceId);
 
   if (project.id !== request.projectId || project.kind === "scratch") throw new InvalidError("workspace not found");
-  const owner = core[coreState].options.userId;
-  const rows = await coreRun(core, (s) => s.listWorktrees(owner, project.id, workspace.workerId, workspace.id));
+  const owner = host.userId;
+  const rows = await storeRun(host, (s) => s.listWorktrees(owner, project.id, workspace.workerId, workspace.id));
   const existing = rows.find((row) => row.id === request.worktreeId.toLowerCase());
-  const discovered = await discoverWorkspace(core, workspace, true);
+  const discovered = await discoverWorkspace(host, workspace, true);
 
   if (!discovered) {
     if (existing?.external) throw new InvalidError("Reconnect and update this worker to use external worktrees.");
 
-    return coreRun(core, (s) => s.ownWorktree(owner, request.worktreeId, project.id, workspace.id));
+    return storeRun(host, (s) => s.ownWorktree(owner, request.worktreeId, project.id, workspace.id));
   }
 
   if (discovered.worktreesDetail) throw new InvalidError(discovered.worktreesDetail);
@@ -142,20 +138,20 @@ export async function selectWorktree(core: GatewayCore, request: ui.CreateThread
   if (!selected || selected.unavailableReason || selected.locked || selected.prunable || selected.missing)
     throw new InvalidError(selected?.unavailableReason || "Worktree unavailable. Refresh and choose a worktree.");
 
-  return adoptWorktree(core, workspace, selected, existing);
+  return adoptWorktree(host, workspace, selected, existing);
 }
 
 export function adoptWorktree(
-  core: GatewayCore,
+  host: WorktreeHost,
   workspace: ui.Workspace,
   selected: ui.ThreadWorktree,
   existing?: WorktreeRow,
 ) {
-  const owner = core[coreState].options.userId;
+  const owner = host.userId;
 
-  if (existing) return coreRun(core, (s) => s.ownWorktree(owner, existing.id, workspace.projectId, workspace.id));
+  if (existing) return storeRun(host, (s) => s.ownWorktree(owner, existing.id, workspace.projectId, workspace.id));
 
-  return coreRun(core, (s) =>
+  return storeRun(host, (s) =>
     s.insertWorktree({
       id: selected.id,
       owner_user_id: owner,
@@ -175,13 +171,13 @@ export function adoptWorktree(
 
 /** Owner-scoped workspace enumeration; linked workspaces are queried at their home gateway. */
 async function discoveredInventory(
-  core: GatewayCore,
+  host: WorktreeHost,
   projectId: string,
   workerId: string,
   registered: ReadonlySet<string>,
 ) {
-  const projects = await coreRun(core, (s) => s.listProjects(core[coreState].options.userId));
-  const allowedWorkers = new Set((await coreWorkers(core)).flatMap((worker) => (worker.nodeId ? [] : [worker.id])));
+  const projects = await storeRun(host, (s) => s.listProjects(host.userId));
+  const allowedWorkers = new Set((await host.workers()).flatMap((worker) => (worker.nodeId ? [] : [worker.id])));
   const entries: { entry: ui.WorktreeEntry; candidate?: FailedWorktreeCandidate }[] = [];
   const seen = new Set<string>();
 
@@ -193,10 +189,10 @@ async function discoveredInventory(
 
       if (workerId && workspace.workerId !== workerId) continue;
       // The stored worktrees remain visible when worker discovery is unavailable.
-      const discovered = await discoverWorkspace(core, workspace).catch(() => undefined);
+      const discovered = await discoverWorkspace(host, workspace).catch(() => undefined);
 
-      const rows = await coreRun(core, (s) =>
-        s.listWorktrees(core[coreState].options.userId, project.id, workspace.workerId, workspace.id),
+      const rows = await storeRun(host, (s) =>
+        s.listWorktrees(host.userId, project.id, workspace.workerId, workspace.id),
       );
 
       for (const tree of mergeWorktrees(rows, discovered, workspace)) {
@@ -225,7 +221,7 @@ async function discoveredInventory(
 }
 
 export async function appendDiscovered(
-  core: GatewayCore,
+  host: WorktreeHost,
   entries: ui.WorktreeEntry[],
   rows: readonly WorktreeRow[],
   projectId: string,
@@ -233,11 +229,11 @@ export async function appendDiscovered(
   inspectFailed = false,
 ): Promise<void> {
   const registered = new Set(rows.map((row) => `${row.worker_id}\0${row.path}`));
-  const discovered = await discoveredInventory(core, projectId, workerId, registered);
+  const discovered = await discoveredInventory(host, projectId, workerId, registered);
 
   if (inspectFailed) {
     const candidates = discovered.flatMap(({ entry, candidate }) => (candidate ? [{ entry, candidate }] : []));
-    await inspectFailedWorktrees(core, candidates);
+    await inspectFailedWorktrees(host, candidates);
   }
 
   entries.push(...discovered.map(({ entry }) => entry));

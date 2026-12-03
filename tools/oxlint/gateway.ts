@@ -151,3 +151,52 @@ export const noSqlInCoreApi = defineRule({
     return importSourceVisitors(check);
   },
 });
+
+/** `core/` itself, a module inside it, or `core` with an extension Bun resolves, relative to the gateway source root. */
+const coreModule = /^core(\.[cm]?[jt]s)?(\/|$)/;
+
+export const noCoreImports = defineRule({
+  meta: {
+    type: "problem",
+    messages: {
+      core:
+        "Gateway domain services reach the core only through their host port; " +
+        "add the operation to the port instead of importing core/ ({{path}}).",
+      computed: "Gateway domain services need a literal module path in import() and require().",
+    },
+  },
+  create(context) {
+    const file = resolve(context.filename);
+    const source = gatewaySource(file);
+
+    if (!source) return {};
+    const self = gatewayPackage(source);
+
+    function check(node: ESTree.Node | null | undefined) {
+      if (!node) return;
+      const path = modulePath(node);
+
+      if (!path) {
+        // Only import() and require() take expressions; a path the rule cannot read could reach the core.
+        context.report({ node, messageId: "computed" });
+
+        return;
+      }
+
+      // Windows separators in a specifier still name the same module.
+      const spec = path.replaceAll("\\", "/");
+
+      const target = spec.startsWith(".")
+        ? relative(source, resolve(dirname(file), spec))
+            .split(sep)
+            .join("/")
+        : self && spec.startsWith(`${self}/`)
+          ? spec.slice(self.length + 1)
+          : "";
+
+      if (coreModule.test(target)) context.report({ node, messageId: "core", data: { path } });
+    }
+
+    return importSourceVisitors(check);
+  },
+});
