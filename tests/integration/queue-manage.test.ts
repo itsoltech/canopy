@@ -104,7 +104,7 @@ describe("managing the queue (gateway + scripted worker)", () => {
         hello: { capabilities: [SERVICE_TIERS_CAPABILITY] },
         models: SCRIPTED_MODELS.map((profile) => ({
           ...profile,
-          models: profile.models?.map((model) => ({ ...model, serviceTiers: [{ id: "fast", name: "Fast" }] })),
+          models: (profile.models ?? []).map((model) => ({ ...model, serviceTiers: [{ id: "fast", name: "Fast" }] })),
         })),
       },
     });
