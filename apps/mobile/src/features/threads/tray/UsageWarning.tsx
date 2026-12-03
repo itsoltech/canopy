@@ -1,13 +1,16 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Text } from "react-native";
 import type { ProviderUsageWindow } from "@canopy/contracts";
 import { usageReset, usageWarningLabel, usageWarningSummary } from "@canopy/domain/provider-usage";
-import { Button } from "../../../ui/Button";
 import { useColors, useTypography, weightedFont } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
 import { TrayPanel } from "./ComposerTray";
-import { TrayIcon } from "./TrayHeader";
+import { TrayHeader, TrayIcon } from "./TrayHeader";
 
 const continuationLabel = "Automatic continuation scheduled";
+
+function usedPercent(window: ProviderUsageWindow) {
+  return window.reached ? 100 : (window.usedPercent ?? -1);
+}
 
 export function UsageWarning({
   windows,
@@ -25,60 +28,50 @@ export function UsageWarning({
   const c = useColors();
   const type = useTypography();
   const amber = useTone("amber").text;
-  const emphasis = [weightedFont(type.small.fontFamily, "medium"), { color: c.text }];
+
+  const primary = windows.reduce<ProviderUsageWindow | undefined>(
+    (current, window) => (!current || usedPercent(window) > usedPercent(current) ? window : current),
+    undefined,
+  );
+
+  const summary = billing ?? (primary ? usageWarningSummary(primary) : continuationLabel);
+
+  const detail =
+    primary && !billing
+      ? [usageWarningLabel(primary), usageReset(primary, false, now)].filter(Boolean).join(" · ")
+      : "";
+
+  const additional = windows.length - (primary && !billing ? 1 : 0);
+
+  const reading = detail ? `${summary} · ${detail}` : summary.replace(/\.$/, "");
+
+  const label = [
+    "View usage",
+    reading,
+    additional > 0 ? `${additional} more ${additional === 1 ? "limit warning" : "limit warnings"}` : "",
+    recoveryQueued && (billing || primary) ? continuationLabel : "",
+  ]
+    .filter(Boolean)
+    .join(". ");
 
   return (
     <TrayPanel>
-      <View style={styles.row}>
-        <View style={styles.status} accessibilityLiveRegion="polite">
-          <View style={{ minHeight: type.small.lineHeight, justifyContent: "center" }}>
-            <TrayIcon name={recoveryQueued ? "clock" : "exclamation-triangle"} color={amber} />
-          </View>
-          <View style={styles.readings}>
-            {billing && <Text style={[type.small, emphasis]}>{billing}</Text>}
-            {windows.map((window) => {
-              const reset = usageReset(window, false, now);
-
-              return (
-                <Text
-                  key={`${window.key}:${window.windowMinutes}`}
-                  style={[type.small, styles.tabular, { color: c.muted }]}
-                >
-                  <Text style={emphasis}>{usageWarningSummary(window)}</Text>
-                  {` · ${usageWarningLabel(window)}${reset ? ` · ${reset}` : ""}`}
-                </Text>
-              );
-            })}
-            {recoveryQueued && <Text style={[type.small, { color: c.soft }]}>{continuationLabel}</Text>}
-          </View>
-        </View>
-        <View style={{ marginStart: "auto" }}>
-          <Button title="View usage" size="sm" variant="text" reserveTouchTarget onPress={onViewUsage} />
-        </View>
-      </View>
+      <TrayHeader label={label} opens="sheet" onPress={onViewUsage}>
+        <TrayIcon name={recoveryQueued ? "clock" : "exclamation-triangle"} color={amber} />
+        <Text
+          accessibilityLiveRegion="polite"
+          numberOfLines={1}
+          style={[type.small, { flex: 1, minWidth: 0, color: c.muted, fontVariant: ["tabular-nums"] }]}
+        >
+          <Text style={[weightedFont(type.small.fontFamily, "medium"), { color: c.text }]}>{summary}</Text>
+          {detail ? ` · ${detail}` : ""}
+        </Text>
+        {additional > 0 && (
+          <Text numberOfLines={1} style={[type.meta, { color: c.muted, fontVariant: ["tabular-nums"] }]}>
+            +{additional}
+          </Text>
+        )}
+      </TrayHeader>
     </TrayPanel>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: 12,
-    minHeight: 48,
-    paddingHorizontal: 10,
-  },
-  status: {
-    flexBasis: 208,
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: "70%",
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 6,
-    paddingVertical: 4,
-  },
-  readings: { flex: 1, minWidth: 0, gap: 2 },
-  tabular: { fontVariant: ["tabular-nums"] },
-});

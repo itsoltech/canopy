@@ -6,9 +6,10 @@ jego zwinięciu. Pozostały limit, nazwa okna i dostępny termin resetu mieszcz�
 w jednym wierszu, jeśli pozwala na to szerokość. **View usage** otwiera ustawienia
 danej instancji, a **Jump to latest** pozostaje nad panelem.
 
-Aktualizacja (2026-12-03, kod źródłowy). Na iOS i Androidzie ostrzeżenie ma tę samą
-kolejność informacji i jest częścią wspólnego panelu nad edytorem. Przy ciasnym
-układzie tekst i akcja **View usage** mogą przejść do następnego wiersza.
+Aktualizacja (2026-12-03, kod źródłowy). Na iOS i Androidzie kompaktowy wiersz
+nad edytorem mieści ostrzeżenie w jednej linii. Pokazuje informację o rozliczeniu
+albo najbardziej wykorzystany limit. Licznik uwzględnia pozostałe ostrzeżenia,
+a dotknięcie wiersza otwiera pełne odczyty i ustawienia instancji.
 
 Aktualizacja (2026-12-03, kod źródłowy). **Provider limits** pokazuje dla
 Antigravity jeden pasek z najniższym pozostałym limitem ze wszystkich workerów.
