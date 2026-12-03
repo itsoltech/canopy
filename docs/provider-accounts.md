@@ -1,5 +1,9 @@
 # Status kont dostawców
 
+Aktualizacja (2026-12-03, kod źródłowy). **Provider limits** pokazuje dla
+Antigravity jeden pasek z najniższym pozostałym limitem ze wszystkich workerów.
+`agy usage --json` nie zwraca identyfikatora konta, więc widok pomija liczbę kont.
+
 Status (2026-11-28). W podglądzie **Provider limits** każde konto zachowuje swoją kolumnę w kolejnych oknach. Podpis nad paskiem podaje okres, reset i pozostały limit. Wiersz 5 h pojawia się tylko u dostawców, u których co najmniej jedno konto ma taki limit.
 
 Aktualizacja (2026-11-28): podsumowanie Providers wyłącza z liczby gotowych
@@ -363,8 +367,8 @@ wysokości. Wskaźnik w stopce pokazuje dla każdego dostawcy pozostałą częś
 okna ogólnego. Kolor uwzględnia też krótsze okna: od 70% wykorzystania jest ostrzegawczy,
 od 90% alarmowy. Potwierdzone dodatkowe użycie ma fioletowy pasek z przerwą.
 Dostępność kredytów sama nie oznacza ich używania.
-Antigravity pokazuje pulę z najniższym pozostałym procentem na danym koncie.
-Szczegóły wszystkich aktualnych pul są w statusie instancji.
+Antigravity pokazuje pulę z najniższym pozostałym procentem ze wszystkich
+odczytów. Szczegóły aktualnych pul dla wybranego workera są w statusie instancji.
 
 W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna,
 od najkrótszego. Nad paskiem są okres, dostępny czas do resetu i zbiorczy wynik.
@@ -374,7 +378,8 @@ Podział paska jest taki sam dla wszystkich okien dostawcy. Szerokość segmentu
 z jednostek planu w głównym oknie, a jego wypełnienie z procentu pozostałego na koncie.
 Bezpośrednia instancja i nieznany plan liczą się jako 1. Przy kilku kontach pod segmentem
 widać jego procent lub stan, jeśli podpis się mieści. Paski są statyczne.
-Czytnik ekranu podaje numer konta, okres i wartość segmentu.
+Czytnik ekranu podaje numer konta, okres i wartość segmentu. Dla Antigravity
+czyta okres i ogólny wynik nad paskiem.
 
 Ukośne kreski oznaczają plan bez limitu 5 h (**No limit**), przerywany obrys oznacza
 brak aktualnego odczytu (**No reading**), a pusty jednolity tor i **0%** — wyczerpany limit.

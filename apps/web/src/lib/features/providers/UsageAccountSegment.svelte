@@ -17,7 +17,7 @@
 </script>
 
 <div
-  role="img"
+  role={segment.summary ? undefined : "img"}
   aria-label={segmentUsageLabel(segment, index, period)}
   style:flex-grow={segment.units}
   class="@container flex min-w-0 basis-0 flex-col items-stretch gap-0.5 py-1 text-center text-xs/4 text-zinc-500 dark:text-zinc-400"
