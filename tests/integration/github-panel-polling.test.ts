@@ -2,11 +2,58 @@ import { describe, expect, test, spyOn } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { SqlClient } from "effect/sql";
 import { followPullRequestAfterChecks, watchPullRequest } from "../../apps/gateway/src/github/watch.ts";
-import { startTestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 import { PollingClock, measurePolling } from "./support/github-polling-clock.ts";
+
+test("the thread PR list refreshes pending checks after merge and publishes their result", async () => {
+  const fixture = pollingFixture();
+  fixture.state.pr = "MERGED";
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const { thread } = await linkedRead(gw, fixture);
+    const list = () => gw.api.listThreadPullRequests({ threadId: thread });
+    const initial = await list();
+    expect(initial.links[0]?.summary?.state).toBe("merged");
+    expect(initial.links[0]?.summary?.checksState).toBe("pending");
+    expect(initial.links[0]?.stale).toBe(false);
+
+    fixture.state.running = false;
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE github_pr_cache SET expires_at='2000-01-01T00:00:00.000000Z'
+          WHERE owner_user_id=${gw.userId} AND cache_key='summary:777:42'`,
+      ),
+    );
+
+    const before = fixture.requests.length;
+    await list();
+
+    const updated = await eventually(
+      () => gw.api.getThread({ threadId: thread }),
+      (value) => value.thread?.newestPullRequest?.checksState === "success",
+    );
+
+    const expectedRevision = initial.revision + 1n;
+    expect(updated.thread?.newestPullRequest?.checksState).toBe("success");
+    expect(updated.thread?.pullRequestRevision).toBe(expectedRevision);
+    const fresh = await list();
+    expect(fresh.links[0]?.summary?.state).toBe("merged");
+    expect(fresh.links[0]?.summary?.checksState).toBe("success");
+    expect(fresh.revision).toBe(expectedRevision);
+    expect(fixture.requests.slice(before).filter((request) => request.resource === "CanopyPullRequest")).toHaveLength(
+      1,
+    );
+  } finally {
+    await gw.close();
+    fixture.close();
+  }
+}, 15_000);
 
 describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
   for (const state of ["running", "completed", "merged", "closed"])
