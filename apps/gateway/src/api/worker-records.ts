@@ -1,14 +1,10 @@
-import { configRows } from "../config-sync/record-query.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { Effect, Option, Predicate, Schema } from "effect";
-import { SqlClient } from "effect/sql";
-import { instanceIds } from "../config-sync/aliases.ts";
+import { Option, Predicate, Schema } from "effect";
 import type { ConfigRow } from "../config-sync/persistence.ts";
-import { projectIds } from "../config-sync/project-aliases.ts";
-import { WORKER_KIND } from "../config-sync/worker-records.ts";
+import { computerRecord, foreignWorkerRecords, ownerWorkerRecordIds } from "../config-sync/owner-ids.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { providerOf } from "../store/instance-config.ts";
 import { storedSettings } from "../worktrees/settings.ts";
@@ -34,17 +30,9 @@ export async function workerRecordRows(core: GatewayCore): Promise<ConfigRow[]> 
 
   if (!computers?.config) return [];
 
-  return (
-    await computers.store.run(
-      SqlClient.SqlClient.use((sql) =>
-        configRows(
-          sql,
-          sql`config_items WHERE owner_user_id=${computers.store.owner} AND kind=${WORKER_KIND}
-        AND home_node_id<>${computers.hello().nodeId} AND unsupported='' ORDER BY home_node_id,global_id`,
-        ),
-      ),
-    )
-  ).filter((row) => row.deleted.value !== true);
+  return (await computers.store.run(foreignWorkerRecords(computers.store.owner, computers.hello().nodeId))).filter(
+    (row) => row.deleted.value !== true,
+  );
 }
 
 /** Why this computer cannot change a worker of `node` now; empty when the edit goes to its home. */
@@ -74,14 +62,7 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
   if (!computers || !rows.length) return create(ui.ListWorkerRecordsResponseSchema);
   const store = computers.store;
 
-  const ids = await store.run(
-    Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      Effect.all({
-        instances: instanceIds(sql, store.owner),
-        projects: projectIds(sql, store.owner),
-      }),
-    ),
-  );
+  const ids = await store.run(ownerWorkerRecordIds(store.owner));
 
   const names = new Map<string, string>();
   const reasons = new Map<string, string>();
@@ -89,17 +70,7 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
   for (const node of new Set(rows.map((r) => r.home_node_id))) {
     const peer = await store.computer(node);
 
-    const record = (
-      await store.run(
-        SqlClient.SqlClient.use((sql) =>
-          configRows(
-            sql,
-            sql`config_items WHERE owner_user_id=${store.owner} AND kind='computer' AND global_id=${node}`,
-          ),
-        ),
-      )
-    )[0];
-
+    const record = await store.run(computerRecord(store.owner, node));
     const recorded = record?.fields["name"]?.value;
     names.set(node, peer?.display_name || peer?.name || (Predicate.isString(recorded) ? recorded : "Linked computer"));
     reasons.set(node, await editBlocked(core, node, names.get(node)!));

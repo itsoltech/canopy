@@ -86,6 +86,20 @@ export default defineConfig({
     },
     { files: ["apps/gateway/src/store/**/*.test.ts"], rules: { "canopy/no-store-upward-imports": "off" } },
     {
+      // API handlers and core pass repository effects to actions.run or runDatabase; SQL lives in store/ and
+      // domain stores.
+      files: ["apps/gateway/src/api/**/*.ts", "apps/gateway/src/core/**/*.ts"],
+      rules: { "canopy/no-sql-in-core-api": "error" },
+    },
+    {
+      files: [
+        "apps/gateway/src/api/**/*.test.ts",
+        "apps/gateway/src/core/**/*.test.ts",
+        "apps/gateway/src/core/**/test/**",
+      ],
+      rules: { "canopy/no-sql-in-core-api": "off" },
+    },
+    {
       // Domain, backend and shared packages stay free of client-only packages (docs/architecture.md); each rule skips
       // its own package.
       files: ["packages/**", "apps/gateway/**", "apps/worker/**", "apps/push-relay/**"],

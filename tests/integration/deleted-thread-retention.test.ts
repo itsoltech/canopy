@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { purgedWorkerStorage } from "../../apps/gateway/src/core/worker-storage.ts";
+import { purgedWorkerStorage } from "../../apps/gateway/src/store/worker-storage.ts";
 import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { eventually, failure, startTestGateway, type ScriptedTestGateway } from "./support/gateway.ts";

@@ -1,6 +1,5 @@
 import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
-import { isSqlite } from "../store/storage-sql.ts";
 import { parsePiAcpVersion, reachedAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -15,7 +14,8 @@ import {
 import { ACP_CLI_UPDATES_CAPABILITY, CLI_INSTALL_UPGRADE_ONLY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import type { CoreServices } from "./core-context.ts";
+import { auditCliInstall, ownedActiveWorkers, saveCliToolsReport } from "../store/worker-cli.ts";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { CLI_CACHE_MS, CliLatestSource, KEYS, SEMVER, keyOf, type CliLatestOptions } from "./cli-latest.ts";
@@ -85,7 +85,7 @@ export class CliTools {
     this.#timer = undefined;
   }
 
-  #run<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
+  #run<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A> {
     return runDatabase(this.#options.runtime, effect.pipe(queryFamily("workers.store"), queryRpc));
   }
 
@@ -103,15 +103,7 @@ export class CliTools {
       ),
     };
     const json = JSON.stringify(toJson(CliToolsReportSchema, report));
-    await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET capabilities = ${isSqlite(sql) ? sql`json_set(capabilities,'$.cliTools',json(${json}))` : sql`capabilities || jsonb_build_object('cliTools', ${json}::jsonb)`}
-          WHERE id = ${workerId} AND EXISTS (
-            SELECT 1 FROM worker_connections WHERE worker_id = ${workerId} AND epoch = ${registrationEpoch}
-          )`;
-      }),
-    );
+    await this.#run(saveCliToolsReport(workerId, registrationEpoch, json));
     this.#liveReports.set(connection, report);
 
     // A registry may take 15 seconds to time out. The same link carries turns, approvals and command replies.
@@ -221,17 +213,7 @@ export class CliTools {
       return create(ui.InstallCliResponseSchema, { started: started ? [request.workerId] : [] });
     }
 
-    const userId = this.#options.userId;
-
-    const owned = await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql<{
-          id: string;
-        }>`SELECT id FROM workers WHERE owner_user_id = ${userId} AND archived_at IS NULL AND revoked_at IS NULL ORDER BY name`;
-      }),
-    );
+    const owned = await this.#run(ownedActiveWorkers(this.#options.userId));
 
     const rows = await this.#rows(owned.map((w) => w.id));
     const started: string[] = [];
@@ -377,14 +359,20 @@ export class CliTools {
       );
     }
 
-    const userId = this.#options.userId;
     await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details)
-        VALUES (${Bun.randomUUIDv7()}, ${userId}, 'worker.cli.install', 'worker', ${workerId},
-                ${JSON.stringify({ installId, provider: keyOf(provider) ?? "acp", ...(tool.toolId && { toolId: tool.toolId, agentId: tool.agentId }), version, from: tool.version, method: CliInstallMethod[tool.method]?.toLowerCase(), bulk })})`;
-      }),
+      auditCliInstall(
+        this.#options.userId,
+        workerId,
+        JSON.stringify({
+          installId,
+          provider: keyOf(provider) ?? "acp",
+          ...(tool.toolId && { toolId: tool.toolId, agentId: tool.agentId }),
+          version,
+          from: tool.version,
+          method: CliInstallMethod[tool.method]?.toLowerCase(),
+          bulk,
+        }),
+      ),
     );
     this.#options.log(
       `worker ${workerId}: installing ${keyOf(provider) ?? `acp/${tool.toolId}`} ${version} (was ${tool.version || "not installed"})`,

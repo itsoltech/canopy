@@ -1,40 +1,25 @@
 import { runDatabase } from "../database-runner.ts";
-import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
-import { wallTime, messageTimestamp } from "../sql-values.ts";
+import { messageTimestamp } from "../sql-values.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import type { CoreRuntime } from "./core.ts";
 import type { NetworkAccess } from "../network/network.ts";
-import { retirePushGrant } from "../push/revocation-store.ts";
+import { revokeMobileEntry } from "../push/device-revocation.ts";
+import {
+  createMobilePairing,
+  mobileDeviceRows,
+  pairMobileDevice,
+  seenDevice,
+  type DeviceRow,
+  type PairingRow,
+} from "../store/mobile-devices.ts";
 import { DeviceAuthCache, type DeviceIdentity } from "./device-auth-cache.ts";
 import { PairingAttempts, pairingClient, pairingPeer } from "./pairing-attempts.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const uuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-
-type DeviceRow = {
-  id: string;
-  name: string;
-  platform: string;
-  created_at: Date | string;
-  last_seen_at: Date | string | null;
-  revoked_at: Date | string | null;
-  pairing_version: number;
-  client_kind: string;
-};
-
-type PairingRow = {
-  id: string;
-  expires_at: Date | string;
-  used_at: Date | string | null;
-  revoked_at: Date | string | null;
-  device_id: string | null;
-  client_kind: string;
-};
 
 const device = (row: DeviceRow) =>
   create(ui.MobileDeviceSchema, {
@@ -121,25 +106,14 @@ export class MobileDevices {
     const { runtime, userId } = this.options;
     const routes = this.networkRoutes();
 
-    return runDatabase(
-      runtime,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+    const { devices, pairings } = await runDatabase(runtime, mobileDeviceRows(userId));
 
-        const devices =
-          yield* sql<DeviceRow>`SELECT * FROM mobile_devices WHERE owner_user_id = ${userId} ORDER BY created_at DESC`;
-
-        const pairings = yield* sql<PairingRow>`SELECT * FROM mobile_pairings WHERE owner_user_id = ${userId}
-        AND created_at > ${secondsFromNow(sql, -86400)} ORDER BY created_at DESC LIMIT 100`;
-
-        return create(ui.GetMobileDevicesResponseSchema, {
-          gatewayUrl: routes.addresses[0] ?? "",
-          routes,
-          devices: devices.map(device),
-          pairings: pairings.map(pairing),
-        });
-      }),
-    );
+    return create(ui.GetMobileDevicesResponseSchema, {
+      gatewayUrl: routes.addresses[0] ?? "",
+      routes,
+      devices: devices.map(device),
+      pairings: pairings.map(pairing),
+    });
   }
 
   async create(kind: "mobile" | "desktop" = "mobile") {
@@ -155,32 +129,7 @@ export class MobileDevices {
     const raw = randomBytes(8).toString("hex").toUpperCase();
     const code = raw.match(/.{4}/g)!.join("-");
 
-    const row = await runDatabase(
-      runtime,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`SELECT id FROM users WHERE id = ${userId} ${rowLock(sql)}`;
-
-            const pending = yield* sql`SELECT id FROM mobile_pairings WHERE owner_user_id = ${userId}
-          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${databaseNow(sql)}`;
-
-            if (pending.length >= 20) return yield* Effect.fail(new Error("too many invitations"));
-
-            const rows =
-              yield* sql<PairingRow>`INSERT INTO mobile_pairings (id, owner_user_id, code_hash, expires_at, client_kind)
-          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${digest(raw)}, ${secondsFromNow(sql, 600)}, ${kind}) RETURNING *`;
-
-            yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`${kind}.pairing.create`}, 'mobile_pairing', ${rows[0]!.id})`;
-
-            return rows[0]!;
-          }),
-        );
-      }),
-    );
+    const row = await runDatabase(runtime, createMobilePairing(userId, digest(raw), kind));
 
     const value = pairing(row);
     this.options.publish(create(ui.OverviewUpdateSchema, { change: { case: "mobilePairing", value } }));
@@ -223,43 +172,18 @@ export class MobileDevices {
     const { runtime, userId } = this.options;
     const token = `canopy_${kind === "desktop" ? "desktop" : "device"}_${randomBytes(32).toString("base64url")}`;
 
-    const result = await runDatabase(
+    const paired = await runDatabase(
       runtime,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const rows = yield* sql<PairingRow>`SELECT * FROM mobile_pairings WHERE code_hash = ${digest(code)}
-          AND owner_user_id = ${userId} AND client_kind = ${kind}
-          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${databaseNow(sql)} ${rowLock(sql)}`;
-
-            const row = rows[0];
-
-            if (!row) return undefined;
-
-            const eligible =
-              yield* sql`SELECT id FROM mobile_pairings WHERE id = ${row.id} AND expires_at > ${wallTime(sql)}`;
-
-            if (!eligible.length) return undefined;
-
-            const devices =
-              yield* sql<DeviceRow>`INSERT INTO mobile_devices (id, owner_user_id, name, platform, token_hash, last_seen_at, pairing_version, client_kind)
-          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${name}, ${request.platform}, ${digest(token)},
-          CASE WHEN ${kind} = 'desktop' THEN NULL ELSE ${databaseNow(sql)} END, 2, ${kind}) RETURNING *`;
-
-            const paired =
-              yield* sql<PairingRow>`UPDATE mobile_pairings SET used_at = ${wallTime(sql)}, device_id = ${devices[0]!.id}
-          WHERE id = ${row.id} RETURNING *`;
-
-            yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`${kind}.pair`}, 'mobile_device', ${devices[0]!.id})`;
-
-            return { device: device(devices[0]!), pairing: pairing(paired[0]!) };
-          }),
-        );
+      pairMobileDevice(userId, {
+        codeHash: digest(code),
+        kind,
+        name,
+        platform: request.platform,
+        tokenHash: digest(token),
       }),
     );
+
+    const result = paired && { device: device(paired.device), pairing: pairing(paired.pairing) };
 
     if (!result) throw invalid();
     this.options.publish(create(ui.OverviewUpdateSchema, { change: { case: "mobilePairing", value: result.pairing } }));
@@ -306,41 +230,17 @@ export class MobileDevices {
   #read(hash: string): Promise<DeviceIdentity | undefined> {
     const { runtime, userId, publish } = this.options;
 
-    return mobileGuard(() =>
-      runDatabase(
-        runtime,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
+    return mobileGuard(async () => {
+      // Cache misses check revocation here; `revoke` drops cached entries.
+      const row = await runDatabase(runtime, seenDevice(userId, hash));
 
-          // Cache misses check revocation here; `revoke` drops cached entries. last_seen is written once per minute.
-          const rows = yield* sql<{
-            id: string;
-            client_kind: string;
-            last_seen_at: Date | string | null;
-          }>`SELECT id, client_kind, last_seen_at FROM mobile_devices WHERE token_hash = ${hash}
-        AND owner_user_id = ${userId} AND revoked_at IS NULL AND pairing_version = 2`;
+      if (!row) return undefined;
 
-          const row = rows[0];
+      if (row.firstSeen)
+        publish(create(ui.OverviewUpdateSchema, { change: { case: "mobileDevice", value: device(row.firstSeen) } }));
 
-          if (!row) return undefined;
-
-          if (row.client_kind === "desktop" && row.last_seen_at === null) {
-            // Only the first authenticated request changes the device from paired to seen.
-            const [firstSeen] = yield* sql<DeviceRow>`UPDATE mobile_devices SET last_seen_at = ${databaseNow(sql)}
-            WHERE id = ${row.id} AND revoked_at IS NULL AND last_seen_at IS NULL
-            RETURNING id, name, platform, created_at, last_seen_at, revoked_at, pairing_version, client_kind`;
-
-            if (firstSeen)
-              publish(create(ui.OverviewUpdateSchema, { change: { case: "mobileDevice", value: device(firstSeen) } }));
-          } else {
-            yield* sql`UPDATE mobile_devices SET last_seen_at = ${databaseNow(sql)} WHERE id = ${row.id}
-            AND (last_seen_at IS NULL OR last_seen_at < ${secondsFromNow(sql, -60)})`;
-          }
-
-          return { deviceId: row.id, userId, clientKind: row.client_kind };
-        }),
-      ),
-    );
+      return { deviceId: row.id, userId, clientKind: row.clientKind };
+    });
   }
 
   /** Revoke cancels already open streams as well as denying the next RPC. Single gateway process. */
@@ -385,36 +285,7 @@ export class MobileDevices {
   async #revoke(id: string, kind: "device" | "pairing") {
     const { runtime, userId } = this.options;
 
-    const result = await runDatabase(
-      runtime,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const rows =
-              kind === "device"
-                ? yield* sql<DeviceRow>`UPDATE mobile_devices SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${id} AND owner_user_id = ${userId} RETURNING *`
-                : yield* sql<PairingRow>`UPDATE mobile_pairings SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)}) WHERE id = ${id} AND owner_user_id = ${userId} AND used_at IS NULL RETURNING *`;
-
-            const [revoked] = rows;
-
-            if (!revoked) return undefined;
-
-            if (kind === "device") {
-              yield* sql`DELETE FROM mobile_push_enrollments WHERE device_id = ${revoked.id}`;
-              yield* retirePushGrant(sql, userId, revoked.id);
-              yield* sql`DELETE FROM mobile_push_subscriptions WHERE device_id = ${revoked.id}`;
-            }
-
-            yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}, ${userId}, ${`${revoked.client_kind}.${kind}.revoke`}, ${`mobile_${kind}`}, ${revoked.id})`;
-
-            return revoked;
-          }),
-        );
-      }),
-    );
+    const result = await runDatabase(runtime, revokeMobileEntry(userId, id, kind));
 
     if (!result) throw new ConnectError("Device or pending invitation not found", Code.NotFound);
 

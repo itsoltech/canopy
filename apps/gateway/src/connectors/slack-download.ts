@@ -12,9 +12,9 @@ import type { CoreRuntime } from "../core/core-context.ts";
 import {
   bindBotSlackAttachment,
   bindThreadSlackAttachment,
-  lockSlackBotConversation,
   slackInputAttachment,
 } from "../core/slack-attachment-store.ts";
+import { lockSlackBotConversation } from "./store-slack-attachments.ts";
 import { allowedInboundSlackFile } from "../messengers/conversation-access.ts";
 import { downloadSlackFile } from "../messengers/slack-files.ts";
 import { SlackMessengerError, type SlackTransport } from "../messengers/slack-http.ts";

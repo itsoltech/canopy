@@ -2,7 +2,7 @@ import { runDatabase } from "../database-runner.ts";
 import { createHash } from "node:crypto";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { SqlClient } from "effect/sql";
+import { desktopWorkerCredential } from "../store/mobile-devices.ts";
 import type { GatewayCore } from "./core.ts";
 import { mobileGuard } from "./mobile-devices.ts";
 
@@ -16,17 +16,9 @@ export function desktopMigrationRoutes(core: GatewayCore, router: ConnectRouter,
         const bearer = /^Bearer\s+(\S+)$/i.exec(context.requestHeader.get("authorization") ?? "")?.[1] ?? "";
         const hash = createHash("sha256").update(bearer).digest("hex");
 
-        const workers = await runDatabase(
-          runtime,
-          SqlClient.SqlClient.use(
-            (sql) => sql`SELECT id FROM workers
-            WHERE CAST(id AS TEXT) = ${request.workerId} AND credential_hash = ${hash}
-            AND owner_user_id = ${userId} AND revoked_at IS NULL AND archived_at IS NULL
-            AND capabilities->'update'->>'installKind' = 'desktop'`,
-          ),
-        );
+        const owned = await runDatabase(runtime, desktopWorkerCredential(userId, request.workerId, hash));
 
-        if (!workers.length) throw new ConnectError("Owned desktop worker credential required", Code.Unauthenticated);
+        if (!owned) throw new ConnectError("Owned desktop worker credential required", Code.Unauthenticated);
         const routes = core.mobile.networkRoutes();
 
         if (!routes.addresses.length)

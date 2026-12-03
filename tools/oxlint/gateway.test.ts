@@ -109,3 +109,73 @@ test("gateway store imports stay inside store/ and its leaf helpers, while tests
     ].toSorted(),
   );
 });
+
+test("gateway API and core code reach SQL only through repositories, while tests and other modules are unaffected", async () => {
+  const good = [
+    'import { ownerUsageStats } from "../usage/query.ts";',
+    'import { threadGitPlacement } from "../store/thread-branches.ts";',
+    'import { messageTimestamp } from "../sql-values.ts";',
+    'import { Effect } from "effect";',
+    'import { create } from "@bufbuild/protobuf";',
+    'export { ownerComposerDrafts } from "../drafts/repository.ts";',
+  ];
+
+  const bad = [
+    'import { SqlClient } from "effect/sql";',
+    'import type { SqlError } from "effect/sql";',
+    'import { SqlClient as Client } from "effect/sql/SqlClient";',
+    'import { PgClient } from "@effect/sql-pg";',
+    'import { SqliteClient } from "@effect/sqlite";',
+    'export { SqlClient } from "effect/sql";',
+    'type Sql = import("effect/sql").SqlClient.SqlClient;',
+    'void import("effect/sql");',
+    'require("effect/sql");',
+    'import { rowLock } from "../store/storage-sql.ts";',
+    'export * from "../store/storage-sql";',
+    'import { textSet } from "../store/storage-sql.js";',
+    'import { uuidSet } from "..\\\\store\\\\storage-sql.ts";',
+    'import { isSqlite } from "@canopy/db/sql-dialect";',
+    'const sqlModule = "effect/sql"; void import(sqlModule);',
+  ];
+
+  const nestedBad = ['import { databaseNow } from "../../store/storage-sql.ts";', 'import "effect/sql";'];
+
+  const result = await lintFixture(
+    {
+      ...Object.fromEntries(
+        ["gateway", "worker", "web"].map((app) => [
+          `apps/${app}/package.json`,
+          JSON.stringify({ name: `@canopy/${app}` }),
+        ]),
+      ),
+      "packages/ui/package.json": JSON.stringify({ name: "@canopy/ui" }),
+      "packages/client-state/package.json": JSON.stringify({ name: "@canopy/client-state" }),
+      "apps/gateway/src/api/example.ts": [...good, ...bad].join("\n"),
+      "apps/gateway/src/api/sub/nested.ts": nestedBad.join("\n"),
+      "apps/gateway/src/api/example.test.ts": bad.join("\n"),
+      "apps/gateway/src/core/example.ts": [...good, ...bad].join("\n"),
+      "apps/gateway/src/core/example.test.ts": bad.join("\n"),
+      "apps/gateway/src/core/test/support.ts": bad.join("\n"),
+      "apps/gateway/src/store/example.ts": 'import { SqlClient } from "effect/sql";',
+      "apps/gateway/src/usage/example.ts": bad.slice(0, 2).join("\n"),
+    },
+    ["apps/gateway/src"],
+  );
+
+  expect(result.exitCode, result.stderr).toBe(1);
+
+  const errors = result.stdout
+    .split("\n")
+    .filter((line) => line.includes("canopy(no-sql-in-core-api)"))
+    .map((line) => /^(.+?):(\d+):/.exec(line.replaceAll("\\", "/"))!.slice(1, 3).join(":"))
+    .toSorted();
+
+  expect(errors).toEqual(
+    [
+      ...["api", "core"].flatMap((dir) =>
+        bad.map((_, i) => `apps/gateway/src/${dir}/example.ts:${good.length + i + 1}`),
+      ),
+      ...nestedBad.map((_, i) => `apps/gateway/src/api/sub/nested.ts:${i + 1}`),
+    ].toSorted(),
+  );
+});

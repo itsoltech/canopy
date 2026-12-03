@@ -1,13 +1,13 @@
 import type { DescMessage, Message } from "@bufbuild/protobuf";
 import { CONFIG_SYNC } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { instanceIds, mapInstanceIds, type InstanceIds } from "../config-sync/aliases.ts";
+import type { Effect } from "effect";
+import { mapInstanceIds, type InstanceIds } from "../config-sync/aliases.ts";
+import { ownerInstanceIds, ownerProjectIds, ownerProxyIds } from "../config-sync/owner-ids.ts";
 import type { ComputerStore } from "../computers/store.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { mapProjectIds, projectIds, type ProjectIds } from "../config-sync/project-aliases.ts";
-import { mapProxyIds, proxyIds } from "../config-sync/proxy-aliases.ts";
+import { mapProjectIds, type ProjectIds } from "../config-sync/project-aliases.ts";
+import { mapProxyIds } from "../config-sync/proxy-aliases.ts";
 
 /**
  * Instance ids across a link that carries configuration: this computer's ids become global on the way out and
@@ -16,7 +16,7 @@ import { mapProxyIds, proxyIds } from "../config-sync/proxy-aliases.ts";
 export class ConfigIds {
   #ids: Promise<InstanceIds> | undefined;
   #projects: Promise<ProjectIds> | undefined;
-  #proxies: Promise<Effect.Success<ReturnType<typeof proxyIds>>> | undefined;
+  #proxies: Promise<Effect.Success<ReturnType<typeof ownerProxyIds>>> | undefined;
 
   private constructor(private readonly store: ComputerStore | undefined) {}
 
@@ -54,7 +54,7 @@ export class ConfigIds {
   }
 
   private instances(store: ComputerStore) {
-    this.#ids ??= store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
+    this.#ids ??= store.run(ownerInstanceIds(store.owner));
 
     return this.#ids;
   }
@@ -73,7 +73,7 @@ export class ConfigIds {
         toLocal: (id: string) => id,
         toGlobal: (id: string) => id,
       };
-    this.#proxies ??= store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => proxyIds(sql, store.owner)));
+    this.#proxies ??= store.run(ownerProxyIds(store.owner));
 
     return this.#proxies;
   }
@@ -89,7 +89,7 @@ export class ConfigIds {
         toLocal: (id: string) => id,
         canonical: (id: string) => id,
       };
-    this.#projects ??= store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner)));
+    this.#projects ??= store.run(ownerProjectIds(store.owner));
 
     return this.#projects;
   }
@@ -101,7 +101,7 @@ export async function localProjectIds(core: GatewayCore) {
 
   if (!store) return new Set<string>();
 
-  return (await store.run(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner)))).local;
+  return (await store.run(ownerProjectIds(store.owner))).local;
 }
 
 /** A thread from another computer must name an instance this computer has. */

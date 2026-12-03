@@ -6,7 +6,7 @@ import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { purgedWorkerStorage } from "./worker-storage.ts";
+import { purgedWorkerStorage } from "../store/worker-storage.ts";
 
 test("worker cleanup keeps live sessions on the original executor across an owner boundary and transfer", async () => {
   const file = join(tempDir("canopy-cleanup-scopes-"), "gateway.sqlite");

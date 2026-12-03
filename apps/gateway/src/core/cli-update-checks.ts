@@ -1,27 +1,12 @@
 import { runDatabase } from "../database-runner.ts";
-import { isSqlite, databaseNow } from "../store/storage-sql.ts";
-import { jsonRows } from "../sql-values.ts";
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate, timestampDate } from "@bufbuild/protobuf/wkt";
 import { ui, Provider } from "@canopy/contracts";
 import { isCheckInterval, nextUpdateCheck } from "@canopy/domain/update-checks";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
+import { cliCheckRows, saveCliUpdateChecks, setCliUpdateInterval, type CliCheckRow } from "../store/worker-cli.ts";
 import type { CoreRuntime } from "./core.ts";
 import { antigravityPlatform, CliLatestSource, KEYS, type CliLatestOptions, type Latest } from "./cli-latest.ts";
-
-interface CheckRow {
-  id: string;
-  os: string;
-  arch: string;
-  linux_musl: boolean;
-  checked_platform: string | null;
-  override_minutes: number | null;
-  account_minutes: number | null;
-  latest: JsonValue | null;
-}
 
 /** Latest-version lookups belong to the gateway. Each owner's worker has its own durable snapshot and clock. */
 export class CliUpdateChecks {
@@ -33,29 +18,8 @@ export class CliUpdateChecks {
     readonly options?: CliLatestOptions,
   ) {}
 
-  rows(workerId = ""): Promise<readonly CheckRow[]> {
-    const userId = this.userId;
-
-    return runDatabase(
-      this.runtime,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql<CheckRow>`SELECT w.id, coalesce(nullif(w.capabilities->'cliTools'->>'os',''), w.os) AS os,
-        coalesce(nullif(w.capabilities->'cliTools'->>'arch',''), w.arch) AS arch,
-        ${isSqlite(sql) ? sql`json_type(w.capabilities,'$.cliTools.linuxMusl')='true'` : sql`w.capabilities#>>'{cliTools,linuxMusl}' IS NOT DISTINCT FROM 'true'`} AS linux_musl,
-        w.capabilities->>'cliUpdatePlatform' AS checked_platform, CAST(c.config->>'cliUpdateCheckMinutes' AS INT) AS override_minutes,
-        CAST(s.settings->'cliUpdates'->>'intervalMinutes' AS INT) AS account_minutes,
-        w.capabilities->'cliUpdateChecks' AS latest
-        FROM workers w LEFT JOIN worker_configs c ON c.worker_id = w.id
-        LEFT JOIN user_settings s ON s.user_id = w.owner_user_id
-        WHERE w.owner_user_id = ${userId} AND w.archived_at IS NULL AND w.revoked_at IS NULL
-          AND (${workerId} = '' OR CAST(w.id AS TEXT) = ${workerId})`.pipe(
-          Effect.map(jsonRows(sql, "latest")),
-          Effect.map((rows) => rows.map((row) => ({ ...row, linux_musl: Boolean(row.linux_musl) }))),
-        );
-      }).pipe(queryFamily("workers.store"), queryRpc),
-    );
+  rows(workerId = ""): Promise<readonly CliCheckRow[]> {
+    return runDatabase(this.runtime, cliCheckRows(this.userId, workerId));
   }
 
   async decorate(workers: ui.Worker[]): Promise<void> {
@@ -73,7 +37,7 @@ export class CliUpdateChecks {
     }
   }
 
-  #read(row: CheckRow): ui.CliLatest[] {
+  #read(row: CliCheckRow): ui.CliLatest[] {
     const saved = row.latest ? fromJson(ui.CheckCliUpdatesResponseSchema, row.latest).latest : [];
 
     const latest =
@@ -147,15 +111,7 @@ export class CliUpdateChecks {
         toJson(ui.CheckCliUpdatesResponseSchema, create(ui.CheckCliUpdatesResponseSchema, { latest })),
       );
 
-      const userId = this.userId;
-      await runDatabase(
-        this.runtime,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE workers SET capabilities = ${isSqlite(sql) ? sql`json_set(capabilities,'$.cliUpdateChecks',json(${json}),'$.cliUpdatePlatform',${platform})` : sql`capabilities || jsonb_build_object('cliUpdateChecks', ${json}::jsonb, 'cliUpdatePlatform', ${platform}::text)`}
-          WHERE id = ${row.id} AND owner_user_id = ${userId}`;
-        }).pipe(queryFamily("workers.store"), queryRpc),
-      );
+      await runDatabase(this.runtime, saveCliUpdateChecks(this.userId, row.id, json, platform));
       this.#latest.set(row.id, latest);
     }
   }
@@ -169,19 +125,11 @@ export class CliUpdateChecks {
       throw new ConnectError("invalid check interval", Code.InvalidArgument);
 
     if (!(await this.rows(workerId)).length) throw new ConnectError("worker not found", Code.NotFound);
-    const userId = this.userId;
     const patch = JSON.stringify(intervalMinutes === undefined ? {} : { cliUpdateCheckMinutes: intervalMinutes });
 
     const rows = await runDatabase(
       this.runtime,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql`UPDATE worker_configs AS c SET config = ${isSqlite(sql) ? sql`json_patch(json_remove(c.config,'$.cliUpdateCheckMinutes'),${patch})` : sql`(c.config - 'cliUpdateCheckMinutes') || ${patch}::jsonb`},
-        version = c.version + 1, updated_by = ${userId}, updated_at = ${databaseNow(sql)} FROM workers w
-        WHERE c.worker_id = w.id AND w.id = ${workerId} AND w.owner_user_id = ${userId}
-          AND c.version = ${expectedConfigVersion} RETURNING worker_id`;
-      }).pipe(queryFamily("workers.store"), queryRpc),
+      setCliUpdateInterval(this.userId, workerId, expectedConfigVersion, patch),
     );
 
     if (!rows.length) throw new ConnectError("worker configuration changed; reload and retry", Code.FailedPrecondition);

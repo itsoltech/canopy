@@ -1,10 +1,7 @@
 import { runDatabase } from "../database-runner.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { harnessOf } from "@canopy/domain/harnesses";
 import type { bots, ui } from "@canopy/contracts";
-import { botHistoryResetStore } from "../bots/store-history-reset.ts";
+import { admitSummaryPlacement, historyReset } from "../bots/store-summary-reset.ts";
 import { summarizeHistory } from "../bots/summarize-history.ts";
 import { botConfiguration } from "../bots/store.ts";
 import { accountGeneration } from "../usage/generation.ts";
@@ -57,56 +54,40 @@ async function generate(core: GatewayCore, job: SummaryJob, prompt: string) {
   // Check placement again under the lease. A settings edit or revoked worker cannot redirect private history.
   const sent = await runDatabase(
     runtime,
-    SqlClient.SqlClient.use((sql) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* botHistoryResetStore(sql).renew(userId, job.resetId);
+    admitSummaryPlacement({ owner: userId, botId: job.botId, resetId: job.resetId, config, worker }, (placed) => {
+      if (
+        !placed ||
+        relocation?.draining ||
+        core.updates.draining ||
+        signal.aborted ||
+        !connection.isOpen ||
+        core.link.connections.get(worker.id) !== connection
+      )
+        return undefined;
 
-          const allowed = yield* sql`SELECT 1 FROM bots b JOIN workers w ON w.id=${worker.id}
-            JOIN worker_configs c ON c.worker_id=w.id
-            WHERE b.id=${job.botId} AND b.owner_user_id=${userId}
-              AND b.provider=${harnessOf(config.provider)} AND b.provider_instance=${config.providerInstance}
-              AND b.configuration->>'model'=${config.model}
-              AND coalesce(b.configuration->>'workerId','')=${config.workerId}
-              AND (w.owner_user_id=b.owner_user_id OR w.owner_user_id IS NULL)
-              AND w.archived_at IS NULL AND w.revoked_at IS NULL
-              AND c.version=${worker.configVersion} AND c.applied_version=c.version AND c.applied_ok`;
-
-          if (
-            !allowed.length ||
-            relocation?.draining ||
-            core.updates.draining ||
-            signal.aborted ||
-            !connection.isOpen ||
-            core.link.connections.get(worker.id) !== connection
+      return {
+        ack: connection
+          .sendCommand(
+            {
+              case: "generateText",
+              value: {
+                provider: config.provider,
+                profileId: config.providerInstance,
+                model: config.model,
+                effort: config.effort,
+                prompt,
+              },
+            },
+            32_000,
+            id,
+            undefined,
+            undefined,
+            signal,
           )
-            return undefined;
-
-          return {
-            ack: connection
-              .sendCommand(
-                {
-                  case: "generateText",
-                  value: {
-                    provider: config.provider,
-                    profileId: config.providerInstance,
-                    model: config.model,
-                    effort: config.effort,
-                    prompt,
-                  },
-                },
-                32_000,
-                id,
-                undefined,
-                undefined,
-                signal,
-              )
-              // A missing acknowledgement becomes a generation failure after the transaction.
-              .catch(() => undefined),
-          };
-        }),
-      ),
-    ),
+          // A missing acknowledgement becomes a generation failure after the transaction.
+          .catch(() => undefined),
+      };
+    }),
   );
 
   if (!sent) throw new UnavailableError("The bot or its worker changed. Try summarizing again.");
@@ -157,7 +138,7 @@ async function summarize(core: GatewayCore, request: SummaryRequest, signal: Abo
 
   const reset = await runDatabase(
     runtime,
-    SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).begin(userId, botId, requestId, conversationId)),
+    historyReset((store) => store.begin(userId, botId, requestId, conversationId)),
   );
 
   if (reset.completed) return reset.summary;
@@ -171,7 +152,7 @@ async function summarize(core: GatewayCore, request: SummaryRequest, signal: Abo
 
       const page = await runDatabase(
         runtime,
-        SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).page(userId, resetId, after)),
+        historyReset((store) => store.page(userId, resetId, after)),
       );
 
       yield page.entries;
@@ -188,13 +169,13 @@ async function summarize(core: GatewayCore, request: SummaryRequest, signal: Abo
 
     return await runDatabase(
       runtime,
-      SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).commit(userId, resetId, summary)),
+      historyReset((store) => store.commit(userId, resetId, summary)),
       { signal },
     );
   } catch (error) {
     await runDatabase(
       runtime,
-      SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).abort(userId, resetId)),
+      historyReset((store) => store.abort(userId, resetId)),
     );
     throw error;
   }

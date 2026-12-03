@@ -1,7 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { AttachmentKind, AttachmentLimits } from "@canopy/domain";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { prepareAttachment, type PreparedAttachment } from "../attachments/prepare.ts";
 import { storedBotImage } from "../bots/attachments.ts";
 import type { BotTurn, ModelInput } from "../bots/types.ts";
@@ -9,8 +7,9 @@ import { messengerAdapter } from "../messengers/adapters.ts";
 import { messengerLabel } from "../messengers/provider.ts";
 import { MAX_SLACK_MESSAGE_FILES } from "../messengers/slack-events.ts";
 import { MessengerStore } from "../messengers/store.ts";
-import { inboundSlackTurnFiles, type InboundSlackFile } from "../messengers/store-inbound-files.ts";
-import { attachmentFields, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
+import type { InboundSlackFile } from "../messengers/store-inbound-files.ts";
+import { importedSlackFiles, slackTurnFiles } from "../connectors/store-slack-attachments.ts";
+import type { AttachmentRow, StoredAttachment } from "../store/attachments.ts";
 import { coreAttachments } from "./core-attachments.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -43,22 +42,10 @@ function slackTurnSource(core: GatewayCore, turn: BotTurn) {
   const { runtime, userId, messengerTransport } = core[coreState].options;
 
   return {
-    files: (id?: string) =>
-      core[coreState].actions.run(SqlClient.SqlClient.use((sql) => inboundSlackTurnFiles(sql, userId, turn, id))),
+    files: (id?: string) => core[coreState].actions.run(slackTurnFiles(userId, turn, id)),
     credentials: (accountId: string) =>
       core[coreState].actions.run(MessengerStore.use((s) => s.credentials(userId, accountId, messengerTransport))),
-    cached: () =>
-      core[coreState].actions.run(
-        SqlClient.SqlClient.use((sql) =>
-          sql<
-            AttachmentRow & { slack_file_id: string }
-          >`SELECT ${attachmentFields(sql)},a.slack_file_id FROM attachments a
-            WHERE bot_turn_id=${turn.id} AND bot_id=${turn.bot_id}
-              AND owner_user_id=${userId} AND slack_file_id IS NOT NULL`.pipe(
-            Effect.map((rows) => new Map<string, AttachmentRow>(rows.map((row) => [row.slack_file_id, row]))),
-          ),
-        ),
-      ),
+    cached: () => core[coreState].actions.run(importedSlackFiles(userId, turn)),
     bind: (id: string, prepared: PreparedAttachment) => bindBotSlackAttachment(runtime, userId, turn, id, prepared),
     transport: messengerTransport,
   };

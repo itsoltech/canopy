@@ -15,7 +15,7 @@ import {
   toolEnabled,
   deviceSharingProjectAccess,
   initialDeviceRevision,
-} from "../core/device-sharing-store.ts";
+} from "../store/device-sharing.ts";
 import { readTurnPermissions } from "../core/turn-permission-state.ts";
 import { waitForAutomationApproval } from "../core/automation-permissions.ts";
 import type { GatewayCore } from "../core/core.ts";

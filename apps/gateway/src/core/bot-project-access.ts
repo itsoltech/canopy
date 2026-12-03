@@ -1,12 +1,7 @@
-import { SqlClient } from "effect/sql";
 import { nodeRef, splitId } from "@canopy/domain/computers";
-import { BOT_PROJECT_UNAVAILABLE, projectInBotScope, readBotProjectIds } from "../bots/project-scope.ts";
-import {
-  botProjectTargets,
-  checkLocalBotProjectTargets,
-  usesBotProjectScope,
-  type BotProjectTargets,
-} from "../bots/project-targets.ts";
+import { BOT_PROJECT_UNAVAILABLE, projectInBotScope } from "../bots/project-scope.ts";
+import { botProjectTargets, usesBotProjectScope, type BotProjectTargets } from "../bots/project-targets.ts";
+import { botProjectIds, checkBotProjectTargets } from "../bots/store-project-access.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import { Invalid } from "../store/errors.ts";
 import { coreState } from "./core-context.ts";
@@ -15,7 +10,7 @@ import type { GatewayCore } from "./core.ts";
 export function currentBotProjectIds(core: GatewayCore, turn: BotTurn) {
   const { actions, options } = core[coreState];
 
-  return actions.run(SqlClient.SqlClient.use((sql) => readBotProjectIds(sql, options.userId, turn.bot_id)));
+  return actions.run(botProjectIds(options.userId, turn.bot_id));
 }
 
 /** The linked gateway attests the target's project; reference strings alone do not carry this authority. */
@@ -72,10 +67,6 @@ export async function authorizeBotProjectCall(
   if (home && [...targets.threads, ...targets.workspaces, targets.request].some((id) => splitId(id).node === home))
     throw new Invalid(BOT_PROJECT_UNAVAILABLE);
 
-  await actions.run(
-    SqlClient.SqlClient.use((sql) =>
-      checkLocalBotProjectTargets(sql, options.userId, turn.bot_id, call, scope, targets),
-    ),
-  );
+  await actions.run(checkBotProjectTargets(options.userId, turn.bot_id, call, scope, targets));
   await checkLinkedProjectTargets(core, scope, targets);
 }

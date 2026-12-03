@@ -1,14 +1,11 @@
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import { splitId } from "@canopy/domain/computers";
 import { formatSize, type JsonObject } from "@canopy/domain";
 import type { GatewayCore } from "./core.ts";
 import { coreState } from "./core-context.ts";
-import { BotStore } from "../bots/store.ts";
-import { botMemoryAccess } from "../bots/memory.ts";
-import { availableBotFile, botFileTurns, copyBotFile } from "./bot-share-file.ts";
+import { conversationFileRows, copyBotFiles, insertBotEvent } from "../bots/store-files.ts";
 import { Invalid } from "../store/store.ts";
-import { attachmentFields, type AttachmentRow } from "../store/attachments.ts";
+import type { AttachmentRow } from "../store/attachments.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 
 export function forwardingIds(args: JsonObject): readonly string[] {
@@ -24,21 +21,7 @@ export async function conversationFiles(core: GatewayCore, turn: BotTurn, ids?: 
 
   return core[coreState].actions.run(
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* BotStore.use((store) => store.owned(owner, turn.bot_id));
-
-      const access = yield* botMemoryAccess(sql, owner, turn);
-      const history = Boolean(access.conversationId) || (access.scopes.length > 0 && !access.trigger);
-      const scopedHistory = sql`${history} AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id`;
-
-      const rows =
-        yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a JOIN bots b ON b.id=a.bot_id
-        JOIN bot_turns t ON t.id=a.bot_turn_id AND t.bot_id=b.id
-        JOIN bot_turns current_turn ON current_turn.id=${turn.id} AND current_turn.bot_id=t.bot_id
-      WHERE a.owner_user_id=${owner} AND b.owner_user_id=${owner}
-        AND b.id=${turn.bot_id} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-        AND a.thread_id IS NULL AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)}
-        AND ${availableBotFile(sql, access.messagingTurn)} ORDER BY a.id`;
+      const rows = yield* conversationFileRows(owner, turn);
 
       if (ids === undefined) return rows;
       const byId = new Map(rows.map((r) => [r.id, r]));
@@ -82,9 +65,7 @@ export async function copyConversationFiles(core: GatewayCore, turn: BotTurn, ca
   if (!ids.length) return [];
   const files = await conversationFiles(core, turn, ids);
 
-  const copies = await core[coreState].actions.run(
-    SqlClient.SqlClient.use((sql) => Effect.forEach(files, (file) => copyBotFile(sql, file))),
-  );
+  const copies = await core[coreState].actions.run(copyBotFiles(files));
 
   return copies.map((file) => file.id);
 }
@@ -96,15 +77,7 @@ export async function forwardedNotice(core: GatewayCore, turn: BotTurn, call: St
   const files = await conversationFiles(core, turn, ids);
   const text = `Sent ${files.map((f) => f.name).join(", ")} to “${title || "Thread"}”`;
 
-  await core[coreState].actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text)
-      VALUES (${Bun.randomUUIDv7()}, ${turn.bot_id}, ${turn.id}, ${`files:${call.id}`}, ${turn.bot_id}, 'user', 'event', ${text})
-      ON CONFLICT(turn_id, message_key) DO NOTHING`;
-      yield* BotStore.use((s) => s.changed(turn.bot_id));
-    }),
-  );
+  await core[coreState].actions.run(insertBotEvent(turn, `files:${call.id}`, text));
 }
 
 export async function forwardingApproval(core: GatewayCore, turn: BotTurn, ids: readonly string[], prompt: string) {
