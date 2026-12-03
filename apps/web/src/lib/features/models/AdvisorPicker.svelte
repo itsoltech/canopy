@@ -7,6 +7,7 @@
   import PickerTrigger from "#lib/shared/ui/PickerTrigger.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
+  import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import AdvisorReview from "./AdvisorReview.svelte";
   import {
     advisorConfig,
@@ -41,6 +42,7 @@
     readonly = false,
     open = $bindable(false),
     details,
+    feedback,
     id,
     label,
     onchange,
@@ -60,7 +62,8 @@
     /** Leave the trigger usable so the thread's consultation details stay accessible. */
     readonly?: boolean;
     open?: boolean;
-    details?: Snippet;
+    details?: Snippet | undefined;
+    feedback?: Snippet | undefined;
     id?: string | undefined;
     /** Accessible name of the field trigger where no visible label names it ("Advisor model"). */
     label?: string | undefined;
@@ -122,27 +125,32 @@
   const choice = $derived(inheriting ? "inherit" : !advisorOn(value) ? "off" : undefined);
 </script>
 
-{#snippet extra()}
-  <div class="grid gap-2">
+{#snippet effort()}
+  {#if showEffort && advisorOn(effective)}
+    {@const advisor = effective}
+    <div class="flex min-w-0 items-center justify-between gap-2">
+      <div class="min-w-0 text-base/6 font-medium text-ink sm:text-sm/5">Reasoning effort</div>
+      <Select
+        aria-label="Advisor reasoning effort"
+        class="w-28 max-w-1/2 shrink-0"
+        disabled={disabled || readonly}
+        options={effortOptions}
+        placeholder="Default"
+        value={advisor.effort}
+        onchange={(effort) => onchange({ ...advisor, effort })}
+      />
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet settings()}
+  <div class="grid min-w-0 gap-3">
     {#if advisorOn(effective)}
-      {@const advisor = effective}
-      {#if showEffort}
-        <div class="flex min-w-0 items-center justify-between gap-2">
-          <div class="min-w-0 text-base/6 font-medium text-zinc-950 sm:text-sm/5 dark:text-white">Reasoning effort</div>
-          <Select
-            aria-label="Advisor reasoning effort"
-            class="w-28 max-w-1/2 shrink-0"
-            disabled={disabled || readonly}
-            options={effortOptions}
-            placeholder="Default"
-            value={advisor.effort}
-            onchange={(effort) => onchange({ ...advisor, effort })}
-          />
-        </div>
-      {/if}
-      {#if variant === "pill"}
-        <AdvisorReview disabled={disabled || readonly} {advisor} {onchange} />
-      {/if}
+      <TruncatedText {text} class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400" />
+      {@render effort()}
+      <AdvisorReview compact disabled={disabled || readonly} advisor={effective} {onchange} />
+    {:else}
+      <p class="text-base/6 text-ink sm:text-sm/5">Choose an advisor model to configure reviews.</p>
     {/if}
     {@render details?.()}
   </div>
@@ -150,7 +158,9 @@
 
 <ModelPicker
   bind:open
-  extra={showEffort || (variant === "pill" && (advisorOn(effective) || details)) ? extra : undefined}
+  extra={variant === "field" && showEffort ? effort : undefined}
+  settings={variant === "pill" ? settings : undefined}
+  {feedback}
   closeOnSelect={false}
   closeOnChoice={!details}
   selectionDisabled={disabled || readonly}
