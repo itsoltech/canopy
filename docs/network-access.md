@@ -1,5 +1,11 @@
 # Dostęp sieciowy (Network access)
 
+Aktualizacja (2026-12-03): listener Network access przyjmuje dla `GatewayService`
+wyłącznie odwoływalne tokeny sparowanych urządzeń. Token usługi BFF
+(`CANOPY_UI_SERVICE_TOKEN`) daje tu `Unauthenticated`. Operacje lokalne wymagają
+pozytywnie tożsamości usługi z portu procesu
+([Uwierzytelnianie](#uwierzytelnianie-na-listenerze)).
+
 Aktualizacja (2026-11-24): w web/desktop port i odcisk certyfikatu są w zakładce **Connections**.
 Zdalny worker dołączony do Desktopu może użyć zweryfikowanej trasy ze swojego
 parowania po utracie zapisanej trasy (2026-11-24).
@@ -113,19 +119,33 @@ jest jeszcze uruchamiana albo już zatrzymywana, `Pair` i `Connect` zwracają `U
 bez oceny zaufania. Restart nie odtwarza certyfikatu: listener używa zapisanego certyfikatu
 i zaszyfrowanego klucza z `computer_identity`.
 
+### Uwierzytelnianie na listenerze
+
 Listener nie wystawia BFF ani bazy. Sparowane desktopowe BFF korzystają z UI gRPC
 na tym samym listenerze, z osobnym odwoływalnym tokenem i przypiętym certyfikatem
 ([desktop-remote-frontend.md](desktop-remote-frontend.md)); telefony mają ten sam
-zakres UI właściciela. Tylko ten listener przyjmuje tokeny urządzeń. Główny port
-gRPC wymaga tokena usługi BFF dla operacji UI i pozwala BFF zmienić ustawienie
-także przy wyłączonym Network access. Odwołanie urządzenia anuluje jego strumienie.
+zakres UI właściciela. Interceptor `deviceTokenAuth` przyjmuje tu wyłącznie tokeny
+urządzeń. Token usługi BFF (`CANOPY_UI_SERVICE_TOKEN`) nie jest akceptowany nawet
+dla odczytów i kończy się `Unauthenticated`. Główny port gRPC (`serviceTokenAuth`)
+przyjmuje wyłącznie token usługi BFF i pozwala BFF zmienić ustawienie także przy
+wyłączonym Network access. Tokeny urządzeń nie działają na porcie procesu.
+
+Operacje lokalne wymagają pozytywnej tożsamości usługi z portu procesu
+(`localService`: `serviceIdentity === true` i protokół inny niż `canopy.link`).
+Sparowany telefon, zdalny desktop i połączony komputer dostają `PermissionDenied`.
+Dotyczy to rejestracji źródeł logów (`WatchDiagnosticsLogSource`,
+`ReplyDiagnosticsLogSource`), ogłoszenia obecności
+(`ManageComputer` z `action: "presence"`), otwierania i pokazywania plików, kanału
+sterowania aplikacją desktopową oraz diagnostyki i powiązania GitHub sesji
+przeglądarki bez urządzenia. Odwołanie urządzenia anuluje jego strumienie.
 Gateway opróżnia kolejkę anulowanej subskrypcji overview i sprawdza odwołanie
 przed wysłaniem odpowiedzi. `UnpairMobileDevice` po skutecznym odwołaniu własnego
 tokena zwraca puste potwierdzenie. Pakiety wcześniej przekazane transportowi
 pozostają w transporcie.
 
 Żądanie `GatewayService` na tym listenerze ma limit 42 MiB, z zapasem na pola
-protobuf wokół załącznika. Maksimum pliku w ustawieniach to 40 MiB, domyślnie
+protobuf wokół załącznika. Pozostałe usługi mają 32 MiB na wiadomość. Connect
+sprawdza limit przed interceptorami uwierzytelniania. Maksimum pliku w ustawieniach to 40 MiB, domyślnie
 20 MiB. Szczegóły limitów i odczytu: [ui-api.md](ui-api.md#załączniki).
 
 Emisja nowego tokena dla desktopu wymaga zaproszenia z Settings → Devices.
@@ -227,7 +247,7 @@ Pole `note` pojawia się tylko, gdy coś wymaga działania:
 | Zmienna | Klasa | Stan |
 |---|---|---|
 | `CANOPY_DATABASE_URL`, `CANOPY_SECRETS_KEY`, `CANOPY_UI_SERVICE_TOKEN` | a | bez zmian |
-| `CANOPY_HOST`, `CANOPY_PORT`, `CANOPY_TLS_CERT`, `CANOPY_TLS_KEY` | a | port procesu (BFF/worker) w kontenerze; desktop: loopback |
+| `CANOPY_HOST`, `CANOPY_PORT`, `CANOPY_TLS_CERT`, `CANOPY_TLS_KEY` | a | port procesu (BFF/worker); bez `CANOPY_HOST` gateway słucha na `127.0.0.1`, obraz ustawia `0.0.0.0` w kontenerze; desktop: loopback |
 | `CANOPY_MIGRATE`, `CANOPY_DEV_USER_EMAIL`, `CANOPY_RELEASE_BASE_URL`, `CANOPY_UPDATE_CACHE_DIR`, `CANOPY_UPDATE_CHANNEL`, `CANOPY_SUPERVISED`, `CANOPY_INSTALL_KIND` | a | bez zmian (wdrożenie/updater) |
 | `CANOPY_NETWORK_PORT` | a | nowe, opcjonalne: port opublikowany przez kontener |
 | `CANOPY_WEB_ORIGIN` (gateway) | a | opcjonalny origin web BFF dla HTTPS over Tailscale; desktop ustawia sam, binarka z wbudowanym web wylicza go z `CANOPY_WEB_PORT` ([tailscale.md](tailscale.md)) |
@@ -290,3 +310,8 @@ adresów, podpowiedź macOS i parsowanie `CANOPY_NETWORK_PORT` mają szybkie tes
 zestawy połączonych komputerów działają na tym samym listenerze (`tests/integration/support/computers.ts`).
 `tests/integration/network-addresses.test.ts` sprawdza czysty filtr na listach interfejsów macOS,
 Linux i Windows, deduplikację, kolejność oraz granice podsieci /23, /24, /25, /31 i /32.
+`tests/integration/thread-file-reveal.test.ts` sprawdza, że token usługi BFF na interceptorze
+Network access daje `Unauthenticated`, a tokeny telefonu i desktopu dostają `PermissionDenied` przy
+pokazywaniu i otwieraniu plików, `ManageComputer(presence)` i rejestracji źródła logów.
+`tests/integration/process-ingress.test.ts` sprawdza, że port procesu odrzuca zbyt duże żądanie
+z `ResourceExhausted` przed uwierzytelnieniem, także przy domyślnym limicie 32 MiB.

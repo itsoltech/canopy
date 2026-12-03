@@ -15,7 +15,7 @@ import { enrollWorker } from "../../apps/worker/src/enroll.ts";
 import { loadLocalConfig, type LocalConfig } from "../../apps/worker/src/config/local.ts";
 import { openGatewayLink } from "../../apps/worker/src/gateway-link/index.ts";
 import { WorkerNetworkRoute } from "../../apps/worker/src/network-route.ts";
-import { SERVICE_TOKEN, eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("worker server-port compatibility and secure route migration", () => {
   const directory = tempDir("canopy-worker-route-migration-");
@@ -27,7 +27,7 @@ describe.skipIf(!dockerAvailable)("worker server-port compatibility and secure r
     gw = await startTestGateway();
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
   }, 60_000);
 

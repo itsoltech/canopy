@@ -113,6 +113,7 @@ export async function startGatewayRpc(
       return await startGrpcServer({
         routes: processApi.routes,
         interceptors: [...(options.diagnostics ? [core.diagnostics.interceptor] : []), processApi.auth],
+        readMaxBytes: processApi.readMaxBytes,
       });
     } catch (error) {
       try {

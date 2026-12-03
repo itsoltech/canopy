@@ -1,7 +1,7 @@
 import * as http from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
-import type { GrpcServerOptions, RunningGrpcServer } from "./server.ts";
+import { DEFAULT_READ_MAX_BYTES, type GrpcServerOptions, type RunningGrpcServer } from "./server.ts";
 
 /** Loopback Connect + gRPC-Web over HTTP/1.1 for local tooling. Devices use the pinned Network access listener. */
 export async function startConnectHttpServer(options: Omit<GrpcServerOptions, "tls">): Promise<RunningGrpcServer> {
@@ -9,7 +9,7 @@ export async function startConnectHttpServer(options: Omit<GrpcServerOptions, "t
     routes: options.routes,
     ...(options.interceptors && { interceptors: options.interceptors }),
     grpc: false,
-    readMaxBytes: 32 * 1024 * 1024,
+    readMaxBytes: options.readMaxBytes ?? DEFAULT_READ_MAX_BYTES,
   });
 
   const server = http.createServer((request, response) => {

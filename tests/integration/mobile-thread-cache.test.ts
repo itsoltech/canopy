@@ -15,7 +15,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { encryptSecret, SECRETS_KEY_ID } from "../../apps/gateway/src/store/secrets.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { DiskThreadStorage } from "./support/thread-cache.ts";
-import { SERVICE_TOKEN, startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
+import { startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
 
 const directory = tempDirs();
 
@@ -260,7 +260,7 @@ describe.skipIf(!dockerAvailable)("paired device cache and real gateway", () => 
     store = new ComputerStore(gw.runtime, gw.userId, gw.secretsKey);
     network = new NetworkAccess({ store, host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const project = (await gw.api.createProject({ name: "Cached mobile" })).project!.id;

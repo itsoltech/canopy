@@ -75,7 +75,7 @@ export async function acknowledgeAfterRestart(file: string, key: Buffer, install
   });
 
   gateway.core.network = network;
-  const unmount = mountMobileNetwork(gateway.core, network, SERVICE_TOKEN);
+  const unmount = mountMobileNetwork(gateway.core, network);
 
   try {
     await network.start();
@@ -87,10 +87,11 @@ export async function acknowledgeAfterRestart(file: string, key: Buffer, install
     expect((await phone.getClientCapabilities({})).serverSqliteMigration?.installationId).toBe(installationId);
     await blocked(phone.listThreads({}));
     await assertError(acknowledge(client()), Code.Unauthenticated);
+    // The process token never authenticates on Network access, so it cannot mint an owner credential via pairing.
     const publicServiceToken = client(SERVICE_TOKEN);
-    expect((await publicServiceToken.getClientCapabilities({})).serverSqliteMigration).toBeUndefined();
-    await assertError(acknowledge(publicServiceToken), Code.PermissionDenied);
-    await assertError(publicServiceToken.createMobilePairing({}), Code.PermissionDenied);
+    await assertError(publicServiceToken.getClientCapabilities({}), Code.Unauthenticated);
+    await assertError(acknowledge(publicServiceToken), Code.Unauthenticated);
+    await assertError(publicServiceToken.createMobilePairing({}), Code.Unauthenticated);
 
     const otherOwner = await gateway.runtime.runPromise(
       GatewayStore.use((store) => store.ensureUser("other@test.invalid", "Other")),

@@ -104,7 +104,7 @@ export function guardServerSqliteMigration(gate: ServerSqliteMigration | undefin
         if (!available.has(method.localName) && !enablesNetwork)
           throw new ConnectError(SERVER_SQLITE_MIGRATION_REQUIRED, Code.FailedPrecondition);
 
-        // A process token presented on the public listener cannot mint an owner credential via pairing.
+        // Only an authenticated owner client may enable the listener or mint an owner credential via pairing.
         if (!context.values.get(serviceIdentity) && !context.values.get(mobileIdentity))
           throw new ConnectError("Gateway owner authentication is required", Code.PermissionDenied);
       }

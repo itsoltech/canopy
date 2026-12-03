@@ -48,7 +48,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     gw = await startTestGateway();
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }, 60_000);
@@ -462,7 +462,8 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     }
 
     expect({ snapshot, live }).toEqual({ snapshot: true, live: true });
-    expect((await client(SERVICE_TOKEN).api.getOverview({})).workers.length).toBeGreaterThan(0);
+    // The BFF service token belongs to the process listener only, never to Network access.
+    await expect(client(SERVICE_TOKEN).api.getOverview({})).rejects.toMatchObject({ code: Code.Unauthenticated });
     expect((await gw.api.getOverview({})).workers.length).toBeGreaterThan(0); // existing h2c BFF path unchanged
     expect(await failure(client().api.getOverview({}))).toContain("token");
     expect(await failure(client("incorrect-service-token").api.getOverview({}))).toContain("token");

@@ -7,7 +7,7 @@ import { Provider, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { THREAD_FILE_REVEAL_CAPABILITY } from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
-import { remoteServe, serviceTokenAuth, uiHandlers, uiRoutes } from "@canopy/gateway/api";
+import { deviceTokenAuth, remoteServe, uiHandlers, uiRoutes } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { startGrpcServer } from "@canopy/transport";
 import { Effect } from "effect";
@@ -34,6 +34,7 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
   let a: LinkedComputers;
   let b: LinkedComputers;
   let thread: ui.Thread;
+  // The Network access interceptor, served over plain gRPC to isolate its authentication.
   let authenticated: Awaited<ReturnType<typeof startGrpcServer>>;
 
   const request = () => ({ threadId: thread.id, path: "report.txt" });
@@ -61,7 +62,7 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
     thread = await makeThread(home);
     authenticated = await startGrpcServer({
       routes: uiRoutes(home.core),
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN, home.core.mobile, undefined, "network")],
+      interceptors: [deviceTokenAuth(home.core.mobile)],
     });
 
     const computers = (gw: TestGateway) =>
@@ -135,7 +136,7 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
 
         if (workerId === home.workerId) {
           await expect(client(SERVICE_TOKEN).openThreadFile(request(), { timeoutMs: 1500 })).rejects.toMatchObject({
-            code: Code.PermissionDenied,
+            code: Code.Unauthenticated,
           });
           await home.api.openThreadFile(request(), { timeoutMs: 1500 });
         } else
@@ -154,8 +155,10 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
 
   test("paired phones and remote desktops cannot forge the local BFF identity", async () => {
     const before = sent().length;
+    // The BFF service token never authenticates on Network access, not even for an ordinary owner read.
+    await expect(client(SERVICE_TOKEN).getOverview({})).rejects.toMatchObject({ code: Code.Unauthenticated });
     await expect(client(SERVICE_TOKEN).revealThreadFile(request())).rejects.toMatchObject({
-      code: Code.PermissionDenied,
+      code: Code.Unauthenticated,
     });
 
     for (const kind of ["mobile", "desktop"]) {
@@ -170,9 +173,21 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
             ${kind === "mobile" ? "ios" : "linux"}, ${digest}, 2, ${kind})`,
         ),
       );
-      await expect(client(token).revealThreadFile(request())).rejects.toMatchObject({ code: Code.PermissionDenied });
-      await expect(client(token).openThreadFile(request())).rejects.toMatchObject({ code: Code.PermissionDenied });
+      const device = client(token);
+      // Authenticated as an owner device, yet refused every private local operation.
+      expect((await device.getOverview({})).workers.length).toBeGreaterThan(0);
+      await expect(device.revealThreadFile(request())).rejects.toMatchObject({ code: Code.PermissionDenied });
+      await expect(device.openThreadFile(request())).rejects.toMatchObject({ code: Code.PermissionDenied });
+      await expect(device.manageComputer({ action: "presence", name: "updating" })).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
+      const source = device.watchDiagnosticsLogSource({ session: "a".repeat(43), sources: ["gateway"] });
+      await expect(source[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: Code.PermissionDenied });
+      await expect(device.replyDiagnosticsLogSource({})).rejects.toMatchObject({ code: Code.PermissionDenied });
     }
+
+    // The local BFF on the process listener keeps the same operations.
+    await home.api.manageComputer({ action: "presence", name: "connected" });
 
     await expect(client("invalid").revealThreadFile(request())).rejects.toMatchObject({ code: Code.Unauthenticated });
     expect(sent()).toHaveLength(before);

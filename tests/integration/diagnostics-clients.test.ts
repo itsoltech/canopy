@@ -17,7 +17,7 @@ import { RpcCollector } from "../../apps/gateway/src/diagnostics/collector.ts";
 import { ClientDiagnostics } from "../../apps/gateway/src/diagnostics/clients.ts";
 import { DiagnosticsStore } from "../../apps/gateway/src/diagnostics/store.ts";
 import { diagnosticReport, REPORT_BYTES } from "../../apps/gateway/src/diagnostics/report.ts";
-import { SERVICE_TOKEN, eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
@@ -600,7 +600,7 @@ describe.skipIf(!dockerAvailable)("client diagnostics auth, redaction and explic
   test("paired mobile ingestion is bound to its owner and stops immediately after revoke", async () => {
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const transport = nodePinnedTransport();

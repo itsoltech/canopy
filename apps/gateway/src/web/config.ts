@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { InstallKind } from "@canopy/updater";
 import { webProxyHeaders } from "@canopy/transport/web-ingress";
+import { processHost } from "../process-listener.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -127,7 +128,7 @@ export function embeddedWebOrigin(env: Env): string {
 
 /** The gateway's own listener as the web reaches it on this machine. */
 function gatewayUrl(env: Env): string {
-  const host = env["CANOPY_HOST"] ?? "0.0.0.0";
+  const host = processHost(env);
   const tls = Boolean(env["CANOPY_TLS_CERT"] && env["CANOPY_TLS_KEY"]);
 
   return `${tls ? "https" : "http"}://${webConnectHost(host)}:${Number(env["CANOPY_PORT"] ?? 7443)}`;

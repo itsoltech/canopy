@@ -19,7 +19,7 @@ import { bulkUpdatesAvailable, computerAction } from "../../apps/mobile/src/feat
 import { computerUpdate } from "@canopy/domain/release/computer-update";
 import { LocalApp } from "./support/local-app.ts";
 import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
-import { SERVICE_TOKEN, eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 
 const makeTemp = tempDirs();
 
@@ -68,7 +68,7 @@ describe("paired client updates its SQLite gateway's own desktop app", () => {
       host: "127.0.0.1",
     });
     gateway.core.network = network;
-    unmount = mountMobileNetwork(gateway.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gateway.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }

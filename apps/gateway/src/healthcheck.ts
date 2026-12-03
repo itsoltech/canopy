@@ -1,6 +1,7 @@
 import { connect } from "node:net";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { isJsonObject, parseJson } from "@canopy/domain/json";
+import { processHost } from "./process-listener.ts";
 
 /**
  * `canopy-gateway healthcheck` (Docker HEALTHCHECK, systemd probes): 0 when the gRPC listener accepts a connection
@@ -9,7 +10,7 @@ import { isJsonObject, parseJson } from "@canopy/domain/json";
  * also a readiness check.
  */
 export async function healthcheck(env: Readonly<Record<string, string | undefined>>, webUrl?: string): Promise<number> {
-  const configured = env["CANOPY_HOST"] ?? "0.0.0.0";
+  const configured = processHost(env);
   const host = configured === "0.0.0.0" || configured === "::" ? "127.0.0.1" : configured;
   const gateway = await accepts(host, Number(env["CANOPY_PORT"] ?? 7443));
 

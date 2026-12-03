@@ -3,20 +3,16 @@ import type { Interceptor } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { MAX_ATTACHMENT_RPC_BYTES } from "@canopy/domain";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
-import { serviceTokenAuth, uiRoutes } from "../api/index.ts";
+import { DEFAULT_READ_MAX_BYTES } from "@canopy/transport";
+import { deviceTokenAuth, uiRoutes } from "../api/index.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { Handler } from "./listener.ts";
 import type { NetworkAccess } from "./network.ts";
 import { offerWorkerRoutes } from "./workers.ts";
 import { workerRoutes } from "../worker-link/routes.ts";
 
-/** Native RPCs only: reject browser origins and authenticate every service at its boundary. */
-export function mountMobileNetwork(
-  core: GatewayCore,
-  network: NetworkAccess,
-  serviceToken: string,
-  maintenance?: Interceptor,
-) {
+/** Native RPCs only: reject browser origins and authenticate every service at its boundary. The BFF service token is never valid here. */
+export function mountMobileNetwork(core: GatewayCore, network: NetworkAccess, maintenance?: Interceptor) {
   const interceptors = [...(maintenance ? [maintenance] : []), core.diagnostics.interceptor];
 
   const adapter = connectNodeAdapter({
@@ -25,14 +21,14 @@ export function mountMobileNetwork(
       core.desktopControl.routes(router);
       uiRoutes(core, { readMaxBytes: MAX_ATTACHMENT_RPC_BYTES })(router);
     },
-    interceptors: [...interceptors, serviceTokenAuth(serviceToken, core.mobile, undefined, "network")],
-    readMaxBytes: 32 * 1024 * 1024,
+    interceptors: [...interceptors, deviceTokenAuth(core.mobile)],
+    readMaxBytes: DEFAULT_READ_MAX_BYTES,
   });
 
   const workers = connectNodeAdapter({
     interceptors,
     routes: (router) => workerRoutes(core, router, true),
-    readMaxBytes: 32 * 1024 * 1024,
+    readMaxBytes: DEFAULT_READ_MAX_BYTES,
   });
 
   const handler: Handler = (request, response) => {

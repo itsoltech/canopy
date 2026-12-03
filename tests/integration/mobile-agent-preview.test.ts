@@ -19,7 +19,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { emptyPreview, NativePreviewSession } from "../../apps/mobile/src/features/preview/preview-session.ts";
-import { SERVICE_TOKEN, eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 
 type PreviewScope = MessageInitShape<typeof ui.WatchAgentPreviewRequestSchema>["scope"];
@@ -123,7 +123,7 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
     gw = await startTestGateway({ worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1"] } } });
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
 

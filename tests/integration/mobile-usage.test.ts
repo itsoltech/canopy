@@ -190,7 +190,7 @@ test.skipIf(!dockerAvailable)(
       core = new GatewayCore({ runtime, userId, instanceId: "mobile-usage" });
       const network = new NetworkAccess({ store: new ComputerStore(runtime, userId, key), host: "127.0.0.1", port: 0 });
       core.network = network;
-      unmount = mountMobileNetwork(core, network, randomBytes(32).toString("hex"));
+      unmount = mountMobileNetwork(core, network);
       await network.start();
       await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
       const transport = nodePinnedTransport();

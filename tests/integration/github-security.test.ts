@@ -208,7 +208,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
     });
 
     gw.core.network = network;
-    const unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    const unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const transport = nodePinnedTransport();

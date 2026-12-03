@@ -3,6 +3,7 @@ import { reflect } from "@bufbuild/protobuf/reflect";
 import type { DescMethod, Message } from "@bufbuild/protobuf";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import { mobileIdentity } from "../core/mobile-devices.ts";
+import { localService } from "./auth.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -22,7 +23,8 @@ export function githubClient(context: HandlerContext, forwarded = "") {
   if (device) return digest(`device:${device.deviceId}`);
   const session = context.requestHeader.get("canopy-github-client") ?? "";
 
-  if (!/^[A-Za-z0-9_-]{43}$/.test(session))
+  // A browser session binding comes only from the local BFF.
+  if (!localService(context) || !/^[A-Za-z0-9_-]{43}$/.test(session))
     throw new ConnectError("Start GitHub sign-in from Settings → GitHub.", Code.Unauthenticated);
 
   return digest(`browser:${session}`);

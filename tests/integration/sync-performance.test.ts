@@ -10,7 +10,6 @@ import { sseResponse } from "../../apps/web/src/lib/server/sse.ts";
 import { coalesceDeltas } from "../../apps/web/src/lib/server/coalesce.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { SERVICE_TOKEN } from "./support/gateway.ts";
 import { syncActivity } from "./support/sync-activity.ts";
 import { remoteThread, scenarioComputer, scenarioMirror, scenarioWatch } from "./support/sync-scenario.ts";
 
@@ -32,7 +31,7 @@ test.skipIf(!dockerAvailable || process.env["CANOPY_SYNC_BENCH"] !== "1")(
       const nodeB = b.links.hello().nodeId;
       await scenarioMirror(a, nodeB, b.threads[0]!, "Scenario 0");
       await scenarioMirror(b, nodeA, a.threads[0]!, "Scenario 0");
-      unmount = mountMobileNetwork(a.gateway.core, a.links.options.network, SERVICE_TOKEN);
+      unmount = mountMobileNetwork(a.gateway.core, a.links.options.network);
       const connection = a.gateway.core.mobile.networkRoutes();
       const transport = nodePinnedTransport();
       const invitation = await a.gateway.api.createMobilePairing({});
