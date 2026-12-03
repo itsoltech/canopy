@@ -1,7 +1,7 @@
-import { isSqlite } from "../store/storage-sql.ts";
+import { isSqlite } from "@canopy/db/sql-dialect";
 import { Effect } from "effect";
-import type { Database } from "./consolidation-catalog.ts";
-import { consolidationError } from "./consolidation-types.ts";
+import type { Database } from "./catalog.ts";
+import { consolidationError } from "./types.ts";
 
 export const selectedOwner = (env: NodeJS.ProcessEnv) => env["CANOPY_DEV_USER_EMAIL"] ?? "dev@localhost";
 

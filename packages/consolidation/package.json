@@ -1,0 +1,27 @@
+{
+  "name": "@canopy/consolidation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./blockers": "./src/blockers.ts",
+    "./catalog": "./src/catalog.ts",
+    "./projection-format": "./src/projection-format.ts",
+    "./projection-source": "./src/projection-source.ts",
+    "./projection": "./src/projection.ts",
+    "./sqlite-row": "./src/sqlite-row.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@canopy/contracts": "workspace:*",
+    "@canopy/db": "workspace:*",
+    "@canopy/domain": "workspace:*",
+    "@canopy/transport": "workspace:*",
+    "@effect/sql-pg": "4.1.5",
+    "effect": "4.1.5"
+  }
+}

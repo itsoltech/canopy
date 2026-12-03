@@ -1,3 +1,4 @@
+// Entrypoints must load reflect-metadata before @peculiar/x509 initializes its decorators.
 import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
 import { X509CertificateGenerator, BasicConstraintsExtension, KeyUsagesExtension, KeyUsageFlags } from "@peculiar/x509";
 import { Code, ConnectError } from "@connectrpc/connect";

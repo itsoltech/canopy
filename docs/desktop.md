@@ -385,7 +385,7 @@ bez własnego listenera, `scripts/build.ts`) przy pierwszym `initialize` i obsł
 własnym listenerem HTTP na stałym porcie okna. Każde żądanie ma własną granicę błędu
 (500 albo zamknięcie połączenia), a nieobsłużony rejection lub wyjątek z modułu web jest
 logowany zamiast kończyć kontroler z nadzorowanymi usługami
-(`apps/gateway/src/web/faults.ts`, `requests.ts`). Stdout kontrolera to prywatny protokół
+(`packages/transport/src/web/faults.ts`, `requests.ts`). Stdout kontrolera to prywatny protokół
 Electronu, więc `console.*` w kontrolerze trafia do logu `web` (`logs/web.log`, to samo źródło
 co wcześniej w Diagnostyce). Zmiana trybu (local ↔ remote) lub sparowanego komputera nie
 restartuje web: kontroler zmienia cel BFF (`@canopy/domain/bff-target`: adres gatewaya,

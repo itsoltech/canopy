@@ -16,7 +16,7 @@ import {
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "./errors.ts";
-import { envelopeKeyId } from "./secrets.ts";
+import { envelopeKeyId } from "@canopy/db/secrets";
 import type { SecretsKeyRing } from "./secrets-key-ring.ts";
 import { projectCredentialContext } from "./secret-rotation.ts";
 

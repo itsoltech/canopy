@@ -3,7 +3,7 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { createClient } from "@connectrpc/connect";
 import { startGrpcServer, routedPinnedTransport } from "@canopy/transport";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
 import { desktopGateway, type GatewayCompatibility } from "../../apps/web/src/lib/server/desktop-gateway.ts";
 import { failure } from "./support/gateway.ts";

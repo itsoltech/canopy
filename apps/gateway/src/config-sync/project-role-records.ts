@@ -3,7 +3,7 @@ import { parseRoleDocument } from "@canopy/domain/project-agent-role-markdown";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/errors.ts";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { instanceIds } from "./aliases.ts";
 import { fieldAncestry } from "./ancestry.ts";
 import { nextClock } from "./clock.ts";

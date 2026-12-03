@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { databaseNow } from "../store/storage-sql.ts";
-import { ident, staged, type Database } from "./consolidation-catalog.ts";
+import { ident, staged, type Database } from "@canopy/consolidation/catalog";
 import { rewriteParents, rewritePins, routedRef } from "./consolidation-sqlite-routes.ts";
-import type { ConsolidationBlocker, ConsolidationInput } from "./consolidation-types.ts";
+import type { ConsolidationBlocker, ConsolidationInput } from "@canopy/consolidation/types";
 
 export function rewriteSqliteReferences(sql: Database, input: ConsolidationInput) {
   return Effect.gen(function* () {

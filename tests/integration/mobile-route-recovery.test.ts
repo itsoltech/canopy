@@ -3,7 +3,7 @@ import { connect, createServer, type AddressInfo, type Server, type Socket } fro
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener, type Listener } from "../../apps/gateway/src/network/listener.ts";
 import { ProbeError, routedMobileClient, type PinnedTransport } from "../../apps/mobile/src/api/routes.ts";
 import { nodePinnedTransport } from "./support/phone.ts";

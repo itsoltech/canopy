@@ -2,7 +2,7 @@ import { githubRows } from "./storage.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { notFound, type AccountRow, type AttemptRow, type TokenPair } from "./records.ts";
 
 export interface DeviceCode {

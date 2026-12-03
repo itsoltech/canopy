@@ -12,7 +12,7 @@ import { Logs } from "../src/runtime/log.ts";
 import { prepareLocalDatabase, type LocalDatabaseOptions } from "../src/runtime/local-database.ts";
 import { MigrationJournalFile } from "../src/runtime/migration-state.ts";
 import { Supervisor } from "../src/runtime/process.ts";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "../../gateway/src/store/secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { postgresArchive, postgresRegistry } from "./postgres-fixture.ts";
 
 const temp = tempDirs();
@@ -21,7 +21,7 @@ function setup(directory: string) {
   const bundle = join(directory, "bundle");
   mkdirSync(bundle);
   const paths = { ...runtimePaths(bundle), bun: process.execPath };
-  const entry = new URL("../src/sidecars/gateway.ts", import.meta.url);
+  const entry = new URL("../../gateway/src/desktop-sidecar.ts", import.meta.url);
   // Source sidecar with the same compile-time capability as the migration-enabled package.
   writeFileSync(
     paths.gateway,

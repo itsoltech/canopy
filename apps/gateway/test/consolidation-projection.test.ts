@@ -8,18 +8,18 @@ import { migrations } from "@canopy/db";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, ManagedRuntime } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
-import { generateIdentity } from "../src/computers/identity.ts";
-import { databaseUrl } from "../src/database-credentials.ts";
-import { consolidationCatalog, databaseLayer } from "../src/migration/consolidation-catalog.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
+import { databaseUrl } from "@canopy/db/database-credentials";
+import { consolidationCatalog, databaseLayer } from "@canopy/consolidation/catalog";
 import {
   exportConsolidationProjection,
   loadApprovedConsolidationSecrets,
-  materializeConsolidationProjection,
   verifyConsolidationProjection,
-} from "../src/migration/consolidation-projection.ts";
-import { consolidationSecretId } from "../src/migration/consolidation-types.ts";
+} from "@canopy/consolidation/projection";
+import { materializeConsolidationProjection } from "../src/migration/consolidation-projection-materialize.ts";
+import { consolidationSecretId } from "@canopy/consolidation/types";
 import { withTrialDatabase } from "../src/migration/postgres.ts";
-import { encryptSecret } from "../src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 
 const operationId = randomUUID();
 const owner = randomUUID();

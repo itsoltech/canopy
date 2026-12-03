@@ -32,7 +32,7 @@ export {
   type TurnRow,
 } from "./store.ts";
 
-export { decryptSecret, encryptSecret, loadSecretsKey, type SecretContext } from "./secrets.ts";
+export { decryptSecret, encryptSecret, loadSecretsKey, type SecretContext } from "@canopy/db/secrets";
 
 export { loadSecretsKeyRing, SecretsKeyRing } from "./secrets-key-ring.ts";
 

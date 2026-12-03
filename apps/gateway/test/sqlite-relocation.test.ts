@@ -5,7 +5,7 @@ import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { tempDirs } from "@canopy/testing";
 import { abortFence, commitSourceFence, readFence, requestDrain } from "../src/migration/relocation-fence.ts";
 import { RelocationRuntime } from "../src/migration/relocation-fence-runtime.ts";
-import { acquireSqliteLifecycle } from "../src/migration/sqlite-lifecycle.ts";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { openRelocationDatabase } from "../src/migration/sqlite-relocation.ts";
 
 const temp = tempDirs();

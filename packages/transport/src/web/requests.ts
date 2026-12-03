@@ -2,7 +2,7 @@ import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, sep } from "node:path";
 import { pipeline } from "node:stream";
-import type { WebIngress } from "@canopy/transport/web-ingress";
+import type { WebIngress } from "../web-ingress.ts";
 
 const IMMUTABLE = "_app/immutable";
 

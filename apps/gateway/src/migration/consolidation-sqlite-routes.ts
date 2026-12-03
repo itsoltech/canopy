@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { databaseNow } from "../store/storage-sql.ts";
-import type { Database } from "./consolidation-catalog.ts";
-import type { ConsolidationInput } from "./consolidation-types.ts";
+import type { Database } from "@canopy/consolidation/catalog";
+import type { ConsolidationInput } from "@canopy/consolidation/types";
 
 export function stageSqliteRoutes(sql: Database, input: ConsolidationInput, targetNode: string) {
   return Effect.gen(function* () {

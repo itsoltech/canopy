@@ -6,7 +6,7 @@ import {
   cutoverRunId,
   decodeTargetState,
   type CutoverRequest,
-} from "../../../gateway/src/migration/cutover-protocol.ts";
+} from "@canopy/domain/cutover-protocol";
 import { bundleSizes, migrationSsh } from "./migration-ssh.ts";
 import { joinReview, type MigrationJournal } from "./migration-state.ts";
 

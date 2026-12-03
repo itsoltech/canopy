@@ -1,6 +1,6 @@
 import { sqliteRuntimeReady } from "./database-path.ts";
 import { bootstrapSqlite, sqliteInstallation, SQLITE_SCHEMA_VERSION } from "@canopy/db/sqlite-bootstrap";
-import { databaseUrl, legacyRuntimeRole } from "./database-credentials.ts";
+import { databaseUrl, legacyRuntimeRole } from "@canopy/db/database-credentials";
 import { applyPostgresMigrations } from "./migrate-cli.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;

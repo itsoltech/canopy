@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
-import { acquireSqliteLifecycle } from "../migration/sqlite-lifecycle.ts";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 
 /** SQLite reclaims free pages across the whole database. Measuring the allocation for
  * each B-tree does not require decoding any stored rows or attachment contents. */

@@ -11,7 +11,7 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
-import { enrollWorker } from "../../apps/worker/src/enroll.ts";
+import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { openGatewayLink } from "../../apps/worker/src/gateway-link/index.ts";
 import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 

@@ -84,7 +84,7 @@ przyszłego scalenia przez GitHub. Istniejące narzędzia agentów zachowują os
 
 | Istniejący mechanizm | Wykorzystanie w integracji |
 | --- | --- |
-| `apps/gateway/src/connectors/{accounts,sealing,runtime,oauth}.ts`, `store/secrets.ts` | Owner scoping, AES-256-GCM z `CANOPY_SECRETS_KEY`, rotacja, redakcja błędów, odwołanie dostępu i deduplikacja efektów. Bez drugiego magazynu kluczy |
+| `apps/gateway/src/connectors/{accounts,sealing,runtime,oauth}.ts`, `@canopy/db/secrets` | Owner scoping, AES-256-GCM z `CANOPY_SECRETS_KEY`, rotacja, redakcja błędów, odwołanie dostępu i deduplikacja efektów. Bez drugiego magazynu kluczy |
 | `connectors/{catalog,auth-methods,sign-in}.ts`, `api/ui-connectors.ts` | Obecny GitHub MCP: PAT lub aplikacja OAuth użytkownika; discovery i PKCE. Nie jest to gotowy GitHub App device flow |
 | `apps/worker/src/git/{heads,origin,refs}.ts`, `apps/gateway/src/worktrees/{heads,thread-branches}.ts` | Bieżący checkout i gałąź, odczyty git przez process governor, negocjacja capabilities; nie skan statusu dla każdego PR |
 | `apps/gateway/src/api/{ui-service,routed}.ts`, `computers/{remote,mirror-projection}.ts` | Rozszerzenie GatewayService, tras do domu i istniejących luster; ten sam BFF i mobilny Connect |
@@ -673,7 +673,7 @@ weryfikacji repo. Transakcja auto-link sprawdza tombstone ponownie pod blokadą.
 Oddzielna historia kontekstu checkoutu zapisuje zmiany repo/head ref/pełnego SHA i czas;
 operacje GitHub zachowują bieżące przypisanie wątku do checkoutu.
 
-Tokeny szyfrujemy istniejącymi `encryptSecret/decryptSecret` (`store/secrets.ts`), z key ID
+Tokeny szyfrujemy istniejącymi `encryptSecret/decryptSecret` (`@canopy/db/secrets`), z key ID
 i kontrolą owner przed odszyfrowaniem, według `connectors/sealing.ts`. Nie wchodzą do cache DTO.
 Tabela `github_device_auth` przechowuje zaszyfrowany device code, owner/client binding, TTL i stan.
 Pending review i komentarze są zasobami GitHub per użytkownik; ich cache jest dodatkowo

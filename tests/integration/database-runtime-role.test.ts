@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { dockerAvailable } from "@canopy/db/testing";
 import { startTestPostgresServer, testAdmin } from "../../packages/db/src/testing-server.ts";
 import { migrateCli } from "../../apps/gateway/src/migrate-cli.ts";
-import { databaseUrl } from "../../apps/gateway/src/database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 
 test.skipIf(!dockerAvailable)(
   "the deploy migrator upgrades an existing database and reuses a DML-only runtime login",

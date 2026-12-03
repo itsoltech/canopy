@@ -1,5 +1,5 @@
-import { archiveOnlyTables, localOnlyTables } from "./consolidation-excluded-tables.ts";
-import { memoryImportTables } from "./consolidation-memory.ts";
+import { archiveOnlyTables, localOnlyTables } from "./excluded-tables.ts";
+import { memoryImportTables } from "./memory-tables.ts";
 
 export interface ImportTable {
   name: string;

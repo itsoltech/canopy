@@ -1,8 +1,8 @@
-import { sqlitePath } from "./migration-database.ts";
+import { DatabaseMigrationError, sqlitePath } from "@canopy/db/migration-source";
 import { materializeSqliteProjection } from "./consolidation-sqlite-materialize.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { databaseUrl } from "../database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import {
   consolidationCatalog,
   databaseLayer,
@@ -10,7 +10,7 @@ import {
   publicTable,
   type Database,
   type SelectedTable,
-} from "./consolidation-catalog.ts";
+} from "@canopy/consolidation/catalog";
 import {
   projectionBlockersTable,
   projectionFrames,
@@ -19,10 +19,9 @@ import {
   projectionSecretsTable,
   readProjectionManifest,
   type ProjectionManifest,
-} from "./consolidation-projection-format.ts";
-import { consolidationError } from "./consolidation-types.ts";
+} from "@canopy/consolidation/projection-format";
+import { consolidationError } from "@canopy/consolidation/types";
 import { emptyDatabaseCheck } from "./postgres-target.ts";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
 
 interface MaterializeOptions {
   targetDatabaseUrl: string;

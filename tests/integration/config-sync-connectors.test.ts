@@ -12,7 +12,7 @@ import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
 import { projectTransaction } from "../../apps/gateway/src/config-sync/project-records.ts";
 import { versionKey } from "../../apps/gateway/src/config-sync/secrets.ts";
-import { decryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { SourceDatabase } from "../../apps/gateway/src/agent-environment/source-database.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";

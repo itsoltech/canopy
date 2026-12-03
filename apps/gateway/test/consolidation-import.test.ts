@@ -10,7 +10,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { sandboxBinding } from "@canopy/domain/sandbox-profiles";
 import { tempDir } from "@canopy/testing";
 import { startTestPostgresServer, testAdmin } from "../../../packages/db/src/testing-server.ts";
-import { generateIdentity } from "../src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { normalizeProjectImage } from "../src/core/project-image.ts";
 import {
   importConsolidation,
@@ -18,14 +18,11 @@ import {
   readConsolidationReceipt,
   type ConsolidationInput,
 } from "../src/migration/consolidation-import.ts";
-import {
-  exportConsolidationProjection,
-  loadApprovedConsolidationSecrets,
-  materializeConsolidationProjection,
-} from "../src/migration/consolidation-projection.ts";
+import { exportConsolidationProjection, loadApprovedConsolidationSecrets } from "@canopy/consolidation/projection";
+import { materializeConsolidationProjection } from "../src/migration/consolidation-projection-materialize.ts";
 import { withTrialDatabase } from "../src/migration/postgres-target.ts";
 import { commitSourceFence } from "../src/migration/relocation-fence.ts";
-import { decryptSecret, encryptSecret } from "../src/store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 
 const uuid = Bun.randomUUIDv7;
 const ownerEmail = "consolidation@example.test";

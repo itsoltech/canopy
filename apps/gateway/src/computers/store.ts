@@ -9,8 +9,14 @@ import { computerLink as link } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import type { ActionContext } from "../core/action-context.ts";
 import type { CoreRuntime, CoreServices } from "../core/core.ts";
-import { encryptSecret, decryptSecret } from "../store/secrets.ts";
-import { certificateIdentity, computerName, generateIdentity, hash, linkAddress } from "./identity.ts";
+import { encryptSecret, decryptSecret } from "@canopy/db/secrets";
+import {
+  certificateIdentity,
+  computerName,
+  generateIdentity,
+  hash,
+  linkAddress,
+} from "@canopy/transport/computer-identity";
 import { ROUTE_ORDER } from "./routes.ts";
 import { COMPUTER_CAPABILITY_LIMIT } from "./hello.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";

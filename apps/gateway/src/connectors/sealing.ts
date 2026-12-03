@@ -1,7 +1,7 @@
 import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 import { fail, oauthIdentityChanged, type AccountRow, type Credentials } from "./records.ts";
 
 /** Sealed credentials: only this store encrypts and decrypts them. */

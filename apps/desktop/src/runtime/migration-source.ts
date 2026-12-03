@@ -6,8 +6,8 @@ import {
   exportConsolidationProjection,
   loadApprovedConsolidationSecrets,
   verifyConsolidationProjection,
-} from "../../../gateway/src/migration/consolidation-projection.ts";
-import { capacitySchema } from "../../../gateway/src/migration/cutover-protocol.ts";
+} from "@canopy/consolidation/projection";
+import { capacitySchema } from "@canopy/domain/cutover-protocol";
 import type { LocalDatabase } from "./local-database.ts";
 import type { RuntimePaths } from "./config.ts";
 import type { MigrationJournal } from "./migration-state.ts";

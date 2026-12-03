@@ -1,6 +1,7 @@
 import { requestSqliteDrain, readSqliteFence, commitSqliteFence, clearSqliteFence } from "./sqlite-fence-operator.ts";
 import { Schema } from "effect";
-import { DatabaseMigrationError, postgresOutput, psqlFlags, withPostgresConnection } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
+import { postgresOutput, psqlFlags, withPostgresConnection } from "./postgres-tools.ts";
 
 export const relocationTable = "public.gateway_relocation_fence";
 export const relocationOperatorLock = "canopy.gateway_relocation.operator";

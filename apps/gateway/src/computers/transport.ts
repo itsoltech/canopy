@@ -11,7 +11,7 @@ import {
 import { connectNodeAdapter, createGrpcTransport } from "@connectrpc/connect-node";
 import { computerLink as link } from "@canopy/contracts";
 import type { Handler } from "../network/listener.ts";
-import { certificateIdentity, linkAddress } from "./identity.ts";
+import { certificateIdentity, linkAddress } from "@canopy/transport/computer-identity";
 import { LinkSessionManager } from "./link-session.ts";
 import {
   PEER_CONNECT_TIMEOUT_MS,

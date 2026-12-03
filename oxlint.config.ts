@@ -31,6 +31,7 @@ export default defineConfig({
     "artifacts/**",
   ],
   jsPlugins: [
+    { name: "canopy", specifier: "./tools/oxlint/app-boundaries.ts" },
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
   ],
@@ -61,12 +62,17 @@ export default defineConfig({
   },
   overrides: [
     {
+      files: ["apps/*/src/**"],
+      rules: { "canopy/no-cross-app-imports": "error" },
+    },
+    {
       // Effect policy only where a package depends on `effect` directly; elsewhere `Match` is not available.
       files: [
         "apps/gateway/**",
         "apps/web/**",
         "apps/worker/**",
         "packages/db/**",
+        "packages/consolidation/**",
         "packages/domain/**",
         "tests/integration/**",
       ],

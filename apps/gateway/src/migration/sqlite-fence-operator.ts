@@ -1,8 +1,8 @@
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
-import { acquireSqliteLifecycle, trySqliteLifecycle, trySqliteShutdownClaim } from "./sqlite-lifecycle.ts";
+import { acquireSqliteLifecycle, trySqliteLifecycle, trySqliteShutdownClaim } from "@canopy/db/sqlite-lifecycle";
 import { openRelocationDatabase, sqliteRelocationIdle, sqliteRelocationIdleBeforeV4 } from "./sqlite-relocation.ts";
 import type { RelocationFence } from "./relocation-fence.ts";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 
 export function requestSqliteDrain(path: string, operationId: string) {
   using db = openRelocationDatabase(path);

@@ -1,14 +1,14 @@
-import { sqlitePath } from "./migration-database.ts";
-import { exportSqliteProjection } from "./consolidation-sqlite-export.ts";
+import { sqlitePath } from "@canopy/db/migration-source";
+import { exportSqliteProjection } from "./sqlite-export.ts";
 import { createPrivateKey, X509Certificate } from "node:crypto";
 import { mkdir, open, rm } from "node:fs/promises";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { certificateIdentity } from "../computers/identity.ts";
-import { databaseUrl } from "../database-credentials.ts";
-import { decryptSecret, loadSecretsKey } from "../store/secrets.ts";
-import { consolidationBlockers } from "./consolidation-blockers.ts";
+import { certificateIdentity } from "@canopy/transport/computer-identity";
+import { databaseUrl } from "@canopy/db/database-credentials";
+import { decryptSecret, loadSecretsKey } from "@canopy/db/secrets";
+import { consolidationBlockers } from "./blockers.ts";
 import {
   consolidationCatalog,
   databaseLayer,
@@ -17,7 +17,7 @@ import {
   publicTable,
   type Database,
   type SelectedTable,
-} from "./consolidation-catalog.ts";
+} from "./catalog.ts";
 import {
   checkProjectionArchive,
   publishProjection,
@@ -30,15 +30,11 @@ import {
   projectionWriter,
   readProjectionManifest,
   type ProjectionMetadata,
-} from "./consolidation-projection-format.ts";
-import { consolidationError } from "./consolidation-types.ts";
-import { assertProjectionOffline, selectedOwner } from "./consolidation-projection-source.ts";
+} from "./projection-format.ts";
+import { consolidationError } from "./types.ts";
+import { assertProjectionOffline, selectedOwner } from "./projection-source.ts";
 
-export { materializeConsolidationProjection } from "./consolidation-projection-materialize.ts";
-
-export { loadApprovedConsolidationSecrets } from "./consolidation-projection-secrets.ts";
-
-export type { ProjectionManifest } from "./consolidation-projection-format.ts";
+export { loadApprovedConsolidationSecrets } from "./projection-secrets.ts";
 
 interface ExportOptions {
   operationId: string;

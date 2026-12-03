@@ -8,10 +8,10 @@ import { CANOPY_VERSION } from "../version";
 
 // Metro needs literal requires to bundle the tiles for offline use.
 const icons: Record<AppChannel, ImageSourcePropType> = {
-  stable: require("../../../web/static/channels/stable/icon-256.png"),
-  beta: require("../../../web/static/channels/beta/icon-256.png"),
-  nightly: require("../../../web/static/channels/nightly/icon-256.png"),
-  development: require("../../../web/static/channels/development/icon-256.png"),
+  stable: require("../../assets/channels/stable.png"),
+  beta: require("../../assets/channels/beta.png"),
+  nightly: require("../../assets/channels/nightly.png"),
+  development: require("../../assets/channels/development.png"),
 };
 
 const configuredChannel = str(Constants.expoConfig?.extra?.["canopyChannel"]);

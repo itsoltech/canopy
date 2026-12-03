@@ -17,7 +17,7 @@ import { matchChannelTopics } from "../src/messengers/channel-context-search.ts"
 import { activeChannelTurn } from "../src/messengers/conversation-access.ts";
 import { MessengerStore } from "../src/messengers/store.ts";
 import { gatewayServices } from "../src/runtime.ts";
-import { encryptSecret } from "../src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 
 function computer() {
   const owner = crypto.randomUUID();

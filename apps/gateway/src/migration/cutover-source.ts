@@ -18,13 +18,13 @@ import {
   resolveCutoverHost,
   type CutoverHost,
 } from "./cutover-host.ts";
+import { bundleRequest } from "./cutover-protocol.ts";
 import {
-  bundleRequest,
   cutoverDigest,
   cutoverRunId,
   trialProofSchema,
   type CutoverTargetState,
-} from "./cutover-protocol.ts";
+} from "@canopy/domain/cutover-protocol";
 import { sshConfig, sshCutover, type SshConfig } from "./cutover-ssh.ts";
 import { inspectDatabaseCapacity, type DatabaseCapacity } from "./migration-database.ts";
 import { abortFence, commitSourceFence, readFence, requestDrain } from "./relocation-fence.ts";

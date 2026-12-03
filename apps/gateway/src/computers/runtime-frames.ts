@@ -11,7 +11,7 @@ import { LAN_ROUTES, MOVE_ITEMS, RELAY } from "@canopy/domain/computers";
 import { RemoteCalls } from "./remote.ts";
 import { ACP_REGISTRY_METHODS } from "./remote-policy.ts";
 
-import { certificateIdentity, linkAddress } from "./identity.ts";
+import { certificateIdentity, linkAddress } from "@canopy/transport/computer-identity";
 
 import { computersHeartbeat, computersTrack } from "./runtime-connection.ts";
 import { computersState, type Connection } from "./runtime-context.ts";

@@ -6,7 +6,7 @@ import { ConfigAppliedSchema, WorkerConfigSchema, type ConfigApplied, type Worke
 import { Effect, Option, Predicate, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, one, type Fx } from "./errors.ts";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { acpAssignments } from "./acp-instances.ts";
 import {
   scopedWorkerConfig,

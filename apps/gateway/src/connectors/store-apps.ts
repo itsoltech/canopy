@@ -3,7 +3,7 @@ import { connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { connectorTransaction } from "../config-sync/connector-records.ts";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { connectorType, connectorUrl, oauthRedirectUrl } from "./catalog.ts";
 import { checked, fail, type RegisteredApp } from "./records.ts";
 import type { ConnectorBase } from "./accounts.ts";

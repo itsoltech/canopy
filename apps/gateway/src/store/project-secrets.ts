@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { isUuid } from "./agent-bus-queries.ts";
 import { Invalid, NotFound } from "./errors.ts";
-import { envelopeKeyId } from "./secrets.ts";
+import { envelopeKeyId } from "@canopy/db/secrets";
 import type { SecretsKeyRing } from "./secrets-key-ring.ts";
 import { projectCredentialContext } from "./secret-rotation.ts";
 import { agentLogin, loginMetadata, loginValue, toUiLogin, writeLogin } from "./project-logins.ts";

@@ -2,13 +2,14 @@ import { pinnedCertificate } from "@canopy/transport";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import { databaseUrl } from "../database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import { networkPort } from "../runtime.ts";
 import { CutoverError } from "./cutover-files.ts";
 import type { CutoverHost } from "./cutover-host.ts";
-import type { CutoverRoutes, DesktopCutoverDevice } from "./cutover-protocol.ts";
+import type { CutoverRoutes, DesktopCutoverDevice } from "@canopy/domain/cutover-protocol";
 import { openRelocationDatabase } from "./sqlite-relocation.ts";
-import { inspectDatabase, sqlitePath } from "./migration-database.ts";
+import { inspectDatabase } from "./migration-database.ts";
+import { sqlitePath } from "@canopy/db/migration-source";
 
 export function cutoverRoutes(host: CutoverHost, fingerprint: string | null): CutoverRoutes | undefined {
   if (!fingerprint || host.networkOrigins.length === 0) return undefined;

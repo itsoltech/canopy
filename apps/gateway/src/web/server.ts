@@ -5,11 +5,11 @@ import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { embeddedWebOrigin, webDirectory, webListen, webSettings } from "./config.ts";
 import type { EmbeddedWebArchive } from "./embedded.ts";
 import { installKind } from "@canopy/updater";
-import { containWebFaults } from "./faults.ts";
+import { containWebFaults } from "@canopy/transport/web/faults";
 import { isLoopback, WebIngress } from "@canopy/transport/web-ingress";
-import { healthAnswer, listen } from "./probe.ts";
+import { healthAnswer, listen } from "@canopy/transport/web/probe";
 import { prepareWebRelease, TOUCH_MS, touchWebRelease } from "./release.ts";
-import { previousAssets, webRequestListener, type WebHandler } from "./requests.ts";
+import { previousAssets, webRequestListener, type WebHandler } from "@canopy/transport/web/requests";
 
 type Env = Readonly<Record<string, string | undefined>>;
 

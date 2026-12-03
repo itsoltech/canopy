@@ -7,7 +7,7 @@ import { AsyncChannel } from "@canopy/transport";
 import { computerLink as link } from "@canopy/contracts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startComputerLinks } from "../../apps/gateway/src/computers/start.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";

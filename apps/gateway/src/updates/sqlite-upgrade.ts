@@ -1,5 +1,5 @@
 import { awaitsStartup, beginGatewaySqliteUpgrade, installKind, readUpdateRecord } from "@canopy/updater";
-import { trySqliteLifecycle } from "../migration/sqlite-lifecycle.ts";
+import { trySqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 
 /** Enter the one-time PG -> SQLite phase before loading the gateway or running its external migrator.

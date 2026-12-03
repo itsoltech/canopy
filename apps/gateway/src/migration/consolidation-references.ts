@@ -2,8 +2,8 @@ import { isSqlite } from "../store/storage-sql.ts";
 import { persistSqliteRoutes, stageSqliteRoutes } from "./consolidation-sqlite-routes.ts";
 import { rewriteSqliteReferences } from "./consolidation-sqlite-references.ts";
 import { Effect } from "effect";
-import { ident, staged, type Database } from "./consolidation-catalog.ts";
-import type { ConsolidationBlocker, ConsolidationInput } from "./consolidation-types.ts";
+import { ident, staged, type Database } from "@canopy/consolidation/catalog";
+import type { ConsolidationBlocker, ConsolidationInput } from "@canopy/consolidation/types";
 
 const nodeSuffix = "left(node_id,16)";
 

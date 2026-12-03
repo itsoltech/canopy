@@ -12,7 +12,7 @@ import {
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Result } from "effect";
-import { parseLocalConfig, type LocalConfig } from "./local.ts";
+import { parseLocalConfig, type LocalConfig } from "@canopy/domain/worker-local-config";
 
 /** Write beside the destination, fsync, then rename. Both config and original backup contain credentials. */
 export function saveMigratedConfig(path: string, expected: LocalConfig, migrated: LocalConfig) {

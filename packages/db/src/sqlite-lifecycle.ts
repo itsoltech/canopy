@@ -1,6 +1,6 @@
-import { trySqliteFileLease } from "@canopy/db/sqlite-bootstrap";
+import { trySqliteFileLease } from "./sqlite-bootstrap/index.ts";
 import { isAbsolute } from "node:path";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "./migration-source.ts";
 
 function tryAcquire(path: string): Disposable | undefined {
   if (!isAbsolute(path)) throw new DatabaseMigrationError("Use an absolute SQLite database path.");

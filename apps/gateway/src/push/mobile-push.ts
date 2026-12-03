@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { CoreRuntime, GatewayCoreOptions } from "../core/core-context.ts";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { readMobilePushBadge } from "./badge.ts";
 import { dispatchPushDismissals, type DismissalRelay } from "./dismissals.ts";
 import { encryptPushPreview, readPushPreview } from "./previews.ts";

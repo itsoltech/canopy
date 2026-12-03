@@ -1,4 +1,5 @@
-import { commandToolColumn, insertCommand, readCommand, type StoredCommand } from "../bots/command-tools.ts";
+import { commandToolColumn, insertCommand } from "../bots/command-tools.ts";
+import { readCommand, type StoredCommand } from "@canopy/db/stored-command";
 import { databaseNow, isSqlite, rowLock, secondsFromNow } from "./storage-sql.ts";
 import { create, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 import { CommandSchema, type Command, type RunBotTurn } from "@canopy/contracts";

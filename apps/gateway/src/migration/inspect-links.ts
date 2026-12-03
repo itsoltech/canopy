@@ -1,13 +1,12 @@
+import { DatabaseMigrationError, sqlitePath } from "@canopy/db/migration-source";
 import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
-import { sqlitePath } from "./migration-database.ts";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import { databaseUrl } from "../database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import { consolidationPreflight } from "./consolidation-inventory.ts";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
 
 /** The operator's configured gateway owner determines the scope of the report. */
 export function inspectLinks(env: NodeJS.ProcessEnv) {

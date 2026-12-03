@@ -1,6 +1,6 @@
 import type { SqlClient } from "effect/sql";
 
-import { databaseNow, isSqlite } from "../store/storage-sql.ts";
+import { databaseNow, isSqlite } from "@canopy/db/sql-dialect";
 
 type Blocker = {
   kind: "thread" | "bot" | "schedule" | "worker" | "move" | "copy" | "connector" | "channel";

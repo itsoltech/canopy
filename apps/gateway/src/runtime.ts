@@ -7,7 +7,7 @@ import type { SqlClient, SqlError } from "effect/sql";
 import { DatabaseMonitor, bindDatabaseMonitor, observedReserve, observedSql } from "./diagnostics/database.ts";
 import { observedBorrow } from "./diagnostics/database-borrow.ts";
 import { observed, ObservedConnection } from "./diagnostics/database-connection.ts";
-import { databaseUrl } from "./database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import { selectedMigration } from "./migrate-cli.ts";
 import { BotStore } from "./bots/store.ts";
 import { MessengerStore } from "./messengers/store.ts";

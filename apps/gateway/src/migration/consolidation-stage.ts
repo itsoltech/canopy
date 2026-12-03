@@ -2,10 +2,10 @@ import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
 import { isSqlite } from "../store/storage-sql.ts";
 import { stageSqliteConsolidation } from "./consolidation-sqlite-stage.ts";
 import { Effect } from "effect";
-import { decryptSecret } from "../store/secrets.ts";
-import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "./consolidation-catalog.ts";
-import { certificateIdentity } from "../computers/identity.ts";
-import { consolidationError, type ConsolidationBlocker, type ConsolidationInput } from "./consolidation-types.ts";
+import { decryptSecret } from "@canopy/db/secrets";
+import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "@canopy/consolidation/catalog";
+import { certificateIdentity } from "@canopy/transport/computer-identity";
+import { consolidationError, type ConsolidationBlocker, type ConsolidationInput } from "@canopy/consolidation/types";
 
 interface TransferRow {
   payload: string;

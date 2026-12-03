@@ -19,8 +19,8 @@ import {
   type CutoverHost,
   waitForCutoverService,
 } from "./cutover-host.ts";
+import { CutoverInput } from "./cutover-protocol.ts";
 import {
-  CutoverInput,
   cutoverKey,
   desktopDeviceSchema,
   targetStateSchema,
@@ -28,7 +28,7 @@ import {
   type DesktopCutoverDevice,
   type JoinRequest,
   type MoveRequest,
-} from "./cutover-protocol.ts";
+} from "@canopy/domain/cutover-protocol";
 import {
   inspectDatabase,
   inspectTrialSample,

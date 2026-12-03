@@ -3,7 +3,7 @@ import { migrate, migrateOnline, POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import { databaseUrl, provisionedPassword } from "./database-credentials.ts";
+import { databaseUrl, provisionedPassword } from "@canopy/db/database-credentials";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 

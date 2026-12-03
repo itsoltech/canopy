@@ -1,4 +1,4 @@
-import { packedBotTools, readCommand } from "../bots/command-tools.ts";
+import { packedBotTools, readCommand } from "@canopy/db/stored-command";
 import { toBinary } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
 import { Database as NativeDatabase } from "bun:sqlite";
@@ -14,12 +14,12 @@ import {
   registerSqliteSchemaFunctions,
 } from "@canopy/db/sqlite-bootstrap";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
-import { certificateIdentity } from "../computers/identity.ts";
-import { loadSecretsKey, decryptSecret } from "../store/secrets.ts";
-import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
-import { selectedOwner } from "./consolidation-projection-source.ts";
-import { consolidationCatalog, ident, keySql, type SelectedTable } from "./consolidation-catalog.ts";
-import { consolidationBlockers } from "./consolidation-blockers.ts";
+import { certificateIdentity } from "@canopy/transport/computer-identity";
+import { loadSecretsKey, decryptSecret } from "@canopy/db/secrets";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
+import { selectedOwner } from "./projection-source.ts";
+import { consolidationCatalog, ident, keySql, type SelectedTable } from "./catalog.ts";
+import { consolidationBlockers } from "./blockers.ts";
 import {
   publishProjection,
   signProjection,
@@ -27,10 +27,10 @@ import {
   projectionArchive,
   projectionSecretsTable,
   projectionBlockersTable,
-} from "./consolidation-projection-format.ts";
-import { consolidationError } from "./consolidation-types.ts";
+} from "./projection-format.ts";
+import { consolidationError } from "./types.ts";
 
-import { sqliteColumnValue, sqliteObject } from "./consolidation-sqlite-row.ts";
+import { sqliteColumnValue, sqliteObject } from "./sqlite-row.ts";
 
 type Writer = Awaited<ReturnType<typeof projectionWriter>>;
 

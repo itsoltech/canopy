@@ -30,7 +30,7 @@ if [[ -s $changes ]]; then
         web=true
         extra_tests[tests/integration/web-secrets.test.ts]=1 ;;
       # These launch other processes and load the built BFF at runtime.
-      apps/desktop/src/controller*.ts|apps/desktop/src/runtime/*|apps/desktop/src/sidecars/*) scope=full; break ;;
+      apps/desktop/src/controller*.ts|apps/desktop/src/runtime/*) scope=full; break ;;
       apps/desktop/src/desktop-main.ts)
         desktop=true
         # The channel identity test reads this bootstrap as text.

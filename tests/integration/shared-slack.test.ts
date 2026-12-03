@@ -12,7 +12,7 @@ import { storeSecret } from "../../apps/gateway/src/config-sync/secrets.ts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { uiRoutes } from "../../apps/gateway/src/api/ui-service.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
-import { encryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { slackOAuthFixture } from "./support/slack-oauth.ts";
 import { fakeConnector } from "./support/connector.ts";

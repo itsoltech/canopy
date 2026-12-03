@@ -6,7 +6,7 @@ import { CutoverError } from "./migration/cutover-files.ts";
 import { runCutoverSource, type SourceAction } from "./migration/cutover-source.ts";
 import { handleCutoverTarget } from "./migration/cutover-target.ts";
 import { inspectLinks } from "./migration/inspect-links.ts";
-import { DatabaseMigrationError } from "./migration/postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import { inspectDatabaseCapacity } from "./migration/migration-database.ts";
 import { abortFence, commitSourceFence, readFence, requestDrain } from "./migration/relocation-fence.ts";
 

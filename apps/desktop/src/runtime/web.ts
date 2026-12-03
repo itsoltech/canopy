@@ -3,9 +3,9 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { format } from "node:util";
 import { setBffTarget, type BffTarget } from "@canopy/domain/bff-target";
-import { containWebFaults } from "../../../gateway/src/web/faults.ts";
-import { listen } from "../../../gateway/src/web/probe.ts";
-import { webRequestListener, type WebHandler } from "../../../gateway/src/web/requests.ts";
+import { containWebFaults } from "@canopy/transport/web/faults";
+import { listen } from "@canopy/transport/web/probe";
+import { webRequestListener, type WebHandler } from "@canopy/transport/web/requests";
 import type { Logs } from "./log.ts";
 import { desktopWebListener } from "./web-auth.ts";
 

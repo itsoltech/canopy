@@ -6,7 +6,7 @@ import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { sqliteReviewSnapshot } from "../src/migration/consolidation-sqlite-review.ts";
 import { consolidationReviewSchema } from "../src/migration/consolidation-target-state.ts";
-import type { JoinRequest } from "../src/migration/cutover-protocol.ts";
+import type { JoinRequest } from "@canopy/domain/cutover-protocol";
 import { handleCutoverTarget } from "../src/migration/cutover-target.ts";
 import { seedHistoricalJoin, verifyHistoricalJoin } from "./support/sqlite-consolidation-history.ts";
 import { expect, test } from "bun:test";
@@ -16,17 +16,17 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
-import { generateIdentity } from "../src/computers/identity.ts";
-import { encryptSecret, decryptSecret } from "../src/store/secrets.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
+import { encryptSecret, decryptSecret } from "@canopy/db/secrets";
 import { openRelocationDatabase } from "../src/migration/sqlite-relocation.ts";
-import { acquireSqliteLifecycle } from "../src/migration/sqlite-lifecycle.ts";
-import { consolidationDatabase } from "../src/migration/consolidation-catalog.ts";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
+import { consolidationDatabase } from "@canopy/consolidation/catalog";
 import {
   exportConsolidationProjection,
   verifyConsolidationProjection,
-  materializeConsolidationProjection,
   loadApprovedConsolidationSecrets,
-} from "../src/migration/consolidation-projection.ts";
+} from "@canopy/consolidation/projection";
+import { materializeConsolidationProjection } from "../src/migration/consolidation-projection-materialize.ts";
 import { withTrialDatabase } from "../src/migration/migration-database.ts";
 import {
   importConsolidation,

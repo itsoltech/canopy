@@ -1,6 +1,6 @@
 import type { SqlClient } from "effect/sql";
 import { Schema } from "effect";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import type { MessengerProvider } from "./provider.ts";
 import type { MessengerAccount } from "./types.ts";
 

@@ -3,7 +3,7 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { inspectStorage } from "./maintenance/storage-inspection.ts";
-import { databaseUrl } from "./database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import { reclaimSelectionError, reclaimStorage, RECLAIM_TABLES, StorageReclaimRefused } from "./maintenance/reclaim.ts";
 
 const SQLITE_USAGE = `Usage:

@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import { isSqliteSchemaInternalTable } from "@canopy/db/sqlite-bootstrap";
-import { extraProjectionTables } from "./consolidation-sqlite-row.ts";
-import { sqliteImportTables, coveredTables } from "./consolidation-tables.ts";
-import { consolidationError, consolidationDigest } from "./consolidation-types.ts";
-import type { Database, SelectedTable } from "./consolidation-catalog.ts";
+import { extraProjectionTables } from "./sqlite-row.ts";
+import { sqliteImportTables, coveredTables } from "./tables.ts";
+import { consolidationError, consolidationDigest } from "./types.ts";
+import type { Database, SelectedTable } from "./catalog.ts";
 
 const sqliteCoveredTables = new Set([
   ...coveredTables,

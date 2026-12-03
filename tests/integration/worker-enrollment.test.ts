@@ -12,7 +12,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
 import { WorkerAdministration } from "../../apps/gateway/src/core/worker-administration.ts";
-import { loadLocalConfig } from "../../apps/worker/src/config/local.ts";
+import { loadLocalConfig } from "@canopy/domain/worker-local-config";
 import { Result } from "effect";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 

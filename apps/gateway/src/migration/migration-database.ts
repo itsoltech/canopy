@@ -1,26 +1,17 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseMigrationError, sqlitePath } from "@canopy/db/migration-source";
 import {
   pendingSqliteRestore,
   sqliteArchiveVersion,
   sqlitePostgresMigration,
   sqliteStatus,
 } from "@canopy/db/sqlite-bootstrap";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
 import * as postgres from "./postgres.ts";
 import { requireStorageSpace } from "./cutover-files.ts";
 import { sqliteMetadata } from "./sqlite-archive.ts";
-import { acquireSqliteLifecycle } from "./sqlite-lifecycle.ts";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { openRelocationDatabase } from "./sqlite-relocation.ts";
-
-export function sqlitePath(env: NodeJS.ProcessEnv) {
-  const path = env["CANOPY_SQLITE_PATH"];
-
-  if (path !== undefined && !isAbsolute(path))
-    throw new DatabaseMigrationError("Use an absolute SQLite database path.");
-
-  return path;
-}
 
 export type DatabaseCapacity =
   | postgres.DatabaseCapacity

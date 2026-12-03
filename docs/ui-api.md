@@ -3636,7 +3636,7 @@ Symlink wybiera wydanie dla **następnego procesu**; działający serwer nadal u
 Binarny gateway z wbudowanym web stosuje to samo okno inaczej: każda wersja binarki rozpakowuje
 swój build do `CANOPY_WEB_DIR/<wersja>-<hash>` i zostawia trzy ostatnie (oraz każdą, której działający web
 dotknął w ciągu 30 minut). adapter-node podaje tylko
-własną tabelę plików, więc listener web gatewaya (`apps/gateway/src/web/requests.ts`, w procesie
+własną tabelę plików, więc listener web gatewaya (`packages/transport/src/web/requests.ts`, w procesie
 gatewaya, przed handlerem adapter-node) serwuje brakujące `/_app/immutable/*`
 z zachowanych wersji (z nagłówkiem `immutable`). Żądanie bez nagłówka `PROTOCOL_HEADER` traktuje
 jako zwykłe HTTP, więc kontrola `Origin` działa bezpośrednio na loopbacku i za Tailscale Serve.

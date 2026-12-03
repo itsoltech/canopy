@@ -16,7 +16,7 @@ import {
   createSqliteSchemaV3,
   createSqliteSchemaV4,
 } from "../../../packages/db/src/sqlite-schema/index.ts";
-import { acquireSqliteLifecycle } from "../src/migration/sqlite-lifecycle.ts";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { exportBundle, importBundle } from "../src/migration/bundle.ts";
 import { inspectDatabaseCapacity, preflightDatabase, readRestoreReceipt } from "../src/migration/migration-database.ts";
 import { readFence } from "../src/migration/relocation-fence.ts";
