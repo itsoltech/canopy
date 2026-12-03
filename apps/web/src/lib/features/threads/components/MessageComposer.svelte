@@ -42,7 +42,6 @@
   import { useThreadRewind } from "../rewind-state.svelte.ts";
   import { ComposerRewind } from "../composer-rewind.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
-  import UsageWarning from "#lib/features/providers/UsageWarning.svelte";
   import { useThreadDirectory } from "../thread-directory.ts";
   import ContextIndicator from "./ContextIndicator.svelte";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -198,8 +197,6 @@
   );
 
   const queueOnly = $derived(sandboxBound || selected.switching || Boolean(thread.pendingProviderSelection));
-  const targetProvider = $derived(mine.provider || forMessage.provider);
-  const targetProfileId = $derived((mine.provider ? mine.providerProfileId : forMessage.providerProfileId) || "native");
   const shellUnavailable = $derived(sandboxBound ? sandboxShellUnavailable : undefined);
 
   const quoteDrafts = useQuoteDrafts();
@@ -465,12 +462,6 @@
     {#if !disabled && sandboxRefusal}<Alert tone="warning" title="Saved sandbox profile unavailable">
         {sandboxRefusal}
       </Alert>{/if}
-    <UsageWarning
-      usage={worker?.providerInstances.find(
-        (instance) => instance.harness === targetProvider && instance.id === targetProfileId,
-      )?.usage}
-      href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
-    />
     <ComposerBox
       bind:this={box}
       shell

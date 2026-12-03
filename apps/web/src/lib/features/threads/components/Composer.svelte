@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { InteractionKind, ui } from "@canopy/contracts";
-  import { tick, untrack, type Snippet } from "svelte";
+  import { InteractionKind, Provider, ui } from "@canopy/contracts";
+  import { usageBillingNotice, usageWarningWindows } from "@canopy/domain/provider-usage";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
   import ComposerTop from "./ComposerTop.svelte";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import MessageComposer from "./MessageComposer.svelte";
+  import ComposerUsageWarning from "./ComposerUsageWarning.svelte";
+  import { composerModelThread } from "#lib/features/models/thread-model-choice.ts";
   import QuestionForm from "./interactions/QuestionForm.svelte";
   import { QuestionSession } from "./interactions/question-session.svelte.ts";
   import { create } from "@bufbuild/protobuf";
@@ -132,7 +135,30 @@
   // Blocking questions stay expanded; asynchronous answers follow composer compaction.
   const folded = $derived(compact && !editing && active?.asynchronous !== false);
   const hideMessage = $derived(!editing && Boolean(answering || (approval && !approvalEditorOpen)));
+
+  const forMessage = $derived(composerModelThread(thread));
+  const targetProvider = $derived(saved.choices.provider || forMessage.provider);
+
+  const targetProfileId = $derived(
+    (saved.choices.provider ? saved.choices.providerProfileId : forMessage.providerProfileId) || "native",
+  );
+
+  const usage = $derived(
+    worker?.providerInstances.find((instance) => instance.harness === targetProvider && instance.id === targetProfileId)
+      ?.usage,
+  );
+
+  let now = $state(Date.now());
+  const quotaWindows = $derived(usageWarningWindows(usage, now));
+  const billingNotice = $derived(usageBillingNotice(usage, now));
+  const showUsageWarning = $derived(!editing && !hideMessage && (quotaWindows.length > 0 || Boolean(billingNotice)));
   let root = $state<HTMLDivElement>();
+
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 60_000);
+
+    return () => clearInterval(timer);
+  });
 
   function keepsCompact(target: EventTarget | null): boolean {
     return target instanceof Element && target.closest("[data-keeps-compact]") !== null;
@@ -167,11 +193,19 @@
     });
   }}
 >
-  {#if top || status || (session && !session.done)}
+  {#if top || status || showUsageWarning || (session && !session.done)}
     <div class={["px-2 pt-px sm:px-3", !answering && "-mb-4"]} data-feed-edge data-composer-tray>
       <ComposerTop decision={Boolean(answering)}>
         {#if !answering}{@render top?.()}{/if}
         {@render status?.()}
+        {#if showUsageWarning}
+          <ComposerUsageWarning
+            windows={quotaWindows}
+            billing={billingNotice}
+            {now}
+            href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
+          />
+        {/if}
         {#if session && !session.done}<QuestionForm
             {session}
             {disabled}

@@ -1,5 +1,11 @@
 # Status kont dostawców
 
+Aktualizacja (2026-12-03, kod źródłowy). W web i desktopie ostrzeżenie o limicie
+jest wierszem wspólnego panelu kolejki i subagentów nad edytorem wątku, również po
+jego zwinięciu. Pozostały limit, nazwa okna i dostępny termin resetu mieszczą się
+w jednym wierszu, jeśli pozwala na to szerokość. **View usage** otwiera ustawienia
+danej instancji, a **Jump to latest** pozostaje nad panelem.
+
 Aktualizacja (2026-12-03, kod źródłowy). **Provider limits** pokazuje dla
 Antigravity jeden pasek z najniższym pozostałym limitem ze wszystkich workerów.
 `agy usage --json` nie zwraca identyfikatora konta, więc widok pomija liczbę kont.
