@@ -142,6 +142,7 @@ export function storageCleanup(db: Database, attempt: Attempt) {
           if (!completed) return;
 
           for (const table of [
+            "provider_state",
             "native_goal_resets",
             "codex_session_history",
             "retry_requests",

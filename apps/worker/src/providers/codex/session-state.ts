@@ -3,9 +3,16 @@ import type { Journal } from "../../journal/index.ts";
 
 type Store = Pick<Journal["Service"], "providerState">;
 
-const path = { provider: "codex", key: "path", codec: Schema.String };
-const history = { provider: "codex", key: "history", codec: Schema.Literal(1) };
-const cliHome = { provider: "codex", key: "cliHome", codec: Schema.String };
+const path = { provider: "codex", key: "path", scope: ["threadId", "sessionId"] as const, codec: Schema.String };
+
+const history = {
+  provider: "codex",
+  key: "history",
+  scope: ["threadId", "sessionId"] as const,
+  codec: Schema.Literal(1),
+};
+
+const cliHome = { provider: "codex", key: "cliHome", scope: ["sessionId"] as const, codec: Schema.String };
 
 export const codexSessionPath = (j: Store, threadId: string, sessionId: string) =>
   j.providerState.get(path, [threadId, sessionId]);

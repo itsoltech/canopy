@@ -1,6 +1,6 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
-Status (2026-12-03, kod źródłowy). Adaptery workera korzystają ze wspólnego magazynu stanu sesji. Starsze i nowsze wersje odczytują te same powiązania w dzienniku SQLite. Rekoncyliacja wybiera czytnik transkryptu według identyfikatora adaptera. Dostępność w kanałach publikacji opisują [wydania](release.md).
+Status (2026-12-03, kod źródłowy). Adaptery workera korzystają ze wspólnego magazynu stanu sesji, który obsługuje trwałe usunięcie wątku i unieważnienie checkpointów przy jego przeniesieniu. Starsze i nowsze wersje odczytują te same powiązania w dzienniku SQLite. Rekoncyliacja wybiera czytnik transkryptu według identyfikatora adaptera. Dostępność w kanałach publikacji opisują [wydania](release.md).
 
 Status (2026-12-02, kod źródłowy). Trwała odmowa `StartTurn` kończy turę i od razu
 pobudza kolejkę wątku, również gdy nie ma nic do posprzątania. Gateway zapisuje
@@ -163,6 +163,16 @@ czyta i zapisuje wiersze w oryginalnych tabelach. Po aktualizacji i po
 powrocie do wcześniejszej wersji worker widzi te same powiązania katalogów,
 flagi historii, ścieżki rolloutów oraz checkpointy. Otwarte tury zachowują
 rekordy `turn_harness` wraz z offsetem i identyfikatorem tury dostawcy.
+
+Dla nowych kluczy adapter deklaruje kolejność wymiarów zakresu. Wymiar
+`threadId` wiąże wpis z wątkiem. Zakończenie czyszczenia wątku usuwa jego
+wpisy ze wszystkich profili w tej samej transakcji co potwierdzenie czyszczenia.
+Potwierdzenie przeniesienia wątku usuwa wpisy z flagą `clearOnTransfer`,
+np. checkpoint z poprzedniego pobytu na workerze. Samo przygotowanie transferu
+zachowuje checkpoint. Wpisy globalne i przypisania innych wątków pozostają dostępne.
+Starsze wiersze `provider_state` otrzymują powiązanie przy następnym zapisie
+lub przypisaniu klucza z wymiarem `threadId`. Dla historycznych tabel obowiązują
+dotychczasowe reguły czyszczenia, również po rollbacku binarki.
 
 **Claude — dom historii (zaimplementowane):** lokalny journal zapisuje pierwsze
 przypisanie `(thread_id, home)` w `claude_session_homes`. Wiersze nie znikają wraz

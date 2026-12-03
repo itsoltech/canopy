@@ -56,6 +56,62 @@ test("provider, key, scope and session isolate typed values across restart", asy
   );
 });
 
+test("a legacy field with the wrong scope rejects the write without creating a generic row", async () => {
+  const path = join(directory("canopy-invalid-scope-"), "journal.db");
+  // A descriptor supplied dynamically has no static scope information.
+  const key = { provider: "codex", key: "cliHome", codec: Schema.String };
+  await withJournal(path, (j) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(j.providerState.set(key, ["unexpected-thread", "session"], "wrong-home"));
+      expect(error.operation).toBe("setProviderState");
+      expect(error.cause).toEqual(new Error("Invalid scope for codex/cliHome: expected 1 elements, received 2."));
+      expect(yield* codexCliHome(j, "session")).toBeUndefined();
+    }),
+  );
+  const db = new Database(path, { readonly: true });
+
+  try {
+    expect(db.query("SELECT 1 FROM provider_state WHERE provider='codex' AND key='cliHome'").get()).toBeNull();
+  } finally {
+    db.close();
+  }
+});
+
+test("inserting and updating the harness promotes previously empty Claude sessions to used", async () => {
+  const path = join(directory("canopy-claude-harness-history-"), "journal.db");
+  await legacyJournal(path);
+  const old = new Database(path);
+
+  try {
+    old.exec(`CREATE TABLE provider_state(provider TEXT NOT NULL, key TEXT NOT NULL, scope TEXT NOT NULL, value ANY NOT NULL,
+        PRIMARY KEY(provider,key,scope)) STRICT, WITHOUT ROWID;
+      CREATE TRIGGER claude_harness_updated AFTER UPDATE ON turn_harness WHEN new.harness='claude' BEGIN
+        INSERT OR REPLACE INTO claude_session_history VALUES (new.thread_id,new.session_id,1);
+      END;`);
+  } finally {
+    old.close();
+  }
+
+  await withJournal(path, (j) =>
+    Effect.gen(function* () {
+      yield* j.append("thread", { turnId: "turn", body: { case: "turnStarted", value: {} } });
+
+      for (const sessionId of ["initial", "replacement"]) {
+        yield* rememberClaudeSession(j, "thread", sessionId, true);
+        expect(yield* hasClaudeSessionHistory(j, "thread", sessionId)).toBe(false);
+        yield* j.noteHarness("thread", "turn", {
+          harness: "claude",
+          sessionId,
+          transcript: "home",
+          offset: 0,
+          providerTurn: "",
+        });
+        expect(yield* hasClaudeSessionHistory(j, "thread", sessionId)).toBe(true);
+      }
+    }),
+  );
+});
+
 async function legacyJournal(path: string) {
   const schema = await Bun.file(join(import.meta.dir, "fixtures/provider-state-before-upgrade.sql")).text();
   const db = new Database(path);
@@ -85,6 +141,16 @@ async function legacyJournal(path: string) {
 
 test("upgrades legacy bindings, staged transfers and open harness records without replaying old state on reopen", async () => {
   const path = join(directory("canopy-legacy-journal-"), "journal.db");
+
+  const checkpoint = {
+    provider: "adapter",
+    key: "checkpoint",
+    scope: ["threadId"] as const,
+    clearOnTransfer: true,
+    codec: Schema.String,
+  };
+
+  const binding = { ...checkpoint, key: "binding", clearOnTransfer: false };
   await legacyJournal(path);
   await withJournal(path, (j) =>
     Effect.gen(function* () {
@@ -119,6 +185,9 @@ test("upgrades legacy bindings, staged transfers and open harness records withou
       expect(yield* claudeImportedSessionHome(j, "account", "s")).toBe("account-home");
       expect(yield* grokSessionCheckpoint(j, "previous", "account", "s")).toBe("checkpoint");
 
+      yield* j.providerState.bind(checkpoint, ["previous"], "old-visit");
+      yield* j.providerState.set(checkpoint, ["another"], "other-visit");
+      yield* j.providerState.set(binding, ["previous"], "home");
       yield* forgetCodexCliHome(j, "s", "cli");
       yield* setCodexSessionHistory(j, "previous", "s", false);
       yield* rememberClaudeSession(j, "previous", "empty");
@@ -157,7 +226,12 @@ test("upgrades legacy bindings, staged transfers and open harness records withou
         cwd: "checkout",
       });
 
+      expect(yield* j.providerMatches({ ...moved, cwd: "wrong-checkout" })).toBe(false);
+      expect(yield* j.providerState.get(checkpoint, ["previous"])).toBe("old-visit");
       expect(yield* j.providerMatches(moved)).toBe(true);
+      expect(yield* j.providerState.get(checkpoint, ["previous"])).toBeUndefined();
+      expect(yield* j.providerState.get(checkpoint, ["another"])).toBe("other-visit");
+      expect(yield* j.providerState.get(binding, ["previous"])).toBe("home");
       expect(yield* claudeSessionHome(j, "previous", "adopted")).toBe("adopted-home");
       expect(yield* hasClaudeSessionHistory(j, "previous", "adopted")).toBe(true);
       expect(yield* grokSessionCheckpoint(j, "previous", "account", "s")).toBeUndefined();

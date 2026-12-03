@@ -6,7 +6,7 @@ import { TurnEndSource, TurnOutcome } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { Effect, ManagedRuntime } from "effect";
 import { Journal } from "../journal/index.ts";
-import { transcriptReaders } from "../providers/transcript-readers.ts";
+import { registerTranscriptReader } from "../providers/transcript-readers.ts";
 import { WorkerHost } from "./host.ts";
 
 const directory = tempDirs();
@@ -163,7 +163,8 @@ test("restart dispatches an open harness to its registered transcript reader", a
       }),
     ).pipe(Effect.provide(Journal.layer(path))),
   );
-  transcriptReaders.set(id, async (harness, platformTurn) => {
+
+  const unregister = registerTranscriptReader(id, async (harness, platformTurn) => {
     const text = await Bun.file(join(harness.transcript, "transcript")).slice(harness.offset).text();
 
     return {
@@ -192,6 +193,6 @@ test("restart dispatches an open harness to its registered transcript reader", a
       },
     ]);
   } finally {
-    transcriptReaders.delete(id);
+    unregister();
   }
 });

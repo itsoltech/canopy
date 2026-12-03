@@ -3,10 +3,28 @@ import { JournalError, type Journal } from "../../journal/index.ts";
 
 type Store = Pick<Journal["Service"], "providerState">;
 
-const threadHome = { provider: "claude", key: "threadHome", codec: Schema.String };
-const nativeHome = { provider: "claude", key: "nativeHome", codec: Schema.String };
-const importHome = { provider: "claude", key: "importHome", codec: Schema.String };
-const history = { provider: "claude", key: "history", codec: Schema.BooleanFromBit };
+const threadHome = { provider: "claude", key: "threadHome", scope: ["threadId"] as const, codec: Schema.String };
+
+const nativeHome = {
+  provider: "claude",
+  key: "nativeHome",
+  scope: ["threadId", "sessionId"] as const,
+  codec: Schema.String,
+};
+
+const importHome = {
+  provider: "claude",
+  key: "importHome",
+  scope: ["profileId", "sessionId"] as const,
+  codec: Schema.String,
+};
+
+const history = {
+  provider: "claude",
+  key: "history",
+  scope: ["threadId", "sessionId"] as const,
+  codec: Schema.BooleanFromBit,
+};
 
 export const claudeSessionHome = (j: Store, threadId: string, sessionId = "") =>
   j.providerState

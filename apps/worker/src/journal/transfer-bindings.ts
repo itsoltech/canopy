@@ -33,6 +33,11 @@ export function transferBindings(
       INSERT OR REPLACE INTO claude_session_history SELECT new.thread_id,new.session_id,1 WHERE new.provider=${Provider.CLAUDE};
     END`);
 
+  db.exec(`CREATE TRIGGER IF NOT EXISTS clear_transferred_provider_state AFTER UPDATE OF confirmed ON prepared_thread_providers
+    WHEN new.transfer_cwd<>'' AND new.confirmed=1 AND old.confirmed=0 BEGIN
+      DELETE FROM provider_state WHERE thread_id=new.thread_id AND clear_on_transfer=1;
+    END`);
+
   return {
     stageTransferBindings: (token: string, cwd: string, sessions: readonly ThreadTransferSession[]) =>
       attempt("stageTransferBindings", () => {

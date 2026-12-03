@@ -2,7 +2,12 @@ import type { ThreadSpec } from "@canopy/contracts";
 import { Schema } from "effect";
 import type { Journal } from "../../journal/index.ts";
 
-const checkpoint = { provider: "grok", key: "checkpoint", codec: Schema.String };
+const checkpoint = {
+  provider: "grok",
+  key: "checkpoint",
+  scope: ["threadId", "profileId", "sessionId"] as const,
+  codec: Schema.String,
+};
 
 export const rememberGrokSession = (j: Journal["Service"], spec: ThreadSpec, sessionId: string, value: string) =>
   j.providerState.set(checkpoint, [spec.threadId, spec.providerProfileId || "native", sessionId], value);
