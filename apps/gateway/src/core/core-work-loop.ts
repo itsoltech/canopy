@@ -40,6 +40,7 @@ import { recordTurnModelChange } from "../store/turn-model-change.ts";
 import { admitAdvisorFollowup, recordAdvisorReviewNotice } from "../store/advisor-followup.ts";
 import type { StoredEvent } from "../store/ingest.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
+import { threadRepairs } from "./thread-repairs.ts";
 
 /** Turns that no longer run on their worker end as interrupted; the threads go on with what is queued. */
 export async function coreEndLostTurns(
@@ -440,9 +441,17 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       imports: () => this.imports.runner.stop(),
       "workspace copies": () => this.copyJobs.stop(),
       "thread transfers": () => this.threadTransfers.stop(),
-      "PR check watches": () => this.checkWatches.stop(),
       "thread snoozes": () => this.snoozes.stop(),
       "inactive thread archive": () => this.inactivityArchive.stop(),
+      // A repair pass delivers notes: repairs stop first, then the note timers, their ticks and deliveries in flight.
+      "thread repairs and notes": async () => {
+        await threadRepairs(this).stop();
+        // One failing stop must not skip the other's drain; the first failure still reaches the close log.
+        const stopped = await Promise.allSettled([this.backgroundTasks.stop(), this.checkWatches.stop()]);
+        const failed = stopped.find((r) => r.status === "rejected");
+
+        if (failed) throw failed.reason;
+      },
       GitHub: async () => {
         try {
           await closeGatewayStep("GitHub PR detection", () => this.githubDetection.stop());

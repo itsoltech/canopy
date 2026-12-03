@@ -92,6 +92,7 @@ export class PrCheckWatches {
   readonly #host: PrCheckWatchesHost;
   #timer: ReturnType<typeof setInterval> | undefined;
   #flight: Promise<void> | undefined;
+  #stopped = false;
   /** Per watch: the producer revision its checks were last read at, when, and how many there were (pending). */
   readonly #read = new Map<string, { revision: string; at: number; total: number; needsReread: boolean }>();
   readonly #automatic = new AutomaticPrChecks();
@@ -120,6 +121,8 @@ export class PrCheckWatches {
 
   /** Polls the active watches once, then hands waiting notes over (single flight). */
   tick(): Promise<void> {
+    if (this.#stopped) return Promise.resolve();
+
     return (this.#flight ??= this.#tick().finally(() => {
       this.#flight = undefined;
     }));
@@ -341,36 +344,48 @@ export class PrCheckWatches {
 
   /** Hands the thread's waiting notes to its agent (idempotent; one pass per thread at a time). */
   async deliver(threadId: string): Promise<void> {
+    await this.attempt(threadId).catch((cause: unknown) =>
+      this.#host.log(`CI check notes of thread ${threadId} not delivered: ${String(cause)}`),
+    );
+  }
+
+  /** deliver() whose failure reaches the caller (post-ingest effects and their thread repair retry it). */
+  async attempt(threadId: string): Promise<void> {
+    // After stop() nothing new starts: the notes are durable and the next start delivers them.
+    if (this.#stopped) return;
     const previous = this.#delivering.get(threadId);
 
     const next = (previous ?? Promise.resolve())
+      .catch(() => undefined)
       .then(async () => {
         const delivery = await this.run((s) => s.deliver(this.github.owner, threadId));
 
         if (delivery.turn) await this.#host.queued(threadId, delivery.turn);
 
         if (delivery.steerId) await this.#host.steered(delivery.steerId);
-      })
-      .catch((cause: unknown) =>
-        this.#host.log(`CI check notes of thread ${threadId} not delivered: ${String(cause)}`),
-      );
+      });
 
     this.#delivering.set(threadId, next);
-    await next;
 
-    if (this.#delivering.get(threadId) === next) this.#delivering.delete(threadId);
+    try {
+      await next;
+    } finally {
+      if (this.#delivering.get(threadId) === next) this.#delivering.delete(threadId);
+    }
   }
 
   /** A platform note steer that did not join its turn: when it carried CI notes, they are delivered anew. */
   async release(threadId: string, steerId: string): Promise<void> {
     // Delivery can pump the queue and release more steers for this thread. Those releases must not wait for delivery.
-    if (await this.run((s) => s.release(steerId)))
+    if ((await this.run((s) => s.release(steerId))) && !this.#stopped)
       afterDatabaseCommit(this.github.runtime, () => {
         void this.deliver(threadId);
       });
   }
 
   start(intervalMs = TICK_MS): void {
+    this.#stopped = false;
+
     const run = () =>
       void detachDatabaseScope(() =>
         this.tick().catch((cause: unknown) => this.#host.log(`CI check watches: ${String(cause)}`)),
@@ -380,9 +395,14 @@ export class PrCheckWatches {
     this.#timer.unref?.();
   }
 
+  /** No further tick; the running one and every delivery in flight (also those a finishing one started) end. */
   async stop(): Promise<void> {
+    this.#stopped = true;
     clearInterval(this.#timer);
     this.#timer = undefined;
-    await this.#flight;
+    // A failed tick was reported by its caller; the deliveries in flight still end before the runtime closes.
+    await this.#flight?.catch(() => undefined);
+
+    while (this.#delivering.size) await Promise.allSettled(this.#delivering.values());
   }
 }

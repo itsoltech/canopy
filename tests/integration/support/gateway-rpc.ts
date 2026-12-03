@@ -23,6 +23,7 @@ export interface GatewayRpcOptions {
   github?: GatewayCoreOptions["github"];
   attachmentLimits?: AttachmentLimits;
   backgroundGraceMs?: number;
+  threadRepairDelaysMs?: readonly number[];
   botModel?: BotModel;
   botClock?: GatewayCoreOptions["botClock"];
   proxyAccountsClock?: GatewayCoreOptions["proxyAccountsClock"];
@@ -93,6 +94,7 @@ export async function startGatewayRpc(
     ...(options.quotaClock && { quotaClock: options.quotaClock }),
     ...(options.attachmentLimits && { attachmentLimits: options.attachmentLimits }),
     ...(options.backgroundGraceMs !== undefined && { backgroundGraceMs: options.backgroundGraceMs }),
+    ...(options.threadRepairDelaysMs && { threadRepairDelaysMs: options.threadRepairDelaysMs }),
     log:
       options.log ?? ((m) => (process.env["CANOPY_TEST_LOG"] === "1" || m.startsWith("agent bus")) && console.error(m)),
   });

@@ -4,6 +4,10 @@ import { GitPrContextSchema, type GitPrContext } from "@canopy/contracts";
 import { Schema } from "effect";
 import { GIT_PR_CONTEXT_CAPABILITY } from "@canopy/domain/release/protocol";
 import type { GatewayCore } from "../core/core.ts";
+import { coreLog } from "../core/core-broadcast.ts";
+import { describeError } from "../core/core-context.ts";
+import { emptyRepairPlan } from "../core/thread-repair.ts";
+import { threadRepairs } from "../core/thread-repairs.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import { GitHubDiscovery, DiscoveredPull, headTarget } from "./discovery.ts";
 import { pullRequestUrl } from "./repository-accounts.ts";
@@ -33,13 +37,24 @@ export class GitHubDetection {
       this.#timers.delete(id);
       this.track(
         detachDatabaseScope(() =>
-          this.core.github.run((s) => s.detectionRequest(this.core.github.owner, id)).then(() => this.tick()),
+          this.record(id).catch((cause: unknown) => {
+            // The thread's targeted repair stores the request again (core/thread-repairs.ts).
+            coreLog(this.core, `GitHub detection request of thread ${id} not stored: ${describeError(cause)}`);
+            threadRepairs(this.core).schedule(id, { ...emptyRepairPlan(), detect: true });
+          }),
         ),
       );
     }, 1_000);
 
     timer.unref?.();
     this.#timers.set(id, timer);
+  }
+
+  /** Stores a detection request now and checks it in the background; a failed write reaches the caller. */
+  async record(id: string): Promise<void> {
+    if (this.#stopped) return;
+    await this.core.github.run((s) => s.detectionRequest(this.core.github.owner, id));
+    this.track(this.tick());
   }
   start() {
     if (this.#timer || this.#stopped) return;

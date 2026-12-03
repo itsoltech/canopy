@@ -8,6 +8,7 @@ import { GitHubDetection } from "../github/detection.ts";
 import { Diagnostics } from "../diagnostics/service.ts";
 import { create } from "@bufbuild/protobuf";
 import {
+  createCoreBackgroundTasks,
   createCoreBots,
   createCoreBus,
   createCoreCheckWatches,
@@ -22,7 +23,7 @@ import { SettingsStore } from "../store/index.ts";
 import type { WorkerLink } from "../worker-link/index.ts";
 import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
 import { AgentBus } from "./agent-bus.ts";
-import { BackgroundTasks } from "./background-tasks.ts";
+import type { BackgroundTasks } from "./background-tasks.ts";
 import type { PrCheckWatches } from "./pr-check-watches.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
@@ -62,16 +63,15 @@ import { coreAttachmentsMethods, type CoreAttachmentsMethods } from "./core-atta
 import { coreBotThreadsMethods, type CoreBotThreadsMethods } from "./core-bot-threads.ts";
 import {
   coreBroadcastMethods,
-  coreBroadcastTurn,
   coreBroadcastWorkers,
   coreLog,
   coreRun,
   type CoreBroadcastMethods,
 } from "./core-broadcast.ts";
-import { coreGoalsMethods, coreStopTask, type CoreGoalsMethods } from "./core-goals.ts";
+import { coreGoalsMethods, type CoreGoalsMethods } from "./core-goals.ts";
 import { coreInteractionsMethods, type CoreInteractionsMethods } from "./core-interactions.ts";
 import { coreMentionsMethods, type CoreMentionsMethods } from "./core-mentions.ts";
-import { coreMessagesMethods, coreSendSteer, type CoreMessagesMethods } from "./core-messages.ts";
+import { coreMessagesMethods, type CoreMessagesMethods } from "./core-messages.ts";
 import { coreModelsMethods, type CoreModelsMethods } from "./core-models.ts";
 import { coreProjectsMethods, type CoreProjectsMethods } from "./core-projects.ts";
 import { coreProvidersMethods, type CoreProvidersMethods } from "./core-providers.ts";
@@ -370,21 +370,7 @@ export class GatewayCore {
     });
     this.secrets.start();
     this.bus = createCoreBus(this);
-    this.backgroundTasks = new BackgroundTasks(
-      {
-        owner: options.userId,
-        run: (effect) => this[coreState].actions.run(effect),
-        pump: (threadId) => this.pump(threadId),
-        queued: async (threadId, turn) => {
-          await coreBroadcastTurn(this, threadId, turn.id); // re-read: the UI gets the turn with its source
-          await this.pump(threadId);
-        },
-        steered: (steerId) => coreSendSteer(this, steerId),
-        stop: (threadId, itemId) => coreStopTask(this, threadId, itemId),
-        log: (message) => coreLog(this, message),
-      },
-      { ...(options.backgroundGraceMs !== undefined && { graceMs: options.backgroundGraceMs }) },
-    );
+    this.backgroundTasks = createCoreBackgroundTasks(this, options);
     this.checkWatches = createCoreCheckWatches(this);
     // Ticks only after start() (main.ts); tests drive tick() directly.
     this.scheduler = createCoreScheduler(this, options);

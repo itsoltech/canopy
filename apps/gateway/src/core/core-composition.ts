@@ -7,6 +7,9 @@ import { toUiSteer, toUiTurn } from "../store/index.ts";
 import { AgentBus } from "./agent-bus.ts";
 import { Scheduler } from "./scheduler.ts";
 import { PrCheckWatches } from "./pr-check-watches.ts";
+import { BackgroundTasks } from "./background-tasks.ts";
+import { coreStopTask } from "./core-goals.ts";
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { confirmScheduleSandboxWorker, eligibleScheduleWorkers } from "./schedule-sandbox.ts";
 import { titleContext } from "./thread-titles.ts";
 import { BotsRuntime } from "../bots/runtime.ts";
@@ -170,6 +173,25 @@ export function createCoreBus(core: GatewayCore): AgentBus {
       await core.pump((await coreSteers(core, (s) => s.steer(steerId))).thread_id);
     },
   });
+}
+
+export function createCoreBackgroundTasks(core: GatewayCore, options: GatewayCoreOptions): BackgroundTasks {
+  return new BackgroundTasks(
+    {
+      owner: options.userId,
+      run: (effect) => core[coreState].actions.run(effect),
+      pump: (threadId) => core.pump(threadId),
+      queued: async (threadId, turn) => {
+        await coreBroadcastTurn(core, threadId, turn.id); // re-read: the UI gets the turn with its source
+        await core.pump(threadId);
+      },
+      steered: (steerId) => coreSendSteer(core, steerId),
+      stop: (threadId, itemId) => coreStopTask(core, threadId, itemId),
+      log: (message) => coreLog(core, message),
+      afterCommit: (start) => afterDatabaseCommit(options.runtime, start),
+    },
+    { ...(options.backgroundGraceMs !== undefined && { graceMs: options.backgroundGraceMs }) },
+  );
 }
 
 export function createCoreCheckWatches(core: GatewayCore): PrCheckWatches {

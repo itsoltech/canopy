@@ -66,6 +66,7 @@ const PROCESS_METRICS: MetricDefinition[] = [
   { id: 49, name: "Waiting for the SQLite writer", group: "database", unit: "count", kind: "gauge" },
   { id: 50, name: "SQLite writer in use", group: "database", unit: "count", kind: "gauge" },
   { id: 51, name: "SQLite writer capacity", group: "database", unit: "count", kind: "gauge" },
+  { id: 52, name: "Post-ingest effect failures", group: "queues", unit: "count", kind: "counter" },
 ];
 
 export const DATABASE_FAMILIES = [
