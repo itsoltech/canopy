@@ -153,12 +153,30 @@ test.skipIf(!dockerAvailable)(
         "Backlog",
       ]);
 
-      const run = await api.startImport({
-        scanId,
-        selection: { allMatching: true },
-        excludedProjectDirectories: [paths.ignored],
-        mappings: [{ directory: paths.explicit, target: { kind: "create_project" } }],
+      // The plan creates projects and adopts a worktree in one transaction, but asks the worker outside it: the
+      // module admission lock that transaction takes first is free while the worker answers.
+      const asked: [string | undefined, boolean][] = [];
+
+      const restore = f.beforeCommands(["listDirectory", "listGitRefs"], async (kind) => {
+        const [lock] = await f.sql(
+          (sql) => sql<{ free: boolean }>`
+            SELECT pg_try_advisory_xact_lock(hashtextextended('canopy.owner_modules:' || ${f.gw.userId}::uuid::text, 0)) AS free`,
+        );
+
+        asked.push([kind, lock?.free === true]);
       });
+
+      const run = await api
+        .startImport({
+          scanId,
+          selection: { allMatching: true },
+          excludedProjectDirectories: [paths.ignored],
+          mappings: [{ directory: paths.explicit, target: { kind: "create_project" } }],
+        })
+        .finally(restore);
+
+      expect(new Set(asked.map(([kind]) => kind))).toEqual(new Set(["listDirectory", "listGitRefs"]));
+      expect(asked.filter(([, free]) => !free)).toEqual([]);
 
       const done = await eventually(
         () => api.getImportRun({ runId: run.id, items: true }),

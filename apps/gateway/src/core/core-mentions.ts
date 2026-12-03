@@ -1,3 +1,4 @@
+import { assertWorkerRpcAllowed } from "./action-transaction.ts";
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -108,6 +109,7 @@ export async function coreWorkerQuery(
     queryProgress?: (progress: QueryProgress) => void;
   },
 ): Promise<CommandResult> {
+  assertWorkerRpcAllowed(kind.case);
   const connection = hostContext.link.connections.get(workerId);
 
   if (!connection?.isOpen) {

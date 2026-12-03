@@ -1,3 +1,4 @@
+import { checkCheckoutAvailable } from "./checkout-commands.ts";
 import { jsonRows } from "../sql-values.ts";
 import { turnRows } from "./turn-record.ts";
 import { turnLocalProfile } from "./thread-placement-query.ts";
@@ -169,6 +170,18 @@ const creationWorkspace = (sql: SqlClient.SqlClient, ownerUserId: string, reques
       ),
   );
 
+/** Called under the creation transaction before admitting a new owner-scoped request ID. */
+export function lockThreadCreationRequest(sql: SqlClient.SqlClient, owner: string, id: string) {
+  return Effect.gen(function* () {
+    if (!id) return;
+
+    if (!isSqlite(sql)) yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${owner}:${id}`}, 9236))`;
+
+    return (yield* sql<{ id: string }>`SELECT id FROM threads
+      WHERE owner_user_id=${owner} AND creation_request_id=${id}`)[0];
+  });
+}
+
 function replayCreation(
   sql: SqlClient.SqlClient,
   ownerUserId: string,
@@ -176,13 +189,7 @@ function replayCreation(
   readThread: ThreadStore["thread"],
 ) {
   return Effect.gen(function* () {
-    if (!request.clientRequestId) return;
-
-    if (!isSqlite(sql))
-      yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${ownerUserId}:${request.clientRequestId}`}, 9236))`;
-
-    const previous = (yield* sql<{ id: string }>`SELECT id FROM threads
-      WHERE owner_user_id=${ownerUserId} AND creation_request_id=${request.clientRequestId}`)[0];
+    const previous = yield* lockThreadCreationRequest(sql, ownerUserId, request.clientRequestId);
 
     if (!previous) return;
     const existing = yield* readThread(previous.id);
@@ -432,6 +439,8 @@ export function threadCreation(
                           ${request.providerProfileId && request.providerProfileId !== "native" ? request.providerProfileId : null}, ${workspace.worker_id}, ${workspace.id}, ${preparationFingerprint ? null : cwd},
                           ${forkSource}, ${forkAfterTurn}, ${settings}, 'creating', ${request.title.trim() || request.initialMessage.trim().split("\n")[0]?.slice(0, 60) || "New thread"}, ${request.title.trim() ? "user" : "provisional"},
                           ${worktreeId}, ${request.clientRequestId || null}, ${preparationFingerprint ?? null}, ${audience}, ${moved?.providerBindingId?.toLowerCase() || null})`;
+
+          if (!preparationFingerprint) yield* checkCheckoutAvailable(sql, workspace.worker_id, cwd);
 
           if (!moved) yield* recordCreatedThread(sql, id, automated?.subagent ?? false);
 

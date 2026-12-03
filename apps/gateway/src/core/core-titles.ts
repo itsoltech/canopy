@@ -101,7 +101,7 @@ export async function coreGenerateText(
     ? { model: settings!.model, effort: turnEffort(listed, settings!.model, settings!.effort) }
     : titleModel(listed, thread.settings.model ?? "");
 
-  const { ack, version } = await withGenerationVersion(hostContext, undefined, (started) =>
+  const { wait, version } = await withGenerationVersion(hostContext, undefined, (started) =>
     sendGeneration(
       connection,
       {
@@ -117,7 +117,7 @@ export async function coreGenerateText(
     ),
   );
 
-  const result = await ack;
+  const result = await wait();
 
   if (!result) throw new UnavailableError("text generation worker unavailable");
 

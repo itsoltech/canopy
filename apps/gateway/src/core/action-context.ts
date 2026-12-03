@@ -5,6 +5,7 @@ import { queryRpc } from "../diagnostics/query-context.ts";
 import { BotStore } from "../bots/store.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import type { CoreRuntime, CoreServices } from "./core.ts";
+import { inActionTransaction, runActionTransaction } from "./action-transaction.ts";
 
 interface Scope {
   run: <A, E>(effect: Effect.Effect<A, E, CoreServices>) => Promise<A>;
@@ -61,26 +62,32 @@ export class ActionContext {
     return result;
   }
 
+  inTransaction(): boolean {
+    return inActionTransaction();
+  }
+
   async transaction<A>(perform: () => Promise<A>): Promise<A> {
-    if (this.#scope.getStore()) return perform();
+    if (this.#scope.getStore()) return this.inTransaction() ? perform() : runActionTransaction(perform);
     const after: Scope["after"] = [];
     const scope = this.#scope;
 
-    const result = await this.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+    const result = await runActionTransaction(() =>
+      this.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const context = yield* Effect.context<CoreServices>();
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const context = yield* Effect.context<CoreServices>();
 
-            return yield* Effect.tryPromise({
-              try: () => scope.run({ run: Effect.runPromiseWith(context), after }, perform),
-              catch: (error) => error,
-            });
-          }),
-        );
-      }),
+              return yield* Effect.tryPromise({
+                try: () => scope.run({ run: Effect.runPromiseWith(context), after }, perform),
+                catch: (error) => error,
+              });
+            }),
+          );
+        }),
+      ),
     );
 
     for (const notify of after) await notify();

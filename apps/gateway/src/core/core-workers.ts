@@ -8,7 +8,7 @@ import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { isTaskListItem } from "@canopy/domain/task-list";
 import { type WorkerConnection } from "../worker-link/index.ts";
 import { Ingest } from "../store/index.ts";
-import { coreRedeliver } from "./core-commands.ts";
+import { coreRedeliver } from "./redeliver.ts";
 import { coreState, describeError, SETTLE_TURN_ENDED, steerOf } from "./core-context.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
 import { coreEndLostTurns, coreSettle, publishStoredEvent } from "./core-work-loop.ts";

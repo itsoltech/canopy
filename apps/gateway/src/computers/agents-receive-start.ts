@@ -13,6 +13,7 @@ import { ownWorkspace } from "../worktrees/core-worktrees.ts";
 import { fail, requireLinkedChainCapacity, uuid, type Arguments } from "./agents-context.ts";
 import { receivedAgentSender } from "./agents-senders.ts";
 import { delegatedInstanceId, delegatedSelector, requireLinkedAcpSupport } from "./agents-provider.ts";
+import type { IncomingTurn } from "./agents-receive-turn.ts";
 import type { LinkedAgents } from "./agents.ts";
 
 export async function receiveAgentThreadStart(
@@ -20,6 +21,7 @@ export async function receiveAgentThreadStart(
   node: string,
   call: computerLink.LinkedAgentCall,
   args: Arguments,
+  incoming: IncomingTurn,
 ) {
   if (call.actorKind !== "thread" || call.hops < 1) return fail("Invalid thread start request");
   const { sender_name: _name, ...options } = args;
@@ -77,37 +79,41 @@ export async function receiveAgentThreadStart(
     request.clientRequestId = `agent:${qualifyId(call.callId, node)}`;
     let turn = "";
 
-    const thread = await createThreadWithAgentTurn(host.core, request, {}, async (row) => {
-      turn = Bun.randomUUIDv7();
-      const note = `[canopy] Task from the thread "${sender.title}" (thread_id: ${sender.threadId}).`;
-      await host.query(
-        `INSERT INTO turns (id,thread_id,ordinal,trigger,linked_call_id,hops,input)
+    return await createThreadWithAgentTurn(host.core, request, {
+      automated: {},
+      authorizeAndReplay: incoming.authorizeAndReplay,
+      initialTurn: async (row) => {
+        turn = Bun.randomUUIDv7();
+        const note = `[canopy] Task from the thread "${sender.title}" (thread_id: ${sender.threadId}).`;
+        await host.query(
+          `INSERT INTO turns (id,thread_id,ordinal,trigger,linked_call_id,hops,input)
          VALUES ($1,$2,1,'linked_agent',$3,$4,$5)`,
-        [
-          turn,
-          row.id,
-          call.callId,
-          call.hops,
-          JSON.stringify({
-            text: `${note}\n\n${selection.prompt}`,
-            note,
-            message: selection.prompt,
-            sourceKind: "task",
-            sender: toJson(ui.AgentSenderSchema, sender),
-          }),
-        ],
-      );
-    });
-
-    return {
-      target: thread.id,
-      turn,
-      placement: {
-        project_id: qualifyId(thread.projectId, home),
-        workspace_id: qualifyId(thread.workspaceId, home),
-        worker_id: qualifyId(thread.workerId, home),
+          [
+            turn,
+            row.id,
+            call.callId,
+            call.hops,
+            JSON.stringify({
+              text: `${note}\n\n${selection.prompt}`,
+              note,
+              message: selection.prompt,
+              sourceKind: "task",
+              sender: toJson(ui.AgentSenderSchema, sender),
+            }),
+          ],
+        );
       },
-    };
+      record: (thread) =>
+        incoming.record({
+          target: thread.id,
+          turn,
+          placement: {
+            project_id: qualifyId(thread.projectId, home),
+            workspace_id: qualifyId(thread.workspaceId, home),
+            worker_id: qualifyId(thread.workerId, home),
+          },
+        }),
+    });
   } catch (cause) {
     const detail = cause instanceof BusRefusal ? cause.message : createWorktreeRefusal(cause);
 

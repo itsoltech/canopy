@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui, type ImportScan, type ImportThreadSummary } from "@canopy/contracts";
 import { requireThreadModule } from "../core/thread-module-runtime.ts";
-import { coreState, describeError, InvalidError, violates } from "../core/core-context.ts";
+import { describeError, InvalidError, violates } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import type { CliImports } from "./index.ts";
 import { ThreadContinued } from "./append.ts";
@@ -15,6 +15,15 @@ import { directoryTargets, newItems, selected, type Scratch } from "./plan.ts";
 import type { ImportRunner } from "./runner.ts";
 import { createRun, itemSummaries, runs, storedSnapshot, toUiRun, type KnownSourceRow, type NewItem } from "./store.ts";
 import { cancelRun, releaseDeleted, resumeRun, undoRun } from "./transitions.ts";
+import { planWithWorkerAnswers, type WorkerAnswers } from "./worker-answers.ts";
+
+interface ThreadSelection {
+  readonly scan: ImportScan;
+  readonly chosen: readonly ImportThreadSummary[];
+  readonly request: ui.StartImportRequest;
+  readonly mode: "continue" | "history";
+  readonly answers: WorkerAnswers;
+}
 
 /**
  * Import runs on the gateway (docs/import.md, "Przebieg"): StartImport turns a scan selection into a run, the runner
@@ -58,15 +67,13 @@ export class ImportRuns {
     try {
       // Implicit project/worktree creation belongs to this admission. A rejected mapping or racing run
       // must roll it back with the run. Module admission precedes config and import row locks.
-      await core[coreState].actions.transaction(async () => {
+      // The worker is asked about directories and worktrees outside the transaction (worker-answers.ts).
+      await planWithWorkerAnswers(core, async (answers) => {
         await requireThreadModule(core);
 
         const { planned, alreadyImported } = await this.#planThreads(
           worker,
-          stored.scan,
-          chosen,
-          request,
-          mode,
+          { scan: stored.scan, chosen, request, mode, answers },
           library.length > 0,
         );
 
@@ -115,10 +122,7 @@ export class ImportRuns {
   /** Thread items of a run: new threads with their targets, and threads the CLI added turns to. */
   async #planThreads(
     worker: ui.Worker,
-    scan: ImportScan,
-    chosen: readonly ImportThreadSummary[],
-    request: ui.StartImportRequest,
-    mode: "continue" | "history",
+    { scan, chosen, request, mode, answers }: ThreadSelection,
     withLibrary: boolean,
   ): Promise<{ planned: NewItem[]; alreadyImported: number }> {
     if (chosen.length === 0) return { planned: [], alreadyImported: 0 };
@@ -141,8 +145,14 @@ export class ImportRuns {
       throw new InvalidError("These threads are already imported.");
     }
 
-    const targets = await directoryTargets(this.#imports.core, workerId, fresh, request, context, () =>
-      this.#scratch(workerId),
+    const targets = await directoryTargets(
+      this.#imports.core,
+      workerId,
+      fresh,
+      request,
+      context,
+      () => this.#scratch(workerId),
+      answers,
     );
 
     const planned: NewItem[] = [...newItems(fresh, targets, mode, context.duplicateClaudeSessions), ...grown];

@@ -2,6 +2,8 @@
 
 Status (2026-11-30). Import obejmuje projekty, historię i wybrane ustawienia T3 Code, dodatkowe katalogi Claude wybrane w podglądzie i skille z dowiązanych katalogów, w tym wspólny folder skilli w repozytorium dotfiles.
 
+Aktualizacja (2026-12-03, kod źródłowy). Start importu i kontynuacja w nowym wątku pytają workera o katalogi i worktree poza transakcją bazy. Szczegóły: [Blokady](#blokady).
+
 Aktualizacja (2026-11-28). Import Claude zachowuje dostępne pomiary zajętości
 kontekstu przy kompaktowaniu, również gdy kolejne zdarzenie dostarcza podsumowanie.
 Import Codexa odczytuje oszacowanie rozmiaru zachowanej historii, jeśli CLI
@@ -504,6 +506,17 @@ zostaje odrzucona.
 ### Blokady
 
 Start i wznowienie pobierają współdzieloną blokadę modułów właściciela, następnie sprawdzają stan Threads.
+
+Start planuje wątki w jednej transakcji z projektami i worktree, które import tworzy lub przejmuje. Odrzucone
+mapowanie albo konkurencyjny przebieg cofa je razem z przebiegiem. Transakcja nie czeka na workera. Odpowiedzi
+o katalogach (`listDirectory`, `readWorkspaceOrigin`) i worktree (`listGitRefs`) plan bierze z pamięci startu
+(`apps/gateway/src/imports/worker-answers.ts`). Gdy którejś brakuje, plan zapisuje wszystkie brakujące pytania
+i transakcja zostaje wycofana. Gateway pyta workera poza transakcją i planuje od nowa. Każda próba ma co najmniej
+jedną odpowiedź więcej.
+
+Kontynuacja w nowym wątku wybiera instancję i sprawdza worktree u workera poza transakcją. Zapis wątku wybiera
+instancję ponownie, przy zablokowanych wierszach `provider_instances`. Gdy instancja zniknęła albo wybór się
+zmienił, wątek nie powstaje.
 Wyłączenie modułu pod blokadą wyłączną wstrzymuje przebiegi w kolejności ich id, zanim zablokuje wątki.
 Operacje importu na kilku tabelach używają `importTransaction` (`apps/gateway/src/imports/locks.ts`).
 Helper:

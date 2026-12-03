@@ -54,12 +54,9 @@ export function sendGeneration(
     jobs.set(commandId, version);
   }
 
-  const ack = connection
-    .sendCommand(command, 32_000, commandId)
-    .catch(() => undefined)
-    .finally(() => jobs.delete(commandId));
+  const wait = connection.handoffGeneration(command, 32_000, commandId);
 
-  return { ack, version };
+  return { wait: () => wait().finally(() => jobs.delete(commandId)), version };
 }
 
 /** A local setting change notifies immediately. Heartbeats also observe changes committed by another gateway. */

@@ -59,7 +59,8 @@ function pendingCommands(sql: SqlClient.SqlClient, workerId: string, afterId?: s
             (ORDER BY created_at,id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding_bytes
           FROM worker_commands c
           WHERE worker_id = ${workerId} AND status IN ('pending', 'delivered')
-            AND (expires_at > ${databaseNow(sql)} OR kind IN ('rewindThread', 'unloadThread'))
+            AND (CASE WHEN kind IN ('switchThreadBranch','pullThreadOrigin') THEN expires_at <= ${databaseNow(sql)}
+              ELSE expires_at > ${databaseNow(sql)} OR kind IN ('rewindThread', 'unloadThread') END)
           ${cleanupOnly ? sql`AND kind IN ('interruptTurn', 'unloadThread', 'interruptBotTurn')` : sql``}
           ${afterId ? sql`AND (created_at, id) > (SELECT created_at, id FROM worker_commands WHERE id = ${afterId} AND worker_id = ${workerId})` : sql``}
           ORDER BY created_at, id LIMIT 2048

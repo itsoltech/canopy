@@ -32,6 +32,7 @@ export async function coreValidateWorkspaceDirectory(
 
 /** The project with its current workspaces, to every overview stream. */
 export async function corePublishProject(hostContext: GatewayCore, projectId: string): Promise<void> {
+  if (hostContext[coreState].actions.defer(() => corePublishProject(hostContext, projectId))) return;
   const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
   const project = projects.find((p) => p.id === projectId);
 
@@ -155,20 +156,26 @@ export const coreProjectsMethods: CoreProjectsMethods = {
     const projectId = request.projectId.toLowerCase();
     const workerId = request.workerId.toLowerCase();
 
+    const authorize = async () => {
+      const overview = await this.overview();
+      const project = overview.projects.find((item) => item.id === projectId);
+
+      if (!project) throw new NotFound("project not found");
+
+      if (!overview.workers.some((w) => w.id === workerId)) throw new NotFound("worker not found");
+
+      if (project.kind === "scratch") throw new InvalidError("scratch workspaces are managed automatically");
+    };
+
+    await authorize();
+    const rootPath = await coreValidateWorkspaceDirectory(this, workerId, request.rootPath);
+
     return this[coreState].actions.transaction(async () => {
       await this[coreState].actions.run(
         Effect.flatMap(SqlClient.SqlClient, (sql) => configLock(sql, this[coreState].options.userId)),
       );
-      const overview = await this.overview();
-
-      if (!overview.projects.some((p) => p.id === projectId)) throw new NotFound("project not found");
-
-      if (!overview.workers.some((w) => w.id === workerId)) throw new NotFound("worker not found");
-
-      if (overview.projects.find((p) => p.id === projectId)?.kind === "scratch")
-        throw new InvalidError("scratch workspaces are managed automatically");
+      await authorize();
       await coreRun(this, (store) => store.lockProject(this[coreState].options.userId, projectId));
-      const rootPath = await coreValidateWorkspaceDirectory(this, workerId, request.rootPath);
 
       const workspace = await coreRun(this, (s) =>
         s.createWorkspace({

@@ -52,30 +52,31 @@ async function cleanupCandidate(core: GatewayCore, row: RemovedBranchRow, stop?:
   stop?.throwIfAborted();
   const attempt = Bun.randomUUIDv7();
 
-  if (!(await actions.run(reserveRemovedBranch(row, attempt))).length) return;
+  const admitted = await actions.transaction(async () => {
+    if (!(await actions.run(reserveRemovedBranch(row, attempt))).length) return false;
 
-  await actions.transaction(async () => {
-    if (!(await actions.run(lockRemovedBranch(row, attempt))) || !(await enabled())) {
-      await actions.run(finishRemovedBranch(row, attempt));
+    if ((await actions.run(lockRemovedBranch(row, attempt))) && (await enabled())) return true;
+    await actions.run(finishRemovedBranch(row, attempt));
 
-      return;
-    }
-
-    const result = await connection.sendCommand(
-      {
-        case: "cleanupRemovedBranch",
-        value: {
-          removalCommandId: removal.commandId,
-          expectedHeadCommit,
-          target: { ...target, mergedPrHead: verified ? expectedHeadCommit : "" },
-        },
-      },
-      90_000,
-      attempt,
-    );
-
-    await actions.run(finishRemovedBranch(row, attempt, result));
+    return false;
   });
+
+  if (!admitted) return;
+
+  const result = await connection.sendCommand(
+    {
+      case: "cleanupRemovedBranch",
+      value: {
+        removalCommandId: removal.commandId,
+        expectedHeadCommit,
+        target: { ...target, mergedPrHead: verified ? expectedHeadCommit : "" },
+      },
+    },
+    90_000,
+    attempt,
+  );
+
+  await actions.run(finishRemovedBranch(row, attempt, result));
 }
 
 export async function cleanupRemovedBranches(

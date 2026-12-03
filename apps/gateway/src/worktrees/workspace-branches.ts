@@ -55,6 +55,7 @@ export class WorkspaceBranches {
     const detail = await switchCheckoutBranch(this.core, target, request, {
       id: request.workspaceId,
       worktreeId: request.worktreeId,
+      rootPath: target.workspaceRepo,
     });
 
     const listed = await listCheckoutBranches(this.core, target.worker_id, target.cwd);

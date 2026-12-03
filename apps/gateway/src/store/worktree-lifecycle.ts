@@ -1,3 +1,4 @@
+import { checkCheckoutAvailable } from "./checkout-commands.ts";
 import { worktreeRows } from "./worktree-record.ts";
 import { databaseNow, rowLock, isSqlite, secondsFromNow } from "./storage-sql.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "./module-access.ts";
@@ -119,6 +120,8 @@ export function worktreeLifecycleStore(sql: SqlClient.SqlClient) {
 
           if (tree.removal_token) return yield* Effect.fail(new Invalid("worktree cleanup already in progress"));
 
+          yield* checkCheckoutAvailable(sql, tree.worker_id, tree.path);
+
           if (tree.external) return yield* Effect.fail(new Invalid("external worktrees cannot be removed"));
 
           const state = yield* one(
@@ -151,11 +154,19 @@ export function worktreeLifecycleStore(sql: SqlClient.SqlClient) {
         }),
       ),
 
-    lockRemovalBranch: (row: WorktreeLifecycleRow, token: string) =>
+    requirePendingRemoval: (row: WorktreeLifecycleRow, token: string) =>
       Effect.gen(function* () {
         if (!(yield* lockedOwnerModule(sql, row.owner_user_id, "threads")))
           return yield* Effect.fail(new Invalid(moduleDisabledMessage("threads")));
 
+        const pending = yield* sql`SELECT id FROM worktrees WHERE id=${row.id} AND owner_user_id=${row.owner_user_id}
+          AND removal_token=${token} AND removed_at IS NULL AND NOT external ${rowLock(sql)}`;
+
+        if (!pending.length) return yield* Effect.fail(new Invalid("This worktree removal is no longer pending."));
+      }),
+
+    lockRemovalBranch: (row: WorktreeLifecycleRow, token: string) =>
+      Effect.gen(function* () {
         if (!(yield* lockArchivedBranchUsers(sql, row))) return false;
 
         const trees = yield* sql`SELECT id FROM worktrees WHERE id=${row.id} AND owner_user_id=${row.owner_user_id}
