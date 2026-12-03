@@ -6,7 +6,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots, computerLink as link, ui } from "@canopy/contracts";
 import { nodeRef, splitId, REMOTE_WORKTREES } from "@canopy/domain/computers";
 import { Code, ConnectError, createHandlerContext } from "@connectrpc/connect";
-import { linkedMessage, mapIds, methodNamed, SERVED, WORKER_SETTINGS, type RemoteServe } from "../computers/remote.ts";
+import { linkedMessage, mapIds, methodNamed, type RemoteServe } from "../computers/remote.ts";
 import type { SharedHost } from "../config-sync/host.ts";
 import type { GatewayCore } from "../core/core.ts";
 import {
@@ -46,34 +46,23 @@ import { linkedWrite } from "../computers/write-diagnostics.ts";
 import { bindGitHubRequest } from "./github-client.ts";
 import { linkedThreadPanel } from "./routed-thread-panel.ts";
 import { requireLinkedModules, requiresLinkedModules } from "../computers/agents-module-access.ts";
+import { gatewayRpcMethods, type CustomRoutedMethod } from "./gateway-rpc-policy.ts";
 import { linkedArchive } from "./routed-archived.ts";
-
-/**
- * Answered by this gateway even for qualified ids of linked computers, never refused or forwarded:
- * - private drafts belong to this owner's connected gateway; their handlers authorize the target separately and
- *   draft contents never enter mirror/config feeds;
- * - heads of linked threads are this gateway's own visible mirror checkpoints, read owner-scoped and locally
- *   (overviewThreadHeads), as for WatchOverview.thread_head_ids.
- * - the plugin activity handler validates its own local scope and rejects qualified IDs.
- */
-function servedHere(method: string): boolean {
-  return /ComposerDraft/.test(method) || method === "WatchThreadHeads" || method === "GetPluginActivity";
-}
 
 export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
   // SAFETY: Each entry is invoked with the request decoded by its own GatewayService method descriptor.
   const own = local as Record<string, Handler>;
   const handlers: Record<string, Handler> = {};
 
-  for (const method of ui.GatewayService.methods) {
+  for (const [method, policy] of gatewayRpcMethods) {
     const handler = own[method.localName]!;
 
-    if (servedHere(method.name)) {
+    if (policy.routing === "serveHere") {
       handlers[method.localName] = handler;
       continue;
     }
 
-    if (!SERVED.has(method.name)) {
+    if (policy.routing === "localOnly" || policy.routing === "customLocal") {
       // Settings, credentials and administration stay per computer in this stage.
       handlers[method.localName] =
         method.methodKind === "unary"
@@ -104,7 +93,7 @@ export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
               return settled(core, method, unary(handler, request, context));
             }
 
-            if (WORKER_SETTINGS.has(method.name)) return sendWorkerSetting(core, method, request, node, context);
+            if (policy.routing === "workerSetting") return sendWorkerSetting(core, method, request, node, context);
 
             const home = await peerOf(core, node, method, request);
             refuseRemoteBranchSwitch(method, core.computers?.capabilities(home) ?? [], request);
@@ -146,7 +135,7 @@ export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
 
   const routedOne = handlers;
 
-  const overrides: Partial<UiHandlers> = {
+  const overrides: Pick<UiHandlers, CustomRoutedMethod> = {
     readBotExchange: async (request) => {
       const response = await core.linkedAgents.exchangeView(create(bots.ReadBotExchangeRequestSchema, request));
 
@@ -278,7 +267,8 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
       url: "",
     });
 
-    const setting = core && peerNodeId && WORKER_SETTINGS.has(method.name) ? peerNodeId : undefined;
+    const setting =
+      core && peerNodeId && gatewayRpcMethods.get(method)?.routing === "workerSetting" ? peerNodeId : undefined;
 
     try {
       if (setting) {

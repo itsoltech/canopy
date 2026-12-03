@@ -2169,6 +2169,8 @@ wobec procesu tego samego użytkownika: [desktop.md](desktop.md#granice-i-zgodno
 
 ## 2. `GatewayService`
 
+Stan kodu (2026-12-03). Każda metoda ma wpis w `GATEWAY_RPC_POLICY`. Wpis określa trasowanie żądania, dostęp przez łącze komputerów oraz zakres odświeżenia danych właściciela po udanym zapisie. Na przykład szkice kompozytora obsługuje lokalny gateway, a połączony komputer może odpytać go o potwierdzenie dostarczenia. Handlery sprawdzają uprawnienia zależne od urządzenia i treści żądania. Dodanie metody do kontraktu wymaga uzupełnienia tabeli podczas kompilacji. [Tabela metod](../apps/gateway/src/api/gateway-rpc-policy.ts)
+
 | Metoda | Co robi |
 |---|---|
 | `GetOverview` | workery (online, OS, wykryte CLI, profile, wersja konfiguracji i raport) oraz projekty z workspace'ami; historyczne `allowed_roots` jest puste |

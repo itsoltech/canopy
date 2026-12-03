@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Provider, type ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
@@ -129,6 +129,10 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
     await Promise.all(watchers.map((w) => w.next("feeds")));
     await Bun.sleep(300);
 
+    using nudge = spyOn(gw.core.feeds, "nudge");
+    await gw.api.listProxies({});
+    expect(nudge).not.toHaveBeenCalled();
+
     await gw.api.saveConnectorAccount({
       connectorType: "custom",
       name: "Pushed connector",
@@ -136,6 +140,7 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
       authKind: "headers",
       transport: "http",
     });
+    expect(nudge).toHaveBeenLastCalledWith(true);
     await Promise.all(watchers.map((w) => w.next("connectorsChanged", () => true, 2000)));
 
     await gw.api.saveProxy({
@@ -144,6 +149,7 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
       baseUrl: "https://proxy.example/v1/",
       secret: "test-only-proxy-key",
     });
+    expect(nudge).toHaveBeenLastCalledWith(false);
     await Promise.all(watchers.map((w) => w.next("proxiesChanged", () => true, 2000)));
   }, 20_000);
 

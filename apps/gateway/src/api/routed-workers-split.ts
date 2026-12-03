@@ -106,7 +106,7 @@ export async function setInstanceWorkers(
 }
 
 /** The routed handlers that split access lists by home; this computer's records follow its own part. */
-export function splitOverrides(core: GatewayCore, local: UiHandlers): Partial<UiHandlers> {
+export function splitOverrides(core: GatewayCore, local: UiHandlers): Pick<UiHandlers, "setInstanceWorkers"> {
   return {
     setInstanceWorkers: (request, context) =>
       settled(core, undefined, setInstanceWorkers(core, local, request, context)),

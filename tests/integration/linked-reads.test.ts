@@ -1,10 +1,23 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Message } from "@bufbuild/protobuf";
 import { dockerAvailable } from "@canopy/db/testing";
-import { Provider, type ui } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { eventually } from "./support/gateway.ts";
 import { linkedTimeouts } from "./support/linked-timeouts.ts";
+import { GATEWAY_RPC_POLICY } from "../../apps/gateway/src/api/gateway-rpc-policy.ts";
+import { SERVED, WORKER_SETTINGS } from "../../apps/gateway/src/computers/remote-policy.ts";
+
+test("gateway policies cover the contract and restrict which actions a linked home may serve", () => {
+  expect(Object.keys(GATEWAY_RPC_POLICY).sort()).toEqual(ui.GatewayService.methods.map((m) => m.localName).sort());
+  expect(GATEWAY_RPC_POLICY.getComposerDraftDelivery.routing).toBe("serveHere");
+  expect(SERVED.has("GetComposerDraftDelivery")).toBe(true);
+  expect(SERVED.has("SaveComposerDraft")).toBe(false);
+  expect(WORKER_SETTINGS.has("InstallAcpRegistryAgent")).toBe(true);
+  expect(SERVED.has("StartProviderLogin")).toBe(false);
+  expect(GATEWAY_RPC_POLICY.watchDiagnosticsLogSource.auth).toBe("localServiceOnly");
+  expect(SERVED.has("WatchDiagnosticsLogSource")).toBe(false);
+});
 
 describe.skipIf(!dockerAvailable)("reads and pushed changes across linked homes", () => {
   let f: Awaited<ReturnType<typeof linkedTimeouts>>;

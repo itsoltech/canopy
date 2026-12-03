@@ -36,7 +36,10 @@ async function rememberPanel(computers: LinkedComputers, node: string, thread: s
 }
 
 /** Only verified home responses are cached. Unlink removes them by FK; denied reads revoke them. */
-export function linkedThreadPanel(core: GatewayCore, routed: Record<string, Handler>): Partial<UiHandlers> {
+export function linkedThreadPanel(
+  core: GatewayCore,
+  routed: Record<string, Handler>,
+): Pick<UiHandlers, "getThreadPanel" | "setThreadConnectorGrant"> {
   const threadHome = (threadId: string) => core.computers?.redirects.map("thread", threadId) ?? threadId;
 
   return {
