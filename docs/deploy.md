@@ -205,7 +205,9 @@ ze źródeł (`0.0.0-dev`) go nie pokazują.
 
 Wszystkie zmienne opisuje [`deploy/.env.example`](../deploy/.env.example). `CANOPY_SECRETS_KEY`
 szyfruje klucze providerów i tokeny konektorów w bazie — zachowaj kopię; jego utrata oznacza
-ponowne wpisanie sekretów.
+ponowne wpisanie sekretów. Opcjonalne `CANOPY_SECRETS_KEYS` i `CANOPY_SECRETS_ACTIVE_KEY_ID`
+włączają rotację klucza sekretów projektu; kopia zapasowa musi objąć także te klucze.
+[Koperta i rotacja klucza](secrets.md#koperta-i-rotacja-klucza)
 
 Logowanie kont GitHub w Settings → GitHub domyślnie używa oficjalnej aplikacji
 **Canopy by IT SOL**. Opcjonalne, publiczne `CANOPY_GITHUB_APP_CLIENT_ID`

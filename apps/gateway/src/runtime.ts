@@ -19,10 +19,11 @@ import {
   PrCheckWatchStore,
   GoalStore,
   Ingest,
-  loadSecretsKey,
+  loadSecretsKeyRing,
   ModelStore,
   InstanceStore,
   QueueStore,
+  SecretsKeyRing,
   SettingsStore,
   SteerStore,
 } from "./store/index.ts";
@@ -32,11 +33,11 @@ export function gatewayRuntime(
   env: Readonly<Record<string, string | undefined>>,
   options: { databaseDiagnostics?: boolean } = {},
 ) {
-  const secretsKey = loadSecretsKey(env);
+  const keys = loadSecretsKeyRing(env);
   const monitor = new DatabaseMonitor();
   const measured = databaseLayer(env, monitor, options.databaseDiagnostics !== false);
 
-  const runtime = ManagedRuntime.make(gatewayServices(secretsKey).pipe(Layer.provideMerge(measured)));
+  const runtime = ManagedRuntime.make(gatewayServices(keys).pipe(Layer.provideMerge(measured)));
   bindDatabaseMonitor(runtime, monitor);
 
   return runtime;
@@ -78,9 +79,13 @@ function databaseLayer(
 }
 
 /** Shared service composition for the application and opt-in database benchmarks. */
-export function gatewayServices(secretsKey: Buffer) {
+export function gatewayServices(keys: Buffer | SecretsKeyRing) {
+  const ring = SecretsKeyRing.from(keys);
+  // Only ring-sealed columns (docs/secrets.md) see the whole ring; the rest keeps CANOPY_SECRETS_KEY.
+  const secretsKey = ring.root;
+
   return Layer.mergeAll(
-    GatewayStore.layer(secretsKey),
+    GatewayStore.layer(ring),
     Ingest.layer,
     AgentBusStore.layer,
     SettingsStore.layer,

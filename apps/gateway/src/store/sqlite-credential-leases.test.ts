@@ -4,13 +4,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { ThreadSecretReceiptSchema, type ThreadSecretDelivery } from "@canopy/contracts";
+import { ThreadSecretReceiptSchema, ui, type ThreadSecretDelivery } from "@canopy/contracts";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { projectSecretLeasesStore } from "./project-secret-leases.ts";
 import { projectSecretsStore } from "./project-secrets.ts";
+import { inspectSealedSecrets, rotateSealedSecrets } from "./secret-rotation.ts";
+import { SecretsKeyRing } from "./secrets-key-ring.ts";
 import { threadSecretsStore } from "./thread-secrets.ts";
 
 async function openFixture() {
@@ -74,9 +76,10 @@ test("SQLite project secret delivery fences competing claims, receipt epochs and
   const { runtime, other, owner, project, worker, source, key, sql, close } = await openFixture();
 
   try {
-    const projectStore = projectSecretsStore(sql, key);
-    const leases = projectSecretLeasesStore(sql, key);
-    const otherLeases = projectSecretLeasesStore(await other.runPromise(SqlClient.SqlClient), key);
+    const ring = SecretsKeyRing.from(key);
+    const projectStore = projectSecretsStore(sql, ring);
+    const leases = projectSecretLeasesStore(sql, ring);
+    const otherLeases = projectSecretLeasesStore(await other.runPromise(SqlClient.SqlClient), ring);
 
     const name = "ACCESS";
     const value = randomUUID();
@@ -225,6 +228,121 @@ test("SQLite manual secret replay resets receipts and expiry clears ciphertext",
         sql`SELECT ciphertext,file_path,status,applied_revision FROM thread_secrets WHERE id=${id}`,
       ),
     ).toEqual([{ ciphertext: null, file_path: null, status: "expired", applied_revision: 0 }]);
+  } finally {
+    await close();
+  }
+});
+
+test("SQLite ring-sealed project credentials rotate keys and reject envelopes moved to another row", async () => {
+  const { runtime, owner, project, worker, source, key, sql, close } = await openFixture();
+  const [a, b] = [randomBytes(32), randomBytes(32)];
+  const legacy = SecretsKeyRing.from(key);
+  const onA = new SecretsKeyRing(key, new Map([["a-2026", a]]), "a-2026");
+
+  const onB = new SecretsKeyRing(
+    key,
+    new Map([
+      ["a-2026", a],
+      ["b-2026", b],
+    ]),
+    "b-2026",
+  );
+
+  const onlyB = new SecretsKeyRing(key, new Map([["b-2026", b]]), "b-2026");
+  const values = { OLD: randomUUID(), WITH_A: randomUUID(), WITH_B: randomUUID() };
+  const password = randomUUID();
+
+  const stores = (ring: SecretsKeyRing) => ({
+    projects: projectSecretsStore(sql, ring),
+    leases: projectSecretLeasesStore(sql, ring),
+  });
+
+  const put = (ring: SecretsKeyRing, name: keyof typeof values) =>
+    runtime.runPromise(stores(ring).projects.putProjectSecret(owner, project, name, values[name]));
+
+  // The worker's way to a project secret: a lease in the running turn, delivered and released.
+  const read = async (ring: SecretsKeyRing, name: string) => {
+    const { leases } = stores(ring);
+    const call = { ...source, callId: randomUUID() };
+    await runtime.runPromise(leases.openProjectSecretLease(owner, worker, call, name));
+    const sent: ThreadSecretDelivery[] = [];
+    await runtime.runPromise(leases.deliverProjectSecretLeases(owner, worker, (delivery) => sent.push(delivery) > 0));
+    const grant = sent.find((delivery) => delivery.requestId === call.callId);
+
+    return runtime.runPromise(leases.projectSecretDeliveryValue(owner, worker, grant!, () => true));
+  };
+
+  const login = async (ring: SecretsKeyRing, name: string) => {
+    const value = await runtime.runPromise(stores(ring).projects.projectLoginValue(owner, source.threadId, name));
+
+    return value && (JSON.parse(value) as { password: string }).password;
+  };
+
+  const keyIds = (table: "project_secrets" | "project_logins") =>
+    runtime.runPromise(
+      sql<{ name: string; key_id: string }>`SELECT name,key_id FROM ${sql.unsafe(table)} ORDER BY name`,
+    );
+
+  try {
+    await put(legacy, "OLD");
+    await runtime.runPromise(
+      stores(legacy).projects.putProjectLogin(
+        owner,
+        create(ui.PutProjectLoginRequestSchema, {
+          projectId: project,
+          name: "STAGING",
+          password,
+          login: create(ui.ProjectLoginSchema, { websites: ["https://app.example.test"], username: "fixture" }),
+        }),
+      ),
+    );
+    await put(onA, "WITH_A");
+    expect(await read(onA, "OLD")).toBe(values.OLD);
+    await put(onB, "WITH_B");
+    expect([await read(onB, "OLD"), await read(onB, "WITH_A"), await login(onB, "STAGING")]).toEqual([
+      values.OLD,
+      values.WITH_A,
+      password,
+    ]);
+    expect(await runtime.runPromise(inspectSealedSecrets(sql))).toEqual([
+      { table: "project_secrets", keys: { "env-v1": 1, "a-2026": 1, "b-2026": 1 } },
+      { table: "project_logins", keys: { "env-v1": 1 } },
+    ]);
+    // A key that is gone names its ID and nothing else.
+    const missing = await read(onA, "WITH_B").then(String, (error: Error) => error.message);
+    expect(missing).toContain('key ID "b-2026"');
+
+    const sensitive = [
+      ...Object.values(values),
+      ...[key, a, b].flatMap((k) => [k.toString("base64"), k.toString("hex")]),
+    ];
+
+    expect(sensitive.filter((secret) => missing.includes(secret))).toEqual([]);
+
+    expect(await runtime.runPromise(rotateSealedSecrets(sql, onB))).toEqual([
+      { table: "project_secrets", activeKeyId: "b-2026", rewritten: 2, current: 1, changed: 0, unreadable: 0 },
+      { table: "project_logins", activeKeyId: "b-2026", rewritten: 1, current: 0, changed: 0, unreadable: 0 },
+    ]);
+    expect(
+      [...(await keyIds("project_secrets")), ...(await keyIds("project_logins"))].map((row) => row.key_id),
+    ).toEqual(["b-2026", "b-2026", "b-2026", "b-2026"]);
+
+    // Key A is retired: every row still opens with B alone.
+    for (const name of ["OLD", "WITH_A", "WITH_B"] as const) expect(await read(onlyB, name)).toBe(values[name]);
+    expect(await login(onlyB, "STAGING")).toBe(password);
+
+    // The same project, another row: the envelope of WITH_A no longer opens as WITH_B.
+    await runtime.runPromise(sql`UPDATE project_secrets SET ciphertext=(SELECT ciphertext FROM project_secrets
+      WHERE name='WITH_A') WHERE name='WITH_B'`);
+    await expect(read(onlyB, "WITH_B")).rejects.toThrow("failed authentication");
+
+    // Back to CANOPY_SECRETS_KEY alone (before a downgrade): a ring without an active key rewrites v1 envelopes.
+    const readOnly = new SecretsKeyRing(key, new Map([["b-2026", b]]));
+    expect(await runtime.runPromise(rotateSealedSecrets(sql, readOnly))).toMatchObject([
+      { rewritten: 2, unreadable: 1 },
+      { rewritten: 1, unreadable: 0 },
+    ]);
+    expect([await read(legacy, "OLD"), await login(legacy, "STAGING")]).toEqual([values.OLD, password]);
   } finally {
     await close();
   }

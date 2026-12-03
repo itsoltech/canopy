@@ -11,7 +11,13 @@ agent loguje się w Agent Browser bez poznania hasła. Login ma listę stron, na
 użytkownika, hasło, opcjonalny kod jednorazowy (TOTP) i tryb zgody.
 [Loginy projektu](#loginy-projektu)
 
-Status (2026-11-28): właściciel może zapisać sekret w projekcie i przydzielać
+Status (2026-12-03, kod źródłowy). Sekrety i loginy projektu korzystają z pierścienia
+kluczy. Bez nowych zmiennych gateway zapisuje i czyta je jak dotąd (`env-v1`). Po wskazaniu
+aktywnego klucza nowe wartości dostają kopertę v2 z identyfikatorem klucza i powiązaniem
+z wierszem; `canopy-gateway secrets rotate` przepisuje istniejące wiersze.
+[Koperta i rotacja klucza](#koperta-i-rotacja-klucza)
+
+Aktualizacja (2026-11-28): właściciel może zapisać sekret w projekcie i przydzielać
 go na żądanie poszczególnych wątków. Każdy przydział wygasa wraz z turą lub
 po 15 minutach. Loginy projektu w Agent Browser obsługują także adresy środowisk PR
 ze wzorcem `pr-*` w nazwie hosta. Dostępność
@@ -20,7 +26,7 @@ w wydaniach opisują [zasady promocji](release.md).
 ## Sekret zapisany w projekcie
 
 W ustawieniach projektu właściciel podaje nazwę i wartość. Gateway szyfruje
-wartość kluczem `CANOPY_SECRETS_KEY` i zapisuje szyfrogram w PostgreSQL.
+wartość aktywnym kluczem pierścienia (domyślnie `CANOPY_SECRETS_KEY`) i zapisuje szyfrogram w bazie.
 Odczyt ustawień zwraca nazwę oraz czas aktualizacji. Po zapisie można
 wprowadzić nową wartość albo usunąć sekret. Obie operacje cofają dotychczasowe
 przydziały tej nazwy. Wątek może też utracić swój przydział bez usuwania
@@ -59,7 +65,7 @@ jej wyzwalacze `BEFORE INSERT/UPDATE OF name` na obu tabelach, z blokadą doradc
 także wobec starszego gatewaya. Kolumna `login` (jsonb) przechowuje dane, które agent
 może poznać: strony (`websites`), nazwę użytkownika, flagę `show_username`, notatkę, tryb
 `ask_each_time`, zgodę `outside_browser` i informację, czy login ma kod jednorazowy. Hasło
-i klucz konfiguracji TOTP są w szyfrogramie (AES-256-GCM, `CANOPY_SECRETS_KEY`) jako JSON.
+i klucz konfiguracji TOTP są w szyfrogramie (AES-256-GCM, aktywny klucz pierścienia) jako JSON.
 Zapis przez `PutProjectLogin` bez hasła albo klucza zachowuje zapisane wartości; pusty
 klucz usuwa kod jednorazowy. API nigdy nie zwraca hasła ani klucza. Każda zmiana loginu
 cofa jego przydziały i zgody w trwających turach.
@@ -342,7 +348,7 @@ lub UPDATE nie jest kryptograficznym wymazaniem historycznych backupów.
 
 TTL 24 h ręcznego przydziału jest stałą domyślną serwisu; krótszy można wstrzyknąć w fixture.
 Nie dodano jeszcze publicznego ustawienia TTL. Klucz pozostaje w `CANOPY_SECRETS_KEY`
-i korzysta z istniejącego identyfikatora klucza `env-v1`. Prywatne komunikaty gRPC
+i korzysta z identyfikatora klucza `env-v1` (koperta v1, poza pierścieniem kluczy). Prywatne komunikaty gRPC
 nie są logowane ani wpisywane do worker_commands. Zdalne połączenie wymaga istniejącej
 ochrony transportu TLS lub zaufanego tunelu, tak samo jak sekrety provider instances.
 
@@ -400,8 +406,86 @@ kontrolki. Przeglądarka i rozszerzenia nadal należą do granicy zaufania. Scho
 jest odczytywany wyłącznie po kliknięciu Paste; aplikacja go nie zapisuje i nie
 czyści globalnego schowka. Pole czyści się przed fetch oraz po unmount.
 
+## Koperta i rotacja klucza
+
+Szyfrowanie sekretów w spoczynku to AES-256-GCM w jednym z dwóch formatów koperty:
+
+- **v1** (identyfikator klucza `env-v1`): `iv (12) | tag (16) | szyfrogram` pod `CANOPY_SECRETS_KEY`,
+  bez danych uwierzytelnianych (AAD). Ten format mają wszystkie dotychczasowe wiersze.
+- **v2**: nagłówek `\0CNPYSE`, bajt wersji `2`, długość i identyfikator klucza, potem
+  `iv | tag | szyfrogram`. AAD to nagłówek oraz kontekst wiersza: etykieta formatu, tabela,
+  kolumna, klucz główny wiersza i opcjonalnie właściciel. Koperta przeniesiona do innego
+  wiersza, kolumny lub tabeli nie przechodzi uwierzytelnienia. Pusty element kontekstu jest
+  błędem, więc nie powstaje koperta v2 bez powiązania.
+
+Pierścień kluczy obejmuje `project_secrets.ciphertext` i `project_logins.ciphertext`. Kontekstem jest
+tabela, kolumna, `project_id` małymi literami i `name`. Obie tabele są poza konsolidacją gatewayów i nie
+mają ścieżek kopiujących szyfrogram. Pozostałe kolumny nadal zapisują i czytają v1 kluczem
+`CANOPY_SECRETS_KEY`: `secrets`, `thread_secrets`, `config_secrets`, konta konektorów, GitHub,
+komunikatorów, push i klucze SSH workerów. Ich przejście na v2 wymaga przepisania ścieżek, które kopiują
+szyfrogram między wierszami. Przykłady to `config_secrets` → `secrets` oraz konsolidacja z nowymi
+identyfikatorami. To jest plan, nie zachowanie tej wersji.
+
+### Zmienne środowiska
+
+| Zmienna | Znaczenie |
+| --- | --- |
+| `CANOPY_SECRETS_KEY` | Wymagana, bez zmian. Klucz główny: otwiera koperty v1 i pozostaje kluczem skrótów HMAC (odciski proxy, klucze grantów push, podpis paczki migracji). Dlatego nie podlega rotacji. |
+| `CANOPY_SECRETS_KEYS` | Opcjonalna lista `ID:BASE64` rozdzielona przecinkami lub spacjami. ID ma do 64 znaków `a-z0-9._-` i nie może być `env-v1`; klucz to 32 losowe bajty (`openssl rand -base64 32`). |
+| `CANOPY_SECRETS_ACTIVE_KEY_ID` | Opcjonalne ID z `CANOPY_SECRETS_KEYS`. Nowe wartości dostają kopertę v2 pod tym kluczem. Bez tej zmiennej zapis pozostaje v1. |
+
+Istniejące instalacje, desktop i Compose bez nowych zmiennych działają dokładnie jak wcześniej.
+Błędna lista kluczy zatrzymuje start gatewaya. Komunikat wskazuje zmienną i ID, nigdy wartość klucza.
+
+Odczyt v2 wybiera klucz po ID z nagłówka koperty, więc kolumna `key_id` nie jest potrzebna do
+deszyfrowania. Zapis ustawia w niej to samo ID (`env-v1` dla v1), aby wiersze dało się przejrzeć
+zapytaniem. Nieznane ID kończy się błędem z nazwą kolumny i ID; nieudane uwierzytelnienie
+podaje tylko kolumnę. Wiersz v1, którego IV przypadkiem zaczyna się prefiksem v2 (szansa 2^-64),
+nadal się otwiera: po nieudanej próbie v2 następuje próba v1. Bajty v2 nie przechodzą uwierzytelnienia jako v1.
+
+### Rotacja bez przestoju
+
+1. Dodaj nowy klucz B do `CANOPY_SECRETS_KEYS`, zostaw dotychczasowy klucz A i ustaw
+   `CANOPY_SECRETS_ACTIVE_KEY_ID=B`. Zrestartuj gateway: nowe zapisy idą pod B, stare wiersze
+   nadal się otwierają.
+2. Uruchom `canopy-gateway secrets rotate` z tym samym środowiskiem. Gateway może działać.
+   Polecenie przepisuje wiersze spoza aktywnego klucza warunkowo (porównanie z poprzednim
+   szyfrogramem). Wiersz zmieniony w międzyczasie liczy się jako `changed`; wtedy powtórz polecenie.
+   Przepisanie wiersza to zmiana jak każda inna: wyzwalacze `AFTER UPDATE` cofają aktywne przydziały
+   tego sekretu lub loginu oraz oczekujące i udzielone zgody na login. Agent w trwającej turze musi
+   poprosić ponownie, dlatego najlepiej uruchomić rotację w spokojnym okresie.
+3. `canopy-gateway secrets status` liczy wiersze według ID klucza. Gdy zostało tylko B,
+   usuń A z `CANOPY_SECRETS_KEYS` i zrestartuj gateway.
+
+Pierwsze włączenie koperty v2 przebiega tak samo, a rolę A pełni `env-v1`. `CANOPY_SECRETS_KEY` zostaje.
+Polecenia wypisują wyłącznie liczby wierszy i ID kluczy. Wiersz, którego żaden klucz nie otwiera,
+zostaje bez zmian, liczy się jako `unreadable` i daje kod wyjścia 1.
+
+Starszy gateway nie czyta kopert v2. Przed powrotem do takiej wersji usuń
+`CANOPY_SECRETS_ACTIVE_KEY_ID`, zostaw klucze w `CANOPY_SECRETS_KEYS` i uruchom `secrets rotate`.
+Pierścień bez aktywnego klucza przepisuje wiersze z powrotem do v1. Potem usuń `CANOPY_SECRETS_KEYS`.
+
+### Granice
+
+- `CANOPY_SECRETS_KEY` zawsze należy do pierścienia, więc koperty v1 pozostają akceptowane. Osoba
+  z prawem zapisu do bazy może podłożyć starą kopertę v1 tego samego klucza z kopii zapasowej.
+  Ochrona przed podmianą dotyczy kopert v2. Ustawienie odrzucające v1 po zakończonej rotacji
+  to plan, nie zachowanie tej wersji.
+- Automatyczne przeniesienie gatewaya przez SSH przekazuje celowi tylko `CANOPY_SECRETS_KEY`.
+  Przy ustawionym `CANOPY_SECRETS_KEYS` odmawia startu i wskazuje powrót do v1. Ręczna migracja
+  paczką wymaga przeniesienia obu zmiennych.
+- Kopia zapasowa bazy wymaga kopii każdego klucza, którym zaszyfrowano zawarte w niej wiersze.
+- `secrets rotate` nie omija wyzwalaczy cofających przydziały: przepisany wiersz cofa przydziały
+  i zgody bieżących tur tak samo jak nowa wartość wpisana przez właściciela.
+
 ## Weryfikacja
 
+- `secrets.test.ts`: odczyt v1, odrzucenie koperty v2 przeniesionej do innego wiersza,
+  tabeli, kolumny lub właściciela, rotacja A → B z usunięciem A, wiersz v1 z prefiksem v2
+  oraz walidacja zmiennych bez ujawniania kluczy.
+- `sqlite-credential-leases.test.ts`: na SQLite zapis sekretów i loginów projektu kolejno
+  pod v1, A i B, odczyt przez przydział workera i wpisanie właściciela, `secrets rotate`,
+  usunięcie A, odmowa po podmianie szyfrogramu między wierszami i powrót do v1.
 - `project-secrets.test.ts` sprawdza zakres właściciela i projektu, zaszyfrowany
   zapis, poszczególne przydziały, podmianę wartości, odmowę starszego workera
   i wygaśnięcie podczas trwającej tury.

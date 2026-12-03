@@ -5,6 +5,7 @@ import { threadSecretsStore, type ThreadSecretsStore } from "./thread-secrets.ts
 import { projectSecretsStore } from "./project-secrets.ts";
 import { projectSecretLeasesStore } from "./project-secret-leases.ts";
 import { projectLoginLeasesStore } from "./project-login-leases.ts";
+import { SecretsKeyRing } from "./secrets-key-ring.ts";
 import { connectorStore } from "../connectors/store.ts";
 import { githubStore } from "../github/store.ts";
 import { workerStore, type WorkerStore } from "./workers-store.ts";
@@ -65,18 +66,21 @@ export class GatewayStore extends Context.Service<
     ReturnType<typeof workspaceCopyStore> &
     RewindStore
 >()("canopy/gateway/GatewayStore") {
-  static readonly layer = (secretsKey: Buffer) =>
+  /** A bare key is CANOPY_SECRETS_KEY alone; ring-sealed columns use the whole ring, the rest its root key. */
+  static readonly layer = (keys: Buffer | SecretsKeyRing) =>
     Layer.effect(
       GatewayStore,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        const ring = SecretsKeyRing.from(keys);
+        const secretsKey = ring.root;
 
         const store: GatewayStore["Service"] = {
           connectors: queryMethods("connectors.store", connectorStore(sql, secretsKey)),
           github: queryMethods("github.accounts", githubStore(sql, secretsKey)),
           ...queryMethods("secrets.store", threadSecretsStore(sql, secretsKey)),
-          ...queryMethods("secrets.store", projectSecretsStore(sql, secretsKey)),
-          ...queryMethods("secrets.store", projectSecretLeasesStore(sql, secretsKey)),
+          ...queryMethods("secrets.store", projectSecretsStore(sql, ring)),
+          ...queryMethods("secrets.store", projectSecretLeasesStore(sql, ring)),
           ...queryMethods("secrets.store", projectLoginLeasesStore(sql)),
           ...queryMethods(
             "threads.lifecycle",
