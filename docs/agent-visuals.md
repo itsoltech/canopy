@@ -364,7 +364,7 @@ nie może umożliwiać fetch z wnętrza iframe.
 
 ### Wygląd i dostępność
 
-Kit czerpie wartości z `packages/ui/src/themes.ts`, `tokens.ts`, webowych
+Kit czerpie wartości z `packages/domain/src/design/themes.ts`, `packages/ui/src/tokens.ts`, webowych
 `scale.css` i `motion.css`: semantyczne `canvas`, `surface`, `panel`, `ink`,
 `muted`, `border`, `accent`, `action`, font oraz Interface size. Nie kopiuje
 prywatnych klas aplikacji do treści agenta. Wersja kitu jest niezmienna;

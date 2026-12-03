@@ -97,7 +97,7 @@ function manifestWithCreateUrl(description: string, options: { oauth_config: obj
     display_information: {
       name: "Canopy",
       description,
-      // Emerald 700 from the Canopy palette (packages/ui/src/palette.json, the Grove accent).
+      // Emerald 700 from the Canopy palette (packages/domain/src/design/palette.json, the Grove accent).
       background_color: "#007a55",
     },
     features: slackBotFeatures,

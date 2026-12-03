@@ -37,6 +37,7 @@ w konfiguracji lub regule, zachowując lokalne poprawki.
 
 - `bun run lint` sprawdza cały kod.
 - W `apps/<aplikacja>/src` reguła `canopy/no-cross-app-imports` odrzuca importy i reeksporty z innej aplikacji, także przez nazwę pakietu, `import()` lub `require()`. Testy przekrojowe w `apps/*/test` i `tests/integration` mogą łączyć aplikacje.
+- W `packages/**` (poza `packages/ui`) oraz w `apps/gateway`, `apps/worker` i `apps/push-relay`, łącznie z testami i skryptami, reguła `canopy/no-ui-imports` odrzuca importy, reeksporty, `import()` i `require()` z `@canopy/ui`, także ścieżką względną do `packages/ui`. Czyste dane przenieś do `@canopy/domain/design/*` i reeksportuj je z `@canopy/ui`. Zależności w `package.json`, także pośrednie, sprawdza `tools/workspace-dependencies.test.ts`. Wspólne odczytywanie źródeł importów reguł Canopy leży w `tools/oxlint/import-sources.ts`, a testy uruchamiają oxlint na tymczasowym repozytorium z `tools/oxlint/lint-fixture.ts`.
 - `bun run lint:spacing` poprawia wyłącznie `require-readable-spacing` przez
   `oxlint.spacing.config.ts`. Nie uruchamiaj globalnego `oxlint --fix`.
 - `bun run format -- <pliki>` zapisuje formatowanie edytowanych plików;
@@ -52,7 +53,7 @@ Sortowanie klas Tailwind korzysta z `apps/web/src/routes/layout.css` (v4 i włas
 utility); kolejność klas w atrybucie nie zmienia ich priorytetu w CSS. Nie dodajemy
 `max-len`: długie stringi, komentarze i atrybuty mogą pozostać w jednej linii.
 Kod generowany, vendorowany, katalogi agentów i wyjścia buildów są ignorowane.
-Formatter pomija też `packages/ui/src/palette.json` oraz dokumentację Markdown.
+Formatter pomija też `packages/domain/src/design/palette.json` oraz dokumentację Markdown.
 
 ## Reguły i typy
 

@@ -1,3 +1,5 @@
+import type { IconName } from "@canopy/domain/design/icon-names";
+
 /**
  * Tabler outline, MIT — @iconify-json/tabler 1.2.43 (24-unit geometry).
  * Source: https://github.com/tabler/tabler-icons; notice: ../THIRD_PARTY_NOTICES.md.
@@ -374,12 +376,12 @@ export const icons = {
     "M5 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0m10 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 8v8",
     "M7 8a4 4 0 0 0 4 4h4",
   ],
-} as const satisfies Record<string, readonly string[]>;
+} as const satisfies Record<IconName, readonly string[]>;
 
 /** 2.25 SVG units = 1.5 CSS pixels at the default 16px size. */
 export const iconStyle = { viewBox: "0 0 24 24", strokeWidth: 2.25 } as const;
 
-export type IconName = keyof typeof icons;
+export type { IconName };
 
 /** Filled glyphs use their original geometry without an added stroke. */
 export const filledIcons: ReadonlySet<IconName> = new Set<IconName>(["bolt-double", "github"]);

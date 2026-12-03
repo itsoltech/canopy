@@ -1,4 +1,4 @@
-import palette from "./palette.json";
+import { palette } from "@canopy/domain/design/palette";
 
 export { palette };
 

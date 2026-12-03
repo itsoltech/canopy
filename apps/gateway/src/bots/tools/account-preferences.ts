@@ -8,7 +8,7 @@ import {
   SETTINGS_CLIENTS,
   type SettingsGuideArgs,
 } from "@canopy/domain";
-import { settingsSearchWords } from "@canopy/ui/settings";
+import { settingsSearchWords } from "@canopy/domain/design/settings";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { coreState } from "../../core/core-context.ts";

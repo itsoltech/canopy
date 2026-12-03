@@ -1,7 +1,7 @@
-import { themeVariables, type ThemeMode, type ThemeName } from "@canopy/ui/themes";
+import { themeVariables, type ThemeMode, type ThemeName } from "../design/themes.ts";
 import type { VisualTheme } from "./theme-tokens.ts";
 
-/** The kit's tokens for a Canopy theme. Values are trusted literals from @canopy/ui. */
+/** The kit's tokens for a Canopy theme. Values are trusted literals from the design themes. */
 export function visualTheme(name: ThemeName, mode: ThemeMode, scale = 1): VisualTheme {
   const vars = themeVariables(name, mode);
   const palette: Readonly<Record<string, string>> = vars;

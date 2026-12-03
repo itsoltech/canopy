@@ -9,7 +9,7 @@ import {
   settingsSearchWords,
   settingsSectionMethods,
   settingsSections,
-} from "@canopy/ui/settings";
+} from "@canopy/domain/design/settings";
 
 export function findCanopySettings(
   { query, client, client_version }: SettingsGuideArgs,

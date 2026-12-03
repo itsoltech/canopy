@@ -15,6 +15,7 @@ Stan kodu źródłowego na 2026-12-02. Dokument opisuje zaimplementowane zachowa
 - **Szyna agentów (2026-11-26).** Szyna uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach. Od 2026-11-24 wątki projektowe Codexa i Claude mogą przez nią zmieniać worktree. [Szyna agentów](agent-bus.md)
 - **Konektory (2026-11-23).** Dostęp wątków do konektorów wynika z grantów projektów (2026-11-22). Wątki poza projektami korzystają z osobnego grantu No project. [Konektory](connectors.md)
 - **Zużycie.** Statystyki tokenów i zgłoszonych kosztów są trwałe i zawierają szacunki według stawek API OpenAI, xAI, Google i Anthropic. [Zużycie](usage.md)
+- **Granice pakietów (2026-12-03).** Domena, gateway, worker i pakiety współdzielone nie zależą od `@canopy/ui`; czyste dane projektowe leżą w `@canopy/domain/design/*`. [Zasady zależności](#zasady-zależności)
 - **Logowanie użytkowników** nie istnieje. Otwarte decyzje: [§11](#11-decyzje).
 
 Powiązane dokumenty:
@@ -590,16 +591,19 @@ canopy/
 │   ├── logs/             # zapis, redakcja i eksport logów
 │   ├── process-governor/ # wspólne limity procesów potomnych
 │   ├── syntax/           # podświetlanie i układ tekstu kodu
-│   ├── ui/               # wspólne zasoby UI (ikony, fonty, skróty)
+│   ├── ui/               # wspólne zasoby UI klientów (ikony, fonty, maskotki)
 │   └── testing/          # pomocnicze narzędzia testów
 ├── tests/integration/    # testy przekrojowe gateway ↔ worker, interop
 ├── proto/                # źródłowe pliki .proto (kontrakt)
 └── docs/
 ```
 
+<a id="zasady-zależności"></a>
+
 Zasady zależności:
 
 - `apps/*` → `packages/*`. W kodzie `apps/<aplikacja>/src` reguła `canopy/no-cross-app-imports` sprawdza importy względne i nazwy pakietów innych aplikacji. Kontroler, gateway i worker korzystają ze wspólnych punktów wejścia w `packages/*`. Gateway i desktop uruchamiają gotowy build `apps/web`.
+- `@canopy/ui` jest pakietem klientów UI: zależą od niego tylko `apps/web`, `apps/mobile` i `apps/desktop`. `packages/domain`, gateway, worker, `apps/push-relay` i pozostałe pakiety nie importują go ani nie zależą od niego, także pośrednio przez inny pakiet. Czyste dane projektowe potrzebne poza UI leżą w `@canopy/domain/design/*`: kolory i ich normalizacja, paleta, motywy i schemat kreatora motywów, katalog ustawień, składnia skrótów, geometria kursora agenta i nazwy ikon (`IconName`). Bez zależności od DOM, Svelte ani React Native. `@canopy/ui` reeksportuje je pod dotychczasowymi ścieżkami, a geometria ikon zostaje w `@canopy/ui/icons` i musi definiować dokładnie nazwy z `IconName`. Importy pilnuje reguła `canopy/no-ui-imports`, a zależności w `package.json` test `tools/workspace-dependencies.test.ts`.
 - Typy protokołu tylko z `@canopy/contracts`. Ręcznie pisane typy dublujące protokół są niedozwolone.
 - `tests/integration` może importować publiczne wejścia aplikacji (`exports` w `package.json`), np. `@canopy/gateway/worker-link`.
 

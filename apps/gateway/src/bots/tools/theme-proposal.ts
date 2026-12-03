@@ -5,7 +5,7 @@ import {
   themeSpacingNames,
   themeTokenNames,
   type ThemeBuilderPatch,
-} from "@canopy/ui/theme-builder";
+} from "@canopy/domain/design/theme-builder";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid } from "../../store/errors.ts";

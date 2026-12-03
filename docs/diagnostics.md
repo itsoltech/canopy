@@ -1098,7 +1098,7 @@ reset i dołączenie do wątku są audytowane osobno. Nie logujemy każdego odcz
 
 ## 9. UI web/desktop i mobile
 
-Wspólny rejestr `packages/ui/src/settings.ts` umieszcza **Diagnostics** w grupie
+Wspólny rejestr `packages/domain/src/design/settings.ts` umieszcza **Diagnostics** w grupie
 **System**. Sekcja jest dostępna na serwerze i desktopie. Widok połączonych
 komputerów zależy od możliwości ogłoszonych przez gateway.
 Mobile ma tę samą funkcjonalność przez `src/app/settings/[section].tsx`, natywny

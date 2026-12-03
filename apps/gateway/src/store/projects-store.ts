@@ -2,7 +2,7 @@ import { isSqlite, rowLock, databaseNow } from "./storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
-import { normalizeColor } from "@canopy/ui/color";
+import { normalizeColor } from "@canopy/domain/design/color";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";

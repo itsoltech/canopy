@@ -6,7 +6,7 @@ import { hexLuminance, normalizeColor } from "./color.ts";
  */
 
 import { hashString } from "./hash.ts";
-import palette from "./palette.json";
+import { palette } from "@canopy/domain/design/palette";
 
 export interface MascotShape {
   body: string;

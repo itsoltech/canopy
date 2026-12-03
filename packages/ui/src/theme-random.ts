@@ -1,5 +1,5 @@
 import { neutralSteps, themeStatusTones, toneSteps, type ThemeColors } from "./theme-builder.ts";
-import { hexFromOklch } from "./theme-color-math.ts";
+import { hexFromOklch } from "@canopy/domain/design/theme-color-math";
 import type { ThemeMode } from "./themes.ts";
 
 const harmonies = [
