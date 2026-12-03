@@ -8,6 +8,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
+import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
@@ -125,6 +126,50 @@ describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () =>
     expect(git(f.repo, "worktree", "list", "--porcelain").match(/^worktree /gm)!.length).toBe(
       before.match(/^worktree /gm)!.length + 1,
     );
+  });
+
+  test("Git runs outside the database transaction; a retry reuses the worktree an interrupted attempt registered", async () => {
+    const source = await f.tree();
+    expect((await f.remove(source.worktree!.id, true)).removed).toBe(true);
+    const before = git(f.repo, "worktree", "list", "--porcelain").match(/^worktree /gm)!.length;
+    const connection = f.gw.core.link.connections.get(f.workerId)!;
+    const send = connection.sendCommand;
+    const queries: { path: string; inTransaction: boolean }[] = [];
+
+    const modules = async (enabled: string[]) => {
+      const { user } = await f.gw.api.getSettings({});
+      await f.gw.api.updateUserSettings({ expectedVersion: user!.version, modules: { enabled } });
+    };
+
+    connection.sendCommand = async (...args: Parameters<typeof send>) => {
+      if (args[0].case !== "createWorktree") return send.apply(connection, args);
+      // Only an open transaction scope accepts deferred work.
+      const inTransaction = f.gw.core[coreState].actions.defer(() => {});
+      const result = await send.apply(connection, args);
+      queries.push({ path: result.worktree?.path ?? "", inTransaction });
+
+      // Interrupt the attempt after Git, before its thread exists (a held transaction would block this change).
+      if (!inTransaction && queries.length === 1) await modules(["bots"]);
+
+      return result;
+    };
+
+    const requestId = Bun.randomUUIDv7();
+
+    try {
+      expect(await failure(resume(source.id, "main", requestId))).toContain("Enable Threads");
+      await modules(["threads", "bots"]);
+      const continued = (await resume(source.id, "main", requestId)).thread!;
+      await f.settled(continued);
+
+      expect(queries).toEqual([{ path: continued.cwd, inTransaction: false }]);
+      expect(continued.worktree!.path).toBe(continued.cwd);
+      expect((await resume(source.id, "main", requestId)).thread!.id).toBe(continued.id);
+      expect(git(f.repo, "worktree", "list", "--porcelain").match(/^worktree /gm)!.length).toBe(before + 1);
+    } finally {
+      connection.sendCommand = send;
+      await modules(["threads", "bots"]);
+    }
   });
 
   test("a full-access ACP thread continues in Ask in a fresh conversation and the new checkout", async () => {

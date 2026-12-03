@@ -586,6 +586,15 @@ test("competing SQLite investigations create one ordinary thread, attachment and
       ),
     );
 
+    // New threads of this project default to a worktree. The investigation transaction must not wait on the
+    // (offline) worker to create one.
+    await core.updateWorktreeSettings(
+      create(ui.UpdateWorktreeSettingsRequestSchema, {
+        projectId: project.id,
+        settings: { defaultMode: ui.WorkspaceMode.NEW_WORKTREE },
+      }),
+    );
+
     const report = await core.diagnostics.actions.report(
       create(ui.DiagnosticsReportRequestSchema, { computerIds: ["local"], windowMinutes: 15, format: "json" }),
     );
@@ -605,6 +614,9 @@ test("competing SQLite investigations create one ordinary thread, attachment and
     ]);
 
     expect(a.threadId).toBe(b.threadId);
+    expect(await store.query("SELECT worktree_id, cwd FROM threads WHERE id=$1", [a.threadId])).toEqual([
+      { worktree_id: null, cwd: dir },
+    ]);
     expect(
       await store.query("SELECT thread_id FROM diagnostics_investigations WHERE owner_user_id=$1 AND request_id=$2", [
         owner,

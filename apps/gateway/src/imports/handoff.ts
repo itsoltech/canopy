@@ -107,7 +107,7 @@ export function importHandoffNote(
   ].join("\n\n");
 }
 
-function createContinuation(
+async function createContinuation(
   imports: CliImports,
   thread: ThreadRow,
   receipt: NonNullable<ThreadRow["imported"]>,
@@ -116,84 +116,99 @@ function createContinuation(
 ) {
   const provider = providerOf(thread.provider);
   const agentCli = receipt.source_agent || receipt.agent_cli;
+  const t3Source = receipt.agent_cli === "t3" && !!receipt.source_agent;
+  const chooses = t3Source || (provider === Provider.ACP && !thread.provider_profile_id);
+  const choose = () => continuationInstance(imports, thread, agentCli, t3Source ? source : undefined);
+  // Worktree discovery asks the worker, so the thread is prepared outside a transaction.
+  const profileId = chooses ? await choose() : (thread.provider_profile_id ?? "");
+  let model = receipt.source_agent ? thread.settings.model || "" : "";
 
-  const start = async (profileId: string) => {
-    let model = receipt.source_agent ? thread.settings.model || "" : "";
+  if (model) {
+    const { models } = await coreProfileModels(imports.core, {
+      workspaceId: thread.workspace_id ?? "",
+      provider,
+      profileId,
+    });
 
-    if (model) {
-      const { models } = await coreProfileModels(imports.core, {
-        workspaceId: thread.workspace_id ?? "",
-        provider,
-        profileId,
-      });
+    if (modelProblem(models, provider, profileId, model, "")) model = "";
+  }
 
-      if (modelProblem(models, provider, profileId, model, "")) model = "";
-    }
-
-    return createThreadWithHandoff(
-      imports.core,
-      create(ui.CreateThreadRequestSchema, {
-        projectId: thread.project_id,
-        workspaceId: thread.workspace_id ?? "",
-        workspaceMode: thread.worktree_id ? ui.WorkspaceMode.EXISTING_WORKTREE : ui.WorkspaceMode.CHECKOUT,
-        worktreeId: thread.worktree_id ?? "",
-        provider,
-        providerProfileId: profileId,
-        model,
-        ...(thread.project_kind !== "scratch" && thread.cwd && { cwd: thread.cwd }),
-        title: `${thread.title} (continued)`.slice(0, 200),
-      }),
-      note,
-    );
+  // The commit chooses again with the instance rows locked. A thread is written only if the same instance is still
+  // enabled and available.
+  const confirm = async () => {
+    if ((await choose()) !== profileId)
+      throw new InvalidError("Instances on this worker changed. Continue the conversation again.");
   };
 
-  const t3Source = receipt.agent_cli === "t3" && receipt.source_agent;
+  return createThreadWithHandoff(
+    imports.core,
+    create(ui.CreateThreadRequestSchema, {
+      projectId: thread.project_id,
+      workspaceId: thread.workspace_id ?? "",
+      workspaceMode: thread.worktree_id ? ui.WorkspaceMode.EXISTING_WORKTREE : ui.WorkspaceMode.CHECKOUT,
+      worktreeId: thread.worktree_id ?? "",
+      provider,
+      providerProfileId: profileId,
+      model,
+      ...(thread.project_kind !== "scratch" && thread.cwd && { cwd: thread.cwd }),
+      title: `${thread.title} (continued)`.slice(0, 200),
+    }),
+    note,
+    chooses ? confirm : undefined,
+  );
+}
 
-  if (!t3Source && (provider !== Provider.ACP || thread.provider_profile_id))
-    return start(thread.provider_profile_id ?? "");
+/**
+ * The instance a continuation runs on: the imported T3 account, the worker's native instance, or its one instance of
+ * the source CLI. Inside a transaction the instance rows stay locked until the thread is written.
+ */
+async function continuationInstance(
+  imports: CliImports,
+  thread: ThreadRow,
+  agentCli: string,
+  source?: { root_id: string; source_instance: string | null },
+) {
+  const provider = providerOf(thread.provider);
 
-  return imports.core[coreState].actions.transaction(async () => {
-    // Instance and worker assignment changes lock the instance row. Keep its identity stable through creation.
-    await imports.sql(
-      (
-        sql,
-      ) => sql`SELECT id FROM provider_instances WHERE harness=${thread.provider} AND created_by=${thread.owner_user_id}
+  // Instance and worker assignment changes lock the instance row.
+  await imports.sql(
+    (
+      sql,
+    ) => sql`SELECT id FROM provider_instances WHERE harness=${thread.provider} AND created_by=${thread.owner_user_id}
       ORDER BY id ${rowLock(sql, sql`FOR SHARE`)}`,
-    );
-    const workers = await coreInstances(imports.core, (s) => s.workerInstances(thread.owner_user_id));
+  );
+  const workers = await coreInstances(imports.core, (s) => s.workerInstances(thread.owner_user_id));
 
-    const matching = (workers.get(thread.worker_id ?? "") ?? []).filter(
-      (p) =>
-        p.harness === provider && (provider !== Provider.ACP || p.agentId === agentCli) && p.enabled && p.available,
-    );
+  const matching = (workers.get(thread.worker_id ?? "") ?? []).filter(
+    (p) => p.harness === provider && (provider !== Provider.ACP || p.agentId === agentCli) && p.enabled && p.available,
+  );
 
-    if (t3Source && source?.source_instance && thread.worker_id) {
-      const { source_instance: instance, root_id: root } = source;
-      const profile = t3InstanceId(thread.worker_id, root, instance);
+  if (source?.source_instance && thread.worker_id) {
+    const { source_instance: instance, root_id: root } = source;
+    const profile = t3InstanceId(thread.worker_id, root, instance);
 
-      const applied = await imports.sql(
-        (sql) => sql<{ original: boolean }>`SELECT EXISTS (
+    const applied = await imports.sql(
+      (sql) => sql<{ original: boolean }>`SELECT EXISTS (
           SELECT 1 FROM provider_instances p WHERE p.harness=${thread.provider} AND p.id=${profile}
             AND p.created_by=l.owner_user_id AND (${creationEpoch(sql)})=l.target->>'createdAt'
         ) AS original FROM import_library_items l WHERE
         owner_user_id=${thread.owner_user_id} AND worker_id=${thread.worker_id} AND root_id=${root}
         AND agent_cli='t3' AND kind='setting' AND status='done' AND target->>'harness'=${thread.provider}
         AND target->>'sourceInstance'=${instance} AND target->>'instanceId'=${profile} LIMIT 1`,
-      );
+    );
 
-      if (applied.length) {
-        if (applied[0]?.original && matching.some((p) => p.id === profile)) return start(profile);
-        throw new InvalidError("Enable the imported provider account on this worker to continue the conversation.");
-      }
+    if (applied.length) {
+      if (applied[0]?.original && matching.some((p) => p.id === profile)) return profile;
+      throw new InvalidError("Enable the imported provider account on this worker to continue the conversation.");
     }
+  }
 
-    if (provider !== Provider.ACP && matching.some((p) => p.id === "native")) return start("native");
+  if (provider !== Provider.ACP && matching.some((p) => p.id === "native")) return "native";
 
-    if (matching.length !== 1)
-      throw new InvalidError(
-        `Enable one available ${agentCliName(agentCli)} instance on this worker to continue the conversation.`,
-      );
+  if (matching.length !== 1)
+    throw new InvalidError(
+      `Enable one available ${agentCliName(agentCli)} instance on this worker to continue the conversation.`,
+    );
 
-    return start(matching[0]!.id);
-  });
+  return matching[0]!.id;
 }

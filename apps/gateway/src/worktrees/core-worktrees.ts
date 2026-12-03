@@ -206,6 +206,7 @@ export async function createWorktree(
 
 export interface PreparedWorkspace {
   readonly request: ui.CreateThreadRequest;
+  readonly createdWorktree?: WorktreeRow;
   /** After the thread exists: ask the model for a semantic branch name (branch-naming.ts). */
   readonly nameLater?: { worktree: WorktreeRow; location: string };
 }
@@ -230,7 +231,7 @@ export async function corePrepareWorkspace(
   hostContext: GatewayCore,
   request: ui.CreateThreadRequest,
   progress?: CreationProgress,
-  scheduledId?: string,
+  journalId?: string,
 ): Promise<PreparedWorkspace> {
   if (request.parentThreadId) {
     const parent = await coreRun(hostContext, (s) => s.thread(request.parentThreadId));
@@ -263,13 +264,14 @@ export async function corePrepareWorkspace(
     hostContext,
     request,
     progress,
-    scheduledId ? { id: scheduledId, commandId: `schedule-worktree/${scheduledId}` } : undefined,
+    journalId ? { id: journalId, commandId: `schedule-worktree/${journalId}` } : undefined,
   );
 
   const next = create(ui.CreateThreadRequestSchema, { ...request, worktreeId: made.row.id, cwd: made.row.path });
 
   return {
     request: next,
+    createdWorktree: made.row,
     ...(made.semantic &&
       request.initialMessage.trim() && { nameLater: { worktree: made.row, location: made.location } }),
   };

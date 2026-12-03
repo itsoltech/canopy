@@ -1,3 +1,4 @@
+import { assertWorkerRpcAllowed } from "../core/action-transaction.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
@@ -163,6 +164,34 @@ export class WorkerConnection {
 
   /** Sends a command, preserving its durable outbox id on retries. Concurrent retries share the acknowledgement. */
   sendCommand(
+    command: CommandInit,
+    timeoutMs = 10_000,
+    commandId = Bun.randomUUIDv7(),
+    progress?: (progress: CloneProgress) => void,
+    queryProgress?: (progress: QueryProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<CommandResult> {
+    assertWorkerRpcAllowed(command.case);
+
+    return this.#dispatchCommand(command, timeoutMs, commandId, progress, queryProgress, signal);
+  }
+
+  /** Publish generation under module admission. Its acknowledgement can only be awaited after commit. */
+  handoffGeneration(
+    command: Extract<CommandInit, { case: "generateText" | "renameWorktreeBranch" }>,
+    timeout: number,
+    id = Bun.randomUUIDv7(),
+  ) {
+    const ack = this.#dispatchCommand(command, timeout, id).catch(() => undefined);
+
+    return () => {
+      assertWorkerRpcAllowed(command.case);
+
+      return ack;
+    };
+  }
+
+  #dispatchCommand(
     command: CommandInit,
     timeoutMs = 10_000,
     commandId = Bun.randomUUIDv7(),

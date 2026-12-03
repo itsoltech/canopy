@@ -1,3 +1,4 @@
+import { checkoutReserved } from "./checkout-commands.ts";
 import { bindTurnAttachments } from "./attachments.ts";
 import { databaseNow, rowLock, uuidSet } from "./storage-sql.ts";
 import { turnRows } from "./turn-record.ts";
@@ -305,7 +306,7 @@ export class QueueStore extends Context.Service<
 
               const head = yield* sql<{ id: string }>`SELECT u.id FROM turns u
                   WHERE u.thread_id = ${threadId} AND u.id = ${turnId} AND u.status = 'queued' AND u.revision = ${revision} AND NOT ${sql.literal(DISPATCHED)}
-                    AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.id=u.thread_id AND (t.rewind_pending_id IS NOT NULL OR t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.transfer_pending_id IS NOT NULL))
+                    AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.id=u.thread_id AND (t.rewind_pending_id IS NOT NULL OR t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.transfer_pending_id IS NOT NULL OR ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}))
                     AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = u.thread_id
                       AND c.kind = 'unloadThread' AND c.status IN ('pending', 'delivered'))
                     AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = u.thread_id AND r.status = 'running')

@@ -1,3 +1,4 @@
+import { checkCheckoutAvailable } from "../store/checkout-commands.ts";
 import { withSqliteContext } from "@canopy/db/sqlite-client";
 import { transferRows } from "./rows.ts";
 import { databaseNow, isSqlite, rowLock, uuidSet } from "../store/storage-sql.ts";
@@ -113,6 +114,7 @@ export function freezeTransfer(
         // The main thread first: a side thread joins under its parent's lock, so after this the family is fixed.
         yield* sql`SELECT id FROM threads WHERE id = ${input.thread_id} ${rowLock(sql)}`;
         yield* sql`SELECT id FROM threads WHERE root_thread_id = ${input.thread_id} AND deleted_at IS NULL ORDER BY id ${rowLock(sql)}`;
+        yield* checkCheckoutAvailable(sql, input.source_worker_id, input.source_cwd);
         const blocked = yield* familyBlocker(sql, input.owner_user_id, input.family);
 
         if (blocked) return yield* Effect.fail(new Invalid(blocked));

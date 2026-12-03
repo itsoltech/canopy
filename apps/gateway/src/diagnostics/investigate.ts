@@ -79,9 +79,11 @@ export async function investigate(
     if (request.logsJobId) core.diagnostics.logs.get(request.logsJobId);
 
     // Provider numbers are re-decoded by the ordinary contract; the normal core validates availability/model/owner.
+    // The workspace checkout: a new worktree would wait on the worker inside this transaction.
     const ordinary = create(ui.CreateThreadRequestSchema, {
       projectId,
       workspaceId,
+      workspaceMode: ui.WorkspaceMode.CHECKOUT,
       provider: request.provider,
       providerProfileId: request.providerProfileId,
       model: request.model,

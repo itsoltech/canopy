@@ -33,13 +33,15 @@ export function branchCheckoutPaths(worker: string) {
 
     const rows = yield* sql<{
       cwd: string;
-    }>`SELECT DISTINCT cwd FROM threads WHERE worker_id=${worker} AND cwd IS NOT NULL`;
+    }>`SELECT cwd FROM threads WHERE worker_id=${worker} AND cwd IS NOT NULL
+      UNION SELECT path FROM worktrees WHERE worker_id=${worker} AND removed_at IS NULL
+      UNION SELECT root_path FROM project_workspaces WHERE worker_id=${worker}`;
 
     return rows.map((row) => row.cwd);
   });
 }
 
-/** Held through the worker acknowledgement, in the same transaction as notices and the new HEAD. */
+/** Thread and worktree locks protect the short transaction that admits a checkout command. */
 export type BranchCheckout = Pick<ThreadRow, "worker_id" | "worktree_id" | "cwd"> & { id?: string };
 
 export function lockBranchCheckout(owner: string, target: BranchCheckout, paths: readonly string[]) {
@@ -73,7 +75,7 @@ export function lockBranchCheckout(owner: string, target: BranchCheckout, paths:
     const busy = yield* sql<{ has_goal: boolean }>`SELECT id,
       EXISTS (SELECT 1 FROM goals g WHERE g.thread_id=t.id AND g.status NOT IN ('achieved','cancelled')) AS has_goal
       FROM threads t WHERE t.id IN (${uuidSet(sql, ids)}) AND (
-      t.status IN ('creating','running','waiting_input') OR
+      t.status IN ('creating','running','waiting_input') OR t.transfer_pending_id IS NOT NULL OR
       EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status IN ('queued','running')) OR
       EXISTS (SELECT 1 FROM interaction_requests i WHERE i.thread_id=t.id AND i.status='pending') OR
       EXISTS (SELECT 1 FROM thread_items i WHERE i.thread_id=t.id AND i.type='background_task' AND i.status='in_progress') OR
@@ -153,19 +155,25 @@ export function branchSwitchNotices(ids: readonly string[], branch: string, orig
 }
 
 /** Persist a composer switch even when this checkout has no thread yet. */
-export function saveWorkspaceBranch(owner: string, workspace: string, worktree: string, branch: string) {
+export function saveWorkspaceBranch(
+  owner: string,
+  workspace: string,
+  worktree: string,
+  head: { branch: string; detachedCommit: string },
+  rootPath: string,
+) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
     if (worktree) {
-      yield* sql`UPDATE worktrees SET branch=${branch}, detached_commit=''
+      yield* sql`UPDATE worktrees SET branch=coalesce(nullif(${head.branch},''),branch), detached_commit=${head.detachedCommit}
         WHERE id=${worktree} AND owner_user_id=${owner} AND workspace_id=${workspace}
         AND removed_at IS NULL`;
     } else {
       yield* sql`INSERT INTO checkout_heads (workspace_id,branch,detached_commit)
-        SELECT ws.id,${branch},'' FROM project_workspaces ws JOIN projects p ON p.id=ws.project_id
-        WHERE ws.id=${workspace} AND p.owner_user_id=${owner} ON CONFLICT (workspace_id) DO UPDATE
-        SET branch=EXCLUDED.branch,detached_commit='',updated_at=${databaseNow(sql)}`;
+        SELECT ws.id,${head.branch},${head.detachedCommit} FROM project_workspaces ws JOIN projects p ON p.id=ws.project_id
+        WHERE ws.id=${workspace} AND p.owner_user_id=${owner} AND ws.root_path=${rootPath} ON CONFLICT (workspace_id) DO UPDATE
+        SET branch=EXCLUDED.branch,detached_commit=EXCLUDED.detached_commit,updated_at=${databaseNow(sql)}`;
     }
   });
 }

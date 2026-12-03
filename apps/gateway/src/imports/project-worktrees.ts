@@ -4,19 +4,23 @@ import { coreRun } from "../core/core-broadcast.ts";
 import { coreState } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { pathKey, pathStyle } from "../store/paths.ts";
-import { adoptWorktree, discoverWorkspace, mergeWorktrees } from "../worktrees/discovery.ts";
+import { adoptWorktree, mergeWorktrees } from "../worktrees/discovery.ts";
 import type { WorkspaceRow } from "./candidates.ts";
+import type { WorkerAnswers } from "./worker-answers.ts";
 
 /** Only Git on the selected worker can establish that a T3 path is a worktree of the project's repository. */
-export function projectWorktrees(core: GatewayCore, workerId: string, os: string) {
+export function projectWorktrees(core: GatewayCore, workerId: string, os: string, answers: WorkerAnswers) {
   async function inventory(workspace: ui.Workspace) {
-    const refs = await discoverWorkspace(core, workspace, true).catch(() => undefined);
-
-    if (!refs || refs.worktreesDetail) return [];
-
     const rows = await coreRun(core, (store) =>
       store.listWorktrees(core[coreState].options.userId, workspace.projectId, workerId, workspace.id),
     );
+
+    const refs = answers.worktrees(
+      workspace,
+      rows.map((row) => row.path),
+    )?.refs;
+
+    if (!refs || refs.worktreesDetail) return [];
 
     return mergeWorktrees(rows, refs, workspace)
       .filter((tree) => !tree.missing && !tree.prunable && !tree.locked && !tree.unavailableReason)

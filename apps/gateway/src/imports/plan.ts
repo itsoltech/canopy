@@ -1,13 +1,14 @@
 import { timestampText } from "../sql-values.ts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { ui, ImportThreadSummary } from "@canopy/contracts";
-import { addImportDirectory } from "../core/core-add-project.ts";
+import { saveImportDirectory } from "../core/core-add-project.ts";
 import { projectWorktrees } from "./project-worktrees.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { InvalidError } from "../core/core-context.ts";
 import { isWithinWorkspace, pathKey, pathStyle } from "../store/paths.ts";
 import { hasReadableHistory, historyReason, matches, suggestion, type CandidateContext } from "./candidates.ts";
 import { storedSnapshot, type ImportTargetJson, type NewItem } from "./store.ts";
+import type { WorkerAnswers } from "./worker-answers.ts";
 
 /**
  * What StartImport creates (docs/import.md, "Plan"): the selected threads of a scan, without the ones this owner
@@ -43,11 +44,12 @@ export async function directoryTargets(
   request: ui.StartImportRequest,
   context: CandidateContext,
   scratch: () => Promise<Scratch>,
+  answers: WorkerAnswers,
 ): Promise<Map<string, Omit<ImportTargetJson, "mode"> | "skip">> {
   const chosen = new Map(request.mappings.map((m) => [m.directory, m.target]));
   const excluded = new Set(request.excludedProjectDirectories.filter(Boolean));
   const known = { ...context, workspaces: [...context.workspaces] };
-  const lookupWorktree = projectWorktrees(core, workerId, context.os);
+  const lookupWorktree = projectWorktrees(core, workerId, context.os, answers);
 
   type Place = Omit<ImportTargetJson, "mode"> | "skip";
 
@@ -77,8 +79,11 @@ export async function directoryTargets(
 
     if (target.kind === "create_project" && (requested || !omitted)) {
       const root = source?.directory || directory;
+      const probed = answers.directory(workerId, root, source?.name);
 
-      const result = await addImportDirectory(core, workerId, root, source?.name);
+      // This attempt ends without the worker's answer; the next one has it.
+      if (!probed) return "skip";
+      const result = await saveImportDirectory(core, probed);
 
       if (!result.project || !result.workspace) throw new InvalidError("The worker did not return a workspace.");
       workspace = {
@@ -133,6 +138,8 @@ export async function directoryTargets(
 
     targets.set(thread.sourceKey, place);
   }
+
+  answers.complete();
 
   return targets;
 }

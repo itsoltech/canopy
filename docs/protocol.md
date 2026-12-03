@@ -389,12 +389,13 @@ Szczegóły: [automation-tools.md](automation-tools.md#domyślne-ustawienia-sesj
 
 ## Status zmian i pull wątku
 
-Status (2026-11-17): zaimplementowane; dostępność nightly/beta/stable wynika
-z promocji wydań. Capability `git_status_v1` dodaje nietrwałe komendy
+Status (2026-12-03, kod źródłowy). Dostępność nightly/beta/stable wynika
+z promocji wydań. Capability `git_status_v1` obejmuje komendy
 `GetThreadGitStatus` i `PullThreadOrigin`, obie z `ThreadGitRequest` (id, cwd,
 deadline). Wynik `CommandResult.thread_git_status` zawiera liczniki plików i linii,
-kompletność odczytu oraz cel i powód blokady pulla. Polecenia nie trafiają do outboxa;
-pull używa blokad admission checkoutu i workerowej rezerwacji, tak jak zmiana gałęzi.
+kompletność odczytu oraz cel i powód blokady pulla. Gateway pyta o status bezpośrednio.
+Przed pull zapisuje w outboxie rezerwację checkoutu. Po utracie odpowiedzi uzgadnia wynik
+z workerem pod tym samym identyfikatorem, tak jak przy przełączaniu gałęzi.
 Origin aktualizuje checkout wyłącznie przez fast-forward, po sprawdzeniu czystego
 statusu przed i po fetch. Starszy worker nie dostaje nowych komend;
 `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Szczegóły i limity:

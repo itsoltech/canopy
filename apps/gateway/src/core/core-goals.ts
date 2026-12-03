@@ -1,3 +1,4 @@
+import { checkCheckoutAvailable } from "../store/checkout-commands.ts";
 import { isSqlite, rowLock } from "../store/storage-sql.ts";
 import { GOAL_BUDGET_USED, goalProviderLimit } from "../store/goal-provider-switch.ts";
 import { failGoalControl } from "../store/goal-provider-control.ts";
@@ -225,6 +226,11 @@ async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Pro
   if (thread.runtime !== "worker" || !thread.worker_id) throw new InvalidError("goals need a worker thread");
 
   if (threadSandbox(thread)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
+
+  if (request.action === "set" && thread.cwd)
+    await this[coreState].actions.run(
+      SqlClient.SqlClient.use((sql) => checkCheckoutAvailable(sql, thread.worker_id!, thread.cwd!)),
+    );
 
   if (
     (request.action === "set" || request.action === "resume") &&

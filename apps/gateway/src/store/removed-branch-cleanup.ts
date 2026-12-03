@@ -33,6 +33,8 @@ export function reserveRemovedBranch(row: RemovedBranchRow, attempt: string) {
   return Effect.flatMap(SqlClient.SqlClient, (sql) =>
     sql.withTransaction(
       Effect.gen(function* () {
+        if (!(yield* lockedOwnerModule(sql, row.owner_user_id, "threads"))) return [];
+
         // A continuation holds this row while preparing its checkout, then admits a new thread on the worker.
         const available = yield* sql`SELECT id FROM worktrees WHERE id=${row.id}
           AND owner_user_id=${row.owner_user_id} AND branch_cleanup_source IS NOT NULL
@@ -47,12 +49,10 @@ export function reserveRemovedBranch(row: RemovedBranchRow, attempt: string) {
   );
 }
 
-/** Recheck the archived users under the committed reservation and hold module admission through the ACK. */
+/** Recheck the archived users under module admission before committing permission to send. */
 export function lockRemovedBranch(row: RemovedBranchRow, attempt: string) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-
-    if (!(yield* lockedOwnerModule(sql, row.owner_user_id, "threads"))) return false;
 
     if (!(yield* lockArchivedBranchUsers(sql, row))) return false;
 

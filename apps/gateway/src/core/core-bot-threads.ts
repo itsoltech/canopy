@@ -5,7 +5,7 @@ import { GatewayStore, SettingsStore } from "../store/index.ts";
 import { BotStore, botConfiguration } from "../bots/store.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import { delegationPrompt } from "../bots/external-instructions.ts";
-import { coreRedeliver } from "./core-commands.ts";
+import { coreRedeliver } from "./redeliver.ts";
 import {
   authorizeBotThreadMessage,
   botThreadAudience,

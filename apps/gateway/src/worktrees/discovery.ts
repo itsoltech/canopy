@@ -17,25 +17,41 @@ export function discoveredId(workspaceId: string, path: string): string {
 }
 
 export async function discoverWorkspace(core: GatewayCore, workspace: ui.Workspace, fresh = false) {
-  const connection = core.link.connections.get(workspace.workerId);
-
-  if (!connection?.isOpen || !connection.hello.capabilities.includes("git_worktree_discovery")) return undefined;
+  if (!canDiscover(core, workspace.workerId)) return undefined;
 
   const rows = await coreRun(core, (s) =>
     s.listWorktrees(core[coreState].options.userId, workspace.projectId, workspace.workerId, workspace.id),
   );
+
+  return queryWorktrees(
+    core,
+    workspace,
+    rows.map((row) => row.path),
+    fresh,
+  );
+}
+
+function canDiscover(core: GatewayCore, workerId: string) {
+  const connection = core.link.connections.get(workerId);
+
+  return Boolean(connection?.isOpen && connection.hello.capabilities.includes("git_worktree_discovery"));
+}
+
+/** The worker's git worktrees of a workspace, given the registered paths it should also report on. */
+export async function queryWorktrees(
+  core: GatewayCore,
+  workspace: ui.Workspace,
+  knownPaths: readonly string[],
+  fresh = false,
+) {
+  if (!canDiscover(core, workspace.workerId)) return undefined;
 
   const result = await coreWorkerQuery(
     core,
     workspace.workerId,
     {
       case: "listGitRefs",
-      value: {
-        repoPath: workspace.rootPath,
-        worktreesOnly: true,
-        freshWorktrees: fresh,
-        knownPaths: rows.map((row) => row.path),
-      },
+      value: { repoPath: workspace.rootPath, worktreesOnly: true, freshWorktrees: fresh, knownPaths: [...knownPaths] },
     },
     5_000,
   );

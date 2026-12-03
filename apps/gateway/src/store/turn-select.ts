@@ -1,3 +1,4 @@
+import { checkoutReserved } from "./checkout-commands.ts";
 import { isSqlite, uuidSet } from "./storage-sql.ts";
 import { turnRows } from "./turn-record.ts";
 import type { SqlClient } from "effect/sql";
@@ -61,6 +62,7 @@ export const nextTurn = (sql: SqlClient.SqlClient, threadId: string) =>
   sql<TurnRow>`
     SELECT u.* FROM turns u JOIN threads t ON t.id = u.thread_id
      WHERE u.thread_id = ${threadId} AND u.status = 'queued' AND t.provider_thread_id IS NOT NULL
+       AND NOT ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}
        AND t.status IN ('idle', 'interrupted', 'failed') AND t.deleted_at IS NULL AND t.archived_at IS NULL
        AND t.rewind_pending_id IS NULL AND u.rewind_id IS NULL
        AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = t.id

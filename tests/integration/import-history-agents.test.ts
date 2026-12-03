@@ -4,9 +4,12 @@ import { dirname, join } from "node:path";
 import { toJsonString } from "@bufbuild/protobuf";
 import { Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { GatewayStore } from "@canopy/gateway/store";
+import { Effect } from "effect";
 import { tempDir } from "@canopy/testing";
 import { eventually, failure } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
+import { commit, git } from "./support/worktrees.ts";
 
 const canary = "xai-CANARYcanaryCANARYcanaryCANARYcanary12";
 
@@ -206,6 +209,131 @@ test.skipIf(!dockerAvailable)(
       expect(
         await failure(api.startImport({ scanId: latest, selection: { included: [existing.sourceKey] } })),
       ).toContain("already imported");
+    } finally {
+      await f.close();
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!dockerAvailable)(
+  "continuing a history in its worktree asks the worker outside a transaction and rechecks the instance",
+  async () => {
+    const dir = tempDir("canopy-import-history-worktree-");
+    const t3Home = join(dir, "t3");
+    mkdirSync(t3Home);
+    const f = await importFixture(dir, { clis: [], historyAgents: true, t3Home });
+
+    try {
+      const { api } = f.gw;
+      histories(f.home);
+      const repo = join(f.home, "other");
+      const tree = join(dir, "topic");
+      git(repo, "init", "-q");
+      commit(repo);
+      git(repo, "worktree", "add", "-qb", "topic", tree);
+      const project = (await api.createProject({ name: "Other" })).project!;
+
+      const workspace = (await api.createWorkspace({ projectId: project.id, workerId: f.workerId, rootPath: repo }))
+        .workspace!;
+
+      const { scanId } = await api.scanImport({ workerId: f.workerId });
+
+      const { id: runId } = await api.startImport({
+        scanId,
+        selection: { allMatching: true, filter: { agentClis: ["oh-my-pi"] } },
+        mappings: [{ directory: repo, target: { kind: "workspace", workspaceId: workspace.id } }],
+      });
+
+      const run = await eventually(
+        () => api.getImportRun({ runId, items: true }),
+        (r) => !["running", "paused"].includes(r.status),
+      );
+
+      expect(run.items.map((i) => [i.agentCli, i.status, i.error])).toEqual([["oh-my-pi", "done", ""]]);
+      const imported = run.items[0]!.threadId;
+
+      // The imported thread works in a registered worktree. Continuing it checks that worktree with the worker.
+      const worktree = await f.gw.runtime.runPromise(
+        GatewayStore.use((s) =>
+          s.insertWorktree({
+            id: Bun.randomUUIDv7(),
+            owner_user_id: f.gw.userId,
+            project_id: project.id,
+            workspace_id: workspace.id,
+            worker_id: f.workerId,
+            repo_root: repo,
+            path: tree,
+            branch: "topic",
+            base_ref: "",
+            base_commit: "",
+            external: true,
+          }),
+        ),
+      );
+
+      // Placement is immutable after creation; only this fixture moves the imported thread into the worktree.
+      await f.sql((sql) =>
+        sql.withTransaction(
+          Effect.andThen(
+            sql`SET LOCAL session_replication_role = replica`,
+            sql`UPDATE threads SET worktree_id=${worktree.id}::uuid, cwd=${tree} WHERE id=${imported}::uuid`,
+          ),
+        ),
+      );
+      const fixture = new URL("../../apps/worker/src/providers/antigravity/fixtures/agent.ts", import.meta.url);
+      writeFileSync(
+        join(dir, "omp"),
+        `#!${process.execPath}\nprocess.argv.push("--gemini-dir", ${JSON.stringify(join(dir, "acp"))});\nawait import(${JSON.stringify(fixture.href)});\n`,
+        { mode: 0o755 },
+      );
+      await api.saveProviderInstance({
+        create: true,
+        harness: Provider.ACP,
+        id: "omp",
+        label: "OMP",
+        kind: ProviderProfileKind.NATIVE,
+        workerIds: [f.workerId],
+        runtime: { binaryPath: "omp", launchArgs: ["acp"] },
+      });
+      await eventually(
+        () => api.getOverview({}),
+        (o) =>
+          o.workers.find((w) => w.id === f.workerId)?.providerInstances.some((p) => p.id === "omp" && p.available) ===
+          true,
+      );
+
+      // Instance changes lock the instance row. While the worker answers, nothing holds it.
+      const locks: string[] = [];
+
+      const lockFree = f.beforeCommands(["listGitRefs"], async () => {
+        locks.push(
+          await f
+            .sql((sql) => sql`SELECT id FROM provider_instances WHERE harness='acp' AND id='omp' FOR UPDATE NOWAIT`)
+            .then(
+              () => "free",
+              () => "locked",
+            ),
+        );
+      });
+
+      const continued = await api.continueImportedThread({ threadId: imported }).finally(lockFree);
+      expect(continued.thread).toMatchObject({ providerProfileId: "omp", worktree: { id: worktree.id, path: tree } });
+      expect(locks).toContain("free");
+      expect(locks).not.toContain("locked");
+
+      const threads = () => f.sql((sql) => sql<{ id: string }>`SELECT id FROM threads WHERE deleted_at IS NULL`);
+      const before = (await threads()).length;
+
+      // The instance is disabled after it was chosen. The commit chooses again and writes no thread.
+      const disable = f.beforeCommands(["listGitRefs"], async () => {
+        await api.setInstanceWorker({ harness: Provider.ACP, id: "omp", workerId: f.workerId, enabled: false });
+      });
+
+      expect(await failure(api.continueImportedThread({ threadId: imported }).finally(disable))).toContain(
+        "Enable one available Oh My Pi instance",
+      );
+      expect(await threads()).toHaveLength(before);
     } finally {
       await f.close();
     }

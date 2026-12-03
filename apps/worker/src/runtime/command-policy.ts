@@ -67,9 +67,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "threadTransfer",
   "botFile",
   "steerBotTurn",
-  "switchThreadBranch",
   "getThreadGitStatus",
-  "pullThreadOrigin",
   "listGitRefs",
   "createWorktree",
   "renameWorktreeBranch",
@@ -104,7 +102,9 @@ export function rememberSuccess(command: Command): boolean {
   return (
     !NOT_REMEMBERED.has(command.kind.case) ||
     (command.kind.case === "createWorktree" &&
-      (command.kind.value.agentRequested || command.commandId.startsWith("schedule-worktree/")))
+      (command.kind.value.agentRequested ||
+        command.commandId.startsWith("schedule-worktree/") ||
+        command.commandId.startsWith("worktree-continuation/")))
   );
 }
 

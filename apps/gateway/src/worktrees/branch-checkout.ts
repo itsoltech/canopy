@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import { CommandResultSchema, CommandSchema, ui } from "@canopy/contracts";
 import {
   GIT_BRANCH_SWITCH_CAPABILITY,
   GIT_BRANCH_STASH_CAPABILITY,
@@ -7,15 +7,14 @@ import {
 } from "@canopy/domain/release/protocol";
 import type { CommandInit } from "../worker-link/index.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { coreRun, coreBroadcastThread } from "../core/core-broadcast.ts";
+import { reserveCheckoutCommand } from "../store/checkout-commands.ts";
+import { finishCheckout } from "./checkout-result.ts";
 import { coreState, InvalidError } from "../core/core-context.ts";
-import { coreWorkerQuery } from "../core/core-mentions.ts";
+import { coreWorkerQuery, WorkerQueryError } from "../core/core-mentions.ts";
 import {
   branchCheckoutPaths,
-  branchSwitchNotices,
   lockBranchCheckout,
   lockBranchWorktree,
-  saveWorkspaceBranch,
   type BranchCheckout,
 } from "../store/thread-branches.ts";
 
@@ -48,7 +47,7 @@ export async function listCheckoutBranches(core: GatewayCore, worker: string, cw
 
 type CheckoutTarget = BranchCheckout & { worker_id: string; cwd: string; workspaceRepo?: string };
 
-type WorkspaceSelection = { id: string; worktreeId: string };
+type WorkspaceSelection = { id: string; worktreeId: string; rootPath: string };
 
 export async function switchCheckoutBranch(
   core: GatewayCore,
@@ -76,39 +75,33 @@ export async function switchCheckoutBranch(
         workspaceRepo: target.workspaceRepo ?? "",
       },
     }),
-    workspace ? { workspace } : {},
+    workspace,
   );
 
   return result.branchSwitchWarning;
 }
 
 export function pullCheckoutOrigin(core: GatewayCore, target: CheckoutTarget) {
-  return changeCheckout(
-    core,
-    target,
-    (root) => ({
-      case: "pullThreadOrigin",
-      value: {
-        threadId: target.id ?? "",
-        cwd: target.cwd,
-        expiresAtMs: BigInt(Date.now() + 90_000),
-        expectedCheckout: root,
-      },
-    }),
-    { pull: true },
-  );
+  return changeCheckout(core, target, (root) => ({
+    case: "pullThreadOrigin",
+    value: {
+      threadId: target.id ?? "",
+      cwd: target.cwd,
+      expiresAtMs: BigInt(Date.now() + 90_000),
+      expectedCheckout: root,
+    },
+  }));
 }
 
-/** Both mutations retain the same checkout/thread/removal locks until acknowledgement and notices. */
 /** A checkout a thread move is reading takes no branch change from Canopy until the move's decision. */
 function changeCheckout(
   core: GatewayCore,
   target: CheckoutTarget,
   command: (root: string) => CommandInit,
-  options: { workspace?: WorkspaceSelection; pull?: boolean },
+  workspace?: WorkspaceSelection,
 ) {
   return core.threadTransfers.writes.admit(target.worker_id, target.cwd, () =>
-    changeAdmittedCheckout(core, target, command, options),
+    changeAdmittedCheckout(core, target, command, workspace),
   );
 }
 
@@ -116,7 +109,7 @@ async function changeAdmittedCheckout(
   core: GatewayCore,
   target: CheckoutTarget,
   command: (root: string) => CommandInit,
-  options: { workspace?: WorkspaceSelection; pull?: boolean },
+  workspace?: WorkspaceSelection,
 ) {
   const actions = core[coreState].actions;
   const knownPaths = await actions.run(branchCheckoutPaths(target.worker_id));
@@ -132,10 +125,12 @@ async function changeAdmittedCheckout(
 
   if (!root) throw new InvalidError("This directory is not a git checkout.");
 
-  const stored = await actions.transaction(async () => {
-    const ids = await actions.run(
-      lockBranchCheckout(core[coreState].options.userId, target, rootResult.gitRefs?.sameCheckoutPaths ?? []),
-    );
+  const paths = [...new Set([root, target.cwd, ...(rootResult.gitRefs?.sameCheckoutPaths ?? [])])];
+  const owner = core[coreState].options.userId;
+  const kind = command(root);
+  const mutation = create(CommandSchema, { commandId: Bun.randomUUIDv7(), kind });
+  await actions.transaction(async () => {
+    const ids = await actions.run(lockBranchCheckout(owner, target, paths));
 
     if (target.id && !ids.includes(target.id))
       throw new InvalidError("The working directory changed. Refresh the thread.");
@@ -143,39 +138,29 @@ async function changeAdmittedCheckout(
     if (target.worktree_id)
       await actions.run(lockBranchWorktree(core[coreState].options.userId, target.worktree_id, target.cwd));
 
-    const result = await coreWorkerQuery(core, target.worker_id, command(root), 120_000);
-
-    const head = result.switchedHead;
-
-    if (!head?.branch) throw new InvalidError("Could not read the current branch. Refresh and try again.");
-    await coreRun(core, (s) => s.saveGitHead(target.worker_id, ids, head));
-
-    if (options.workspace)
-      await actions.run(
-        saveWorkspaceBranch(
-          core[coreState].options.userId,
-          options.workspace.id,
-          options.workspace.worktreeId,
-          head.branch,
-        ),
-      );
-
-    return {
-      events: await actions.run(
-        branchSwitchNotices(ids, head.branch, options.pull ? result.threadGitStatus?.pullBranch : undefined),
-      ),
-      result,
-    };
+    await actions.run(
+      reserveCheckoutCommand(target.worker_id, mutation, root, { owner, paths, ...(workspace && { workspace }) }, ids),
+    );
   });
 
-  for (const event of stored.events) {
-    core.githubDetection.request(event.threadId);
-    core.hub.publishThread(
-      event.threadId,
-      create(ui.ThreadUpdateSchema, { change: { case: "event", value: { seq: event.seq, event: event.event } } }),
+  // An explicit worker rejection ends the attempt. A lost ACK leaves the receipt for the outbox.
+  const connection = core.link.connections.get(target.worker_id);
+
+  if (!connection?.isOpen) {
+    await finishCheckout(
+      core,
+      target.worker_id,
+      create(CommandResultSchema, { commandId: mutation.commandId, errorCode: "WORKER_OFFLINE" }),
     );
-    await coreBroadcastThread(core, event.threadId);
+    throw new InvalidError("Worker disconnected during checkout");
   }
 
-  return stored.result;
+  const result = await connection.sendCommand(kind, 120_000, mutation.commandId);
+  await finishCheckout(core, target.worker_id, result);
+
+  if (!result.ok) throw new WorkerQueryError(result.errorCode, result.errorMessage || result.errorCode);
+
+  if (!result.switchedHead?.branch) throw new InvalidError("Could not read the current branch. Refresh and try again.");
+
+  return result;
 }

@@ -106,25 +106,23 @@ async function rename(
     return;
   }
 
-  const { ack } = await withGenerationVersion(hostContext, version, () => ({
-    ack: connection
-      .sendCommand(
-        {
-          case: "renameWorktreeBranch",
-          value: {
-            path: worktree.path,
-            fromBranch: worktree.branch,
-            toBranch: name,
-            location: worktree.location,
-            provisional,
-          },
+  const wait = await withGenerationVersion(hostContext, version, () =>
+    connection.handoffGeneration(
+      {
+        case: "renameWorktreeBranch",
+        value: {
+          path: worktree.path,
+          fromBranch: worktree.branch,
+          toBranch: name,
+          location: worktree.location,
+          provisional,
         },
-        RENAME_TIMEOUT_MS,
-      )
-      .catch(() => undefined),
-  }));
+      },
+      RENAME_TIMEOUT_MS,
+    ),
+  );
 
-  const result = await ack;
+  const result = await wait();
 
   if (!result?.ok) {
     coreLog(hostContext, `worktree ${worktree.id}: branch rename failed; kept`);

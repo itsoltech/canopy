@@ -1,7 +1,9 @@
+import { spyOn } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Command } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
 import { ACP_THREADS_CAPABILITY, CODEX_CLI_HOME_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -186,6 +188,21 @@ export async function importFixture(
     },
     sql: <A, E>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
       gw.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, use)),
+    /** Awaits `before` whenever the worker gets a command of these kinds, before it handles it. Returns the undo. */
+    beforeCommands(
+      kinds: readonly Command["kind"]["case"][],
+      before: (kind: Command["kind"]["case"]) => Promise<void>,
+    ) {
+      const handle = host.handleCommand.bind(host);
+
+      const spy = spyOn(host, "handleCommand").mockImplementation(async (command, link) => {
+        if (kinds.includes(command.kind.case)) await before(command.kind.case);
+
+        return handle(command, link);
+      });
+
+      return () => spy.mockRestore();
+    },
     disconnect,
     /**
      * After each test (afterEach): the worker is online again and pages have their usual size, whatever the test did

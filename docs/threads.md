@@ -626,6 +626,12 @@ o zmianie katalogu. Jest to skrót kontekstu, nie natywny fork ani pełna histor
 działa także dla Groka i bez plików starej sesji. Kliknięcie nie uruchamia inferencji.
 Nowy checkout zawiera pliki wybranej bazy; niezapisane pliki usuniętego worktree nie wracają.
 Ponowienia tego samego żądania nie tworzą kolejnych wątków ani worktree.
+Gateway nie trzyma transakcji bazy podczas zapytania Git na workerze. Krótka transakcja sprawdza
+źródło i wcześniejszy wynik żądania, potem worker tworzy worktree, które gateway od razu rejestruje.
+Druga krótka transakcja ponownie sprawdza źródło, wynik żądania i nowe worktree, a następnie zapisuje
+wątek razem z poleceniem dla workera. Id worktree wynika z id żądania: ponowienie po próbie przerwanej
+po rejestracji używa tego samego, nieużywanego worktree, a równoczesne ponowienia w gatewayu czekają
+na trwającą próbę.
 
 ### Automatyczna archiwizacja po merge
 

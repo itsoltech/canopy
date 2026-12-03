@@ -14,7 +14,8 @@ import { botPlatform, describeBotTool, prepareBotTool, replayBotPlatform } from 
 import { GatewayUpdates } from "../updates/runtime.ts";
 import { githubReleaseFetch } from "../github/release-fetch.ts";
 import { UpdatePersistence } from "../updates/persistence.ts";
-import { coreDeliver, coreRedeliver } from "./core-commands.ts";
+import { coreDeliver } from "./core-commands.ts";
+import { coreRedeliver } from "./redeliver.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
 import { coreStartThread } from "./core-threads.ts";
 import { coreAnswer, corePublishInteraction } from "./core-interactions.ts";

@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-03, kod źródłowy). Gateway przygotowuje worktree dla lokalnego i połączonego `start_thread` oraz połączonego `spawn_thread` poza transakcją bazy. Przed zapisem ponownie sprawdza uprawnienia wywołującego lub powiązanie komputerów. Wątek, pierwsza tura, wynik wywołania i polecenie uruchomienia zapisują się razem. Gdy zapis się nie powiedzie, gateway zleca usunięcie nieużywanego checkoutu, o ile nie ma w nim zmian.
+
 Status (2026-12-03, kod źródłowy). Odrzucona notatka CI czeka na inną turę.
 Gateway pamięta, do której tury próbował ją dołączyć, także po restarcie.
 Ponowne dostarczenie notatek po zakończeniu tury nie wstrzymuje przetwarzania zdarzeń workera.

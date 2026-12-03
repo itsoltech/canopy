@@ -58,14 +58,27 @@ export async function coreAddProject(
 }
 
 /** CLI transcripts may use a symlink spelling. T3 inventory directories have already been resolved on the worker. */
-export function addImportDirectory(core: GatewayCore, workerId: string, directory: string, sourceName?: string) {
+export function probeImportDirectory(core: GatewayCore, workerId: string, directory: string, sourceName?: string) {
   const request = create(ui.AddProjectRequestSchema, {
     workerId: workerId.toLowerCase(),
     source: { case: "directoryPath", value: directory },
     displayName: sourceName ?? directoryName(directory),
   });
 
-  return addProject(core, request, sourceName !== undefined ? "inventory" : "history");
+  return probeProject(core, request, sourceName !== undefined ? "inventory" : "history");
+}
+
+/** Saves a probed import directory without asking the worker, so import planning can run in one transaction. */
+export function saveImportDirectory(core: GatewayCore, probed: ProbedProject) {
+  return saveWorkspace(core, probed.request, probed.worker, probed.directory, probed.origin);
+}
+
+/** What the worker answered about a project's directory. */
+export interface ProbedProject {
+  readonly request: ui.AddProjectRequest;
+  readonly worker: ui.Worker;
+  readonly directory: string;
+  readonly origin: string;
 }
 
 async function addProject(
@@ -74,6 +87,17 @@ async function addProject(
   placement: "inventory" | "history" | "manual",
   observer?: CloneObserver,
 ): Promise<ui.AddProjectResponse> {
+  const probed = await probeProject(core, request, placement, observer);
+
+  return saveWorkspace(core, request, probed.worker, probed.directory, probed.origin, observer);
+}
+
+async function probeProject(
+  core: GatewayCore,
+  request: ui.AddProjectRequest,
+  placement: "inventory" | "history" | "manual",
+  observer?: CloneObserver,
+): Promise<ProbedProject> {
   const selected = request.projectId
     ? (await core.overview()).projects.find((p) => p.id === request.projectId)
     : undefined;
@@ -142,7 +166,7 @@ async function addProject(
           .catch(() => "")
       : "";
 
-  return saveWorkspace(core, request, worker, directory, origin, observer);
+  return { request, worker, directory, origin };
 }
 
 function saveWorkspace(

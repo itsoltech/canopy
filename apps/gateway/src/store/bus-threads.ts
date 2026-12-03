@@ -1,3 +1,4 @@
+import { checkCheckoutAvailable } from "./checkout-commands.ts";
 import { databaseNow, rowLock, uuidSet, isSqlite } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { requireAcpInstance } from "./acp-instances.ts";
@@ -162,6 +163,7 @@ const spawn = (
                     ${args.fork ? caller.id : null}, ${JSON.stringify(settings)}, 'creating', ${args.title.trim()},
                     ${worktreeId}, ${caller.memory_audience ?? ""})`;
 
+      if (caller.worker_id && cwd) yield* checkCheckoutAvailable(sql, caller.worker_id, cwd);
       yield* recordCreatedThread(sql, id, true);
 
       const input: TurnInput = {

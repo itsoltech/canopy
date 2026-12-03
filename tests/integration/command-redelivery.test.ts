@@ -3,7 +3,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
-import { coreRedeliver } from "../../apps/gateway/src/core/core-commands.ts";
+import { coreRedeliver } from "../../apps/gateway/src/core/redeliver.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {

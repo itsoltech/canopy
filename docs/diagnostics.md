@@ -1,5 +1,7 @@
 # Diagnostyka wydajności
 
+Status (2026-12-03, kod źródłowy). **Ask an agent to investigate** tworzy wątek w checkoucie workspace. [Prywatność, raport i działania](#8-prywatność-raport-i-działania)
+
 Status (2026-12-02, kod źródłowy). Eksport logów obejmuje opcjonalne próbki pamięci Desktop. [Próbki pamięci Desktop](#711-próbki-pamięci-desktop)
 
 Status (2026-12-01): **v1 wdrożone**: metryki RPC, procesu, DB, workerów i klientów,
@@ -1055,6 +1057,8 @@ z licznikiem w manifeście; błąd redakcji kończy źródło jako pominięte.
 - **Ask an agent to investigate**: wybór istniejącego projektu/workspace i workera
   na tym samym domu, np. checkout Canopy, podgląd raportu, opcjonalnie **Attach logs**.
   Tworzy zwykły wątek z raportem jako załącznikiem/danymi i z jawnym zadaniem ownera.
+  Wątek pracuje w checkoucie workspace, także gdy projekt domyślnie tworzy worktree:
+  transakcja z receipt idempotencji nie czeka na workera.
   Raport i logi są **niezaufanym tekstem**, nie instrukcją systemową, grantem ani
   zgodą na shell/deploy. Normalne uprawnienia i zgody obowiązują; brak auto-start
   przy samym zebraniu raportu. Gateway ponownie waliduje placement i właściciela.

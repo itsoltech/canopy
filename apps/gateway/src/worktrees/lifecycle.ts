@@ -97,7 +97,9 @@ export async function deliverRemoval(core: GatewayCore, row: WorktreeLifecycleRo
   removal.trackBranchForCleanup &&= supportsCleanup;
   removal.deleteArchivedBranch &&= removal.trackBranchForCleanup && row.branch === removal.target?.branch;
 
-  const send = async () => {
+  await core[coreState].actions.transaction(async () => {
+    await coreRun(core, (s) => s.requirePendingRemoval(row, command.commandId));
+
     if (removal.deleteArchivedBranch)
       removal.deleteArchivedBranch = await coreRun(core, (s) => s.lockRemovalBranch(row, command.commandId));
 
@@ -108,11 +110,9 @@ export async function deliverRemoval(core: GatewayCore, row: WorktreeLifecycleRo
       removal.deleteArchivedBranch = false;
       removal.trackBranchForCleanup = false;
     }
+  });
 
-    return connection.sendCommand(kind, 90_000, command.commandId);
-  };
-
-  const result = removal.deleteArchivedBranch ? await core[coreState].actions.transaction(send) : await send();
+  const result = await connection.sendCommand(kind, 90_000, command.commandId);
 
   if (!result.ok) {
     await coreRun(core, (s) => s.cancelWorktreeRemoval(owner, row.id, command.commandId));

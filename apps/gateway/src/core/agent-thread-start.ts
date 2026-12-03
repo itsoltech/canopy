@@ -141,12 +141,9 @@ export async function startAgentThread(
         );
       }
 
-      return actions.transaction(async () => {
+      const authorize = async () => {
         await requireThreadModule(core);
         const permission = await access(); // Locks and re-reads the source turn's permission.
-        const previous = await replay();
-
-        if (previous !== undefined) return previous;
         const current = await actions.run(GatewayStore.use((store) => store.thread(caller.id)));
 
         if (current.memory_audience || current.remote_parent_ref || current.depth)
@@ -154,24 +151,49 @@ export async function startAgentThread(
 
         if (threadSandbox(current)) throw new BusRefusal(SANDBOX_DERIVATION_UNAVAILABLE);
 
-        const request = await agentStartRequest(
-          core,
-          args,
-          placement,
-          preferred,
-          permissionModeOf(permission.permissionMode),
-          source.callId,
-          placement.worker.id === caller.worker_id ? "same-worker" : "other-worker",
-        );
+        return permission;
+      };
 
-        await createThreadWithAgentTurn(core, request, permission, async (row) => {
+      const permission = await actions.transaction(authorize);
+      const previous = await replay();
+
+      if (previous !== undefined) return previous;
+
+      const request = await agentStartRequest(
+        core,
+        args,
+        placement,
+        preferred,
+        permissionModeOf(permission.permissionMode),
+        source.callId,
+        placement.worker.id === caller.worker_id ? "same-worker" : "other-worker",
+      );
+
+      return createThreadWithAgentTurn(core, request, {
+        automated: permission,
+        authorizeAndReplay: async () => {
+          const fresh = await authorize();
+          const saved = await replay();
+
+          if (
+            saved === undefined &&
+            (fresh.permissionMode !== permission.permissionMode ||
+              fresh.permissionModeNote !== permission.permissionModeNote)
+          )
+            throw new BusRefusal("The source permissions changed. Try starting the thread again.");
+
+          return saved;
+        },
+        initialTurn: async (row) => {
           await actions.run(recordAgentStart(source, caller, args, hops, row));
-        });
-        const result = await replay();
+        },
+        record: async () => {
+          const result = await replay();
 
-        if (result === undefined) throw new BusRefusal("This request already belongs to another thread.");
+          if (result === undefined) throw new BusRefusal("This request already belongs to another thread.");
 
-        return result;
+          return result;
+        },
       });
     });
   } catch (cause) {
