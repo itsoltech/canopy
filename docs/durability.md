@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-03, kod źródłowy). Gateway wykonuje niezależne odczyty SQLite w trakcie zapisu. [Połączenia SQLite gatewaya](#połączenia-sqlite-gatewaya)
+
 Status (2026-12-03, kod źródłowy). Gateway zwalnia transakcję SQLite, zanim akcja bota wyśle do workera operację plikową, sprawdzenie katalogu workspace’u lub przygotowanie worktree. W tym czasie inne żądania mogą zapisywać dane i odnawiać dzierżawy. Strażnik w połączeniu workera odrzuca bezpośrednie RPC z `actions.transaction` i `actions.action`. Dostępność w kanałach publikacji opisują [wydania](release.md).
 
 Status (2026-12-03, kod źródłowy). Adaptery workera korzystają ze wspólnego magazynu stanu sesji, który obsługuje trwałe usunięcie wątku i unieważnienie checkpointów przy jego przeniesieniu. Starsze i nowsze wersje odczytują te same powiązania w dzienniku SQLite. Rekoncyliacja wybiera czytnik transkryptu według identyfikatora adaptera. Dostępność w kanałach publikacji opisują [wydania](release.md).
@@ -314,7 +316,28 @@ Procesy dostawców w osobnym procesie, który przeżywa restart procesu workera.
 
 Proces gatewaya utrzymuje wyłączną blokadę `.lifecycle` obok pliku bazy. Po jego zakończeniu nowy proces otwiera tę samą bazę. Trwałe komendy, kursory i dzierżawy pozostają na dysku. Workery buforują niepotwierdzone zdarzenia we własnych dziennikach do ponownego połączenia. [Blokada procesu](../packages/db/src/sqlite-lifecycle.ts)
 
-Klient SQLite włącza WAL, `synchronous=FULL` i klucze obce. Transakcja `BEGIN IMMEDIATE` rezerwuje zapis przed odczytem stanu potrzebnego do przyznania dzierżawy. Warunki dotyczące właściciela, rewizji, tokenu lub epoki pozostają częścią operacji. Po błędzie transakcji zewnętrzne żądanie może dostać połączenie dopiero po wycofaniu zmian. [Klient](../packages/db/src/sqlite-client/index.ts) · [Testy współbieżności](../packages/db/test/sqlite-client.test.ts)
+Klient SQLite włącza WAL, `synchronous=FULL` i klucze obce. Transakcja `BEGIN IMMEDIATE` rezerwuje zapis przed odczytem stanu potrzebnego do przyznania dzierżawy. Warunki dotyczące właściciela, rewizji, tokenu lub epoki pozostają częścią operacji. Po błędzie transakcji kolejne żądanie zapisu dostaje połączenie pisarza po wycofaniu zmian. [Klient](../packages/db/src/sqlite-client/index.ts) · [Testy współbieżności](../packages/db/test/sqlite-client.test.ts)
+
+#### Połączenia SQLite gatewaya
+
+Odczyty wykonywane w transakcji widzą
+niezatwierdzone zmiany na połączeniu pisarza. Niezależny `SELECT` na pliku WAL
+widzi dane zatwierdzone w chwili rozpoczęcia odczytu. Otwarty kursor utrzymuje
+ten obraz do zakończenia strumienia. Nowy odczyt po `COMMIT` widzi wynik zapisu.
+
+Adapter domyślnie otwiera cztery połączenia tylko do odczytu z `query_only=ON`.
+`SqliteOptions.readConnections` określa ich liczbę. Wartość zero oraz baza
+`:memory:` oznaczają jedno połączenie pisarza. Każde połączenie ma funkcje
+schematu. Wyjątki nadawane przez `withSqliteContext` obowiązują w jego transakcji.
+Zakończenie runtime zamyka najpierw czytniki, a następnie pisarza.
+
+Do puli trafia pojedynczy, jednoznaczny `SELECT` poza transakcją. Polecenia
+z `WITH`, sterowanie transakcją, `PRAGMA` oraz odczyty stanu połączenia
+wykonuje pisarz. Po zmianie ustawień sesji, dołączeniu bazy lub utworzeniu
+obiektu tymczasowego dalsze odczyty tej sesji pozostają na pisarzu.
+Ponowne wejście przez świeży runtime z aktywnego kontekstu pisarza zachowuje
+kolejkę i detekcję zakleszczenia. Jawne `detachSqliteLease` pozwala rozpocząć
+niezależny odczyt zatwierdzonych danych.
 
 ### 4.2 Outbox komend
 

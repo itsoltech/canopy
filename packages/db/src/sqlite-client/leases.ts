@@ -13,9 +13,10 @@ export function sqliteLeases(
   transaction: SqlClient.SqlClient["transactionService"],
   levels: SqliteTransactionLevels,
   reentrancyTimeoutMs: number,
+  writerStatement?: (sql: string) => void,
 ) {
   const owner = sqliteLeaseOwner(reentrancyTimeoutMs);
-  const connection = sqliteConnection(db, transaction, levels);
+  const connection = sqliteConnection(db, transaction, levels, undefined, writerStatement);
 
   const access = SqlClient.makeSqliteAcquirers({
     connection: Effect.succeed(connection),
@@ -44,9 +45,15 @@ export function sqliteLeases(
         return release;
       });
 
-      return sqliteConnection(db, transaction, levels, () => {
-        if (!active) throw new Error("SQLite reservation has ended");
-      });
+      return sqliteConnection(
+        db,
+        transaction,
+        levels,
+        () => {
+          if (!active) throw new Error("SQLite reservation has ended");
+        },
+        writerStatement,
+      );
     }),
   );
 
@@ -66,5 +73,5 @@ export function sqliteLeases(
       ),
     );
 
-  return { ...access, acquirer, borrower, connection, owner };
+  return { ...access, acquirer, borrower, owner };
 }

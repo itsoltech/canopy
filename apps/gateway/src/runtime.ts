@@ -1,9 +1,9 @@
-import { sqliteLayer, type SqliteObservation } from "@canopy/db/sqlite-client";
+import { sqliteLayer, sqliteReadConnections, type SqliteObservation } from "@canopy/db/sqlite-client";
 import { gatewayInstallationId } from "./sqlite-migrate.ts";
 import { PgClient, PgPool } from "@effect/sql-pg";
 import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
-import type { SqlClient, SqlError } from "effect/sql";
+import type { SqlClient, SqlConnection, SqlError } from "effect/sql";
 import { DatabaseMonitor, bindDatabaseMonitor, observedReserve, observedSql } from "./diagnostics/database.ts";
 import { observedBorrow } from "./diagnostics/database-borrow.ts";
 import { observed, ObservedConnection } from "./diagnostics/database-connection.ts";
@@ -52,15 +52,27 @@ function databaseLayer(
 
   if (path) {
     if (!gatewayInstallationId(env, path)) throw new Error("The gateway SQLite database is not ready.");
-    monitor.capacity = 1;
+    monitor.configureSqlite(sqliteReadConnections(path));
+    const connections = new WeakMap<SqlConnection.Connection, ObservedConnection>();
 
     const observe: SqliteObservation = {
-      reserve: (acquire) => observedReserve(acquire, monitor),
-      borrow: (borrow, connection) => {
-        const wrapped = new ObservedConnection(connection, monitor);
+      reserve: (acquire, pool) => observedReserve(acquire, monitor, pool),
+      borrow: (borrow, pool) =>
+        observedBorrow(
+          (use) =>
+            borrow((connection) => {
+              let wrapped = connections.get(connection);
 
-        return observedBorrow((use) => borrow(() => use(wrapped)), monitor);
-      },
+              if (!wrapped) {
+                wrapped = new ObservedConnection(connection, monitor);
+                connections.set(connection, wrapped);
+              }
+
+              return use(wrapped);
+            }),
+          monitor,
+          pool,
+        ),
       transaction: (work) => observed(monitor, "transaction", work),
     };
 

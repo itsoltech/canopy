@@ -10,8 +10,12 @@ const keyword = /^(?:[\s;]|--[^\n]*|\/\*[\s\S]*?\*\/)*([a-z]+)/i;
 const mutations = new Set(["INSERT", "UPDATE", "DELETE", "REPLACE", "WITH"]);
 const controls = new Set(["BEGIN", "SAVEPOINT", "ROLLBACK", "RELEASE", "COMMIT", "END"]);
 
+export function sqliteCommand(sql: string) {
+  return keyword.exec(sql)?.[1]?.toUpperCase() ?? "";
+}
+
 export function isTransactionControl(sql: string) {
-  return controls.has(keyword.exec(sql)?.[1]?.toUpperCase() ?? "");
+  return controls.has(sqliteCommand(sql));
 }
 
 export function finishTransaction(db: Database) {
