@@ -5,6 +5,7 @@ import { NetworkAccess } from "../src/network/network.ts";
 import { create } from "@bufbuild/protobuf";
 import { GatewayStore } from "../src/store/index.ts";
 import { Provider, ui } from "@canopy/contracts";
+import { withReadSnapshot, withSqliteReadOffload } from "@canopy/db/sqlite-client";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { tempDir } from "@canopy/testing";
 import { expect, test } from "bun:test";
@@ -640,7 +641,7 @@ test("competing SQLite investigations create one ordinary thread, attachment and
   }
 }, 15000);
 
-test("gateway diagnostics sample simultaneous SQLite reader and writer leases", async () => {
+test("gateway diagnostics sample simultaneous SQLite leases and count overdue worker reads", async () => {
   const { runtime } = await fresh();
   const collector = new RpcCollector([], { utc: () => 0, monotonic: () => 0 });
   const process = new ProcessDiagnostics(collector, runtime);
@@ -666,14 +667,35 @@ test("gateway diagnostics sample simultaneous SQLite reader and writer leases", 
           );
 
           yield* Deferred.await(reading);
+
+          const overBudget = yield* sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500000)
+            SELECT sum(i) FROM n`.pipe(withSqliteReadOffload(2), Effect.flip);
+
+          expect(overBudget.reason._tag).toBe("StatementTimeoutError");
+          const snapshotOpen = yield* Deferred.make<void>();
+
+          const snapshot = yield* Effect.forkChild(
+            withReadSnapshot(
+              sql,
+              Effect.andThen(
+                sql`SELECT 1`,
+                Effect.andThen(Deferred.succeed(snapshotOpen, undefined), Deferred.await(finish)),
+              ),
+            ),
+          );
+
+          yield* Deferred.await(snapshotOpen);
           const waiter = yield* Effect.forkChild(sql.withTransaction(sql`SELECT 1`), { startImmediately: true });
           process.sample();
           const rows = collector.rollup(0)?.measures;
           const last = (id: number) => rows?.find((row) => row.metricId === id)?.last;
-          expect([last(7), last(8), last(9)]).toEqual([1, 2, 5]);
+          expect([last(7), last(8), last(9)]).toEqual([1, 3, 6]);
           expect([last(46), last(47), last(48)]).toEqual([0, 1, 4]);
           expect([last(49), last(50), last(51)]).toEqual([1, 1, 1]);
+          expect([last(53), last(54), last(55)]).toEqual([0, 1, 1]);
+          expect(rows?.find((row) => row.metricId === 56)?.events).toBe(1n);
           yield* Deferred.succeed(finish, undefined);
+          yield* Fiber.join(snapshot);
           yield* Fiber.join(writer);
           yield* Fiber.join(reader);
           yield* Fiber.join(waiter);
@@ -681,9 +703,9 @@ test("gateway diagnostics sample simultaneous SQLite reader and writer leases", 
           expect(
             collector
               .rollup(0)
-              ?.measures.filter((row) => [7, 8, 46, 47, 49, 50].includes(row.metricId))
+              ?.measures.filter((row) => [7, 8, 46, 47, 49, 50, 53, 54].includes(row.metricId))
               .map((row) => row.last),
-          ).toEqual([0, 0, 0, 0, 0, 0]);
+          ).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
         }),
       ),
     );

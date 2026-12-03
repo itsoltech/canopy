@@ -175,7 +175,8 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     expect(first.entries[0]?.text).toBe(text.slice(0, 24));
     const next = await read(owner, first.next_cursor!);
     expect(next.entries[0]?.offset).toBe(24);
-    await expect(read(Bun.randomUUIDv7())).rejects.toThrow("no completed provider handoff");
+    const denial = await read(Bun.randomUUIDv7()).then(() => "", String);
+    expect(denial).toContain("no completed provider handoff");
 
     // A provider can supply its own case-sensitive clientId when the turn has no stored input.
     const steer = "abcde000-0000-4000-8000-000000000001";

@@ -20,6 +20,7 @@ import { threadWindow, type ThreadHistoryQuery } from "./thread-window.ts";
 import { composerTurnChoices } from "./composer-turn-choices.ts";
 import { decodeSnapshotRows } from "./snapshot-decode.ts";
 import { decodeTimelineItem } from "./timeline-item.ts";
+import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { queryFamily } from "../diagnostics/query-context.ts";
 
 export interface ThreadSnapshotStore {
@@ -141,17 +142,19 @@ export function threadSnapshot(
         };
       });
 
-      // Ordinary snapshots also run inside writable bot actions; preserve their transaction.
+      // Bounded and projected snapshots publish content references and must use the writer.
       const snapshot =
-        mirrorCursor || includeCursor || isSqlite(sql)
-          ? sql.withTransaction(
-              Effect.gen(function* () {
-                if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+        isSqlite(sql) && !projection && !historyQuery?.bounded
+          ? withReadSnapshot(sql, read)
+          : mirrorCursor || includeCursor || isSqlite(sql)
+            ? sql.withTransaction(
+                Effect.gen(function* () {
+                  if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
 
-                return yield* read;
-              }),
-            )
-          : read;
+                  return yield* read;
+                }),
+              )
+            : read;
 
       // Materialize the consistent SQL snapshot first. Decoding yields without extending its read transaction.
       return snapshot.pipe(

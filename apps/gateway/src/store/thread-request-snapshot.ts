@@ -1,3 +1,4 @@
+import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { isSqlite, textSet } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
@@ -23,7 +24,8 @@ export function threadRequestSnapshot(owner: string, thread: string, previous?: 
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    return yield* sql.withTransaction(
+    return yield* withReadSnapshot(
+      sql,
       Effect.gen(function* () {
         if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
 

@@ -14,6 +14,10 @@ import { sqliteLeases } from "./leases.ts";
 
 import { sqliteTransactionLevels } from "./transaction-levels.ts";
 
+import { sqliteReadWorker } from "./read-worker.ts";
+
+export { withReadSnapshot, withSqliteReadOffload } from "./read-worker.ts";
+
 export { detachSqliteLease } from "./lease-owner.ts";
 
 export { sqliteTimestamp } from "./bindings.ts";
@@ -22,9 +26,11 @@ export { withSqliteContext } from "./context.ts";
 
 export { sqliteReadConnections } from "./read-pool.ts";
 
-export type SqlitePool = "reader" | "writer";
+export type SqlitePool = "reader" | "writer" | "worker";
 
 export interface SqliteObservation {
+  readonly workerCapacity?: (capacity: number) => void;
+  readonly budgetExceeded?: () => void;
   readonly reserve: (acquire: SqlConnection.Acquirer, pool: SqlitePool) => SqlConnection.Acquirer;
   readonly borrow: (borrow: SqlConnection.Borrower, pool: SqlitePool) => SqlConnection.Borrower;
   readonly transaction: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -82,10 +88,10 @@ export const sqliteLayer = (filePath: string, options: SqliteOptions = {}) =>
       const acquire = observer?.reserve(access.acquirer, "writer") ?? access.acquirer;
       const reserve = Effect.tap(acquire, () => owner.reserve);
       const writer = { acquirer: reserve, borrower: observer?.borrow(access.borrower, "writer") ?? access.borrower };
-      let readers: SqliteAccess | undefined;
+      let reader: (() => SqliteAccess) | undefined;
 
       const dispatch = routedConnection((sql) =>
-        readers && !owner.active() && routing.eligible(sql) ? readers : writer,
+        reader && !owner.active() && routing.eligible(sql) ? reader() : writer,
       );
 
       const client = yield* SqlClient.make({
@@ -142,9 +148,21 @@ export const sqliteLayer = (filePath: string, options: SqliteOptions = {}) =>
           sqliteCurrentSetting(client, name),
         );
 
-        readers = observer
+        const readers = observer
           ? { acquirer: observer.reserve(pool.acquirer, "reader"), borrower: observer.borrow(pool.borrower, "reader") }
           : pool;
+
+        const worker = sqliteReadWorker(
+          filePath,
+          client,
+          readers,
+          () => !owner.active() && routing.shared(),
+          routing.eligible,
+          observer,
+        );
+
+        reader = worker.route;
+        yield* Effect.addFinalizer(() => worker.close);
       }
 
       return client;

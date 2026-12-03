@@ -6,6 +6,10 @@ import type { SqlConnection } from "effect/sql";
 // SQLite reports transaction controls, ATTACH, and several setting PRAGMAs as "readonly".
 // Bun also prepares just the first statement. Only admit an unambiguous single SELECT.
 const select = /^\s*SELECT\b/i;
+const withClause = /^\s*WITH\b/i;
+
+// A CTE can end in DML. False negatives (including quoted keywords) stay on the writer.
+const mutation = /\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i;
 const ambiguous = /;[\s\S]*\S|\0|\bRETURNING\b/i;
 
 // These depend on, or modify, the native connection. Match even quoted names and comments.
@@ -21,6 +25,7 @@ export function sqliteReadRouting() {
   let shared = true;
 
   return {
+    shared: () => shared,
     initialize(db: Database) {
       // A view or generated column can hide a connection-local function from the outer SELECT.
       shared = !db
@@ -45,7 +50,12 @@ export function sqliteReadRouting() {
         shared = false;
     },
     eligible(sql: string) {
-      return shared && select.test(sql) && !ambiguous.test(sql) && !local.test(sql);
+      return (
+        shared &&
+        (select.test(sql) || (withClause.test(sql) && !mutation.test(sql))) &&
+        !ambiguous.test(sql) &&
+        !local.test(sql)
+      );
     },
   };
 }

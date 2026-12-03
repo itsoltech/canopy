@@ -59,6 +59,8 @@ function databaseLayer(
     const connections = new WeakMap<SqlConnection.Connection, ObservedConnection>();
 
     const observe: SqliteObservation = {
+      workerCapacity: (capacity) => monitor.workerCapacity(capacity),
+      budgetExceeded: () => monitor.collector?.measure(56, 1),
       reserve: (acquire, pool) => observedReserve(acquire, monitor, pool),
       borrow: (borrow, pool) =>
         observedBorrow(

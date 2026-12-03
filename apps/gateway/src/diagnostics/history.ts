@@ -50,6 +50,7 @@ export class DiagnosticsHistory {
            AND h.computer_id=r.computer_id AND h.resolution=3600 AND h.bucket_start=$5)))
        ORDER BY resolution DESC,bucket_start LIMIT 84`,
       [this.store.owner, this.store.computer, new Date(start), new Date(hour), new Date(hour - 3600000)],
+      5_000,
     );
 
     const budget = new BucketBudget(1024 * 1024);

@@ -22,6 +22,7 @@
     "@bufbuild/protobuf": "2.17.0",
     "@canopy/contracts": "workspace:*",
     "@effect/sql-pg": "4.1.5",
-    "effect": "4.1.5"
+    "effect": "4.1.5",
+    "sqlite-source": "0.3510200.0-sqlite-amalgamation"
   }
 }
