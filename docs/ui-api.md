@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-03, kod źródłowy). Każde żądanie `GatewayService` niesie niezmienny `ActorContext` z interceptora listenera, a metody `localServiceOnly` są egzekwowane przed handlerem. Logowanie użytkowników pozostaje otwartą decyzją. [GatewayService](#2-gatewayservice)
+
 Status (2026-12-03, kod źródłowy). Po odmowie **Steer** wiersz wiadomości
 w kolejce pokazuje jej stan i wyjaśnia różnicę szybkości. Web, Desktop i mobile
 odczytują wynik dostarczenia ze strumienia wątku. [Kolejka](#kolejka)
@@ -2176,6 +2178,8 @@ wobec procesu tego samego użytkownika: [desktop.md](desktop.md#granice-i-zgodno
 ## 2. `GatewayService`
 
 Stan kodu (2026-12-03). Każda metoda ma wpis w `GATEWAY_RPC_POLICY`. Wpis określa trasowanie żądania, dostęp przez łącze komputerów oraz zakres odświeżenia danych właściciela po udanym zapisie. Na przykład szkice kompozytora obsługuje lokalny gateway, a połączony komputer może odpytać go o potwierdzenie dostarczenia. Handlery sprawdzają uprawnienia zależne od urządzenia i treści żądania. Dodanie metody do kontraktu wymaga uzupełnienia tabeli podczas kompilacji. [Tabela metod](../apps/gateway/src/api/gateway-rpc-policy.ts)
+
+Wywołującego opisuje `ActorContext`, który interceptor listenera ustawia raz na żądanie: `localService` dla tokena usługi BFF na porcie procesu albo `device` dla tokena sparowanego telefonu lub desktopu na Network access ([Network access](network-access.md#uwierzytelnianie-na-listenerze)). Handlery czytają z niego tożsamość i użytkownika, którego dane zmieniają; wywołania przez łącze komputerów nie mają aktora i działają w imieniu właściciela gatewaya. `requireActor` odrzuca żądanie bez aktora kodem `Unauthenticated`. Metody `localServiceOnly` przyjmują tylko aktora `localService`, a pozostali wywołujący dostają `PermissionDenied` przed wykonaniem handlera. [Aktor](../apps/gateway/src/api/actor.ts) · [Egzekwowanie](../apps/gateway/src/api/actor-policy.ts)
 
 | Metoda | Co robi |
 |---|---|

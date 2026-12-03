@@ -5,7 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { UiHandlers } from "./ui-service.ts";
 import { manageConfigNotice } from "../config-sync/notices.ts";
 import { listWorkerRecords } from "./worker-records.ts";
-import { localService } from "./auth.ts";
+import { actorUserId, localService } from "./actor.ts";
 import { coreState } from "../core/core-context.ts";
 import { readRangeDiagnostics } from "../computers/range-diagnostics.ts";
 
@@ -29,12 +29,12 @@ export function computersHandlers(
   | "listWorkerRecords"
 > {
   return {
-    getThreadSyncDiagnostics: (request) =>
+    getThreadSyncDiagnostics: (request, context) =>
       computerGuard(
         () =>
           readRangeDiagnostics(
             core[coreState].options.runtime,
-            core[coreState].options.userId,
+            actorUserId(core, context),
             request,
             core.computers?.reachable() ?? [],
           ),

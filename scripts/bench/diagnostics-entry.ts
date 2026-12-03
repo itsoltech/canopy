@@ -66,7 +66,7 @@ const server = await startGrpcServer({
     workerRoutes(core, router);
     uiRoutes(core)(router);
   },
-  interceptors: [core.diagnostics.interceptor, serviceTokenAuth(token)],
+  interceptors: [core.diagnostics.interceptor, serviceTokenAuth(token, owner)],
 });
 
 const restoredAt = performance.now();

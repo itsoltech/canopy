@@ -1,9 +1,8 @@
-import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Match } from "effect";
 import type { GatewayCore } from "../core/core.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
 import { requestComputerUpdate } from "./linked.ts";
 
 /** Dismiss the same app request as the stopped step, without acknowledging any later failure. */
@@ -50,12 +49,11 @@ export async function dismissUpdateFailure(core: GatewayCore, request: ui.Manage
   return true;
 }
 
-/** Authenticated owner UI only; the desktop keeps its updater, journal and idle barrier. */
-export async function requestOwnAppUpdate(
-  core: GatewayCore,
-  request: ui.ManageUpdatesRequest,
-  context: HandlerContext,
-) {
+/**
+ * Authenticated owner UI only; the desktop keeps its updater, journal and idle barrier.
+ * `deviceId` names the paired device that asked, "" for the local app.
+ */
+export async function requestOwnAppUpdate(core: GatewayCore, request: ui.ManageUpdatesRequest, deviceId: string) {
   if (core.role !== "desktop")
     throw new ConnectError("This gateway has no desktop app to update.", Code.FailedPrecondition);
 
@@ -67,6 +65,6 @@ export async function requestOwnAppUpdate(
   await core.appControl.request({
     nodeId: "",
     name: "",
-    deviceId: context.values.get(mobileIdentity)?.deviceId || "",
+    deviceId,
   });
 }

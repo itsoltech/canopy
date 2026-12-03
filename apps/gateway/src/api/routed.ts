@@ -47,6 +47,7 @@ import { bindGitHubRequest } from "./github-client.ts";
 import { linkedThreadPanel } from "./routed-thread-panel.ts";
 import { requireLinkedModules, requiresLinkedModules } from "../computers/agents-module-access.ts";
 import { gatewayRpcMethods, type CustomRoutedMethod } from "./gateway-rpc-policy.ts";
+import { ownerUserId } from "./actor.ts";
 import { linkedArchive } from "./routed-archived.ts";
 
 export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
@@ -222,7 +223,8 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
       refuseRemoteWorktree(method, request, core?.computers?.hello().capabilities.includes(REMOTE_WORKTREES));
 
     if (core) {
-      await requireModuleWork(core, method.localName, request);
+      // A linked computer acts for this gateway's owner.
+      await requireModuleWork(core, ownerUserId(core), method.localName, request);
       await refuseFrozen(core, method, request);
     }
 

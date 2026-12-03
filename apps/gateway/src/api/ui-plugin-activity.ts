@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { botActivityCandidates, botActivityDetails } from "../bots/plugin-activity.ts";
 import { coreState } from "../core/core-context.ts";
+import { actorUserId } from "./actor.ts";
 import type { GatewayCore } from "../core/core.ts";
 import {
   threadActivityDetails,
@@ -72,7 +73,7 @@ function snapshot(owner: string, scope: ActivityScope, fields: ReadonlySet<strin
 }
 
 export function pluginActivityHandlers(core: GatewayCore): Pick<UiHandlers, "getPluginActivity"> {
-  const { runtime, userId } = core[coreState].options;
+  const { runtime } = core[coreState].options;
 
   return {
     getPluginActivity: (request, context) =>
@@ -83,7 +84,7 @@ export function pluginActivityHandlers(core: GatewayCore): Pick<UiHandlers, "get
         if (request.fields.length !== fields.size || [...fields].some((field) => !FIELDS.has(field)))
           throw new ConnectError("Invalid plugin activity fields", Code.InvalidArgument);
 
-        return runDatabase(runtime, snapshot(userId, scope, fields), { signal: context.signal });
+        return runDatabase(runtime, snapshot(actorUserId(core, context), scope, fields), { signal: context.signal });
       }),
   };
 }

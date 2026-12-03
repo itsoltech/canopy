@@ -4,7 +4,7 @@ import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
 import { coreRun } from "../core/core-broadcast.ts";
-import { coreState } from "../core/core-context.ts";
+import { actorUserId } from "./actor.ts";
 import { coreAddProject } from "../core/core-add-project.ts";
 import { coreWorkspaceCloneSource } from "../core/workspace-clone-source.ts";
 import { coreCloneProject } from "../core/core-clone.ts";
@@ -36,8 +36,6 @@ export function projectsHandlers(
   | "updateWorkspace"
   | "removeWorkspace"
 > {
-  const { userId } = core[coreState].options;
-
   return {
     getOverview: () => guard(() => core.overview()),
 
@@ -77,17 +75,17 @@ export function projectsHandlers(
         return create(ui.ArchiveProjectResponseSchema);
       }),
 
-    listProjectSecrets: (request) =>
+    listProjectSecrets: (request, context) =>
       guard(async () =>
         create(ui.ListProjectSecretsResponseSchema, {
-          secrets: await coreRun(core, (s) => s.listProjectSecrets(userId, request.projectId)),
+          secrets: await coreRun(core, (s) => s.listProjectSecrets(actorUserId(core, context), request.projectId)),
         }),
       ),
 
-    putProjectSecret: (request) =>
+    putProjectSecret: (request, context) =>
       projectSecretWrite(async () => {
         const secret = await coreRun(core, (s) =>
-          s.putProjectSecret(userId, request.projectId, request.name, request.value),
+          s.putProjectSecret(actorUserId(core, context), request.projectId, request.name, request.value),
         );
 
         core.secrets.refresh();
@@ -95,17 +93,17 @@ export function projectsHandlers(
         return create(ui.PutProjectSecretResponseSchema, { secret });
       }),
 
-    putProjectLogin: (request) =>
+    putProjectLogin: (request, context) =>
       projectSecretWrite(async () => {
-        const secret = await coreRun(core, (s) => s.putProjectLogin(userId, request));
+        const secret = await coreRun(core, (s) => s.putProjectLogin(actorUserId(core, context), request));
         core.secrets.refresh();
 
         return create(ui.PutProjectSecretResponseSchema, { secret });
       }),
 
-    deleteProjectSecret: (request) =>
+    deleteProjectSecret: (request, context) =>
       projectSecretWrite(async () => {
-        await coreRun(core, (s) => s.deleteProjectSecret(userId, request.projectId, request.name));
+        await coreRun(core, (s) => s.deleteProjectSecret(actorUserId(core, context), request.projectId, request.name));
         core.secrets.refresh();
 
         return create(EmptySchema);

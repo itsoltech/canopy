@@ -7,8 +7,7 @@ import { tempDir } from "@canopy/testing";
 import { join } from "node:path";
 import { LogArchive } from "../src/diagnostics/log-archive.ts";
 import { requireLocalLogSource } from "../src/api/ui-diagnostics-logs.ts";
-import { mobileIdentity } from "../src/core/mobile-devices.ts";
-import { serviceIdentity } from "../src/api/auth.ts";
+import { actorContext, deviceActor, localServiceActor } from "../src/api/actor.ts";
 import { wireHello } from "../src/computers/hello.ts";
 import { REMOTE_THREAD_PANEL, THREAD_RANGES } from "@canopy/domain/computers";
 
@@ -23,14 +22,17 @@ test("paired phones, desktop renderers, linked and unidentified callers cannot i
     });
 
   const local = context();
-  local.values.set(serviceIdentity, true);
+  local.values.set(actorContext, localServiceActor(crypto.randomUUID()));
   expect(() => requireLocalLogSource(local)).not.toThrow();
   // No identity at all, e.g. a listener that authenticated nothing for this service.
   expect(() => requireLocalLogSource(context())).toThrow("private local service channel");
 
   for (const clientKind of ["mobile", "desktop"]) {
     const device = context();
-    device.values.set(mobileIdentity, { deviceId: crypto.randomUUID(), userId: crypto.randomUUID(), clientKind });
+    device.values.set(
+      actorContext,
+      deviceActor({ deviceId: crypto.randomUUID(), userId: crypto.randomUUID(), clientKind }),
+    );
     expect(() => requireLocalLogSource(device)).toThrow("private local service channel");
   }
 
@@ -42,6 +44,8 @@ test("paired phones, desktop renderers, linked and unidentified callers cannot i
     url: "",
   });
 
+  // A linked or internal call never inherits the local channel, even if an actor were copied onto its context.
+  remote.values.set(actorContext, localServiceActor(crypto.randomUUID()));
   expect(() => requireLocalLogSource(remote)).toThrow("private local service channel");
 });
 

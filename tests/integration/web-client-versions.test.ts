@@ -30,7 +30,7 @@ async function gateway(embedded: boolean) {
       }),
     host: "127.0.0.1",
     port: 0,
-    interceptors: [serviceTokenAuth(SERVICE_TOKEN, (version) => clients.seen(version))],
+    interceptors: [serviceTokenAuth(SERVICE_TOKEN, crypto.randomUUID(), (version) => clients.seen(version))],
   });
 
   cleanups.push(() => server.close());

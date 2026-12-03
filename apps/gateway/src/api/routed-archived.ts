@@ -5,7 +5,7 @@ import { isEntityId, splitId, THREAD_MIRROR } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
 import type { GatewayCore } from "../core/core.ts";
-import { coreState } from "../core/core-context.ts";
+import { actorUserId } from "./actor.ts";
 import { archivedPage, archivedScope, archivedWorkerIds } from "../store/archived-pagination.ts";
 import { ConfigIds } from "./routed-config.ts";
 import type { UiHandlers } from "./ui-service.ts";
@@ -36,7 +36,8 @@ export function linkedArchive(core: GatewayCore, local: UiHandlers): UiHandlers[
     if (workers.some((id) => !isEntityId(id)))
       throw new ConnectError("Invalid archived worker filter", Code.InvalidArgument);
     const query = request.query.trim().toLowerCase();
-    const scope = archivedScope(core[coreState].options.userId, projects, query, workers);
+    const user = actorUserId(core, context);
+    const scope = archivedScope(user, projects, query, workers);
 
     let cursor: typeof Cursor.Type | undefined;
 
@@ -68,11 +69,7 @@ export function linkedArchive(core: GatewayCore, local: UiHandlers): UiHandlers[
       pageToken: "",
     });
 
-    if (cursor)
-      localRequest.pageToken = archivedPage(core[coreState].options.userId, localRequest).token(
-        cursor.at,
-        splitId(cursor.id).id,
-      );
+    if (cursor) localRequest.pageToken = archivedPage(user, localRequest).token(cursor.at, splitId(cursor.id).id);
 
     const own =
       (projects.length && !localProjects.length) || (workers.length && !localWorkers.length)

@@ -3,20 +3,19 @@ import { ui } from "@canopy/contracts";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import { coreState } from "../core/core-context.ts";
 import { type GatewayCore } from "../core/core.ts";
-import { mobileGuard, mobileIdentity } from "../core/mobile-devices.ts";
+import { mobileGuard } from "../core/mobile-devices.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { serviceIdentity } from "./auth.ts";
+import { deviceOf, localService, ownerActor } from "./actor.ts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { DESKTOP_CLIENT_PROTOCOL, MIN_DESKTOP_CLIENT_PROTOCOL } from "@canopy/domain/release/protocol";
 
 function ownerDevice(core: GatewayCore, context: HandlerContext) {
-  const identity = context.values.get(mobileIdentity);
+  const actor = ownerActor(core, context);
 
-  return identity?.userId === core[coreState].options.userId ? identity : undefined;
+  return actor?.authKind === "device" ? actor : undefined;
 }
 
-const ownerClient = (core: GatewayCore, context: HandlerContext) =>
-  context.values.get(serviceIdentity) || !!ownerDevice(core, context);
+const ownerClient = (core: GatewayCore, context: HandlerContext) => !!ownerActor(core, context);
 
 function phoneIdentity(core: GatewayCore, context: HandlerContext) {
   const identity = ownerDevice(core, context);
@@ -33,8 +32,7 @@ function pairedPhone(core: GatewayCore, context: HandlerContext) {
 }
 
 const mayConfigurePushRelay = (core: GatewayCore, context: HandlerContext) =>
-  core.mobilePush.settingsEditable &&
-  (context.values.get(serviceIdentity) || ownerDevice(core, context)?.clientKind === "desktop");
+  core.mobilePush.settingsEditable && (localService(context) || ownerDevice(core, context)?.clientKind === "desktop");
 
 async function pushRelayGuard<A>(core: GatewayCore, context: HandlerContext, run: () => A | Promise<A>) {
   if (!mayConfigurePushRelay(core, context))
@@ -82,8 +80,7 @@ export function mobileHandlers(
         queuedPromptEdit: true,
         mobilePush: core.mobilePush.manualAvailable && !!phoneIdentity(core, context),
         managedMobilePush: core.mobilePush.managedAvailable && !!phoneIdentity(core, context),
-        localPushRelaySettings:
-          core.role === "desktop" && core.mobilePush.settingsEditable && context.values.get(serviceIdentity),
+        localPushRelaySettings: core.role === "desktop" && core.mobilePush.settingsEditable && localService(context),
         pushRelaySettings: mayConfigurePushRelay(core, context),
         // The identity's name only: a full computers snapshot (routes, peers, notices) is not needed here.
         gatewayName: core.computers?.hello().name || "your gateway",
@@ -138,7 +135,7 @@ export function mobileHandlers(
 
     unpairMobileDevice: (_r, context) =>
       mobileGuard(async () => {
-        const identity = context.values.get(mobileIdentity);
+        const identity = deviceOf(context);
 
         if (!identity) throw new ConnectError("Device token required", Code.Unauthenticated);
         await core.mobile.revoke(identity.deviceId, "device");

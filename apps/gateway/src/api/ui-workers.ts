@@ -9,13 +9,13 @@ import { guard } from "./ui-errors.ts";
 import { checkLinkedUpdates, requestComputerUpdate } from "../updates/linked.ts";
 import { linkedCliAccess } from "../computers/cli-access.ts";
 import { linkedWorkerSetting, requireSoftwareOwner, softwareOwner } from "./ui-acp-registry.ts";
-import { serviceIdentity } from "./auth.ts";
+import { deviceOf, localService } from "./actor.ts";
 import { dismissUpdateFailure, requestOwnAppUpdate } from "../updates/app.ts";
 import { manageUpdateRun } from "../updates/center-actions.ts";
 
 /** The app control channel belongs to the desktop app's own bundled gateway and its service token, never a device. */
 function localAppOnly(core: GatewayCore, context: HandlerContext) {
-  if (core.role !== "desktop" || !context.values.get(serviceIdentity))
+  if (core.role !== "desktop" || !localService(context))
     throw new ConnectError("Only the Canopy app on this computer can open its control channel", Code.PermissionDenied);
 }
 
@@ -102,7 +102,7 @@ export function workersHandlers(
         );
 
       if (request.action === "app") {
-        await requestOwnAppUpdate(core, request, context);
+        await requestOwnAppUpdate(core, request, deviceOf(context)?.deviceId ?? "");
 
         return snapshot();
       }

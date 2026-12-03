@@ -4,7 +4,7 @@ import { MentionKind, MentionSchema, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { GatewayCore } from "@canopy/gateway/core";
-import { serviceTokenAuth, uiHandlers } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { startGrpcServer } from "@canopy/transport";
@@ -78,7 +78,7 @@ async function canceledCreation(fixture: Awaited<ReturnType<typeof linkedProject
           yield* handlers.createThreadWithProgress(request, context);
         },
       }),
-    interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+    interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(a.gw.core))],
     host: "127.0.0.1",
     port: 0,
   });
@@ -212,7 +212,7 @@ describe.skipIf(!dockerAvailable)("read-only creation recovery", () => {
 
     const server = await startGrpcServer({
       routes: (router) => router.service(ui.GatewayService, handlers),
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(gw.core))],
       host: "127.0.0.1",
       port: 0,
     });

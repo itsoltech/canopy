@@ -12,7 +12,7 @@ import { ThreadDirectory } from "../files/thread-directory.ts";
 import { ThreadHighlight } from "../files/thread-highlight.ts";
 import { ThreadWatch } from "../files/thread-watch.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { serviceIdentity } from "./auth.ts";
+import { localService } from "./actor.ts";
 import { cleanUpFailedWorktree } from "../worktrees/failed-cleanup.ts";
 
 /** Git worktrees (docs/worktrees.md): settings scopes and the composer's refs; a thread's folder and files. */
@@ -111,7 +111,7 @@ export function worktreesHandlers(
       }),
     openThreadFile: (request, context) =>
       guard(async () => {
-        if (core.role !== "desktop" || !context.values.get(serviceIdentity))
+        if (core.role !== "desktop" || !localService(context))
           throw new ConnectError("Open files from the Canopy app on this computer.", Code.PermissionDenied);
         await files.open(request);
 
@@ -119,7 +119,7 @@ export function worktreesHandlers(
       }),
     revealThreadFile: (request, context) =>
       guard(async () => {
-        if (core.role !== "desktop" || !context.values.get(serviceIdentity))
+        if (core.role !== "desktop" || !localService(context))
           throw new ConnectError("Reveal files from the Canopy app on this computer.", Code.PermissionDenied);
         await files.reveal(request);
 

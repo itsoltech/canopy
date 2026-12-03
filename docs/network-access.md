@@ -1,5 +1,9 @@
 # Dostęp sieciowy (Network access)
 
+Aktualizacja (2026-12-03, kod źródłowy): interceptor każdego listenera ustawia niezmienny
+`ActorContext` żądania, a metody `localServiceOnly` sprawdza wspólna warstwa przed handlerem
+([Uwierzytelnianie](#uwierzytelnianie-na-listenerze)).
+
 Aktualizacja (2026-12-03, kod źródłowy): uwierzytelnienie tokenu urządzenia jest pamiętane
 krótko i unieważniane synchronicznie przy odwołaniu
 ([Uwierzytelnianie](#uwierzytelnianie-na-listenerze)).
@@ -142,14 +146,25 @@ od razu usuwa jego wpisy i przerywa jego strumienie. Odczyt bazy rozpoczęty prz
 nie dopuści już tego urządzenia. Zmiany tabeli urządzeń poza odwołaniem wymagają
 `MobileDevices.reset()`. Zamknięcie gatewaya wyłącza tę pamięć.
 
+Interceptor każdego listenera buduje raz na żądanie niezmienny `ActorContext`
+([actor.ts](../apps/gateway/src/api/actor.ts)). Na porcie procesu jest to aktor
+`localService` z `userId` właściciela gatewaya. Na Network access jest to aktor
+`device` z `userId`, `deviceId` i `clientKind` (`mobile` albo `desktop`) urządzenia.
+Wywołania połączonych komputerów (`canopy.link`) nie niosą aktora.
+
 Operacje lokalne wymagają pozytywnej tożsamości usługi z portu procesu
-(`localService`: `serviceIdentity === true` i protokół inny niż `canopy.link`).
+(`localService`: aktor `localService` i protokół inny niż `canopy.link`).
+Metody z `auth: "localServiceOnly"` w `GATEWAY_RPC_POLICY` sprawdza wspólna
+warstwa ([actor-policy.ts](../apps/gateway/src/api/actor-policy.ts)) przed handlerem.
 Sparowany telefon, zdalny desktop i połączony komputer dostają `PermissionDenied`.
 Dotyczy to rejestracji źródeł logów (`WatchDiagnosticsLogSource`,
 `ReplyDiagnosticsLogSource`), ogłoszenia obecności
 (`ManageComputer` z `action: "presence"`), otwierania i pokazywania plików, kanału
 sterowania aplikacją desktopową oraz diagnostyki i powiązania GitHub sesji
-przeglądarki bez urządzenia. Odwołanie urządzenia anuluje jego strumienie.
+przeglądarki bez urządzenia. Metod spoza listy dozwolonej dla łącza (`acceptLinked: false`,
+na przykład `OpenThreadFile` i `RevealThreadFile`) połączony komputer w ogóle nie wywoła:
+warstwa łącza odrzuca je kodem `Unimplemented`, zanim żądanie dotrze do sprawdzenia
+z `PermissionDenied`. Odwołanie urządzenia anuluje jego strumienie.
 Gateway opróżnia kolejkę anulowanej subskrypcji overview i sprawdza odwołanie
 przed wysłaniem odpowiedzi. `UnpairMobileDevice` po skutecznym odwołaniu własnego
 tokena zwraca puste potwierdzenie. Pakiety wcześniej przekazane transportowi

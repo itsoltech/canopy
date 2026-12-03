@@ -1,26 +1,23 @@
 import { WEB_VERSION_HEADER } from "@canopy/domain/release/web-version";
 import { timingSafeEqual } from "node:crypto";
-import { Code, ConnectError, createContextKey, type HandlerContext, type Interceptor } from "@connectrpc/connect";
+import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { mobileIdentity, type MobileDevices } from "../core/mobile-devices.ts";
-
-/** Authenticated BFF service token on the process listener. Never set on the public Network access listener. */
-export const serviceIdentity = createContextKey(false);
-
-/** Positive check for the private local channel: a device token, a linked peer or a missing identity never pass. */
-export const localService = (context: HandlerContext) =>
-  context.protocolName !== "canopy.link" && context.values.get(serviceIdentity) === true;
+import type { MobileDevices } from "../core/mobile-devices.ts";
+import { actorContext, deviceActor, localServiceActor } from "./actor.ts";
 
 const bearerOf = (header: Headers) => /^Bearer\s+(\S+)$/i.exec(header.get("authorization") ?? "")?.[1] ?? "";
 
 /**
- * The process listener: GatewayService accepts only the private BFF service token. Device tokens belong to
- * Network access. WorkerLinkService authenticates workers itself and is not affected.
- * `web` hears the version every caller reports, "" when it sends none.
+ * The process listener: GatewayService accepts only the private BFF service token, which acts for
+ * `ownerUserId`. Device tokens belong to Network access. WorkerLinkService authenticates workers itself and is
+ * not affected. `web` hears the version every caller reports, "" when it sends none.
  */
-export function serviceTokenAuth(token: string, web?: (webVersion: string) => void): Interceptor {
+export function serviceTokenAuth(token: string, ownerUserId: string, web?: (webVersion: string) => void): Interceptor {
   if (token.length < 32) throw new Error("UI service token must have at least 32 characters");
+
+  if (!ownerUserId) throw new Error("UI service token needs the gateway owner");
   const expected = Buffer.from(token);
+  const actor = localServiceActor(ownerUserId);
 
   return (next) => async (request) => {
     if (request.service.typeName !== ui.GatewayService.typeName) return next(request);
@@ -28,7 +25,7 @@ export function serviceTokenAuth(token: string, web?: (webVersion: string) => vo
 
     if (presented.length !== expected.length || !timingSafeEqual(presented, expected))
       throw new ConnectError("Invalid UI service token", Code.Unauthenticated);
-    request.contextValues.set(serviceIdentity, true);
+    request.contextValues.set(actorContext, actor);
     web?.(request.header.get(WEB_VERSION_HEADER) ?? "");
 
     return next(request);
@@ -40,7 +37,7 @@ export function serviceTokenAuth(token: string, web?: (webVersion: string) => vo
  * desktops, scoped to the single owner. Each core service enforces ownership independently. The BFF service
  * token is never valid here, so no caller on this listener can reach the private local channel.
  */
-export function deviceTokenAuth(mobile: MobileDevices): Interceptor {
+export function deviceTokenAuth(mobile: Pick<MobileDevices, "admit">): Interceptor {
   return (next) => async (request) => {
     if (request.service.typeName !== ui.GatewayService.typeName) return next(request);
     const controller = new AbortController();
@@ -48,9 +45,15 @@ export function deviceTokenAuth(mobile: MobileDevices): Interceptor {
     const admitted = await mobile.admit(bearerOf(request.header), controller);
 
     if (!admitted) throw new ConnectError("Invalid or revoked device token", Code.Unauthenticated);
-
-    request.contextValues.set(mobileIdentity, admitted.identity);
     const { release } = admitted;
+    const actor = deviceActor(admitted.identity);
+
+    if (!actor) {
+      release();
+      throw new ConnectError("Invalid or revoked device token", Code.Unauthenticated);
+    }
+
+    request.contextValues.set(actorContext, actor);
 
     try {
       controller.signal.throwIfAborted();

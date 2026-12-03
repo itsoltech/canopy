@@ -10,7 +10,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel, startGrpcServer } from "@canopy/transport";
 import { Effect, Match } from "effect";
 import { SqlClient } from "effect/sql";
-import { remoteServe, serviceTokenAuth, uiHandlers, uiRoutes } from "@canopy/gateway/api";
+import { ownerUserId, remoteServe, serviceTokenAuth, uiHandlers, uiRoutes } from "@canopy/gateway/api";
 import { GatewayCore } from "@canopy/gateway/core";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -782,7 +782,11 @@ describe.skipIf(!dockerAvailable)("durable read-only thread mirrors across two g
     a.core.computers = la;
     a.core.network = la.options.network;
     await la.start();
-    const grpc = await startGrpcServer({ routes: uiRoutes(core), interceptors: [serviceTokenAuth(SERVICE_TOKEN)] });
+
+    const grpc = await startGrpcServer({
+      routes: uiRoutes(core),
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(core))],
+    });
 
     const api = createClient(
       ui.GatewayService,

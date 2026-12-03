@@ -3,6 +3,7 @@ import { bots, ui } from "@canopy/contracts";
 import type { ModuleId } from "@canopy/domain";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { coreState } from "../core/core-context.ts";
+import { actorUserId } from "./actor.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { moduleDisabledMessage, ownerModuleEnabled } from "../store/module-access.ts";
 import { PLAIN, stream, unary, type Handler } from "./routed-context.ts";
@@ -118,7 +119,8 @@ export function moduleStreamSignal(core: GatewayCore, method: string, signal: Ab
   return module ? AbortSignal.any([signal, core[coreState].moduleStreams[module].signal]) : signal;
 }
 
-export async function requireModuleWork(core: GatewayCore, method: string, request: Message) {
+/** `userId` is the user whose module settings apply: the caller, or the owner for a linked computer. */
+export async function requireModuleWork(core: GatewayCore, userId: string, method: string, request: Message) {
   const module = workModule(method);
 
   if (!module) return;
@@ -142,8 +144,6 @@ export async function requireModuleWork(core: GatewayCore, method: string, reque
   // Settings → Agent tools operates on a separate worker session.
   if (isMessage(request, ui.RunAgentToolRequestSchema) && !PLAIN.test(request.operation?.session ?? "")) return;
 
-  const { userId } = core[coreState].options;
-
   if (!(await core[coreState].actions.run(ownerModuleEnabled(userId, module))))
     throw new ConnectError(moduleDisabledMessage(module), Code.FailedPrecondition);
 }
@@ -163,13 +163,13 @@ export function guardModuleWork(core: GatewayCore, handlers: UiHandlers): UiHand
     own[method.localName] =
       method.methodKind === "unary"
         ? async (request, context) => {
-            await requireModuleWork(core, method.localName, request);
+            await requireModuleWork(core, actorUserId(core, context), method.localName, request);
 
             return unary(handle, request, context);
           }
         : async function* (request, context) {
             const signal = moduleStreamSignal(core, method.localName, context.signal);
-            await requireModuleWork(core, method.localName, request);
+            await requireModuleWork(core, actorUserId(core, context), method.localName, request);
             signal.throwIfAborted();
             yield* stream(handle, request, { ...context, signal });
           };
