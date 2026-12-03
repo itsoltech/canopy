@@ -1,0 +1,106 @@
+<script lang="ts">
+  import type { ui } from "@canopy/contracts";
+  import Crumb from "#lib/features/navigation/Crumb.svelte";
+  import TopBar from "#lib/features/navigation/TopBar.svelte";
+  import type { ThreadState } from "#lib/features/threads/thread-state.svelte.ts";
+  import type { ThreadWorkspace } from "#lib/features/workspace/thread-workspace.svelte.ts";
+  import WorkspaceFilesToggle from "#lib/features/workspace/WorkspaceFilesToggle.svelte";
+  import WorkspaceTabs from "#lib/features/workspace/WorkspaceTabs.svelte";
+  import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
+  import IconButton from "#lib/shared/ui/IconButton.svelte";
+  import MenuItem from "#lib/shared/ui/MenuItem.svelte";
+  import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
+  import Skeleton from "#lib/shared/ui/Skeleton.svelte";
+  import ThreadMenuItems from "./ThreadMenuItems.svelte";
+  import ThreadSyncProgress from "./ThreadSyncProgress.svelte";
+  import ThreadSyncStatus from "./ThreadSyncStatus.svelte";
+
+  /** The thread page's header: project, workspace tabs, thread menu and the side panel toggles. */
+  let {
+    thread,
+    project,
+    view,
+    workspaceState,
+    away,
+    worktreeRemoved,
+    working,
+    pending,
+    onsearch,
+    ontogglefiles,
+    ontogglepreview,
+  }: {
+    thread: ui.Thread | undefined;
+    project: ui.Project | undefined;
+    view: ThreadState;
+    workspaceState: ThreadWorkspace;
+    /** Why the thread's computer is away (read-only meanwhile). */
+    away: string | undefined;
+    worktreeRemoved: boolean;
+    working: boolean;
+    /** Questions waiting for you. */
+    pending: number;
+    onsearch: () => void;
+    ontogglefiles: () => void;
+    ontogglepreview: () => void;
+  } = $props();
+</script>
+
+<TopBar description={worktreeRemoved ? "Read-only · Worktree removed" : away ? `Read-only. ${away}` : undefined}>
+  {#if thread}
+    <Crumb
+      markOnly
+      href={project
+        ? project.kind === "scratch"
+          ? "/settings/threads"
+          : `/settings/projects/${project.id}`
+        : undefined}
+      >{#snippet mark()}{#key thread.id}<ThreadSyncStatus
+            syncing={!away && !view.failure && view.connection !== "live"}
+          >
+            <ProjectMark
+              name={project?.name ?? "?"}
+              kind={project?.kind}
+              color={project?.color}
+              imageBase64={project?.imageBase64}
+            />
+          </ThreadSyncStatus>{/key}{/snippet}<span class="sr-only">{project?.name ?? "Project"}</span></Crumb
+    >
+  {:else}
+    <Crumb><Skeleton class="size-5" /></Crumb>
+  {/if}
+  {#snippet workspace()}<WorkspaceTabs
+      state={workspaceState}
+      title={thread?.title ?? "Thread"}
+      titleGenerating={thread?.titleGenerating}
+      {working}
+      {pending}
+    />{/snippet}
+  {#snippet actions()}
+    <ThreadSyncProgress status={view.syncStatus} />
+    {#if thread}<div class="max-sm:hidden">
+        <DropdownMenu label="Thread actions" placement="bottom-end">
+          {#snippet trigger(props)}<IconButton icon="ellipsis-horizontal" label="Thread actions" {...props} />{/snippet}
+          {#if thread}<ThreadMenuItems {thread} omit={["open"]} />{/if}
+          <MenuItem icon="magnifying-glass" onselect={onsearch}>Search thread</MenuItem>
+        </DropdownMenu>
+      </div>{/if}
+    <WorkspaceFilesToggle
+      pressed={workspaceState.wide ? workspaceState.filesOpen && workspaceState.panelMode === "files" : undefined}
+      onclick={ontogglefiles}
+    />
+    <IconButton
+      size="sm"
+      icon="arrows-right-left"
+      label={workspaceState.panelOpen && workspaceState.panelMode === "diff" ? "Close diff" : "Open diff"}
+      aria-pressed={workspaceState.panelOpen && workspaceState.panelMode === "diff"}
+      onclick={() => workspaceState.showPanel("diff")}
+    />
+    <IconButton
+      size="sm"
+      icon="computer-desktop"
+      label={workspaceState.filesOpen && workspaceState.panelMode === "preview" ? "Close preview" : "Open preview"}
+      aria-pressed={workspaceState.filesOpen && workspaceState.panelMode === "preview"}
+      onclick={ontogglepreview}
+    />
+  {/snippet}
+</TopBar>
