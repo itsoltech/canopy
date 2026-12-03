@@ -39,12 +39,13 @@ test("the thread PR list refreshes pending checks after merge and publishes thei
       (value) => value.thread?.newestPullRequest?.checksState === "success",
     );
 
+    const expectedRevision = initial.revision + 1n;
     expect(updated.thread?.newestPullRequest?.checksState).toBe("success");
-    expect(updated.thread?.pullRequestRevision).toBe(initial.revision + 1n);
+    expect(updated.thread?.pullRequestRevision).toBe(expectedRevision);
     const fresh = await list();
     expect(fresh.links[0]?.summary?.state).toBe("merged");
     expect(fresh.links[0]?.summary?.checksState).toBe("success");
-    expect(fresh.revision).toBe(updated.thread?.pullRequestRevision);
+    expect(fresh.revision).toBe(expectedRevision);
     expect(fixture.requests.slice(before).filter((request) => request.resource === "CanopyPullRequest")).toHaveLength(
       1,
     );
