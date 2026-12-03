@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { PermissionMode, type ui } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { describeCron, scheduleHeading, scheduleRunLabel } from "@canopy/domain/schedule-display";
+import { describeCron, scheduleHeading, scheduleRunLabel } from "@canopy/client-state/schedule-display";
 import { dayKey } from "@canopy/domain/format";
 import { useOverview } from "../../state/overview";
 import { useOverviewThread, useOverviewThreads } from "../../state/overview-threads";

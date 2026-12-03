@@ -34,7 +34,7 @@ if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
   fi
   # A same-SHA native build can have succeeded after its parallel Android OTA step failed.
   if [ "$last" != "$HEAD_SHA" ] && [ "${FORCE:-false}" != true ] && git diff --quiet "$last" HEAD -- \
-    . ../../packages/contracts ../../packages/domain ../../packages/syntax ../../packages/ui ../../package.json ../../bun.lock \
+    . ../../packages/client-state ../../packages/contracts ../../packages/domain ../../packages/syntax ../../packages/ui ../../package.json ../../bun.lock \
     "../web/static/channels/$CHANNEL/expo-icon.png" \
     "../web/static/channels/$CHANNEL/adaptive-*.png" "../web/static/channels/$CHANNEL/splash.png" \
     "../../design/brand/apple/canopy-$CHANNEL.icon" \

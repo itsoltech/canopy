@@ -1,5 +1,5 @@
 import { PermissionMode, type ui } from "@canopy/contracts";
-import { SPAWN_PERMISSION_MODES } from "./permission-modes.ts";
+import { SPAWN_PERMISSION_MODES } from "@canopy/domain";
 
 const permissionRank = (mode: PermissionMode) =>
   SPAWN_PERMISSION_MODES.findIndex((key) => key.toUpperCase() === PermissionMode[mode]);

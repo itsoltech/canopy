@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import type { github } from "@canopy/contracts";
   import { GITHUB_HOME, splitId } from "@canopy/domain/computers";
-  import { pullRequestPickerItems, type PullRequestPickerItem } from "@canopy/domain/github-pr-picker";
+  import { pullRequestPickerItems, type PullRequestPickerItem } from "@canopy/client-state/github-pr-picker";
   import type { ClassValue } from "svelte/elements";
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";

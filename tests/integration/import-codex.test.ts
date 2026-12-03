@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Provider, ProviderConfigurationMode } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
-import { failurePresentation } from "@canopy/domain/failure-presentation";
+import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { probeRecords } from "./fixtures/instance-probe.ts";
 import { treeFingerprint } from "../../apps/worker/src/import/fixtures/install.ts";
 import { eventually } from "./support/gateway.ts";

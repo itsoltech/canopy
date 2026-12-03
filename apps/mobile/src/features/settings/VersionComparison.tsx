@@ -1,4 +1,4 @@
-import { textChanges } from "@canopy/domain/environment-review";
+import { textChanges } from "@canopy/client-state/environment-review";
 import { Notice } from "../../ui/components";
 import { SettingsValue } from "./SettingsValue";
 

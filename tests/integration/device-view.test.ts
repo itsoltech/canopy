@@ -4,7 +4,7 @@ import {
   deviceViewStorageKey,
   deviceSidebarSettings,
   legacyDeviceView,
-} from "@canopy/domain/device-view";
+} from "@canopy/client-state/device-view";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { materializeSettings, settingsValues } from "../../apps/gateway/src/config-sync/settings.ts";

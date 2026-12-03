@@ -1,6 +1,6 @@
 import { ScrollView, Text, View } from "react-native";
 import { Provider, ui, type SandboxProfileBinding } from "@canopy/contracts";
-import type { ComposerPick } from "@canopy/domain/composer-choices";
+import type { ComposerPick } from "@canopy/client-state/composer-choices";
 import { ComposerBox, ComposerPill } from "./ComposerBox";
 import { styles, useColors } from "../../ui/theme";
 import { useAppearance } from "../../state/appearance";
@@ -13,7 +13,7 @@ import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
 import { composerGeometry } from "../composer/geometry";
 import type { useQuoteDraft } from "../quotes/useQuoteDraft";
 import type { useComposerSettings } from "./useComposerSettings";
-import { composerPending } from "@canopy/domain/composer-pending";
+import { composerPending } from "@canopy/client-state/composer-pending";
 import { DraftActions } from "../drafts/DraftActions";
 import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";

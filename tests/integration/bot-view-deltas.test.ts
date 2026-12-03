@@ -3,7 +3,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
-import { applyBotConversation, applyBotExchange } from "@canopy/domain/bot-snapshot";
+import { applyBotConversation, applyBotExchange } from "@canopy/client-state/bot-snapshot";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";

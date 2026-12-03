@@ -7,7 +7,7 @@ import {
   accessWithAll,
   sameAccess,
   type AccessChoice,
-} from "@canopy/domain/access-picker";
+} from "@canopy/client-state/access-picker";
 import { PickerSheet, type PickerSection } from "../../ui/Picker";
 import { Switch } from "../../ui/Switch";
 import { font, styles, useColors } from "../../ui/theme";

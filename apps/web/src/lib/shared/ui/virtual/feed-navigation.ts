@@ -1,4 +1,4 @@
-import type { ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { tick } from "svelte";
 import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
 import { answerStart, moveToAnswer } from "./answer-scroll.ts";

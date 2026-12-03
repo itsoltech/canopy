@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { ComposerConnection } from "@canopy/domain/composer-connection";
+import { ComposerConnection } from "@canopy/client-state/composer-connection";
 
 export function useComposerConnection(key: string, live: boolean) {
   const connection = useMemo(() => new ComposerConnection(), [key]);

@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
-import { projectChoices } from "./projects.ts";
+import { projectChoices } from "@canopy/domain/projects";
 import { changesArchived, indexChangesArchived } from "./archived-threads.ts";
-import { sidebarEntries } from "./sidebar-entries.ts";
+import { sidebarEntries } from "@canopy/domain/sidebar-entries";
 import { sameSidebarRow, sidebarRows } from "./sidebar-rows.ts";
 import {
   collapsedArchivedThread,

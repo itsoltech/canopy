@@ -1,7 +1,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import type { ArchivedFilter, ArchivedPageState } from "@canopy/domain/archived-threads";
-import { isArchivedSidebarThread } from "@canopy/domain/sidebar-threads";
+import type { ArchivedFilter, ArchivedPageState } from "@canopy/client-state/archived-threads";
+import { isArchivedSidebarThread } from "@canopy/client-state/sidebar-threads";
 import type { ThreadCacheStorage } from "./thread-cache";
 import { archiveKey, decodeArchive, encodeArchive } from "./archived-cache-codec";
 import { mergeArchivedThread, mergeSavedPeers } from "./archived-rows";

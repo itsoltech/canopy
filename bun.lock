@@ -26,6 +26,7 @@
       "version": "0.1.0",
       "devDependencies": {
         "@bufbuild/protobuf": "2.17.0",
+        "@canopy/client-state": "workspace:*",
         "@canopy/consolidation": "workspace:*",
         "@canopy/contracts": "workspace:*",
         "@canopy/db": "workspace:*",
@@ -90,6 +91,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "2.17.0",
+        "@canopy/client-state": "workspace:*",
         "@canopy/contracts": "workspace:*",
         "@canopy/domain": "workspace:*",
         "@canopy/syntax": "workspace:*",
@@ -155,6 +157,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "2.17.0",
+        "@canopy/client-state": "workspace:*",
         "@canopy/contracts": "workspace:*",
         "@canopy/domain": "workspace:*",
         "@canopy/logs": "workspace:*",
@@ -238,6 +241,16 @@
       },
       "devDependencies": {
         "@canopy/testing": "workspace:*",
+      },
+    },
+    "packages/client-state": {
+      "name": "@canopy/client-state",
+      "version": "0.0.0",
+      "dependencies": {
+        "@bufbuild/protobuf": "2.17.0",
+        "@canopy/contracts": "workspace:*",
+        "@canopy/domain": "workspace:*",
+        "effect": "4.1.5",
       },
     },
     "packages/codex-protocol": {
@@ -359,6 +372,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "2.17.0",
+        "@canopy/client-state": "workspace:*",
         "@canopy/consolidation": "workspace:*",
         "@canopy/contracts": "workspace:*",
         "@canopy/db": "workspace:*",
@@ -604,6 +618,8 @@
     "@bufbuild/protoplugin": ["@bufbuild/protoplugin@2.17.0", "", { "dependencies": { "@bufbuild/protobuf": "2.17.0", "@typescript/vfs": "^1.6.2", "typescript": "5.4.5" } }, "sha512-4ExU8AGygKkwIx3U8D5kyBOn9rcCM1qnj4wCP95RbP1CRe73QvVGHQ/lOp6IQiyvQMh9BGrYGht+ZDa8gwC2fg=="],
 
     "@canopy/acp": ["@canopy/acp@workspace:packages/acp"],
+
+    "@canopy/client-state": ["@canopy/client-state@workspace:packages/client-state"],
 
     "@canopy/codex-protocol": ["@canopy/codex-protocol@workspace:packages/codex-protocol"],
 

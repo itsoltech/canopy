@@ -3,7 +3,7 @@ import type { QueuedComposerEdit } from "./queued-composer-edit.ts";
 import type { PermissionModeKey } from "./labels.ts";
 import { requestJson, HttpError, type JsonBody } from "#lib/shared/http.ts";
 import { isJsonObject } from "#lib/shared/json.ts";
-import { resolvePendingSend } from "@canopy/domain/pending-send";
+import { resolvePendingSend } from "@canopy/client-state/pending-send";
 import { decode, encode } from "#lib/shared/wire.ts";
 import type { Mention } from "@canopy/contracts";
 import { mentionsToWire } from "#lib/features/mentions/wire.ts";

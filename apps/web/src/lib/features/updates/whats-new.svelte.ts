@@ -1,5 +1,5 @@
-import { AppUpdateHistory } from "@canopy/domain/release/app-history";
-import { deviceViewStorageKey } from "@canopy/domain/device-view";
+import { AppUpdateHistory } from "@canopy/client-state/app-update-history";
+import { deviceViewStorageKey } from "@canopy/client-state/device-view";
 import { aggregateNotes } from "@canopy/domain/release/note-range";
 import { parseNotesIndex, recentNotes, type NotesIndex } from "@canopy/domain/release/notes";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";

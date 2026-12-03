@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { failurePresentation } from "@canopy/domain/failure-presentation";
+import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
 
 describe.skipIf(!dockerAvailable)("Codex connections over the gateway↔worker link", () => {

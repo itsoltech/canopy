@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
-import { ArchivedThreadsPager, type ArchivedPageState } from "@canopy/domain/archived-threads";
+import { ArchivedThreadsPager, type ArchivedPageState } from "@canopy/client-state/archived-threads";
 import { tempDirs } from "@canopy/testing";
 import { PersistentArchivedCache } from "../../apps/mobile/src/storage/archived-cache.ts";
 import { clearPairedHistory } from "../../apps/mobile/src/storage/bot-cache.ts";

@@ -4,7 +4,7 @@ import { createGrpcTransport } from "@connectrpc/connect-node";
 import { Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { ThreadWatchRecovery, threadUpdateFailure, readThreadWatchFailure } from "@canopy/domain/thread-watch-recovery";
-import { ConnectionRecovery } from "@canopy/domain/connection-recovery";
+import { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { THREAD_BATCH_BYTES } from "@canopy/domain/thread-sync";
 import { startGrpcServer, startConnectHttpServer } from "@canopy/transport";

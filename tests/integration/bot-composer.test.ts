@@ -3,7 +3,7 @@ import { create, fromBinary } from "@bufbuild/protobuf";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { bots, CommandSchema, MentionKind, Provider } from "@canopy/contracts";
-import { BotComposerSync } from "@canopy/domain/bot-draft";
+import { BotComposerSync } from "@canopy/client-state/bot-draft";
 import { dockerAvailable } from "@canopy/db/testing";
 import { AttachmentStore, GatewayStore } from "@canopy/gateway/store";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";

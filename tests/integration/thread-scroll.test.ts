@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { DeviceViewPreferences } from "@canopy/domain/device-view";
+import { DeviceViewPreferences } from "@canopy/client-state/device-view";
 import {
   rememberThreadScroll,
   restoreThreadAnchor,
   threadAnchorOffset,
   THREAD_SCROLL_LIMIT,
   type SavedThreadScroll,
-} from "@canopy/domain/thread-scroll";
+} from "@canopy/client-state/thread-scroll";
 import { followingAfterScroll, ScrollIntent, scrollOrigin } from "../../apps/web/src/lib/shared/ui/virtual/scroll.ts";
 
 describe("client-local thread reading positions", () => {

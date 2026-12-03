@@ -1,7 +1,7 @@
 import type { PageLoad } from "./$types";
 import { botCache } from "#lib/features/bots/cache.ts";
 import { botList } from "#lib/features/bots/bot-list.svelte.ts";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { botViewKey } from "@canopy/client-state/bot-cache";
 import { bots } from "@canopy/contracts";
 import { decode } from "#lib/shared/wire.ts";
 import { bodyJson } from "#lib/shared/json.ts";

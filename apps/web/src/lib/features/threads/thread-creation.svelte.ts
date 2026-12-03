@@ -1,6 +1,6 @@
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import type { ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { ui } from "@canopy/contracts";
 import { DEFAULT_ATTACHMENT_LIMITS } from "@canopy/domain";
 import { Schema } from "effect";

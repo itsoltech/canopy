@@ -15,7 +15,7 @@ import { ScheduleRecurrence } from "./ScheduleRecurrence";
 import { availablePermission, permissionLabel } from "../threads/permissions";
 import { useComputerHome } from "../computers/presence";
 import { useWorkerOptions } from "../computers/worker-options";
-import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { splitId } from "@canopy/domain/computers";
 import { awayReason, formatPresenceTime } from "@canopy/domain/computer-presence";
 import {
@@ -28,7 +28,7 @@ import {
   duplicateSchedulePermission,
   duplicateScheduleTimes,
   scheduledFullAccessUnavailable,
-} from "@canopy/domain/schedule-display";
+} from "@canopy/client-state/schedule-display";
 
 /** Edits `schedule`, or creates a task: empty, or with the settings of `template` (Duplicate). */
 export function ScheduleEditor({

@@ -1,5 +1,5 @@
 import { Pressable, ScrollView, Text } from "react-native";
-import type { ComposerPendingItem } from "@canopy/domain/composer-pending";
+import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
 

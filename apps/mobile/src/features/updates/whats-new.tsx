@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { AppUpdateHistory } from "@canopy/domain/release/app-history";
+import { AppUpdateHistory } from "@canopy/client-state/app-update-history";
 import { aggregateNotes } from "@canopy/domain/release/note-range";
 import { fetchReleaseNotes, recentNotes, type NotesIndex } from "@canopy/domain/release/notes";
 import { loadDeviceView, mobileUpdateHistoryScope, saveDeviceView } from "../../storage/device-view";

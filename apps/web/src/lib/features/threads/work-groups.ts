@@ -3,7 +3,7 @@ import { ItemStatus } from "@canopy/contracts";
 import type { ui } from "@canopy/contracts";
 import type { TimelineEntry } from "./thread-types.ts";
 import type { ItemNode, TimelineRow } from "./timeline.ts";
-import { currentWorkHint, groupSummary, isToolItem, workCounts, workStatus } from "@canopy/domain/work-summary";
+import { currentWorkHint, groupSummary, isToolItem, workCounts, workStatus } from "@canopy/client-state/work-summary";
 import { isTurnResultNotice } from "@canopy/domain/turn-notices";
 import type { IconName } from "@canopy/ui/icons";
 import { blank } from "./work-segments.ts";

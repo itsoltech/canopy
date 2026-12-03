@@ -26,7 +26,7 @@
     worktreeSwitchFacts,
   } from "@canopy/domain/tools";
   import { scheduleOf, schedulesOf } from "./tools/bus-schedules.ts";
-  import { watchCallFacts } from "@canopy/domain/pr-check-display";
+  import { watchCallFacts } from "@canopy/client-state/pr-check-display";
   import MiniTranscript from "./tools/bus/MiniTranscript.svelte";
   import ScheduleSummary from "./tools/bus/ScheduleSummary.svelte";
   import ThreadSummaryList from "./tools/bus/ThreadSummaryList.svelte";

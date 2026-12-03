@@ -8,7 +8,7 @@ import {
   retainLinkedRows,
   retainProjects,
   workersWithAvailability,
-} from "@canopy/domain/linked-snapshot";
+} from "@canopy/client-state/linked-snapshot";
 import { eventually, failure } from "./support/gateway.ts";
 import { linkedTimeouts } from "./support/linked-timeouts.ts";
 

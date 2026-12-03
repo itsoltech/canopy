@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { bots, ui, type Mention } from "@canopy/contracts";
 import type { ChatEntry } from "@canopy/domain/bot-chat";
-import { canAnswerBotApproval } from "@canopy/domain/bot-snapshot";
+import { canAnswerBotApproval } from "@canopy/client-state/bot-snapshot";
 import { mentionsToWire } from "#lib/features/mentions/wire.ts";
 import { requestJson } from "#lib/shared/http.ts";
 import { encode } from "#lib/shared/wire.ts";

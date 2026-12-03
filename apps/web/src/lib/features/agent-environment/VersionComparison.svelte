@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
   import InstructionText from "./InstructionText.svelte";
-  import { textChanges } from "@canopy/domain/environment-review";
+  import { textChanges } from "@canopy/client-state/environment-review";
 
   let {
     local,

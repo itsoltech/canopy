@@ -38,7 +38,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { computerName } from "@canopy/domain/computer-presence";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
-  import type { ComposerConnection } from "@canopy/domain/composer-connection";
+  import type { ComposerConnection } from "@canopy/client-state/composer-connection";
   import { useThreadRewind } from "../rewind-state.svelte.ts";
   import { ComposerRewind } from "../composer-rewind.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";

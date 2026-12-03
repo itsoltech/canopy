@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import { applyThreadUpdate } from "./thread-snapshot.ts";
+import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { threadCacheCurrent, THREAD_WARM_LIMITS } from "./thread-warm-set.ts";
 
 /**

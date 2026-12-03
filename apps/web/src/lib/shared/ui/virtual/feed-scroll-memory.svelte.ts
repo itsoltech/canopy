@@ -1,4 +1,4 @@
-import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import type { FeedAnchor } from "./feed-anchor.ts";
 
 export const FEED_POSITION_TIMEOUT_MS = 2000;

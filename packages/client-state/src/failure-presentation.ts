@@ -1,5 +1,5 @@
-import { classifyFailure, type FailureCode } from "./failures.ts";
-import { codexLoginProblem } from "./codex-login-problems.ts";
+import { classifyFailure, type FailureCode } from "@canopy/domain/failures";
+import { codexLoginProblem } from "@canopy/domain/codex-login-problems";
 
 const explanations: Record<FailureCode, string> = {
   auth_required: "Your provider login was rejected or has expired.",

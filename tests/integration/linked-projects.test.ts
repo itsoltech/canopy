@@ -10,7 +10,7 @@ import {
   retainProjects,
   retainLinkedRows,
   upsertLinkedRows,
-} from "@canopy/domain/linked-snapshot";
+} from "@canopy/client-state/linked-snapshot";
 import { tempDir } from "@canopy/testing";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";

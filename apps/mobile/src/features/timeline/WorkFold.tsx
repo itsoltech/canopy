@@ -16,7 +16,7 @@ import { activityHeader } from "./activity-header";
 import { useLiveTime } from "../../ui/time";
 import { useViewportVisibility } from "../../ui/viewport";
 import { useSettled } from "../../ui/useSettled";
-import { WORK_HINT_SETTLE_MS } from "@canopy/domain/work-summary";
+import { WORK_HINT_SETTLE_MS } from "@canopy/client-state/work-summary";
 
 export type { WorkSummary } from "./turn-plan";
 

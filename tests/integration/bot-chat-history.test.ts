@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { bots } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { botEntries, layoutChat } from "@canopy/domain/bot-chat";
-import { applyBotConversation } from "@canopy/domain/bot-snapshot";
+import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { prependBotPage } from "@canopy/domain/history-pages";
 import { seedBotChatHistory } from "./support/bot-chat-history.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";

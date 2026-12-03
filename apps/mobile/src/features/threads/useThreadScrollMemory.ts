@@ -8,7 +8,7 @@ import {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { ui } from "@canopy/contracts";
-import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { useDevicePreferences } from "../settings/device-preferences";
 import type { useFollowingList } from "../../ui/useFollowingList";
 import type { ScrollItem } from "../../ui/thread-scroll-items";

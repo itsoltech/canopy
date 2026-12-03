@@ -9,7 +9,7 @@ import { Button, Notice, Sheet } from "../../ui/components";
 import { BotSettingsExtras } from "./BotSettingsExtras";
 import { BotSettingsFields } from "./BotSettingsFields";
 import { botProjectScopePatch, sameBotProjectScope } from "@canopy/domain/bot-project-scope";
-import { appearanceError, nameError, normalizeColor } from "@canopy/domain/bot-draft";
+import { appearanceError, nameError, normalizeColor } from "@canopy/client-state/bot-draft";
 import { useComputerHome } from "../computers/presence";
 import type { routedMobileClient } from "../../api/routes";
 

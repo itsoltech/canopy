@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AppUpdateHistory } from "@canopy/domain/release/app-history";
+import { AppUpdateHistory } from "@canopy/client-state/app-update-history";
 import type { DesktopAppHistory } from "@canopy/ui/desktop";
 
 /** Own app state follows the Electron profile, including switches between local and remote gateways. */

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { useIsFocused } from "expo-router";
 import { create, toJsonString } from "@bufbuild/protobuf";
-import { ComposerSync } from "@canopy/domain/composer-sync";
+import { ComposerSync } from "@canopy/client-state/composer-sync";
 import { ui } from "@canopy/contracts";
 import { composerTargetKey } from "@canopy/domain/composer-drafts";
 import { useSession } from "../../state/session";

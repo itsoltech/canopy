@@ -1,6 +1,6 @@
 import { fromBinary, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
-import { threadCacheTail } from "@canopy/domain/thread-cache-tail";
+import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 
 let generation = "";
 let lifetime = 0;

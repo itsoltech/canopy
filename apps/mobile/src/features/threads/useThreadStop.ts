@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ui } from "@canopy/contracts";
-import type { ComposerConnection } from "@canopy/domain/composer-connection";
+import type { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { useSession } from "../../state/session";
 
 export function useThreadStop(

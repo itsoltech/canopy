@@ -1094,7 +1094,7 @@ mogłoby nadal przyjmować nowe żądania. OkHttp wysyła PING co 60 s i zamyka 
 w kolejnym interwale; zwykłe odczyty strumienia nie mają read timeoutu. Strumień bez
 nagłówków odpowiedzi po 40 s kończy się błędem `timeout` i łączy ponownie (każdy obserwowany strumień
 zaczyna się od snapshotu, z którym idą nagłówki); żądania unary nie mają takiego limitu. Status
-połączenia używa wspólnej maszyny `@canopy/domain/connection-recovery`, opisanej poniżej.
+połączenia używa wspólnej maszyny `@canopy/client-state/connection-recovery`, opisanej poniżej.
 „Reconnect now” resetuje transport i backoff wszystkich subskrypcji; sukces streamu
 zeruje jego backoff. Zmiany natywnego probe i puli wymagają nowego builda iOS/Android, nie samego OTA.
 Po zmianie portu zapisuje nowe trasy również z odpowiedzi `UpdateNetworkAccess`, nawet
@@ -1105,7 +1105,7 @@ nie zapewnia relaya ani przejścia przez NAT.
 
 ### Stany połączenia i ponawianie
 
-Jedno źródło reguł dla mobile i web/desktop: `packages/domain/src/connection-recovery.ts`.
+Jedno źródło reguł dla mobile i web/desktop: `packages/client-state/src/connection-recovery.ts`.
 Stan dostępności jest niezależny od aktywności próby (`retrying`, `retryAt`):
 
 | Stan | Zdarzenie | Następny stan |
@@ -1325,7 +1325,7 @@ Na telefonie i komputerze musi istnieć przynajmniej jedna wspólna trasa siecio
 
 Overview i listy połączonych komputerów korzystają z lokalnej projekcji gatewaya,
 tak samo jak web/desktop. Reconnect nie usuwa ostatnich workerów, projektów, workspace'ów
-ani wątków niedostępnego domu (`domain/linked-snapshot.ts`). Wątki pozostają przygaszone
+ani wątków niedostępnego domu (`client-state/linked-snapshot.ts`). Wątki pozostają przygaszone
 i Read-only, otwierają się z lustra; wysyłanie i steering są wyłączone z powodem.
 Pickery zachowują opcje offline: akcje wymagające partnera są wyłączone, a filtr projektu
 nadal pozwala czytać jego wątki. Jawny snapshot domu, usunięcie i unlink uzgadniają
@@ -1691,7 +1691,7 @@ działającego OTA ustala wiersz telefonu w App updates; manifesty i historię g
 ## Interfejs zgodny z web
 
 Notki **Changed on two computers** używają wspólnej prezentacji
-`@canopy/domain/config-notice`, tak jak web. Nazwy pól, czytelne wartości, informacja
+`@canopy/client-state/config-notice`, tak jak web. Nazwy pól, czytelne wartości, informacja
 o właścicielu zachowanej wartości oraz akcje Restore/Dismiss i wybór wersji są wspólne
 dla wszystkich rodzajów konfiguracji. Połączenie instancji pokazuje jeden wiersz
 **Connects with**; sekrety pozostają opisane jako **A different key**. Mobile wykonuje
@@ -1734,7 +1734,7 @@ pokazuje w prawym panelu wybór rozmowy. Usunięcie innego bota pozostawia otwar
 Sekcja **Archived bots** udostępnia archiwum i przywracanie rozmów.
 
 Kreator otwiera wybór pierwszego modelu. Walidacja nazwy (w tym duplikatów)
-i normalizacja koloru `#RGB`/`#RRGGBB` są wspólne z kreatorem web w `domain/bot-draft`.
+i normalizacja koloru `#RGB`/`#RRGGBB` są wspólne z kreatorem web w `client-state/bot-draft`.
 Gateway nadal waliduje zapis. Oczekująca karta zgody oferuje **Change approval policy**
 przez istniejący `UpdateBot`; zmiana polityki nie stanowi odpowiedzi na kartę.
 
@@ -1962,7 +1962,7 @@ kursora lub pobiera początkową stronę historii.
 Katalogi modeli są przechowywane w pamięci przez czas życia klienta parowania
 i pobierane już przy widocznej liście workerów; kompozytor odczytuje je synchronicznie.
 Model, effort i uprawnienia następnej tury odtwarza `Thread.last_user_turn_choices`
-według wspólnej z web funkcji `domain/composer-choices`. Jawny wybór w szkicu ma
+według wspólnej z web funkcji `client-state/composer-choices`. Jawny wybór w szkicu ma
 pierwszeństwo i idzie z wiadomością, bez zmiany domyślnych wątku. Po ponownym
 otwarciu aplikacji gateway odtwarza ostatni wysłany wybór, również na innym urządzeniu
 i przez połączony komputer; szczegóły: [ui-api.md](ui-api.md#wybory-następnej-tury).
@@ -2086,7 +2086,7 @@ Settings korzysta ze wspólnych tokenów motywów Birch, Fern, Lagoon, Cedar, He
 Blossom i Ash. Typografia, kontrast, ustawienia diffów i format czasu nadal są
 zapisywane lokalnie w SecureStore.
 Rozwinięcie archiwum wątków i botów oraz szerokość i zwinięcie sidebara również należą do urządzenia
-(`DevicePreferences`, wspólny `@canopy/domain/device-view`). Filtr projektów,
+(`DevicePreferences`, wspólny `@canopy/client-state/device-view`). Filtr projektów,
 grupowanie i kolejność grup także należą do tego telefonu. Stan widoku jest zapisany
 w `canopy.client-view.v2.<scope>.json` w katalogu dokumentów, osobno dla certyfikatu
 gatewaya i identyfikatora parowania. Stary `canopy.settings.view.v1` w SecureStore
@@ -2790,13 +2790,13 @@ a oczekiwanie i zadania w tle zachowują oznaczenia. Pinned, Needs attention, Wo
 i archiwum zachowują pełną tożsamość projektu. Kolejność Custom pozostaje wewnątrz
 sekcji i worktree, poza przeniesieniem do Pinned.
 
-Sidebar korzysta z tych samych reguł co web w `@canopy/domain/sidebar-threads`,
+Sidebar korzysta z tych samych reguł co web w `@canopy/client-state/sidebar-threads`,
 `sidebar-entries`, `thread-tree` i `thread-activity`: subagenci nie mają osobnych głównych
 wierszy (także przypięci), a pytania kierowane do użytkownika oznaczają ich rodzica.
 Wątki boczne użytkownika są zagnieżdżone pod rodzicem; przypięty wątek boczny występuje
 tylko raz, jako główny wiersz. Na telefonie można rozwinąć je bez otwierania wątku.
 Wyszukiwanie tytułu wątku bocznego pokazuje rodzica. Archived używa wspólnego pagera
-`@canopy/domain/archived-threads`, filtrów projektu i wyszukiwania po stronie gatewaya;
+`@canopy/client-state/archived-threads`, filtrów projektu i wyszukiwania po stronie gatewaya;
 archiwalne wątki boczne pozostają w Previous agents pod rodzicem. Powiadomienia o wyniku
 subagenta zostają wewnątrz wątku, a pytanie do użytkownika wywołuje jeden alert rodzica.
 

@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "n
 import { join } from "node:path";
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
-import { matchesBotHistory } from "@canopy/domain/bot-cache";
+import { matchesBotHistory } from "@canopy/client-state/bot-cache";
 
 export const historyLimits = { count: 32, bytes: 96 * 1024 * 1024, entry: 16 * 1024 * 1024 };
 const keyPattern = /^(thread|chat|exchange)_([a-f0-9-]{36}(?:~[a-f0-9]{16})?)$/;

@@ -1,0 +1,48 @@
+{
+  "name": "@canopy/client-state",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./access-picker": "./src/access-picker.ts",
+    "./app-update-history": "./src/app-update-history.ts",
+    "./archived-threads": "./src/archived-threads.ts",
+    "./bot-cache": "./src/bot-cache.ts",
+    "./bot-draft": "./src/bot-draft.ts",
+    "./bot-snapshot": "./src/bot-snapshot.ts",
+    "./composer-choices": "./src/composer-choices.ts",
+    "./composer-connection": "./src/composer-connection.ts",
+    "./composer-pending": "./src/composer-pending.ts",
+    "./composer-sync": "./src/composer-sync.ts",
+    "./config-notice": "./src/config-notice.ts",
+    "./connection-recovery": "./src/connection-recovery.ts",
+    "./device-view": "./src/device-view.ts",
+    "./environment-review": "./src/environment-review.ts",
+    "./failure-presentation": "./src/failure-presentation.ts",
+    "./github-comment-drafts": "./src/github-comment-drafts.ts",
+    "./github-create-drafts": "./src/github-create-drafts.ts",
+    "./github-lifecycle-display": "./src/github-lifecycle-display.ts",
+    "./github-pr-picker": "./src/github-pr-picker.ts",
+    "./linked-snapshot": "./src/linked-snapshot.ts",
+    "./pending-send": "./src/pending-send.ts",
+    "./pr-check-display": "./src/pr-check-display.ts",
+    "./retained-threads": "./src/retained-threads.ts",
+    "./schedule-display": "./src/schedule-display.ts",
+    "./sidebar-rows": "./src/sidebar-rows.ts",
+    "./sidebar-threads": "./src/sidebar-threads.ts",
+    "./thread-cache-tail": "./src/thread-cache-tail.ts",
+    "./thread-scroll": "./src/thread-scroll.ts",
+    "./thread-warm-set": "./src/thread-warm-set.ts",
+    "./thread-warmer": "./src/thread-warmer.ts",
+    "./work-summary": "./src/work-summary.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@canopy/contracts": "workspace:*",
+    "@canopy/domain": "workspace:*",
+    "effect": "4.1.5"
+  }
+}

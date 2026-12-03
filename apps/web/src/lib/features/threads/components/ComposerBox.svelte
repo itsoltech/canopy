@@ -33,7 +33,7 @@
   import type { ComposerActivity } from "./composer-compaction.ts";
   import { tick } from "svelte";
   import type { github } from "@canopy/contracts";
-  import { composerPending } from "@canopy/domain/composer-pending";
+  import { composerPending } from "@canopy/client-state/composer-pending";
   import ComposerPending from "./ComposerPending.svelte";
   import { isWorkspaceFileDrag, workspaceFileDrag } from "#lib/features/workspace/file-drag.ts";
 

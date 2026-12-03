@@ -14,7 +14,7 @@
   import Input from "#lib/shared/ui/Input.svelte";
   import Textarea from "#lib/shared/ui/Textarea.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
-  import { methodSegmentLabel } from "@canopy/domain/github-lifecycle-display";
+  import { methodSegmentLabel } from "@canopy/client-state/github-lifecycle-display";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import Badge from "#lib/shared/ui/Badge.svelte";
   import MergeBlockers from "./MergeBlockers.svelte";

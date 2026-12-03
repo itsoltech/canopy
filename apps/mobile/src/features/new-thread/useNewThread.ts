@@ -18,7 +18,7 @@ import { useWorkerPresence } from "../computers/presence";
 import { useWorkspaceDraft } from "./useWorkspaceDraft";
 import { useThreadPlacement } from "./useThreadPlacement";
 import { newThreadChoices } from "./choices";
-import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { useNewThreadRole, type NewThreadRole } from "../agent-roles/useNewThreadRole";
 import { hasRoleMentions, ROLE_MENTIONS_OFF } from "../agent-roles/roles";
 

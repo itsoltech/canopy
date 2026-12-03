@@ -1,6 +1,6 @@
 import type { ui } from "@canopy/contracts";
-import { awayReason, formatPresenceTime } from "./computer-presence.ts";
-import { nodeRef, splitId } from "./computers.ts";
+import { awayReason, formatPresenceTime } from "@canopy/domain/computer-presence";
+import { nodeRef, splitId } from "@canopy/domain/computers";
 
 const computerOf = (computers: readonly ui.LinkedComputer[], node: string) =>
   computers.find((computer) => computer.nodeId === node || nodeRef(computer.nodeId) === node);

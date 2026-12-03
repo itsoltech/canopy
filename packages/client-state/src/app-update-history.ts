@@ -1,6 +1,6 @@
-import { DeviceViewPreferences } from "../device-view.ts";
-import { appVersionIncreased } from "./note-range.ts";
-import { releaseChannel } from "./version.ts";
+import { DeviceViewPreferences } from "./device-view.ts";
+import { appVersionIncreased } from "@canopy/domain/release/note-range";
+import { releaseChannel } from "@canopy/domain/release/version";
 
 /** Uses the client-local preference store, under a separate app scope (never account or linked-computer state). */
 export class AppUpdateHistory {

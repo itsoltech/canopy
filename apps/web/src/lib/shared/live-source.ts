@@ -1,5 +1,5 @@
 import { requireMigrationReview } from "./server-sqlite-migration.ts";
-import { ConnectionRecovery, type RecoverySnapshot } from "@canopy/domain/connection-recovery";
+import { ConnectionRecovery, type RecoverySnapshot } from "@canopy/client-state/connection-recovery";
 import {
   readThreadWatchFailure,
   threadUpdateFailure,

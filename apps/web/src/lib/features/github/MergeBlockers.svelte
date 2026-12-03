@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { mergeBlocker } from "@canopy/domain/github-lifecycle-display";
+  import { mergeBlocker } from "@canopy/client-state/github-lifecycle-display";
   import Button from "#lib/shared/ui/Button.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";

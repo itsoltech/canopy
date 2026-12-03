@@ -15,9 +15,13 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import SidebarArchivedSkeleton from "./SidebarArchivedSkeleton.svelte";
   import SidebarArchivedThread from "./SidebarArchivedThread.svelte";
-  import { ArchivedThreadsPager, changesArchived, type ArchivedPageState } from "@canopy/domain/archived-threads";
+  import { ArchivedThreadsPager, changesArchived, type ArchivedPageState } from "@canopy/client-state/archived-threads";
   import SidebarThreadChildren from "./SidebarThreadChildren.svelte";
-  import { collapsedArchivedThread, isArchivedSidebarThread, sidebarChildren } from "@canopy/domain/sidebar-threads";
+  import {
+    collapsedArchivedThread,
+    isArchivedSidebarThread,
+    sidebarChildren,
+  } from "@canopy/client-state/sidebar-threads";
 
   let {
     current,

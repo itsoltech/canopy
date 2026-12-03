@@ -3,7 +3,7 @@ import { toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
-import { applyBotConversation } from "@canopy/domain/bot-snapshot";
+import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { prependThreadPage, prependBotPage } from "@canopy/domain/history-pages";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";

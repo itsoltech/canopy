@@ -1,8 +1,8 @@
 import { untrack } from "svelte";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
-import { applyBotExchange } from "@canopy/domain/bot-snapshot";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { applyBotExchange } from "@canopy/client-state/bot-snapshot";
+import { botViewKey } from "@canopy/client-state/bot-cache";
 import { bodyJson } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
 import { botCache } from "./cache.ts";

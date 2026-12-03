@@ -1,6 +1,6 @@
 import type { ui } from "@canopy/contracts";
-import type { SidebarEntry } from "./sidebar-entries.ts";
-import { sameItems } from "./same-items.ts";
+import type { SidebarEntry } from "@canopy/domain/sidebar-entries";
+import { sameItems } from "@canopy/domain/same-items";
 import { sidebarChildren } from "./sidebar-threads.ts";
 
 type Sides = ReturnType<typeof sidebarChildren>["sides"];

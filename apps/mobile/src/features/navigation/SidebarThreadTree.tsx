@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useGlobalSearchParams, usePathname } from "expo-router";
 import type { ui } from "@canopy/contracts";
-import { sidebarChildren } from "@canopy/domain/sidebar-threads";
+import { sidebarChildren } from "@canopy/client-state/sidebar-threads";
 import { isSide } from "@canopy/domain/thread-tree";
 import { sameItems } from "@canopy/domain/same-items";
 import { isCalm, threadRowLabel } from "@canopy/domain/thread-activity";

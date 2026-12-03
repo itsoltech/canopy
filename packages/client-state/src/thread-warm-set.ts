@@ -1,6 +1,6 @@
 import type { ui } from "@canopy/contracts";
-import { workState } from "./thread-activity.ts";
-import { compareThreadOrder } from "./thread-order.ts";
+import { workState } from "@canopy/domain/thread-activity";
+import { compareThreadOrder } from "@canopy/domain/thread-order";
 
 export const THREAD_WARM_LIMITS = { recent: 12, count: 32, intervalMs: 2000, retryMs: 30_000 };
 

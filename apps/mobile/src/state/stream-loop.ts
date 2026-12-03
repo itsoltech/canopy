@@ -1,5 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { ConnectionRecovery } from "@canopy/domain/connection-recovery";
+import type { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 
 export interface StreamClock {
   now: () => number;

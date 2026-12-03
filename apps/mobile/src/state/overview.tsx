@@ -20,7 +20,7 @@ import {
   replaceComputerRows,
   upsertLinkedRows,
   workersWithAvailability,
-} from "@canopy/domain/linked-snapshot";
+} from "@canopy/client-state/linked-snapshot";
 import { projectChoices } from "@canopy/domain/projects";
 import { useSession } from "./session";
 import { changesOverview } from "./overview-bootstrap";

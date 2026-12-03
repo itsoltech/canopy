@@ -1,5 +1,5 @@
 import { Provider, type ui } from "@canopy/contracts";
-import { composerChoices } from "@canopy/domain/composer-choices";
+import { composerChoices } from "@canopy/client-state/composer-choices";
 import { modelOption, type ModelOption } from "./catalog.ts";
 import { instanceLabel, instanceOf, profileIdValue, providerKeyOf } from "#lib/features/threads/providers.ts";
 import type { DraftChoices } from "#lib/features/drafts/draft-content.ts";

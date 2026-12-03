@@ -1,7 +1,7 @@
 import { ThreadCache } from "@canopy/domain/thread-cache";
 import { ui } from "@canopy/contracts";
 import { loadHistory, removeHistory, saveThreadHistory } from "../desktop/history.ts";
-import { threadCacheTail } from "@canopy/domain/thread-cache-tail";
+import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 import { itemContents } from "./item-content-cache.ts";
 
 /**

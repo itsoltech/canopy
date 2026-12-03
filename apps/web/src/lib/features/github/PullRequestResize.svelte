@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
-  import { PULL_REQUEST_WIDTH } from "@canopy/domain/device-view";
+  import { PULL_REQUEST_WIDTH } from "@canopy/client-state/device-view";
   import ResizeHandle from "#lib/shared/ui/ResizeHandle.svelte";
   import { clampSize, type ResizeChange } from "#lib/shared/ui/resize-handle.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";

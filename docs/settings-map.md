@@ -243,7 +243,7 @@ Stan widoku jest lokalny dla urządzenia i gatewaya: filtr projektów, grupowani
 zwinięcie projektów i worktree,
 kolejność grup, sekcja Working, rozwinięcie archiwum wątków i botów,
 zwinięcie sidebara i panelu szczegółów wątku oraz szerokość sidebara i panelu PR.
-Wspólny `@canopy/domain/device-view` definiuje typowane pola, wartości domyślne,
+Wspólny `@canopy/client-state/device-view` definiuje typowane pola, wartości domyślne,
 klucze `canopy.client-view.v2.<scope>` i migrację. Web/desktop zapisuje localStorage,
 mobile plik JSON w katalogu dokumentów przez istniejący `expo-file-system` (bez zmian natywnych).
 Stare lokalne klucze `canopy:preferences:view` i `canopy.settings.view.v1` służą tylko

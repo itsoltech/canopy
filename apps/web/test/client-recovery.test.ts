@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { ComputerAway, liveSource, type LiveSourceEnvironment } from "../src/lib/shared/live-source";
-import type { RecoverySnapshot } from "@canopy/domain/connection-recovery";
+import type { RecoverySnapshot } from "@canopy/client-state/connection-recovery";
 
 class Source extends EventTarget implements EventSource {
   readonly CONNECTING = 0;

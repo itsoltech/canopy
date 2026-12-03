@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { SidebarRow } from "@canopy/domain/sidebar-rows";
+  import type { SidebarRow } from "@canopy/client-state/sidebar-rows";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { formatCount } from "#lib/shared/format.ts";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";

@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import type { ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { untrack } from "svelte";
 import type { ComposerFold } from "./components/composer-fold.svelte.ts";
 import type { ThreadRewind } from "./rewind-state.svelte.ts";

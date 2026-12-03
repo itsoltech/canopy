@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
-  import { scheduleHeading } from "@canopy/domain/schedule-display";
+  import { scheduleHeading } from "@canopy/client-state/schedule-display";
   import ScheduleStatus from "./ScheduleStatus.svelte";
 
   let { schedule }: { schedule: ui.Schedule } = $props();

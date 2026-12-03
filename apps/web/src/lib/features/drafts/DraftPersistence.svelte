@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { toJsonString } from "@bufbuild/protobuf";
   import { ui } from "@canopy/contracts";
-  import { ComposerSync } from "@canopy/domain/composer-sync";
+  import { ComposerSync } from "@canopy/client-state/composer-sync";
   import type { WebComposerDraft } from "./state.svelte.ts";
   import { useWorkspace, workspaceVersion } from "#lib/features/workspace/workspace.svelte.ts";
 

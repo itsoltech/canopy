@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { github } from "@canopy/contracts";
 import { agentBotOptions, agentProjectOptions } from "@canopy/domain/github-agent-access";
-import { sameAccess } from "@canopy/domain/access-picker";
+import { sameAccess } from "@canopy/client-state/access-picker";
 import { useAppearance } from "../../state/appearance";
 import { useBotList } from "../../state/bot-list";
 import { useOverview } from "../../state/overview";

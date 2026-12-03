@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import { threadCacheCurrent } from "@canopy/domain/thread-warm-set";
+import { threadCacheCurrent } from "@canopy/client-state/thread-warm-set";
 import { threadCache } from "./thread-cache.ts";
 
 let overviewHeads: readonly ui.ThreadSyncCursor[] = [];

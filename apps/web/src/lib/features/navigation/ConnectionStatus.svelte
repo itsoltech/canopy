@@ -3,7 +3,7 @@
   import StatusDot from "#lib/shared/ui/StatusDot.svelte";
   import type { Tone } from "#lib/shared/ui/tone.ts";
   import type { OverviewConnection } from "#lib/features/overview/overview-state.svelte.ts";
-  import type { RecoverySnapshot } from "@canopy/domain/connection-recovery";
+  import type { RecoverySnapshot } from "@canopy/client-state/connection-recovery";
   import Popover from "#lib/shared/ui/Popover.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";

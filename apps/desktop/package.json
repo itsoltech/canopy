@@ -24,6 +24,7 @@
     "@canopy/consolidation": "workspace:*",
     "@canopy/contracts": "workspace:*",
     "@canopy/db": "workspace:*",
+    "@canopy/client-state": "workspace:*",
     "@canopy/domain": "workspace:*",
     "@canopy/logs": "workspace:*",
     "@canopy/testing": "workspace:*",
