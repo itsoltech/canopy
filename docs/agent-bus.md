@@ -1,5 +1,10 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-03, kod źródłowy). Odrzucona notatka CI czeka na inną turę.
+Gateway pamięta, do której tury próbował ją dołączyć, także po restarcie.
+Ponowne dostarczenie notatek po zakończeniu tury nie wstrzymuje przetwarzania zdarzeń workera.
+[Checki CI](#checki-ci)
+
 Status (2026-12-02, kod źródłowy). `propose_plugin` publikuje ZIP do przeglądu przez właściciela w prywatnym wątku. Gateway SQLite przyjmuje wywołanie tylko w aktywnej turze po bezpośrednim wejściu właściciela. Potwierdzenie i wpis transkryptu zapisują się atomowo z paczką. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
 
 Status (2026-12-01). Dla lokalnej delegacji tego samego bota gateway rozpoznaje
@@ -340,7 +345,7 @@ tabele `pr_check_watches` i `pr_check_notes` (migracje `0148` i `0216`).
 - **Nowe commity.** Watch idzie za head SHA PR: nowy commit zeruje oceniony stan i oznacza notatkę „new commit”. Każdy śledzony commit dodaje przeskok (`hops` watcha = tura wywołująca + 1, plus liczba commitów), więc pętla „napraw, wypchnij, znów fail” bez człowieka przestaje budzić wątek na limicie 256; powyżej limitu notatka czeka na następną turę.
 - **Koniec.** Z notatką: wszystkie checki przeszły (`passed`; przy samym `failure` bez notatki), PR scalony lub zamknięty, `timeout`, brak checków commita przez 10 min (`no_checks`), utrata dostępu (`access`), odłączenie PR od wątku (`unlinked`). Bez notatki: `cancel_pr_watch`, zastąpienie, archiwum lub usunięcie wątku. Porażka nie kończy watcha: czeka na poprawkę do końca czasu.
 - **Treść.** Repozytorium, numer, krótki SHA, liczniki, wymienione checki (nazwa, stan, dostawca, `run_id`, URL; do 20), czy watch trwa i jak go zatrzymać, a przy porażce `gh run view <run_id> --log-failed`. Nazwy checków są oznaczone jako dane z GitHub, nie polecenia. Bez logów i outputu checków.
-- **Dostarczenie** jak notatki o zadaniach w tle ([execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania)): steer platformy do tury w toku (`turn_steers.background_note`), a bez niej tura `trigger = pr_checks`. Steer, który nie wszedł, oddaje notatki do ponownego dostarczenia; restart gatewaya wznawia notatki i niewysłane tury z bazy. Wejście tury i steera niesie notatki (`sourceKind: pr_checks`, `prChecks`), więc oś czasu (`Turn.pr_checks`, `Steer.pr_checks`) nie łączy innych tabel.
+- **Dostarczenie.** Gateway próbuje dołączyć notatkę do bieżącej tury przez steer platformy (`turn_steers.background_note`). Po odrzuceniu notatka czeka na inną turę. Gdy wątek jest wolny, notatka z prawem pobudki uruchamia turę `trigger = pr_checks`. Gateway po restarcie wczytuje z bazy oczekujące notatki, identyfikatory tur, które je odrzuciły, i niewysłane tury. Wejście tury i steera zawiera notatki (`sourceKind: pr_checks`, `prChecks`), których używa oś czasu (`Turn.pr_checks`, `Steer.pr_checks`).
 - **Znacznik.** Lista PR wątku (`PullRequestLink.watched_until`) oznacza PR z aktywnym watchem ikoną oka i podpowiedzią „Agent watches checks until …” (web i mobile). Start i koniec watcha podbijają `threads.pull_request_revision` i rozgłaszają wątek, więc lista odświeża się sama. Zatrzymać watch może agent (`cancel_pr_watch`); UI nie ma przycisku Stop.
 - **Polling.** `PrCheckWatches.tick` co 5 s trzyma PR aktywnych watchy we wspólnym producencie widocznego PR (`github/watch.ts`, `pollAgentWatches`: te same terminy 15/60 s, ETagi, `x-poll-interval`, budżety i single-flight) i czyta strony checków (`github/checks.ts`, ten sam cache) tylko po zmianie sygnału producenta. Przy checkach w toku lub oczekiwaniu na wynik obliczania stanu scalenia ponawia odczyt co 2 min także bez zmiany sygnału. Przed zakończeniem aktywnej obserwacji po zielonym CI gateway weryfikuje metadane PR, ponieważ szybki odczyt checków może wyprzedzić wykrycie zmiany bazy.
 
