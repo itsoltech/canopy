@@ -188,25 +188,27 @@ export function usageReset(window: Pick<ProviderUsageWindow, "resetsAt">, relati
   return `resets ${date.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
 }
 
-export function usageWarnings(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()): string[] {
-  const warnings = usageWarningWindows(snapshot, now).map((w) => {
-    const left = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(100 - (w.usedPercent ?? 0));
+const warningPercent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
-    const title =
-      w.reached || (w.usedPercent ?? 0) >= 100
-        ? `${usageWindowLabel(w)} limit reached`
-        : w.usedPercent === undefined
-          ? `${usageWindowLabel(w)} limit is close`
-          : `${usageWindowLabel(w)} limit ${left}% left`;
+export function usageWarningSummary(window: ProviderUsageWindow) {
+  if (window.reached || (window.usedPercent ?? 0) >= 100) return "Usage limit reached";
 
-    return [title, usageReset(w)].filter(Boolean).join(" · ");
-  });
+  if (window.usedPercent === undefined) return "Usage limit almost reached";
 
-  const billing = usageBillingNotice(snapshot, now);
+  const remaining = (100 - window.usedPercent) / 100;
 
-  if (billing) warnings.unshift(billing);
+  return remaining < 0.01
+    ? `Less than ${warningPercent.format(0.01)} left`
+    : `${warningPercent.format(remaining)} left`;
+}
 
-  return warnings;
+export function usageWarningLabel(window: ProviderUsageWindow) {
+  const label = usageWindowLabel(window);
+
+  if (window.label)
+    return label.replace(/\bFive Hour Limit Remaining$/i, "5-hour limit").replace(/\bLimit Remaining$/i, "limit");
+
+  return label.endsWith(" limit") ? label : `${label} limit`;
 }
 
 export function usageBillingNotice(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()): string | undefined {

@@ -1,9 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { showsGoal } from "@canopy/domain/goals";
+import { usageBillingNotice, usageWarningWindows } from "@canopy/domain/provider-usage";
 import { shownTaskList } from "@canopy/domain/task-list";
 import { useAppearance } from "../../../state/appearance";
+import { useTimeLabel } from "../../../ui/time";
 import { useDevicePreferences } from "../../settings/device-preferences";
+import { useOpenSettingsSection } from "../../settings/navigation";
 import { QuestionPanel } from "../questions/QuestionPanel";
 import type { ThreadState } from "../ThreadScreen";
 import { ComposerTray } from "./ComposerTray";
@@ -11,16 +14,20 @@ import { GoalPanel } from "./GoalPanel";
 import { QueuePanel } from "./QueuePanel";
 import { useSubagentsPanel } from "./SubagentsPanel";
 import { TasksPanel } from "./TasksPanel";
+import { UsageWarning } from "./UsageWarning";
 
 /**
- * The thread's tray in web order (goal, tasks, subagents, queue, then what waits for you, nearest the input). Without any
- * of them, or without an input (imported history), there is none. Only headers participate in layout.
+ * The thread's tray in web order: goal, tasks, subagents, queue, usage and questions.
  */
 export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () => void }) {
   const settings = useAppearance();
   const device = useDevicePreferences();
+  const openSettings = useOpenSettingsSection();
   const { thread, snapshot, queue, requests } = state;
+  const { usage, instance } = state.settings;
   const subagents = useSubagentsPanel(state.activeSubagents);
+  const minute = useTimeLabel((now) => String(Math.floor(now / 60_000)), Boolean(usage?.windows.length));
+  const now = Number(minute) * 60_000;
 
   const goal = showsGoal(snapshot?.goal, device.viewLoaded ? device.view.dismissedGoalIds : undefined)
     ? snapshot.goal
@@ -42,8 +49,19 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
 
   if (!thread || thread.worktree?.removedAt || thread.import?.mode === "history") return null;
 
+  const windows = usageWarningWindows(usage, now);
+  const billing = usageBillingNotice(usage, now);
+
+  const recoveryQueued = Boolean(
+    snapshot?.turns.some(
+      (turn) => !turn.inherited && !turn.withdrawn && turn.trigger === "recovery" && turn.status === "queued",
+    ),
+  );
+
+  const showUsage = Boolean(windows.length || billing || recoveryQueued);
+
   const hasPanels = Boolean(
-    goal || tasks || state.activeSubagents.length || queue.rows.length || requests.requests.length,
+    goal || tasks || state.activeSubagents.length || queue.rows.length || showUsage || requests.requests.length,
   );
 
   return (
@@ -73,6 +91,20 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
             }
             onEdit={state.setEditing}
           />
+          {showUsage && (
+            <UsageWarning
+              windows={windows}
+              billing={billing}
+              recoveryQueued={recoveryQueued}
+              now={now}
+              onViewUsage={() =>
+                openSettings("providers", {
+                  worker: thread.workerId,
+                  ...(instance && { instance: `${instance.provider}:${instance.profileId || "native"}` }),
+                })
+              }
+            />
+          )}
           <QuestionPanel requests={requests} items={snapshot?.items} disabled={disabled} />
         </ComposerTray>
       )}

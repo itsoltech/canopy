@@ -18,7 +18,6 @@ import { DraftActions } from "../drafts/DraftActions";
 import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";
 import { ThreadContextUsage } from "./ThreadContextUsage";
-import { UsageWarning } from "./UsageWarning";
 import { ComposerControls, ComposerPickers } from "./ComposerModelControls";
 import { Button, Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
@@ -69,7 +68,6 @@ export function MessageComposer({
   return (
     <>
       {state.unavailable && !message.persistent?.pendingSend && <UnavailableModel state={state} />}
-      <UsageWarning usage={state.usage} />
       {rolesOff && <Notice>{ROLE_MENTIONS_OFF}</Notice>}
       <PasteTarget draft={message.files}>
         <ComposerBox

@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-03, kod źródłowy). Ostrzeżenie o limicie jest wierszem wspólnego
+panelu nad edytorem wątku. Najpierw pokazuje pozostały limit, a potem okno i dostępny
+termin resetu. **View usage** otwiera ustawienia tej instancji na workerze wątku.
+
 Status (2026-12-03, kod źródłowy). Nagłówki **Thinking** i **Thought** mają
 ten sam rozmiar tekstu i ikon oraz tę samą wysokość tła co grupy narzędzi.
 Obszar dotyku ma co najmniej 44 dp.
