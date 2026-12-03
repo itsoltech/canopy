@@ -2,6 +2,7 @@ import { queuedProviderSwitch, switchTarget } from "../store/provider-switch-int
 import { TRANSFER_BUSY } from "../store/errors.ts";
 import { checkMessageChoices } from "./message-choices.ts";
 import { create } from "@bufbuild/protobuf";
+import { SqlClient } from "effect/sql";
 import { ui } from "@canopy/contracts";
 import { toUiSteer, toUiTurn, type ThreadRow } from "../store/index.ts";
 import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
@@ -23,6 +24,7 @@ import {
 } from "./thread-sandbox.ts";
 import { coreShellInput } from "./core-shell.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
+import { profileQuotaReset } from "../store/quota-recovery.ts";
 import { coreSendSteer, coreSteers, type LinkedMessageInput } from "./core-messages.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
 import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
@@ -224,7 +226,12 @@ export async function admitMessage(
     request.delivery === ui.MessageDelivery.STEER &&
     running &&
     thread.worker_id &&
-    !threadSandbox(thread)
+    !threadSandbox(thread) &&
+    !(await core[coreState].actions.run(
+      SqlClient.SqlClient.use((sql) =>
+        profileQuotaReset(sql, thread, core.usage.now(), running.model || thread.settings.model || ""),
+      ),
+    ))
   ) {
     const created = await coreSteers(core, (s) =>
       s.create({

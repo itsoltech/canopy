@@ -201,11 +201,17 @@ export class QueueStore extends Context.Service<
               if (rows.length !== turnIds.length) return yield* Effect.fail(new NotFound("turn not found"));
 
               for (const row of rows) yield* stillQueued(row);
-              const slots = rows.map((r) => r.ordinal).sort((a, b) => a - b);
-              // (thread_id, ordinal) is unique per statement: step aside first, then take the new places.
-              yield* sql`UPDATE turns SET ordinal = -ordinal WHERE thread_id=${threadId} AND id IN (${ids})`;
+              const movable = rows.filter((row) => row.resume_reason !== "provider_quota");
+              const movableIds = new Set(movable.map((row) => row.id));
+              const ordered = turnIds.filter((id) => movableIds.has(id.toLowerCase()));
+              const slots = movable.map((r) => r.ordinal).sort((a, b) => a - b);
 
-              const positions = queuePositions(sql, turnIds, slots);
+              if (ordered.length === 0) return yield* read(sql, turnIds);
+              const movedIds = uuidSet(sql, ordered);
+              // (thread_id, ordinal) is unique per statement: step aside first, then take the new places.
+              yield* sql`UPDATE turns SET ordinal = -ordinal WHERE thread_id=${threadId} AND id IN (${movedIds})`;
+
+              const positions = queuePositions(sql, ordered, slots);
 
               yield* sql`UPDATE turns AS u SET ordinal = v.ordinal FROM (${positions}) v
                 WHERE u.thread_id=${threadId} AND u.id = v.id`;

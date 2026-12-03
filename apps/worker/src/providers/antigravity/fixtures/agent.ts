@@ -153,6 +153,14 @@ async function prompt(id: number, params: JsonObject) {
   } else if (text.includes("Wait for interruption")) {
     activePrompt = id;
     say("Waiting for interruption");
+  } else if (text.includes("Reach the individual quota")) {
+    send({
+      id,
+      error: {
+        code: -32000,
+        message: "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 7m16s.",
+      },
+    });
   } else {
     say(restored ? `Restored: ${await stateFile().text()}` : "Fresh conversation");
     send({ id, result: { stopReason: "end_turn" } });

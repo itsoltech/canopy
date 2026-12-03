@@ -1,0 +1,373 @@
+import { expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import {
+  PermissionMode,
+  Provider,
+  ProviderUsageReportSchema,
+  type ProviderUsageWindowSchema,
+  TurnEndSource,
+  TurnOutcome,
+} from "@canopy/contracts";
+import { GatewayStore } from "@canopy/gateway/store";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { openScriptedSqliteTestGateway, startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+
+async function thread(gateway: ScriptedTestGateway) {
+  const projectId = (await gateway.api.createProject({ name: "Quota recovery" })).project!.id;
+
+  const workspaceId = (await gateway.api.createWorkspace({ projectId, workerId: gateway.workerId, rootPath: "/repo" }))
+    .workspace!.id;
+
+  const threadId = (await gateway.api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!.id;
+  const read = () => gateway.api.getThread({ threadId });
+  expect((await eventually(read, (result) => result.thread?.status === "idle")).thread?.status).toBe("idle");
+
+  return threadId;
+}
+
+function turns(gateway: ScriptedTestGateway, threadId: string) {
+  return gateway.runtime.runPromise(GatewayStore.use((store) => store.turnsOf(threadId)));
+}
+
+function send(gateway: ScriptedTestGateway, threadId: string, text: string) {
+  return gateway.api.sendMessage({ threadId, text }).then((response) => response.turn!);
+}
+
+function reportFailure(gateway: ScriptedTestGateway, threadId: string, turnId: string, reset: number) {
+  return gateway.worker.emit(threadId, turnId, {
+    case: "turnFinished",
+    value: {
+      outcome: TurnOutcome.FAILED,
+      source: TurnEndSource.HARNESS,
+      errorCode: `usage_limit:five_hour:${reset / 1000}`,
+      reason: "Usage limit reached",
+    },
+  });
+}
+
+const window = (reset: number, usedPercent = 100) => ({
+  key: "five_hour",
+  windowMinutes: 300,
+  reached: usedPercent === 100,
+  usedPercent,
+  resetsAt: timestampFromMs(reset),
+});
+
+async function report(
+  gateway: ScriptedTestGateway,
+  observed: number,
+  windows: MessageInitShape<typeof ProviderUsageWindowSchema>[],
+) {
+  const configVersion = (await gateway.api.getOverview({})).workers.find(
+    (worker) => worker.id === gateway.workerId,
+  )!.configVersion;
+
+  gateway.worker.link.send({
+    case: "providerUsage",
+    value: create(ProviderUsageReportSchema, {
+      provider: Provider.CODEX,
+      profileId: "native",
+      configVersion,
+      accountKey: "a".repeat(64),
+      snapshot: {
+        observedAt: timestampFromMs(observed),
+        windows,
+      },
+    }),
+  });
+  const read = async () => (await gateway.core.usage.read()).get(`${gateway.workerId}/${Provider.CODEX}/native`);
+  const seen = await eventually(read, (value) => value?.observedAt?.seconds === BigInt(observed / 1000));
+  expect(seen?.observedAt?.seconds).toBe(BigInt(observed / 1000));
+}
+
+test("quota failure queues one continuation before prompts and survives a gateway restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "canopy-quota-recovery-"));
+  const file = join(directory, "gateway.sqlite");
+  const key = randomBytes(32);
+  let now = Math.floor(Date.now() / 1000) * 1000;
+  const reset = now + 60_000;
+  const options = { quotaClock: () => now };
+  let gateway: ScriptedTestGateway | undefined;
+
+  try {
+    gateway = await openScriptedSqliteTestGateway(file, key, options);
+    const first = gateway;
+    first.worker.holdTurns = true;
+    const threadId = await thread(first);
+    const sessionId = (await first.api.getThread({ threadId })).thread!.providerThreadId;
+    const original = await send(first, threadId, "Review the changes");
+
+    const started = await eventually(
+      () => turns(first, threadId),
+      (state) => state[0]?.status === "running",
+    );
+
+    expect(started[0]?.id).toBe(original.id);
+    const before = await send(first, threadId, "Check the docs");
+
+    const failure = reportFailure(first, threadId, original.id, reset);
+
+    const failed = await eventually(
+      () => turns(first, threadId),
+      (state) => state[0]?.status === "failed",
+    );
+
+    const continuation = failed.find((turn) => turn.trigger === "recovery");
+    expect(continuation).toMatchObject({ status: "queued", resumes_turn_id: original.id });
+    first.worker.link.send({ case: "threadEvent", value: failure });
+    const after = await send(first, threadId, "Summarize the result");
+    expect(await turns(first, threadId).then((rows) => rows.map((row) => row.id))).toEqual([
+      original.id,
+      continuation!.id,
+      before.id,
+      after.id,
+    ]);
+
+    await first.close();
+    gateway = undefined;
+
+    const resumed = await openScriptedSqliteTestGateway(
+      file,
+      key,
+      { ...options, worker: { hello: { journalId: "quota-test-reconnected" } } },
+      first,
+    );
+
+    gateway = resumed;
+    resumed.worker.holdTurns = true;
+
+    await resumed.core.usage.pumpDue();
+    expect(resumed.worker.inputs.get(threadId)).toBeUndefined();
+    expect((await turns(resumed, threadId)).slice(1).map((turn) => turn.dispatched)).toEqual([false, false, false]);
+
+    now = reset + 1000;
+    await Promise.all([resumed.core.usage.pumpDue(), resumed.core.usage.pumpDue()]);
+
+    const recovering = await eventually(
+      () => turns(resumed, threadId),
+      (state) => state[1]?.status === "running",
+    );
+
+    expect(recovering[1]?.id).toBe(continuation!.id);
+    expect(resumed.worker.commands.find((command) => command.case === "startTurn")?.value).toMatchObject({
+      thread: { threadId, providerThreadId: sessionId },
+      input: { text: "Continue", authorUserId: "" },
+    });
+
+    resumed.worker.finish(threadId, continuation!.id);
+
+    const next = await eventually(
+      () => turns(resumed, threadId),
+      (state) => state[2]?.status === "running",
+    );
+
+    expect(next[2]?.id).toBe(before.id);
+    resumed.worker.finish(threadId, before.id);
+
+    const last = await eventually(
+      () => turns(resumed, threadId),
+      (state) => state[3]?.status === "running",
+    );
+
+    expect(last[3]?.id).toBe(after.id);
+    expect(resumed.worker.inputs.get(threadId)).toEqual(["Continue", "Check the docs", "Summarize the result"]);
+    resumed.worker.finish(threadId, after.id);
+    expect(
+      (
+        await eventually(
+          () => turns(resumed, threadId),
+          (state) => state[3]?.status === "completed",
+        )
+      )[3]?.status,
+    ).toBe("completed");
+  } finally {
+    await gateway?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 20_000);
+
+test("a one-turn permission override cannot authorize a continuation, but the next prompt still waits", async () => {
+  let now = Math.floor(Date.now() / 1000) * 1000;
+  const reset = now + 60_000;
+  const gateway = await startScriptedSqliteTestGateway({ quotaClock: () => now });
+
+  try {
+    gateway.worker.holdTurns = true;
+    const threadId = await thread(gateway);
+
+    const { turn } = await gateway.api.sendMessage({
+      threadId,
+      text: "Review with one-time automatic approvals",
+      permissionMode: PermissionMode.FULL_AUTO,
+    });
+
+    expect(
+      (
+        await eventually(
+          () => turns(gateway, threadId),
+          (state) => state[0]?.status === "running",
+        )
+      )[0]?.status,
+    ).toBe("running");
+    expect(gateway.worker.turnModes.get(turn!.id)).toEqual({
+      thread: PermissionMode.ASK,
+      turn: PermissionMode.FULL_AUTO,
+    });
+
+    reportFailure(gateway, threadId, turn!.id, reset);
+    expect(
+      (
+        await eventually(
+          () => turns(gateway, threadId),
+          (state) => state[0]?.status === "failed",
+        )
+      )[0]?.status,
+    ).toBe("failed");
+    const queued = await send(gateway, threadId, "Review with thread permissions");
+    expect(queued).toMatchObject({ status: "queued", dispatched: false });
+    expect(await turns(gateway, threadId).then((rows) => rows.map((row) => row.id))).toEqual([turn!.id, queued.id]);
+
+    gateway.worker.holdTurns = false;
+    now = reset + 1000;
+    await gateway.core.usage.pumpDue();
+
+    const done = await eventually(
+      () => turns(gateway, threadId),
+      (state) => state[1]?.status === "completed",
+    );
+
+    expect(done[1]).toMatchObject({ id: queued.id, status: "completed" });
+    expect(gateway.worker.turnModes.get(queued.id)?.turn).toBe(PermissionMode.ASK);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+test("an idle prompt waits for the account window and rechecks an extended reset at admission", async () => {
+  let now = Math.floor(Date.now() / 1000) * 1000;
+  const initialReset = now + 60_000;
+  const laterReset = initialReset + 60_000;
+  const gateway = await startScriptedSqliteTestGateway({ quotaClock: () => now });
+
+  try {
+    const threadId = await thread(gateway);
+    await report(gateway, now, [window(initialReset)]);
+    const held = await send(gateway, threadId, "Review after the reset");
+    expect(held).toMatchObject({ status: "queued", dispatched: false });
+
+    now = initialReset + 1000;
+    await report(gateway, now, [window(laterReset)]);
+    await gateway.core.usage.pumpDue();
+    expect((await turns(gateway, threadId)).map((turn) => [turn.id, turn.dispatched])).toEqual([[held.id, false]]);
+
+    now = laterReset + 1000;
+    await gateway.core.usage.pumpDue();
+
+    const done = await eventually(
+      () => turns(gateway, threadId),
+      (state) => state[0]?.status === "completed",
+    );
+
+    expect(done[0]).toMatchObject({ id: held.id, status: "completed" });
+    expect(gateway.worker.inputs.get(threadId)).toEqual(["Review after the reset"]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+test.each([
+  { windowTime: "unchanged", offset: 0 },
+  { windowTime: "changed", offset: 3_600_000 },
+])(
+  "manual quota renewal resumes the thread when the reset time is $windowTime",
+  async ({ offset }) => {
+    let now = Math.floor(Date.now() / 1000) * 1000;
+    const reset = now + 2 * 3_600_000;
+    const gateway = await startScriptedSqliteTestGateway({ quotaClock: () => now });
+
+    try {
+      gateway.worker.holdTurns = true;
+      const threadId = await thread(gateway);
+      const original = await send(gateway, threadId, "Review the changes");
+      const read = () => turns(gateway, threadId);
+
+      expect((await eventually(read, (rows) => rows[0]?.status === "running"))[0]?.status).toBe("running");
+      reportFailure(gateway, threadId, original.id, reset);
+      const waiting = await eventually(read, (rows) => rows[1]?.resume_reason === "provider_quota");
+      expect(waiting[1]).toMatchObject({ status: "queued", resumes_turn_id: original.id });
+      const later = await send(gateway, threadId, "Summarize your findings");
+      expect(later).toMatchObject({ status: "queued", dispatched: false });
+
+      // A cached healthy measurement received after the failure still predates it.
+      await report(gateway, now - 60_000, [window(reset, 0)]);
+      await gateway.core.usage.pumpDue();
+      expect((await read())[1]).toMatchObject({ status: "queued", dispatched: false });
+
+      now = Math.ceil(Date.now() / 1000) * 1000 + 1000;
+      const weekly = { ...window(reset), key: "seven_day", windowMinutes: 10080 };
+      await report(gateway, now, [{ ...weekly, reached: false, usedPercent: 0 }]);
+      await gateway.core.usage.pumpDue();
+      expect((await read())[1]).toMatchObject({ status: "queued", dispatched: false });
+
+      now += 1000;
+      await report(gateway, now, [window(reset + offset, 0), weekly]);
+      await gateway.core.usage.pumpDue();
+      expect((await read())[1]).toMatchObject({ status: "queued", dispatched: false });
+
+      now += 1000;
+      await report(gateway, now, [window(reset + offset, 0), { ...weekly, reached: false, usedPercent: 0 }]);
+      await gateway.core.usage.pumpDue();
+      const resumed = await eventually(read, (rows) => rows[1]?.status === "running");
+      expect(resumed[1]).toMatchObject({ id: waiting[1]!.id, status: "running" });
+      expect(now).toBeLessThan(reset);
+      expect(gateway.worker.inputs.get(threadId)).toEqual(["Review the changes", "Continue"]);
+
+      gateway.worker.holdTurns = false;
+      gateway.worker.finish(threadId, resumed[1]!.id);
+      expect((await eventually(read, (rows) => rows[2]?.status === "completed"))[2]).toMatchObject({
+        id: later.id,
+        status: "completed",
+      });
+      expect(gateway.worker.inputs.get(threadId)).toEqual([
+        "Review the changes",
+        "Continue",
+        "Summarize your findings",
+      ]);
+    } finally {
+      await gateway.close();
+    }
+  },
+  20_000,
+);
+
+test("manual renewal also releases a prompt that never started", async () => {
+  let now = Math.floor(Date.now() / 1000) * 1000;
+  const reset = now + 2 * 3_600_000;
+  const gateway = await startScriptedSqliteTestGateway({ quotaClock: () => now });
+
+  try {
+    const threadId = await thread(gateway);
+    await report(gateway, now, [window(reset)]);
+    const queued = await send(gateway, threadId, "Review after the reset");
+    expect(queued).toMatchObject({ status: "queued", dispatched: false });
+
+    now += 1000;
+    await report(gateway, now, [window(reset, 0)]);
+    await gateway.core.usage.pumpDue();
+
+    const done = await eventually(
+      () => turns(gateway, threadId),
+      (rows) => rows[0]?.status === "completed",
+    );
+
+    expect(done[0]).toMatchObject({ id: queued.id, status: "completed" });
+    expect(gateway.worker.inputs.get(threadId)).toEqual(["Review after the reset"]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);

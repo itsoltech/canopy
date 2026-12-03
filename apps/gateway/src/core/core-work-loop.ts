@@ -33,6 +33,7 @@ import { coreProfileModels } from "./core-models.ts";
 import { queueAdmissionState, resumeModuleGoal, pumpResumedThreads } from "./thread-module-runtime.ts";
 import { recoverThreadCreation } from "./thread-creation-recovery.ts";
 import { cancelStaleOomRecovery } from "../store/worker-oom-recovery.ts";
+import { checkQuotaAdmission } from "../store/quota-recovery.ts";
 import { startTurnCommand } from "./turn-start-command.ts";
 import { takeBranchNote } from "../store/thread-branches.ts";
 import { recordTurnModelChange } from "../store/turn-model-change.ts";
@@ -212,6 +213,7 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
   let stored: { command: Command; change: Effect.Success<ReturnType<typeof recordTurnModelChange>> } | undefined;
   let rejected = false;
   let rejectedGoal = false;
+  let quotaWaiting = false;
   let advisorNotice: StoredEvent | undefined;
 
   try {
@@ -244,16 +246,16 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
                 return;
               }
 
-              const recovery = turn.trigger === "recovery";
-
-              if (recovery && turn.resumes_turn_id) {
-                rejected = yield* cancelStaleOomRecovery(threadId, turn.resumes_turn_id, turn.id);
-
-                if (rejected) return;
+              if (turn.trigger === "recovery" && turn.resumes_turn_id) {
                 spec.model = turn.model ?? "";
                 spec.serviceTier = turn.service_tier ?? "";
               }
 
+              const admission = yield* checkStartAdmission(hostContext, current, turn);
+              quotaWaiting = admission === "waiting";
+              rejected = admission === "cancelled";
+
+              if (quotaWaiting || rejected) return;
               const inputTurn = yield* admitAdvisorFollowup(turn);
 
               const settings = queuedTurnSettings(current, spec, inputTurn, models);
@@ -332,7 +334,7 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
 
     if (rejectedGoal) await coreBroadcastGoal(hostContext, threadId);
 
-    return false;
+    return quotaWaiting;
   }
 
   if (stored.change) publishStoredEvent(hostContext, threadId, stored.change);
@@ -348,6 +350,19 @@ export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow,
   if (!hostContext[coreState].actions.defer(deliver)) deliver();
 
   return true;
+}
+
+function checkStartAdmission(core: GatewayCore, thread: ThreadRow, turn: TurnRow) {
+  return Effect.gen(function* () {
+    if (
+      turn.resume_reason === "worker_oom" &&
+      turn.resumes_turn_id &&
+      (yield* cancelStaleOomRecovery(thread.id, turn.resumes_turn_id, turn.id))
+    )
+      return "cancelled";
+
+    return yield* checkQuotaAdmission(thread, turn, core.usage.now(), core.online.has(thread.worker_id ?? ""));
+  });
 }
 
 export interface CoreWorkLoopMethods {
@@ -404,6 +419,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     this.checkWatches.start();
     this.githubDetection.start();
     this.proxyAccounts.start();
+    this.usage.start();
     this.snoozes.start();
     this.inactivityArchive.start();
   },
@@ -411,6 +427,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
   async stopSweep(this: GatewayCore): Promise<void> {
     this.cli.stop();
     this.proxyAccounts.stop();
+    await this.usage.stop();
     this.connectors.stop();
     this.secrets.stop();
 

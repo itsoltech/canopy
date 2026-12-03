@@ -72,6 +72,7 @@
     permissionMode,
     worker,
     running,
+    recoveryQueued,
     runningTurnId,
     advisorConsultation,
     onconsultation,
@@ -92,6 +93,7 @@
     permissionMode: PermissionMode;
     worker: ui.Worker | undefined;
     running: boolean;
+    recoveryQueued: boolean;
     runningTurnId?: string | undefined;
     advisorConsultation?: TimelineEntry | undefined;
     onconsultation?: ((id: string) => void) | undefined;
@@ -486,7 +488,7 @@
       {sending}
       {stopping}
       onstop={running ? interrupt : undefined}
-      oncontinue={() => void send("queue", true)}
+      oncontinue={recoveryQueued ? undefined : () => void send("queue", true)}
       queueNext={running && queueOnly}
       onqueue={running && !queueOnly ? () => void send("queue") : undefined}
       {primary}

@@ -4,24 +4,28 @@
   import type { ClassValue } from "svelte/elements";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
+  import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { rise } from "#lib/shared/ui/motion.ts";
   import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
 
   let {
     windows,
     billing,
+    recoveryQueued,
     now,
     href,
     class: className,
   }: {
     windows: readonly ProviderUsageWindow[];
     billing?: string | undefined;
+    recoveryQueued: boolean;
     now: number;
     href: string;
     class?: ClassValue;
   } = $props();
 
   const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
+  const continuationLabel = "Automatic continuation scheduled";
 
   function summary(window: ProviderUsageWindow) {
     if (window.reached || (window.usedPercent ?? 0) >= 100) return "Usage limit reached";
@@ -52,8 +56,20 @@
   in:rise={{ instant: motionPreferences.reduced }}
 >
   <div class="flex min-w-0 grow basis-60 items-start gap-2 py-1">
-    <div class="flex h-5 shrink-0 items-center">
-      <Icon name="exclamation-triangle" size="sm" tone="inherit" class="text-amber-700 dark:text-amber-300" />
+    <div class="flex h-5 w-3.5 shrink-0 items-center justify-center pointer-coarse:w-11 pointer-coarse:self-center">
+      {#if recoveryQueued}
+        <IconButton
+          icon="clock"
+          label={continuationLabel}
+          variant="text"
+          size="xs"
+          iconClass="size-3.5 text-amber-700 dark:text-amber-300"
+          tooltipOptions={{ placement: "top-start", touch: "tap" }}
+          data-keeps-compact
+        />
+      {:else}
+        <Icon name="exclamation-triangle" size="sm" tone="inherit" class="text-amber-700 dark:text-amber-300" />
+      {/if}
     </div>
     <div role="status" class="grid min-w-0 gap-0.5 wrap-anywhere tabular-nums">
       {#if billing}<p class="font-medium text-ink">{billing}</p>{/if}
@@ -65,6 +81,7 @@
             : ""}
         </p>
       {/each}
+      {#if recoveryQueued}<p class={billing || windows.length ? "sr-only" : "text-ink"}>{continuationLabel}</p>{/if}
     </div>
   </div>
   <ButtonLink {href} variant="text" size="sm" class="ml-auto pointer-coarse:min-h-11" data-keeps-compact

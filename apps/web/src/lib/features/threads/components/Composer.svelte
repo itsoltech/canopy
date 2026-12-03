@@ -27,6 +27,7 @@
     thread,
     worker,
     running,
+    recoveryQueued,
     editing,
     onsave,
     oncancel,
@@ -52,6 +53,7 @@
     thread: ui.Thread;
     worker: ui.Worker | undefined;
     running: boolean;
+    recoveryQueued: boolean;
     runningTurn?: ui.Turn | undefined;
     advisorConsultation?: TimelineEntry | undefined;
     onconsultation?: ((id: string) => void) | undefined;
@@ -151,7 +153,11 @@
   let now = $state(Date.now());
   const quotaWindows = $derived(usageWarningWindows(usage, now));
   const billingNotice = $derived(usageBillingNotice(usage, now));
-  const showUsageWarning = $derived(!editing && !hideMessage && (quotaWindows.length > 0 || Boolean(billingNotice)));
+
+  const showUsageWarning = $derived(
+    !editing && !hideMessage && (quotaWindows.length > 0 || billingNotice || recoveryQueued),
+  );
+
   let root = $state<HTMLDivElement>();
 
   onMount(() => {
@@ -202,6 +208,7 @@
           <ComposerUsageWarning
             windows={quotaWindows}
             billing={billingNotice}
+            {recoveryQueued}
             {now}
             href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
           />
@@ -250,6 +257,7 @@
         {thread}
         {worker}
         {running}
+        {recoveryQueued}
         {editing}
         {onsave}
         {oncancel}

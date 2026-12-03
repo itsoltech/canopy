@@ -102,6 +102,7 @@ export interface GatewayCoreOptions {
   readonly botClock?: () => Date;
   /** Test-only clock for provider proxy account reads, cache age and persisted read spacing. */
   readonly proxyAccountsClock?: () => Date;
+  readonly quotaClock?: () => number;
   /** Test-only Slack HTTP/socket transport; never supplied by an account or model. */
   readonly messengerTransport?: import("../messengers/provider.ts").MessengerTransport;
   readonly secretTtlMs?: number;

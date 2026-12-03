@@ -1,4 +1,5 @@
 import { queueOomRecovery, WORKER_RESTARTED } from "./worker-oom-recovery.ts";
+import { queueQuotaRecovery } from "./quota-recovery.ts";
 import { UNCONFIRMED_MODULE_STEER } from "./module-steers.ts";
 import { clone, create, fromJsonString, toJson } from "@bufbuild/protobuf";
 import {
@@ -303,7 +304,12 @@ export const applySideEffects = (
              AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = ${threadId} AND r.status = 'running' AND r.id <> ${event.turnId || null})
         `;
 
-        return changed[0]?.trigger;
+        const quotaTurnIds =
+          source && changed.length && end.errorSource === "harness" && body.value.errorCode
+            ? yield* queueQuotaRecovery(sql, threadId, event.turnId, body.value.errorCode)
+            : undefined;
+
+        return { trigger: changed[0]?.trigger, quotaTurnIds };
       }
 
       case "turnPermissionsChanged": {

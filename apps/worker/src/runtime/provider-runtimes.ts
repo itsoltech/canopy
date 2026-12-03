@@ -71,7 +71,9 @@ export class ProviderRuntimes {
       }),
       record: async (threadId, init) => {
         const event = await state.options.runtime.runPromise(
-          Journal.use((journal) => state.previews.record(init, (entry) => journal.append(threadId, entry))),
+          Journal.use((journal) =>
+            state.previews.record(usage?.failure(init) ?? init, (entry) => journal.append(threadId, entry)),
+          ),
         );
 
         ops.publish(event);
@@ -131,10 +133,13 @@ export class ProviderRuntimes {
       true,
     );
 
-    return antigravityUsageRefresh(
-      { dataDir: state.options.dataDir, profile, executable, linkDeviceLogin },
-      observer.report,
-    );
+    return {
+      ...antigravityUsageRefresh(
+        { dataDir: state.options.dataDir, profile, executable, linkDeviceLogin },
+        observer.report,
+      ),
+      failure: observer.failure,
+    };
   }
 
   async runIn<A, E>(effect: Effect.Effect<A, E, Journal>): Promise<A> {
