@@ -16,7 +16,6 @@ export interface QueueSource {
 
 export interface QueueSink {
   turn(turn: ui.Turn): void;
-  steer(steer: ui.Steer): void;
 }
 
 const failure = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -130,11 +129,8 @@ export class QueueState {
   async steer(turn: ui.Turn): Promise<void> {
     const { threadId } = this.#source();
     await this.#withdraw(turn, "Could not steer", async () => {
-      const { steer, turn: withdrawn } = await steerQueued(threadId, turn.id);
-
-      if (withdrawn) this.#sink.turn(withdrawn);
-
-      if (steer) this.#sink.steer(steer);
+      // The stream can already have the worker's outcome when this admission reply arrives.
+      await steerQueued(threadId, turn.id);
     });
   }
 

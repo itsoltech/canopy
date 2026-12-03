@@ -93,10 +93,8 @@ export function useQueue({ threadId, turns, steers, canSteer, apply }: QueueSour
   const steer = (turn: ui.Turn) =>
     withdraw(turn, "Could not steer", async () => {
       if (!client) return;
-      const result = await client.api.steerQueuedTurn({ turnId: turn.id });
-      upsert(result.turn);
-
-      if (result.steer) apply(create(ui.ThreadUpdateSchema, { change: { case: "steer", value: result.steer } }));
+      // The stream can already have the worker's outcome when this admission reply arrives.
+      await client.api.steerQueuedTurn({ turnId: turn.id });
     });
 
   return {

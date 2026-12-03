@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-03, kod źródłowy). Po odmowie **Steer** arkusz kolejki
+pokazuje, że wiadomość czeka. Różnicę szybkości wyjaśnia tekst pod wiadomością.
+
 Status (2026-12-03, kod źródłowy). Arkusz **Provider limits** pokazuje jeden
 pasek Antigravity z najniższym pozostałym limitem zgłoszonym przez workery.
 
