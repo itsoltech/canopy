@@ -12,8 +12,8 @@ const limits = {
 };
 
 /**
- * In-process fan-out of live changes to UI subscribers (one gateway instance).
- * With several instances this becomes LISTEN/NOTIFY (docs/durability.md, 4.3); the API stays the same.
+ * In-process fan-out of live changes to UI subscribers. One gateway process serves each database,
+ * so committed changes reach every subscriber from here (docs/durability.md, 4.3).
  */
 export class Hub {
   constructor(

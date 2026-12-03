@@ -1,34 +1,21 @@
 # Canopy — architektura
 
-Status (2026-12-01). Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
+## Status
 
-Aktualizacja (2026-12-02, kod źródłowy). Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
+Stan kodu źródłowego na 2026-12-02. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
-Status: opis zaimplementowanego kodu (2026-11-18): gateway, workery, web BFF,
-trwałe statystyki tokenów i zgłoszonych kosztów,
-Canopy Desktop (tryb lokalny, zdalny, sesja dostępu do BFF i połączone komputery),
-interaktywny i automatyczny mini podgląd automatyzacji w wątku oraz aplikacja mobilna
-z ręcznym Preview Browser/Desktop/Device oraz kanały botów Slack przez Socket Mode
-z trwałym buforem wiadomości, aktualizacjami aktywnej tury i konfiguracją
-nasłuchiwania przez prywatną rozmowę z botem.
-Aktualizacja (2026-12-01). Bot prowadzi jedną rozmowę w Canopy oraz przez
-Slack, Telegram i Discord. Gateway zapisuje źródło wiadomości i sprawdza
-adresata każdej bezpośredniej wysyłki. [Wątki i boty](#4-wątki-i-boty)
-Aktualizacja (2026-11-29). Wątek może testować aplikację na urządzeniu innego workera podłączonego do jego gatewaya. Gateway autoryzuje oba końce operacji i przekazuje build oraz wyniki między workerami. [Udostępnianie urządzeń](automation-tools.md#urządzenia-innego-workera)
-Aktualizacja (2026-11-28): wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania.
-Aktualizacja (2026-11-29). OpenCode, GitHub Copilot CLI, Pi, Oh My Pi, Vercel fx i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Worker instaluje wersjonowane dystrybucje i na żądanie właściciela przełącza dany profil na nowe wydanie. Grok i Antigravity używają dedykowanych adapterów v1. [Profile ACP](configured-acp.md) · [Aktualizacje CLI](provider-cli.md)
-Aktualizacja (2026-11-26): szyna agentów uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach.
-Aktualizacja (2026-11-24): wątki projektowe Codexa i Claude mogą zmieniać worktree przez szynę agentów.
-Aktualizacja (2026-11-22): dostęp wątków do konektorów wynika z grantów projektów.
-Aktualizacja (2026-11-23): wątki poza projektami korzystają z osobnego grantu No project.
-Statystyki zużycia zawierają szacunki według stawek API OpenAI, xAI, Google i Anthropic.
-Ustawienia Appearance są preferencjami klienta.
-BFF materializuje stan odczytu ze wspólnego gRPC overview
-i współdzieli go między oknami; dogrzewanie historii odbywa się w BFF.
-Logowanie użytkowników nie istnieje; otwarte decyzje są w §11. Ten dokument opisuje
-zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem
-do beta i stable ([release.md](release.md)); co zawiera konkretne wydanie, podają
-GitHub Releases.
+- **Baza danych (2026-12-01).** Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
+- **Komponenty (2026-11-18).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna z ręcznym Preview Browser/Desktop/Device. Wątek ma interaktywny i automatyczny mini podgląd automatyzacji.
+- **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia Appearance są preferencjami klienta. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
+- **Pluginy (2026-12-02).** Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
+- **Boty (2026-12-01).** Bot prowadzi jedną rozmowę w Canopy oraz przez Slack, Telegram i Discord. Gateway zapisuje źródło wiadomości i sprawdza adresata każdej bezpośredniej wysyłki. Kanały Slack działają przez Socket Mode z trwałym buforem wiadomości i aktualizacjami aktywnej tury, a nasłuchiwanie konfiguruje się w prywatnej rozmowie z botem. [Wątki i boty](#4-wątki-i-boty)
+- **Agenci ACP (2026-11-29).** OpenCode, GitHub Copilot CLI, Pi, Oh My Pi, Vercel fx i inne programy ACP mogą prowadzić wątki na workerach właściciela. Własne profile negocjują ACP v2 Preview lub v1. Worker instaluje wersjonowane dystrybucje i na żądanie właściciela przełącza dany profil na nowe wydanie. Grok i Antigravity używają dedykowanych adapterów v1. [Profile ACP](configured-acp.md) · [Aktualizacje CLI](provider-cli.md)
+- **Zmiana dostawcy (2026-11-28).** Wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania. [Zmiana dostawcy](thread-provider-switching.md)
+- **Urządzenia innego workera (2026-11-29).** Wątek może testować aplikację na urządzeniu innego workera podłączonego do jego gatewaya. Gateway autoryzuje oba końce operacji i przekazuje build oraz wyniki między workerami. [Udostępnianie urządzeń](automation-tools.md#urządzenia-innego-workera)
+- **Szyna agentów (2026-11-26).** Szyna uruchamia także samodzielne wątki w wybranych projektach i na wybranych workerach. Od 2026-11-24 wątki projektowe Codexa i Claude mogą przez nią zmieniać worktree. [Szyna agentów](agent-bus.md)
+- **Konektory (2026-11-23).** Dostęp wątków do konektorów wynika z grantów projektów (2026-11-22). Wątki poza projektami korzystają z osobnego grantu No project. [Konektory](connectors.md)
+- **Zużycie.** Statystyki tokenów i zgłoszonych kosztów są trwałe i zawierają szacunki według stawek API OpenAI, xAI, Google i Anthropic. [Zużycie](usage.md)
+- **Logowanie użytkowników** nie istnieje. Otwarte decyzje: [§11](#11-decyzje).
 
 Powiązane dokumenty:
 
@@ -92,6 +79,7 @@ Platforma do zarządzania agentami AI dla wielu użytkowników:
 | **Mobile** | iOS/Android | Expo development build, Connect protobuf przez streaming `expo/fetch`, token urządzenia w SecureStore. Bez Expo web. |
 | **Gateway** | serwer centralny albo lokalny sidecar desktopu (Bun) | Jedyny punkt kontaktu klientów. Autoryzacja właściciela, API, persystencja, outbox komend do workerów, kolejka i narzędzia botów, proxy connectorów, szyna agent ↔ agent, GitHub. Nie wykonuje inferencji. |
 | **Worker** | edge device: Linux, Omarchy, macOS, Windows (Bun) | Uruchamia wątki w dozwolonych katalogach oraz ukryte sesje tur botów, przez oficjalne harnessy; wznawia i forkuje wątki. Wykonuje także przyznane narzędzia automatyzacji przez lokalny bridge MCP. Normalizuje zdarzenia i strumieniuje je do gateway. |
+| **Push relay** | osobny proces HTTPS (Bun, `apps/push-relay`), domyślnie port 24444; obraz `canopy-push-relay` | Przekazuje powiadomienia gatewayów do Expo Push Service, który dostarcza je przez APNs albo FCM. Gateway wysyła push przez `/v1/push`, sprawdza potwierdzenia przez `/v1/receipt` i chowa powiadomienia cichym pushem przez `/v1/dismiss`. Każde żądanie wymaga poświadczenia bearer: ręcznie wydanego tokenu, którego hash SHA-256 zna relay, albo poświadczenia z automatycznej aktywacji (`/v1/enrollment/*`). Aktywację zatwierdza atestacja Apple App Attest lub Google Play Integrity wykonana przez telefon i przekazana przez gateway. Takie poświadczenie obejmuje jeden token Expo i platformę, a relay zapisuje jego hash w prywatnej bazie SQLite. Relay przyjmuje tylko TLS 1.3 i ogranicza liczbę żądań. Podgląd dociera do relaya zaszyfrowany: relay nie zna tytułu ani treści, a identyfikator rozmowy zostaje na gatewayu ([notifications.md](notifications.md#prywatność-transportu-i-podglądu), [deploy.md](deploy.md#relay-powiadomień-push)). |
 | **SQLite** | lokalny plik gatewaya | Użytkownicy, projekty, agenci, workery, wątki, tury, transkrypty, boty, outbox, audyt. |
 | **Dostawcy LLM** | zewnętrznie | Anthropic / OpenAI / xAI / Google. Inferencję wykonują oficjalne CLI/SDK na workerze, również dla botów. |
 
@@ -199,6 +187,9 @@ flowchart LR
 
     LLM["Anthropic / OpenAI / xAI / Google<br/>albo CLIProxyAPI"]
 
+    PR["Push relay"]
+    EXPO["Expo Push Service<br/>APNs / FCM"]
+
     UI -- "HTTP: JSON / SSE" --> BFF
     BFF -- "gRPC HTTP/2" --> GW
     M -- "Connect, przypięty TLS<br/>token urządzenia" --> GW
@@ -206,6 +197,9 @@ flowchart LR
     W -- "gRPC bidi stream<br/>połączenie inicjuje worker" --> GW
     W --- H
     H -- "HTTPS" --> LLM
+    GW -- "HTTPS, TLS 1.3<br/>poświadczenie bearer" --> PR
+    PR -- "HTTPS" --> EXPO
+    EXPO -. "push" .-> M
 ```
 
 ### Topologia: serwer (Docker Compose albo binarka)
@@ -304,6 +298,7 @@ gateway, z którym są sparowane ([linked-computers.md](linked-computers.md)).
 | Worker ↔ Gateway | gRPC, jeden strumień dwukierunkowy, HTTP/2 + TLS | **Worker** | Nowe zdalne workery używają Network access i pinu z enrollmentu. Istniejące zachowują port serwera; automatycznie przechodzą na osiągalny przypięty adres i zachowują fallback. Lokalny worker desktopu używa loopback. Szczegóły: [protocol.md](protocol.md). |
 | Worker → Gateway (aktualizacje) | osobny gRPC `canopy.update.v1.UpdateService`, ten sam port HTTP/2 | **Worker** | Zamrożony kontrakt działa także po odmowie WorkerLink. Werdykt, polecenia, postęp, mirror binarki; [updates.md](updates.md). |
 | Gateway → lokalny plik SQLite | `bun:sqlite` przez Effect SQL | gateway | WAL, `synchronous=FULL`, transakcje zapisu z `BEGIN IMMEDIATE`. |
+| Gateway → push relay → Expo Push Service | HTTPS; do relaya TLS 1.3 z weryfikacją certyfikatu | gateway | Poświadczenie bearer instalacji: ręcznie wydany token albo poświadczenie relaya Canopy z atestacji telefonu. Relay przekazuje zaszyfrowany podgląd do Expo, które dostarcza push przez APNs albo FCM ([notifications.md](notifications.md#prywatność-transportu-i-podglądu)). |
 | Worker → LLM | HTTPS (przez SDK/CLI) | Worker | Login CLI (Claude Code / Codex / Grok / Antigravity) zostaje na urządzeniu. Klucz proxy lub endpointu API przychodzi z gateway w `WorkerConfig` i jest trzymany tylko w pamięci workera i env procesu harnessu ([proxies.md](proxies.md)). |
 
 ### Dlaczego worker inicjuje połączenie
@@ -581,7 +576,8 @@ canopy/
 │   ├── worker/           # klient WorkerLink, adaptery Claude / Codex / ACP, journal, pliki wątków
 │   ├── web/              # SvelteKit: SPA + BFF
 │   ├── desktop/          # Electron + kontroler Bun (tryb lokalny i zdalny)
-│   └── mobile/           # Expo, iOS/Android
+│   ├── mobile/           # Expo, iOS/Android
+│   └── push-relay/       # relay HTTPS powiadomień push do Expo Push Service, aktywacja przez atestację
 ├── packages/
 │   ├── contracts/        # kod TS wygenerowany z /proto (protoc-gen-es), strict
 │   ├── transport/        # serwer/klient HTTP/2 (Connect/gRPC), AsyncChannel

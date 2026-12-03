@@ -25,7 +25,8 @@ import { rewindStore, type RewindStore } from "./rewinds.ts";
 import { threadSnoozeStore } from "./thread-snooze.ts";
 
 /**
- * Gateway data access (PostgreSQL). One service, grouped by concern; every query casts uuid
+ * Gateway data access through Effect SQL. One service, grouped by concern. SQLite is the default
+ * database; queries that differ by dialect branch on `isSqlite`. The PostgreSQL branches cast uuid
  * parameters explicitly because the driver sends strings as text.
  */
 

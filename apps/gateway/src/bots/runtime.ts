@@ -43,7 +43,7 @@ export interface BotRuntimeOptions {
   linkedThreadApprovals?: (botId: string) => Promise<bots.BotApproval[]>;
 }
 
-/** PostgreSQL is the queue and event source; this object only owns cancellable inference. */
+/** The gateway database is the queue and event source; this object only owns cancellable inference. */
 export class BotsRuntime {
   readonly #options: BotRuntimeOptions;
   readonly #model: BotModel;
