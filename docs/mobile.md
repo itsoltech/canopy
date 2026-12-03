@@ -689,6 +689,10 @@ w `apps/mobile` przez `CANOPY_CHANNEL=nightly bunx expo config --type public`.
 
 ## Raport Usage
 
+Status (2026-12-03, kod źródłowy). **Breakdown → Activity** pokazuje koszt
+i tokeny advisora w osobnym wierszu, gdy gateway zwróci takie zużycie.
+[Raport Usage](usage.md)
+
 Status (2026-11-28). Raport Usage animuje cyfry sumy, liczników tokenów, liczby raportów
 z niepełnym kosztem i wartości w podziale Activity. W nawigacji animują się liczniki
 pracy i nieprzeczytanych wiadomości, a w App updates procent pobrania aktualizacji.

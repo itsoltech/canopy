@@ -590,11 +590,12 @@ Kontrolki zachowują gęstość Settings, a pickery korzystają ze zwartej skali
 
 `features/usage` udostępnia widoki Cost i Tokens, okres Today / 7 / 30 / 90 days,
 filtry providera, gatewaya, Requested speed i Activity, wykres dzienny oraz
-zestawienie według workera, providera, modelu, żądanej prędkości, dnia albo bota.
+zestawienie według workera, providera, modelu, żądanej prędkości, dnia, aktywności albo bota.
 Domyślny podział **Worker** wyświetla się, gdy gateway zwróci dane dla tego
 zestawienia. Przy starszej wersji gatewaya pierwszym podziałem jest **Provider**.
-**Usage by activity** pokazuje zużycie wątków, botów, generowania pomocniczego
-i nieprzypisanych raportów. **Breakdown → Bot** sortuje boty według wybranej
+**Usage by activity** pokazuje zużycie wątków, advisora, botów, generowania pomocniczego
+i nieprzypisanych raportów. **Breakdown → Activity** zestawia te kategorie
+według wybranej miary. **Breakdown → Bot** sortuje boty według wybranej
 miary. Lista **Activity** zawęża sumy, wykres dzienny i tabelę do wybranego
 rodzaju aktywności albo jednego bota. Okres obejmuje dni kalendarzowe UTC łącznie z bieżącym dniem;
 Today nie oznacza ruchomych 24 godzin. Dni na wykresie pokazują wartość

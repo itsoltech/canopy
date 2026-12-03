@@ -7,6 +7,7 @@ import {
   sqliteV6,
   sqliteV7,
   sqliteV8,
+  sqliteV9,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -15,6 +16,7 @@ import {
 } from "./index.ts";
 import backfillV2 from "./v2-backfill.sql" with { type: "text" };
 import backfillV7 from "./v7-activity-backfill.sql" with { type: "text" };
+import backfillV9 from "./v9-advisor-usage-backfill.sql" with { type: "text" };
 
 export { sqliteArchiveVersion };
 
@@ -57,7 +59,10 @@ export function upgradeSqliteSchema(db: Database) {
       db.exec(backfillV7);
     }
 
-    db.exec(sqliteV8);
+    if (version < 8) db.exec(sqliteV8);
+
+    db.exec(sqliteV9);
+    db.exec(backfillV9);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

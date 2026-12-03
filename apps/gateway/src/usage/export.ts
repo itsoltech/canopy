@@ -7,7 +7,11 @@ import type { ComputerStore } from "../computers/store.ts";
 import { bucketMessage, ensureUsageState, type BucketRow } from "./storage.ts";
 import { addTotals, normalizeUsageTotals } from "./totals.ts";
 
-function groupUsageBuckets(rows: readonly (BucketRow & { group_revision: bigint })[], computerId: string) {
+function groupUsageBuckets(
+  rows: readonly (BucketRow & { group_revision: bigint })[],
+  computerId: string,
+  splitAdvisor: boolean,
+) {
   const groups = Map.groupBy(rows, (row) => BigInt(row.group_revision));
 
   return Array.from(groups, ([revision, group]) => {
@@ -16,9 +20,11 @@ function groupUsageBuckets(rows: readonly (BucketRow & { group_revision: bigint 
     const activities: ui.UsageActivityBucket[] = [];
     const totals = create(ui.UsageTotalsSchema);
 
-    for (const [key, entries] of Map.groupBy(parts, (part) => part.key)) {
+    for (const [key, entries] of Map.groupBy(parts, (part) =>
+      !splitAdvisor && part.key === "advisor" ? "thread" : part.key,
+    )) {
       const amounts = create(ui.UsageTotalsSchema);
-      const workers: ui.UsageWorkerBreakdown[] = [];
+      const workers = new Map<string, ui.UsageWorkerBreakdown>();
       let botName = "";
 
       for (const entry of entries) {
@@ -27,13 +33,20 @@ function groupUsageBuckets(rows: readonly (BucketRow & { group_revision: bigint 
         if (!worker?.totals?.reports) continue;
         worker.totals = normalizeUsageTotals(worker.totals);
         addTotals(amounts, worker.totals);
-        workers.push(worker);
+        const previous = workers.get(worker.workerId);
+
+        if (previous?.totals) {
+          addTotals(previous.totals, worker.totals);
+          previous.name ||= worker.name;
+        } else workers.set(worker.workerId, worker);
         botName ||= entry.botName;
       }
 
-      if (!workers.length) continue;
+      if (!workers.size) continue;
       addTotals(totals, amounts);
-      activities.push(create(ui.UsageActivityBucketSchema, { key, botName, workers, totals: amounts }));
+      activities.push(
+        create(ui.UsageActivityBucketSchema, { key, botName, workers: [...workers.values()], totals: amounts }),
+      );
     }
 
     // SAFETY: Map.groupBy creates a group only after receiving its first row.
@@ -65,7 +78,7 @@ export async function exportUsageBuckets(store: ComputerStore, request: link.Usa
         Effect.provideService(SqlClient.SafeIntegers, true),
       );
 
-      const buckets = groupUsageBuckets(rows, identity.node_id);
+      const buckets = groupUsageBuckets(rows, identity.node_id, request.splitAdvisorActivity);
       const page = buckets.slice(0, limit);
       const last = page.at(-1);
 

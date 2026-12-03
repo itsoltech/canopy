@@ -340,6 +340,10 @@ Prywatny snapshot łącza zachowuje dotychczasowy klucz i pełne sumy `UsageBuck
 Opcjonalne `UsageBucket.activities` (8) rozdziela te same liczniki i zawiera
 identyfikatory oraz nazwy botów przypisanych do zużycia. Starszy odbiorca
 korzysta z pełnych sum, a starszy snapshot bez podziału daje zużycie nieprzypisane.
+Od 2026-12-03 (kod źródłowy) `activity_kind` przyjmuje również `advisor`.
+`link.UsageBucketsRequest.split_advisor_activity` (3) włącza ten podział
+w eksportowanych koszykach. Przy pominięciu pola eksport łączy `advisor` z
+`thread`, również w podziale na workery.
 Szczegóły: [usage.md](usage.md).
 
 ## Postęp tworzenia worktree

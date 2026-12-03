@@ -6,10 +6,13 @@ kartę z logotypem Canopy i gradientem w wybranym układzie i stylu.
 SQLite zachowuje liczniki po usunięciu historii.
 [Statystyki aktywności](#statystyki-aktywności)
 
-Status (2026-11-29). Konsultacje doradcy zasilają istniejący raport jako praca
-wątku. Gateway przypisuje zużycie do modelu i dostawcy konsultacji. Osobny
-identyfikator licznika pozwala poprawnie rozliczyć także przypadek, w którym
-oba modele są takie same. [Doradca wątku](threads.md#doradca-wątku)
+Status (2026-12-03, kod źródłowy). **Usage → Breakdown → Activity** pokazuje
+osobny wiersz **Advisor** z kosztem w USD lub sumą tokenów wejścia i wyjścia.
+Gateway przypisuje zużycie do modelu i dostawcy konsultacji. Osobny licznik
+pozwala rozliczyć konsultację także wtedy, gdy główny agent używa tego samego
+modelu. Migracja SQLite do wersji 9 wydziela wcześniejsze konsultacje na podstawie
+zachowanych liczników. Zużycie konsultacji, których liczniki zostały usunięte,
+pozostaje w kategorii **Threads**. [Doradca wątku](threads.md#doradca-wątku)
 
 Aktualizacja (2026-11-25): raporty tokenów Antigravity z odpowiedzi ACP
 `session/prompt` zawierają szacunki według cenników API Google i Anthropic
@@ -78,7 +81,7 @@ skopiować obraz do schowka lub wysłać go przez systemowe menu udostępniania.
 
 ## Co mierzymy w raporcie Usage
 
-Statystyki opisują zaobserwowane zużycie inferencji: wątki, ukryte tury botów
+Statystyki opisują zaobserwowane zużycie inferencji: wątki, konsultacje doradcy, ukryte tury botów
 oraz pomocnicze generowanie tytułów i nazw gałęzi. Nie są limitem konta
 providera ani rozmiarem kontekstu. Liczniki konta pozostają osobnym mechanizmem
 `ProviderUsageReport` / `provider_usage`; `ContextUsage` opisuje wyłącznie
@@ -300,7 +303,7 @@ Połączone gatewaye przekazują podział na workery wewnątrz aktywności koszy
 Jeśli starszy partner przesłał tylko sumę aktywności, jej kwota i tokeny
 wchodzą do wiersza **Unknown worker**.
 
-`activity_kind` wybiera `thread`, `bot`, `generation` lub `unattributed`;
+`activity_kind` wybiera `thread`, `advisor`, `bot`, `generation` lub `unattributed`;
 pusta wartość wybiera wszystkie. `bot_id` zawęża całą odpowiedź do jednego bota.
 Odpowiedź zwraca `activities` i `bots` z tego samego zbioru po filtrach oraz
 flagę `has_unattributed_usage` przed zawężeniem do aktywności lub bota. Dzięki
@@ -313,6 +316,8 @@ wybranymi per licznik; nigdy nie zbiera źródeł partnerów. Starszy snapshot b
 nowych pól nie dowodzi zerowego szacunku: odbiorca oznacza szacunki jako nieznane,
 a koszt wybrany odtwarza z całej zgłoszonej kwoty tylko przy kompletnym pokryciu.
 Przy częściowym pokryciu starego agregatu wybrany koszt pozostaje nieznany.
+Odbiorca żąda oddzielnego rozliczenia konsultacji przez `split_advisor_activity`.
+Bez tego pola źródło wlicza konsultacje do wątków, zachowując sumy i podział według workera.
 Odbiorca wiąże źródło z uwierzytelnionym komputerem i atomowo zapisuje stronę
 razem z kursorem oraz `has_more`. Brak łącza zachowuje ostatni zatwierdzony stan.
 Usunięcie relacji usuwa jej cache przez FK, bez zmiany lokalnych sum źródła.

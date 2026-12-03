@@ -16,6 +16,7 @@ import threads from "./threads.sql" with { type: "text" };
 import workers from "./workers.sql" with { type: "text" };
 import indexes from "./indexes.sql" with { type: "text" };
 import views from "./views.sql" with { type: "text" };
+import usageActivityView from "./usage-activity-view.sql" with { type: "text" };
 import supplemental from "./supplemental.sql" with { type: "text" };
 import importConstraints from "./import-constraints.sql" with { type: "text" };
 import searchMaintenance from "./search-maintenance.sql" with { type: "text" };
@@ -51,6 +52,7 @@ export const sqliteV1Base = [
   workers,
   indexes,
   views,
+  usageActivityView,
   supplemental,
 ].join("\n");
 

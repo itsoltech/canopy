@@ -89,7 +89,9 @@ export async function saveUsagePage(
             const upgraded = isSqlite(sql)
               ? sql`(json_type(remote_usage_buckets.payload,'$.activities') IS NULL AND json_type(excluded.payload,'$.activities') IS NOT NULL)
                 OR (NOT EXISTS(SELECT 1 FROM json_each(remote_usage_buckets.payload,'$.activities') a,json_each(a.value,'$.workers'))
-                    AND EXISTS(SELECT 1 FROM json_each(excluded.payload,'$.activities') a,json_each(a.value,'$.workers')))`
+                    AND EXISTS(SELECT 1 FROM json_each(excluded.payload,'$.activities') a,json_each(a.value,'$.workers')))
+                OR (NOT EXISTS(SELECT 1 FROM json_each(remote_usage_buckets.payload,'$.activities') a WHERE a.value->>'key'='advisor')
+                    AND EXISTS(SELECT 1 FROM json_each(excluded.payload,'$.activities') a WHERE a.value->>'key'='advisor'))`
               : sql`(NOT remote_usage_buckets.payload ? 'activities' AND excluded.payload ? 'activities')
                 OR (NOT (remote_usage_buckets.payload @? '$.activities[*].workers[*]') AND excluded.payload @? '$.activities[*].workers[*]')`;
 

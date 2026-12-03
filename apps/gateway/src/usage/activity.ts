@@ -1,6 +1,6 @@
 import { isUuid } from "@canopy/domain/humanize";
 
-export type UsageActivityKind = "thread" | "bot" | "generation" | "unattributed";
+export type UsageActivityKind = "thread" | "advisor" | "bot" | "generation" | "unattributed";
 
 export interface UsageActivity {
   key: string;
@@ -12,6 +12,7 @@ export const isUsageBotId = (id: string) => id.length === 36 && isUuid(id);
 export function readActivityKey(key: string): { kind: UsageActivityKind; botId: string } | undefined {
   switch (key) {
     case "thread":
+    case "advisor":
     case "generation":
     case "unattributed":
       return { kind: key, botId: "" };

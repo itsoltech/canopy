@@ -24,6 +24,16 @@
     { value: "models", label: "Model", heading: "Model", rows: data.models },
     { value: "speeds", label: "Speed", heading: "Requested speed", rows: data.speeds },
     { value: "days", label: "Day", heading: "Day (UTC)", rows: data.days.toReversed() },
+    ...(data.supportsActivityBreakdown
+      ? [
+          {
+            value: "activities",
+            label: "Activity",
+            heading: "Activity",
+            rows: data.activities.toSorted((a, b) => compareUsage(a, b, view)),
+          },
+        ]
+      : []),
     ...(data.supportsActivityBreakdown && data.bots.length
       ? [{ value: "bots", label: "Bot", heading: "Bot", rows: data.bots.toSorted((a, b) => compareUsage(a, b, view)) }]
       : []),
