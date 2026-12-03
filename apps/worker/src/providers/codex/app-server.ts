@@ -129,133 +129,131 @@ export class CodexAppServer extends Context.Service<
   }
 >()("canopy/worker/CodexAppServer") {
   static readonly layer = (options: CodexAppServerOptions) =>
-    Layer.effect(
-      CodexAppServer,
-      Effect.gen(function* () {
-        const notifications = yield* PubSub.unbounded<ServerNotification>();
-        const stderr: string[] = [];
+    Layer.effect(CodexAppServer, CodexAppServer.open(options));
 
-        const proc = yield* Effect.acquireRelease(
-          Effect.try({
-            try: () => {
-              const command = windowsCommand(options.launch.command, options.launch.env);
+  static readonly open = (options: CodexAppServerOptions) =>
+    Effect.gen(function* () {
+      const notifications = yield* PubSub.unbounded<ServerNotification>();
+      const stderr: string[] = [];
 
-              return governBunSpawn(options.processKind ?? "harness", () =>
-                startWorkload(
-                  command.argv,
-                  (argv) =>
-                    Bun.spawn([...argv], {
-                      env: options.launch.env,
-                      windowsVerbatimArguments: command.windowsVerbatimArguments,
-                      stdin: "pipe",
-                      stdout: "pipe",
-                      stderr: "pipe",
-                    }),
-                  // The app-server can serve several turns. Let the kernel select an individual
-                  // victim inside this budget so an overgrown build can die on its own.
-                  "process",
-                ),
-              );
-            },
-            catch: () => new CodexAppServerStartupError({ message: "Could not spawn the Codex app-server." }),
-          }),
-          (proc) =>
-            Effect.promise(async () => {
-              proc.stdin.end();
-              proc.kill();
-              await proc.exited;
-            }),
-        );
+      const proc = yield* Effect.acquireRelease(
+        Effect.try({
+          try: () => {
+            const command = windowsCommand(options.launch.command, options.launch.env);
 
-        yield* Effect.forkScoped(
+            return governBunSpawn(options.processKind ?? "harness", () =>
+              startWorkload(
+                command.argv,
+                (argv) =>
+                  Bun.spawn([...argv], {
+                    env: options.launch.env,
+                    windowsVerbatimArguments: command.windowsVerbatimArguments,
+                    stdin: "pipe",
+                    stdout: "pipe",
+                    stderr: "pipe",
+                  }),
+                // The app-server can serve several turns. Let the kernel select an individual
+                // victim inside this budget so an overgrown build can die on its own.
+                "process",
+              ),
+            );
+          },
+          catch: () => new CodexAppServerStartupError({ message: "Could not spawn the Codex app-server." }),
+        }),
+        (proc) =>
           Effect.promise(async () => {
-            for await (const line of readLines(proc.stderr)) {
-              stderr.push(line);
-
-              if (stderr.length > 200) stderr.shift();
-            }
+            proc.stdin.end();
+            proc.kill();
+            await proc.exited;
           }),
-        );
+      );
 
-        const peer = new JsonRpcPeer(
-          {
-            write: (line) => {
-              proc.stdin.write(line);
-              proc.stdin.flush();
-            },
-            lines: readLines(proc.stdout),
+      yield* Effect.forkScoped(
+        Effect.promise(async () => {
+          for await (const line of readLines(proc.stderr)) {
+            stderr.push(line);
+
+            if (stderr.length > 200) stderr.shift();
+          }
+        }),
+      );
+
+      const peer = new JsonRpcPeer(
+        {
+          write: (line) => {
+            proc.stdin.write(line);
+            proc.stdin.flush();
           },
-          {
-            onNotification: (method, params) => {
-              // SAFETY: The JSON-RPC envelope is decoded by the peer; the configured Codex process owns
-              // the method/params correlation described by the pinned generated protocol bindings.
-              const notification = { method, params } as ServerNotification;
-              Effect.runSync(PubSub.publish(notifications, notification));
-            },
-            onRequest: (method, params) => {
-              // SAFETY: Requests come only from this Codex process after the peer decoded their JSON envelope;
-              // the generated union describes its method/params correlation, checked again by the request handler.
-              const request = { method, params } as RequestWithoutId<ServerRequest>;
-
-              return options.onServerRequest(request);
-            },
+          lines: readLines(proc.stdout),
+        },
+        {
+          onNotification: (method, params) => {
+            // SAFETY: The JSON-RPC envelope is decoded by the peer; the configured Codex process owns
+            // the method/params correlation described by the pinned generated protocol bindings.
+            const notification = { method, params } as ServerNotification;
+            Effect.runSync(PubSub.publish(notifications, notification));
           },
-        );
+          onRequest: (method, params) => {
+            // SAFETY: Requests come only from this Codex process after the peer decoded their JSON envelope;
+            // the generated union describes its method/params correlation, checked again by the request handler.
+            const request = { method, params } as RequestWithoutId<ServerRequest>;
 
-        yield* Effect.forkScoped(Effect.promise(() => peer.run()));
+            return options.onServerRequest(request);
+          },
+        },
+      );
 
-        const call = (method: string, params: InitializeParams | CodexMethods[keyof CodexMethods]["params"]) =>
-          Effect.tryPromise({
-            try: () => peer.request(method, decodeJson(JSON.parse(JSON.stringify(params)))),
-            catch: (error) => appServerFailure(method, error instanceof Error ? error : new Error(String(error))),
-          });
+      yield* Effect.forkScoped(Effect.promise(() => peer.run()));
 
-        const initializeParams: InitializeParams = {
-          clientInfo: { name: options.clientName ?? "canopy-worker", title: null, version: options.clientVersion },
-          // experimentalApi: dynamicTools (agent bus) and other experimental fields.
-          capabilities: { experimentalApi: true, requestAttestation: false },
-        };
+      const call = (method: string, params: InitializeParams | CodexMethods[keyof CodexMethods]["params"]) =>
+        Effect.tryPromise({
+          try: () => peer.request(method, decodeJson(JSON.parse(JSON.stringify(params)))),
+          catch: (error) => appServerFailure(method, error instanceof Error ? error : new Error(String(error))),
+        });
 
-        const initialized = yield* call("initialize", initializeParams).pipe(
-          Effect.timeout("30 seconds"),
-          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ userAgent: Schema.String }))),
-          Effect.catch((error) =>
-            Effect.gen(function* () {
-              // The RPC pipe can close before Bun reports the process exit.
-              const exit =
-                proc.exitCode ??
-                Option.getOrUndefined(
-                  yield* Effect.promise(() => proc.exited).pipe(Effect.timeoutOption("100 millis")),
-                );
+      const initializeParams: InitializeParams = {
+        clientInfo: { name: options.clientName ?? "canopy-worker", title: null, version: options.clientVersion },
+        // experimentalApi: dynamicTools (agent bus) and other experimental fields.
+        capabilities: { experimentalApi: true, requestAttestation: false },
+      };
 
-              const message =
-                exit !== undefined
-                  ? `Codex app-server exited during initialization (code ${exit}).`
-                  : Predicate.isTagged(error, "TimeoutError")
-                    ? "Codex app-server initialization timed out."
-                    : "Codex app-server initialization failed.";
+      const initialized = yield* call("initialize", initializeParams).pipe(
+        Effect.timeout("30 seconds"),
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ userAgent: Schema.String }))),
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            // The RPC pipe can close before Bun reports the process exit.
+            const exit =
+              proc.exitCode ??
+              Option.getOrUndefined(yield* Effect.promise(() => proc.exited).pipe(Effect.timeoutOption("100 millis")));
 
-              return yield* new CodexAppServerStartupError({ message });
+            const message =
+              exit !== undefined
+                ? `Codex app-server exited during initialization (code ${exit}).`
+                : Predicate.isTagged(error, "TimeoutError")
+                  ? "Codex app-server initialization timed out."
+                  : "Codex app-server initialization failed.";
+
+            return yield* new CodexAppServerStartupError({ message });
+          }),
+        ),
+      );
+
+      peer.notify("initialized");
+
+      return CodexAppServer.of({
+        userAgent: initialized.userAgent,
+        request: <M extends keyof CodexMethods>(method: M, params: CodexMethods[M]["params"]) =>
+          call(method, params).pipe(
+            Effect.map((result) => {
+              // SAFETY: JsonRpcPeer correlates this response id with the requested method. The configured
+              // Codex process supplies that method's result from the pinned generated protocol contract.
+              return result as CodexMethods[M]["result"];
             }),
           ),
-        );
-
-        peer.notify("initialized");
-
-        return CodexAppServer.of({
-          userAgent: initialized.userAgent,
-          request: <M extends keyof CodexMethods>(method: M, params: CodexMethods[M]["params"]) =>
-            call(method, params).pipe(
-              Effect.map((result) => {
-                // SAFETY: JsonRpcPeer correlates this response id with the requested method. The configured
-                // Codex process supplies that method's result from the pinned generated protocol contract.
-                return result as CodexMethods[M]["result"];
-              }),
-            ),
-          notifications: Stream.fromPubSub(notifications),
-          stderrTail: () => stderr.slice(-50).join("\n"),
-          exited: Effect.promise(() => proc.exited),
-        });
-      }),
-    );
+        notifications: Stream.fromPubSub(notifications),
+        stderrTail: () => stderr.slice(-50).join("\n"),
+        exited: Effect.promise(() => proc.exited),
+      });
+    });
 }

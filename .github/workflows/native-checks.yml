@@ -164,6 +164,11 @@ jobs:
       - name: Codex profile login and isolated bot turns on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./tests/integration/codex-bot-profile-login.test.ts ./apps/worker/src/bots/codex-sqlite-home.test.ts
+      - name: Codex text generation failure diagnostics on Windows
+        if: matrix.target == 'windows-x64'
+        run: >-
+          bun test ./apps/worker/src/providers/generate-text.test.ts
+          -t 'Codex text generation reports safe failure stages'
       - name: Codex profile login with the released Windows CLI
         if: matrix.target == 'windows-x64'
         shell: pwsh
