@@ -49,6 +49,10 @@ import { pushRelayOptions } from "./push/relay.ts";
 import { GatewayStartupHandover } from "./updates/startup-handover.ts";
 import type { Interceptor } from "@connectrpc/connect";
 import { closeGatewayStep } from "./shutdown.ts";
+import { ExternalMcpService } from "./external-mcp/service.ts";
+import { externalMcpApi } from "./external-mcp/bridge.ts";
+import { mcpListenHost } from "./external-mcp/settings.ts";
+import { createExternalMcpStore } from "./external-mcp/store.ts";
 
 const env = gatewayDatabaseEnvironment(Bun.env);
 
@@ -271,6 +275,16 @@ async function start(serviceToken: string): Promise<number | undefined> {
     return handover ? handover.intercept(maintenance) : maintenance;
   };
 
+  if (env["CANOPY_SQLITE_PATH"])
+    core[coreState].externalMcp = new ExternalMcpService({
+      ownerId: userId,
+      host: mcpListenHost(env["CANOPY_MCP_HOST"]),
+      store: createExternalMcpStore(runtime),
+      tailscale,
+      api: externalMcpApi(core, admission),
+      accepting: () => startupComplete && !stopping && !relocation.draining,
+    });
+
   await settleInterruptedWorktreePreparations(core);
   await core.mobilePush.initialize(role === "server" ? () => pushRelayOptions(env) : undefined);
   await relocation.assertReady();
@@ -295,6 +309,7 @@ async function start(serviceToken: string): Promise<number | undefined> {
   await core.syncProviderInstances();
 
   if (stopping) return undefined;
+  await core[coreState].externalMcp?.start();
   const certFile = env["CANOPY_TLS_CERT"];
   const keyFile = env["CANOPY_TLS_KEY"];
   const processApi = gatewayProcessApi(core, serviceToken, (version) => webClients.seen(version));
@@ -445,6 +460,7 @@ async function close(presence: string) {
   try {
     await closeGatewayStep("mobile push", () => core.mobilePush.close());
     await closeGatewayStep("embedded web", () => embeddedWeb?.stop());
+    await closeGatewayStep("MCP listener", () => core[coreState].externalMcp?.close());
     await closeGatewayStep("linked computers", () => core.computers?.close(presence));
     tailscale.close();
     core.updateCenter.stop();

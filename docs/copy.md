@@ -129,6 +129,11 @@ appear only as the literal name used by an external tool).
 | message route | a bot’s allowed senders, channels and response destination for a connected messenger account | subscription, webhook |
 | project login | a test account in a project’s Logins and secrets that agents sign in with in Agent Browser; the agent never sees its password | credential, test user, saved account |
 | connected account | an external app account from Settings → Connectors | integration, service, app login |
+| public origin | the scheme, address and optional port that an external app uses to reach the Canopy MCP server | MCP endpoint, listen address |
+| MCP endpoint | the complete URL an app uses to connect to the Canopy MCP server | public origin, listen address |
+| reverse proxy | an HTTPS proxy the owner configures to forward traffic to the MCP listener | proxy (on its own) |
+| Tailscale Serve | the Tailscale service that shares the MCP endpoint over HTTPS with devices in the same tailnet | Funnel |
+| listen interface | the local network address selected for the MCP listener | public origin |
 | Tool accounts | the section for connected accounts that provide tools to agents and bots | Your accounts (when distinguishing from Slack Bot accounts) |
 | allowed action | a standing bot approval rule explicitly saved by the owner | trusted prompt, automatic grant |
 | event trigger | a bot's subscription to chosen Canopy events of named resources; each match starts a background run | webhook, listener, subscription |

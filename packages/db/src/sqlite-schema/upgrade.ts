@@ -9,6 +9,8 @@ import {
   sqliteV8,
   sqliteV9,
   sqliteV10,
+  sqliteV11,
+  sqliteV12,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -67,7 +69,11 @@ export function upgradeSqliteSchema(db: Database) {
       db.exec(backfillV9);
     }
 
-    db.exec(sqliteV10);
+    if (version < 10) db.exec(sqliteV10);
+
+    if (version < 11) db.exec(sqliteV11);
+
+    db.exec(sqliteV12);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

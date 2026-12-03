@@ -10,6 +10,11 @@ kont, publikacji zmian wątków i sprzątania po transferach. Wpis zawiera stał
 jeżeli jest znany. Przy powtarzającej się awarii tej samej operacji kolejny wpis pojawia się najwcześniej
 po minucie i podaje liczbę pominiętych powtórzeń.
 
+Status gałęzi rozwojowej (2026-12-03). Opcjonalny serwer MCP gatewaya z SQLite słucha na
+osobnym porcie. Gateway może skonfigurować HTTPS przez Tailscale Serve. Klienci
+spoza tailnetu potrzebują osiągalnego proxy HTTPS.
+[Konfiguracja proxy i Compose](external-mcp.md#nasłuch-i-wdrożenie)
+
 Aktualizacja (2026-12-03). Bez `CANOPY_HOST` port procesu gatewaya słucha tylko na `127.0.0.1`
 (wcześniej `0.0.0.0`). Obraz, compose, desktop i przykładowy `gateway.env` ustawiają tę zmienną jawnie.
 Port procesu odrzuca zbyt duże wiadomości przed uwierzytelnieniem i przyjmuje wyłącznie token usługi BFF.

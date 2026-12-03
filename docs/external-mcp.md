@@ -1,0 +1,115 @@
+# Serwer MCP gatewaya
+
+Status gałęzi rozwojowej (2026-12-03). Gateway z SQLite udostępnia **Settings → MCP server**
+w webie i Canopy Desktop. Ustawienie należy do wybranego gatewaya i jest domyślnie
+wyłączone. Gateway obsługuje ręcznie skonfigurowane proxy HTTPS lub zarządzany
+Tailscale Serve. Dostępność w wydaniach sprawdzisz w GitHub Releases. [Kanały wydań](release.md)
+
+## Podłączenie klienta
+
+1. W **Settings → MCP server** wybierz **Tailscale Serve** lub **Reverse proxy**.
+   Włącz nasłuch i zapisz ustawienia. Klient musi mieć dostęp do zwróconego URL-u.
+   Tailscale Serve wymaga dostępu do tailnetu. Klient w chmurze poza tailnetem
+   potrzebuje publicznego proxy HTTPS.
+2. Skopiuj adres endpointu `https://mcp.example.com/mcp` do klienta
+   obsługującego zdalny MCP Streamable HTTP i OAuth Dynamic Client Registration
+   dla klienta publicznego. Klient sam pobiera metadane, rejestruje adres powrotu
+   i otwiera okno autoryzacji.
+3. W Canopy porównaj identyfikator żądania i adres powrotu z oknem autoryzacji.
+   Zatwierdź odpowiadające żądanie i wróć do przeglądarki, żeby kontynuować
+   połączenie. Nazwę aplikacji podaje sam klient.
+
+Zgoda daje klientowi dostęp do katalogu operacji MCP w projektach właściciela.
+Agent może odkryć dostępne projekty, workery i modele, uruchomić wątek z wiadomością,
+odczytać jego status i historię, wysłać kolejną wiadomość oraz przerwać trwającą pracę.
+Może też zakładać projekty, podpinać workspace’y, rozmawiać z botami i zarządzać
+harmonogramami wiadomości w wątkach.
+Aktualny katalog i schematy argumentów podaje `tools/list`. Operacje przechodzą
+przez reguły właścicielskiego API Canopy, w tym obowiązujące ustawienia wykonania
+i kontrole uprawnień wątków. Otwarcie nowego RPC w API nie rejestruje narzędzia MCP.
+Zarządzanie dostępem do gatewaya i jego poświadczeniami pozostaje w API właściciela.
+
+**Authorized apps** pokazuje aktywne zgody. Cofnięcie zgody od razu
+unieważnia powiązane tokeny dostępu i odświeżania. Zadania wcześniej przyjęte
+przez gateway zachowują swój stan i można je zatrzymać z ich wątku lub bota.
+Wyłączenie serwera zamyka port i zachowuje zgody. Zmiana publicznego originu
+unieważnia zgody i oczekujące żądania poprzedniego originu.
+
+## Nasłuch i wdrożenie
+
+Domyślny adres nasłuchu to `127.0.0.1`. Przy pierwszym automatycznym wyborze
+system przydziela wolny lokalny port, który gateway zapamiętuje. Jeśli poprzedni
+automatyczny port jest zajęty po restarcie, gateway wybiera kolejny wolny port.
+Możesz też podać stały port. Port MCP obsługuje MCP, jego discovery i OAuth.
+
+### Tailscale Serve
+
+Wybierz **Tailscale Serve** na gatewayu serwerowym lub w Desktop Local. Gateway
+wykrywa CLI Tailscale, połączenie z tailnetem, MagicDNS i certyfikaty HTTPS.
+Tailscale kieruje HTTPS do lokalnego nasłuchu MCP na `127.0.0.1`.
+Gateway automatycznie wybiera pierwszy wolny port HTTPS od 8448 lub używa
+podanego portu. Kopiowany adres zawiera nazwę MagicDNS i publiczny port Serve.
+
+Gateway co 10 sekund sprawdza wpis i odtwarza usunięty wpis na tym samym wolnym
+porcie, dopóki nasłuch MCP jest włączony. Jeśli na porcie pojawi się inna trasa,
+Canopy pokaże konflikt. Wyłączenie nasłuchu albo zamknięcie gatewaya usuwa
+zweryfikowany własny wpis, gdy Tailscale odpowiada. Ponowne uruchomienie
+zachowuje publiczny adres i zgody OAuth. Zmiana publicznego adresu unieważnia
+zgody dopiero po uruchomieniu Serve pod nowym adresem.
+
+Canopy sprawdza konfigurację tuż przed zmianą i po niej. Polecenia CLI Serve
+nie przyjmują warunku powiązanego z wcześniejszym odczytem. Równoczesna ręczna
+zmiana tego samego portu może zbiec się z poleceniem Canopy.
+Obsługę webu przez Tailscale konfiguruje się osobno. [Tailscale w Canopy](tailscale.md)
+
+### Własne proxy HTTPS
+
+Wybierz **Reverse proxy** i wpisz publiczny origin. Adres nasłuchu możesz
+wybrać z listy lokalnych interfejsów. Zmienna `CANOPY_MCP_HOST` ustala domyślny
+adres nasłuchu na potrzeby wdrożenia. HTTP jako publiczny origin jest dostępne
+dla adresu loopback przy testach lokalnych.
+
+Przykład Caddy dla gatewaya i proxy na tym samym hoście. W Canopy ustaw origin
+`https://mcp.example.com` i wybierz ręcznie port `24446`. Proxy musi zachować nagłówek `Host`
+publicznego originu, łącznie z portem, jeśli różni się od domyślnego HTTPS.
+
+```caddyfile
+mcp.example.com {
+  reverse_proxy 127.0.0.1:24446
+}
+```
+
+W Compose z proxy na hoście dodaj poniższe ustawienia do własnego
+`docker-compose.override.yml` albo do wskazanego przez instalację zestawu
+`COMPOSE_FILE`. Następnie odtwórz usługę `gateway` i wybierz w Canopy port zgodny
+z mapowaniem. Port po stronie hosta zostaje na loopbacku dla proxy.
+
+```yaml
+services:
+  gateway:
+    environment:
+      CANOPY_MCP_HOST: "0.0.0.0"
+    ports:
+      - "127.0.0.1:24446:24446"
+```
+
+Ta sama konfiguracja proxy dotyczy Desktop Local. Komputer z gatewayem
+musi być uruchomiony i osiągalny spod skonfigurowanego adresu. W Desktop Remote
+ustawienia dotyczą podłączonego serwera. Dostęp do panelu Canopy nadal zabezpiecza
+osobna prywatna trasa albo uwierzytelnianie proxy. [Dostęp do panelu](deploy.md#dostęp-do-web-reverse-proxy-i-tailscale)
+
+## Kontrakt
+
+- `/mcp` udostępnia bezstanowy Streamable HTTP i uwierzytelnia każde żądanie.
+  Klient odpytuje narzędzia o przebieg pracy przez identyfikator wątku lub bota.
+- `/.well-known/oauth-protected-resource/mcp` wskazuje wystawcę.
+  `/.well-known/oauth-authorization-server` wskazuje rejestrację, autoryzację,
+  wymianę i odwołanie tokenów pod `/mcp/oauth/`.
+- OAuth wymaga authorization code z PKCE S256 i zakresu `canopy:control`.
+  Zgoda dotyczy konkretnego klienta i zarejestrowanego adresu powrotu. Tokeny
+  dotyczą jednego zasobu `<origin>/mcp`. Zgoda w toku i kod autoryzacji mają
+  osobne terminy ważności po 10 minut. Token dostępu jest ważny godzinę, a
+  użycie tokenu odświeżania zastępuje go nowym i odnawia 30-dniowy okres zgody.
+  Powtórne użycie poprzedniego tokenu w jego pierwotnym okresie ważności
+  unieważnia zgodę.
+  Zgody oraz skróty tokenów są w lokalnej bazie SQLite gatewaya.

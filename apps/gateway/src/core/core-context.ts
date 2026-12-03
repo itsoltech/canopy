@@ -1,5 +1,6 @@
 import type { StoreDatabase } from "../store/transaction.ts";
 import { ModuleStreams } from "./module-streams.ts";
+import type { ExternalMcpService } from "../external-mcp/service.ts";
 import { isErrorObject } from "./error-cause.ts";
 import { PermissionMode, Provider, ui, type MentionCatalog, type ThreadEvent } from "@canopy/contracts";
 import { Predicate, Schema, type ManagedRuntime } from "effect";
@@ -256,6 +257,8 @@ export class GatewayCoreState {
   actions!: ActionContext;
 
   options!: GatewayCoreOptions;
+
+  externalMcp?: ExternalMcpService;
 
   readonly moduleStreams = new ModuleStreams();
   readonly journalIds = new Map<string, string>();

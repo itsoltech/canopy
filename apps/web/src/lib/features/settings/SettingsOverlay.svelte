@@ -141,6 +141,9 @@
     get params() {
       return shown?.params ?? page.params;
     },
+    get inOverlay() {
+      return !routeMode;
+    },
     get form() {
       return routeMode ? page.form : form;
     },

@@ -241,6 +241,7 @@ export const settingsSections: readonly SettingsSection[] = [
 export const settingsSectionMethods = {
   "/settings/providers": ["ListProviderInstances", "SaveProviderInstance"],
   "/settings/connectors": ["ListConnectors", "SaveConnectorAccount"],
+  "/settings/mcp-server": ["GetExternalMcp", "UpdateExternalMcp", "ManageExternalMcpAuthorization"],
   "/settings/github": ["ListGitHubAccounts", "BeginGitHubDeviceAuth"],
   "/settings/workers": ["GetWorkerSetup", "CreateWorkerEnrollment"],
   "/settings/agent-tools": ["SetAgentToolEnabled", "InstallAgentTool", "RefreshAgentTools"],
@@ -251,6 +252,14 @@ export const settingsSectionMethods = {
   "/settings/schedules": ["ListSchedules", "CreateSchedule"],
   "/settings/projects": ["GetOverview", "CreateProject"],
   "/settings/import": ["ScanImport", "ListImportCandidates"],
+};
+
+const mcpServerSection: SettingsSection = {
+  href: "/settings/mcp-server",
+  label: "MCP server",
+  icon: "share",
+  group: "Connections",
+  keywords: "external apps oauth approval authorization requests revoke access listener origin port endpoint",
 };
 
 const desktopSection: SettingsSection = {
@@ -301,6 +310,8 @@ export const motionSettingsKeywords = "animations speed timing transitions fast 
 /** Web and desktop share the Motion topic. Desktop has additional sections for app features. */
 export function rendererSettingsNavigation(client: "web" | "desktop", modules: readonly string[]): SettingsSection[] {
   return settingsSections.flatMap((section) => {
+    if (section.href === "/settings/connectors") return [section, mcpServerSection];
+
     if (section.href === "/settings/appearance") {
       const appearance = {
         ...section,

@@ -1,0 +1,69 @@
+syntax = "proto3";
+package canopy.ui.v1;
+import "canopy/ui/v1/network.proto";
+
+message GetExternalMcpRequest {}
+
+message UpdateExternalMcpRequest {
+  bool enabled = 1;
+  // Public origin of the manually configured reverse proxy.
+  string origin = 2;
+  // Local port, or 0 to pick a free port.
+  uint32 port = 3;
+  // proxy or tailscale. Omitted from clients that predate managed exposure.
+  optional string exposure = 4;
+  // Exact local address to bind in proxy mode, or empty for the gateway default.
+  optional string listen_host = 5;
+  // External HTTPS port for Tailscale Serve, or 0 to choose automatically.
+  optional uint32 tailscale_port = 6;
+}
+
+message ManageExternalMcpAuthorizationRequest {
+  // approve, reject, revoke
+  string action = 1;
+  string id = 2;
+}
+
+message ExternalMcpStatus {
+  bool supported = 1;
+  bool enabled = 2;
+  bool listening = 3;
+  string origin = 4;
+  string listen_host = 5;
+  uint32 port = 6;
+  string endpoint_url = 7;
+  string error = 8;
+  repeated ExternalMcpPending pending = 9;
+  repeated ExternalMcpApplication applications = 10;
+  string exposure = 11;
+  string listen_host_preference = 12;
+  repeated ExternalMcpInterface listen_interfaces = 13;
+  bool port_automatic = 14;
+  TailscaleHttps tailscale = 15;
+  string proxy_origin = 16;
+  uint32 tailscale_port = 17;
+  string default_listen_host = 18;
+}
+
+message ExternalMcpInterface {
+  string host = 1;
+  string interface_name = 2;
+  string kind = 3;
+}
+
+message ExternalMcpPending {
+  string id = 1;
+  string client_id = 2;
+  string client_name = 3;
+  string redirect_uri = 4;
+  int64 expires_at_epoch_ms = 5;
+}
+
+message ExternalMcpApplication {
+  string id = 1;
+  string client_id = 2;
+  string client_name = 3;
+  int64 created_at_epoch_ms = 4;
+  int64 expires_at_epoch_ms = 5;
+  string redirect_uri = 6;
+}

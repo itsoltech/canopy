@@ -2,6 +2,18 @@
 
 Status (2026-12-03, kod źródłowy). Każde żądanie `GatewayService` niesie niezmienny `ActorContext` z interceptora listenera, a metody `localServiceOnly` są egzekwowane przed handlerem. Logowanie użytkowników pozostaje otwartą decyzją. [GatewayService](#2-gatewayservice)
 
+Status gałęzi rozwojowej (2026-12-03). Web i Desktop udostępniają
+**Settings → MCP server** na gatewayach obsługujących zewnętrzne MCP. Widok
+pobiera stan, zmienia ustawienia i obsługuje zgody przez odpowiednio `GET`,
+`PUT` i `POST /api/mcp-server`. W trybie reverse proxy właściciel wybiera adres
+nasłuchu z listy lokalnych interfejsów. W trybie Tailscale Serve gateway ustawia
+adres HTTPS i zwraca zaobserwowany stan wpisu. Podczas wyświetlania strony
+w aktywnej karcie widok odświeża stan i listę próśb. Właściciel porównuje identyfikator prośby i adres
+powrotu pokazane w przeglądarce, a następnie zatwierdza lub odrzuca prośbę
+w ustawieniach. Zmiana publicznego originu cofa zgody. Wyłączenie nasłuchu
+pozostawia listę autoryzowanych aplikacji i pozwala cofnąć ich dostęp.
+[Serwer MCP gatewaya](external-mcp.md)
+
 Status (2026-12-03, kod źródłowy). Po odmowie **Steer** wiersz wiadomości
 w kolejce pokazuje jej stan i wyjaśnia różnicę szybkości. Web, Desktop i mobile
 odczytują wynik dostarczenia ze strumienia wątku. [Kolejka](#kolejka)

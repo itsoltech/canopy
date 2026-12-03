@@ -17,6 +17,8 @@ import providerUsageV8 from "./v8-provider-usage.sql" with { type: "text" };
 import advisorUsageV9 from "./v9-advisor-usage.sql" with { type: "text" };
 import usageActivityView from "./usage-activity-view.sql" with { type: "text" };
 import sqliteV10 from "./v10-quota-recovery.sql" with { type: "text" };
+import sqliteV11 from "./v11-external-mcp.sql" with { type: "text" };
+import sqliteV12 from "./v12-external-mcp-exposure.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV4 = [sqliteV4Tools, sqliteV4Chat].join("\n");
@@ -27,13 +29,23 @@ export const sqliteV8 = [providerUsageV8, providerLimit].join("\n");
 
 export const sqliteV9 = [advisorUsageV9, usageActivityView].join("\n");
 
-export { sqliteV2Base, sqliteV2Derived, sqliteV3Base, sqliteV3Derived, sqliteV6, sqliteV7, sqliteV10 };
+export {
+  sqliteV2Base,
+  sqliteV2Derived,
+  sqliteV3Base,
+  sqliteV3Derived,
+  sqliteV6,
+  sqliteV7,
+  sqliteV10,
+  sqliteV11,
+  sqliteV12,
+};
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 10;
+export const SQLITE_SCHEMA_VERSION = 12;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -57,8 +69,10 @@ const v6 = { ...v5, version: 6, derived: v5.derived + "\n" + sqliteV6 };
 const v7 = { ...v6, version: 7, derived: v6.derived + "\n" + sqliteV7 };
 const v8 = { ...v7, version: 8, derived: v7.derived + "\n" + sqliteV8 };
 const v9 = { ...v8, version: 9, derived: v8.derived + "\n" + sqliteV9 };
-const current = { ...v9, version: SQLITE_SCHEMA_VERSION, derived: v9.derived + "\n" + sqliteV10 };
-const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, current];
+const v10 = { ...v9, version: 10, derived: v9.derived + "\n" + sqliteV10 };
+const v11 = { ...v10, version: 11, derived: v10.derived + "\n" + sqliteV11 };
+const current = { ...v11, version: SQLITE_SCHEMA_VERSION, derived: v11.derived + "\n" + sqliteV12 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, current];
 
 type Schema = typeof current;
 
@@ -246,6 +260,14 @@ export function createSqliteSchemaV7(db: Database) {
 
 export function createSqliteSchemaV8(db: Database) {
   createSchema(db, v8);
+}
+
+export function createSqliteSchemaV10(db: Database) {
+  createSchema(db, v10);
+}
+
+export function createSqliteSchemaV11(db: Database) {
+  createSchema(db, v11);
 }
 
 // PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.
