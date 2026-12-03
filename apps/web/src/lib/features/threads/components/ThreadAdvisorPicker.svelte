@@ -8,6 +8,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { HttpError } from "#lib/shared/http.ts";
   import Button from "#lib/shared/ui/Button.svelte";
+  import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { updateThread } from "../api.ts";
   import type { TimelineEntry } from "../thread-types.ts";
 
@@ -110,36 +111,40 @@
   onchange={save}
 >
   {#snippet details()}
-    <p class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400" role="status">
-      {saving
-        ? "Saving advisor…"
-        : disabled
-          ? "Advisor settings are unavailable right now."
-          : "Changes apply to future turns."}
+    <p class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">
+      {disabled ? "Advisor settings are unavailable right now." : "Changes apply to future turns."}
     </p>
-    {#if error}
-      <p class="text-sm/5 text-rose-700 sm:text-xs/4 dark:text-rose-400" role="alert">
-        {error}
-      </p>
-    {/if}
     {#if consultation && result}
-      <div class="grid min-w-0 gap-1">
-        <p class="text-sm/5 wrap-anywhere text-zinc-700 sm:text-xs/4 dark:text-zinc-300" role="status">
-          {status}{result.advisor ? ` · ${advisorName(result.advisor)}` : ""}
-        </p>
-        <div>
-          <Button
-            size="sm"
-            variant="ghost"
-            onclick={() => {
-              open = false;
-              onconsultation?.(consultation.id);
-            }}>View consultation</Button
-          >
+      <div class="flex min-w-0 items-center justify-between gap-2 border-t border-zinc-950/5 pt-2 dark:border-white/8">
+        <div class="min-w-0 text-sm/5 text-zinc-700 sm:text-xs/4 dark:text-zinc-300" role="status">
+          {status}
+          {#if result.advisor}<TruncatedText
+              text={advisorName(result.advisor)}
+              class="text-zinc-500 dark:text-zinc-400"
+            />{/if}
         </div>
+        <Button
+          size="sm"
+          variant="ghost"
+          onclick={() => {
+            open = false;
+            onconsultation?.(consultation.id);
+          }}>View consultation</Button
+        >
       </div>
-    {:else}
-      <p class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">Consultations appear in the thread history.</p>
+    {/if}
+  {/snippet}
+  {#snippet feedback()}
+    {#if saving || error}
+      <div
+        class="max-h-20 shrink-0 overflow-y-auto border-t border-zinc-950/5 px-3 py-1.5 text-sm/5 sm:text-xs/4 dark:border-white/8"
+      >
+        {#if error}
+          <p class="text-rose-700 dark:text-rose-400" role="alert">{error}</p>
+        {:else}
+          <p class="text-zinc-500 dark:text-zinc-400" role="status">Saving advisor…</p>
+        {/if}
+      </div>
     {/if}
   {/snippet}
 </AdvisorPicker>
