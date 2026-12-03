@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -23,10 +24,10 @@ export class GitHubDeviceFlow {
     if (this.#timer || !this.http.config.configured) return;
     this.#stopped = false;
     this.#timer = setInterval(() => {
-      void this.tick().catch(() => {});
+      void detachDatabaseScope(() => this.tick().catch(() => {}));
     }, 1000);
     this.#timer.unref();
-    void this.tick().catch(() => {});
+    void detachDatabaseScope(() => this.tick().catch(() => {}));
   }
   async stop() {
     this.#stopped = true;
@@ -168,6 +169,6 @@ export class GitHubDeviceFlow {
       s.connectAttempt(row, String(user.id), user.login, tokens, this.http.now(), user.type ?? "User"),
     );
 
-    if (account) void this.connected(account.id).catch(() => {});
+    if (account) void detachDatabaseScope(() => this.connected(account.id).catch(() => {}));
   }
 }

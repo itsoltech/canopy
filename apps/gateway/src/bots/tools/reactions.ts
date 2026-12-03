@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { botReactionOptions } from "@canopy/domain/bot-reactions";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -19,7 +20,8 @@ export const reactToMessage = define(
     const emoji = c.string("emoji");
     const active = c.flag("active") ?? true;
 
-    return c.options.runtime.runPromise(
+    return runDatabase(
+      c.options.runtime,
       BotStore.use((s) =>
         s.action(
           c.turn,

@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -115,7 +116,7 @@ export class DiagnosticsPeers {
     }
 
     if (active) read.activeUntil = Date.now() + 45_000;
-    void this.tick();
+    void detachDatabaseScope(() => this.tick());
 
     return this.cache.get(key);
   }
@@ -143,9 +144,11 @@ export class DiagnosticsPeers {
       this.#running++;
       // Reserve a full response before starting, including relayed traffic.
       this.#budgetBytes += reserve;
-      void this.#refresh(read).finally(() => {
-        this.#running--;
-      });
+      void detachDatabaseScope(() =>
+        this.#refresh(read).finally(() => {
+          this.#running--;
+        }),
+      );
     }
   }
 

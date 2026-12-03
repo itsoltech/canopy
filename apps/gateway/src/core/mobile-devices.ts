@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import { wallTime, messageTimestamp } from "../sql-values.ts";
 import { createHash, randomBytes } from "node:crypto";
@@ -122,7 +123,8 @@ export class MobileDevices {
     const { runtime, userId } = this.options;
     const routes = this.networkRoutes();
 
-    return runtime.runPromise(
+    return runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -155,7 +157,8 @@ export class MobileDevices {
     const raw = randomBytes(8).toString("hex").toUpperCase();
     const code = raw.match(/.{4}/g)!.join("-");
 
-    const row = await runtime.runPromise(
+    const row = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -222,7 +225,8 @@ export class MobileDevices {
     const { runtime, userId } = this.options;
     const token = `canopy_${kind === "desktop" ? "desktop" : "device"}_${randomBytes(32).toString("base64url")}`;
 
-    const result = await runtime.runPromise(
+    const result = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -305,7 +309,8 @@ export class MobileDevices {
     const { runtime, userId, publish } = this.options;
 
     return mobileGuard(() =>
-      runtime.runPromise(
+      runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
@@ -382,7 +387,8 @@ export class MobileDevices {
   async #revoke(id: string, kind: "device" | "pairing") {
     const { runtime, userId } = this.options;
 
-    const result = await runtime.runPromise(
+    const result = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 

@@ -1,3 +1,4 @@
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { databaseNow, rowLock } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -56,7 +57,8 @@ export class WorkerSsh {
     const { runtime, userId } = this.options;
     const master = this.options.secretsKey ?? loadSecretsKey(Bun.env);
 
-    return runtime.runPromise(
+    return runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -86,7 +88,8 @@ export class WorkerSsh {
   async #pin(target: SshTarget, fingerprint?: string): Promise<string | undefined> {
     const { runtime, userId } = this.options;
 
-    return runtime.runPromise(
+    return runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -108,7 +111,8 @@ export class WorkerSsh {
   }
   async #audit(action: string) {
     const { runtime, userId } = this.options;
-    await runtime.runPromise(
+    await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
@@ -201,8 +205,10 @@ export class WorkerSsh {
         fail("SSH connection closed before installation completed");
     });
     client.on("ready", () => {
-      void installWorker(session, fail).catch((cause: unknown) =>
-        fail(cause instanceof ConnectError ? cause.rawMessage : "SSH installation failed"),
+      void detachDatabaseScope(() =>
+        installWorker(session, fail).catch((cause: unknown) =>
+          fail(cause instanceof ConnectError ? cause.rawMessage : "SSH installation failed"),
+        ),
       );
     });
 
@@ -215,7 +221,8 @@ export class WorkerSsh {
         keepaliveInterval: 10_000,
         keepaliveCountMax: 3,
         hostVerifier: (raw: Buffer, verify: (valid: boolean) => void) => {
-          session.fingerprint = sshFingerprint(raw);
+          const fingerprint = sshFingerprint(raw);
+          session.fingerprint = fingerprint;
 
           // Probe deliberately stops before authentication; the user sees this fingerprint first.
           if (request.action !== "install" || session.fingerprint !== (pinned ?? request.fingerprint)) {
@@ -224,9 +231,11 @@ export class WorkerSsh {
             return;
           }
 
-          void this.#pin(target, session.fingerprint).then(
-            (saved) => verify(!signal.aborted && saved === session.fingerprint),
-            () => verify(false),
+          void detachDatabaseScope(() =>
+            this.#pin(target, fingerprint).then(
+              (saved) => verify(!signal.aborted && saved === session.fingerprint),
+              () => verify(false),
+            ),
           );
         },
       });

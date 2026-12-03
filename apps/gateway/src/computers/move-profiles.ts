@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { storedAdvisor, storeAdvisor } from "../store/thread-advisor.ts";
 import { ui, type computerLink } from "@canopy/contracts";
@@ -17,7 +18,10 @@ export async function moveProfiles(moves: ComputerMoves, peer: string) {
 
   if (!(await ConfigIds.carries(host.core, peer))) return;
 
-  return store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner, true)));
+  return runDatabase(
+    store.runtime,
+    Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner, true)),
+  );
 }
 
 type Profiles = Awaited<ReturnType<typeof moveProfiles>>;

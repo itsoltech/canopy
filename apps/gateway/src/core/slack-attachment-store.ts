@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { InputAttachmentSchema } from "@canopy/contracts";
@@ -42,7 +43,8 @@ export function bindBotSlackAttachment<E>(
   prepared: PreparedAttachment,
   authorize?: Effect.Effect<void, E, CoreServices>,
 ): Promise<AttachmentRow> {
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -91,7 +93,8 @@ export function bindThreadSlackAttachment<E>(
 
   if (!threadId || !turnId || !workerId) throw new ConnectorFailure("This Slack download requires an active thread.");
 
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

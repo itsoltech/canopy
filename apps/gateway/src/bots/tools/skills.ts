@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid } from "../../store/errors.ts";
@@ -27,7 +28,8 @@ function skillAction<A, E>(
 ) {
   const owner = c.options.userId;
 
-  return c.options.runtime.runPromise(
+  return runDatabase(
+    c.options.runtime,
     BotStore.use((s) =>
       s.action(
         c.turn,

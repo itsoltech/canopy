@@ -308,7 +308,7 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
   const turn = input.turn;
 
   if (!turn) throw new Error("Bot turn is required");
-  const run: GatewayCore["bots"]["run"] = (use) => core[coreState].options.runtime.runPromise(BotStore.use(use));
+  const run: GatewayCore["bots"]["run"] = (use) => core[coreState].actions.run(BotStore.use(use));
   let job = await run((s) => s.harnessTurn(turn.id));
   const workerId = await botWorker(core, input, turn, job?.worker_id || input.configuration.workerId);
   core.bots.waiting(turn.id, false);

@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AgentToolSessionDefaults, RemoteDeviceCommandSchema, RemoteDeviceTarget } from "@canopy/contracts";
 import { DEVICE_INVENTORY_PROBE_MS, validDeviceId } from "@canopy/domain/device-inventory";
@@ -63,7 +64,7 @@ export class DeviceLeases {
   }
 
   invalidate(matches: (lease: DeviceLease) => boolean) {
-    for (const lease of this.#byThread.values()) if (matches(lease)) void this.retire(lease);
+    for (const lease of this.#byThread.values()) if (matches(lease)) this.retireInBackground(lease);
   }
 
   assertCurrent(lease: DeviceLease) {
@@ -80,7 +81,7 @@ export class DeviceLeases {
     try {
       inspectHosts(current, [lease.host], lease);
     } catch (error) {
-      void this.retire(lease);
+      this.retireInBackground(lease);
       throw error;
     }
   }
@@ -95,9 +96,9 @@ export class DeviceLeases {
       return mode;
     } catch (error) {
       // Ending a model turn alone leaves its thread's reservation available to Preview and later turns.
-      if (!turnId) void this.retire(lease);
+      if (!turnId) this.retireInBackground(lease);
       else if (!lease.lifetime.signal.aborted)
-        await checkDeviceTarget(this.core, lease.scope, lease).catch(() => void this.retire(lease));
+        await checkDeviceTarget(this.core, lease.scope, lease).catch(() => this.retireInBackground(lease));
       throw error;
     }
   }
@@ -105,7 +106,7 @@ export class DeviceLeases {
   touch(lease: DeviceLease) {
     if (lease.state !== "active") return;
     clearTimeout(lease.timer);
-    lease.timer = setTimeout(() => void this.retire(lease), idleMs);
+    lease.timer = setTimeout(() => this.retireInBackground(lease), idleMs);
     lease.timer.unref();
   }
 
@@ -171,7 +172,7 @@ export class DeviceLeases {
 
       return lease;
     } catch (error) {
-      void this.retire(lease);
+      this.retireInBackground(lease);
       throw error;
     }
   }
@@ -212,7 +213,7 @@ export class DeviceLeases {
 
       if (!response.ok || !response.remoteDevice) {
         if (response.errorCode === "REMOTE_DEVICE_LEASE_LOST") {
-          void this.retire(lease);
+          this.retireInBackground(lease);
 
           if (fields.action === "call") throw new DeviceUncertain();
           throw stale();
@@ -284,7 +285,7 @@ export class DeviceLeases {
         this.touch(lease);
       })
       .catch((error) => {
-        void this.retire(lease);
+        this.retireInBackground(lease);
         throw error;
       })
       .finally(() => {
@@ -297,6 +298,10 @@ export class DeviceLeases {
   }
 
   /** Cancel and release the old UUID only. Keep the thread fenced while a live worker has not acknowledged cleanup. */
+  retireInBackground(lease: DeviceLease): void {
+    void detachDatabaseScope(() => this.retire(lease));
+  }
+
   retire(lease: DeviceLease): Promise<boolean> {
     if (this.get(lease.scope.threadId) !== lease) return Promise.resolve(true);
 
@@ -321,7 +326,7 @@ export class DeviceLeases {
         acknowledged = Boolean(result?.ok || result?.errorCode === "REMOTE_DEVICE_LEASE_LOST");
 
         if (currentLink(this.core, worker) && !acknowledged) {
-          lease.timer = setTimeout(() => void this.retire(lease), 10_000);
+          lease.timer = setTimeout(() => this.retireInBackground(lease), 10_000);
           lease.timer.unref();
 
           return false;

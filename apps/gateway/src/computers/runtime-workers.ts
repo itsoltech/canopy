@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { ui } from "@canopy/contracts";
 import type { Hub } from "../core/hub.ts";
 import type { ConfigSync } from "../config-sync/engine.ts";
@@ -31,20 +32,22 @@ export function followWorkerRecords(config: ConfigSync, hub: Hub, intervalMs = 3
       return;
     }
 
-    running = config
-      .publishWorkers()
-      .then(
-        () => {},
-        () => {},
-      )
-      .finally(() => {
-        running = undefined;
+    running = detachDatabaseScope(() =>
+      config
+        .publishWorkers()
+        .then(
+          () => {},
+          () => {},
+        )
+        .finally(() => {
+          running = undefined;
 
-        if (again) {
-          again = false;
-          schedule();
-        }
-      });
+          if (again) {
+            again = false;
+            schedule();
+          }
+        }),
+    );
   };
 
   const schedule = () => {

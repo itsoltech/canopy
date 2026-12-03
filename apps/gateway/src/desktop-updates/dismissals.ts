@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -14,7 +15,8 @@ export class AppUpdateDismissals {
   read() {
     const owner = this.owner;
 
-    return (this.cached ??= this.runtime.runPromise(
+    return (this.cached ??= runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -29,7 +31,8 @@ export class AppUpdateDismissals {
   async write(requestId: string) {
     const owner = this.owner;
     const value = JSON.stringify({ appUpdateDismissal: requestId });
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}, ${value}, 1)

@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { BotStore } from "../store.ts";
 import { define, label, object, str } from "./shared.ts";
 
@@ -22,7 +23,8 @@ export const createBotTool = define(
   parameters,
   (args) => `Creating bot “${label(args["name"], "new bot")}”`,
   (c) =>
-    c.options.runtime.runPromise(
+    runDatabase(
+      c.options.runtime,
       BotStore.use((s) => s.action(c.turn, c.call, s.createFromBot(c.options.userId, c.turn, c.call))),
     ),
   "approval",

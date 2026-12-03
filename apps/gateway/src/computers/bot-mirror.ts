@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { createHash } from "node:crypto";
 import { clone, create, fromBinary, toBinary, type Message } from "@bufbuild/protobuf";
@@ -36,7 +37,8 @@ export class BotMirror {
   discard(node: string, botId: string) {
     const { owner, runtime } = this.store;
 
-    return runtime.runPromise(
+    return runDatabase(
+      runtime,
       SqlClient.SqlClient.use((sql) =>
         sql.withTransaction(
           Effect.gen(function* () {
@@ -187,7 +189,8 @@ export class BotMirror {
       if (conversation) throw new ConnectError("Incomplete bot mirror", Code.DataLoss);
       const ready = batch;
       const { owner, runtime } = this.store;
-      await runtime.runPromise(
+      await runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(

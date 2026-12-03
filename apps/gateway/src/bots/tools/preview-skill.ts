@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { jsonRows, rowLock } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -33,7 +34,8 @@ export async function previewSkill(c: ToolContext) {
   // Commit the in-flight marker before a worker can start a billable generation.
   await c.core.bots.run((s) => s.remoteStarted(c.turn, c.call));
 
-  const sent = await runtime.runPromise(
+  const sent = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) =>
       sql.withTransaction(
         Effect.gen(function* () {

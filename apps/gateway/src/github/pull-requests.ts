@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, fromJsonString, toJson } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -85,11 +86,13 @@ export class GitHubPullRequests {
 
     if (!refs.length) return;
     this.#refreshing = true;
-    void (refs.length === 1 ? refreshLinked(this, refs[0]!) : refreshLinkedBatch(this, refs))
-      .catch(() => {})
-      .finally(() => {
-        this.#refreshing = false;
-      });
+    void detachDatabaseScope(() =>
+      (refs.length === 1 ? refreshLinked(this, refs[0]!) : refreshLinkedBatch(this, refs))
+        .catch(() => {})
+        .finally(() => {
+          this.#refreshing = false;
+        }),
+    );
   }
   async link(request: github.LinkThreadPullRequestRequest) {
     const { run, owner } = this.accounts;
@@ -278,11 +281,13 @@ export class GitHubPullRequests {
 
         if (Number(new Date(cached.expires_at)) <= this.accounts.http.now()) {
           snapshot.stale = true;
-          void readSummary()
-            .then(async (fresh) => {
-              if (source === "get" && fresh.summary?.ref?.id) await this.pullRequestChanged(fresh.summary.ref.id);
-            })
-            .catch(() => {});
+          void detachDatabaseScope(() =>
+            readSummary()
+              .then(async (fresh) => {
+                if (source === "get" && fresh.summary?.ref?.id) await this.pullRequestChanged(fresh.summary.ref.id);
+              })
+              .catch(() => {}),
+          );
         }
 
         return snapshot;

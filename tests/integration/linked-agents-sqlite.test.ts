@@ -212,6 +212,11 @@ test("routed configuration reads see uncommitted project IDs and exact remote wo
           "INSERT INTO config_items(owner_user_id,kind,global_id,local_id,revision) VALUES($1,'project',$2,$2,1)",
           [b.store.owner, project],
         );
+        await b.store.query(
+          "UPDATE bots SET configuration=json_set(configuration,'$.name','During admission') WHERE id=$1",
+          [b.bot],
+        );
+        expect((await b.core.bots.get(b.bot)).configuration?.name).toBe("During admission");
         const name = { value: "Laptop", hlc: "1.0", prev: "" };
         await b.store.query(
           "INSERT INTO config_items(owner_user_id,kind,global_id,home_node_id,fields,revision) VALUES($1,'worker',$2,$3,$4,$5)",
@@ -224,6 +229,7 @@ test("routed configuration reads see uncommitted project IDs and exact remote wo
         throw new Error("cancel configuration admission");
       }),
     ).rejects.toThrow("cancel configuration admission");
+    expect((await b.core.bots.get(b.bot)).configuration?.name).toBe("Bot");
     expect((await localProjectIds(b.core)).has(project)).toBe(false);
     expect(await workerRecordRows(b.core)).toHaveLength(0);
   } finally {

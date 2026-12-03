@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, equals } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { GatewayCore } from "./core.ts";
@@ -55,8 +56,11 @@ export class ProxyAccountsMonitor {
   /** The first check follows startup shortly, so the sidebar has proxy accounts without opening settings. */
   start(intervalMs = PROXY_CHECK_MS): void {
     if (this.#timer) return;
-    this.#timer = setInterval(() => void this.check().catch(() => {}), intervalMs);
-    this.#first = setTimeout(() => void this.check().catch(() => {}), Math.min(intervalMs, FIRST_CHECK_MS));
+    this.#timer = setInterval(() => void detachDatabaseScope(() => this.check().catch(() => {})), intervalMs);
+    this.#first = setTimeout(
+      () => void detachDatabaseScope(() => this.check().catch(() => {})),
+      Math.min(intervalMs, FIRST_CHECK_MS),
+    );
     this.#timer.unref?.();
     this.#first.unref?.();
   }

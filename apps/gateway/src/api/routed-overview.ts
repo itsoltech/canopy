@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary, type Message } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_BOTS, THREAD_MIRROR } from "@canopy/domain/computers";
@@ -317,7 +318,7 @@ function sharedProjects(
     setTimeout(async () => {
       pending = undefined;
 
-      const projects = await ownOverview(core, own, signal).then(
+      const projects = await detachDatabaseScope(() => ownOverview(core, own, signal)).then(
         (overview) => overview.projects,
         () => [],
       );
@@ -371,7 +372,7 @@ export async function* watchOverview(
   const watch = (nodeId: string) => {
     const controller = new AbortController();
     watchers.set(nodeId, controller);
-    void (async () => {
+    void detachDatabaseScope(async () => {
       try {
         const remote = forward(
           core,
@@ -397,7 +398,7 @@ export async function* watchOverview(
         if (!signal.aborted && !controller.signal.aborted)
           setTimeout(sync, computers.reads.blocked(nodeId) ? PEER_BACKOFF_MS : PEER_READ_REFRESH_MS);
       }
-    })();
+    });
   };
 
   const resend = sharedProjects(core, own, signal, (value) =>
@@ -426,8 +427,7 @@ export async function* watchOverview(
 
     if (removed) out.push(create(ui.OverviewUpdateSchema, { change: { case: "computerRemoved", value: nodeId } }));
     else
-      void computers
-        .computer(nodeId)
+      void detachDatabaseScope(() => computers.computer(nodeId))
         .then((value) => {
           if (value && !signal.aborted && revisions.get(nodeId) === revision)
             out.push(create(ui.OverviewUpdateSchema, { change: { case: "computer", value } }));
@@ -436,7 +436,7 @@ export async function* watchOverview(
     sync();
   });
 
-  void (async () => {
+  void detachDatabaseScope(async () => {
     try {
       for await (const message of stream(own["watchOverview"]!, request, withSignal(context, signal))) {
         const update = linkedMessage(ui.OverviewUpdateSchema, message);
@@ -463,7 +463,7 @@ export async function* watchOverview(
     } catch (error) {
       out.close(error);
     }
-  })();
+  });
 
   sync();
 

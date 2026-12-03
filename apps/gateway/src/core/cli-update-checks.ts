@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite, databaseNow } from "../store/storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -35,7 +36,8 @@ export class CliUpdateChecks {
   rows(workerId = ""): Promise<readonly CheckRow[]> {
     const userId = this.userId;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -146,7 +148,8 @@ export class CliUpdateChecks {
       );
 
       const userId = this.userId;
-      await this.runtime.runPromise(
+      await runDatabase(
+        this.runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`UPDATE workers SET capabilities = ${isSqlite(sql) ? sql`json_set(capabilities,'$.cliUpdateChecks',json(${json}),'$.cliUpdatePlatform',${platform})` : sql`capabilities || jsonb_build_object('cliUpdateChecks', ${json}::jsonb, 'cliUpdatePlatform', ${platform}::text)`}
@@ -169,7 +172,8 @@ export class CliUpdateChecks {
     const userId = this.userId;
     const patch = JSON.stringify(intervalMinutes === undefined ? {} : { cliUpdateCheckMinutes: intervalMinutes });
 
-    const rows = await this.runtime.runPromise(
+    const rows = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 

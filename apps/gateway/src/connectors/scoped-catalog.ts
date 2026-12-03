@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import type { ConnectorTool } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -28,7 +29,10 @@ export async function scopedConnectorCatalog(
     includeSlackFiles &&
     rows.some(supportsSlackDownload) &&
     (!workerId ||
-      (await runtime.runPromise(SqlClient.SqlClient.use((sql) => canDownloadSlackOnWorker(sql, workerId)))));
+      (await runDatabase(
+        runtime,
+        SqlClient.SqlClient.use((sql) => canDownloadSlackOnWorker(sql, workerId)),
+      )));
 
   for (const row of rows) {
     if (row.status !== "connected" && row.status !== "error") continue;

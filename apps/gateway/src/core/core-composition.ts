@@ -98,7 +98,7 @@ export function createCoreBus(core: GatewayCore): AgentBus {
     ownerUserId: core[coreState].options.userId,
     linked: (request, call, caller) => core.linkedAgents.tool(request, call, caller),
     extend: (call, caller, result) => core.linkedAgents.extend(call, caller, result),
-    run: (effect) => core[coreState].options.runtime.runPromise(effect),
+    run: (effect) => core[coreState].actions.run(effect),
     permissionMutation: (threadId, perform) =>
       withTurnPermissionMutation(core[coreState].options.runtime, threadId, perform),
     startThread: (row) => coreStartThread(core, row),
@@ -127,7 +127,12 @@ export function createCoreBus(core: GatewayCore): AgentBus {
     interaction: (interaction) => corePublishInteraction(core, interaction),
     messageDelegatingBot: async (source, caller, args) => {
       const result = await sendThreadMessageToBot(core, source, caller, args);
-      void core.bots.tick().catch(() => coreLog(core, "bots: queue wake failed"));
+
+      const wake = () => {
+        void core.bots.tick().catch(() => coreLog(core, "bots: queue wake failed"));
+      };
+
+      if (!core[coreState].actions.defer(wake)) wake();
 
       return result;
     },
@@ -169,7 +174,7 @@ export function createCoreBus(core: GatewayCore): AgentBus {
 
 export function createCoreCheckWatches(core: GatewayCore): PrCheckWatches {
   return new PrCheckWatches({
-    run: (effect) => core[coreState].options.runtime.runPromise(effect),
+    run: (effect) => core[coreState].actions.run(effect),
     github: core.github,
     pump: (threadId) => core.pump(threadId),
     queued: async (threadId, turn) => {
@@ -184,7 +189,7 @@ export function createCoreCheckWatches(core: GatewayCore): PrCheckWatches {
 
 export function createCoreScheduler(core: GatewayCore, options: GatewayCoreOptions): Scheduler {
   return new Scheduler({
-    run: (effect) => core[coreState].options.runtime.runPromise(effect),
+    run: (effect) => core[coreState].actions.run(effect),
     queued: async (threadId, turn) => {
       await coreBroadcastTurn(core, threadId, turn.id); // re-read: the UI gets the turn with its source
       await core.pump(threadId);

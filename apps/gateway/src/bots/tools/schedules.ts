@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { triggerListableSchedules, triggerThreadReads } from "../../core/bot-thread-audience.ts";
 import { coreState } from "../../core/core-context.ts";
 import { currentBotProjectIds } from "../../core/bot-project-access.ts";
@@ -236,7 +237,8 @@ export const scheduleTools = [
       const owned = await c.core.bots.run((s) => s.wakeups(c.turn.bot_id));
 
       if (c.optional("scope") !== "platform" && owned.some((w) => w.id === id))
-        return c.options.runtime.runPromise(
+        return runDatabase(
+          c.options.runtime,
           BotStore.use((s) => s.action(c.turn, c.call, s.cancelWakeup(c.turn.bot_id, id))),
         );
 

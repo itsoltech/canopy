@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { fromBinary, toBinary, type DescMethod, type Message, type MessageInitShape } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
@@ -315,9 +316,11 @@ export class RemoteCalls {
     call.abort = abort;
     const bytes = join(call.parts);
     call.parts = [];
-    void this.#serve(r.callId, call.method, bytes, abort.signal, call.route).finally(() => {
-      if (this.#served.get(r.callId) === call) this.#served.delete(r.callId);
-    });
+    void detachDatabaseScope(() =>
+      this.#serve(r.callId, call.method, bytes, abort.signal, call.route).finally(() => {
+        if (this.#served.get(r.callId) === call) this.#served.delete(r.callId);
+      }),
+    );
   }
 
   async #serve(id: bigint, name: string, bytes: Uint8Array, signal: AbortSignal, route: RelayRoute) {

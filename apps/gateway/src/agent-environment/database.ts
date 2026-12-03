@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, rowLock } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -84,7 +85,7 @@ export class EnvironmentDatabase {
   ) {}
 
   async run<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
-    const result = await this.runtime.runPromise(Effect.result(effect));
+    const result = await runDatabase(this.runtime, Effect.result(effect));
 
     if (Result.isFailure(result)) {
       if (result.failure instanceof ConnectError) throw result.failure;

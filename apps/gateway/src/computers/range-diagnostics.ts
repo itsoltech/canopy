@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -77,7 +78,8 @@ export function readRangeDiagnostics(
   const after = request.after ? /^([a-f0-9]{64}):([a-f0-9-]{36})$/.exec(request.after) : undefined;
   const limit = Math.min(request.pageSize || 50, 100);
 
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

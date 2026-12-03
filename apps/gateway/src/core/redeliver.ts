@@ -1,3 +1,5 @@
+import { coreState } from "./core-context.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { PendingCommand } from "../store/outbox.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { GatewayCore } from "./core.ts";
@@ -8,6 +10,7 @@ const replaying = new WeakSet<WorkerConnection>();
 const replayingCleanup = new WeakSet<WorkerConnection>();
 
 export async function coreRedeliver(hostContext: GatewayCore, workerId: string, cleanupOnly = false): Promise<void> {
+  if (hostContext[coreState].actions.defer(() => coreRedeliver(hostContext, workerId, cleanupOnly))) return;
   const connection = hostContext.link.connections.get(workerId);
 
   if (!connection?.isOpen) return;
@@ -56,9 +59,11 @@ export async function coreRedeliver(hostContext: GatewayCore, workerId: string, 
 
   try {
     const first = await readPage();
-    void drain(first)
-      .catch(() => coreLog(hostContext, `outbox redelivery of ${workerId} will retry on heartbeat or reconnect`))
-      .finally(() => running.delete(connection));
+    void detachDatabaseScope(() =>
+      drain(first)
+        .catch(() => coreLog(hostContext, `outbox redelivery of ${workerId} will retry on heartbeat or reconnect`))
+        .finally(() => running.delete(connection)),
+    );
   } catch (error) {
     running.delete(connection);
     throw error;

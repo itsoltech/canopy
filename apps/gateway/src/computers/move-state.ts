@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { moveTime } from "./move-records.ts";
 import { rowLock, isSqlite } from "../store/storage-sql.ts";
 import { computerQuery } from "./storage.ts";
@@ -47,7 +48,8 @@ export {
 export { applyBot, decideTarget, discard, discardTarget, moveRow, stage } from "./move-target.ts";
 
 export function transaction<A, E>(store: ComputerStore, body: (sql: Sql) => Effect.Effect<A, E>): Promise<A> {
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

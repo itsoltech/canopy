@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -20,7 +21,8 @@ export async function readRangeMirror(
   thread: string,
   history?: ThreadHistoryQuery,
 ) {
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

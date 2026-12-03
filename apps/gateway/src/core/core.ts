@@ -342,7 +342,7 @@ export class GatewayCore {
       changed: () => coreBroadcastWorkers(this),
     });
     this.cli = new CliTools({
-      runtime: { runPromise: (effect) => this[coreState].actions.run(effect) },
+      runtime: options.runtime,
       userId: options.userId,
       link: this.link,
       ...(options.cliLatest && { latest: options.cliLatest }),
@@ -373,7 +373,7 @@ export class GatewayCore {
     this.backgroundTasks = new BackgroundTasks(
       {
         owner: options.userId,
-        run: (effect) => this[coreState].options.runtime.runPromise(effect),
+        run: (effect) => this[coreState].actions.run(effect),
         pump: (threadId) => this.pump(threadId),
         queued: async (threadId, turn) => {
           await coreBroadcastTurn(this, threadId, turn.id); // re-read: the UI gets the turn with its source

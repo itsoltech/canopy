@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { LogExporter, LogPullSource, LOG_LIMITS, LOG_SOURCES, logSource, logChecksum } from "@canopy/logs";
@@ -42,7 +43,8 @@ export class HomeLogExport {
       });
       const owner = this.options.userId;
 
-      const workers = await this.options.runtime.runPromise(
+      const workers = await runDatabase(
+        this.options.runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 

@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -54,7 +55,8 @@ async function generate(core: GatewayCore, job: SummaryJob, prompt: string) {
   const id = Bun.randomUUIDv7();
 
   // Check placement again under the lease. A settings edit or revoked worker cannot redirect private history.
-  const sent = await runtime.runPromise(
+  const sent = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -151,7 +153,8 @@ async function summarize(core: GatewayCore, request: SummaryRequest, signal: Abo
 
   const { botId, requestId, conversationId } = request;
 
-  const reset = await runtime.runPromise(
+  const reset = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).begin(userId, botId, requestId, conversationId)),
   );
 
@@ -164,7 +167,8 @@ async function summarize(core: GatewayCore, request: SummaryRequest, signal: Abo
     do {
       signal.throwIfAborted();
 
-      const page = await runtime.runPromise(
+      const page = await runDatabase(
+        runtime,
         SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).page(userId, resetId, after)),
       );
 
@@ -180,12 +184,16 @@ async function summarize(core: GatewayCore, request: SummaryRequest, signal: Abo
     const summary = await summarizeHistory(pages(), (prompt) => generate(core, job, prompt));
     signal.throwIfAborted();
 
-    return await runtime.runPromise(
+    return await runDatabase(
+      runtime,
       SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).commit(userId, resetId, summary)),
       { signal },
     );
   } catch (error) {
-    await runtime.runPromise(SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).abort(userId, resetId)));
+    await runDatabase(
+      runtime,
+      SqlClient.SqlClient.use((sql) => botHistoryResetStore(sql).abort(userId, resetId)),
+    );
     throw error;
   }
 }

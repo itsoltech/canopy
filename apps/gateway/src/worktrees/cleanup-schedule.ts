@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { withProcessPriority } from "@canopy/process-governor";
 import { ui } from "@canopy/contracts";
@@ -14,8 +15,8 @@ export class WorktreeCleanupSchedule {
 
   start(): void {
     if (this.#stop.signal.aborted) this.#stop = new AbortController();
-    this.#timer ??= setInterval(() => void this.tick(), 60 * 60_000);
-    void this.tick();
+    this.#timer ??= setInterval(() => void detachDatabaseScope(() => this.tick()), 60 * 60_000);
+    void detachDatabaseScope(() => this.tick());
   }
 
   tick(workerId = ""): Promise<void> {

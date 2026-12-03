@@ -1,3 +1,4 @@
+import { afterDatabaseCommit, detachDatabaseScope } from "../database-runner.ts";
 import { moduleDisabledMessage, ownerModuleEnabled } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -69,8 +70,8 @@ export class WorkspaceCopyJobs {
 
   start(): void {
     this.#stopped = false;
-    this.#timer ??= setInterval(() => void this.tick(), TICK_MS);
-    void this.tick();
+    this.#timer ??= setInterval(() => void detachDatabaseScope(() => this.tick()), TICK_MS);
+    void detachDatabaseScope(() => this.tick());
   }
 
   /** Running copies stop where they are; the next start resumes them. */
@@ -182,7 +183,9 @@ export class WorkspaceCopyJobs {
 
     if (await this.store.status(id, "queued", { from: ["failed", "cancelled"] })) {
       this.#publish(await this.#row(id));
-      void this.tick();
+      afterDatabaseCommit(this.#core[coreState].options.runtime, () => {
+        void this.tick();
+      });
     }
 
     return this.#message(await this.#row(id));
@@ -216,7 +219,10 @@ export class WorkspaceCopyJobs {
         if (this.#running.size >= RUNNING) break;
 
         // A client start claims its own run, so its first steps can still be refused to it.
-        if (!this.#starting.has(row.id)) this.#claim(row);
+        if (!this.#starting.has(row.id))
+          afterDatabaseCommit(options.runtime, () => {
+            this.#claim(row);
+          });
       }
     } catch (cause) {
       coreLog(this.#core, `workspace copies not resumed: ${describeError(cause)}`);
@@ -249,7 +255,7 @@ export class WorkspaceCopyJobs {
         this.#running.delete(row.id);
         this.#live.delete(row.id);
         this.#fresh.delete(row.id);
-        void this.tick(true);
+        void detachDatabaseScope(() => this.tick(true));
       });
 
     return running;

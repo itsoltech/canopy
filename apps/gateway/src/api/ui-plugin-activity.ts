@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
@@ -82,7 +83,7 @@ export function pluginActivityHandlers(core: GatewayCore): Pick<UiHandlers, "get
         if (request.fields.length !== fields.size || [...fields].some((field) => !FIELDS.has(field)))
           throw new ConnectError("Invalid plugin activity fields", Code.InvalidArgument);
 
-        return runtime.runPromise(snapshot(userId, scope, fields), { signal: context.signal });
+        return runDatabase(runtime, snapshot(userId, scope, fields), { signal: context.signal });
       }),
   };
 }

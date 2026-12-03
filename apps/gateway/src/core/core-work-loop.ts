@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { withSqliteContext } from "@canopy/db/sqlite-client";
 import { isSqlite } from "../store/storage-sql.ts";
 import { closeGatewayStep, closeGatewaySteps } from "../shutdown.ts";
@@ -82,9 +83,7 @@ export async function coreSettle(
 ): Promise<boolean> {
   if (!threadId) return false;
 
-  const settled = await hostContext[coreState].options.runtime.runPromise(
-    Ingest.use((i) => i.settle(threadId, reason, options)),
-  );
+  const settled = await hostContext[coreState].actions.run(Ingest.use((i) => i.settle(threadId, reason, options)));
 
   const expired = await coreRun(hostContext, (s) => s.expireEndedInteractions(threadId));
 
@@ -369,9 +368,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     await this.bus.deliverAnswers();
     await this.bus.deliverNotifications();
 
-    const threads = await this[coreState].options.runtime.runPromise(
-      Ingest.use((i) => i.unsettledThreads(SWEEP_STALE_SECONDS)),
-    );
+    const threads = await this[coreState].actions.run(Ingest.use((i) => i.unsettledThreads(SWEEP_STALE_SECONDS)));
 
     const changed: string[] = [];
 
@@ -390,7 +387,9 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
   /** Sweeps now and then periodically (main.ts); tests call sweep() directly. */
   startSweep(this: GatewayCore, intervalMs = SWEEP_INTERVAL_MS): void {
     const run = () =>
-      void this.sweep().catch((cause: unknown) => coreLog(this, `sweep failed: ${describeError(cause)}`));
+      void detachDatabaseScope(() =>
+        this.sweep().catch((cause: unknown) => coreLog(this, `sweep failed: ${describeError(cause)}`)),
+      );
 
     run();
     this[coreState].sweepTimer ??= setInterval(run, intervalMs);

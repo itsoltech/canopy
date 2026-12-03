@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import {
   ConnectorToolSchema,
@@ -62,7 +63,10 @@ export class ConnectorsRuntime {
     this.threadSuggestions = new ThreadSuggestions(this, (id) => this.#connection(options.userId, id), options.github);
   }
   run<A, E, R extends never>(use: (store: ConnectorStore) => Effect.Effect<A, E, R>): Promise<A> {
-    return this.options.runtime.runPromise(GatewayStore.use((s) => use(s.connectors)));
+    return runDatabase(
+      this.options.runtime,
+      GatewayStore.use((s) => use(s.connectors)),
+    );
   }
   stop() {
     this.#stopped = true;
@@ -325,7 +329,8 @@ export class ConnectorsRuntime {
       let catalog = catalogs.get(event.threadId);
 
       if (!catalog) {
-        const thread = await this.options.runtime.runPromise(
+        const thread = await runDatabase(
+          this.options.runtime,
           GatewayStore.use((s) => s.thread(event.threadId, true, true)),
         );
 

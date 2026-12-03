@@ -1,3 +1,4 @@
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { Provider, type ProfileModels } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -72,7 +73,7 @@ export async function textGenerationTarget(
 
   if (!connections.size) return undefined;
 
-  const profiles = await core[coreState].options.runtime.runPromise(
+  const profiles = await core[coreState].actions.run(
     SqlClient.SqlClient.use((sql) => reflectionProfiles(sql, settings.owner_user_id, [...connections.keys()])),
   );
 
@@ -106,7 +107,8 @@ export async function cancelReflection(core: GatewayCore) {
   if (!job || !job.connection.hello.capabilities.includes("cancel_text_generation_v1")) return;
   const { runtime, userId } = core[coreState].options;
 
-  const valid = await runtime.runPromise(
+  const valid = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use(
       (sql) => sql`SELECT 1 FROM memory_reflection_settings
     WHERE owner_user_id=${userId} AND enabled AND revision=${job.revision}`,
@@ -135,7 +137,8 @@ export async function reflectionGenerate(
   const job = { id, revision: settings.revision, connection };
 
   // The budget reservation committed separately. Hold admission locks only through queuing the command on the link.
-  const sent = await runtime.runPromise(
+  const sent = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -174,7 +177,7 @@ export async function reflectionGenerate(
   );
 
   if (!sent) return { state: "unsent" as const };
-  const cancellation = setInterval(() => void cancelReflection(core).catch(() => {}), 3000);
+  const cancellation = setInterval(() => void detachDatabaseScope(() => cancelReflection(core).catch(() => {})), 3000);
 
   try {
     const result = await sent.ack;

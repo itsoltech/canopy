@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { databaseNow, rowLock, secondsFromNow } from "../store/storage-sql.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 
@@ -59,7 +60,8 @@ export async function commitMirrorUpdate(
 ): Promise<boolean> {
   let draftsChanged = false;
 
-  const committed = await runtime.runPromise(
+  const committed = await runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

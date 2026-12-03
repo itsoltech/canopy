@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { githubRows } from "./storage.ts";
 import { rowLock, databaseNow } from "../store/storage-sql.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -16,7 +17,7 @@ export class GitHubPat {
     readonly owner: string,
   ) {
     this.run = async (effect) => {
-      const result = await runtime.runPromise(Effect.exit(effect.pipe(queryFamily("github.accounts"), queryRpc)));
+      const result = await runDatabase(runtime, Effect.exit(effect.pipe(queryFamily("github.accounts"), queryRpc)));
 
       if (Exit.isFailure(result)) throw Cause.squash(result.cause);
 

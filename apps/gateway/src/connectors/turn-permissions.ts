@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { Effect } from "effect";
 import type { CoreRuntime } from "../core/core-context.ts";
@@ -12,7 +13,8 @@ export function connectorTurn(runtime: CoreRuntime, source: ExecutionSource) {
   if (!threadId || !turnId) throw new ConnectorFailure("Connector call requires the active turn");
 
   return readTurnPermissions(runtime, threadId, turnId, () =>
-    runtime.runPromise(
+    runDatabase(
+      runtime,
       GatewayStore.use((s) =>
         Effect.gen(function* () {
           if (!(yield* ownerModuleEnabled(source.userId, "threads")))

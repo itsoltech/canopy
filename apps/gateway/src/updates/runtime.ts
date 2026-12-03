@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui, update } from "@canopy/contracts";
@@ -43,6 +44,7 @@ export class GatewayUpdates {
   #checkedAt = "";
   #checkError = "";
   #timer: ReturnType<typeof setInterval> | undefined;
+  readonly #backgroundCheck = () => void detachDatabaseScope(() => this.check());
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   #stopping = new AbortController();
   #draining = false;
@@ -118,14 +120,10 @@ export class GatewayUpdates {
     if (this.#control !== "starting") return undefined;
     this.#control = "ready";
 
-    for (const [id, connection] of this.service.connections) {
-      void this.#onHello(id, connection.hello).then((command) => {
-        if (command) this.service.push(id, command);
-      });
-    }
+    this.#notifyWorkers();
 
-    void this.check();
-    this.#timer = setInterval(() => void this.check(), this.options.pollMs ?? 15 * 60_000);
+    this.#backgroundCheck();
+    this.#timer = setInterval(this.#backgroundCheck, this.options.pollMs ?? 15 * 60_000);
 
     return undefined;
   }
@@ -183,7 +181,7 @@ export class GatewayUpdates {
     this.options.drain?.(value);
   }
   check(refresh = false): Promise<void> {
-    if (!this.#checking) queueMicrotask(() => this.options.changed?.());
+    if (!this.#checking) queueMicrotask(() => detachDatabaseScope(() => this.options.changed?.()));
 
     return (this.#checking ??= (async () => {
       try {
@@ -210,14 +208,10 @@ export class GatewayUpdates {
 
         if (!["waiting_idle", "downloading", "restarting", "failed"].includes(this.#state)) this.#reason = blocked;
 
-        for (const [id, connection] of this.service.connections) {
-          void this.#onHello(id, connection.hello).then((command) => {
-            if (command) this.service.push(id, command);
-          });
-        }
+        this.#notifyWorkers();
       } catch (error) {
         if (error instanceof ReleaseRateLimit && !this.#stopping.signal.aborted) {
-          this.#retryTimer = setTimeout(() => void this.check(), Math.max(0, error.retryAt - Date.now()));
+          this.#retryTimer = setTimeout(this.#backgroundCheck, Math.max(0, error.retryAt - Date.now()));
           this.#retryTimer.unref?.();
         }
 
@@ -322,7 +316,7 @@ export class GatewayUpdates {
       const wait = new GatewayUpdateWait(runId);
       this.#waitingUpdate = wait;
       this.options.changed?.();
-      void this.#updateGateway(manifest, request, wait);
+      void detachDatabaseScope(() => this.#updateGateway(manifest, request, wait));
     } else if (request.action === "worker" || request.action === "all") {
       const workers = await this.options.persistence.workers();
       const selected = request.action === "all" ? workers : workers.filter((w) => w.id === request.workerId);
@@ -386,9 +380,11 @@ export class GatewayUpdates {
   #gatewayUpdateFailed(cause: unknown): void {
     this.#targetVersion = "";
     this.#setState("failed", cause instanceof Error ? cause.message : "Gateway update failed");
-    void this.options.recovered?.("failed", this.#reason).catch(() => {
-      this.options.log?.("Could not save the gateway update outcome");
-    });
+    void detachDatabaseScope(() =>
+      this.options.recovered?.("failed", this.#reason).catch(() => {
+        this.options.log?.("Could not save the gateway update outcome");
+      }),
+    );
   }
 
   async #updateGateway(
@@ -418,6 +414,15 @@ export class GatewayUpdates {
       this.#gatewayUpdateFailed(cause);
     }
   }
+  #notifyWorkers(): void {
+    detachDatabaseScope(() => {
+      for (const [id, { hello }] of this.service.connections)
+        void this.#onHello(id, hello).then((command) => {
+          if (command) this.service.push(id, command);
+        });
+    });
+  }
+
   #onHello(workerId: string, hello: update.CheckRequest): Promise<update.UpdateCommand | undefined> {
     if (this.#control !== "ready" || this.options.relocating?.()) return Promise.resolve(undefined);
 

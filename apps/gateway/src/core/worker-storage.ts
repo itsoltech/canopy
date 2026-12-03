@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite, textSet } from "../store/storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { sqliteStorageBindings } from "./worker-storage-bindings.ts";
@@ -112,7 +113,8 @@ export async function offerWorkerStorage(core: GatewayCore, connection: WorkerCo
 
   const options = core[coreState].options;
 
-  const scopes = await options.runtime.runPromise(
+  const scopes = await runDatabase(
+    options.runtime,
     purgedWorkerStorage(
       options.userId,
       connection.workerId,

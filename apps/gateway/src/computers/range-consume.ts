@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { SqlClient } from "effect/sql";
 import { rowLock, databaseNow } from "../store/storage-sql.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
@@ -31,7 +32,8 @@ export async function consumeThreadRanges(
       const failure = update.rangeFailure;
 
       const reason = sanitizedRangeReason(failure.reason);
-      await host.store.runtime.runPromise(
+      await runDatabase(
+        host.store.runtime,
         SqlClient.SqlClient.use(
           (sql) =>
             sql`INSERT INTO thread_range_failures(owner_user_id,origin_node_id,thread_id,reason,code,retryable,frame_bytes)
@@ -53,7 +55,8 @@ export async function consumeThreadRanges(
     }
 
     if (update.overview)
-      await host.store.runtime.runPromise(
+      await runDatabase(
+        host.store.runtime,
         SqlClient.SqlClient.use(
           (sql) => sql`UPDATE computer_mirror_state
         SET overview=${toBinary(ui.GetOverviewResponseSchema, safeOverview(update.overview!))}

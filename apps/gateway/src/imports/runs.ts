@@ -1,7 +1,8 @@
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type ImportScan, type ImportThreadSummary } from "@canopy/contracts";
 import { requireThreadModule } from "../core/thread-module-runtime.ts";
-import { describeError, InvalidError, violates } from "../core/core-context.ts";
+import { coreState, describeError, InvalidError, violates } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import type { CliImports } from "./index.ts";
 import { ThreadContinued } from "./append.ts";
@@ -114,7 +115,9 @@ export class ImportRuns {
       throw cause;
     }
 
-    void this.#runner.drive(id);
+    afterDatabaseCommit(this.#imports.core[coreState].options.runtime, () => {
+      void this.#runner.drive(id);
+    });
 
     return this.get(create(ui.ImportRunRequestSchema, { runId: id }));
   }
@@ -213,7 +216,10 @@ export class ImportRuns {
     await this.#imports.worker(run.workerId);
 
     // The state is checked again with the run locked: a Cancel or Undo that got there first stays.
-    if (await this.#imports.sql((sql) => resumeRun(sql, this.#ownerId(), run.id))) void this.#runner.drive(run.id);
+    if (await this.#imports.sql((sql) => resumeRun(sql, this.#ownerId(), run.id)))
+      afterDatabaseCommit(this.#imports.core[coreState].options.runtime, () => {
+        void this.#runner.drive(run.id);
+      });
 
     return this.get(request);
   }

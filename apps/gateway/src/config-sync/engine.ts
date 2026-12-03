@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { configRows } from "./record-query.ts";
 import { lockModuleChanges } from "../store/module-access.ts";
@@ -46,7 +47,8 @@ export class ConfigSync {
   async start() {
     const { store, self } = this;
 
-    const workers = await store.runtime.runPromise(
+    const workers = await runDatabase(
+      store.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const clock = yield* configLock(sql, store.owner);
@@ -123,7 +125,8 @@ export class ConfigSync {
     const incoming = readBatch(update.items);
     const { store, self, host } = this;
 
-    const result = await store.runtime.runPromise(
+    const result = await runDatabase(
+      store.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -209,7 +212,8 @@ export class ConfigSync {
 
     if (!fetchBlob) return false;
 
-    const missing = await store.runtime.runPromise(
+    const missing = await runDatabase(
+      store.runtime,
       Effect.flatMap(SqlClient.SqlClient, (sql) => missingBlobs(sql, store.owner)).pipe(
         queryFamily("config.sync"),
         queryRpc,
@@ -225,7 +229,8 @@ export class ConfigSync {
       const blobs = new Map([[hash, content]]);
 
       changed =
-        (await store.runtime.runPromise(
+        (await runDatabase(
+          store.runtime,
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
@@ -243,7 +248,8 @@ export class ConfigSync {
   async publishWorkers() {
     const { store, self } = this;
 
-    return store.runtime.runPromise(
+    return runDatabase(
+      store.runtime,
       Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(recordWorkers(sql, store.owner, self()))).pipe(
         queryFamily("config.sync"),
         queryRpc,
@@ -253,7 +259,8 @@ export class ConfigSync {
 
   async publishComputer(name: string, neighbors: string[]) {
     const { store, self } = this;
-    await store.runtime.runPromise(
+    await runDatabase(
+      store.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(

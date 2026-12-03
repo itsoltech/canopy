@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { snapshotLimits } from "./losses.ts";
 import { ui, type WorkerMessage } from "@canopy/contracts";
@@ -81,7 +82,7 @@ export class Diagnostics {
   }
 
   async start() {
-    if (this.logs.enabled) void this.logs.initialise().catch(() => {});
+    if (this.logs.enabled) void detachDatabaseScope(() => this.logs.initialise().catch(() => {}));
 
     if (!this.collector.enabled) return;
 
@@ -123,18 +124,18 @@ export class Diagnostics {
     this.#unsubscribe = this.core.computers?.subscribe((change) => {
       this.peers.invalidate(change.nodeId, change.removed);
 
-      if (change.removed) void this.logs.revoke(change.nodeId);
+      if (change.removed) void detachDatabaseScope(() => this.logs.revoke(change.nodeId));
     });
     this.#timer = setInterval(() => this.tick(), 5000);
     this.#timer.unref();
-    void this.peers.catalog().catch(() => {});
-    void this.workers.refresh();
+    void detachDatabaseScope(() => this.peers.catalog().catch(() => {}));
+    void detachDatabaseScope(() => this.workers.refresh());
     this.history = new DiagnosticsHistory(this.persistence.store, (process, id) =>
       process === "gateway" ? this.collector.methods.has(id) : this.links.has(process) && id >= 1 && id <= 3,
     );
 
     for (const link of this.links.values()) link.restoring = true;
-    void this.persistence.start();
+    void detachDatabaseScope(() => this.persistence?.start());
   }
 
   link(target: string, kind: "worker" | "computer") {
@@ -215,9 +216,9 @@ export class Diagnostics {
         link.collector.measure(220, link.activeWatches, false, 0, weight);
     }
 
-    void this.peers.catalog().catch(() => {});
-    void this.peers.tick();
-    void this.workers.refresh();
+    void detachDatabaseScope(() => this.peers.catalog().catch(() => {}));
+    void detachDatabaseScope(() => this.peers.tick());
+    void detachDatabaseScope(() => this.workers.refresh());
     const minute = Math.floor(Date.now() / 60_000);
 
     if (minute !== this.#minute) {
@@ -226,7 +227,7 @@ export class Diagnostics {
         this.local(create(ui.ComputerDiagnosticsRequestSchema, { windowMinutes: 15, limit: MAX_METHODS }), true),
         this.local(create(ui.ComputerDiagnosticsRequestSchema, { windowMinutes: 1, limit: MAX_METHODS }), true),
       );
-      void this.persistence?.flush();
+      void detachDatabaseScope(() => this.persistence?.flush());
     }
   }
 

@@ -2,7 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseObject, str } from "@canopy/domain/json";
-import { definePlugin, defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "@oxlint/plugins";
 
 const appsRoot = fileURLToPath(new URL("../../apps/", import.meta.url));
 const packageDirectories = new Map<string, string>();
@@ -85,5 +85,3 @@ export const noCrossAppImports = defineRule({
     };
   },
 });
-
-export default definePlugin({ meta: { name: "canopy" }, rules: { "no-cross-app-imports": noCrossAppImports } });

@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
@@ -212,15 +213,17 @@ export class DesktopControl {
     controller.signal.addEventListener("abort", stop, { once: true });
 
     const timer = setInterval(() => {
-      void this.identity(ctx).then(
-        () =>
-          channel.push(
-            create(ui.DesktopControlEventSchema, {
-              sessionId: session.id,
-              confirmed: session.confirmed,
-            }),
-          ),
-        () => channel.close(),
+      void detachDatabaseScope(() =>
+        this.identity(ctx).then(
+          () =>
+            channel.push(
+              create(ui.DesktopControlEventSchema, {
+                sessionId: session.id,
+                confirmed: session.confirmed,
+              }),
+            ),
+          () => channel.close(),
+        ),
       );
     }, 10_000);
 

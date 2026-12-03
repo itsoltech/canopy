@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -19,7 +20,8 @@ export class DesktopUpdateStore {
   async list() {
     const owner = this.owner;
 
-    const rows = await this.runtime.runPromise(
+    const rows = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -43,7 +45,8 @@ export class DesktopUpdateStore {
     if (!isUuid(workerId) || !isUuid(deviceId)) return undefined;
     const owner = this.owner;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -87,7 +90,8 @@ export class DesktopUpdateStore {
     if (!isUuid(workerId) || !isUuid(deviceId)) return false;
     const owner = this.owner;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 

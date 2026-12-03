@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { Effect, Schema } from "effect";
 import { BotStore } from "../store.ts";
 import { MessengerStore } from "../../messengers/store.ts";
@@ -28,7 +29,10 @@ const Subscription = Schema.Struct({
 });
 
 const authorized = (c: ToolContext) =>
-  c.options.runtime.runPromise(MessengerStore.use((s) => s.requireOwnerTurn(c.options.userId, c.turn)));
+  runDatabase(
+    c.options.runtime,
+    MessengerStore.use((s) => s.requireOwnerTurn(c.options.userId, c.turn)),
+  );
 
 /** Channel and member discovery is implemented with Slack APIs only. */
 async function slackCredentials(c: ToolContext) {
@@ -50,7 +54,10 @@ async function slackCredentials(c: ToolContext) {
 async function mutation<A, E>(c: ToolContext, run: (s: MessengerStore["Service"]) => Effect.Effect<A, E>) {
   await authorized(c);
 
-  return c.options.runtime.runPromise(BotStore.use((s) => s.action(c.turn, c.call, MessengerStore.use(run))));
+  return runDatabase(
+    c.options.runtime,
+    BotStore.use((s) => s.action(c.turn, c.call, MessengerStore.use(run))),
+  );
 }
 
 export const messengerTools = [
@@ -62,7 +69,8 @@ export const messengerTools = [
     (c) => {
       if (!c.turn.conversation_id) throw new Invalid("Skipping delivery requires an external conversation.");
 
-      return c.options.runtime.runPromise(
+      return runDatabase(
+        c.options.runtime,
         BotStore.use((s) => s.action(c.turn, c.call, Effect.succeed({ skipped: true }))),
       );
     },

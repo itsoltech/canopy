@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite, rowLock } from "../store/storage-sql.ts";
 import { saveDiagnostics } from "./save.ts";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
@@ -22,7 +23,8 @@ export class DiagnosticsStore {
   ) {}
 
   query<A extends object>(text: string, params: readonly (string | number | Uint8Array | Date | boolean)[] = []) {
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -80,7 +82,8 @@ export class DiagnosticsStore {
   write(minutes: (StoredMinute | EncodedMinute)[], state: ui.DiagnosticsState) {
     const { owner, computer } = this;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -197,7 +200,8 @@ export class DiagnosticsStore {
   reset(state: ui.DiagnosticsState, action: string, processId: string) {
     const { owner, computer } = this;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(

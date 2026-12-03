@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { LAN_ROUTES } from "@canopy/domain/computers";
 
 import { LanDiscovery } from "./lan.ts";
@@ -206,6 +207,6 @@ export async function computersFound(hostContext: LinkedComputers, nodeId: strin
 
   if (!hostContext[computersState].active.get(nodeId)?.size) {
     hostContext[computersState].retry.delete(nodeId);
-    void computersTick(hostContext).catch(() => {});
+    void detachDatabaseScope(() => computersTick(hostContext).catch(() => {}));
   }
 }

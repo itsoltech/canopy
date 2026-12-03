@@ -1,3 +1,4 @@
+import { coreState } from "../core/core-context.ts";
 import { withGenerationVersion } from "../core/generation-cancellation.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { coreBroadcastThread, coreLog, coreRun } from "../core/core-broadcast.ts";
@@ -176,11 +177,13 @@ export function coreNameBranchLater(
   message: string,
   worktree: Pick<WorktreeRow, "id">,
 ): void {
+  if (hostContext[coreState].actions.defer(() => coreNameBranchLater(hostContext, thread, message, worktree))) return;
   launch(hostContext, thread, worktree.id, async () => conversation({ requests: [message], answer: "" }));
 }
 
 /** After a turn of a thread in a worktree that still has a provisional name: the conversation so far. */
 export function coreNameBranchAfterTurn(hostContext: GatewayCore, threadId: string): void {
+  if (hostContext[coreState].actions.defer(() => coreNameBranchAfterTurn(hostContext, threadId))) return;
   void (async () => {
     const thread = await coreRun(hostContext, (s) => s.thread(threadId));
 

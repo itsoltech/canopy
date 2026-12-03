@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
@@ -37,7 +38,7 @@ export async function* createThreadProgress(core: GatewayCore, request: ui.Creat
 
   if (signal.aborted) stop();
 
-  void (async () => {
+  void detachDatabaseScope(async () => {
     try {
       const thread = await core.createThread(request, undefined, true, undefined, progress);
       events.push(create(ui.CreateThreadProgressSchema, { ...creationEvent("start_thread", "completed"), thread }));
@@ -46,7 +47,7 @@ export async function* createThreadProgress(core: GatewayCore, request: ui.Creat
     } finally {
       events.close();
     }
-  })();
+  });
 
   try {
     yield* events;

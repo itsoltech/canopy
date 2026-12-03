@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import {
   AgentToolResultSchema,
@@ -87,7 +88,8 @@ export async function connectorPermission(
 
   const requestJson = redactConnector(request, credentials);
 
-  let interaction = await context.runtime.runPromise(
+  let interaction = await runDatabase(
+    context.runtime,
     GatewayStore.use((s) =>
       s.recordInteraction(
         create(InteractionRequestSchema, {
@@ -112,7 +114,11 @@ export async function connectorPermission(
     signal.throwIfAborted();
 
     if (context.stopped()) throw new ConnectorFailure("Gateway stopped");
-    const answer = await context.runtime.runPromise(GatewayStore.use((s) => s.interactionAnswer(callId)));
+
+    const answer = await runDatabase(
+      context.runtime,
+      GatewayStore.use((s) => s.interactionAnswer(callId)),
+    );
 
     if (answer) {
       if (!answer.answer.allow || answer.answer.cancelled)
@@ -122,7 +128,10 @@ export async function connectorPermission(
       return binding;
     }
 
-    const running = await context.runtime.runPromise(GatewayStore.use((s) => s.runningTurn(source.threadId!)));
+    const running = await runDatabase(
+      context.runtime,
+      GatewayStore.use((s) => s.runningTurn(source.threadId!)),
+    );
 
     if (running?.id !== facts.turnId) throw new ConnectorFailure("The turn ended before connector approval");
     await Bun.sleep(250);
@@ -149,7 +158,11 @@ export async function handleConnectorCall(
   try {
     if (!request.connectorAccountId || request.argumentsJson.length > 100_000)
       throw new ConnectorFailure("Invalid connector call");
-    const thread = await context.runtime.runPromise(GatewayStore.use((s) => s.thread(request.threadId)));
+
+    const thread = await runDatabase(
+      context.runtime,
+      GatewayStore.use((s) => s.thread(request.threadId)),
+    );
 
     if (thread.worker_id !== workerId) throw new ConnectorFailure("Connector access denied");
     source = {

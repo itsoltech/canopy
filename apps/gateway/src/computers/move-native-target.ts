@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { computerQuery } from "./storage.ts";
 import { moveProfiles, localProfile } from "./move-profiles.ts";
 import { ACP_MOVE_BLOCKED } from "../store/errors.ts";
@@ -297,7 +298,8 @@ async function claimSessions(
   });
 
   // A refusal rolls the claims back.
-  const refusal = await store.runtime.runPromise(
+  const refusal = await runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 

@@ -1,3 +1,4 @@
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { storedAdvisor } from "../store/thread-advisor.ts";
 import { existingProfile, moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { dropMoveFiles, keepMoveFiles, moveKey, reservation, serialized } from "./move-native-files.ts";
@@ -404,12 +405,14 @@ export const movesTargetMethods: MovesTargetMethods = {
       await this[movesState].host.hook?.("decided", { id: decision.moveId, role: "target" });
 
       if (state === "committed")
-        void movesRun(
-          this,
-          movesApply(this, decision.moveId)
-            .then(() => serialized(this, moveKey(decision.moveId), () => keepMoveFiles(this, decision.moveId)))
-            .catch(() => {}),
-        );
+        afterDatabaseCommit(this[movesState].store.runtime, () => {
+          void movesRun(
+            this,
+            movesApply(this, decision.moveId)
+              .then(() => serialized(this, moveKey(decision.moveId), () => keepMoveFiles(this, decision.moveId)))
+              .catch(() => {}),
+          );
+        });
 
       return create(link.MoveReplySchema, { state });
     }

@@ -1,3 +1,4 @@
+import { runDatabase } from "./database-runner.ts";
 import { ServerSqliteMigration } from "./api/server-sqlite-migration.ts";
 import { gatewayDatabaseEnvironment } from "./database-path.ts";
 import { readFileSync } from "node:fs";
@@ -184,7 +185,8 @@ const core = new GatewayCore({
       process.exit(exitCode);
     },
     idle: () =>
-      runtime.runPromise(
+      runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 

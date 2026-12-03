@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { turnRows } from "../bots/storage.ts";
 import { databaseNow } from "../store/storage-sql.ts";
 import { toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -105,7 +106,7 @@ export async function slackDownloadScope(
   account: AccountRow,
   fileId: string,
 ) {
-  return runtime.runPromise(downloadScope(source, account.id, fileId));
+  return runDatabase(runtime, downloadScope(source, account.id, fileId));
 }
 
 export async function downloadConnectorSlackFile(input: {

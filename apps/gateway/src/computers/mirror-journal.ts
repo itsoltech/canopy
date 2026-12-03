@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { SqlClient } from "effect/sql";
 import { Effect, Schema } from "effect";
 import type { ComputerStore } from "./store.ts";
@@ -8,7 +9,8 @@ const threads = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Sche
 
 /** Count every revision, including controls that carry no thread metadata. */
 export async function mirrorJournal(store: ComputerStore, from: string, to: string) {
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     SqlClient.SqlClient.use((sql) =>
       Effect.gen(function* () {
         const range = sql`FROM computer_thread_changes WHERE owner_user_id=${store.owner} AND revision>${from} AND revision<=${to}`;

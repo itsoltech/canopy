@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { SqlClient } from "effect/sql";
 import { databaseNow } from "../store/storage-sql.ts";
 import { remoteServe, sharedHost, uiHandlers } from "../api/index.ts";
@@ -16,7 +17,8 @@ export async function startComputerLinks(
   discovery: Options["discovery"],
 ) {
   if (core.role !== "desktop") {
-    await store.runtime.runPromise(
+    await runDatabase(
+      store.runtime,
       SqlClient.SqlClient.use(
         (sql) =>
           sql`UPDATE computer_peers SET status='inactive', status_since=${databaseNow(sql)}

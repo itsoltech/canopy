@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -59,7 +60,8 @@ export class GatewayStorage {
       const owner = this.owner;
       const desktop = this.options?.component === "desktop";
 
-      const metadata = await this.runtime.runPromise(
+      const metadata = await runDatabase(
+        this.runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 

@@ -12,7 +12,9 @@ test("oxlint rejects cross-app imports, re-exports and asset requires in applica
 
     const plugins = join(cwd, "tools/oxlint");
     await mkdir(plugins, { recursive: true });
-    await copyFile(join(import.meta.dir, "app-boundaries.ts"), join(plugins, "app-boundaries.ts"));
+
+    for (const name of ["canopy.ts", "app-boundaries.ts", "gateway.ts"])
+      await copyFile(join(import.meta.dir, name), join(plugins, name));
     await symlink(join(import.meta.dir, "anti-slop"), join(plugins, "anti-slop"), "junction");
     await symlink(join(root, "node_modules"), join(cwd, "node_modules"), "junction");
 

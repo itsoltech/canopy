@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { harnessOf } from "@canopy/domain/harnesses";
 import {
@@ -51,7 +52,8 @@ export class ProviderAccounts {
       ? setInterval(() => {
           const report = this.#reports.get(connection.workerId);
 
-          if (report?.connection === connection) void this.refresh(connection, report.version);
+          if (report?.connection === connection)
+            void detachDatabaseScope(() => this.refresh(connection, report.version));
         }, 15 * 60_000)
       : undefined;
 

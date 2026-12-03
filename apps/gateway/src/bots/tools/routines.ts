@@ -1,3 +1,4 @@
+import { runDatabase } from "../../database-runner.ts";
 import { SqlClient } from "effect/sql";
 import { messageBotOwner } from "../../core/bot-message-user.ts";
 import { requireOwnerBotTurn } from "../owner-turn.ts";
@@ -26,7 +27,10 @@ function action<A>(
   c: ToolContext,
   run: (store: BotStore["Service"]) => Effect.Effect<A, unknown, SqlClient.SqlClient>,
 ) {
-  return c.options.runtime.runPromise(BotStore.use((s) => s.action(c.turn, c.call, run(s))));
+  return runDatabase(
+    c.options.runtime,
+    BotStore.use((s) => s.action(c.turn, c.call, run(s))),
+  );
 }
 
 export const textOnlyOwnerMessage = {

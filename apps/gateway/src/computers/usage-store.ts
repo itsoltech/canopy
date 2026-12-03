@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { sqliteTimestamp } from "@canopy/db/sqlite-client";
 import { rowLock, isSqlite, databaseNow } from "../store/storage-sql.ts";
 import { toJson } from "@bufbuild/protobuf";
@@ -14,7 +15,8 @@ import { normalizeUsageTotals } from "../usage/totals.ts";
 export async function usageCursor(store: ComputerStore, node: string, signal?: AbortSignal) {
   const { owner } = store;
 
-  const rows = await store.runtime.runPromise(
+  const rows = await runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -52,7 +54,8 @@ export async function saveUsagePage(
     }),
   }));
 
-  await store.runtime.runPromise(
+  await runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.withTransaction(

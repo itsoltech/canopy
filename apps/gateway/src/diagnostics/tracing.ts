@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ui, computerLink } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -123,7 +124,7 @@ export class DiagnosticsTracing {
         this.#state.active = false;
         this.#worker = undefined;
         this.#purgeAfter();
-        void this.#audit("cancel", this.#actor).catch(() => {});
+        void detachDatabaseScope(() => this.#audit("cancel", this.#actor).catch(() => {}));
       });
     }
 
@@ -138,7 +139,7 @@ export class DiagnosticsTracing {
       this.#state.active = false;
       this.core.diagnostics.collector.tracing.stop(leaseId);
       this.#purgeAfter();
-      void this.#audit("expiry", actor).catch(() => {});
+      void detachDatabaseScope(() => this.#audit("expiry", actor).catch(() => {}));
     }, minutes * 60_000);
     this.#timer.unref();
 

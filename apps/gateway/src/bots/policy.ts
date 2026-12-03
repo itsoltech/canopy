@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { HARNESSES } from "@canopy/domain/harnesses";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { botMemoryTools, type BotMemoryAccess } from "./memory.ts";
@@ -88,7 +89,7 @@ export async function currentBotTools(
 ): Promise<ToolSpec[]> {
   if (turn.handoff_configuration || turn.reaction_input) return [];
 
-  const threadConnection = await options.runtime.runPromise(botThreadConnectionEnabled(options.userId));
+  const threadConnection = await runDatabase(options.runtime, botThreadConnectionEnabled(options.userId));
 
   const catalog = threadConnection ? PLATFORM_TOOLS : BOT_ONLY_TOOLS;
 

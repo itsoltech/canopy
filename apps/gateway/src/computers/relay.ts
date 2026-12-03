@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { textSet } from "../bots/storage.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
@@ -203,7 +204,8 @@ export class ComputerRelay {
       }
 
       const { store } = this;
-      await store.runtime.runPromise(
+      await runDatabase(
+        store.runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
@@ -321,7 +323,8 @@ export class ComputerRelay {
       }
 
       const { store } = this;
-      await store.runtime.runPromise(
+      await runDatabase(
+        store.runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(

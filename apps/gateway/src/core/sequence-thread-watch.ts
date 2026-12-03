@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -46,7 +47,8 @@ async function* sequenceThread(core: GatewayCore, input: ui.WatchThreadRequest, 
     owner,
     runtime,
     query<A extends object>(text: string, params: unknown[] = []) {
-      return runtime.runPromise(
+      return runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
