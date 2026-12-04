@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status gałęzi rozwojowej (2026-12-04). Widoki grupujące projekty według git origin
+pokazują ikonę z projektu partnera, gdy lokalny projekt nie ma własnej.
+[Tożsamość projektu według git origin](#tożsamość-projektu-według-git-origin)
+
 Status (2026-12-03, kod źródłowy). Gateway zapisuje migawkę połączonego komputera jako jedną pozycję w kolejce `WatchOverview`. Starsze klienty nadal dostają poszczególne rekordy, wysyłane w miarę odbioru strumienia. [Zsumowany widok](#zsumowany-widok)
 
 Na gałęzi rozwojowej (2026-12-01) SQLite znajduje forki po indeksie wątku źródłowego podczas publikacji zmian. Po ponownym połączeniu workera zmiana jego metadanych odświeża każdy powiązany wątek z aktywnym zegarem replikacji raz, również gdy fork i jego źródło działają na tym samym workerze.
@@ -375,6 +379,9 @@ Istniejące jawne współdzielenie tego samego globalnego id działa jak dotychc
 
 To scalenie **widoku**, bez zmiany id, ustawień, właściciela ani danych projektu w bazie.
 Nazwa lokalnego projektu ma pierwszeństwo; bez lokalnego rekordu wybór jest deterministyczny po id.
+Własna ikona wybranego rekordu ma pierwszeństwo. Jeśli jej brakuje, widok korzysta
+z pierwszej dostępnej ikony odrębnego projektu z tej grupy. Dla replik wspólnego
+projektu o tym samym globalnym id obowiązuje ikona zapisana w lokalnej kopii.
 Inne nazwy są aliasami widocznymi w szczegółach wiersza i przeszukiwanymi w pickerze.
 Filtr i grupy projektów w sidebarze oraz paleta poleceń korzystają z tej samej tożsamości.
 Ekrany ustawień, listy wątków pojedynczego projektu, harmonogramy i przenoszenie pozostają przy
