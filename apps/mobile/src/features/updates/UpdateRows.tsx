@@ -207,7 +207,7 @@ function WorkerRows({ home, name, nodeId }: { home: ui.UpdatesSnapshot; name: st
                     ? WAITING
                     : undefined
                   : status === "queued" || updateInProgress(status)
-                    ? binaryUpdateDetail(worker.state)
+                    ? binaryUpdateDetail(worker.state, worker.reason)
                     : undefined
                 : reason
             }

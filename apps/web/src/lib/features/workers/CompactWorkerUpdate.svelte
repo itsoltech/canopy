@@ -100,8 +100,17 @@
   );
 
   const status = $derived(offline ? own : updates.rowStatus(key, own));
+  const binaryDetail = $derived(!desktop && status === phase ? binaryUpdateDetail(worker.state, worker.reason) : "");
   const step = $derived(updates.failedStep(key));
   const inProgress = $derived(updateInProgress(status));
+
+  const hint = $derived(
+    compact && status === "waiting" && binaryDetail
+      ? binaryDetail
+      : inProgress || desktop?.disabledReason
+        ? ""
+        : reason,
+  );
 </script>
 
 <UpdateItem
@@ -111,13 +120,7 @@
   current={desktop?.version || worker.version}
   target={offline ? "" : target}
   {status}
-  line={desktop
-    ? status === "waiting"
-      ? "Restarts after its current turns end."
-      : ""
-    : status === phase
-      ? binaryUpdateDetail(worker.state)
-      : ""}
+  line={desktop ? (status === "waiting" ? "Restarts after its current turns end." : "") : binaryDetail}
   error={status === "failed"
     ? desktop?.reason || reason || updates.snapshot?.run?.steps[step]?.reason || "The update did not finish."
     : ""}
@@ -155,10 +158,10 @@
         disabled={updates.active}
         onclick={() => (confirming = true)}
       />
-    {:else if reason && !desktop?.disabledReason && !inProgress}<IconButton
+    {:else if hint}<IconButton
         icon="information-circle"
         size="sm"
-        label={reason}
+        label={hint}
         tooltipOptions={{ touch: "tap" }}
       />{/if}
   {/snippet}

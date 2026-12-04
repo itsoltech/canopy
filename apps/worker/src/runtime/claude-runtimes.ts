@@ -126,6 +126,7 @@ export class ClaudeRuntimes {
         ),
       profile: (id) => (profile.id === (id || "native") ? profile : undefined),
       publish: (event) => this.ctx.ops.publish(event),
+      updateDraining: () => this.ctx.state.updateNativeTurnFence,
       allowProviderTurn: (threadId, cwd) =>
         (this.ctx.state.nextWorkspaces.get(threadId) ?? this.ctx.state.cwds.get(threadId)) === cwd &&
         !this.ctx.state.closedThreads.has(threadId) &&

@@ -21,6 +21,7 @@ import {
   type ReleaseManifest,
   type ReleaseSourceOptions,
 } from "@canopy/updater";
+import { hasForegroundUpdateWork, hasUpdateWork, updateWaitingReason, type WorkerUpdateWork } from "./update-work.ts";
 
 export interface WorkerUpdatesOptions {
   baseUrl: string;
@@ -28,9 +29,9 @@ export interface WorkerUpdatesOptions {
   workerId: string;
   ca?: string | Buffer;
   fingerprint?: string;
-  idle(): boolean | Promise<boolean>;
+  activeWork(): WorkerUpdateWork | Promise<WorkerUpdateWork>;
   drain(value: boolean): void;
-  restart(exitCode?: number): Promise<void>;
+  restart(exitCode?: number, gracefulBackground?: boolean): Promise<void>;
   signal: AbortSignal;
   deferStartupReport?: boolean;
   log?(message: string): void;
@@ -187,7 +188,7 @@ export class WorkerUpdates {
 
     try {
       await whenIdle({
-        idle: this.options.idle,
+        idle: async () => !hasUpdateWork(await this.options.activeWork()),
         drain: this.options.drain,
         signal: this.options.signal,
         waiting: async () => {
@@ -238,23 +239,33 @@ export class WorkerUpdates {
         throw new Error("Downgrade requires an explicit user request");
       await assertBinaryUpdateForward(this.#source.catalog, this.#version, manifest);
       const asset = releaseAsset(manifest, "worker", process.platform, process.arch);
+      let reportedReason = "";
+
       await whenIdle({
-        idle: this.options.idle,
+        idle: async () => {
+          const work = await this.options.activeWork();
+
+          if (!hasForegroundUpdateWork(work)) return true;
+          const reason = updateWaitingReason(work);
+
+          if (reason !== reportedReason)
+            await this.#report(command, "waiting_idle", reason, 1_000)
+              .then(() => {
+                reportedReason = reason;
+              })
+              .catch(() => {});
+
+          return false;
+        },
         drain: this.options.drain,
         force: command.force,
         maxWaitMs: Math.min(command.maxIdleWaitSeconds || 1800, 24 * 3600) * 1000,
         signal: this.options.signal,
-        waiting: () =>
-          this.#report(
-            command,
-            "waiting_idle",
-            "Waiting for active turns and background work to finish; new turns are paused",
-          ),
         apply: async () => {
           await this.#download(command, manifest, asset);
           // Once replacement is committed, lost connectivity must not leave the old process running forever.
           await this.#report(command, "restarting").catch(() => {});
-          await this.options.restart();
+          await this.options.restart(undefined, !command.force);
         },
       });
     } catch (error) {
@@ -299,6 +310,14 @@ export class WorkerUpdates {
         ...(chunks && { chunks }),
         source: this.#source,
         allowDowngrade: command.allowDowngrade,
+        beforeInstall: command.force
+          ? undefined
+          : async () => {
+              signal.throwIfAborted();
+
+              if (hasForegroundUpdateWork(await this.options.activeWork()))
+                throw new Error("Active work resumed while the update was downloading. Retry after it finishes.");
+            },
         onDownloadProgress: (percent) => {
           if (reporting) return;
           // ReportRequest is frozen. Keep the phase and carry the percentage in its existing reason.

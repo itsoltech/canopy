@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-04, kod źródłowy). Dziennik workera zachowuje powód zatrzymania zadań w tle przy aktualizacji i odtwarza ich koniec na łączu nowego procesu.
+
 Status (2026-12-03, kod źródłowy). Gateway wykonuje niezależne odczyty SQLite w trakcie zapisu, a kosztowne odczyty może przenieść do osobnego wątku. [Połączenia SQLite gatewaya](#połączenia-sqlite-gatewaya)
 
 Status (2026-12-03, kod źródłowy). Gateway zwalnia transakcję SQLite, zanim akcja bota wyśle do workera operację plikową, sprawdzenie katalogu workspace’u lub przygotowanie worktree. W tym czasie inne żądania mogą zapisywać dane i odnawiać dzierżawy. Strażnik w połączeniu workera odrzuca bezpośrednie RPC z `actions.transaction` i `actions.action`. Dostępność w kanałach publikacji opisują [wydania](release.md).
@@ -99,7 +101,7 @@ usuniętego wątku.
 | Tury w toku na workerze: gdzie harness je zapisuje, ich itemy otwarte i skończone, prośby o przerwanie | SQLite workera (`open_turns`, `turn_harness`, `turn_items`, `turn_interrupts`) | rekoncyliacja z transkryptu harnessu |
 | Przetworzone `command_id` | SQLite workera `processed_commands` (TTL) | deduplikacja |
 | Natywne interakcje (zgody, pytania, formularze) | SQLite gatewaya `interaction_requests` + pamięć procesu workera | utrata łącza nie wygasza; proces dostawcy zginął → `expired` |
-| Zadania w tle i subagenci w toku | itemy w `thread_items`; otwarte zadania w dzienniku workera (`background_tasks`); procesy tylko na workerze | `interrupted`: `worker_shutdown` (łagodne zatrzymanie, zapisane i wysłane przed zamknięciem łącza), `worker_lost` (awaria: zamknięte przy następnym starcie), `worker_restart` (restart runtime'u dostawcy); z czasem końca; output zostaje taki, jaki przyszedł deltami; agent dostaje notatkę o każdym końcu ([execution.md](execution.md#8-trwałość)) |
+| Zadania w tle i subagenci w toku | itemy w `thread_items`; otwarte zadania w dzienniku workera (`background_tasks`); procesy tylko na workerze | `interrupted`: `worker_shutdown` (łagodne zatrzymanie), `worker_update` (aktualizacja binarki, zdarzenie po powrocie), `worker_lost` (awaria: zamknięte przy następnym starcie), `worker_restart` (restart runtime'u dostawcy); z czasem końca; output zostaje taki, jaki przyszedł deltami; agent dostaje notatkę o każdym końcu ([execution.md](execution.md#8-trwałość)) |
 | Cele | SQLite gatewaya `goals` (odbicie celu harnessu: ostatni raport w `native_state`) | gateway nie ustawia celu ponownie; Codex trzyma go w stanie wątku, cel Claude ginie z procesem ([goals.md](goals.md#6-trwałość)) |
 | Konfiguracja workera | SQLite gatewaya `worker_configs` (+ historia); w workerze tylko w pamięci (sekrety) | po starcie `Hello.config_version = 0`, gateway wysyła ją ponownie |
 | Harmonogramy | SQLite gatewaya `schedules`, odpalane przez gateway z dzierżawą | po przestoju jedna tura nadrabiająca albo pominięcie (`missed_policy`) |
@@ -228,6 +230,11 @@ sequenceDiagram
 
 - `drain_timeout` jest konfigurowalny. Aktualizacja workera domyślnie czeka na brak aktywnych tur („update when idle”) z maksymalnym terminem.
 - Jeśli gateway jest niedostępny w trakcie drain, zdarzenia zostają w dzienniku i zostaną dosłane po starcie. Drain się nie blokuje.
+- Przy aktualizacji binarnego workera stare łącze jest zamykane przed zatrzymaniem
+  zadań w tle. Dziennik zapamiętuje rozpoczęcie zamykania na potrzeby aktualizacji.
+  Jeśli proces zginie przed zapisaniem końca któregoś zadania, po restarcie worker
+  rozliczy je jako `worker_update`. Gateway przetwarza odtworzone zdarzenia jak
+  każdy koniec zadania i zapisuje notatkę w tej samej transakcji.
 - **Zaimplementowane dziś** (bez czekania na tury): `DRAINING`, oznaczenie dziennika `beginShutdown`, następnie zatrzymanie runtime'ów dostawców przy działającym łączu (`WorkerHost.shutdown`). Od oznaczenia dziennika każdy końcowy raport zadania w tle (także wysłany przez harness w trakcie zamykania) jest normalizowany **przed zapisem** do `interrupted`, `worker_shutdown` z czasem końca. Raporty nie mogą wygrać z późniejszym przeglądem otwartych zadań i nadać notatce ogólnego powodu `stopped`. Zdarzenia są wysyłane i potwierdzane (`flush`, do 3 s), dopiero potem łącze się zamyka. Komendy, które przyjdą w tym czasie, zostają bez odpowiedzi (gateway trzyma je w outboxie dla następnego procesu, np. turę notatki o zatrzymanych zadaniach; [execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania)).
 
 - Po rozpoczęciu zamykania worker nie stosuje nowej konfiguracji, także gdy wykrywanie CLI zaczęło się wcześniej. Spóźniony wynik nie uruchamia ponownie cyklicznych sprawdzeń CLI. Po ponownym połączeniu konfigurację stosuje nowy proces.

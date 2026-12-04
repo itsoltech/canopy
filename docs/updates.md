@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-12-04, kod źródłowy). Worker binarny aktualizuje się po zakończeniu bieżących tur, operacji w toku przyjmowania i generacji. Po weryfikacji binarki daje pozostałym zadaniom w tle 30 s na zakończenie. Wątek dostaje informację o zatrzymaniu po restarcie. [App updates](#app-updates) pokazuje bieżący powód oczekiwania.
+
 Status (2026-12-03, kod źródłowy). Etap 1 dodaje opcjonalną weryfikację podpisu Ed25519 przy pobieraniu manifestu przez `ReleaseSource`. Uruchomienie jej w wydanych binarkach wymaga przypięcia klucza wydawcy. [Podpis manifestu](#podpis-manifestu)
 
 Status (2026-12-03, kod źródłowy). Gateway usuwa nieaktualne błędy zbiorczej aktualizacji binarek po potwierdzeniu nowszej wersji. [Historia przebiegu](#wskaźnik-w-pasku-bocznym)
@@ -267,10 +269,13 @@ Galeria `/dev/updates` pokazuje podsumowanie i przykładowe stany komputerów.
 Długie nazwy i wersje mają pełną treść w podpowiedzi.
 
 Aktualizacja binarnego workera przechodzi przez Queued, Preparing (sprawdzenie
-wydania), opcjonalnie Waiting (kończenie aktywnych tur i pracy w tle), Downloading
+wydania), opcjonalnie Waiting (kończenie aktywnych tur i generacji), Downloading
 (pobieranie i weryfikacja), Restarting i Reconnecting. Restarting jest widoczne
 również w trakcie przerwy w połączeniu. Reconnecting oznacza, że worker zgłosił
 wersję docelową, a gateway czeka jeszcze na potwierdzenie gotowości workera.
+Przy Waiting pełny panel i telefon pokazują bieżący powód, a popover udostępnia
+go pod ikoną informacji. Wiersz informuje też, ile zadań w tle worker zatrzyma
+przed restartem.
 Poza oczekiwanym restartem rozłączenie kanału aktualizacji pokazuje Offline.
 Cel workera pochodzi z aktualnego polecenia, także gdy zmieniła się wersja gatewaya.
 Podczas Downloading pasek w popoverze i ustawieniach wypełnia się proporcjonalnie
@@ -1018,10 +1023,14 @@ pozwala przedstawić wydanie jako niepodpisane.
    Offline worker odbierze je przy następnym połączeniu. Ręczne **Update worker**
    i **Update all** pozwalają ponowić próbę. Nie ponawia automatycznie błędu lub
    rollbacku i nie wykonuje automatycznego downgrade.
-4. Worker zamyka przyjmowanie nowej pracy i zgłasza `waiting_idle`; czeka również
-   na generacje i zadania w tle. Limit domyślny to 30 minut. Przekroczenie limitu
+4. Worker zamyka przyjmowanie nowych tur i czeka na zakończenie rozpoczętych
+   tur, generacji i operacji w toku przyjmowania. Przy zmianie stanu odświeża
+   opis `waiting_idle` w istniejącym polu `reason`, łącznie z liczbą zadań w tle,
+   które zatrzyma przed restartem. Raport nie zawiera treści poleceń.
+   Opóźniony raport oczekiwania nie cofa zapisanego etapu pobierania lub restartu.
+   Limit domyślny to 30 minut. Przekroczenie limitu
    odracza aktualizację, odblokowuje pracę i wymaga ponowienia. Tylko jawne `force`
-   w administracyjnym `ManageUpdates` może przerwać aktywną pracę. Po błędzie
+   w administracyjnym `ManageUpdates` omija oczekiwanie na aktywne tury. Po błędzie
    worker odtwarza niepotwierdzone polecenia przez ponowne połączenie WorkerLink.
    Jeśli gateway był niedostępny podczas wysyłania raportu o błędzie aktualizacji,
    worker ponawia sam raport na kanale aktualizacji, z identyfikatorem tej samej próby.
@@ -1033,6 +1042,22 @@ pozwala przedstawić wydanie jako niepodpisane.
    `allow_downgrade` administratora oraz dozwolonego przejścia między wydaniami opisanego
    powyżej. Stan i identyfikator polecenia zapisuje
    prywatny plik `.update.json` obok binarki.
+6. Po zweryfikowaniu binarki i ponownym sprawdzeniu bezczynności worker utrwala powód
+   `worker_update` w dzienniku i zamyka stare łącze. Wysyła `SIGTERM` do zweryfikowanych
+   procesów należących do harnessów z zadaniami w tle. Zadania wykonywane wewnątrz
+   harnessu dostają jego polecenie zatrzymania. Po 30 s worker wysyła `SIGKILL`
+   do nadal działających procesów z tego zakresu i zamyka harnessy. Jeśli praca
+   skończy się wcześniej, restart może nastąpić od razu. Nowy worker odtwarza
+   zdarzenia końca z dziennika, a gateway zapisuje informację w każdym dotkniętym
+   wątku i wznawia kolejkę. Dotyczy samodzielnych workerów aktualizowanych przez
+   kanał aktualizacji.
+
+Zatrzymywanie procesów z weryfikacją tożsamości działa na Linuksie z `pidfd`
+i macOS 14.2 lub nowszym. Na Linuksie worker korzysta z delegowanej grupy cgroup,
+jeśli jest dostępna, a poza nią z własnej sesji procesów i potwierdzonych potomków.
+Gdy worker nie może przypisać konkretnego procesu do harnessu, prosi harness
+o zakończenie zadania. Dotyczy to też procesów, które przed sprawdzeniem odłączyły
+się od drzewa i sesji.
 
 Przed odczytem `.update.json` aktualizator zakłada wyłączną blokadę `flock` na
 katalogu `.update.lock` obok binarki. Trzyma otwarty deskryptor aż do zakończenia

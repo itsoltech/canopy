@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { dirname, join } from "node:path";
+import { trackWorkloadProcess, type BackgroundProcessScopeSource } from "./workload-scope.ts";
 
 const mount = "/sys/fs/cgroup";
 const MiB = 1024 * 1024;
@@ -81,12 +82,38 @@ function removeWorkload(path: string): void {
 // before exec, so even the first fork inherits the budget. Shell source is constant; all values are positional.
 const joinThenExec = 'printf "%s\\n" "$$" > "$1/cgroup.procs" || exit 125; shift; exec "$@"';
 
-export function startWorkload<T extends ChildProcess | { exited: Promise<number> }>(
+type WorkloadChild = ChildProcess | { pid?: number; exited: Promise<number> };
+
+function onExit(child: WorkloadChild, cleanup: () => void): void {
+  if ("exited" in child) void child.exited.then(cleanup, cleanup);
+  else {
+    child.once("exit", cleanup);
+    child.once("error", () => {
+      if (!child.pid) cleanup();
+    });
+  }
+}
+
+export function startWorkload<T extends WorkloadChild>(
   argv: readonly string[],
   start: (argv: readonly string[]) => T,
   oomTarget: "tree" | "process" = "tree",
+  onScope?: (scope: BackgroundProcessScopeSource) => void,
 ): T {
-  if (!workloads) return start(argv);
+  const observe = (child: T, path?: string) => {
+    if (onScope) {
+      const ownership = trackWorkloadProcess(child.pid, path);
+
+      if (ownership) {
+        onExit(child, ownership.close);
+        onScope(ownership.capture);
+      }
+    }
+
+    return child;
+  };
+
+  if (!workloads) return observe(start(argv));
   const path = join(workloads.path, randomUUID());
   mkdirSync(path);
 
@@ -102,16 +129,9 @@ export function startWorkload<T extends ChildProcess | { exited: Promise<number>
     setLimits(path, workloads.max);
     writeFileSync(join(path, "memory.oom.group"), oomTarget === "tree" ? "1" : "0");
     const child = start(["/bin/sh", "-c", joinThenExec, "canopy-workload", path, ...argv]);
+    onExit(child, cleanup);
 
-    if ("exited" in child) void child.exited.then(cleanup, cleanup);
-    else {
-      child.once("exit", cleanup);
-      child.once("error", () => {
-        if (!child.pid) cleanup();
-      });
-    }
-
-    return child;
+    return observe(child, path);
   } catch (error) {
     cleanup();
     throw error;

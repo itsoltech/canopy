@@ -45,6 +45,7 @@ import { WorkerPreviewCleanup } from "./preview-cleanup.ts";
 import { admittedThread, ADMISSIONS, NOT_REMEMBERED, recordedResult, rememberSuccess } from "./command-policy.ts";
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
+import { shutdownWorkerHost, workerUpdateWork } from "./update-shutdown.ts";
 
 export type { WorkerHostOptions } from "./host-types.ts";
 /**
@@ -157,17 +158,13 @@ export class WorkerHost {
       this.#ctx.remoteDevices,
     );
   }
-  setUpdateDraining(value: boolean): void {
+  setUpdateDraining(value: boolean, fenceNativeTurns = false): void {
     this.#ctx.state.updateDraining = value;
+    this.#ctx.state.updateNativeTurnFence = value && fenceNativeTurns;
   }
 
-  async updateIdle(): Promise<boolean> {
-    return (
-      this.#ctx.state.admitting === 0 &&
-      this.#ctx.state.running.size === 0 &&
-      this.#ctx.state.generations.size === 0 &&
-      (await this.#ctx.state.options.runtime.runPromise(Journal.use((j) => j.openBackgroundTasks()))).length === 0
-    );
+  updateWork() {
+    return workerUpdateWork(this.#ctx.state);
   }
 
   attach(link: GatewayLink, delivery?: JournalWindow): void {
@@ -384,7 +381,9 @@ export class WorkerHost {
       };
 
     // Leave new work unacknowledged in the durable gateway outbox until the update completes/restarts.
-    const admission = ADMISSIONS.has(command.kind.case);
+    const admission =
+      ADMISSIONS.has(command.kind.case) ||
+      (command.kind.case === "steerTurn" && command.kind.value.input?.shellCommand !== undefined);
 
     if (admission && this.#ctx.state.updateDraining) return undefined;
     const provider = admission ? commandProvider(command) : undefined;
@@ -494,12 +493,8 @@ export class WorkerHost {
    * interrupted with stop_reason worker_shutdown and their end time, journaled and sent while the link is up.
    * Commands after this find no runtime (not final: they wait for the next process). Returns how many tasks ended.
    */
-  async shutdown(): Promise<number> {
-    this.#ctx.state.shuttingDown = true;
-    const before = await this.#ctx.state.options.runtime.runPromise(Journal.use((j) => j.beginShutdown()));
-    await this.close();
-
-    return before;
+  shutdown(updating = false, gracefulBackground = false, disconnect?: () => void): Promise<number> {
+    return shutdownWorkerHost(this.#ctx, () => this.close(), updating, gracefulBackground, disconnect);
   }
 
   /** Waits until the gateway acked every journaled event (or the time is up); true when nothing is left. */

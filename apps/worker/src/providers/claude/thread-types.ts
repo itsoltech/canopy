@@ -8,6 +8,7 @@ import type {
   ThreadSpec,
 } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
+import type { BackgroundProcessScopeSource } from "@canopy/process-governor";
 import type { ClaudeProviderSettings } from "@canopy/domain/provider-settings";
 import { Schema } from "effect";
 import { Journal, type ThreadEventInit } from "../../journal/index.ts";
@@ -57,6 +58,7 @@ export interface ClaudeThreadsOptions extends AutomationMcpOptions {
   publish(event: ThreadEvent): void;
   /** A process may start completion turns only while the thread still uses its directory. */
   allowProviderTurn?(threadId: string, cwd: string): boolean;
+  updateDraining?(): boolean;
   /** An event has finished journaling; the host may recheck a pending drain. */
   onActivitySettled?(): void;
   interact(request: InteractionRequest): Promise<InteractionResponse>;
@@ -92,6 +94,7 @@ export interface Session {
   readonly sessionId: string;
   readonly cwd: string;
   readonly query: Query;
+  readonly backgroundProcessScope: BackgroundProcessScopeSource;
   readonly secretHooks: Pick<ReturnType<typeof claudeSecretHooks>, "version" | "close">;
   /** A named sandbox profile is pinned for the lifetime of this process. */
   readonly sandboxProfileDigest?: string | undefined;

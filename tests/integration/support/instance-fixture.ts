@@ -44,7 +44,10 @@ function isolateProviderEnv(): () => void {
 
 type GatewayOptions = Parameters<typeof startTestGateway>[0];
 
-type WorkerOptions = Pick<WorkerHostOptions, "shellTimeoutMs" | "botDownloads" | "acpRegistry">;
+type WorkerOptions = Pick<
+  WorkerHostOptions,
+  "shellTimeoutMs" | "botDownloads" | "acpRegistry" | "updateBackgroundGraceMs"
+>;
 
 export function startInstanceFixture(
   bots = false,
@@ -69,6 +72,14 @@ export function startInstanceFixture(
 }
 
 export function startSqliteBotFixture(gatewayOptions: GatewayOptions = {}) {
+  return startSqliteInstanceFixture({ gatewayOptions, bots: true });
+}
+
+export function startSqliteInstanceFixture({
+  gatewayOptions = {},
+  workerOptions = {},
+  bots = false,
+}: { gatewayOptions?: GatewayOptions; workerOptions?: WorkerOptions; bots?: boolean } = {}) {
   return instanceFixture(
     async (dir, previous?: ScriptedTestGateway) => {
       await previous?.close();
@@ -80,8 +91,8 @@ export function startSqliteBotFixture(gatewayOptions: GatewayOptions = {}) {
         previous,
       );
     },
-    true,
-    {},
+    bots,
+    workerOptions,
   );
 }
 
@@ -309,6 +320,9 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
     },
     get workerLink() {
       return link;
+    },
+    get workerRuntime() {
+      return runtime;
     },
     dir,
     dataDir,

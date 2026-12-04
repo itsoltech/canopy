@@ -22,6 +22,7 @@ import { desktopDrain, desktopStatus } from "./desktop-status.ts";
 import { installKind, superviseBinary, UPDATE_RESTART_EXIT_CODE } from "@canopy/updater";
 import { BinaryWorkerStartup } from "./startup-handover.ts";
 import { WorkerUpdates } from "./update-link.ts";
+import { hasUpdateWork } from "./update-work.ts";
 import { applyShellEnv } from "./cli-tools/shell-env.ts";
 import { endpointOptions, WorkerNetworkRoute } from "./network-route.ts";
 import { GATEWAY_TRANSPORT_MESSAGE, trustedGatewayOrigin } from "@canopy/transport/worker-gateway-origin";
@@ -248,23 +249,25 @@ let currentLink: GatewayLink | undefined;
 let gracefulStop: Promise<void> | undefined;
 let restartExitCode: number | undefined;
 
-function stopWorker(): Promise<void> {
+function stopWorker(updating = false, gracefulBackground = false): Promise<void> {
   stopping.abort();
   desktopStatus("offline");
 
-  // Cancel an in-flight handshake immediately; an established link stays up for journal acks.
+  // Cancel an in-flight handshake immediately.
   if (!currentLink) shutdown.abort();
+
   gracefulStop = (async () => {
-    // Stop provider runtimes and journal their interrupted background tasks while the link is up.
+    // Stop provider runtimes and journal their interrupted background tasks.
     let tasks = 0;
 
     try {
-      tasks = await host.shutdown();
+      // An update's task completions replay on the replacement worker's link.
+      tasks = await host.shutdown(updating, gracefulBackground, updating ? () => currentLink?.close() : undefined);
     } catch (cause) {
       console.warn(`shutdown: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
 
-    if (currentLink && !(await host.flush(SHUTDOWN_FLUSH_MS).catch(() => false)))
+    if (!updating && currentLink && !(await host.flush(SHUTDOWN_FLUSH_MS).catch(() => false)))
       console.warn("shutdown: not every event reached the gateway; sent after the next start");
 
     if (tasks > 0) console.info(`stopped ${tasks} background task(s) for the shutdown`);
@@ -283,7 +286,7 @@ function stopWorker(): Promise<void> {
 }
 
 desktopDrain({
-  idle: () => host.updateIdle(),
+  idle: async () => !hasUpdateWork(await host.updateWork()),
   online: () => !!currentLink,
   drain: (value) => {
     host.setUpdateDraining(value);
@@ -302,9 +305,9 @@ const updates = new WorkerUpdates({
   ...(releaseBaseUrl && { source: { baseUrl: releaseBaseUrl } }),
   deferStartupReport: binary,
   signal: stopping.signal,
-  idle: () => host.updateIdle(),
+  activeWork: () => host.updateWork(),
   drain: (value) => {
-    host.setUpdateDraining(value);
+    host.setUpdateDraining(value, true);
 
     if (value)
       currentLink?.send({
@@ -315,10 +318,10 @@ const updates = new WorkerUpdates({
     else if (!stopping.signal.aborted) currentLink?.close();
   },
   log: (message) => console.info(message),
-  restart: (exitCode = UPDATE_RESTART_EXIT_CODE) => {
+  restart: (exitCode = UPDATE_RESTART_EXIT_CODE, gracefulBackground = false) => {
     restartExitCode = exitCode;
 
-    return gracefulStop ?? stopWorker();
+    return gracefulStop ?? stopWorker(exitCode === UPDATE_RESTART_EXIT_CODE, gracefulBackground);
   },
 });
 

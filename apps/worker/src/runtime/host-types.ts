@@ -147,6 +147,8 @@ export interface WorkerHostOptions {
   readonly cloneTimeouts?: { stallTimeoutMs?: number; overallTimeoutMs?: number };
   /** Tests can shorten the production two-minute shell deadline. */
   readonly shellTimeoutMs?: number;
+  /** Integration fixtures may shorten the 30 seconds for background jobs to shut down before an update. */
+  readonly updateBackgroundGraceMs?: number;
   readonly runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;
   readonly dataDir: string;
   readonly clientVersion: string;

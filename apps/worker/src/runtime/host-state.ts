@@ -110,6 +110,7 @@ export class HostState {
   readonly rewindingThreads = new Set<string>();
   readonly turnAdmissions = new ThreadAdmissions();
   updateDraining = false;
+  updateNativeTurnFence = false;
   admitting = 0;
 
   readonly interactions = new Map<string, { request: InteractionRequest; resolve: (r: InteractionResponse) => void }>();

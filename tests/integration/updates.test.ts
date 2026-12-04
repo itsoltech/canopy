@@ -30,6 +30,7 @@ afterEach(async () => {
 });
 
 const headers = { authorization: "Bearer credential" };
+const idleWork = { admissions: 0, turns: 0, generations: 0, backgroundTasks: 0 };
 
 const hello = {
   workerId: "worker",
@@ -474,7 +475,7 @@ describe("independent update service and gateway mirror", () => {
       Code.FailedPrecondition,
     );
   });
-  test("worker downloads from gateway with no release internet access, waits for idle, restarts and reports persisted success", async () => {
+  test("worker waits for active turns, downloads from its gateway and restarts with background cleanup", async () => {
     const f = await fixture(),
       binaryPath = join(f.dir, "worker");
 
@@ -495,10 +496,10 @@ describe("independent update service and gateway mirror", () => {
       kind: "binary",
       binaryPath,
       signal: abort.signal,
-      idle: () => !active,
+      activeWork: () => ({ ...idleWork, turns: active ? 1 : 0, backgroundTasks: 2 }),
       drain: (v) => (draining = v),
-      restart: async () => {
-        restarted = true;
+      restart: async (_exitCode, gracefulBackground) => {
+        restarted = gracefulBackground === true;
       },
     });
 
@@ -532,7 +533,7 @@ describe("independent update service and gateway mirror", () => {
       kind: "binary",
       binaryPath,
       signal: abort.signal,
-      idle: () => true,
+      activeWork: () => idleWork,
       drain: () => {},
       restart: async () => {},
     });
@@ -558,7 +559,7 @@ describe("independent update service and gateway mirror", () => {
       kind: "docker",
       version: "1.0.0",
       signal: new AbortController().signal,
-      idle: () => true,
+      activeWork: () => idleWork,
       drain: () => {},
       restart: async () => {
         restarted = true;
@@ -590,7 +591,7 @@ describe("independent update service and gateway mirror", () => {
       version: "1.0.0",
       binaryPath,
       signal: new AbortController().signal,
-      idle: () => true,
+      activeWork: () => idleWork,
       drain: (v) => (draining = v),
       restart: async () => {
         restarted = true;
@@ -632,7 +633,7 @@ describe("independent update service and gateway mirror", () => {
       version,
       binaryPath,
       signal: new AbortController().signal,
-      idle: () => true,
+      activeWork: () => idleWork,
       drain: () => {},
       restart: async () => {},
       source: {
@@ -696,7 +697,7 @@ describe("independent update service and gateway mirror", () => {
       version: "1.0.0",
       binaryPath,
       signal: abort.signal,
-      idle: () => true,
+      activeWork: () => idleWork,
       drain: () => {},
       restart: async () => {},
     });

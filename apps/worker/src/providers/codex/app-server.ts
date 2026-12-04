@@ -7,7 +7,13 @@ import type {
   v2,
 } from "@canopy/codex-protocol";
 import { Context, Effect, Layer, Option, Predicate, PubSub, Schema, Stream } from "effect";
-import { governBunSpawn, windowsCommand, startWorkload } from "@canopy/process-governor";
+import {
+  governBunSpawn,
+  windowsCommand,
+  startWorkload,
+  type BackgroundProcessScope,
+  type BackgroundProcessScopeSource,
+} from "@canopy/process-governor";
 import type { JsonValue } from "@canopy/domain";
 import { decodeJson } from "../json.ts";
 import type { CodexAppServerLaunch } from "./launch.ts";
@@ -126,6 +132,7 @@ export class CodexAppServer extends Context.Service<
     stderrTail(): string;
     /** Completes with the exit code when the process ends (crash, kill); never while it runs. */
     readonly exited: Effect.Effect<number | null>;
+    backgroundProcessScope(): BackgroundProcessScope | undefined;
   }
 >()("canopy/worker/CodexAppServer") {
   static readonly layer = (options: CodexAppServerOptions) =>
@@ -135,6 +142,7 @@ export class CodexAppServer extends Context.Service<
     Effect.gen(function* () {
       const notifications = yield* PubSub.unbounded<ServerNotification>();
       const stderr: string[] = [];
+      let backgroundScope: BackgroundProcessScopeSource | undefined;
 
       const proc = yield* Effect.acquireRelease(
         Effect.try({
@@ -147,6 +155,7 @@ export class CodexAppServer extends Context.Service<
                 (argv) =>
                   Bun.spawn([...argv], {
                     env: options.launch.env,
+                    detached: !options.processKind && process.platform !== "win32",
                     windowsVerbatimArguments: command.windowsVerbatimArguments,
                     stdin: "pipe",
                     stdout: "pipe",
@@ -155,6 +164,7 @@ export class CodexAppServer extends Context.Service<
                 // The app-server can serve several turns. Let the kernel select an individual
                 // victim inside this budget so an overgrown build can die on its own.
                 "process",
+                options.processKind ? undefined : (scope) => (backgroundScope = scope),
               ),
             );
           },
@@ -254,6 +264,7 @@ export class CodexAppServer extends Context.Service<
         notifications: Stream.fromPubSub(notifications),
         stderrTail: () => stderr.slice(-50).join("\n"),
         exited: Effect.promise(() => proc.exited),
+        backgroundProcessScope: () => backgroundScope?.(),
       });
     });
 }
