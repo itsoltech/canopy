@@ -786,6 +786,11 @@ kwoty zgłoszone przez dostawcę. Szczegóły rozliczania opisuje [usage.md](usa
 
 ## Statystyki aktywności
 
+Status (2026-12-04, kod źródłowy). Na ekranie **Activity** cyfry sum,
+aktywnych dni i najdłuższej serii pojawiają się z animacją jak w **Usage**.
+Po odświeżeniu animują się zmienione cyfry. Systemowe ograniczenie ruchu
+wyłącza te animacje.
+
 Ikona kalendarza obok **Usage** otwiera ekran **Activity**. Pokazuje sumy tur,
 wątków, profili agentów, subagentów i wiadomości oraz liczbę aktywnych dni
 i najdłuższą serię. Statyczna mozaika przedstawia liczbę rozpoczętych tur

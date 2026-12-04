@@ -9,6 +9,7 @@ import {
   activityNumber,
   metrics,
 } from "@canopy/client-state/owner-activity";
+import { AnimatedNumber } from "../../ui/AnimatedNumber";
 import { Notice } from "../../ui/components";
 import { useColors, useTypography, weightedFont } from "../../ui/theme";
 import { ActivityMosaic } from "./ActivityMosaic";
@@ -19,8 +20,8 @@ export function ActivityReport({ report }: { report: ui.GetOwnerActivityResponse
   const calendar = useMemo(() => activityCalendar(report.days, "turns"), [report.days]);
 
   const counts = [
-    { label: "Active days", value: activityNumber.format(calendar.activeDays) },
-    { label: "Longest streak", value: activityDuration.format(calendar.longestStreak) },
+    { label: "Active days", value: activityNumber.format(calendar.activeDays), amount: calendar.activeDays },
+    { label: "Longest streak", value: activityDuration.format(calendar.longestStreak), amount: calendar.longestStreak },
   ];
 
   return (
@@ -34,7 +35,8 @@ export function ActivityReport({ report }: { report: ui.GetOwnerActivityResponse
         </Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 12 }}>
           {metrics.map(({ key, label }) => {
-            const value = count(report.totals?.[key] ?? 0n);
+            const amount = report.totals?.[key] ?? 0n;
+            const value = count(amount);
 
             return (
               <View
@@ -43,7 +45,9 @@ export function ActivityReport({ report }: { report: ui.GetOwnerActivityResponse
                 accessibilityLabel={`${label}: ${value}`}
                 style={{ width: "33.333%", paddingRight: 8, gap: 2 }}
               >
-                <Text
+                <AnimatedNumber
+                  value={value}
+                  amount={amount}
                   style={[
                     type.body,
                     weightedFont(type.body.fontFamily, "semibold"),
@@ -51,12 +55,9 @@ export function ActivityReport({ report }: { report: ui.GetOwnerActivityResponse
                       color: c.text,
                       fontSize: type.body.fontSize + 4,
                       lineHeight: type.body.lineHeight + 4,
-                      fontVariant: ["tabular-nums"],
                     },
                   ]}
-                >
-                  {value}
-                </Text>
+                />
                 <Text style={[type.small, { color: c.muted }]}>{label}</Text>
               </View>
             );
@@ -72,13 +73,13 @@ export function ActivityReport({ report }: { report: ui.GetOwnerActivityResponse
   );
 }
 
-function ActivityValues({ values }: { values: { label: string; value: string }[] }) {
+function ActivityValues({ values }: { values: { label: string; value: string; amount: number }[] }) {
   const c = useColors();
   const type = useTypography();
 
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4 }}>
-      {values.map(({ label, value }) => (
+      {values.map(({ label, value, amount }) => (
         <View
           key={label}
           accessible
@@ -86,15 +87,11 @@ function ActivityValues({ values }: { values: { label: string; value: string }[]
           style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}
         >
           <Text style={[type.small, { color: c.muted }]}>{label}</Text>
-          <Text
-            style={[
-              type.small,
-              weightedFont(type.small.fontFamily, "medium"),
-              { color: c.text, fontVariant: ["tabular-nums"] },
-            ]}
-          >
-            {value}
-          </Text>
+          <AnimatedNumber
+            value={value}
+            amount={amount}
+            style={[type.small, weightedFont(type.small.fontFamily, "medium"), { color: c.text }]}
+          />
         </View>
       ))}
     </View>
