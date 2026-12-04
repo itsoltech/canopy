@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, type Client, type ConnectRouter, type Transport } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
+import { createConnectTransport } from "@connectrpc/connect-web";
 import { ui } from "@canopy/contracts";
 import { startGrpcServer, type RunningGrpcServer } from "@canopy/transport";
 import { uiDomainClients, uiServiceFallback, type UiDomainClients } from "@canopy/client-state/ui-services";
@@ -68,7 +69,12 @@ const reads = (domains: UiDomainClients) =>
     ].map(settle),
   );
 
-const refusedAll = (code: Code) => Array(ui.DOMAIN_SERVICES.length).fill(expect.objectContaining({ code }));
+const refusedAll = (code: Code, message?: string) =>
+  Array(ui.DOMAIN_SERVICES.length).fill(expect.objectContaining({ code, ...(message && { message }) }));
+
+const DEVICE_REFUSAL = "Invalid or revoked device token";
+
+const domainServices = () => new Set(ui.DOMAIN_SERVICES.map((service) => service.typeName));
 
 const LOG_SOURCE = { session: "a".repeat(43), sources: ["gateway"] };
 
@@ -109,6 +115,38 @@ describe("domain UI services on the process and Network access listeners", () =>
         },
       },
     });
+
+  /** The phone's domain clients without the fallback: every call takes its own domain path, as recorded in `paths`. */
+  function directPhone(token?: string) {
+    const { addresses, fingerprint } = gw.core.mobile.networkRoutes();
+
+    return uiDomainClients(
+      createConnectTransport({
+        baseUrl: addresses[0]!,
+        useBinaryFormat: true,
+        // SAFETY: Connect invokes only the Fetch call signature, never Bun's static fetch.preconnect.
+        fetch: ((input, init) => {
+          paths.push(new URL(String(input)).pathname);
+
+          return pinned.fetch(String(input), init, fingerprint);
+        }) as typeof globalThis.fetch,
+        interceptors: [
+          (next) => (request) => {
+            if (token) request.header.set("authorization", `Bearer ${token}`);
+
+            return next(request);
+          },
+        ],
+      }),
+    );
+  }
+
+  /** Every domain read on Network access with `token` is refused as a device credential, on its own domain path. */
+  async function refusedOnDomainPaths(token?: string) {
+    paths.length = 0;
+    expect(await reads(directPhone(token))).toEqual(refusedAll(Code.Unauthenticated, DEVICE_REFUSAL));
+    expect(new Set(paths.map((path) => path.split("/")[1]))).toEqual(domainServices());
+  }
 
   beforeAll(async () => {
     gw = await startScriptedSqliteTestGateway({ diagnostics: true });
@@ -200,13 +238,11 @@ describe("domain UI services on the process and Network access listeners", () =>
     // One capabilities read, then the phone reached each domain service itself, never a GatewayService twin.
     const probe = `/${ui.GatewayService.typeName}/${ui.GatewayService.method.getClientCapabilities.name}`;
     expect(paths.filter((path) => path === probe)).toHaveLength(1);
-    expect(new Set(paths.flatMap((path) => (path === probe ? [] : [path.split("/")[1]])))).toEqual(
-      new Set(ui.DOMAIN_SERVICES.map((service) => service.typeName)),
-    );
+    expect(new Set(paths.flatMap((path) => (path === probe ? [] : [path.split("/")[1]])))).toEqual(domainServices());
 
-    expect(await reads(phone().domains)).toEqual(refusedAll(Code.Unauthenticated));
+    await refusedOnDomainPaths();
     // The private BFF token is never valid on this listener.
-    expect(await reads(phone(SERVICE_TOKEN).domains)).toEqual(refusedAll(Code.Unauthenticated));
+    await refusedOnDomainPaths(SERVICE_TOKEN);
 
     // Local-service-only methods refuse a device before their handler, with the policy's own reason.
     expect(await settleStream(device.diagnostics.watchDiagnosticsLogSource(LOG_SOURCE))).toEqual({
@@ -220,7 +256,7 @@ describe("domain UI services on the process and Network access listeners", () =>
 
     const { devices } = await gw.api.getMobileDevices({});
     await gw.api.revokeMobileDevice({ id: devices.find((entry) => entry.name === "Domain phone")!.id });
-    expect(await reads(device)).toEqual(refusedAll(Code.Unauthenticated));
+    await refusedOnDomainPaths(paired.deviceToken);
   }, 30_000);
 });
 
@@ -306,5 +342,70 @@ describe("domain UI clients choose a path from the gateway's capabilities", () =
     expect(handled).toBe(2);
     // Each Unimplemented answer makes the next call read the capabilities again; nothing is replayed.
     expect(reached).toEqual([gateway("GetClientCapabilities"), computers, gateway("GetClientCapabilities"), computers]);
+  }, 15_000);
+
+  test("a call that runs out of time or is canceled while capabilities load is never sent", async () => {
+    handled = 0;
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => (open = resolve));
+
+    const domains = await serve((router) => {
+      router.service(ui.GatewayService, {
+        getClientCapabilities: async () => (await opened, { domainUiServices: [ui.BotService.typeName] }),
+      });
+      router.service(ui.BotService, {
+        createBot: () => (handled++, {}),
+      });
+    });
+
+    const bot = { configuration: { name: "Late" } };
+    expect(await codeOf(domains.bots.createBot(bot, { timeoutMs: 50 }))).toBe(Code.DeadlineExceeded);
+    const canceled = new AbortController();
+    const call = codeOf(domains.bots.createBot(bot, { signal: canceled.signal }));
+    canceled.abort();
+    expect(await call).toBe(Code.Canceled);
+
+    // The shared read kept going for the next caller; the expired and canceled calls never reached the gateway.
+    open();
+    await domains.bots.createBot(bot, { timeoutMs: 5000 });
+    expect(handled).toBe(1);
+    expect(reached).toEqual([gateway("GetClientCapabilities"), `${ui.BotService.typeName}/CreateBot`]);
+  }, 15_000);
+
+  test("Unimplemented in the middle of a domain stream reaches the caller once and refreshes capabilities", async () => {
+    handled = 0;
+
+    const domains = await serve((router) => {
+      router.service(ui.GatewayService, {
+        getClientCapabilities: () => ({ domainUiServices: [ui.BotService.typeName] }),
+      });
+      router.service(ui.BotService, {
+        async *watchBotConversation(request) {
+          handled++;
+          yield { statusLine: request.botId };
+          throw new ConnectError("Not here", Code.Unimplemented);
+        },
+      });
+    });
+
+    const watch = `${ui.BotService.typeName}/WatchBotConversation`;
+
+    for (let round = 0; round < 2; round++) {
+      const statuses: string[] = [];
+
+      const failed = await (async () => {
+        for await (const conversation of domains.bots.watchBotConversation({ botId: "bot-1" }))
+          statuses.push(conversation.statusLine);
+      })().then(
+        () => undefined,
+        (cause: unknown) => ConnectError.from(cause),
+      );
+
+      expect(statuses).toEqual(["bot-1"]);
+      expect(failed).toMatchObject({ code: Code.Unimplemented, rawMessage: "Not here" });
+    }
+
+    expect(handled).toBe(2);
+    expect(reached).toEqual([gateway("GetClientCapabilities"), watch, gateway("GetClientCapabilities"), watch]);
   }, 15_000);
 });

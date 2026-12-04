@@ -2325,9 +2325,15 @@ Klienci (`@canopy/client-state/ui-services`):
   domenowej tylko wtedy, gdy gateway ją wymienia; w przeciwnym razie idzie jako
   metoda `GatewayService` o tej samej nazwie. Klient nigdy nie wysyła wywołania
   drugi raz, więc `Unimplemented` z handlera nie powtarza efektów ubocznych.
-  Nieudany odczyt możliwości (poza `Unimplemented` starego gatewaya) i
-  `Unimplemented` na ścieżce domenowej sprawiają, że następne wywołanie czyta
-  możliwości ponownie.
+  Czekanie na wspólny odczyt możliwości liczy się do limitu czasu i sygnału
+  wywołania: po upływie limitu wywołanie kończy się `DeadlineExceeded`, po
+  anulowaniu `Canceled`, i w obu przypadkach nie trafia do gatewaya. Samo
+  wywołanie dostaje pozostałą część limitu, a odczyt możliwości trwa dalej dla
+  innych wywołań.
+- Nieudany odczyt możliwości (poza `Unimplemented` starego gatewaya) i
+  `Unimplemented` na ścieżce domenowej, także w trakcie strumienia, sprawiają, że
+  następne wywołanie czyta możliwości ponownie. Unieważnienie dotyczy tylko
+  odczytu, który wybrał tę ścieżkę, więc spóźniony błąd nie usuwa nowszego.
 
 Trasy BFF (`apps/web/src/lib/server/rpc-route.ts`):
 
