@@ -60,6 +60,7 @@ export function useNewThread() {
     worker?.worktrees ?? false,
     workspace && observedCheckoutHead(workspace, threads),
     holdPlacement,
+    Boolean(persistent?.pendingCreate),
   );
 
   const choices = sections.flatMap((s) => s.choices);
@@ -122,8 +123,9 @@ export function useNewThread() {
         })
       : undefined;
 
-  const sendBlocked = initialLoading || workspaceDraft.loading || Boolean(blocker);
-  const { busy, error, create } = useNewThreadSubmit(request, message, sendBlocked, project);
+  const sendBlocked = initialLoading || workspaceDraft.loading || workspaceDraft.branchSwitch.busy || Boolean(blocker);
+
+  const submission = useNewThreadSubmit(request, message, sendBlocked, project, workspaceDraft);
 
   return {
     projects,
@@ -153,16 +155,14 @@ export function useNewThread() {
     role,
     /** The worker's presence, with its computer when that is a linked one. */
     workerPresence,
-    busy,
     sendBlocked,
     initialLoading,
-    error,
     blocker,
     pickProject,
     pickWorkspace,
     ...roleAwareActions(modelActions(persistent, choices, selected, effort, serviceTier), role, selected),
     setPermission: (next: PermissionMode) => persistent?.setChoices({ permissionMode: next }),
-    create,
+    ...submission,
   };
 }
 
@@ -251,12 +251,15 @@ function useNewThreadSubmit(
   message: ReturnType<typeof usePersistentMessage>,
   blocked: boolean,
   project: ui.Project | undefined,
+  workspaceDraft: ReturnType<typeof useWorkspaceDraft>,
 ) {
   const { threadCreations, rememberThreadProject } = useSession();
   const [error, setError] = useState("");
 
   function create() {
     if (!threadCreations || !request || blocked || message.persistent?.preparing) return;
+
+    if (workspaceDraft.branchSwitch.isSwitching()) return;
     setError("");
     const outgoing = message.outgoing();
 

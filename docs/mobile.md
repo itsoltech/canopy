@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-04, kod źródłowy). W kompozytorze nowego wątku można przełączyć
+gałąź checkoutu projektu lub wybranego worktree przed wysłaniem wiadomości.
+
 Status (2026-12-04, kod źródłowy). Komunikat oczekiwania znika od razu przy
 zamknięciu Preview, dzięki czemu na iOS nie odsłania białego tła okna.
 
@@ -605,6 +608,13 @@ Zapis ustawień worktree na telefonie usuwa ich poprzedni odczyt z pamięci.
 Przy pierwszym odczycie w znanym repo Git w miejscu pickera widać szkielet
 kontrolki, a wysłanie czeka na opcje checkoutu. Jeśli wybrane worktree zniknie
 z listy, wybierz inny workspace przed wysłaniem.
+
+Dotknij nazwy gałęzi obok wybranego workspace'u, aby wyszukać gałąź lokalną lub
+zdalną. Dla checkoutu projektu i istniejącego worktree wybór przełącza gałąź
+w wybranym katalogu. Przy lokalnych zmianach aplikacja prosi o zgodę na ich
+odłożenie i przywrócenie na docelowej gałęzi. Wysyłanie czeka na zakończenie
+przełączania. Dla nowego worktree picker wybiera gałąź bazową.
+[Przełączanie gałęzi i wymagania](worktrees.md#kompozytor-nowego-wątku)
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych

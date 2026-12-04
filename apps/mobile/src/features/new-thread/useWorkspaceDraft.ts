@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { useSharedQuery } from "../../state/queries";
+import { useWorkspaceBranch } from "./useWorkspaceBranch";
 
 /** Where a new thread works (docs/worktrees.md): the checkout, a new worktree or an earlier one. */
 export type WorkspaceChoice =
@@ -26,14 +27,16 @@ export function useWorkspaceDraft(
   supportsWorktrees: boolean,
   checkoutHead: ui.GitHead | undefined,
   holdPlacement: () => void,
+  locked: boolean,
 ) {
-  const { client } = useSession();
+  const { client, online: connected } = useSession();
   const workspaceKey = workspace ? JSON.stringify([workspace.id, workspace.workerId, workspace.rootPath]) : "";
+  const queryKey = `ListGitRefs:${workspaceKey}`;
   const [picks, setPicks] = useState<Picks>();
   const canRead = Boolean(client && workspace && online);
 
   const query = useSharedQuery(
-    `ListGitRefs:${workspaceKey}`,
+    queryKey,
     (signal) => client!.api.listGitRefs({ workspaceId: workspace!.id }, { signal }),
     canRead,
     0,
@@ -70,11 +73,17 @@ export function useWorkspaceDraft(
       : { kind: "checkout" });
 
   const baseRef = own?.baseRef || gitRefs?.defaultBranch || "";
+  const worktreeId = choice.kind === "existing" ? choice.worktree.id : "";
+  const canPick = available && online && connected && !locked;
+  const canSwitch = canPick && choice.kind !== "new" && !worktreeUnavailable;
+  const branchSwitch = useWorkspaceBranch(workspace?.id ?? "", worktreeId, queryKey, canSwitch);
 
   return {
     workspaceKey,
     available,
-    canPick: available && online,
+    canPick,
+    canSwitch,
+    branchSwitch,
     loading: waiting && Boolean(supportsWorktrees || workspace?.gitOrigin || knownBranch),
     unavailableReason: worktreeUnavailable
       ? available
@@ -88,7 +97,7 @@ export function useWorkspaceDraft(
     worktrees,
     choice,
     baseRef,
-    /** The branch shown next to the workspace pill (editable only for a new worktree). */
+    /** The selected checkout's branch, or the base of a new worktree. */
     branch:
       choice.kind === "existing"
         ? headLabel(selectedWorktree ?? choice.worktree)

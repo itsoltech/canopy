@@ -1,5 +1,8 @@
 # Worktrees (git)
 
+Status (2026-12-04, kod źródłowy). Kompozytor iOS i Android przełącza gałąź
+checkoutu projektu lub wybranego worktree przez te same operacje co web i desktop.
+
 Status (2026-12-03). Gateway zapisuje rezerwację checkoutu przed poleceniem Git.
 Przełączenie gałęzi, pull i usuwanie worktree zwalniają transakcję bazy przed oczekiwaniem na workera.
 
@@ -654,7 +657,7 @@ bez ścieżki od klienta. Gateway sprawdza właściciela, workspace oraz aktualn
 dla odkrytego wpisu ponawia discovery. Samo przełączenie nie rejestruje zewnętrznego worktree.
 Gateway i worker blokują zmianę podczas pracy któregokolwiek wątku w tym checkoutcie, jak w podsumowaniu.
 Bez zmian lokalnych wybór przełącza gałąź od razu. Zmiany lokalne wymagają dialogu stash & pop opisanego
-wyżej; przyjęcie nowego wątku w kompozytorze czeka na wynik przełączania.
+wyżej. Web, desktop i mobile czekają z wysłaniem nowego wątku na wynik przełączania.
 Worker wymaga `workspace_branch_switch_v1`, a linked home `remote_workspace_branch_switch_v1`.
 Starsze wersje pokazują powód aktualizacji. Lokalizacja wątku pozostaje niezmienna.
 Po sukcesie picker od razu pokazuje nową gałąź, a istniejące wątki checkoutu dostają aktualizację HEAD
