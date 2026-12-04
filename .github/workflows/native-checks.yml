@@ -253,7 +253,7 @@ jobs:
         if: inputs.check-binaries && matrix.target == 'windows-x64'
         env:
           CANOPY_TEST_WINDOWS_SHELL_WORKER: ${{ runner.temp }}/canopy-binaries/canopy-worker-windows-x64.exe
-        run: bun test ./apps/worker/src/runtime/windows-shell-job.test.ts -t "compiled worker"
+        run: bun test ./apps/worker/src/runtime/windows-shell-job.test.ts -t "the released worker binary hosts the launcher"
       # A reduced environment once prevented the embedded web from listening on Windows.
       - name: Embedded web answers with the build version
         if: inputs.check-binaries && matrix.target == 'windows-x64'
