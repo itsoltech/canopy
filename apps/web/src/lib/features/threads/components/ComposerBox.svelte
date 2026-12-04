@@ -202,6 +202,8 @@
       : undefined,
   );
 
+  const attachmentHint = $derived(draft?.notice ?? shellBlocker ?? (draft?.uploading ? undefined : draft?.blocker));
+
   const deliveryBlocker = $derived(
     (shellMode ? shellUnavailable : undefined) ??
       blockedReason ??
@@ -496,10 +498,10 @@
             ontrigger={sources ? (char) => editor?.insertTrigger(char) : undefined}
           />
         {/if}
-        {#if draft?.notice || shellBlocker || draft?.blocker}
+        {#if attachmentHint}
           <HintIcon
             label="Attachment information"
-            text={draft?.notice ?? shellBlocker ?? draft?.blocker ?? ""}
+            text={attachmentHint}
             warning={Boolean(draft?.notice || shellBlocker)}
           />
         {/if}
