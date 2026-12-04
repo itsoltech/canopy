@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-04). W istniejącym wątku web i desktop
+kompozytor pokazuje, że sprawdza poprzednią wysyłkę. Jeśli wynik pozostaje
+nieznany po zakończeniu sprawdzania, można ponowić tę samą wiadomość albo
+odblokować szkic do edycji. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
+
 Status (2026-12-04, kod źródłowy). W webie i desktopie powód blokady wysyłania podczas przesyłania załączników pojawia się przy przycisku akcji. [Załączniki w tekście](#załączniki-w-tekście)
 
 Status gałęzi rozwojowej (2026-12-04). Przycisk kompozytora web i desktop
@@ -772,9 +777,12 @@ Kompozytor wybiera obiekt szkicu przed renderem i zachowuje go przez wygaszanie
 poprzedniego widoku. Końcowy zapis lokalny i synchronizacja dotyczą opuszczanego
 wątku, bez ponownego odczytu derived należącego do nieaktywnego komponentu.
 Po otwarciu oczekującego szkicu `GetComposerDraftDelivery` sprawdza receipt i natywne
-przyjęcie wiadomości, bez ponownego wysłania. Banner niepotwierdzonej wysyłki jest
-widoczny dopiero po tym sprawdzeniu, gdy klient nie wysyła i gateway nie ma aktywnej
-próby. W czasie zwykłej wysyłki nie pojawia się ani nie przesuwa kompozytora.
+przyjęcie wiadomości, bez ponownego wysłania. Web i desktop w istniejącym wątku
+pokazują stan sprawdzania pod kompozytorem. Potwierdzenie czyści szkic i przywraca
+edytor. Gdy wynik pozostaje nieznany i gateway nie zgłasza aktywnej próby,
+**Retry sending** ponawia zapisane żądanie z tym samym identyfikatorem i trybem
+dostarczenia. Dostępne są też **Edit draft** i **Discard draft**. W czasie
+wysyłania klient pokazuje postęp w przycisku akcji kompozytora.
 Po przejęciu szkicu przez inne urządzenie źródło czyści wyłącznie kopię zgodną
 z ostatnim zatwierdzonym zapisem o przejętej rewizji. Późniejsze edycje zachowuje
 pod nowym ID wraz z plikami i cytatami; pokazuje cichą informację o przejęciu.
