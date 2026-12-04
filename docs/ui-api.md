@@ -2804,6 +2804,11 @@ szczegóły i zweryfikowane możliwości harnessów: [threads.md](threads.md).
 
 ### Kolejka
 
+Status (2026-12-04, kod źródłowy). Web i Desktop zapisują stan zwinięcia kolejki
+w pełnym kompozytorze osobno dla każdego wątku w lokalnych preferencjach widoku.
+Nawigacja i ponowne uruchomienie klienta przywracają zapisany stan panelu. Klient
+pamięta do 100 ostatnio zwiniętych kolejek. Domyślnie panel jest rozwinięty.
+
 `Thread.turn_starting` (162) przenosi ten sam stan startu do overview i aktualizacji wątku. Pozwala pokazać „Starting” także przed zdarzeniem `running`, zamiast poprzedniego wyniku tury.
 Podczas tworzenia wątku z pierwszą wiadomością flaga obejmuje też czas od gotowości sesji do zapisania `StartTurn` w outboxie. W tym czasie wątek pozostaje w sekcji Working.
 
