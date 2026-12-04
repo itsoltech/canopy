@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { redactConnector } from "../connectors/oauth.ts";
-import { GitHubHttpFailure } from "./http.ts";
+import { GitHubHttpFailure } from "./http-failure.ts";
 import { fetchLogStorage, storageUrl } from "./log-storage.ts";
 
 async function logText(response: Response, secrets: readonly string[]) {

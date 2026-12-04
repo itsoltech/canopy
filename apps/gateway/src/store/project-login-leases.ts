@@ -8,7 +8,7 @@ import { isUuid } from "./agent-bus-queries.ts";
 import type { CallSource } from "./agent-bus.ts";
 import { Invalid, NotFound } from "./errors.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "./module-access.ts";
-import { leaseForCall, lockWorker, type ProjectSecretWorker } from "./project-secret-leases.ts";
+import { leaseForCall, lockWorker, type ProjectSecretWorker } from "./project-lease-queries.ts";
 import { loginMetadata } from "./project-logins.ts";
 
 export type LoginAccess = "browser" | "file";

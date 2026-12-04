@@ -119,12 +119,6 @@ export function publishStoredEvent(
   core.hub.publishThread(threadId, create(ui.ThreadUpdateSchema, { change: { case: "event", value: { seq, event } } }));
 }
 
-export async function corePump(hostContext: GatewayCore, threadId: string): Promise<void> {
-  if (hostContext[coreState].actions.defer(() => hostContext.pump(threadId))) return;
-
-  await corePumpQueued(hostContext, threadId);
-}
-
 function deferUpdatePump(core: GatewayCore, threadId: string): boolean {
   if (!core.updates.draining) return false;
   core[coreState].updateDeferred.add(threadId);
@@ -202,7 +196,7 @@ function applyBranchNote(threadId: string, turn: TurnRow, command: Command, note
 }
 
 /** StartTurn for the queue's head, only while it still is the head as read (QueueStore.whileHead). */
-export async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: TurnRow): Promise<boolean> {
+async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: TurnRow): Promise<boolean> {
   const threadId = thread.id;
   const workerId = thread.worker_id ?? "";
   const waiting = await advanceProviderSwitch(hostContext, thread, turn);
@@ -450,7 +444,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     this[coreState].pumpAdmissions++;
 
     try {
-      await corePump(this, threadId);
+      if (!this[coreState].actions.defer(() => this.pump(threadId))) await corePumpQueued(this, threadId);
     } finally {
       this[coreState].pumpAdmissions--;
     }

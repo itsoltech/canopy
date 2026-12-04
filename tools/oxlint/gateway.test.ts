@@ -246,3 +246,92 @@ test("gateway worktrees reach the core only through their host port, while tests
     ].toSorted(),
   );
 });
+
+test("gateway directory boundaries reject runtime imports while permitting erased types and diagnostics leaves", async () => {
+  const sources = new Map(
+    Object.entries({
+      "apps/gateway/package.json": JSON.stringify({ name: "@canopy/gateway" }),
+      "packages/ui/package.json": JSON.stringify({ name: "@canopy/ui" }),
+      "packages/client-state/package.json": JSON.stringify({ name: "@canopy/client-state" }),
+    }),
+  );
+
+  const expected: string[] = [];
+
+  function fixture(file: string, allowed: string[], forbidden: string[]) {
+    const path = `apps/gateway/src/${file}`;
+    sources.set(path, [...allowed, ...forbidden].join("\n"));
+    expected.push(...forbidden.map((_, i) => `${path}:${allowed.length + i + 1}`));
+  }
+
+  fixture(
+    "computers/sub/example.ts",
+    [
+      'import type Host from "../../diagnostics/service.ts";',
+      'import { type Trace } from "../../diagnostics/tracing.ts";',
+      'export type * from "@canopy/gateway/diagnostics";',
+      'export { type Collector } from "../../diagnostics/collector.ts";',
+      'type Remote = import("../../diagnostics/remote.ts").Remote;',
+      'import type Tracing = require("../../diagnostics/tracing");',
+      'import "../../diagnostics/query-context.js";',
+      'export { messageKind } from "@canopy/gateway/diagnostics/message-kind";',
+      'void import("../../diagnostics/sync.ts");',
+      "require(`../../diagnostics/registered-method.ts`);",
+      'require.resolve("../../diagnostics/service.ts");',
+      'import "../../api/routed-home.ts";',
+    ],
+    [
+      'import { type Peer, peers } from "../../diagnostics/peers.ts";',
+      'export { type Trace, trace } from "../../diagnostics/tracing.ts";',
+      'import "@canopy/gateway/diagnostics/sub/query-context.ts";',
+      'export * from "../../diagnostics/query-context/index.js";',
+      'import Remote = require("../../diagnostics/remote");',
+      "void import(target);",
+    ],
+  );
+
+  fixture(
+    "messengers/example.ts",
+    ['import "../connectors/store.ts";'],
+    [
+      'import "../bots";',
+      'export * from "@canopy/gateway/github";',
+      'export { scan } from "../worktrees/discovery.js";',
+      "void import(`../computers/index.ts`);",
+      'require("..\\\\diagnostics\\\\control.js");',
+      'import {} from "../api/routed-home";',
+    ],
+  );
+
+  fixture("imports/example.ts", [], ["void import(computedModule);"]);
+
+  const boundaries = {
+    worktrees: ["api", "bots", "connectors", "messengers", "config-sync", "diagnostics"],
+    diagnostics: ["api", "bots", "connectors", "messengers", "github", "worktrees", "config-sync"],
+    github: ["api", "bots", "messengers", "worktrees", "computers"],
+    bots: ["api", "computers", "config-sync"],
+    connectors: ["api"],
+    "config-sync": ["api"],
+  };
+
+  for (const [dir, targets] of Object.entries(boundaries))
+    fixture(
+      `${dir}/example.ts`,
+      [],
+      targets.map((target) => `import "@canopy/gateway/${target}/index.js";`),
+    );
+  fixture("worktrees/example.test.ts", ['import "../api/routed-home";'], []);
+
+  const result = await lintFixture(Object.fromEntries(sources), ["apps/gateway/src"]);
+  expect(result.exitCode, result.stderr).toBe(1);
+
+  const errors = result.stdout
+    .split("\n")
+    .flatMap((line) =>
+      line.includes("canopy(no-gateway-dir-cycles)")
+        ? [line.replaceAll("\\", "/").split(":").slice(0, 2).join(":")]
+        : [],
+    );
+
+  expect(errors.sort()).toEqual(expected.sort());
+});

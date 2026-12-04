@@ -1,10 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
 import { redactConnector } from "../connectors/oauth.ts";
+import { GitHubHttpFailure } from "./http-failure.ts";
 import { jobLogHttp } from "./log-http.ts";
 import { avatarUrl } from "./avatar-url.ts";
 import { imageHttp } from "./image-http.ts";
 import { setTimeout } from "node:timers/promises";
+
+export { GitHubHttpFailure } from "./http-failure.ts";
 
 export interface GitHubOptions {
   readonly clientId?: string;
@@ -20,16 +23,6 @@ export function githubConfig(options: GitHubOptions = {}) {
   const slug = options.slug ?? process.env["CANOPY_GITHUB_APP_SLUG"] ?? "canopy-by-it-sol";
 
   return { clientId, slug, configured: /^[A-Za-z0-9_.-]{1,100}$/.test(clientId) && /^[a-z0-9-]{1,100}$/.test(slug) };
-}
-
-export class GitHubHttpFailure extends Error {
-  constructor(
-    readonly status: number,
-    readonly retryAt: number,
-    readonly headers = new Headers(),
-  ) {
-    super("GitHub request failed");
-  }
 }
 
 /** Bound the decoded response before JSON parsing; never retain vendor error bodies. */

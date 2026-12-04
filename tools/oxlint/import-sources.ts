@@ -30,17 +30,44 @@ function isRequire(callee: ESTree.CallExpression["callee"]) {
   );
 }
 
-/** Visitors that pass every module source to `check`: imports, re-exports, `import()`, import types and `require()`. */
-export function importSourceVisitors(check: (node: ESTree.Node | null | undefined) => void) {
+/** Pass module sources to a boundary rule. Runtime boundaries ignore erased TypeScript and require.resolve(). */
+export function importSourceVisitors(
+  check: (node: ESTree.Node | null | undefined) => void,
+  mode: "all" | "runtime" = "all",
+) {
   return {
-    ImportDeclaration: (node: ESTree.ImportDeclaration) => check(node.source),
-    ExportNamedDeclaration: (node: ESTree.ExportNamedDeclaration) => check(node.source),
-    ExportAllDeclaration: (node: ESTree.ExportAllDeclaration) => check(node.source),
+    ImportDeclaration(node: ESTree.ImportDeclaration) {
+      if (
+        mode === "runtime" &&
+        (node.importKind === "type" ||
+          (node.specifiers.length > 0 &&
+            node.specifiers.every((s) => s.type === "ImportSpecifier" && s.importKind === "type")))
+      )
+        return;
+      check(node.source);
+    },
+    ExportNamedDeclaration(node: ESTree.ExportNamedDeclaration) {
+      if (
+        mode === "runtime" &&
+        (node.exportKind === "type" ||
+          (node.specifiers.length > 0 && node.specifiers.every((s) => s.exportKind === "type")))
+      )
+        return;
+      check(node.source);
+    },
+    ExportAllDeclaration(node: ESTree.ExportAllDeclaration) {
+      if (mode === "all" || node.exportKind !== "type") check(node.source);
+    },
     ImportExpression: (node: ESTree.ImportExpression) => check(node.source),
-    TSImportType: (node: ESTree.TSImportType) => check(node.source),
-    TSExternalModuleReference: (node: ESTree.TSExternalModuleReference) => check(node.expression),
+    TSImportType(node: ESTree.TSImportType) {
+      if (mode === "all") check(node.source);
+    },
+    TSImportEqualsDeclaration(node: ESTree.TSImportEqualsDeclaration) {
+      if (node.moduleReference.type === "TSExternalModuleReference" && (mode === "all" || node.importKind !== "type"))
+        check(node.moduleReference.expression);
+    },
     CallExpression(node: ESTree.CallExpression) {
-      if (isRequire(node.callee)) check(node.arguments[0]);
+      if (isRequire(node.callee) && (mode === "all" || node.callee.type === "Identifier")) check(node.arguments[0]);
     },
   };
 }

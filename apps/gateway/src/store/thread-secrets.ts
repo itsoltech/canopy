@@ -6,10 +6,10 @@ import type { AgentBusArgs } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { CallSource } from "./agent-bus.ts";
-import { Invalid, NotFound } from "./store.ts";
+import { Invalid, NotFound } from "./errors.ts";
 import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { secretDeliveries } from "./secret-deliveries.ts";
-import type { ProjectSecretLease } from "./project-secret-leases.ts";
+import type { ProjectSecretLease } from "./project-lease-queries.ts";
 import type { LoginDecision } from "./project-login-leases.ts";
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | Invalid | NotFound>;

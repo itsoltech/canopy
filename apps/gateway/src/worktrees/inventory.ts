@@ -7,8 +7,9 @@ import type { WorktreeLifecycleRow } from "../store/worktree-lifecycle.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { deliverRemoval, pendingRemoval, removeEntry, scanEntry, worktreeTarget } from "./lifecycle.ts";
 import { cleanupRemovedBranches } from "./removed-branch-cleanup.ts";
-import { appendDiscovered } from "./discovery.ts";
-import { toUiWorktree } from "./workspace.ts";
+import { discoverWorkspace, mergeWorktrees, toUiWorktree } from "./discovery.ts";
+import { inspectFailedWorktrees, type FailedWorktreeCandidate } from "./failed-cleanup.ts";
+import type { WorktreeRow } from "../store/worktrees.ts";
 import { worktreeScope } from "./settings-scope.ts";
 import { mayMatchCleanup } from "./cleanup-policy.ts";
 
@@ -186,4 +187,74 @@ export async function removeWorktree(host: WorktreeHost, request: ui.RemoveWorkt
   entry.detail = "Removed";
 
   return entry;
+}
+
+/** Owner-scoped workspace enumeration; linked workspaces are queried at their home gateway. */
+async function discoveredInventory(
+  host: WorktreeHost,
+  projectId: string,
+  workerId: string,
+  registered: ReadonlySet<string>,
+) {
+  const projects = await storeRun(host, (s) => s.listProjects(host.userId));
+  const allowedWorkers = new Set((await host.workers()).flatMap((worker) => (worker.nodeId ? [] : [worker.id])));
+  const entries: { entry: ui.WorktreeEntry; candidate?: FailedWorktreeCandidate }[] = [];
+  const seen = new Set<string>();
+
+  for (const project of projects) {
+    if (project.kind === "scratch" || (projectId && project.id !== projectId)) continue;
+
+    for (const workspace of project.workspaces) {
+      if (!allowedWorkers.has(workspace.workerId)) continue;
+
+      if (workerId && workspace.workerId !== workerId) continue;
+      // The stored worktrees remain visible when worker discovery is unavailable.
+      const discovered = await discoverWorkspace(host, workspace).catch(() => undefined);
+
+      const rows = await storeRun(host, (s) =>
+        s.listWorktrees(host.userId, project.id, workspace.workerId, workspace.id),
+      );
+
+      for (const tree of mergeWorktrees(rows, discovered, workspace)) {
+        if (!tree.external) continue;
+        const key = `${workspace.workerId}\0${tree.path}`;
+
+        if (seen.has(key) || registered.has(key)) continue;
+        seen.add(key);
+        entries.push({
+          entry: create(ui.WorktreeEntrySchema, {
+            worktree: tree,
+            projectId: project.id,
+            online: true,
+            detail: tree.unavailableReason || "Created outside Canopy",
+          }),
+          ...(tree.locked &&
+            !rows.some((row) => row.id === tree.id) && {
+              candidate: { workspace, worktreeId: tree.id, path: tree.path },
+            }),
+        });
+      }
+    }
+  }
+
+  return entries;
+}
+
+async function appendDiscovered(
+  host: WorktreeHost,
+  entries: ui.WorktreeEntry[],
+  rows: readonly WorktreeRow[],
+  projectId: string,
+  workerId: string,
+  inspectFailed = false,
+): Promise<void> {
+  const registered = new Set(rows.map((row) => `${row.worker_id}\0${row.path}`));
+  const discovered = await discoveredInventory(host, projectId, workerId, registered);
+
+  if (inspectFailed) {
+    const candidates = discovered.flatMap(({ entry, candidate }) => (candidate ? [{ entry, candidate }] : []));
+    await inspectFailedWorktrees(host, candidates);
+  }
+
+  entries.push(...discovered.map(({ entry }) => entry));
 }

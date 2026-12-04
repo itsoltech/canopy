@@ -1,7 +1,7 @@
 import { supportsHarness } from "@canopy/domain/proxy-accounts";
 import { providerOf } from "@canopy/domain/harnesses";
 import { createHmac } from "node:crypto";
-import { create, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { jsonRows } from "../sql-values.ts";
 import { rowLock } from "./storage-sql.ts";
@@ -10,7 +10,6 @@ import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "./store.ts";
 import { InstanceConflict } from "./instance-checks.ts";
 import { decryptSecret } from "@canopy/db/secrets";
-import { storedAccounts } from "./proxy-management.ts";
 
 export type ProxyOptions = {
   wireApi: string;
@@ -32,6 +31,32 @@ export interface ProxyRow {
   fingerprint: string;
   codex: ProxyOptions;
   revision: bigint | number | string;
+}
+
+export const managementIdentity = (row: Pick<ProxyRow, "management_secret_id" | "base_url">) =>
+  row.management_secret_id ? `${row.management_secret_id}|${row.base_url}` : "";
+
+/** The stored read when it belongs to the proxy's current key and URL; a decoding failure counts as none. */
+export function storedAccounts(row: ProxyRow): ui.ProxyAccounts | undefined {
+  const identity = managementIdentity(row);
+
+  if (!identity || row.kind !== "cliproxyapi" || row.management_identity !== identity || !row.management_status)
+    return undefined;
+
+  try {
+    const value = fromJson(ui.ProxyAccountsSchema, row.management_status, { ignoreUnknownFields: true });
+
+    return create(ui.ProxyAccountsSchema, {
+      ...value,
+      accounts: value.accounts.map((account) => {
+        const manualPlan = row.account_plans[account.planKey];
+
+        return { ...account, detectedPlan: account.plan, manualPlan, plan: manualPlan ?? account.plan };
+      }),
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 export function proxyRoot(value: string): string {

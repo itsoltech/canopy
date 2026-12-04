@@ -5,7 +5,7 @@ import type { SqlClient } from "effect/sql";
 import type { JsonObject } from "@canopy/domain";
 import { uuid, type ApprovalRow } from "./store-views.ts";
 import type { BotTurn, ToolResult, ToolSpec } from "./types.ts";
-import { BOT_FILE_TOOLS } from "./tools/workspace.ts";
+import { BOT_FILE_TOOLS } from "./file-tools.ts";
 import type { BotCore } from "./store-queue.ts";
 
 /** A parked card waits this long for the owner before its continuation reports that it expired. */

@@ -1,7 +1,7 @@
 import type { ConnectRouter } from "@connectrpc/connect";
 import { MAX_ATTACHMENT_RPC_BYTES } from "@canopy/domain";
 import type { GatewayCore } from "../core/core.ts";
-import { workerRoutes } from "../worker-link/routes.ts";
+import { workerRoutes } from "./worker-routes.ts";
 import { ownerUserId } from "./actor.ts";
 import { serviceTokenAuth } from "./auth.ts";
 import { uiRoutes } from "./ui-service.ts";

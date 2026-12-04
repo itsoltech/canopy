@@ -11,7 +11,8 @@ import { type JsonValue } from "@bufbuild/protobuf";
 import { agentKey, SPAWN_PERMISSION_MODES, type ThreadNode } from "@canopy/domain";
 import { Effect, Match } from "effect";
 import type { SqlClient } from "effect/sql";
-import { NotFound, type ThreadRow, type TurnRow } from "./store.ts";
+import { NotFound } from "./errors.ts";
+import type { ThreadRow, TurnRow } from "./rows.ts";
 import { advisorReportOnlyWhere } from "./advisor-tool-policy.ts";
 
 import {

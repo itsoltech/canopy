@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { startGrpcServer } from "@canopy/transport";
 import { GatewayCore } from "../../apps/gateway/src/core/core.ts";
 import { serviceTokenAuth, uiRoutes } from "../../apps/gateway/src/api/index.ts";
-import { workerRoutes } from "../../apps/gateway/src/worker-link/routes.ts";
+import { workerRoutes } from "../../apps/gateway/src/api/worker-routes.ts";
 import { gatewayRuntime, ensureDevUser } from "../../apps/gateway/src/runtime.ts";
 import { DatabaseMaintenance } from "../../apps/gateway/src/maintenance/job.ts";
 import { BenchCommand } from "./diagnostics-protocol.ts";

@@ -1,10 +1,40 @@
 import { create } from "@bufbuild/protobuf";
 import { ui, type GitRefs, type GitWorktree } from "@canopy/contracts";
 import type { WorktreeRow } from "../store/worktrees.ts";
-import { ownWorkspace, toUiWorktree } from "./workspace.ts";
-import { inspectFailedWorktrees, type FailedWorktreeCandidate } from "./failed-cleanup.ts";
+import { messageTimestamp } from "../sql-values.ts";
 import { InvalidError } from "../errors.ts";
 import { storeRun, type WorktreeHost } from "./ports.ts";
+
+/** The owner's workspace and its project; a workspace of someone else's project is not found. */
+export async function ownWorkspace(host: WorktreeHost, workspaceInput: string) {
+  const workspaceId = workspaceInput.toLowerCase();
+  const projects = await storeRun(host, (s) => s.listProjects(host.userId));
+  const project = projects.find((p) => p.workspaces.some((w) => w.id === workspaceId));
+  const workspace = project?.workspaces.find((w) => w.id === workspaceId);
+
+  if (!project || !workspace) throw new InvalidError("workspace not found");
+  const worker = (await host.workers()).find((w) => w.id === workspace.workerId && !w.nodeId);
+
+  if (!worker) throw new InvalidError("worker not found");
+
+  return { project, workspace, worker };
+}
+
+export function toUiWorktree(row: WorktreeRow): ui.ThreadWorktree {
+  return create(ui.ThreadWorktreeSchema, {
+    id: row.id,
+    branch: row.branch,
+    path: row.path,
+    baseRef: row.base_ref,
+    repoRoot: row.repo_root,
+    workerId: row.worker_id,
+    createdAt: messageTimestamp(row.created_at),
+    ...(row.removed_at && { removedAt: messageTimestamp(row.removed_at) }),
+    detachedCommit: row.detached_commit,
+    provisionalBranch: row.branch_source === "provisional",
+    external: row.external,
+  });
+}
 
 /** A stable opaque id before adoption; includes the workspace so it grants no cross-project authority. */
 export function discoveredId(workspaceId: string, path: string): string {
@@ -167,74 +197,4 @@ export function adoptWorktree(
       external: true,
     }),
   );
-}
-
-/** Owner-scoped workspace enumeration; linked workspaces are queried at their home gateway. */
-async function discoveredInventory(
-  host: WorktreeHost,
-  projectId: string,
-  workerId: string,
-  registered: ReadonlySet<string>,
-) {
-  const projects = await storeRun(host, (s) => s.listProjects(host.userId));
-  const allowedWorkers = new Set((await host.workers()).flatMap((worker) => (worker.nodeId ? [] : [worker.id])));
-  const entries: { entry: ui.WorktreeEntry; candidate?: FailedWorktreeCandidate }[] = [];
-  const seen = new Set<string>();
-
-  for (const project of projects) {
-    if (project.kind === "scratch" || (projectId && project.id !== projectId)) continue;
-
-    for (const workspace of project.workspaces) {
-      if (!allowedWorkers.has(workspace.workerId)) continue;
-
-      if (workerId && workspace.workerId !== workerId) continue;
-      // The stored worktrees remain visible when worker discovery is unavailable.
-      const discovered = await discoverWorkspace(host, workspace).catch(() => undefined);
-
-      const rows = await storeRun(host, (s) =>
-        s.listWorktrees(host.userId, project.id, workspace.workerId, workspace.id),
-      );
-
-      for (const tree of mergeWorktrees(rows, discovered, workspace)) {
-        if (!tree.external) continue;
-        const key = `${workspace.workerId}\0${tree.path}`;
-
-        if (seen.has(key) || registered.has(key)) continue;
-        seen.add(key);
-        entries.push({
-          entry: create(ui.WorktreeEntrySchema, {
-            worktree: tree,
-            projectId: project.id,
-            online: true,
-            detail: tree.unavailableReason || "Created outside Canopy",
-          }),
-          ...(tree.locked &&
-            !rows.some((row) => row.id === tree.id) && {
-              candidate: { workspace, worktreeId: tree.id, path: tree.path },
-            }),
-        });
-      }
-    }
-  }
-
-  return entries;
-}
-
-export async function appendDiscovered(
-  host: WorktreeHost,
-  entries: ui.WorktreeEntry[],
-  rows: readonly WorktreeRow[],
-  projectId: string,
-  workerId: string,
-  inspectFailed = false,
-): Promise<void> {
-  const registered = new Set(rows.map((row) => `${row.worker_id}\0${row.path}`));
-  const discovered = await discoveredInventory(host, projectId, workerId, registered);
-
-  if (inspectFailed) {
-    const candidates = discovered.flatMap(({ entry, candidate }) => (candidate ? [{ entry, candidate }] : []));
-    await inspectFailedWorktrees(host, candidates);
-  }
-
-  entries.push(...discovered.map(({ entry }) => entry));
 }

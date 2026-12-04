@@ -1,4 +1,4 @@
-import { assertWorkerRpcAllowed } from "../core/action-transaction.ts";
+import { assertWorkerRpcAllowed } from "../action-transaction.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {

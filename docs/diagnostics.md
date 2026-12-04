@@ -127,7 +127,7 @@ Szczegóły CPU kodeków, stosy i aktywne sondy są poza trybem podstawowym.
 Jeden wrapper lifecycle przy rejestracji tras obejmuje `GatewayService`,
 `WorkerLinkService`, enrollment, `UpdateService` i `ComputerLinkService` na porcie
 procesu oraz Network access. Punkty integracji: `apps/gateway/src/main.ts`,
-`worker-link/routes.ts`, `api/ui-service.ts`, `network/devices.ts` i adaptery
+`api/worker-routes.ts`, `api/ui-service.ts`, `network/devices.ts` i adaptery
 `packages/transport/src/{server,http-server}.ts`. Wewnętrzne metody linked RPC
 instrumentujemy też przy `computers/runtime-serving.ts` / `remote.ts`, ponieważ
 nie przechodzą przez publiczny interceptor. Wywołanie logiczne ma jedną obserwację
