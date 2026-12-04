@@ -180,37 +180,13 @@ updates/linked.ts -> updates/center-composition.ts
 
 # Top-level components
 
-agent-environment -> config-sync connectors core github sql-values.ts store
-api -> agent-environment bots computers config-sync connectors core drafts files github imports memory messengers project-agent-roles store updates usage workspace-copy worktrees
-bots -> connectors diagnostics github memory messengers plugin-proposal-archive.ts store usage worktrees
-computers -> api bots config-sync diagnostics drafts network store thread-transfers thread-watch-revisions.ts usage workspace-copy worktrees
-config-sync -> agent-environment computers connectors diagnostics project-image.ts sql-values.ts store worktrees
-connectors -> agent-environment bots config-sync diagnostics github messengers sql-values.ts store
-core -> agent-environment api bots computers connectors desktop-updates diagnostics github imports memory messengers network plugin-proposal-archive.ts project-agent-roles project-image.ts push remote-devices sql-values.ts store thread-transfers thread-watch-revisions.ts updates usage worker-link workspace-copy worktrees
-desktop-updates -> core sql-values.ts store updates
-device-artifacts -> remote-devices workspace-copy
-diagnostics -> computers sql-values.ts store
-drafts -> api computers core sql-values.ts store
-files -> core
-github -> config-sync connectors diagnostics store
-imports -> agent-environment config-sync core diagnostics sql-values.ts store worktrees
-memory -> api core diagnostics sql-values.ts store usage
-messengers -> config-sync connectors memory store usage
-network -> api core diagnostics sql-values.ts store
-plugin-proposal-archive.ts -> store
-project-agent-roles -> api config-sync core sql-values.ts store
-project-image.ts -> store
-push -> store
-remote-devices -> core device-artifacts store
-sql-values.ts -> store
-store -> diagnostics sql-values.ts
-thread-transfers -> core store workspace-copy
-thread-watch-revisions.ts -> diagnostics store
-updates -> api computers core diagnostics sql-values.ts store
-usage -> sql-values.ts store
-worker-link -> diagnostics
-workspace-copy -> api core diagnostics store
-worktrees -> computers github sql-values.ts store
+bots -> connectors
+connectors -> bots
+
+core -> memory project-agent-roles remote-devices
+memory -> core
+project-agent-roles -> core
+remote-devices -> core
 
 migrate-cli.ts -> sqlite-migrate.ts
 sqlite-migrate.ts -> migrate-cli.ts

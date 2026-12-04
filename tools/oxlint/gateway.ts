@@ -216,11 +216,11 @@ const forbiddenDirectories = new Map<string, readonly string[]>([
   ["connectors", ["api"]],
 ]);
 
-const computerDiagnosticsLeaves = new Set([
-  "diagnostics/query-context",
-  "diagnostics/message-kind",
-  "diagnostics/sync",
-  "diagnostics/registered-method",
+export const computerDiagnosticsLeaves = new Set([
+  "diagnostics/query-context.ts",
+  "diagnostics/message-kind.ts",
+  "diagnostics/sync.ts",
+  "diagnostics/registered-method.ts",
 ]);
 
 export const noGatewayDirCycles = defineRule({
@@ -254,7 +254,7 @@ export const noGatewayDirCycles = defineRule({
       if (!forbidden) return;
       const target = gatewayTarget(source, file, self, path).replace(/\.[cm]?[jt]s$/, "");
 
-      if (from === "computers" && computerDiagnosticsLeaves.has(target)) return;
+      if (from === "computers" && computerDiagnosticsLeaves.has(`${target}.ts`)) return;
 
       if (forbidden.includes(target.split("/")[0]!))
         context.report({ node, messageId: "boundary", data: { from, path } });

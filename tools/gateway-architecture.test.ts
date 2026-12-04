@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { computerDiagnosticsLeaves } from "./oxlint/gateway.ts";
 import manifest from "../apps/gateway/package.json";
 
 const root = join(import.meta.dir, "../apps/gateway/src");
@@ -80,46 +81,49 @@ function cyclicComponents(graph: Graph) {
     const component: string[] = [];
     visit(reverse, node, seen, component);
 
-    if (component.length > 1 || graph.get(node)!.has(node)) components.push(component.sort());
+    if (component.length > 1 || graph.get(node)!.has(node)) components.push(component);
   }
 
-  return components.sort(([a], [b]) => (a < b ? -1 : 1));
+  return components;
 }
 
-/** Collapse each directory; root modules keep their own identity. Internal directory edges are file-level only. */
-function directoryGraph(files: Graph) {
-  const directories: Graph = new Map();
+/** Every internal edge of a cyclic SCC has a return path, including a self-import. */
+function cyclicEdges(graph: Graph, components: string[][]) {
+  const edges = new Set<string>();
+  const directoryEdges = new Set<string>();
 
-  for (const [file, imports] of files) {
-    const [directory] = file.split("/");
-    const targets = directories.get(directory) ?? new Set<string>();
-    directories.set(directory, targets);
+  for (const component of components) {
+    const members = new Set(component);
 
-    for (const imported of imports) {
-      const [target] = imported.split("/");
+    for (const file of members) {
+      const [directory] = file.split("/");
 
-      if (directory !== target) targets.add(target);
+      for (const imported of graph.get(file)!) {
+        if (!members.has(imported)) continue;
+        edges.add(`${file} -> ${imported}`);
+
+        // Project after finding real file cycles. Root files keep their own identity.
+        const [target] = imported.split("/");
+
+        if (directory !== target) directoryEdges.add(`${directory} -> ${target}`);
+      }
     }
   }
 
-  return directories;
+  return { files: edges, directories: directoryEdges };
 }
 
-/** Record the internal edges too: adding a shortcut within an existing SCC can create a new cycle. */
-function cyclicEdges(graph: Graph, components: string[][]) {
-  return components
-    .map((component) => {
-      const members = new Set(component);
+function unexpectedEdges(actual: Set<string>, baselineRows: string) {
+  const allowed = new Set<string>();
 
-      return component
-        .map((file) => {
-          const cyclic = [...graph.get(file)!].filter((edge) => members.has(edge)).sort();
+  for (const row of baselineRows.trim().split("\n")) {
+    if (!row) continue;
+    const [file, targets] = row.split(" -> ");
 
-          return `${file} -> ${cyclic.join(" ")}`;
-        })
-        .join("\n");
-    })
-    .join("\n\n");
+    for (const target of targets.split(" ")) allowed.add(`${file} -> ${target}`);
+  }
+
+  return [...actual].filter((edge) => !allowed.has(edge)).sort();
 }
 
 const files = gatewayGraph();
@@ -189,27 +193,20 @@ test("database-runner cannot reach core, even through another module", () => {
 });
 
 test("messengers do not load bots and computers only use independent diagnostics leaves", () => {
-  const leaves = new Set([
-    "diagnostics/query-context.ts",
-    "diagnostics/message-kind.ts",
-    "diagnostics/sync.ts",
-    "diagnostics/registered-method.ts",
-  ]);
-
   const violations: string[] = [];
 
   for (const [file, imports] of files) {
     for (const target of imports) {
       if (
         (file.startsWith("messengers/") && target.startsWith("bots/")) ||
-        (file.startsWith("computers/") && target.startsWith("diagnostics/") && !leaves.has(target))
+        (file.startsWith("computers/") && target.startsWith("diagnostics/") && !computerDiagnosticsLeaves.has(target))
       )
         violations.push(`${file} → ${target}`);
     }
   }
 
-  for (const leaf of leaves) {
-    if (!files.has(leaf)) continue;
+  for (const leaf of computerDiagnosticsLeaves) {
+    expect(files.has(leaf), `Missing diagnostics leaf: ${leaf}`).toBe(true);
     const reachable: string[] = [];
     visit(files, leaf, new Set(), reachable);
 
@@ -220,18 +217,18 @@ test("messengers do not load bots and computers only use independent diagnostics
 });
 
 test("file and top-level directory cycles stay within the remaining legacy edges", () => {
-  const directories = directoryGraph(files);
+  const actual = cyclicEdges(files, cycles);
 
-  const actual = [
-    "# File components",
-    cyclicEdges(files, cycles),
-    "# Top-level components",
-    cyclicEdges(directories, cyclicComponents(directories)),
-  ]
-    .join("\n\n")
-    .trimEnd();
+  const baseline = readFileSync(join(import.meta.dir, "gateway-architecture.baseline.txt"), "utf8")
+    .replaceAll("\r\n", "\n")
+    .replace(/^# File components\n/, "");
 
-  const baseline = readFileSync(join(import.meta.dir, "gateway-architecture.baseline.txt"), "utf8").trimEnd();
+  const [fileRows, directoryRows] = baseline.split("\n# Top-level components\n");
 
-  expect(actual, "Break new cycles. When cycles shrink, prune the removed edges from the baseline.").toBe(baseline);
+  const unexpected = {
+    files: unexpectedEdges(actual.files, fileRows),
+    directories: unexpectedEdges(actual.directories, directoryRows),
+  };
+
+  expect(unexpected, "New cyclic gateway dependencies").toEqual({ files: [], directories: [] });
 });

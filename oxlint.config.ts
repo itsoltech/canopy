@@ -119,6 +119,7 @@ export default defineConfig({
       rules: { "canopy/no-sql-in-core-api": "off" },
     },
     {
+      // Extracted domains and shared leaves stay independent of core/ (docs/architecture.md).
       files: [
         "apps/gateway/src/database-runner.ts",
         ...gatewayCoreFree.map((dir) => `apps/gateway/src/${dir}/**/*.ts`),
