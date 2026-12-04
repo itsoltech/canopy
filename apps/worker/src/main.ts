@@ -22,7 +22,6 @@ import { desktopDrain, desktopStatus } from "./desktop-status.ts";
 import { installKind, superviseBinary, UPDATE_RESTART_EXIT_CODE } from "@canopy/updater";
 import { BinaryWorkerStartup } from "./startup-handover.ts";
 import { WorkerUpdates } from "./update-link.ts";
-import { hasUpdateWork } from "./update-work.ts";
 import { applyShellEnv } from "./cli-tools/shell-env.ts";
 import { endpointOptions, WorkerNetworkRoute } from "./network-route.ts";
 import { GATEWAY_TRANSPORT_MESSAGE, trustedGatewayOrigin } from "@canopy/transport/worker-gateway-origin";
@@ -286,7 +285,7 @@ function stopWorker(updating = false, gracefulBackground = false): Promise<void>
 }
 
 desktopDrain({
-  idle: async () => !hasUpdateWork(await host.updateWork()),
+  idle: () => host.updateIdle(),
   online: () => !!currentLink,
   drain: (value) => {
     host.setUpdateDraining(value);

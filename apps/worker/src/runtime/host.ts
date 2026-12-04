@@ -46,6 +46,7 @@ import { admittedThread, ADMISSIONS, NOT_REMEMBERED, recordedResult, rememberSuc
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
 import { shutdownWorkerHost, workerUpdateWork } from "./update-shutdown.ts";
+import { hasUpdateWork } from "../update-work.ts";
 
 export type { WorkerHostOptions } from "./host-types.ts";
 /**
@@ -165,6 +166,10 @@ export class WorkerHost {
 
   updateWork() {
     return workerUpdateWork(this.#ctx.state);
+  }
+
+  async updateIdle(): Promise<boolean> {
+    return !hasUpdateWork(await this.updateWork());
   }
 
   attach(link: GatewayLink, delivery?: JournalWindow): void {
