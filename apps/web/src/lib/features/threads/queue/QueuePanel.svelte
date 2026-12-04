@@ -36,7 +36,17 @@
 
   const id = $props.id();
   let open = $state(true);
-  const expanded = $derived(open && !compact);
+
+  // As with the other panels: in the compact composer the queue opens on its own and stays open after it expands.
+  let peek = $state(false);
+  const expanded = $derived(compact ? peek : open);
+
+  $effect.pre(() => {
+    if (compact || !peek) return;
+
+    open = true;
+    peek = false;
+  });
 
   let list = $state<HTMLOListElement>();
 
@@ -64,13 +74,21 @@
 
 {#if queue.rows.length > 0}
   <section
+    data-keeps-compact
     aria-label="Queued messages"
     class={[
       !embedded && "rounded-t-2xl bg-white ring-1 ring-zinc-950/10 dark:bg-zinc-950 dark:ring-white/10",
       className,
     ]}
   >
-    <ComposerPanelHeader {expanded} controls="{id}-queue" onclick={(wasExpanded) => (open = !wasExpanded)}>
+    <ComposerPanelHeader
+      {expanded}
+      controls="{id}-queue"
+      onclick={(wasExpanded) => {
+        if (compact) peek = !wasExpanded;
+        else open = !wasExpanded;
+      }}
+    >
       <Icon name="queue-list" size="sm" />
       <p class="min-w-0 flex-1 truncate text-zinc-700 tabular-nums dark:text-zinc-300">{queue.rows.length} queued</p>
     </ComposerPanelHeader>
