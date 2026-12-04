@@ -1,6 +1,7 @@
 import { sendMessage } from "#lib/features/threads/api.ts";
 import { HttpError } from "#lib/shared/http.ts";
 import { diffDraft, diffScopeRevision, saveDiffDraft, type DiffBatch, type DiffComment } from "./diff-drafts.svelte.ts";
+import { MAX_DIFF_COMMENT_SOURCE } from "./diff-comment.ts";
 
 function reviewMessage(batch: DiffBatch): string {
   const comments = batch.comments.map((comment, index) => {
@@ -9,10 +10,11 @@ function reviewMessage(batch: DiffBatch): string {
       path: comment.path,
       side: comment.side,
       line: comment.line,
+      endLine: comment.endLine,
       source: comment.source,
     });
 
-    return `${index + 1}. ${comment.text}\nOriginal line context: ${context}`;
+    return `${index + 1}. ${comment.text}\n${comment.endLine ? "Original line range context" : "Original line context"}: ${context}`;
   });
 
   return ["Review of local Git changes against HEAD", batch.summary, ...comments].filter(Boolean).join("\n\n");
@@ -37,11 +39,13 @@ export class DiffReview {
   }
 
   add(context: Omit<DiffComment, "id" | "text">, text: string): boolean {
+    if (!text.trim()) return false;
+
     const comments = [
       ...this.draft.comments,
       {
         ...context,
-        source: context.source.slice(0, 48 * 1024),
+        source: context.source.slice(0, MAX_DIFF_COMMENT_SOURCE),
         id: crypto.randomUUID(),
         text: text.trim().slice(0, 4000),
       },
@@ -69,6 +73,13 @@ export class DiffReview {
       ...this.draft,
       comments: this.draft.comments.filter((comment) => comment.id !== id),
     });
+  }
+
+  discard(): void {
+    if (this.draft.pending || this.sending) return;
+    this.notice = saveDiffDraft(this.threadId, { comments: [], summary: "" });
+    this.error = "";
+    this.open = false;
   }
 
   locked(id: string): boolean {
