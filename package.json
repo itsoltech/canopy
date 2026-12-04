@@ -35,7 +35,6 @@
     "@semantic-release/release-notes-generator": "14.1.1",
     "@types/bun": "1.4.5",
     "@typescript/native": "npm:typescript@7.0.2",
-    "conventional-changelog-angular": "9.4.0",
     "oxfmt": "0.79.0",
     "oxlint": "1.94.0",
     "semantic-release": "25.0.9",

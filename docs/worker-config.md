@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Aktualizacja (2026-12-04, kod źródłowy). Gdy `sharp` zgłasza brak dekodera HEVC, worker odczytuje HEIC przez `libheif-js` w osobnym wątku. Wątek sprawdza limit pikseli przed alokacją bufora RGBA i zwalnia uchwyty dekodera po odczycie.
+
 Aktualizacja (2026-12-03, kod źródłowy). Rotacja lub odwołanie credentiala przerywa tylko trwający handshake tego workera; równoległe handshake'i innych workerów przechodzą. [Tokeny i zarządzanie dostępem](#tokeny-i-zarządzanie-dostępem)
 
 Status gałęzi rozwojowej (2026-12-01). Po ponownym połączeniu worker wysyła raporty CLI i narzędzi automatyzacji. Gateway zapisuje czas sprawdzenia każdego raportu. Jeśli zmienił się tylko `CliToolsReport.checked_at` lub `AgentToolsReport.checked_at`, lustra zachowują dotychczasowe rewizje. Zmiana wersji narzędzia, jego dostępności lub czasu sprawdzenia wydania konkretnego CLI odświeża dane na połączonych komputerach. [Schemat SQLite](migracja-sqlite.md)
