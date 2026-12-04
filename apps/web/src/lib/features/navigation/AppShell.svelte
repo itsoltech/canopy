@@ -36,6 +36,7 @@
   import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
   import { queries } from "#lib/shared/queries.svelte.ts";
   import { bffReadKey } from "#lib/shared/bff-reads.ts";
+  import { objectOf, str } from "#lib/shared/json.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Drawer from "#lib/shared/ui/Drawer.svelte";
@@ -370,6 +371,21 @@
 
   provideAddProject(addProject);
 
+  const currentProjectId = $derived.by(() => {
+    const { threadId, projectId } = page.params;
+
+    if (!threadId) return projectId;
+
+    const thread = overview.threads.get(threadId);
+
+    if (thread) return thread.projectId;
+
+    // A directly opened archived thread may only be in the route data.
+    const loaded = objectOf(page.data.thread);
+
+    return loaded["id"] === threadId ? str(loaded["projectId"]) || undefined : undefined;
+  });
+
   commands.add(
     appCommands({
       overview,
@@ -381,8 +397,7 @@
       openMenu: () => (menuOpen = true),
       currentThreadId: () => page.params.threadId,
       currentProjectId: () =>
-        (page.params.threadId ? overview.threads.get(page.params.threadId)?.projectId : undefined) ??
-        page.params.projectId ??
+        currentProjectId ??
         (page.url.pathname === "/threads/new" ? page.url.searchParams.get("project") : undefined) ??
         undefined,
     }),
@@ -415,6 +430,7 @@
     <SidebarColumn {sidebar}>
       {#if wide.current}<AppSidebar
           currentThreadId={page.params.threadId}
+          {currentProjectId}
           onOpenUsage={openUsage}
           onOpenActivity={openActivity}
         />{/if}
@@ -422,6 +438,7 @@
     <Drawer bind:open={menuOpen} label="Navigation">
       {#if !wide.current}<AppSidebar
           currentThreadId={page.params.threadId}
+          {currentProjectId}
           onOpenUsage={openUsage}
           onOpenActivity={openActivity}
         />{/if}
