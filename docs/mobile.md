@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-04, kod źródłowy). Komunikat oczekiwania znika od razu przy
+zamknięciu Preview, dzięki czemu na iOS nie odsłania białego tła okna.
+
 Status (2026-12-04, kod źródłowy). Nagłówki konsultacji doradcy i poszczególnych
 wpisów narzędzi używają tej samej skali co nagłówki grup narzędzi i rozumowania.
 Wpisy rozwijane dotykiem mają obszar dotyku o wysokości co najmniej 44 dp.
@@ -801,7 +804,8 @@ Belka nad obrazem zawiera status, `Close preview`, przełącznik inspekcji oraz
 obrazowi, zachowując subskrypcję, cel i szkice edycji. Wybór źródła działa
 również przed pierwszą klatką i przy błędzie. Akcje zdalne uaktywniają się po
 połączeniu. Krótkie komunikaty pojawiają się w obrębie obrazu i nie zmieniają
-jego rozmiaru. Błąd i szczegóły przewijają się wewnątrz tego samego obszaru.
+jego rozmiaru. Znikają od razu, także przy zamknięciu Preview. Błąd i szczegóły
+przewijają się wewnątrz tego samego obszaru.
 
 Telefon wyświetla ostatni poprawnie wczytany obraz, dopóki kolejna klatka tego samego
 celu nie jest gotowa. W tym czasie do dekodowania czeka tylko najnowsza otrzymana
