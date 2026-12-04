@@ -256,6 +256,30 @@ message PullRequestCreateContext {
   string viewer_login = 14;
   bool published = 15;
   string detail = 16;
+  // What the pull request would contain, for the form's preview. Unset when the head is unpublished
+  // or GitHub did not answer the comparison in time; never a stand-in for zero changes.
+  PullRequestCompare compare = 17;
+}
+// GitHub's comparison of the base and head branches.
+message PullRequestCompare {
+  uint32 total_commits = 1;
+  // Base commits missing from the head.
+  uint32 behind_by = 2;
+  uint32 changed_files = 3;
+  uint32 additions = 4;
+  uint32 deletions = 5;
+  // GitHub lists at most 300 files, so the file and line counts are lower bounds.
+  bool files_truncated = 6;
+  // Newest first, bounded to 50.
+  repeated PullRequestCompareCommit commits = 7;
+}
+message PullRequestCompareCommit {
+  string sha = 1;
+  // The first line of the commit message.
+  string title = 2;
+  // The GitHub login when the author email maps to an account, else the git author name.
+  string author = 3;
+  google.protobuf.Timestamp authored_at = 4;
 }
 message PullRequestLink {
   PullRequestSummary summary = 1;

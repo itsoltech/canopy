@@ -10,6 +10,7 @@ import { repositoryName } from "./repository-accounts.ts";
 import { ContextFile } from "./context-file.ts";
 import { githubFailure } from "./http.ts";
 import { createBaseBranch, createPublication } from "./create-branches.ts";
+import { compareRead, formCompare } from "./create-compare.ts";
 
 const Branch = Schema.Struct({ name: Schema.String, commit: Schema.Struct({ sha: Schema.String }) });
 
@@ -24,13 +25,16 @@ const Repository = Schema.Struct({
 /** Resolve accounts in the gateway; access failures retain a compact, actionable form target. */
 export async function createFormContext(
   accounts: GitHubAccounts,
-  host: GitHubCheckoutHost,
+  host: GitHubCheckoutHost & { log(message: string): void },
   r: github.PullRequestCreateContextRequest,
 ) {
   const checkout = await checkoutContext(accounts, host, r.threadId);
 
   try {
-    return (await createContext(accounts, host, r, checkout)).value;
+    const { value } = await createContext(accounts, host, r, checkout);
+    value.compare = await formCompare(accounts, host, value);
+
+    return value;
   } catch (cause) {
     const error = githubFailure(cause);
 
@@ -182,14 +186,7 @@ export async function prepareDraftContext(
   const file = new ContextFile();
   file.add("draft_identity", toJsonString(github.PullRequestCreateContextSchema, value));
 
-  const result = await accounts.prs.client.read(
-    value.accountId,
-    {
-      key: `create-compare:${value.repositoryId}:${value.baseSha}:${value.headSha}`,
-      path: `/repos/${value.repositoryName}/compare/${encodeURIComponent(value.baseSha)}...${encodeURIComponent(`${value.headRepositoryName.split("/")[0]}:${value.headRef}`)}?per_page=100`,
-    },
-    true,
-  );
+  const result = await accounts.prs.client.read(value.accountId, compareRead(value), true);
 
   const comparison = Schema.decodeUnknownSync(Comparison)(result.payload);
 
