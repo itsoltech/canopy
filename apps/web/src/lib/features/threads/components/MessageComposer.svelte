@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { create } from "@bufbuild/protobuf";
+  import { clone, create, equals } from "@bufbuild/protobuf";
   import { ui } from "@canopy/contracts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
   import DraftActions from "#lib/features/drafts/DraftActions.svelte";
@@ -22,6 +22,7 @@
   import PillText from "#lib/shared/ui/PillText.svelte";
   import { interruptThread, type Delivery } from "../api.ts";
   import { sendComposerMessage } from "../send-composer-message.ts";
+  import { confirmComposerSend } from "#lib/features/drafts/pending-message.ts";
   import { providerLabel } from "../labels.ts";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import QueuedMessageComposer from "./QueuedMessageComposer.svelte";
@@ -342,11 +343,30 @@
       return;
     }
 
-    const attachmentIds = draft.ids;
     const sentOverride = { ...override };
     const sentTarget = target;
     const threadId = thread.id;
     const sentQuotes = trimmed.quotes ?? [];
+
+    const outgoing = {
+      text: continuation || (pending && !hasContent) ? "Continue" : text,
+      attachmentIds: draft.ids,
+      mentions: composer.files.wire(trimmed.mentions),
+      quotes: sentQuotes.map((q) => create(ui.QuoteSchema, toWire(q))),
+    };
+
+    const sameInput =
+      !pending ||
+      equals(
+        ui.SendMessageRequestSchema,
+        pending,
+        create(ui.SendMessageRequestSchema, {
+          ...pending,
+          ...outgoing,
+        }),
+      );
+
+    const sentContent = sameInput ? clone(ui.ComposerDraftContentSchema, composer.content()) : undefined;
     const attempt = new AbortController();
     const view = lifetime;
     const signal = attempt.signal;
@@ -364,13 +384,10 @@
         const published = await composer.publishForSend();
         request = create(ui.SendMessageRequestSchema, {
           threadId,
-          text: continuation ? "Continue" : text,
+          ...outgoing,
           clientRequestId: composer.requestId,
           ...sentOverride,
           delivery: delivery === "steer" ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
-          attachmentIds,
-          mentions: composer.files.wire(trimmed.mentions),
-          quotes: sentQuotes.map((q) => create(ui.QuoteSchema, toWire(q))),
           draftId: published?.id ?? "",
           draftRevision: published?.revision ?? 0n,
         });
@@ -384,7 +401,8 @@
         waiting = true;
       });
 
-      if (composer.pendingSend === request) composer.clear();
+      if (sentContent) sentContent.clientRequestId = request.clientRequestId;
+      confirmComposerSend(composer, saved, request, sentContent);
 
       if (signal.aborted || view.controller.signal.aborted) return;
       onsent?.(response);
@@ -396,7 +414,7 @@
         outcome = response.deliveryNote || "The turn ended. Your message runs as the next turn.";
 
       // Only the quotes that went: one cited while the message was on its way stays for the next.
-      for (const quote of sentQuotes) quoteDrafts.remove(threadId, quote.id);
+      if (sameInput) for (const quote of sentQuotes) quoteDrafts.remove(threadId, quote.id);
     } catch (e) {
       const canceled = signal.aborted || view.controller.signal.aborted;
 

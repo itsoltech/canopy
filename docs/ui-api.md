@@ -720,6 +720,11 @@ filtrów albo ponowieniem.
 
 ## Szkice kompozytora i przekazywanie między urządzeniami
 
+Status gałęzi rozwojowej (2026-12-04). W istniejącym wątku web i Desktop wiążą
+potwierdzenie wysłania z identyfikatorami szkicu i wysyłki także po odtworzeniu
+stanu kompozytora. Potwierdzenie usuwa wysłaną treść, a późniejsze edycje
+zachowuje pod nowym identyfikatorem.
+
 `@canopy/domain/composer-drafts` jest wspólnym magazynem lokalnym. Klucz to wątek,
 `(project_id, workspace_id, parent_thread_id)` wątku bocznego albo pusty cel zwykłego
 nowego wątku. Zmiana projektu lub workera zachowuje szkic. Formularz przy wysłaniu
