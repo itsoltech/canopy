@@ -516,6 +516,7 @@
     {/if}
     {#if error}<Alert tone="error">{error}</Alert>{/if}
     {#if worker?.memoryPressure}
+      {@const computer = worker.name || worker.hostname}
       <div data-feed-edge>
         {#snippet cancelAction()}
           <Button size="sm" disabled={disabled || !composerAvailable} loading={cancellingStart} onclick={cancelStart}>
@@ -523,7 +524,8 @@
           </Button>
         {/snippet}
         <Alert tone="warning" actions={oncancelstart ? cancelAction : undefined}>
-          The computer running this thread is low on memory. New turns wait in the queue until more memory is available.
+          {computer ? `“${computer}” is low on memory.` : "The computer running this thread is low on memory."}
+          New turns wait in the queue and start automatically when memory frees up.
         </Alert>
       </div>
     {/if}
