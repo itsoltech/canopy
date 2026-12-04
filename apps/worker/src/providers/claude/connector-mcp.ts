@@ -6,9 +6,11 @@ import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { threadMemoryTools } from "../memory-tools.ts";
 import { BUS_SERVER } from "./mapping.ts";
 
+type ConnectorQuery = Pick<Query, "setMcpServers" | "mcpServerStatus">;
+
 /** SDK replacement preserves the query; native CLI attachment completes asynchronously. */
 export function claudeConnectorRefresh(
-  query: Pick<Query, "setMcpServers" | "mcpServerStatus">,
+  query: ConnectorQuery,
   initial: readonly ConnectorTool[],
   servers: (tools: readonly ConnectorTool[]) => Record<string, McpServerConfig>,
   initialRevision = "",
@@ -73,40 +75,61 @@ export function claudeConnectorRefresh(
     ]);
 
     const names = toolNames(tools, delegatingBot, memory, worktreeSwitch, advisor, pluginProposal);
+    const changed = catalog !== next;
+    catalog = undefined;
 
-    try {
-      if (catalog !== next) {
-        // SDK 0.3.316 retains a same-name instance, so remove before registering its replacement.
-        catalog = undefined;
-        await query.setMcpServers({});
-        const result = await query.setMcpServers(servers(tools));
+    for (const retry of [false, true]) {
+      try {
+        if ((changed || retry) && !(await replaceCanopyServer(query, servers(tools)))) continue;
 
-        if (Object.keys(result.errors).length) throw new Error("Claude could not load connector tools");
+        const readiness = await waitForConnectorTools(query, names, previous);
+
+        if (readiness === "blocked") break;
+
+        if (readiness === "ready") {
+          catalog = next;
+          previous = names;
+
+          return;
+        }
+      } catch (error) {
+        if (retry) throw error;
       }
-
-      const deadline = performance.now() + 15_000;
-
-      for (;;) {
-        const status = (await query.mcpServerStatus()).find((s) => s.name === BUS_SERVER);
-        const available = new Set(status?.tools?.map((t) => t.name.replace(/^mcp__canopy__/, "")));
-
-        if (
-          status?.status === "connected" &&
-          names.every((name) => available.has(name)) &&
-          previous.every((name) => names.includes(name) || !available.has(name))
-        )
-          break;
-
-        if (status?.status === "failed" || status?.status === "needs-auth" || performance.now() >= deadline)
-          throw new Error("Claude could not load connector tools");
-        await Bun.sleep(50);
-      }
-
-      catalog = next;
-      previous = names;
-    } catch (error) {
-      catalog = undefined;
-      throw error;
     }
+
+    throw new Error("Claude could not load connector tools");
   };
+}
+
+async function replaceCanopyServer(query: ConnectorQuery, servers: Record<string, McpServerConfig>) {
+  // SDK 0.3.316 retains a same-name instance. Keep the independent HTTP automation servers registered.
+  const { [BUS_SERVER]: _canopy, ...automation } = servers;
+  const removal = await query.setMcpServers(automation);
+
+  if (removal.errors[BUS_SERVER] !== undefined) return false;
+  const attachment = await query.setMcpServers(servers);
+
+  return attachment.errors[BUS_SERVER] === undefined;
+}
+
+async function waitForConnectorTools(query: ConnectorQuery, names: readonly string[], previous: readonly string[]) {
+  const deadline = performance.now() + 15_000;
+
+  for (;;) {
+    const status = (await query.mcpServerStatus()).find((server) => server.name === BUS_SERVER);
+    const available = new Set(status?.tools?.map((tool) => tool.name.replace(/^mcp__canopy__/, "")));
+
+    if (
+      status?.status === "connected" &&
+      names.every((name) => available.has(name)) &&
+      previous.every((name) => names.includes(name) || !available.has(name))
+    )
+      return "ready";
+
+    if (status?.status === "disabled" || status?.status === "needs-auth") return "blocked";
+
+    if (status?.status === "failed" || performance.now() >= deadline) return "retry";
+
+    await Bun.sleep(50);
+  }
 }

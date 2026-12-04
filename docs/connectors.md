@@ -5,6 +5,10 @@ Ustawienia Connectors dotyczą kont usług, do których łączy się Canopy.
 
 Status (2026-12-04, kod źródłowy). Gateway obsługuje konektory w usłudze [ConnectorsRuntime](../apps/gateway/src/connectors/runtime.ts). Operacje gatewaya, w tym blokadę uprawnień tury, dostaje przez port `ConnectorHost` ([ports.ts](../apps/gateway/src/connectors/ports.ts)), bez importów z `core/` ([usługi domenowe](architecture.md#zasady-zależności)).
 
+Status (2026-12-04, kod źródłowy). Po przejściowym błędzie Claude ponawia dołączenie
+katalogu konektorów raz w tym samym procesie przed wysłaniem wiadomości do modelu.
+Osobny błąd rejestracji serwera automatyzacji nie blokuje potwierdzenia konektorów.
+
 Status (2026-12-01). Wbudowany konektor Atlassian korzysta z MCP v2. Po aktualizacji gatewaya istniejące konta Atlassian z domyślnym adresem v1 zachowują przypisania i wymagają ponownego logowania.
 
 Status (2026-12-01). Bot może wysłać tekst i załączniki z Canopy lub komunikatora na Slack,
@@ -655,9 +659,14 @@ dostęp natychmiast, także gdy harness pamięta wcześniejsze nazwy narzędzi.
   Pusta sesja bez zapisanego rollout może dostać nowe ID; nie ma jeszcze historii.
   Worker sprawdza `mcpServerStatus/list` dla tego wątku przed potwierdzeniem katalogu.
 - Claude dostaje `mcpServers` przy query/resume. Query utrzymywane przez zadania
-  w tle usuwa i ponownie rejestruje serwer przez `setMcpServers` pomiędzy turami,
+  w tle usuwa i ponownie rejestruje serwer `canopy` przez `setMcpServers` pomiędzy turami,
   bez kończenia query. SDK 0.3.316 ignoruje podmianę instancji o tej samej nazwie,
-  dlatego potrzebne są osobne usunięcie i dodanie. `mcpServerStatus` potwierdza narzędzia.
+  dlatego potrzebne są osobne usunięcie i dodanie. Serwery automatyzacji nadal są
+  rejestrowane według bieżących grantów. `mcpServerStatus` potwierdza obecność
+  oczekiwanych i usunięcie odebranych narzędzi. Po błędzie żądania SDK, błędzie
+  rejestracji `canopy`, statusie `failed` lub braku potwierdzenia w ciągu 15 sekund
+  worker ponawia podpięcie `canopy` raz w tym samym query, także przy starcie i
+  wznowieniu procesu.
 - Grok przy zmianie katalogu zamyka bezczynny proces ACP i ładuje tę samą sesję
   przez `session/load` z aktualnym `mcpServers`; historia pozostaje w katalogu sesji.
 
@@ -676,7 +685,9 @@ i permission mode gateway; READ_ONLY odmawia zapisów. Starsze sesje Codexa mog�
 pamiętać nazwy dawnych dynamic tools; wywołanie odebranego narzędzia jest odrzucane
 przez worker/gateway, a nowe narzędzia udostępnia aktualny serwer MCP.
 
-Regresje: `connector-sessions.test.ts` sprawdza trzy adaptery przez gateway i worker,
+`connector-session-errors.test.ts` sprawdza ponowienie dołączenia w
+sesji Claude z zadaniem w tle po nieudanej rejestracji i po błędzie odczytu statusu.
+`connector-sessions.test.ts` sprawdza trzy adaptery przez gateway i worker,
 dodanie/usunięcie podczas pracy, brak przerwania, identyfikator sesji, panel i notatki
 po restarcie. Codex `connector-refresh.test.ts` używa prawdziwego app-servera i sztucznego
 modelu, sprawdzając natywny katalog oraz pełną historię. Claude `connector-refresh.test.ts`

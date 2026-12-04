@@ -76,7 +76,7 @@ test.skipIf(!dockerAvailable)(
 );
 
 test.skipIf(!dockerAvailable)(
-  "Claude refreshes the retained SDK query without losing its background task or session",
+  "Claude retries a failed connector attachment without losing its background task or session",
   async () => {
     const f = await startInstanceFixture();
     const remote = fakeConnector();
@@ -84,16 +84,18 @@ test.skipIf(!dockerAvailable)(
     try {
       await f.save(Provider.CLAUDE, "retained-connectors");
       const thread = await f.thread(Provider.CLAUDE);
-      const first = await f.send(thread.id, "CONNECTOR_BACKGROUND");
+      const first = await f.send(thread.id, "CONNECTOR_BACKGROUND_FAIL_ATTACHMENT");
       expect((await f.finished(thread.id, first.id)).status).toBe("completed");
       const original = f.records().findLast((r) => r.harness === "claude" && r.event === "turn")!;
       const { account, tools } = await connect(f, remote, thread.projectId);
-      const second = await f.send(thread.id, "Use the new connector");
+      const second = await f.send(thread.id, "REJECT_NEXT_CONNECTOR_STATUS");
       expect((await f.finished(thread.id, second.id)).status).toBe("completed");
       const attached = f.records().findLast((r) => r.harness === "claude" && r.event === "turn")!;
       expect(attached.tools).toEqual(expect.arrayContaining(tools.map((t) => t.name)));
       expect(attached.pid).toBe(original.pid);
       expect(attached.session).toBe(original.session);
+      const panel = await f.gw.api.getThreadPanel({ threadId: thread.id });
+      expect(panel.connectors.find((a) => a.accountId === account.id)?.sessionState).toBe("available");
       await f.gw.api.setConnectorAccess({
         accountId: account.id,
         expectedRevision: account.revision,

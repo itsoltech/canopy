@@ -35,6 +35,7 @@ const inventory = sdkInventory(send);
 const permissions = sdkPermissions(session, send);
 const proxy = claudeProxyFixture();
 let configured = Promise.resolve();
+let rejectNextMcpStatus = false;
 
 recordProbe("claude", resume ? "resume" : "spawn", session);
 
@@ -99,6 +100,10 @@ async function turn(text: string): Promise<void> {
       is_backgrounded: true,
       task_type: "local_bash",
     });
+
+  if (text.includes("CONNECTOR_BACKGROUND_FAIL_ATTACHMENT")) inventory.failNextAttachment();
+
+  if (text.includes("REJECT_NEXT_CONNECTOR_STATUS")) rejectNextMcpStatus = true;
 
   if (text.split("\n\nCurrent input:\n").at(-1)?.includes("STOP_REPLY")) {
     const stream = (event: JsonObject) =>
@@ -257,6 +262,16 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   if (message.type === "control_request") {
     permissions.control(message.request);
+
+    if (message.request.subtype === "mcp_status" && rejectNextMcpStatus) {
+      rejectNextMcpStatus = false;
+      send({
+        type: "control_response",
+        response: { subtype: "error", request_id: message.request_id, error: "Fixture MCP status error" },
+      });
+
+      continue;
+    }
 
     if (message.request.subtype === "mcp_message") {
       send({
