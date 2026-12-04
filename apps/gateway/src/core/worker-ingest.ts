@@ -3,6 +3,7 @@ import type { IngestObservation } from "../diagnostics/ingest.ts";
 import { sqlErrorCode } from "../store/event-quarantine.ts";
 import { Ingest, type IngestResult } from "../store/index.ts";
 import type { IngestFallback } from "../store/ingest-outcomes.ts";
+import { isUuid } from "../store/uuid.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { coreLog } from "./core-broadcast.ts";
 import { coreState, describeError } from "./core-context.ts";
@@ -167,11 +168,27 @@ async function ingestBotEvents(
   events: ThreadEvent[],
   observation: IngestObservation | undefined,
 ) {
+  const { workerId } = connection;
+  const turnIds = new Set<string>();
+
+  for (const { turnId } of events) if (isUuid(turnId)) turnIds.add(turnId.toLowerCase());
+
+  // Bot harness assignments commit before the worker receives its command. One read avoids
+  // reserving the SQLite writer for every regular thread event. Bot persistence still rechecks the assignment.
+  const candidates = turnIds.size ? await host.bots.run((s) => s.harnessEventTurns(workerId, [...turnIds])) : [];
+  const botByTurn = new Map(candidates.map((row) => [row.turn_id, row.bot_id]));
   const threads: ThreadEvent[] = [];
   let acknowledged = true;
 
   for (const event of events) {
-    const handled = event.turnId && (await host.bots.run((s) => s.harnessEvent(connection.workerId, journalId, event)));
+    const { turnId, threadId } = event;
+
+    // Keep the existing quarantine path for IDs outside the canonical wire format.
+    const possibleBot =
+      turnId &&
+      (!isUuid(turnId) || !isUuid(threadId) || botByTurn.get(turnId.toLowerCase()) === threadId.toLowerCase());
+
+    const handled = possibleBot && (await host.bots.run((s) => s.harnessEvent(workerId, journalId, event)));
 
     if (!handled) {
       threads.push(event);
