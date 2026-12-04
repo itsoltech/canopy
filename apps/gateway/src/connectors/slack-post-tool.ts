@@ -7,7 +7,7 @@ import { MessengerStore } from "../messengers/store.ts";
 import type { SlackTransport } from "../messengers/slack.ts";
 import { MAX_DIRECT_SLACK_POST_LENGTH, sendDirectSlackPost } from "../messengers/direct-slack-post.ts";
 import type { OutboundFile } from "../messengers/types.ts";
-import type { CoreRuntime } from "../core/core-context.ts";
+import type { ConnectorRuntime } from "./ports.ts";
 import type { AccountRow, ExecutionSource } from "./store.ts";
 import {
   SLACK_DOWNLOAD_ACTION,
@@ -115,7 +115,7 @@ export function slackPostChannel(args: JsonObject) {
 }
 
 export async function prepareSlackPost(
-  runtime: CoreRuntime,
+  runtime: ConnectorRuntime,
   source: ExecutionSource,
   senderId: string,
   args: JsonObject,

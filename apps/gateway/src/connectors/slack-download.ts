@@ -8,12 +8,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { AttachmentRejected, prepareAttachment } from "../attachments/prepare.ts";
 import type { BotTurn } from "../bots/types.ts";
-import type { CoreRuntime } from "../core/core-context.ts";
-import {
-  bindBotSlackAttachment,
-  bindThreadSlackAttachment,
-  slackInputAttachment,
-} from "../core/slack-attachment-store.ts";
+import type { ConnectorRuntime } from "./ports.ts";
+import { bindBotSlackAttachment, bindThreadSlackAttachment, slackInputAttachment } from "./slack-attachment-store.ts";
 import { lockSlackBotConversation } from "./store-slack-attachments.ts";
 import { allowedInboundSlackFile } from "../messengers/conversation-access.ts";
 import { downloadSlackFile } from "../messengers/slack-files.ts";
@@ -101,7 +97,7 @@ function downloadError(error: Error | undefined): string {
 }
 
 export async function slackDownloadScope(
-  runtime: CoreRuntime,
+  runtime: ConnectorRuntime,
   source: ExecutionSource,
   account: AccountRow,
   fileId: string,
@@ -110,7 +106,7 @@ export async function slackDownloadScope(
 }
 
 export async function downloadConnectorSlackFile(input: {
-  runtime: CoreRuntime;
+  runtime: ConnectorRuntime;
   source: ExecutionSource;
   account: AccountRow;
   fileId: string;

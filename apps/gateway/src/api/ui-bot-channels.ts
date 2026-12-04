@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
-import { slackBotAppManifest } from "../connectors/slack-app.ts";
+import { slackBotAppManifest } from "../connectors/index.ts";
 import { MessengerStore } from "../messengers/store.ts";
 import { slackMessengerAppManifest, slackMessengerAppCreateUrl } from "../messengers/slack.ts";
 import { messengerAdapter } from "../messengers/adapters.ts";

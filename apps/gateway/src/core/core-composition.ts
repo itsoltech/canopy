@@ -1,5 +1,5 @@
 import { AgentEnvironment } from "../agent-environment/service.ts";
-import { ConnectorsRuntime } from "../connectors/runtime.ts";
+import { ConnectorsRuntime, type ConnectorHost } from "../connectors/index.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -46,7 +46,7 @@ import { withGenerationVersion } from "./generation-cancellation.ts";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import { requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
 import { coreCheckModel } from "./core-models.ts";
-import { withTurnPermissionMutation } from "./turn-permission-state.ts";
+import { readTurnPermissions, withTurnPermissionMutation } from "./turn-permission-state.ts";
 import { agentThreadCatalog } from "./agent-thread-placement.ts";
 import {
   assertProjectAgentToolPolicy,
@@ -56,16 +56,28 @@ import {
 import { startAgentThread } from "./agent-thread-start.ts";
 
 export function createCoreConnectors(core: GatewayCore, options: GatewayCoreOptions): ConnectorsRuntime {
-  return new ConnectorsRuntime({
-    github: core.github.accounts,
-    runtime: options.runtime,
+  return new ConnectorsRuntime(coreConnectorHost(core, options));
+}
+
+/** The connectors service's host. Its turn fence is the core's own, keyed by the same runtime (docs/architecture.md). */
+export function coreConnectorHost(
+  core: GatewayCore,
+  options: Pick<GatewayCoreOptions, "runtime" | "userId" | "log" | "messengerTransport">,
+): ConnectorHost {
+  const { runtime } = options;
+
+  return {
     userId: options.userId,
+    runtime,
+    github: core.github.accounts,
+    messengerTransport: options.messengerTransport,
+    log: options.log,
     attachmentLimits: () => core.attachmentLimits,
-    ...(options.log && { log: options.log }),
-    ...(options.messengerTransport && { messengerTransport: options.messengerTransport }),
     interaction: (interaction) =>
       corePublishInteraction(core, interaction).then(() => allowFullAccessPermission(core, interaction)),
-  });
+    withTurnPermissionMutation: (threadId, perform) => withTurnPermissionMutation(runtime, threadId, perform),
+    readTurnPermissions: (threadId, turnId, read) => readTurnPermissions(runtime, threadId, turnId, read),
+  };
 }
 
 export function createCoreEnvironment(core: GatewayCore, options: GatewayCoreOptions) {
