@@ -12,7 +12,7 @@ import { coreRun } from "./core-broadcast.ts";
 import { coreUiThread } from "./core-titles.ts";
 import { decorateOrigins } from "./workspace-origins.ts";
 import { Effect } from "effect";
-import { normalizeProjectImage } from "./project-image.ts";
+import { normalizeProjectImage } from "../project-image.ts";
 
 export async function coreValidateWorkspaceDirectory(
   hostContext: GatewayCore,

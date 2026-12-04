@@ -14,7 +14,7 @@ export async function* serveHomeLogs(
   message: Message,
   signal: AbortSignal,
 ) {
-  const logs = host.options.core?.diagnostics.logs;
+  const logs = host.diagnosticsService?.logs;
 
   if (
     !logs?.enabled ||

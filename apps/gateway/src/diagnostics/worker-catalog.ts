@@ -1,6 +1,5 @@
-import { backgroundFailure } from "../background-failure.ts";
 import type { WorkerConnection } from "../worker-link/connection.ts";
-import type { GatewayCoreOptions } from "../core/core.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import { DiagnosticsStore } from "./store.ts";
 
 export class WorkerCatalog {
@@ -8,7 +7,7 @@ export class WorkerCatalog {
   limited = false;
   #at = 0;
   #loading = false;
-  constructor(readonly options: GatewayCoreOptions) {}
+  constructor(private readonly host: DiagnosticsHost) {}
 
   withConnections(connections: Iterable<WorkerConnection>) {
     const workers = new Map(this.values.map((worker) => [worker.id, worker]));
@@ -29,7 +28,7 @@ export class WorkerCatalog {
     this.#loading = true;
 
     try {
-      const values = await new DiagnosticsStore(this.options.runtime, this.options.userId, "local").query<{
+      const values = await new DiagnosticsStore(this.host.runtime, this.host.userId, "local").query<{
         id: string;
         name: string;
         diagnostics: string | number | boolean | null;
@@ -38,7 +37,7 @@ export class WorkerCatalog {
         `SELECT id,name,capabilities->>'diagnosticsV1' AS diagnostics,
          capabilities->>'workerDiagnosticsV1' AS measured FROM workers
          WHERE owner_user_id=$1 AND archived_at IS NULL AND revoked_at IS NULL ORDER BY name LIMIT 257`,
-        [this.options.userId],
+        [this.host.userId],
       );
 
       this.limited = values.length > 256;
@@ -47,7 +46,7 @@ export class WorkerCatalog {
         .map((row) => ({ id: row.id, name: row.name, supported: flag(row.diagnostics), measured: flag(row.measured) }));
       this.#at = Date.now();
     } catch (cause) {
-      backgroundFailure("Could not refresh the diagnostics worker catalog", this.options.log)(cause);
+      this.host.backgroundFailure("Could not refresh the diagnostics worker catalog")(cause);
     } finally {
       this.#loading = false;
     }

@@ -1,4 +1,3 @@
-import { setDiagnosticsGrant } from "../src/diagnostics/grants.ts";
 import { LinkedComputers } from "../src/computers/runtime.ts";
 import { ComputerStore } from "../src/computers/store.ts";
 import { NetworkAccess } from "../src/network/network.ts";
@@ -310,8 +309,7 @@ test("revoked SQLite diagnostics grants are audited once and a stale writer cann
     );
 
     const grant = (enabled: boolean) =>
-      setDiagnosticsGrant(
-        core,
+      core.diagnostics.setGrant(
         create(ui.DiagnosticsGrantRequestSchema, { originComputerId: peer, permission: "diagnostics_read", enabled }),
       );
 

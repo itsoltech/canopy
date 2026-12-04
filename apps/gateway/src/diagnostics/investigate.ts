@@ -1,14 +1,14 @@
+import type { DiagnosticsLogs } from "./log-jobs.ts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { isEntityId, splitId } from "@canopy/domain/computers";
-import type { GatewayCore } from "../core/core.ts";
-import { coreState } from "../core/core-context.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { advisoryLock } from "../sql-values.ts";
-import { actionQuery } from "./actions.ts";
+import { actionQuery } from "./action-query.ts";
 
 export const INVESTIGATION_TASK =
   "Investigate the performance observations in the attached diagnostics report. " +
@@ -16,7 +16,8 @@ export const INVESTIGATION_TASK =
 
 /** One transaction binds the owner, idempotency receipt, attachment, ordinary thread, turn and outbox. */
 export async function investigate(
-  core: GatewayCore,
+  host: DiagnosticsHost,
+  logJobs: Pick<DiagnosticsLogs, "attachment" | "get">,
   request: ui.InvestigateDiagnosticsRequest,
   digest: string,
   verify: () => void,
@@ -30,15 +31,13 @@ export async function investigate(
     request.providerProfileId.length > 128
   )
     throw new ConnectError("Choose a project, workspace and worker on this computer", Code.InvalidArgument);
-  const owner = core[coreState].options.userId;
+  const owner = host.userId;
 
-  return core[coreState].actions.transaction(async () => {
-    await core[coreState].actions.run(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => advisoryLock(sql, `${owner}:${clientRequestId}`, 0)),
-    );
+  return host.transaction(async () => {
+    await host.run(Effect.flatMap(SqlClient.SqlClient, (sql) => advisoryLock(sql, `${owner}:${clientRequestId}`, 0)));
 
     const previous = await actionQuery<{ thread_id: string; request_hash: string }>(
-      core,
+      host,
       "SELECT thread_id,request_hash FROM diagnostics_investigations WHERE owner_user_id=$1 AND request_id=$2",
       [owner, clientRequestId],
     );
@@ -56,7 +55,7 @@ export async function investigate(
       throw new ConnectError("Preview a fresh diagnostics report first", Code.FailedPrecondition);
 
     const placement = await actionQuery(
-      core,
+      host,
       (sqlite) => `SELECT pw.id FROM project_workspaces pw
       JOIN projects p ON p.id=pw.project_id JOIN workers w ON w.id=pw.worker_id
       WHERE pw.id=$1 AND pw.project_id=$2 AND pw.worker_id=$3
@@ -68,15 +67,15 @@ export async function investigate(
 
     if (!placement.length) throw new ConnectError("This placement is no longer available", Code.NotFound);
 
-    const file = await core.uploadAttachment(
+    const file = await host.uploadAttachment(
       `diagnostics-report.${request.report!.format === "json" ? "json" : "md"}`,
       new TextEncoder().encode(request.report!.text),
     );
 
-    const logs = request.logsJobId ? await core.diagnostics.logs.attachment(request.logsJobId) : undefined;
-    const logFile = logs ? await core.uploadAttachment("canopy-diagnostics.zip", logs) : undefined;
+    const logs = request.logsJobId ? await logJobs.attachment(request.logsJobId) : undefined;
+    const logFile = logs ? await host.uploadAttachment("canopy-diagnostics.zip", logs) : undefined;
 
-    if (request.logsJobId) core.diagnostics.logs.get(request.logsJobId);
+    if (request.logsJobId) logJobs.get(request.logsJobId);
 
     // Provider numbers are re-decoded by the ordinary contract; the normal core validates availability/model/owner.
     // The workspace checkout: a new worktree would wait on the worker inside this transaction.
@@ -98,15 +97,15 @@ export async function investigate(
       clientRequestId,
     });
 
-    const thread = await core.createThread(ordinary);
+    const thread = await host.createThread(ordinary);
     await actionQuery(
-      core,
+      host,
       `INSERT INTO diagnostics_investigations(owner_user_id,request_id,request_hash,thread_id)
       VALUES($1,$2,$3,$4)`,
       [owner, clientRequestId, digest, thread.id],
     );
     await actionQuery(
-      core,
+      host,
       `INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
       VALUES($1,$2,'diagnostics.attach','thread',$3,$4)`,
       [crypto.randomUUID(), owner, thread.id, JSON.stringify({ bytes: Buffer.byteLength(request.report!.text) })],

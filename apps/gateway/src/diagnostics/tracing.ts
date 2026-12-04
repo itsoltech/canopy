@@ -1,11 +1,11 @@
-import { coreBackgroundFailure } from "../core/core-broadcast.ts";
+import type { RpcCollector } from "./collector.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ui, computerLink } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { GatewayCore } from "../core/core.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import type { WorkerConnection } from "../worker-link/connection.ts";
-import { actionQuery } from "./actions.ts";
+import { actionQuery } from "./action-query.ts";
 import { linkedMessage } from "../computers/remote.ts";
 import { TRACE_LIMITS, LEGACY_TRACE_SAMPLES, METRIC_DEFINITIONS, traceState } from "@canopy/domain/diagnostics";
 import { DIAGNOSTICS_TRACE } from "../computers/capabilities.ts";
@@ -19,7 +19,10 @@ export class DiagnosticsTracing {
   #deadline = 0;
   #actor = "owner";
   readonly #observed = new WeakSet<WorkerConnection>();
-  constructor(readonly core: GatewayCore) {}
+  constructor(
+    private readonly host: DiagnosticsHost,
+    private readonly collector: RpcCollector,
+  ) {}
 
   state() {
     return create(ui.DiagnosticsTraceStateSchema, {
@@ -33,7 +36,7 @@ export class DiagnosticsTracing {
     this.#busy = true;
 
     try {
-      const own = this.core.computers?.hello().nodeId ?? "local";
+      const own = this.host.computers?.hello().nodeId ?? "local";
 
       if (request.computerId !== own) return await this.#remote(request, exporting, actor);
 
@@ -48,7 +51,7 @@ export class DiagnosticsTracing {
       if (exporting) {
         const result = this.#worker
           ? await this.#worker.tracing.call(create(ui.DiagnosticsTraceRequestSchema, { ...request, action: "export" }))
-          : this.core.diagnostics.collector.tracing.export(request.leaseId, request.maxSamples || LEGACY_TRACE_SAMPLES);
+          : this.collector.tracing.export(request.leaseId, request.maxSamples || LEGACY_TRACE_SAMPLES);
 
         if (!result) throw new ConnectError("Tracing samples have expired", Code.NotFound);
 
@@ -64,7 +67,7 @@ export class DiagnosticsTracing {
         await this.#audit("stop", actor);
 
         if (this.#worker) await this.#worker.tracing.call(request);
-        else this.core.diagnostics.collector.tracing.stop(request.leaseId);
+        else this.collector.tracing.stop(request.leaseId);
         this.#state.active = false;
         this.#purgeAfter();
 
@@ -75,7 +78,7 @@ export class DiagnosticsTracing {
     } catch (error) {
       if (error instanceof ConnectError && error.code === Code.PermissionDenied)
         await this.#audit("denied", actor).catch(
-          coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+          this.host.backgroundFailure("Could not record the diagnostics tracing audit"),
         );
       throw error;
     } finally {
@@ -91,7 +94,7 @@ export class DiagnosticsTracing {
     if (this.state().active) throw new ConnectError("Stop the current tracing session first", Code.ResourceExhausted);
 
     const worker = request.processId.startsWith("worker:")
-      ? this.core.link.connections.get(request.processId.slice(7))
+      ? this.host.connections.get(request.processId.slice(7))
       : undefined;
 
     if (request.processId !== "gateway" && !worker?.hello.capabilities.includes(DIAGNOSTICS_TRACE))
@@ -109,14 +112,14 @@ export class DiagnosticsTracing {
     // Audit must commit before activation. Never retain database errors or their parameters.
     await this.#audit("start", actor, 0, leaseId, request.processId, minutes);
     clearTimeout(this.#timer);
-    this.core.diagnostics.collector.tracing.clear();
+    this.collector.tracing.clear();
 
     if (worker) {
       const result = await worker.tracing.call(input);
 
       if (!result.state?.active || result.state.leaseId !== leaseId)
         throw new ConnectError("Worker did not start tracing", Code.Unavailable);
-    } else this.core.diagnostics.collector.tracing.start(leaseId, "gateway", minutes);
+    } else this.collector.tracing.start(leaseId, "gateway", minutes);
     this.#worker = worker;
     this.#actor = actor;
 
@@ -129,7 +132,7 @@ export class DiagnosticsTracing {
         this.#purgeAfter();
         void detachDatabaseScope(() =>
           this.#audit("cancel", this.#actor).catch(
-            coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+            this.host.backgroundFailure("Could not record the diagnostics tracing audit"),
           ),
         );
       });
@@ -144,11 +147,11 @@ export class DiagnosticsTracing {
     });
     this.#timer = setTimeout(() => {
       this.#state.active = false;
-      this.core.diagnostics.collector.tracing.stop(leaseId);
+      this.collector.tracing.stop(leaseId);
       this.#purgeAfter();
       void detachDatabaseScope(() =>
         this.#audit("expiry", actor).catch(
-          coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+          this.host.backgroundFailure("Could not record the diagnostics tracing audit"),
         ),
       );
     }, minutes * 60_000);
@@ -158,7 +161,7 @@ export class DiagnosticsTracing {
   }
 
   async #remote(request: ui.DiagnosticsTraceRequest, exporting: boolean, actor: string) {
-    const host = this.core.computers;
+    const host = this.host.computers;
     const peer = await host?.store.peer(request.computerId);
 
     if (
@@ -229,7 +232,7 @@ export class DiagnosticsTracing {
       span.$unknown = undefined;
       span.operationName =
         span.operation === "rpc"
-          ? this.core.diagnostics.collector.methods.get(span.operationId)!.name
+          ? this.collector.methods.get(span.operationId)!.name
           : METRIC_DEFINITIONS.get(span.operationId)!.name;
     }
 
@@ -244,7 +247,7 @@ export class DiagnosticsTracing {
 
     switch (span.operation) {
       case "rpc":
-        return this.core.diagnostics.collector.methods.has(span.operationId);
+        return this.collector.methods.has(span.operationId);
       case "governor":
         return metric?.group === "governor" && metric.kind === "timing";
       case "ingest":
@@ -261,7 +264,7 @@ export class DiagnosticsTracing {
   #purgeAfter() {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
-      this.core.diagnostics.collector.tracing.clear();
+      this.collector.tracing.clear();
       this.#worker = undefined;
       this.#state = create(ui.DiagnosticsTraceStateSchema);
     }, 600_000);
@@ -275,15 +278,15 @@ export class DiagnosticsTracing {
     lease = this.#state.leaseId,
     process = this.#state.processId,
     minutes = 0,
-    home = this.core.computers?.hello().nodeId ?? "local",
+    home = this.host.computers?.hello().nodeId ?? "local",
   ) {
     await actionQuery(
-      this.core,
+      this.host,
       `INSERT INTO audit_log(id,actor_user_id,action,target_type,details)
       VALUES($1,$2,'diagnostics.tracing','computer',$3)`,
       [
         crypto.randomUUID(),
-        this.core.diagnostics.options.userId,
+        this.host.userId,
         JSON.stringify({ result, lease, process, actor, samples: count, minutes, home }),
       ],
     );
@@ -305,12 +308,12 @@ export class DiagnosticsTracing {
           // The worker trace lease expires even if the shutdown message misses its link.
           .catch(() => {});
       await this.#audit("cancel", "shutdown").catch(
-        coreBackgroundFailure(this.core, "Could not record the diagnostics tracing audit"),
+        this.host.backgroundFailure("Could not record the diagnostics tracing audit"),
       );
     }
 
     this.#state = create(ui.DiagnosticsTraceStateSchema);
     this.#worker = undefined;
-    this.core.diagnostics.collector.tracing.clear();
+    this.collector.tracing.clear();
   }
 }

@@ -1,3 +1,4 @@
+import { mapProjectIds } from "../config-sync/index.ts";
 import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
 import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
 import { botMirrorCanResume } from "../bots/index.ts";
@@ -19,7 +20,6 @@ import { requireLinkedSandboxProfiles } from "./routed-sandbox.ts";
 import { requireLinkedAgentRoles } from "./routed-agent-roles.ts";
 import { redirected, single, target } from "./routed-context.ts";
 import { ConfigIds } from "./routed-config.ts";
-import { mapProjectIds } from "../config-sync/project-aliases.ts";
 import { mirrorFirst, offlineThread, warmMirrorFirst } from "./routed-thread-mirror.ts";
 import { announcedDeparture } from "@canopy/domain/computer-presence";
 import { watchRemoteThread } from "../computers/thread-watch.ts";

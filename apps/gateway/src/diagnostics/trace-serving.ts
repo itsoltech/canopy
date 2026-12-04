@@ -15,7 +15,7 @@ export async function serveHomeTrace(
   exporting: boolean,
 ) {
   if (
-    !host.options.core ||
+    !host.diagnosticsService ||
     host.relay.entries.has(origin) ||
     !(await host.store.peer(origin)) ||
     !connection.capabilities?.has(DIAGNOSTICS_TRACE) ||
@@ -28,7 +28,7 @@ export async function serveHomeTrace(
     throw new ConnectError("Tracing cannot route onward", Code.PermissionDenied);
 
   try {
-    const value = await host.options.core.diagnostics.tracing.action(request, exporting, origin);
+    const value = await host.diagnosticsService.tracing.action(request, exporting, origin);
 
     return exporting ? value : value.state!;
   } catch (error) {

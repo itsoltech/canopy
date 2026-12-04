@@ -1,9 +1,9 @@
+import { manageConfigNotice } from "../config-sync/index.ts";
 import { computerGuard } from "../computers/runtime.ts";
 import { type GatewayCore } from "../core/core.ts";
 import { computers, moves } from "./ui-computers-context.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { UiHandlers } from "./ui-service.ts";
-import { manageConfigNotice } from "../config-sync/notices.ts";
 import { listWorkerRecords } from "./worker-records.ts";
 import { actorUserId, localService } from "./actor.ts";
 import { coreState } from "../core/core-context.ts";

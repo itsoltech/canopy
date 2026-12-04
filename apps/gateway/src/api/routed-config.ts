@@ -1,13 +1,19 @@
+import {
+  mapInstanceIds,
+  type InstanceIds,
+  ownerInstanceIds,
+  ownerProjectIds,
+  ownerProxyIds,
+  mapProjectIds,
+  type ProjectIds,
+  mapProxyIds,
+} from "../config-sync/index.ts";
 import type { DescMessage, Message } from "@bufbuild/protobuf";
 import { CONFIG_SYNC } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { Effect } from "effect";
-import { mapInstanceIds, type InstanceIds } from "../config-sync/aliases.ts";
-import { ownerInstanceIds, ownerProjectIds, ownerProxyIds } from "../config-sync/owner-ids.ts";
 import type { ComputerStore } from "../computers/store.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { mapProjectIds, type ProjectIds } from "../config-sync/project-aliases.ts";
-import { mapProxyIds } from "../config-sync/proxy-aliases.ts";
 
 /**
  * Instance ids across a link that carries configuration: this computer's ids become global on the way out and

@@ -4,11 +4,11 @@ import { queryFamily, queryRpc } from "./query-context.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { GatewayCore } from "../core/core.ts";
-import { sendDiagnosticsInvalidation } from "./invalidation.ts";
+import type { DiagnosticsHost } from "./ports.ts";
+import type { HomeLogExport } from "./log-home.ts";
 
-export async function diagnosticsGrants(core: GatewayCore) {
-  const store = core.computers?.store;
+export async function diagnosticsGrants(host: DiagnosticsHost) {
+  const store = host.computers?.store;
 
   if (!store) return create(ui.DiagnosticsGrantsSchema);
 
@@ -24,8 +24,12 @@ export async function diagnosticsGrants(core: GatewayCore) {
   });
 }
 
-export async function setDiagnosticsGrant(core: GatewayCore, request: ui.DiagnosticsGrantRequest) {
-  const store = core.computers?.store;
+export async function setDiagnosticsGrant(
+  host: DiagnosticsHost,
+  homeLogs: Pick<HomeLogExport, "revoke">,
+  request: ui.DiagnosticsGrantRequest,
+) {
+  const store = host.computers?.store;
   const peer = await store?.computer(request.originComputerId);
   const permission = request.permission || "diagnostics_read";
 
@@ -54,14 +58,14 @@ export async function setDiagnosticsGrant(core: GatewayCore, request: ui.Diagnos
     }).pipe(queryFamily("computers.store"), queryRpc),
   );
 
-  if (!request.enabled && core.computers)
-    sendDiagnosticsInvalidation(core.computers, peer.via_node_id, {
+  if (!request.enabled && host.computers)
+    host.invalidateGrant(peer.via_node_id, {
       targetNodeId: peer.node_id,
-      homeNodeId: core.computers.hello().nodeId,
+      homeNodeId: host.computers.hello().nodeId,
       permission,
     });
 
-  if (!request.enabled && permission === "diagnostics_logs") core.diagnostics.logs.home.revoke(peer.node_id);
+  if (!request.enabled && permission === "diagnostics_logs") homeLogs.revoke(peer.node_id);
 
-  return diagnosticsGrants(core);
+  return diagnosticsGrants(host);
 }

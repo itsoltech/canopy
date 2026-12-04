@@ -1,6 +1,5 @@
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { diagnosticsGrants, setDiagnosticsGrant } from "../diagnostics/grants.ts";
 import { createHash } from "node:crypto";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { credentialGuard } from "./ui-errors.ts";
@@ -24,8 +23,8 @@ export function diagnosticsHandlers(
   return {
     getDiagnostics: (request) => core.diagnostics.overview(request),
     getComputerDiagnostics: (request) => core.diagnostics.computer(request),
-    getDiagnosticsGrants: () => diagnosticsGrants(core),
-    setDiagnosticsGrant: (request) => setDiagnosticsGrant(core, request),
+    getDiagnosticsGrants: () => core.diagnostics.grants(),
+    setDiagnosticsGrant: (request) => core.diagnostics.setGrant(request),
     submitDiagnostics: async (request, context) => {
       if (context.protocolName === "canopy.link")
         throw new ConnectError("Client diagnostics stay on their authenticated home", Code.PermissionDenied);

@@ -1,3 +1,4 @@
+import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { Schema, Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -43,7 +44,7 @@ const core = new GatewayCore({
 const governorWorkload = new DiagnosticsGovernorWorkload();
 
 const mirrorWorkload = ["3", "4", "5", "6"].includes(process.env["CANOPY_BENCH_STAGE"] ?? "")
-  ? new DiagnosticsMirrorWorkload(core)
+  ? new DiagnosticsMirrorWorkload(core, new ComputerStore(runtime, owner, Buffer.alloc(32)))
   : undefined;
 
 await mirrorWorkload?.start();

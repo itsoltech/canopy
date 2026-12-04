@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { GatewayCore, GatewayCoreOptions } from "../core/core.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import { LogSources } from "./log-sources.ts";
 import { LogPullClient } from "./log-pull.ts";
 import { queryFamily } from "./query-context.ts";
@@ -17,8 +17,9 @@ export class HomeLogExport {
   readonly registered = new LogSources();
   readonly active = new Map<string, AbortController>();
   constructor(
-    readonly core: GatewayCore,
-    readonly options: GatewayCoreOptions,
+    private readonly host: DiagnosticsHost,
+    private readonly localSnapshot: () => ui.ComputerDiagnostics,
+    private readonly audit: (id: string, result: string, hours: number, bytes: number) => Promise<void>,
     readonly directory: string,
   ) {}
 
@@ -31,20 +32,20 @@ export class HomeLogExport {
     const signal = AbortSignal.any([parent, abort.signal, AbortSignal.timeout(60_000)]);
     this.active.set(origin, abort);
     const directory = join(this.directory, "source", request.actionId);
-    const local = new LogPullSource(new LogExporter(this.options.logSources ?? []), directory);
+    const local = new LogPullSource(new LogExporter(this.host.logSources ?? []), directory);
     const transfer = crypto.randomUUID();
     let sequence = 0;
 
     try {
-      await this.core.diagnostics.logs.audit(request.actionId, "home_start", request.hours, 0);
+      await this.audit(request.actionId, "home_start", request.hours, 0);
       yield create(ui.DiagnosticsLogPartSchema, {
         sequence: sequence++,
-        environment: logEnvironmentMessage(this.core),
+        environment: logEnvironmentMessage(this.localSnapshot()),
       });
-      const owner = this.options.userId;
+      const owner = this.host.userId;
 
       const workers = await runDatabase(
-        this.options.runtime,
+        this.host.runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
@@ -57,7 +58,7 @@ export class HomeLogExport {
       );
 
       const registrations = [...this.registered.sessions.values()];
-      const available = new Set((this.options.logSources ?? []).map((s) => s.source));
+      const available = new Set((this.host.logSources ?? []).map((s) => s.source));
 
       for (const entry of registrations)
         for (const name of entry.sources) {
@@ -73,7 +74,7 @@ export class HomeLogExport {
 
       const own = create(ui.DiagnosticsHomeLogsRequestSchema, {
         ...request,
-        budgetBytes: unit * (this.options.logSources?.length ?? 0),
+        budgetBytes: unit * (this.host.logSources?.length ?? 0),
       });
 
       if (own.budgetBytes)
@@ -98,7 +99,7 @@ export class HomeLogExport {
           });
 
       for (let index = 0; index < workers.length; index++) {
-        const connection = this.core.link.connections.get(workers[index]!.id);
+        const connection = this.host.connections.get(workers[index]!.id);
 
         if (!connection?.hello.capabilities.includes("diagnostics_logs_v1")) {
           yield create(ui.DiagnosticsLogPartSchema, {
@@ -117,7 +118,7 @@ export class HomeLogExport {
       }
 
       yield create(ui.DiagnosticsLogPartSchema, { sequence: sequence++, end: true });
-      await this.core.diagnostics.logs.audit(request.actionId, "home_done", request.hours, 0);
+      await this.audit(request.actionId, "home_done", request.hours, 0);
     } finally {
       abort.abort();
       await local.close();

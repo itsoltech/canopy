@@ -5,7 +5,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
-import { Diagnostics } from "../../apps/gateway/src/diagnostics/service.ts";
+import { createCoreDiagnostics } from "../../apps/gateway/src/core/core-diagnostics-host.ts";
 import { DiagnosticsStore } from "../../apps/gateway/src/diagnostics/store.ts";
 import { DiagnosticsHistory } from "../../apps/gateway/src/diagnostics/history.ts";
 import { RpcCollector } from "../../apps/gateway/src/diagnostics/collector.ts";
@@ -174,7 +174,7 @@ describe.skipIf(!dockerAvailable)("sparse hourly diagnostics", () => {
       }),
     );
 
-    const diagnostics = new Diagnostics(gateway.core, {
+    const diagnostics = createCoreDiagnostics(gateway.core, {
       runtime: gateway.runtime,
       userId: gateway.userId,
       instanceId: "lazy-restore-test",
