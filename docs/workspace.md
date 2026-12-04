@@ -1,5 +1,13 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-04, kod źródłowy). Gdy podgląd w karcie `Diff` straci ważność, `Refresh changes` pobiera aktualne zmiany i wraca do wybranego pliku, jeśli nadal jest na liście.
+
+Status (2026-12-04, kod źródłowy). Okno `Review` pokazuje edytowany komentarz obok ponumerowanego fragmentu kodu. Przy wielu komentarzach przełącznik pozwala wybrać jeden z nich, a opcjonalne podsumowanie jest rozwijane.
+
+Status (2026-12-04, kod źródłowy). W karcie `Diff` w webie i desktopie komentarz może objąć zakres linii. Ze szkicu można usunąć komentarz albo odrzucić całe review.
+
+Status (2026-12-04, kod źródłowy). Wiersze karty `Diff` w webie i desktopie mają 1,25 rem wysokości, 1,5 rem poniżej `sm` i 2,5 rem przy obsłudze dotykiem.
+
 Status (2026-12-04, kod źródłowy). W webie i desktopie etykiety zamykanych zakładek mają stały odstęp 0,375 rem od tła przycisku zamykania.
 
 Status (2026-12-02, kod źródłowy). **Review plugin** w rozmowie lub w **Thread details → Artifacts** otwiera przegląd paczki przygotowanej przez agenta. Właściciel może zatwierdzić ją w lokalnym profilu klienta. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
@@ -449,10 +457,24 @@ Budowa migawki ma budżet 1 GiB przetworzonych bajtów, do 10 000 plików
 i 2 MiB metadanych. Pojedynczy wiersz może mieć do 256 KiB, a strona do
 512 KiB protobuf; krótsza strona nie ucina treści, klient doczytuje kolejne wiersze.
 Pozostają cztery migawki na worker, pięć minut ważności i 30 sekund na budowę.
+Po wygaśnięciu migawki lub podmianie katalogu czytnik zatrzymuje jej odczyty
+i pokazuje `Refresh changes`. Akcja odbudowuje diff i wraca do nagłówka wybranego
+pliku albo do pierwszego pliku, jeśli wybrany zniknął z listy. Przejściowy błąd
+odczytu wciąż można ponowić przez `Retry lines`.
 
-Komentarz wybiera linię i stronę diffu oraz zachowuje ścieżkę, numer, tekst kodu
-i tożsamość migawki. Szkic review pozwala przejrzeć, poprawić i usunąć uwagi przed
-`Send review`. Odświeżenie zmian nie przenosi starych komentarzy na nowe linie:
+Kliknięcie numeru zaznacza linię. Shift+kliknięcie kolejnego numeru albo
+`Select range` i wybór kolejnego numeru zaznacza zakres po tej samej stronie
+jednego fragmentu diffu. Pasek zaznaczenia pozwala wyczyścić wybór lub otworzyć
+`Add comment`. Komentarz zachowuje ścieżkę, stronę, oba końce zakresu, tekst kodu
+i tożsamość migawki. Cytat powstaje ze stron migawki, również poza widocznym oknem.
+`Cancel` zamyka edytor bez zapisywania komentarza. W `Review` akcja
+`Remove comment` usuwa pojedynczą uwagę, `Keep draft` zachowuje szkic, a
+`Discard review` usuwa komentarze i podsumowanie. Jeśli wpisano tekst, odrzucenie
+wymaga potwierdzenia. Szkic z niepotwierdzoną próbą wysłania można ponowić.
+Przy wielu komentarzach przełącznik pokazuje nazwę pliku i zakres każdej
+uwagi. Wybrany komentarz jest edytowalny obok kodu, a w wąskim oknie pod nim.
+`Add summary` rozwija opcjonalne podsumowanie pod komentarzem.
+Odświeżenie zmian nie przenosi starych komentarzy na nowe linie:
 pozostawia ich pierwotny kontekst. Zamykanie karty i zmiana wątku nie usuwa szkicu.
 Szkice są lokalne dla urządzenia, zakresu właściciela/połączenia i wątku; nie trafiają
 do agenta ani do GitHub przed wysłaniem.

@@ -1,5 +1,12 @@
 import { HttpError } from "#lib/shared/http.ts";
-import { readThreadDiff, ThreadDiffError, type ThreadDiffFile, type ThreadDiffLine } from "./diff-api.ts";
+import {
+  isInvalidDiffSnapshot,
+  readThreadDiff,
+  ThreadDiffError,
+  type InvalidDiffSnapshot,
+  type ThreadDiffFile,
+  type ThreadDiffLine,
+} from "./diff-api.ts";
 import { highlightDiffPage, type DiffPageTokens } from "./diff-highlight.ts";
 
 export const DIFF_PAGE_LINES = 128;
@@ -18,6 +25,7 @@ const pageKey = (target: DiffPageTarget) => `${target.path}\0${target.offset}`;
 export class DiffPages {
   revision = $state(0);
   error = $state("");
+  #invalidSnapshot = $state<InvalidDiffSnapshot>();
   #highlightRevision = $state(0);
   #cache = new Map<string, { lines: ThreadDiffLine[]; bytes: number }>();
   #highlights = new WeakMap<ThreadDiffLine[], DiffPageTokens>();
@@ -34,6 +42,10 @@ export class DiffPages {
     readonly threadId: string,
     readonly accessEnded: () => void,
   ) {}
+
+  get invalidSnapshot() {
+    return this.#invalidSnapshot;
+  }
 
   row(path: string, offset: number) {
     void this.revision;
@@ -87,7 +99,10 @@ export class DiffPages {
     if (snapshot !== this.#snapshot) {
       this.clear();
       this.#snapshot = snapshot;
+      this.#invalidSnapshot = undefined;
     }
+
+    if (this.#invalidSnapshot) return;
 
     this.#wanted = new Map(targets.map((target) => [pageKey(target), target]));
     this.#failed = new Set([...this.#failed].filter((key) => this.#wanted.has(key)));
@@ -109,6 +124,8 @@ export class DiffPages {
   }
 
   private pump(): void {
+    if (this.#invalidSnapshot) return;
+
     for (const [key, target] of this.#wanted) {
       if (this.#running.size >= 3) break;
 
@@ -137,11 +154,14 @@ export class DiffPages {
 
         if (controller.signal.aborted || generation !== this.#generation) return;
 
-        if (page.error !== ThreadDiffError.UNSPECIFIED) {
-          this.error = "These changes are no longer available. Refresh changes to continue.";
-          this.#failed.add(key);
+        if (isInvalidDiffSnapshot(page.error)) {
+          this.invalidate(snapshot, page.error);
 
           return;
+        }
+
+        if (page.error !== ThreadDiffError.UNSPECIFIED) {
+          throw new Error("Could not read diff lines");
         }
 
         if (!page.lines.length) throw new Error("No diff lines returned.");
@@ -154,17 +174,16 @@ export class DiffPages {
       this.trim();
       this.revision++;
     } catch (cause) {
-      if (cause instanceof HttpError && [401, 403, 404].includes(cause.status) && generation === this.#generation) {
-        this.clear();
+      if (controller.signal.aborted || generation !== this.#generation) return;
+
+      if (cause instanceof HttpError && [401, 403, 404].includes(cause.status)) {
         this.accessEnded();
 
         return;
       }
 
-      if (!controller.signal.aborted && generation === this.#generation) {
-        this.#failed.add(key);
-        this.error = "Changes could not be loaded. Check the connection, then retry.";
-      }
+      this.#failed.add(key);
+      this.error = "Changes could not be loaded. Check the connection, then retry.";
     } finally {
       if (this.#running.get(key) === controller) this.#running.delete(key);
 
@@ -189,6 +208,19 @@ export class DiffPages {
     this.#failed.clear();
     this.error = "";
     this.pump();
+  }
+
+  invalidate(snapshot: string, reason: InvalidDiffSnapshot): void {
+    if (snapshot !== this.#snapshot || this.#invalidSnapshot) return;
+
+    this.#invalidSnapshot = reason;
+    this.pause();
+  }
+
+  reset(): void {
+    this.pause();
+    this.#snapshot = "";
+    this.#invalidSnapshot = undefined;
   }
 
   pause(): void {

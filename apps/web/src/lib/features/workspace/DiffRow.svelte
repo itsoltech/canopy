@@ -4,27 +4,31 @@
   import type { CodeToken } from "#lib/shared/ui/code/incremental.ts";
   import { ThreadDiffLineKind as Kind, type ThreadDiffFile, type ThreadDiffLine } from "./diff-api.ts";
   import { diffFileStatus } from "./diff-layout.ts";
-  import type { DiffComment } from "./diff-drafts.svelte.ts";
+  import type { DiffLineRange } from "./diff-comment.ts";
 
   let {
     file,
     offset,
     line,
     tokens,
-    oncomment,
+    selectedSide,
+    onselect,
     class: className,
   }: {
     file: ThreadDiffFile;
     offset: number;
     line?: ThreadDiffLine;
     tokens?: readonly CodeToken[];
-    oncomment: (side: DiffComment["side"], line: number, source: string) => void;
+    selectedSide?: DiffLineRange["side"];
+    onselect: (side: DiffLineRange["side"], line: number, extend: boolean) => void;
     class?: ClassValue;
   } = $props();
 
   const commentable = $derived(
     line && (line.kind === Kind.CONTEXT || line.kind === Kind.ADDITION || line.kind === Kind.DELETION),
   );
+
+  const sides = ["old", "new"] as const;
 
   const change = $derived(
     line?.kind === Kind.ADDITION ? "added" : line?.kind === Kind.DELETION ? "removed" : undefined,
@@ -75,14 +79,15 @@
     <span
       class="gutter sticky left-0 z-1 flex h-full shrink-0 items-center bg-surface text-sm text-muted tabular-nums select-none"
     >
-      {#each ["old", "new"] as side}
+      {#each sides as side}
         {@const number = side === "old" ? line.oldLine : line.newLine}
         {#if number && commentable}
           <button
             type="button"
-            class="h-full w-14 shrink-0 px-1 text-right focus-ring hover:bg-zinc-950/6 focus-visible:-outline-offset-2 dark:hover:bg-white/10"
-            aria-label={`Comment on ${file.path}, ${side === "old" ? "original" : "changed"} line ${number}`}
-            onclick={() => oncomment(side === "old" ? "old" : "new", number, line.text)}>{number}</button
+            class="h-full w-14 shrink-0 px-1 text-right focus-ring hover:bg-zinc-950/6 focus-visible:-outline-offset-2 aria-pressed:bg-sky-500/25 aria-pressed:text-ink dark:hover:bg-white/10"
+            aria-label={`Select ${side === "old" ? "original" : "changed"} line ${number} in ${file.path}`}
+            aria-pressed={side === selectedSide}
+            onclick={(event) => onselect(side, number, event.shiftKey)}>{number}</button
           >
         {:else}<span class="w-14 shrink-0 px-1 text-right">{number ?? ""}</span>{/if}
       {/each}

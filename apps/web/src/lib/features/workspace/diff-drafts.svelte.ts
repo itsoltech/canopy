@@ -1,12 +1,8 @@
 import { num, objectsOf, parseObject, str } from "#lib/shared/json.ts";
+import { MAX_DIFF_COMMENT_SOURCE, type DiffCommentContext } from "./diff-comment.ts";
 
-export interface DiffComment {
+export interface DiffComment extends DiffCommentContext {
   id: string;
-  snapshotId: string;
-  path: string;
-  side: "old" | "new";
-  line: number;
-  source: string;
   text: string;
 }
 
@@ -47,6 +43,7 @@ function decodeComments(value: Parameters<typeof objectsOf>[0]): DiffComment[] {
     .flatMap((entry) => {
       const side = str(entry.side);
       const line = num(entry.line);
+      const endLine = num(entry.endLine);
 
       if ((side !== "old" && side !== "new") || !Number.isSafeInteger(line) || line < 1) return [];
 
@@ -57,7 +54,8 @@ function decodeComments(value: Parameters<typeof objectsOf>[0]): DiffComment[] {
           path: str(entry.path),
           side,
           line,
-          source: str(entry.source).slice(0, 48 * 1024),
+          endLine: Number.isSafeInteger(endLine) && endLine > line ? endLine : undefined,
+          source: str(entry.source).slice(0, MAX_DIFF_COMMENT_SOURCE),
           text: str(entry.text).slice(0, 4000),
         },
       ];
