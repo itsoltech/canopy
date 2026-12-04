@@ -63,7 +63,10 @@ Worker raportuje zużycie tokenów zwrócone przez CLI.
 Worker wycenia sumy tokenów z odpowiedzi ACP `session/prompt` dla modelu
 skonfigurowanego w sesji. Dopasowuje identyfikatory CLI do katalogów Google
 i Anthropic w [models.dev](https://models.dev), np. `gemini-3.1-pro` do
-`gemini-3.1-pro-preview`. Ceny korzystają z trwałego cache workera.
+`gemini-3.1-pro-preview`. Orkiestratory wycenia według modelu Gemini 4 z ich
+nazwy: `gemini-pro-orchestrator` („Orchestrator (Carbon)”) jako `gemini-4-carbon`,
+a `gemini-pro-orchestrator-<wariant>` jako `gemini-4-<wariant>`.
+Ceny korzystają z trwałego cache workera.
 
 Szacunek używa podstawowych stawek tekstowych Standard, osobnej ceny odczytu
 cache i ceny całego wyjścia z rozumowaniem. Dla zapisów cache Claude przyjmuje
