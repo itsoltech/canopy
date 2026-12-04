@@ -190,6 +190,14 @@
   const sandboxBound = $derived(Boolean(thread.sandboxProfile));
   const sandboxRefusal = $derived(selected.switching ? undefined : threadSandboxRefusal(forMessage, worker));
 
+  const pendingSandboxBlocked = $derived(
+    Boolean(
+      sandboxBound &&
+      saved.pendingSend &&
+      (saved.pendingSend.delivery === ui.MessageDelivery.STEER || saved.pendingSend.text.startsWith("!")),
+    ),
+  );
+
   const targetProblem = $derived(
     selected.unavailable
       ? "The selected profile is unavailable. Choose another model."
@@ -282,8 +290,6 @@
   let outcome = $state<string | undefined>(undefined);
   const deliveryStatus = $derived(sending && waiting ? `Still waiting for ${homeName}…` : outcome);
 
-  // One key per message: a retry after a network error reuses it, a new message gets a new one.
-
   // While a turn runs Enter steers, or queues when queueing is on (Settings, the queue panel's menu).
   const primary = $derived(queueOnly ? "queue" : (settings?.runningDelivery ?? "steer"));
 
@@ -292,29 +298,45 @@
     void send(running ? primary : "queue");
   }
 
-  async function send(delivery: Delivery, continuation = false) {
+  async function send(action: Delivery | "continue" | "retry") {
     const composer = saved;
-    const files = composer.files;
-    const trimmed = trimValue({ text: saved.text, mentions: saved.mentions, quotes });
-    const text = saved.text.trimStart().startsWith("!") ? saved.text.trimEnd() : trimmed.text;
-    const hasContent = Boolean(text || draft.attached.length || quotes.length);
-    const sentMentions = trimmed.mentions;
+    const pending = composer.pendingSend;
 
     if (
-      (continuation ? running || hasContent : !hasContent) ||
       sending ||
       directory.replySuggestions?.sending ||
       composer.preparing ||
+      composer.pendingForm ||
       savingPermissions ||
       savingAdvisor ||
-      (!composer.pendingSend && (targetProblem || sandboxRefusal)) ||
-      (sandboxBound && (delivery === "steer" || (composer.pendingSend?.text ?? text).startsWith("!"))) ||
       disabled ||
       !composerAvailable
     )
       return;
 
-    if (draft.blocker) {
+    if (
+      action === "retry"
+        ? !pending || !composer.deliveryChecked || composer.reconciling || pendingSandboxBlocked
+        : pending
+    )
+      return;
+
+    const trimmed = trimValue({ text: composer.text, mentions: composer.mentions, quotes });
+    const text = composer.text.trimStart().startsWith("!") ? composer.text.trimEnd() : trimmed.text;
+    const hasContent = Boolean(text || draft.attached.length || quotes.length);
+    const continuation = action === "continue";
+    const delivery = action === "steer" || pending?.delivery === ui.MessageDelivery.STEER ? "steer" : "queue";
+
+    if (
+      !pending &&
+      ((continuation ? running || hasContent : !hasContent) ||
+        targetProblem ||
+        sandboxRefusal ||
+        (sandboxBound && (delivery === "steer" || text.startsWith("!"))))
+    )
+      return;
+
+    if (!pending && draft.blocker) {
       error = draft.blocker;
 
       return;
@@ -329,7 +351,6 @@
     const view = lifetime;
     const signal = attempt.signal;
     composer.pendingAbort = () => attempt.abort();
-    let outgoingRequestId = composer.requestId;
     sending = true;
     composer.preparing = true;
     waiting = false;
@@ -337,7 +358,7 @@
     outcome = undefined;
 
     try {
-      let request = composer.pendingSend;
+      let request = pending;
 
       if (!request) {
         const published = await composer.publishForSend();
@@ -348,7 +369,7 @@
           ...sentOverride,
           delivery: delivery === "steer" ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
           attachmentIds,
-          mentions: files.wire(sentMentions),
+          mentions: composer.files.wire(trimmed.mentions),
           quotes: sentQuotes.map((q) => create(ui.QuoteSchema, toWire(q))),
           draftId: published?.id ?? "",
           draftRevision: published?.revision ?? 0n,
@@ -359,13 +380,11 @@
         );
       }
 
-      outgoingRequestId = request.clientRequestId;
-
       const response = await sendComposerMessage(request, composer.pending?.target, signal, () => {
         waiting = true;
       });
 
-      if (composer.requestId === outgoingRequestId) composer.clear();
+      if (composer.pendingSend === request) composer.clear();
 
       if (signal.aborted || view.controller.signal.aborted) return;
       onsent?.(response);
@@ -384,7 +403,7 @@
       if (e instanceof HttpError && ![408, 502, 503, 504].includes(e.status))
         composer.cancelSend(e.status === 409 || e.status === 404);
 
-      if (!canceled) error = e instanceof Error ? e.message : String(e);
+      if (!canceled && !composer.pendingSend) error = e instanceof Error ? e.message : String(e);
     } finally {
       composer.pendingAbort = undefined;
       composer.preparing = false;
@@ -482,13 +501,11 @@
       disabled={disabled || sending || !composerAvailable || directory.replySuggestions?.sending}
       readonly={saved.locked}
       stopDisabled={disabled}
-      canSend={!savingPermissions &&
-        !savingAdvisor &&
-        (Boolean(saved.pendingSend) || (!sandboxRefusal && !targetProblem))}
+      canSend={!saved.locked && !savingPermissions && !savingAdvisor && !sandboxRefusal && !targetProblem}
       {sending}
       {stopping}
       onstop={running ? interrupt : undefined}
-      oncontinue={recoveryQueued ? undefined : () => void send("queue", true)}
+      oncontinue={recoveryQueued || (saved.locked && !sending) ? undefined : () => void send("continue")}
       queueNext={running && queueOnly}
       onqueue={running && !queueOnly ? () => void send("queue") : undefined}
       {primary}
@@ -580,6 +597,10 @@
     <!-- Keep announcements mounted even when the metadata folds in the compact composer. -->
     <p class="sr-only" role="status" aria-atomic="true">{deliveryStatus ?? (sending ? "Sending…" : "")}</p>
   </form>
-  <PendingDraft draft={saved} />
+  <PendingDraft
+    draft={saved}
+    onretry={() => void send("retry")}
+    retryDisabled={disabled || !composerAvailable || savingPermissions || savingAdvisor || pendingSandboxBlocked}
+  />
 {/if}
 <AccountConfigNotices section="composer" />
