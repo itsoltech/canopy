@@ -38,6 +38,7 @@ export function AppUpdatesButton() {
     <View>
       <IconButton
         icon={failed ? "exclamation-circle" : "arrow-down-tray"}
+        iconSize={failed ? 16 : 18}
         label={hint ? `Open app updates, ${hint.toLowerCase()}` : "Open app updates"}
         onPress={() => openSettingsSection("app-updates")}
       />

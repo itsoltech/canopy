@@ -1,5 +1,14 @@
 # Canopy na iOS i Android
 
+Status (2026-12-04, kod źródłowy). Skróty w stopce mają równe odstępy. Licznik
+workerów znajduje się za ostatnim skrótem. Limity dostawców i stan połączenia
+pozostają przy krawędzi stopki i w razie potrzeby przechodzą do drugiego wiersza.
+
+Status (2026-12-04, kod źródłowy). Ekran **Activity** pokazuje statystyki za
+ostatnie 365 dni UTC i mozaikę dziennych tur w dwóch pasach. Rozmiary glifów
+skrótów w stopce uwzględniają obrys i gęstość kreski.
+[Statystyki aktywności](#statystyki-aktywności)
+
 Status (2026-12-04, kod źródłowy). W kompozytorze nowego wątku można przełączyć
 gałąź checkoutu projektu lub wybranego worktree przed wysłaniem wiadomości.
 
@@ -774,6 +783,18 @@ aplikacji w tło. Gdy gateway nie obsługuje metody, ekran wskazuje koniecznoś�
 aktualizacji gatewaya i pozwala ponownie sprawdzić dostępność. Błąd połączenia
 pokazuje akcję ponowienia. Starsza wersja API statystyk pokazuje tylko kompletne
 kwoty zgłoszone przez dostawcę. Szczegóły rozliczania opisuje [usage.md](usage.md).
+
+## Statystyki aktywności
+
+Ikona kalendarza obok **Usage** otwiera ekran **Activity**. Pokazuje sumy tur,
+wątków, profili agentów, subagentów i wiadomości oraz liczbę aktywnych dni
+i najdłuższą serię. Statyczna mozaika przedstawia liczbę rozpoczętych tur
+w poszczególnych dniach UTC. Dwa pasy tygodni obejmują cały okres raportu,
+tak jak pionowa karta PNG w webie i Desktopie.
+
+Telefon pobiera dane właściciela z bieżącego gatewaya przez `GetOwnerActivity`.
+Przycisk w nagłówku ponawia odczyt. Jeśli gateway nie obsługuje raportu,
+ekran wskazuje potrzebę aktualizacji. [Zakres i sposób liczenia](usage.md#statystyki-aktywności)
 
 ## Podgląd automatyzacji i limity kont
 

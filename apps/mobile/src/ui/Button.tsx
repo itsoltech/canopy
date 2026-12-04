@@ -151,6 +151,7 @@ export function Button({
 /** Web: IconButton. Ghost by default: the icon rests a step lighter and darkens while pressed. */
 export function IconButton({
   icon,
+  iconSize,
   label,
   onPress,
   size = "md",
@@ -161,6 +162,7 @@ export function IconButton({
   color,
 }: {
   icon: IconName;
+  iconSize?: number;
   label: string;
   onPress: () => void;
   size?: ButtonSize;
@@ -208,7 +210,11 @@ export function IconButton({
         const content = busy ? (
           <ActivityIndicator size="small" color={l.icon} />
         ) : (
-          <Icon name={icon} color={color ?? (pressed && variant === "ghost" ? c.iconStrong : l.icon)} />
+          <Icon
+            name={icon}
+            size={iconSize ?? 16}
+            color={color ?? (pressed && variant === "ghost" ? c.iconStrong : l.icon)}
+          />
         );
 
         return compactKey ? (

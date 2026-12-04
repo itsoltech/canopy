@@ -129,7 +129,7 @@
   const manageWorkers = $derived(capabilities?.supports("/settings/workers") ?? true);
 
   const workerShortcut =
-    "flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm/5 text-zinc-500 sm:text-xs/5 @max-[16rem]:gap-0 dark:text-zinc-400";
+    "relative flex shrink-0 items-center rounded-lg text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400";
 
   const iconLink =
     "relative grid size-9 place-items-center rounded-lg text-icon-muted hover:bg-zinc-950/5 hover:text-icon-emphasis focus-ring sm:size-8 dark:hover:bg-white/5 desktop:cursor-default";
@@ -250,80 +250,85 @@
   {/if}
 
   <div
-    class="sidebar-inset flex shrink-0 items-center gap-1 border-t border-zinc-950/5 py-2 @max-[16rem]:gap-0 dark:border-white/5"
+    class="sidebar-inset flex shrink-0 flex-wrap items-center gap-x-1 border-t border-zinc-950/5 py-2 dark:border-white/5"
   >
-    <a
-      href="/settings"
-      class={[iconLink, "shrink-0", settingsActive && "text-icon-emphasis"]}
-      aria-label={settingsLabel}
-      title={settingsLabel}
-    >
-      <span class="relative inline-flex">
-        <Icon name="cog-6-tooth" />
-        {#if habitCount}<span class="absolute -top-0.5 -right-1 flex"><StatusDot tone="amber" /></span>{/if}
-      </span>
-    </a>
-    {#if capabilities?.supports("/usage") ?? true}
-      <SidebarFooterPopover panel={footer.usage} label="Usage">
-        {#snippet trigger(props)}
-          <IconButton
-            {...props}
-            icon="table-cells"
-            label="Open usage report"
-            tooltipText={footer.usage.isOpen() ? "" : undefined}
-            onclick={() => {
-              props.onclick();
-              onOpenUsage();
-            }}
-          />
-        {/snippet}
-        <UsageReportSummary open={footer.usage.isOpen()} />
-      </SidebarFooterPopover>
-    {/if}
-    {#if capabilities?.supportsMethod("GetOwnerActivity") ?? true}
-      <IconButton icon="calendar-days" label="Open activity" onclick={onOpenActivity} />
-    {/if}
-    {#if overview.resyncs > 0 && workerCount !== 1}
-      <SidebarFooterPopover panel={footer.workers} label="Workers" class="shrink-0">
-        {#snippet trigger(props)}
-          {#snippet count()}
-            <Icon name="server" class="size-3.5" />
-            <span class="tabular-nums @max-[16rem]:sr-only">{online}/{workerCount}</span>
+    <div class="flex shrink-0 items-center gap-1 @max-[16rem]:gap-0.5">
+      <a
+        href="/settings"
+        class={[iconLink, "shrink-0", settingsActive && "text-icon-emphasis"]}
+        aria-label={settingsLabel}
+        title={settingsLabel}
+      >
+        <span class="relative inline-flex">
+          <Icon name="cog-6-tooth" />
+          {#if habitCount}<span class="absolute -top-0.5 -right-1 flex"><StatusDot tone="amber" /></span>{/if}
+        </span>
+      </a>
+      {#if capabilities?.supports("/usage") ?? true}
+        <SidebarFooterPopover panel={footer.usage} label="Usage">
+          {#snippet trigger(props)}
+            <IconButton
+              {...props}
+              icon="table-cells"
+              label="Open usage report"
+              tooltipText={footer.usage.isOpen() ? "" : undefined}
+              onclick={() => {
+                props.onclick();
+                onOpenUsage();
+              }}
+            />
           {/snippet}
-          {#if manageWorkers}
-            <a
-              {...props}
-              href="/settings/workers"
-              aria-label={`Open worker settings, ${online} of ${workerCount} workers online`}
-              class={[
-                workerShortcut,
-                "focus-ring hover:bg-zinc-950/5 hover:text-zinc-950 dark:hover:bg-white/5 dark:hover:text-white desktop:cursor-default",
-              ]}>{@render count()}</a
-            >
-          {:else}
-            <div
-              {...props}
-              onclick={undefined}
-              role="img"
-              aria-label={`${online} of ${workerCount} workers online`}
-              class={workerShortcut}
-            >
-              {@render count()}
-            </div>
-          {/if}
-        {/snippet}
-        <WorkersSummary onclose={footer.workers.close} />
-      </SidebarFooterPopover>
-    {/if}
-    <UpdatesIndicator panel={footer.updates} />
-    <SidebarUsage panel={footer.providerUsage} />
-    <ConnectionStatus
-      hasSnapshot={overview.resyncs > 0}
-      recovery={overview.recovery}
-      connection={overview.connection}
-      quietWhenLive={capabilities?.ownGateway ?? false}
-      class="ml-auto min-w-0"
-    />
+          <UsageReportSummary open={footer.usage.isOpen()} />
+        </SidebarFooterPopover>
+      {/if}
+      {#if capabilities?.supportsMethod("GetOwnerActivity") ?? true}
+        <IconButton icon="calendar-days" label="Open activity" onclick={onOpenActivity} />
+      {/if}
+      <UpdatesIndicator panel={footer.updates} />
+      {#if overview.resyncs > 0 && workerCount !== 1}
+        <SidebarFooterPopover panel={footer.workers} label="Workers" class="shrink-0">
+          {#snippet trigger(props)}
+            {#snippet count()}
+              <span class="grid size-9 shrink-0 place-items-center sm:size-8">
+                <Icon name="server" class="size-3.5" />
+              </span>
+              <span class="max-w-16 truncate pe-1 tabular-nums @max-[16rem]:sr-only">{online}/{workerCount}</span>
+            {/snippet}
+            {#if manageWorkers}
+              <a
+                {...props}
+                href="/settings/workers"
+                aria-label={`Open worker settings, ${online} of ${workerCount} workers online`}
+                class={[
+                  workerShortcut,
+                  "focus-ring hover:bg-zinc-950/5 hover:text-zinc-950 dark:hover:bg-white/5 dark:hover:text-white desktop:cursor-default",
+                ]}>{@render count()}</a
+              >
+            {:else}
+              <div
+                {...props}
+                onclick={undefined}
+                role="img"
+                aria-label={`${online} of ${workerCount} workers online`}
+                class={workerShortcut}
+              >
+                {@render count()}
+              </div>
+            {/if}
+          {/snippet}
+          <WorkersSummary onclose={footer.workers.close} />
+        </SidebarFooterPopover>
+      {/if}
+    </div>
+    <div class="ms-auto flex shrink-0 items-center gap-1">
+      <SidebarUsage panel={footer.providerUsage} />
+      <ConnectionStatus
+        hasSnapshot={overview.resyncs > 0}
+        recovery={overview.recovery}
+        connection={overview.connection}
+        quietWhenLive={capabilities?.ownGateway ?? false}
+      />
+    </div>
   </div>
   <PluginLayers target="navigation.sidebar" position="aboveContent" />
 </div>

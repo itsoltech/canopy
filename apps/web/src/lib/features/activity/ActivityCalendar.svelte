@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { activityDate, activityNumber, type ActivityCalendar } from "./calendar.ts";
+  import { activityDate, activityNumber, type ActivityCalendar } from "@canopy/client-state/owner-activity";
 
   let {
     calendar,

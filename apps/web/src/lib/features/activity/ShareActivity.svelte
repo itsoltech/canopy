@@ -21,7 +21,7 @@
     activityCardStyles,
     appearanceCardPalette,
   } from "./share-card-options.ts";
-  import type { ActivityCalendar, Metric } from "./calendar.ts";
+  import type { ActivityCalendar, Metric } from "@canopy/client-state/owner-activity";
 
   let {
     report,

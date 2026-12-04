@@ -15,7 +15,7 @@
     activityNumber,
     metrics,
     type Metric,
-  } from "./calendar.ts";
+  } from "@canopy/client-state/owner-activity";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
   let report = $state.raw<ui.GetOwnerActivityResponse>();

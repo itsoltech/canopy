@@ -1,5 +1,10 @@
 # Skala typografii i gęstości UI
 
+Status (2026-12-04, kod źródłowy). W stopce sidebara web, desktop i mobile
+środki ikon skrótów leżą w równych odstępach. Licznik workerów jest za
+ostatnią ikoną. Osobna grupa limitów i połączenia wyrównuje się do końca
+stopki i zawija się, gdy brakuje miejsca.
+
 Status gałęzi rozwojowej (2026-12-03). W webie i desktopie można przejechać myszą
 po skosie z wiersza do podmenu lub z kontrolki do karty podglądu, także przez sąsiednie
 pozycje. Dotyczy to również paneli w stopce paska bocznego, podglądów załączników,

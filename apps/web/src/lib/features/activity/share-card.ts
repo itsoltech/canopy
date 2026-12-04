@@ -2,14 +2,15 @@ import type { ui } from "@canopy/contracts";
 import wordmarkDark from "../../../../../../design/brand/canopy-wordmark.svg?url";
 import wordmarkLight from "../../../../../../design/brand/canopy-wordmark-inverse.svg?url";
 import {
+  activityCalendarBands,
   activityDate,
   activityDuration,
-  activityMonth,
   activityNumber,
   metrics,
   type ActivityCalendar,
+  type ActivityCalendarBand,
   type Metric,
-} from "./calendar.ts";
+} from "@canopy/client-state/owner-activity";
 import {
   activityCardBackgroundTint,
   useLightWordmark,
@@ -96,21 +97,14 @@ function drawLegend(
 
 function drawCalendarBand(
   ctx: CanvasRenderingContext2D,
-  { calendar, layout, palette }: ActivityCardData,
-  firstWeek: number,
-  weeks: number,
+  { layout, palette }: ActivityCardData,
+  { firstWeek, cells, months }: ActivityCalendarBand,
   top: number,
   step: number,
 ) {
   const { labelSize } = layout.calendar;
   const left = layout.margin + labelSize * 3;
   const right = layout.width - layout.margin;
-  const cells = calendar.cells.filter(({ week }) => week >= firstWeek && week < firstWeek + weeks);
-  const months = calendar.months.filter(({ week }) => week >= firstWeek && week < firstWeek + weeks);
-  const firstDay = cells[0]?.day.day;
-
-  if (firstDay && (months[0]?.week ?? Infinity) >= firstWeek + 2)
-    months.unshift({ week: firstWeek, label: activityMonth(firstDay) });
 
   ctx.font = `500 ${labelSize}px system-ui, sans-serif`;
   ctx.fillStyle = palette.muted;
@@ -148,11 +142,10 @@ function drawCalendar(ctx: CanvasRenderingContext2D, data: ActivityCardData) {
   ctx.font = `600 ${Math.round(labelSize * 1.35)}px system-ui, sans-serif`;
   ctx.fillText(`${metrics.find(({ key }) => key === metric)?.label} per day`, layout.margin, baseline);
   drawLegend(ctx, right, baseline, labelSize, palette);
-  const weeks = Math.ceil(calendar.weeks / bands);
-  const step = (right - layout.margin - labelSize * 3) / Math.max(weeks, 1);
+  const calendarBands = activityCalendarBands(calendar, bands);
+  const step = (right - layout.margin - labelSize * 3) / Math.max(calendarBands[0]?.weeks ?? 0, 1);
 
-  for (let band = 0; band < bands; band++)
-    drawCalendarBand(ctx, data, band * weeks, weeks, top + band * (step * 7 + bandGap), step);
+  calendarBands.forEach((band, index) => drawCalendarBand(ctx, data, band, top + index * (step * 7 + bandGap), step));
 }
 
 function drawFooter(
