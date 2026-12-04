@@ -56,6 +56,8 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
   log?(message: string): void;
   /** A notification has finished journaling; the host may recheck a pending drain. */
   onActivitySettled?(): void;
+  /** Skip new native wake-ups once the worker has closed admission for an update. */
+  allowProviderTurn?(): boolean;
   /** Asks the platform (gateway -> user or parent agent) and waits for the answer. */
   interact(request: InteractionRequest): Promise<InteractionResponse>;
   /** The device owner's default reasoning effort (their config.toml, default-effort.ts); read on every use. */
@@ -101,6 +103,8 @@ export interface Entry {
   readonly rollout: { readonly tail: RolloutTail; turn?: string | undefined; readonly ended: Set<string> } | undefined;
   /** Codex turns that completed: a steer for them falls back to the queue. */
   readonly finishedTurns: Set<string>;
+  /** Native wakes interrupted during an update, awaiting the provider's end event. */
+  suppressedNativeTurns?: Set<string>;
   /** Steered inputs (SteerTurn.input_id) accepted by Codex. */
   readonly steered: Set<string>;
   /** Mentions of the platform's inputs by client id (turn id, steer input id), put on Codex's userMessage echo. */

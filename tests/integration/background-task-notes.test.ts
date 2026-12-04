@@ -1,7 +1,7 @@
 /**
  * The agent hears about its background tasks (docs/execution.md, "Pobudka"; docs/agent-bus.md, "Zadania w tle"):
  * scripted worker -> background_task end -> Ingest writes the note -> a turn of its own (trigger background_task) or
- * a steer of the running turn; worker restarts (worker_shutdown, re-sent and repeated ends: one note); Claude's own
+ * a steer of the running turn; worker restarts and updates (re-sent and repeated ends: one note); Claude's own
  * wake-up after a completion (no second turn); the user's stop (no wake-up, joins the next turn); the hop limit;
  * the agent's tools (list_background_tasks, get_background_task, stop_background_task).
  */
@@ -292,56 +292,77 @@ describe.skipIf(!dockerAvailable)("background task notes (gateway)", () => {
     expect(item?.content.case === "backgroundTask" && item.content.value.stopReason).toBe("worker_shutdown");
   }, 30_000);
 
-  test("worker restart: the note turn waits in the outbox while the worker is gone and reaches the new process once", async () => {
-    const threadId = await newThread(Provider.CLAUDE);
-    await startTask(claudeWorker, threadId, "bg:task-r", "r1");
-    // Graceful stop: the runtimes are down (a StartTurn now gets no answer), the end is sent, then the link closes.
-    claudeWorker.handlers.set("startTurn", () => {});
+  test.each([
+    ["worker_shutdown", "stopped because the worker was shut down for a restart or deploy"],
+    ["worker_update", "stopped for a worker update"],
+  ])(
+    "%s: the note waits in the outbox and reaches the new process once",
+    async (stopReason, explanation) => {
+      const threadId = await newThread(Provider.CLAUDE);
+      const itemId = "bg:task-r";
+      await startTask(claudeWorker, threadId, itemId, "r1");
+      // The old process closes the task but leaves StartTurn unacknowledged during shutdown.
+      let ignoredStart = false;
+      claudeWorker.handlers.set("startTurn", () => {
+        ignoredStart = true;
+      });
 
-    const shutdown = create(ThreadEventSchema, {
-      threadId,
-      journalSeq: 2_000n,
-      eventId: Bun.randomUUIDv7(),
-      occurredAt: timestampFromMs(Date.now()),
-      body: {
+      const shutdown = claudeWorker.emit(threadId, "", {
         case: "itemCompleted",
-        value: {
-          item: ended("bg:task-r", "r1", ItemStatus.INTERRUPTED, {
-            kind: BackgroundTaskKind.SHELL,
-            stopReason: "worker_shutdown",
-          }),
-        },
-      },
-      rawJson: "{}",
-    });
+        value: { item: ended(itemId, "r1", ItemStatus.INTERRUPTED, { kind: BackgroundTaskKind.SHELL, stopReason }) },
+      });
 
-    claudeWorker.link.send({ case: "threadEvent", value: shutdown });
-    await eventually(
-      () => noteTurns(threadId),
-      (t) => t.length === 1,
-    );
-    claudeWorker.link.close();
-    await eventually(
-      async () => gw.core.online.has(studio.workerId),
-      (online) => !online,
-    );
-    // The new process re-sends what was not acked (deduplicated) and gets the note turn from the outbox.
-    claudeWorker = await gw.connect(studio.workerId, studio.credential, undefined, { claude: true });
-    claudeWorker.link.send({ case: "threadEvent", value: shutdown });
+      const queued = await eventually(
+        () => noteTurns(threadId),
+        (turns) => ignoredStart && turns[0]?.status === "queued",
+      );
 
-    const turns = await eventually(
-      () => noteTurns(threadId),
-      (t) => t.length === 1 && t[0]!.status === "completed",
-    );
+      expect(ignoredStart).toBe(true);
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({ status: "queued", backgroundItemIds: [itemId] });
 
-    expect(claudeWorker.started.get(turns[0]!.id)?.text).toContain("shut down for a restart or deploy");
-    await gw.core.backgroundTasks.tick();
-    await Bun.sleep(300);
-    expect(await noteTurns(threadId)).toHaveLength(1);
-    expect(
-      claudeWorker.commands.filter((c) => c.case === "startTurn" && c.value.thread?.threadId === threadId),
-    ).toHaveLength(1);
-  }, 30_000);
+      claudeWorker.link.close();
+
+      const online = await eventually(
+        async () => gw.core.online.has(studio.workerId),
+        (value) => !value,
+      );
+
+      expect(online).toBe(false);
+
+      claudeWorker = await gw.connect(studio.workerId, studio.credential, undefined, {
+        claude: true,
+        resumeJournal: true,
+      });
+      claudeWorker.link.send({ case: "threadEvent", value: shutdown });
+
+      const state = await eventually(
+        () => snapshot(threadId),
+        (snapshot) => snapshot.turns.some((t) => t.id === queued[0]!.id && t.status === "completed"),
+      );
+
+      const delivery = state.turns.find((t) => t.id === queued[0]!.id);
+      expect(delivery).toMatchObject({
+        status: "completed",
+        sourceKind: "background_task",
+        backgroundItemIds: [itemId],
+      });
+      const input = claudeWorker.started.get(queued[0]!.id)?.text;
+      expect(input).toContain(explanation);
+      expect(input).toContain("start it again if it is still needed");
+      expect(delivery?.platformNote).toBe(input);
+      expect(state.items.find((i) => i.item?.itemId === itemId)?.item).toMatchObject({
+        status: ItemStatus.INTERRUPTED,
+        content: { case: "backgroundTask", value: { stopReason } },
+      });
+      await gw.core.backgroundTasks.tick();
+      expect(await noteTurns(threadId)).toHaveLength(1);
+      expect(
+        claudeWorker.commands.filter((c) => c.case === "startTurn" && c.value.thread?.threadId === threadId),
+      ).toHaveLength(1);
+    },
+    30_000,
+  );
 
   test("Claude resume: a task-notification acknowledgement before the note's answer keeps one note turn", async () => {
     const threadId = await newThread(Provider.CLAUDE);

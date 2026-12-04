@@ -31,6 +31,11 @@ export async function recoverWorker(ctx: HostContext) {
     for (const event of events) ctx.ops.sendEvent(event);
   }
 
-  // A graceful stop closed its tasks (worker_shutdown); whatever is still open died without a record: a crash.
-  return { turns: open.length, tasks: await ctx.ops.closeOrphans(() => true, "worker_lost"), fromTranscript };
+  const withJournal = ctx.state.options.runtime;
+  const updating = await withJournal.runPromise(Journal.use((j) => j.pendingUpdateShutdown()));
+  const tasks = await ctx.ops.closeOrphans(() => true, updating ? "worker_update" : "worker_lost");
+
+  if (updating) await withJournal.runPromise(Journal.use((j) => j.finishUpdateShutdown()));
+
+  return { turns: open.length, tasks, fromTranscript };
 }

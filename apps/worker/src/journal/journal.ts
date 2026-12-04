@@ -149,7 +149,9 @@ export class Journal extends Context.Service<
       /** Background tasks whose start is journaled and whose end is not (e.g. the worker crashed meanwhile). */
       openBackgroundTasks(): Effect.Effect<ReadonlyArray<OpenBackgroundTask>, JournalError>;
       /** Before killing any provider: terminal task events in this process belong to the worker shutdown. Returns the open count. */
-      beginShutdown(): Effect.Effect<number, JournalError>;
+      beginShutdown(updating?: boolean): Effect.Effect<number, JournalError>;
+      pendingUpdateShutdown(): Effect.Effect<boolean, JournalError>;
+      finishUpdateShutdown(): Effect.Effect<void, JournalError>;
       /** Turns whose turn_started is journaled and whose turn_finished is not, with their harness record and items. */
       openTurns(): Effect.Effect<ReadonlyArray<OpenTurn>, JournalError>;
       /** Durable admission receipt, retained after turn end and transcript ACK. */
@@ -205,7 +207,7 @@ function botAdmission(db: Database, append: (botId: string, event: ThreadEventIn
 }
 
 function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: string): Journal["Service"] {
-  let shuttingDown = false;
+  let shutdownReason: "worker_shutdown" | "worker_update" | undefined;
 
   const attempt = <A>(operation: string, run: () => A) =>
     Effect.try({ try: run, catch: (cause) => new JournalError({ operation, cause }) });
@@ -246,12 +248,12 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     // Providers can report stopped/failed (or even a successful exit) while their runtime is being torn down.
     // Normalize BEFORE the first durable end, not in publish() or the later orphan sweep: the gateway's first
     // end wins and may already have queued the agent's note. This covers Claude and Codex alike.
-    if (shuttingDown && full.body.case === "itemCompleted") {
+    if (shutdownReason && full.body.case === "itemCompleted") {
       const item = full.body.value.item;
 
       if (item?.content.case === "backgroundTask" && item.status !== ItemStatus.IN_PROGRESS) {
         item.status = ItemStatus.INTERRUPTED;
-        item.content.value.stopReason = "worker_shutdown";
+        item.content.value.stopReason = shutdownReason;
         item.content.value.endedAt ??= full.occurredAt;
       }
     }
@@ -298,13 +300,20 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
         selectBackground.all().map((r) => ({ threadId: r.thread_id, item: fromBinary(ItemSchema, r.item) })),
       ),
     ),
-    beginShutdown: Effect.fn("Journal.beginShutdown")(() =>
+    beginShutdown: Effect.fn("Journal.beginShutdown")((updating = false) =>
       attempt("beginShutdown", () => {
-        shuttingDown = true;
+        if (updating) db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('update_shutdown', '1')");
+        shutdownReason = updating ? "worker_update" : "worker_shutdown";
 
         return selectBackground.all().length;
       }),
     ),
+    pendingUpdateShutdown: () =>
+      attempt("pendingUpdateShutdown", () => !!db.query("SELECT 1 FROM meta WHERE key = 'update_shutdown'").get()),
+    finishUpdateShutdown: () =>
+      attempt("finishUpdateShutdown", () => {
+        db.run("DELETE FROM meta WHERE key = 'update_shutdown'");
+      }),
     openTurns: turns.openTurns,
     markProjectSecretTurn: turns.markProjectSecretTurn,
     hasProjectSecretTurn: turns.hasProjectSecretTurn,

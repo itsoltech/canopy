@@ -128,6 +128,7 @@ export interface StageUpdateOptions {
   source?: ReleaseSource;
   allowDowngrade?: boolean;
   onDownloadProgress?: (percent: number) => void;
+  beforeInstall?: (() => Promise<void>) | undefined;
 }
 
 /** Verified next-file + preserved previous executable + a single atomic replacement on POSIX. */
@@ -172,6 +173,7 @@ export async function stageBinaryUpdate(options: StageUpdateOptions): Promise<vo
       await backupFd.close();
     }
 
+    await options.beforeInstall?.();
     await rename(backup, `${binaryPath}.bak`);
     await recordUpdate(binaryPath, {
       commandId: options.commandId,

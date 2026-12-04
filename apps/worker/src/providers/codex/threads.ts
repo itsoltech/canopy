@@ -1,4 +1,5 @@
 import { acceptsAdvisorTurn, observeAdvisorScope } from "./advisor-permissions.ts";
+import type { BackgroundProcessScope } from "@canopy/process-governor";
 import { GoalDirective, type ForkSpec, type ThreadSpec, type UserInput } from "@canopy/contracts";
 import { Context, Effect, Layer, Stream } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
@@ -97,6 +98,8 @@ export class CodexThreads extends Context.Service<
     running(threadId: string): boolean;
     /** Background processes still running, per platform thread. */
     backgroundTasks(): ReadonlyMap<string, readonly string[]>;
+    /** One scope for every thread in this app-server. Capture only after active work has drained. */
+    backgroundProcessScope(): BackgroundProcessScope | undefined;
     /** Includes turns admitted before their first notification reaches the host. */
     hasActiveTurns(): boolean;
     /** Why this runtime cannot serve any more (its app-server process exited), else undefined. */
@@ -247,6 +250,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
       listMentionCatalog: catalog.listMentionCatalog,
       permitsAdvisorInspection: (spec, turnId) => acceptsAdvisorTurn(ctx, spec, turnId),
       running: (id) => runningTurn(ctx.byPlatform.get(id)),
+      backgroundProcessScope: codex.backgroundProcessScope,
       backgroundTasks: () =>
         new Map(
           [...ctx.byPlatform.values()].flatMap((entry) =>
@@ -255,7 +259,9 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
         ),
       hasActiveTurns: () =>
         processing > 0 ||
-        [...ctx.byPlatform.values()].some((entry) => entry.recordingNotifications || runningTurn(entry)),
+        [...ctx.byPlatform.values()].some(
+          (entry) => entry.recordingNotifications || runningTurn(entry) || (entry.suppressedNativeTurns?.size ?? 0) > 0,
+        ),
       failure: () => ctx.failure,
       has: (threadId) => ctx.byPlatform.has(threadId),
     });

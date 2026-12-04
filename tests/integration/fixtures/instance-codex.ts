@@ -14,6 +14,7 @@ import { turnError } from "../../../apps/worker/src/providers/codex/fixtures/pro
 import { codexLimits, completeLedgerCommand, usageProbe } from "./provider-usage.ts";
 import { instanceCodexGoals } from "./instance-codex-goals.ts";
 import { instanceCodexLogin } from "./instance-codex-login.ts";
+import { startUpdateBackgroundJobs } from "./instance-codex-update-background.ts";
 
 let usagePercent = 20;
 const quotaFixture = process.env["CODEX_QUOTA_FIXTURE"] === "1";
@@ -246,7 +247,9 @@ async function turn(
 
   recordProbe("codex", "finish", threadId, providers.get(threadId));
 
-  if (text.includes("BACKGROUND")) {
+  if (text === "FIXTURE_WORKER_UPDATE") {
+    await startUpdateBackgroundJobs(threadId, turnId, params.cwd ?? workspaces.get(threadId)!.cwd, notify);
+  } else if (text.includes("BACKGROUND")) {
     const command = {
       type: "commandExecution",
       id: `exec-${turnId}`,

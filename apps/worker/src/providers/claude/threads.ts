@@ -1,4 +1,5 @@
 import type { ForkSpec, PermissionMode, ThreadSpec, UserInput } from "@canopy/contracts";
+import type { BackgroundProcessScope } from "@canopy/process-governor";
 import { Context, Effect, Layer } from "effect";
 import { Journal } from "../../journal/index.ts";
 import type { ModelInit } from "../models.ts";
@@ -89,6 +90,8 @@ export class ClaudeThreads extends Context.Service<
     stopTask(threadId: string, taskId: string): Effect.Effect<void, ClaudeThreadError>;
     /** Background tasks still running, per platform thread. */
     backgroundTasks(): ReadonlyMap<string, readonly string[]>;
+    /** Scope owned by this session's SDK process. */
+    backgroundProcessScope(threadId: string): BackgroundProcessScope | undefined;
     /** Includes terminal events still being persisted before a runtime can drain. */
     hasActiveTurns(): boolean;
     /** Models a profile offers (Query.supportedModels() without a prompt; no model turn). */
@@ -191,8 +194,13 @@ const make = (options: ClaudeThreadsOptions) =>
           () => stop(threadId),
         ),
       ...threadControls(ctx),
+      backgroundProcessScope: (threadId) => ctx.sessions.get(threadId)?.backgroundProcessScope(),
       updateTurnPermissions: livePermissions(ctx),
-      hasActiveTurns: () => output.recording() || [...ctx.sessions.values()].some((session) => !!session.turn),
+      hasActiveTurns: () =>
+        output.recording() ||
+        [...ctx.sessions.values()].some(
+          (session) => !!session.turn || (options.updateDraining?.() && turns.wakePending(session)),
+        ),
       ...threadCatalog(ctx, runtime),
     });
   });

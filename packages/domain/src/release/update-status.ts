@@ -73,7 +73,8 @@ const BINARY_PHASES = new Map<string, { status: UpdateStatus; detail: string }>(
 
 export const binaryUpdateStatus = (state: string): UpdateStatus | undefined => BINARY_PHASES.get(state)?.status;
 
-export const binaryUpdateDetail = (state: string): string => BINARY_PHASES.get(state)?.detail ?? "";
+export const binaryUpdateDetail = (state: string, reason = ""): string =>
+  (state === "waiting_idle" && reason) || BINARY_PHASES.get(state)?.detail || "";
 
 export function gatewayRowTarget(snapshot: ui.UpdatesSnapshot): string {
   if (gatewayUpdateLifecycle(snapshot.gatewayState)) return "";

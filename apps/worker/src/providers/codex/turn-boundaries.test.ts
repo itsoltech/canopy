@@ -26,7 +26,7 @@ const temp = tempDirs();
 function fixture(
   events: ThreadEvent[],
   logs: string[],
-  options: Partial<Pick<CodexThreadsOptions, "recordEvent" | "interact" | "callTool">> = {},
+  options: Partial<Pick<CodexThreadsOptions, "recordEvent" | "interact" | "callTool" | "allowProviderTurn">> = {},
 ) {
   const root = temp("canopy-codex-turn-boundaries-");
   const profile = resolveProfiles([{ id: "native", kind: "native", providers: ["codex"] }])[0]!.resolved!;
@@ -225,6 +225,23 @@ test("a native Codex wake-up spawns from its own published turn while another tu
       yield* finished(events, wakeTurn);
       yield* finished(events, commandTurn);
     }).pipe(Effect.provide(layer), Effect.scoped),
+  );
+});
+
+test("the update fence rejects a new Codex wake-up while an admitted turn finishes", async () => {
+  const events: ThreadEvent[] = [];
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      const thread = spec();
+      const turnId = Bun.randomUUIDv7();
+      yield* threads.create(thread);
+      yield* threads.startTurn(thread, turnId, create(UserInputSchema, { text: "WAKE: Complete an admitted turn" }));
+      yield* finished(events, turnId);
+
+      expect(events.flatMap((event) => (event.body.case === "turnStarted" ? [event.turnId] : []))).toEqual([turnId]);
+    }).pipe(Effect.provide(fixture(events, [], { allowProviderTurn: () => false })), Effect.scoped),
   );
 });
 

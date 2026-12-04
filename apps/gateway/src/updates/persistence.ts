@@ -179,6 +179,7 @@ export class UpdatePersistence {
             : sql`jsonb_set(capabilities, '{update}', (coalesce(capabilities->'update', '{}'::jsonb) - 'downloadProgress') || ${status}::jsonb)`
         }
         WHERE id = ${workerId} AND revoked_at IS NULL AND archived_at IS NULL AND capabilities->'updateCommand'->>'id' = ${report.commandId}
+        AND (${report.state} <> 'waiting_idle' OR capabilities->'update'->>'state' IN ('queued', 'preparing', 'waiting_idle'))
         AND (CAST(${progress ?? null} AS INTEGER) IS NULL OR (
           capabilities->'update'->>'state' = 'downloading'
           AND capabilities->'update'->>'targetVersion' = ${report.version}

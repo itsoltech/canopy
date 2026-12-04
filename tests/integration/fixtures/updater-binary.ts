@@ -117,7 +117,7 @@ if (CANOPY_VERSION === "4.0.0") {
       credential: "fixture",
       workerId: "fixture",
       signal: stopping.signal,
-      idle: () => !active,
+      activeWork: () => ({ admissions: 0, turns: active ? 1 : 0, generations: 0, backgroundTasks: 0 }),
       drain,
       restart,
     });

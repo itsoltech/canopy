@@ -4,8 +4,8 @@
  * get_background_task) and for the UI. One place, so the agent and the user read the same reason.
  *
  * Stop reasons (BackgroundTask.stop_reason) come from the worker: stopped_by_user, stopped (the harness),
- * error, drain, limit, worker_shutdown (graceful stop: restart, deploy), worker_lost (the worker died without
- * recording a stop: crash, kill -9), worker_restart (the provider runtime started again: settings, its process exited).
+ * error, drain, limit, worker_shutdown (graceful stop: restart, deploy), worker_update (update interrupted the task),
+ * worker_lost (the worker died without recording a stop: crash, kill -9), worker_restart (provider runtime restarted).
  */
 
 /** How a task stands, as the agent's tools report it. */
@@ -31,6 +31,7 @@ const REASONS = new Map([
   ["drain", "stopped because the worker was draining before it shut down"],
   ["limit", "stopped because it reached a resource limit"],
   ["worker_shutdown", "stopped because the worker was shut down for a restart or deploy; the process was killed"],
+  ["worker_update", "stopped for a worker update"],
   [
     "worker_lost",
     "lost: the worker process ended unexpectedly (crash or kill) while the task ran, and the task died with it",
@@ -57,6 +58,7 @@ const LABELS = new Map([
   ["drain", "Stopped: worker draining"],
   ["limit", "Stopped: limit reached"],
   ["worker_shutdown", "Stopped: worker restarted for a deploy"],
+  ["worker_update", "Stopped for a worker update"],
   ["worker_lost", "Lost: the worker crashed"],
   ["worker_restart", "Stopped: provider runtime restarted"],
   ["error", "Failed"],
@@ -166,6 +168,7 @@ export function backgroundTaskNote(
 
     if (
       task.stopReason === "worker_shutdown" ||
+      task.stopReason === "worker_update" ||
       task.stopReason === "worker_lost" ||
       task.stopReason === "worker_restart"
     ) {

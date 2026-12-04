@@ -1,6 +1,7 @@
 import { query, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
+import type { BackgroundProcessScopeSource } from "@canopy/process-governor";
 import { ClaudeEventMapper } from "./mapping.ts";
 import { claudePermissions } from "./permissions.ts";
 import { switchSessionMode } from "./mode-switch.ts";
@@ -24,6 +25,7 @@ import {
   projectAgentPolicyKey,
 } from "./project-agent-policy.ts";
 import { claudeProjectAgentSkills } from "./project-agent-skills.ts";
+import { spawnClaude } from "./spawn.ts";
 
 export function claudeSessions(
   ctx: ClaudeThreadContext,
@@ -63,6 +65,7 @@ async function openClaudeSession(
   const abort = new AbortController();
   const busCalls = new Map<string, string[]>();
   let session: Session | undefined;
+  let backgroundScope: BackgroundProcessScopeSource | undefined;
   const turnId = () => session?.turn?.turnId ?? "";
 
   const attachments = options.attachmentsDir?.(spec.threadId);
@@ -102,6 +105,7 @@ async function openClaudeSession(
     ...(model && { model }),
     ...(effort && { effort }),
     ...configuration.options,
+    spawnClaudeCodeProcess: (options) => spawnClaude(options, (scope) => (backgroundScope = scope)),
     ...(resume ? { resume: sessionId } : { sessionId }),
     includePartialMessages: true,
     hooks: secretHooks.hooks,
@@ -141,6 +145,7 @@ async function openClaudeSession(
     sessionId,
     cwd: spec.cwd,
     query: q,
+    backgroundProcessScope: () => backgroundScope?.(),
     secretHooks,
     input,
     mapper: sessionMapper(resume, sessionId, spec.providerBindingId),
