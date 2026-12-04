@@ -33,7 +33,7 @@ export const cursorOf = (clock: Clock) => `${clock.epoch}:${clock.revision}`;
 export const CURSOR = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d+)$/;
 export const mismatch = () => new ConnectError("Thread mirror cursor mismatch; resynchronizing", Code.DataLoss);
 
-/** A durable, read-only projection. No GatewayCore write ever reads these tables. */
+/** A durable, read-only projection. No write of the gateway core ever reads these tables. */
 export class ThreadMirror {
   constructor(
     readonly store: ComputerStore,
