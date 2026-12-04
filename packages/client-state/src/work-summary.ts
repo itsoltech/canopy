@@ -119,7 +119,6 @@ const ACTIVITY_ICONS: Record<Activity, IconName> = {
 };
 
 const STATUS_PRIORITY: readonly ItemStatus[] = [
-  ItemStatus.FAILED,
   ItemStatus.DECLINED,
   ItemStatus.INTERRUPTED,
   ItemStatus.IN_PROGRESS,
@@ -145,7 +144,7 @@ export interface WorkGroupSummary {
   statusCount: number;
 }
 
-/** A run's label, kind icon and most important status, sharing one pass through tool descriptions. */
+/** Group headers summarize activity. Failed calls show their status on their own rows. */
 export function groupSummary(items: readonly Item[]): WorkGroupSummary {
   const counts = new Map<Activity, number>();
   let first: Activity = "item";

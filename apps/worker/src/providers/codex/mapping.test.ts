@@ -304,6 +304,27 @@ describe("Codex event mapping on a recorded failing turn", () => {
 });
 
 describe("Codex background processes (recorded: unified exec outliving its turn)", () => {
+  test.each([
+    [1, ItemStatus.COMPLETED, ""],
+    [-1, ItemStatus.FAILED, "error"],
+  ])("exit code %i leaves the command and its background task with the same outcome", (exitCode, status, reason) => {
+    const notifications = fixture("background-process-turn").map((notification): ServerNotification => {
+      if (notification.method !== "item/completed" || notification.params.item.type !== "commandExecution")
+        return notification;
+
+      return {
+        ...notification,
+        params: { ...notification.params, item: { ...notification.params.item, status: "failed", exitCode } },
+      };
+    });
+
+    const { items } = replay(notifications);
+    const command = items.find((item) => item.content.case === "commandExecution");
+    const task = items.find((item) => item.content.case === "backgroundTask");
+    expect(command).toMatchObject({ status, content: { value: { exitCode } } });
+    expect(task).toMatchObject({ status, content: { value: { exitCode, stopReason: reason } } });
+  });
+
   test("the process gets a background item at turn end; later output and the exit land on it, outside the turn", () => {
     const { events, items, mapper } = replay(fixture("background-process-turn"));
     const finishedAt = events.findIndex((e) => e.body.case === "turnFinished");
@@ -344,6 +365,7 @@ describe("Codex background processes (recorded: unified exec outliving its turn)
 
     const task = items.find((i) => i.content.case === "backgroundTask");
     expect(task?.status).toBe(ItemStatus.INTERRUPTED);
+    expect(items.find((i) => i.content.case === "commandExecution")?.status).toBe(ItemStatus.INTERRUPTED);
     expect(background(task)?.stopReason).toBe("stopped_by_user");
     expect(background(task)?.output).toContain("tick 20");
     expect(mapper.backgroundTasks).toEqual([]);
@@ -460,8 +482,8 @@ describe("Codex event mapping on a recorded turn with direct shell calls", () =>
       ),
     ).toEqual([
       ["/usr/bin/bash -lc ls", 0, ItemStatus.COMPLETED],
-      ["ping -c 1 8.8.8.8", 2, ItemStatus.FAILED],
-      ['echo "Operation not permitted" >&2; exit 1', 1, ItemStatus.FAILED],
+      ["ping -c 1 8.8.8.8", 2, ItemStatus.COMPLETED],
+      ['echo "Operation not permitted" >&2; exit 1', 1, ItemStatus.COMPLETED],
     ]);
     const ping = commands[1]?.content;
     expect(ping?.case === "commandExecution" && ping.value.output).toBe(

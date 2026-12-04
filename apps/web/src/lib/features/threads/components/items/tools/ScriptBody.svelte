@@ -69,7 +69,7 @@
           <div class="grid grid-cols-[minmax(0,1fr)] gap-1">
             <div class="flex items-center gap-1.5 text-sm/5 sm:text-xs/5">
               {#if part.exitCode !== undefined}
-                <Badge tone={part.exitCode === 0 ? "emerald" : "rose"}
+                <Badge tone={part.exitCode === 0 ? "emerald" : "neutral"}
                   >{part.exitCode === 0 ? "Succeeded" : `Exit code ${part.exitCode}`}</Badge
                 >
               {:else if part.running}

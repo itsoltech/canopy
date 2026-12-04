@@ -2,7 +2,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import { ItemStatus, type ImportedTurn, type ItemSchema } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { isJsonObject, isString, jsonObject, jsonString } from "../providers/json.ts";
-import { resultText, toolContent, withOutput } from "../providers/claude/content-mapping.ts";
+import { completeToolResult, resultText, toolContent } from "../providers/claude/content-mapping.ts";
 import { claudeCompactionItem } from "../providers/claude/compaction.ts";
 import { contentText, promptText } from "./claude-entries.ts";
 import type { ClaudeIndex } from "./claude-index.ts";
@@ -247,10 +247,13 @@ function applyEntry(
 
     const done =
       tool.content.case === "subagent"
-        ? { case: "subagent" as const, value: { ...tool.content.value, result: output } }
-        : withOutput(tool.content, output, failed);
+        ? {
+            content: { case: "subagent" as const, value: { ...tool.content.value, result: output } },
+            status: failed ? ItemStatus.FAILED : ItemStatus.COMPLETED,
+          }
+        : completeToolResult(tool.content, output, failed);
 
-    setItem(turn, id, done, failed ? ItemStatus.FAILED : ItemStatus.COMPLETED, at, tool.parent);
+    setItem(turn, id, done.content, done.status, at, tool.parent);
   }
 }
 

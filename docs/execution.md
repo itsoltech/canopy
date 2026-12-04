@@ -99,6 +99,9 @@ Worker zna tylko pochodzenie tury (`TurnStarted.origin`: `COMMAND`, `PROVIDER`, 
 
 Zaimplementowane (2026-11-01). Decyzja użytkownika: długo żyjące procesy i zadania w tle harnessów są widoczne i da się je zatrzymać.
 
+Status (2026-12-04, kod źródłowy). Codex kończy zadanie w tle statusem `completed`,
+gdy proces zwróci dodatni kod wyjścia, i zapisuje ten kod przy wyniku.
+
 Cykl życia itemu `background_task` (`item_id = bg:<id>`): `in_progress` → `completed | failed | interrupted`. Pola: `task_id` (uchwyt do zatrzymania), `kind`, `command`, `description`, `output`, `started_in_turn_id`, `source_item_id` (item, który je uruchomił), `progress` (Claude: podsumowanie, zużycie), `started_at` / `ended_at` (worker stempluje je przy zdarzeniach zadania, gateway uzupełnia brakujące czasem zdarzenia; UI nie pokazuje już „Time unavailable” po przeładowaniu), `exit_code` (Codex).
 
 Lista w szczegółach wątku pokazuje ikonę stanu, skróconą nazwę i metadane przy prawej
@@ -115,7 +118,7 @@ wiersze nie rezerwują pustego miejsca na przycisk. Dotknięcie nazwy otwiera pe
 |---|---|---|---|
 | `stopped_by_user` | Stop w UI albo `stop_background_task` agenta | stopped by the user | Stopped by you |
 | `stopped` | harness sam zatrzymał zadanie | stopped by the harness | Stopped by the harness |
-| `error` | niezerowy kod wyjścia, błąd zadania (`failed`) | failed with exit code N | Failed · exit N |
+| `error` | błąd wykonania zadania (`failed`) | failed / failed with exit code N | Failed / Failed · exit N |
 | `worker_shutdown` | łagodne zatrzymanie workera (SIGTERM: restart, wdrożenie) | stopped because the worker was shut down for a restart or deploy | Stopped: worker restarted for a deploy |
 | `worker_lost` | worker zginął bez zapisu zatrzymania (awaria, `kill -9`); zamknięte przy następnym starcie | lost: the worker process ended unexpectedly | Lost: the worker crashed |
 | `worker_restart` | runtime dostawcy uruchomiony od nowa (zmiana ustawień, proces app-servera się zakończył) | stopped because the provider runtime was restarted | Stopped: provider runtime restarted |
@@ -125,7 +128,7 @@ wiersze nie rezerwują pustego miejsca na przycisk. Dotknięcie nazwy otwiera pe
 |---|---|---|
 | Start | komenda (`commandExecution` z `processId`) jeszcze trwa, gdy kończy się jej tura: tuż przed `turn_finished` powstaje item tła (`kind = PROCESS`, `task_id = processId`) z dotychczasowym outputem | `task_started` z `is_backgrounded` (albo później `task_updated.is_backgrounded`): `Bash` z `run_in_background`; `kind = SHELL` (`AGENT`, `WORKFLOW` dla innych typów) |
 | Output | `item/commandExecution/outputDelta` z ID tury startowej trafiają już do itemu tła | worker czyta przyrostowo plik wyjścia (ścieżka z `tool_result`: „Output is being written to: …”, albo z `task_notification.output_file`), co sekundę |
-| Koniec | `item/completed` komendy (kod wyjścia; niezerowy = `failed`) | `task_notification` (`completed`, `failed`, `stopped`); przed nim worker doczytuje plik |
+| Koniec | `item/completed` komendy (kod wyjścia i status wykonania) | `task_notification` (`completed`, `failed`, `stopped`); przed nim worker doczytuje plik |
 | Zatrzymanie | `thread/backgroundTerminals/terminate { processId }` → `item/completed` ze statusem `failed` → item tła `interrupted`, `stopped_by_user` | `stopTask(task_id)` → `task_notification stopped` → `interrupted`, `stopped_by_user` |
 | Pobudka harnessu | nigdy | po zakończeniu zadania Claude sam zaczyna turę (`system init` po `result`): tura `PROVIDER`; po zatrzymaniu nie |
 
