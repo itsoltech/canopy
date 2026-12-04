@@ -2,7 +2,6 @@ import { runDatabase } from "../database-runner.ts";
 import { matchChannelTopics } from "./channel-context-search.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { botConfiguration } from "../bots/store.ts";
 import type { MessengerHost } from "./ports.ts";
 import { lockReflectionWorker } from "../memory/reflection-profiles.ts";
 import { accountGeneration } from "../usage/generation.ts";
@@ -134,7 +133,7 @@ function parseTopics(batch: AnalysisBatch, text: string) {
 async function generateTopics(host: MessengerHost, job: ChannelAnalysis, batch: AnalysisBatch) {
   const { runtime, userId: owner } = host;
   // The applied catalog is used for authorization and the small-model preference.
-  const target = await host.generationTarget(botConfiguration(job));
+  const target = await host.generationTarget(job.configuration);
 
   if (!target) return undefined;
   const { connection, worker, provider, profileId, model, effort } = target;

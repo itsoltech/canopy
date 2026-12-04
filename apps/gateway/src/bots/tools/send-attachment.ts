@@ -1,19 +1,18 @@
 import { createHash } from "node:crypto";
 import type { AttachmentLimits } from "@canopy/domain";
-import { Invalid } from "../store/store.ts";
-import { AttachmentStore, type AttachmentRow } from "../store/attachments.ts";
-import { messengerAdapter } from "../messengers/adapters.ts";
-import { MessengerStore } from "../messengers/store.ts";
-import { messengerLabel } from "../messengers/provider.ts";
-import { BotStore, botConfiguration } from "../bots/store.ts";
-import { auditQueuedAttachment, bindBotAttachment, insertAttachmentMessage } from "../bots/store-owner-messages.ts";
-import { botFileResponse } from "../bots/tools/workspace.ts";
-import type { ToolContext } from "../bots/tools/shared.ts";
-import { coreState } from "./core-context.ts";
-import { copySharedBotFile } from "./bot-share-file.ts";
+import { Invalid } from "../../store/store.ts";
+import { AttachmentStore, type AttachmentRow } from "../../store/attachments.ts";
+import { messengerAdapter } from "../../messengers/adapters.ts";
+import { MessengerStore } from "../../messengers/store.ts";
+import { messengerLabel } from "../../messengers/provider.ts";
+import { BotStore, botConfiguration } from "../store.ts";
+import { auditQueuedAttachment, bindBotAttachment, insertAttachmentMessage } from "../store-owner-messages.ts";
+import { botFileResponse } from "./workspace.ts";
+import type { ToolContext } from "./shared.ts";
+import { copySharedBotFile } from "./share-file.ts";
 
 async function receiveFile(ctx: ToolContext) {
-  const limit = Math.min(50 * 1024 ** 2, (await ctx.core.attachmentLimits).maxFileBytes);
+  const limit = Math.min(50 * 1024 ** 2, (await ctx.host.attachmentLimits()).maxFileBytes);
   const chunks: Uint8Array[] = [];
   let offset = 0;
   let size = -1;
@@ -61,13 +60,13 @@ async function receiveFile(ctx: ToolContext) {
 
 /** In an external conversation the file joins this turn's reply instead of the owner's private chat. */
 async function queueReplyFile(ctx: ToolContext, row: AttachmentRow, limits: AttachmentLimits) {
-  const actions = ctx.core[coreState].actions;
+  const actions = ctx.host.actions;
 
   // The upload is still uncommitted inside this action, so the queue entry must join the same transaction.
   const queued = await actions.run(
     MessengerStore.use((s) =>
       s.queueReplyFile(
-        ctx.options.userId,
+        ctx.host.userId,
         ctx.turn,
         row.id,
         (provider) => messengerAdapter(provider).maxFileBytes,
@@ -76,7 +75,7 @@ async function queueReplyFile(ctx: ToolContext, row: AttachmentRow, limits: Atta
     ),
   );
 
-  await actions.run(auditQueuedAttachment(ctx.options.userId, ctx.turn, ctx.call.id, row));
+  await actions.run(auditQueuedAttachment(ctx.host.userId, ctx.turn, ctx.call.id, row));
 
   return {
     attachment_id: row.id,
@@ -100,20 +99,20 @@ export async function sendBotAttachment(ctx: ToolContext) {
   const file = path ? await receiveFile(ctx) : undefined;
 
   return ctx.action(async () => {
-    const actions = ctx.core[coreState].actions;
-    const bot = await actions.run(BotStore.use((s) => s.owned(ctx.options.userId, ctx.turn.bot_id, true)));
+    const actions = ctx.host.actions;
+    const bot = await actions.run(BotStore.use((s) => s.owned(ctx.host.userId, ctx.turn.bot_id, true)));
 
     if (botConfiguration(bot).files === false)
       throw new Invalid("Files are disabled for this bot. Enable Files in bot settings.");
-    const limits = await ctx.core.attachmentLimits;
+    const limits = await ctx.host.attachmentLimits();
     const row = file ? await storeUploadedBotFile(ctx, file) : await copySharedBotFile(ctx, id, limits);
 
-    await actions.run(bindBotAttachment(ctx.options.userId, ctx.turn, row.id));
+    await actions.run(bindBotAttachment(ctx.host.userId, ctx.turn, row.id));
 
     if (ctx.turn.conversation_id) return queueReplyFile(ctx, row, limits);
     const caption = ctx.optional("caption").slice(0, 4000);
 
-    await actions.run(insertAttachmentMessage(ctx.options.userId, ctx.turn, ctx.call.id, caption, row));
+    await actions.run(insertAttachmentMessage(ctx.host.userId, ctx.turn, ctx.call.id, caption, row));
 
     return {
       attachment_id: row.id,
@@ -126,7 +125,7 @@ export async function sendBotAttachment(ctx: ToolContext) {
 }
 
 async function storeUploadedBotFile(ctx: ToolContext, file: Awaited<ReturnType<typeof receiveFile>>) {
-  const attachment = await ctx.core.uploadAttachment(file.name, file.data);
+  const attachment = await ctx.host.uploadAttachment(file.name, file.data);
 
-  return ctx.core[coreState].actions.run(AttachmentStore.use((s) => s.owned(ctx.options.userId, attachment.id)));
+  return ctx.host.actions.run(AttachmentStore.use((s) => s.owned(ctx.host.userId, attachment.id)));
 }

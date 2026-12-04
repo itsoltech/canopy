@@ -9,8 +9,8 @@ import {
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid } from "../../store/errors.ts";
-import { botActivityEvent, THEME_PROPOSAL_EVENT } from "../activity-event.ts";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { botActivityEvent, THEME_PROPOSAL_EVENT } from "../../messengers/bot-activity.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
 import { BotStore } from "../store.ts";
 import { decoded, define, object } from "./shared.ts";
 
@@ -49,19 +49,14 @@ export const proposeCanopyTheme = define(
       throw new Invalid("Include at least one color, corner radius, or spacing change.");
 
     return runDatabase(
-      c.options.runtime,
+      c.host.runtime,
       BotStore.use((s) =>
         s.action(
           c.turn,
           c.call,
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
-            yield* requireOwnerBotTurn(
-              sql,
-              c.options.userId,
-              c.turn,
-              "Theme proposals require a private owner message.",
-            );
+            yield* requireOwnerBotTurn(sql, c.host.userId, c.turn, "Theme proposals require a private owner message.");
             yield* botActivityEvent(
               sql,
               c.turn.bot_id,

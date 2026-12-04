@@ -65,7 +65,7 @@ function snapshot(sql: SqlClient.SqlClient, owner: string, keys: string[], expec
   );
 }
 
-interface MemoryRuntime {
+export interface MemoryRuntime {
   readonly runPromise: MemoryRunner;
 }
 

@@ -13,7 +13,7 @@ import {
   validDiscordSnowflake,
 } from "../../messengers/discord-text.ts";
 import { SlackMessengerError } from "../../messengers/slack-http.ts";
-import { fileApprovalPrompt, forwardingIds } from "../../core/bot-files.ts";
+import { fileApprovalPrompt, forwardingIds } from "../forwarding.ts";
 import { approvalPrompt } from "../policy.ts";
 import { admittedPost } from "./subscription-post-admission.ts";
 import { postFileRows, readPostFiles } from "./subscription-post-files.ts";
@@ -96,10 +96,10 @@ function postMessage(c: ToolContext, provider: MessengerProvider) {
 async function sendPost(c: ToolContext, provider: MessengerProvider) {
   const message = postMessage(c, provider);
   const label = messengerLabel(provider);
-  const { userId, runtime, messengerTransport } = c.options;
+  const { userId, runtime, messengerTransport } = c.host;
   const { accountId, channelId, attachmentIds } = message;
-  const revision = await c.core.messengers.run((s) => s.postRevision(userId, c.turn, accountId, channelId, provider));
-  const credentials = await c.core.messengers.run((s) => s.credentials(userId, accountId, messengerTransport));
+  const revision = await c.host.messengers.run((s) => s.postRevision(userId, c.turn, accountId, channelId, provider));
+  const credentials = await c.host.messengers.run((s) => s.credentials(userId, accountId, messengerTransport));
 
   const files = attachmentIds.length
     ? await runDatabase(
@@ -111,7 +111,7 @@ async function sendPost(c: ToolContext, provider: MessengerProvider) {
     : [];
 
   // Commit before contacting the provider. Recovery treats a running call as an uncertain write.
-  await c.core.bots.run((s) => s.remoteStarted(c.turn, c.call));
+  await c.host.bots.run((s) => s.remoteStarted(c.turn, c.call));
 
   return admittedPost<ToolResult>(c, provider, message, revision, () => {
     const outbound = { ...message, files };
@@ -172,12 +172,12 @@ function subscriptionPost(provider: MessengerProvider) {
     ...define(name, description, parameters, phrase, (c) => sendPost(c, provider), "approval"),
     async prepare(c: ToolContext) {
       const { accountId, channelId, attachmentIds } = postMessage(c, provider);
-      await c.core.messengers.run((s) => s.postRevision(c.options.userId, c.turn, accountId, channelId, provider));
+      await c.host.messengers.run((s) => s.postRevision(c.host.userId, c.turn, accountId, channelId, provider));
 
       if (!attachmentIds.length) return { requireApproval: true };
 
       const files = await runDatabase(
-        c.options.runtime,
+        c.host.runtime,
         SqlClient.SqlClient.use((sql) => postFileRows(sql, c, provider, attachmentIds)),
       );
 

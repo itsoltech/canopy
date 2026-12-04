@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
 import { Invalid } from "../store/store.ts";
-import { attachmentFields, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
+import { attachmentFields, type AttachmentRow } from "../store/attachments.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -63,17 +63,3 @@ export function botImages(sql: SqlClient.SqlClient, user: string, ids: readonly 
     return ordered;
   });
 }
-
-export const storedBotImage = (row: AttachmentRow): StoredAttachment => ({
-  id: row.id,
-  name: row.name,
-  mimeType: row.mime_type,
-  kind: row.kind,
-  sizeBytes: Number(row.size_bytes),
-  ...(row.width && { width: row.width }),
-  ...(row.height && { height: row.height }),
-  sha256: row.sha256,
-  hasThumbnail: row.thumb_sha256 !== null,
-  ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
-  path: "",
-});

@@ -5,8 +5,7 @@ import { MessengerStore } from "../../messengers/store.ts";
 import { slackChannels } from "../../messengers/slack-channels.ts";
 import { slackChannelMembers, slackUsers } from "../../messengers/slack-members.ts";
 import { Invalid, NotFound } from "../../store/errors.ts";
-import { SKIP_SLACK_REPLY } from "../external-instructions.ts";
-import { messengerLabel } from "../../messengers/provider.ts";
+import { messengerLabel, SKIP_SLACK_REPLY } from "../../messengers/provider.ts";
 import { bool, decoded, define, object, str, strings, type ToolContext } from "./shared.ts";
 import { readSlackChannelHistory } from "./slack-history.ts";
 import { readTelegramChannelHistory } from "./telegram-history.ts";
@@ -30,15 +29,15 @@ const Subscription = Schema.Struct({
 
 const authorized = (c: ToolContext) =>
   runDatabase(
-    c.options.runtime,
-    MessengerStore.use((s) => s.requireOwnerTurn(c.options.userId, c.turn)),
+    c.host.runtime,
+    MessengerStore.use((s) => s.requireOwnerTurn(c.host.userId, c.turn)),
   );
 
 /** Channel and member discovery is implemented with Slack APIs only. */
 async function slackCredentials(c: ToolContext) {
   await authorized(c);
   const accountId = c.string("account_id").toLowerCase();
-  const accounts = await c.core.messengers.run((s) => s.accounts(c.options.userId));
+  const accounts = await c.host.messengers.run((s) => s.accounts(c.host.userId));
   const account = accounts.find((candidate) => candidate.id === accountId);
 
   if (!account) throw new NotFound("Messenger account not found");
@@ -48,14 +47,14 @@ async function slackCredentials(c: ToolContext) {
       `Channel discovery is available only for Slack. Ask the owner for the ${messengerLabel(account.provider)} chat and user IDs.`,
     );
 
-  return c.core.messengers.run((s) => s.credentials(c.options.userId, account.id, c.options.messengerTransport));
+  return c.host.messengers.run((s) => s.credentials(c.host.userId, account.id, c.host.messengerTransport));
 }
 
 async function mutation<A, E>(c: ToolContext, run: (s: MessengerStore["Service"]) => Effect.Effect<A, E>) {
   await authorized(c);
 
   return runDatabase(
-    c.options.runtime,
+    c.host.runtime,
     BotStore.use((s) => s.action(c.turn, c.call, MessengerStore.use(run))),
   );
 }
@@ -70,7 +69,7 @@ export const messengerTools = [
       if (!c.turn.conversation_id) throw new Invalid("Skipping delivery requires an external conversation.");
 
       return runDatabase(
-        c.options.runtime,
+        c.host.runtime,
         BotStore.use((s) => s.action(c.turn, c.call, Effect.succeed({ skipped: true }))),
       );
     },
@@ -83,7 +82,7 @@ export const messengerTools = [
     async (c) => {
       await authorized(c);
 
-      return (await c.core.messengers.run((s) => s.accounts(c.options.userId))).map((account) => ({ ...account }));
+      return (await c.host.messengers.run((s) => s.accounts(c.host.userId))).map((account) => ({ ...account }));
     },
     "read",
   ),
@@ -95,12 +94,7 @@ export const messengerTools = [
     async (c) => {
       const credentials = await slackCredentials(c);
 
-      return slackChannels(
-        credentials.botToken,
-        c.optional("name"),
-        c.optional("cursor"),
-        c.options.messengerTransport,
-      );
+      return slackChannels(credentials.botToken, c.optional("name"), c.optional("cursor"), c.host.messengerTransport);
     },
     "read",
   ),
@@ -116,7 +110,7 @@ export const messengerTools = [
         credentials.botToken,
         c.string("channel_id"),
         c.optional("cursor"),
-        c.options.messengerTransport,
+        c.host.messengerTransport,
       );
     },
     "read",
@@ -129,7 +123,7 @@ export const messengerTools = [
     async (c) => {
       const credentials = await slackCredentials(c);
 
-      return slackUsers(credentials.botToken, c.optional("name"), c.optional("cursor"), c.options.messengerTransport);
+      return slackUsers(credentials.botToken, c.optional("name"), c.optional("cursor"), c.host.messengerTransport);
     },
     "read",
   ),
@@ -141,7 +135,7 @@ export const messengerTools = [
     "Find your active Slack, Telegram and Discord destinations. Each entry has the provider, account name, account_id, channel and direct (true for an enrolled DM). Use these IDs for direct posts. Channel history tools accept subscribed groups and channels.",
     object({}),
     "Checking message destinations",
-    (c) => c.core.messengers.run((s) => s.destinations(c.options.userId, c.turn)),
+    (c) => c.host.messengers.run((s) => s.destinations(c.host.userId, c.turn)),
     "read",
   ),
   define(
@@ -150,8 +144,8 @@ export const messengerTools = [
     object({ channel_id: str, thread_ts: str, turn_id: str }),
     "Checking message history",
     (c) =>
-      c.core.messengers.run((s) =>
-        s.readHistory(c.options.userId, c.turn, {
+      c.host.messengers.run((s) =>
+        s.readHistory(c.host.userId, c.turn, {
           channelId: c.optional("channel_id"),
           threadId: c.optional("thread_ts"),
           turnId: c.optional("turn_id"),
@@ -167,7 +161,7 @@ export const messengerTools = [
     async (c) => {
       await authorized(c);
 
-      return (await c.core.messengers.run((s) => s.routes(c.options.userId, c.turn.bot_id))).map((route) => ({
+      return (await c.host.messengers.run((s) => s.routes(c.host.userId, c.turn.bot_id))).map((route) => ({
         ...route,
       }));
     },
@@ -197,7 +191,7 @@ export const messengerTools = [
 
       return mutation(c, (s) =>
         s
-          .saveBotRoute(c.options.userId, c.turn, {
+          .saveBotRoute(c.host.userId, c.turn, {
             ...(input.subscription_id && { id: input.subscription_id }),
             accountId: input.account_id,
             channelIds: [...input.channel_ids],
@@ -218,6 +212,6 @@ export const messengerTools = [
     `Messengers: stop and remove one of your own subscriptions when requested by your owner. Stops new input and pending delivery for this route. ${authority}`,
     object({ subscription_id: str }, ["subscription_id"]),
     "Stopping a subscription",
-    (c) => mutation(c, (s) => s.stopBotRoute(c.options.userId, c.turn, c.string("subscription_id"))),
+    (c) => mutation(c, (s) => s.stopBotRoute(c.host.userId, c.turn, c.string("subscription_id"))),
   ),
 ];

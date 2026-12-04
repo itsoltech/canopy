@@ -13,7 +13,7 @@ import { approvalFields, threadSharingNotice } from "./approval-fields.ts";
 import type { BotRow } from "./types.ts";
 import { decodedRules } from "./store-rules.ts";
 import { toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
-import { THEME_PROPOSAL_EVENT } from "./activity-event.ts";
+import { THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
 import { isJsonObject } from "./json.ts";
 import { storedBotProjectScope } from "./project-scope.ts";
 

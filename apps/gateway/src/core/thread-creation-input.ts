@@ -15,7 +15,8 @@ import type { GatewayCore } from "./core.ts";
 import { coreMessageMentions } from "./core-mentions.ts";
 import { coreMessageAttachments } from "./core-attachments.ts";
 import { coreShellInput } from "./core-shell.ts";
-import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
+import { coreCheckQuoteSources } from "./quotes.ts";
+import { checkedQuotes } from "../store/quotes.ts";
 
 export async function prepareInitialMessage(core: GatewayCore, request: ui.CreateThreadRequest, ownerInput: boolean) {
   if (

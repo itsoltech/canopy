@@ -16,7 +16,8 @@ import { coreState, InvalidError } from "./core-context.ts";
 import { corePublishSteer } from "./core-messages.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreBroadcastThread } from "./core-broadcast.ts";
-import { conversationFiles, forwardingIds, copyConversationFiles, forwardedNotice } from "./bot-files.ts";
+import { conversationFiles, copyConversationFiles, forwardedNotice } from "./bot-files.ts";
+import { forwardingIds } from "../bots/forwarding.ts";
 import { planBotThreadCreation } from "./create-thread.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 

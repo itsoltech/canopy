@@ -8,7 +8,7 @@ import { PLUGIN_PROPOSAL_TURN_REQUIRED } from "../store/plugin-proposal-source.t
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { buildPluginProposal } from "./plugin-proposal-archive.ts";
+import { buildPluginProposal } from "../plugin-proposal-archive.ts";
 
 export async function publishThreadPluginProposal(
   core: GatewayCore,

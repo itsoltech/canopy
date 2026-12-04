@@ -4,7 +4,7 @@ import type { TriggerFilter } from "@canopy/domain/bot-triggers";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { lockedOwnerModule } from "../store/module-access.ts";
-import { botActivityEvent } from "./activity-event.ts";
+import { botActivityEvent } from "../messengers/bot-activity.ts";
 import type { BotCore } from "./store-queue.ts";
 import { projections, stillCurrent, triggerInput } from "./trigger-current.ts";
 import type { EventProjection } from "./trigger-matcher.ts";

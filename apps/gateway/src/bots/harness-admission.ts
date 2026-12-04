@@ -5,7 +5,7 @@ import type { SqlClient } from "effect/sql";
 import { activeChannelTurn, lockChannelAccount } from "../messengers/conversation-access.ts";
 import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { botConversationAccessKey, lockBotConversationAccess } from "./conversation-access-key.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { sharedHistoryReferences } from "./shared-history.ts";
 import { sharedHistoryCursor } from "./shared-history-cursor.ts";
 import type { BotTurn } from "./types.ts";

@@ -1,4 +1,4 @@
-import { InvalidError, UnavailableError } from "../core/core.ts";
+import { InvalidError, UnavailableError } from "../errors.ts";
 import { Invalid, NotFound } from "../store/store.ts";
 import { SettingsConflict, InstanceConflict, ScheduleConflict } from "../store/index.ts";
 import { Code, ConnectError } from "@connectrpc/connect";

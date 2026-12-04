@@ -7,7 +7,7 @@ import { moduleDisabledMessage } from "../store/module-access.ts";
 import { Invalid } from "../store/errors.ts";
 import { harnessOf } from "../store/instance-config.ts";
 import { sharedBotHistory } from "./shared-history.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { isJsonObject } from "./json.ts";
 import type { BotTurn, ModelMessage } from "./types.ts";
 

@@ -6,7 +6,7 @@ import { isUnplacedComposerTarget } from "@canopy/domain/composer-drafts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "../store/errors.ts";
-import { checkedQuotes } from "../core/quotes.ts";
+import { checkedQuotes } from "../store/quotes.ts";
 import { AttachmentStore, toUiAttachment } from "../store/attachments.ts";
 import { advisorProblem } from "../store/thread-advisor.ts";
 import { toUiQuote } from "../store/quotes.ts";

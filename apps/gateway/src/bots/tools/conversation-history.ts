@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { coreState } from "../../core/core-context.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
 import { readConversationHistory } from "../store-conversation-history.ts";
@@ -55,8 +54,8 @@ export const readConversationHistoryTool = define(
 
     const limit = Math.min(c.integer("limit") ?? 10, MAX_LIMIT);
 
-    const { messages, next, nextOffset } = await c.core[coreState].actions.run(
-      readConversationHistory(c.options.userId, c.turn, {
+    const { messages, next, nextOffset } = await c.host.actions.run(
+      readConversationHistory(c.host.userId, c.turn, {
         query,
         hasAttachments,
         limit,

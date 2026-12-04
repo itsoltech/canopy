@@ -26,10 +26,10 @@ function skillAction<A, E>(
   c: ToolContext,
   run: (sql: SqlClient.SqlClient, owner: string, bot: string) => Effect.Effect<A, E>,
 ) {
-  const owner = c.options.userId;
+  const owner = c.host.userId;
 
   return runDatabase(
-    c.options.runtime,
+    c.host.runtime,
     BotStore.use((s) =>
       s.action(
         c.turn,

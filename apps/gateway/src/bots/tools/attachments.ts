@@ -1,5 +1,4 @@
 import { BOT_READ_ATTACHMENT_TOOL } from "@canopy/domain";
-import { conversationFiles } from "../../core/bot-files.ts";
 import { readBotAttachment } from "../read-attachment.ts";
 import { define, object, str } from "./shared.ts";
 
@@ -9,8 +8,8 @@ export const attachmentTools = [
     "List references to attachments available to this turn. Each entry gives the attachment ID, filename, media type and size. Use the ID to forward the file or try read_attachment to inspect its contents.",
     object({}),
     "Checking files",
-    async ({ core, turn }) =>
-      (await conversationFiles(core, turn)).map((a) => ({
+    async ({ host, turn }) =>
+      (await host.conversationFiles(turn)).map((a) => ({
         id: a.id,
         name: a.name,
         mime_type: a.mime_type,

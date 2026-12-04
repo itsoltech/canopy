@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { botMemoryAccess, type BotMemoryAccess } from "./memory.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import type { BotTurn } from "./types.ts";
 import { attachmentFields, type AttachmentRow } from "../store/attachments.ts";
 import { Invalid } from "../store/errors.ts";

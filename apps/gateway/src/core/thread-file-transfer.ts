@@ -9,19 +9,13 @@ import { Invalid, type CallSource, type ThreadRow } from "../store/index.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { receiveThreadImage } from "./image-receive.ts";
+import type { ThreadFileTransfer } from "../bots/types.ts";
 
 interface ThreadFileRequest {
   media: "image" | "video" | "file";
   paths: readonly string[];
   hash: string;
   markdown?: ImageMessageSource | undefined;
-}
-
-export interface ThreadFileTransfer {
-  input: ImagePublication;
-  lease: ImageLease;
-  files: readonly PreparedAttachment[];
-  chargedBytes: number;
 }
 
 /** Read selected files from pinned worker roots. The caller commits the reservation with its durable result. */

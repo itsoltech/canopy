@@ -60,6 +60,21 @@ export interface StoredAttachment {
   readonly path: string;
 }
 
+/** A bot message keeps its attachments without a worker path. */
+export const storedBotImage = (row: AttachmentRow): StoredAttachment => ({
+  id: row.id,
+  name: row.name,
+  mimeType: row.mime_type,
+  kind: row.kind,
+  sizeBytes: Number(row.size_bytes),
+  ...(row.width && { width: row.width }),
+  ...(row.height && { height: row.height }),
+  sha256: row.sha256,
+  hasThumbnail: row.thumb_sha256 !== null,
+  ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
+  path: "",
+});
+
 export interface NewAttachment {
   readonly ownerUserId: string;
   readonly name: string;

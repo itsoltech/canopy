@@ -10,12 +10,12 @@ import type { ToolResult } from "./types.ts";
 const isUuid = Schema.is(Schema.String.check(Schema.isUUID()));
 const readResult = Schema.decodeUnknownOption(Schema.Struct({ canopy_attachment: Schema.JsonObject }));
 
-export async function readBotAttachment({ options, string, turn }: ToolContext): Promise<ToolResult> {
+export async function readBotAttachment({ host, string, turn }: ToolContext): Promise<ToolResult> {
   const id = string("attachment_id", 36);
 
   if (!isUuid(id)) throw new Invalid("Use an attachment ID from a message or list_attachments.");
 
-  const row = await runDatabase(options.runtime, readableBotAttachment(options.userId, turn, id.toLowerCase()));
+  const row = await runDatabase(host.runtime, readableBotAttachment(host.userId, turn, id.toLowerCase()));
 
   const attachment = create(InputAttachmentSchema, {
     attachmentId: row.id,

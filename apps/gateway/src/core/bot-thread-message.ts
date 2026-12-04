@@ -4,7 +4,8 @@ import { BotStore } from "../bots/store.ts";
 import { Invalid, type CallSource, type ThreadRow } from "../store/index.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { transferThreadFiles, type ThreadFileTransfer } from "./thread-file-transfer.ts";
+import { transferThreadFiles } from "./thread-file-transfer.ts";
+import type { ThreadFileTransfer } from "../bots/types.ts";
 
 export async function sendThreadMessageToBot(
   core: GatewayCore,

@@ -1,7 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { AttachmentKind, AttachmentLimits } from "@canopy/domain";
 import { prepareAttachment, type PreparedAttachment } from "../attachments/prepare.ts";
-import { storedBotImage } from "../bots/attachments.ts";
 import type { BotTurn, ModelInput } from "../bots/types.ts";
 import { messengerAdapter } from "../messengers/adapters.ts";
 import { messengerLabel } from "../messengers/provider.ts";
@@ -9,7 +8,7 @@ import { MAX_SLACK_MESSAGE_FILES } from "../messengers/slack-events.ts";
 import { MessengerStore } from "../messengers/store.ts";
 import type { InboundSlackFile } from "../messengers/store-inbound-files.ts";
 import { importedSlackFiles, slackTurnFiles } from "../connectors/store-slack-attachments.ts";
-import type { AttachmentRow, StoredAttachment } from "../store/attachments.ts";
+import { storedBotImage, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
 import { coreAttachments } from "./core-attachments.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";

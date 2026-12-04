@@ -7,6 +7,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { JsonObject } from "@canopy/domain";
 import { describeBotTool } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
+import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { PLATFORM_TOOLS } from "../../apps/gateway/src/bots/policy.ts";
 import { ruleOptions } from "../../apps/gateway/src/bots/approval-rules.ts";
 import { decode, encode } from "../../apps/web/src/lib/shared/wire.ts";
@@ -65,12 +67,13 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
     const target = await add("Real recipient");
     const project = (await suite.gw.api.getOverview({})).projects.find((p) => p.id === suite.projectId)!;
     const args = { project_id: suite.projectId, project_name: "A trusted fake", bot_name: "Another fake" };
-    const phrase = await describeBotTool(suite.gw.core, start, args);
+    const host = coreBotPlatformHost(suite.gw.core, suite.gw.core[coreState].options);
+    const phrase = await describeBotTool(host, start, args);
     expect(phrase).toContain(project.name);
     expect(ruleOptions(start, args, phrase)[0]?.label).not.toContain("fake");
     const workspace = PLATFORM_TOOLS.find((t) => t.name === "add_workspace")!;
 
-    const adding = await describeBotTool(suite.gw.core, workspace, {
+    const adding = await describeBotTool(host, workspace, {
       ...args,
       worker_id: suite.gw.workerId,
       worker_name: "A fake computer",
@@ -79,14 +82,10 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
     expect(adding).toContain(project.name);
     expect(adding).not.toContain("fake");
     const unknown = Bun.randomUUIDv7();
-    const missing = await describeBotTool(suite.gw.core, start, { project_id: unknown, project_name: "Fake" });
+    const missing = await describeBotTool(host, start, { project_id: unknown, project_name: "Fake" });
     expect(missing).toContain(`a project (${unknown})`);
-    expect(await describeBotTool(suite.gw.core, message, { bot_id: target.id, bot_name: "Fake" })).toContain(
-      "Real recipient",
-    );
-    expect(await describeBotTool(suite.gw.core, message, { bot_id: unknown, bot_name: "Fake" })).toContain(
-      `a bot (${unknown})`,
-    );
+    expect(await describeBotTool(host, message, { bot_id: target.id, bot_name: "Fake" })).toContain("Real recipient");
+    expect(await describeBotTool(host, message, { bot_id: unknown, bot_name: "Fake" })).toContain(`a bot (${unknown})`);
   });
 
   test("scratch starts in the selected No project workspace after approval", async () => {

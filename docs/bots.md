@@ -2193,7 +2193,9 @@ z bieżącymi kolorami urządzenia i zmianami z propozycji. **Create theme** zap
 i wybiera go w profilu przeglądarki lub desktopu, w którym właściciel zatwierdził
 propozycję. [Wygląd i pełne palety](appearance.md#motywy-własne)
 
-Mutacje używają **tych samych metod `GatewayCore` i walidacji co UI API**.
+Mutacje używają **tych samych metod `GatewayCore` i walidacji co UI API**. Narzędzia
+platformy wywołują je przez port `BotPlatformHost` z `bots/ports.ts`, który implementuje
+`core/core-bots-host.ts`; kod w `bots/` nie importuje `core/` ([usługi domenowe](architecture.md#zasady-zależności)).
 `core/action-context.ts` przenosi kontekst transakcji Effect SQL przez asynchroniczne
 metody rdzenia. `BotStore.action` sprawdza lease i zatwierdza mutację oraz wynik razem;
 komendy pozostają w istniejącym outboxie. Hub, wysyłka komend, konfiguracja workera,

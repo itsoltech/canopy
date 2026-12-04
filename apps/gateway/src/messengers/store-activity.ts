@@ -1,9 +1,8 @@
 import { isSqlite, readStrings, confirmedPost } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { attachmentFields, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
-import { storedBotImage } from "../bots/attachments.ts";
-import { activityLabel, botActivityEvent } from "../bots/activity-event.ts";
+import { attachmentFields, storedBotImage, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
+import { activityLabel, botActivityEvent } from "./bot-activity.ts";
 import { messengerActivityContext } from "./activity-label.ts";
 import { messengerLabel, type MessengerProvider } from "./provider.ts";
 

@@ -1,4 +1,4 @@
-import { isSqlite } from "./storage.ts";
+import { isSqlite } from "./sql.ts";
 import { NODE_REF_LENGTH } from "@canopy/domain/computers";
 import type { SqlClient, Statement } from "effect/sql";
 import {
@@ -6,7 +6,7 @@ import {
   appliedChannelAuthors,
   currentChannelEpoch,
   withdrawnChannelInput,
-} from "../messengers/conversation-source.ts";
+} from "./conversation-source.ts";
 import { ownerBotInput } from "./owner-turn.ts";
 
 function requestPart(sql: SqlClient.SqlClient, request: Statement.Fragment, delimiter: string, part: number) {

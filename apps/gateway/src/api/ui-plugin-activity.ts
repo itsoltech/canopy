@@ -2,7 +2,7 @@ import { runDatabase } from "../database-runner.ts";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { pluginActivitySnapshot } from "../bots/plugin-activity-snapshot.ts";
+import { pluginActivitySnapshot } from "../bots/index.ts";
 import { coreState } from "../core/core-context.ts";
 import { actorUserId } from "./actor.ts";
 import type { GatewayCore } from "../core/core.ts";

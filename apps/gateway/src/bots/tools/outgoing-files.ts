@@ -1,4 +1,4 @@
-import { sendBotAttachment } from "../../core/bot-send-attachment.ts";
+import { sendBotAttachment } from "./send-attachment.ts";
 import { botFileCommand } from "./workspace.ts";
 import { define, object, str } from "./shared.ts";
 

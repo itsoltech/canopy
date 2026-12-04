@@ -4,7 +4,7 @@ import type { SqlClient, Statement } from "effect/sql";
 import { canReportBotTurn } from "./report-origin.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import type { BotTurn } from "./types.ts";
 
 /** Queue keys retain the selected physical route. Under the bot lock, a report or question is visible once per audience. */

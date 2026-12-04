@@ -1,6 +1,6 @@
 import { isSqlite } from "./storage.ts";
 import type { SqlClient, Statement } from "effect/sql";
-import { ownerBotInput } from "./owner-turn.ts";
+import { ownerBotInput } from "../messengers/owner-turn.ts";
 
 const privateTurn = (sql: SqlClient.SqlClient, turn: Statement.Fragment) =>
   sql`${turn}.conversation_id IS NULL AND ${turn}.slack_context_epoch IS NULL AND ${turn}.exchange_id IS NULL

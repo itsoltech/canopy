@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { SETTINGS_GUIDE_TOOL, type SettingsGuideArgs } from "@canopy/domain";
-import { findCanopySettings } from "../../apps/gateway/src/core/settings-guide.ts";
+import { findCanopySettings } from "../../apps/gateway/src/settings-guide.ts";
 import { botContexts } from "./fixtures/bot-probe.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { setModules } from "./support/module-settings.ts";

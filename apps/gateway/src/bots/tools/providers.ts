@@ -23,10 +23,10 @@ export const providerTools = [
     "Providers: list configured instances, model selections and availability on accessible workers. Environment variable names only; no values or credentials. Global instance definitions are shared by the installation, like the UI.",
     object({}),
     "Checking providers",
-    async ({ core }) => {
-      const workers = new Set((await core.overview()).workers.map((w) => w.id));
+    async ({ host }) => {
+      const workers = new Set((await host.overview()).workers.map((w) => w.id));
 
-      return (await core.listProviderInstances()).map((i) => instanceView(i, workers));
+      return (await host.listProviderInstances()).map((i) => instanceView(i, workers));
     },
     "read",
   ),
@@ -40,14 +40,14 @@ export const providerTools = [
       "enabled",
     ]),
     "Updating provider availability",
-    ({ core, string, flag, args, action }) =>
+    ({ host, string, flag, args, action }) =>
       action(async () => {
-        const workers = new Set((await core.overview()).workers.map((w) => w.id));
+        const workers = new Set((await host.overview()).workers.map((w) => w.id));
 
         if (!workers.has(string("worker_id"))) throw new NotFound("worker not found");
 
         return instanceView(
-          await core.setInstanceWorker(
+          await host.setInstanceWorker(
             create(ui.SetInstanceWorkerRequestSchema, {
               harness: provider(args["provider"]),
               id: string("provider_instance"),
@@ -68,11 +68,11 @@ export const providerTools = [
       "provider_instance",
     ]),
     "Updating model selections",
-    ({ core, string, list, args, action }) =>
+    ({ host, string, list, args, action }) =>
       action(async () => {
         const harness = provider(args["provider"]);
 
-        const current = (await core.listProviderInstances()).find(
+        const current = (await host.listProviderInstances()).find(
           (i) => i.harness === harness && i.id === string("provider_instance"),
         );
 
@@ -85,7 +85,7 @@ export const providerTools = [
           custom: current.models?.custom ?? [],
         });
 
-        const result = await core.setInstanceModels(
+        const result = await host.setInstanceModels(
           create(ui.SetInstanceModelsRequestSchema, { harness, id: current.id, models }),
         );
 

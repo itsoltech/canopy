@@ -1,5 +1,5 @@
 import { resetConversationScope } from "./reset-conversation-scope.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { isSqlite } from "./storage.ts";
 import type { SqlClient, Statement } from "effect/sql";
 

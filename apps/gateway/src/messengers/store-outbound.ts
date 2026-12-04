@@ -10,9 +10,8 @@ import { slackTimestamp } from "./slack-events.ts";
 import { privateMessengerNotice } from "./store-notify.ts";
 import { queuedReplyFiles } from "./store-outbound-files.ts";
 import { activeChannelTurn, channelTurnAuthors, currentChannelEpoch } from "./conversation-access.ts";
-import { SKIP_SLACK_REPLY } from "../bots/external-instructions.ts";
 import type { BotTurn } from "../bots/types.ts";
-import { messengerLabel, type MessengerProvider } from "./provider.ts";
+import { messengerLabel, SKIP_SLACK_REPLY, type MessengerProvider } from "./provider.ts";
 import type { MessengerAccounts } from "./store-accounts.ts";
 import type { AccountLease, ConversationContext, OutboundMessage, OutboundResult } from "./types.ts";
 

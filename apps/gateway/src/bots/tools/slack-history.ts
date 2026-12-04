@@ -52,11 +52,11 @@ export const readSlackChannelHistory = define(
       throw new Invalid("Use the timestamp of the first message in the thread.");
 
     const authors = () =>
-      c.core.messengers.run((s) => s.slackHistoryAuthors(c.options.userId, c.turn, accountId, channelId));
+      c.host.messengers.run((s) => s.slackHistoryAuthors(c.host.userId, c.turn, accountId, channelId));
 
     await authors();
-    const transport = c.options.messengerTransport;
-    const { botToken } = await c.core.messengers.run((s) => s.credentials(c.options.userId, accountId, transport));
+    const transport = c.host.messengerTransport;
+    const { botToken } = await c.host.messengers.run((s) => s.credentials(c.host.userId, accountId, transport));
     const cursor = c.optional("cursor");
 
     const fields = new URLSearchParams({

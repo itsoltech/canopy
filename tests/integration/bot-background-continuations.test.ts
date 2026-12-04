@@ -14,6 +14,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
@@ -303,7 +304,13 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     const spec = areaTool.get("create_routine")!.spec;
     const creation = await bots.run((s) => s.planCall(creator, "create", spec, config));
     const routine = creation.id;
-    const created = await botPlatform(suite.current, suite.current[coreState].options, creator, creation);
+
+    const created = await botPlatform(
+      coreBotPlatformHost(suite.current, suite.current[coreState].options),
+      creator,
+      creation,
+    );
+
     expect(created).toMatchObject({ id: routine });
     await bots.run((s) => s.finish(creator, "completed", ""));
     const work = await watch(thread, id, { routineId: routine, routineTitle: "Check progress" });
@@ -339,7 +346,13 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     expect(questionTurn.client_request_id).toBe(`thread-question:${work.callId}:${requestId}`);
     const read = areaTool.get("read_thread")!.spec;
     const readCall = await bots.run((s) => s.planCall(questionTurn, "read-question", read, { thread_id: thread }));
-    const preview = await botPlatform(suite.current, suite.current[coreState].options, questionTurn, readCall);
+
+    const preview = await botPlatform(
+      coreBotPlatformHost(suite.current, suite.current[coreState].options),
+      questionTurn,
+      readCall,
+    );
+
     expect(preview).toMatchObject({
       turns: [],
       messages: [],

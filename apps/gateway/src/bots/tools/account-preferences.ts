@@ -11,12 +11,10 @@ import {
 import { settingsSearchWords } from "@canopy/domain/design/settings";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { coreState } from "../../core/core-context.ts";
-import { coreSettings } from "../../core/core-settings.ts";
-import { findCanopySettings } from "../../core/settings-guide.ts";
+import { findCanopySettings } from "../../settings-guide.ts";
 import { Invalid } from "../../store/errors.ts";
-import { SettingsConflict, type AppearancePreferencePatch } from "../../store/settings.ts";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { SettingsConflict, SettingsStore, type AppearancePreferencePatch } from "../../store/settings.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
 import { define, object, settingsVersion, str, type PlatformTool, type ToolContext } from "./shared.ts";
 
 const catalogue = [colorSchemePreference, threadWidthPreference];
@@ -26,12 +24,12 @@ type Setting = (typeof catalogue)[number];
 const MAX_MATCHES = 5;
 
 async function ownerTurn(c: ToolContext, needsApproval = false) {
-  const { core, options, turn, call } = c;
+  const { host, turn, call } = c;
 
-  await core[coreState].actions.run(
+  await host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* requireOwnerBotTurn(sql, options.userId, turn, "Canopy preferences require a private owner message.");
+      yield* requireOwnerBotTurn(sql, host.userId, turn, "Canopy preferences require a private owner message.");
 
       if (needsApproval) {
         const approved = yield* sql`SELECT 1 FROM bot_approvals
@@ -53,7 +51,7 @@ function settingById(c: ToolContext): Setting {
   return setting;
 }
 
-const userSettings = (c: ToolContext) => coreSettings(c.core, (s) => s.user(c.options.userId));
+const userSettings = (c: ToolContext) => c.host.actions.run(SettingsStore.use((s) => s.user(c.host.userId)));
 
 function currentValue(setting: Setting, settings: ui.UserSettings) {
   return setting.field === "colorScheme"
@@ -109,7 +107,7 @@ const setPreference: PlatformTool = {
         const { setting, value, expectedVersion } = requestedChange(c);
         const appearancePreference = preferencePatch(setting, value);
 
-        const saved = await c.core.updateUserSettings(create(ui.UpdateUserSettingsRequestSchema, { expectedVersion }), {
+        const saved = await c.host.updateUserSettings(create(ui.UpdateUserSettingsRequestSchema, { expectedVersion }), {
           appearancePreference,
         });
 

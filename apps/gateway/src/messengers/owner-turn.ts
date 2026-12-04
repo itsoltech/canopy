@@ -1,8 +1,8 @@
-import { databaseNow } from "./storage.ts";
+import { databaseNow } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/errors.ts";
-import type { BotTurn } from "./types.ts";
+import type { BotTurn } from "../bots/types.ts";
 
 /** The t turn and its m input message must both belong to this private owner conversation. */
 export function ownerBotInput(sql: SqlClient.SqlClient, historical = false) {

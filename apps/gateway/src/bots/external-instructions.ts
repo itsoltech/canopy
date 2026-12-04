@@ -1,10 +1,7 @@
-import { messengerLabel, type MessengerProvider } from "../messengers/provider.ts";
+import { messengerLabel, SKIP_SLACK_REPLY, type MessengerProvider } from "../messengers/provider.ts";
 import type { ConversationContext } from "../messengers/types.ts";
 import { Invalid } from "../store/store.ts";
 import type { BotTurn, ToolSpec } from "./types.ts";
-
-/** The tool kept its original name across providers; durable tool calls refer to it. */
-export const SKIP_SLACK_REPLY = "skip_slack_reply";
 
 const mentionHints: Record<MessengerProvider, string> = {
   slack: "To deliberately mention a person, use <@USER_ID> with their Slack user ID.",

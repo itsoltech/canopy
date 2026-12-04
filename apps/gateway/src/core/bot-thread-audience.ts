@@ -22,7 +22,7 @@ import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { canSendToProjectThread } from "./bot-project-thread-control.ts";
 import { sharedDelegatedThreads } from "./bot-shared-threads.ts";
-import { forwardingIds } from "./bot-files.ts";
+import { forwardingIds } from "../bots/forwarding.ts";
 
 export const THREAD_AUDIENCE_ERROR = "Choose a thread delegated from this conversation, or start a new thread here.";
 

@@ -4,7 +4,7 @@ import type { SqlClient } from "effect/sql";
 import { activeConversationSource } from "../messengers/conversation-access.ts";
 import { messengerActivityContext } from "../messengers/activity-label.ts";
 import { messengerLabel, type MessengerProvider } from "../messengers/provider.ts";
-import { activityLabel } from "./activity-event.ts";
+import { activityLabel } from "../messengers/bot-activity.ts";
 import { ownerModule } from "../store/module-access.ts";
 import { statusPhrase } from "./policy.ts";
 import type { BotRow, ToolSpec } from "./types.ts";
