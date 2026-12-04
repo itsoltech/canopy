@@ -1,3 +1,5 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- Consumers outside the worker also need the WASM entry's ambient declaration.
+/// <reference path="./libheif.d.ts" />
 import libheif, { type HeifPixels } from "libheif-js/wasm-bundle";
 
 declare const self: Worker;
