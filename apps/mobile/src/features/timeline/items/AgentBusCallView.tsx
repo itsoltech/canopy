@@ -8,6 +8,7 @@ import { styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
 import { useTimelineThread } from "../directory";
 import { ItemFrame } from "../ItemFrame";
+import { activityHeader } from "../activity-header";
 import { BusBody } from "./bus/BusBody";
 import { MessageDeliveryCard, SubagentCard } from "./bus/BusCards";
 import { ThreadLink } from "./bus/ThreadLink";
@@ -83,10 +84,12 @@ export function AgentBusCallView({ call, status }: { call: AgentBusCall; status:
       label={[look.title, aboutTitle, more].filter(Boolean).join(" ")}
       title={
         <View style={[styles.row, { gap: 6, minWidth: 0 }]}>
-          <Text numberOfLines={1} style={[styles.work, { flexShrink: 0, maxWidth: "70%", color: violet }]}>
+          <Text numberOfLines={1} style={[activityHeader.title, { flexShrink: 0, maxWidth: "70%", color: violet }]}>
             {look.title}
           </Text>
-          {about ? <ThreadLink threadId={about} fallback={tool === "wait_threads" ? "Thread" : fallback} /> : null}
+          {about ? (
+            <ThreadLink threadId={about} fallback={tool === "wait_threads" ? "Thread" : fallback} compact />
+          ) : null}
           {more ? <Text style={[styles.workMeta, { color: c.muted }]}>{more}</Text> : null}
         </View>
       }

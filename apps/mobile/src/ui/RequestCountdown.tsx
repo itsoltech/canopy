@@ -3,6 +3,8 @@ import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { styles, useColors } from "./theme";
 import { useLiveTime } from "./time";
 
+export const requestCountdownWidth = 112;
+
 /**
  * Time left to answer a request with a known deadline, as on the web: "Expires in 1:45" (or "in 20 hours"), amber
  * in the last 25 s,
@@ -47,7 +49,7 @@ export function RequestCountdown({
       style={[
         styles.caption,
         {
-          minWidth: 112,
+          minWidth: requestCountdownWidth,
           minHeight: 20,
           textAlign: "right",
           fontVariant: ["tabular-nums"],

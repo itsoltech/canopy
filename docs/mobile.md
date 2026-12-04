@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-04, kod źródłowy). Nagłówki konsultacji doradcy i poszczególnych
+wpisów narzędzi używają tej samej skali co nagłówki grup narzędzi i rozumowania.
+Wpisy rozwijane dotykiem mają obszar dotyku o wysokości co najmniej 44 dp.
+Na wąskich ekranach licznik czasu prośby mieści się w kolumnie jej tytułu.
+
 Status (2026-12-03, kod źródłowy). Ostrzeżenie o limicie mieści się w jednym
 wierszu panelu nad edytorem wątku. Pokazuje informację o rozliczeniu albo
 najbardziej wykorzystany limit, a licznik wskazuje pozostałe ostrzeżenia.
@@ -2418,8 +2423,10 @@ retencji widoków; nie są zapisywane na dysku. Pomiary wysokości komórek nada
 do instancji natywnej `FlatList` i nie przechodzą między ekranami. Preferencje dotyczą tego
 telefonu i leżą w `device-preferences.json` w katalogu dokumentów aplikacji
 (`src/storage/preferences.ts`), nie w ustawieniach gatewaya. Wiersze pracy mają
-stopień `work` (15/13), komendy są monospace. Nagłówki rozumowania i grup narzędzi
-używają wariantu 13 dp z ikonami 14 dp i tłem wysokim na co najmniej 40 dp.
+stopień `work` (15/13). Nagłówki grup i poszczególnych wpisów aktywności, w tym
+konsultacji doradcy i rozumowania, mają tekst 13 dp i ikony 14 dp. Samodzielne
+wiersze mają tło o wysokości co najmniej 40 dp, a wpisy w grupie korzystają z jej
+tła. Polecenia powłoki w nagłówkach są zapisane krojem monospace 12 dp.
 Tura powłoki (`Turn.shell_command`) ma kartę
 z kodem wyjścia, 4 wierszami wyniku i „Show output”. Po karcie pokazuje tę samą pracę
 i odpowiedź agenta co zwykła tura; odpowiedź pozostaje poza foldem, a zakończona praca

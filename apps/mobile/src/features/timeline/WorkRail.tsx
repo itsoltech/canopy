@@ -6,7 +6,8 @@ import { sameItems } from "@canopy/domain/same-items";
 import type { WorkGroupChoices } from "@canopy/domain/work-group-choices";
 import { useColors } from "../../ui/theme";
 import { WorkGroup } from "./WorkFold";
-import { ActivityGroup, activityHeader, activitySurface } from "./activity-header";
+import { ActivityGroup } from "./activity-header";
+import { ActivitySurface } from "./ActivitySurface";
 import { workRows, type BodyRow, type WorkRow } from "./turn-plan";
 import { BodyRowView } from "./TimelineBodyRow";
 import { TimelineDisclosure } from "./TimelineDisclosure";
@@ -28,7 +29,6 @@ const ToolGroup = memo(function ToolGroup({
   ended: boolean;
   choices: WorkGroupChoices;
 }) {
-  const c = useColors();
   const target = useThreadScrollTarget();
 
   const [, setOpen] = useState(() => {
@@ -40,8 +40,7 @@ const ToolGroup = memo(function ToolGroup({
   const open = choices.open(row.key, !ended, expanded);
 
   return (
-    <View style={activityHeader.compact}>
-      <View pointerEvents="none" style={[activityHeader.compactSurface, activityHeader.shell, activitySurface(c)]} />
+    <ActivitySurface>
       <WorkGroup
         label={row.label}
         open={open}
@@ -64,7 +63,7 @@ const ToolGroup = memo(function ToolGroup({
           </View>
         </ActivityGroup>
       </TimelineDisclosure>
-    </View>
+    </ActivitySurface>
   );
 });
 

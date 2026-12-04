@@ -10,6 +10,7 @@ import { font, styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
 import { CodeBlock } from "../CodeBlock";
 import { ItemFrame } from "../ItemFrame";
+import { activityHeader } from "../activity-header";
 import { useTimelineThread } from "../directory";
 import { RawToggle } from "./parts";
 
@@ -58,7 +59,7 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
       label={[kind, subject || preview, by].filter(Boolean).join(" ")}
       title={
         <RequestHeader expiresAt={prompt.expiresAt} pending={!prompt.outcome}>
-          <Text numberOfLines={1} style={[styles.work, { color: c.soft }]}>
+          <Text numberOfLines={1} style={[activityHeader.title, { color: c.soft }]}>
             {kind}
             {preview ? <Text style={{ color: c.muted }}>{`  ${preview}`}</Text> : null}
             {subject ? <Text style={{ color: c.strong }}>{`  ${subject}`}</Text> : null}
