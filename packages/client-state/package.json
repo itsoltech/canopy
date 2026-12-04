@@ -24,6 +24,7 @@
     "./github-lifecycle-display": "./src/github-lifecycle-display.ts",
     "./github-pr-picker": "./src/github-pr-picker.ts",
     "./linked-snapshot": "./src/linked-snapshot.ts",
+    "./owner-activity": "./src/owner-activity.ts",
     "./pending-send": "./src/pending-send.ts",
     "./pr-check-display": "./src/pr-check-display.ts",
     "./retained-threads": "./src/retained-threads.ts",

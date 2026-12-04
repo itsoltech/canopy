@@ -1,5 +1,9 @@
 # Statystyki użycia Canopy
 
+Status (2026-12-04, kod źródłowy). Aplikacja mobilna otwiera **Activity** z ikony
+kalendarza obok **Usage**. Raport pokazuje sumy oraz statyczną mozaikę dziennych
+tur z całego okresu, ułożoną w dwa pasy. [Activity na iOS i Androidzie](mobile.md#statystyki-aktywności)
+
 Status (2026-12-02, kod źródłowy). Web i Desktop mają widok **Activity** pod ikoną
 kalendarza obok **Usage**. Pokazuje ostatnie 365 dni UTC i pozwala udostępnić
 kartę z logotypem Canopy i gradientem w wybranym układzie i stylu.
@@ -41,10 +45,11 @@ Dostępność nightly/beta/stable według [release.md](release.md).
 
 ## Statystyki aktywności
 
-Widok pokazuje sumy dla ostatnich 365 dni kalendarzowych UTC i wartości dla
-wybranego dnia. Wybór metryki zmienia kalendarz. Aktywny dzień zawiera co
-najmniej jeden utworzony wątek, rozpoczętą turę lub wiadomość. Najdłuższa
-seria obejmuje kolejne aktywne dni w widocznym okresie.
+Widok pokazuje sumy dla ostatnich 365 dni kalendarzowych UTC. W webie i
+Desktopie wybór metryki zmienia kalendarz, a wybór dnia pokazuje jego
+wartości. Aktywny dzień zawiera co najmniej jeden utworzony wątek, rozpoczętą
+turę lub wiadomość. Najdłuższa seria obejmuje kolejne aktywne dni w widocznym
+okresie.
 
 | Metryka | Sposób liczenia |
 |---|---|
@@ -68,8 +73,8 @@ lub cofnięcie historii nie odejmuje zapisanej aktywności. Migracja SQLite do
 wersji 7 jednorazowo uzupełnia statystyki z dostępnych lokalnie rekordów.
 Wcześniejsza wyczyszczona historia nie jest dostępna do rekonstrukcji.
 
-**Share activity** pokazuje podgląd karty z logotypem Canopy, zakresem dat,
-sumami, wybranym kalendarzem i długością serii. Wybór układu zmienia wymiary PNG
+W webie i Desktopie **Share activity** pokazuje podgląd karty z logotypem Canopy,
+zakresem dat, sumami, wybranym kalendarzem i długością serii. Wybór układu zmienia wymiary PNG
 i rozmieszczenie danych: poziomy 1200 × 628, kwadratowy 1080 × 1080 lub pionowy
 1080 × 1350 z kalendarzem podzielonym na dwa pasy. Styl można ustawić niezależnie
 od układu. Dostępne są Canopy, Paper, Midnight i **Match appearance**, który

@@ -59,3 +59,22 @@ export function activityCalendar(days: ui.OwnerActivityDay[], metric: Metric) {
 }
 
 export type ActivityCalendar = ReturnType<typeof activityCalendar>;
+
+export function activityCalendarBands(calendar: ActivityCalendar, count: number) {
+  const weeks = Math.ceil(calendar.weeks / count);
+
+  return Array.from({ length: count }, (_, index) => {
+    const firstWeek = index * weeks;
+    const endWeek = firstWeek + weeks;
+    const cells = calendar.cells.filter(({ week }) => week >= firstWeek && week < endWeek);
+    const months = calendar.months.filter(({ week }) => week >= firstWeek && week < endWeek);
+    const firstDay = cells[0]?.day.day;
+
+    if (firstDay && (months[0]?.week ?? Infinity) >= firstWeek + 2)
+      months.unshift({ week: firstWeek, label: activityMonth(firstDay) });
+
+    return { firstWeek, weeks, cells, months };
+  });
+}
+
+export type ActivityCalendarBand = ReturnType<typeof activityCalendarBands>[number];

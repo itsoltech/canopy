@@ -5,15 +5,20 @@ import { sidebarUsageAccounts } from "@canopy/domain/sidebar-usage";
 import { usageSummary, usageSummaryGlance, usageSummaryNotes } from "@canopy/domain/usage-summary";
 import { Icon } from "../../ui/Icon";
 import { useSettingsResource } from "../settings/resource";
-import { useColors } from "../../ui/theme";
+import { styles, useColors } from "../../ui/theme";
 import { useTimeLabel } from "../../ui/time";
+import { ConnectionStatus, type StreamState } from "./ConnectionStatus";
 import { UsageSummarySheet } from "./UsageSummarySheet";
 import { usageColor } from "./usage-color";
 
-/** Fixed slot: incremental overview reports never move adjacent footer actions. */
-export function SidebarUsage({ workers }: { workers: readonly ui.Worker[] }) {
+const limitsWidth = 56;
+const connectionWidth = 28;
+const statusGap = 4;
+
+export function SidebarFooterStatus({ workers, stream }: { workers: readonly ui.Worker[]; stream: StreamState }) {
   const c = useColors();
   const [open, setOpen] = useState(false);
+  const [statusWidth, setStatusWidth] = useState(0);
   const minute = useTimeLabel((now) => String(Math.floor(now / 60_000)), true);
   const now = Number(minute) * 60_000;
   const accounts = useMemo(() => sidebarUsageAccounts(workers, now), [workers, now]);
@@ -30,9 +35,19 @@ export function SidebarUsage({ workers }: { workers: readonly ui.Worker[] }) {
 
   const label = `Show provider limits. ${[...glance.map((item) => `${item.label}.`), ...notes.map((note) => note.text)].join(" ")}`;
 
+  const showLimits = glance.length > 0 || usageProxies.length > 0;
+  const limitsSpace = showLimits ? limitsWidth + statusGap : 0;
+  const width = limitsSpace + connectionWidth;
+
   return (
-    <View style={{ width: 56, height: 44, flexShrink: 0 }}>
-      {glance.length > 0 || usageProxies.length > 0 ? (
+    <View
+      onLayout={(event) => setStatusWidth(event.nativeEvent.layout.width)}
+      style={[
+        styles.row,
+        { minWidth: width, flexBasis: width, flexGrow: 1, flexShrink: 0, justifyContent: "flex-end", gap: statusGap },
+      ]}
+    >
+      {showLimits && (
         <>
           <Pressable
             accessibilityRole="button"
@@ -40,8 +55,9 @@ export function SidebarUsage({ workers }: { workers: readonly ui.Worker[] }) {
             accessibilityState={{ expanded: open }}
             onPress={() => setOpen(true)}
             style={({ pressed }) => ({
-              width: 56,
+              width: limitsWidth,
               height: 44,
+              flexShrink: 0,
               alignItems: "center",
               justifyContent: "center",
               gap: 4,
@@ -72,7 +88,10 @@ export function SidebarUsage({ workers }: { workers: readonly ui.Worker[] }) {
           </Pressable>
           <UsageSummarySheet open={open} onClose={() => setOpen(false)} rows={rows} notes={notes} now={now} />
         </>
-      ) : null}
+      )}
+      <View style={{ flexShrink: 1, minWidth: connectionWidth }}>
+        <ConnectionStatus stream={stream} compact={statusWidth - limitsSpace < 128} />
+      </View>
     </View>
   );
 }
