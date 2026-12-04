@@ -276,14 +276,20 @@ describe("Codex rollout", () => {
     });
   });
 
-  test("an abort the client asked for is the user's; the command keeps its real end", async () => {
+  test("a user-aborted turn preserves the command's reported exit code", async () => {
     const record = await readCodexTurn(fixture("codex-rollout.jsonl"), 0, "turn-stop", "platform-turn");
     expect(record?.end).toMatchObject({
       outcome: TurnOutcome.INTERRUPTED,
       source: TurnEndSource.USER,
       reason: "interrupted",
     });
-    expect(summary(record!.items)).toEqual([["exec-cmd-2", "FAILED", "commandExecution"]]);
+    expect(record?.items).toMatchObject([
+      {
+        itemId: "exec-cmd-2",
+        status: ItemStatus.COMPLETED,
+        content: { case: "commandExecution", value: { exitCode: 143 } },
+      },
+    ]);
   });
 
   test("without the Codex turn id, the first turn after the offset is the turn", async () => {
