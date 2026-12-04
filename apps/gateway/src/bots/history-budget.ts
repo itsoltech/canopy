@@ -40,7 +40,7 @@ export function budgetedHistory(messages: readonly ModelMessage[]): HistoryEntry
   return [
     {
       role: "canopy_note",
-      text: `${start} earlier messages are omitted here to fit the model's context window. Canopy keeps the full conversation; ask the user if you need something from it.`,
+      text: `${start} earlier messages are omitted here to fit the model's context window. Use read_conversation_history when it is available to recover earlier messages.`,
     },
     ...messages.slice(start, inputAt),
     ...current,

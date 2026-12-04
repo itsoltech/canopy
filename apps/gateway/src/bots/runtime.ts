@@ -15,7 +15,7 @@ import { botView, BotStore } from "./store.ts";
 import type { BotModel, BotSteerDelivery, BotTurn, ModelInput } from "./types.ts";
 import { runToolCall, turnInstructions, WAITING } from "./turn-steps.ts";
 import { HarnessTools } from "./harness-tools.ts";
-import { externalInstructions } from "./external-instructions.ts";
+import { botToolGuidance, externalInstructions } from "./external-instructions.ts";
 import { watchConversation } from "./watch-conversation.ts";
 
 /** Model implementations are pluggable; whatever they return becomes stored JSON only as an object. */
@@ -209,14 +209,17 @@ export class BotsRuntime {
           throw new Error("Bot tool-round limit reached");
         await this.run((s) => s.status(turn, "Typing…"));
 
+        const conversation = turn.conversation_id ? await this.run((s) => s.conversationContext(turn)) : undefined;
+
         const reply = await this.#reply(turn.bot_id, {
           ...input,
           // A snapshot: model implementations may keep their input, and the loop appends to its own list.
           messages: [...messages],
           instructions: [
             turn.conversation_id
-              ? `You are ${config.name}.\n${config.instructions}\n\n${externalInstructions(await this.run((s) => s.conversationContext(turn)))}\n\n${botApprovalContext(config)} Current time: ${this.now().toISOString()}. Web access is ${config.webAccess === false ? "disabled" : "enabled"}. Conversation files are ${config.files === false ? "disabled" : "enabled"}.`
+              ? `You are ${config.name}.\n${config.instructions}\n\n${externalInstructions(conversation)}\n\n${botApprovalContext(config)} Current time: ${this.now().toISOString()}. Web access is ${config.webAccess === false ? "disabled" : "enabled"}. Conversation files are ${config.files === false ? "disabled" : "enabled"}.`
               : await turnInstructions(step, turn, config, () => this.now(), input.isolatedInput),
+            botToolGuidance(input.tools, input.sharedConversation, conversation),
             guidance,
           ]
             .filter(Boolean)

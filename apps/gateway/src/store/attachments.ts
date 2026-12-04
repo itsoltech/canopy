@@ -1,6 +1,5 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
@@ -192,7 +191,6 @@ export class AttachmentStore extends Context.Service<
     threadBlob(ownerUserId: string, threadId: string, sha256: string): Fx<{ data: Uint8Array; mimeType: string }>;
     /** An attachment's bytes for a worker: only of a thread that runs on that worker. */
     workerBlob(workerId: string, threadId: string, sha256: string): Fx<Uint8Array>;
-    workerBotBlob(workerId: string, botId: string, turnId: string, sha256: string): Fx<Uint8Array>;
     /** Where the worker keeps attachments (Hello.attachments_root) and its OS; root empty = no attachment support. */
     workerRoot(workerId: string): Fx<{ root: string; os: string }>;
   }
@@ -284,25 +282,6 @@ export class AttachmentStore extends Context.Service<
                    AND EXISTS (SELECT 1 FROM attachments a JOIN threads t ON t.id = a.thread_id
                                 WHERE a.sha256 = b.sha256 AND a.thread_id = ${threadId} AND t.worker_id = ${workerId}
                                   AND t.owner_user_id=a.owner_user_id AND t.deleted_at IS NULL)`.pipe(
-                Effect.flatMap((rows) => readBlob(sql, rows, "attachment", sha256)),
-                Effect.map((blob) => blob.data),
-              )
-            : Effect.fail(new NotFound("attachment not found")),
-
-        workerBotBlob: (workerId, botId, turnId, sha256) =>
-          UUID.test(botId) && UUID.test(turnId) && SHA256.test(sha256)
-            ? sql<BlobMeta>`
-                SELECT octet_length(bl.data) AS stored, bl.mime_type, CAST(bl.size_bytes AS TEXT) AS size_bytes FROM blobs bl WHERE bl.sha256=${sha256}
-                AND EXISTS (SELECT 1 FROM attachments a JOIN bots b ON b.id=a.bot_id
-                  JOIN bot_harness_turns h ON h.bot_id=b.id JOIN bot_turns t ON t.id=h.turn_id
-                  JOIN bot_turns input ON input.id=a.bot_turn_id AND input.bot_id=b.id
-                  WHERE input.conversation_id IS NOT DISTINCT FROM t.conversation_id AND a.sha256=bl.sha256 AND b.id=${botId}
-                    AND a.owner_user_id=b.owner_user_id AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-                    AND h.turn_id=${turnId} AND h.worker_id=${workerId}
-                    AND NOT EXISTS (SELECT 1 FROM bot_tool_calls c WHERE c.turn_id=a.bot_turn_id AND c.status='completed'
-                      AND c.tool->>'source'='platform' AND c.tool->>'name'=${PLUGIN_PROPOSAL_TOOL}
-                      AND c.result->>'status'='proposed' AND c.result->>'attachment_id'=CAST(a.id AS TEXT))
-                    AND h.outcome IS NULL AND t.status='running')`.pipe(
                 Effect.flatMap((rows) => readBlob(sql, rows, "attachment", sha256)),
                 Effect.map((blob) => blob.data),
               )

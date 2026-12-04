@@ -8,6 +8,7 @@ import {
   ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+  BOT_CONVERSATION_RECOVERY_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
@@ -147,6 +148,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
     "full_access",
     CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
     AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+    BOT_CONVERSATION_RECOVERY_CAPABILITY,
     "bot_harness_v1",
     "generate_text",
     "bot_conversations_v1",

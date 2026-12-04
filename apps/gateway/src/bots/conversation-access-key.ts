@@ -1,6 +1,6 @@
 import { rowLock, isSqlite } from "./storage.ts";
-import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
+import { Effect, Schema } from "effect";
+import type { SqlClient, Statement } from "effect/sql";
 import { availableConnector } from "../github/installed-repositories.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 
@@ -21,26 +21,92 @@ export function lockBotConversationAccess(sql: SqlClient.SqlClient, owner: strin
   });
 }
 
-/** Include account revisions so replacing a credential invalidates native results even when the tool schemas match. */
-export function botConversationAccessKey(sql: SqlClient.SqlClient, owner: string, bot: string) {
-  const accounts = sql`FROM connector_accounts a LEFT JOIN github_accounts g
-    ON g.id=a.github_account_id AND g.owner_user_id=a.owner_user_id
-    WHERE ${grantedConnector(sql, owner, bot)} AND ${availableConnector(sql, owner, "a")}`;
-
+function readBotConversationAccess(sql: SqlClient.SqlClient, owner: string, bot: string, includeContinuity: boolean) {
+  const sqlite = isSqlite(sql);
   const threads = botThreadConnection(sql, owner);
 
-  const key = isSqlite(sql)
-    ? sql`config_content_hash(json_array(json(b.configuration->'projectScope'),json(b.configuration->'files'),
-        json(b.configuration->'webAccess'),json(CASE WHEN ${threads} THEN 'true' ELSE 'false' END),
-        json((SELECT CASE WHEN count(*)>0 THEN json_group_array(json_array(a.id,a.revision,a.status,
-          md5(canopy_pg_jsonb_text(a.tools)),g.revision) ORDER BY a.id) END ${accounts}))))`
-    : sql`encode(sha256(convert_to(jsonb_build_array(b.configuration->'projectScope',b.configuration->'files',
-        b.configuration->'webAccess',${threads}, (SELECT jsonb_agg(jsonb_build_array(a.id,a.revision,a.status,
-          md5(a.tools::text),g.revision) ORDER BY a.id) ${accounts}))::text,'UTF8')),'hex')`;
+  const scope = sqlite
+    ? sql`json(b.configuration->'projectScope'),json(b.configuration->'files'),
+        json(b.configuration->'webAccess'),json(CASE WHEN ${threads} THEN 'true' ELSE 'false' END)`
+    : sql`b.configuration->'projectScope',b.configuration->'files',b.configuration->'webAccess',${threads}`;
+
+  const key = sqlite
+    ? sql`config_content_hash(json_array(${scope},json((SELECT CASE WHEN count(*)>0 THEN json_group_array(
+        json_array(id,revision,status,md5(canopy_pg_jsonb_text(tools)),github_revision) ORDER BY id)
+        END FROM authorized_connectors)))) || b.history_generation`
+    : hashJson(
+        sql,
+        sql`jsonb_build_array(${scope},(SELECT jsonb_agg(
+          jsonb_build_array(id,revision,status,md5(tools::text),github_revision) ORDER BY id) FROM authorized_connectors))`,
+      );
 
   return sql<{
     key: string;
-  }>`SELECT ${key} ${isSqlite(sql) ? sql`|| b.history_generation` : sql``} AS key FROM bots b WHERE b.id=${bot} AND b.owner_user_id=${owner}`.pipe(
-    Effect.map(([row]) => row?.key ?? ""),
+    non_connector_key?: string;
+    connector_fingerprints_json?: string;
+  }>`WITH authorized_connectors AS (
+    SELECT a.id,a.revision,a.status,a.tools,g.revision AS github_revision
+    FROM connector_accounts a LEFT JOIN github_accounts g
+      ON g.id=a.github_account_id AND g.owner_user_id=a.owner_user_id
+    WHERE ${grantedConnector(sql, owner, bot)} AND ${availableConnector(sql, owner, "a")}
+  )
+  SELECT ${key} AS key ${includeContinuity ? continuityColumns(sql, scope) : sql``}
+  FROM bots b WHERE b.id=${bot} AND b.owner_user_id=${owner}`.pipe(Effect.map(([row]) => row));
+}
+
+function hashJson(sql: SqlClient.SqlClient, value: Statement.Fragment) {
+  return isSqlite(sql)
+    ? sql`config_content_hash(${value})`
+    : sql`encode(sha256(convert_to((${value})::text,'UTF8')),'hex')`;
+}
+
+function continuityColumns(sql: SqlClient.SqlClient, scope: Statement.Fragment) {
+  const sqlite = isSqlite(sql);
+
+  const nonConnectorKey = hashJson(
+    sql,
+    sqlite ? sql`json_array(${scope},b.history_generation)` : sql`jsonb_build_array(${scope})`,
   );
+
+  // Keep the 64-bit revisions exact even when the SQL JSON passes through JavaScript.
+  const identity = sql`id,CAST(revision AS TEXT),status,CAST(github_revision AS TEXT)`;
+
+  const fingerprint = hashJson(
+    sql,
+    sqlite ? sql`json_array(${identity},json(tools))` : sql`jsonb_build_array(${identity},tools)`,
+  );
+
+  const fingerprints = sqlite
+    ? sql`json_group_object(id,${fingerprint})`
+    : sql`COALESCE(jsonb_object_agg(id,${fingerprint}),'{}'::jsonb)::text`;
+
+  return sql`,${nonConnectorKey} AS non_connector_key,
+    (SELECT ${fingerprints} FROM authorized_connectors) AS connector_fingerprints_json`;
+}
+
+const decodeFingerprints = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)));
+
+export interface BotConversationAccess {
+  key: string;
+  nonConnectorKey: string;
+  connectorFingerprints: Record<string, string>;
+}
+
+export function botConversationAccess(sql: SqlClient.SqlClient, owner: string, bot: string) {
+  return readBotConversationAccess(sql, owner, bot, true).pipe(
+    Effect.map((row): BotConversationAccess | undefined =>
+      row?.non_connector_key && row.connector_fingerprints_json
+        ? {
+            key: row.key,
+            nonConnectorKey: row.non_connector_key,
+            connectorFingerprints: decodeFingerprints(row.connector_fingerprints_json),
+          }
+        : undefined,
+    ),
+  );
+}
+
+/** Durable admission uses the full access key, including every connector account and its revision. */
+export function botConversationAccessKey(sql: SqlClient.SqlClient, owner: string, bot: string) {
+  return readBotConversationAccess(sql, owner, bot, false).pipe(Effect.map((row) => row?.key ?? ""));
 }

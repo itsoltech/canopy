@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, Provider, type InputAttachment, type RunBotTurn } from "@canopy/contracts";
+import { BOT_READ_ATTACHMENT_TOOL } from "@canopy/domain";
 import { verifyAttachment } from "../attachments/files.ts";
 import { forModel, MAX_SOURCE_BYTES } from "../images/normalize.ts";
 import { platformMcp, type McpAttachmentResult } from "../providers/mcp-bus.ts";
@@ -33,12 +34,20 @@ export function botConnectorMcp(
 
       return results ? results.format(result) : result;
     },
-    attachmentContent: (attachments, signal) => {
+    attachmentContent: (attachments, signal, call) => {
       const active = AbortSignal.any([turnSignal, signal]);
+      const readAttachment = !call.connectorAccountId && call.toolName === BOT_READ_ATTACHMENT_TOOL;
 
       return botConnectorAttachments(
         attachments,
-        (sha) => worker.fetchBlob(input.botId, sha, input.turnId, active),
+        ({ sha256, attachmentId }) =>
+          worker.fetchBlob(
+            input.botId,
+            sha256,
+            input.turnId,
+            active,
+            readAttachment ? { callId: call.callId, attachmentId } : undefined,
+          ),
         active,
       );
     },
@@ -48,7 +57,7 @@ export function botConnectorMcp(
 /** Decode gateway-bound tool attachments in memory; their paths are irrelevant to a bot session. */
 async function botConnectorAttachments(
   attachments: readonly InputAttachment[],
-  fetch: (sha: string) => Promise<Uint8Array>,
+  fetch: (attachment: InputAttachment) => Promise<Uint8Array>,
   signal: AbortSignal,
 ): Promise<McpAttachmentResult> {
   const content: McpAttachmentResult["content"] = [];
@@ -61,7 +70,7 @@ async function botConnectorAttachments(
     let data: Uint8Array;
 
     try {
-      data = await fetch(attachment.sha256);
+      data = await fetch(attachment);
       verifyAttachment(attachment, data);
     } catch {
       signal.throwIfAborted();

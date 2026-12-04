@@ -25,7 +25,11 @@ export interface BotMemoryAccess extends MemoryAccess {
 }
 
 /** Only gateway-created queue records describe the source and destination of a turn. */
-export function botMemoryAccess(sql: SqlClient.SqlClient, ownerId: string, turn: BotTurn) {
+export function botMemoryAccess(
+  sql: SqlClient.SqlClient,
+  ownerId: string,
+  turn: Pick<BotTurn, "id" | "bot_id" | "lease_token">,
+) {
   return Effect.gen(function* () {
     const row = (yield* sql<{
       bot_id: string;

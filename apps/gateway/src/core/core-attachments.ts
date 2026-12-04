@@ -11,6 +11,7 @@ import type { GatewayCore } from "./core.ts";
 import { ATTACHMENT_PREVIEW_BYTES } from "@canopy/domain/attachment-preview";
 import { previewBuffers } from "./preview-buffers.ts";
 import { acceptsPreview } from "../store/preview-policy.ts";
+import { workerBotAttachment } from "../bots/attachment-bytes.ts";
 
 /** What a badge of a placed file shows: the stored name and kind (image | file). */
 export interface PlacedFile {
@@ -156,11 +157,14 @@ export async function coreSendBlob(
   let data: Uint8Array;
 
   try {
-    data = await coreAttachments(hostContext, (s) =>
-      request.botId
-        ? s.workerBotBlob(connection.workerId, request.botId, request.botTurnId, request.sha256)
-        : s.workerBlob(connection.workerId, request.threadId, request.sha256),
-    );
+    const { actions, options } = hostContext[coreState];
+
+    data =
+      request.botId || request.botToolCallId || request.attachmentId
+        ? await actions.run(workerBotAttachment(options.userId, connection.workerId, request))
+        : await coreAttachments(hostContext, (s) =>
+            s.workerBlob(connection.workerId, request.threadId, request.sha256),
+          );
   } catch (error) {
     await reply({
       last: true,

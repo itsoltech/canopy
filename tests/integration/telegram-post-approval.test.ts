@@ -321,6 +321,16 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
 
     try {
       const { invoke, files, turnId } = await externalCalls(bot.id, label);
+      expect(
+        await eventually(
+          async () =>
+            f
+              .inputs()
+              .some(({ parts }) => parts.some(({ text }) => text?.includes(`HOLD:${label}`) && text.includes(content))),
+          Boolean,
+        ),
+      ).toBe(true);
+
       const original = (await files())[0]!.id;
       const deliver = (ids: string[], key?: string) => invoke("message_user", { attachment_ids: ids }, key);
 

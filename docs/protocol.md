@@ -1295,6 +1295,10 @@ Boty używają tych samych blobów i weryfikacji plików. Addytywne
 `thread_id`; gateway sprawdza właściciela pliku i aktywną komendę tego workera.
 Adaptery dostarczają obrazy natywnie, PDF jako dokument Claude albo wyciąg tekstu,
 a UTF-8 jako ograniczony tekst, bez udostępniania botom narzędzi dyskowych.
+Przy capability `bot_conversation_recovery_v1` polecenie tury może udostępnić
+`read_conversation_history` i `read_attachment`. Worker wiąże pobranie z zakończonym wywołaniem `read_attachment`
+polami `FetchBlob.bot_tool_call_id` i `FetchBlob.attachment_id`. Gateway sprawdza
+zakres rozmowy i uprawnienia do oryginału przy pobraniu.
 Szczegóły: [bots-harness.md](bots-harness.md#obrazy-użytkownika).
 
 Pliki, które użytkownik dołącza do wiadomości ([ui-api.md](ui-api.md#załączniki)). Gateway trzyma bajty (blob), worker pobiera je, zanim przekaże turę harnessowi.

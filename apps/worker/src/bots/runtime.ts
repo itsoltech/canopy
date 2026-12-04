@@ -272,7 +272,9 @@ export class BotTurns {
       ...(steering && { steering }),
       onUsage: usage?.report,
       usageSnapshot: this.ctx.state.usage.get(`${input.provider}/${profile.id}`)?.snapshot,
-      input,
+      input: session.permissionNotice
+        ? { ...input, instructions: `${input.instructions}\n\n${session.permissionNotice}` }
+        : input,
       session,
       profile,
       ...(codexLogin && { codexLogin }),

@@ -5,8 +5,9 @@ import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
 import { hasDeviceSharing } from "./device-sharing.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
-import { SHELL_INPUT_CAPABILITY, SHELL_INPUT_TIMEOUT_MS } from "@canopy/domain";
+import { BOT_READ_ATTACHMENT_TOOL, SHELL_INPUT_CAPABILITY, SHELL_INPUT_TIMEOUT_MS } from "@canopy/domain";
 import {
+  BOT_CONVERSATION_RECOVERY_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
   THREAD_REWIND_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
@@ -135,11 +136,7 @@ function sendWorkerCommand(
       )
         return;
 
-      // Older outbox entries carry the message's speed. Steering inherits the active turn's settings.
-      const workerKind =
-        outbound.case === "steerTurn" && outbound.value.serviceTier
-          ? { case: outbound.case, value: { ...outbound.value, serviceTier: "" } }
-          : outbound;
+      const workerKind = compatibleWorkerKind(outbound, connection.hello.capabilities);
 
       // A lost ACK leaves the command in the durable outbox for redelivery.
       return { ack: connection.sendCommand(workerKind, timeout, command.commandId).catch(() => undefined) };
@@ -148,6 +145,26 @@ function sendWorkerCommand(
     // Commit the outbox handoff under its module fence. Release the lock before waiting for the ACK.
     return MODULE_COMMANDS.has(kind.case) ? coreRun(hostContext, (s) => s.sendPending(command, send)) : send();
   });
+}
+
+function compatibleWorkerKind(kind: OutboundKind, capabilities: readonly string[]): OutboundKind {
+  // Older outbox entries carry the message's speed. Steering inherits the active turn's settings.
+  if (kind.case === "steerTurn" && kind.value.serviceTier)
+    return { case: kind.case, value: { ...kind.value, serviceTier: "" } };
+
+  // Older workers cannot invalidate their native session after reading scoped history.
+  if (kind.case === "runBotTurn" && !capabilities.includes(BOT_CONVERSATION_RECOVERY_CAPABILITY))
+    return {
+      case: kind.case,
+      value: {
+        ...kind.value,
+        tools: kind.value.tools.filter(
+          ({ name }) => name !== BOT_READ_ATTACHMENT_TOOL && name !== "read_conversation_history",
+        ),
+      },
+    };
+
+  return kind;
 }
 
 /** A bot turn command goes only while its turn runs; an unsent trigger command also needs its events current. */

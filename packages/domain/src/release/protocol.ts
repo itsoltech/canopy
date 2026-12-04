@@ -50,6 +50,9 @@ export const ADVISOR_REVIEW_DELIVERY_CAPABILITY = "advisor_review_delivery_v1";
 /** Connector tool results can carry scoped attachment references. */
 export const AGENT_TOOL_ATTACHMENTS_CAPABILITY = "agent_tool_attachments_v1";
 
+/** Recover older bot context with source-scoped attachment reads and native session invalidation. */
+export const BOT_CONVERSATION_RECOVERY_CAPABILITY = "bot_conversation_recovery_v1";
+
 /** Automatic Desktop Preview captures the window targeted by the thread. */
 export const AGENT_PREVIEW_FOLLOW_CAPABILITY = "agent_preview_follow_window_v1";
 

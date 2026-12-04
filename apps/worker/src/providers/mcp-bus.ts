@@ -68,7 +68,11 @@ export interface PlatformMcpOptions {
   toolUseId?(tool: string, args: JsonValue): string | undefined;
   turnId(): string;
   callTool(call: AgentToolCall, signal?: AbortSignal): Promise<AgentToolResult>;
-  attachmentContent?(attachments: readonly InputAttachment[], signal: AbortSignal): Promise<McpAttachmentResult>;
+  attachmentContent?(
+    attachments: readonly InputAttachment[],
+    signal: AbortSignal,
+    call: AgentToolCall,
+  ): Promise<McpAttachmentResult>;
 }
 
 export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
@@ -243,22 +247,21 @@ async function callTool(
 
     await record(ItemStatus.IN_PROGRESS);
 
-    const result = await options.callTool(
-      create(AgentToolCallSchema, {
-        callId: toolCallId(options.threadId, itemId),
-        threadId: options.threadId,
-        turnId,
-        itemId,
-        toolName: rpc.params!.name!,
-        argumentsJson,
-        connectorAccountId: connector?.accountId ?? "",
-      }),
-      signal,
-    );
+    const call = create(AgentToolCallSchema, {
+      callId: toolCallId(options.threadId, itemId),
+      threadId: options.threadId,
+      turnId,
+      itemId,
+      toolName,
+      argumentsJson,
+      connectorAccountId: connector?.accountId ?? "",
+    });
+
+    const result = await options.callTool(call, signal);
 
     const files =
       connector && !result.isError && result.attachments.length
-        ? await options.attachmentContent?.(result.attachments, signal)
+        ? await options.attachmentContent?.(result.attachments, signal, call)
         : undefined;
 
     const isError = result.isError || (files?.isError ?? false);

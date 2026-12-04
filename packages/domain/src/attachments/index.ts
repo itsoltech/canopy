@@ -30,3 +30,5 @@ export {
 } from "./view-image.ts";
 
 export { IMPORT_ATTACHMENT_LIMITS, IMPORT_TEXT_TYPES, importAttachmentText } from "./import.ts";
+
+export const BOT_READ_ATTACHMENT_TOOL = "read_attachment";

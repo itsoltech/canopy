@@ -62,12 +62,14 @@ test("shared bot inference follows the accepted transcript across sources while 
   const botId = crypto.randomUUID();
   const channel = crypto.randomUUID();
 
-  const tools = [
-    { name: "start_thread" },
-    { name: "memory_search" },
-    { name: "read_telegram_channel_history" },
-    { name: "read_slack_channel_history" },
+  const historyTools = [
+    "read_telegram_channel_history",
+    "read_slack_channel_history",
+    "read_messenger_history",
+    "read_conversation_history",
   ];
+
+  const tools = ["start_thread", "memory_search", ...historyTools].map((name) => ({ name }));
 
   const open = (source: string, parentCursor: string, cursor: string, recalled = false) =>
     botSession(
@@ -105,13 +107,91 @@ test("shared bot inference follows the accepted transcript across sources while 
   ordinary.save(ordinary.id);
   expect(open("", "same-source", "interrupted").id).toBe("");
 
-  for (const history of ["read_telegram_channel_history", "read_slack_channel_history"]) {
+  for (const history of historyTools) {
     const reader = open(channel, "initial", "passive-history");
     reader.save("history-reader");
     reader.usedTool(history, false);
     reader.complete();
     expect(open(channel, "passive-history", "after-change").id).toBe("");
   }
+});
+
+test("shared sessions keep unused connector changes and reject previously used or rebound tools", () => {
+  const options = { dataDir: tempDir("canopy-bot-grants-"), sourceHome: "", linkLogin: false };
+  const botId = crypto.randomUUID();
+  const tool = { name: "search_notes", description: "Find notes" };
+
+  const open = (
+    change: string,
+    parentCursor: string,
+    cursor: string,
+    accounts: Record<string, string>,
+    tools: Record<string, string>,
+    files = true,
+  ) =>
+    botSession(
+      create(RunBotTurnSchema, {
+        botId,
+        turnId: crypto.randomUUID(),
+        tools: Object.keys(tools).map((name) => (name === tool.name ? tool : { name, description: "Find files" })),
+        files,
+        sharedSession: {
+          configurationKey: change,
+          parentCursor,
+          cursor,
+          continuityKey: "same-project-and-settings",
+          connectorFingerprints: accounts,
+          connectorToolFingerprints: tools,
+        },
+      }),
+      options,
+    );
+
+  const fingerprints = { search_notes: "notes/remote_search/schema" };
+  const original = open("initial", "before", "one", { notes: "revision-one" }, fingerprints);
+  original.save("native-session");
+  original.complete();
+  const removedUnused = open("removed", "one", "two", {}, {});
+  expect(removedUnused.id).toBe("native-session");
+  expect(removedUnused.permissionNotice).toContain("No longer available: search_notes.");
+  removedUnused.save(removedUnused.id);
+  removedUnused.complete();
+
+  const restored = open("restored", "two", "three", { notes: "revision-one" }, fingerprints);
+  expect(restored.id).toBe("native-session");
+  expect(restored.permissionNotice).toContain("Now available: search_notes.");
+  restored.save(restored.id);
+  restored.usedTool(tool.name, false);
+  restored.complete();
+
+  const second = open(
+    "second-account",
+    "three",
+    "four",
+    { notes: "revision-one", drive: "revision-one" },
+    { ...fingerprints, search_drive: "drive/remote_search/schema" },
+  );
+
+  expect(second.id).toBe("native-session");
+  second.save(second.id);
+  second.complete();
+
+  const removedDrive = open("removed-drive", "four", "five", { notes: "revision-one" }, fingerprints);
+  expect(removedDrive.id).toBe("native-session");
+  expect(removedDrive.permissionNotice).toContain("No longer available: search_drive.");
+  removedDrive.save(removedDrive.id);
+  removedDrive.complete();
+
+  expect(open("removed-again", "five", "six", {}, {}).id).toBe("");
+  expect(open("rekeyed", "five", "six", { notes: "revision-two" }, fingerprints).id).toBe("");
+  expect(
+    open("rebound", "five", "six", { notes: "revision-one", other: "revision-one" }, { search_notes: "other/schema" })
+      .id,
+  ).toBe("");
+
+  const filesDisabled = open("files-disabled", "five", "six", { notes: "revision-one" }, fingerprints, false);
+  expect(filesDisabled.id).toBe("");
+  expect(filesDisabled.permissionNotice).toContain("File access is now disabled.");
 });
 
 test("external workspace retention skips live conversations and removes expired files", () => {

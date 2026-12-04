@@ -191,7 +191,7 @@ export async function prepareBotTool(
 }
 
 /** A reference copied from a peer can still name a thread on the bot's own home. */
-function localBotMessageArgs(core: GatewayCore, name: string, args: JsonObject): JsonObject {
+export function localBotMessageArgs(core: GatewayCore, name: string, args: JsonObject): JsonObject {
   const computers = core.computers;
   const target = args["thread_id"];
 
@@ -226,40 +226,6 @@ async function availableBotCall(options: GatewayCoreOptions, call: StoredCall): 
       ...(name === "list_schedules" && offset !== undefined && { offset }),
     },
   };
-}
-
-/** A recovered call must not disclose a result from a project that was removed meanwhile. */
-export async function replayBotPlatform(
-  core: GatewayCore,
-  options: GatewayCoreOptions,
-  turn: BotTurn,
-  call: StoredCall,
-): Promise<ToolResult> {
-  if (!usesBotProjectScope(call)) return call.result;
-
-  try {
-    const scope = await currentBotProjectIds(core, turn);
-
-    if (!scope) return call.result;
-
-    if (call.tool.readOnly) return botPlatform(core, options, turn, call);
-
-    const target = await resolveBotThreadPlacement(
-      core,
-      turn,
-      {
-        ...call,
-        arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
-      },
-      scope,
-    );
-
-    await authorizeBotProjectCall(core, turn, target, scope);
-
-    return call.result;
-  } catch (error) {
-    return platformError(error);
-  }
 }
 
 export async function botPlatform(

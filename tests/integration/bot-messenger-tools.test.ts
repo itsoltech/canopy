@@ -402,6 +402,8 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       const context = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
       expect(context.names).toContain("skip_slack_reply");
       expect(context.instructions).toContain("call skip_slack_reply");
+      expect(context.names).toContain("send_attachment");
+      expect(context.instructions.includes("use send_attachment")).toBe(delivery === "reply");
 
       const [generated] = await f.query<{ text: string }>("SELECT text FROM bot_harness_turns WHERE turn_id=$1", [
         turnId,

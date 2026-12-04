@@ -2,7 +2,7 @@ import { runDatabase } from "../database-runner.ts";
 import { HARNESSES } from "@canopy/domain/harnesses";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { botMemoryTools, type BotMemoryAccess } from "./memory.ts";
-import { DEFAULT_BUS_LIMITS, type JsonObject, type JsonValue } from "@canopy/domain";
+import { BOT_READ_ATTACHMENT_TOOL, DEFAULT_BUS_LIMITS, type JsonObject, type JsonValue } from "@canopy/domain";
 import { botThreadConnectionEnabled } from "../store/module-access.ts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import { skillToolAvailable } from "./tools/skills.ts";
@@ -45,7 +45,9 @@ const EXTERNAL_WORK_TOOLS = new Set([
   "set_goal",
   "list_background_tasks",
   "stop_background_task",
+  "read_conversation_history",
   "list_attachments",
+  BOT_READ_ATTACHMENT_TOOL,
   "list_files",
   "read_file",
   "write_file",
@@ -71,6 +73,8 @@ const BACKGROUND_DENIED = new Set([
 const accountPreferenceNames = new Set(accountPreferenceTools.map(({ spec }) => spec.name));
 
 const ownerInputTools = new Set(["react_to_message", proposeCanopyTheme.spec.name, PLUGIN_PROPOSAL_TOOL]);
+
+const conversationReadTools = new Set(["read_conversation_history", BOT_READ_ATTACHMENT_TOOL]);
 
 const messagingTools = new Set([
   readSlackChannelHistory.spec.name,
@@ -99,6 +103,8 @@ export async function currentBotTools(
         ? memory.messagingTurn
         : !turn.conversation_id || EXTERNAL_WORK_TOOLS.has(tool.name)) &&
       (tool.name !== SKIP_SLACK_REPLY || !!turn.conversation_id) &&
+      (memory.messagingTurn || !conversationReadTools.has(tool.name)) &&
+      (config.files !== false || tool.name !== BOT_READ_ATTACHMENT_TOOL) &&
       skillToolAvailable(tool.name, memory.skillAccess) &&
       (!ownerInputTools.has(tool.name) || memory.ownerInput) &&
       (!accountPreferenceNames.has(tool.name) || !turn.routine_id) &&
