@@ -6,7 +6,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel } from "@canopy/transport";
 import { computerLink as link } from "@canopy/contracts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { startComputerLinks } from "../../apps/gateway/src/computers/start.ts";
+import { startComputerLinks } from "../../apps/gateway/src/core/computer-links.ts";
 import { generateIdentity } from "@canopy/transport/computer-identity";
 import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";

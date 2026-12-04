@@ -1,5 +1,5 @@
 import { backgroundFailure } from "../background-failure.ts";
-import { DiagnosticsService, sendDiagnosticsInvalidation } from "../diagnostics/index.ts";
+import { DiagnosticsService, sendDiagnosticsInvalidation, type DiagnosticsOptions } from "../diagnostics/index.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -7,14 +7,7 @@ export function createCoreDiagnostics(core: GatewayCore, options: GatewayCoreOpt
   return new DiagnosticsService({
     runtime: options.runtime,
     userId: options.userId,
-    diagnosticsEnabled: options.diagnosticsEnabled,
-    gatewayDiagnosticsEnabled: options.gatewayDiagnosticsEnabled,
-    workerDiagnosticsEnabled: options.workerDiagnosticsEnabled,
-    clientDiagnosticsEnabled: options.clientDiagnosticsEnabled,
-    logsDiagnosticsEnabled: options.logsDiagnosticsEnabled,
-    diagnosticsLogDirectory: options.diagnosticsLogDirectory,
-    diagnosticsStorage: options.diagnosticsStorage,
-    logSources: options.logSources,
+    ...diagnosticsOptions(options),
     get computers() {
       return core.computers;
     },
@@ -32,4 +25,18 @@ export function createCoreDiagnostics(core: GatewayCore, options: GatewayCoreOpt
     uploadAttachment: (name, data) => core.uploadAttachment(name, data),
     createThread: (input) => core.createThread(input),
   });
+}
+
+/** Every diagnostics option, each one named: a new option does not compile until it is forwarded here. */
+function diagnosticsOptions(options: DiagnosticsOptions) {
+  return {
+    diagnosticsEnabled: options.diagnosticsEnabled,
+    gatewayDiagnosticsEnabled: options.gatewayDiagnosticsEnabled,
+    workerDiagnosticsEnabled: options.workerDiagnosticsEnabled,
+    clientDiagnosticsEnabled: options.clientDiagnosticsEnabled,
+    logsDiagnosticsEnabled: options.logsDiagnosticsEnabled,
+    diagnosticsLogDirectory: options.diagnosticsLogDirectory,
+    diagnosticsStorage: options.diagnosticsStorage,
+    logSources: options.logSources,
+  } satisfies Required<DiagnosticsOptions>;
 }

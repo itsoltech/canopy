@@ -8,7 +8,7 @@ const snapshots = new WeakMap<LinkedAgents, Map<string, { at: number; cards: Pro
 
 /** Batch only pending requests through the existing owner-authenticated UI route. */
 export async function linkedBotThreadApprovals(host: LinkedAgents, botId: string) {
-  if (!host.core.computers || !(await linkedModulesConnected(host))) return [];
+  if (!host.gateway.computers || !(await linkedModulesConnected(host))) return [];
   let cache = snapshots.get(host);
 
   if (!cache) snapshots.set(host, (cache = new Map()));
@@ -40,7 +40,7 @@ async function readLinkedApprovals(host: LinkedAgents, botId: string) {
     [host.owner, botId],
   );
 
-  const reachable = new Set(host.core.computers?.reachable() ?? []);
+  const reachable = new Set(host.gateway.computers?.reachable() ?? []);
 
   const homes = Map.groupBy(
     refs.filter((r) => reachable.has(r.peer_node_id)),

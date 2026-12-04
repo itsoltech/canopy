@@ -1,4 +1,4 @@
-import type { GatewayCore, GatewayCoreOptions } from "../core/core.ts";
+import type { LinkedAgentsHost } from "./ports.ts";
 
 import { agentsState, type Scope } from "./agents-context.ts";
 
@@ -35,13 +35,12 @@ export class LinkedAgents {
   readonly [agentsState] = new LinkedAgentsState();
 
   constructor(
-    readonly core: GatewayCore,
-    readonly options: GatewayCoreOptions,
+    readonly gateway: LinkedAgentsHost,
     readonly scope: Scope,
   ) {}
 
   get owner() {
-    return this.options.userId;
+    return this.gateway.userId;
   }
 }
 

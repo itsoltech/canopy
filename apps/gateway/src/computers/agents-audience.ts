@@ -1,7 +1,7 @@
 import { isMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { THREAD_AUDIENCE_ERROR } from "../core/bot-thread-audience.ts";
+import { THREAD_AUDIENCE_ERROR } from "../errors.ts";
 import { relayCallback } from "./relay.ts";
 import { AGENT_MEMORY_AUDIENCE } from "./capabilities.ts";
 import type { Connection } from "./runtime-context.ts";

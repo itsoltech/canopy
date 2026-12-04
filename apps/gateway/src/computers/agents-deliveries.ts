@@ -59,7 +59,7 @@ type PendingQuestion = Reference & {
 };
 
 async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
-  const computers = host.core.computers;
+  const computers = host.gateway.computers;
 
   if (!computers) return;
 
@@ -103,7 +103,7 @@ export interface AgentsDeliveriesMethods {
 
 export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
   async tick(this: LinkedAgents): Promise<void> {
-    if (this[agentsState].ticking || !this.core.computers) return;
+    if (this[agentsState].ticking || !this.gateway.computers) return;
     this[agentsState].ticking = true;
 
     try {
@@ -150,10 +150,10 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         let status = "dropped";
 
         try {
-          const peer = await this.core.computers.computer(r.peer_node_id);
+          const peer = await this.gateway.computers.computer(r.peer_node_id);
 
           if (
-            !this.core.computers.canCall(r.peer_node_id) ||
+            !this.gateway.computers.canCall(r.peer_node_id) ||
             Number(peer?.statusSinceMs ?? 0n) > new Date(r.completed_at).getTime()
           )
             throw new Error("Parent was unavailable when the turn ended");
@@ -179,7 +179,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
             },
             r.call_id,
             {
-              text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.core.computers.hello().nodeId)} on ${this.core.computers.hello().name} ended: ${r.status}.\n${message}`,
+              text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.gateway.computers.hello().nodeId)} on ${this.gateway.computers.hello().name} ended: ${r.status}.\n${message}`,
               event: r.target_turn_id,
               ...(r.actor_kind === "bot" && (await threadProjectArgs(this, r.peer_node_id, r.project_id))),
               title: r.details?.title ?? "",

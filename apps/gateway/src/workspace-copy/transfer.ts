@@ -10,7 +10,7 @@ import {
 } from "@canopy/contracts";
 import { createHash } from "node:crypto";
 import { COPY_FRAME_BYTES, COPY_FRAME_FILES, COPY_LANES } from "@canopy/domain/workspace-copy";
-import { InvalidError } from "../core/core-context.ts";
+import { InvalidError } from "../errors.ts";
 
 /** Reads one frame from the source home, writes one frame to the target home. */
 export interface TransferIo {

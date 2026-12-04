@@ -20,8 +20,8 @@ import { movesChanged, movesDrive, movesSettle } from "./moves-source.ts";
 import { movesApply } from "./moves-target.ts";
 import type { ComputerMoves } from "./moves.ts";
 
-export function movesCore(hostContext: ComputerMoves) {
-  return hostContext[movesState].host.core;
+export function movesGateway(hostContext: ComputerMoves) {
+  return hostContext[movesState].host.gateway;
 }
 
 export async function movesRows(

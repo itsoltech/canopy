@@ -5,9 +5,9 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { linkedMessage, type RemoteServe } from "./remote.ts";
 import type { LinkedComputers } from "./runtime.ts";
 import { watchTiming } from "./watch-liveness.ts";
-import { threadWatchRevisions } from "../core/thread-watch-revisions.ts";
+import { threadWatchRevisions } from "../thread-watch-revisions.ts";
 import { coalesceDeltas } from "@canopy/domain/coalesce";
-import { threadUpdateBytes } from "../core/thread-update-bytes.ts";
+import { threadUpdateBytes } from "../thread-update-bytes.ts";
 
 function checkpoint(update: ui.ThreadUpdate) {
   if (update.change.case === "snapshot") return update.change.value.cursor;

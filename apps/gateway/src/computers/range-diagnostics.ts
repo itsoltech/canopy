@@ -5,7 +5,7 @@ import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
+import type { ComputerDatabaseRuntime } from "./ports.ts";
 import { sanitizedRangeReason } from "./range-failure.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 
@@ -70,7 +70,7 @@ function diagnostic(row: DiagnosticRow) {
 
 /** Local metadata only: summaries never decode threads or contact a linked computer. */
 export function readRangeDiagnostics(
-  runtime: CoreRuntime,
+  runtime: ComputerDatabaseRuntime,
   owner: string,
   request: ui.ThreadSyncDiagnosticsRequest,
   reachable: readonly string[],

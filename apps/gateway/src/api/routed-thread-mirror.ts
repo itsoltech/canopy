@@ -2,12 +2,11 @@ import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { splitId, THREAD_MIRROR, THREAD_MIRROR_DELTA, THREAD_RANGES } from "@canopy/domain/computers";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
-import { ConfigIds } from "./routed-config.ts";
 import { applyThreadDelta } from "@canopy/domain/thread-mirror";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { linkedMessage } from "../computers/remote.ts";
-import type { LinkedComputers } from "../computers/runtime.ts";
+import type { LinkedComputers } from "../computers/index.ts";
 import { threadHistory } from "../core/thread-history.ts";
 import { linkedArtifacts } from "../computers/mirror-artifacts.ts";
 import { warmRangeMirror } from "../computers/range-warm.ts";
@@ -44,14 +43,14 @@ export async function* warmMirrorFirst(
 
 /** Older publishers omit the home's slug-to-global mapping. A live read translates the named instance at its home. */
 async function needsHomeProfile(computers: LinkedComputers, node: string, thread: ui.Thread) {
-  const core = computers.options.core;
+  const gateway = computers.options.gateway;
 
   return Boolean(
-    core &&
+    gateway &&
     thread.providerProfileId &&
     thread.providerProfileId !== "native" &&
     !computers.capabilities(node).includes(THREAD_PROVIDER_SWITCH_CAPABILITY) &&
-    (await ConfigIds.carries(core, node)),
+    (await gateway.carriesConfig(node)),
   );
 }
 

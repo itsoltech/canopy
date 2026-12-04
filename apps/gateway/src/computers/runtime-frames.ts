@@ -30,8 +30,7 @@ import { RESTART_PRESENCE } from "@canopy/domain/computer-presence";
 import { linkFailure } from "./link-session.ts";
 import { wireHello } from "./hello.ts";
 import { HeartbeatEcho } from "@canopy/domain/diagnostics";
-import { registered } from "../diagnostics/registry.ts";
-import { receiveDiagnosticsInvalidation } from "../diagnostics/invalidation.ts";
+import { registered } from "../diagnostics/registered-method.ts";
 
 export async function computersReceive(
   hostContext: LinkedComputers,
@@ -42,7 +41,7 @@ export async function computersReceive(
   const body = frame.body;
 
   if (body.case === "diagnosticsInvalidated" && connection.ready && connection.capabilities?.has("diagnostics_v1"))
-    return receiveDiagnosticsInvalidation(hostContext, nodeId, body.value);
+    return hostContext.options.gateway?.diagnostics.receiveInvalidation(hostContext, nodeId, body.value);
 
   if (body.case === "heartbeatEcho" && connection.ready) {
     connection.echo?.receive(body.value.sequence);
@@ -53,7 +52,7 @@ export async function computersReceive(
   if (body.case === "heartbeat" && connection.ready) {
     if (body.value.echoSequence && connection.echo)
       connection.send({ body: { case: "heartbeatEcho", value: { sequence: body.value.echoSequence } } });
-    hostContext.options.core?.diagnostics.link(nodeId, "computer")?.heartbeat();
+    hostContext.options.gateway?.diagnostics.link(nodeId, "computer")?.heartbeat();
 
     return computersHeartbeat(hostContext, nodeId, connection);
   }
@@ -129,7 +128,7 @@ export async function computersReceive(
       throw new ConnectError("Unknown presence state", Code.InvalidArgument);
 
     if (body.value.departure)
-      hostContext.options.core?.hub.publishOverview(
+      hostContext.options.gateway?.hub.publishOverview(
         create(ui.OverviewUpdateSchema, {
           change: { case: "gatewayDeparture", value: { ...body.value.departure, nodeId } },
         }),
@@ -322,7 +321,7 @@ async function receiveHandshake(
           ? (connection.configAccess?.signal ??
             AbortSignal.abort(new ConnectError("Configuration sharing is off", Code.FailedPrecondition)))
           : undefined,
-      observe: (method) => hostContext.options.core?.diagnostics.collector.start(registered(method, "home").id),
+      observe: (method) => hostContext.options.gateway?.diagnostics.collector.start(registered(method, "home").id),
     });
 
   // Queue the welcome before callers or mirror subscriptions can use this link.
@@ -341,7 +340,7 @@ async function receiveHandshake(
                 ? "updating"
                 : hostContext[computersState].announced,
             announcedAtMs: BigInt(Date.now()),
-            departure: await hostContext.options.core?.departures.snapshot(),
+            departure: await hostContext.options.gateway?.departures.snapshot(),
           },
         },
       });

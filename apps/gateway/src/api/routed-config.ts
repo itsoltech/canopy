@@ -12,8 +12,11 @@ import type { DescMessage, Message } from "@bufbuild/protobuf";
 import { CONFIG_SYNC } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { Effect } from "effect";
-import type { ComputerStore } from "../computers/store.ts";
+import type { ComputerStore, LinkedComputers } from "../computers/index.ts";
 import type { GatewayCore } from "../core/core.ts";
+
+/** The gateway's links, attached once linked computers started. */
+type ConfigLinks = { readonly computers?: Pick<LinkedComputers, "config" | "store"> | undefined };
 
 /**
  * Instance ids across a link that carries configuration: this computer's ids become global on the way out and
@@ -26,13 +29,13 @@ export class ConfigIds {
 
   private constructor(private readonly store: ComputerStore | undefined) {}
 
-  static async for(core: GatewayCore, node: string) {
-    return new ConfigIds((await ConfigIds.carries(core, node)) ? core.computers?.store : undefined);
+  static async for(links: ConfigLinks, node: string) {
+    return new ConfigIds((await ConfigIds.carries(links, node)) ? links.computers?.store : undefined);
   }
 
   /** A direct link with Share configuration on both sides and both computers able to sync it. */
-  static async carries(core: GatewayCore, node: string) {
-    const computers = core.computers;
+  static async carries(links: ConfigLinks, node: string) {
+    const computers = links.computers;
     const peer = computers?.config ? await computers.store.peer(node) : undefined;
 
     return (

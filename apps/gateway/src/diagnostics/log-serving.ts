@@ -2,22 +2,24 @@ import type { Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { LinkedComputers } from "../computers/runtime.ts";
+import type { DiagnosticsService } from "./service.ts";
 import type { Connection } from "../computers/runtime-context.ts";
 import { linkedMessage } from "../computers/remote.ts";
 import { DIAGNOSTICS_LOGS } from "../computers/capabilities.ts";
 
 /** Only this home exports; no computer IDs or recursive gather exist in the internal contract. */
 export async function* serveHomeLogs(
+  service: DiagnosticsService,
   host: LinkedComputers,
   origin: string,
   connection: Connection,
   message: Message,
   signal: AbortSignal,
 ) {
-  const logs = host.diagnosticsService?.logs;
+  const logs = service.logs;
 
   if (
-    !logs?.enabled ||
+    !logs.enabled ||
     !host.hello().capabilities.includes(DIAGNOSTICS_LOGS) ||
     !connection.capabilities?.has(DIAGNOSTICS_LOGS)
   )

@@ -2,7 +2,7 @@ import { create, isMessage, type DescMethod, type Message } from "@bufbuild/prot
 import { MentionKind, MentionSchema, ui, type Mention } from "@canopy/contracts";
 import { ATTACHMENT_PREVIEW_BYTES } from "@canopy/domain/attachment-preview";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { LinkedComputers } from "../computers/runtime.ts";
+import type { LinkedComputers } from "../computers/index.ts";
 import { INLINE_ATTACHMENTS, qualifyId, splitId } from "@canopy/domain/computers";
 import { requiresQueuedPromptEdit } from "@canopy/domain/queue";
 import { Match } from "effect";

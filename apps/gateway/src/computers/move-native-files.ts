@@ -1,10 +1,9 @@
 import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { transaction } from "./move-state.ts";
-import { removeAttempt, type WorktreeAttempt } from "../thread-transfers/runner.ts";
-import { transferOperation } from "../thread-transfers/worker-io.ts";
+import type { WorktreeAttempt } from "../thread-transfers/runner.ts";
 import { movesState } from "./moves-context.ts";
-import { movesCore } from "./moves-recovery.ts";
+import { movesGateway } from "./moves-recovery.ts";
 import type { ComputerMoves } from "./moves.ts";
 
 /**
@@ -93,7 +92,7 @@ async function finish(hostContext: ComputerMoves, moveId: string) {
  */
 export async function dropMoveFiles(hostContext: ComputerMoves, moveId: string, peer?: string) {
   const store = hostContext[movesState].store;
-  const core = movesCore(hostContext);
+  const gateway = movesGateway(hostContext);
 
   const [row] = await store.dialectQuery<Reservation>(
     (d) => `UPDATE computer_move_files SET state = 'dropping', updated_at = ${d.now}
@@ -114,10 +113,11 @@ export async function dropMoveFiles(hostContext: ComputerMoves, moveId: string, 
     );
 
   const results = [
-    await done(transferOperation(core, row.worker_id, { action: { case: "cancel", value: row.token } })),
+    await done(gateway.transferOperation(row.worker_id, { action: { case: "cancel", value: row.token } })),
   ];
 
-  for (const attempt of row.worktree_attempts) results.push(await done(removeAttempt(core, row.workspace_id, attempt)));
+  for (const attempt of row.worktree_attempts)
+    results.push(await done(gateway.removeAttempt(row.workspace_id, attempt)));
 
   if (results.every(Boolean)) await finish(hostContext, moveId);
 }
@@ -140,12 +140,14 @@ export async function keepMoveFiles(hostContext: ComputerMoves, moveId: string) 
 
   if (!row) return;
 
-  const released = await transferOperation(movesCore(hostContext), row.worker_id, {
-    action: { case: "release", value: row.token },
-  }).then(
-    () => true,
-    () => false,
-  );
+  const released = await movesGateway(hostContext)
+    .transferOperation(row.worker_id, {
+      action: { case: "release", value: row.token },
+    })
+    .then(
+      () => true,
+      () => false,
+    );
 
   if (released) await finish(hostContext, moveId);
 }

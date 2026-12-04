@@ -17,7 +17,7 @@ export async function threadProjectArgs(
   projectId: string | null,
 ): Promise<Arguments> {
   if (!projectId) return {};
-  const projects = await (await ConfigIds.for(host.core, node)).projects();
+  const projects = await (await ConfigIds.for(host.gateway, node)).projects();
 
   return {
     project_id: projectId,
@@ -36,7 +36,7 @@ export async function linkedThreadInBotScope(host: LinkedAgents, node: string, b
   const shared = args["shared_project_id"];
 
   if (Predicate.isString(shared) && uuid(shared)) {
-    const projects = await (await ConfigIds.for(host.core, node)).projects();
+    const projects = await (await ConfigIds.for(host.gateway, node)).projects();
     const local = projects.toLocal(shared);
 
     if (projects.local.has(local) && projects.toGlobal(local) === projects.canonical(shared))

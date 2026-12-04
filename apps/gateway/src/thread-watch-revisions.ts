@@ -1,20 +1,23 @@
-import { watchRevisions } from "../store/thread-sequence-read.ts";
-import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
+import { watchRevisions } from "./store/thread-sequence-read.ts";
+import { detachDatabaseScope, runDatabase } from "./database-runner.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { MIRROR_CURSOR } from "@canopy/domain/thread-mirror";
 import { syncMetrics } from "@canopy/transport";
-import type { CoreRuntime } from "./core-context.ts";
-import { databaseMonitor } from "../diagnostics/database.ts";
+import type { ManagedRuntime } from "effect";
+import type { StoreDatabase } from "./store/transaction.ts";
+import { databaseMonitor } from "./diagnostics/database.ts";
 
 type Watch = { thread: string; cursor: string; send: (cursor: string) => void; fail: (error: Error) => void };
 
 type Subscription = Watch & { scanned: string; relevant: string; interval: number; next: number };
 
-const runtimes = new WeakMap<CoreRuntime, Map<string, ThreadWatchRevisions>>();
+type WatchRuntime = ManagedRuntime.ManagedRuntime<StoreDatabase, unknown>;
+
+const runtimes = new WeakMap<WatchRuntime, Map<string, ThreadWatchRevisions>>();
 const nextProbe = (interval: number) => (Math.floor(Date.now() / interval) + 1) * interval;
 
 /** Local and linked watches of the same owner/runtime share the durable revision mechanism. */
-export function threadWatchRevisions(runtime: CoreRuntime, owner: string) {
+export function threadWatchRevisions(runtime: WatchRuntime, owner: string) {
   let owners = runtimes.get(runtime);
 
   if (!owners) runtimes.set(runtime, (owners = new Map()));
@@ -30,7 +33,7 @@ class ThreadWatchRevisions {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #probing = false;
   constructor(
-    readonly runtime: CoreRuntime,
+    readonly runtime: WatchRuntime,
     readonly owner: string,
   ) {}
 

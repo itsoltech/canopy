@@ -1,5 +1,5 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import type { ThreadTransferOperationSchema, ThreadTransferResult, ThreadTransferSession } from "@canopy/contracts";
+import type { ThreadTransferOperationSchema, ThreadTransferResult } from "@canopy/contracts";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY, THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
 import type { GatewayCore } from "../core/core.ts";
 import { InvalidError } from "../core/core-context.ts";
@@ -47,30 +47,6 @@ export async function transferOperation(
       throw new InvalidError("Update both workers to move threads between them.");
     throw error;
   }
-}
-
-type Session = Pick<
-  ThreadTransferSession,
-  "threadId" | "provider" | "profileId" | "providerThreadId" | "providerBindingId"
->;
-
-export function adoptedSessions(expected: readonly Session[], receipt: readonly Session[]) {
-  const byThread = new Map(receipt.map((s) => [s.threadId, s]));
-
-  return (
-    receipt.length === expected.length &&
-    byThread.size === expected.length &&
-    expected.every((s) => {
-      const a = byThread.get(s.threadId);
-
-      return (
-        a?.provider === s.provider &&
-        a.profileId === s.profileId &&
-        a.providerThreadId === s.providerThreadId &&
-        a.providerBindingId === s.providerBindingId
-      );
-    })
-  );
 }
 
 /** Frames between the two workers' transfer directories, read on the source and written on the target. */

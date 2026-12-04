@@ -4,8 +4,6 @@ import { Code, ConnectError } from "@connectrpc/connect";
 
 import { computerLink as link, ui } from "@canopy/contracts";
 
-import type { GatewayCore } from "../core/core.ts";
-
 import { RemoteCalls, type RemoteServe } from "./remote.ts";
 
 import { type MoveHost } from "./moves.ts";
@@ -19,6 +17,7 @@ import { Routes, type RouteRow } from "./routes.ts";
 import { LanDiscovery, type LanTransportFactory } from "./lan.ts";
 
 import type { NetworkAccess } from "../network/network.ts";
+import type { ComputersHost } from "./ports.ts";
 import type { HeartbeatEcho } from "@canopy/domain/diagnostics";
 
 export type Connection = {
@@ -79,8 +78,9 @@ export type Options = {
     queryIntervalMs?: number;
     testIntervalMs?: number;
   };
-  /** Moving threads and bots to and from directly linked computers (stage 8). Without it the capability is not offered. */
-  core?: GatewayCore;
+  /** The gateway these links run in: diagnostics, overview and moves of threads and bots (stage 8). Without it those
+   * capabilities are not offered. */
+  gateway?: ComputersHost;
   /** Serves a directly linked computer's app update calls. Without it the capability is not offered. */
   updates?: (nodeId: string, method: DescMethod, request: Message) => Promise<Message>;
   /** Tests: interrupts a move at a phase. */

@@ -27,12 +27,9 @@ import {
 import { targetKind, requireAgentModules, requireLinkedModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { messageLinkedDelegatingBot } from "./delegating-bot.ts";
-import { gather } from "../api/routed-overview.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
 import { refuseRemoteAutomation } from "../worktrees/index.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
-import { coreState } from "../core/core-context.ts";
-import { withTurnPermissionMutation } from "../core/turn-permission-state.ts";
 import { delegatedInstanceId, linkedProvider } from "./agents-provider.ts";
 import { sendLinkedThreadMessage } from "./linked-thread-message.ts";
 
@@ -65,15 +62,14 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     if (call.tool === "list_agents" && !call.args.project && !call.args.worker && !caller.memory_audience)
       return { ...record(result), linked_computers: await this.catalog() };
 
-    if (call.tool !== "list_threads" || !this.core.computers) return result;
+    if (call.tool !== "list_threads" || !this.gateway.computers) return result;
     const list = record(result);
     const threads = list["threads"];
 
     if (!Array.isArray(threads)) return fail("Invalid linked thread list");
 
     if (call.args.scope === "all") {
-      const others = await gather<ui.ListThreadsResponse>(
-        this.core,
+      const others = await this.gateway.gather<ui.ListThreadsResponse>(
         "ListThreads",
         create(ui.ListThreadsRequestSchema),
         AbortSignal.timeout(PEER_READ_TIMEOUT_MS),
@@ -81,10 +77,10 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
 
       for (const response of others)
         for (const t of response.threads) {
-          if (!this.core.computers.capabilities(t.nodeId).includes(AGENT_BUS)) continue;
+          if (!this.gateway.computers.capabilities(t.nodeId).includes(AGENT_BUS)) continue;
 
           if (call.args.query && !t.title.toLowerCase().includes(call.args.query.toLowerCase())) continue;
-          const machine = await this.core.computers.computer(t.nodeId);
+          const machine = await this.gateway.computers.computer(t.nodeId);
           threads.push({
             thread_id: t.id,
             title: t.title,
@@ -169,9 +165,9 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
 
       if (blocked) return fail(blocked);
 
-      if (!this.core.computers!.reachable().includes(node)) throw await this.core.computers!.unavailable(node);
+      if (!this.gateway.computers!.reachable().includes(node)) throw await this.gateway.computers!.unavailable(node);
 
-      if (!this.core.computers!.capabilities(node).includes(AGENT_BUS))
+      if (!this.gateway.computers!.capabilities(node).includes(AGENT_BUS))
         return fail(`${await this.machine(node)} needs an update for linked bots and agents`);
       const decision = authorizeBusCall(call, facts);
 
@@ -204,7 +200,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
         selected ?? `${caller.provider}/${caller.provider_profile_id || "native"}`
       ).split("/");
 
-      return withTurnPermissionMutation(this.core[coreState].options.runtime, caller.id, async () => {
+      return this.gateway.withTurnPermissionMutation(caller.id, async () => {
         const access = await linkedSpawnPermission(this, request, caller, call.args.permission_mode);
 
         return this.send(node, "spawn", actor, request.callId, {
@@ -264,7 +260,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     args: Arguments,
   ): Promise<JsonValue> {
     // Persist the route before the remote acceptance so even a fast completion has a recipient.
-    const computers = this.core.computers!;
+    const computers = this.gateway.computers!;
 
     if (!computers.reachable().includes(node)) throw await computers.unavailable(node);
 

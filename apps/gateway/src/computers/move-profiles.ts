@@ -4,7 +4,6 @@ import { storedAdvisor, storeAdvisor } from "../store/thread-advisor.ts";
 import { ui, type computerLink } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { ConfigIds } from "../api/routed-config.ts";
 import { instanceIds, mapInstanceIds } from "../config-sync/aliases.ts";
 import { MoveRefused, threadRowJson } from "./move-payload.ts";
 import { movesState } from "./moves-context.ts";
@@ -16,7 +15,7 @@ const GLOBAL = "global:";
 export async function moveProfiles(moves: ComputerMoves, peer: string) {
   const { store, host } = moves[movesState];
 
-  if (!(await ConfigIds.carries(host.core, peer))) return;
+  if (!(await host.gateway.carriesConfig(peer))) return;
 
   return runDatabase(
     store.runtime,

@@ -23,8 +23,7 @@ import type { GatewayCore } from "./core.ts";
 import { canSendToProjectThread } from "./bot-project-thread-control.ts";
 import { sharedDelegatedThreads } from "./bot-shared-threads.ts";
 import { forwardingIds } from "../bots/forwarding.ts";
-
-export const THREAD_AUDIENCE_ERROR = "Choose a thread delegated from this conversation, or start a new thread here.";
+import { THREAD_AUDIENCE_ERROR } from "../errors.ts";
 
 /** The lease, durable input and reply recipient determine capability even when a native bot session is reused. */
 export async function botThreadAudience(core: GatewayCore, turn: BotTurn): Promise<string> {

@@ -8,7 +8,6 @@ import { linkedModulesConnected, requireLinkedModules } from "./agents-module-ac
 import type { LinkedAgents } from "./agents.ts";
 import { linkedMessage, methodNamed } from "./remote.ts";
 import { PEER_CATALOG_BUDGET_MS } from "./timing.ts";
-import { forward } from "../api/routed-home.ts";
 import { single } from "../api/routed-context.ts";
 
 export interface AgentsCatalogMethods {
@@ -18,7 +17,7 @@ export interface AgentsCatalogMethods {
 
 export const agentsCatalogMethods: AgentsCatalogMethods = {
   async catalog(this: LinkedAgents): Promise<JsonValue[]> {
-    const computers = this.core.computers;
+    const computers = this.gateway.computers;
 
     if (!computers) return [];
     const [snapshot, connected] = await Promise.all([computers.snapshot(), linkedModulesConnected(this)]);
@@ -44,7 +43,7 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
             p.nodeId,
             method,
             request,
-            (signal) => single(forward(this.core, p.nodeId, method, request, signal)),
+            (signal) => single(this.gateway.forward(p.nodeId, method, request, signal)),
             undefined,
             reachable,
           );
@@ -91,8 +90,8 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
 
   async overview(this: LinkedAgents, access?: "bot-thread"): Promise<ui.GetOverviewResponse> {
     if (access === "bot-thread") await requireLinkedModules(this);
-    const own = await this.core.overview();
-    const computers = this.core.computers;
+    const own = await this.gateway.overview();
+    const computers = this.gateway.computers;
 
     if (!computers) return own;
 
@@ -114,7 +113,7 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
                 node,
                 method,
                 request,
-                (signal) => single(forward(this.core, node, method, request, signal)),
+                (signal) => single(this.gateway.forward(node, method, request, signal)),
                 undefined,
                 reachable,
               );

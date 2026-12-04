@@ -5,11 +5,15 @@ import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
+import type { ComputerDatabaseRuntime } from "./ports.ts";
 import { rangeResult } from "./range-effects.ts";
 
 /** The full record stays in SQL; neither the DB driver nor HTTP/2 sees an unbounded row. */
-export function readRangeContent(runtime: CoreRuntime, owner: string, request: ui.ThreadSyncContentRequest) {
+export function readRangeContent(
+  runtime: ComputerDatabaseRuntime,
+  owner: string,
+  request: ui.ThreadSyncContentRequest,
+) {
   if (!/^[a-f0-9]{64}$/.test(request.sha256) || request.offset > 2_147_483_646n)
     throw new ConnectError("Invalid thread content range", Code.InvalidArgument);
   const length = Math.min(request.length || 32 * 1024, 48 * 1024);

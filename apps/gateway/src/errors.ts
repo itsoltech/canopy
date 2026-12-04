@@ -18,6 +18,9 @@ export class BusRefusal extends Error {
   override readonly name = "Invalid";
 }
 
+/** A bot thread call outside the threads its conversation may reach. */
+export const THREAD_AUDIENCE_ERROR = "Choose a thread delegated from this conversation, or start a new thread here.";
+
 /** A worker's explicit refusal of a query, with its error code. */
 export class WorkerQueryError extends InvalidError {
   constructor(

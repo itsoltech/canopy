@@ -35,7 +35,7 @@ import {
   type MoveRow,
 } from "./move-state.ts";
 import { handoffNote, movesState } from "./moves-context.ts";
-import { movesCore, movesRun } from "./moves-recovery.ts";
+import { movesGateway, movesRun } from "./moves-recovery.ts";
 import { movesChanged } from "./moves-source.ts";
 import type { ComputerMoves } from "./moves.ts";
 import { movedAttachment, movedVisual, validateMoveContent } from "./move-validation.ts";
@@ -327,7 +327,7 @@ export async function movesApplyThread(
       },
     });
 
-    await movesCore(hostContext).createMovedThread(
+    await movesGateway(hostContext).createMovedThread(
       request,
       row.id,
       () =>

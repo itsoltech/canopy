@@ -9,7 +9,7 @@ import { qualifyId } from "@canopy/domain/computers";
 
 import { Effect, Predicate, Schema } from "effect";
 
-import type { CoreServices } from "../core/core.ts";
+import type { ComputerServices } from "./ports.ts";
 
 /** Older homes reject this operation instead of running the exchange in their private bot session. */
 export const SEND_ISOLATED_BOT_MESSAGE = "send_isolated_bot_message";
@@ -44,7 +44,7 @@ export type Reference = {
 };
 
 export type Scope = {
-  run<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A>;
+  run<A, E>(effect: Effect.Effect<A, E, ComputerServices>): Promise<A>;
   transaction<A>(run: () => Promise<A>): Promise<A>;
 };
 

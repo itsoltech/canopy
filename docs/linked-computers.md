@@ -730,7 +730,7 @@ etapy 7–8: trzy niezależne gatewaye i bazy); bez testów UI.
 
 ## Konkretny protokół etapu 1
 
-Implementacja: `apps/gateway/src/computers/{identity,store,transport,runtime}.ts`, migracja
+Implementacja: `apps/gateway/src/computers/{identity,store,transport,runtime}.ts` z portem hosta `computers/ports.ts` ([usługi domenowe](architecture.md#zasady-zależności)), migracja
 **0048_linked_computers**, kontrakty `proto/canopy/link/v1/link.proto` i
 `proto/canopy/ui/v1/computers.proto`. Każdy gateway zachowuje własną bazę i klucz sekretów.
 To nadal dodatek do lokalnego trybu desktopu. Nie dodaje agregacji, luster, zdalnych akcji ani kolejek.

@@ -9,9 +9,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { z } from "zod";
-import { coreRun } from "../core/core-broadcast.ts";
-import { newWorktree } from "../thread-transfers/runner.ts";
-import { adoptedSessions, transferOperation } from "../thread-transfers/worker-io.ts";
+import { adoptedSessions } from "../thread-transfers/adopted-sessions.ts";
+import { GatewayStore } from "../store/store.ts";
 import {
   dropMoveFiles,
   moveKey,
@@ -21,7 +20,7 @@ import {
   type Reservation,
 } from "./move-native-files.ts";
 import { movesState } from "./moves-context.ts";
-import { movesCore } from "./moves-recovery.ts";
+import { movesGateway } from "./moves-recovery.ts";
 import type { ComputerMoves } from "./moves.ts";
 
 /**
@@ -80,13 +79,13 @@ async function reserve(hostContext: ComputerMoves, peer: string, moveId: string,
 
   return serialized(hostContext, `peer:${peer}`, async () => {
     const store = hostContext[movesState].store;
-    const core = movesCore(hostContext);
-    const projects = await coreRun(core, (s) => s.listProjects(store.owner));
+    const gateway = movesGateway(hostContext);
+    const projects = await store.run(GatewayStore.use((s) => s.listProjects(store.owner)));
     const workspace = projects.flatMap((p) => p.workspaces).find((w) => w.id === workspaceId);
 
     if (!workspace) throw refuse("The chosen workspace is not on this computer.");
 
-    if (!core.link.connections.get(workspace.workerId)?.hello.capabilities.includes(THREAD_TRANSFER_CAPABILITY))
+    if (!gateway.workerCapabilities(workspace.workerId)?.includes(THREAD_TRANSFER_CAPABILITY))
       throw refuse("Update the worker on this computer to continue moved threads.");
 
     const [busy] = await store.query<{ count: number }>(
@@ -123,7 +122,7 @@ export async function serveMoveFiles(
 
 async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: link.MoveFiles) {
   const store = hostContext[movesState].store;
-  const core = movesCore(hostContext);
+  const gateway = movesGateway(hostContext);
 
   const [staged] = await store.query<{ state: string }>(
     `SELECT state FROM computer_moves WHERE owner_user_id=$1 AND id=$2 AND role='target'`,
@@ -146,7 +145,7 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
     [row.move_id],
   );
 
-  const workspace = (await coreRun(core, (s) => s.listProjects(store.owner)))
+  const workspace = (await store.run(GatewayStore.use((s) => s.listProjects(store.owner))))
     .flatMap((p) => p.workspaces)
     .find((w) => w.id === row.workspace_id);
 
@@ -159,8 +158,7 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
         worktreePath: row.worktree_path,
       });
 
-    const worktree = await newWorktree(
-      core,
+    const worktree = await gateway.newWorktree(
       row.token,
       workspace,
       request.checkoutHead,
@@ -212,7 +210,7 @@ async function moveFilesStep(hostContext: ComputerMoves, peer: string, request: 
     await claimSessions(hostContext, row.move_id, action.value.sessions);
   }
 
-  const result = await transferOperation(core, row.worker_id, operation, FILES_TIMEOUT_MS);
+  const result = await gateway.transferOperation(row.worker_id, operation, FILES_TIMEOUT_MS);
 
   // The worker's adoption receipt is the only list of sessions PrepareMove may claim.
   if (action.case === "apply") {

@@ -8,8 +8,7 @@ import { SqlClient } from "effect/sql";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
-import type { ActionContext } from "../core/action-context.ts";
-import type { CoreRuntime, CoreServices } from "../core/core.ts";
+import type { ComputerActions, ComputerDatabaseRuntime, ComputerServices } from "./ports.ts";
 import { encryptSecret, decryptSecret } from "@canopy/db/secrets";
 import {
   certificateIdentity,
@@ -75,14 +74,14 @@ const peersSelect = (
 
 export class ComputerStore {
   constructor(
-    readonly runtime: CoreRuntime,
+    readonly runtime: ComputerDatabaseRuntime,
     readonly owner: string,
     readonly key: Buffer,
   ) {}
-  actions?: Pick<ActionContext, "run">;
+  actions?: ComputerActions;
 
   /** Preserve the request's SQL connection when peer/config lookups run during linked agent admission. */
-  run<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A> {
+  run<A, E>(effect: Effect.Effect<A, E, ComputerServices>): Promise<A> {
     return this.actions ? this.actions.run(effect) : runDatabase(this.runtime, effect);
   }
   query<A extends object>(
@@ -105,6 +104,17 @@ export class ComputerStore {
 
         return yield* computerQuery<A>(sql, text, params, columns);
       }).pipe(queryFamily(family), queryRpc),
+    );
+  }
+  /** A gateway that runs no link service shows its saved partners as inactive. */
+  deactivatePeers() {
+    return runDatabase(
+      this.runtime,
+      SqlClient.SqlClient.use(
+        (sql) =>
+          sql`UPDATE computer_peers SET status='inactive', status_since=${databaseNow(sql)}
+        WHERE owner_user_id=${this.owner} AND status<>'inactive'`,
+      ),
     );
   }
   async identity() {

@@ -135,7 +135,7 @@ export function computersPulse(hostContext: LinkedComputers) {
         });
 
         if (c.echo && now - (c.echoReportedAt ?? 0) >= 30_000) {
-          hostContext.options.core?.diagnostics.link(nodeId, "computer")?.report(c.echo.batch(), c);
+          hostContext.options.gateway?.diagnostics.link(nodeId, "computer")?.report(c.echo.batch(), c);
           c.echoReportedAt = now;
         }
       }
@@ -286,7 +286,7 @@ export async function computersDial(hostContext: LinkedComputers, peer: PeerRow,
                         ? "updating"
                         : hostContext[computersState].announced,
                     announcedAtMs: BigInt(Date.now()),
-                    departure: await hostContext.options.core?.departures.snapshot(),
+                    departure: await hostContext.options.gateway?.departures.snapshot(),
                   },
                 },
               });
