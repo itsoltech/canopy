@@ -59,14 +59,18 @@ export function createWindowsJob(memoryBytes: number): WindowsJob {
   if (process.platform !== "win32" || (process.arch !== "x64" && process.arch !== "arm64"))
     throw new WindowsJobError("Job support check", 0);
 
+  const limit = Math.floor(memoryBytes);
+
+  if (!Number.isSafeInteger(limit) || limit <= 0) throw new WindowsJobError("Job memory limit check", 0);
+
+  const limits = Buffer.alloc(limitSize);
+  limits.writeUInt32LE(JOB_MEMORY | KILL_ON_JOB_CLOSE, limitFlagsOffset);
+  limits.writeBigUInt64LE(BigInt(limit), jobMemoryLimitOffset);
+
   const { symbols } = (kernel ??= openKernel());
   const job = symbols.CreateJobObjectW(null, null);
 
   if (!job) throw new WindowsJobError("CreateJobObject", symbols.GetLastError());
-
-  const limits = Buffer.alloc(limitSize);
-  limits.writeUInt32LE(JOB_MEMORY | KILL_ON_JOB_CLOSE, limitFlagsOffset);
-  limits.writeBigUInt64LE(BigInt(Math.floor(memoryBytes)), jobMemoryLimitOffset);
 
   if (!symbols.SetInformationJobObject(job, limitClass, ptr(limits), limitSize)) {
     const code = symbols.GetLastError();

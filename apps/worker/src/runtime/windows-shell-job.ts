@@ -46,22 +46,17 @@ function systemShell(): string {
   return configured && isAbsolute(configured) ? configured : join(root, "System32", "cmd.exe");
 }
 
-/** Bun must not read a .env or bunfig.toml that the command's directory or the user profile provides. */
-function launcherHome() {
-  const directory = mkdtempSync(join(tmpdir(), "canopy-shell-"));
-  const config = join(directory, "bunfig.toml");
-  writeFileSync(config, "", { flag: "wx" });
-
-  return { directory, config };
-}
-
 // Windows can keep a directory busy for a moment after the process that used it has exited.
 const discard = (directory: string) =>
   rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 
-function startLauncher(home: ReturnType<typeof launcherHome>, failure: string, launcher: string) {
-  const child = spawn(launcher, ["--no-env-file", `--config=${home.config}`, "-e", program, failure], {
-    cwd: home.directory,
+function startLauncher(directory: string, failure: string, launcher: string) {
+  // Bun starts without a workspace's .env or bunfig.toml.
+  const config = join(directory, "bunfig.toml");
+  writeFileSync(config, "", { flag: "wx" });
+
+  const child = spawn(launcher, ["--no-env-file", `--config=${config}`, "-e", program, failure], {
+    cwd: directory,
     // The command's own environment travels in the gate, so this switch never reaches cmd.exe.
     env: { SystemRoot: process.env["SystemRoot"] || process.env["SYSTEMROOT"], BUN_BE_BUN: "1" },
     windowsHide: true,
@@ -83,28 +78,37 @@ function startLauncher(home: ReturnType<typeof launcherHome>, failure: string, l
 export function startWindowsShell(launch: WindowsShellLaunch, options: WindowsShellOptions = {}): WindowsShell {
   const failure = randomUUID();
   let job: WindowsJob | undefined;
-  let home: ReturnType<typeof launcherHome> | undefined;
+  let directory: string | undefined;
   let child: ChildProcessWithoutNullStreams | undefined;
 
   try {
+    // cmd.exe strips the outer quotes and reads the rest as it was typed.
+    const gate = JSON.stringify({
+      file: systemShell(),
+      args: ["/d", "/s", "/c", `"${launch.command}"`],
+      cwd: launch.cwd,
+      env: launch.env,
+    });
+
     job = createWindowsJob(totalmem() * SHELL_MEMORY_SHARE);
-    home = launcherHome();
-    child = startLauncher(home, failure, options.launcher ?? process.execPath);
+    directory = mkdtempSync(join(tmpdir(), "canopy-shell-"));
+    child = startLauncher(directory, failure, options.launcher ?? process.execPath);
 
     if (!child.pid) throw new WindowsJobError("Launcher start", 0);
     // The spawn still holds the process, so this PID cannot belong to anything else yet.
     job.assign(child.pid);
+    child.stdin.end(gate);
   } catch (cause) {
     // Without the gate the launcher exits at end of input and runs nothing.
     child?.stdin.destroy();
     child?.kill();
     job?.close();
 
-    if (home) {
-      const { directory } = home;
+    if (directory) {
+      const home = directory;
 
-      if (child?.pid) child.once("close", () => void discard(directory));
-      else void discard(directory);
+      if (child?.pid) child.once("close", () => void discard(home));
+      else void discard(home);
     }
 
     const detail = cause instanceof WindowsJobError ? cause.message : "launcher setup failed";
@@ -114,17 +118,7 @@ export function startWindowsShell(launch: WindowsShellLaunch, options: WindowsSh
   }
 
   const owned = job;
-  const { directory } = home;
-
-  // Node's shell form: cmd.exe strips the outer quotes and reads the rest exactly as it was typed.
-  child.stdin.end(
-    JSON.stringify({
-      file: systemShell(),
-      args: ["/d", "/s", "/c", `"${launch.command}"`],
-      cwd: launch.cwd,
-      env: launch.env,
-    }),
-  );
+  const home = directory;
   // A process that outlived cmd.exe can hold the output pipes open; ending it lets the launcher close.
   child.once("exit", () => owned.terminate());
 
@@ -134,7 +128,7 @@ export function startWindowsShell(launch: WindowsShellLaunch, options: WindowsSh
     shellMissing: (output) => output.trim() === failure,
     async release() {
       owned.close();
-      await discard(directory);
+      await discard(home);
     },
   };
 }
