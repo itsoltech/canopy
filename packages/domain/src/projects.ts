@@ -72,12 +72,21 @@ export function projectChoices(projects: readonly ui.Project[]): ProjectChoice[]
       const first = ordered[0]!;
       const workspaces = new Map<string, ui.Workspace>();
 
+      // Reuse images from distinct projects grouped by origin. The local replica
+      // of a shared project remains authoritative, including when its image was removed.
+      const imageBase64 =
+        first.imageBase64 ||
+        ordered.find((project) => project.imageBase64 && (!first.globalId || project.globalId !== first.globalId))
+          ?.imageBase64 ||
+        "";
+
       // A local aggregate can already contain a workspace also present in a retained peer record.
       for (const workspace of ordered.flatMap((project) => project.workspaces))
         if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, workspace);
 
       return {
         ...first,
+        imageBase64,
         workspaces: [...workspaces.values()],
         projectIds: [...new Set(ordered.map((project) => project.id))],
         aliases: [...new Set(ordered.map((project) => project.name))].filter((name) => name !== first.name),
