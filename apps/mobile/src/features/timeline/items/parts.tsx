@@ -4,6 +4,7 @@ import { prettyJson } from "@canopy/domain/format";
 import { font, styles, useColors, useTypography } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
 import { CodeBlock, MoreButton } from "../CodeBlock";
+import { activityHeader } from "../activity-header";
 
 /** A work row's title: what it did (quiet), then what it is about (stronger, truncated); `mono` for paths and commands. */
 export function RowTitle({ lead, subject, mono = false }: { lead?: string; subject?: string; mono?: boolean }) {
@@ -11,7 +12,7 @@ export function RowTitle({ lead, subject, mono = false }: { lead?: string; subje
   const type = useTypography();
 
   return (
-    <Text numberOfLines={1} style={[styles.work, { color: c.soft }]}>
+    <Text numberOfLines={1} style={[activityHeader.title, { color: c.soft }]}>
       {lead ? <Text>{lead}</Text> : null}
       {lead && subject ? "  " : null}
       {subject ? (

@@ -183,16 +183,16 @@ export function WorkGroup({
           <Chevron open={open} size={compactActivityIconSize} color={c.faint} />
           <Icon name={icon} size={compactActivityIconSize} color={c.icon} />
           {running ? (
-            <LiveText containerStyle={{ flex: 1, minWidth: 0 }} style={styles.workMeta}>
+            <LiveText containerStyle={{ flex: 1, minWidth: 0 }} style={activityHeader.title}>
               {label}
             </LiveText>
           ) : (
-            <Text numberOfLines={1} style={[styles.workMeta, { flex: 1, minWidth: 0, color: c.soft }]}>
+            <Text numberOfLines={1} style={[activityHeader.title, { flex: 1, minWidth: 0, color: c.soft }]}>
               {label}
             </Text>
           )}
           {running && !open && (
-            <Text numberOfLines={1} style={[styles.workMeta, { flex: 1, minWidth: 0, color: c.faint }]}>
+            <Text numberOfLines={1} style={[activityHeader.title, { flex: 1, minWidth: 0, color: c.faint }]}>
               {hint}
             </Text>
           )}
