@@ -16,8 +16,8 @@ import { queryFamily, queryMethods } from "../diagnostics/query-context.ts";
  *
  * The queue's order is the turns' ordinal (GatewayStore.nextTurn starts the lowest). Every change here and the
  * scheduler's start of the head (`whileHead`) lock the thread row first, so they run one after another: a turn
- * the scheduler already started (its StartTurn is in the outbox) cannot be moved, edited, deleted or steered
- * (QueueConflict), and the scheduler starts only the head it read, with the input it read (`revision`).
+ * the scheduler already started cannot be moved, edited or steered. An unsent start held by memory pressure
+ * can still be removed. The scheduler starts only the head it read, with the input it read (`revision`).
  */
 
 /** The turn already started or left the queue, or another device changed it first: the client has the news live. */
@@ -30,6 +30,12 @@ export class QueueConflict extends Error {
 }
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | NotFound | Invalid | QueueConflict>;
+
+type RemoveQueuedTurn = {
+  turnId: string;
+  ownerUserId: string;
+  underMemoryPressure: (workerId: string) => boolean;
+};
 
 type LockedTurn = TurnRow & {
   revision: number;
@@ -103,6 +109,42 @@ const lockUserMessage = (sql: SqlClient.SqlClient, turnId: string, ownerUserId: 
     return turn;
   });
 
+/** The thread lock also guards marking a StartTurn delivered. A sent command may have run before its ACK. */
+const cancelUnsentStart = (
+  sql: SqlClient.SqlClient,
+  turn: LockedTurn,
+  underMemoryPressure: (workerId: string) => boolean,
+) =>
+  Effect.gen(function* () {
+    if (turn.status !== "queued" || !turn.started || turn.provider_switch || turn.trigger !== "user") return false;
+
+    const [start] = yield* sql<{ id: string; worker_id: string }>`SELECT id, worker_id FROM worker_commands
+      WHERE turn_id = ${turn.id} AND kind = 'startTurn' AND status = 'pending'`;
+
+    if (!start || !underMemoryPressure(start.worker_id)) return false;
+
+    const expired = yield* sql`UPDATE worker_commands SET status='expired', completed_at=${databaseNow(sql)}
+      WHERE id=${start.id} AND status='pending' RETURNING id`;
+
+    return expired.length > 0;
+  });
+
+const removeQueuedTurn = (sql: SqlClient.SqlClient, { turnId, ownerUserId, underMemoryPressure }: RemoveQueuedTurn) =>
+  sql.withTransaction(
+    Effect.gen(function* () {
+      const turn = yield* lockTurn(sql, turnId, ownerUserId);
+      const expiredStart = yield* cancelUnsentStart(sql, turn, underMemoryPressure);
+
+      if (!expiredStart) yield* stillQueued(turn);
+
+      if (turn.trigger !== "user")
+        return yield* Effect.fail(new Invalid("only your own messages can be changed in the queue"));
+      yield* sql`UPDATE turns SET status = 'cancelled', withdrawn = 'deleted', completed_at = ${databaseNow(sql)} WHERE id = ${turnId}`;
+
+      return { row: yield* readOne(sql, turnId), expiredStart };
+    }),
+  );
+
 const steerQueuedMessage = (sql: SqlClient.SqlClient, turnId: string, ownerUserId: string) =>
   sql.withTransaction(
     Effect.gen(function* () {
@@ -159,7 +201,7 @@ export class QueueStore extends Context.Service<
       choices?: { model: string; effort: string; serviceTier: string; permissionMode: string };
     }): Fx<TurnRow>;
     /** A user's queued message leaves the queue (cancelled, withdrawn = deleted). */
-    remove(input: { turnId: string; ownerUserId: string }): Fx<TurnRow>;
+    remove(input: RemoveQueuedTurn): Fx<{ row: TurnRow; expiredStart: boolean }>;
     /** Undoes `remove`: back in the queue at its place. */
     restore(input: { turnId: string; ownerUserId: string }): Fx<TurnRow>;
     /**
@@ -273,15 +315,7 @@ export class QueueStore extends Context.Service<
             }),
           ),
 
-        remove: ({ turnId, ownerUserId }) =>
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* lockUserMessage(sql, turnId, ownerUserId);
-              yield* sql`UPDATE turns SET status = 'cancelled', withdrawn = 'deleted', completed_at = ${databaseNow(sql)} WHERE id = ${turnId}`;
-
-              return yield* readOne(sql, turnId);
-            }),
-          ),
+        remove: (input) => removeQueuedTurn(sql, input),
 
         restore: ({ turnId, ownerUserId }) =>
           sql.withTransaction(

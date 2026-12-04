@@ -166,7 +166,16 @@ export async function coreServe(hostContext: GatewayCore, connection: WorkerConn
           finishLocalAutomation(hostContext, connection, message.payload.value.callId);
           break;
 
-        case "heartbeat":
+        case "heartbeat": {
+          const pressure = message.payload.value.memoryPressure;
+
+          if (pressure !== undefined && pressure !== connection.memoryPressure) {
+            connection.memoryPressure = pressure;
+            void coreBroadcastWorkers(hostContext, "workers", workerId).catch(
+              coreBackgroundFailure(hostContext, "Could not publish worker memory pressure"),
+            );
+          }
+
           expireLocalAutomationLeases(hostContext, connection, Date.now());
           await cancelStaleGenerations(hostContext, [connection]);
           await coreRun(hostContext, (s) => s.workerSeen(workerId, epoch));
@@ -174,6 +183,8 @@ export async function coreServe(hostContext: GatewayCore, connection: WorkerConn
           await offerWorkerStorage(hostContext, connection);
           offerWorkerRoutes(hostContext, connection);
           break;
+        }
+
         case "threadStorageCleanup":
           completeWorkerStorage(connection, message.payload.value);
           break;

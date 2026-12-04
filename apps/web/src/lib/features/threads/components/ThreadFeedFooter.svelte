@@ -16,6 +16,7 @@
   import type { Subagent } from "#lib/features/threads/subagents/subagents.ts";
   import TasksPanel from "#lib/features/threads/tasks/TasksPanel.svelte";
   import { composerAvailability } from "#lib/features/threads/thread-availability.ts";
+  import { deleteQueued } from "#lib/features/threads/api.ts";
   import type { ThreadPageActions } from "#lib/features/threads/thread-page-actions.svelte.ts";
   import type { ThreadState } from "#lib/features/threads/thread-state.svelte.ts";
   import GrowIn from "#lib/shared/ui/GrowIn.svelte";
@@ -79,6 +80,21 @@
 
   const tasks = $derived(shownTaskList(view.ownEntries, view.ownTurns));
   const composerNote = $derived(composerAvailability(thread, worker, Boolean(away)));
+  const waitingStart = $derived(
+    worker?.memoryPressure && !view.running
+      ? view.ownTurns.find(
+          (turn) =>
+            turn.trigger === "user" && turn.status === "queued" && turn.dispatched && !turn.withdrawn && !turn.rewindId,
+        )
+      : undefined,
+  );
+
+  async function cancelStart() {
+    if (!thread || !waitingStart) return;
+    const state = view;
+    const turn = await deleteQueued(thread.id, waitingStart.id);
+    if (turn) state.upsertTurn(turn);
+  }
 
   const shownGoal = $derived(
     showsGoal(view.goal, device.viewLoaded ? device.view.dismissedGoalIds : undefined) ? view.goal : undefined,
@@ -179,6 +195,7 @@
       questions={view.pending}
       {thread}
       {worker}
+      oncancelstart={waitingStart ? cancelStart : undefined}
       running={view.running}
       recoveryQueued={view.ownTurns.some((turn) => turn.trigger === "recovery" && turn.status === "queued")}
       runningTurn={view.ownTurns.find((turn) => turn.status === "running")}

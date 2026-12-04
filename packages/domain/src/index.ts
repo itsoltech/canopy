@@ -28,6 +28,8 @@ export * from "./notice-preview.ts";
 
 export * from "./shell-input.ts";
 
+export * from "./worker-memory-pressure.ts";
+
 export * from "./turn-recovery.ts";
 
 export { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from "./json.ts";

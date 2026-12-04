@@ -70,6 +70,7 @@ export class WorkerConnection {
   readonly storageCleanupDeferred = new Set<string>();
   storageCleanupPending: { requestId: string; keys: Map<string, string>; sentAt: number } | undefined;
   networkRouteStatus: NetworkRouteStatus | undefined;
+  memoryPressure: boolean;
   sandboxConfigReport: ConfigApplied | undefined;
   /** A manual probe ACK may arrive before the core has persisted its preceding report. */
   latestCliTools: CliToolsReport | undefined;
@@ -101,6 +102,7 @@ export class WorkerConnection {
     this.hello = hello;
     this.#configuration = new WorkerConfigurationCompatibility(hello.capabilities);
     this.networkRouteStatus = hello.networkRouteStatus;
+    this.memoryPressure = hello.memoryPressure ?? false;
     this.tracing = new TraceWorkerClient((command) => this.send({ case: "diagnosticsTraceCommand", value: command }));
     this.logSource = new LogPullClient(crypto.randomUUID(), (command) =>
       this.send({ case: "diagnosticsLogCommand", value: command }),

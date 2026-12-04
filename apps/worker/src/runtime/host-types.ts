@@ -23,6 +23,7 @@ import type { AcpRegistry } from "../acp-registry/registry.ts";
 import type { WorktreeRoots } from "../git/worktree-roots.ts";
 import type { CheckClock } from "@canopy/domain/update-checks";
 import type { NativeToolPolicy } from "../providers/native-tools.ts";
+import type { WorkerMemoryPressure } from "@canopy/process-governor";
 
 export type CommandResultInit = MessageInitShape<typeof CommandResultSchema>;
 
@@ -141,6 +142,8 @@ export function successResult(commandId: string, output: CommandOutput): Command
 }
 
 export interface WorkerHostOptions {
+  /** Integration fixtures can exercise admission with a controlled host memory reading. */
+  readonly memoryPressure?: WorkerMemoryPressure;
   /** Local-fixture transport for bot download security tests; absent in production. */
   readonly botDownloads?: import("../bots/download.ts").BotDownloadOptions;
   /** Integration fixtures can shorten clone deadlines without changing production limits. */

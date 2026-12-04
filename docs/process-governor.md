@@ -1,5 +1,10 @@
 # Ograniczanie procesów
 
+Status (2026-12-04, kod źródłowy). Worker na Windowsie wstrzymuje dopuszczanie
+nowych tur i poleceń powłoki przy niskim zapasie pamięci hosta. Polecenia
+kompozytora `!` mają osobny limit pamięci zatwierdzonej i sprzątanie drzewa w Job Object.
+[Presja pamięci na Windowsie](#presja-pamięci-na-windowsie)
+
 Status (2026-11-20): usługa workera na Linuksie może izolować pamięć procesów
 dostawców i poleceń `!` w delegowanych grupach cgroup v2.
 Dostępność w wydaniach wynika z promocji ([release.md](release.md)).
@@ -40,6 +45,40 @@ Delegate=memory
 DelegateSubgroup=canopy-control
 OOMPolicy=continue
 ```
+
+## Presja pamięci na Windowsie
+
+Worker czyta liczniki systemowe przez `GetPerformanceInfo`. Sprawdza osobno
+dostępny fizyczny RAM i zapas pamięci zatwierdzonej (`CommitLimit − CommitTotal`).
+Próg fizycznego RAM wynosi 5% i mieści się między 512 MiB a 2 GiB. Próg
+zatwierdzonej pamięci wynosi 10% i mieści się między 1 a 4 GiB. Na małym hoście
+żaden próg nie przekroczy jednej czwartej odpowiadającej mu pojemności. Worker
+współdzieli odczyt przez sekundę. Wznawia przyjmowanie po dwóch zdrowych
+próbkach oddalonych o co najmniej 5 s i zapasie co najmniej 150% obu progów.
+Przy braku wiarygodnego odczytu przez 30 s przestaje wstrzymywać pracę i
+zapisuje ten stan w logu. Log zawiera zapas hosta i progi przy wejściu i wyjściu
+ze stanu presji.
+
+Gateway zachowuje polecenia w outboxie podczas presji. Nowe tury, powłoka `!`,
+przygotowanie dostawcy, cele, cofnięcia i tury botów czekają na ponowną dostawę.
+Bezpośrednie generowanie tekstu dostaje czytelną odmowę. Stop, odpowiedzi na
+interakcje i sprzątanie działają dalej.
+
+### Limit drzewa poleceń powłoki
+
+Worker przypisuje launcher do Windows Job Object, zanim przekaże mu polecenie
+`!`. Natywne procesy potomne należą do tego samego joba. Jego limit zatwierdzonej
+pamięci wynosi 25% fizycznego RAM hosta na polecenie. Budżet obejmuje launcher
+i jego potomków. Pierwszeństwo zachowują niższe limity środowiska uruchomienia.
+Przy przekroczeniu budżetu Windows odmawia kolejnej alokacji. Stop, timeout i
+zakończenie głównej powłoki zamykają pracę jej potomków. Uchwyt joba należy do
+workera, więc system sprząta procesy także przy jego awarii.
+
+Procesy uruchamiane przez współdzielonego dostawcę, daemona lub VM zużywają
+zapas hosta, który widzi sonda presji. Limit joba obejmuje natywne procesy
+`!` utworzone wewnątrz tego joba.
+Budżet VM WSL konfiguruje właściciel w `.wslconfig`, a budżet kontenera lub
+procesu budowania ustawia przy uruchomieniu w Dockerze. [WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) · [Docker](https://docs.docker.com/engine/containers/resource_constraints/)
 
 ## Audyt procesów
 
@@ -92,7 +131,8 @@ Krótkie komendy mają deadline i limit 8 MiB capture (sondy wersji 64 KiB).
 Runner zachowuje pierwszą przyczynę przerwania i czeka na zamknięcie procesu
 oraz zakończenie próby zatrzymania drzewa przed zwróceniem błędu limitu.
 Sprzątanie po przerwanym tworzeniu worktree wymaga potwierdzenia tej próby.
-POSIX: osobna grupa procesu i SIGKILL całej grupy. Windows: `taskkill.exe /T /F`
+POSIX: osobna grupa procesu i SIGKILL całej grupy. Na Windowsie powłoka `!`
+korzysta z Job Object. Pozostałe polecenia: `taskkill.exe /T /F`
 wyłącznie na PID własnego child; to awaryjny wyjątek od kolejki, żeby saturacja
 nie uniemożliwiała sprzątania. Źródła git zachowują własny limit capture i dysku.
 Instalator streamuje zredagowane linie. Sesje harnessu zachowują swój lifecycle,

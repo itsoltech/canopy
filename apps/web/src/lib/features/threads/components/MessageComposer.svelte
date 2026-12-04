@@ -75,6 +75,7 @@
     running,
     recoveryQueued,
     runningTurnId,
+    oncancelstart,
     advisorConsultation,
     onconsultation,
     connection,
@@ -96,6 +97,7 @@
     running: boolean;
     recoveryQueued: boolean;
     runningTurnId?: string | undefined;
+    oncancelstart?: (() => Promise<void>) | undefined;
     advisorConsultation?: TimelineEntry | undefined;
     onconsultation?: ((id: string) => void) | undefined;
     connection?: ComposerConnection | undefined;
@@ -240,6 +242,7 @@
   const homeName = $derived(thread.nodeId ? computerName(overview?.computer(thread.nodeId)) : "this computer");
 
   let stopping = $state(false);
+  let cancellingStart = $state(false);
   let error = $state<string | undefined>(undefined);
   let composerAvailable = $state(true);
   const scopeId = $derived(thread.id);
@@ -450,6 +453,21 @@
       stopping = false;
     }
   }
+
+  async function cancelStart() {
+    if (disabled || !composerAvailable || !oncancelstart || cancellingStart) return;
+    const signal = lifetime.controller.signal;
+    cancellingStart = true;
+    error = undefined;
+
+    try {
+      await oncancelstart();
+    } catch (e) {
+      if (!signal.aborted) error = e instanceof Error ? e.message : String(e);
+    } finally {
+      cancellingStart = false;
+    }
+  }
 </script>
 
 <DraftPersistence draft={saved} />
@@ -497,6 +515,18 @@
       </div>
     {/if}
     {#if error}<Alert tone="error">{error}</Alert>{/if}
+    {#if worker?.memoryPressure}
+      <div data-feed-edge>
+        {#snippet cancelAction()}
+          <Button size="sm" disabled={disabled || !composerAvailable} loading={cancellingStart} onclick={cancelStart}>
+            Cancel start
+          </Button>
+        {/snippet}
+        <Alert tone="warning" actions={oncancelstart ? cancelAction : undefined}>
+          The computer running this thread is low on memory. New turns wait in the queue until more memory is available.
+        </Alert>
+      </div>
+    {/if}
     {#if !disabled && !saved.pendingSend && targetProblem}<Alert tone="warning">{targetProblem}</Alert>{/if}
     {#if !disabled && sandboxRefusal}<Alert tone="warning" title="Saved sandbox profile unavailable">
         {sandboxRefusal}

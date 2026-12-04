@@ -762,6 +762,8 @@ message Worker {
   uint32 effective_cli_update_check_minutes = 901;
   google.protobuf.Timestamp cli_updates_checked_at = 902;
   google.protobuf.Timestamp cli_updates_next_check_at = 903;
+  // Live on this connection. New agent workloads wait for the worker to recover.
+  bool memory_pressure = 904;
 }
 
 message Project {

@@ -46,7 +46,7 @@ type GatewayOptions = Parameters<typeof startTestGateway>[0];
 
 type WorkerOptions = Pick<
   WorkerHostOptions,
-  "shellTimeoutMs" | "botDownloads" | "acpRegistry" | "updateBackgroundGraceMs"
+  "shellTimeoutMs" | "botDownloads" | "acpRegistry" | "updateBackgroundGraceMs" | "memoryPressure"
 >;
 
 export function startInstanceFixture(
@@ -182,6 +182,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
       capabilities,
       attachmentsRoot: host.attachmentsRoot,
       environmentKind: "desktop",
+      memoryPressure: host.memoryPressure,
       ...(await runtime.runPromise(journalHello())),
     },
   });
@@ -351,6 +352,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
           capabilities,
           attachmentsRoot: host.attachmentsRoot,
           environmentKind: "desktop",
+          memoryPressure: host.memoryPressure,
           ...(await runtime.runPromise(journalHello())),
         },
       });
@@ -378,6 +380,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
           attachmentsRoot: host.attachmentsRoot,
           environmentKind: "desktop",
           runningTurns: host.runningTurns(),
+          memoryPressure: host.memoryPressure,
           ...(await runtime.runPromise(journalHello())),
         },
       });

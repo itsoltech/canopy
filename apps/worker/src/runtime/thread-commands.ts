@@ -36,6 +36,8 @@ export class ThreadCommands {
       if (!current() || this.ctx.state.closedThreads.has(threadId) || this.ctx.state.unloadingThreads.has(threadId))
         return {};
 
+      this.ctx.state.requireMemoryForNewWork();
+
       return this.#createThread(kind);
     });
   }
@@ -106,6 +108,8 @@ export class ThreadCommands {
         throw new CommandError("WORKER_DRAINING", "worker is stopping", false);
 
       if (!current()) return {};
+
+      this.ctx.state.requireMemoryForNewWork();
 
       return this.#startTurn(kind, commandId, current);
     });

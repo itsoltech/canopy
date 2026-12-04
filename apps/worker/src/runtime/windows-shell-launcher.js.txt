@@ -1,0 +1,43 @@
+// The worker binary runs this in Bun runtime mode, already inside the Windows job of one owner command.
+import { spawn } from "node:child_process";
+import { writeSync } from "node:fs";
+
+// The worker reads this token as "no shell ran". Nothing else is ever written by the launcher itself.
+const failure = process.argv[1];
+
+function fail() {
+  try {
+    writeSync(2, failure);
+  } catch {
+    // The worker is gone; the exit code is all that is left to report.
+  }
+
+  process.exit(1);
+}
+
+const chunks = [];
+
+process.stdin.on("data", (chunk) => chunks.push(chunk));
+process.stdin.on("error", fail);
+process.stdin.on("end", () => {
+  let launch;
+
+  try {
+    // The worker sends the command only after it has put this process into the job. End of input
+    // without a whole document means the worker stopped first, so the command must not run.
+    launch = JSON.parse(Buffer.concat(chunks).toString());
+
+    const shell = spawn(launch.file, launch.args, {
+      cwd: launch.cwd,
+      env: launch.env,
+      stdio: ["ignore", "inherit", "inherit"],
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+    });
+
+    shell.once("error", fail);
+    shell.once("exit", (code) => process.exit(code ?? 1));
+  } catch {
+    fail();
+  }
+});

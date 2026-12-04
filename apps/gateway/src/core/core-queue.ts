@@ -225,10 +225,19 @@ export const coreQueueMethods: CoreQueueMethods = {
   },
 
   async deleteQueuedTurn(this: GatewayCore, turnId: string): Promise<ui.Turn> {
-    return corePublishQueued(
-      this,
-      await coreQueue(this, (q) => q.remove({ turnId, ownerUserId: this[coreState].options.userId })),
+    const { row, expiredStart } = await coreQueue(this, (q) =>
+      q.remove({
+        turnId,
+        ownerUserId: this[coreState].options.userId,
+        underMemoryPressure: (workerId) => this.link.connections.get(workerId)?.memoryPressure === true,
+      }),
     );
+
+    const turn = await corePublishQueued(this, row);
+
+    if (expiredStart) await this.pump(row.thread_id);
+
+    return turn;
   },
 
   /** Undo of a delete: the turn is queued at its place again (and starts when it is the head of an idle thread). */

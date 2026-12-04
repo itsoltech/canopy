@@ -194,6 +194,7 @@ function sessionHeartbeat(link: GatewayLink, host: WorkerHost, tick?: () => void
           value: {
             runningTurns: host.runningTurns().length,
             state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
+            memoryPressure: host.memoryPressure,
           },
         });
       } catch {

@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-04, kod źródłowy). Worker raportuje presję pamięci w `Hello`
+i `Heartbeat`. Gateway zachowuje nowe prace w trwałym outboxie do czasu
+odzyskania zapasu. [Presja pamięci na Windowsie](process-governor.md#presja-pamięci-na-windowsie)
+
 Status (2026-12-03, kod źródłowy). Gateway wysyła `SteerTurn` bez nadpisania
 szybkości, także przy ponownej dostawie z outboxa. Wiadomość dołącza z ustawieniami
 aktywnej tury. Jej własny wybór szybkości obowiązuje, jeśli trafi do kolejki.
@@ -943,6 +947,7 @@ stateDiagram-v2
 - **Drain gateway:** instancja kończąca pracę wysyła `Drain`, potem kończy strumień statusem OK. Worker łączy się ponownie, zwykle z inną instancją.
 - **Drain workera:** `Heartbeat.state = DRAINING`, nowe tury dostają `WORKER_DRAINING`, worker robi half-close po opróżnieniu dziennika. Szczegóły: [durability.md](durability.md).
 - **Heartbeat:** worker co `heartbeat_interval_seconds` (domyślnie 15 s). Gateway oznacza workera jako `offline` po 3 brakach.
+- **Presja pamięci:** opcjonalne `Hello.memory_pressure` i `Heartbeat.memory_pressure` dotyczą bieżącego połączenia. Heartbeat bez pola zachowuje ostatni stan. Po ustąpieniu presji heartbeat uruchamia zwykłą dostawę outboxa. Jeśli presja zaczęła się już po wysłaniu polecenia, worker zwraca przejściowe `WORKER_MEMORY_PRESSURE` bez zapisu wyniku w dzienniku. Gateway z `Welcome.retry_memory_pressure` ponawia dostawę z tym samym identyfikatorem komendy i tury. Przy starszym gatewayu worker zostawia odłożone polecenie trwałe bez odpowiedzi, aby zwykłe ponowienie je odebrało. Polecenia przerwania i sprzątania omijają bramkę.
 - **Zamknięcie gateway:** najpierw `WorkerLink.shutdown()` (strumienie kończą się statusem OK), potem `server.close(graceMs)` (GOAWAY, karencja, `destroy`). Bez tego worker dostaje `Internal: missing status`.
 - **Tury agentów działają dalej przy zerwanym połączeniu.** Zdarzenia trafiają do lokalnego dziennika i zostaną dosłane.
 - **Koniec tury.** `TurnFinished.outcome`: `COMPLETED`, `INTERRUPTED` albo `FAILED`; `source` mówi, kto przerwał (`USER` na prośbę przez platformę, `SYSTEM` zdarzenie systemowe) albo skąd błąd (`PLATFORM` nasza strona, `HARNESS` Codex/Claude), `reason` to powód albo dokładny komunikat, `error_code` krótki kod. Worker bez `source` (starszy): przerwanie = użytkownik, błąd = harness. Turę, której koniec worker przegapił (restart, awaria harnessu), worker rozlicza z transkryptu harnessu i wysyła jej itemy oraz prawdziwy koniec ([durability.md](durability.md#35-rekoncyliacja-z-transkryptu-harnessu)). Błąd, którym Codex odpowiedział na żądanie komendy, ma kod `HARNESS_ERROR` (inaczej `THREAD_ERROR`).

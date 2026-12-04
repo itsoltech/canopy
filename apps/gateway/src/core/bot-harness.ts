@@ -39,6 +39,7 @@ export async function workerJournalWelcome(core: GatewayCore, workerId: string, 
     heartbeatIntervalSeconds: 15,
     persisted: [...persisted, ...botCursors],
     isolatedEventIngest: true,
+    retryMemoryPressure: true,
     threadLifecycle: await workerThreadSnapshot(core, workerId),
   };
 }

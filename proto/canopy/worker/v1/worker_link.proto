@@ -206,6 +206,8 @@ message Hello {
   string environment_kind = 820; // desktop | server; reported by the actual worker launch
   // Zarządzany korzeń worktree: <data_dir>/worktrees (capability "worktrees", docs/worktrees.md).
   string worktrees_root = 16;
+  // The host is temporarily deferring new agent workloads because of memory pressure.
+  optional bool memory_pressure = 17;
 }
 
 message RunningTurn {
@@ -289,6 +291,8 @@ message Welcome {
   // The gateway can authorize exact local scopes after permanent purge.
   bool thread_storage_cleanup_v1 = 9;
   bool thread_video_replies_v1 = 10;
+  // This gateway preserves durable commands when the worker defers them for memory pressure.
+  bool retry_memory_pressure = 11;
 }
 
 message ThreadLifecycle {
@@ -462,6 +466,8 @@ message Heartbeat {
   uint32 background_tasks = 3;
   uint32 pending_interactions = 4;
   uint64 echo_sequence = 5;
+  // Omitted by heartbeats that only report a worker drain.
+  optional bool memory_pressure = 6;
 }
 
 message HeartbeatEcho { uint64 sequence = 1; }

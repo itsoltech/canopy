@@ -60,13 +60,15 @@ export async function coreBroadcastTurn(
 /** Registration and configuration reconcile placements. Status reports can be local or fleet-wide. */
 export async function coreBroadcastWorkers(
   hostContext: GatewayCore,
-  scope: "placements" | "status" = "placements",
+  scope: "placements" | "status" | "workers" = "placements",
   workerId?: string,
 ): Promise<void> {
   for (const worker of await coreWorkers(hostContext)) {
     if (workerId && worker.id !== workerId) continue;
     hostContext.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "worker", value: worker } }));
   }
+
+  if (scope === "workers") return;
 
   const state = hostContext[coreState];
   const placements = scope === "placements";

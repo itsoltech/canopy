@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-04, kod źródłowy). Kompozytor web i desktop pokazuje presję
+pamięci workera i umożliwia usunięcie startu czekającego na wysłanie. [Kolejka](#kolejka)
+
 Status gałęzi rozwojowej (2026-12-04). W istniejącym wątku web i desktop
 kompozytor pokazuje, że sprawdza poprzednią wysyłkę. Jeśli wynik pozostaje
 nieznany po zakończeniu sprawdzania, można ponowić tę samą wiadomość albo
@@ -2920,6 +2923,14 @@ rozwija jej grupę przed przewinięciem. Gateway egzekwuje wszystkie ograniczeni
 szczegóły i zweryfikowane możliwości harnessów: [threads.md](threads.md).
 
 ### Kolejka
+
+Gdy worker na Windowsie zgłasza presję pamięci (`Worker.memory_pressure`),
+kompozytor wątku pokazuje powód oczekiwania. Dalej przyjmuje wiadomości i
+umożliwia zatrzymanie aktywnej tury. `Cancel start` wycofuje wskazaną wiadomość
+użytkownika, jeśli jej polecenie nadal czeka na pierwszą wysyłkę. Jeśli polecenie
+dotarło już do workera, aplikacja pokazuje konflikt i użytkownik może użyć Stop
+po rozpoczęciu. Gateway podejmuje oczekujące polecenia po
+odzyskaniu zapasu. [Ochrona pamięci workera](process-governor.md#presja-pamięci-na-windowsie)
 
 Status (2026-12-04, kod źródłowy). Web i Desktop zapisują stan zwinięcia kolejki
 w pełnym kompozytorze osobno dla każdego wątku w lokalnych preferencjach widoku.

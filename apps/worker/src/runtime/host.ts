@@ -1,7 +1,6 @@
 import type { JournalWindow } from "../gateway-link/journal-window.ts";
 import { trackGeneration } from "./text-generation.ts";
 import { applyLinkSecretDelivery } from "./session.ts";
-import { workerDiagnostics } from "../diagnostics/worker.ts";
 import type {
   AgentToolResult,
   BlobChunk,
@@ -38,15 +37,16 @@ import { recoverWorker } from "./recovery.ts";
 import { WorkspaceCopies } from "../workspace-copy/index.ts";
 import { ThreadTransfers } from "../thread-transfer/index.ts";
 import { fileTransferOutput, threadTransferHost } from "./thread-transfer-host.ts";
-import { AgentTools, AgentToolRefused } from "../agent-tools/index.ts";
+import { AgentTools } from "../agent-tools/index.ts";
 import { WorkerStorageCleanup } from "./storage-cleanup.ts";
 import { HostPreviews } from "./host-previews.ts";
 import { WorkerPreviewCleanup } from "./preview-cleanup.ts";
-import { admittedThread, ADMISSIONS, NOT_REMEMBERED, recordedResult, rememberSuccess } from "./command-policy.ts";
+import { admittedThread, failedCommand, recordedResult, rememberSuccess } from "./command-policy.ts";
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
 import { shutdownWorkerHost, workerUpdateWork } from "./update-shutdown.ts";
 import { hasUpdateWork } from "../update-work.ts";
+import { startsWorkerWork } from "@canopy/domain";
 
 export type { WorkerHostOptions } from "./host-types.ts";
 /**
@@ -88,6 +88,10 @@ export class WorkerHost {
   readonly #ctx: HostContext;
   get updateDraining(): boolean {
     return this.#ctx.state.updateDraining;
+  }
+
+  get memoryPressure(): boolean {
+    return this.#ctx.state.memoryPressure;
   }
   get attachmentsRoot(): string {
     return this.#ctx.state.files.root;
@@ -386,9 +390,7 @@ export class WorkerHost {
       };
 
     // Leave new work unacknowledged in the durable gateway outbox until the update completes/restarts.
-    const admission =
-      ADMISSIONS.has(command.kind.case) ||
-      (command.kind.case === "steerTurn" && command.kind.value.input?.shellCommand !== undefined);
+    const admission = startsWorkerWork(command.kind);
 
     if (admission && this.#ctx.state.updateDraining) return undefined;
     const provider = admission ? commandProvider(command) : undefined;
@@ -398,12 +400,16 @@ export class WorkerHost {
     const profile = provider ? this.#cliUsage.begin(provider, command) : undefined;
 
     try {
+      if (admission) this.#ctx.state.requireMemoryForNewWork();
+
       // A CLI being installed: its new work waits for the install to end (docs/provider-cli.md).
       if (provider) await this.#ctx.state.cli.settled(provider, profile);
       requireSandboxSupport(command, this.#ctx.state.config?.profiles);
 
       if (current && !current())
         throw new CommandError("THREAD_CLOSED", "This command was cancelled while the thread was closing.", true);
+
+      if (admission) this.#ctx.state.requireMemoryForNewWork();
 
       const output = await fileTransferOutput(this.#copies, this.#transfers, this.#ctx, command, link);
 
@@ -413,30 +419,14 @@ export class WorkerHost {
 
       return result;
     } catch (error) {
-      if (command.kind.case === "startTurn")
-        workerDiagnostics.turns.finish(command.kind.value.thread?.threadId ?? "", command.kind.value.turnId, true);
+      const failure = failedCommand(command, error instanceof Error ? error : new Error(String(error)), link);
 
       // The runtimes went down under it: the next process runs it.
-      if (this.#ctx.state.shuttingDown || this.#ctx.state.closing) return undefined;
+      if (!failure || this.#ctx.state.shuttingDown || this.#ctx.state.closing) return undefined;
 
-      const failure =
-        error instanceof CommandError
-          ? error
-          : error instanceof AgentToolRefused
-            ? new CommandError(error.code, error.message, false)
-            : new CommandError("THREAD_ERROR", error instanceof Error ? error.message : String(error), true);
+      if (failure.remember) await this.#remember(failure.result);
 
-      const result: CommandResultInit = {
-        commandId: command.commandId,
-        ok: false,
-        consumedUsages: failure.consumedUsages,
-        errorCode: failure.code,
-        errorMessage: failure.message,
-      };
-
-      if (failure.final && !NOT_REMEMBERED.has(command.kind.case)) await this.#remember(result);
-
-      return result;
+      return failure.result;
     } finally {
       if (admission) this.#ctx.state.admitting--;
 
