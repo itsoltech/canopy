@@ -1,5 +1,5 @@
 import { manageConfigNotice } from "../config-sync/index.ts";
-import { computerGuard } from "../computers/runtime.ts";
+import { computerGuard } from "../computers/index.ts";
 import { type GatewayCore } from "../core/core.ts";
 import { computers, moves } from "./ui-computers-context.ts";
 import { Code, ConnectError } from "@connectrpc/connect";

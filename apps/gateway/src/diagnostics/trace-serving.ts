@@ -2,12 +2,14 @@ import type { Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { LinkedComputers } from "../computers/runtime.ts";
+import type { DiagnosticsService } from "./service.ts";
 import type { Connection } from "../computers/runtime-context.ts";
 import { linkedMessage } from "../computers/remote.ts";
 import { DIAGNOSTICS_TRACE } from "../computers/capabilities.ts";
 
 /** Direct owner peers already have explicit log-export permission; onward callers never reach this action. */
 export async function serveHomeTrace(
+  service: DiagnosticsService,
   host: LinkedComputers,
   origin: string,
   connection: Connection,
@@ -15,7 +17,6 @@ export async function serveHomeTrace(
   exporting: boolean,
 ) {
   if (
-    !host.diagnosticsService ||
     host.relay.entries.has(origin) ||
     !(await host.store.peer(origin)) ||
     !connection.capabilities?.has(DIAGNOSTICS_TRACE) ||
@@ -28,7 +29,7 @@ export async function serveHomeTrace(
     throw new ConnectError("Tracing cannot route onward", Code.PermissionDenied);
 
   try {
-    const value = await host.diagnosticsService.tracing.action(request, exporting, origin);
+    const value = await service.tracing.action(request, exporting, origin);
 
     return exporting ? value : value.state!;
   } catch (error) {

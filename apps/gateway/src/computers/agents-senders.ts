@@ -7,7 +7,7 @@ import type { Actor } from "./agents-context.ts";
 /** Only the authenticated home supplies display data. It never grants authority over an actor. */
 export async function localAgentSender(host: LinkedAgents, actor: Actor): Promise<ui.AgentSender> {
   if (actor.kind === "bot") {
-    const bot = await host.core.bots.get(actor.id);
+    const bot = await host.gateway.bots.get(actor.id);
     const config = bot.configuration;
 
     return create(ui.AgentSenderSchema, {
@@ -19,7 +19,7 @@ export async function localAgentSender(host: LinkedAgents, actor: Actor): Promis
     });
   }
 
-  const thread = await host.core.getThread(actor.id);
+  const thread = await host.gateway.getThread(actor.id);
 
   return create(ui.AgentSenderSchema, {
     threadId: thread.id,
@@ -33,7 +33,7 @@ export async function localAgentSender(host: LinkedAgents, actor: Actor): Promis
 }
 
 export async function receivedAgentSender(host: LinkedAgents, node: string, call: computerLink.LinkedAgentCall) {
-  const peer = await host.core.computers!.computer(node);
+  const peer = await host.gateway.computers!.computer(node);
   const sender = call.sender ? clone(ui.AgentSenderSchema, call.sender) : create(ui.AgentSenderSchema);
   // The mTLS peer and envelope actor determine the identity, never ids in display metadata.
   sender.botId = call.actorKind === "bot" ? qualifyId(call.actorId, node) : "";

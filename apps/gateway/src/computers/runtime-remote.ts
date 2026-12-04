@@ -369,7 +369,7 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
     this[computersState].announced = state;
 
     if (state === "sleeping") this[computersState].paused = true;
-    const departure = await this.options.core?.departures.snapshot();
+    const departure = await this.options.gateway?.departures.snapshot();
     computersBroadcast(this, {
       body: { case: "presence", value: { state, announcedAtMs: BigInt(Date.now()), departure } },
     });

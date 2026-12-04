@@ -4,7 +4,7 @@ import { MIRROR_CURSOR } from "@canopy/domain/thread-mirror";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { threadWatchRevisions } from "./thread-watch-revisions.ts";
+import { threadWatchRevisions } from "../thread-watch-revisions.ts";
 
 /** Local UI watches validate durable revisions independently of in-process Hub delivery. */
 export async function* watchLocalThread(core: GatewayCore, input: ui.WatchThreadRequest, signal: AbortSignal) {

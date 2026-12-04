@@ -33,7 +33,7 @@ import {
 } from "./move-state.ts";
 import { DECIDE_TIMEOUT_MS, MoveCrash, movesState, ms, PREPARE_TIMEOUT_MS } from "./moves-context.ts";
 import { movesEverything } from "./moves-preview.ts";
-import { movesCore, movesHook, movesRows, movesRun, movesUnary } from "./moves-recovery.ts";
+import { movesGateway, movesHook, movesRows, movesRun, movesUnary } from "./moves-recovery.ts";
 import type { ComputerMoves } from "./moves.ts";
 import { validateMoveContent } from "./move-validation.ts";
 import { discardNative, drainNative, moveNative, releaseCheckout, releaseNative, verifyNative } from "./move-native.ts";
@@ -76,7 +76,7 @@ function reportSettleFailure(cause: unknown) {
 
 /** Thread and bot lists change when a thing freezes, leaves or arrives. */
 export async function movesChanged(hostContext: ComputerMoves, kind: string, id: string, family: string[] = [id]) {
-  if (kind === "thread") await movesCore(hostContext).threadsChanged(family);
+  if (kind === "thread") await movesGateway(hostContext).threadsChanged(family);
   else
     await hostContext[movesState].store
       .query("UPDATE bots SET revision=revision+1 WHERE id=$1", [id])
@@ -239,7 +239,7 @@ export async function movesHistory(hostContext: ComputerMoves, threadId: string)
   const abort = new AbortController();
 
   try {
-    for await (const update of movesCore(hostContext).watchThread(threadId, abort.signal))
+    for await (const update of movesGateway(hostContext).watchThread(threadId, abort.signal))
       if (update.change.case === "snapshot") return update.change.value;
   } finally {
     abort.abort();

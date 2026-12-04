@@ -62,6 +62,6 @@ export async function restrictLinkedApproval(host: LinkedAgents, request: Messag
 
   if (!(await linkedModulesConnected(host))) request.botApprovalsOnly = true;
 
-  if (request.botApprovalsOnly && !host.core.computers?.capabilities(node).includes(BOT_THREAD_ACCESS))
+  if (request.botApprovalsOnly && !host.gateway.computers?.capabilities(node).includes(BOT_THREAD_ACCESS))
     fail("Update Canopy on the linked computer to answer this approval with a module disabled.");
 }

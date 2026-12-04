@@ -5,6 +5,7 @@ import { ThreadTransfers } from "../thread-transfers/index.ts";
 import type { GitHubService } from "../github/index.ts";
 import type { DiagnosticsService } from "../diagnostics/index.ts";
 import { createCoreDiagnostics } from "./core-diagnostics-host.ts";
+import { coreComputersHost, coreLinkedAgentsHost } from "./core-computers-host.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   createCoreBackgroundTasks,
@@ -53,9 +54,8 @@ import { ProviderAccounts } from "./provider-accounts.ts";
 import { ProviderUsage } from "./provider-usage.ts";
 import { ProxyAccountsMonitor } from "./proxy-accounts.ts";
 import type { AgentEnvironment } from "../agent-environment/service.ts";
-import type { LinkedComputers } from "../computers/runtime.ts";
+import { LinkedAgents, type ComputersHost, type LinkedComputers } from "../computers/index.ts";
 import type { NetworkAccess } from "../network/network.ts";
-import { LinkedAgents } from "../computers/agents.ts";
 import type { GatewayRole } from "../role.ts";
 import { coreState, GatewayCoreState, type GatewayCoreOptions } from "./core-context.ts";
 import { createCoreWorkerLink } from "./core-workers.ts";
@@ -247,6 +247,9 @@ export class GatewayCore {
 
   readonly bus: AgentBus;
 
+  /** The gateway port linked computers run with once this desktop gateway starts its links. */
+  readonly computersHost: ComputersHost;
+
   readonly linkedAgents: LinkedAgents;
 
   readonly scheduler: Scheduler;
@@ -280,7 +283,8 @@ export class GatewayCore {
     );
     this.feeds = new OwnerFeeds(this);
     this.departures = createGatewayDepartures(this, options);
-    this.linkedAgents = new LinkedAgents(this, options, {
+    this.computersHost = coreComputersHost(this);
+    this.linkedAgents = new LinkedAgents(coreLinkedAgentsHost(this), {
       run: (effect) => this[coreState].actions.run(effect),
       transaction: (perform) => this[coreState].actions.transaction(perform),
     });

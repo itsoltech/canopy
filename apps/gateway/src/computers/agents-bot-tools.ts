@@ -23,15 +23,7 @@ import {
 import { requireLinkedModules } from "./agents-module-access.ts";
 import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.ts";
 import type { LinkedAgents } from "./agents.ts";
-import { gather } from "../api/routed-overview.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
-import {
-  botThreadAudience,
-  botThreadAudiences,
-  triggerListableThreads,
-  triggerThreadReads,
-} from "../core/bot-thread-audience.ts";
-import { sharedDelegatedThreads } from "../core/bot-shared-threads.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 import { delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
@@ -56,8 +48,8 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
         this,
         args,
         turn,
-        await botThreadAudiences(this.core, turn, true),
-        await triggerThreadReads(this.core, turn),
+        await this.gateway.botThreadAudiences(turn, true),
+        await this.gateway.triggerThreadReads(turn),
         projectScope,
       );
     }
@@ -73,7 +65,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
     if (!Predicate.isString(ref)) return undefined;
     const node = await this.peer(ref);
     const projectId = await this.sameHome(node, args);
-    const ownBot = await this.core.bots.get(turn.bot_id);
+    const ownBot = await this.gateway.bots.get(turn.bot_id);
 
     const actor: Actor = {
       id: turn.bot_id,
@@ -193,7 +185,7 @@ async function sendLinkedBotMessage(
 ) {
   const target = text(args, "bot_id");
 
-  const requiresIsolatedBot = Boolean(await botThreadAudience(host.core, turn));
+  const requiresIsolatedBot = Boolean(await host.gateway.botThreadAudience(turn));
 
   const result = await host.send(node, "send", { ...actor, requiresIsolatedBot }, callId, {
     target: splitId(target).id,
@@ -301,24 +293,21 @@ async function listBotThreads(
 
   let threads = splitId(project).node
     ? (await hostContext.ui("ListThreads", request, ui.ListThreadsResponseSchema)).threads
-    : await hostContext.core.listThreads(
+    : await hostContext.gateway.listThreads(
         project,
         request.includeArchived,
         false,
         audiences,
-        audiences.length ? await sharedDelegatedThreads(hostContext.core, turn) : [],
+        audiences.length ? await hostContext.gateway.sharedDelegatedThreads(turn) : [],
       );
 
   if (triggerRun) {
-    const listable = await triggerListableThreads(
-      hostContext.core,
-      threads.map((t) => t.id),
-    );
+    const listable = await hostContext.gateway.triggerListableThreads(threads.map((t) => t.id));
 
     threads = threads.filter((t) => listable.has(t.id));
   } else if (!project && !audiences.length) {
     // Offline UI mirrors cannot attest the home's current module preference.
-    const computers = hostContext.core.computers;
+    const computers = hostContext.gateway.computers;
     const nodes = computers?.reachable().filter((node) => computers.capabilities(node).includes(AGENT_BUS)) ?? [];
 
     const others = await Promise.allSettled(
@@ -351,15 +340,14 @@ async function listBotThreads(
 
 async function listLinkedBots(hostContext: LinkedAgents) {
   const own: { id: string; name: string | undefined; machine: string | undefined }[] = (
-    await hostContext.core.bots.list()
+    await hostContext.gateway.bots.list()
   ).map((b) => ({
     id: b.id,
     name: b.configuration?.name,
     machine: "This computer",
   }));
 
-  const others = await gather<bots.ListBotsResponse>(
-    hostContext.core,
+  const others = await hostContext.gateway.gather<bots.ListBotsResponse>(
     "ListBots",
     create(bots.ListBotsRequestSchema),
     AbortSignal.timeout(PEER_READ_TIMEOUT_MS),
@@ -367,8 +355,8 @@ async function listLinkedBots(hostContext: LinkedAgents) {
 
   for (const response of others)
     for (const bot of response.bots) {
-      if (!hostContext.core.computers?.capabilities(bot.nodeId).includes(REMOTE_BOTS)) continue;
-      const peer = await hostContext.core.computers.computer(bot.nodeId);
+      if (!hostContext.gateway.computers?.capabilities(bot.nodeId).includes(REMOTE_BOTS)) continue;
+      const peer = await hostContext.gateway.computers.computer(bot.nodeId);
       own.push({ id: bot.id, name: bot.configuration?.name, machine: peer?.displayName || peer?.name });
     }
 

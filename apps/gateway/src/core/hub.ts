@@ -2,7 +2,7 @@ import { ui } from "@canopy/contracts";
 import { toBinary } from "@bufbuild/protobuf";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { threadUpdateBytes } from "./thread-update-bytes.ts";
+import { threadUpdateBytes } from "../thread-update-bytes.ts";
 import { compactOverview } from "./overview-queue.ts";
 
 const limits = {

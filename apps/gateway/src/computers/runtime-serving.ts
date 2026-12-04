@@ -31,15 +31,13 @@ import { publishMirrorInstances } from "./mirror-instance-ids.ts";
 import { serveConfig } from "./runtime-config.ts";
 import { publishThreadWatch } from "./thread-watch-publish.ts";
 import { ui } from "@canopy/contracts";
-import { resetHomeDiagnostics } from "../diagnostics/control.ts";
 import { keyedCliInstall, supportsCliInstall, supportsGuardedCli } from "./cli-access.ts";
 import { configAllowed } from "./runtime-config.ts";
 import { watchTiming } from "./watch-liveness.ts";
 import { readThreadRange } from "./range-source.ts";
-import { serveHomeLogs } from "../diagnostics/log-serving.ts";
-import { serveHomeTrace } from "../diagnostics/trace-serving.ts";
 import { requireAgentOrigin, requireLinkedAnswerAudience } from "./agents-audience.ts";
 import { serveUsageBuckets } from "./usage-serving.ts";
+import type { ComputerDiagnostics } from "./ports.ts";
 
 // ------------------------------------------------------------------ stage 2: remote threads
 
@@ -190,21 +188,8 @@ export async function* computersServeHome(
   request: Message,
   signal: AbortSignal,
 ): AsyncGenerator<Message> {
-  if (["ControlHomeDiagnosticsTrace", "ExportHomeDiagnosticsTrace"].includes(method.name)) {
-    yield await serveHomeTrace(hostContext, nodeId, connection, request, method.name === "ExportHomeDiagnosticsTrace");
-
-    return;
-  }
-
-  if (method.name === "CollectHomeDiagnosticsLogs") {
-    yield* serveHomeLogs(hostContext, nodeId, connection, request, signal);
-
-    return;
-  }
-
-  if (["ResetDiagnosticsCounters", "ReadDiagnosticsSnapshot"].includes(method.name)) {
-    const read = method.name === "ResetDiagnosticsCounters" ? resetHomeDiagnostics : readHomeDiagnostics;
-    yield await read(hostContext, nodeId, connection, request);
+  if (DIAGNOSTICS_METHODS.has(method.name)) {
+    yield* serveDiagnostics(hostContext, nodeId, connection, method, request, signal);
 
     return;
   }
@@ -368,12 +353,45 @@ function mirrorSignal(hostContext: LinkedComputers, method: DescMethod, signal: 
   return signal;
 }
 
-async function readHomeDiagnostics(host: LinkedComputers, node: string, connection: Connection, request: Message) {
-  if (
-    !host.options.core ||
-    !host.hello().capabilities.includes("diagnostics_v1") ||
-    !connection.capabilities?.has("diagnostics_v1")
-  )
+const DIAGNOSTICS_METHODS = new Set([
+  "ControlHomeDiagnosticsTrace",
+  "ExportHomeDiagnosticsTrace",
+  "CollectHomeDiagnosticsLogs",
+  "ResetDiagnosticsCounters",
+  "ReadDiagnosticsSnapshot",
+]);
+
+/** This computer's diagnostics for a direct partner, served by the gateway's diagnostics service. */
+async function* serveDiagnostics(
+  host: LinkedComputers,
+  node: string,
+  connection: Connection,
+  method: DescMethod,
+  request: Message,
+  signal: AbortSignal,
+): AsyncGenerator<Message> {
+  const diagnostics = host.options.gateway?.diagnostics;
+
+  // Without a gateway this computer offers no diagnostics capability.
+  if (!diagnostics) throw new ConnectError("Update to see diagnostics", Code.Unimplemented);
+
+  if (method.name === "CollectHomeDiagnosticsLogs")
+    yield* diagnostics.serveLogs(host, node, connection, request, signal);
+  else if (method.name === "ResetDiagnosticsCounters") yield await diagnostics.reset(host, node, connection, request);
+  else if (method.name === "ReadDiagnosticsSnapshot")
+    yield await readHomeDiagnostics(host, diagnostics, node, connection, request);
+  else
+    yield await diagnostics.serveTrace(host, node, connection, request, method.name === "ExportHomeDiagnosticsTrace");
+}
+
+async function readHomeDiagnostics(
+  host: LinkedComputers,
+  diagnostics: ComputerDiagnostics,
+  node: string,
+  connection: Connection,
+  request: Message,
+) {
+  if (!host.hello().capabilities.includes("diagnostics_v1") || !connection.capabilities?.has("diagnostics_v1"))
     throw new ConnectError("Update to see diagnostics", Code.Unimplemented);
   const origin = host.relay.entries.get(node);
 
@@ -391,5 +409,5 @@ async function readHomeDiagnostics(host: LinkedComputers, node: string, connecti
   if (input.computerId)
     throw new ConnectError("Diagnostics reads are local to the receiving home", Code.PermissionDenied);
 
-  return host.options.core.diagnostics.read(input);
+  return diagnostics.read(input);
 }

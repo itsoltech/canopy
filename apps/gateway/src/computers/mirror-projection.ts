@@ -17,7 +17,7 @@ import { linkedCliTool, type LinkedCliAccess } from "./cli-access.ts";
 import { linkedMessage } from "./remote.ts";
 
 import { ThreadMirror } from "./mirror.ts";
-import { withoutDeviceInventory } from "../core/device-inventories.ts";
+import { withoutDeviceInventory } from "../device-inventories.ts";
 
 export const SNAPSHOT_LISTS = ["turns", "items", "interactions", "notices", "steers", "busDeliveries"] as const;
 

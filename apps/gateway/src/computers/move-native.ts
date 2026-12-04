@@ -4,11 +4,9 @@ import { computerLink as link } from "@canopy/contracts";
 import { MOVE_NATIVE_SESSIONS } from "@canopy/domain/computers";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY, THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
 import { ConnectError } from "@connectrpc/connect";
-import type { GatewayCore } from "../core/core.ts";
-import { InvalidError } from "../core/core-context.ts";
-import { drainSource } from "../thread-transfers/runner.ts";
-import { transferOperation, workerIo } from "../thread-transfers/worker-io.ts";
+import { InvalidError } from "../errors.ts";
 import { totalDigest, transferFiles, type TransferIo } from "../workspace-copy/transfer.ts";
+import type { MoveGateway } from "./ports.ts";
 import { movesState } from "./moves-context.ts";
 import { movesUnary } from "./moves-recovery.ts";
 import type { ComputerMoves } from "./moves.ts";
@@ -43,7 +41,7 @@ interface NativeFamily {
 
 /** What the family needs to continue natively on `target`, or nothing when it continues from a handoff note. */
 export async function nativeFamily(hostContext: ComputerMoves, family: readonly string[], target: string) {
-  const core = hostContext[movesState].host.core;
+  const gateway = hostContext[movesState].host.gateway;
 
   const peer = await hostContext[movesState].store.peer(target);
 
@@ -72,12 +70,12 @@ export async function nativeFamily(hostContext: ComputerMoves, family: readonly 
     ) ||
     (rows.some((t) => t.provider_binding_id) &&
       (!peer.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY) ||
-        !core.link.connections.get(main.worker_id)?.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY))) ||
-    !core.link.connections.get(main.worker_id)?.hello.capabilities.includes(THREAD_TRANSFER_CAPABILITY)
+        !gateway.workerCapabilities(main.worker_id)?.includes(THREAD_PROVIDER_SWITCH_CAPABILITY))) ||
+    !gateway.workerCapabilities(main.worker_id)?.includes(THREAD_TRANSFER_CAPABILITY)
   )
     return undefined;
 
-  return { core, family: rows, worker: main.worker_id, cwd: main.cwd };
+  return { gateway, family: rows, worker: main.worker_id, cwd: main.cwd };
 }
 
 /**
@@ -91,14 +89,15 @@ export async function drainNative(hostContext: ComputerMoves, move: MoveRow, tar
   // The confirmed mode needs its worker now (a worker reconnecting later would leave history behind).
   if (!found)
     throw new MoveRefused("This thread can no longer move with its session and files. Review the move again.");
-  await drainSource(
-    found.core,
-    found.worker,
-    found.family.map((t) => t.id),
-    AbortSignal.timeout(FILES_TIMEOUT_MS),
-  ).catch((error: Error) => {
-    throw new MoveRefused(`The thread's session and files could not move: ${reasonOf(error)}`);
-  });
+  await found.gateway
+    .drainSource(
+      found.worker,
+      found.family.map((t) => t.id),
+      AbortSignal.timeout(FILES_TIMEOUT_MS),
+    )
+    .catch((error: Error) => {
+      throw new MoveRefused(`The thread's session and files could not move: ${reasonOf(error)}`);
+    });
 }
 
 type Action = NonNullable<NonNullable<MessageInitShape<typeof link.MoveFilesSchema>["operation"]>["action"]>;
@@ -120,7 +119,7 @@ export async function moveNative(
 
   if (!found)
     throw new MoveRefused("This thread can no longer move with its session and files. Review the move again.");
-  const { core, family, worker, cwd } = found;
+  const { gateway, family, worker, cwd } = found;
 
   const remote = (files: MessageInitShape<typeof link.MoveFilesSchema>) =>
     movesUnary<link.MoveFilesReply>(
@@ -135,7 +134,7 @@ export async function moveNative(
   // Held until the move's decision (movesDrive releases it): Canopy saves nothing into the checkout meanwhile.
   blocked.set(
     move.id,
-    await core.threadTransfers.writes.block(worker, cwd).catch((error: Error) => {
+    await gateway.blockTransferWrites(worker, cwd).catch((error: Error) => {
       throw new MoveRefused(error.message);
     }),
   );
@@ -153,8 +152,7 @@ export async function moveNative(
     // drainNative let go of the frozen family before its history was read; nothing has run since.
     const tips = await step({ case: "tips", value: {} });
 
-    const exported = await transferOperation(
-      core,
+    const exported = await gateway.transferOperation(
       worker,
       { action: { case: "export", value: { token: move.id, cwd, sessions, knownCommits: tips?.tips ?? [] } } },
       FILES_TIMEOUT_MS,
@@ -165,7 +163,7 @@ export async function moveNative(
 
     if (!pkg) throw new InvalidError("This computer's worker did not export the thread.");
     await step({ case: "prepare", value: { token: move.id, entries: pkg.entries, bytes: pkg.bytes } });
-    const local = workerIo(core, worker, worker, signal);
+    const local = gateway.workerIo(worker, worker, signal);
 
     const io: TransferIo = {
       read: local.read,
@@ -205,7 +203,7 @@ export async function moveNative(
       },
     });
     // Kept until the move is decided: verified again right before the commit, then released.
-    undecided.set(move.id, { core, worker, cwd });
+    undecided.set(move.id, { gateway, worker, cwd });
 
     return create(link.MoveNativeSchema, {
       worktreeId: checkout.worktreeId,
@@ -215,7 +213,7 @@ export async function moveNative(
   } catch (error) {
     await discardNative(hostContext, move, target);
     // The worker sweeps packages left behind by a failed move.
-    await transferOperation(core, worker, { action: { case: "release", value: move.id } }).catch(() => undefined);
+    await gateway.transferOperation(worker, { action: { case: "release", value: move.id } }).catch(() => undefined);
     throw new MoveRefused(
       `The thread's session and files could not move: ${reasonOf(error instanceof Error ? error : undefined)}`,
     );
@@ -223,21 +221,22 @@ export async function moveNative(
 }
 
 /** Packages this computer exported for moves still undecided. */
-const undecided = new Map<string, { core: GatewayCore; worker: string; cwd: string }>();
+const undecided = new Map<string, { gateway: MoveGateway; worker: string; cwd: string }>();
 
 /** Right before the commit, after the target prepared: nothing wrote to the checkout since its export. */
 export async function verifyNative(moveId: string) {
   const pkg = undecided.get(moveId);
 
   if (!pkg) return;
-  await transferOperation(
-    pkg.core,
-    pkg.worker,
-    { action: { case: "verify", value: { token: moveId, cwd: pkg.cwd } } },
-    FILES_TIMEOUT_MS,
-  ).catch((error: Error) => {
-    throw new MoveRefused(reasonOf(error));
-  });
+  await pkg.gateway
+    .transferOperation(
+      pkg.worker,
+      { action: { case: "verify", value: { token: moveId, cwd: pkg.cwd } } },
+      FILES_TIMEOUT_MS,
+    )
+    .catch((error: Error) => {
+      throw new MoveRefused(reasonOf(error));
+    });
 }
 
 /** Once the move is decided either way: the source's package goes. Best effort (the worker sweeps leftovers). */
@@ -246,9 +245,9 @@ export async function releaseNative(moveId: string) {
   undecided.delete(moveId);
 
   if (pkg)
-    await transferOperation(pkg.core, pkg.worker, { action: { case: "release", value: moveId } }).catch(
-      () => undefined,
-    );
+    await pkg.gateway
+      .transferOperation(pkg.worker, { action: { case: "release", value: moveId } })
+      .catch(() => undefined);
 }
 
 function reasonOf(error: Error | undefined) {

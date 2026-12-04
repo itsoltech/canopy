@@ -143,7 +143,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
               "remote_worktrees",
               THREAD_MIRROR,
               THREAD_MIRROR_DELTA,
-              ...(this.options.core ? [THREAD_RANGES] : []),
+              ...(this.options.gateway ? [THREAD_RANGES] : []),
               THREAD_WATCH_LIVENESS,
               THREAD_WATCH_COALESCE,
               REMOTE_BOTS,
@@ -164,9 +164,9 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
         ...(this.options.serve
           ? ["thread_files_watch_v1", AGENT_PREVIEW_CLIENT_ACK, AGENT_PREVIEW_FOLLOW_CAPABILITY]
           : []),
-        ...(this.options.core?.diagnostics.collector.enabled ? ["diagnostics_v1"] : []),
-        ...(this.options.core?.diagnostics.logs.enabled ? [DIAGNOSTICS_LOGS] : []),
-        ...(this.options.core?.diagnostics.collector.enabled ? ["diagnostics_trace_v1"] : []),
+        ...(this.options.gateway?.diagnostics.collector.enabled ? ["diagnostics_v1"] : []),
+        ...(this.options.gateway?.diagnostics.logs.enabled ? [DIAGNOSTICS_LOGS] : []),
+        ...(this.options.gateway?.diagnostics.collector.enabled ? ["diagnostics_trace_v1"] : []),
         // Batched, resumable workspace copies (docs/workspace-copy.md); peers with the 32-entry guard never see it.
         ...(this.options.serve ? [WORKSPACE_COPY_CAPABILITY] : []),
         ...(this.options.serve ? ["thread_creation_progress_v1", BOT_THREAD_ACCESS, REMOTE_CLI_UPGRADE_ONLY] : []),
@@ -188,7 +188,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
             ]
           : []),
         // Moving a thread with its session and files (docs/thread-transfers.md); past the 32-entry guard.
-        ...(this.moves && this.options.core ? [MOVE_NATIVE_SESSIONS] : []),
+        ...(this.moves && this.options.gateway ? [MOVE_NATIVE_SESSIONS] : []),
         // Peers with the 32-entry guard never see it, so they never receive a bot with event triggers.
         ...(this.moves ? [MOVE_BOT_TRIGGERS, MOVE_BOT_SKILLS] : []),
       ],
@@ -222,8 +222,8 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     for (const peer of await this.store.peers()) this[computersState].capabilities.set(peer.node_id, peer.capabilities);
     await this.config?.start();
 
-    if (this.config && this.options.core)
-      this[computersState].workerRecords = followWorkerRecords(this.config, this.options.core.hub);
+    if (this.config && this.options.gateway)
+      this[computersState].workerRecords = followWorkerRecords(this.config, this.options.gateway.hub);
     await refreshConfigGroup(this);
     // A process restart never claims an old connection is still alive.
     await this.store.dialectQuery(

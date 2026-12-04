@@ -5,7 +5,7 @@ import { offlinePullRequestDetail } from "@canopy/domain/github-pr";
 import { linkedMessage } from "../computers/remote.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import type { LinkedComputers } from "../computers/runtime.ts";
+import type { LinkedComputers } from "../computers/index.ts";
 
 const reads = new Set([
   "GetPullRequest",

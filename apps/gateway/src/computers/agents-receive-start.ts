@@ -4,9 +4,7 @@ import { decodeAgentBusCall } from "@canopy/domain";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { qualifyId } from "@canopy/domain/computers";
 import { Result } from "effect";
-import { BusRefusal } from "../core/agent-bus-context.ts";
-import { agentStartRequest } from "../core/agent-thread-start.ts";
-import { createThreadWithAgentTurn } from "../core/create-thread.ts";
+import { BusRefusal } from "../errors.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { createWorktreeRefusal } from "../worktrees/index.ts";
 import { fail, requireLinkedChainCapacity, uuid, type Arguments } from "./agents-context.ts";
@@ -42,13 +40,13 @@ export async function receiveAgentThreadStart(
   requireLinkedChainCapacity(call.hops, selection.notify ?? true);
 
   try {
-    const placement = await host.core.worktrees.ownWorkspace(selection.workspace);
+    const placement = await host.gateway.worktrees.ownWorkspace(selection.workspace);
 
     if (placement.worker.id !== selection.worker) return fail("The workspace does not belong to the chosen worker.");
 
     if (!placement.worker.online) return fail("The target worker is offline; no work was queued.");
     const sender = await receivedAgentSender(host, node, call);
-    const home = host.core.computers!.hello().nodeId;
+    const home = host.gateway.computers!.hello().nodeId;
 
     const provider = await delegatedSelector(host, node, selection.provider, "toLocal");
     sender.providerProfileId = await delegatedInstanceId(
@@ -59,8 +57,7 @@ export async function receiveAgentThreadStart(
       "toLocal",
     );
 
-    const request = await agentStartRequest(
-      host.core,
+    const request = await host.gateway.agentStartRequest(
       provider ? { ...selection, provider } : selection,
       placement,
       {
@@ -78,7 +75,7 @@ export async function receiveAgentThreadStart(
     request.clientRequestId = `agent:${qualifyId(call.callId, node)}`;
     let turn = "";
 
-    return await createThreadWithAgentTurn(host.core, request, {
+    return await host.gateway.createThreadWithAgentTurn(request, {
       automated: {},
       authorizeAndReplay: incoming.authorizeAndReplay,
       initialTurn: async (row) => {

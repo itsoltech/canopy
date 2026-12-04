@@ -23,9 +23,9 @@ import {
 } from "@canopy/updater";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { startComputerLinks } from "./computers/start.ts";
 import { lanUnavailable, multicastTransport } from "./computers/lan-transport.ts";
-import { ComputerStore } from "./computers/store.ts";
+import { ComputerStore } from "./computers/index.ts";
+import { startComputerLinks } from "./core/computer-links.ts";
 import { Tailscale } from "./network/tailscale/tailscale.ts";
 import type { TailscaleSnapshot } from "./network/tailscale/status.ts";
 import { NetworkAccess } from "./network/network.ts";

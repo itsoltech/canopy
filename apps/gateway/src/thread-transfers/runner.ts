@@ -17,7 +17,8 @@ import {
   type SessionPlan,
   type TransferRow,
 } from "./store.ts";
-import { adoptedSessions, transferOperation, workerIo } from "./worker-io.ts";
+import { adoptedSessions } from "./adopted-sessions.ts";
+import { transferOperation, workerIo } from "./worker-io.ts";
 
 /**
  * Preparing a transfer (docs/thread-transfers.md): the source worker lets go of the family, exports the package,

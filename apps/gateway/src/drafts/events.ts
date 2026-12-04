@@ -1,11 +1,16 @@
 import { AsyncChannel } from "@canopy/transport";
-import type { GatewayCore, CoreRuntime } from "../core/core.ts";
+import type { ManagedRuntime } from "effect";
+import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
+import type { StoreDatabase } from "../store/transaction.ts";
+
+/** Any database runtime of this gateway: linked mirror writes notify through the store's narrower view of it. */
+type DraftRuntime = ManagedRuntime.ManagedRuntime<StoreDatabase, unknown>;
 
 // Like the thread hub, scoped to the serving core. Notifications contain no content.
-const listeners = new WeakMap<CoreRuntime, Map<string, Set<AsyncChannel<boolean>>>>();
+const listeners = new WeakMap<DraftRuntime, Map<string, Set<AsyncChannel<boolean>>>>();
 
-export function notifyDraftOwner(runtime: CoreRuntime, owner: string) {
+export function notifyDraftOwner(runtime: DraftRuntime, owner: string) {
   for (const channel of listeners.get(runtime)?.get(owner) ?? []) if (!channel.queuedItems) channel.push(true);
 }
 

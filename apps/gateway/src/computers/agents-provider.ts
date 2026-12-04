@@ -29,7 +29,7 @@ export function explicitLinkedProvider(provider: string | undefined, source: str
 }
 
 function linkedProfileIdsSupported(host: LinkedAgents, node: string) {
-  const computers = host.core.computers;
+  const computers = host.gateway.computers;
 
   return (
     computers?.hello().capabilities.includes(ACP_THREADS_CAPABILITY) &&
@@ -55,7 +55,7 @@ export async function delegatedInstanceId(
   if (!harness || !id || id === "native" || provider === Provider.ACP || !linkedProfileIdsSupported(host, node))
     return id;
 
-  return (await ConfigIds.for(host.core, node)).instance(harness, id, direction);
+  return (await ConfigIds.for(host.gateway, node)).instance(harness, id, direction);
 }
 
 export async function delegatedSelector(
@@ -115,7 +115,7 @@ export async function linkedProvider(
       harness !== "native" &&
       !provider.startsWith("acp/") &&
       !linkedProfileIdsSupported(host, node) &&
-      (await ConfigIds.carries(host.core, node))
+      (await ConfigIds.carries(host.gateway, node))
     )
       return fail("Use the full provider/instance ID from this older worker’s home computer.");
   } else if (instance) provider = `${harness}/${instance}`;

@@ -1,7 +1,7 @@
 import type { DiagnosticsOptions } from "../diagnostics/index.ts";
 import type { GitHubStore, GitHubOptions } from "../github/index.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
-import { ModuleStreams } from "./module-streams.ts";
+import { ModuleStreams } from "../module-streams.ts";
 import type { ExternalMcpService } from "../external-mcp/service.ts";
 import { describeError, InvalidError, isErrorObject, UnavailableError } from "../errors.ts";
 import { PermissionMode, Provider, ui, type MentionCatalog, type ThreadEvent } from "@canopy/contracts";

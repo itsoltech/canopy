@@ -35,12 +35,9 @@ function home() {
   createSqliteSchema(db);
   db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'owner@example.test','Owner','user')").run(owner);
 
-  return () =>
-    new ComputerStore(
-      ManagedRuntime.make(gatewayServices(key).pipe(Layer.provideMerge(sqliteLayer(file)))),
-      owner,
-      key,
-    );
+  const runtime = () => ManagedRuntime.make(gatewayServices(key).pipe(Layer.provideMerge(sqliteLayer(file))));
+
+  return Object.assign(() => new ComputerStore(runtime(), owner, key), { runtime, owner, key });
 }
 
 test("a pairing code admits only one competing connection and retains its grant and route order", async () => {
@@ -211,8 +208,10 @@ test("rolling back a frozen thread restores the original schedule instant after 
 });
 
 test("linked peer lookups see an uncommitted admission and lose it on rollback", async () => {
-  const store = home()();
-  const actions = new ActionContext(store.runtime);
+  const open = home();
+  const runtime = open.runtime();
+  const store = new ComputerStore(runtime, open.owner, open.key);
+  const actions = new ActionContext(runtime);
   store.actions = actions;
 
   try {

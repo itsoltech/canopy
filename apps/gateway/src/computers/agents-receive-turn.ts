@@ -55,10 +55,10 @@ export function incomingTurn(hostContext: LinkedAgents, node: string, call: link
     }
 
     const result = {
-      thread_id: qualifyId(target, hostContext.core.computers!.hello().nodeId),
-      turn_id: qualifyId(turn, hostContext.core.computers!.hello().nodeId),
+      thread_id: qualifyId(target, hostContext.gateway.computers!.hello().nodeId),
+      turn_id: qualifyId(turn, hostContext.gateway.computers!.hello().nodeId),
       target_kind: kind,
-      machine: hostContext.core.computers!.hello().name,
+      machine: hostContext.gateway.computers!.hello().name,
       ...placement,
     };
 

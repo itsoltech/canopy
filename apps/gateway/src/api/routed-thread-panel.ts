@@ -7,7 +7,7 @@ import { linkedMessage } from "../computers/remote.ts";
 import { peerOf } from "./routed-home.ts";
 import { unary, type Handler } from "./routed-context.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import type { LinkedComputers } from "../computers/runtime.ts";
+import type { LinkedComputers } from "../computers/index.ts";
 
 export async function cachedThreadPanel(computers: LinkedComputers, node: string, thread: string) {
   const rows = await computers.store.query<{ payload: Uint8Array }>(

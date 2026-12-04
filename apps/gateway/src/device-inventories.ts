@@ -6,7 +6,7 @@ import {
   DEVICE_INVENTORY_PROBE_MS,
   safeDeviceInventory,
 } from "@canopy/domain/device-inventory";
-import type { WorkerConnection } from "../worker-link/index.ts";
+import type { WorkerConnection } from "./worker-link/index.ts";
 
 const maxAgeMs = 30_000;
 const failedAgeMs = 5_000;

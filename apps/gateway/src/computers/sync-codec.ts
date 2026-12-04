@@ -2,7 +2,7 @@ import { fromBinary, toBinary, type DescMessage, type MessageShape } from "@bufb
 import { computerLink as link, ui } from "@canopy/contracts";
 import { syncMetrics, syncCpu, syncCpuMicros } from "@canopy/transport";
 import { linkedMessage } from "./remote-policy.ts";
-import { threadUpdateBytes } from "../core/thread-update-bytes.ts";
+import { threadUpdateBytes } from "../thread-update-bytes.ts";
 
 function kind(schema: DescMessage, message: MessageShape<DescMessage>) {
   if (schema.typeName === ui.ThreadUpdateSchema.typeName && message.$typeName === ui.ThreadUpdateSchema.typeName) {

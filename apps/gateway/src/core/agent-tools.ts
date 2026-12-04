@@ -23,7 +23,7 @@ import {
   validateAgentTool as validateTool,
   validateAgentToolOperation as validateOperation,
 } from "./agent-tools-validation.ts";
-import { DeviceInventories, withoutDeviceInventory } from "./device-inventories.ts";
+import { DeviceInventories, withoutDeviceInventory } from "../device-inventories.ts";
 import { saveDeviceSharing, saveToolEnabled } from "../store/device-sharing.ts";
 import { sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
 
