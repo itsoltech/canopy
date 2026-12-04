@@ -1,7 +1,7 @@
 import { commandToolColumn, insertCommand } from "../store/command-tools.ts";
 import { readCommand, type StoredCommand } from "@canopy/db/stored-command";
 import { BotHistoryChanged } from "./harness-admission.ts";
-import { jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow } from "./storage.ts";
+import { jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow, uuidSet } from "./storage.ts";
 import { accountBotUsage } from "../usage/accounting.ts";
 import { fromBinary, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { CommandSchema, ThreadEventSchema, TurnOutcome, type Command, type ThreadEvent } from "@canopy/contracts";
@@ -242,6 +242,9 @@ export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
       }>`SELECT bot_id,CAST(last_seq AS TEXT) AS last_seq FROM bot_harness_cursors WHERE worker_id=${workerId} AND journal_id=${journalId}`.pipe(
         Effect.map((rows) => rows.map((r) => ({ threadId: r.bot_id, lastSeq: BigInt(r.last_seq) }))),
       ),
+    harnessEventTurns: (workerId: string, turnIds: readonly string[]) =>
+      sql<{ turn_id: string; bot_id: string }>`SELECT turn_id, bot_id FROM bot_harness_turns
+      WHERE worker_id = ${workerId} AND turn_id IN (${uuidSet(sql, turnIds)})`,
     harnessEvent: (workerId: string, journalId: string, event: ThreadEvent) =>
       withEventQuarantine(sql, workerId, journalId, event, (event) =>
         sql.withTransaction(

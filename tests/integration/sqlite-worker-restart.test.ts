@@ -1,6 +1,7 @@
-import { test } from "bun:test";
+import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { databaseMetric, measureKey, type DatabaseFamily } from "@canopy/domain/diagnostics";
 import { tempDir } from "@canopy/testing";
 import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { writeWorkerHistory, resumeWorkerHistory } from "./support/worker-durability.ts";
@@ -12,7 +13,26 @@ test("a real worker enrolls on SQLite, receives its turn, acknowledges the journ
     file = join(directory, "gateway.sqlite");
 
   const source = await startSqliteTestGateway(file, key, { diagnostics: true });
-  const state = await writeWorkerHistory(source, directory).finally(() => source.close());
+  source.core.diagnostics.resources.start();
+  let state: Awaited<ReturnType<typeof writeWorkerHistory>>;
+
+  try {
+    state = await writeWorkerHistory(source, directory);
+    const collector = source.core.diagnostics.collector;
+    collector.flushDatabase();
+
+    const transactions = (family: DatabaseFamily) => {
+      const key = measureKey(databaseMetric(family, "transaction"));
+
+      return collector.minutes.slots.reduce((sum, slot) => sum + (slot?.measures?.get(key)?.events ?? 0n), 0n);
+    };
+
+    expect(transactions("ingest.events")).toBeGreaterThan(0n);
+    expect(transactions("bots.harness")).toBe(0n);
+  } finally {
+    await source.close();
+  }
+
   const reopened = await startSqliteTestGateway(file, key, { diagnostics: true });
 
   try {

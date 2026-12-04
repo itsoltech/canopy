@@ -2,6 +2,8 @@
 
 Status (2026-12-04, kod źródłowy). Dziennik workera zachowuje powód zatrzymania zadań w tle przy aktualizacji i odtwarza ich koniec na łączu nowego procesu.
 
+Status (2026-12-04, kod źródłowy). Gateway rozpoznaje zdarzenia tur botów jednym odczytem przydziałów na paczkę. Zdarzenia zwykłych wątków omijają transakcje zapisu botów. [Zapis zdarzeń](#432-skutki-po-zapisie-zdarzeń)
+
 Status (2026-12-03, kod źródłowy). Gateway wykonuje niezależne odczyty SQLite w trakcie zapisu, a kosztowne odczyty może przenieść do osobnego wątku. [Połączenia SQLite gatewaya](#połączenia-sqlite-gatewaya)
 
 Status (2026-12-03, kod źródłowy). Gateway zwalnia transakcję SQLite, zanim akcja bota wyśle do workera operację plikową, sprawdzenie katalogu workspace’u lub przygotowanie worktree. W tym czasie inne żądania mogą zapisywać dane i odnawiać dzierżawy. Strażnik w połączeniu workera odrzuca bezpośrednie RPC z `actions.transaction` i `actions.action`. Dostępność w kanałach publikacji opisują [wydania](release.md).
@@ -434,7 +436,7 @@ wyniku korzysta z tego pobudzenia. Obowiązują zwykłe warunki gotowości wątk
 
 Przyjęcie paczki zdarzeń ma dwie fazy:
 
-1. **Zapis trwały.** Zdarzenia botów, wzbogacenie konektorów i `Ingest.ingest` w transakcji na wątek. Błąd tej fazy oznacza, że zdarzenia nie zostały zapisane: zostają w dzienniku workera, gateway loguje `worker events not stored … reason retry_pending`, zwiększa licznik 41 i ponawia zapis w kolejce danego wątku.
+1. **Zapis trwały.** Gateway odczytuje przydziały tur botów dla całej paczki. `BotStore` weryfikuje przydział workera, tury i bota podczas zapisu. Zwykłe zdarzenia przechodzą wzbogacenie konektorów i `Ingest.ingest` w transakcji na wątek. Błąd przed zapisem pozostawia zdarzenia w dzienniku workera. Gateway loguje `worker events not stored … reason retry_pending`, zwiększa licznik 41 i ponawia zapis w kolejce danego wątku.
 2. **Skutki po commicie.** Po commicie gateway wysyła `EventAck`, a następnie publikuje zdarzenia, interakcje, tury, steery, cel i nagłówek wątku. Wykonuje też settle po końcu tury i pobudza kolejkę (`pump`). Na koniec dostarcza raporty szyny agentów (`onTurnFinished`, przekazanie interakcji rodzicowi), notatki zadań w tle i notatki checków CI. Każdy krok działa niezależnie, więc błąd jednego nie zatrzymuje następnych. Dostawy notatek zadań w tle i checków CI zgłaszają w tej ścieżce swoje błędy, choć wywołane samodzielnie (timer, zwolnienie steera) tylko je logują.
 
 Błąd w drugiej fazie nie cofa `EventAck` i nie jest raportowany jako niezapisane zdarzenia. Ponowienie paczki i tak by nie pomogło: deduplikacja `event_id` zwraca pustą listę zapisanych zdarzeń, więc skutki nie wykonałyby się drugi raz. Gateway loguje `post-ingest effects failed: … repair scheduled` i zwiększa licznik diagnostyczny 52. Następnie planuje celowaną naprawę wątku (`core/thread-repairs.ts`):
