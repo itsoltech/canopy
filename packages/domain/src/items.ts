@@ -80,6 +80,11 @@ export function itemStatus(item: Item): string {
   return (ItemStatus[item.status] ?? "UNSPECIFIED").toLowerCase();
 }
 
+/** A reported process exit is an outcome of running the command. Runners can also report negative error sentinels. */
+export function commandStatus(status: ItemStatus, exitCode: number | null | undefined): ItemStatus {
+  return status === ItemStatus.FAILED && exitCode != null && exitCode > 0 ? ItemStatus.COMPLETED : status;
+}
+
 /** Placeholder for a delta whose started event never arrived. Callers may choose to create it. */
 export function emptyItem(itemId: string): Item {
   return create(ItemSchema, { itemId, status: ItemStatus.IN_PROGRESS });

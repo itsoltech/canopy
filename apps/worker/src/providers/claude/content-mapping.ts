@@ -1,7 +1,8 @@
 import type { ThreadEventInit } from "../../journal/index.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import type { ItemSchema } from "@canopy/contracts";
+import { ItemStatus, type ItemSchema } from "@canopy/contracts";
 import { isAgentBusTool, isPlatformServer, VIEW_IMAGE_TOOL, type JsonValue } from "@canopy/domain";
+import { commandStatus } from "@canopy/domain/items";
 import { Match, Schema } from "effect";
 import { isString, jsonObject, jsonString } from "../json.ts";
 
@@ -103,6 +104,26 @@ export function toolContent(name: string, input: JsonValue | undefined): Content
       };
     }
   }
+}
+
+export function completeToolResult(content: Content, output: string, failed: boolean, plan = "") {
+  const status = failed ? ItemStatus.FAILED : ItemStatus.COMPLETED;
+  const completed = withOutput(content, output, failed, plan);
+
+  if (completed.case !== "commandExecution" || !failed) return { status, content: completed };
+
+  // The SDK prefixes failed shell results with the exit code before stderr and stdout.
+  const exit = /^Exit code (-?\d+)(?:\r?\n|$)/.exec(output);
+  const exitCode = exit ? Number(exit[1]) : undefined;
+
+  const interrupted = output.slice(exit ? exit[0].length : 0).startsWith("[Request interrupted by user for tool use]");
+
+  const command: Content = {
+    case: "commandExecution",
+    value: { ...completed.value, ...(exitCode !== undefined && { exitCode }) },
+  };
+
+  return { status: interrupted ? ItemStatus.INTERRUPTED : commandStatus(status, exitCode), content: command };
 }
 
 export function withOutput(content: Content, output: string, failed: boolean, plan = ""): Content {

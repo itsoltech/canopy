@@ -19,11 +19,11 @@ import {
   emptyContent,
   textContent,
   toolContent,
-  withOutput,
+  completeToolResult,
   resultText,
 } from "./content-mapping.ts";
 
-export { toolContent, withOutput, resultText } from "./content-mapping.ts";
+export { toolContent } from "./content-mapping.ts";
 
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -422,8 +422,7 @@ export class ClaudeEventMapper {
       const item: ItemInit = {
         itemId: id,
         parentItemId: started.parentItemId,
-        status: failed ? ItemStatus.FAILED : ItemStatus.COMPLETED,
-        content: withOutput(started.content, output, failed, plan),
+        ...completeToolResult(started.content, output, failed, plan),
       };
 
       return [{ case: "itemCompleted", value: { item } }];

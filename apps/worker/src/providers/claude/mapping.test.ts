@@ -63,6 +63,32 @@ const summary = (items: Item[]) =>
   });
 
 describe("Claude event mapping on recorded turns", () => {
+  test.each([
+    ["Exit code 1\nLint found a problem", ItemStatus.COMPLETED, 1],
+    ["Shell tool could not start", ItemStatus.FAILED, undefined],
+    ["Exit code 130\n[Request interrupted by user for tool use]", ItemStatus.INTERRUPTED, 130],
+  ])("maps a Bash tool result of %s", (output, status, exitCode) => {
+    const notifications = fixture("tools-turn").map((notification): SDKMessage => {
+      if (
+        notification.type !== "user" ||
+        notification.message.role !== "user" ||
+        !Array.isArray(notification.message.content)
+      )
+        return notification;
+
+      const content = notification.message.content.map((block) =>
+        block.type === "tool_result" && block.content === "hi" ? { ...block, content: output, is_error: true } : block,
+      );
+
+      return { ...notification, message: { ...notification.message, content } };
+    });
+
+    const { items } = replay(notifications);
+    const command = items.find((item) => item.content.case === "commandExecution");
+    expect(command).toMatchObject({ status, content: { value: { output } } });
+    expect(command?.content.case === "commandExecution" && command.content.value.exitCode).toBe(exitCode);
+  });
+
   test("a resumed session's zero-turn task-notification result does not finish the pending input", () => {
     const { events } = replay(fixture("background-resume-ack"));
     const finishes = events.filter((e) => e.body.case === "turnFinished");

@@ -2,6 +2,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionCallOutputBody, v2 } from "@canopy/codex-protocol";
 import { ItemStatus, type BlobRef, type ItemSchema } from "@canopy/contracts";
 import { isAgentBusTool, isPlatformServer, VIEW_IMAGE_TOOL, type JsonObject } from "@canopy/domain";
+import { commandStatus } from "@canopy/domain/items";
 import { decodeJson, decodeJsonObject, isString, jsonObject, jsonString } from "../json.ts";
 
 type ItemInit = MessageInitShape<typeof ItemSchema>;
@@ -45,7 +46,7 @@ export function mapItem(
     case "commandExecution":
       return {
         ...base,
-        status: toolStatus(item.status),
+        status: commandStatus(toolStatus(item.status), item.exitCode),
         content: {
           case: "commandExecution",
           value: {
@@ -180,13 +181,17 @@ export function shellCommandItem(
         : call.arguments;
 
   const text = call.output === undefined ? "" : outputText(call.output);
-  const exit = /Process exited with code (-?\d+)/.exec(text);
   const marker = text.indexOf("Output:\n");
+
+  const exit =
+    /^(?:(?:Chunk ID: [^\n]*\nWall time: [^\n]*\n)?Process exited with code |Exit code: )(-?\d+)(?:\n|$)/.exec(text);
+
   const exitCode = exit ? Number(exit[1]) : undefined;
+  const failed = (exitCode !== undefined && exitCode < 0) || text.startsWith("execution error: ");
 
   return {
     itemId: callId,
-    status: exitCode !== undefined && exitCode !== 0 ? ItemStatus.FAILED : ItemStatus.COMPLETED,
+    status: failed ? ItemStatus.FAILED : ItemStatus.COMPLETED,
     content: {
       case: "commandExecution",
       value: {

@@ -151,15 +151,13 @@ export function WorkGroup({
   const { header, toggle } = useAnchoredToggle();
 
   const state =
-    status === ItemStatus.FAILED
-      ? "failed"
-      : status === ItemStatus.DECLINED
-        ? "declined"
-        : status === ItemStatus.INTERRUPTED
-          ? "interrupted"
-          : status === ItemStatus.IN_PROGRESS
-            ? "running"
-            : "";
+    status === ItemStatus.DECLINED
+      ? "declined"
+      : status === ItemStatus.INTERRUPTED
+        ? "interrupted"
+        : status === ItemStatus.IN_PROGRESS
+          ? "running"
+          : "";
 
   return (
     <Pressable

@@ -413,9 +413,11 @@ export class CodexEventMapper {
     this.#commands.delete(item.id);
     const background = running.background!;
     const stopped = background.stopping;
-    const failed = item.status === "failed" || (item.exitCode !== null && item.exitCode !== 0);
     // The command item keeps the output its turn showed (the full output is on the background item).
     const command = mapItem({ ...item, aggregatedOutput: null }, true);
+    const failed = command.status === ItemStatus.FAILED;
+
+    if (stopped) command.status = ItemStatus.INTERRUPTED;
 
     return [
       { rawJson, body: { case: "itemCompleted", value: { item: command } } },

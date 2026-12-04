@@ -1,5 +1,11 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-04, kod źródłowy). Nagłówki grup narzędzi na webie, desktopie
+i mobile pokazują rodzaj i liczbę czynności. Błędy widać na wierszach
+konkretnych wywołań po rozwinięciu grupy. Zakończone polecenie pokazuje kod
+wyjścia, z neutralną etykietą dla kodu różnego od zera. Wiersz z błędem
+wykonania pokazuje sam status `Failed`.
+
 Status (2026-12-02, gałąź rozwojowa). W web i desktopie wiersze odsłaniane
 ręcznie w sekcji pracy lub grupie narzędzi własnej tury stopniowo zwiększają wysokość.
 Kliknięty nagłówek zachowuje położenie, także przy otwieraniu ostatniej tury.
@@ -170,7 +176,7 @@ w jednoliniowym podglądzie. Ma własną, słabszą powierzchnię i ciągłą kr
 po rozwinięciu. Tło i krawędź aktywności pozostają
 neutralne także po błędzie, odrzuceniu i przerwaniu. Kolor ma tylko ikona lub status.
 Zwarta etykieta grupy podaje liczbę elementów ze statusem o najwyższym priorytecie
-(błąd, odrzucenie, przerwanie, działanie); pozostałe stany widać po rozwinięciu.
+(odrzucenie, przerwanie, działanie). Po rozwinięciu widać stany poszczególnych wywołań.
 Na telefonie widoczna jest ikona i liczba, pełna etykieta pozostaje dostępna dla czytnika.
 Wcięcia i krawędzie nie zależą od stanu. Reguły grupowania,
 klucze wierszy, pamięć rozwinięcia i kotwiczenie pozostają wspólne. Szczegóły web

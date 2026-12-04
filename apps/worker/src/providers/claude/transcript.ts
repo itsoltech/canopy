@@ -4,7 +4,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ItemStatus, TurnEndSource, TurnOutcome } from "@canopy/contracts";
 import { readJsonl, type HarnessRecord, type TurnEnd } from "../harness-record.ts";
-import { resultText, toolContent, withOutput } from "./mapping.ts";
+import { completeToolResult, resultText, toolContent } from "./content-mapping.ts";
 import { Schema } from "effect";
 import type { JsonObject } from "@canopy/domain";
 import { isString, jsonObject } from "../json.ts";
@@ -140,11 +140,9 @@ export async function readClaudeTurn(
       const started = tools.get(id);
 
       if (!started) continue;
-      const failed = block["is_error"] === true;
       items.set(id, {
         itemId: id,
-        status: failed ? ItemStatus.FAILED : ItemStatus.COMPLETED,
-        content: withOutput(started, resultText(block["content"]), failed),
+        ...completeToolResult(started, resultText(block["content"]), block["is_error"] === true),
       });
 
       // The model has not answered the result yet.
