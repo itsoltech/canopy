@@ -34,7 +34,13 @@
   const alternateShortcut = $derived(keybindings.get("composer:alternate")[0]);
 </script>
 
-<div class={["flex shrink-0 items-center rounded-full bg-action text-on-accent", className]}>
+<div
+  class={[
+    "flex shrink-0 items-center rounded-full",
+    disabled ? "bg-zinc-950/10 text-zinc-500 dark:bg-white/10 dark:text-zinc-400" : "bg-action text-on-accent",
+    className,
+  ]}
+>
   <ComposerTextButton
     split
     {sending}
@@ -45,7 +51,7 @@
     hint={steerFirst ? "Send now, into the turn the agent is working on" : "Wait and run as the next turn"}
     hotkey={primaryShortcut}
   />
-  <span class="h-4 w-px bg-white/30" aria-hidden="true"></span>
+  <span class="h-4 w-px bg-current opacity-30" aria-hidden="true"></span>
   <DropdownMenu label="How to send" placement="top-end" class="w-72">
     {#snippet trigger(props)}
       <button
