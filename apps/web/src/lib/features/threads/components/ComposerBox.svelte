@@ -3,15 +3,9 @@
   import type { Attachment } from "svelte/attachments";
   import type { ClassValue } from "svelte/elements";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
-  import Icon from "#lib/shared/ui/Icon.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import Kbd from "#lib/shared/ui/Kbd.svelte";
   import { rise } from "#lib/shared/ui/motion.ts";
-  import ResizeSlot from "#lib/shared/ui/ResizeSlot.svelte";
-  import Spinner from "#lib/shared/ui/Spinner.svelte";
-  import { tooltip } from "#lib/shared/ui/tooltip.ts";
-  import TouchTarget from "#lib/shared/ui/TouchTarget.svelte";
-  import DisabledControlHint from "#lib/shared/ui/DisabledControlHint.svelte";
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
   import { MentionKind, type Mention, type ui } from "@canopy/contracts";
   import { issueMention } from "@canopy/domain/mentions";
@@ -27,8 +21,7 @@
   import MentionEditor from "#lib/features/mentions/MentionEditor.svelte";
   import type { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
   import { mentionsToWire } from "#lib/features/mentions/wire.ts";
-  import ComposerTextButton from "./ComposerTextButton.svelte";
-  import SteerSendButton from "./SteerSendButton.svelte";
+  import ComposerActions from "./ComposerActions.svelte";
   import ComposerFold from "./ComposerFold.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
   import { tick } from "svelte";
@@ -65,7 +58,7 @@
    * turn (Enter, the "Steer" button), `onqueue` keeps it for the next turn (Mod+Enter, the button's menu).
    * With `primary = "queue"` (queueing on) the two swap: Enter queues, Mod+Enter (`onalternate`) steers.
    * `canSend = false` keeps the box editable but holds the message (say why next to it); `disabled` locks both.
-   * The send slot eases to the width of what it holds, so the pills glide aside.
+   * The send button eases to its new width, so the pills glide aside.
    * Attachments (`draft`): files dropped on the box or pasted into it (screenshots, copied images, files copied in a
    * file manager), pasted anywhere in the window or dropped on it (`FileIntake`) or picked from the "+" menu become badges in the text at the caret (docs/ui-api.md, "Załączniki w tekście"); each badge
    * shows its upload, a tap previews it (an image in the Lightbox, a file's card), and a file goes with its badge.
@@ -511,89 +504,28 @@
     </ComposerFold>
     <div class="t-composer-send absolute right-2.5 bottom-2.5 flex items-center gap-1" {@attach followSendWidth}>
       {#if deliveryNotice}<HintIcon label="Message delivery information" text={deliveryNotice} />{/if}
-      <ResizeSlot>
-        {#if steerMode && onqueue}
-          <DisabledControlHint reason={sendBlocker}>
-            <SteerSendButton
-              {sending}
-              {primary}
-              disabled={Boolean(sendBlocker)}
-              onsteer={primary === "queue" ? (onalternate ?? submit) : submit}
-              onqueue={primary === "queue" ? submit : onqueue}
-            />
-          </DisabledControlHint>
-        {:else if stopMode}
-          <button
-            type="button"
-            class="relative grid size-9 shrink-0 place-items-center rounded-full bg-zinc-950 text-white focus-ring disabled:opacity-50 sm:size-8 dark:bg-white dark:text-zinc-950"
-            aria-label="Stop the turn"
-            {@attach tooltip("Stop the turn")}
-            disabled={stopping || stopDisabled}
-            onclick={onstop}
-          >
-            {#if stopping}<Spinner class="size-3.5" />{:else}<Icon name="stop" tone="inherit" class="size-3.5" />{/if}
-            <TouchTarget />
-          </button>
-        {:else if progressHref}
-          <a
-            href={progressHref}
-            class="relative grid size-9 shrink-0 place-items-center rounded-full bg-action text-on-accent focus-ring hover:bg-action-hover sm:size-8 desktop:cursor-default"
-            aria-label="Check progress"
-            {@attach tooltip("Check progress")}
-          >
-            <Icon name="arrow-path" tone="inherit" />
-            <TouchTarget />
-          </a>
-        {:else if oncancel}
-          <DisabledControlHint reason={sendBlocker}>
-            <ComposerTextButton
-              label="Save"
-              icon="check"
-              hotkey={primaryShortcut}
-              disabled={Boolean(sendBlocker)}
-              {sending}
-            />
-          </DisabledControlHint>
-        {:else if queueNext && hasContent}
-          <DisabledControlHint reason={sendBlocker}>
-            <ComposerTextButton
-              label="Queue"
-              ariaLabel="Queue for the next turn"
-              hint="Queue for the next turn"
-              hotkey={primaryShortcut}
-              icon="queue-list"
-              {sending}
-              disabled={Boolean(sendBlocker)}
-            />
-          </DisabledControlHint>
-        {:else if oncontinue && !hasContent && !shellMode}
-          <DisabledControlHint reason={deliveryBlocker}>
-            <ComposerTextButton
-              label="Continue"
-              icon="arrow-up"
-              {sending}
-              disabled={Boolean(deliveryBlocker)}
-              onclick={oncontinue}
-            />
-          </DisabledControlHint>
-        {:else}
-          <DisabledControlHint reason={sendBlocker}>
-            <button
-              type="submit"
-              class="relative grid size-9 shrink-0 place-items-center rounded-full bg-action text-on-accent focus-ring not-disabled:hover:bg-action-hover not-disabled:active:bg-action-hover disabled:bg-zinc-950/10 disabled:text-zinc-400 sm:size-8 dark:disabled:bg-white/10 dark:disabled:text-zinc-500"
-              aria-label={sendLabel}
-              {@attach tooltip(sendLabel, { hotkey: keybindings.get("composer:send")[0] })}
-              disabled={Boolean(sendBlocker) || sending}
-            >
-              {#if sending}<Spinner class="size-3.5" />{:else}<Icon
-                  name={sendLabel === "Submit" ? "check" : "arrow-up"}
-                  tone="inherit"
-                />{/if}
-              <TouchTarget />
-            </button>
-          </DisabledControlHint>
-        {/if}
-      </ResizeSlot>
+      <ComposerActions
+        {sendLabel}
+        {sendBlocker}
+        {deliveryBlocker}
+        {sending}
+        {stopping}
+        {stopDisabled}
+        {progressHref}
+        onstop={stopMode ? onstop : undefined}
+        oncontinue={hasContent || shellMode ? undefined : oncontinue}
+        save={Boolean(oncancel)}
+        queue={queueNext && hasContent}
+        split={steerMode && onqueue
+          ? {
+              primary,
+              onsteer: primary === "queue" ? (onalternate ?? submit) : submit,
+              onqueue: primary === "queue" ? submit : onqueue,
+            }
+          : undefined}
+        {primaryShortcut}
+        {alternateShortcut}
+      />
     </div>
   </div>
   {#each draft?.attached.filter((file) => file.contextScope) ?? [] as file (file.key)}

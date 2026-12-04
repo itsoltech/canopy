@@ -10,17 +10,18 @@
   }: { reason?: string | undefined; label?: string; children: Snippet } = $props();
 </script>
 
-{#if reason}
-  <span
-    role="button"
-    tabindex="0"
-    aria-disabled="true"
-    aria-label={label}
-    class="relative flex rounded-full focus-ring"
-    {@attach tooltip(reason, { touch: "tap" })}
+<span class={reason ? "relative flex" : "contents"}>
+  <span class={reason ? "pointer-events-none flex" : "contents"} aria-hidden={reason ? true : undefined}
+    >{@render children()}</span
   >
-    <span class="pointer-events-none flex" aria-hidden="true">{@render children()}</span>
-  </span>
-{:else}
-  {@render children()}
-{/if}
+  {#if reason}
+    <span
+      role="button"
+      tabindex="0"
+      aria-disabled="true"
+      aria-label={label}
+      class="absolute inset-0 rounded-full focus-ring"
+      {@attach tooltip(reason, { touch: "tap" })}
+    ></span>
+  {/if}
+</span>
