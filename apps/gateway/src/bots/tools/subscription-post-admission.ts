@@ -24,7 +24,7 @@ function authorizePost(
   revision: string,
 ) {
   return Effect.gen(function* () {
-    const { userId } = c.options;
+    const { userId } = c.host;
     const { accountId, channelId, attachmentIds } = message;
     const label = messengerLabel(provider);
 
@@ -86,7 +86,7 @@ export async function admittedPost<R>(
 
   try {
     await runDatabase(
-      c.options.runtime,
+      c.host.runtime,
       SqlClient.SqlClient.use((sql) =>
         sql.withTransaction(
           Effect.gen(function* () {

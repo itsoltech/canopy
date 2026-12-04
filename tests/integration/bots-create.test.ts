@@ -8,6 +8,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { MAX_BOTS_PER_USER } from "../../apps/gateway/src/bots/store.ts";
 import type { BotModel, ModelReply, StoredCall } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -219,7 +220,7 @@ describe.skipIf(!dockerAvailable)("create_bot through the durable gateway loop",
     await core.bots.stop();
     await query("UPDATE bot_turns SET status = 'queued' WHERE id = $1::uuid", [card.turnId]);
     const turn = (await core.bots.run((s) => s.claim(gw.userId)))!;
-    expect(await botPlatform(core, options(), turn, call)).toMatchObject({
+    expect(await botPlatform(coreBotPlatformHost(core, options()), turn, call)).toMatchObject({
       error: "creating a bot requires user approval of its configuration",
     });
     await core.bots.run((s) => s.release(turn));

@@ -21,7 +21,7 @@ import { busWait } from "./agent-bus-waiting.ts";
 import { busRead } from "./agent-bus-reads.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { QUESTION_TIMEOUT_MS } from "../store/questions.ts";
-import { findCanopySettings } from "./settings-guide.ts";
+import { findCanopySettings } from "../settings-guide.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 
 /** A created schedule is announced to the UI before the agent hears back. */

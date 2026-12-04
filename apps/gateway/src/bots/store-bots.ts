@@ -1,5 +1,5 @@
 import { botTime, jsonRows, botRows, approvalRows, messageRows, databaseNow } from "./storage.ts";
-import { requireOwnerBotTurn } from "./owner-turn.ts";
+import { requireOwnerBotTurn } from "../messengers/owner-turn.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
 import { Effect, Predicate } from "effect";

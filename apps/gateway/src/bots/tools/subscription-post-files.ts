@@ -18,7 +18,7 @@ export function postFileRows(
   return Effect.gen(function* () {
     if (!ids.length) return [];
 
-    const owner = c.options.userId;
+    const owner = c.host.userId;
 
     const enabled = yield* sql`SELECT id FROM bots WHERE id=${c.turn.bot_id} AND owner_user_id=${owner}
       AND COALESCE(CAST(configuration->'files' AS TEXT),'') NOT IN ('false','"false"')`;
@@ -26,7 +26,7 @@ export function postFileRows(
     if (!enabled.length)
       return yield* Effect.fail(new Invalid("Enable Files for this bot before sending attachments."));
 
-    const limits = yield* botAttachmentLimits(sql, owner, c.options.attachmentLimits);
+    const limits = yield* botAttachmentLimits(sql, owner, c.host.defaultAttachmentLimits);
     const providerLimit = messengerAdapter(provider).maxFileBytes;
 
     const maxTotal = Math.min(

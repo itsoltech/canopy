@@ -8,6 +8,7 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { PLATFORM_TOOLS } from "../../apps/gateway/src/bots/policy.ts";
 import type { BotModel, ModelInput, ModelReply } from "../../apps/gateway/src/bots/types.ts";
@@ -269,7 +270,9 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
         },
       ]),
     );
-    expect(await botPlatform(core, core[coreState].options, turn, call)).toEqual({ delivered: true });
+    expect(await botPlatform(coreBotPlatformHost(core, core[coreState].options), turn, call)).toEqual({
+      delivered: true,
+    });
     await core.bots.run((s) => s.release(turn));
     await core.bots.stop();
     core = fresh();

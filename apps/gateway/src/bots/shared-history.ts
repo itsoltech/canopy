@@ -5,7 +5,7 @@ import type { BotTurn, ModelMessage } from "./types.ts";
 import { availableBotFile } from "./store-files.ts";
 import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { resetConversationScope, resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { modelInput, storedMentions } from "./mentions.ts";
 import type { MessageRow } from "./store-views.ts";
 

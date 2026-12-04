@@ -1,7 +1,7 @@
 import { databaseNow } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { sharedBotTurn } from "../bots/shared-origin.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { Invalid } from "../store/errors.ts";
 import { ownerModule } from "../store/module-access.ts";

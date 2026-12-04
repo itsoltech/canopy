@@ -2,7 +2,7 @@ import { botThreadConnection } from "../store/module-access.ts";
 import type { Mention, ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { checkedQuotes } from "../core/quotes.ts";
+import { checkedQuotes } from "../store/quotes.ts";
 import { Invalid } from "../store/store.ts";
 
 /** A source reference must belong to this owner, just as the destination does. */

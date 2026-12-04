@@ -1,6 +1,6 @@
 import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
 import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
-import { botMirrorCanResume } from "../bots/view-cursor.ts";
+import { botMirrorCanResume } from "../bots/index.ts";
 import { creationEvent } from "../core/thread-progress.ts";
 import { clone, create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";

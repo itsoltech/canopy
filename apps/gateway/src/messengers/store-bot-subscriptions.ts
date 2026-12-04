@@ -1,7 +1,7 @@
 import { arrayValues, readStrings, isSqlite } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { requireOwnerBotTurn } from "../bots/owner-turn.ts";
+import { requireOwnerBotTurn } from "./owner-turn.ts";
 import { requireMessagingTurn } from "./messaging-turn.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { activeBotRoutes, listMessagingDestinations, postRevision } from "./messaging-destinations.ts";

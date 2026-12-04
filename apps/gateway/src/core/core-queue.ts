@@ -3,7 +3,8 @@ import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { placedAttachmentIds, relocateMentions, relocateQuotes } from "@canopy/domain";
-import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
+import { coreCheckQuoteSources } from "./quotes.ts";
+import { checkedQuotes } from "../store/quotes.ts";
 import {
   QueueConflict,
   QueueStore,

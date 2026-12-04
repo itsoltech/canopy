@@ -2,9 +2,6 @@ import { uuidSet } from "../storage.ts";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { authorizeBotThreadCall } from "../../core/bot-thread-audience.ts";
-import { coreState } from "../../core/core-context.ts";
-import { coreArchiveThread } from "../../core/core-threads.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
 import { archiveChildren } from "../../store/thread-lifecycle.ts";
@@ -28,14 +25,14 @@ function botCreatedArchiveTargets(
   );
 }
 
-async function prepareArchive({ core, options, turn, call, string, flag }: ToolContext) {
+async function prepareArchive({ host, turn, call, string, flag }: ToolContext) {
   if (call.has_approval || flag("archived") === false) return;
   const target = string("thread_id");
 
-  if (!isUuid(target) || (core.computers && core.computers.redirects.map("thread", target) !== target)) return;
-  const owner = options.userId;
+  if (!isUuid(target) || host.redirect("thread", target) !== target) return;
+  const owner = host.userId;
 
-  const eligible = await core[coreState].actions.run(
+  const eligible = await host.actions.run(
     SqlClient.SqlClient.use((sql) =>
       Effect.gen(function* () {
         const [thread] = yield* sql<{ parent_thread_id: string | null; archived_at: Date | null }>`
@@ -58,13 +55,13 @@ async function prepareArchive({ core, options, turn, call, string, flag }: ToolC
   return eligible ? { approvalExempt: true } : undefined;
 }
 
-async function archive({ core, options, turn, call, string, flag, action }: ToolContext) {
+async function archive({ host, turn, call, string, flag, action }: ToolContext) {
   const target = string("thread_id");
   const archived = flag("archived") !== false;
 
   return action(async () => {
-    await authorizeBotThreadCall(core, turn, call);
-    await coreArchiveThread(core, target, archived, "user", (sql, ids) =>
+    await host.authorizeThreadCall(turn, call);
+    await host.archiveThread(target, archived, "user", (sql, ids) =>
       Effect.gen(function* () {
         const [card] = yield* sql<{ approved: boolean }>`SELECT
             kind = 'approval' AND status = 'approved' AND answered_at IS NOT NULL AND allowed_by_rule IS NULL AS approved
@@ -72,14 +69,14 @@ async function archive({ core, options, turn, call, string, flag, action }: Tool
 
         const eligible = card
           ? card.approved
-          : archived && (yield* botCreatedArchiveTargets(sql, options.userId, turn.bot_id, target, ids));
+          : archived && (yield* botCreatedArchiveTargets(sql, host.userId, turn.bot_id, target, ids));
 
         if (!eligible)
           return yield* Effect.fail(new Invalid("This change needs approval. Request it again for a new decision."));
       }),
     );
 
-    return json(ui.ThreadSchema, await core.getThread(target));
+    return json(ui.ThreadSchema, await host.getThread(target));
   });
 }
 

@@ -9,6 +9,7 @@ import { platformError } from "../../apps/gateway/src/bots/errors.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import { context, validate } from "../../apps/gateway/src/bots/tools/shared.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import type { BotTurn } from "../../apps/gateway/src/bots/types.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import { slackMessengerAppManifest } from "../../apps/gateway/src/messengers/slack.ts";
@@ -210,13 +211,11 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
     return tool.execute(
       context(
-        gw.core,
-        {
+        coreBotPlatformHost(gw.core, {
           runtime: gw.runtime,
           userId,
-          instanceId: "subscription-tools",
           messengerTransport: { apiBaseUrl: new URL("api/", server.url).href },
-        },
+        }),
         turn,
         stored,
       ),

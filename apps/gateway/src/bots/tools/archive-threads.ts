@@ -1,9 +1,6 @@
 import { isSqlite, rowLock, uuidSet } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { authorizeBotThreadCall } from "../../core/bot-thread-audience.ts";
-import { coreState } from "../../core/core-context.ts";
-import { coreArchiveThread } from "../../core/core-threads.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
 import { ARCHIVE_SIDE_THREADS, authorizeArchiveSelection } from "../../store/thread-lifecycle.ts";
@@ -26,9 +23,9 @@ function targetIds(c: ToolContext) {
 
 /** Execution locks the rows before rechecking access. A moved thread keeps its original ID in the approval. */
 function archiveTargets(c: ToolContext, ids: string[], lock = false) {
-  const owner = c.options.userId;
+  const owner = c.host.userId;
 
-  return c.core[coreState].actions.run(
+  return c.host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -56,7 +53,7 @@ function archiveTargets(c: ToolContext, ids: string[], lock = false) {
 }
 
 function requireBatchApproval(c: ToolContext) {
-  return c.core[coreState].actions.run(
+  return c.host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -88,14 +85,14 @@ export const archiveThreads: PlatformTool = {
         const ids = targetIds(c);
         await requireBatchApproval(c);
         const targets = await archiveTargets(c, ids, true);
-        await authorizeBotThreadCall(c.core, c.turn, c.call);
+        await c.host.authorizeThreadCall(c.turn, c.call);
         const authorize = authorizeArchiveSelection(new Set(ids));
         const roots = new Set(targets.filter((t) => !t.parent_thread_id).map((t) => t.id));
 
         for (const target of targets) {
           // The main thread archives its direct side threads in the same transaction.
           if (target.parent_thread_id && roots.has(target.parent_thread_id)) continue;
-          await coreArchiveThread(c.core, target.id, true, "user", authorize);
+          await c.host.archiveThread(target.id, true, "user", authorize);
         }
 
         return { thread_ids: ids, archived: true };

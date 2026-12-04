@@ -22,7 +22,7 @@ import {
 } from "./shared.ts";
 
 async function snapshot(c: ToolContext) {
-  return c.core.linkedAgents.snapshot(c.string("thread_id"), "bot-thread");
+  return c.host.linkedAgents.snapshot(c.string("thread_id"), "bot-thread");
 }
 
 const threadPhrase = (verb: string) => (a: JsonObject) => `${verb} ${label(a["thread_name"], "a thread")}`;
@@ -138,7 +138,7 @@ const answerInteraction: PlatformTool = {
 
         return json(
           ui.InteractionSchema,
-          await c.core.answerInteraction(
+          await c.host.answerInteraction(
             create(ui.AnswerInteractionRequestSchema, {
               requestId: interaction.requestId,
               allow: c.args["allow"] === true,
@@ -155,7 +155,7 @@ const answerInteraction: PlatformTool = {
   ),
   async prepare(c) {
     const interaction = await pendingInteraction(c);
-    const thread = await c.core.linkedAgents.thread(c.string("thread_id"), "bot-thread");
+    const thread = await c.host.linkedAgents.thread(c.string("thread_id"), "bot-thread");
     const questions = questionsOf(interaction);
     const head = `Needs approval · Answering in “${label(thread.title, "a thread")}”`;
 
@@ -209,11 +209,11 @@ export const threadTools = [
       limit: { type: "integer", minimum: 1 },
     }),
     "Checking threads",
-    async ({ core, optional, list, args }) => {
+    async ({ host, optional, list, args }) => {
       const query = optional("query").toLocaleLowerCase();
       const statuses = list("statuses");
 
-      return (await core.listThreads(optional("project_id"), args["include_archived"] === true))
+      return (await host.listThreads(optional("project_id"), args["include_archived"] === true))
         .filter(
           (t) =>
             (!query || t.title.toLocaleLowerCase().includes(query)) &&
@@ -229,7 +229,7 @@ export const threadTools = [
     "Threads: read an accessible thread's status, placement, model, effort and permissions.",
     object({ thread_id: str }, ["thread_id"]),
     threadPhrase("Checking"),
-    async ({ core, string }) => json(ui.ThreadSchema, await core.getThread(string("thread_id"))),
+    async ({ host, string }) => json(ui.ThreadSchema, await host.getThread(string("thread_id"))),
     "read",
   ),
   define(
@@ -269,9 +269,9 @@ export const threadTools = [
     "Threads: interrupt the running turn of a thread owned by the user, through the durable worker command outbox.",
     object({ thread_id: str }, ["thread_id"]),
     threadPhrase("Interrupting"),
-    ({ core, string, action }) =>
+    ({ host, string, action }) =>
       action(async () => {
-        await core.interrupt(string("thread_id"));
+        await host.interrupt(string("thread_id"));
 
         return { interrupted: true };
       }),
@@ -282,7 +282,7 @@ export const threadTools = [
     "Threads: permanently delete a thread and its side threads, stop their work and cancel their schedules. Workspace files are kept. Requires approval.",
     object({ thread_id: str }, ["thread_id"]),
     threadPhrase("Deleting"),
-    ({ core, string, action }) => action(async () => ({ thread_ids: await core.deleteThread(string("thread_id")) })),
+    ({ host, string, action }) => action(async () => ({ thread_ids: await host.deleteThread(string("thread_id")) })),
     "approval",
   ),
   define(
@@ -291,7 +291,7 @@ export const threadTools = [
     object({ thread_id: str, turn_id: str, title: str, prompt: str }, ["thread_id", "turn_id"]),
     threadPhrase("Forking"),
     (c) =>
-      c.core.startBotThread(
+      c.host.startBotThread(
         c.turn,
         c.call,
         create(ui.CreateThreadRequestSchema, {
@@ -317,11 +317,11 @@ export const threadTools = [
       ["thread_id", "action"],
     ),
     threadPhrase("Updating the goal in"),
-    ({ core, string, optional, integer, action }) =>
+    ({ host, string, optional, integer, action }) =>
       action(async () =>
         json(
           ui.GoalSchema,
-          await core.setGoal(
+          await host.setGoal(
             create(ui.SetGoalRequestSchema, {
               threadId: string("thread_id"),
               action: string("action"),
@@ -337,9 +337,9 @@ export const threadTools = [
     "Threads: regenerate a thread title from its conversation using the user's text generation settings.",
     object({ thread_id: str }, ["thread_id"]),
     threadPhrase("Generating a title for"),
-    ({ core, string, action }) =>
+    ({ host, string, action }) =>
       action(async () => {
-        await core.regenerateTitle(string("thread_id"));
+        await host.regenerateTitle(string("thread_id"));
 
         return { requested: true };
       }),
@@ -349,11 +349,11 @@ export const threadTools = [
     "Threads: change the default permission mode for future turns. Always requires explicit approval, including elevated accept_edits/full_auto.",
     object({ thread_id: str, permission: permissionSchema }, ["thread_id", "permission"]),
     threadPhrase("Updating permissions for"),
-    ({ core, string, args, action }) =>
+    ({ host, string, args, action }) =>
       action(async () =>
         json(
           ui.ThreadSchema,
-          await core.updateThread(
+          await host.updateThread(
             create(ui.UpdateThreadRequestSchema, {
               threadId: string("thread_id"),
               permissionMode: permission(args["permission"]),
@@ -381,9 +381,9 @@ export const threadTools = [
     "Threads: request Stop for a running background task by item_id, using the UI task validation. Requires approval.",
     object({ thread_id: str, item_id: str }, ["thread_id", "item_id"]),
     threadPhrase("Stopping a background task in"),
-    ({ core, string, action }) =>
+    ({ host, string, action }) =>
       action(async () => {
-        await core.stopBackgroundTask(
+        await host.stopBackgroundTask(
           create(ui.StopBackgroundTaskRequestSchema, { threadId: string("thread_id"), itemId: string("item_id") }),
         );
 

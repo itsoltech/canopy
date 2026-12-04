@@ -11,7 +11,7 @@ import {
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { Effect, Schema } from "effect";
 import { Invalid } from "../../store/errors.ts";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
 import { BotStore } from "../store.ts";
 import { checkTriggerScope } from "../trigger-scopes.ts";
 import { readBotProjectIds } from "../project-scope.ts";
@@ -48,9 +48,9 @@ const authority =
 
 const ownerOnly = (c: ToolContext, use = "Changing") =>
   runDatabase(
-    c.options.runtime,
+    c.host.runtime,
     SqlClient.SqlClient.use((sql) =>
-      requireOwnerBotTurn(sql, c.options.userId, c.turn, `${use} event triggers requires a private owner message.`),
+      requireOwnerBotTurn(sql, c.host.userId, c.turn, `${use} event triggers requires a private owner message.`),
     ),
   );
 
@@ -77,12 +77,12 @@ async function preview(c: ToolContext, event: string, raw: JsonValue | undefined
   }
 
   return runDatabase(
-    c.options.runtime,
+    c.host.runtime,
     SqlClient.SqlClient.use((sql) =>
       Effect.gen(function* () {
-        const scope = yield* readBotProjectIds(sql, c.options.userId, c.turn.bot_id);
-        const names = yield* checkTriggerScope(sql, c.options.userId, filter, scope);
-        const estimate = yield* estimateTrigger(sql, c.options.userId, c.turn.bot_id, event, filter, scope);
+        const scope = yield* readBotProjectIds(sql, c.host.userId, c.turn.bot_id);
+        const names = yield* checkTriggerScope(sql, c.host.userId, filter, scope);
+        const estimate = yield* estimateTrigger(sql, c.host.userId, c.turn.bot_id, event, filter, scope);
 
         return { filter, description: describeTrigger(event, filter, names), estimate };
       }),
@@ -115,7 +115,7 @@ function cached(callId: string, make: () => Promise<Card>) {
 /** The card for a trigger that could run often, or whose frequency is unknown; also in Full auto. */
 async function card(c: ToolContext, heading: string): Promise<Card> {
   const current = c.args["trigger_id"]
-    ? await c.core.bots.run((s) => s.trigger(c.options.userId, c.turn.bot_id, c.string("trigger_id")))
+    ? await c.host.bots.run((s) => s.trigger(c.host.userId, c.turn.bot_id, c.string("trigger_id")))
     : undefined;
 
   // A trigger that stays off cannot run, whatever its configuration.
@@ -149,7 +149,7 @@ function action<A>(
   run: (store: BotStore["Service"]) => Effect.Effect<A, unknown, SqlClient.SqlClient>,
 ) {
   return runDatabase(
-    c.options.runtime,
+    c.host.runtime,
     BotStore.use((s) => s.action(c.turn, c.call, run(s))),
   );
 }
@@ -165,7 +165,7 @@ const createTrigger: PlatformTool = {
 
       return action(c, (s) =>
         s
-          .createTrigger(c.options.userId, c.turn, c.call.id, input(c))
+          .createTrigger(c.host.userId, c.turn, c.call.id, input(c))
           .pipe(Effect.map((t) => json(bots.BotTriggerSchema, t))),
       );
     },
@@ -191,7 +191,7 @@ const updateTrigger: PlatformTool = {
 
       return action(c, (s) =>
         s
-          .updateTrigger(c.options.userId, c.turn.bot_id, c.string("trigger_id"), input(c), c.integer("revision"))
+          .updateTrigger(c.host.userId, c.turn.bot_id, c.string("trigger_id"), input(c), c.integer("revision"))
           .pipe(Effect.map((t) => json(bots.BotTriggerSchema, t))),
       );
     },
@@ -259,7 +259,7 @@ export const triggerTools: PlatformTool[] = [
     object({}),
     "Checking event triggers",
     async (c) =>
-      (await c.core.bots.run((s) => s.triggers(c.options.userId, c.turn.bot_id))).map((t) =>
+      (await c.host.bots.run((s) => s.triggers(c.host.userId, c.turn.bot_id))).map((t) =>
         json(bots.BotTriggerSchema, t),
       ),
     "read",
@@ -272,7 +272,7 @@ export const triggerTools: PlatformTool[] = [
     async (c) => {
       await ownerOnly(c);
 
-      return action(c, (s) => s.deleteTrigger(c.options.userId, c.turn.bot_id, c.string("trigger_id")));
+      return action(c, (s) => s.deleteTrigger(c.host.userId, c.turn.bot_id, c.string("trigger_id")));
     },
   ),
 ];

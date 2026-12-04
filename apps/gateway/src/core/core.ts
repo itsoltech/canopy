@@ -7,7 +7,6 @@ import { Diagnostics } from "../diagnostics/service.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   createCoreBackgroundTasks,
-  createCoreBots,
   createCoreBus,
   createCoreGitHub,
   createCoreMessengers,
@@ -27,7 +26,8 @@ import type { BackgroundTasks } from "./background-tasks.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
 import { Scheduler } from "./scheduler.ts";
-import { BotsRuntime } from "../bots/runtime.ts";
+import type { BotsRuntime } from "../bots/index.ts";
+import { createCoreBots } from "./core-bots-host.ts";
 import { ThreadSecrets } from "./thread-secrets.ts";
 import { ActionContext } from "./action-context.ts";
 import type { ConnectorsRuntime } from "../connectors/index.ts";

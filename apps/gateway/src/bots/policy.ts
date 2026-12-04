@@ -25,7 +25,7 @@ import { alwaysAsk } from "./approval-rules.ts";
 import { Invalid } from "../store/errors.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
 import { schedulePageDescription, schedulePageFields } from "./tools/schedules.ts";
-import { SKIP_SLACK_REPLY } from "./external-instructions.ts";
+import { SKIP_SLACK_REPLY } from "../messengers/provider.ts";
 
 // External messages can request work with existing grants, never administer the owner's account.
 // New platform tools stay private until their external provenance and result routing are reviewed.

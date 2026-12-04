@@ -2,13 +2,12 @@ import { isSqlite, databaseNow } from "./storage.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { MEMORY_GUIDANCE, MEMORY_TOOLS } from "@canopy/domain/memory-tools";
-import { coreState } from "../core/core-context.ts";
 import { executeMemoryTool, type MemoryAccess } from "../memory/tools.ts";
 import { activeConversationSource, currentChannelEpoch } from "../messengers/conversation-access.ts";
 import { ownerModule } from "../store/module-access.ts";
 import { Invalid } from "../store/errors.ts";
-import { ownerBotInput } from "./owner-turn.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { ownerBotInput } from "../messengers/owner-turn.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { botContinuationOrigin } from "./continuation-origin.ts";
 import type { BotTurn, ModelMessage, ToolSpec } from "./types.ts";
 import type { ToolContext } from "./tools/shared.ts";
@@ -171,12 +170,12 @@ export function isolatedBotCheckpoint(checkpoint: readonly ModelMessage[]): Mode
 }
 
 export function botMemoryCall(c: ToolContext) {
-  const actions = c.core[coreState].actions;
+  const actions = c.host.actions;
 
   return c.action(async () => {
-    const access = await actions.run(SqlClient.SqlClient.use((sql) => botMemoryAccess(sql, c.options.userId, c.turn)));
+    const access = await actions.run(SqlClient.SqlClient.use((sql) => botMemoryAccess(sql, c.host.userId, c.turn)));
 
-    return executeMemoryTool(c.options.runtime, access, c.call.tool.name, c.args, c.call.id, (effect) =>
+    return executeMemoryTool(c.host.runtime, access, c.call.tool.name, c.args, c.call.id, (effect) =>
       actions.run(effect),
     );
   });

@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Invalid } from "../../store/store.ts";
 import { botConfiguration, BotStore } from "../store.ts";
-import { coreState } from "../../core/core-context.ts";
 import { define, object, str, type ToolContext, type ToolResult } from "./shared.ts";
 
 export const BOT_FILE_TOOLS = [
@@ -24,10 +23,10 @@ export async function botFileResponse(ctx: ToolContext, operation: string, offse
 }
 
 function botFileWorker(ctx: ToolContext) {
-  return ctx.core[coreState].actions.run(
+  return ctx.host.actions.run(
     BotStore.use((store) =>
       Effect.gen(function* () {
-        const owner = ctx.options.userId;
+        const owner = ctx.host.userId;
         const bot = yield* store.owned(owner, ctx.turn.bot_id);
 
         if (botConfiguration(bot).files === false || ctx.turn.handoff_configuration)
@@ -46,7 +45,7 @@ function botFileWorker(ctx: ToolContext) {
 
 async function botFileConnection(ctx: ToolContext, operation: string) {
   const workerId = await botFileWorker(ctx);
-  const connection = ctx.core.link.connections.get(workerId);
+  const connection = ctx.host.connection(workerId);
 
   if (!connection?.isOpen || !connection.hello.capabilities.includes("bot_workspace_v1"))
     throw new Invalid("Update the bot's worker to use files, then retry.");
@@ -89,8 +88,8 @@ async function sendBotFile(
 const execute =
   (operation: string) =>
   (ctx: ToolContext): Promise<ToolResult> =>
-    ctx.core[coreState].actions.workerAction(
-      ctx.options.userId,
+    ctx.host.actions.workerAction(
+      ctx.host.userId,
       ctx.turn,
       ctx.call,
       () => botFileConnection(ctx, operation),

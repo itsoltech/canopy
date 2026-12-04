@@ -1,7 +1,7 @@
 import type { bots, ui } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import type { ConnectorsRuntime } from "../connectors/runtime.ts";
-import type { CoreRuntime } from "../core/core.ts";
+import type { BotDatabaseRuntime } from "./ports.ts";
 import type {
   BotModel,
   BotSteerDelivery,
@@ -13,7 +13,7 @@ import type {
 } from "./types.ts";
 
 export interface BotRuntimeOptions {
-  runtime: CoreRuntime;
+  runtime: BotDatabaseRuntime;
   userId: string;
   connectors: ConnectorsRuntime;
   model?: BotModel;

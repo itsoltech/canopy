@@ -8,6 +8,7 @@ import { SqlClient } from "effect/sql";
 import { botsSuite } from "./support/bots.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import { botPlatform, prepareBotTool } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import type { BotTurn, StoredCall } from "../../apps/gateway/src/bots/types.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
@@ -94,7 +95,7 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
   async function invoke(turn: BotTurn, tool: string, args: JsonObject) {
     const core = suite.current;
     const call = await plan(turn, tool, args);
-    const result = await botPlatform(core, core[coreState].options, turn, call);
+    const result = await botPlatform(coreBotPlatformHost(core, core[coreState].options), turn, call);
 
     return { call, result };
   }
@@ -158,7 +159,7 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
       delivery: "queue",
     });
 
-    const prepared = await prepareBotTool(core, core[coreState].options, turn, call);
+    const prepared = await prepareBotTool(coreBotPlatformHost(core, core[coreState].options), turn, call);
     expect(prepared?.statusPhrase).toBe("Messaging a thread");
 
     const approval = await core.bots.run((s) => s.approval(turn, call, prepared!.prompt!, false));
@@ -169,7 +170,7 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
 
   async function expectApprovedCallDenied(turn: BotTurn, call: StoredCall) {
     const core = suite.current;
-    const result = await botPlatform(core, core[coreState].options, turn, call);
+    const result = await botPlatform(coreBotPlatformHost(core, core[coreState].options), turn, call);
     expect(result).toHaveProperty("error", expect.any(String));
     await expectNoWrite(call);
   }
@@ -239,8 +240,10 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
         const message = `Review patch ${index + 1} after its check.`;
         const call = await plan(report, "send_message", { thread_id: target.id, text: message, delivery });
         const options = core[coreState].options;
-        expect(await prepareBotTool(core, options, report, call)).toMatchObject({ statusPhrase: "Messaging a thread" });
-        const result = await botPlatform(core, options, report, call);
+        expect(await prepareBotTool(coreBotPlatformHost(core, options), report, call)).toMatchObject({
+          statusPhrase: "Messaging a thread",
+        });
+        const result = await botPlatform(coreBotPlatformHost(core, options), report, call);
         expect(result).toMatchObject({
           thread_id: target.id,
           turn_id: delivery === "steer" ? initial!.id : expect.any(String),

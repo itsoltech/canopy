@@ -1,7 +1,4 @@
 import { runDatabase } from "../../database-runner.ts";
-import { triggerListableSchedules, triggerThreadReads } from "../../core/bot-thread-audience.ts";
-import { coreState } from "../../core/core-context.ts";
-import { currentBotProjectIds } from "../../core/bot-project-access.ts";
 import { projectInBotScope } from "../project-scope.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -81,14 +78,14 @@ export const schedulePageFields = {
 export const schedulePageDescription =
   " Pass limit for a small page, then reuse the filters and limit with page.next_offset until it is null. Omit limit and offset for the full list.";
 
-async function listSchedules({ core, optional, args, turn, integer }: ToolContext) {
+async function listSchedules({ host, optional, args, turn, integer }: ToolContext) {
   const scope = optional("scope");
-  const projects = scope === "wakeup" ? undefined : await currentBotProjectIds(core, turn);
+  const projects = scope === "wakeup" ? undefined : await host.currentProjectIds(turn);
 
   const all =
     scope === "wakeup"
       ? []
-      : await core.listSchedules(
+      : await host.listSchedules(
           create(ui.ListSchedulesRequestSchema, {
             projectId: optional("project_id"),
             threadId: optional("thread_id"),
@@ -97,15 +94,12 @@ async function listSchedules({ core, optional, args, turn, integer }: ToolContex
         );
 
   // An event trigger run never sees a schedule working for an external conversation.
-  const listable = (await triggerThreadReads(core, turn))
-    ? await triggerListableSchedules(
-        core,
-        all.map((s) => s.id),
-      )
+  const listable = (await host.triggerThreadReads(turn))
+    ? await host.triggerListableSchedules(all.map((s) => s.id))
     : undefined;
 
   const schedules = all.filter((s) => projectInBotScope(projects, s.projectId) && (!listable || listable.has(s.id)));
-  const wakeups = scope === "platform" ? [] : await core.bots.run((s) => s.wakeups(turn.bot_id));
+  const wakeups = scope === "platform" ? [] : await host.bots.run((s) => s.wakeups(turn.bot_id));
   const limit = integer("limit");
   const offset = integer("offset");
 
@@ -128,10 +122,10 @@ async function configuration(c: ToolContext) {
   const n = c.args["new_thread"] === undefined ? undefined : decoded(NewThread, c.args["new_thread"]);
 
   const bot = n
-    ? await c.core[coreState].actions.run(BotStore.use((store) => store.owned(c.options.userId, c.turn.bot_id)))
+    ? await c.host.actions.run(BotStore.use((store) => store.owned(c.host.userId, c.turn.bot_id)))
     : undefined;
 
-  const defaults = n ? await c.core.settings() : undefined;
+  const defaults = n ? await c.host.settings() : undefined;
 
   return create(ui.CreateScheduleRequestSchema, {
     threadId: c.optional("thread_id"),
@@ -141,7 +135,7 @@ async function configuration(c: ToolContext) {
     when: c.optional("run_at")
       ? { case: "runAt", value: date(c.string("run_at")) }
       : { case: "cron", value: c.string("cron") },
-    timezone: c.optional("timezone") || (await c.core.settings()).user?.timezone || "UTC",
+    timezone: c.optional("timezone") || (await c.host.settings()).user?.timezone || "UTC",
     ...(c.optional("until") && { until: date(c.string("until")) }),
     maxRuns: c.integer("max_runs") ?? 0,
     missedPolicy: c.optional("missed_policy"),
@@ -171,7 +165,7 @@ const description =
 
 export const scheduleTools = [
   define("create_schedule", description, object(fields, ["prompt"]), "Creating a schedule", (c) =>
-    c.action(async () => json(ui.ScheduleSchema, await c.core.createSchedule(await configuration(c), "bot"))),
+    c.action(async () => json(ui.ScheduleSchema, await c.host.createSchedule(await configuration(c), "bot"))),
   ),
   define(
     "list_schedules",
@@ -201,7 +195,7 @@ export const scheduleTools = [
       c.action(async () =>
         json(
           ui.ScheduleSchema,
-          await c.core.updateSchedule(
+          await c.host.updateSchedule(
             create(ui.UpdateScheduleRequestSchema, {
               scheduleId: c.string("schedule_id"),
               expectedVersion: c.integer("expected_version") ?? 0,
@@ -217,11 +211,11 @@ export const scheduleTools = [
     "Schedules: pause or resume a user platform schedule. Finished and cancelled schedules cannot resume. Use cancel_schedule to cancel.",
     object({ schedule_id: str, status: { type: "string", enum: ["active", "paused"] } }, ["schedule_id", "status"]),
     (a) => (a["status"] === "paused" ? "Pausing a schedule" : "Resuming a schedule"),
-    ({ core, string, action }) =>
+    ({ host, string, action }) =>
       action(async () =>
         json(
           ui.ScheduleSchema,
-          await core.setScheduleStatus(
+          await host.setScheduleStatus(
             create(ui.SetScheduleStatusRequestSchema, { scheduleId: string("schedule_id"), status: string("status") }),
           ),
         ),
@@ -234,11 +228,11 @@ export const scheduleTools = [
     "Cancelling a schedule",
     async (c) => {
       const id = c.string("schedule_id");
-      const owned = await c.core.bots.run((s) => s.wakeups(c.turn.bot_id));
+      const owned = await c.host.bots.run((s) => s.wakeups(c.turn.bot_id));
 
       if (c.optional("scope") !== "platform" && owned.some((w) => w.id === id))
         return runDatabase(
-          c.options.runtime,
+          c.host.runtime,
           BotStore.use((s) => s.action(c.turn, c.call, s.cancelWakeup(c.turn.bot_id, id))),
         );
 
@@ -247,7 +241,7 @@ export const scheduleTools = [
       return c.action(async () =>
         json(
           ui.ScheduleSchema,
-          await c.core.setScheduleStatus(
+          await c.host.setScheduleStatus(
             create(ui.SetScheduleStatusRequestSchema, { scheduleId: id, status: "cancelled" }),
           ),
         ),

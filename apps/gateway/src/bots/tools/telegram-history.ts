@@ -18,8 +18,8 @@ export const readTelegramChannelHistory = define(
     if (cursor && !validTelegramMessageId(cursor))
       throw new Invalid("Use the next_cursor from the previous page of Telegram messages.");
 
-    return c.core.messengers.run((s) =>
-      s.readTelegramHistory(c.options.userId, c.turn, accountId, channelId, cursor || undefined),
+    return c.host.messengers.run((s) =>
+      s.readTelegramHistory(c.host.userId, c.turn, accountId, channelId, cursor || undefined),
     );
   },
   "read",

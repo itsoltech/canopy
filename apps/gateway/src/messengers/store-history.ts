@@ -1,7 +1,7 @@
 import { isSqlite } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { requireOwnerBotTurn } from "../bots/owner-turn.ts";
+import { requireOwnerBotTurn } from "./owner-turn.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { isUuid } from "../store/agent-bus-queries.ts";
 import { Invalid } from "../store/errors.ts";

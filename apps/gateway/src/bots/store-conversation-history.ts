@@ -6,7 +6,7 @@ import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { Invalid } from "../store/errors.ts";
 import { utf8Prefix } from "../store/provider-history-summary.ts";
 import { resetConversationScope, resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { isSqlite, jsonObjectFunction, jsonRows } from "./storage.ts";
 import type { BotTurn, ModelMessage } from "./types.ts";
 

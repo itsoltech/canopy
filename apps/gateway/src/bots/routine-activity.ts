@@ -1,7 +1,7 @@
 import { uuidSet } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { botActivityEvent } from "./activity-event.ts";
+import { botActivityEvent } from "../messengers/bot-activity.ts";
 import type { BotTurn } from "./types.ts";
 
 type RoutineTurn = Pick<BotTurn, "id" | "bot_id" | "routine_id" | "routine_title" | "client_request_id">;

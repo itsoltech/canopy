@@ -7,7 +7,7 @@ import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { BLOCKING_THREAD_INTERACTION } from "../store/thread-select.ts";
 import { DISPATCHED } from "../store/turn-select.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import type { BotTurn } from "./types.ts";
 
 export type DelegatedThreadCounts = Pick<bots.BotDelegatedThreads, "working" | "finished">;

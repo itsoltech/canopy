@@ -4,7 +4,7 @@ import { ownerModule } from "../store/module-access.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { clearResetHistory, requireSettledHistory } from "./history-reset-cleanup.ts";
 import { modelInput, storedMentions } from "./mentions.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { databaseNow, isSqlite, messageRows, secondsFromNow } from "./storage.ts";
 import type { MessageRow } from "./store-views.ts";
 

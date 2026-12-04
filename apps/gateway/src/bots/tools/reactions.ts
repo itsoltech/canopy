@@ -2,7 +2,7 @@ import { runDatabase } from "../../database-runner.ts";
 import { botReactionOptions } from "@canopy/domain/bot-reactions";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
 import { setBotMessageReaction } from "../store-reactions.ts";
 import { BotStore } from "../store.ts";
 import { bool, define, object, str } from "./shared.ts";
@@ -21,14 +21,14 @@ export const reactToMessage = define(
     const active = c.flag("active") ?? true;
 
     return runDatabase(
-      c.options.runtime,
+      c.host.runtime,
       BotStore.use((s) =>
         s.action(
           c.turn,
           c.call,
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
-            yield* requireOwnerBotTurn(sql, c.options.userId, c.turn, "Reactions require a private owner message.");
+            yield* requireOwnerBotTurn(sql, c.host.userId, c.turn, "Reactions require a private owner message.");
             const { changed } = yield* setBotMessageReaction(sql, c.turn.bot_id, messageId, "bot", emoji, active);
 
             return { message_id: messageId, emoji, active, changed };

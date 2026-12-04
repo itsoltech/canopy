@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid } from "../../store/errors.ts";
 import { accountGeneration } from "../../usage/generation.ts";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
 import { readBotSkill } from "../skills.ts";
 import { BotStore, botConfiguration } from "../store.ts";
 import type { BotRow } from "../types.ts";
@@ -29,10 +29,10 @@ function previewTarget(sql: SqlClient.SqlClient, owner: string, turnId: string) 
 export async function previewSkill(c: ToolContext) {
   const name = c.string("name", 64);
   const sample = c.string("example_input", 16_000);
-  const { userId: owner, runtime } = c.options;
+  const { userId: owner, runtime } = c.host;
 
   // Commit the in-flight marker before a worker can start a billable generation.
-  await c.core.bots.run((s) => s.remoteStarted(c.turn, c.call));
+  await c.host.bots.run((s) => s.remoteStarted(c.turn, c.call));
 
   const sent = await runDatabase(
     runtime,
@@ -55,13 +55,13 @@ export async function previewSkill(c: ToolContext) {
             );
 
           const [worker] = yield* previewTarget(sql, owner, c.turn.id);
-          const connection = worker && c.core.link.connections.get(worker.id);
+          const connection = worker && c.host.connection(worker.id);
 
           if (
             !worker ||
             !connection?.isOpen ||
             !connection.hello.capabilities.includes("generate_text") ||
-            c.core.updates.draining
+            c.host.draining()
           )
             return yield* Effect.fail(
               new Invalid("The bot's worker is unavailable for a skill preview. Try again when it is connected."),

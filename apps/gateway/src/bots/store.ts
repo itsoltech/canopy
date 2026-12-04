@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { StoreHooks, type ConfigJournal } from "../store/hooks.ts";
 import type { bots } from "@canopy/contracts";
 import type { AgentBusArgs, AttachmentLimits } from "@canopy/domain";
-import type { ThreadFileTransfer } from "../core/thread-file-transfer.ts";
+import type { ThreadFileTransfer } from "./types.ts";
 import { setUserBotMessageReaction } from "./store-reactions.ts";
 import { botMemoryAccess } from "./memory.ts";
 import { botAccess } from "./store-access.ts";

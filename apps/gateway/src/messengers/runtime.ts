@@ -1,7 +1,6 @@
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled } from "../store/module-access.ts";
 import type { Effect } from "effect";
-import { BotStore } from "../bots/store.ts";
 import type { MessengerHost } from "./ports.ts";
 import { analyzeSlackChannel } from "./channel-context-analysis.ts";
 import { MessengerStore } from "./store.ts";
@@ -153,20 +152,12 @@ export class MessengerRuntime {
   }
 
   async #steer(input: SteerInput): Promise<void> {
-    const job = await runDatabase(
-      this.#host.runtime,
-      BotStore.use((s) => s.harnessTurn(input.turnId)),
-    );
-
-    const accepted =
-      job?.outcome === null &&
-      (await this.#host.deliverBotSteer({
-        workerId: job.worker_id,
-        botId: input.botId,
-        turnId: input.turnId,
-        inputId: input.id,
-        text: input.text,
-      }));
+    const accepted = await this.#host.deliverBotSteer({
+      botId: input.botId,
+      turnId: input.turnId,
+      inputId: input.id,
+      text: input.text,
+    });
 
     if (!accepted) await this.run((s) => s.settleSteer(this.owner, input.id, false));
   }

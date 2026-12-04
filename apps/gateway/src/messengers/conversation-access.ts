@@ -1,6 +1,6 @@
 import { arrayValues, rowLock, isSqlite } from "./sql.ts";
 import { Invalid } from "../store/errors.ts";
-import { sharedBotTurn } from "../bots/shared-origin.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { activeConversationSource, appliedChannelAuthors, currentChannelEpoch } from "./conversation-source.ts";

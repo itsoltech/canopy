@@ -4,8 +4,8 @@ import { Effect, Predicate } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
 import { activityMessage, activityTextPrefix } from "../store/plugin-activity-message.ts";
-import { activityLabel } from "./activity-event.ts";
-import { ownerBotInput } from "./owner-turn.ts";
+import { activityLabel } from "../messengers/bot-activity.ts";
+import { ownerBotInput } from "../messengers/owner-turn.ts";
 import { resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
 import { databaseNow, isSqlite, uuidSet } from "./storage.ts";
 

@@ -16,9 +16,7 @@ import { coreStopTask } from "./core-goals.ts";
 import { afterDatabaseCommit } from "../database-runner.ts";
 import { confirmScheduleSandboxWorker, eligibleScheduleWorkers } from "./schedule-sandbox.ts";
 import { titleContext } from "./thread-titles.ts";
-import { BotsRuntime } from "../bots/runtime.ts";
-import { botPlatform, describeBotTool, prepareBotTool } from "../bots/platform.ts";
-import { replayBotPlatform } from "../bots/platform-replay.ts";
+import { botConfiguration } from "../bots/index.ts";
 import { GatewayUpdates } from "../updates/runtime.ts";
 import { GitHubService, githubReleaseFetch, type GitHubHost } from "../github/index.ts";
 import { UpdatePersistence } from "../updates/persistence.ts";
@@ -34,11 +32,8 @@ import { coreBackgroundFailure, coreBroadcastThread, coreBroadcastTurn, coreLog,
 import { corePublishSchedule } from "./core-schedules.ts";
 import type { GatewayCore } from "./core.ts";
 import { WorktreeService, type WorktreeHost } from "../worktrees/index.ts";
-import { runBotHarness } from "./bot-harness.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { publishThreadVisual } from "./visual-publication.ts";
-import { answerBotThreadApproval } from "./bot-thread-approval.ts";
-import { linkedBotThreadApprovals } from "../computers/bot-thread-approvals.ts";
 import { publishThreadMedia } from "./image-publication.ts";
 import { publishThreadPluginProposal } from "./thread-plugin-proposal.ts";
 import { importImageReply } from "./image-markdown.ts";
@@ -69,11 +64,17 @@ export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOpti
     now: () => options.botClock?.() ?? new Date(),
     readAttachment: async (sha256) =>
       (await core[coreState].actions.run(AttachmentStore.use((s) => s.blob(sha256)))).data,
-    deliverBotSteer: (input) => deliverBotSteer(core, input),
+    deliverBotSteer: async (input) => {
+      const job = await core.bots.run((s) => s.harnessTurn(input.turnId));
+
+      return job?.outcome === null && deliverBotSteer(core, { ...input, workerId: job.worker_id });
+    },
     wakeBots: () => core.bots.tick(),
     draining: () => core.updates.draining,
-    generationTarget: (config) =>
-      textGenerationTarget(
+    generationTarget: (configuration) => {
+      const config = botConfiguration({ configuration });
+
+      return textGenerationTarget(
         core,
         {
           owner_user_id: options.userId,
@@ -83,7 +84,8 @@ export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOpti
           effort: "",
         },
         { model: config.model, effort: "", ...(config.workerId && { workerId: config.workerId }) },
-      ),
+      );
+    },
     canGenerate: ({ worker, connection }) =>
       !core.updates.draining && connection.isOpen && core.link.connections.get(worker.id) === connection,
   });
@@ -125,30 +127,6 @@ export function createCoreEnvironment(core: GatewayCore, options: GatewayCoreOpt
       core.hub.publishOverview(
         create(ui.OverviewUpdateSchema, { change: { case: "agentEnvironmentChanged", value: true } }),
       ),
-  });
-}
-
-export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): BotsRuntime {
-  return new BotsRuntime({
-    runtime: options.runtime,
-    userId: options.userId,
-    draining: () => options.relocation?.draining || (core.updates?.draining ?? false),
-    connectors: core.connectors,
-    harness: (input) => runBotHarness(core, input),
-    deliverInterrupt: (workerId) => coreRedeliver(core, workerId),
-    deliverSteer: (input) => deliverBotSteer(core, input),
-    settingsChanged: (settings) =>
-      core.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "userSettings", value: settings } })),
-    ...(options.botClock && { now: options.botClock }),
-    ...(options.botModel && { model: options.botModel }),
-    ...(options.log && { log: options.log }),
-    platform: (turn, call) => botPlatform(core, options, turn, call),
-    replayPlatform: (turn, call) => replayBotPlatform(core, options, turn, call),
-    describeTool: (tool, args) => describeBotTool(core, tool, args),
-    prepareTool: (turn, call) => prepareBotTool(core, options, turn, call),
-    linkedTick: () => core.linkedAgents.tick(),
-    answerThreadApproval: (request) => answerBotThreadApproval(core, request),
-    linkedThreadApprovals: (botId) => linkedBotThreadApprovals(core.linkedAgents, botId),
   });
 }
 

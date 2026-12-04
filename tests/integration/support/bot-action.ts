@@ -1,6 +1,7 @@
 import { BotStore } from "../../../apps/gateway/src/bots/store.ts";
 import { PLATFORM_TOOLS } from "../../../apps/gateway/src/bots/policy.ts";
 import { botPlatform } from "../../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../../apps/gateway/src/core/core-bots-host.ts";
 import { coreState } from "../../../apps/gateway/src/core/core-context.ts";
 import type { JsonObject } from "@canopy/domain";
 import { Effect } from "effect";
@@ -32,7 +33,8 @@ export async function claimedBotAction(gw: ScriptedTestGateway, name: string, ar
   return {
     turn,
     call,
-    invoke: (lease = turn, plannedCall = call) => botPlatform(core, core[coreState].options, lease, plannedCall),
+    invoke: (lease = turn, plannedCall = call) =>
+      botPlatform(coreBotPlatformHost(core, core[coreState].options), lease, plannedCall),
     receipt: () => core.bots.run((s) => s.call(turn, call.id)),
     expire: () =>
       runtime.runPromise(

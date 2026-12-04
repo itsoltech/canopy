@@ -12,6 +12,7 @@ import { MessengerStore, type OutboundResult } from "../../apps/gateway/src/mess
 import type { AccountLease, MessengerRoute, OutboundMessage } from "../../apps/gateway/src/messengers/types.ts";
 import { conversationFiles } from "../../apps/gateway/src/core/bot-files.ts";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { botImageInput } from "../../apps/gateway/src/core/bot-images.ts";
 import { withSlackBotInput } from "../../apps/gateway/src/core/bot-slack-input.ts";
@@ -220,7 +221,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       s.planCall(turn, crypto.randomUUID(), tool, { attachment_id: id, caption: "Shared file" }),
     );
 
-    return botPlatform(core, core[coreState].options, turn, call);
+    return botPlatform(coreBotPlatformHost(core, core[coreState].options), turn, call);
   }
 
   test("a delegated thread sends selected workspace files as a private bot message", async () => {
@@ -452,12 +453,14 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     );
 
     const options = suite.current[coreState].options;
-    const result = await botPlatform(suite.current, options, f.turn, readCall);
+    const result = await botPlatform(coreBotPlatformHost(suite.current, options), f.turn, readCall);
     expect(result).toHaveProperty("error");
     expect(JSON.stringify(result)).not.toContain(marker);
     const list = areaTool.get("list_threads")!.spec;
     const listCall = await suite.current.bots.run((s) => s.planCall(f.turn, "list", list, {}));
-    expect(JSON.stringify(await botPlatform(suite.current, options, f.turn, listCall))).not.toContain(ownerThread.id);
+    expect(
+      JSON.stringify(await botPlatform(coreBotPlatformHost(suite.current, options), f.turn, listCall)),
+    ).not.toContain(ownerThread.id);
 
     const work = await delegated(f.turn);
 

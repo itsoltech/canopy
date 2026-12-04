@@ -1,7 +1,7 @@
 import { runDatabase } from "../../database-runner.ts";
 import { SqlClient } from "effect/sql";
-import { messageBotOwner } from "../../core/bot-message-user.ts";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { messageBotOwner } from "./message-user.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
 import { bots } from "@canopy/contracts";
 import { Effect, Schema } from "effect";
 import { BotStore } from "../store.ts";
@@ -28,7 +28,7 @@ function action<A>(
   run: (store: BotStore["Service"]) => Effect.Effect<A, unknown, SqlClient.SqlClient>,
 ) {
   return runDatabase(
-    c.options.runtime,
+    c.host.runtime,
     BotStore.use((s) => s.action(c.turn, c.call, run(s))),
   );
 }
@@ -48,7 +48,7 @@ export const routineTools = [
     (c) =>
       action(c, (s) =>
         s
-          .createRoutine(c.options.userId, c.turn, c.call.id, patch(c), c.core.bots.now())
+          .createRoutine(c.host.userId, c.turn, c.call.id, patch(c), c.host.bots.now())
           .pipe(Effect.map((r) => json(bots.BotRoutineSchema, r))),
       ),
   ),
@@ -58,14 +58,14 @@ export const routineTools = [
     object({ routine_id: str, ...fields, enabled: bool }, ["routine_id"]),
     "Updating a routine",
     async (c) => {
-      const timezone = c.optional("timezone") || (await c.core.settings()).user?.timezone || "UTC";
+      const timezone = c.optional("timezone") || (await c.host.settings()).user?.timezone || "UTC";
 
       return action(c, (s) =>
         Effect.gen(function* () {
           if (c.args["title"] !== undefined || c.args["instructions"] !== undefined)
             yield* requireOwnerBotTurn(
               yield* SqlClient.SqlClient,
-              c.options.userId,
+              c.host.userId,
               c.turn,
               "Changing a routine’s title or instructions requires a private owner message.",
             );
@@ -73,11 +73,11 @@ export const routineTools = [
           return json(
             bots.BotRoutineSchema,
             yield* s.updateRoutine(
-              c.options.userId,
+              c.host.userId,
               c.turn.bot_id,
               c.string("routine_id"),
               { ...patch(c), timezone },
-              c.core.bots.now(),
+              c.host.bots.now(),
             ),
           );
         }),
@@ -90,7 +90,7 @@ export const routineTools = [
     object({}),
     "Checking routines",
     async (c) =>
-      (await c.core.bots.run((s) => s.routines(c.options.userId, c.turn.bot_id))).map((r) =>
+      (await c.host.bots.run((s) => s.routines(c.host.userId, c.turn.bot_id))).map((r) =>
         json(bots.BotRoutineSchema, r),
       ),
     "read",
@@ -100,7 +100,7 @@ export const routineTools = [
     `Routines: delete your own routine when requested by the user. ${authority} No approval card.`,
     object({ routine_id: str }, ["routine_id"]),
     "Deleting a routine",
-    (c) => action(c, (s) => s.deleteRoutine(c.options.userId, c.turn.bot_id, c.string("routine_id"))),
+    (c) => action(c, (s) => s.deleteRoutine(c.host.userId, c.turn.bot_id, c.string("routine_id"))),
   ),
   define(
     "message_user",

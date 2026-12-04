@@ -7,7 +7,7 @@ import { originOf } from "./routines.ts";
 import { botThreadNoticeTitle } from "./thread-notice.ts";
 import { canReportBotTurn } from "./report-origin.ts";
 import { hasThreadNotice } from "./watch-completion.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 export function pendingThreadQuestions(sql: SqlClient.SqlClient) {

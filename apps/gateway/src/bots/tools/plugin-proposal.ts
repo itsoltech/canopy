@@ -6,11 +6,10 @@ import {
 } from "@canopy/domain/plugin-proposal";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { coreState } from "../../core/core-context.ts";
-import { buildPluginProposal } from "../../core/plugin-proposal-archive.ts";
+import { buildPluginProposal } from "../../plugin-proposal-archive.ts";
 import { Invalid } from "../../store/errors.ts";
 import { botImages } from "../attachments.ts";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
 import { BotStore, botConfiguration } from "../store.ts";
 import { PLUGIN_PROPOSAL_MESSAGE_PREFIX } from "../store-views.ts";
 import { decoded, define } from "./shared.ts";
@@ -22,8 +21,8 @@ export const proposePlugin = define(
   PLUGIN_PROPOSAL_PARAMETERS,
   "Preparing a plugin proposal",
   async (c) => {
-    const owner = c.options.userId;
-    const { actions } = c.core[coreState];
+    const owner = c.host.userId;
+    const { actions } = c.host;
     const archive = buildPluginProposal(decoded(ProposePlugin, c.args));
 
     return c.action(async () => {
@@ -38,8 +37,8 @@ export const proposePlugin = define(
         }),
       );
 
-      const attachment = await c.core.uploadAttachment(archive.name, archive.bytes);
-      const limits = await c.core.attachmentLimits;
+      const attachment = await c.host.uploadAttachment(archive.name, archive.bytes);
+      const limits = await c.host.attachmentLimits();
 
       return actions.run(
         Effect.gen(function* () {

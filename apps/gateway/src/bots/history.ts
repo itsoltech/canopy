@@ -1,6 +1,6 @@
 import { resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
 import { sharedBotHistory } from "./shared-history.ts";
-import { sharedBotTurn } from "./shared-origin.ts";
+import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { messageRows, isSqlite } from "./storage.ts";
 import { Effect } from "effect";
 import { Invalid } from "../store/errors.ts";

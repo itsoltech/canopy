@@ -17,7 +17,7 @@ import {
   type PluginProposalArgs,
 } from "@canopy/domain/plugin-proposal";
 import { Option, Schema } from "effect";
-import { Invalid } from "../store/errors.ts";
+import { Invalid } from "./store/errors.ts";
 
 const decodeArgs = Schema.decodeUnknownOption(ProposePlugin);
 

@@ -1,12 +1,12 @@
 import type { JsonObject } from "@canopy/domain";
 import { Option, Schema } from "effect";
-import type { CoreRuntime } from "../core/core-context.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import {
   MemoryConflict,
   memoryFor,
   type MemoryNote,
   type MemoryRunner,
+  type MemoryRuntime,
   type MemoryScope,
   type MemorySource,
 } from "./store.ts";
@@ -43,7 +43,7 @@ function toModelNote(note: MemoryNote): JsonObject {
 }
 
 async function runMemoryTool(
-  runtime: CoreRuntime,
+  runtime: MemoryRuntime,
   access: MemoryAccess,
   name: string,
   args: JsonObject,
@@ -98,7 +98,7 @@ async function runMemoryTool(
 }
 
 export async function executeMemoryTool(
-  runtime: CoreRuntime,
+  runtime: MemoryRuntime,
   access: MemoryAccess,
   name: string,
   args: JsonObject,
@@ -121,7 +121,7 @@ export async function executeMemoryTool(
 
 /** A small data block for the current bot input. The tool can retrieve the full notes. */
 export async function memoryContext(
-  runtime: CoreRuntime,
+  runtime: MemoryRuntime,
   ownerId: string,
   scopes: readonly MemoryScope[],
   query: string,

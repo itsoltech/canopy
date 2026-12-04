@@ -11,7 +11,7 @@ import { canReportBotTurn, hasSendOnlyBotInput } from "./report-origin.ts";
 import { originOf } from "./routines.ts";
 import type { BotCore } from "./store-queue.ts";
 import { botThreadNoticeTitle } from "./thread-notice.ts";
-import type { ThreadFileTransfer } from "../core/thread-file-transfer.ts";
+import type { ThreadFileTransfer } from "./types.ts";
 import { admitChannelContinuation } from "../messengers/conversation-access.ts";
 import { AttachmentStore } from "../store/attachments.ts";
 import { commitThreadFileTransfer, lockImageSource } from "../store/image-publications.ts";

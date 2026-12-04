@@ -2,15 +2,14 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
 import { Predicate } from "effect";
-import { authorizeBotThreadCall } from "../core/bot-thread-audience.ts";
-import type { GatewayCore } from "../core/core.ts";
 import { Invalid } from "../store/errors.ts";
 import { BOT_PROJECT_UNAVAILABLE, projectInBotScope } from "./project-scope.ts";
+import type { BotPlatformHost } from "./ports.ts";
 import type { BotTurn, StoredCall } from "./types.ts";
 
 /** A workspace ID binds the request to its project and worker across approval and execution. */
 export async function resolveBotThreadPlacement(
-  core: GatewayCore,
+  host: BotPlatformHost,
   turn: BotTurn,
   call: StoredCall,
   scope: readonly string[] | undefined,
@@ -32,8 +31,8 @@ export async function resolveBotThreadPlacement(
   const workspaceKey = workspaceId.toLowerCase();
 
   const overview = splitId(workspaceKey).node
-    ? await linkedOverview(core, turn, call, workspaceKey)
-    : await core.overview();
+    ? await linkedOverview(host, turn, call, workspaceKey)
+    : await host.overview();
 
   const project = overview.projects.find(
     (entry) => entry.kind === "scratch" && entry.workspaces.some((workspace) => workspace.id === workspaceKey),
@@ -46,13 +45,13 @@ export async function resolveBotThreadPlacement(
   return { ...call, arguments: { ...call.arguments, project_id: project.id, workspace_id: workspaceKey } };
 }
 
-async function linkedOverview(core: GatewayCore, turn: BotTurn, call: StoredCall, workspaceId: string) {
-  await authorizeBotThreadCall(core, turn, call);
+async function linkedOverview(host: BotPlatformHost, turn: BotTurn, call: StoredCall, workspaceId: string) {
+  await host.authorizeThreadCall(turn, call);
 
-  return core.linkedAgents.ui(
+  return host.linkedAgents.ui(
     "GetOverview",
     create(ui.GetOverviewRequestSchema, { botThreadAccess: true }),
     ui.GetOverviewResponseSchema,
-    await core.linkedAgents.peer(workspaceId),
+    await host.linkedAgents.peer(workspaceId),
   );
 }

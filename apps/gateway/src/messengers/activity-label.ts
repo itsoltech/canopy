@@ -1,4 +1,4 @@
-import { activityLabel } from "../bots/activity-event.ts";
+import { activityLabel } from "./bot-activity.ts";
 
 const identifier = /^-?[A-Za-z0-9][\w.:-]{0,99}$/;
 

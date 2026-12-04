@@ -24,8 +24,8 @@ export const createBotTool = define(
   (args) => `Creating bot “${label(args["name"], "new bot")}”`,
   (c) =>
     runDatabase(
-      c.options.runtime,
-      BotStore.use((s) => s.action(c.turn, c.call, s.createFromBot(c.options.userId, c.turn, c.call))),
+      c.host.runtime,
+      BotStore.use((s) => s.action(c.turn, c.call, s.createFromBot(c.host.userId, c.turn, c.call))),
     ),
   "approval",
 );
