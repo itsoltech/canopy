@@ -53,15 +53,22 @@
    */
   let {
     currentThreadId,
+    currentProjectId,
     onOpenUsage,
     onOpenActivity,
   }: {
     currentThreadId?: string | undefined;
+    currentProjectId?: string | undefined;
     onOpenUsage: () => void;
     onOpenActivity: () => void;
   } = $props();
 
   const overview = useOverview();
+  const newThreadHref = $derived(
+    currentProjectId && overview.projectChoice(currentProjectId)
+      ? `/threads/new?project=${encodeURIComponent(currentProjectId)}`
+      : "/threads/new",
+  );
 
   const settings = useSettings();
   const requested = $derived(sectionOf(page.url.pathname) ?? sectionMemory.current);
@@ -203,7 +210,7 @@
                 onclick={() => addProject.show()}
               />{/if}
             <a
-              href="/threads/new"
+              href={newThreadHref}
               class={iconLink}
               aria-label="New thread"
               data-sveltekit-reset="false"

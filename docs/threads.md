@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status gałęzi rozwojowej (2026-12-04). Przycisk **New thread** w sidebarze web i desktop
+wstępnie wybiera projekt otwartego wątku lub strony projektu.
+[Wiersz wątku](#wiersz-wątku)
+
 Status gałęzi rozwojowej (2026-12-03). Worker rozpoznaje komunikat Antigravity
 o wyczerpaniu limitu także przy zwykłym zakończeniu tury przez ACP.
 [Wznowienie po resecie limitu](#wznowienie-po-resecie-limitu)
@@ -351,6 +355,9 @@ workera; po utworzeniu wątku katalog i wyszukiwanie plików używają jego dok�
 iOS i Androidzie. Na telefonie i tablecie jest bezpośrednio obok filtra projektów.
 W web i desktop może je rozdzielać „Add project”. Akcja otwiera formularz nowego
 wątku, a filtr projektów ogranicza widoczną listę.
+W web i desktop formularz wybiera projekt otwartego wątku lub strony projektu,
+jeśli jest dostępny. Bez projektu w aktywnym widoku obowiązują zwykłe preferencje
+kompozytora, w tym wybór ostatnio używanego projektu.
 W web i desktop akcja ustawia fokus w polu wiadomości także wtedy, gdy formularz
 jest już otwarty. Jeśli w czasie oczekiwania użytkownik przeniesie fokus, pozostaje
 on w wybranym miejscu.
