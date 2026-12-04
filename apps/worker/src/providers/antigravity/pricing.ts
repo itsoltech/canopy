@@ -1,6 +1,17 @@
 import { ModelPricingCatalog } from "../pricing/model-catalog.ts";
 import { quoteAntigravity, type PricingTokens } from "../pricing/model-rates.ts";
 
+/** Maps CLI model IDs to the catalog entries they bill as. Orchestrators are labelled with their Gemini 4 model. */
+function geminiCatalogId(id: string) {
+  if (id === "gemini-3.1-pro") return "gemini-3.1-pro-preview";
+
+  if (id === "gemini-pro-orchestrator") return "gemini-4-carbon";
+
+  const orchestrator = /^gemini-pro-orchestrator-([a-z]+)$/.exec(id);
+
+  return orchestrator ? `gemini-4-${orchestrator[1]}` : id;
+}
+
 export class AntigravityPricing {
   readonly #google: ModelPricingCatalog;
   readonly #anthropic: ModelPricingCatalog;
@@ -14,7 +25,7 @@ export class AntigravityPricing {
     const id = model.replace(/-(?:thinking|low|medium|high|xhigh)$/, "");
 
     if (id.startsWith("gemini-")) {
-      const key = id === "gemini-3.1-pro" ? "gemini-3.1-pro-preview" : id;
+      const key = geminiCatalogId(id);
       await this.#google.prepare(key);
       const rates = this.#google.get(key);
 

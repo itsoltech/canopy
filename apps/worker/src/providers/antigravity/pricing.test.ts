@@ -60,6 +60,35 @@ test("Antigravity uses Gemini calendar prices and preserves unknown estimates fo
   expect(await pricing.quote("orchestrator", counts, after)).toBeUndefined();
 });
 
+test("Antigravity prices orchestrators as the Gemini 4 model in their label", async () => {
+  const dataDir = tempDir("canopy-agy-orchestrator-rates-");
+
+  const neonRates = `schema = 2
+[cost.text.input]
+price = 1
+cache = { read = 0.05 }
+[cost.text.output]
+price = 5
+`;
+
+  cacheAntigravityPricing(dataDir, "google", { "gemini-4-carbon": carbonPriceFixture, "gemini-4-neon": neonRates });
+
+  const pricing = new AntigravityPricing(dataDir);
+
+  const counts = {
+    inputTokens: 200_000,
+    outputTokens: 50_000,
+    cachedInputTokens: 50_000,
+    cacheWriteInputTokens: 0,
+    reasoningOutputTokens: 0,
+  };
+
+  const before = Date.parse("2026-11-30T12:00:00Z");
+
+  expect(await pricing.quote("gemini-pro-orchestrator", counts, before)).toMatchObject({ usd: 0.805 });
+  expect(await pricing.quote("gemini-pro-orchestrator-neon", counts, before)).toMatchObject({ usd: 0.4025 });
+});
+
 test("Antigravity prices ACP prompt totals using model aliases, cache subsets and total output", async () => {
   const dataDir = tempDir("canopy-agy-prompt-rates-");
   cacheAntigravityPricing(dataDir, "google", { "gemini-3.1-pro-preview": geminiProRates });
