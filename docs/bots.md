@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-04, kod źródłowy). W czacie botów w webie i na desktopie przyciski
+załączania i wysyłania są wyśrodkowane w pionie przy jednej linii tekstu.
+[Kompozytor](#7-ui-czatu)
+
 Status (2026-12-04, kod źródłowy). Bot może wyszukać starsze wiadomości i otworzyć
 załączniki dostępne w bieżącym zakresie rozmowy po odbudowie sesji modelu.
 [Odczyt historii](#odczyt-historii-przez-bota) · [Załączniki](#szkice-i-załączniki-w-rozmowie)
@@ -2596,12 +2600,15 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   [eksport diagnostyki](diagnostics.md).
 - **Composer** (`BotComposer`): jedna zaokrąglona „pigułka”: „+” (**Attach files**),
   wspólny `MentionEditor` z Threads zamiast textarea.
+  Przyciski załączania i wysyłania są wyśrodkowane w pionie w jednej linii, a po
+  rozwinięciu pola są wyrównane do dołu.
   Markdown na żywo: pogrubienie, kursywa, kod inline i bloki kodu; wklejanie jako czysty tekst.
   Pole „Message ‹Bot›” rośnie do `min(40dvh,16rem)`; dopiero po osiągnięciu limitu ma
   stylowane przewijanie. Wiele linii lub cytaty zmieniają pigułkę w zaokrąglone pole,
   z przejściem promienia na tokenach ruchu i obsługą reduced motion. Przycisk wysyłki
-  pojawia się z tekstem lub cytatem (icon swap). Enter wysyła, Shift+Enter nowa linia; na klawiaturze
-  dotykowej Enter to nowa linia. Mikrofon pominięto (nic nie robi). Twoja wiadomość jest
+  jest stale widoczny i uaktywnia się, gdy można wysłać tekst, cytat lub załącznik.
+  Enter wysyła, Shift+Enter dodaje nową linię. Na klawiaturze dotykowej Enter dodaje
+  nową linię. Mikrofon pominięto (nic nie robi). Twoja wiadomość jest
   widoczna od razu i przygaszona do potwierdzenia. Błąd wysyłki daje „Send again” z tym samym `client_request_id`.
 - **Autouzupełnianie**: tylko `@`, pozostałe boty użytkownika bez bieżącego: awatar,
   kolor, nazwa, model jako opis, filtr fuzzy. ↑↓ i Enter/Tab wybierają, Esc zamyka;
