@@ -1,5 +1,7 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-04, kod źródłowy). W webie i desktopie etykiety zamykanych zakładek mają stały odstęp 0,375 rem od tła przycisku zamykania.
+
 Status (2026-12-02, kod źródłowy). **Review plugin** w rozmowie lub w **Thread details → Artifacts** otwiera przegląd paczki przygotowanej przez agenta. Właściciel może zatwierdzić ją w lokalnym profilu klienta. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
 
 Status (2026-12-01). Odczyt overview zwraca zapisaną tożsamość Git workspace’u bez oczekiwania na workera. Gateway sprawdza nową ścieżkę przy zapisie workspace’u i okresowo rozsyła wykryte zmiany. [Tożsamość projektu według Git origin](linked-computers.md#tożsamość-projektu-według-git-origin)
