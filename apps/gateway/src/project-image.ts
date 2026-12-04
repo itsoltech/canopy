@@ -1,6 +1,6 @@
 import { sniff } from "@canopy/domain";
 import sharp from "sharp";
-import { Invalid } from "../store/errors.ts";
+import { Invalid } from "./store/errors.ts";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 ** 2;
 const MAX_INPUT_PIXELS = 4096 ** 2;

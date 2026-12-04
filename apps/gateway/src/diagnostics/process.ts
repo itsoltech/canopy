@@ -3,7 +3,7 @@ import { governorMetric } from "@canopy/domain/diagnostics";
 import type { RpcCollector } from "./collector.ts";
 import { databaseMonitor, type PoolGauges } from "./database.ts";
 import { Effect } from "effect";
-import type { CoreRuntime } from "../core/core-context.ts";
+import type { DiagnosticsDatabaseRuntime } from "./ports.ts";
 
 /** The singleton governor must not retain a runtime, operation or admission callback. */
 export const governorObserver =
@@ -23,7 +23,7 @@ export class ProcessDiagnostics {
 
   constructor(
     readonly collector: RpcCollector,
-    readonly runtime: CoreRuntime,
+    readonly runtime: DiagnosticsDatabaseRuntime,
   ) {
     const monitor = databaseMonitor(runtime);
 

@@ -1,10 +1,10 @@
+import { ownerInstanceIds } from "../config-sync/index.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { qualifyId, splitId } from "@canopy/domain/computers";
 import type { HandlerContext } from "@connectrpc/connect";
 import { Option, Schema } from "effect";
 import { methodNamed } from "../computers/remote.ts";
-import { ownerInstanceIds } from "../config-sync/owner-ids.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { harnessOf } from "../store/instance-config.ts";
 import { single } from "./routed-context.ts";

@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { METRIC_DEFINITIONS } from "@canopy/domain/diagnostics";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
-import type { GatewayCore } from "../core/core.ts";
 
 const rules = new Set([
   "rpc_slow",
@@ -20,9 +19,7 @@ const rules = new Set([
 
 const nonnegative = (number: number) => (Number.isFinite(number) && number >= 0 ? number : 0);
 
-export function logEnvironment(core: GatewayCore) {
-  const value = core.diagnostics.local(create(ui.ComputerDiagnosticsRequestSchema, { windowMinutes: 15, limit: 16 }));
-
+function logEnvironment(value: ui.ComputerDiagnostics) {
   return safeLogEnvironment(
     create(ui.DiagnosticsLogEnvironmentSchema, {
       version: CANOPY_VERSION,
@@ -71,8 +68,8 @@ export function safeLogEnvironment(value: ui.DiagnosticsLogEnvironment) {
   };
 }
 
-export function logEnvironmentMessage(core: GatewayCore) {
-  const value = logEnvironment(core);
+export function logEnvironmentMessage(snapshot: ui.ComputerDiagnostics) {
+  const value = logEnvironment(snapshot);
 
   return create(ui.DiagnosticsLogEnvironmentSchema, {
     ...value,

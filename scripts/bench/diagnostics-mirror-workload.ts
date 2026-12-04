@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
 import type { GatewayCore } from "../../apps/gateway/src/core/core.ts";
-import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
+import type { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { ThreadMirror } from "../../apps/gateway/src/computers/mirror.ts";
 import { MirrorDiagnostics } from "../../apps/gateway/src/diagnostics/sync.ts";
 
@@ -14,10 +14,13 @@ export class DiagnosticsMirrorWorkload {
   #pending: Promise<void> | undefined;
   commits = 0;
 
-  constructor(readonly core: GatewayCore) {
-    this.store = new ComputerStore(core.diagnostics.options.runtime, core.diagnostics.options.userId, Buffer.alloc(32));
+  constructor(
+    readonly core: GatewayCore,
+    store: ComputerStore,
+  ) {
+    this.store = store;
     this.mirror = new ThreadMirror(this.store, () =>
-      core.diagnostics.options.workerDiagnosticsEnabled
+      core.diagnostics.workerDiagnosticsEnabled
         ? new MirrorDiagnostics((id, value) => core.diagnostics.sync(this.node, id, value))
         : undefined,
     );

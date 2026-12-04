@@ -7,7 +7,7 @@ import { StorageSampler, type StorageRoot } from "@canopy/logs/storage";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { isAbsolute, posix, win32 } from "node:path";
-import type { CoreRuntime } from "../core/core.ts";
+import type { DiagnosticsDatabaseRuntime } from "./ports.ts";
 
 export interface GatewayStorageOptions {
   readonly roots: () => readonly StorageRoot[];
@@ -26,7 +26,7 @@ export class GatewayStorage {
   #closed = false;
 
   constructor(
-    readonly runtime: CoreRuntime,
+    readonly runtime: DiagnosticsDatabaseRuntime,
     readonly owner: string,
     readonly options?: GatewayStorageOptions,
   ) {

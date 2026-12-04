@@ -24,9 +24,9 @@ export async function receiveDiagnosticsInvalidation(
 
     if (home?.via_node_id !== sender || !["home", "both"].includes(home.relay_role)) return;
 
-    if (value.permission === "diagnostics_logs") await host.options.core?.diagnostics.logs.revoke(value.homeNodeId);
+    if (value.permission === "diagnostics_logs") await host.diagnosticsService?.logs.revoke(value.homeNodeId);
     else if (!value.permission || value.permission === "diagnostics_read")
-      await host.options.core?.diagnostics.peers.revoke(value.homeNodeId);
+      await host.diagnosticsService?.peers.revoke(value.homeNodeId);
   } else if (value.homeNodeId === sender && host.relay.allowed(value.targetNodeId, sender)) {
     sendDiagnosticsInvalidation(host, value.targetNodeId, value);
   }

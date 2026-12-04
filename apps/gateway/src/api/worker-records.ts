@@ -1,10 +1,9 @@
+import { type ConfigRow, computerRecord, foreignWorkerRecords, ownerWorkerRecordIds } from "../config-sync/index.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { Option, Predicate, Schema } from "effect";
-import type { ConfigRow } from "../config-sync/persistence.ts";
-import { computerRecord, foreignWorkerRecords, ownerWorkerRecordIds } from "../config-sync/owner-ids.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { providerOf } from "../store/instance-config.ts";
 import { storedSettings } from "../worktrees/index.ts";

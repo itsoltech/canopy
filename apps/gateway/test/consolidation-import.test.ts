@@ -11,7 +11,7 @@ import { sandboxBinding } from "@canopy/domain/sandbox-profiles";
 import { tempDir } from "@canopy/testing";
 import { startTestPostgresServer, testAdmin } from "../../../packages/db/src/testing-server.ts";
 import { generateIdentity } from "@canopy/transport/computer-identity";
-import { normalizeProjectImage } from "../src/core/project-image.ts";
+import { normalizeProjectImage } from "../src/project-image.ts";
 import {
   importConsolidation,
   inspectConsolidation,

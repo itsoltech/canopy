@@ -6,7 +6,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
+import type { DiagnosticsDatabaseRuntime } from "./ports.ts";
 import { decodeRollup, encodeRollup, MAX_PAYLOAD, replaceProcesses, mergeWatermarks } from "./rollup.ts";
 import { downsampleWrite, type RollupRow } from "./downsample.ts";
 import { queryFamily, queryRpc } from "./query-context.ts";
@@ -18,7 +18,7 @@ export type EncodedMinute = { at: number; payload: Uint8Array };
 
 export class DiagnosticsStore {
   constructor(
-    readonly runtime: CoreRuntime,
+    readonly runtime: DiagnosticsDatabaseRuntime,
     readonly owner: string,
     readonly computer: string,
   ) {}

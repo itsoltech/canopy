@@ -1,11 +1,12 @@
-import { backgroundFailure } from "../background-failure.ts";
+import { diagnosticsLinks } from "./link-snapshots.ts";
+import { diagnosticsGrants, setDiagnosticsGrant } from "./grants.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { snapshotLimits } from "./losses.ts";
 import { ui, type WorkerMessage } from "@canopy/contracts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { GatewayCore, GatewayCoreOptions } from "../core/core.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import type { WorkerConnection } from "../worker-link/connection.ts";
 import { RpcCollector } from "./collector.ts";
 import { RPC_METHODS, LINKED_METHODS, COMMAND_METHODS, MAX_METHODS, methodId } from "./registry.ts";
@@ -32,7 +33,8 @@ import { workerStorageState, restoreDiagnosticsState } from "./worker-storage-st
 
 import { validateDiagnostics } from "./validate.ts";
 
-export class Diagnostics {
+export class DiagnosticsService {
+  readonly #host: DiagnosticsHost;
   readonly collector = new RpcCollector([...RPC_METHODS, ...LINKED_METHODS, ...COMMAND_METHODS]);
   readonly interceptor = diagnosticsInterceptor(this.collector);
   readonly resources: ProcessDiagnostics;
@@ -55,48 +57,58 @@ export class Diagnostics {
   readonly tracing: DiagnosticsTracing;
   readonly storage: GatewayStorage;
 
-  constructor(
-    readonly core: GatewayCore,
-    readonly options: GatewayCoreOptions,
-  ) {
-    this.collector.enabled = options.diagnosticsEnabled ?? true;
-    this.collector.gatewayEnabled = options.gatewayDiagnosticsEnabled ?? true;
+  constructor(host: DiagnosticsHost) {
+    this.#host = host;
+    this.collector.enabled = host.diagnosticsEnabled ?? true;
+    this.collector.gatewayEnabled = host.gatewayDiagnosticsEnabled ?? true;
 
     // Hub's fixed scalar fan-out accumulator shares the existing collector allowance.
     if (this.collector.enabled && this.collector.gatewayEnabled) this.collector.budget.reserve(256);
 
     // Durable baseline IDs and reset metadata stay inside the original fixed collector allowance.
     if (this.collector.enabled) this.collector.budget.reserve(8 * 1024);
-    this.resources = new ProcessDiagnostics(this.collector, options.runtime);
-    this.peers = new DiagnosticsPeers(core);
-    this.workers = new WorkerCatalog(options);
-    this.actions = new DiagnosticsActions(core);
-    this.logs = new DiagnosticsLogs(core, options);
-    this.tracing = new DiagnosticsTracing(core);
-    this.storage = new GatewayStorage(options.runtime, options.userId, options.diagnosticsStorage);
+    this.resources = new ProcessDiagnostics(this.collector, host.runtime);
+    this.peers = new DiagnosticsPeers(host);
+    this.workers = new WorkerCatalog(host);
+    this.actions = new DiagnosticsActions(host, this);
+    this.logs = new DiagnosticsLogs(host, () =>
+      this.local(create(ui.ComputerDiagnosticsRequestSchema, { windowMinutes: 15, limit: 16 })),
+    );
+    this.tracing = new DiagnosticsTracing(host, this.collector);
+    this.storage = new GatewayStorage(host.runtime, host.userId, host.diagnosticsStorage);
     this.clients = new ClientDiagnostics(
       this.collector,
       () => this.persistence?.epoch ?? this.collector.session,
       () => this.persistence?.ready ?? false,
-      options.clientDiagnosticsEnabled ?? true,
+      host.clientDiagnosticsEnabled ?? true,
     );
+  }
+
+  get workerDiagnosticsEnabled() {
+    return this.#host.workerDiagnosticsEnabled ?? true;
+  }
+
+  grants() {
+    return diagnosticsGrants(this.#host);
+  }
+
+  setGrant(request: ui.DiagnosticsGrantRequest) {
+    return setDiagnosticsGrant(this.#host, this.logs.home, request);
   }
 
   async start() {
     if (this.logs.enabled)
       void detachDatabaseScope(() =>
-        this.logs
-          .initialise()
-          .catch(backgroundFailure("Could not initialize diagnostics log collection", this.options.log)),
+        this.logs.initialise().catch(this.#host.backgroundFailure("Could not initialize diagnostics log collection")),
       );
 
     if (!this.collector.enabled) return;
 
     if (this.#timer) return;
     this.resources.start();
-    const computer = this.core.computers?.hello().nodeId ?? "local";
+    const computer = this.#host.computers?.hello().nodeId ?? "local";
     this.persistence = new DiagnosticsPersistence(
-      new DiagnosticsStore(this.options.runtime, this.options.userId, computer),
+      new DiagnosticsStore(this.#host.runtime, this.#host.userId, computer),
       this.collector,
       {
         ready: () => {
@@ -127,7 +139,7 @@ export class Diagnostics {
         takeCheckpoints: (at) => this.clients.takeCheckpoints(at),
       },
     );
-    this.#unsubscribe = this.core.computers?.subscribe((change) => {
+    this.#unsubscribe = this.#host.computers?.subscribe((change) => {
       this.peers.invalidate(change.nodeId, change.removed);
 
       if (change.removed) void detachDatabaseScope(() => this.logs.revoke(change.nodeId));
@@ -167,10 +179,7 @@ export class Diagnostics {
     if (message.payload.case === "heartbeat") link?.heartbeat();
 
     if (message.payload.case === "diagnostics") {
-      if (
-        !(this.options.workerDiagnosticsEnabled ?? true) ||
-        !connection.hello.capabilities.includes("worker_diagnostics_v1")
-      ) {
+      if (!this.workerDiagnosticsEnabled || !connection.hello.capabilities.includes("worker_diagnostics_v1")) {
         message.payload.value.measures = [];
         message.payload.value.workerMeasuresSupported = false;
         message.payload.value.storage = undefined;
@@ -185,12 +194,12 @@ export class Diagnostics {
   }
 
   sync(target: string, id: number, value: number) {
-    if (this.collector.enabled && (this.options.workerDiagnosticsEnabled ?? true))
+    if (this.collector.enabled && this.workerDiagnosticsEnabled)
       this.link(target, "computer")?.collector.measure(id, value);
   }
 
   syncWatch(target: string, delta: number) {
-    if (!this.collector.enabled || !(this.options.workerDiagnosticsEnabled ?? true)) return;
+    if (!this.collector.enabled || !this.workerDiagnosticsEnabled) return;
     const link = this.link(target, "computer");
 
     if (!link) return;
@@ -206,10 +215,10 @@ export class Diagnostics {
     this.collector.tick();
     const weight = this.resources.sample();
     this.ingest.sample(weight);
-    const hub = this.core.hub.snapshot();
+    const hub = this.#host.hubSnapshot();
     this.collector.measure(28, hub.threads, false, 0, weight);
     this.collector.measure(29, hub.overview, false, 0, weight);
-    this.collector.measure(40, this.core.computers?.diagnosticsWatches() ?? 0, false, 0, weight);
+    this.collector.measure(40, this.#host.computers?.diagnosticsWatches() ?? 0, false, 0, weight);
     this.collector.measure(34, hub.peakItems);
     this.collector.measure(34, hub.items, false, 0, weight);
     this.collector.measure(35, hub.peakBytes);
@@ -218,7 +227,7 @@ export class Diagnostics {
     for (const link of this.links.values()) {
       link.collector.tick();
 
-      if (link.kind === "computer" && (this.options.workerDiagnosticsEnabled ?? true))
+      if (link.kind === "computer" && this.workerDiagnosticsEnabled)
         link.collector.measure(220, link.activeWatches, false, 0, weight);
     }
 
@@ -283,8 +292,8 @@ export class Diagnostics {
       : calls.slice(request.offset, request.offset + limit);
 
     const revision = `${this.collector.session}:${this.persistence?.epoch ?? ""}:${Math.floor(cached.at / 5000)}:${minutes}:${request.offset}:${request.sortBy}:${request.callKind}:${request.methodKeys.join(",")}:${Number(request.overviewOnly)}`;
-    const computer = this.core.computers;
-    const links = this.#links(minutes, request.overviewOnly);
+    const computer = this.#host.computers;
+    const links = diagnosticsLinks(this, this.#host, minutes, request.overviewOnly);
 
     const result = create(ui.ComputerDiagnosticsSchema, {
       ...own,
@@ -327,71 +336,6 @@ export class Diagnostics {
     return internal ? result : diagnosticsResponse(result, request);
   }
 
-  #links(minutes: number, overviewOnly = false) {
-    const result: ui.DiagnosticsLink[] = [];
-    let dropped = Number(this.workers.limited);
-
-    for (const worker of this.workers.withConnections(this.core.link.connections.values())) {
-      const link = this.link(worker.id, "worker");
-
-      if (link && worker.measured && (this.options.workerDiagnosticsEnabled ?? true)) link.measuresSupported = true;
-
-      if (link)
-        result.push(
-          link.snapshot(
-            minutes,
-            worker.name,
-            worker.supported,
-            this.core.link.connections.has(worker.id),
-            minutes === 1440 ? this.history?.values.get(`worker:${worker.id}`) : undefined,
-            overviewOnly,
-          ),
-        );
-      else {
-        dropped++;
-        result.push(
-          create(ui.DiagnosticsLinkSchema, {
-            targetId: worker.id,
-            kind: "worker",
-            name: worker.name,
-            supported: worker.supported,
-            online: this.core.link.connections.has(worker.id),
-          }),
-        );
-      }
-    }
-
-    for (const peer of this.peers.peers) {
-      const link = this.link(peer.node_id, "computer");
-
-      if (link)
-        result.push(
-          link.snapshot(
-            minutes,
-            peer.display_name || peer.name,
-            peer.capabilities.includes("diagnostics_v1"),
-            this.core.computers?.canCall(peer.node_id) ?? false,
-            minutes === 1440 ? this.history?.values.get(`computer:${peer.node_id}`) : undefined,
-            overviewOnly,
-          ),
-        );
-      else {
-        dropped++;
-        result.push(
-          create(ui.DiagnosticsLinkSchema, {
-            targetId: peer.node_id,
-            kind: "computer",
-            name: peer.display_name || peer.name,
-            supported: peer.capabilities.includes("diagnostics_v1"),
-            online: this.core.computers?.canCall(peer.node_id) ?? false,
-          }),
-        );
-      }
-    }
-
-    return { values: result, dropped };
-  }
-
   async overview(request: ui.DiagnosticsRequest) {
     const minutes = windowMinutes(request.windowMinutes);
     await this.peers.catalog();
@@ -414,7 +358,7 @@ export class Diagnostics {
 
     validateDiagnostics(request);
 
-    if (!request.computerId || request.computerId === (this.core.computers?.hello().nodeId ?? "local"))
+    if (!request.computerId || request.computerId === (this.#host.computers?.hello().nodeId ?? "local"))
       return this.read(request);
     await this.peers.catalog();
     const peer = this.peers.peers.find((value) => value.node_id === request.computerId);
@@ -445,7 +389,7 @@ export class Diagnostics {
   }
 
   #refreshPeerCatalog = () =>
-    this.peers.catalog().catch(backgroundFailure("Could not refresh the diagnostics peer catalog", this.options.log));
+    this.peers.catalog().catch(this.#host.backgroundFailure("Could not refresh the diagnostics peer catalog"));
 
   #peerState = () => (Date.now() - this.#cacheSavedAt < 300_000 ? [] : this.peers.persisted());
 }

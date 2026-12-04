@@ -1,3 +1,4 @@
+import type { DiagnosticsOptions } from "../diagnostics/index.ts";
 import type { GitHubStore, GitHubOptions } from "../github/index.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
 import { ModuleStreams } from "./module-streams.ts";
@@ -70,19 +71,8 @@ export type CoreServices =
 
 export type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, unknown>;
 
-export interface GatewayCoreOptions {
+export interface GatewayCoreOptions extends DiagnosticsOptions {
   readonly github?: GitHubOptions;
-  /** Benchmark-only off/on comparison on the same revision. Production leaves this enabled. */
-  readonly diagnosticsEnabled?: boolean;
-  /** Benchmark-only Stage 2 switch; Stage 1 remains enabled in both members. */
-  readonly gatewayDiagnosticsEnabled?: boolean;
-  /** Benchmark-only Stage 3 switch; earlier stages remain enabled. */
-  readonly workerDiagnosticsEnabled?: boolean;
-  readonly clientDiagnosticsEnabled?: boolean;
-  readonly logsDiagnosticsEnabled?: boolean;
-  readonly diagnosticsLogDirectory?: string;
-  readonly diagnosticsStorage?: import("../diagnostics/storage.ts").GatewayStorageOptions;
-  readonly logSources?: readonly import("@canopy/logs").LogRegistration[];
   readonly role?: GatewayRole;
   readonly offerOnboarding?: boolean;
   readonly serverSqliteMigration?: import("../api/server-sqlite-migration.ts").ServerSqliteMigration | undefined;

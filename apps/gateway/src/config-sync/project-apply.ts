@@ -15,7 +15,7 @@ import { receiveAgentDefaults } from "./agent-defaults.ts";
 import { valuesOf } from "./provider-values.ts";
 import { settingsProblem } from "../worktrees/index.ts";
 import type { SharedHost } from "./host.ts";
-import { isProjectImage } from "../core/project-image.ts";
+import { isProjectImage } from "../project-image.ts";
 
 type Stored = { settings: SettingsJson };
 

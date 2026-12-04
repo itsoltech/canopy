@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { sanitizeStorage } from "@canopy/domain/diagnostics";
-import type { Diagnostics } from "./service.ts";
+import type { DiagnosticsService } from "./service.ts";
 import type { LinkDiagnostics } from "./links.ts";
 
 /** Last-known resource gauges are bounded separately from session/sequence replay fences. */
@@ -18,7 +18,7 @@ export function workerStorageState(links: Iterable<LinkDiagnostics>) {
     });
 }
 
-export function restoreDiagnosticsState(diagnostics: Diagnostics, state: ui.DiagnosticsState) {
+export function restoreDiagnosticsState(diagnostics: DiagnosticsService, state: ui.DiagnosticsState) {
   diagnostics.clients.restore(state.watermarks);
   diagnostics.findings.restore(state.findings);
   diagnostics.peers.restore(state.peerOverviews);

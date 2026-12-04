@@ -187,16 +187,17 @@ export async function prepareBotTool(
 
 /** A reference copied from a peer can still name a thread on the bot's own home. */
 export function localBotMessageArgs(host: BotPlatformHost, name: string, args: JsonObject): JsonObject {
-  const nodeId = host.localNodeId();
   const target = args["thread_id"];
 
-  if (nodeId === undefined || name !== "send_message" || !Predicate.isString(target) || !isEntityId(target))
-    return args;
+  if (name !== "send_message" || !Predicate.isString(target) || !isEntityId(target)) return args;
   const attachments = args["attachment_ids"];
 
   // Keep the existing forwarding check for qualified targets, including moved threads.
   if (Array.isArray(attachments) && attachments.length) return args;
 
+  const nodeId = host.localNodeId();
+
+  if (nodeId === undefined) return args;
   const { id, node } = splitId(target);
 
   return node === nodeRef(nodeId) ? { ...args, thread_id: id } : args;

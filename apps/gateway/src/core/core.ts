@@ -3,7 +3,8 @@ import { CliImports } from "../imports/index.ts";
 import { WorkspaceCopyJobs } from "../workspace-copy/jobs.ts";
 import { ThreadTransfers } from "../thread-transfers/index.ts";
 import type { GitHubService } from "../github/index.ts";
-import { Diagnostics } from "../diagnostics/service.ts";
+import type { DiagnosticsService } from "../diagnostics/index.ts";
+import { createCoreDiagnostics } from "./core-diagnostics-host.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   createCoreBackgroundTasks,
@@ -97,7 +98,7 @@ export { describeError, InvalidError, UnavailableError } from "./core-context.ts
 export type { CoreRuntime, CoreServices, GatewayCoreOptions } from "./core-context.ts";
 
 export class GatewayCore {
-  readonly diagnostics: Diagnostics;
+  readonly diagnostics: DiagnosticsService;
   readonly accounts = new ProviderAccounts(this);
   readonly usage = new ProviderUsage(this);
   readonly proxyAccounts = new ProxyAccountsMonitor(this);
@@ -271,7 +272,7 @@ export class GatewayCore {
     this.imports = new CliImports(this);
     this.copyJobs = new WorkspaceCopyJobs(this);
     this[coreState].options = options;
-    this.diagnostics = new Diagnostics(this, options);
+    this.diagnostics = createCoreDiagnostics(this, options);
     this[coreState].actions = new ActionContext(options.runtime);
     this.hub = new Hub(
       (action) => this[coreState].actions.defer(action),

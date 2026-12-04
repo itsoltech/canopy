@@ -1,3 +1,4 @@
+import type { SharedHost } from "../config-sync/index.ts";
 import { linkedCliAccess } from "../computers/cli-access.ts";
 import { shareAcpOverview } from "../computers/mirror-projection.ts";
 import { moduleStreamSignal, requireModuleWork } from "./module-work.ts";
@@ -7,7 +8,6 @@ import { bots, computerLink as link, ui } from "@canopy/contracts";
 import { nodeRef, splitId, REMOTE_WORKTREES } from "@canopy/domain/computers";
 import { Code, ConnectError, createHandlerContext } from "@connectrpc/connect";
 import { linkedMessage, mapIds, methodNamed, type RemoteServe } from "../computers/remote.ts";
-import type { SharedHost } from "../config-sync/host.ts";
 import type { GatewayCore } from "../core/core.ts";
 import {
   redirected,

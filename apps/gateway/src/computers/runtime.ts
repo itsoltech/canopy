@@ -76,16 +76,20 @@ export class LinkedComputers {
     for (const node of this.reachable()) computersSyncMirror(this, node);
   }
 
+  get diagnosticsService() {
+    return this.options.core?.diagnostics;
+  }
+
   diagnosticsWatches() {
     return this[computersState].mirroring.size + this[computersState].botMirroring.size;
   }
 
   diagnostics(node: string, metric: number, value: number) {
-    this.options.core?.diagnostics.sync(node, metric, value);
+    this.diagnosticsService?.sync(node, metric, value);
   }
 
   watchDiagnostic(node: string, delta: number) {
-    this.options.core?.diagnostics.syncWatch(node, delta);
+    this.diagnosticsService?.syncWatch(node, delta);
   }
 
   readonly mirror: ThreadMirror;
@@ -117,7 +121,7 @@ export class LinkedComputers {
     if (this.relocation) interceptors.push(this.relocation.interceptor);
     options.network.mount("link", linkHandler(this.routes, interceptors));
     this.mirror = new ThreadMirror(options.store, (node) =>
-      options.core && (options.core.diagnostics.options.workerDiagnosticsEnabled ?? true)
+      this.diagnosticsService?.workerDiagnosticsEnabled
         ? new MirrorDiagnostics((id, value) => this.diagnostics(node, id, value))
         : undefined,
     );
