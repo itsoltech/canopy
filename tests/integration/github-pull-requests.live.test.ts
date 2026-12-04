@@ -17,7 +17,7 @@ test.skipIf(process.env["CANOPY_LIVE"] !== "1" || !dockerAvailable)(
       console.info(
         `Open ${attempt.verificationUri} and enter ${attempt.userCode}. Connect an account with itsoltech/canopy in its Canopy installation. This test only reads GitHub.`,
       );
-      gw.core.github.device.start();
+      gw.core.github.accounts.device.start();
       const expires = Number(attempt.expiresAt!.seconds) * 1000;
       let state = "pending";
 

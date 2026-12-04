@@ -1,3 +1,4 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import { github } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
@@ -5,7 +6,6 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { mutationRequest } from "@canopy/domain/github-mutations";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { githubBrowser, connectGitHub } from "./support/github-pr.ts";

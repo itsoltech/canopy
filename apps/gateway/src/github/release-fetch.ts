@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import type { AccountRow } from "./records.ts";
 import { updateAccount } from "./update-account.ts";
 

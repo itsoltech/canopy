@@ -51,7 +51,7 @@ interface WorktreeFixtureOptions {
   role?: "desktop" | "server";
   diagnostics?: boolean;
   log?: (message: string) => void;
-  github?: import("../../../apps/gateway/src/github/http.ts").GitHubOptions;
+  github?: import("../../../apps/gateway/src/github/index.ts").GitHubOptions;
   originUrl?: string;
   worktreeRoots?: WorktreeRoots;
   /** Announced besides the worktree ones (e.g. git_heads). */

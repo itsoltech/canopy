@@ -1,6 +1,6 @@
+import type { GitHubAccounts } from "../github/index.ts";
 import type { CloneProgress, CommandResult, Provider, QueryProgress, ui } from "@canopy/contracts";
 import type { Effect } from "effect";
-import type { GitHubAccounts } from "../github/service.ts";
 import { GatewayStore, type AgentBusStore, type ThreadRow } from "../store/index.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
 import type { CommandInit, WorkerConnection } from "../worker-link/index.ts";

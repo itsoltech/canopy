@@ -104,7 +104,7 @@ export interface BusHost {
     call: Extract<AgentBusCall, { tool: "list_background_tasks" | "get_background_task" | "stop_background_task" }>,
     callerId: string,
   ): Promise<JsonValue>;
-  /** CI check watches of the calling thread's linked pull requests: core/pr-check-watches.ts. */
+  /** CI check watches of the calling thread's linked pull requests: github/pr-check-watches.ts. */
   prChecks(
     call: Extract<
       AgentBusCall,

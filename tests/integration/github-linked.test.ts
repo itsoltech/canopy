@@ -63,7 +63,7 @@ describe.skipIf(!dockerAvailable)("GitHub auth on a linked home", () => {
     const started = await a.api.beginGitHubDeviceAuth({ homeId, clientRequestId: crypto.randomUUID() }, browser);
     expect(started.attempt!.id).toContain("~");
     fixture.advance(5000);
-    await b.core.github.device.tick();
+    await b.core.github.accounts.device.tick();
     const connected = await a.api.getGitHubDeviceAuth({ attemptId: started.attempt!.id }, browser);
     expect(connected.attempt!.state).toBe("connected");
     const catalogue = await a.api.listGitHubInstallations({ accountId: connected.attempt!.accountId });
@@ -102,7 +102,7 @@ describe.skipIf(!dockerAvailable)("GitHub auth on a linked home", () => {
     expect(cancelled.attempt!.state).toBe("cancelled");
     const count = fixture.polls;
     fixture.advance(5000);
-    await b.core.github.device.tick();
+    await b.core.github.accounts.device.tick();
     expect(fixture.polls).toBe(count);
   });
 });

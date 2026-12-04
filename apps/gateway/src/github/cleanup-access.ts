@@ -1,4 +1,4 @@
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 
 /** Resolve a project grant before reading merge evidence and check it again after the upstream reads. */
 export async function cleanupAccess(accounts: GitHubAccounts, project: string, name: string) {

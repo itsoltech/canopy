@@ -10,7 +10,7 @@ const MAX_PAGES = 6;
 
 /**
  * Every check of the snapshot's head, through the checks page reads the panel uses (same cache, budgets and
- * validation that the page still belongs to that head). Agent CI watches only (core/pr-check-watches.ts).
+ * validation that the page still belongs to that head). Agent CI watches only (github/pr-check-watches.ts).
  */
 export async function readWatchCheckPages(
   prs: GitHubPullRequests,

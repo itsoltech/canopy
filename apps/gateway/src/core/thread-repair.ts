@@ -132,9 +132,9 @@ export async function repairThread(core: GatewayCore, threadId: string, plan: Th
   await step(() => resendNoteSteers(core, threadId));
   await step(() => core.backgroundTasks.attempt(threadId));
 
-  if (plan.started) await step(() => core.checkWatches.attempt(threadId));
+  if (plan.started) await step(() => core.github.checkWatches.attempt(threadId));
 
-  if (plan.detect) await step(() => core.githubDetection.record(threadId));
+  if (plan.detect) await step(() => core.github.detection.record(threadId));
 
   if (ended) core.worktrees.nameBranchAfterTurn(threadId);
 

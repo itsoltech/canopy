@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { githubFailure, GitHubHttpFailure } from "../github/http.ts";
 import { repositoryName } from "../github/repository-accounts.ts";
 import { Repository } from "../github/schemas.ts";
-import type { GitHubAccounts } from "../github/service.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { redactConnector } from "./oauth.ts";
 import type { AccountRow } from "./records.ts";
 import { githubRepositoryRequest, GitHubToolFailure } from "./github-repository-tools.ts";

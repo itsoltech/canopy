@@ -7,7 +7,6 @@ import type { GatewayCore } from "./core.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import { coreBackgroundFailure, coreRun } from "./core-broadcast.ts";
 import type { Mention } from "@canopy/contracts";
-import { resolvePullRequestCitation } from "../github/citations.ts";
 
 const MAX_ID = 200;
 
@@ -82,7 +81,7 @@ export function checkedQuotes(
 export async function coreCheckQuoteSources(core: GatewayCore, quotes: StoredQuote[], thread: string): Promise<void> {
   for (const quote of quotes) {
     if (quote.pullRequest) {
-      Object.assign(quote, await resolvePullRequestCitation(core, thread, quote));
+      Object.assign(quote, await core.github.resolveCitation(thread, quote));
       continue;
     }
 

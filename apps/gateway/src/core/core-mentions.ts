@@ -1,3 +1,4 @@
+import { githubName } from "../github/discovery.ts";
 import { assertWorkerRpcAllowed } from "./action-transaction.ts";
 import { WorkerQueryError } from "../errors.ts";
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
@@ -44,7 +45,6 @@ import { coreUiThread } from "./core-titles.ts";
 import type { PlacedFile } from "./core-attachments.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { ConnectorStore } from "../connectors/store.ts";
-import { githubName } from "../github/discovery.ts";
 import type { IssueScope } from "../connectors/issue-access.ts";
 import { agentRoleMentions, type RoleMentionScope } from "./thread-project-agent-roles.ts";
 
@@ -173,7 +173,7 @@ async function checkIssueAccess(core: GatewayCore, scope: IssueScope, issues: Me
       throw new InvalidError(denied);
   }
 
-  const selection = await core.github.prs.repositories.get(repository);
+  const selection = await core.github.accounts.prs.repositories.get(repository);
 
   if (remaining.some((m) => m.source !== selection.accountId)) throw new InvalidError(denied);
 }

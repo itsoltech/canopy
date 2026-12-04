@@ -8,7 +8,7 @@ import { listMcpTools, withMcp } from "../bots/mcp.ts";
 import type { McpConnection } from "../bots/types.ts";
 import { githubName } from "../github/discovery.ts";
 import { searchGitHubMentions } from "../github/issue-mentions.ts";
-import type { GitHubAccounts } from "../github/service.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid } from "../store/errors.ts";
 import type { IssueAccount } from "./issue-access.ts";
 import { searchProviderIssues } from "./issue-providers.ts";

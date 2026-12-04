@@ -1,109 +1,106 @@
-import { runDatabase } from "../database-runner.ts";
-import { agentBinding } from "./agent-access.ts";
-import { ownerModuleEnabled } from "../store/module-access.ts";
-import { create } from "@bufbuild/protobuf";
-import { github } from "@canopy/contracts";
-import { Cause, Effect, Exit, Schema } from "effect";
-import type { CoreRuntime } from "../core/core.ts";
-import { GitHubStore } from "./store.ts";
-import { GitHubHttp, type GitHubOptions } from "./http.ts";
-import { GitHubAccess, type RunGitHub } from "./access.ts";
-import { GitHubDeviceFlow } from "./device.ts";
-import { GitHubCatalogue } from "./catalogue.ts";
-import { accountView, reconnect } from "./records.ts";
-import { User } from "./schemas.ts";
-import { GitHubPat } from "./pat.ts";
-import { GitHubPullRequests } from "./pull-requests.ts";
-import { GitHubBackground } from "./background.ts";
-import { GitHubMutations } from "./mutations.ts";
-import { queryRpc } from "../diagnostics/query-context.ts";
+import type { github } from "@canopy/contracts";
+import { closeGatewayStep } from "../shutdown.ts";
+import type { StoredQuote } from "../store/quotes.ts";
+import { GitHubAccounts } from "./accounts.ts";
+import { resolvePullRequestCitation } from "./citations.ts";
+import { prepareContext } from "./context.ts";
+import { createFormContext, prepareDraftContext } from "./create-context.ts";
+import { createPullRequest, reconcileCreate } from "./create.ts";
+import { GitHubDetection } from "./detection.ts";
+import type { GitHubOptions } from "./http.ts";
+import { mutationReceipt } from "./mutations.ts";
+import type { GitHubHost, GitHubRuntime } from "./ports.ts";
+import { PrCheckWatches } from "./pr-check-watches.ts";
 
-/** GitHub access and credentials stay at the owner’s home gateway. */
-export class GitHubAccounts {
-  readonly run: RunGitHub;
-  readonly http: GitHubHttp;
-  readonly access: GitHubAccess;
-  readonly device: GitHubDeviceFlow;
-  readonly catalogue: GitHubCatalogue;
-  readonly pat: GitHubPat;
-  readonly prs: GitHubPullRequests;
-  readonly background: GitHubBackground;
-  readonly mutations: GitHubMutations;
-  constructor(
-    readonly runtime: CoreRuntime,
-    readonly owner: string,
-    options: GitHubOptions = {},
-    publish: (ids: readonly string[]) => Promise<void> = async () => {},
-    archive: (threadId: string) => Promise<void> = async () => {},
-    settleCheckNotes?: () => Promise<void>,
-  ) {
-    this.run = async (use) => {
-      const result = await runDatabase(runtime, Effect.exit(GitHubStore.use(use).pipe(queryRpc)));
+/** Owner-scoped accounts, pull requests, checkout detection and agent CI watches. */
+export class GitHubService {
+  readonly accounts: GitHubAccounts;
+  readonly detection: GitHubDetection;
+  readonly checkWatches: PrCheckWatches;
+  readonly #host: GitHubHost;
 
-      if (Exit.isFailure(result)) throw Cause.squash(result.cause);
+  constructor(host: GitHubHost, runtime: GitHubRuntime, owner: string, options?: GitHubOptions) {
+    this.#host = host;
+    this.accounts = new GitHubAccounts(
+      runtime,
+      owner,
+      options,
+      (ids) => host.publishThreads(ids),
+      (id) => host.archiveMergedThread(id),
+      () => this.checkWatches.beforeMergeArchive(),
+    );
+    this.checkWatches = new PrCheckWatches(this.accounts, host);
+    this.detection = new GitHubDetection(this.accounts, host);
+  }
 
-      return result.value;
-    };
+  /**
+   * Start all GitHub loops. During shutdown, checkWatches.stop() drains alongside backgroundTasks.stop()
+   * after thread repairs stop. stopDetectionAndAccounts() shuts down the remaining loops independently.
+   */
+  start() {
+    this.accounts.device.start();
+    this.accounts.background.start();
+    this.checkWatches.start();
+    this.detection.start();
+  }
 
-    this.http = new GitHubHttp(options);
-    this.pat = new GitHubPat(runtime, owner);
-    this.access = new GitHubAccess(this.run, this.http, owner, async (row) => {
+  /** Check watches drain separately with the other note deliveries after thread repairs stop. */
+  async stopDetectionAndAccounts() {
+    try {
+      await closeGatewayStep("GitHub PR detection", () => this.detection.stop());
+    } finally {
+      await this.accounts.stop();
+    }
+  }
+
+  async listThreadPullRequests(request: github.ThreadPullRequestsRequest) {
+    const { prs, run, owner } = this.accounts;
+    const { threadId, pageSize, offset } = request;
+    const result = await prs.list(threadId, pageSize, offset, true);
+    this.detection.request(threadId, false);
+    const detail = (await run((s) => s.detectionDetail(owner, threadId)))[0]?.detail;
+
+    if (detail) result.detail = detail;
+    prs.refreshStale(result);
+
+    return result;
+  }
+
+  resolveCitation(thread: string, quote: StoredQuote) {
+    return resolvePullRequestCitation(this.accounts, thread, quote);
+  }
+
+  prepareContext(request: github.PreparePullRequestContextRequest) {
+    return prepareContext(this.accounts, this.#host, request);
+  }
+
+  createFormContext(request: github.PullRequestCreateContextRequest) {
+    return createFormContext(this.accounts, this.#host, request);
+  }
+
+  prepareDraftContext(request: github.PullRequestCreateContextRequest) {
+    return prepareDraftContext(this.accounts, this.#host, request);
+  }
+
+  createPullRequest(request: github.PullRequestMutationRequest, client: string, prepare = false) {
+    return createPullRequest(this.accounts, this.#host, request, client, prepare);
+  }
+
+  async getMutation(request: github.PullRequestMutationRequestRef, client: string) {
+    const accounts = this.accounts;
+    const receipt = await accounts.mutations.get(request, client);
+
+    if (!request.threadId || receipt.state !== "accepted") return receipt;
+    const row = (await accounts.run((s) => s.mutationGet(accounts.owner, request.clientRequestId)))[0];
+
+    if (row) {
       try {
-        // SAFETY: the database requires a connector reference for every PAT account reaching this callback.
-        const value = await this.pat.read(row.connector_account_id!);
-
-        if (value.revision !== row.connector_revision) throw reconnect();
-
-        return value.token;
+        return mutationReceipt(await reconcileCreate(accounts, row));
       } catch {
-        await this.run((s) => s.clearRevision(row));
-        throw reconnect();
+        // Preserve the accepted mutation receipt for a later reconciliation.
       }
-    });
-    this.prs = new GitHubPullRequests(this, publish);
-    this.mutations = new GitHubMutations(this.prs);
-    this.background = new GitHubBackground(this.prs, archive, settleCheckNotes);
-    this.catalogue = new GitHubCatalogue(this.access, this.prs.client, () => this.prs.changed());
-    this.device = new GitHubDeviceFlow(this.run, this.http, owner, (id) => this.catalogue.refresh(id));
-  }
-  agentBinding(connectorId: string, expectedRevision: bigint) {
-    return agentBinding(this, connectorId, expectedRevision);
-  }
-  threadsEnabled() {
-    return runDatabase(this.runtime, ownerModuleEnabled(this.owner, "threads"));
-  }
-  async list() {
-    await this.pat.invalidate();
-    const [rows, pats] = await Promise.all([this.run((s) => s.list(this.owner)), this.pat.candidates()]);
+    }
 
-    return create(github.GitHubAccountsResponseSchema, {
-      configured: this.http.config.configured,
-      installUrl: this.http.config.configured
-        ? `https://github.com/apps/${this.http.config.slug}/installations/new`
-        : "",
-      accounts: rows.map(accountView),
-      patCandidates: pats.map((p) => ({ connectorAccountId: p.id, name: p.name })),
-    });
-  }
-  async stop() {
-    await this.background.stop();
-    await this.prs.client.stop();
-    await this.device.stop();
-    await this.catalogue.stop();
-  }
-  async disconnect(id: string) {
-    this.prs.client.abort(id);
-    const account = await this.run((s) => s.clear(this.owner, id, "disconnected"));
-    this.catalogue.abort(id);
-    await this.prs.changed();
-
-    return create(github.GitHubAccountResponseSchema, { account });
-  }
-  async usePat(id: string) {
-    const value = await this.pat.read(id);
-    const user = Schema.decodeUnknownSync(User)(await this.http.get("/user", value.token));
-    const row = await this.pat.save(id, value.revision, String(user.id), user.login, user.type ?? "User");
-
-    return create(github.GitHubAccountResponseSchema, { account: accountView(row) });
+    return receipt;
   }
 }

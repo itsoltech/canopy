@@ -1,14 +1,11 @@
+import type { GitHubAccounts } from "./accounts.ts";
+import type { GitHubDetectionHost } from "./ports.ts";
+import { describeError } from "../errors.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { fromJsonString } from "@bufbuild/protobuf";
 import { GitPrContextSchema, type GitPrContext } from "@canopy/contracts";
 import { Schema } from "effect";
 import { GIT_PR_CONTEXT_CAPABILITY } from "@canopy/domain/release/protocol";
-import type { GatewayCore } from "../core/core.ts";
-import { coreBackgroundFailure, coreLog } from "../core/core-broadcast.ts";
-import { describeError } from "../core/core-context.ts";
-import { emptyRepairPlan } from "../core/thread-repair.ts";
-import { threadRepairs } from "../core/thread-repairs.ts";
-import { coreWorkerQuery } from "../core/core-mentions.ts";
 import { GitHubDiscovery, DiscoveredPull, headTarget } from "./discovery.ts";
 import { pullRequestUrl } from "./repository-accounts.ts";
 import { githubFailure } from "./http.ts";
@@ -24,8 +21,13 @@ export class GitHubDetection {
   #timer?: ReturnType<typeof setInterval>;
   #flight: Promise<void> | undefined;
   #stopped = false;
-  constructor(readonly core: GatewayCore) {
-    this.discovery = new GitHubDiscovery(core.github.prs);
+  readonly #host: GitHubDetectionHost;
+  constructor(
+    private readonly accounts: GitHubAccounts,
+    host: GitHubDetectionHost,
+  ) {
+    this.#host = host;
+    this.discovery = new GitHubDiscovery(accounts.prs);
   }
 
   request(id: string, fresh = true) {
@@ -38,9 +40,9 @@ export class GitHubDetection {
       this.track(
         detachDatabaseScope(() =>
           this.record(id).catch((cause: unknown) => {
-            // The thread's targeted repair stores the request again (core/thread-repairs.ts).
-            coreLog(this.core, `GitHub detection request of thread ${id} not stored: ${describeError(cause)}`);
-            threadRepairs(this.core).schedule(id, { ...emptyRepairPlan(), detect: true });
+            // The thread's targeted repair retries the failed write.
+            this.#host.log(`GitHub detection request of thread ${id} not stored: ${describeError(cause)}`);
+            this.#host.scheduleDetectionRepair(id);
           }),
         ),
       );
@@ -53,15 +55,13 @@ export class GitHubDetection {
   /** Stores a detection request now and checks it in the background; a failed write reaches the caller. */
   async record(id: string): Promise<void> {
     if (this.#stopped) return;
-    await this.core.github.run((s) => s.detectionRequest(this.core.github.owner, id));
+    await this.accounts.run((s) => s.detectionRequest(this.accounts.owner, id));
     this.track(this.tick());
   }
   start() {
     if (this.#timer || this.#stopped) return;
     this.track(
-      detachDatabaseScope(() =>
-        this.core.github.run((s) => s.detectionSeed(this.core.github.owner)).then(() => this.tick()),
-      ),
+      detachDatabaseScope(() => this.accounts.run((s) => s.detectionSeed(this.accounts.owner)).then(() => this.tick())),
     );
     this.#timer = setInterval(() => void detachDatabaseScope(() => this.tick().catch(this.#reportFailure)), 5_000);
     this.#timer.unref?.();
@@ -77,7 +77,7 @@ export class GitHubDetection {
     this.#contexts.clear();
   }
   #reportFailure = (cause: unknown) => {
-    if (!this.#stopped) coreBackgroundFailure(this.core, "GitHub pull request detection failed")(cause);
+    if (!this.#stopped) this.#host.reportDetectionFailure(cause);
   };
   private track(work: Promise<void>) {
     this.#pending.add(work);
@@ -94,23 +94,13 @@ export class GitHubDetection {
     return this.#flight;
   }
   async context(thread: DetectionThread, ancestors: string[] = [], expectedHead = "") {
-    const connection = this.core.link.connections.get(thread.worker_id);
-
-    if (!connection?.isOpen || !connection.hello.capabilities.includes(GIT_PR_CONTEXT_CAPABILITY)) return;
+    if (!this.#host.workerSupports(thread.worker_id, GIT_PR_CONTEXT_CAPABILITY)) return;
     const key = `${thread.worker_id}:${thread.cwd}`;
     const cached = this.#contexts.get(key);
 
     if (!ancestors.length && cached && cached.at + 30_000 > Date.now()) return cached.value;
 
-    const value = coreWorkerQuery(
-      this.core,
-      thread.worker_id,
-      {
-        case: "readGitPrContext",
-        value: { repoPath: thread.cwd, fresh: true, expectedHead, ancestorOids: ancestors },
-      },
-      5_000,
-    ).then((result) => result.gitPrContext);
+    const value = this.#host.readGitPrContext(thread.worker_id, thread.cwd, { expectedHead, ancestorOids: ancestors });
 
     if (!ancestors.length) {
       if (this.#contexts.size >= 200) this.#contexts.delete(this.#contexts.keys().next().value!);
@@ -120,7 +110,7 @@ export class GitHubDetection {
     return value;
   }
   async #tick() {
-    const { run, owner } = this.core.github;
+    const { run, owner } = this.accounts;
     const lease = Bun.randomUUIDv7();
     const thread = (await run((s) => s.detectionClaim(owner, lease)))[0];
 
@@ -133,13 +123,13 @@ export class GitHubDetection {
     try {
       const context = await this.context(thread);
 
-      if (!context?.headOid || !(await this.core.github.threadsEnabled())) return;
+      if (!context?.headOid || !(await this.accounts.threadsEnabled())) return;
       const saved = await run((s) => s.detectionSaveContext(owner, thread.thread_id, thread.cwd, context, lease));
       const targets = await this.discovery.targets(context, thread.git_origin);
 
       if (targets) {
         for (const { mapping, row } of targets.bases) {
-          if (!(await this.core.github.threadsEnabled())) return;
+          if (!(await this.accounts.threadsEnabled())) return;
           const key = `${mapping.repository_id}:${targets.head.id}:${targets.head.ref}:${context.headOid}`;
 
           const page = await this.discovery.page(
@@ -205,7 +195,7 @@ export class GitHubDetection {
       detail = githubFailure(cause).rawMessage;
     } finally {
       await run((s) => s.detectionFinish(owner, thread.thread_id, lease, seq, detail, cursors, thread.requested, more));
-      await this.core.github.prs.publish([thread.thread_id]);
+      await this.accounts.prs.publish([thread.thread_id]);
     }
   }
   async link(
@@ -216,10 +206,9 @@ export class GitHubDetection {
     lease: string,
     kind: DetectionEvidence["kind"],
   ) {
-    const { run, owner, prs } = this.core.github;
+    const { run, owner, prs } = this.accounts;
 
-    if (!pull.head.repo || !/^[0-9a-f]{40,64}$/.test(pull.head.sha) || !(await this.core.github.threadsEnabled()))
-      return;
+    if (!pull.head.repo || !/^[0-9a-f]{40,64}$/.test(pull.head.sha) || !(await this.accounts.threadsEnabled())) return;
     const head = headTarget(context);
 
     if (!head || pull.head.repo.full_name.toLowerCase() !== head.name) return;
@@ -264,14 +253,14 @@ export class GitHubDetection {
       ),
     ].slice(0, 8);
 
-    if (!urls.length || !(await this.core.github.threadsEnabled())) return;
+    if (!urls.length || !(await this.accounts.threadsEnabled())) return;
     const context = fromJsonString(GitPrContextSchema, JSON.stringify(saved.context));
     const targets = await this.discovery.targets(context, thread.git_origin);
 
     if (!targets) return;
 
     for (const url of urls) {
-      if (!(await this.core.github.threadsEnabled())) return;
+      if (!(await this.accounts.threadsEnabled())) return;
       let ref;
 
       try {
@@ -281,9 +270,9 @@ export class GitHubDetection {
         continue;
       }
 
-      const { row, mapping } = await this.core.github.prs.repositories.selected(ref.name);
+      const { row, mapping } = await this.accounts.prs.repositories.selected(ref.name);
 
-      const result = await this.core.github.prs.client.read(row.id, {
+      const result = await this.accounts.prs.client.read(row.id, {
         key: `discovery-pr:${mapping.repository_id}:${ref.number}`,
         path: `/repos/${ref.name}/pulls/${ref.number}`,
         background: true,

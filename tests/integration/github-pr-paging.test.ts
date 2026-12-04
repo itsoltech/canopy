@@ -1,9 +1,9 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { connectGitHub, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
@@ -49,16 +49,16 @@ describe.skipIf(!dockerAvailable)("bounded linked pull requests", () => {
   });
 
   test("500 links page in active/recent order with a hard cap and owner scoping", async () => {
-    const first = await gw.core.github.prs.list(thread, 500);
+    const first = await gw.core.github.accounts.prs.list(thread, 500);
     expect(first.totalCount).toBe(500);
     expect(first.links).toHaveLength(20);
     expect(first.nextOffset).toBe(20);
-    expect((await gw.core.github.prs.list(thread, 4)).nextOffset).toBe(4);
+    expect((await gw.core.github.accounts.prs.list(thread, 4)).nextOffset).toBe(4);
     expect(first.links.map((l) => l.summary!.ref!.number)).toEqual(Array.from({ length: 20 }, (_, i) => 30 - i));
     const numbers: number[] = [];
 
     for (let offset = 0; offset < 500; offset += 20) {
-      const page = await gw.core.github.prs.list(thread, 20, offset);
+      const page = await gw.core.github.accounts.prs.list(thread, 20, offset);
       numbers.push(...page.links.map((l) => l.summary!.ref!.number));
       expect(page.totalCount).toBe(500);
       expect(page.nextOffset).toBe(offset === 480 ? 0 : offset + 20);
@@ -83,7 +83,7 @@ describe.skipIf(!dockerAvailable)("bounded linked pull requests", () => {
     // Repeated reads while the page refreshes join the same bounded work.
     await Promise.all(Array.from({ length: 8 }, () => gw.api.listThreadPullRequests({ threadId: thread })));
     await eventually(
-      () => gw.core.github.prs.list(thread),
+      () => gw.core.github.accounts.prs.list(thread),
       (r) => r.links.every((l) => !l.stale),
     );
     expect(fixture.calls - before).toBe(5);
@@ -105,7 +105,7 @@ describe.skipIf(!dockerAvailable)("bounded linked pull requests", () => {
     await gw.api.listThreadPullRequests({ threadId: thread, offset: 20 });
 
     const failed = await eventually(
-      () => gw.core.github.prs.list(thread, 20, 20),
+      () => gw.core.github.accounts.prs.list(thread, 20, 20),
       (r) => r.links.some((l) => l.detail.includes("request limit")),
     );
 

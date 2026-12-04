@@ -11,9 +11,9 @@ import {
   type AgentBusCall,
   type PrCheckEvent,
 } from "@canopy/domain";
-import { matchLinkedPullRequest, readWatchedChecks, type LinkedPullRequest } from "../github/check-watch-read.ts";
-import { githubName } from "../github/discovery.ts";
-import { githubFailure } from "../github/http.ts";
+import { matchLinkedPullRequest, readWatchedChecks, type LinkedPullRequest } from "./check-watch-read.ts";
+import { githubName } from "./discovery.ts";
+import { githubFailure } from "./http.ts";
 import type { CallSource, PrCheckWatchRow, ThreadRow } from "../store/index.ts";
 import type { PrCheckWatches } from "./pr-check-watches.ts";
 

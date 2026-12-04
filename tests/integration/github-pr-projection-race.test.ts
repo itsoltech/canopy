@@ -82,11 +82,11 @@ test.skipIf(!dockerAvailable).each(["pull request", "repository"])(
 
       if (scope === "repository") {
         // A background summary read can finish before the repository's thread projections are refreshed.
-        await gw.core.github.prs.load(name, ref.number, true);
+        await gw.core.github.accounts.prs.load(name, ref.number, true);
       }
 
       await raceUnlink(gw, threadId, ref.id, linked.revision, async () => {
-        if (scope === "repository") await gw.core.github.prs.changed(ref.repositoryId);
+        if (scope === "repository") await gw.core.github.accounts.prs.changed(ref.repositoryId);
         else await gw.api.getPullRequest({ pullRequestId: ref.id, refresh: true });
       });
 
@@ -148,7 +148,7 @@ test.skipIf(!dockerAvailable)(
           ),
         ),
       );
-      const revision = async () => (await gw.core.github.prs.list(threadId)).revision;
+      const revision = async () => (await gw.core.github.accounts.prs.list(threadId)).revision;
       expect(await revision()).toBe(linked.revision);
       await gw.api.getPullRequest({ pullRequestId: id });
       expect(await revision()).toBe(linked.revision);

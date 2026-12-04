@@ -246,7 +246,7 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
         client,
       )[0]!.client_binding;
 
-      expect((await restarted.github.mutations.run(abandoned, binding)).state).toBe("uncertain");
+      expect((await restarted.github.accounts.mutations.run(abandoned, binding)).state).toBe("uncertain");
     } finally {
       await restarted.stopSweep();
     }

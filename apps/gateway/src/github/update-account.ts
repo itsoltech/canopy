@@ -4,7 +4,7 @@ import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import { uuid } from "./records.ts";
 
 export function githubUpdateStore(sql: SqlClient.SqlClient) {

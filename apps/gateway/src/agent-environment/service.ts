@@ -1,3 +1,4 @@
+import type { GitHubAccounts } from "../github/index.ts";
 import { SnapshotWriter } from "@canopy/transport";
 import { jsonRows } from "../sql-values.ts";
 import { arrayParam, wallTime } from "../sql-values.ts";
@@ -8,7 +9,6 @@ import {
   ANTIGRAVITY_ACP_CAPABILITY,
   SKILL_INSTALLER_CAPABILITY,
 } from "@canopy/domain/release/protocol";
-import type { GitHubAccounts } from "../github/service.ts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import {

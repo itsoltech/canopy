@@ -1,8 +1,9 @@
+import type { GitHubCheckoutHost } from "./ports.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import type { GatewayCore } from "../core/core.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import { createContext, checkoutContext } from "./create-context.ts";
 import { validateLifecycle, lifecycleParameters } from "./lifecycle.ts";
 import { digest } from "./read-scope.ts";
@@ -32,10 +33,10 @@ const Created = Schema.Struct({
   errors: Schema.optional(Schema.Array(Schema.Struct({ type: Schema.optional(Schema.String) }))),
 });
 
-export async function reconcileCreate(core: GatewayCore, row: MutationRow) {
+export async function reconcileCreate(accounts: GitHubAccounts, row: MutationRow) {
   if (row.action !== "create_pr" || row.state !== "accepted" || !row.created_pr || !row.thread_id) return row;
   const ref = fromJsonString(github.PullRequestRefSchema, JSON.stringify(row.created_pr));
-  const snapshot = await core.github.prs.load(ref.repositoryName, ref.number, true);
+  const snapshot = await accounts.prs.load(ref.repositoryName, ref.number, true);
 
   if (
     snapshot.summary?.ref?.nodeId !== row.upstream_id ||
@@ -44,20 +45,21 @@ export async function reconcileCreate(core: GatewayCore, row: MutationRow) {
     snapshot.accessRevision !== row.access_revision
   )
     return row;
-  const saved = await core.github.run((s) => s.mutationLinkCreated(row, snapshot));
+  const saved = await accounts.run((s) => s.mutationLinkCreated(row, snapshot));
 
   if (saved) {
-    const published = await core.github.prs.pullRequestChanged(snapshot.summary.ref.id);
+    const published = await accounts.prs.pullRequestChanged(snapshot.summary.ref.id);
 
     // A tombstoned link still receives its new receipt revision.
-    if (!published.includes(row.thread_id)) await core.github.prs.publish([row.thread_id]);
+    if (!published.includes(row.thread_id)) await accounts.prs.publish([row.thread_id]);
   }
 
   return saved ?? row;
 }
 
 export async function createPullRequest(
-  core: GatewayCore,
+  accounts: GitHubAccounts,
+  host: GitHubCheckoutHost,
   r: github.PullRequestMutationRequest,
   client: string,
   prepare = false,
@@ -73,7 +75,7 @@ export async function createPullRequest(
     !r.title.trim()
   )
     throw new ConnectError("Review the title and branch before creating a pull request.", Code.InvalidArgument);
-  const { run, owner, prs } = core.github;
+  const { run, owner, prs } = accounts;
 
   const fingerprint = digest(
     JSON.stringify([client, r.accountId, String(r.accessRevision), r.headSha, r.title, r.body, lifecycleParameters(r)]),
@@ -85,11 +87,12 @@ export async function createPullRequest(
   if (row && (row.fingerprint !== fingerprint || row.client_binding !== client))
     throw new ConnectError("This request belongs to another action. Refresh the form.", Code.AlreadyExists);
 
-  if (row && row.state !== "prepared") return mutationReceipt(await reconcileCreate(core, row));
+  if (row && row.state !== "prepared") return mutationReceipt(await reconcileCreate(accounts, row));
 
   try {
     const context = await createContext(
-      core,
+      accounts,
+      host,
       create(github.PullRequestCreateContextRequestSchema, {
         threadId: r.threadId,
         repositoryName: r.repositoryName,
@@ -112,8 +115,8 @@ export async function createPullRequest(
         value.detail || "The branches or account changed. Refresh the form.",
         Code.FailedPrecondition,
       );
-    await core.github.catalogue.refresh(value.accountId, true);
-    const access = await core.github.access.token(value.accountId);
+    await accounts.catalogue.refresh(value.accountId, true);
+    const access = await accounts.access.token(value.accountId);
 
     if (access.row.auth_kind === "device") {
       const permissions = await run((s) => s.mutationPermission(owner, value.accountId, value.repositoryId));
@@ -130,7 +133,7 @@ export async function createPullRequest(
 
       if (row && row.state !== "prepared") return mutationReceipt(row);
       // Reads above and any queue wait cannot authorize a changed checkout or account.
-      const fresh = await checkoutContext(core, r.threadId);
+      const fresh = await checkoutContext(accounts, host, r.threadId);
       const selected = await prs.repositories.selected(r.repositoryName);
 
       if (
@@ -147,7 +150,7 @@ export async function createPullRequest(
         [r.repositoryName, r.baseRef, r.baseSha],
         [r.headRepositoryName, r.headRef, r.headSha],
       ]) {
-        const remote = await core.github.http.detailed(
+        const remote = await accounts.http.detailed(
           `/repos/${name}/branches/${encodeURIComponent(ref!)}`,
           { method: "GET", headers: { Authorization: `Bearer ${access.token}` } },
           [access.token, ...(access.secrets ?? [])],
@@ -180,10 +183,10 @@ export async function createPullRequest(
           Code.FailedPrecondition,
         );
 
-      return sendCreate(core, r, claimed, context, access);
+      return sendCreate(accounts, r, claimed, context, access);
     });
 
-    return finishCreate(core, r, receipt);
+    return finishCreate(accounts, r, receipt);
   } catch (cause) {
     await run((s) => s.mutationDenied(owner, client, r.threadId, r.clientRequestId, r.action));
     throw githubFailure(cause);
@@ -191,16 +194,16 @@ export async function createPullRequest(
 }
 
 async function finishCreate(
-  core: GatewayCore,
+  accounts: GitHubAccounts,
   r: github.PullRequestMutationRequest,
   receipt: github.PullRequestMutationReceipt,
 ) {
   try {
-    const saved = (await core.github.run((s) => s.mutationGet(core.github.owner, r.clientRequestId)))[0];
+    const saved = (await accounts.run((s) => s.mutationGet(accounts.owner, r.clientRequestId)))[0];
 
-    if (saved?.state === "failed") return mutationReceipt(await suggestExisting(core, saved, r));
+    if (saved?.state === "failed") return mutationReceipt(await suggestExisting(accounts, saved, r));
 
-    if (saved?.state === "accepted") return mutationReceipt(await reconcileCreate(core, saved));
+    if (saved?.state === "accepted") return mutationReceipt(await reconcileCreate(accounts, saved));
   } catch {
     // The durable receipt remains available for a read-only retry.
   }
@@ -209,13 +212,13 @@ async function finishCreate(
 }
 
 async function sendCreate(
-  core: GatewayCore,
+  accounts: GitHubAccounts,
   r: github.PullRequestMutationRequest,
   row: MutationRow,
   context: Awaited<ReturnType<typeof createContext>>,
-  access: Awaited<ReturnType<typeof core.github.access.token>>,
+  access: Awaited<ReturnType<typeof accounts.access.token>>,
 ) {
-  const { run, prs } = core.github;
+  const { run, prs } = accounts;
 
   let state = "uncertain",
     detail = uncertainDetail;
@@ -223,7 +226,7 @@ async function sendCreate(
   let accepted: MutationRow | undefined;
 
   try {
-    const response = await core.github.http.detailed(
+    const response = await accounts.http.detailed(
       "/graphql",
       {
         method: "POST",

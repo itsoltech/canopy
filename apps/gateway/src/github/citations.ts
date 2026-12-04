@@ -2,15 +2,19 @@ import { create, fromJsonString } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { prCheckFailed, prCitation, prCommentCitation } from "@canopy/domain";
 import { Schema } from "effect";
-import type { GatewayCore } from "../core/core.ts";
-import { InvalidError } from "../core/core-context.ts";
+import type { GitHubAccounts } from "./accounts.ts";
+import { InvalidError } from "../errors.ts";
 import type { StoredQuote } from "../store/quotes.ts";
 import { uuid } from "./records.ts";
 
 const missing = () => new InvalidError("Citation source unavailable. Refresh the pull request and add it again.");
 
 /** Resolve source identity from the durable owner-scoped cache, never client metadata or GitHub. */
-export async function resolvePullRequestCitation(core: GatewayCore, thread: string, quote: StoredQuote) {
+export async function resolvePullRequestCitation(
+  accounts: Pick<GitHubAccounts, "owner" | "run">,
+  thread: string,
+  quote: StoredQuote,
+) {
   const source = quote.pullRequest;
 
   if (
@@ -22,8 +26,8 @@ export async function resolvePullRequestCitation(core: GatewayCore, thread: stri
   )
     throw missing();
 
-  const [cached] = await core.github.run((s) =>
-    s.citationCache(core.github.owner, thread, source.pullRequestId, source.kind, source.resourceId),
+  const [cached] = await accounts.run((s) =>
+    s.citationCache(accounts.owner, thread, source.pullRequestId, source.kind, source.resourceId),
   );
 
   if (!cached) throw missing();

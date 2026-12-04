@@ -1,3 +1,4 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -7,7 +8,6 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { receiveItem } from "../../apps/gateway/src/config-sync/receive.ts";
 import { emptyRecord } from "../../apps/gateway/src/config-sync/persistence.ts";
 import { applyConnector } from "../../apps/gateway/src/config-sync/connector-apply.ts";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { connectGitHub } from "./support/github-pr.ts";
 import { repositoryAccessFixture } from "./support/github-repository-access.ts";
@@ -70,7 +70,7 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
     ).toBe(Code.InvalidArgument);
     const granted = await gw.api.setGitHubAgentAccess({ ...repo, projectIds: [project] });
     expect(granted).toMatchObject({ projectIds: [project], allowWrites: false, revision: 1n });
-    const mappings = await gw.core.github.run((s) => s.repositoryAccount(gw.userId, repo.repositoryName));
+    const mappings = await gw.core.github.accounts.run((s) => s.repositoryAccount(gw.userId, repo.repositoryName));
     expect(mappings).toEqual([]);
     await expect(gw.api.setGitHubAgentAccess({ ...repo, allowWrites: true })).rejects.toMatchObject({
       code: Code.Aborted,
@@ -83,7 +83,7 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
       await gw.core.connectors.run((s) => s.list(gw.userId, { projectId: project, connectorType: "github_repository" }))
     )[0]!;
 
-    expect(await gw.core.github.agentBinding(account.id, 1n)).toMatchObject({
+    expect(await gw.core.github.accounts.agentBinding(account.id, 1n)).toMatchObject({
       accountId: first,
       repositoryId: "777",
       allowWrites: false,
@@ -136,11 +136,13 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
       Code.Aborted,
     ]);
     const writable = await gw.api.getGitHubAgentAccess(repo);
-    await expect(gw.core.github.agentBinding(account.id, 1n)).rejects.toMatchObject({ code: Code.PermissionDenied });
-    expect((await gw.core.github.agentBinding(account.id, writable.revision)).allowWrites).toBe(true);
+    await expect(gw.core.github.accounts.agentBinding(account.id, 1n)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect((await gw.core.github.accounts.agentBinding(account.id, writable.revision)).allowWrites).toBe(true);
     fixture.access(101, []);
     await refresh(first);
-    await expect(gw.core.github.agentBinding(account.id, writable.revision)).rejects.toMatchObject({
+    await expect(gw.core.github.accounts.agentBinding(account.id, writable.revision)).rejects.toMatchObject({
       code: Code.PermissionDenied,
     });
     expect((await gw.api.listGitHubAccounts({})).accounts.find((a) => a.id === first)?.agentRepositories).toMatchObject(
@@ -204,27 +206,27 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
   });
 
   test("installation re-list replaces the index, invalidates access and automatically uses the remaining account", async () => {
-    const previous = (await gw.core.github.access.token(first)).row.revision;
+    const previous = (await gw.core.github.accounts.access.token(first)).row.revision;
     fixture.access(101, []);
     expect((await get()).accountId).toBe(first);
     await refresh(first);
     const selected = await get();
     expect(selected.accountId).toBe(second);
     expect(selected.candidates.map((a) => a.id)).toEqual([second]);
-    expect((await gw.core.github.access.token(first)).row.revision).toBeGreaterThan(previous);
-    const revision = (await gw.core.github.access.token(second)).row.revision;
+    expect((await gw.core.github.accounts.access.token(first)).row.revision).toBeGreaterThan(previous);
+    const revision = (await gw.core.github.accounts.access.token(second)).row.revision;
     await refresh(second);
-    expect((await gw.core.github.access.token(second)).row.revision).toBe(revision);
+    expect((await gw.core.github.accounts.access.token(second)).row.revision).toBe(revision);
   });
 
   test("periodic expiry refreshes the index and no access returns an actionable error", async () => {
     fixture.access(202, []);
     fixture.advance(900_001);
-    await gw.core.github.background.tick();
+    await gw.core.github.accounts.background.tick();
     const selected = await get();
     expect(selected.accountId).toBe("");
     expect(selected.candidates).toHaveLength(0);
-    const result = await gw.core.github.prs.repositories.selected("itsoltech/canopy").catch(ConnectError.from);
+    const result = await gw.core.github.accounts.prs.repositories.selected("itsoltech/canopy").catch(ConnectError.from);
     expect(result).toBeInstanceOf(ConnectError);
     expect(ConnectError.from(result).code).toBe(Code.PermissionDenied);
     expect(ConnectError.from(result).rawMessage).toContain("No connected GitHub account can access itsoltech/canopy");

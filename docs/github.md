@@ -1,5 +1,7 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-04, kod źródłowy). Gateway składa obsługę kont, pull requestów, wykrywania i obserwacji CI w [GitHubService](../apps/gateway/src/github/service.ts). Szyna agentów przekazuje narzędzia obserwacji do [modułu GitHub](../apps/gateway/src/github/pr-check-watches.ts).
+
 Status (2026-11-28): po jednym logowaniu do GitHub właściciel może przyznać projektom
 i botom dostęp do wybranych repozytoriów. Odczyt jest domyślny. Zapis wymaga
 osobnego włączenia przy repozytorium. Dostępność w kanałach określa [promocja wydań](release.md).

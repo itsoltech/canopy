@@ -67,8 +67,8 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
 
       try {
         const { pr } = await linkedRead(gw, fixture);
-        clock.onWait = () => gw.core.github.background.tick();
-        const result = await measurePolling(gw.core.github.prs, pr, clock);
+        clock.onWait = () => gw.core.github.accounts.background.tick();
+        const result = await measurePolling(gw.core.github.accounts.prs, pr, clock);
         console.info("PR polling measurement", state, JSON.stringify(result));
         expect(clock.elapsed).toBe(300_000);
         expect(result.second.total).toBe(0);
@@ -90,7 +90,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
 
         for (let minute = 0; minute < 5; minute++) {
           fixture.advance(60_000);
-          await gw.core.github.background.tick();
+          await gw.core.github.accounts.background.tick();
         }
 
         expect(fixture.requests).toHaveLength(hiddenAt);
@@ -111,7 +111,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const controller = new AbortController();
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "view" }),
         controller.signal,
       );
@@ -120,7 +120,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const initial = fixture.requests.length;
       fixture.state.version++;
       fixture.advance(20_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       const checks = (await stream.next()).value;
       expect(checks?.invalidated).toEqual(["checks"]);
       expect(checks?.snapshot?.summary?.checksState).toBe("pending");
@@ -129,7 +129,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       expect(fixture.requests.slice(initial).some((r) => r.resource === "CanopyPullRequest")).toBe(false);
       fixture.timelineVersion("changed");
       fixture.advance(60_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect((await stream.next()).value?.invalidated).toContain("timeline");
       const before = fixture.requests.length;
       await gw.api.getPullRequest({ pullRequestId: pr, refresh: true });
@@ -173,7 +173,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const { pr } = await linkedRead(gw, fixture);
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "panel" }),
         controller.signal,
       );
@@ -227,7 +227,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const { pr } = await linkedRead(gw, fixture);
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "view" }),
         controller.signal,
       );
@@ -235,27 +235,27 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       await stream.next();
       const start = fixture.requests.length;
       fixture.advance(20_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(start);
       fixture.advance(21_000);
-      await Promise.all([gw.core.github.background.tick(), gw.core.github.background.tick()]);
+      await Promise.all([gw.core.github.accounts.background.tick(), gw.core.github.accounts.background.tick()]);
       expect(fixture.requests.slice(start).map((r) => r.resource)).toEqual([
         `/repos/itsoltech/canopy/commits/${fixture.state.head}/status`,
       ]);
       fixture.state.legacyRunning = false;
       fixture.advance(41_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       const completed = fixture.requests.length;
       fixture.advance(20_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(completed);
       fixture.state.pr = "MERGED";
       fixture.state.updatedAt = "2026-11-10T12:02:00Z";
       await gw.api.getPullRequest({ pullRequestId: pr, refresh: true });
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       const merged = fixture.requests.length;
       fixture.advance(600_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(merged);
       controller.abort();
       await stream.return();
@@ -274,13 +274,13 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
 
     try {
       const { pr, thread } = await linkedRead(gw, fixture);
-      await followPullRequestAfterChecks(gw.core.github.prs, pr);
+      await followPullRequestAfterChecks(gw.core.github.accounts.prs, pr);
       const afterInitialFollowUp = fixture.requests.length;
 
       fixture.state.pr = "MERGED";
       fixture.state.updatedAt = "2026-11-10T12:03:00Z";
       fixture.advance(10_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
 
       expect(fixture.requests.slice(afterInitialFollowUp).map((request) => request.resource)).toEqual([
         `/repos/itsoltech/canopy/pulls/42`,
@@ -318,7 +318,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       stopOnProbe = true;
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "view" }),
         controller.signal,
       );
@@ -326,7 +326,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       expect((await stream.next()).done).toBe(true);
       const hidden = fixture.requests.length;
       fixture.advance(300_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(hidden);
       expect(fixture.requests.some((r) => r.resource.endsWith("/status"))).toBe(false);
       await stream.return();

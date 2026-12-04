@@ -5,7 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { McpConnection } from "../bots/types.ts";
 import { waitForRead } from "../github/client.ts";
 import { githubName } from "../github/discovery.ts";
-import type { GitHubAccounts } from "../github/service.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { SettingsConflict } from "../store/settings-version.ts";
 import type { ConnectorsRuntime } from "./runtime.ts";

@@ -63,7 +63,7 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
   const waitFor = (read: () => Promise<boolean>) => eventually(read, Boolean);
 
   const archived = async (id: string) => Boolean((await gw.api.getThread({ threadId: id })).thread!.archivedAt);
-  const sweep = () => gw.core.github.background.tick();
+  const sweep = () => gw.core.github.accounts.background.tick();
 
   test("default is off; global changes apply to existing threads and version conflicts reject stale writes", async () => {
     const thread = await linked(43);
@@ -95,11 +95,11 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
     const thread = await linked(42);
     fixture.pullRequest((number) => githubPrData(number, "MERGED"));
     fixture.advance(65_000);
-    const stale = await gw.core.github.prs.load("itsoltech/canopy", 42);
+    const stale = await gw.core.github.accounts.prs.load("itsoltech/canopy", 42);
     expect(stale.summary?.state).toBe("open");
     expect(stale.stale).toBe(true);
     await waitFor(async () =>
-      (await gw.core.github.run((s) => s.mergeArchiveThreads(gw.userId))).some((t) => t.id === thread.id),
+      (await gw.core.github.accounts.run((s) => s.mergeArchiveThreads(gw.userId))).some((t) => t.id === thread.id),
     );
     await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1::uuid", [gw.userId]);
     await sweep();
@@ -324,7 +324,7 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
         await waitFor(async () => (await gw.api.getThread({ threadId: thread.id })).thread!.status === "idle");
         await sweep();
         expect(await archived(thread.id)).toBe(false);
-        await gw.core.github.catalogue.refresh(account, true);
+        await gw.core.github.accounts.catalogue.refresh(account, true);
         await sweep();
         expect(await archived(thread.id)).toBe(true);
       } finally {
@@ -366,9 +366,9 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
           }),
         ),
       ).rejects.toThrow();
-      expect(await foreign.github.run((s) => s.mergeArchiveThreads(owner))).toHaveLength(0);
-      expect(await foreign.github.run((s) => s.mergeArchivePullRequests(owner))).toHaveLength(0);
-      await foreign.github.background.tick();
+      expect(await foreign.github.accounts.run((s) => s.mergeArchiveThreads(owner))).toHaveLength(0);
+      expect(await foreign.github.accounts.run((s) => s.mergeArchivePullRequests(owner))).toHaveLength(0);
+      await foreign.github.accounts.background.tick();
       await sweep();
       expect(await archived(thread.id)).toBe(false);
       expect((await gw.api.getThread({ threadId: thread.id })).thread!.autoArchiveOnMerge).toBeUndefined();

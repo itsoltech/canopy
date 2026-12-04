@@ -6,7 +6,8 @@ import { ui } from "@canopy/contracts";
 import { toUiSteer, toUiTurn } from "../store/index.ts";
 import { AgentBus } from "./agent-bus.ts";
 import { Scheduler } from "./scheduler.ts";
-import { PrCheckWatches } from "./pr-check-watches.ts";
+import { emptyRepairPlan } from "./thread-repair.ts";
+import { threadRepairs } from "./thread-repairs.ts";
 import { BackgroundTasks } from "./background-tasks.ts";
 import { coreStopTask } from "./core-goals.ts";
 import { afterDatabaseCommit } from "../database-runner.ts";
@@ -15,17 +16,17 @@ import { titleContext } from "./thread-titles.ts";
 import { BotsRuntime } from "../bots/runtime.ts";
 import { botPlatform, describeBotTool, prepareBotTool, replayBotPlatform } from "../bots/platform.ts";
 import { GatewayUpdates } from "../updates/runtime.ts";
-import { githubReleaseFetch } from "../github/release-fetch.ts";
+import { GitHubService, githubReleaseFetch, type GitHubHost } from "../github/index.ts";
 import { UpdatePersistence } from "../updates/persistence.ts";
 import { coreDeliver } from "./core-commands.ts";
 import { coreRedeliver } from "./redeliver.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
-import { coreCheckProvider, coreStartThread } from "./core-threads.ts";
+import { coreArchiveThread, coreCheckProvider, coreStartThread } from "./core-threads.ts";
 import { coreAnswer, corePublishInteraction } from "./core-interactions.ts";
 import { coreQueueSteer, coreSendSteer, coreSteers } from "./core-messages.ts";
 import { coreSpawnInstances } from "./core-models.ts";
 import { coreAutoTitle, coreGenerateText, coreUiThread } from "./core-titles.ts";
-import { coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
 import { corePublishSchedule } from "./core-schedules.ts";
 import type { GatewayCore } from "./core.ts";
 import { WorktreeService, type WorktreeHost } from "../worktrees/index.ts";
@@ -39,7 +40,7 @@ import { publishThreadPluginProposal } from "./thread-plugin-proposal.ts";
 import { importImageReply } from "./image-markdown.ts";
 import { sendThreadMessageToBot } from "./bot-thread-message.ts";
 import { releaseFound } from "../updates/found.ts";
-import { coreWorkerQuery } from "./core-mentions.ts";
+import { coreMentionScope, coreWorkerQuery } from "./core-mentions.ts";
 import { coreWorkers } from "./core-providers.ts";
 import { withGenerationVersion } from "./generation-cancellation.ts";
 import { requireThreadModule } from "./thread-module-runtime.ts";
@@ -56,7 +57,7 @@ import { startAgentThread } from "./agent-thread-start.ts";
 
 export function createCoreConnectors(core: GatewayCore, options: GatewayCoreOptions): ConnectorsRuntime {
   return new ConnectorsRuntime({
-    github: core.github,
+    github: core.github.accounts,
     runtime: options.runtime,
     userId: options.userId,
     attachmentLimits: () => core.attachmentLimits,
@@ -69,7 +70,7 @@ export function createCoreConnectors(core: GatewayCore, options: GatewayCoreOpti
 
 export function createCoreEnvironment(core: GatewayCore, options: GatewayCoreOptions) {
   return new AgentEnvironment({
-    github: core.github,
+    github: core.github.accounts,
     ...(options.skillSources && { sources: options.skillSources }),
     runtime: options.runtime,
     userId: options.userId,
@@ -176,7 +177,7 @@ export function createCoreBus(core: GatewayCore): AgentBus {
     scheduleChanged: (scheduleId) => corePublishSchedule(core, scheduleId),
     spawnInstances: (thread) => coreSpawnInstances(core, thread.worker_id),
     backgroundTask: (call, callerId) => core.backgroundTasks.tool(call, callerId),
-    prChecks: (call, source, caller, hops) => core.checkWatches.tool(call, source, caller, hops),
+    prChecks: (call, source, caller, hops) => core.github.checkWatches.tool(call, source, caller, hops),
     fallbackSteer: async (steerId) => {
       await coreQueueSteer(core, steerId, "the notification could not join its turn");
       await core.pump((await coreSteers(core, (s) => s.steer(steerId))).thread_id);
@@ -203,10 +204,37 @@ export function createCoreBackgroundTasks(core: GatewayCore, options: GatewayCor
   );
 }
 
-export function createCoreCheckWatches(core: GatewayCore): PrCheckWatches {
-  return new PrCheckWatches({
+export function createCoreGitHub(core: GatewayCore, options: GatewayCoreOptions): GitHubService {
+  return new GitHubService(coreGitHubHost(core), options.runtime, options.userId, options.github);
+}
+
+export function coreGitHubHost(core: GatewayCore): GitHubHost {
+  return {
+    publishThreads: (ids) => core.threadsChanged(ids),
+    archiveMergedThread: (id) => coreArchiveThread(core, id, true, "merge"),
+    reportDetectionFailure: coreBackgroundFailure(core, "GitHub pull request detection failed"),
+    scheduleDetectionRepair: (id) => threadRepairs(core).schedule(id, { ...emptyRepairPlan(), detect: true }),
+    workerSupports: (workerId, capability) => {
+      const connection = core.link.connections.get(workerId);
+
+      return !!connection?.isOpen && connection.hello.capabilities.includes(capability);
+    },
+    threadCheckout: (threadId) => coreMentionScope(core, create(ui.MentionScopeSchema, { threadId })),
+    readGitPrContext: async (workerId, cwd, ancestry) => {
+      const result = await coreWorkerQuery(
+        core,
+        workerId,
+        {
+          case: "readGitPrContext",
+          value: { repoPath: cwd, fresh: true, ...ancestry },
+        },
+        5_000,
+      );
+
+      return result.gitPrContext;
+    },
+    uploadAttachment: (name, data) => core.uploadAttachment(name, data),
     run: (effect) => core[coreState].actions.run(effect),
-    github: core.github,
     pump: (threadId) => core.pump(threadId),
     queued: async (threadId, turn) => {
       await coreBroadcastTurn(core, threadId, turn.id); // re-read: the UI gets the turn with its source
@@ -215,7 +243,7 @@ export function createCoreCheckWatches(core: GatewayCore): PrCheckWatches {
     steered: (steerId) => coreSendSteer(core, steerId),
     log: (message) => coreLog(core, message),
     changed: (threadId) => coreBroadcastThread(core, threadId),
-  });
+  };
 }
 
 export function createCoreScheduler(core: GatewayCore, options: GatewayCoreOptions): Scheduler {
@@ -249,7 +277,12 @@ export function createCoreScheduler(core: GatewayCore, options: GatewayCoreOptio
 
 export function createCoreUpdates(core: GatewayCore, options: GatewayCoreOptions): GatewayUpdates {
   const persistence = new UpdatePersistence(options.runtime, options.userId);
-  const releaseFetch = githubReleaseFetch(core.github, () => persistence.admin(), options.updates?.source?.fetch);
+
+  const releaseFetch = githubReleaseFetch(
+    core.github.accounts,
+    () => persistence.admin(),
+    options.updates?.source?.fetch,
+  );
 
   return new GatewayUpdates({
     ...options.updates,
@@ -294,7 +327,7 @@ export function coreWorktreeHost(core: GatewayCore, options: Pick<GatewayCoreOpt
       return core[coreState].actions;
     },
     get github() {
-      return core.github;
+      return core.github.accounts;
     },
     log: (message) => coreLog(core, message),
     connection: (workerId) => core.link.connections.get(workerId),
@@ -304,7 +337,7 @@ export function coreWorktreeHost(core: GatewayCore, options: Pick<GatewayCoreOpt
     broadcastTurn: (threadId, turnId) => coreBroadcastTurn(core, threadId, turnId),
     publishThread: (threadId, update) => core.hub.publishThread(threadId, update),
     pump: (threadId) => core.pump(threadId),
-    detectGitHub: (threadId) => core.githubDetection.request(threadId),
+    detectGitHub: (threadId) => core.github.detection.request(threadId),
     uiThread: (row) => coreUiThread(core, row),
     generateText: (thread, prompt) => coreGenerateText(core, thread, prompt),
     withGenerationVersion: (version, use) => withGenerationVersion(core, version, use),

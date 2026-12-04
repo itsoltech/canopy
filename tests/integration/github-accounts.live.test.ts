@@ -19,7 +19,7 @@ test.skipIf(!enabled || !dockerAvailable)(
       const attempt = started.attempt;
       // Only the public user code is shown; device codes and tokens must never be printed.
       console.info(`Open ${attempt.verificationUri} and enter ${attempt.userCode}. Waiting for authorization…`);
-      gw.core.github.device.start();
+      gw.core.github.accounts.device.start();
       const expires = Number(attempt.expiresAt!.seconds) * 1000;
       let state = "pending";
 

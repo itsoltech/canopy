@@ -1,7 +1,7 @@
 import { saveAdvisorReviewNotice } from "../store/start-turn-failure.ts";
 import { withProviderSwitchStart } from "../store/provider-switch-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
-import { closeGatewayStep, closeGatewaySteps } from "../shutdown.ts";
+import { closeGatewaySteps } from "../shutdown.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type Command } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -407,10 +407,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     this.imports.runner.start();
     this.copyJobs.start();
     this.threadTransfers.resume();
-    this.github.device.start();
-    this.github.background.start();
-    this.checkWatches.start();
-    this.githubDetection.start();
+    this.github.start();
     this.proxyAccounts.start();
     this.usage.start();
     this.snoozes.start();
@@ -439,18 +436,12 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       "thread repairs and notes": async () => {
         await threadRepairs(this).stop();
         // One failing stop must not skip the other's drain; the first failure still reaches the close log.
-        const stopped = await Promise.allSettled([this.backgroundTasks.stop(), this.checkWatches.stop()]);
+        const stopped = await Promise.allSettled([this.backgroundTasks.stop(), this.github.checkWatches.stop()]);
         const failed = stopped.find((r) => r.status === "rejected");
 
         if (failed) throw failed.reason;
       },
-      GitHub: async () => {
-        try {
-          await closeGatewayStep("GitHub PR detection", () => this.githubDetection.stop());
-        } finally {
-          await this.github.stop();
-        }
-      },
+      GitHub: () => this.github.stopDetectionAndAccounts(),
     });
   },
 

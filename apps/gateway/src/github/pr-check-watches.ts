@@ -15,16 +15,16 @@ import {
   type CheckVerdict,
 } from "@canopy/domain";
 import type { Effect } from "effect";
-import { readWatchedChecks } from "../github/check-watch-read.ts";
-import { githubFailure } from "../github/http.ts";
-import type { GitHubAccounts } from "../github/service.ts";
-import { followPullRequestAfterChecks, pollAgentWatches } from "../github/watch.ts";
+import { readWatchedChecks } from "./check-watch-read.ts";
+import { githubFailure } from "./http.ts";
+import type { PrCheckWatchesHost } from "./ports.ts";
+import type { GitHubAccounts } from "./accounts.ts";
+import { followPullRequestAfterChecks, pollAgentWatches } from "./watch.ts";
 import {
   PrCheckWatchStore,
   type CallSource,
   type PrCheckWatchRow,
   type ThreadRow,
-  type TurnRow,
   type WatchProgress,
 } from "../store/index.ts";
 import { prCheckTool, pullRequestUrl, type PrCheckCall } from "./pr-check-tools.ts";
@@ -41,20 +41,6 @@ import { AutomaticPrChecks } from "./automatic-pr-checks.ts";
  * - notes reach the agent like background task notes: a steer of the running turn, else a turn of its own
  *   (trigger pr_checks); a steer that did not join hands its notes back (release).
  */
-
-export interface PrCheckWatchesHost {
-  run<A, E>(effect: Effect.Effect<A, E, PrCheckWatchStore>): Promise<A>;
-  readonly github: GitHubAccounts;
-  /** A turn was queued: announce it and start it when the thread is free. */
-  queued(threadId: string, turn: TurnRow): Promise<void>;
-  /** Recover a note turn committed before its dispatch. */
-  pump(threadId: string): Promise<void>;
-  /** A steer was stored: send it to the worker. */
-  steered(steerId: string): Promise<void>;
-  log(message: string): void;
-  /** A watch started or ended: the thread's pull request list (its active watches) changed. */
-  changed(threadId: string): Promise<void>;
-}
 
 const TICK_MS = 5_000;
 
@@ -99,12 +85,11 @@ export class PrCheckWatches {
   /** Threads being delivered: a second call waits for the first one, then runs again. */
   readonly #delivering = new Map<string, Promise<void>>();
 
-  constructor(host: PrCheckWatchesHost) {
+  constructor(
+    readonly github: GitHubAccounts,
+    host: PrCheckWatchesHost,
+  ) {
     this.#host = host;
-  }
-
-  get github(): GitHubAccounts {
-    return this.#host.github;
   }
 
   run<A, E>(use: (s: PrCheckWatchStore["Service"]) => Effect.Effect<A, E>): Promise<A> {

@@ -66,7 +66,7 @@ async function pollUntil(
 ) {
   for (let round = 0; round < 12; round++) {
     fixture.advance(20_000);
-    await gw.core.checkWatches.tick();
+    await gw.core.github.checkWatches.tick();
 
     if (await done()) return;
   }
@@ -116,8 +116,8 @@ test("a rejected CI note waits until the active turn finishes", async () => {
       );
 
     await pollUntil(gw, fixture, async () => (await attempts()).some((row) => row.status === "failed"));
-    await gw.core.checkWatches.tick();
-    await gw.core.checkWatches.deliver(thread);
+    await gw.core.github.checkWatches.tick();
+    await gw.core.github.checkWatches.deliver(thread);
     expect(await attempts()).toEqual([{ status: "failed" }]);
     expect((await turns(gw, thread)).filter((row) => row.trigger === "pr_checks")).toEqual([]);
 
@@ -288,7 +288,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       fixture.state.version++;
       fixture.advance(70_000);
       const requestsBefore = fixture.requests.length;
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
       expect(fixture.requests).toHaveLength(requestsBefore);
       expect((await turns(gw, thread)).some((t) => t.trigger === "pr_checks")).toBe(false);
       await setModules(gw, "threads", "bots");
@@ -423,14 +423,15 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
           watching: true,
           checks: { total: scenario.checkPages, passed: scenario.checkPages },
         });
-        await gw.core.checkWatches.tick();
+        await gw.core.github.checkWatches.tick();
 
         // The base moves. GitHub still reports null while computing mergeability for this pair of commits.
         fixture.state.base = "d".repeat(40);
         await pollUntil(
           gw,
           fixture,
-          async () => (await gw.core.github.prs.cached("itsoltech/canopy", 42))?.baseSha === fixture.state.base,
+          async () =>
+            (await gw.core.github.accounts.prs.cached("itsoltech/canopy", 42))?.baseSha === fixture.state.base,
         );
 
         const list = async () =>
@@ -452,7 +453,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
         ]);
 
         fixture.advance(70_000);
-        await gw.core.checkWatches.tick();
+        await gw.core.github.checkWatches.tick();
         const updates = await watchUntil(gw.api, thread, (u) => u.some((x) => x.change.case === "snapshot"));
 
         const notes = updates.flatMap(({ change }) =>
@@ -494,7 +495,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
 
       expect(result.isError, result.content).toBe(false);
       expect(json(result)).toMatchObject({ watching: true, checks: { pending: 1 } });
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
 
       // CI goes green before the next slow metadata probe. Meanwhile the base advanced into a conflict.
       fixture.state.running = false;
@@ -503,7 +504,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       fixture.state.mergeStateStatus = "DIRTY";
       const before = fixture.requests.length;
       fixture.advance(20_000);
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
       expect(fixture.requests.slice(before).some((r) => r.resource.endsWith("/check-runs") && r.status === 200)).toBe(
         true,
       );
@@ -754,7 +755,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
 
       expect(noRepo.isError).toBe(true);
       expect(noRepo.content).toContain("no detected GitHub workspace repository");
-      await gw.core.github.run((s) =>
+      await gw.core.github.accounts.run((s) =>
         s.detectionSaveContext(
           gw.userId,
           thread,
