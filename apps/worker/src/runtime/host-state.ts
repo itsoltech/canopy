@@ -41,10 +41,18 @@ import { ThreadAdmissions } from "./thread-admissions.ts";
 import { OpenAiPricingCatalog, XaiPricingCatalog } from "../providers/pricing/model-catalog.ts";
 import { AntigravityPricing } from "../providers/antigravity/pricing.ts";
 
-import type { ProviderRuntimeHandle, ProfileModelsInit, WorkerHostOptions } from "./host-types.ts";
+import { createWindowsMemoryPressure, type WorkerMemoryPressure } from "@canopy/process-governor";
+import { WORKER_MEMORY_PRESSURE } from "@canopy/domain";
+import {
+  CommandError,
+  type ProviderRuntimeHandle,
+  type ProfileModelsInit,
+  type WorkerHostOptions,
+} from "./host-types.ts";
 import type { UsageObserver } from "./usage-limits.ts";
 
 export class HostState {
+  readonly #memoryPressure: WorkerMemoryPressure | undefined;
   readonly acpRegistry: AcpRegistry;
   readonly pricing: OpenAiPricingCatalog;
   readonly xaiPricing: XaiPricingCatalog;
@@ -180,6 +188,7 @@ export class HostState {
   >();
 
   constructor(options: WorkerHostOptions) {
+    this.#memoryPressure = options.memoryPressure ?? createWindowsMemoryPressure(options.log ?? console.warn);
     this.acpRegistry = options.acpRegistry ?? new AcpRegistry();
     this.options = options;
     this.pricing = new OpenAiPricingCatalog(options.dataDir);
@@ -223,5 +232,18 @@ export class HostState {
       }),
       config: () => this.config,
     });
+  }
+
+  get memoryPressure(): boolean {
+    return this.#memoryPressure?.blocked() ?? false;
+  }
+
+  requireMemoryForNewWork(): void {
+    if (this.memoryPressure)
+      throw new CommandError(
+        WORKER_MEMORY_PRESSURE,
+        "The worker is low on available memory. Try again when more memory is available.",
+        false,
+      );
   }
 }

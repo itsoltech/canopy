@@ -109,6 +109,7 @@ export async function coreWorkers(hostContext: GatewayCore): Promise<ui.Worker[]
     }
 
     worker.networkRouteStatus = connection?.networkRouteStatus;
+    worker.memoryPressure = connection?.memoryPressure ?? false;
   }
 
   await hostContext.cli.decorate(workers);

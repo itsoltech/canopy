@@ -5,7 +5,13 @@ import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
 import { hasDeviceSharing } from "./device-sharing.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
-import { BOT_READ_ATTACHMENT_TOOL, SHELL_INPUT_CAPABILITY, SHELL_INPUT_TIMEOUT_MS } from "@canopy/domain";
+import {
+  BOT_READ_ATTACHMENT_TOOL,
+  SHELL_INPUT_CAPABILITY,
+  SHELL_INPUT_TIMEOUT_MS,
+  startsWorkerWork,
+  WORKER_MEMORY_PRESSURE,
+} from "@canopy/domain";
 import {
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
@@ -138,8 +144,17 @@ function sendWorkerCommand(
 
       const workerKind = compatibleWorkerKind(outbound, connection.hello.capabilities);
 
-      // A lost ACK leaves the command in the durable outbox for redelivery.
-      return { ack: connection.sendCommand(workerKind, timeout, command.commandId).catch(() => undefined) };
+      // The worker can defer between heartbeats. Like a lost ACK, this leaves the same command in the outbox.
+      const ack = connection
+        .sendCommand(workerKind, timeout, command.commandId)
+        .then((result) =>
+          !result.ok && result.errorCode === WORKER_MEMORY_PRESSURE && startsWorkerWork(command.kind)
+            ? undefined
+            : result,
+        )
+        .catch(() => undefined);
+
+      return { ack };
     };
 
     // Commit the outbox handoff under its module fence. Release the lock before waiting for the ACK.
@@ -206,7 +221,7 @@ async function deliverCommand(
 
   const kind = command.kind;
 
-  if (!connection?.isOpen || !kind.case) return;
+  if (!connection?.isOpen || !kind.case || (connection.memoryPressure && startsWorkerWork(kind))) return;
 
   if (awaitingRewindWorker(command, connection)) return;
 

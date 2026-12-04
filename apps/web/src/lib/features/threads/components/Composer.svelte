@@ -32,6 +32,7 @@
     onsave,
     oncancel,
     runningTurn,
+    oncancelstart,
     advisorConsultation,
     onconsultation,
     onturn,
@@ -55,6 +56,7 @@
     running: boolean;
     recoveryQueued: boolean;
     runningTurn?: ui.Turn | undefined;
+    oncancelstart?: (() => Promise<void>) | undefined;
     advisorConsultation?: TimelineEntry | undefined;
     onconsultation?: ((id: string) => void) | undefined;
     onturn?: (turn: ui.Turn) => void;
@@ -263,6 +265,7 @@
         {oncancel}
         bind:saved
         runningTurnId={runningTurn?.id}
+        {oncancelstart}
         {advisorConsultation}
         {onconsultation}
         permissions={permissionControl}
