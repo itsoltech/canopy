@@ -4,8 +4,6 @@
   import type { ClassValue } from "svelte/elements";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import Input from "#lib/shared/ui/Input.svelte";
-  import Kbd from "#lib/shared/ui/Kbd.svelte";
-  import { rise } from "#lib/shared/ui/motion.ts";
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
   import { MentionKind, type Mention, type ui } from "@canopy/contracts";
   import { issueMention } from "@canopy/domain/mentions";
@@ -471,16 +469,6 @@
       <div
         class="flex min-h-13 flex-wrap items-center gap-2 p-2.5 pr-[calc(var(--composer-send-width)+--spacing(5))] pl-3 @max-[24rem]/composer:gap-1"
       >
-        {#if steerMode && (primaryShortcut || alternateShortcut)}
-          <p
-            class="flex shrink-0 items-center gap-1.5 text-xs/5 text-zinc-500 max-sm:hidden @max-[40rem]/composer:hidden dark:text-zinc-400 pointer-coarse:hidden"
-            aria-hidden="true"
-            in:rise
-          >
-            {#if primaryShortcut}<Kbd hotkey={primaryShortcut} />{primary}{/if}
-            {#if alternateShortcut}<Kbd hotkey={alternateShortcut} />{primary === "queue" ? "steer" : "queue"}{/if}
-          </p>
-        {/if}
         {#if onfiles || sources || ongoal}
           <ComposerPlusMenu
             {onfiles}

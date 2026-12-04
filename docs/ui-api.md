@@ -18,6 +18,9 @@ Status gałęzi rozwojowej (2026-12-04). Przycisk kompozytora web i desktop
 płynnie zmienia szerokość i treść między Continue i Send oraz przy pojawianiu
 się i znikaniu Queue. [Kompozytor](#wskaźnik-kontekstu-composera)
 
+Status gałęzi rozwojowej (2026-12-04). Pasek kompozytora web i desktop pomija
+podpowiedzi skrótów Steer i Queue. [Kompozytor](#wskaźnik-kontekstu-composera)
+
 Status (2026-12-03, kod źródłowy). Każde żądanie `GatewayService` niesie niezmienny `ActorContext` z interceptora listenera, a metody `localServiceOnly` są egzekwowane przed handlerem. Logowanie użytkowników pozostaje otwartą decyzją. [GatewayService](#2-gatewayservice)
 
 Status gałęzi rozwojowej (2026-12-03). Web i Desktop udostępniają
@@ -585,7 +588,7 @@ display pozostaje niezmienione. Minimalna szerokość pary kontrolek zapobiega
 nakładaniu. Poniżej 24 rem szerokości composera Steer/Queue zachowuje ikonę i menu,
 Text układa licznik i limit w dwóch liniach, a Bar skraca pasek. Dodatkowe kontrolki,
 np. informacja o załącznikach, mogą zawinąć pasek z zachowaniem miejsca na wysyłanie.
-Skróty dostarczania znikają według szerokości composera, niezależnie od viewportu.
+Skróty Steer i Queue działają w edytorze, a menu przycisku wysyłania pokazuje je obok obu trybów.
 Prawa krawędź przycisku wysyłania pozostaje na miejscu. Przy zmianie akcji
 przycisk animuje szerokość, etykietę i ikonę, a menu wyboru trybu płynnie
 się rozwija lub zwija. Przy ograniczonym ruchu zmiana jest natychmiastowa.
