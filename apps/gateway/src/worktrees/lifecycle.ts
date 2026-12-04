@@ -1,4 +1,3 @@
-import { githubCleanupProof } from "../github/index.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { currentProcessPriority } from "@canopy/process-governor";
@@ -11,6 +10,7 @@ import { worktreeScope } from "./settings-scope.ts";
 import { cleanupReason, closedThreadCleanup, lastActivity, matchesCleanup } from "./cleanup-policy.ts";
 import { discoverWorkspace, mergeWorktrees } from "./discovery.ts";
 import { ownWorkspace } from "./workspace.ts";
+import { githubCleanupProof } from "../github/cleanup-proof.ts";
 import { InvalidError, UnavailableError } from "../errors.ts";
 import { storeRun, type WorktreeHost } from "./ports.ts";
 

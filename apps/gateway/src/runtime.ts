@@ -1,4 +1,3 @@
-import { GitHubStore } from "./github/index.ts";
 import { sqliteLayer, sqliteReadConnections, type SqliteObservation } from "@canopy/db/sqlite-client";
 import { gatewayInstallationId } from "./sqlite-migrate.ts";
 import { PgClient, PgPool } from "@effect/sql-pg";
@@ -13,6 +12,7 @@ import { selectedMigration } from "./migrate-cli.ts";
 import { BotStore } from "./bots/store.ts";
 import { MessengerStore } from "./messengers/store.ts";
 import { ConnectorStore } from "./connectors/store.ts";
+import { GitHubStore } from "./github/store.ts";
 import { storeHooksLayer } from "./store-hooks.ts";
 import {
   AgentBusStore,

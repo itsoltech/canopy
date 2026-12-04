@@ -1,4 +1,3 @@
-import { graphErrors, repositoryName, type GitHubAccounts, waitForRead } from "../github/index.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { parseIssueUrl, type JsonValue } from "@canopy/domain";
@@ -8,6 +7,10 @@ import { Option, Schema } from "effect";
 import { uuid } from "../agent-environment/composition.ts";
 import { listMcpTools, withMcp } from "../bots/mcp.ts";
 import type { McpConnection } from "../bots/types.ts";
+import { waitForRead } from "../github/client.ts";
+import { graphErrors } from "../github/read-scope.ts";
+import { repositoryName } from "../github/repository-accounts.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid } from "../store/errors.ts";
 import type { IssueAccount } from "./issue-access.ts";
 import { issue, maybeText, payload, projectKey } from "./issue-providers/common.ts";

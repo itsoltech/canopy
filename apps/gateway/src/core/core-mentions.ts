@@ -1,4 +1,4 @@
-import { githubName } from "../github/index.ts";
+import { githubName } from "../github/discovery.ts";
 import { assertWorkerRpcAllowed } from "./action-transaction.ts";
 import { WorkerQueryError } from "../errors.ts";
 import { supportsNativeGoals } from "@canopy/domain/harnesses";

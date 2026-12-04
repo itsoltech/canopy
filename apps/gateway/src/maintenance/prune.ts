@@ -1,8 +1,8 @@
-import { pruneGitHubCache } from "../github/index.ts";
 import { daysFromNow, databaseNow, secondsFromNow, rowLock, isSqlite } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { compactBotCommands } from "../store/command-tools.ts";
+import { pruneGitHubCache } from "../github/prune-cache.ts";
 import { pruneDiagnostics } from "./diagnostics.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import { pruneComposerDrafts } from "../drafts/query.ts";

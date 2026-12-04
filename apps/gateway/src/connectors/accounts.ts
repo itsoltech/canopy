@@ -1,5 +1,5 @@
-import { availableConnector } from "../github/index.ts";
 import { rowLock } from "../store/storage-sql.ts";
+import { availableConnector } from "../github/installed-repositories.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { decodeAccountRows, fail, type AccountRow, type ExecutionSource } from "./records.ts";

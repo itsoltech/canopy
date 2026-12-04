@@ -1,9 +1,11 @@
-import { githubName, type GitHubAccounts, waitForRead } from "../github/index.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { QueryCache } from "@canopy/domain/shared-query";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { McpConnection } from "../bots/types.ts";
+import { waitForRead } from "../github/client.ts";
+import { githubName } from "../github/discovery.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { SettingsConflict } from "../store/settings-version.ts";
 import type { ConnectorsRuntime } from "./runtime.ts";

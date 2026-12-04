@@ -1,7 +1,7 @@
-import { availableConnector } from "../github/index.ts";
 import { rowLock, isSqlite } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
+import { availableConnector } from "../github/installed-repositories.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 
 function grantedConnector(sql: SqlClient.SqlClient, owner: string, bot: string) {

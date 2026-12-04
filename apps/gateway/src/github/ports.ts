@@ -37,9 +37,12 @@ export interface PrCheckWatchesHost {
   run<A, E>(effect: Effect.Effect<A, E, PrCheckWatchStore>): Promise<A>;
   /** Announce a queued note turn and start it when the thread is free. */
   queued(threadId: string, turn: TurnRow): Promise<void>;
+  /** Recover a note turn committed before its dispatch. */
   pump(threadId: string): Promise<void>;
+  /** A steer was stored: send it to the worker. */
   steered(steerId: string): Promise<void>;
   log(message: string): void;
+  /** A watch started or ended: the thread's pull request list (its active watches) changed. */
   changed(threadId: string): Promise<void>;
 }
 

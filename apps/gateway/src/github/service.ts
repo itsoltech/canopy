@@ -21,13 +21,22 @@ export class GitHubService {
 
   constructor(host: GitHubHost, runtime: GitHubRuntime, owner: string, options?: GitHubOptions) {
     this.#host = host;
-    this.accounts = new GitHubAccounts(runtime, owner, options, host.publishThreads, host.archiveMergedThread, () =>
-      this.checkWatches.beforeMergeArchive(),
+    this.accounts = new GitHubAccounts(
+      runtime,
+      owner,
+      options,
+      (ids) => host.publishThreads(ids),
+      (id) => host.archiveMergedThread(id),
+      () => this.checkWatches.beforeMergeArchive(),
     );
     this.checkWatches = new PrCheckWatches(this.accounts, host);
     this.detection = new GitHubDetection(this.accounts, host);
   }
 
+  /**
+   * Start all GitHub loops. During shutdown, checkWatches.stop() drains alongside backgroundTasks.stop()
+   * after thread repairs stop. stopDetectionAndAccounts() shuts down the remaining loops independently.
+   */
   start() {
     this.accounts.device.start();
     this.accounts.background.start();

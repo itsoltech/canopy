@@ -1,4 +1,3 @@
-import { githubName, searchGitHubMentions, type GitHubAccounts } from "../github/index.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { exactTrackerMatch, issueTrackerName, parseIssueUrl } from "@canopy/domain";
@@ -7,6 +6,9 @@ import { CompatibilityCallToolResultSchema } from "@modelcontextprotocol/sdk/typ
 import { Effect } from "effect";
 import { listMcpTools, withMcp } from "../bots/mcp.ts";
 import type { McpConnection } from "../bots/types.ts";
+import { githubName } from "../github/discovery.ts";
+import { searchGitHubMentions } from "../github/issue-mentions.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid } from "../store/errors.ts";
 import type { IssueAccount } from "./issue-access.ts";
 import { searchProviderIssues } from "./issue-providers.ts";
