@@ -40,6 +40,10 @@ export function lifecycleFixture() {
     published: true,
     fork: false,
     rejected: false,
+    compareFails: false,
+    // Commits in a long comparison, oldest first, paged as GitHub does; zero answers the short one.
+    compareTotal: 0,
+    compareTip: "",
     existing: false,
     existingHead: "",
     lost: false,
@@ -269,12 +273,54 @@ export function lifecycleFixture() {
           : Response.json({}, { status: 404 });
       }
 
-      if (path.includes("/compare/"))
+      if (path.includes("/compare/") && state.compareTotal) {
+        const perPage = Number(url.searchParams.get("per_page") ?? 30),
+          page = Number(url.searchParams.get("page") ?? 1);
+
+        const numbers = Array.from({ length: state.compareTotal }, (_, i) => i + 1).slice(
+          (page - 1) * perPage,
+          page * perPage,
+        );
+
         return Response.json({
-          total_commits: 1,
-          commits: [{ sha: state.head, commit: { message: "feat: improve branch lifecycle" } }],
-          files: [{ filename: "src/safe.ts", patch: "@@ -1 +1 @@\n-old\n+new" }],
+          total_commits: state.compareTotal,
+          commits: numbers.map((n) => ({
+            sha: n === state.compareTotal ? state.compareTip || state.head : n.toString(16).padStart(40, "0"),
+            commit: { message: `commit ${n}` },
+          })),
+          ...(page === 1 && { files: [{ filename: "src/long.ts", additions: 1, deletions: 1 }] }),
         });
+      }
+
+      if (path.includes("/compare/"))
+        return state.compareFails
+          ? Response.json({ message: "Not Found" }, { status: 404 })
+          : Response.json({
+              total_commits: 2,
+              behind_by: 3,
+              commits: [
+                {
+                  sha: "1".repeat(40),
+                  author: null,
+                  commit: {
+                    message: "fix: keep the base",
+                    author: { name: "Local Author", date: "2026-12-01T10:00:00Z" },
+                  },
+                },
+                {
+                  sha: state.head,
+                  author: { login: "octocat" },
+                  commit: {
+                    message: "feat: improve branch lifecycle\n\nLonger body",
+                    author: { name: "Octo Cat", date: "2026-12-02T10:00:00Z" },
+                  },
+                },
+              ],
+              files: [
+                { filename: "src/safe.ts", additions: 7, deletions: 2, patch: "@@ -1 +1 @@\n-old\n+new" },
+                { filename: "src/other.ts", additions: 5, deletions: 0 },
+              ],
+            });
 
       if (path.endsWith("/pulls/42/merge"))
         return request.json().then((json) => {

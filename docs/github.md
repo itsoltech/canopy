@@ -804,10 +804,26 @@ gateway ponownie sprawdza dostęp. Starsza ścieżka MCP i lokalne sprawdzenia g
 ### Create PR z gałęzi wątku
 
 Jawne **Create pull request** odczytuje ten sam kontekst git i automatycznie rozwiązuje konta
-head oraz base według dostępu. Nagłówek zaczyna się od owner/repo, następnie pokazuje
-head → base bez pustego separatora konta. Base pochodzi z zapisanego base wątku, jeśli nadal
+head oraz base według dostępu. Cel PR stoi w jednej ramce nad polami: pierwszy wiersz
+pokazuje owner/repo, przełącznik konta i odświeżenie gałęzi, drugi head → base w jednej linii.
+Długa nazwa head skraca się w środku i zachowuje końcówkę, a gałąź forka ma postać owner:branch.
+Pod gałęziami ramka pokazuje porównanie z GitHub Compare: liczbę commitów i plików, dodane
+i usunięte linie, opóźnienie względem base oraz commity od najnowszego na linii, która
+kontynuuje ikonę gałęzi. Widać trzy commity, resztę (do 50) rozwija **Show N more commits**.
+Gateway czeka na porównanie najwyżej 4 s i dzieli wynik w cache z **Draft with agent**.
+Błąd albo przekroczenie czasu pomija tylko podgląd, a formularz działa dalej. GitHub podaje
+najwyżej 300 plików, więc przy tej granicy liczby są dolnym oszacowaniem.
+Base pochodzi z zapisanego base wątku, jeśli nadal
 istnieje, albo z domyślnej gałęzi repo; kompaktowy picker pozwala go zmienić. Przełącznik
-konta pojawia się tylko przy kilku kontach z dostępem. **Draft with agent** i **Review pull request**
+konta pojawia się tylko przy kilku kontach z dostępem. Dopóki tytuł i opis są puste,
+zamiast pól stoi karta **Let the agent write it** z **Draft with agent** i **Write it myself**.
+Karta znika, gdy nie ma z czego pisać (nieopublikowana gałąź, brak nowych commitów).
+Karta, placeholdery draftowania i pola dzielą jeden obszar, który płynnie dopasowuje wysokość,
+a nowa zawartość pojawia się z przenikaniem. Placeholdery mają wymiary pól, więc gotowy tekst
+nie przesuwa układu. Po **Write it myself** i po udanym draftowaniu fokus trafia do tytułu.
+Pola zostają widoczne także po ich wyczyszczeniu. Tytuł ma widoczną etykietę, a
+**Draft with agent** stoi w jej wierszu, tak jak **Preview** przy opisie. Stopka trzyma
+**Create as draft** w jednym wierszu z przyciskami. **Draft with agent** i **Review pull request**
 działają po uzyskaniu wymaganych pól oraz opublikowanego head SHA.
 Canopy nie wykonuje push ani tworzenia forka w tle. Osobne komunikaty rozróżniają brak
 opublikowanej gałęzi i lokalne niewypchnięte commity. Istniejące API nie ma akcji push;
