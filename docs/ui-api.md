@@ -2319,11 +2319,15 @@ Klienci (`@canopy/client-state/ui-services`):
   (`gateway-deadlines.ts` rozpoznaje metody po nazwie) i logowanie błędów.
   Mobile zwraca je jako `domains` obok `api`.
 - `uiServiceFallback` obsługuje starszy gateway, np. serwer, z którym łączy się
-  Desktop w trybie zdalnym. Dopóki usługa nie odpowiedziała poprawnie,
-  `Unimplemented` powtarza wywołanie raz jako metodę `GatewayService`, a kolejne
-  wywołania tej usługi idą od razu tą ścieżką. Strumień serwera powtarza jedno
-  zapamiętane żądanie. Po udanym wywołaniu domenowym `Unimplemented` jest
-  odpowiedzią handlera i nie powoduje powtórzenia.
+  Desktop w trybie zdalnym. Przed pierwszym wywołaniem domenowym czyta
+  `GetClientCapabilities`. Gateway z tą zmianą zwraca nazwy obsługiwanych usług
+  w `ClientCapabilities.domain_ui_services`. Wywołanie idzie ścieżką usługi
+  domenowej tylko wtedy, gdy gateway ją wymienia; w przeciwnym razie idzie jako
+  metoda `GatewayService` o tej samej nazwie. Klient nigdy nie wysyła wywołania
+  drugi raz, więc `Unimplemented` z handlera nie powtarza efektów ubocznych.
+  Nieudany odczyt możliwości (poza `Unimplemented` starego gatewaya) i
+  `Unimplemented` na ścieżce domenowej sprawiają, że następne wywołanie czyta
+  możliwości ponownie.
 
 Trasy BFF (`apps/web/src/lib/server/rpc-route.ts`):
 

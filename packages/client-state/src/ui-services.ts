@@ -24,114 +24,71 @@ export function uiDomainClients(transport: Transport): UiDomainClients {
   };
 }
 
-/** Whether calls of a domain service go to its own path or, on an older gateway, to GatewayService. */
-type ServicePath = "domain" | "gateway";
+const PROBE_TIMEOUT_MS = 2500;
+const NONE: ReadonlySet<string> = new Set();
 
 /**
- * An older gateway serves only GatewayService and answers a domain path with Unimplemented before any handler runs.
- * Until a service is known to be served, that answer repeats the call once as the GatewayService twin, and later
- * calls of the service go straight there. Once a domain path has succeeded, Unimplemented is the handler's own
- * answer and is never repeated. GatewayService and all other calls pass through unchanged.
+ * Sends a domain call on its own path only when the gateway lists the service in
+ * `ClientCapabilities.domain_ui_services`; otherwise it goes out as the GatewayService twin. The side-effect-free
+ * capabilities read happens once per transport and before the first domain call, so no call is ever sent twice.
+ * A failed read or a domain path answering Unimplemented makes the next domain call read them again.
+ * GatewayService and all other calls pass through unchanged.
  */
 export function uiServiceFallback(transport: Transport): Transport {
-  const paths = new Map<string, ServicePath>();
+  let served: Promise<ReadonlySet<string>> | undefined;
 
-  const domainTwin = <M extends DescMethod>(method: M) => {
+  function capabilities() {
+    served ??= transport
+      .unary(ui.GatewayService.method.getClientCapabilities, undefined, PROBE_TIMEOUT_MS, undefined, {}, undefined)
+      .then(
+        (response) => new Set(response.message.domainUiServices),
+        (cause: unknown) => {
+          // A gateway that predates the handshake serves only GatewayService; any other failure is read again later.
+          if (ConnectError.from(cause).code !== Code.Unimplemented) served = undefined;
+
+          return NONE;
+        },
+      );
+
+    return served;
+  }
+
+  /** The method to send: the domain method when served, else its GatewayService twin, else `method` itself. */
+  async function target<M extends DescMethod>(method: M): Promise<M> {
     const twin = ui.gatewayMethodOf(method);
 
-    return twin === method ? undefined : twin;
-  };
+    if (!twin || twin === method) return method;
 
-  /** Records an attempt's failure; true when the call should be repeated on GatewayService. */
-  const fallsBack = (service: string, cause: unknown) => {
-    if (ConnectError.from(cause).code !== Code.Unimplemented) return false;
+    return (await capabilities()).has(method.parent.typeName) ? method : twin;
+  }
 
-    // A gateway can be replaced by an older one while this client lives: the next call checks again.
-    if (paths.get(service) === "domain") {
-      paths.delete(service);
+  /** A domain path answering Unimplemented: an older gateway may have taken over, so read the capabilities again. */
+  function forget(method: DescMethod, cause: unknown) {
+    const twin = ui.gatewayMethodOf(method);
 
-      return false;
-    }
-
-    paths.set(service, "gateway");
-
-    return true;
-  };
+    if (twin && twin !== method && ConnectError.from(cause).code === Code.Unimplemented) served = undefined;
+  }
 
   const unary: Transport["unary"] = async (method, signal, timeoutMs, header, input, contextValues) => {
-    const twin = domainTwin(method);
-    const service = method.parent.typeName;
-
-    if (!twin) return transport.unary(method, signal, timeoutMs, header, input, contextValues);
-
-    if (paths.get(service) === "gateway") return transport.unary(twin, signal, timeoutMs, header, input, contextValues);
+    const sent = await target(method);
 
     try {
-      const response = await transport.unary(method, signal, timeoutMs, header, input, contextValues);
-      paths.set(service, "domain");
-
-      return response;
+      return await transport.unary(sent, signal, timeoutMs, header, input, contextValues);
     } catch (cause) {
-      if (!fallsBack(service, cause)) throw cause;
-
-      return transport.unary(twin, signal, timeoutMs, header, input, contextValues);
+      forget(sent, cause);
+      throw cause;
     }
   };
 
   const stream: Transport["stream"] = async (method, signal, timeoutMs, header, input, contextValues) => {
-    const twin = domainTwin(method);
-    const service = method.parent.typeName;
-
-    // UI streams are server streams with one request; only those can be repeated.
-    if (!twin || method.methodKind !== "server_streaming")
-      return transport.stream(method, signal, timeoutMs, header, input, contextValues);
-
-    if (paths.get(service) === "gateway")
-      return transport.stream(twin, signal, timeoutMs, header, input, contextValues);
-    const requests: typeof input extends AsyncIterable<infer I> ? I[] : never = [];
-
-    for await (const request of input) requests.push(request);
-
-    async function* replay() {
-      yield* requests;
-    }
-
-    const retry = () => transport.stream(twin, signal, timeoutMs, header, replay(), contextValues);
-    let response: Awaited<ReturnType<typeof retry>>;
+    const sent = await target(method);
 
     try {
-      response = await transport.stream(method, signal, timeoutMs, header, replay(), contextValues);
+      return await transport.stream(sent, signal, timeoutMs, header, input, contextValues);
     } catch (cause) {
-      if (!fallsBack(service, cause)) throw cause;
-
-      return retry();
+      forget(sent, cause);
+      throw cause;
     }
-
-    const first = response.message[Symbol.asyncIterator]();
-
-    // Depending on the protocol, the status of an unknown path can also arrive as the first read.
-    async function* messages() {
-      try {
-        let next: Awaited<ReturnType<typeof first.next>>;
-
-        try {
-          next = await first.next();
-        } catch (cause) {
-          if (!fallsBack(service, cause)) throw cause;
-          yield* (await retry()).message;
-
-          return;
-        }
-
-        paths.set(service, "domain");
-
-        for (; !next.done; next = await first.next()) yield next.value;
-      } finally {
-        await first.return?.();
-      }
-    }
-
-    return { ...response, message: messages() };
   };
 
   return { unary, stream };

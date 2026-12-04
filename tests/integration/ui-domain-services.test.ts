@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError, type Client, type Transport } from "@connectrpc/connect";
+import { Code, ConnectError, type Client, type ConnectRouter, type Transport } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
 import { startGrpcServer, type RunningGrpcServer } from "@canopy/transport";
@@ -197,8 +197,10 @@ describe("domain UI services on the process and Network access listeners", () =>
     expect(expected.filter((result) => "value" in result)).toHaveLength(ui.DOMAIN_SERVICES.length - 1);
     paths.length = 0;
     expect(await reads(device)).toEqual(expected);
-    // The phone reached each domain service itself, not GatewayService through the fallback.
-    expect(new Set(paths.map((path) => path.split("/")[1]))).toEqual(
+    // One capabilities read, then the phone reached each domain service itself, never a GatewayService twin.
+    const probe = `/${ui.GatewayService.typeName}/${ui.GatewayService.method.getClientCapabilities.name}`;
+    expect(paths.filter((path) => path === probe)).toHaveLength(1);
+    expect(new Set(paths.flatMap((path) => (path === probe ? [] : [path.split("/")[1]])))).toEqual(
       new Set(ui.DOMAIN_SERVICES.map((service) => service.typeName)),
     );
 
@@ -222,48 +224,87 @@ describe("domain UI services on the process and Network access listeners", () =>
   }, 30_000);
 });
 
-describe("domain UI clients against a gateway that predates them", () => {
-  let older: RunningGrpcServer;
+describe("domain UI clients choose a path from the gateway's capabilities", () => {
+  const servers: RunningGrpcServer[] = [];
   const reached: string[] = [];
+  let handled = 0;
 
-  /** Records the service of each attempt below the fallback. */
+  /** Records the path of each call below the fallback. */
   const recording = (transport: Transport): Transport => ({
-    unary: (method, ...rest) => (reached.push(method.parent.typeName), transport.unary(method, ...rest)),
-    stream: (method, ...rest) => (reached.push(method.parent.typeName), transport.stream(method, ...rest)),
+    unary: (method, ...rest) => (
+      reached.push(`${method.parent.typeName}/${method.name}`),
+      transport.unary(method, ...rest)
+    ),
+    stream: (method, ...rest) => (
+      reached.push(`${method.parent.typeName}/${method.name}`),
+      transport.stream(method, ...rest)
+    ),
   });
 
-  beforeAll(async () => {
-    older = await startGrpcServer({
-      routes: (router) =>
-        router.service(ui.GatewayService, {
-          getComputers: () => ({ listenerEnabled: true }),
-          async *watchBotConversation(request) {
-            yield { statusLine: request.botId };
-          },
-        }),
+  const gateway = (name: string) => `${ui.GatewayService.typeName}/${name}`;
+
+  async function serve(routes: (router: ConnectRouter) => void) {
+    const server = await startGrpcServer({ routes });
+    servers.push(server);
+    reached.length = 0;
+
+    return uiDomainClients(uiServiceFallback(recording(createGrpcTransport({ baseUrl: server.url }))));
+  }
+
+  const older = (router: ConnectRouter, capabilities: boolean) =>
+    router.service(ui.GatewayService, {
+      ...(capabilities && { getClientCapabilities: () => ({ gatewayVersion: "0.12.0" }) }),
+      getComputers: () => ({ listenerEnabled: true }),
+      async *watchBotConversation(request) {
+        yield { statusLine: request.botId };
+      },
     });
-  });
 
   afterAll(async () => {
-    await older?.close();
+    await Promise.all(servers.map((server) => server.close()));
   });
 
-  test("a domain call repeats once as its GatewayService twin, then goes there directly", async () => {
-    const domains = uiDomainClients(uiServiceFallback(recording(createGrpcTransport({ baseUrl: older.url }))));
+  test("an older gateway gets every domain call as its GatewayService twin, once", async () => {
+    for (const capabilities of [true, false]) {
+      const domains = await serve((router) => older(router, capabilities));
 
-    expect((await domains.computers.getComputers({})).listenerEnabled).toBe(true);
-    expect((await domains.computers.getComputers({})).listenerEnabled).toBe(true);
-    expect(reached).toEqual([ui.ComputerService.typeName, ui.GatewayService.typeName, ui.GatewayService.typeName]);
+      expect((await domains.computers.getComputers({})).listenerEnabled).toBe(true);
+      expect((await domains.computers.getComputers({})).listenerEnabled).toBe(true);
+      const statuses: string[] = [];
 
-    reached.length = 0;
-    const statuses: string[] = [];
+      for await (const conversation of domains.bots.watchBotConversation({ botId: "bot-1" }))
+        statuses.push(conversation.statusLine);
+      expect(statuses).toEqual(["bot-1"]);
+      expect(reached).toEqual([
+        gateway("GetClientCapabilities"),
+        gateway("GetComputers"),
+        gateway("GetComputers"),
+        gateway("WatchBotConversation"),
+      ]);
+    }
+  }, 15_000);
 
-    for await (const conversation of domains.bots.watchBotConversation({ botId: "bot-1" }))
-      statuses.push(conversation.statusLine);
-    expect(statuses).toEqual(["bot-1"]);
-    expect(reached).toEqual([ui.BotService.typeName, ui.GatewayService.typeName]);
+  test("a handler's own Unimplemented is never sent again as a GatewayService call", async () => {
+    handled = 0;
 
-    // An unknown GatewayService method stays Unimplemented: there is nothing older to fall back to.
-    expect(await codeOf(domains.computers.getMoves({}))).toBe(Code.Unimplemented);
+    const domains = await serve((router) => {
+      router.service(ui.GatewayService, {
+        getClientCapabilities: () => ({ domainUiServices: [ui.ComputerService.typeName] }),
+        getComputers: () => ({ listenerEnabled: true }),
+      });
+      router.service(ui.ComputerService, {
+        getComputers: () => {
+          handled++;
+          throw new ConnectError("Not here", Code.Unimplemented);
+        },
+      });
+    });
+
+    const computers = `${ui.ComputerService.typeName}/GetComputers`;
+    expect(await codeOf(domains.computers.getComputers({}))).toBe(Code.Unimplemented);
+    expect(await codeOf(domains.computers.getComputers({}))).toBe(Code.Unimplemented);
+    expect(handled).toBe(2);
+    // Each Unimplemented answer makes the next call read the capabilities again; nothing is replayed.
+    expect(reached).toEqual([gateway("GetClientCapabilities"), computers, gateway("GetClientCapabilities"), computers]);
   }, 15_000);
 });
