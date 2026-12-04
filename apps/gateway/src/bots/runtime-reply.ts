@@ -1,6 +1,6 @@
 import { runDatabase } from "../database-runner.ts";
 import { SqlClient } from "effect/sql";
-import { botConversationAccessKey } from "./conversation-access-key.ts";
+import { botConversationAccess } from "./conversation-access-key.ts";
 import { Provider } from "@canopy/contracts";
 import { botApprovalContext } from "./approval-context.ts";
 import type { BotModel, BotTurn, ModelInput } from "./types.ts";
@@ -30,10 +30,10 @@ export async function botModelContext(
   turn.input = await runParkedApproval(runtime, options, turn, abort);
   const access = await runtime.run((s) => s.memoryAccess(options.userId, turn));
 
-  const conversationAccessKey = access.messagingTurn
+  const conversationAccess = access.messagingTurn
     ? await runDatabase(
         options.runtime,
-        SqlClient.SqlClient.use((sql) => botConversationAccessKey(sql, options.userId, turn.bot_id)),
+        SqlClient.SqlClient.use((sql) => botConversationAccess(sql, options.userId, turn.bot_id)),
       )
     : undefined;
 
@@ -80,7 +80,7 @@ export async function botModelContext(
       isolatedInput,
       sharedConversation,
       ...(row.history_generation && { historyGeneration: row.history_generation }),
-      ...(conversationAccessKey !== undefined && { conversationAccessKey }),
+      ...(conversationAccess && { conversationAccess }),
       slackContextKey,
       memoryContext: memory,
       signal: abort.signal,

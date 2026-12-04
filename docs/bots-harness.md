@@ -1,5 +1,9 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-04, kod źródłowy). Dodanie narzędzi konektora może zachować
+natywną sesję bota. W tej samej rozmowie Canopy wskazuje modelowi narzędzia
+dodane i usunięte od poprzedniej tury. [Wznowienie sesji](#wznowienie-sesji)
+
 Status (2026-12-04, kod źródłowy). Po odbudowie sesji starszy kontekst rozmowy
 można odczytać z gatewaya przez `read_conversation_history`. `read_attachment`
 przekazuje zawartość pliku jako wynik narzędzia przy włączonym **Files** i zgodnym
@@ -331,6 +335,13 @@ nazwy w katalogu bieżącej tury.
 Klucz dostępu do wspólnej sesji obejmuje zakres projektów bota i rewizje
 przyznanych kont konektorów. Wymiana poświadczeń konta wymusza odbudowę
 sesji także wtedy, gdy nazwy i schematy narzędzi pozostały takie same.
+Worker może zachować sesję tej samej rozmowy po dodaniu narzędzi konektora,
+jeśli zakres projektów i pozostałe ustawienia są zgodne, dotychczasowe konta
+i narzędzia mają te same powiązania, a kursor historii nadal pasuje. Odebranie
+konta, którego narzędzi bot w sesji nie użył, również pozwala zachować sesję.
+Worker przekazuje modelowi zmiany katalogu oraz włączenie lub wyłączenie dostępu
+do plików i sieci. O dopuszczeniu wywołania nadal rozstrzyga gateway przy każdym
+żądaniu. Cofnięcie dostępu do treści użytej w sesji może wymagać odbudowy.
 
 Prywatne notatki, handoff, treść załącznika lub wynik narzędzia pracującego
 w zakresie źródła ograniczają dalsze użycie sesji. Dotyczy to m.in. narzędzi

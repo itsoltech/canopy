@@ -1,6 +1,7 @@
 import type { JsonValue as ProtoJson } from "@bufbuild/protobuf";
 import type { bots } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
+import type { BotConversationAccess } from "./conversation-access-key.ts";
 
 /** Stored on the call and returned to the model as JSON; `JSON.stringify` drops undefined members. */
 export type ToolResult = JsonValue | undefined | readonly ToolResult[] | { readonly [key: string]: ToolResult };
@@ -67,7 +68,7 @@ export interface ModelInput {
   isolatedInput?: boolean;
   sharedConversation?: boolean;
   historyGeneration?: string;
-  conversationAccessKey?: string;
+  conversationAccess?: BotConversationAccess;
   sourceScopedContext?: boolean;
   configuration: bots.BotConfiguration;
   instructions: string;

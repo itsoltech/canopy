@@ -41,7 +41,10 @@ describe.skipIf(!dockerAvailable)("bot settings refresh the hidden harness, pres
 
   function expectRebuilt(next: Awaited<ReturnType<typeof probe>>, prior: Awaited<ReturnType<typeof probe>>) {
     expect(next.session).not.toBe(prior.session);
-    const json = next.context.prompt.split("\n\nCurrent input:\n")[0]!.split("never repeat them):\n")[1]!;
+    const [context] = next.context.prompt.split("\n\nCurrent input:\n");
+    const historyLine = context!.indexOf("Conversation history from Canopy");
+    expect(historyLine).toBeGreaterThanOrEqual(0);
+    const json = context!.slice(context!.indexOf("\n", historyLine) + 1);
     const history = Schema.decodeSync(Schema.fromJsonString(History))(json);
     expect(history.slice(0, prior.conversation.messages.length)).toEqual(
       prior.conversation.messages.map((m) => ({

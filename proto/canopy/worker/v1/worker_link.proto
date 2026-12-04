@@ -1290,6 +1290,12 @@ message BotConversationSession {
   string cursor = 3;
   // Scoped memory or internal handoff included in this turn’s provider input.
   bool source_scoped_context = 4;
+  // Session settings and non-connector access. Empty means the continuity snapshot is unavailable.
+  string continuity_key = 5;
+  // Authorized connector account ID to its access and catalog fingerprint.
+  map<string, string> connector_fingerprints = 6;
+  // Offered tool name to "<account_id>/<binding_digest>". The digest also binds the remote tool.
+  map<string, string> connector_tool_fingerprints = 7;
 }
 
 message SteerBotTurn {
