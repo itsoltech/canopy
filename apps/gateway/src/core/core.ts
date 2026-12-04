@@ -10,6 +10,7 @@ import {
   createCoreBots,
   createCoreBus,
   createCoreGitHub,
+  createCoreMessengers,
   createCoreConnectors,
   createCoreEnvironment,
   createCoreScheduler,
@@ -30,7 +31,7 @@ import { BotsRuntime } from "../bots/runtime.ts";
 import { ThreadSecrets } from "./thread-secrets.ts";
 import { ActionContext } from "./action-context.ts";
 import type { ConnectorsRuntime } from "../connectors/index.ts";
-import { MessengerRuntime } from "../messengers/runtime.ts";
+import type { MessengerRuntime } from "../messengers/index.ts";
 import { WorkerAdministration } from "./worker-administration.ts";
 import { MobileDevices } from "./mobile-devices.ts";
 import { MobilePush } from "../push/mobile-push.ts";
@@ -306,7 +307,7 @@ export class GatewayCore {
     this.connectors = createCoreConnectors(this, options);
     this.bots = createCoreBots(this, options);
     this.link = createCoreWorkerLink(this);
-    this.messengers = new MessengerRuntime(this, options);
+    this.messengers = createCoreMessengers(this, options);
     this.updates = createCoreUpdates(this, options);
     this.workers = new WorkerAdministration({
       runtime: options.runtime,
