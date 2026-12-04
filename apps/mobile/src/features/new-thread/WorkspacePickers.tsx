@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Text, View, useWindowDimensions } from "react-native";
 import type { GitRef, GitRefs } from "@canopy/contracts";
 import { headLabel, shortWorktreePath } from "@canopy/domain/git-heads";
+import { basename } from "@canopy/domain/humanize";
 import { PickerSheet } from "../../ui/Picker";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
@@ -9,12 +10,17 @@ import { composerGeometry } from "../composer/geometry";
 import { Skeleton } from "../../ui/Skeleton";
 import { ComposerPill } from "../threads/ComposerBox";
 import type { WorkspaceChoice, WorkspaceDraft } from "./useWorkspaceDraft";
+import { WorkspaceBranchPill } from "./WorkspaceBranchPill";
 
 const choiceIcon = (choice: WorkspaceChoice) =>
   choice.kind === "checkout" ? "folder-open" : choice.kind === "new" ? "square-2-stack" : "git-fork";
 
 const choiceLabel = (choice: WorkspaceChoice) =>
-  choice.kind === "existing" ? headLabel(choice.worktree) : choice.kind === "new" ? "New worktree" : "Current checkout";
+  choice.kind === "existing"
+    ? basename(choice.worktree.path)
+    : choice.kind === "new"
+      ? "New worktree"
+      : "Current checkout";
 
 /**
  * The new thread's workspace pill and, next to it, the branch (docs/worktrees.md): the project's checkout, a new git
@@ -58,7 +64,10 @@ function WorkspaceControls({ draft }: { draft: WorkspaceDraft }) {
           <ComposerPill
             icon={choiceIcon(draft.choice)}
             title={choiceLabel(draft.choice)}
-            disabled={!draft.canPick}
+            accessibilityLabel={
+              draft.choice.kind === "existing" ? `Worktree, ${draft.choice.worktree.path}` : undefined
+            }
+            disabled={!draft.canPick || draft.branchSwitch.busy}
             onPress={() => {
               draft.refresh();
               setPicker("workspace");
@@ -77,8 +86,11 @@ function WorkspaceControls({ draft }: { draft: WorkspaceDraft }) {
             }}
           />
         </View>
+      ) : draft.canSwitch ? (
+        <View style={pillSlot}>
+          <WorkspaceBranchPill key={choiceKey(draft.choice)} draft={draft} />
+        </View>
       ) : draft.branch ? (
-        // The checkout's or the worktree's branch only shows: switching it here could change other threads' files.
         <View style={[styles.row, pillSlot, { gap: 4, paddingHorizontal: 6 }]}>
           <Icon name="git-fork" size={14} color={c.muted} />
           <Text numberOfLines={1} style={[styles.meta, { color: c.muted, flexShrink: 1, fontFamily: "monospace" }]}>

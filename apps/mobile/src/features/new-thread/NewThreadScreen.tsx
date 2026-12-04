@@ -23,6 +23,7 @@ import { permissionLabel, permissionLook, PermissionPickerSheet } from "../threa
 import { useNewThread } from "./useNewThread";
 import { WorkerPickerSheet } from "./WorkerPickerSheet";
 import { WorkspacePills } from "./WorkspacePickers";
+import { FailureDetails } from "./FailureDetails";
 import { MentionSuggestions } from "../composer/MentionSuggestions";
 import { ComposerViewport } from "../composer/ComposerViewport";
 import { SkeletonScope } from "../../ui/Skeleton";
@@ -108,12 +109,14 @@ export function NewThreadScreen() {
                   icon="folder-open"
                   leading={project ? <ProjectMark project={project} /> : undefined}
                   title={project?.name ?? "Choose a project"}
+                  disabled={state.workspaceDraft.branchSwitch.busy}
                   onPress={() => setPicker("project")}
                 />
                 <ComposerPill
                   icon="computer-desktop"
                   title={worker?.name ?? "Choose a worker"}
                   warning={!state.workerPresence.online}
+                  disabled={state.workspaceDraft.branchSwitch.busy}
                   onPress={() => setPicker("worker")}
                 />
                 <View style={{ marginLeft: "auto", maxWidth: "100%" }}>
@@ -134,6 +137,7 @@ export function NewThreadScreen() {
                 </>
               )}
             </SkeletonScope>
+            <WorkspaceBranchFeedback feedback={state.workspaceDraft.branchSwitch.feedback} />
             {!state.initialLoading && blocker && blocker !== message.files.blocker ? <Notice>{blocker}</Notice> : null}
             {!state.sendBlocked && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
             {error ? <Notice error>{error}</Notice> : null}
@@ -148,6 +152,17 @@ export function NewThreadScreen() {
         advisorDisabled={advisorDisabled}
       />
     </ScreenFrame>
+  );
+}
+
+function WorkspaceBranchFeedback({ feedback }: { feedback: State["workspaceDraft"]["branchSwitch"]["feedback"] }) {
+  if (!feedback) return null;
+
+  return (
+    <View>
+      <Notice error={feedback.error}>{feedback.message}</Notice>
+      {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
+    </View>
   );
 }
 

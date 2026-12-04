@@ -4,14 +4,13 @@ import Animated from "react-native-reanimated";
 import type { ui } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
 import { Rule, Spinner } from "../../ui/Badge";
-import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Chevron } from "../../ui/MotionViews";
 import { useAnchoredToggle } from "../../ui/feed-anchor";
 import { useReducedMotion } from "../../ui/motion";
 import { font, useColors, useTypography } from "../../ui/theme";
 import { TimelineDisclosure } from "../timeline/TimelineDisclosure";
-import { useCopyText } from "../viewers/useCopyText";
+import { FailureDetails } from "./FailureDetails";
 import type { ThreadCreation } from "./thread-creations";
 
 const prepared = "Thread prepared";
@@ -136,33 +135,7 @@ function PreparationStep({ step, active }: { step: ui.CreateThreadProgress; acti
         </View>
         <Text style={[type.meta, { color, width: type.meta.fontSize * 6.5, textAlign: "right" }]}>{status}</Text>
       </View>
-      {failed && step.detail ? <FailureDetails detail={step.detail} /> : null}
-    </View>
-  );
-}
-
-function FailureDetails({ detail }: { detail: string }) {
-  const c = useColors();
-  const type = useTypography();
-  const [expanded, setExpanded] = useState(false);
-  const { copy } = useCopyText(detail);
-
-  return (
-    <View style={layout.details}>
-      <Button
-        title={expanded ? "Hide details" : "Show details"}
-        variant="text"
-        size="sm"
-        onPress={() => setExpanded(!expanded)}
-      />
-      {expanded && (
-        <>
-          <Text selectable style={[type.meta, { color: c.muted }]}>
-            {detail}
-          </Text>
-          <Button title="Copy details" variant="text" size="sm" onPress={() => void copy()} />
-        </>
-      )}
+      {failed && step.detail ? <FailureDetails detail={step.detail} style={layout.details} /> : null}
     </View>
   );
 }
@@ -175,5 +148,5 @@ const layout = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   indicator: { width: 16, alignItems: "center", justifyContent: "center" },
   label: { flex: 1, minWidth: 0 },
-  details: { paddingLeft: 24, gap: 4 },
+  details: { paddingLeft: 24 },
 });
