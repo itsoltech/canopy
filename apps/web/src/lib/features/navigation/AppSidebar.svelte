@@ -64,6 +64,7 @@
   } = $props();
 
   const overview = useOverview();
+
   const newThreadHref = $derived(
     currentProjectId && overview.projectChoice(currentProjectId)
       ? `/threads/new?project=${encodeURIComponent(currentProjectId)}`
