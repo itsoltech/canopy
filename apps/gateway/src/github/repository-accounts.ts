@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import type { GitHubClient } from "./client.ts";
 import { accountView, uuid } from "./records.ts";
 import { Repository } from "./schemas.ts";

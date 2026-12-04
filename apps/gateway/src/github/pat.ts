@@ -4,7 +4,7 @@ import { rowLock, databaseNow } from "../store/storage-sql.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Cause, Effect, Exit } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
+import type { GitHubRuntime } from "./ports.ts";
 import { ConnectorStore } from "../connectors/store.ts";
 import type { AccountRow } from "./records.ts";
 import type { AccountRow as ConnectorAccount } from "../connectors/records.ts";
@@ -13,7 +13,7 @@ import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 export class GitHubPat {
   readonly run: <A, E>(effect: Effect.Effect<A, E, ConnectorStore | SqlClient.SqlClient>) => Promise<A>;
   constructor(
-    readonly runtime: CoreRuntime,
+    runtime: GitHubRuntime,
     readonly owner: string,
   ) {
     this.run = async (effect) => {

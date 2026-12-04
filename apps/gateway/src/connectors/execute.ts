@@ -1,3 +1,4 @@
+import type { GitHubAccounts } from "../github/index.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { ConnectorTool } from "@canopy/contracts";
 import type { AttachmentLimits, JsonObject } from "@canopy/domain";
@@ -15,7 +16,6 @@ import {
   slackPostTool,
 } from "./slack-post-tool.ts";
 import { ConnectorFailure, type AccountRow, type Credentials, type ExecutionSource } from "./store.ts";
-import type { GitHubAccounts } from "../github/service.ts";
 import { prepareGitHubCall, type GitHubToolScope } from "./github-repository-call.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
 import { checkConnectorTurn } from "./turn-permissions.ts";

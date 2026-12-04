@@ -245,7 +245,7 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       if (operation === "delete") return;
       await gw.api.setThreadArchived({ threadId: target.id, archived: false });
       await gw.core.backgroundTasks.tick();
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
       expect(await query("SELECT id FROM turns WHERE thread_id=$1::uuid", [target.id])).toHaveLength(1);
 
       const goal = (await query<{ id: string }>("SELECT id FROM goals WHERE thread_id=$1::uuid", [target.id]))[0]!;

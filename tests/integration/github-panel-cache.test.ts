@@ -1,8 +1,8 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { pullRequestAvatar } from "../../apps/gateway/src/github/avatars.ts";
 import { avatarUrl } from "../../apps/gateway/src/github/avatar-url.ts";
 import { GitHubClient } from "../../apps/gateway/src/github/client.ts";
@@ -31,7 +31,7 @@ describe.skipIf(!dockerAvailable)("PR panel cache and actor boundaries", () => {
   const requests = () =>
     [...fixture.counts].filter(([key]) => key.startsWith("/")).reduce((sum, [, count]) => sum + count, 0);
 
-  async function openPanel(prs = gw.core.github.prs) {
+  async function openPanel(prs = gw.core.github.accounts.prs) {
     const controller = new AbortController();
 
     const stream = watchPullRequest(
@@ -175,7 +175,7 @@ describe.skipIf(!dockerAvailable)("PR panel cache and actor boundaries", () => {
     let second: Promise<github.PullRequestAvatar> | undefined;
 
     try {
-      first = pullRequestAvatar(gw.core.github.prs, request);
+      first = pullRequestAvatar(gw.core.github.accounts.prs, request);
       await entered.promise;
       second = pullRequestAvatar(other.prs, request);
       await missed.promise;
@@ -240,10 +240,12 @@ describe.skipIf(!dockerAvailable)("PR panel cache and actor boundaries", () => {
 
   test("REST conditional requests reuse the projection without spending primary rate budget", async () => {
     const first = await gw.api.listPullRequestCommits({ pullRequestId: pr });
-    const row = await gw.core.github.run((store) => store.owned(gw.userId, account));
+    const row = await gw.core.github.accounts.run((store) => store.owned(gw.userId, account));
 
     const budget = () =>
-      gw.core.github.run((store) => store.budget(row.github_user_id, "core", gw.core.github.http.now()));
+      gw.core.github.accounts.run((store) =>
+        store.budget(row.github_user_id, "core", gw.core.github.accounts.http.now()),
+      );
 
     const before = await budget();
     const second = await gw.api.listPullRequestCommits({ pullRequestId: pr, refresh: true });

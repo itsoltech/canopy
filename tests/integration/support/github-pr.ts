@@ -225,7 +225,7 @@ export async function connectGitHub(gw: ScriptedTestGateway, fixture: ReturnType
   const browser = githubBrowser();
   const attempt = (await gw.api.beginGitHubDeviceAuth({ clientRequestId: crypto.randomUUID() }, browser)).attempt!;
   fixture.advance(5000);
-  await gw.core.github.device.tick();
+  await gw.core.github.accounts.device.tick();
   const id = (await gw.api.getGitHubDeviceAuth({ attemptId: attempt.id }, browser)).attempt!.accountId;
   await gw.api.listGitHubInstallations({ accountId: id });
 

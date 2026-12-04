@@ -1,3 +1,4 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { inspect } from "node:util";
 import { toJson } from "@bufbuild/protobuf";
@@ -6,7 +7,6 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { refreshLinkedBatch } from "../../apps/gateway/src/github/linked-batch.ts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { connectGitHub, githubPrData, githubPrFixture, githubThread } from "./support/github-pr.ts";
@@ -162,7 +162,7 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
         fixture.pullRequest((n, state, draft) => githubPrData(n, n === number ? "MERGED" : state, draft));
 
         if (mode === "already cached") {
-          await gw.core.github.prs.load(name, number, true);
+          await gw.core.github.accounts.prs.load(name, number, true);
           expect((await gw.api.getThread({ threadId })).thread?.newestPullRequest?.state).toBe("open");
         } else {
           await gw.runtime.runPromise(
@@ -238,7 +238,7 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
       fixture.partial(kind === "partial");
       fixture.gate(release.promise);
       // The plain loader owns the first fill. Each reader has sampled the previous cached summary when it calls read().
-      const loader = gw.core.github.prs.load(name, number, true);
+      const loader = gw.core.github.accounts.prs.load(name, number, true);
       const pending = [loader];
       const started = peers.map((peer) => spyOn(peer.prs.client, "read"));
 
@@ -342,7 +342,7 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
 
     // Retention can recreate generation 1 while an older generation 1 remains in RAM.
     for (const marker of ["after first eviction", "after second eviction"]) {
-      await gw.core.github.run((s) => s.cacheInvalidate(gw.userId, account));
+      await gw.core.github.accounts.run((s) => s.cacheInvalidate(gw.userId, account));
       fixture.echoText(` · ${marker}`);
       const recreated = await gw.api.refreshPullRequest({ pullRequestId: pr });
       expect(recreated.summary!.title).toContain(marker);
@@ -410,7 +410,7 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
     for (const secret of fixture.secrets.slice(-2)) expect(inspect(redacted, { depth: null })).not.toContain(secret);
     fixture.echoText("");
     await gw.api.disconnectGitHubAccount({ accountId: otherAccount });
-    const storedLinks = () => gw.core.github.prs.list(thread);
+    const storedLinks = () => gw.core.github.accounts.prs.list(thread);
     expect((await storedLinks()).links.every((l) => !l.summary?.title)).toBe(true);
     const fallback = await gw.api.getPullRequest({ pullRequestId: pr });
     expect(fallback.accountId).toBe(account);
@@ -429,7 +429,7 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
       ),
     );
 
-    const prs = gw.core.github.prs;
+    const prs = gw.core.github.accounts.prs;
     const load = prs.load.bind(prs);
     const resume = Promise.withResolvers<void>();
     let receivedBatch = false;
@@ -458,7 +458,7 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
       const summary = beforeDenial.summary;
 
       if (!summary) throw new Error("Expected the previously verified summary");
-      await gw.core.github.run((s) =>
+      await gw.core.github.accounts.run((s) =>
         s.prRemember(
           gw.userId,
           pr,

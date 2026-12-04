@@ -57,7 +57,8 @@ export function attachmentsHandlers(
 
     searchFiles: (request) => guard(() => core.searchFiles(request)),
 
-    searchIssues: (request, context) => guard(() => core.connectors.searchIssues(request, context.signal, core.github)),
+    searchIssues: (request, context) =>
+      guard(() => core.connectors.searchIssues(request, context.signal, core.github.accounts)),
 
     getNewThreadSuggestion: (request, context) =>
       guard(() =>

@@ -1,3 +1,4 @@
+import { GitHubDetection } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
@@ -8,7 +9,7 @@ import { git, commit, worktreeFixture } from "./support/worktrees.ts";
 import { connectGitHub } from "./support/github-pr.ts";
 import { detectionPull, githubDetectionFixture } from "./support/github-detection.ts";
 import { GatewayStore } from "@canopy/gateway/store";
-import { GitHubDetection } from "../../apps/gateway/src/github/detection.ts";
+import { coreGitHubHost } from "../../apps/gateway/src/core/core-composition.ts";
 
 describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", () => {
   const dir = tempDir("canopy-github-detection-");
@@ -25,7 +26,7 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
     await f.sql((sql) => sql`UPDATE github_detection_jobs SET next_at=now() WHERE thread_id=${thread.id}::uuid`);
     await detection.tick();
 
-    return f.gw.core.github.prs.list(thread.id);
+    return f.gw.core.github.accounts.prs.list(thread.id);
   };
 
   const invalidate = () =>
@@ -50,15 +51,15 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
 
   beforeAll(async () => {
     f = await worktreeFixture(dir, { github: api.options, capabilities: ["git_pr_context_v1", "git_heads"] });
-    await f.gw.core.githubDetection.stop();
-    detection = new GitHubDetection(f.gw.core);
+    await f.gw.core.github.detection.stop();
+    detection = new GitHubDetection(f.gw.core.github.accounts, coreGitHubHost(f.gw.core));
     git(f.repo, "config", `url.${f.origin}.insteadOf`, "https://github.com/itsoltech/canopy.git");
     git(f.repo, "remote", "set-url", "origin", "https://github.com/itsoltech/canopy.git");
     thread = await f.tree();
     branch = git(thread.cwd, "branch", "--show-current");
     head = git(thread.cwd, "rev-parse", "HEAD");
     await connectGitHub(f.gw, api);
-    await f.gw.core.github.run((s) => s.detectionRequest(f.gw.userId, thread.id));
+    await f.gw.core.github.accounts.run((s) => s.detectionRequest(f.gw.userId, thread.id));
   }, 60_000);
   afterAll(async () => {
     await detection?.stop();
@@ -102,7 +103,7 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
     expect((await run()).links.some((l) => l.summary?.ref?.number === 42)).toBe(false);
     await f.restart();
     expect((await run()).links.some((l) => l.summary?.ref?.number === 42)).toBe(false);
-    const list = await f.gw.core.github.prs.list(thread.id);
+    const list = await f.gw.core.github.accounts.prs.list(thread.id);
 
     const restored = await f.gw.api.linkThreadPullRequest({
       threadId: thread.id,
@@ -179,7 +180,7 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
       FROM thread_events WHERE thread_id=${thread.id}::uuid`,
     );
     const linked = await run();
-    expect((await f.gw.core.github.run((s) => s.detectionDetail(f.gw.userId, thread.id)))[0]?.detail).toBe("");
+    expect((await f.gw.core.github.accounts.run((s) => s.detectionDetail(f.gw.userId, thread.id)))[0]?.detail).toBe("");
     expect(linked.links.find((l) => l.summary?.ref?.number === 50)).toMatchObject({
       source: "auto",
       evidence: "tool_output",
@@ -189,7 +190,7 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
 
   test("owner scoping and background budget/backoff prevent requests", async () => {
     const other = await f.gw.runtime.runPromise(GatewayStore.use((s) => s.ensureUser("other-detection@x", "Other")));
-    await expect(f.gw.core.github.run((s) => s.prList(other, thread.id))).rejects.toThrow();
+    await expect(f.gw.core.github.accounts.run((s) => s.prList(other, thread.id))).rejects.toThrow();
     await f.sql((sql) => sql`UPDATE github_api_budgets SET remaining=900,limit_count=5000 WHERE resource='core'`);
     await invalidate();
     let before = api.requests.length;

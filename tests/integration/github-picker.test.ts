@@ -22,7 +22,7 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
     account = await connectGitHub(gw, fixture);
     thread = await githubThread(gw);
     await origin(thread, "github.com/itsoltech/canopy");
-    await gw.core.github.run((s) =>
+    await gw.core.github.accounts.run((s) =>
       s.detectionSaveContext(
         gw.userId,
         thread,
@@ -85,10 +85,10 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
   test("a late Git response cannot replace the current checkout’s PR evidence", async () => {
     const stale = create(GitPrContextSchema, { branch: "stale-branch" });
     await expect(
-      gw.core.github.run((s) => s.detectionSaveContext(gw.userId, thread, "/repo/previous", stale)),
+      gw.core.github.accounts.run((s) => s.detectionSaveContext(gw.userId, thread, "/repo/previous", stale)),
     ).rejects.toThrow("checkout changed");
     await expect(
-      gw.core.github.run((s) =>
+      gw.core.github.accounts.run((s) =>
         s.detectionSaveContext(gw.userId, thread, "/repo/github-fixture", stale, Bun.randomUUIDv7()),
       ),
     ).rejects.toThrow("checkout changed");
@@ -178,7 +178,7 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
   });
 
   test("an upstream failure clears rows and offers a retry", async () => {
-    await gw.core.github.run((s) => s.cacheInvalidate(gw.userId, account));
+    await gw.core.github.accounts.run((s) => s.cacheInvalidate(gw.userId, account));
     fixture.pickerStatus(422);
 
     try {
@@ -218,7 +218,7 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
   });
 
   test("empty repository and non-GitHub remotes have distinct states", async () => {
-    await gw.core.github.run((s) => s.cacheInvalidate(gw.userId, account));
+    await gw.core.github.accounts.run((s) => s.cacheInvalidate(gw.userId, account));
     fixture.empty(true);
     expect(await collect()).toHaveLength(0);
     fixture.empty(false);
@@ -233,7 +233,7 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
     const other = await githubThread(gw);
     await origin(other, "github.com/other/private");
     expect((await gw.api.listRepositoryPullRequests({ threadId: other })).state).toBe("installation_required");
-    await gw.core.github.run((s) => s.cacheInvalidate(gw.userId, account));
+    await gw.core.github.accounts.run((s) => s.cacheInvalidate(gw.userId, account));
     fixture.pickerStatus(429);
     const limited = await page();
     expect(limited.state).toBe("rate_limited");

@@ -26,17 +26,17 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
           expectedVersion: settings.version,
           threadDefaults: { ...settings.threadDefaults!, autoArchiveOnMerge: true },
         });
-        await gw.core.github.background.tick();
+        await gw.core.github.accounts.background.tick();
         expect((await gw.api.getThread({ threadId: thread })).thread!.archivedAt).toBeUndefined();
 
-        if (initial === "OPEN") await gw.core.checkWatches.tick();
+        if (initial === "OPEN") await gw.core.github.checkWatches.tick();
 
         if (initial === "CLOSED") {
           expect(fixture.requests.some((r) => r.path.endsWith("/check-runs"))).toBe(false);
           fixture.state.pr = "OPEN";
           fixture.state.updatedAt = "2026-11-10T12:01:00Z";
           fixture.advance(70_000);
-          await gw.core.github.background.tick();
+          await gw.core.github.accounts.background.tick();
           expect((await gw.api.listThreadPullRequests({ threadId: thread })).links[0]!.summary!.state).toBe("open");
         }
 
@@ -55,7 +55,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
         fixture.state.pr = "MERGED";
         fixture.state.updatedAt = "2026-11-10T12:02:00Z";
         fixture.advance(70_000);
-        await gw.core.github.background.tick();
+        await gw.core.github.accounts.background.tick();
 
         const stillOpen = await gw.core.linkedAgents.query("SELECT archived_at FROM threads WHERE id=$1::uuid", [
           thread,
@@ -63,7 +63,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
 
         expect(stillOpen).toEqual([{ archived_at: null }]);
         await setModules(gw, "threads", "bots");
-        await gw.core.github.background.tick();
+        await gw.core.github.accounts.background.tick();
 
         if (initial === "OPEN") {
           const records = await eventually(
@@ -80,7 +80,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
           );
 
           expect(records).toEqual([{ status: "completed", text: expect.stringContaining("1 passed.") }]);
-          await gw.core.github.background.tick();
+          await gw.core.github.accounts.background.tick();
         }
 
         const archived = (await gw.api.getThread({ threadId: thread })).thread!;
@@ -88,7 +88,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
         expect(archived.archivedBy).toBe("merge");
         const after = fixture.requests.length;
         fixture.advance(70_000);
-        await gw.core.github.background.tick();
+        await gw.core.github.accounts.background.tick();
         expect(fixture.requests).toHaveLength(after);
       } finally {
         await gw.close();

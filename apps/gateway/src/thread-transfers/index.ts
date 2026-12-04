@@ -217,7 +217,7 @@ export class ThreadTransfers {
       const events = await this.core[coreState].actions.run(commitTransfer(row, names));
 
       for (const event of events) {
-        this.core.githubDetection.request(event.threadId);
+        this.core.github.detection.request(event.threadId);
         this.core.hub.publishThread(
           event.threadId,
           create(ui.ThreadUpdateSchema, { change: { case: "event", value: { seq: event.seq, event: event.event } } }),

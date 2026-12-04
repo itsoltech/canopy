@@ -1,6 +1,6 @@
+import { availableConnector } from "../github/index.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, rowLock } from "../store/storage-sql.ts";
-import { availableConnector } from "../github/installed-repositories.ts";
 import { ConnectorToolSchema, ui } from "@canopy/contracts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { Effect } from "effect";

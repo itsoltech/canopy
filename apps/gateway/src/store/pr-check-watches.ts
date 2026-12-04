@@ -14,7 +14,7 @@ import {
 } from "./pr-check-notes.ts";
 
 /**
- * CI check watches of pull requests linked to a thread (docs/agent-bus.md, "Checki CI"). core/pr-check-watches.ts
+ * CI check watches of pull requests linked to a thread (docs/agent-bus.md, "Checki CI"). github/pr-check-watches.ts
  * polls the active ones and judges their checks; this keeps their progress and their notes (pr-check-notes.ts).
  */
 

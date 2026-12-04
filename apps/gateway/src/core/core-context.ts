@@ -1,3 +1,4 @@
+import type { GitHubStore, GitHubOptions } from "../github/index.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
 import { ModuleStreams } from "./module-streams.ts";
 import type { ExternalMcpService } from "../external-mcp/service.ts";
@@ -26,7 +27,6 @@ import {
 import { BotStore } from "../bots/store.ts";
 import { MessengerStore } from "../messengers/store.ts";
 import type { ConnectorStore } from "../connectors/store.ts";
-import type { GitHubStore } from "../github/store.ts";
 import type { StoreHooks } from "../store/hooks.ts";
 import type { BotModel } from "../bots/types.ts";
 import { ActionContext } from "./action-context.ts";
@@ -71,7 +71,7 @@ export type CoreServices =
 export type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, unknown>;
 
 export interface GatewayCoreOptions {
-  readonly github?: import("../github/http.ts").GitHubOptions;
+  readonly github?: GitHubOptions;
   /** Benchmark-only off/on comparison on the same revision. Production leaves this enabled. */
   readonly diagnosticsEnabled?: boolean;
   /** Benchmark-only Stage 2 switch; Stage 1 remains enabled in both members. */

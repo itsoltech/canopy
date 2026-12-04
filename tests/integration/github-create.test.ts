@@ -75,7 +75,7 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
       github: fixture.options,
       worker: { hello: { capabilities: ["git_pr_context_v1"] } },
     });
-    await gw.core.githubDetection.stop();
+    await gw.core.github.detection.stop();
     installWorker();
     account = await connectGitHub(gw, fixture);
     thread = await githubThread(gw);
@@ -171,7 +171,7 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
       github: fixture.options,
       worker: { hello: { capabilities: ["git_pr_context_v1"] } },
     });
-    await gw.core.githubDetection.stop();
+    await gw.core.github.detection.stop();
     installWorker();
 
     const recovered = await gw.api.getPullRequestMutation(

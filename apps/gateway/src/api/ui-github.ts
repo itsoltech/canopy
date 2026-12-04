@@ -1,11 +1,8 @@
+import { getAgentAccess, githubFailure, setAgentAccess, updateAccount, uuid } from "../github/index.ts";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { getAgentAccess, setAgentAccess } from "../github/agent-access.ts";
-import { githubFailure } from "../github/http.ts";
 import { githubClient } from "./github-client.ts";
-import { uuid } from "../github/records.ts";
-import { updateAccount } from "../github/update-account.ts";
 
 async function guard<A>(run: () => Promise<A>): Promise<A> {
   try {
@@ -39,34 +36,35 @@ export function githubHandlers(
   const binding = (value: string, context: HandlerContext) => githubClient(context, value);
 
   return {
-    getGitHubUpdateAccount: () => guard(() => updateAccount(core.github)),
-    setGitHubUpdateAccount: (r) => guard(() => updateAccount(core.github, r)),
-    getGitHubAgentAccess: (r) => guard(() => getAgentAccess(core.github, r)),
+    getGitHubUpdateAccount: () => guard(() => updateAccount(core.github.accounts)),
+    setGitHubUpdateAccount: (r) => guard(() => updateAccount(core.github.accounts, r)),
+    getGitHubAgentAccess: (r) => guard(() => getAgentAccess(core.github.accounts, r)),
     setGitHubAgentAccess: (r) =>
       guard(async () => {
-        const access = await setAgentAccess(core.github, r);
+        const access = await setAgentAccess(core.github.accounts, r);
         core.feeds.nudge(true);
         await core.environment.changed();
 
         return access;
       }),
-    listGitHubAccounts: () => guard(() => core.github.list()),
+    listGitHubAccounts: () => guard(() => core.github.accounts.list()),
     beginGitHubDeviceAuth: (r, c) =>
-      guard(() => core.github.device.begin({ ...r, clientBinding: binding(r.clientBinding, c) })),
-    getGitHubDeviceAuth: (r, c) => guard(() => core.github.device.get(r.attemptId, binding(r.clientBinding, c))),
+      guard(() => core.github.accounts.device.begin({ ...r, clientBinding: binding(r.clientBinding, c) })),
+    getGitHubDeviceAuth: (r, c) =>
+      guard(() => core.github.accounts.device.get(r.attemptId, binding(r.clientBinding, c))),
     cancelGitHubDeviceAuth: (r, c) =>
-      guard(() => core.github.device.get(r.attemptId, binding(r.clientBinding, c), true)),
+      guard(() => core.github.accounts.device.get(r.attemptId, binding(r.clientBinding, c), true)),
     disconnectGitHubAccount: (r) =>
       guard(() => {
         account(r.accountId);
 
-        return core.github.disconnect(r.accountId);
+        return core.github.accounts.disconnect(r.accountId);
       }),
     useGitHubPat: (r) =>
       guard(() => {
         account(r.connectorAccountId);
 
-        return core.github.usePat(r.connectorAccountId);
+        return core.github.accounts.usePat(r.connectorAccountId);
       }),
     listGitHubInstallations: (r) =>
       guard(() => {
@@ -74,7 +72,7 @@ export function githubHandlers(
 
         if (r.page > 200) throw new ConnectError("Choose a GitHub installation.", Code.InvalidArgument);
 
-        return core.github.catalogue.installations(r);
+        return core.github.accounts.catalogue.installations(r);
       }),
     listGitHubRepositories: (r) =>
       guard(() => {
@@ -83,7 +81,7 @@ export function githubHandlers(
         if (!/^[1-9][0-9]{0,19}$/.test(r.installationId) || r.page > 200)
           throw new ConnectError("Choose a GitHub installation.", Code.InvalidArgument);
 
-        return core.github.catalogue.repositories(r);
+        return core.github.accounts.catalogue.repositories(r);
       }),
   };
 }

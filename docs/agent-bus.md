@@ -324,7 +324,7 @@ Po dodaniu powiązania z PR gateway automatycznie wysyła notatki o konflikcie z
 wyniku checków do agenta. Właściciel ustawia **Notify agent about pull requests** globalnie i per projekt
 ([github.md §10](github.md#10-powiązania-z-istniejącymi-funkcjami)). Agent może użyć `watch_pr_checks`, gdy
 potrzebuje własnego filtra lub bieżącego odczytu. Definicje: `packages/domain/src/agent-bus/pr-checks.ts`, ocena checków
-i treść notatki: `packages/domain/src/pr-check-watch.ts`, wykonanie: `apps/gateway/src/core/pr-check-{watches,tools}.ts`,
+i treść notatki: `packages/domain/src/pr-check-watch.ts`, wykonanie: `apps/gateway/src/github/pr-check-{watches,tools}.ts`,
 tabele `pr_check_watches` i `pr_check_notes` (migracje `0148` i `0216`).
 
 - **Automatyczne notatki.** Obserwacja zapisana razem z nowym linkiem śledzi otwarty PR i kolejne commity.

@@ -1,17 +1,15 @@
 import { loginAuthorized } from "./automation-permissions.ts";
-import { createCoreGitHub } from "./core-github.ts";
 import { CliImports } from "../imports/index.ts";
 import { WorkspaceCopyJobs } from "../workspace-copy/jobs.ts";
 import { ThreadTransfers } from "../thread-transfers/index.ts";
-import type { GitHubAccounts } from "../github/service.ts";
-import { GitHubDetection } from "../github/detection.ts";
+import type { GitHubService } from "../github/index.ts";
 import { Diagnostics } from "../diagnostics/service.ts";
 import { create } from "@bufbuild/protobuf";
 import {
   createCoreBackgroundTasks,
   createCoreBots,
   createCoreBus,
-  createCoreCheckWatches,
+  createCoreGitHub,
   createCoreConnectors,
   createCoreEnvironment,
   createCoreScheduler,
@@ -25,7 +23,6 @@ import type { WorkerLink } from "../worker-link/index.ts";
 import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
 import { AgentBus } from "./agent-bus.ts";
 import type { BackgroundTasks } from "./background-tasks.ts";
-import type { PrCheckWatches } from "./pr-check-watches.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -234,11 +231,7 @@ export class GatewayCore {
 
   readonly connectors: ConnectorsRuntime;
   readonly messengers: MessengerRuntime;
-  readonly github: GitHubAccounts;
-  #githubDetection: GitHubDetection | undefined;
-  get githubDetection() {
-    return (this.#githubDetection ??= new GitHubDetection(this));
-  }
+  readonly github: GitHubService;
 
   readonly secrets: ThreadSecrets;
 
@@ -261,9 +254,6 @@ export class GatewayCore {
 
   /** Background tasks for their agents: the tools, and the notes about every end (docs/execution.md, "Pobudka"). */
   readonly backgroundTasks: BackgroundTasks;
-
-  /** CI check watches of linked pull requests for their agents (docs/agent-bus.md, "Checki CI"). */
-  readonly checkWatches: PrCheckWatches;
 
   /** Settings → Import: threads of the agent CLIs on the owner's workers (docs/import.md). */
   readonly imports: CliImports;
@@ -366,7 +356,6 @@ export class GatewayCore {
     this.worktrees = createCoreWorktrees(this, options);
     this.bus = createCoreBus(this);
     this.backgroundTasks = createCoreBackgroundTasks(this, options);
-    this.checkWatches = createCoreCheckWatches(this);
     // Ticks only after start() (main.ts); tests drive tick() directly.
     this.scheduler = createCoreScheduler(this, options);
     this.updateCenter = createUpdateCenter(this);

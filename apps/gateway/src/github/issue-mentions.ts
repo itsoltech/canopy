@@ -12,7 +12,7 @@ import {
   type GitHubMentionLookup,
 } from "../connectors/issue-providers/github.ts";
 import { digest, graphErrors, jsonMessage } from "./read-scope.ts";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 
 interface MentionPage {
   issues: ui.IssueSearchMatch[];

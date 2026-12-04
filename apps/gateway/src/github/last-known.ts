@@ -2,7 +2,7 @@ import { backgroundFailure } from "../background-failure.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, type ConnectError } from "@connectrpc/connect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import type { GitHubPullRequests } from "./pull-requests.ts";
 import type { AccountRow } from "./records.ts";
 

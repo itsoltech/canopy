@@ -4,7 +4,7 @@ import { create, fromJsonString, toJson } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import { GitHubClient, type GitHubRead } from "./client.ts";
 import { GitHubRepositoryAccounts, pullRequestUrl } from "./repository-accounts.ts";
 import { SUMMARY_QUERY, summarySnapshot, pullRequestCreatedAt, partialSnapshot } from "./pull-request-query.ts";

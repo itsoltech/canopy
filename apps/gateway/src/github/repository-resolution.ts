@@ -1,5 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 
 /** Refreshes only expired catalogues; the catalogue client deduplicates concurrent refreshes. */
 export async function refreshRepositoryAccounts(accounts: GitHubAccounts) {

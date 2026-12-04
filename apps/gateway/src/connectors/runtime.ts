@@ -1,3 +1,4 @@
+import type { GitHubAccounts } from "../github/index.ts";
 import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import {
@@ -37,7 +38,6 @@ import { SLACK_POST_ACTION, slackPostName } from "./slack-post-tool.ts";
 import { scopedConnectorCatalog, type ConnectorToolScope } from "./scoped-catalog.ts";
 import { searchIssues } from "./issue-search.ts";
 import { ThreadSuggestions } from "./thread-suggestions.ts";
-import type { GitHubAccounts } from "../github/service.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
 import { worktreeMerged } from "./merged-pr.ts";
 import { connectorTestError, ConnectorTestFailure } from "./test-error.ts";

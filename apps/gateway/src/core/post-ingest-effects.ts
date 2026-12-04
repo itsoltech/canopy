@@ -127,7 +127,7 @@ async function threadEffects(
   if (notes) await steps.run(() => core.backgroundTasks.attempt(threadId));
 
   // CI check notes waiting for a turn (hop limit, a dispatched start) can join one that started.
-  if (started) await steps.run(() => core.checkWatches.attempt(threadId));
+  if (started) await steps.run(() => core.github.checkWatches.attempt(threadId));
 }
 
 /** One stored event's own effects; returns whether the thread header or its goal changed. */
@@ -151,7 +151,7 @@ async function eventEffects(core: GatewayCore, steps: EffectSteps, stored: Store
     body.case === "turnFinished" ||
     body.case === "itemCompleted"
   )
-    await steps.run(() => core.githubDetection.request(threadId));
+    await steps.run(() => core.github.detection.request(threadId));
 
   if (body.case === "shellInputPrepared") await steps.run(() => publishShellInput(core, threadId, body.value.inputId));
 

@@ -1,7 +1,7 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import type { GitHubClient } from "../../apps/gateway/src/github/client.ts";
 import { readScope } from "../../apps/gateway/src/github/read-scope.ts";
 import { timeline } from "../../apps/gateway/src/github/timeline-query.ts";
@@ -125,7 +125,7 @@ describe.skipIf(!dockerAvailable)("paginated GitHub read RPCs", () => {
       });
     };
 
-    const spies = [reaching(gw.core.github.prs.client), reaching(other.prs.client)];
+    const spies = [reaching(gw.core.github.accounts.prs.client), reaching(other.prs.client)];
     timelineHeld = sampled.promise;
 
     try {
@@ -185,7 +185,7 @@ describe.skipIf(!dockerAvailable)("paginated GitHub read RPCs", () => {
     const before = requests();
     const filesStarted = Promise.withResolvers<void>();
     const viewedStarted = Promise.withResolvers<void>();
-    const client = gw.core.github.prs.client;
+    const client = gw.core.github.accounts.prs.client;
     const cached = client.cached.bind(client);
 
     // Rendezvous before the shared per-identity HTTP budget serializes actual network requests.
@@ -227,7 +227,7 @@ describe.skipIf(!dockerAvailable)("paginated GitHub read RPCs", () => {
     const mapping = await gw.api.getGitHubRepositoryAccount({ repositoryName });
     const release = Promise.withResolvers<void>();
     const filesStarted = Promise.withResolvers<void>();
-    const client = gw.core.github.prs.client;
+    const client = gw.core.github.accounts.prs.client;
     const cached = client.cached.bind(client);
 
     const delayed = spyOn(client, "cached").mockImplementation(async (row, key) => {

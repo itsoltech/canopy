@@ -1,3 +1,4 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -5,7 +6,6 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { readScope } from "../../apps/gateway/src/github/read-scope.ts";
 import { timeline } from "../../apps/gateway/src/github/timeline-query.ts";
 import { GatewayStore } from "@canopy/gateway/store";

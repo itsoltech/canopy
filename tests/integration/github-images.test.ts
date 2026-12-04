@@ -1,10 +1,10 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { GatewayStore } from "@canopy/gateway/store";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { pullRequestImage } from "../../apps/gateway/src/github/images.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { linkedRead, readFixture } from "./support/github-read.ts";

@@ -12,7 +12,7 @@ import { readProbe, terminalSnapshot, watchScope, type ProbeTarget, type ProbeSi
 interface Producer {
   viewers: number;
   panels: number;
-  /** Agent CI watches (core/pr-check-watches.ts) hold the producer like a visible panel. */
+  /** Agent CI watches (github/pr-check-watches.ts) hold the producer like a visible panel. */
   agents: boolean;
   autoArchive: boolean;
   nextSlow: number;

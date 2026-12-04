@@ -1,13 +1,10 @@
+import { Repository, githubFailure, type GitHubAccounts, waitForRead } from "../github/index.ts";
 import { createHash } from "node:crypto";
 import type { ui } from "@canopy/contracts";
 import { SKILL_FILE_BYTES, SKILL_TOTAL_BYTES } from "@canopy/domain/skill-artifact";
 import { gitHubSourceId, sourceGitHubRepository } from "@canopy/domain/source-access";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import { Repository } from "../github/schemas.ts";
-import { waitForRead } from "../github/client.ts";
-import { githubFailure } from "../github/http.ts";
-import type { GitHubAccounts } from "../github/service.ts";
 import type { SourceReader, GitEntry } from "./source-git.ts";
 import { sourceInvalid } from "./source-command.ts";
 

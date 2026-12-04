@@ -1,8 +1,8 @@
 import type { github } from "@canopy/contracts";
 import { checkOutcome, countChecks, noteChecks, type PrChecksNote } from "@canopy/domain";
-import { readWatchCheckPages } from "../github/check-watch-read.ts";
-import type { GitHubPullRequests } from "../github/pull-requests.ts";
-import { digest } from "../github/read-scope.ts";
+import { readWatchCheckPages } from "./check-watch-read.ts";
+import type { GitHubPullRequests } from "./pull-requests.ts";
+import { digest } from "./read-scope.ts";
 import type { PrCheckWatchRow, WatchProgress } from "../store/pr-check-watches.ts";
 
 const CONFIRM_AFTER_MS = 30_000;

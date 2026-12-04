@@ -2,7 +2,7 @@ import type { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { notFound, uuid } from "./records.ts";
 import { repositoryName } from "./repository-accounts.ts";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import { agentAccessConflict, expandsAgentAccess } from "./store-agent-access.ts";
 
 function validateRepository(request: { accountId: string; repositoryName: string; repositoryId: string }) {
