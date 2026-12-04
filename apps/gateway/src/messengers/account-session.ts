@@ -2,11 +2,10 @@ import { backgroundFailure } from "../background-failure.ts";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { messengerAdapter } from "./adapters.ts";
-import { coreState } from "../core/core-context.ts";
-import { AttachmentStore } from "../store/attachments.ts";
 import { MessengerError } from "./messenger-error.ts";
 import type { MessengerAdapter, MessengerTransport } from "./provider.ts";
 import type { AccountLease, MessengerAccount, MessengerCredentials, OutboundMessage, OutboundResult } from "./types.ts";
+import type { MessengerHost } from "./ports.ts";
 import type { MessengerRuntime } from "./runtime.ts";
 
 /** Messages one pump sends before yielding to the next poll. Each is claimed only when its turn comes. */
@@ -49,7 +48,8 @@ export class MessengerAccountSession {
   failed = false;
 
   constructor(
-    readonly runtime: MessengerRuntime,
+    private readonly runtime: Pick<MessengerRuntime, "owner" | "run" | "enabled" | "now">,
+    private readonly host: Pick<MessengerHost, "transport" | "log" | "readAttachment">,
     readonly account: MessengerAccount,
     readonly lease: AccountLease,
     credentials: MessengerCredentials,
@@ -62,7 +62,7 @@ export class MessengerAccountSession {
         this.failed = true;
         await this.status("needs_reconnect").catch((cause: unknown) => {
           if (!this.abort.signal.aborted)
-            backgroundFailure("Could not record the messenger reconnect requirement", this.runtime.options.log)(cause);
+            backgroundFailure("Could not record the messenger reconnect requirement", this.host.log)(cause);
         });
       }
     });
@@ -91,8 +91,8 @@ export class MessengerAccountSession {
 
   async #connect(credentials: MessengerCredentials): Promise<void> {
     await this.status("connecting");
-    const { log, messengerTransport } = this.runtime.options;
-    const identity = await this.#adapter.validate(credentials, this.abort.signal, messengerTransport);
+    const { log, transport } = this.host;
+    const identity = await this.#adapter.validate(credentials, this.abort.signal, transport);
 
     if (identity.externalId !== this.account.externalId) throw new Error("Messenger identity changed");
     this.abort.signal.throwIfAborted();
@@ -104,7 +104,7 @@ export class MessengerAccountSession {
         accountId: this.account.id,
         credentials,
         botUserId: identity.botUserId,
-        ...(messengerTransport && { transport: messengerTransport }),
+        ...(transport && { transport }),
         ...(log && { log: (message: string) => log(`${prefix} ${message}`) }),
         onEvent: (event) =>
           this.runtime.run((s) => s.ingest(this.runtime.owner, event, this.lease, this.runtime.now())),
@@ -119,7 +119,7 @@ export class MessengerAccountSession {
     this.#sending = this.#send()
       .catch((cause: unknown) => {
         if (!this.abort.signal.aborted)
-          backgroundFailure("Could not process the messenger outbox", this.runtime.options.log)(cause);
+          backgroundFailure("Could not process the messenger outbox", this.host.log)(cause);
       })
       .finally(() => {
         this.#sending = undefined;
@@ -152,13 +152,7 @@ export class MessengerAccountSession {
       ? undefined
       : await this.runtime.run((s) =>
           s.sendClaimed(this.runtime.owner, this.lease, message.id, this.runtime.now(), () =>
-            sendReply(
-              this.#adapter,
-              this.#credentials,
-              message,
-              this.abort.signal,
-              this.runtime.options.messengerTransport,
-            ),
+            sendReply(this.#adapter, this.#credentials, message, this.abort.signal, this.host.transport),
           ),
         );
 
@@ -172,13 +166,12 @@ export class MessengerAccountSession {
     const rows = await this.runtime.run((s) => s.outboundFiles(this.runtime.owner, message.id));
 
     if (!rows.length) return message;
-    const { actions } = this.runtime.core[coreState];
 
     const files = await Promise.all(
       rows.map(async (file) => {
-        const blob = await actions.run(AttachmentStore.use((s) => s.blob(file.sha256)));
+        const data = await this.host.readAttachment(file.sha256);
 
-        return { name: file.name, mimeType: file.mime_type, data: blob.data };
+        return { name: file.name, mimeType: file.mime_type, data };
       }),
     );
 

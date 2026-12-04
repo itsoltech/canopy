@@ -3,7 +3,7 @@ import { Provider, type ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { MessengerAccountSession } from "../../apps/gateway/src/messengers/account-session.ts";
+import type { MessengerAccountSession } from "../../apps/gateway/src/messengers/account-session.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { slackMessengerFixture } from "./support/slack-messenger.ts";
 
@@ -262,7 +262,7 @@ test.skipIf(!dockerAvailable)(
       const credentials = await runtime.run((s) => s.credentials(gateway.userId, accountId, transport));
 
       // Run the real account session and drive dispatch and pumping explicitly instead of using polling timers.
-      session = new MessengerAccountSession(runtime, account, lease, credentials);
+      session = runtime.openAccountSession(account, lease, credentials);
       expect(
         await eventually(
           async () => (await gateway.api.listMessengerAccounts({})).accounts[0]?.status,

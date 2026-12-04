@@ -49,7 +49,7 @@ function reflectionModel(catalog: ProfileModels, settings: ModelSelection) {
   return { model: model.id, effort };
 }
 
-interface GenerationTarget {
+export interface GenerationTarget {
   worker: { id: string; name: string; version: bigint };
   connection: WorkerConnection;
   provider: Provider;

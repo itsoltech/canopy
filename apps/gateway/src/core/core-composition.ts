@@ -1,3 +1,6 @@
+import { MessengerRuntime } from "../messengers/index.ts";
+import { textGenerationTarget } from "../memory/reflection-generation.ts";
+import { AttachmentStore } from "../store/attachments.ts";
 import { AgentEnvironment } from "../agent-environment/service.ts";
 import { ConnectorsRuntime, type ConnectorHost } from "../connectors/index.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
@@ -54,6 +57,36 @@ import {
   resolveSubagentRole,
 } from "./thread-project-agent-roles.ts";
 import { startAgentThread } from "./agent-thread-start.ts";
+
+export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOptions): MessengerRuntime {
+  return new MessengerRuntime({
+    userId: options.userId,
+    instanceId: options.instanceId,
+    runtime: options.runtime,
+    transport: options.messengerTransport,
+    log: options.log,
+    now: () => options.botClock?.() ?? new Date(),
+    readAttachment: async (sha256) =>
+      (await core[coreState].actions.run(AttachmentStore.use((s) => s.blob(sha256)))).data,
+    deliverBotSteer: (input) => deliverBotSteer(core, input),
+    wakeBots: () => core.bots.tick(),
+    draining: () => core.updates.draining,
+    generationTarget: (config) =>
+      textGenerationTarget(
+        core,
+        {
+          owner_user_id: options.userId,
+          provider: config.provider,
+          profile_id: config.providerInstance,
+          model: "",
+          effort: "",
+        },
+        { model: config.model, effort: "", ...(config.workerId && { workerId: config.workerId }) },
+      ),
+    canGenerate: ({ worker, connection }) =>
+      !core.updates.draining && connection.isOpen && core.link.connections.get(worker.id) === connection,
+  });
+}
 
 export function createCoreConnectors(core: GatewayCore, options: GatewayCoreOptions): ConnectorsRuntime {
   return new ConnectorsRuntime(coreConnectorHost(core, options));

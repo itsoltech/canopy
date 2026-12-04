@@ -2,12 +2,16 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import { slackBotAppManifest } from "../connectors/index.ts";
-import { MessengerStore } from "../messengers/store.ts";
-import { slackMessengerAppManifest, slackMessengerAppCreateUrl } from "../messengers/slack.ts";
-import { messengerAdapter } from "../messengers/adapters.ts";
-import { MessengerError } from "../messengers/messenger-error.ts";
-import { invalidMessengerTokens } from "../messengers/account-tokens.ts";
-import { messengerProvider, type MessengerProvider } from "../messengers/provider.ts";
+import {
+  MessengerStore,
+  slackMessengerAppManifest,
+  slackMessengerAppCreateUrl,
+  messengerAdapter,
+  MessengerError,
+  invalidMessengerTokens,
+  messengerProvider,
+  type MessengerProvider,
+} from "../messengers/index.ts";
 import { type GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
 import { unwrap } from "./ui-errors.ts";
