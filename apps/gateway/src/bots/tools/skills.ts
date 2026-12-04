@@ -48,74 +48,75 @@ function skillAction<A, E>(
   );
 }
 
-const name = { type: "string", description: "1–64 lowercase ASCII letters, digits and single interior hyphens." };
-const expectedRevision = { type: "integer", minimum: 1, description: "The current revision from read_skill." };
+// Build descriptors when the catalog is assembled. Store readers can load this module first.
+export function createSkillTools() {
+  const name = { type: "string", description: "1–64 lowercase ASCII letters, digits and single interior hyphens." };
+  const expectedRevision = { type: "integer", minimum: 1, description: "The current revision from read_skill." };
 
-export const skillTools = [
-  define(
-    "list_skills",
-    "List your saved procedures with their names, descriptions and revisions. Look for a match before starting repeatable work.",
-    object({}),
-    "Checking saved skills",
-    (c) =>
-      skillAction(c, (sql, owner, bot) => listBotSkills(sql, owner, bot).pipe(Effect.map((skills) => ({ skills })))),
-    "read",
-  ),
-  define(
-    "read_skill",
-    "Read the current instructions for one saved procedure by name. Apply them using this turn’s available tools and permissions.",
-    object({ name }, ["name"]),
-    "Reading a skill",
-    (c) => skillAction(c, (sql, owner, bot) => readBotSkill(sql, owner, bot, c.string("name", 64))),
-    "read",
-  ),
-  define(
-    "save_skill",
-    "Save a reusable procedure you learned with your owner. Omit expected_revision to create. To improve a skill, read its current instructions first and pass that revision with the full replacement. Describe when to use it.",
-    object({ name, description: str, instructions: str, expected_revision: expectedRevision }, [
-      "name",
-      "description",
-      "instructions",
-    ]),
-    "Saving a skill",
-    (c) =>
-      skillAction(c, (sql, owner, bot) => {
-        const revision = c.integer("expected_revision");
+  const tools = [
+    define(
+      "list_skills",
+      "List your saved procedures with their names, descriptions and revisions. Look for a match before starting repeatable work.",
+      object({}),
+      "Checking saved skills",
+      (c) =>
+        skillAction(c, (sql, owner, bot) => listBotSkills(sql, owner, bot).pipe(Effect.map((skills) => ({ skills })))),
+      "read",
+    ),
+    define(
+      "read_skill",
+      "Read the current instructions for one saved procedure by name. Apply them using this turn’s available tools and permissions.",
+      object({ name }, ["name"]),
+      "Reading a skill",
+      (c) => skillAction(c, (sql, owner, bot) => readBotSkill(sql, owner, bot, c.string("name", 64))),
+      "read",
+    ),
+    define(
+      "save_skill",
+      "Save a reusable procedure you learned with your owner. Omit expected_revision to create. To improve a skill, read its current instructions first and pass that revision with the full replacement. Describe when to use it.",
+      object({ name, description: str, instructions: str, expected_revision: expectedRevision }, [
+        "name",
+        "description",
+        "instructions",
+      ]),
+      "Saving a skill",
+      (c) =>
+        skillAction(c, (sql, owner, bot) => {
+          const revision = c.integer("expected_revision");
 
-        return saveBotSkill(sql, owner, bot, {
-          name: c.string("name", 64),
-          description: c.string("description", MAX_SKILL_DESCRIPTION),
-          instructions: c.string("instructions", MAX_SKILL_INSTRUCTIONS),
-          ...(revision !== undefined && { expectedRevision: revision }),
-        });
-      }),
-  ),
-  define(
-    "delete_skill",
-    "Delete a learned procedure when the owner asks to forget it. Supply its current revision.",
-    object({ name, expected_revision: expectedRevision }, ["name", "expected_revision"]),
-    "Deleting a skill",
-    (c) =>
-      skillAction(c, (sql, owner, bot) =>
-        deleteBotSkill(sql, owner, bot, c.string("name", 64), c.integer("expected_revision")!).pipe(
-          Effect.as({ deleted: true }),
+          return saveBotSkill(sql, owner, bot, {
+            name: c.string("name", 64),
+            description: c.string("description", MAX_SKILL_DESCRIPTION),
+            instructions: c.string("instructions", MAX_SKILL_INSTRUCTIONS),
+            ...(revision !== undefined && { expectedRevision: revision }),
+          });
+        }),
+    ),
+    define(
+      "delete_skill",
+      "Delete a learned procedure when the owner asks to forget it. Supply its current revision.",
+      object({ name, expected_revision: expectedRevision }, ["name", "expected_revision"]),
+      "Deleting a skill",
+      (c) =>
+        skillAction(c, (sql, owner, bot) =>
+          deleteBotSkill(sql, owner, bot, c.string("name", 64), c.integer("expected_revision")!).pipe(
+            Effect.as({ deleted: true }),
+          ),
         ),
-      ),
-  ),
-  define(
-    "preview_skill",
-    "Try a saved skill on example input in an isolated, tool-free model run. Use the sample output to compare it with the owner's expected result.",
-    object({ name, example_input: str }, ["name", "example_input"]),
-    "Trying a skill",
-    previewSkill,
-    "read",
-  ),
-];
+    ),
+    define(
+      "preview_skill",
+      "Try a saved skill on example input in an isolated, tool-free model run. Use the sample output to compare it with the owner's expected result.",
+      object({ name, example_input: str }, ["name", "example_input"]),
+      "Trying a skill",
+      previewSkill,
+      "read",
+    ),
+  ];
 
-const skillToolNames = new Set(skillTools.map((tool) => tool.spec.name));
+  const names = new Set(tools.map((tool) => tool.spec.name));
 
-export function skillToolAvailable(name: string, access: Access): boolean {
-  return !skillToolNames.has(name) || skillToolAllowed(name, access);
+  return { tools, available: (name: string, access: Access) => !names.has(name) || skillToolAllowed(name, access) };
 }
 
 export function skillGuidance(access: Access): string {

@@ -2,7 +2,7 @@ import { MessengerRuntime } from "../messengers/index.ts";
 import { textGenerationTarget } from "../memory/reflection-generation.ts";
 import { AttachmentStore } from "../store/attachments.ts";
 import { AgentEnvironment } from "../agent-environment/service.ts";
-import { ConnectorsRuntime, type ConnectorHost } from "../connectors/index.ts";
+import type { ConnectorHost } from "../connectors/index.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -18,7 +18,7 @@ import { confirmScheduleSandboxWorker, eligibleScheduleWorkers } from "./schedul
 import { titleContext } from "./thread-titles.ts";
 import { botConfiguration } from "../bots/index.ts";
 import { GatewayUpdates } from "../updates/runtime.ts";
-import { GitHubService, githubReleaseFetch, type GitHubHost } from "../github/index.ts";
+import { githubReleaseFetch, type GitHubHost } from "../github/index.ts";
 import { UpdatePersistence } from "../updates/persistence.ts";
 import { coreDeliver } from "./core-commands.ts";
 import { coreRedeliver } from "./redeliver.ts";
@@ -26,12 +26,12 @@ import { coreState, type GatewayCoreOptions } from "./core-context.ts";
 import { coreArchiveThread, coreCheckProvider, coreStartThread } from "./core-threads.ts";
 import { coreAnswer, corePublishInteraction } from "./core-interactions.ts";
 import { coreQueueSteer, coreSendSteer, coreSteers } from "./core-messages.ts";
-import { coreSpawnInstances } from "./core-models.ts";
+import { coreCheckModel, coreSpawnInstances } from "./core-models.ts";
 import { coreAutoTitle, coreGenerateText, coreUiThread } from "./core-titles.ts";
 import { coreBackgroundFailure, coreBroadcastThread, coreBroadcastTurn, coreLog, coreRun } from "./core-broadcast.ts";
 import { corePublishSchedule } from "./core-schedules.ts";
 import type { GatewayCore } from "./core.ts";
-import { WorktreeService, type WorktreeHost } from "../worktrees/index.ts";
+import type { WorktreeHost } from "../worktrees/index.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { publishThreadVisual } from "./visual-publication.ts";
 import { publishThreadMedia } from "./image-publication.ts";
@@ -44,7 +44,6 @@ import { coreWorkers } from "./core-providers.ts";
 import { withGenerationVersion } from "./generation-cancellation.ts";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import { requireProjectAgentRoles } from "../project-agent-roles/settings.ts";
-import { coreCheckModel } from "./core-models.ts";
 import { readTurnPermissions, withTurnPermissionMutation } from "./turn-permission-state.ts";
 import { agentThreadCatalog } from "./agent-thread-placement.ts";
 import {
@@ -89,10 +88,6 @@ export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOpti
     canGenerate: ({ worker, connection }) =>
       !core.updates.draining && connection.isOpen && core.link.connections.get(worker.id) === connection,
   });
-}
-
-export function createCoreConnectors(core: GatewayCore, options: GatewayCoreOptions): ConnectorsRuntime {
-  return new ConnectorsRuntime(coreConnectorHost(core, options));
 }
 
 /** The connectors service's host. Its turn fence is the core's own, keyed by the same runtime (docs/architecture.md). */
@@ -228,10 +223,6 @@ export function createCoreBackgroundTasks(core: GatewayCore, options: GatewayCor
   );
 }
 
-export function createCoreGitHub(core: GatewayCore, options: GatewayCoreOptions): GitHubService {
-  return new GitHubService(coreGitHubHost(core), options.runtime, options.userId, options.github);
-}
-
 export function coreGitHubHost(core: GatewayCore): GitHubHost {
   return {
     publishThreads: (ids) => core.threadsChanged(ids),
@@ -337,10 +328,6 @@ export function createCoreUpdates(core: GatewayCore, options: GatewayCoreOptions
     found: (release) => releaseFound(core, release),
     authenticate: (credential) => coreRun(core, (s) => s.authenticateWorker(credential)),
   });
-}
-
-export function createCoreWorktrees(core: GatewayCore, options: GatewayCoreOptions): WorktreeService {
-  return new WorktreeService(coreWorktreeHost(core, options));
 }
 
 /** The worktrees service's host: narrow gateway operations, never the core itself (docs/architecture.md). */

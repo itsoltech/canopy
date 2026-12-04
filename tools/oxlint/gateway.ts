@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { isString, parseObject, str } from "@canopy/domain/json";
 import { defineRule, type ESTree } from "@oxlint/plugins";
 import { importSourceVisitors, modulePath } from "./import-sources.ts";
@@ -152,6 +152,18 @@ export const noSqlInCoreApi = defineRule({
   },
 });
 
+/** Normalize both relative and gateway-package paths to names within src/. */
+function gatewayTarget(source: string, file: string, self: string, path: string) {
+  const spec = path.replaceAll("\\", "/");
+
+  if (spec.startsWith("."))
+    return relative(source, resolve(dirname(file), spec))
+      .split(sep)
+      .join("/");
+
+  return self && spec.startsWith(`${self}/`) ? posix.normalize(spec.slice(self.length + 1)) : "";
+}
+
 /** `core/` itself, a module inside it, or `core` with an extension Bun resolves, relative to the gateway source root. */
 const coreModule = /^core(\.[cm]?[jt]s)?(\/|$)/;
 
@@ -183,20 +195,69 @@ export const noCoreImports = defineRule({
         return;
       }
 
-      // Windows separators in a specifier still name the same module.
-      const spec = path.replaceAll("\\", "/");
-
-      const target = spec.startsWith(".")
-        ? relative(source, resolve(dirname(file), spec))
-            .split(sep)
-            .join("/")
-        : self && spec.startsWith(`${self}/`)
-          ? spec.slice(self.length + 1)
-          : "";
+      const target = gatewayTarget(source, file, self, path);
 
       if (coreModule.test(target)) context.report({ node, messageId: "core", data: { path } });
     }
 
     return importSourceVisitors(check);
+  },
+});
+
+// Directional runtime boundaries. Other pairs may still depend on each other through shared leaves.
+const forbiddenDirectories = new Map<string, readonly string[]>([
+  ["messengers", ["api", "bots", "github", "worktrees", "computers", "diagnostics"]],
+  ["computers", ["diagnostics"]],
+  ["worktrees", ["api", "bots", "connectors", "messengers", "config-sync", "diagnostics"]],
+  ["diagnostics", ["api", "bots", "connectors", "messengers", "github", "worktrees", "config-sync"]],
+  ["github", ["api", "bots", "messengers", "worktrees", "computers"]],
+  ["bots", ["api", "computers", "config-sync"]],
+  ["config-sync", ["api"]],
+  ["connectors", ["api"]],
+]);
+
+const computerDiagnosticsLeaves = new Set([
+  "diagnostics/query-context",
+  "diagnostics/message-kind",
+  "diagnostics/sync",
+  "diagnostics/registered-method",
+]);
+
+export const noGatewayDirCycles = defineRule({
+  meta: {
+    type: "problem",
+    messages: {
+      boundary: "{{from}}/ must not load {{path}} at runtime. Use a host port or an independent leaf.",
+      computed: "Use a literal module path so the gateway architecture test can follow runtime imports.",
+    },
+  },
+  create(context) {
+    const file = resolve(context.filename);
+    const source = gatewaySource(file);
+
+    if (!source) return {};
+    const from = relative(source, file).split(sep)[0]!;
+    const forbidden = forbiddenDirectories.get(from);
+
+    const self = forbidden ? gatewayPackage(source) : "";
+
+    return importSourceVisitors((node) => {
+      if (!node) return;
+      const path = modulePath(node);
+
+      if (!path) {
+        context.report({ node, messageId: "computed" });
+
+        return;
+      }
+
+      if (!forbidden) return;
+      const target = gatewayTarget(source, file, self, path).replace(/\.[cm]?[jt]s$/, "");
+
+      if (from === "computers" && computerDiagnosticsLeaves.has(target)) return;
+
+      if (forbidden.includes(target.split("/")[0]!))
+        context.report({ node, messageId: "boundary", data: { from, path } });
+    }, "runtime");
   },
 });

@@ -1,12 +1,12 @@
 import { timestampParam } from "../sql-values.ts";
 import { isSqlite, databaseNow } from "./storage-sql.ts";
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { proxyPlanOptions } from "@canopy/domain/proxy-capacity";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Fx } from "./instance-checks.ts";
-import { proxyRecords, type ProxyRow } from "./proxy-records.ts";
+import { proxyRecords, storedAccounts, managementIdentity } from "./proxy-records.ts";
 import { Invalid, NotFound } from "./store.ts";
 
 export interface ProxyTarget {
@@ -34,32 +34,6 @@ export interface ProxyManagementApi {
   /** Stores a read for the identity it was made with; a key or URL changed meanwhile keeps it out. */
   storeProxyAccounts(userId: string, id: string, identity: string, accounts: ui.ProxyAccounts): Fx<void>;
   setProxyAccountPlan(userId: string, request: ui.SetProxyAccountPlanRequest): Fx<ui.ProxyAccounts>;
-}
-
-export const managementIdentity = (row: Pick<ProxyRow, "management_secret_id" | "base_url">) =>
-  row.management_secret_id ? `${row.management_secret_id}|${row.base_url}` : "";
-
-/** The stored read when it belongs to the proxy's current key and URL; a decoding failure counts as none. */
-export function storedAccounts(row: ProxyRow): ui.ProxyAccounts | undefined {
-  const identity = managementIdentity(row);
-
-  if (!identity || row.kind !== "cliproxyapi" || row.management_identity !== identity || !row.management_status)
-    return undefined;
-
-  try {
-    const value = fromJson(ui.ProxyAccountsSchema, row.management_status, { ignoreUnknownFields: true });
-
-    return create(ui.ProxyAccountsSchema, {
-      ...value,
-      accounts: value.accounts.map((account) => {
-        const manualPlan = row.account_plans[account.planKey];
-
-        return { ...account, detectedPlan: account.plan, manualPlan, plan: manualPlan ?? account.plan };
-      }),
-    });
-  } catch {
-    return undefined;
-  }
 }
 
 export function proxyManagementStore(sql: SqlClient.SqlClient, key: Buffer): ProxyManagementApi {

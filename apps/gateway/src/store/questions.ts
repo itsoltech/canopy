@@ -13,7 +13,9 @@ import {
 } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { Invalid, NotFound, toInteraction, type InteractionRow, type TurnRow } from "./store.ts";
+import { Invalid, NotFound } from "./errors.ts";
+import type { InteractionRow, TurnRow } from "./rows.ts";
+import { toInteraction } from "./ui-mappers.ts";
 import type { CallSource } from "./agent-bus.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
 import { isJsonArray, isJsonObject } from "@canopy/domain/json";

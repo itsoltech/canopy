@@ -3,7 +3,7 @@ import { ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
-import { Invalid, NotFound } from "./store.ts";
+import { Invalid, NotFound } from "./errors.ts";
 import { uuidSet } from "./storage-sql.ts";
 import { blobWriter } from "./blob-writes.ts";
 import { stagePreview, type PreviewUpload } from "./preview-uploads.ts";

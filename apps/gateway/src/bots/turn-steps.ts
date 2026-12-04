@@ -15,7 +15,7 @@ import { SLACK_DOWNLOAD_ACTION } from "../connectors/slack-download-tool.ts";
 import { parkedResult } from "./parked.ts";
 import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/module-access.ts";
 import { threadToolNames } from "./thread-tools.ts";
-import { BOT_FILE_TOOLS } from "./tools/workspace.ts";
+import { BOT_FILE_TOOLS } from "./file-tools.ts";
 
 /** The runtime's options and store access, for the steps of a turn. */
 export interface TurnStep {

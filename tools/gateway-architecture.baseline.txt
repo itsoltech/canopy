@@ -1,0 +1,216 @@
+# File components
+
+bots/approval-rules.ts -> connectors/slack-post-tool.ts
+bots/conversation-activity.ts -> bots/policy.ts
+bots/handoffs.ts -> bots/shared-history.ts
+bots/harness-admission.ts -> bots/shared-history.ts
+bots/history.ts -> bots/shared-history.ts
+bots/parked.ts -> bots/store-views.ts
+bots/policy.ts -> bots/approval-rules.ts bots/tools/account-preferences.ts bots/tools/index.ts bots/tools/routines.ts bots/tools/schedules.ts bots/tools/slack-history.ts bots/tools/subscription-post.ts bots/tools/telegram-history.ts bots/tools/theme-proposal.ts connectors/slack-post-tool.ts
+bots/poll.ts -> bots/thread-questions.ts
+bots/read-attachment.ts -> bots/store-files.ts
+bots/routines.ts -> bots/policy.ts
+bots/shared-history.ts -> bots/store-files.ts
+bots/store-access.ts -> bots/handoffs.ts bots/store-views.ts connectors/store.ts
+bots/store-bots.ts -> bots/store-views.ts
+bots/store-config.ts -> bots/policy.ts bots/store-views.ts
+bots/store-conversation.ts -> bots/conversation-activity.ts bots/history.ts bots/policy.ts bots/store-views.ts bots/triggers.ts
+bots/store-exchange.ts -> bots/store-views.ts
+bots/store-files.ts -> bots/store.ts
+bots/store-harness.ts -> bots/harness-admission.ts
+bots/store-interrupt.ts -> bots/store-views.ts
+bots/store-owner-messages.ts -> bots/store-files.ts bots/store.ts
+bots/store-queue.ts -> bots/parked.ts bots/policy.ts bots/routines.ts bots/store-views.ts connectors/store.ts
+bots/store-reactions.ts -> bots/store-views.ts
+bots/store-rules.ts -> bots/approval-rules.ts
+bots/store-turns.ts -> bots/parked.ts bots/store-interrupt.ts bots/store-rules.ts bots/store-views.ts
+bots/store-views.ts -> bots/store-rules.ts
+bots/store-wakeups.ts -> bots/policy.ts bots/routines.ts bots/store-views.ts bots/thread-questions.ts
+bots/store.ts -> bots/harness-admission.ts bots/parked.ts bots/poll.ts bots/store-access.ts bots/store-bots.ts bots/store-config.ts bots/store-conversation.ts bots/store-exchange.ts bots/store-harness.ts bots/store-queue.ts bots/store-reactions.ts bots/store-rules.ts bots/store-turns.ts bots/store-views.ts bots/store-wakeups.ts bots/thread-messages.ts bots/trigger-matcher.ts bots/triggers.ts
+bots/thread-messages.ts -> bots/routines.ts
+bots/thread-questions.ts -> bots/routines.ts
+bots/tools/account-preferences.ts -> bots/tools/shared.ts
+bots/tools/archive-threads.ts -> bots/tools/shared.ts
+bots/tools/attachments.ts -> bots/read-attachment.ts bots/tools/shared.ts
+bots/tools/conversation-history.ts -> bots/tools/shared.ts
+bots/tools/create-bot.ts -> bots/store.ts bots/tools/shared.ts
+bots/tools/index.ts -> bots/tools/account-preferences.ts bots/tools/archive-threads.ts bots/tools/attachments.ts bots/tools/conversation-history.ts bots/tools/create-bot.ts bots/tools/messengers.ts bots/tools/outgoing-files.ts bots/tools/plugin-proposal.ts bots/tools/projects.ts bots/tools/providers.ts bots/tools/reactions.ts bots/tools/release-notes.ts bots/tools/routines.ts bots/tools/schedules.ts bots/tools/settings-guide.ts bots/tools/settings.ts bots/tools/skills.ts bots/tools/theme-proposal.ts bots/tools/threads.ts bots/tools/triggers.ts bots/tools/workers.ts bots/tools/workspace.ts
+bots/tools/message-user.ts -> bots/store-owner-messages.ts
+bots/tools/messengers.ts -> bots/store.ts bots/tools/shared.ts bots/tools/slack-history.ts bots/tools/subscription-post.ts bots/tools/telegram-history.ts
+bots/tools/outgoing-files.ts -> bots/tools/send-attachment.ts bots/tools/shared.ts bots/tools/workspace.ts
+bots/tools/plugin-proposal.ts -> bots/store-views.ts bots/store.ts bots/tools/shared.ts
+bots/tools/preview-skill.ts -> bots/store.ts
+bots/tools/projects.ts -> bots/tools/shared.ts
+bots/tools/providers.ts -> bots/tools/shared.ts
+bots/tools/reactions.ts -> bots/store-reactions.ts bots/store.ts bots/tools/shared.ts
+bots/tools/release-notes.ts -> bots/tools/shared.ts
+bots/tools/routines.ts -> bots/store.ts bots/tools/message-user.ts bots/tools/shared.ts
+bots/tools/schedules.ts -> bots/store.ts bots/tools/shared.ts
+bots/tools/send-attachment.ts -> bots/store-owner-messages.ts bots/store.ts bots/tools/share-file.ts bots/tools/workspace.ts
+bots/tools/settings-guide.ts -> bots/tools/shared.ts
+bots/tools/settings.ts -> bots/tools/shared.ts
+bots/tools/share-file.ts -> bots/store-files.ts
+bots/tools/shared.ts -> bots/store.ts
+bots/tools/skills.ts -> bots/store.ts bots/tools/preview-skill.ts bots/tools/shared.ts
+bots/tools/slack-history.ts -> bots/tools/shared.ts
+bots/tools/subscription-post-admission.ts -> bots/store.ts bots/tools/subscription-post-files.ts
+bots/tools/subscription-post-files.ts -> bots/store-files.ts
+bots/tools/subscription-post.ts -> bots/policy.ts bots/tools/shared.ts bots/tools/subscription-post-admission.ts bots/tools/subscription-post-files.ts
+bots/tools/telegram-history.ts -> bots/tools/shared.ts
+bots/tools/theme-proposal.ts -> bots/store.ts bots/tools/shared.ts
+bots/tools/thread-archive.ts -> bots/tools/shared.ts
+bots/tools/threads.ts -> bots/tools/shared.ts bots/tools/thread-archive.ts
+bots/tools/triggers.ts -> bots/store.ts bots/tools/shared.ts
+bots/tools/workers.ts -> bots/tools/shared.ts
+bots/tools/workspace.ts -> bots/store.ts bots/tools/shared.ts
+bots/trigger-matcher.ts -> bots/store-views.ts
+bots/triggers.ts -> bots/policy.ts bots/routines.ts
+connectors/slack-post-files.ts -> bots/store-files.ts
+connectors/slack-post-tool.ts -> connectors/slack-post-files.ts
+connectors/store.ts -> connectors/thread-grant.ts
+connectors/thread-grant.ts -> connectors/slack-post-tool.ts
+
+computers/mirror-frames.ts -> computers/mirror-projection.ts computers/mirror.ts
+computers/mirror-persistence.ts -> computers/mirror.ts
+computers/mirror-projection.ts -> computers/mirror.ts
+computers/mirror.ts -> computers/mirror-frames.ts computers/mirror-persistence.ts computers/mirror-projection.ts
+
+computers/move-native-files.ts -> computers/moves-recovery.ts
+computers/move-native-target.ts -> computers/move-native-files.ts computers/moves-recovery.ts
+computers/move-native.ts -> computers/moves-recovery.ts
+computers/moves-preview.ts -> computers/move-native.ts computers/moves-recovery.ts
+computers/moves-recovery.ts -> computers/move-native-files.ts computers/moves-source.ts computers/moves-target.ts
+computers/moves-source.ts -> computers/move-native.ts computers/moves-preview.ts computers/moves-recovery.ts
+computers/moves-target.ts -> computers/move-native-files.ts computers/move-native-target.ts computers/moves-recovery.ts computers/moves-source.ts
+
+computers/move-source.ts -> computers/move-state.ts
+computers/move-state.ts -> computers/move-source.ts computers/move-target.ts
+computers/move-target.ts -> computers/move-state.ts
+
+computers/runtime-connection.ts -> computers/runtime-frames.ts computers/runtime-lan.ts computers/runtime-remote.ts
+computers/runtime-frames.ts -> computers/runtime-connection.ts computers/runtime-remote.ts computers/runtime-serving.ts
+computers/runtime-lan.ts -> computers/runtime-connection.ts
+computers/runtime-remote.ts -> computers/runtime-connection.ts
+computers/runtime-serving.ts -> computers/runtime-remote.ts
+
+config-sync/connector-identity.ts -> config-sync/identity.ts
+config-sync/environment-identity.ts -> config-sync/identity.ts
+config-sync/identity.ts -> config-sync/connector-identity.ts config-sync/environment-identity.ts config-sync/project-identity.ts
+config-sync/project-identity.ts -> config-sync/identity.ts config-sync/project-rekey.ts
+config-sync/project-rekey.ts -> config-sync/identity.ts
+
+core/agent-bus-schedules.ts -> core/agent-bus-tools.ts
+core/agent-bus-tools.ts -> core/agent-bus-schedules.ts
+
+core/automation-permissions.ts -> core/core-broadcast.ts core/core-interactions.ts core/live-turn-permissions.ts core/remote-devices.ts
+core/bot-module-runtime.ts -> core/worker-cleanup-delivery.ts
+core/command-result.ts -> core/core-broadcast.ts core/core-work-loop.ts core/thread-diagnostics.ts
+core/core-broadcast.ts -> core/core-goals.ts core/core-messages.ts core/core-providers.ts core/core-titles.ts core/thread-diagnostics.ts core/worker-thread-lifecycle.ts core/workspace-origins.ts
+core/core-commands.ts -> core/command-result.ts core/core-broadcast.ts core/core-goals.ts core/core-messages.ts core/core-settings.ts core/core-work-loop.ts core/provider-switch-dispatch.ts core/service-tier-compatibility.ts core/thread-sandbox.ts memory/habit-context-dispatch.ts
+core/core-enqueue-turn.ts -> core/core-broadcast.ts core/core-work-loop.ts
+core/core-goals.ts -> core/core-broadcast.ts core/core-commands.ts core/core-titles.ts core/thread-module-runtime.ts core/thread-sandbox.ts
+core/core-interactions.ts -> core/core-broadcast.ts
+core/core-mentions.ts -> core/core-broadcast.ts core/core-providers.ts core/core-titles.ts core/quotes.ts core/thread-project-agent-roles.ts
+core/core-messages.ts -> core/core-broadcast.ts core/core-commands.ts core/core-models.ts core/core-schedules.ts core/core-send-message.ts core/core-titles.ts core/message-receipt.ts core/thread-advisor.ts core/thread-diagnostics.ts core/thread-permission-default.ts core/thread-sandbox.ts core/update-thread-sandbox.ts
+core/core-models.ts -> core/core-broadcast.ts core/core-providers.ts
+core/core-providers.ts -> core/core-broadcast.ts core/core-models.ts core/core-proxies.ts core/provider-auth.ts
+core/core-proxies.ts -> core/core-broadcast.ts core/core-providers.ts
+core/core-schedules.ts -> core/core-broadcast.ts core/core-models.ts core/core-providers.ts core/schedule-sandbox.ts
+core/core-send-message.ts -> core/core-broadcast.ts core/core-enqueue-turn.ts core/core-mentions.ts core/core-messages.ts core/core-titles.ts core/message-choices.ts core/message-receipt.ts core/quotes.ts core/thread-diagnostics.ts core/thread-project-agent-roles.ts core/thread-sandbox.ts
+core/core-settings.ts -> core/bot-module-runtime.ts core/core-broadcast.ts core/core-providers.ts core/thread-advisor.ts core/thread-module-runtime.ts
+core/core-threads.ts -> core/core-broadcast.ts core/core-commands.ts core/core-providers.ts core/core-schedules.ts core/core-titles.ts core/create-thread.ts core/thread-module-runtime.ts
+core/core-titles.ts -> core/core-broadcast.ts core/core-goals.ts core/core-models.ts core/core-providers.ts core/core-settings.ts
+core/core-work-loop.ts -> core/core-broadcast.ts core/core-commands.ts core/core-goals.ts core/core-interactions.ts core/core-messages.ts core/core-models.ts core/provider-goal.ts core/provider-switch-dispatch.ts core/thread-creation-recovery.ts core/thread-module-runtime.ts core/thread-repairs.ts core/turn-start-settings.ts
+core/create-thread.ts -> core/core-broadcast.ts core/core-goals.ts core/core-mentions.ts core/core-threads.ts core/core-titles.ts core/thread-creation-input.ts core/thread-creation-plan.ts core/thread-module-runtime.ts core/thread-permission-default.ts core/thread-project-agent-roles.ts core/thread-sandbox.ts core/worktree-preparation.ts
+core/live-turn-permissions.ts -> core/core-broadcast.ts core/core-interactions.ts
+core/message-choices.ts -> core/core-models.ts
+core/message-receipt.ts -> core/core-broadcast.ts
+core/provider-auth.ts -> core/core-broadcast.ts core/core-providers.ts
+core/provider-goal.ts -> core/core-goals.ts
+core/provider-switch-dispatch.ts -> core/core-broadcast.ts core/core-commands.ts core/core-goals.ts core/core-work-loop.ts core/thread-module-runtime.ts
+core/quotes.ts -> core/core-broadcast.ts
+core/redeliver.ts -> core/core-broadcast.ts core/core-commands.ts
+core/remote-devices.ts -> remote-devices/access.ts remote-devices/catalog.ts remote-devices/leases.ts remote-devices/requests.ts remote-devices/route.ts
+core/schedule-sandbox.ts -> core/core-providers.ts core/thread-sandbox.ts
+core/service-tier-compatibility.ts -> core/thread-sandbox.ts
+core/thread-advisor.ts -> core/core-broadcast.ts core/core-models.ts core/core-providers.ts
+core/thread-creation-input.ts -> core/core-broadcast.ts core/core-mentions.ts core/quotes.ts core/thread-sandbox.ts
+core/thread-creation-plan.ts -> core/core-broadcast.ts core/core-models.ts core/core-threads.ts core/thread-advisor.ts core/thread-creation-input.ts core/thread-project-agent-roles.ts core/thread-service-tier.ts
+core/thread-creation-recovery.ts -> core/core-broadcast.ts core/core-threads.ts
+core/thread-diagnostics.ts -> core/core-broadcast.ts
+core/thread-module-runtime.ts -> core/core-goals.ts core/worker-cleanup-delivery.ts
+core/thread-permission-default.ts -> core/core-settings.ts
+core/thread-project-agent-roles.ts -> core/core-broadcast.ts core/core-models.ts project-agent-roles/catalog.ts project-agent-roles/settings.ts
+core/thread-repair.ts -> core/core-broadcast.ts core/core-goals.ts core/core-interactions.ts core/core-messages.ts core/core-work-loop.ts core/live-turn-permissions.ts
+core/thread-repairs.ts -> core/core-broadcast.ts core/thread-repair.ts
+core/thread-sandbox.ts -> core/core-settings.ts
+core/thread-service-tier.ts -> core/core-broadcast.ts core/core-models.ts
+core/turn-start-settings.ts -> core/thread-sandbox.ts
+core/update-thread-sandbox.ts -> core/core-broadcast.ts core/core-commands.ts core/thread-module-runtime.ts core/thread-sandbox.ts
+core/worker-cleanup-delivery.ts -> core/redeliver.ts
+core/worker-thread-lifecycle.ts -> core/core-broadcast.ts core/remote-devices.ts
+core/workspace-origins.ts -> core/core-broadcast.ts
+core/worktree-preparation.ts -> core/core-broadcast.ts
+memory/habit-context-dispatch.ts -> core/core-broadcast.ts
+project-agent-roles/catalog.ts -> core/core-broadcast.ts project-agent-roles/settings.ts
+project-agent-roles/settings.ts -> core/core-settings.ts
+remote-devices/access.ts -> core/automation-permissions.ts core/core-broadcast.ts core/core-interactions.ts
+remote-devices/catalog.ts -> remote-devices/access.ts
+remote-devices/leases.ts -> remote-devices/access.ts remote-devices/catalog.ts
+remote-devices/requests.ts -> remote-devices/access.ts
+remote-devices/route.ts -> core/core-broadcast.ts core/core-settings.ts remote-devices/access.ts remote-devices/catalog.ts remote-devices/leases.ts
+
+core/core-add-project.ts -> core/core-clone.ts
+core/core-clone.ts -> core/core-add-project.ts
+
+core/worker-ssh-install.ts -> core/worker-ssh.ts
+core/worker-ssh.ts -> core/worker-ssh-install.ts
+
+imports/library-kinds.ts -> imports/library.ts
+imports/library.ts -> imports/library-kinds.ts imports/t3-settings.ts
+imports/t3-settings.ts -> imports/library.ts imports/t3-worktree-settings.ts
+imports/t3-worktree-settings.ts -> imports/t3-settings.ts
+
+migrate-cli.ts -> sqlite-migrate.ts
+sqlite-migrate.ts -> migrate-cli.ts
+
+updates/center-actions.ts -> updates/linked.ts
+updates/center-composition.ts -> updates/center-actions.ts updates/linked.ts
+updates/linked.ts -> updates/center-composition.ts
+
+# Top-level components
+
+agent-environment -> config-sync connectors core github sql-values.ts store
+api -> agent-environment bots computers config-sync connectors core drafts files github imports memory messengers project-agent-roles store updates usage workspace-copy worktrees
+bots -> connectors diagnostics github memory messengers plugin-proposal-archive.ts store usage worktrees
+computers -> api bots config-sync diagnostics drafts network store thread-transfers thread-watch-revisions.ts usage workspace-copy worktrees
+config-sync -> agent-environment computers connectors diagnostics project-image.ts sql-values.ts store worktrees
+connectors -> agent-environment bots config-sync diagnostics github messengers sql-values.ts store
+core -> agent-environment api bots computers connectors desktop-updates diagnostics github imports memory messengers network plugin-proposal-archive.ts project-agent-roles project-image.ts push remote-devices sql-values.ts store thread-transfers thread-watch-revisions.ts updates usage worker-link workspace-copy worktrees
+desktop-updates -> core sql-values.ts store updates
+device-artifacts -> remote-devices workspace-copy
+diagnostics -> computers sql-values.ts store
+drafts -> api computers core sql-values.ts store
+files -> core
+github -> config-sync connectors diagnostics store
+imports -> agent-environment config-sync core diagnostics sql-values.ts store worktrees
+memory -> api core diagnostics sql-values.ts store usage
+messengers -> config-sync connectors memory store usage
+network -> api core diagnostics sql-values.ts store
+plugin-proposal-archive.ts -> store
+project-agent-roles -> api config-sync core sql-values.ts store
+project-image.ts -> store
+push -> store
+remote-devices -> core device-artifacts store
+sql-values.ts -> store
+store -> diagnostics sql-values.ts
+thread-transfers -> core store workspace-copy
+thread-watch-revisions.ts -> diagnostics store
+updates -> api computers core diagnostics sql-values.ts store
+usage -> sql-values.ts store
+worker-link -> diagnostics
+workspace-copy -> api core diagnostics store
+worktrees -> computers github sql-values.ts store
+
+migrate-cli.ts -> sqlite-migrate.ts
+sqlite-migrate.ts -> migrate-cli.ts

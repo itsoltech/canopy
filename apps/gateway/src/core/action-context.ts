@@ -5,7 +5,7 @@ import { activeAction, detachDatabaseScope, runDatabase, withActionScope } from 
 import { BotStore } from "../bots/store.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import type { CoreRuntime, CoreServices } from "./core.ts";
-import { assertWorkerRpcAllowed, inActionTransaction, runActionTransaction } from "./action-transaction.ts";
+import { assertWorkerRpcAllowed, inActionTransaction, runActionTransaction } from "../action-transaction.ts";
 
 type AfterCommit = () => void | Promise<void>;
 

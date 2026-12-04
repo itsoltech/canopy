@@ -35,6 +35,7 @@ const message = (cause: unknown) => (cause instanceof Error ? cause.message : St
 
 /** Imports a web module from disk; anything without the expected export is a broken build. */
 async function webHandler(directory: string): Promise<WebHandler> {
+  // oxlint-disable-next-line canopy/no-core-imports, canopy/no-gateway-dir-cycles -- the extracted web release supplies handler.js on disk
   const loaded: { handler?: WebHandler } = await import(pathToFileURL(join(directory, "handler.js")).href);
 
   if (!(loaded.handler instanceof Function)) throw new Error("The embedded web build has no request handler");

@@ -10,7 +10,7 @@ import type { Handler } from "./listener.ts";
 import type { NetworkAccess } from "./network.ts";
 import { offerWorkerRoutes } from "./workers.ts";
 import { pairingPeer } from "../core/pairing-attempts.ts";
-import { workerRoutes } from "../worker-link/routes.ts";
+import { workerRoutes } from "../api/worker-routes.ts";
 
 /** Native RPCs only: reject browser origins and authenticate every service at its boundary. The BFF service token is never valid here. */
 export function mountMobileNetwork(core: GatewayCore, network: NetworkAccess, maintenance?: Interceptor) {

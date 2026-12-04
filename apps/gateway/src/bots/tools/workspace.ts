@@ -3,15 +3,6 @@ import { Invalid } from "../../store/store.ts";
 import { botConfiguration, BotStore } from "../store.ts";
 import { define, object, str, type ToolContext, type ToolResult } from "./shared.ts";
 
-export const BOT_FILE_TOOLS = [
-  "list_files",
-  "read_file",
-  "write_file",
-  "delete_file",
-  "download_file",
-  "send_attachment",
-];
-
 export async function botFileCommand(ctx: ToolContext, operation: string) {
   const result = await botFileResponse(ctx, operation);
 

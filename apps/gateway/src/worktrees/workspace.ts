@@ -1,4 +1,3 @@
-import { messageTimestamp } from "../sql-values.ts";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -14,42 +13,13 @@ import { InvalidError, UnavailableError } from "../errors.ts";
 import { storeRun, type WorktreeHost, type WorktreeProgress } from "./ports.ts";
 import { worktreeScope } from "./settings-scope.ts";
 import { initialBranch } from "./branch-names.ts";
-import { selectWorktree, mergeWorktrees } from "./discovery.ts";
+import { selectWorktree, mergeWorktrees, ownWorkspace } from "./discovery.ts";
+
+export { ownWorkspace, toUiWorktree } from "./discovery.ts";
 
 /** Git worktrees in the gateway (docs/worktrees.md): settings scopes, refs for the composer, new worktrees. */
 
 const REFS_TIMEOUT_MS = 20_000;
-
-/** The owner's workspace and its project; a workspace of someone else's project is not found. */
-export async function ownWorkspace(host: WorktreeHost, workspaceInput: string) {
-  const workspaceId = workspaceInput.toLowerCase();
-  const projects = await storeRun(host, (s) => s.listProjects(host.userId));
-  const project = projects.find((p) => p.workspaces.some((w) => w.id === workspaceId));
-  const workspace = project?.workspaces.find((w) => w.id === workspaceId);
-
-  if (!project || !workspace) throw new InvalidError("workspace not found");
-  const worker = (await host.workers()).find((w) => w.id === workspace.workerId && !w.nodeId);
-
-  if (!worker) throw new InvalidError("worker not found");
-
-  return { project, workspace, worker };
-}
-
-export function toUiWorktree(row: WorktreeRow): ui.ThreadWorktree {
-  return create(ui.ThreadWorktreeSchema, {
-    id: row.id,
-    branch: row.branch,
-    path: row.path,
-    baseRef: row.base_ref,
-    repoRoot: row.repo_root,
-    workerId: row.worker_id,
-    createdAt: messageTimestamp(row.created_at),
-    ...(row.removed_at && { removedAt: messageTimestamp(row.removed_at) }),
-    detachedCommit: row.detached_commit,
-    provisionalBranch: row.branch_source === "provisional",
-    external: row.external,
-  });
-}
 
 /** The worker's open link when it offers worktrees; otherwise why not (offline is Unavailable). */
 function worktreeLink(host: WorktreeHost, workerId: string) {

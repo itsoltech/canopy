@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { detachSqliteLease } from "@canopy/db/sqlite-client";
-import { detachActionTransaction } from "./core/action-transaction.ts";
+import { detachActionTransaction } from "./action-transaction.ts";
 import type { Effect, ManagedRuntime } from "effect";
-import type { CoreServices } from "./core/core-context.ts";
+import type { CoreServices } from "./database-services.ts";
 
 type Runtime<R> = Pick<ManagedRuntime.ManagedRuntime<R, never>, "runPromise">;
 

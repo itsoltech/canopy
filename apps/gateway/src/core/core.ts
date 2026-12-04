@@ -2,7 +2,7 @@ import { loginAuthorized } from "./automation-permissions.ts";
 import { CliImports } from "../imports/index.ts";
 import { WorkspaceCopyJobs } from "../workspace-copy/jobs.ts";
 import { ThreadTransfers } from "../thread-transfers/index.ts";
-import type { GitHubService } from "../github/index.ts";
+import { GitHubService } from "../github/index.ts";
 import type { DiagnosticsService } from "../diagnostics/index.ts";
 import { createCoreDiagnostics } from "./core-diagnostics-host.ts";
 import { coreComputersHost, coreLinkedAgentsHost } from "./core-computers-host.ts";
@@ -10,29 +10,29 @@ import { create } from "@bufbuild/protobuf";
 import {
   createCoreBackgroundTasks,
   createCoreBus,
-  createCoreGitHub,
+  coreGitHubHost,
   createCoreMessengers,
-  createCoreConnectors,
+  coreConnectorHost,
   createCoreEnvironment,
   createCoreScheduler,
   createCoreUpdates,
-  createCoreWorktrees,
+  coreWorktreeHost,
 } from "./core-composition.ts";
 import { ui } from "@canopy/contracts";
 
 import { SettingsStore } from "../store/index.ts";
 import type { WorkerLink } from "../worker-link/index.ts";
 import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
-import { AgentBus } from "./agent-bus.ts";
+import type { AgentBus } from "./agent-bus.ts";
 import type { BackgroundTasks } from "./background-tasks.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
-import { Scheduler } from "./scheduler.ts";
+import type { Scheduler } from "./scheduler.ts";
 import type { BotsRuntime } from "../bots/index.ts";
 import { createCoreBots } from "./core-bots-host.ts";
 import { ThreadSecrets } from "./thread-secrets.ts";
 import { ActionContext } from "./action-context.ts";
-import type { ConnectorsRuntime } from "../connectors/index.ts";
+import { ConnectorsRuntime } from "../connectors/index.ts";
 import type { MessengerRuntime } from "../messengers/index.ts";
 import { WorkerAdministration } from "./worker-administration.ts";
 import { MobileDevices } from "./mobile-devices.ts";
@@ -40,9 +40,9 @@ import { MobilePush } from "../push/mobile-push.ts";
 import { DesktopControl } from "../desktop-updates/control.ts";
 import { LocalAppControl } from "../desktop-updates/local.ts";
 import { DesktopUpdateStore } from "../desktop-updates/store.ts";
-import { GatewayUpdates } from "../updates/runtime.ts";
+import type { GatewayUpdates } from "../updates/runtime.ts";
 import { createGatewayDepartures, type GatewayDepartures } from "../updates/departures.ts";
-import { UpdateCenter } from "../updates/center.ts";
+import type { UpdateCenter } from "../updates/center.ts";
 import { createUpdateCenter } from "../updates/center-composition.ts";
 import { releaseFound } from "../updates/found.ts";
 import { WorkerSsh } from "./worker-ssh.ts";
@@ -83,7 +83,7 @@ import { coreRewindMethods, type CoreRewindMethods } from "./core-rewind.ts";
 import { coreTitlesMethods, type CoreTitlesMethods } from "./core-titles.ts";
 import { coreWatchMethods, type CoreWatchMethods } from "./core-watch.ts";
 import { coreWorkLoopMethods, type CoreWorkLoopMethods } from "./core-work-loop.ts";
-import type { WorktreeService } from "../worktrees/index.ts";
+import { WorktreeService } from "../worktrees/index.ts";
 import { updateTurnPermissions } from "./live-turn-permissions.ts";
 import { ThreadSnoozes } from "./thread-snoozes.ts";
 import { ThreadInactivityArchive } from "./thread-inactivity-archive.ts";
@@ -308,8 +308,8 @@ export class GatewayCore {
       (release) => releaseFound(this, release),
     );
     this.appControl = new LocalAppControl(options.runtime, options.userId, () => this.feeds.updatesChanged());
-    this.github = createCoreGitHub(this, options);
-    this.connectors = createCoreConnectors(this, options);
+    this.github = new GitHubService(coreGitHubHost(this), options.runtime, options.userId, options.github);
+    this.connectors = new ConnectorsRuntime(coreConnectorHost(this, options));
     this.bots = createCoreBots(this, options);
     this.link = createCoreWorkerLink(this);
     this.messengers = createCoreMessengers(this, options);
@@ -359,7 +359,7 @@ export class GatewayCore {
         loginAuthorized(this, connection, scope, authorization, name),
     });
     this.secrets.start();
-    this.worktrees = createCoreWorktrees(this, options);
+    this.worktrees = new WorktreeService(coreWorktreeHost(this, options));
     this.bus = createCoreBus(this);
     this.backgroundTasks = createCoreBackgroundTasks(this, options);
     // Ticks only after start() (main.ts); tests drive tick() directly.
@@ -370,8 +370,6 @@ export class GatewayCore {
   get online(): ReadonlySet<string> {
     return new Set([...this.link.connections.values()].flatMap((c) => (c.isOpen ? [c.workerId] : [])));
   }
-
-  // ------------------------------------------------------------------ attachments
 
   get attachmentLimits(): Promise<AttachmentLimits> {
     const { actions, options } = this[coreState];

@@ -4,6 +4,25 @@ import { defineConfig } from "oxlint";
 // it is ours to adjust, so change the rules there rather than suppressing them here.
 const maxLines = { max: 400, skipBlankLines: true, skipComments: true };
 
+const gatewayCoreFree = [
+  "worktrees",
+  "github",
+  "connectors",
+  "messengers",
+  "bots",
+  "diagnostics",
+  "config-sync",
+  "computers",
+  "attachments",
+  "device-artifacts",
+  "maintenance",
+  "migration",
+  "proxies",
+  "usage",
+  "web",
+  "worker-link",
+];
+
 export default defineConfig({
   ignorePatterns: [
     // Agent tooling, not application source.
@@ -100,31 +119,19 @@ export default defineConfig({
       rules: { "canopy/no-sql-in-core-api": "off" },
     },
     {
-      // Domain services reach the core through their host port (docs/architecture.md, "Usługi domenowe").
       files: [
-        "apps/gateway/src/worktrees/**/*.ts",
-        "apps/gateway/src/github/**/*.ts",
-        "apps/gateway/src/connectors/**/*.ts",
-        "apps/gateway/src/messengers/**/*.ts",
-        "apps/gateway/src/bots/**/*.ts",
-        "apps/gateway/src/diagnostics/**/*.ts",
-        "apps/gateway/src/config-sync/**/*.ts",
-        "apps/gateway/src/computers/**/*.ts",
+        "apps/gateway/src/database-runner.ts",
+        ...gatewayCoreFree.map((dir) => `apps/gateway/src/${dir}/**/*.ts`),
       ],
       rules: { "canopy/no-core-imports": "error" },
     },
     {
-      files: [
-        "apps/gateway/src/worktrees/**/*.test.ts",
-        "apps/gateway/src/github/**/*.test.ts",
-        "apps/gateway/src/connectors/**/*.test.ts",
-        "apps/gateway/src/messengers/**/*.test.ts",
-        "apps/gateway/src/bots/**/*.test.ts",
-        "apps/gateway/src/diagnostics/**/*.test.ts",
-        "apps/gateway/src/config-sync/**/*.test.ts",
-        "apps/gateway/src/computers/**/*.test.ts",
-      ],
-      rules: { "canopy/no-core-imports": "off" },
+      files: ["apps/gateway/src/**/*.ts"],
+      rules: { "canopy/no-gateway-dir-cycles": "error" },
+    },
+    {
+      files: ["apps/gateway/src/**/*.test.ts"],
+      rules: { "canopy/no-core-imports": "off", "canopy/no-gateway-dir-cycles": "off" },
     },
     {
       // Domain, backend and shared packages stay free of client-only packages (docs/architecture.md); each rule skips

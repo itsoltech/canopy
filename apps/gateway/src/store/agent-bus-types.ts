@@ -5,7 +5,8 @@ import { ui, type Command } from "@canopy/contracts";
 import { SPAWN_PERMISSION_MODES, type SpawnPermissionMode } from "@canopy/domain";
 import { Effect, Predicate } from "effect";
 import type { SqlError } from "effect/sql";
-import { Invalid, NotFound, type ThreadRow, type TurnRow } from "./store.ts";
+import { Invalid, NotFound } from "./errors.ts";
+import type { ThreadRow, TurnRow } from "./rows.ts";
 
 export class ScheduleConflict extends Error {
   override readonly name = "ScheduleConflict";

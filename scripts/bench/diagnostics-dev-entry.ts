@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { startGrpcServer } from "@canopy/transport";
 import { GatewayCore } from "../../apps/gateway/src/core/core.ts";
 import { serviceTokenAuth, uiRoutes } from "../../apps/gateway/src/api/index.ts";
-import { workerRoutes } from "../../apps/gateway/src/worker-link/routes.ts";
+import { workerRoutes } from "../../apps/gateway/src/api/worker-routes.ts";
 import { gatewayRuntime, ensureDevUser } from "../../apps/gateway/src/runtime.ts";
 import { BenchCommand, BenchStats } from "./diagnostics-protocol.ts";
 import { DiagnosticsForensics } from "./diagnostics-forensics.ts";

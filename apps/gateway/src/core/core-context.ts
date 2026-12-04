@@ -1,36 +1,15 @@
 import type { DiagnosticsOptions } from "../diagnostics/index.ts";
-import type { GitHubStore, GitHubOptions } from "../github/index.ts";
-import type { StoreDatabase } from "../store/transaction.ts";
+import type { GitHubOptions } from "../github/index.ts";
+import type { CoreServices } from "../database-services.ts";
 import { ModuleStreams } from "../module-streams.ts";
 import type { ExternalMcpService } from "../external-mcp/service.ts";
 import { describeError, InvalidError, isErrorObject, UnavailableError } from "../errors.ts";
 import { PermissionMode, Provider, ui, type MentionCatalog, type ThreadEvent } from "@canopy/contracts";
 import { Predicate, Schema, type ManagedRuntime } from "effect";
 import { type AttachmentLimits } from "@canopy/domain";
-import { AttachmentStore } from "../store/attachments.ts";
-import {
-  AgentBusStore,
-  BackgroundTaskStore,
-  PrCheckWatchStore,
-  GatewayStore,
-  GoalStore,
-  harnessOf,
-  Ingest,
-  InstanceStore,
-  ModelStore,
-  permissionModeName,
-  QueueStore,
-  SettingsStore,
-  SteerStore,
-  type ThreadRow,
-  type TurnRow,
-} from "../store/index.ts";
-import { BotStore } from "../bots/store.ts";
-import { MessengerStore } from "../messengers/store.ts";
-import type { ConnectorStore } from "../connectors/store.ts";
-import type { StoreHooks } from "../store/hooks.ts";
+import { harnessOf, permissionModeName, type ThreadRow, type TurnRow } from "../store/index.ts";
 import type { BotModel } from "../bots/types.ts";
-import { ActionContext } from "./action-context.ts";
+import type { ActionContext } from "./action-context.ts";
 import type { GatewayUpdatesOptions } from "../updates/options.ts";
 import type { ThreadRepairs } from "./thread-repairs.ts";
 import { type CliLatestOptions } from "./cli-tools.ts";
@@ -49,25 +28,7 @@ import type { GatewayRole } from "../role.ts";
  * - UI operations and live fan-out through the hub.
  */
 
-export type CoreServices =
-  | GatewayStore
-  | Ingest
-  | AgentBusStore
-  | SettingsStore
-  | ModelStore
-  | SteerStore
-  | QueueStore
-  | GoalStore
-  | InstanceStore
-  | AttachmentStore
-  | BackgroundTaskStore
-  | PrCheckWatchStore
-  | BotStore
-  | MessengerStore
-  | ConnectorStore
-  | GitHubStore
-  | StoreHooks
-  | StoreDatabase;
+export type { CoreServices } from "../database-services.ts";
 
 export type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, unknown>;
 
