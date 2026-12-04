@@ -80,6 +80,7 @@
 
   const tasks = $derived(shownTaskList(view.ownEntries, view.ownTurns));
   const composerNote = $derived(composerAvailability(thread, worker, Boolean(away)));
+
   const waitingStart = $derived(
     worker?.memoryPressure && !view.running
       ? view.ownTurns.find(
@@ -93,6 +94,7 @@
     if (!thread || !waitingStart) return;
     const state = view;
     const turn = await deleteQueued(thread.id, waitingStart.id);
+
     if (turn) state.upsertTurn(turn);
   }
 
