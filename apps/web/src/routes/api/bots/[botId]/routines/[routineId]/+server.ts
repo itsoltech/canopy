@@ -1,23 +1,14 @@
-import { json } from "@sveltejs/kit";
 import { bots } from "@canopy/contracts";
-import { readMessage } from "#lib/server/body.ts";
-import { call } from "#lib/server/gateway.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-export const PUT: RequestHandler = async ({ params, request }) => {
-  const body = await readMessage(request, bots.SetBotRoutineEnabledRequestSchema);
+export const PUT: RequestHandler = rpcRoute({
+  body: messageBody(bots.SetBotRoutineEnabledRequestSchema),
+  reply: messageReply(bots.BotRoutineResponseSchema),
+  call: (domains, { params, body }) =>
+    domains.bots.setBotRoutineEnabled({ ...body, botId: params.botId, routineId: params.routineId }),
+});
 
-  return json(
-    encode(
-      bots.BotRoutineResponseSchema,
-      await call((api) => api.setBotRoutineEnabled({ ...body, botId: params.botId, routineId: params.routineId })),
-    ),
-  );
-};
-
-export const DELETE: RequestHandler = async ({ params }) => {
-  await call((api) => api.deleteBotRoutine({ botId: params.botId, routineId: params.routineId }));
-
-  return json({});
-};
+export const DELETE: RequestHandler = rpcRoute({
+  call: (domains, { params }) => domains.bots.deleteBotRoutine({ botId: params.botId, routineId: params.routineId }),
+});

@@ -1,15 +1,15 @@
 import { WEB_VERSION_HEADER } from "@canopy/domain/release/web-version";
 import { timingSafeEqual } from "node:crypto";
 import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
-import { ui } from "@canopy/contracts";
 import type { MobileDevices } from "../core/mobile-devices.ts";
 import { actorContext, deviceActor, localServiceActor } from "./actor.ts";
+import { isUiService } from "./ui-services.ts";
 
 const bearerOf = (header: Headers) => /^Bearer\s+(\S+)$/i.exec(header.get("authorization") ?? "")?.[1] ?? "";
 
 /**
- * The process listener: GatewayService accepts only the private BFF service token, which acts for
- * `ownerUserId`. Device tokens belong to Network access. WorkerLinkService authenticates workers itself and is
+ * The process listener: GatewayService and its domain services (UI_SERVICES) accept only the private BFF service
+ * token, which acts for `ownerUserId`. Device tokens belong to Network access. WorkerLinkService authenticates workers itself and is
  * not affected. `web` hears the version every caller reports, "" when it sends none.
  */
 export function serviceTokenAuth(token: string, ownerUserId: string, web?: (webVersion: string) => void): Interceptor {
@@ -20,7 +20,7 @@ export function serviceTokenAuth(token: string, ownerUserId: string, web?: (webV
   const actor = localServiceActor(ownerUserId);
 
   return (next) => async (request) => {
-    if (request.service.typeName !== ui.GatewayService.typeName) return next(request);
+    if (!isUiService(request.service.typeName)) return next(request);
     const presented = Buffer.from(bearerOf(request.header));
 
     if (presented.length !== expected.length || !timingSafeEqual(presented, expected))
@@ -33,13 +33,13 @@ export function serviceTokenAuth(token: string, ownerUserId: string, web?: (webV
 }
 
 /**
- * The public Network access listener: GatewayService accepts only revocable tokens of paired phones and
- * desktops, scoped to the single owner. Each core service enforces ownership independently. The BFF service
+ * The public Network access listener: every UI service (UI_SERVICES) accepts only revocable tokens of paired phones
+ * and desktops, scoped to the single owner. Each core service enforces ownership independently. The BFF service
  * token is never valid here, so no caller on this listener can reach the private local channel.
  */
 export function deviceTokenAuth(mobile: Pick<MobileDevices, "admit">): Interceptor {
   return (next) => async (request) => {
-    if (request.service.typeName !== ui.GatewayService.typeName) return next(request);
+    if (!isUiService(request.service.typeName)) return next(request);
     const controller = new AbortController();
     // Checks the token and registers the stream in one step: a concurrent revoke fails it or aborts it.
     const admitted = await mobile.admit(bearerOf(request.header), controller);

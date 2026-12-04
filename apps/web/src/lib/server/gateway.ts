@@ -15,6 +15,7 @@ import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { WEB_VERSION_HEADER } from "@canopy/domain/release/web-version";
 import { compareVersions } from "@canopy/updater/release";
 import { bffTarget, onBffTargetChange, type BffTarget } from "@canopy/domain/bff-target";
+import { uiDomainClients, uiServiceFallback, type UiDomainClients } from "@canopy/client-state/ui-services";
 import { gatewayPreferencesScope } from "./client-preferences.ts";
 
 interface Connection {
@@ -23,7 +24,13 @@ interface Connection {
   url: string;
   token: string;
   desktop: ReturnType<typeof desktopGateway> | undefined;
-  client?: Client<typeof ui.GatewayService>;
+  clients?: GatewayClients;
+}
+
+/** GatewayService and the domain UI services over one transport: the same pools, deadlines and logging. */
+interface GatewayClients {
+  api: Client<typeof ui.GatewayService>;
+  domains: UiDomainClients;
 }
 
 let connection: Connection | undefined;
@@ -177,18 +184,29 @@ function gatewayTransport(connection: Connection, token: string): Transport {
   );
 }
 
-export function gateway(): Client<typeof ui.GatewayService> {
+/** One transport per connection generation; an older remote gateway gets domain calls as GatewayService calls. */
+function connected(): GatewayClients {
   const token = requireServiceToken();
   const target = current();
 
-  if (target.client) return target.client;
-  const client = createClient(ui.GatewayService, gatewayDeadlines(logGatewayFailures(gatewayTransport(target, token))));
+  if (target.clients) return target.clients;
+  const transport = gatewayDeadlines(logGatewayFailures(uiServiceFallback(gatewayTransport(target, token))));
+  const clients = { api: createClient(ui.GatewayService, transport), domains: uiDomainClients(transport) };
 
-  target.client = client;
+  target.clients = clients;
   startBffDiagnostics(gateway);
-  startBffLogs(client);
+  startBffLogs(clients.api);
 
-  return client;
+  return clients;
+}
+
+export function gateway(): Client<typeof ui.GatewayService> {
+  return connected().api;
+}
+
+/** Typed clients of the domain UI services (docs/ui-api.md, "Usługi domenowe"). */
+export function gatewayDomains(): UiDomainClients {
+  return connected().domains;
 }
 
 /** Maps gateway errors to HTTP errors; only sanitised messages reach the response and log. */
@@ -201,6 +219,15 @@ export function failWith(cause: unknown): never {
 export async function call<A>(run: (api: Client<typeof ui.GatewayService>) => Promise<A>): Promise<A> {
   try {
     return await run(gateway());
+  } catch (cause) {
+    failWith(cause);
+  }
+}
+
+/** `call` for the domain UI services: the same transport and error mapping. */
+export async function callDomains<A>(run: (domains: UiDomainClients) => Promise<A>): Promise<A> {
+  try {
+    return await run(gatewayDomains());
   } catch (cause) {
     failWith(cause);
   }

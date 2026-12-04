@@ -1,25 +1,25 @@
-import { json } from "@sveltejs/kit";
 import { ui } from "@canopy/contracts";
-import { call } from "#lib/server/gateway.ts";
-import { readMessage } from "#lib/server/body.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-const headers = { "cache-control": "no-store" };
+const reply = messageReply(ui.ComputersSnapshotSchema);
 
-export const GET: RequestHandler = async () =>
-  json(encode(ui.ComputersSnapshotSchema, await call((api) => api.getComputers({}))), { headers });
+export const GET: RequestHandler = rpcRoute({
+  reply,
+  noStore: true,
+  call: (domains) => domains.computers.getComputers({}),
+});
 
-export const POST: RequestHandler = async ({ request }) => {
-  const body = await readMessage(request, ui.LinkComputerRequestSchema);
+export const POST: RequestHandler = rpcRoute({
+  body: messageBody(ui.LinkComputerRequestSchema),
+  reply,
+  noStore: true,
+  call: (domains, { body }) => domains.computers.linkComputer(body, { timeoutMs: 20_000 }),
+});
 
-  return json(encode(ui.ComputersSnapshotSchema, await call((api) => api.linkComputer(body, { timeoutMs: 20_000 }))), {
-    headers,
-  });
-};
-
-export const PUT: RequestHandler = async ({ request }) => {
-  const body = await readMessage(request, ui.ComputerOperationRequestSchema);
-
-  return json(encode(ui.ComputersSnapshotSchema, await call((api) => api.manageComputer(body))), { headers });
-};
+export const PUT: RequestHandler = rpcRoute({
+  body: messageBody(ui.ComputerOperationRequestSchema),
+  reply,
+  noStore: true,
+  call: (domains, { body }) => domains.computers.manageComputer(body),
+});

@@ -1,9 +1,7 @@
-import { json } from "@sveltejs/kit";
 import { Schema } from "effect";
 import { ui } from "@canopy/contracts";
-import { EntityId, readBody } from "#lib/server/body.ts";
-import { call } from "#lib/server/gateway.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { EntityId } from "#lib/server/body.ts";
+import { messageReply, rpcRoute, schemaBody } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
 const Body = Schema.Struct({
@@ -12,9 +10,9 @@ const Body = Schema.Struct({
 });
 
 /** New order of the thread's queue; a turn that already started is a 409 with the reason. */
-export const POST: RequestHandler = async ({ request, params }) => {
-  const { turnIds } = await readBody(request, Body);
-  const response = await call((api) => api.reorderQueuedTurns({ threadId: params.threadId, turnIds: [...turnIds] }));
-
-  return json(encode(ui.ReorderQueuedTurnsResponseSchema, response));
-};
+export const POST: RequestHandler = rpcRoute({
+  body: schemaBody(Body),
+  reply: messageReply(ui.ReorderQueuedTurnsResponseSchema),
+  call: (domains, { params, body }) =>
+    domains.threads.reorderQueuedTurns({ threadId: params.threadId, turnIds: [...body.turnIds] }),
+});

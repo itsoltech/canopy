@@ -9,6 +9,7 @@ import { deviceOf, localService, ownerActor } from "./actor.ts";
 import { EXTERNAL_MCP_ADMIN_METHODS, mayManageExternalMcp } from "./ui-external-mcp.ts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { DESKTOP_CLIENT_PROTOCOL, MIN_DESKTOP_CLIENT_PROTOCOL } from "@canopy/domain/release/protocol";
+import { DOMAIN_UI_SERVICES } from "./ui-services.ts";
 
 function ownerDevice(core: GatewayCore, context: HandlerContext) {
   const actor = ownerActor(core, context);
@@ -91,6 +92,7 @@ export function mobileHandlers(
           .map((method) => method.name)
           .filter((name) => !EXTERNAL_MCP_ADMIN_METHODS.includes(name) || mayManageExternalMcp(core, context)),
         routes: core.mobile.networkRoutes(),
+        domainUiServices: DOMAIN_UI_SERVICES.map((service) => service.typeName),
       }),
 
     acknowledgeServerSqliteMigration: async (request, context) => {

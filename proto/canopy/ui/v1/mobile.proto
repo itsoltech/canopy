@@ -52,6 +52,8 @@ message ClientCapabilities {
   bool queued_prompt_edit = 15;
   // Present until the server owner acknowledges this installation's PostgreSQL import.
   ServerSqliteMigration server_sqlite_migration = 16;
+  // Domain UI services served besides GatewayService (domain_services.proto). Older gateways omit it.
+  repeated string domain_ui_services = 17;
 }
 
 message ServerSqliteMigration {
