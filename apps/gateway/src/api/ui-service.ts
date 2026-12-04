@@ -4,7 +4,7 @@ import { guardModuleWork } from "./module-work.ts";
 import { usageHandlers } from "./ui-usage.ts";
 import { createThreadProgress } from "../core/thread-progress.ts";
 import { ui } from "@canopy/contracts";
-import { type ConnectRouter, type ServiceImpl } from "@connectrpc/connect";
+import { type ConnectRouter } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
 import { gatewayRpcMethods } from "./gateway-rpc-policy.ts";
 import { routed } from "./routed.ts";
@@ -44,22 +44,27 @@ import { reflectionHandlers } from "../memory/reflection-ui.ts";
 import { projectAgentRolesHandlers } from "./ui-project-agent-roles.ts";
 import { pluginActivityHandlers } from "./ui-plugin-activity.ts";
 import { withLocalServicePolicy } from "./actor-policy.ts";
+import { domainUiRoutes, type UiHandlers } from "./ui-services.ts";
 
 export { toConnectError } from "./ui-errors.ts";
 
-export type UiHandlers = ServiceImpl<typeof ui.GatewayService>;
+export type { UiHandlers } from "./ui-services.ts";
 
-/** GatewayService for the UI (docs/ui-api.md), with threads of linked computers routed to their home (routed.ts). */
+/**
+ * GatewayService for the UI (docs/ui-api.md), with threads of linked computers routed to their home (routed.ts).
+ * The domain services (ui-services.ts) serve the same wrapped handlers with the same options.
+ */
 export function uiRoutes(core: GatewayCore, options?: { readMaxBytes: number }): (router: ConnectRouter) => void {
-  return (router) =>
-    router.service(
-      ui.GatewayService,
-      guardServerSqliteMigration(
-        core[coreState].options.serverSqliteMigration,
-        guardModuleWork(core, withDraftDelivery(core, routed(core, uiHandlers(core)))),
-      ),
-      options,
+  return (router) => {
+    const handlers = guardServerSqliteMigration(
+      core[coreState].options.serverSqliteMigration,
+      guardModuleWork(core, withDraftDelivery(core, routed(core, uiHandlers(core)))),
     );
+
+    router.service(ui.GatewayService, handlers, options);
+
+    for (const route of domainUiRoutes(handlers)) route(router, options);
+  };
 }
 
 /** Nudges the owner feed after successful writes, so other clients see them within ~100 ms, not 2 s. */

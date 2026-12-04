@@ -1,36 +1,19 @@
-import { json } from "@sveltejs/kit";
 import { bots } from "@canopy/contracts";
-import { readMessage } from "#lib/server/body.ts";
-import { bffSession } from "#lib/server/bff-session.ts";
-import { call } from "#lib/server/gateway.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-export const GET: RequestHandler = async ({ url }) => {
-  const archived = url.searchParams.get("archived") === "1";
-  const key = archived ? "ListBots:archived" : "ListBots";
+const listKeys = ["ListBots", "ListBots:archived"] as const;
+const archived = (url: URL) => url.searchParams.get("archived") === "1";
 
-  return json(
-    encode(
-      bots.ListBotsResponseSchema,
-      await call((api) =>
-        bffSession().reads.read(key, bots.ListBotsResponseSchema, () => api.listBots({ includeArchived: archived })),
-      ),
-    ),
-  );
-};
+export const GET: RequestHandler = rpcRoute({
+  reply: messageReply(bots.ListBotsResponseSchema),
+  read: ({ url }) => listKeys[archived(url) ? 1 : 0],
+  call: (domains, { url }) => domains.bots.listBots({ includeArchived: archived(url) }),
+});
 
-export const POST: RequestHandler = async ({ request }) => {
-  const body = await readMessage(request, bots.CreateBotRequestSchema);
-
-  const value = await call(async (api) => {
-    const session = bffSession();
-    const created = await api.createBot(body);
-    session.reads.invalidate("ListBots");
-    session.reads.invalidate("ListBots:archived");
-
-    return created;
-  });
-
-  return json(encode(bots.GetBotResponseSchema, value));
-};
+export const POST: RequestHandler = rpcRoute({
+  body: messageBody(bots.CreateBotRequestSchema),
+  reply: messageReply(bots.GetBotResponseSchema),
+  invalidates: listKeys,
+  call: (domains, { body }) => domains.bots.createBot(body),
+});

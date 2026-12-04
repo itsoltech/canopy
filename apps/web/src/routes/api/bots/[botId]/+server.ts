@@ -1,27 +1,21 @@
-import { json } from "@sveltejs/kit";
 import { bots } from "@canopy/contracts";
-import { readMessage } from "#lib/server/body.ts";
-import { bffSession } from "#lib/server/bff-session.ts";
-import { call } from "#lib/server/gateway.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-export const GET: RequestHandler = async ({ params }) =>
-  json(encode(bots.GetBotResponseSchema, await call((api) => api.getBot({ botId: params.botId }))));
+const reply = messageReply(bots.GetBotResponseSchema);
 
-export const DELETE: RequestHandler = async ({ params }) => {
-  await call(async (api) => {
-    const session = bffSession();
-    await api.deleteBot({ botId: params.botId });
-    session.reads.invalidate("ListBots");
-    session.reads.invalidate("ListBots:archived");
-  });
+export const GET: RequestHandler = rpcRoute({
+  reply,
+  call: (domains, { params }) => domains.bots.getBot({ botId: params.botId }),
+});
 
-  return json({});
-};
+export const DELETE: RequestHandler = rpcRoute({
+  invalidates: ["ListBots", "ListBots:archived"],
+  call: (domains, { params }) => domains.bots.deleteBot({ botId: params.botId }),
+});
 
-export const PUT: RequestHandler = async ({ params, request }) => {
-  const body = await readMessage(request, bots.UpdateBotRequestSchema);
-
-  return json(encode(bots.GetBotResponseSchema, await call((api) => api.updateBot({ ...body, botId: params.botId }))));
-};
+export const PUT: RequestHandler = rpcRoute({
+  body: messageBody(bots.UpdateBotRequestSchema),
+  reply,
+  call: (domains, { params, body }) => domains.bots.updateBot({ ...body, botId: params.botId }),
+});

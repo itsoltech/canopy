@@ -8,6 +8,10 @@ Aktualizacja (2026-12-03, kod źródłowy): uwierzytelnienie tokenu urządzenia 
 krótko i unieważniane synchronicznie przy odwołaniu
 ([Uwierzytelnianie](#uwierzytelnianie-na-listenerze)).
 
+Aktualizacja (2026-12-04, kod źródłowy): te same zasady obejmują domenowe usługi UI
+obok `GatewayService` (rejestr `UI_SERVICES`,
+[usługi domenowe](ui-api.md#usługi-domenowe)).
+
 Aktualizacja (2026-12-03): listener Network access przyjmuje dla `GatewayService`
 wyłącznie odwoływalne tokeny sparowanych urządzeń. Token usługi BFF
 (`CANOPY_UI_SERVICE_TOKEN`) daje tu `Unauthenticated`. Operacje lokalne wymagają

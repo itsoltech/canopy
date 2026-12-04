@@ -153,7 +153,8 @@ export class RelocationRuntime {
   }
 
   private admit(method: DescMethod, linkedControl = false) {
-    const gateway = method.parent.typeName === ui.GatewayService.typeName;
+    // Domain UI services are GatewayService under another path: the same finish and stream rules apply.
+    const gateway = ui.gatewayMethodOf(method) !== undefined;
     const control = linkedControl || (gateway && finishWork.has(method.name)) || finishLinkedWork.has(method);
 
     if (this.draining && !control) throw new ConnectError("Gateway maintenance is in progress", Code.Unavailable);

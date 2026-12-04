@@ -1,12 +1,9 @@
-import { json } from "@sveltejs/kit";
 import { bots } from "@canopy/contracts";
-import { readMessage } from "#lib/server/body.ts";
-import { call } from "#lib/server/gateway.ts";
+import { messageBody, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-export const PUT: RequestHandler = async ({ params, request }) => {
-  const body = await readMessage(request, bots.SetBotMessageReactionRequestSchema);
-  await call((api) => api.setBotMessageReaction({ ...body, botId: params.botId, messageId: params.messageId }));
-
-  return json({});
-};
+export const PUT: RequestHandler = rpcRoute({
+  body: messageBody(bots.SetBotMessageReactionRequestSchema),
+  call: (domains, { params, body }) =>
+    domains.bots.setBotMessageReaction({ ...body, botId: params.botId, messageId: params.messageId }),
+});

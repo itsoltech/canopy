@@ -5,6 +5,13 @@ kompozytor pokazuje, że sprawdza poprzednią wysyłkę. Jeśli wynik pozostaje
 nieznany po zakończeniu sprawdzania, można ponowić tę samą wiadomość albo
 odblokować szkic do edycji. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
 
+Status (2026-12-04, kod źródłowy). Obok `GatewayService` gateway podaje sześć
+domenowych usług UI (`BotService`, `GitHubService`, `DiagnosticsService`,
+`ComputerService`, `ConnectorService`, `ThreadService`) z tymi samymi handlerami,
+uwierzytelnieniem, polityką aktora, trasowaniem i diagnostyką. BFF i mobile mają
+typowane klienty domenowe z powrotem do `GatewayService` na starszym gatewayu,
+a część tras `/api/*` korzysta z pomocnika `rpc-route.ts`. [Usługi domenowe](#usługi-domenowe)
+
 Status (2026-12-04, kod źródłowy). W webie i desktopie powód blokady wysyłania podczas przesyłania załączników pojawia się przy przycisku akcji. [Załączniki w tekście](#załączniki-w-tekście)
 
 Status gałęzi rozwojowej (2026-12-04). Przycisk kompozytora web i desktop
@@ -2186,7 +2193,7 @@ flowchart LR
 - **Gateway jest jedynym stanem globalnym.** Przechowuje projekty, wątki, tury, transkrypty, interakcje i komendy. Orkiestruje workery.
 - **SvelteKit jest BFF.** Przeglądarka rozmawia tylko z nim, po HTTP/1.1. Serwer SvelteKit woła gateway po gRPC z prywatnym tokenem usługi, a zmiany na żywo przekazuje przeglądarce przez **SSE**. Prywatny adres BFF i token usługi zostają na serwerze. UI pokazuje publiczny adres gRPC dla workerów, token enrollment i nowy credential rotacji (sekrety jednorazowo), bez klienta gRPC.
 - **Frontend jest SPA (`ssr = false` w głównym `+layout.ts`).** adapter-node podaje powłokę i pliki statyczne, przekazuje `/api/*` do gateway i obsługuje istniejące akcje formularzy. Dane tras pobierają klientowe `+page.ts` przez `/api/*`; overview, ustawienia i katalog modeli pobierają stany funkcji. Akcje tworzenia wątku i workspace pozostają po stronie BFF: `enhance` zachowuje walidację, błędy pól i przekierowania bez SSR. Projekt dodaje dialog Add project przez `POST /api/projects`.
-- Gateway podaje `GatewayService` na tym samym serwerze HTTP/2 co `WorkerLinkService`, a opcjonalnie także na mobilnym HTTP/1.1 listenerze. Na porcie procesu interceptor `serviceTokenAuth` przyjmuje wyłącznie token usługi BFF (`CANOPY_UI_SERVICE_TOKEN`, porównanie odporne na pomiar czasu). Na listenerze Network access `deviceTokenAuth` przyjmuje wyłącznie aktywny token urządzenia, mapowany na obecnego pojedynczego właściciela; token usługi daje tam `Unauthenticated` ([network-access.md](network-access.md#uwierzytelnianie-na-listenerze)). Workery uwierzytelniają się osobno, w handlerze `WorkerLinkService`.
+- Gateway podaje `GatewayService` i [usługi domenowe](#usługi-domenowe) na tym samym serwerze HTTP/2 co `WorkerLinkService`, a opcjonalnie także na mobilnym HTTP/1.1 listenerze. Interceptory listenerów rozpoznają usługi UI przez jeden rejestr `UI_SERVICES`. Na porcie procesu interceptor `serviceTokenAuth` przyjmuje wyłącznie token usługi BFF (`CANOPY_UI_SERVICE_TOKEN`, porównanie odporne na pomiar czasu). Na listenerze Network access `deviceTokenAuth` przyjmuje wyłącznie aktywny token urządzenia, mapowany na obecnego pojedynczego właściciela; token usługi daje tam `Unauthenticated` ([network-access.md](network-access.md#uwierzytelnianie-na-listenerze)). Workery uwierzytelniają się osobno, w handlerze `WorkerLinkService`.
 - BFF zapisuje błędy unary RPC o statusie HTTP 5xx jako `gateway call failed`: nazwa metody (`method`), czas wywołania (`durationMs`), status i oczyszczony komunikat. Log nie zawiera payloadu, metadanych uwierzytelnienia ani przyczyny transportowej.
 
 ### Dostęp do lokalnego BFF desktopu
@@ -2266,6 +2273,77 @@ potwierdzającego Full access, osadzonego w kompozytorze poza oboma widokami. Na
 lub wycofanie prośby o zgodę pozostawia dialog widocznym. Anulowanie zamyka dialog i
 przywraca dostęp do bieżącego widoku. Jeśli zmieni się wątek lub tura, której dotyczy
 zmiana uprawnień na żywo, dialog zamyka się bez zastosowania wyboru.
+
+### Usługi domenowe
+
+Stan kodu (2026-12-04). `domain_services.proto` dodaje sześć usług w pakiecie
+`canopy.ui.v1`. Każda metoda takiej usługi jest metodą `GatewayService` o tej
+samej nazwie, żądaniu i odpowiedzi; kontrakt `GatewayService` się nie zmienia.
+
+| Usługa | Zakres | Metody |
+|---|---|---|
+| `BotService` | boty, rozmowa, zgody, wyzwalacze, rutyny, przypomnienia, harmonogramy, komunikatory, MCP botów, aktywność dla pluginów | 43 |
+| `GitHubService` | konta i autoryzacja GitHub, dostęp agentów, katalog, konto repozytorium, odczyty, obserwacja, mutacje i tworzenie PR | 60 |
+| `DiagnosticsService` | przegląd, historia, analiza, zgody, raporty, logi, źródła logów, śledzenie, diagnostyka synchronizacji wątku | 17 |
+| `ComputerService` | połączone komputery, parowanie, zarządzanie, wspólna konfiguracja, przeniesienia i transfery wątków | 13 |
+| `ConnectorService` | katalog, konta, OAuth, test, dostęp projektów, zgody wątku, wyszukiwanie zgłoszeń, propozycja wątku, zewnętrzny MCP | 15 |
+| `ThreadService` | wątki, obserwacja, wiadomości, steer, przerwanie, cofanie, kolejka, załączniki, bloby, pliki, diff, git, worktrees, wzmianki, wyszukiwanie, szkice, uprawnienia, interakcje | 75 |
+
+Gateway (`apps/gateway/src/api/ui-services.ts`):
+
+- `UI_SERVICES` to `GatewayService` i `DOMAIN_UI_SERVICES`. `isUiService`
+  wskazuje usługi, którym `serviceTokenAuth` na porcie procesu i
+  `deviceTokenAuth` na Network access ustawiają `ActorContext`. Usługi parowania,
+  sterowania desktopem i workerów nadal uwierzytelniają się same.
+- `uiRoutes` buduje stos handlerów raz (`guardServerSqliteMigration` →
+  `guardModuleWork` → `withDraftDelivery` → `routed` → `uiHandlers` z
+  `withLocalServicePolicy`) i rejestruje go dla `GatewayService` i każdej usługi
+  domenowej z tymi samymi opcjami, w tym `readMaxBytes`. Wpis
+  `GATEWAY_RPC_POLICY`, moduły, trasowanie do połączonych komputerów i odmowy
+  `localServiceOnly` działają więc identycznie na obu ścieżkach.
+- `pickUiService` sprawdza podczas kompilacji, że stos implementuje każdą metodę
+  usługi z tym samym typem. Przy starcie gateway odrzuca metodę domenową bez
+  dokładnego odpowiednika w `GatewayService`.
+- `ui.gatewayMethodOf` z `@canopy/contracts` zwraca metodę `GatewayService`
+  odpowiadającą wywołaniu. Diagnostyka liczy wywołanie domenowe w serii tej
+  metody, więc dashboardy się nie dzielą, a budżet `MAX_METHODS` się nie zmienia.
+  Ten sam odpowiednik decyduje o dopuszczeniu wywołania podczas przenoszenia
+  gatewaya.
+
+Klienci (`@canopy/client-state/ui-services`):
+
+- `uiDomainClients` tworzy typowane klienty `bots`, `github`, `diagnostics`,
+  `computers`, `connectors` i `threads` na podanym transporcie. BFF udostępnia
+  je przez `gatewayDomains()` i `callDomains()` w `gateway.ts`, na tym samym
+  transporcie co `gateway()`: te same pule HTTP/2, limity czasu
+  (`gateway-deadlines.ts` rozpoznaje metody po nazwie) i logowanie błędów.
+  Mobile zwraca je jako `domains` obok `api`.
+- `uiServiceFallback` obsługuje starszy gateway, np. serwer, z którym łączy się
+  Desktop w trybie zdalnym. Dopóki usługa nie odpowiedziała poprawnie,
+  `Unimplemented` powtarza wywołanie raz jako metodę `GatewayService`, a kolejne
+  wywołania tej usługi idą od razu tą ścieżką. Strumień serwera powtarza jedno
+  zapamiętane żądanie. Po udanym wywołaniu domenowym `Unimplemented` jest
+  odpowiedzią handlera i nie powoduje powtórzenia.
+
+Trasy BFF (`apps/web/src/lib/server/rpc-route.ts`):
+
+- `rpcRoute` obsługuje cienką trasę `/api/*` z jednym wywołaniem gatewaya.
+  `body` dekoduje i sprawdza żądanie przed wywołaniem, więc błędna treść lub
+  parametr kończy się 4xx bez wywołania gatewaya. `messageBody` czyta wiadomość
+  kontraktu w protobuf JSON, `schemaBody` czyta JSON zgodny ze schematem Effect,
+  a własny `read` może sprawdzić parametry ścieżki.
+- `call` dostaje klienty domenowe, parametry, URL i żądanie. Błędy gatewaya
+  mapuje `callDomains` tak samo jak `call`. `messageReply` koduje wynik jako
+  protobuf JSON; bez `reply` trasa zwraca `{}`. `noStore` dodaje
+  `cache-control: no-store`.
+- `read` zwraca klucz współdzielonego odczytu BFF, a `invalidates` unieważnia
+  podane klucze po udanym wywołaniu w sesji, w której zaczęło się wywołanie.
+- Na `rpcRoute` przeszły trasy botów, konektorów, połączonych komputerów, części
+  diagnostyki i wątków. Strumienie SSE, trasy z cookies i własnym kształtem
+  odpowiedzi pozostają napisane ręcznie; `GET /api/github/events` korzysta już
+  z `GitHubService`.
+
+[Kontrakt](../proto/canopy/ui/v1/domain_services.proto) · [Rejestr usług](../apps/gateway/src/api/ui-services.ts) · [Klienty](../packages/client-state/src/ui-services.ts) · [Pomocnik tras](../apps/web/src/lib/server/rpc-route.ts)
 
 ### Aktywność dla pluginów
 

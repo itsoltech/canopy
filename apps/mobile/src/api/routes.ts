@@ -9,7 +9,10 @@ import { MobileDeparture, plannedDeparture } from "./departure";
 
 export { ProbeError } from "./route-probe";
 
-const ATTACHMENT_PATH = `/${ui.GatewayService.typeName}/${ui.GatewayService.method.getAttachment.name}`;
+// GetAttachment on GatewayService and on its domain twin share one response bound.
+const ATTACHMENT_PATHS = new Set(
+  [ui.GatewayService, ui.ThreadService].map((service) => `/${service.typeName}/${service.method.getAttachment.name}`),
+);
 
 export interface MobileConnection {
   fingerprint: string;
@@ -75,7 +78,7 @@ export function routedMobileClient(options: {
             selector.failedRequest(route, routeFailure(error instanceof ProbeError ? error.code : ""), started);
         },
         succeeded,
-        source.pathname === ATTACHMENT_PATH ? MAX_ATTACHMENT_RPC_BYTES : undefined,
+        ATTACHMENT_PATHS.has(source.pathname) ? MAX_ATTACHMENT_RPC_BYTES : undefined,
       );
     } catch (error) {
       // A caller canceling a read must not demote a healthy route shared with other requests.

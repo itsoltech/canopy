@@ -132,7 +132,9 @@ procesu oraz Network access. Punkty integracji: `apps/gateway/src/main.ts`,
 instrumentujemy też przy `computers/runtime-serving.ts` / `remote.ts`, ponieważ
 nie przechodzą przez publiczny interceptor. Wywołanie logiczne ma jedną obserwację
 na obsługującym domu; transport `Connect` ma osobną serię. Zdalne oczekiwanie
-nadawcy jest osobną warstwą, nie drugim wykonaniem domowego RPC.
+nadawcy jest osobną warstwą, nie drugim wykonaniem domowego RPC. Wywołanie domenowej usługi UI
+(`ThreadService`, `BotService` itd.) trafia do serii odpowiadającej metody
+`GatewayService` ([usługi domenowe](ui-api.md#usługi-domenowe)).
 Wewnątrz WorkerLink osobno mierzymy typowane komendy w
 `worker-link/connection.ts`: `sendCommand` → dopasowany `CommandResult` lub timeout,
 count/rate/in-flight i kod wyniku per rodzaj komendy, bez `command_id` jako etykiety.

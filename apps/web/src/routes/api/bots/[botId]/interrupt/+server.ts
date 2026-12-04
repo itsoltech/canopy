@@ -1,12 +1,10 @@
-import { json } from "@sveltejs/kit";
 import { bots } from "@canopy/contracts";
-import { readMessage } from "#lib/server/body.ts";
-import { call } from "#lib/server/gateway.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-export const POST: RequestHandler = async ({ params, request }) => {
-  await readMessage(request, bots.InterruptBotRequestSchema);
-
-  return json(encode(bots.InterruptBotResponseSchema, await call((api) => api.interruptBot({ botId: params.botId }))));
-};
+export const POST: RequestHandler = rpcRoute({
+  // The body is checked, but the bot comes from the path.
+  body: messageBody(bots.InterruptBotRequestSchema),
+  reply: messageReply(bots.InterruptBotResponseSchema),
+  call: (domains, { params }) => domains.bots.interruptBot({ botId: params.botId }),
+});

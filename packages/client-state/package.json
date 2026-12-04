@@ -35,6 +35,7 @@
     "./thread-scroll": "./src/thread-scroll.ts",
     "./thread-warm-set": "./src/thread-warm-set.ts",
     "./thread-warmer": "./src/thread-warmer.ts",
+    "./ui-services": "./src/ui-services.ts",
     "./work-summary": "./src/work-summary.ts"
   },
   "scripts": {
@@ -44,6 +45,7 @@
     "@bufbuild/protobuf": "2.17.0",
     "@canopy/contracts": "workspace:*",
     "@canopy/domain": "workspace:*",
+    "@connectrpc/connect": "2.3.0",
     "effect": "4.1.5"
   }
 }

@@ -1,20 +1,14 @@
-import { json } from "@sveltejs/kit";
 import { bots } from "@canopy/contracts";
 import { botSummaryTimeoutMs } from "@canopy/domain/bot-chat";
-import { readMessage } from "#lib/server/body.ts";
-import { call } from "#lib/server/gateway.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-export const POST: RequestHandler = async ({ params, request }) => {
-  const body = await readMessage(request, bots.SummarizeBotConversationRequestSchema);
-
-  const result = await call((api) =>
-    api.summarizeBotConversation(
+export const POST: RequestHandler = rpcRoute({
+  body: messageBody(bots.SummarizeBotConversationRequestSchema),
+  reply: messageReply(bots.SummarizeBotConversationResponseSchema),
+  call: (domains, { params, body, request }) =>
+    domains.bots.summarizeBotConversation(
       { ...body, botId: params.botId },
       { signal: request.signal, timeoutMs: botSummaryTimeoutMs },
     ),
-  );
-
-  return json(encode(bots.SummarizeBotConversationResponseSchema, result));
-};
+});

@@ -1,6 +1,7 @@
 import { createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { ui } from "@canopy/contracts";
+import { uiDomainClients, uiServiceFallback } from "@canopy/client-state/ui-services";
 
 export function gatewayOrigin(value: string, development = false): string {
   const url = new URL(value.trim());
@@ -44,7 +45,12 @@ export function mobileClient(options: {
     interceptors: [auth],
   });
 
-  return { api: createClient(ui.GatewayService, transport), pairing: createClient(ui.MobilePairingService, transport) };
+  return {
+    api: createClient(ui.GatewayService, transport),
+    // Domain UI services; a computer that predates them gets the same calls as GatewayService calls.
+    domains: uiDomainClients(uiServiceFallback(transport)),
+    pairing: createClient(ui.MobilePairingService, transport),
+  };
 }
 
 export interface PairingQr {

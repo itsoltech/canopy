@@ -1,17 +1,16 @@
-import { json } from "@sveltejs/kit";
 import { bots } from "@canopy/contracts";
-import { readMessage } from "#lib/server/body.ts";
-import { call } from "#lib/server/gateway.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-export const GET: RequestHandler = async ({ params }) =>
-  json(encode(bots.BotComposerDraftSchema, await call((api) => api.getBotDraft({ botId: params.botId }))));
+const reply = messageReply(bots.BotComposerDraftSchema);
 
-export const PUT: RequestHandler = async ({ params, request }) => {
-  const body = await readMessage(request, bots.SaveBotDraftRequestSchema);
+export const GET: RequestHandler = rpcRoute({
+  reply,
+  call: (domains, { params }) => domains.bots.getBotDraft({ botId: params.botId }),
+});
 
-  return json(
-    encode(bots.BotComposerDraftSchema, await call((api) => api.saveBotDraft({ ...body, botId: params.botId }))),
-  );
-};
+export const PUT: RequestHandler = rpcRoute({
+  body: messageBody(bots.SaveBotDraftRequestSchema),
+  reply,
+  call: (domains, { params, body }) => domains.bots.saveBotDraft({ ...body, botId: params.botId }),
+});
