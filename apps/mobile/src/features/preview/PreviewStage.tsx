@@ -145,10 +145,10 @@ export function PreviewNotice({ text }: { text: string }) {
 
   if (!text) return null;
 
+  // An exit animation here can keep the native modal visible after its themed backdrop is removed.
   return (
     <Animated.View
       entering={rise.entering}
-      exiting={rise.exiting}
       pointerEvents="none"
       style={{
         position: "absolute",
