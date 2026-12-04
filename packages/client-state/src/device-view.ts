@@ -11,6 +11,8 @@ export const PULL_REQUEST_WIDTH = { default: 576, min: 320, max: 1200, minThread
 /** Files panel width in pixels: one value for every thread on this device. */
 export const FILES_PANEL_WIDTH = { default: 288, min: 256, max: 480 } as const;
 
+const COLLAPSED_QUEUE_LIMIT = 100;
+
 const savedView = Schema.Struct({
   workingThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   snoozedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
@@ -36,6 +38,7 @@ const savedView = Schema.Struct({
   lastSeenAppVersion: Schema.optionalKey(Schema.String),
   appUpdateFrom: Schema.optionalKey(Schema.String),
   threadScroll: Schema.optionalKey(Schema.Array(savedThreadScroll)),
+  collapsedQueueThreadIds: Schema.optionalKey(Schema.Array(Schema.String)),
   dismissedGoalIds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
@@ -49,6 +52,7 @@ export interface DeviceViewValues extends DeviceSidebarValues {
   groupByWorktree: boolean;
   collapsedSidebarGroups: readonly string[];
   threadScroll: readonly SavedThreadScroll[];
+  collapsedQueueThreadIds: readonly string[];
   dismissedGoalIds: readonly string[];
   threadSortMode: ThreadSortMode;
   lastSeenAppVersion: string;
@@ -74,6 +78,7 @@ export const deviceViewDefaults: DeviceViewValues = {
   groupByWorktree: false,
   collapsedSidebarGroups: [],
   threadScroll: [],
+  collapsedQueueThreadIds: [],
   dismissedGoalIds: [],
   threadSortMode: "activity",
   lastSeenAppVersion: "",
@@ -176,6 +181,7 @@ export class DeviceViewPreferences {
       threadScroll: values.threadScroll
         .filter((entry) => entry.position.mode === "following" || Number.isFinite(entry.position.offset))
         .slice(-THREAD_SCROLL_LIMIT),
+      collapsedQueueThreadIds: values.collapsedQueueThreadIds.slice(-COLLAPSED_QUEUE_LIMIT),
       sidebarWidth: storedSidebarWidth(values.sidebarWidth),
       pullRequestWidth:
         Number.isFinite(width) && width > 0

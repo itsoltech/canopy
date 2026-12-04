@@ -85,6 +85,16 @@
   );
 
   const panelsLabel = $derived(composerPanelsLabel(queue.rows.length, subagents.length, shownGoal, tasks));
+  const queueExpanded = $derived(!thread || !device.view.collapsedQueueThreadIds.includes(thread.id));
+
+  function setQueueExpanded(expanded: boolean) {
+    if (!thread || expanded === queueExpanded) return;
+    const id = thread.id;
+    const collapsed = device.view.collapsedQueueThreadIds;
+    device.setView({
+      collapsedQueueThreadIds: expanded ? collapsed.filter((entry) => entry !== id) : [...collapsed, id],
+    });
+  }
 
   // Keep the tray mounted through the panel's local outro when the last subagent finishes.
   let subagentsPanel = $state<HTMLDivElement>();
@@ -141,6 +151,7 @@
   <div inert={Boolean(away) || worktreeRemoved} class={["empty:hidden", away && "opacity-60"]}>
     <QueuePanel
       {queue}
+      bind:open={() => queueExpanded, setQueueExpanded}
       compact={composer.compact}
       embedded
       delivery={settings.runningDelivery}

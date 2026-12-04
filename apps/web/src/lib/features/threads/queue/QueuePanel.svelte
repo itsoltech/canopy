@@ -18,6 +18,7 @@
    */
   let {
     queue,
+    open = $bindable(),
     delivery,
     ondelivery,
     sandboxBound = false,
@@ -26,6 +27,7 @@
     class: className,
   }: {
     queue: QueueState;
+    open: boolean;
     delivery: "steer" | "queue";
     ondelivery: (delivery: "steer" | "queue") => void;
     sandboxBound?: boolean;
@@ -35,7 +37,6 @@
   } = $props();
 
   const id = $props.id();
-  let open = $state(true);
 
   // As with the other panels: in the compact composer the queue opens on its own and stays open after it expands.
   let peek = $state(false);
