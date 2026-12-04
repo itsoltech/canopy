@@ -864,6 +864,9 @@ message FetchBlob {
   // bot_images_v1: uses the durable bot harness assignment instead of a thread.
   string bot_id = 4;
   string bot_turn_id = 5;
+  // bot_conversation_recovery_v1: the successful tool call and its exact attachment reference.
+  string bot_tool_call_id = 6;
+  string attachment_id = 7;
 }
 
 // Applies permission settings to the exact running Claude turn.

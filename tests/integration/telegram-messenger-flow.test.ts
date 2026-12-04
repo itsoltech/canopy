@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import sharp from "sharp";
 import { eventually } from "./support/gateway.ts";
-import { harnessBots } from "./support/harness-bots.ts";
+import { harnessBots, harnessBotsFor } from "./support/harness-bots.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 
 test.skipIf(!dockerAvailable)(
@@ -364,3 +365,108 @@ test.skipIf(!dockerAvailable)(
   },
   60_000,
 );
+
+test("a bot resumes after a Telegram image while that conversation can still share it", async () => {
+  const telegram = telegramMessengerFixture();
+  let now = Date.now() + 60_000;
+  const f = await harnessBotsFor("sqlite", { messengerTransport: telegram.transport, botClock: () => new Date(now) });
+
+  try {
+    const bot = await f.add(Provider.CODEX);
+
+    const account = (
+      await f.gw.api.saveMessengerAccount({ name: "Fixture Telegram", provider: "telegram", botToken: telegramToken })
+    ).account!;
+
+    await f.gw.api.saveBotMessengerRoute({
+      route: { botId: bot.id, accountId: account.id, directMessages: true, userIds: ["42"], delivery: "reply" },
+    });
+    f.gw.core.messengers.start();
+
+    const send = async (message: Omit<Parameters<typeof telegram.emit>[0], "chat" | "from">) => {
+      const event = telegram.emit({ chat: 42, from: 42, ...message });
+      expect(await eventually(async () => telegram.acknowledged(event.updateId), Boolean)).toBe(true);
+
+      return event;
+    };
+
+    const sessions = () =>
+      f
+        .records()
+        .filter((row) => row.event === "turn")
+        .map((row) => row.session);
+
+    const run = async (message: Omit<Parameters<typeof telegram.emit>[0], "chat" | "from">) => {
+      const expected = sessions().length + 1;
+      const event = await send(message);
+      now += 4000;
+      await f.gw.core.messengers.tick();
+      expect(
+        await eventually(
+          async () => telegram.sent.length,
+          (count) => count === expected,
+        ),
+      ).toBe(expected);
+
+      const all = await eventually(
+        async () => sessions(),
+        (rows) => rows.length === expected,
+      );
+
+      expect(all).toHaveLength(expected);
+      const { parts } = f.inputs().at(-1)!;
+      const text = parts.find((part) => part.type === "text")?.text;
+      expect(text).toContain(message.text);
+
+      return { event, session: all.at(-1), text, imageCount: parts.filter((part) => part.type === "image").length };
+    };
+
+    const content = await sharp({ create: { width: 24, height: 16, channels: 3, background: "#4499aa" } })
+      .png()
+      .toBuffer();
+
+    const document = { name: "screenshot.png", content: new Uint8Array(content) };
+    const initial = await run({ text: "Here is the screenshot", document });
+    expect(initial.imageCount).toBe(1);
+
+    const [initialFile] = await f.query<{ id: string }>("SELECT id FROM attachments WHERE bot_id=$1 AND name=$2", [
+      bot.id,
+      document.name,
+    ]);
+
+    expect(initialFile?.id).toBeTruthy();
+    expect(initial.text).toContain(initialFile!.id);
+
+    const followup = await run({ text: "What did it show?" });
+    expect(followup.session).toBe(initial.session);
+    expect(followup.imageCount).toBe(0);
+    expect(followup.text).not.toContain("Conversation history from Canopy");
+
+    await send({ edit: initial.event.messageId, text: "Screenshot withdrawn" });
+    const revoked = await run({ text: "Continue after removing the file" });
+    expect(revoked.session).not.toBe(followup.session);
+    expect(revoked.text).toContain("Conversation history from Canopy");
+    expect(revoked.text).not.toContain(initialFile!.id);
+
+    const secondImage = await run({ text: "Here is another screenshot", document });
+    expect(secondImage.session).toBe(revoked.session);
+    expect(secondImage.imageCount).toBe(1);
+    await f.send(bot.id, "Continue in Canopy");
+    const settled = await f.settled(bot.id);
+    expect(settled.messages.at(-1)?.text).toBe("FIXTURE_OK");
+
+    const all = await eventually(
+      async () => sessions(),
+      (rows) => rows.length === 5,
+    );
+
+    expect(all).toHaveLength(5);
+    expect(all.at(-1)).not.toBe(secondImage.session);
+    const ownerParts = f.inputs().at(-1)!.parts;
+    expect(ownerParts.find((part) => part.type === "text")?.text).toContain("Conversation history from Canopy");
+    expect(ownerParts.filter((part) => part.type === "image")).toHaveLength(0);
+  } finally {
+    await f.close();
+    await telegram.close();
+  }
+}, 60_000);

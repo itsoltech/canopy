@@ -165,6 +165,7 @@ async function botTurnInput(core: GatewayCore, input: ModelInput, workerId: stri
 
   return {
     images,
+    messages,
     sourceAttachments: turn.conversation_id
       ? messages.findLast((message) => message.role === "user")?.attachments
       : undefined,
@@ -316,8 +317,10 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
   if (!job) {
     await readyToDispatch(core, input, workerId, turn);
     await run((s) => s.assignWorker(core[coreState].options.userId, turn.bot_id, workerId));
-    const { images, sourceAttachments } = await botTurnInput(core, input, workerId, turn);
+    const { images, messages, sourceAttachments } = await botTurnInput(core, input, workerId, turn);
     const conversation = await run((s) => s.conversationContext(turn));
+    // The completed cursor must include the imported file references persisted with this command.
+    const session = botConversationSession({ ...input, messages }, turn, conversation);
 
     const memory =
       input.slackContextKey === turn.id
@@ -342,7 +345,7 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
               effort: input.configuration.effort,
               serviceTier: input.configuration.serviceTier,
               instructions: input.instructions,
-              ...botConversationSession(input, turn, conversation),
+              ...session,
               memoryContext: memory,
               // Each relay gets an isolated provider home and workspace, including on older conversation-aware workers.
               conversationId:

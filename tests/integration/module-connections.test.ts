@@ -25,12 +25,21 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
       const announced = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       const project = suite.projectId;
+      let catalogInstructions = "";
       suite.model = async (input) => {
         const last = input.messages.at(-1)!;
 
         if (last.role === "tool") return reply(last.text);
 
-        if (lastInput(input) === "Catalog") return reply(input.tools.map((t) => t.name).join(","));
+        if (last.text === "Catalog") {
+          catalogInstructions = input.instructions;
+
+          return reply(input.tools.map((t) => t.name).join(","));
+        }
+
+        if (last.text === "Probe thread access") return tool("list_threads");
+
+        if (last.text === "Probe unknown tool") return tool("unknown_tool");
 
         if (input.configuration.name === waiting.configuration!.name)
           return tool("rename_project", { project_id: project, name: "Renamed by approval" });
@@ -85,8 +94,17 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
             "answer_interaction",
             "archive_project",
             "create_schedule",
-          ])
+          ]) {
             expect(names).not.toContain(tool);
+            expect(catalogInstructions).not.toContain(tool);
+          }
+
+          await send(active.id, "Probe thread access");
+          expect((await settled(active.id)).messages.at(-1)?.text).toContain("Enable both Threads and Bots");
+          await send(active.id, "Probe unknown tool");
+          const unknownTool = (await settled(active.id)).messages.at(-1)?.text;
+          expect(unknownTool).toContain("This turn's catalog does not include it");
+          expect(unknownTool).not.toContain("Enable both Threads and Bots");
         }
       } finally {
         release.resolve();
@@ -95,6 +113,7 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
 
       await send(active.id, "Catalog");
       expect((await settled(active.id)).messages.at(-1)!.text.split(",")).toContain("start_thread");
+      expect(catalogInstructions).toContain("Use read_thread to look up the messages and results");
     }, 20_000);
   }
 

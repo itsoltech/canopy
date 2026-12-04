@@ -27,7 +27,7 @@ interface FixtureMessage {
   mention?: boolean;
   edit?: number;
   /** Sends the text as the caption of a document with this name and content. */
-  document?: { name: string; content: string };
+  document?: { name: string; content: string | Uint8Array<ArrayBuffer> };
 }
 
 /** Local Telegram Bot API boundary: long-polled updates, confirmed by offset, and recorded writes. */
@@ -42,7 +42,7 @@ export function telegramMessengerFixture(options: { webhook?: string } = {}) {
   let nextUpdate = 1;
   let nextMessage = 5000;
   let polls = 0;
-  const files = new Map<string, string>();
+  const files = new Map<string, NonNullable<FixtureMessage["document"]>["content"]>();
   let wake: (() => void) | undefined;
 
   const reply = (result: Schema.Json) => Response.json({ ok: true, result });

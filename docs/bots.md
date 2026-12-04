@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-04, kod źródłowy). Bot może wyszukać starsze wiadomości i otworzyć
+załączniki dostępne w bieżącym zakresie rozmowy po odbudowie sesji modelu.
+[Odczyt historii](#odczyt-historii-przez-bota) · [Załączniki](#szkice-i-załączniki-w-rozmowie)
+
 Status (2026-12-03, kod źródłowy). Operacje plikowe bota, sprawdzanie katalogu workspace’u i przygotowanie worktree zwalniają transakcję na czas oczekiwania na workera. Gateway ponownie sprawdza dzierżawę i uprawnienia przed zapisem wyniku. [Wykonanie i odtwarzanie](#3-wykonanie-i-odtwarzanie)
 
 Status (2026-12-03, kod źródłowy). Po zatwierdzonej odpowiedzi asynchronicznej dostarczonej do tej samej obserwowanej tury gateway sprawdza pochodzenie odpowiedzi także przy przekazywaniu kolejnego pytania. Gdy źródło pasuje do obserwacji, bot otrzymuje pytanie w trakcie tury. [Wykonanie i odtwarzanie](#3-wykonanie-i-odtwarzanie)
@@ -1165,6 +1169,32 @@ Niedostępny gateway odrzuca zdalną akcję od razu; nic nie czeka na ponowne po
 
 Kod: `apps/gateway/src/bots`, `apps/worker/src/bots`; kontrakty: boty UI i WorkerLink.
 
+## Odczyt historii przez bota
+
+Po wznowieniu sesji bot może korzystać z ostatnich wypowiedzi modelu. Po odbudowie
+sesji Canopy przekazuje tyle najnowszych zapisanych wiadomości, ile mieści się
+w budżecie wejścia. `read_conversation_history` pozwala wtedy odszukać starsze
+wiadomości po fragmencie zapisanego tekstu, zawęzić wyniki do wiadomości z
+załącznikami albo wczytać kolejne strony. Wynik zawiera rolę rozmówcy, źródło,
+czas i identyfikatory wiadomości oraz załączników. Do modelu trafia maksymalnie
+2 KiB tekstu na wpis, przy wyszukiwaniu jest to fragment wokół dopasowania.
+Po znalezieniu wiadomości `message_id` pozwala czytać ją od początku w częściach
+po 2 KiB. Kolejny odczyt podaje `page.next_offset` jako `offset`.
+
+Prywatna tura właściciela może czytać dopuszczoną wspólną historię, także
+potwierdzone wysyłki i zweryfikowane wyniki delegacji. Tura ze Slacka, Telegrama
+lub Discorda może doczytać dopuszczone wiadomości i dostarczone odpowiedzi z
+własnej rozmowy. Gateway
+ponownie sprawdza widoczność przy każdej stronie i po odzyskaniu wywołania.
+Narzędzie wymaga capability workera `bot_conversation_recovery_v1`. Izolowane
+uruchomienia bez dostępu do wspólnej rozmowy nie dostają tego narzędzia.
+
+Instrukcje bota korzystają z katalogu dostępnego w danej turze. Prace wymagające
+dostępu do projektu bot zleca wątkowi, a wynik odczytuje przez `read_thread`,
+jeśli ma do niego dostęp. Przyjęcie wiadomości przez wątek potwierdza jej
+dostarczenie do kolejki lub aktywnej tury. Dostępność raportu określa osobne pole
+wyniku `send_message`.
+
 ## Szkice i załączniki w rozmowie
 
 Szkic wiadomości bota jest zapisywany w bazie gatewaya (`bot_composer_drafts`),
@@ -1208,11 +1238,16 @@ bez OCR; błąd parsowania albo brak tekstu daje jawną notatkę i zachowuje
 oryginał do przekazania. Przycięcie ma osobną notatkę. Każde wejście harnessu
 dostaje wyłącznie bajty plików wysłanych z bieżącą wiadomością, także po odbudowie
 sesji. Historia zachowuje referencje, nazwy, typy i rozmiary przy wcześniejszej
-wiadomości, oznaczone jej identyfikatorem i czasem UTC; nie są to załączniki
-nowego wejścia. Dawnych plików nie pobieramy ani nie wysyłamy ponownie do modelu.
-Bot może znaleźć referencje przez `list_attachments` i przekazać je do wątku.
-Do ponownego odczytu pliku można go załączyć, a plik Slack pobrać przez
-przyznany konektor.
+wiadomości, oznaczone jej identyfikatorem i czasem UTC. Gateway wysyła zawartość
+wcześniejszego pliku na żądanie narzędzia.
+Bot może znaleźć referencje przez `read_conversation_history` lub `list_attachments`.
+Przy włączonym **Files** narzędzie `read_attachment` otwiera dozwolony plik według
+identyfikatora. Model otrzymuje obraz jako wynik narzędzia, a dla obsługiwanego PDF
+lub tekstu otrzymuje ograniczony wyciąg. Pozostałe pliki można przekazać do wątku.
+Gateway sprawdza bieżący dostęp do oryginału przy wywołaniu i pobraniu bajtów.
+Prywatna wiadomość właściciela może korzystać z dopuszczonych plików ze wspólnej
+historii, a tura w komunikatorze otwiera pliki ze swojego źródła.
+Otwieranie wcześniejszych plików wymaga capability `bot_conversation_recovery_v1`.
 Wymagane capability workera:
 `bot_images_v1` dla samych obrazów, `bot_files_v1` dla pozostałych plików;
 starszy worker wymaga aktualizacji. `WORKER_LINK_PROTOCOL` pozostaje 1.

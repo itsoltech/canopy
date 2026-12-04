@@ -1,16 +1,18 @@
-import { isSqlite, rowLock, uuidSet } from "../store/storage-sql.ts";
+import { rowLock, uuidSet } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
-import { botMemoryAccess } from "./memory.ts";
+import { botMemoryAccess, type BotMemoryAccess } from "./memory.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import type { BotTurn } from "./types.ts";
-import { SLACK_DOWNLOAD_ACTION } from "../connectors/slack-download-tool.ts";
-import { inboundSlackFileSource } from "../messengers/conversation-access.ts";
 import { attachmentFields, type AttachmentRow } from "../store/attachments.ts";
-import { botSourceFileAvailable } from "../messengers/store-inbound-files.ts";
 import { Invalid } from "../store/errors.ts";
-import { BotStore } from "./store.ts";
+import { BotStore, botConfiguration } from "./store.ts";
+import { availableBotFile } from "./file-access.ts";
+
+export { availableBotFile } from "./file-access.ts";
+
+type LiveFileTurn = Pick<BotTurn, "id" | "bot_id" | "lease_token">;
 
 /** Shared turns see earlier published files across verified sources. Other callers retain their scoped history. */
 export function botFileTurns(sql: SqlClient.SqlClient, shared: boolean, scopedHistory: Statement.Fragment) {
@@ -19,46 +21,6 @@ export function botFileTurns(sql: SqlClient.SqlClient, shared: boolean, scopedHi
     : scopedHistory;
 
   return sql`(t.id=current_turn.id OR ((t.created_at,t.id)<(current_turn.created_at,current_turn.id) AND ${history}))`;
-}
-
-/** References belong to sent messages or files already admitted to a messenger reply. */
-function publishedBotFile(sql: SqlClient.SqlClient) {
-  const attached = isSqlite(sql)
-    ? sql`json_type(m.attachments)='array' AND EXISTS (SELECT 1 FROM json_each(m.attachments) ref
-        WHERE (CASE ref.type WHEN 'object' THEN ref.value->>'id' END)=(a.id || ''))`
-    : sql`m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text))`;
-
-  return sql`${botSourceFileAvailable(sql)} AND (EXISTS (SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND m.bot_id=t.bot_id
-      AND substr(m.message_key,1,length('activity:post:'))<>'activity:post:' AND ${attached})
-    OR (t.conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM messenger_outbound_files f
-      WHERE f.turn_id=t.id AND f.attachment_id=a.id)))`;
-}
-
-/** A native Slack download returns a file directly to its caller, without a sent message. */
-function downloadedConversationFile(sql: SqlClient.SqlClient, shared: boolean) {
-  const source = inboundSlackFileSource(
-    sql,
-    sql`t.bot_id`,
-    sql`t.conversation_id`,
-    sql`receipt.account_id`,
-    sql`call.arguments->>'file_id'`,
-  );
-
-  return sql`(a.slack_file_id IS NOT NULL AND (${shared} OR t.id=current_turn.id)
-    AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id
-    AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch
-    AND EXISTS (SELECT 1 FROM bot_tool_calls call JOIN connector_executions receipt ON receipt.id=call.id
-      JOIN connector_accounts account ON account.id=receipt.account_id AND account.owner_user_id=a.owner_user_id
-      WHERE call.turn_id=t.id AND call.status='completed' AND call.arguments->>'file_id'=a.slack_file_id
-        AND receipt.bot_id=t.bot_id AND receipt.tool=${SLACK_DOWNLOAD_ACTION} AND receipt.status='completed'
-        AND receipt.result->'canopy_attachment'->>'attachmentId'=(a.id || '') AND account.status='connected'
-        AND (account.all_bots OR EXISTS (SELECT 1 FROM connector_bot_grants g WHERE g.account_id=account.id AND g.bot_id=t.bot_id))
-        AND (t.conversation_id IS NULL OR EXISTS (${source}))))`;
-}
-
-/** Listing, forwarding and direct sends resolve the same file references. */
-export function availableBotFile(sql: SqlClient.SqlClient, shared: boolean) {
-  return sql`((${publishedBotFile(sql)}) OR ${downloadedConversationFile(sql, shared)})`;
 }
 
 export function sharedBotFiles(sql: SqlClient.SqlClient, owner: string, turn: BotTurn, ids: readonly string[]) {
@@ -130,16 +92,51 @@ export function conversationFileRows(owner: string, turn: BotTurn) {
     yield* BotStore.use((store) => store.owned(owner, turn.bot_id));
 
     const access = yield* botMemoryAccess(sql, owner, turn);
-    const history = Boolean(access.conversationId) || (access.scopes.length > 0 && !access.trigger);
-    const scopedHistory = sql`${history} AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id`;
 
-    return yield* sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a JOIN bots b ON b.id=a.bot_id
-        JOIN bot_turns t ON t.id=a.bot_turn_id AND t.bot_id=b.id
-        JOIN bot_turns current_turn ON current_turn.id=${turn.id} AND current_turn.bot_id=t.bot_id
-      WHERE a.owner_user_id=${owner} AND b.owner_user_id=${owner}
-        AND b.id=${turn.bot_id} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-        AND a.thread_id IS NULL AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)}
-        AND ${availableBotFile(sql, access.messagingTurn)} ORDER BY a.id`;
+    return yield* visibleFileRows(sql, owner, turn, access, sql`true`);
+  });
+}
+
+function visibleFileRows(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  turn: LiveFileTurn,
+  access: BotMemoryAccess,
+  filter: Statement.Fragment,
+) {
+  const history = Boolean(access.conversationId) || (access.scopes.length > 0 && !access.trigger);
+  const scopedHistory = sql`${history} AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id`;
+
+  return sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a JOIN bots b ON b.id=a.bot_id
+      JOIN bot_turns t ON t.id=a.bot_turn_id AND t.bot_id=b.id
+      JOIN bot_turns current_turn ON current_turn.id=${turn.id} AND current_turn.bot_id=t.bot_id
+    WHERE a.owner_user_id=${owner} AND b.owner_user_id=${owner}
+      AND b.id=${turn.bot_id} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
+      AND a.thread_id IS NULL AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)}
+      AND ${availableBotFile(sql, access.messagingTurn)} AND ${filter} ORDER BY a.id`;
+}
+
+/** Reopening rechecks the live turn and source before returning either metadata or bytes. */
+export function readableBotAttachment(owner: string, turn: LiveFileTurn, id: string) {
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const access = yield* botMemoryAccess(sql, owner, turn);
+    const bot = yield* BotStore.use((store) => store.owned(owner, turn.bot_id));
+    const unavailable = new Invalid("This attachment is unavailable in the current conversation.");
+
+    if (!access.messagingTurn || botConfiguration(bot).files === false) return yield* Effect.fail(unavailable);
+
+    const [file] = yield* visibleFileRows(
+      sql,
+      owner,
+      turn,
+      access,
+      sql`a.id=${id} AND (${access.ownerInput} OR (
+        t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id
+        AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch))`,
+    );
+
+    return file ?? (yield* Effect.fail(unavailable));
   });
 }
 

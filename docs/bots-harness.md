@@ -1,5 +1,11 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-04, kod źródłowy). Po odbudowie sesji starszy kontekst rozmowy
+można odczytać z gatewaya przez `read_conversation_history`. `read_attachment`
+przekazuje zawartość pliku jako wynik narzędzia przy włączonym **Files** i zgodnym
+workerze. Tura z plikiem z komunikatora może zachować sesję do kolejnej tury
+z tego samego źródła. [Odczyt historii](bots.md#odczyt-historii-przez-bota)
+
 Status (2026-12-01). Na gałęzi rozwojowej gateway na SQLite przy odbudowie
 historii i przed wysłaniem polecenia do workera sprawdza źródło wyniku
 zleconej pracy po identyfikatorze wywołania narzędzia. W ten sposób pomija
@@ -139,8 +145,10 @@ przy ich wiadomościach, z identyfikatorem i czasem UTC oraz jawną etykietą
 osobno do `Current input`, bez powtórzenia w `history_json`.
 `list_attachments` zwraca identyfikatory plików dostępnych w tej turze.
 Bot może podać taki identyfikator przy delegacji do wątku, jawnej wysyłce do
-komunikatora lub powiadomieniu właściciela z komunikatora przez `message_user`. Ponowny
-odczyt wymaga nowego załączenia albo pobrania pliku przez konektor Slack.
+komunikatora lub powiadomieniu właściciela z komunikatora przez `message_user`.
+`read_attachment` podaje referencję do odczytu w wyniku narzędzia MCP. Do pobrania
+bajtów worker przesyła identyfikator wywołania i oryginalnego załącznika.
+Gateway sprawdza aktualny dostęp do pliku także przy tym pobraniu.
 Przy pobraniu przez konektor worker przekazuje obraz jako wynik MCP,
 obsługiwany tekst lub PDF w granicach budżetu albo metadane pliku wraz
 z referencją do przekazania. Pobranie używa tego samego FetchBlob.
@@ -332,9 +340,13 @@ referencje udostępnionych załączników oraz tekst i adresatów potwierdzonych
 wysyłek. Kolejna tura otrzymuje pliki, notatki i narzędzia dostępne dla
 własnego źródła.
 
-Po wywołaniu `read_slack_channel_history`, `read_telegram_channel_history`
-lub `read_messenger_history` worker usuwa identyfikator natywnej sesji na
-końcu tury. Następną turę odtwarza z wiadomości dopuszczonych przez gateway,
+Po wiadomości z załącznikiem w komunikatorze kolejna tura z tej samej rozmowy
+może wznowić sesję, jeśli nadal pasują kursor historii, uprawnienia i katalog
+narzędzi. Kursor uwzględnia identyfikatory plików zapisanych przy wiadomości.
+
+Po wywołaniu `read_conversation_history`, `read_slack_channel_history`,
+`read_telegram_channel_history` lub `read_messenger_history` worker usuwa
+identyfikator natywnej sesji na końcu tury. Następną turę odtwarza z wiadomości dopuszczonych przez gateway,
 również gdy pochodzi ona z tego samego czatu. Edycja wpisu, który wcześniej
 nie uruchomił tury, lub cofnięcie dostępu do jego autora może zmienić wynik
 odczytu bez zmiany kursora wspólnej rozmowy.

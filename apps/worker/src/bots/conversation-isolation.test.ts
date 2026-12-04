@@ -62,12 +62,14 @@ test("shared bot inference follows the accepted transcript across sources while 
   const botId = crypto.randomUUID();
   const channel = crypto.randomUUID();
 
-  const tools = [
-    { name: "start_thread" },
-    { name: "memory_search" },
-    { name: "read_telegram_channel_history" },
-    { name: "read_slack_channel_history" },
+  const historyTools = [
+    "read_telegram_channel_history",
+    "read_slack_channel_history",
+    "read_messenger_history",
+    "read_conversation_history",
   ];
+
+  const tools = ["start_thread", "memory_search", ...historyTools].map((name) => ({ name }));
 
   const open = (source: string, parentCursor: string, cursor: string, recalled = false) =>
     botSession(
@@ -105,7 +107,7 @@ test("shared bot inference follows the accepted transcript across sources while 
   ordinary.save(ordinary.id);
   expect(open("", "same-source", "interrupted").id).toBe("");
 
-  for (const history of ["read_telegram_channel_history", "read_slack_channel_history"]) {
+  for (const history of historyTools) {
     const reader = open(channel, "initial", "passive-history");
     reader.save("history-reader");
     reader.usedTool(history, false);

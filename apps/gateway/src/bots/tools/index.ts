@@ -19,9 +19,11 @@ import { accountPreferenceTools } from "./account-preferences.ts";
 import { canopySettingsGuide } from "./settings-guide.ts";
 import { proposeCanopyTheme } from "./theme-proposal.ts";
 import { proposePlugin } from "./plugin-proposal.ts";
+import { readConversationHistoryTool } from "./conversation-history.ts";
 
 /** Grouped in the model's catalogue; a single allowlisted descriptor owns dispatch and status. */
 export const areaTools = [
+  readConversationHistoryTool,
   ...attachmentTools,
   ...workspaceTools,
   ...outgoingFileTools,

@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AgentToolResultSchema, type AgentToolCall, type AgentToolResult } from "@canopy/contracts";
 import { Option, Schema } from "effect";
-import type { JsonObject } from "@canopy/domain";
+import { BOT_READ_ATTACHMENT_TOOL, type JsonObject } from "@canopy/domain";
 import { canonicalJson } from "../store/instance-config.ts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import type { BotsRuntime } from "./runtime.ts";
@@ -13,6 +13,7 @@ import { botConfiguration } from "./store-views.ts";
 import { slackDownloadAttachments } from "../connectors/slack-download-tool.ts";
 import { failed } from "../connectors/calls.ts";
 import { connectorResultFields } from "./mcp-result.ts";
+import { readBotAttachmentResult } from "./read-attachment.ts";
 
 const decodeArgs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 const isJson = Schema.is(Schema.Json);
@@ -138,6 +139,17 @@ export class HarnessTools {
         }
 
         this.waiting(turn.id, false);
+
+        if (!call.connectorAccountId && call.toolName === BOT_READ_ATTACHMENT_TOOL) {
+          const file = readBotAttachmentResult(result);
+
+          if (file) {
+            const answer = reply(JSON.stringify({ attachment_id: file.attachmentId }));
+            answer.attachments = [file];
+
+            return answer;
+          }
+        }
 
         const answer =
           call.connectorAccountId && isJson(result)
