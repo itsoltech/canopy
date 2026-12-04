@@ -1,4 +1,3 @@
-import type { GitHubAccounts } from "../github/index.ts";
 import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import {
@@ -9,12 +8,13 @@ import {
   type ConnectorTool,
   type ThreadEvent,
 } from "@canopy/contracts";
-import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits, type JsonObject } from "@canopy/domain";
+import type { JsonObject } from "@canopy/domain";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "../store/store.ts";
 import { canonicalJson } from "../store/instance-config.ts";
-import type { CoreRuntime } from "../core/core.ts";
+import type { GitHubAccounts } from "../github/index.ts";
+import type { ConnectorHost } from "./ports.ts";
 import { mcpTools } from "../bots/mcp.ts";
 import type { BotTurn, McpConnection, ToolSpec } from "../bots/types.ts";
 import { connectorCatalog, connectorLabel } from "./catalog.ts";
@@ -31,7 +31,6 @@ import { OAuthNetworkFailure } from "./oauth-network.ts";
 import { authorizeOAuth, redactConnector, revokeOAuth, sessionOAuthEgress } from "./oauth.ts";
 import { beginConnectorOAuth } from "./oauth-begin.ts";
 import { slackUserCredentials } from "./slack-user-refresh.ts";
-import type { SlackTransport } from "../messengers/slack-http.ts";
 import { handleConnectorCall } from "./calls.ts";
 import { executeConnector } from "./execute.ts";
 import { SLACK_POST_ACTION, slackPostName } from "./slack-post-tool.ts";
@@ -48,22 +47,14 @@ const inputSchema = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonOb
 export class ConnectorsRuntime {
   readonly #active = new Map<string, { fingerprint: string; promise: Promise<JsonValue> }>();
   readonly threadSuggestions: ThreadSuggestions;
+  readonly #host: ConnectorHost;
   #stopped = false;
-  constructor(
-    private readonly options: {
-      runtime: CoreRuntime;
-      github: GitHubAccounts;
-      userId: string;
-      messengerTransport?: SlackTransport;
-      attachmentLimits?: () => Promise<AttachmentLimits>;
-      log?: (message: string) => void;
-      interaction(interaction: ui.Interaction): Promise<void>;
-    },
-  ) {
-    this.threadSuggestions = new ThreadSuggestions(this, (id) => this.#connection(options.userId, id), options.github);
+  constructor(host: ConnectorHost) {
+    this.#host = host;
+    this.threadSuggestions = new ThreadSuggestions(this, (id) => this.#connection(host.userId, id), host.github);
   }
   run<A, E, R extends never>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E, R>): Promise<A> {
-    return runDatabase(this.options.runtime, ConnectorStore.use(use));
+    return runDatabase(this.#host.runtime, ConnectorStore.use(use));
   }
   stop() {
     this.#stopped = true;
@@ -79,7 +70,7 @@ export class ConnectorsRuntime {
     head: string,
     signal?: AbortSignal,
   ) {
-    if (userId !== this.options.userId || !projectId || !repository || !head) return false;
+    if (userId !== this.#host.userId || !projectId || !repository || !head) return false;
 
     return worktreeMerged(
       this,
@@ -94,12 +85,12 @@ export class ConnectorsRuntime {
     );
   }
   searchIssues(request: ui.SearchIssuesRequest, signal: AbortSignal, github: GitHubAccounts) {
-    return searchIssues(this, (id) => this.#connection(this.options.userId, id), github, request, signal);
+    return searchIssues(this, (id) => this.#connection(this.#host.userId, id), github, request, signal);
   }
 
   async list(request: connectors.ListConnectorsRequest) {
     if (request.threadId && request.botId) throw new ConnectorFailure("Choose a thread or bot");
-    const user = this.options.userId;
+    const user = this.#host.userId;
 
     const accounts = await this.run((s) =>
       Effect.gen(function* () {
@@ -116,7 +107,7 @@ export class ConnectorsRuntime {
       }),
     );
 
-    const apps = await this.run((s) => s.appTypes(this.options.userId));
+    const apps = await this.run((s) => s.appTypes(this.#host.userId));
 
     const types = connectorCatalog(apps);
 
@@ -132,19 +123,19 @@ export class ConnectorsRuntime {
     request: connectors.SaveConnectorAccountRequest,
     receipt?: (sql: SqlClient.SqlClient, account: connectors.ConnectorAccount) => Effect.Effect<void>,
   ) {
-    return this.run((s) => s.save(this.options.userId, request, receipt));
+    return this.run((s) => s.save(this.#host.userId, request, receipt));
   }
   access(request: connectors.SetConnectorAccessRequest) {
-    return this.run((s) => s.access(this.options.userId, request));
+    return this.run((s) => s.access(this.#host.userId, request));
   }
   saveApp(request: connectors.SaveConnectorOAuthAppRequest) {
-    return this.run((s) => s.saveApp(this.options.userId, request));
+    return this.run((s) => s.saveApp(this.#host.userId, request));
   }
   begin(request: connectors.BeginConnectorOAuthRequest, manualReturn = false) {
-    return beginConnectorOAuth(this, this.options.userId, request, this.options, manualReturn);
+    return beginConnectorOAuth(this, this.#host.userId, request, this.#host, manualReturn);
   }
   async complete(input: connectors.CompleteConnectorOAuthRequest) {
-    return completeOAuth(this, this.options.userId, input, this.options.messengerTransport);
+    return completeOAuth(this, this.#host.userId, input, this.#host.messengerTransport);
   }
   /** Lock covers rotated refresh tokens across processes; no vendor request starts with stale credentials. */
   async #connection(
@@ -160,7 +151,7 @@ export class ConnectorsRuntime {
 
     const result =
       account.connector_type === "slack" && account.auth_kind === "oauth"
-        ? await slackUserCredentials(this.options.runtime, user, id, testing)
+        ? await slackUserCredentials(this.#host.runtime, user, id, testing)
         : await this.run((s) =>
             s.transaction(
               Effect.gen(function* () {
@@ -232,12 +223,12 @@ export class ConnectorsRuntime {
 
   async test(
     id: string,
-    user = this.options.userId,
+    user = this.#host.userId,
   ): Promise<{ tools: ConnectorTool[]; account: connectors.ConnectorAccount }> {
     const account = await this.run((s) => s.owned(user, id));
 
     if (account.connector_type === "github_repository") {
-      await this.options.github.agentBinding(account.id, BigInt(account.revision));
+      await this.#host.github.agentBinding(account.id, BigInt(account.revision));
 
       return { tools: githubRepositoryTools(account), account: await this.run((s) => s.view(account)) };
     }
@@ -285,7 +276,7 @@ export class ConnectorsRuntime {
     includeSlackPost = true,
     includeSlackFiles = true,
   ): Promise<ConnectorTool[]> {
-    return (await scopedConnectorCatalog(this, this.options.runtime, user, scope, includeSlackPost, includeSlackFiles))
+    return (await scopedConnectorCatalog(this, this.#host.runtime, user, scope, includeSlackPost, includeSlackFiles))
       .tools;
   }
   async botTools(botId: string, turn?: BotTurn, filesEnabled = true): Promise<ToolSpec[]> {
@@ -294,8 +285,8 @@ export class ConnectorsRuntime {
 
     const { tools, repositoryRevisions } = await scopedConnectorCatalog(
       this,
-      this.options.runtime,
-      this.options.userId,
+      this.#host.runtime,
+      this.#host.userId,
       { botId },
       allowSlackPost,
       filesEnabled,
@@ -327,7 +318,7 @@ export class ConnectorsRuntime {
 
       if (!catalog) {
         const thread = await runDatabase(
-          this.options.runtime,
+          this.#host.runtime,
           GatewayStore.use((s) => s.thread(event.threadId, true, true)),
         );
 
@@ -347,13 +338,13 @@ export class ConnectorsRuntime {
     }
   }
   async disconnect(id: string) {
-    const { value, account, row } = await this.run((s) => s.disconnect(this.options.userId, id));
-    const app = await this.run((s) => s.app(this.options.userId, row.connector_type));
+    const { value, account, row } = await this.run((s) => s.disconnect(this.#host.userId, id));
+    const app = await this.run((s) => s.app(this.#host.userId, row.connector_type));
 
     const revoked = await revokeOAuth(value, sessionOAuthEgress(row, value, app));
 
     await this.run((s) =>
-      s.audit({ userId: this.options.userId, accountId: id }, "revoke", revoked ? "revoked" : "local_only"),
+      s.audit({ userId: this.#host.userId, accountId: id }, "revoke", revoked ? "revoked" : "local_only"),
     );
 
     return account;
@@ -367,7 +358,7 @@ export class ConnectorsRuntime {
       readonly changedReceipt?: (sql: SqlClient.SqlClient) => Effect.Effect<void>;
     },
   ) {
-    return this.run((s) => s.remove(this.options.userId, id, options));
+    return this.run((s) => s.remove(this.#host.userId, id, options));
   }
   async call(
     source: ExecutionSource,
@@ -384,7 +375,7 @@ export class ConnectorsRuntime {
 
     const scope =
       account.connector_type === "github_repository"
-        ? await this.options.github.agentBinding(account.id, BigInt(account.revision))
+        ? await this.#host.github.agentBinding(account.id, BigInt(account.revision))
         : undefined;
 
     if (scope && source.botId && source.repositoryAccessRevision !== `${account.revision}/${scope.accountRevision}`)
@@ -408,14 +399,10 @@ export class ConnectorsRuntime {
 
     const promise = executeConnector(
       {
-        runtime: this.options.runtime,
-        github: this.options.github,
+        host: this.#host,
         githubScope: scope,
         replayOnly,
-        messengerTransport: this.options.messengerTransport,
-        attachmentLimits: this.options.attachmentLimits ?? (async () => DEFAULT_ATTACHMENT_LIMITS),
         run: (use) => this.run(use),
-        interaction: (interaction) => this.options.interaction(interaction),
         stopped: () => this.#stopped,
         catalog: async (user, id) => (await this.test(id, user)).tools,
         connection: (user, id) => this.#connection(user, id),
@@ -441,10 +428,9 @@ export class ConnectorsRuntime {
   handle(request: AgentToolCall, workerId: string) {
     return handleConnectorCall(
       {
-        runtime: this.options.runtime,
+        host: this.#host,
         run: (use) => this.run(use),
         call: (...input) => this.call(...input),
-        log: this.options.log,
       },
       request,
       workerId,

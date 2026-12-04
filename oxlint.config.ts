@@ -101,11 +101,19 @@ export default defineConfig({
     },
     {
       // Domain services reach the core through their host port (docs/architecture.md, "Usługi domenowe").
-      files: ["apps/gateway/src/worktrees/**/*.ts", "apps/gateway/src/github/**/*.ts"],
+      files: [
+        "apps/gateway/src/worktrees/**/*.ts",
+        "apps/gateway/src/github/**/*.ts",
+        "apps/gateway/src/connectors/**/*.ts",
+      ],
       rules: { "canopy/no-core-imports": "error" },
     },
     {
-      files: ["apps/gateway/src/worktrees/**/*.test.ts", "apps/gateway/src/github/**/*.test.ts"],
+      files: [
+        "apps/gateway/src/worktrees/**/*.test.ts",
+        "apps/gateway/src/github/**/*.test.ts",
+        "apps/gateway/src/connectors/**/*.test.ts",
+      ],
       rules: { "canopy/no-core-imports": "off" },
     },
     {

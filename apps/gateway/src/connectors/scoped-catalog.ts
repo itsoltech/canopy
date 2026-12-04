@@ -2,7 +2,7 @@ import { runDatabase } from "../database-runner.ts";
 import type { ConnectorTool } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
+import type { ConnectorRuntime } from "./ports.ts";
 import type { ConnectorsRuntime } from "./runtime.ts";
 import { connectorToolCatalog } from "./slack-post-tool.ts";
 import { supportsSlackDownload } from "./slack-download-tool.ts";
@@ -13,7 +13,7 @@ export type ConnectorToolScope = { projectId: string; workerId: string } | { bot
 
 export async function scopedConnectorCatalog(
   service: Pick<ConnectorsRuntime, "run" | "test">,
-  runtime: CoreRuntime,
+  runtime: ConnectorRuntime,
   user: string,
   scope: ConnectorToolScope,
   includeSlackPost: boolean,

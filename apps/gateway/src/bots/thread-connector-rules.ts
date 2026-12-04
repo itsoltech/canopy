@@ -3,16 +3,16 @@ import { rowLock } from "./storage.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, ui, type ConnectorTool } from "@canopy/contracts";
-import { Effect } from "effect";
+import { Effect, type ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "../store/store.ts";
-import type { CoreRuntime } from "../core/core.ts";
+import type { StoreDatabase } from "../store/transaction.ts";
 import { BotStore } from "./store.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 /** Only the gateway's validated connector path calls this. Worker permission payloads cannot claim a connector rule. */
 export function allowThreadConnector(
-  runtime: CoreRuntime,
+  runtime: ManagedRuntime.ManagedRuntime<GatewayStore | BotStore | StoreDatabase, unknown>,
   user: string,
   interaction: ui.Interaction,
   tool: ConnectorTool,

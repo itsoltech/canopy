@@ -9,7 +9,8 @@ import type { JsonObject } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { DEFAULT_OAUTH_REDIRECT_URL, pastedCode, returnState, returnTarget } from "@canopy/domain/oauth-return";
-import { ConnectorsRuntime } from "../../apps/gateway/src/connectors/runtime.ts";
+import { ConnectorsRuntime } from "../../apps/gateway/src/connectors/index.ts";
+import { coreConnectorHost } from "../../apps/gateway/src/core/core-composition.ts";
 import { SLACK_USER_SCOPES } from "../../apps/gateway/src/connectors/slack-app.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { eventually, startTestGateway, type TestGateway, type ScriptedWorker } from "./support/gateway.ts";
@@ -380,10 +381,9 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
     const t = await thread(PermissionMode.ASK);
     const next = await thread(PermissionMode.ASK);
 
+    // A gateway that stops after publishing the card, sharing the live gateway's turn permission fence.
     const previous = new ConnectorsRuntime({
-      github: gw.core.github.accounts,
-      userId: gw.userId,
-      runtime: gw.runtime,
+      ...coreConnectorHost(gw.core, { runtime: gw.runtime, userId: gw.userId }),
       interaction: async () => {
         throw new Error("Shutdown after card");
       },

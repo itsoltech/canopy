@@ -4,8 +4,7 @@ import { type GatewayCore } from "../core/core.ts";
 import { deviceOf } from "./actor.ts";
 import { connectorGuard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { ConnectorTestFailure } from "../connectors/test-error.ts";
-import { connectorOAuthError } from "../connectors/oauth-error.ts";
+import { ConnectorTestFailure, connectorOAuthError } from "../connectors/index.ts";
 
 export function connectorsHandlers(
   core: GatewayCore,

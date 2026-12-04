@@ -3,7 +3,7 @@ import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { setTimeout as delay } from "node:timers/promises";
-import type { CoreRuntime } from "../core/core.ts";
+import type { ConnectorRuntime } from "./ports.ts";
 import { oauthEgress } from "./oauth-egress.ts";
 import { OAuthNetworkFailure } from "./oauth-network.ts";
 import { authorizeOAuth } from "./oauth.ts";
@@ -14,7 +14,7 @@ const failure = () => new ConnectorFailure("Connector needs reconnect");
 const usable = (row: AccountRow, testing: boolean) => row.status === "connected" || (testing && row.status === "error");
 
 /** Only Slack user OAuth uses this path. A committed claim fences every single-use refresh exchange. */
-export async function slackUserCredentials(runtime: CoreRuntime, owner: string, id: string, testing: boolean) {
+export async function slackUserCredentials(runtime: ConnectorRuntime, owner: string, id: string, testing: boolean) {
   try {
     return await refreshCredentials(runtime, owner, id, testing);
   } catch (error) {
@@ -24,7 +24,7 @@ export async function slackUserCredentials(runtime: CoreRuntime, owner: string, 
   }
 }
 
-async function refreshCredentials(runtime: CoreRuntime, owner: string, id: string, testing: boolean) {
+async function refreshCredentials(runtime: ConnectorRuntime, owner: string, id: string, testing: boolean) {
   const run = <A, E>(use: (store: ConnectorStore["Service"], sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
     runDatabase(
       runtime,

@@ -13,7 +13,7 @@ import type { AttachmentRow, StoredAttachment } from "../store/attachments.ts";
 import { coreAttachments } from "./core-attachments.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { bindBotSlackAttachment } from "./slack-attachment-store.ts";
+import { bindBotSlackAttachment } from "../connectors/slack-attachment-store.ts";
 
 /** Names the provider when the turn's files say which one it is. */
 const fileUnavailable = (files: readonly InboundSlackFile[]) =>

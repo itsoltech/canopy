@@ -7,14 +7,13 @@ import {
   InteractionRequestSchema,
   type AgentToolCall,
   type ConnectorTool,
-  type ui,
 } from "@canopy/contracts";
 import { isJsonObject } from "../bots/json.ts";
 import { connectorResultFields } from "../bots/mcp-result.ts";
 import type { JsonObject, JsonValue as ReadonlyJsonValue } from "@canopy/domain";
 import { Effect } from "effect";
 import { GatewayStore } from "../store/store.ts";
-import type { CoreRuntime } from "../core/core.ts";
+import type { ConnectorHost } from "./ports.ts";
 import { connectorLabel } from "./catalog.ts";
 import { ConnectorFailure, type ConnectorStore, type ExecutionSource } from "./store.ts";
 import { redactConnector } from "./oauth.ts";
@@ -31,9 +30,8 @@ import { OAuthNetworkFailure } from "./oauth-network.ts";
 export const failed = (result: ReadonlyJsonValue) => isJsonObject(result) && Boolean(result["isError"]);
 
 export interface PermissionContext {
-  runtime: CoreRuntime;
+  host: ConnectorHost;
   run<A, E>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E, never>): Promise<A>;
-  interaction(interaction: ui.Interaction): Promise<void>;
   stopped(): boolean;
 }
 
@@ -50,7 +48,8 @@ export async function connectorPermission(
   signal: AbortSignal,
   repositoryFingerprint?: string,
 ): Promise<string | undefined> {
-  const facts = await connectorTurn(context.runtime, source);
+  const { host } = context;
+  const facts = await connectorTurn(host, source);
 
   if (!tool.readOnly && facts.mode === "READ_ONLY")
     throw new ConnectorFailure("Read-only threads cannot call connector tools that may write");
@@ -90,7 +89,7 @@ export async function connectorPermission(
   const requestJson = redactConnector(request, credentials);
 
   let interaction = await runDatabase(
-    context.runtime,
+    host.runtime,
     GatewayStore.use((s) =>
       s.recordInteraction(
         create(InteractionRequestSchema, {
@@ -108,8 +107,8 @@ export async function connectorPermission(
   );
 
   if (tool.remoteName !== SLACK_POST_ACTION)
-    interaction = await allowThreadConnector(context.runtime, source.userId, interaction, tool);
-  await context.interaction(interaction);
+    interaction = await allowThreadConnector(host.runtime, source.userId, interaction, tool);
+  await host.interaction(interaction);
 
   for (;;) {
     signal.throwIfAborted();
@@ -117,20 +116,20 @@ export async function connectorPermission(
     if (context.stopped()) throw new ConnectorFailure("Gateway stopped");
 
     const answer = await runDatabase(
-      context.runtime,
+      host.runtime,
       GatewayStore.use((s) => s.interactionAnswer(callId)),
     );
 
     if (answer) {
       if (!answer.answer.allow || answer.answer.cancelled)
         throw new ConnectorFailure("The user declined this connector action. Do not retry it.");
-      await checkConnectorTurn(context.runtime, source, tool.readOnly, true);
+      await checkConnectorTurn(host, source, tool.readOnly, true);
 
       return binding;
     }
 
     const running = await runDatabase(
-      context.runtime,
+      host.runtime,
       GatewayStore.use((s) => s.runningTurn(source.threadId!)),
     );
 
@@ -141,8 +140,7 @@ export async function connectorPermission(
 
 /** A connector call from an agent thread (agent bus): checked against the thread's worker, answered in-band. */
 export async function handleConnectorCall(
-  context: Pick<PermissionContext, "runtime" | "run"> & {
-    log: ((message: string) => void) | undefined;
+  context: Pick<PermissionContext, "host" | "run"> & {
     call(
       source: ExecutionSource,
       callId: string,
@@ -161,7 +159,7 @@ export async function handleConnectorCall(
       throw new ConnectorFailure("Invalid connector call");
 
     const thread = await runDatabase(
-      context.runtime,
+      context.host.runtime,
       GatewayStore.use((s) => s.thread(request.threadId)),
     );
 
@@ -190,11 +188,11 @@ export async function handleConnectorCall(
     if (source)
       await context
         .run((s) => s.audit(source!, request.toolName, "denied_or_failed"))
-        .catch(backgroundFailure("Could not record the connector tool audit", context.log));
+        .catch(backgroundFailure("Could not record the connector tool audit", context.host.log));
 
     const network = error instanceof OAuthNetworkFailure;
 
-    if (network) context.log?.(`connectors: oauth refresh failed network ${error.code}`);
+    if (network) context.host.log?.(`connectors: oauth refresh failed network ${error.code}`);
 
     const message =
       error instanceof GitHubToolFailure

@@ -29,7 +29,7 @@ import { Scheduler } from "./scheduler.ts";
 import { BotsRuntime } from "../bots/runtime.ts";
 import { ThreadSecrets } from "./thread-secrets.ts";
 import { ActionContext } from "./action-context.ts";
-import type { ConnectorsRuntime } from "../connectors/runtime.ts";
+import type { ConnectorsRuntime } from "../connectors/index.ts";
 import { MessengerRuntime } from "../messengers/runtime.ts";
 import { WorkerAdministration } from "./worker-administration.ts";
 import { MobileDevices } from "./mobile-devices.ts";
