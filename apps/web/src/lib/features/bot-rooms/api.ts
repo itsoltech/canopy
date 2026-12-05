@@ -28,6 +28,17 @@ export async function listRooms(projectId: string) {
   return decode(ui.ListBotRoomsResponseSchema, await requestJson("GET", `${base}?${params}`)).rooms;
 }
 
+export async function listActiveRooms(projectIds: readonly string[]) {
+  const view = decode(ui.ListBotRoomsResponseSchema, await requestJson("GET", base));
+
+  if (view.allProjects) return view.rooms;
+
+  // Gateways with the original room API only list one project at a time.
+  const groups = await Promise.all(projectIds.map(listRooms));
+
+  return groups.flat().filter((room) => !room.archived);
+}
+
 export async function getRoom(id: string, before?: bigint) {
   return decode(
     ui.BotRoomViewSchema,
@@ -50,7 +61,10 @@ export async function saveRoom(
     ? await requestJson("PATCH", roomPath(roomId), { ...body, expectedEpoch })
     : await requestJson("POST", base, { ...body, projectId, clientRequestId: key({ projectId, ...body }) });
 
-  return decode(ui.BotRoomViewSchema, response);
+  const view = decode(ui.BotRoomViewSchema, response);
+  window.dispatchEvent(new Event("bot-rooms-changed"));
+
+  return view;
 }
 
 export type MaterialSelection = {
@@ -70,10 +84,14 @@ export async function previewMaterial(room: ui.BotRoom, selection: MaterialSelec
 export async function postMessage(room: ui.BotRoom, body: Record<string, JsonBody>, key: ReturnType<typeof retryKey>) {
   const request = { ...body, expectedEpoch: room.epoch };
 
-  return decode(
+  const view = decode(
     ui.BotRoomViewSchema,
     await requestJson("POST", roomPath(room.id) + "/messages", { ...request, clientRequestId: key(request) }),
   );
+
+  window.dispatchEvent(new Event("bot-rooms-changed"));
+
+  return view;
 }
 
 export type Control = {
@@ -87,10 +105,14 @@ export type Control = {
 export async function controlRoom(room: ui.BotRoom, control: Control, key: ReturnType<typeof retryKey>) {
   const request = { ...control, expectedEpoch: room.epoch };
 
-  return decode(
+  const view = decode(
     ui.BotRoomViewSchema,
     await requestJson("POST", roomPath(room.id) + "/control", { ...request, clientRequestId: key(request) }),
   );
+
+  if (control.action === "archive" || control.action === "reset") window.dispatchEvent(new Event("bot-rooms-changed"));
+
+  return view;
 }
 
 export type ScopeKind = "project" | "room" | "bot";

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/bot_rooms.proto.
  */
 export const file_canopy_ui_v1_bot_rooms: GenFile = /*@__PURE__*/
-  fileDesc("ChxjYW5vcHkvdWkvdjEvYm90X3Jvb21zLnByb3RvEgxjYW5vcHkudWkudjEiOQoNQm90Um9vbU1lbWJlchIKCgJpZBgBIAEoCRIOCgZib3RfaWQYAiABKAkSDAoEbmFtZRgDIAEoCSKbAQoHQm90Um9vbRIKCgJpZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFZXBvY2gYBCABKAUSLAoHbWVtYmVycxgFIAMoCzIbLmNhbm9weS51aS52MS5Cb3RSb29tTWVtYmVyEhMKC2xlYWRfYm90X2lkGAYgASgJEhAKCGFyY2hpdmVkGAcgASgIIrYBChhCb3RSb29tTWF0ZXJpYWxTZWxlY3Rpb24SGgoNYXR0YWNobWVudF9pZBgBIAEoCUgAiAEBEhkKDG9wZXJhdGlvbl9pZBgCIAEoCUgBiAEBEg4KBmZpZWxkcxgDIAMoCRIcCg9zb3VyY2VfcmV2aXNpb24YBCABKAlIAogBAUIQCg5fYXR0YWNobWVudF9pZEIPCg1fb3BlcmF0aW9uX2lkQhIKEF9zb3VyY2VfcmV2aXNpb24ioAEKD0JvdFJvb21NYXRlcmlhbBIKCgJpZBgBIAEoCRIMCgRraW5kGAIgASgJEg0KBWxhYmVsGAMgASgJEhcKD3NvdXJjZV9yZXZpc2lvbhgEIAEoCRIOCgZmaWVsZHMYBSADKAkSDwoHcmV2b2tlZBgGIAEoCBIZCgxwcmV2aWV3X2pzb24YByABKAlIAIgBAUIPCg1fcHJldmlld19qc29uIqwCCgxCb3RSb29tRW50cnkSCgoCaWQYASABKAkSEAoIc2VxdWVuY2UYAiABKAQSDQoFZXBvY2gYAyABKAUSFQoNZGlzY3Vzc2lvbl9pZBgEIAEoCRIVCg1hdXRob3JfYm90X2lkGAUgASgJEgwKBHRleHQYBiABKAkSDAoEa2luZBgHIAEoCRIWCg5xdW90ZV9lbnRyeV9pZBgIIAEoCRISCgpjcmVhdGVkX2F0GAkgASgJEhAKCHJldmlzaW9uGAogASgFEhQKDG1hdGVyaWFsX2lkcxgLIAMoCRIwCgltYXRlcmlhbHMYDCADKAsyHS5jYW5vcHkudWkudjEuQm90Um9vbU1hdGVyaWFsEh8KF2FmdGVyX2NvbGxlY3Rpb25fY2xvc2VkGA0gASgIIjMKDUJvdFJvb21Tb3VyY2USEAoIZW50cnlfaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAUingIKEUJvdFJvb21EaXNjdXNzaW9uEgoKAmlkGAEgASgJEgwKBG1vZGUYAiABKAkSDgoGc3RhdHVzGAMgASgJEg0KBWVwb2NoGAQgASgFEhMKC2xlYWRfYm90X2lkGAUgASgJEhkKEXJlY2lwaWVudF9ib3RfaWRzGAYgAygJEhAKCGRlYWRsaW5lGAcgASgJEhkKEXNuYXBzaG90X3JldmlzaW9uGAggASgFEiwKB3NvdXJjZXMYCSADKAsyGy5jYW5vcHkudWkudjEuQm90Um9vbVNvdXJjZRIXCg9taXNzaW5nX2JvdF9pZHMYCiADKAkSFgoObmV3ZXJfbWF0ZXJpYWwYCyABKAgSFAoMd29ya3NwYWNlX2lkGAwgASgJIugBChFCb3RSb29tQXNzaWdubWVudBIKCgJpZBgBIAEoCRIVCg1kaXNjdXNzaW9uX2lkGAIgASgJEg4KBmJvdF9pZBgDIAEoCRIMCgRyb2xlGAQgASgJEg4KBnN0YXR1cxgFIAEoCRIQCghlbnRyeV9pZBgGIAEoCRIOCgZkZXRhaWwYByABKAkSGQoRc25hcHNob3RfcmV2aXNpb24YCCABKAUSLAoHc291cmNlcxgJIAMoCzIbLmNhbm9weS51aS52MS5Cb3RSb29tU291cmNlEhcKD21pc3NpbmdfYm90X2lkcxgKIAMoCSK5AgoLQm90Um9vbVZpZXcSIwoEcm9vbRgBIAEoCzIVLmNhbm9weS51aS52MS5Cb3RSb29tEisKB2VudHJpZXMYAiADKAsyGi5jYW5vcHkudWkudjEuQm90Um9vbUVudHJ5EjQKC2Rpc2N1c3Npb25zGAMgAygLMh8uY2Fub3B5LnVpLnYxLkJvdFJvb21EaXNjdXNzaW9uEjQKC2Fzc2lnbm1lbnRzGAQgAygLMh8uY2Fub3B5LnVpLnYxLkJvdFJvb21Bc3NpZ25tZW50EjAKCGZpbmRpbmdzGAUgAygLMh4uY2Fub3B5LnVpLnYxLkJvdEZpbmlzaEZpbmRpbmcSIQoUbmV4dF9iZWZvcmVfc2VxdWVuY2UYBiABKARIAIgBAUIXChVfbmV4dF9iZWZvcmVfc2VxdWVuY2UiQwoTTGlzdEJvdFJvb21zUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhgKEGluY2x1ZGVfYXJjaGl2ZWQYAiABKAgiPAoUTGlzdEJvdFJvb21zUmVzcG9uc2USJAoFcm9vbXMYASADKAsyFS5jYW5vcHkudWkudjEuQm90Um9vbSJ0ChFHZXRCb3RSb29tUmVxdWVzdBIPCgdyb29tX2lkGAEgASgJEhwKD2JlZm9yZV9zZXF1ZW5jZRgCIAEoBEgAiAEBEhIKBWxpbWl0GAMgASgNSAGIAQFCEgoQX2JlZm9yZV9zZXF1ZW5jZUIICgZfbGltaXQilQEKFENyZWF0ZUJvdFJvb21SZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIWCg5tZW1iZXJfYm90X2lkcxgDIAMoCRIYCgtsZWFkX2JvdF9pZBgEIAEoCUgAiAEBEhkKEWNsaWVudF9yZXF1ZXN0X2lkGAUgASgJQg4KDF9sZWFkX2JvdF9pZCKPAQoUVXBkYXRlQm90Um9vbVJlcXVlc3QSDwoHcm9vbV9pZBgBIAEoCRIWCg5leHBlY3RlZF9lcG9jaBgCIAEoBRIMCgRuYW1lGAMgASgJEhYKDm1lbWJlcl9ib3RfaWRzGAQgAygJEhgKC2xlYWRfYm90X2lkGAUgASgJSACIAQFCDgoMX2xlYWRfYm90X2lkIo8DChlQb3N0Qm90Um9vbU1lc3NhZ2VSZXF1ZXN0Eg8KB3Jvb21faWQYASABKAkSFgoOZXhwZWN0ZWRfZXBvY2gYAiABKAUSGQoRY2xpZW50X3JlcXVlc3RfaWQYAyABKAkSDAoEdGV4dBgEIAEoCRIMCgRtb2RlGAUgASgJEhkKEXJlY2lwaWVudF9ib3RfaWRzGAYgAygJEhgKC2xlYWRfYm90X2lkGAcgASgJSACIAQESGwoOcXVvdGVfZW50cnlfaWQYCCABKAlIAYgBARIfChJjb2xsZWN0aW9uX21pbnV0ZXMYCSABKA1IAogBARI5CgltYXRlcmlhbHMYCiADKAsyJi5jYW5vcHkudWkudjEuQm90Um9vbU1hdGVyaWFsU2VsZWN0aW9uEhkKDHdvcmtzcGFjZV9pZBgLIAEoCUgDiAEBQg4KDF9sZWFkX2JvdF9pZEIRCg9fcXVvdGVfZW50cnlfaWRCFQoTX2NvbGxlY3Rpb25fbWludXRlc0IPCg1fd29ya3NwYWNlX2lkIpsCChVDb250cm9sQm90Um9vbVJlcXVlc3QSDwoHcm9vbV9pZBgBIAEoCRIWCg5leHBlY3RlZF9lcG9jaBgCIAEoBRIOCgZhY3Rpb24YAyABKAkSGgoNZGlzY3Vzc2lvbl9pZBgEIAEoCUgAiAEBEhoKDWFzc2lnbm1lbnRfaWQYBSABKAlIAYgBARIYCgtsZWFkX2JvdF9pZBgGIAEoCUgCiAEBEhgKC21hdGVyaWFsX2lkGAcgASgJSAOIAQESGQoRY2xpZW50X3JlcXVlc3RfaWQYCCABKAlCEAoOX2Rpc2N1c3Npb25faWRCEAoOX2Fzc2lnbm1lbnRfaWRCDgoMX2xlYWRfYm90X2lkQg4KDF9tYXRlcmlhbF9pZCKDAQodUHJldmlld0JvdFJvb21NYXRlcmlhbFJlcXVlc3QSDwoHcm9vbV9pZBgBIAEoCRIWCg5leHBlY3RlZF9lcG9jaBgCIAEoBRI5CglzZWxlY3Rpb24YAyABKAsyJi5jYW5vcHkudWkudjEuQm90Um9vbU1hdGVyaWFsU2VsZWN0aW9uInQKFkJvdFJvb21NYXRlcmlhbFByZXZpZXcSDAoEa2luZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIXCg9zb3VyY2VfcmV2aXNpb24YAyABKAkSDgoGZmllbGRzGAQgAygJEhQKDHByZXZpZXdfanNvbhgFIAEoCSJVCg5Cb3RGaW5pc2hTY29wZRIUCgpwcm9qZWN0X2lkGAEgASgJSAASEQoHcm9vbV9pZBgCIAEoCUgAEhAKBmJvdF9pZBgDIAEoCUgAQggKBnRhcmdldCJIChlHZXRCb3RGaW5pc2hQb2xpY3lSZXF1ZXN0EisKBXNjb3BlGAEgASgLMhwuY2Fub3B5LnVpLnYxLkJvdEZpbmlzaFNjb3BlIlkKHFVwZGF0ZUJvdEZpbmlzaFBvbGljeVJlcXVlc3QSKwoFc2NvcGUYASABKAsyHC5jYW5vcHkudWkudjEuQm90RmluaXNoU2NvcGUSDAoEbW9kZRgCIAEoCSI3Cg9Cb3RGaW5pc2hQb2xpY3kSDAoEbW9kZRgBIAEoCRIWCg5lZmZlY3RpdmVfbW9kZRgCIAEoCSLXAQoQQm90RmluaXNoRmluZGluZxIKCgJpZBgBIAEoCRIRCglzb3VyY2VfaWQYAiABKAkSEAoIYWN0b3JfaWQYAyABKAkSDwoHdmVyZGljdBgEIAEoCRITCgtyZXF1aXJlbWVudBgFIAEoCRILCgNnYXAYBiABKAkSEAoIZGVjaXNpb24YByABKAkSFQoNY3JlYXRlZF9hdF9tcxgIIAEoAxIZChFvcmlnaW5hbF9lbnRyeV9pZBgJIAEoCRIbChNjb3JyZWN0aW9uX2VudHJ5X2lkGAogASgJIksKHExpc3RCb3RGaW5pc2hGaW5kaW5nc1JlcXVlc3QSKwoFc2NvcGUYASABKAsyHC5jYW5vcHkudWkudjEuQm90RmluaXNoU2NvcGUiUQodTGlzdEJvdEZpbmlzaEZpbmRpbmdzUmVzcG9uc2USMAoIZmluZGluZ3MYASADKAsyHi5jYW5vcHkudWkudjEuQm90RmluaXNoRmluZGluZ2IGcHJvdG8z");
+  fileDesc("ChxjYW5vcHkvdWkvdjEvYm90X3Jvb21zLnByb3RvEgxjYW5vcHkudWkudjEiOQoNQm90Um9vbU1lbWJlchIKCgJpZBgBIAEoCRIOCgZib3RfaWQYAiABKAkSDAoEbmFtZRgDIAEoCSLTAQoHQm90Um9vbRIKCgJpZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFZXBvY2gYBCABKAUSLAoHbWVtYmVycxgFIAMoCzIbLmNhbm9weS51aS52MS5Cb3RSb29tTWVtYmVyEhMKC2xlYWRfYm90X2lkGAYgASgJEhAKCGFyY2hpdmVkGAcgASgIEjYKDGxhc3RfbWVzc2FnZRgIIAEoCzIgLmNhbm9weS51aS52MS5Cb3RSb29tTGFzdE1lc3NhZ2UiXQoSQm90Um9vbUxhc3RNZXNzYWdlEgwKBHRleHQYASABKAkSFQoNYXV0aG9yX2JvdF9pZBgCIAEoCRISCgpjcmVhdGVkX2F0GAMgASgJEg4KBnN5c3RlbRgEIAEoCCK2AQoYQm90Um9vbU1hdGVyaWFsU2VsZWN0aW9uEhoKDWF0dGFjaG1lbnRfaWQYASABKAlIAIgBARIZCgxvcGVyYXRpb25faWQYAiABKAlIAYgBARIOCgZmaWVsZHMYAyADKAkSHAoPc291cmNlX3JldmlzaW9uGAQgASgJSAKIAQFCEAoOX2F0dGFjaG1lbnRfaWRCDwoNX29wZXJhdGlvbl9pZEISChBfc291cmNlX3JldmlzaW9uIqABCg9Cb3RSb29tTWF0ZXJpYWwSCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRINCgVsYWJlbBgDIAEoCRIXCg9zb3VyY2VfcmV2aXNpb24YBCABKAkSDgoGZmllbGRzGAUgAygJEg8KB3Jldm9rZWQYBiABKAgSGQoMcHJldmlld19qc29uGAcgASgJSACIAQFCDwoNX3ByZXZpZXdfanNvbiKsAgoMQm90Um9vbUVudHJ5EgoKAmlkGAEgASgJEhAKCHNlcXVlbmNlGAIgASgEEg0KBWVwb2NoGAMgASgFEhUKDWRpc2N1c3Npb25faWQYBCABKAkSFQoNYXV0aG9yX2JvdF9pZBgFIAEoCRIMCgR0ZXh0GAYgASgJEgwKBGtpbmQYByABKAkSFgoOcXVvdGVfZW50cnlfaWQYCCABKAkSEgoKY3JlYXRlZF9hdBgJIAEoCRIQCghyZXZpc2lvbhgKIAEoBRIUCgxtYXRlcmlhbF9pZHMYCyADKAkSMAoJbWF0ZXJpYWxzGAwgAygLMh0uY2Fub3B5LnVpLnYxLkJvdFJvb21NYXRlcmlhbBIfChdhZnRlcl9jb2xsZWN0aW9uX2Nsb3NlZBgNIAEoCCIzCg1Cb3RSb29tU291cmNlEhAKCGVudHJ5X2lkGAEgASgJEhAKCHJldmlzaW9uGAIgASgFIp4CChFCb3RSb29tRGlzY3Vzc2lvbhIKCgJpZBgBIAEoCRIMCgRtb2RlGAIgASgJEg4KBnN0YXR1cxgDIAEoCRINCgVlcG9jaBgEIAEoBRITCgtsZWFkX2JvdF9pZBgFIAEoCRIZChFyZWNpcGllbnRfYm90X2lkcxgGIAMoCRIQCghkZWFkbGluZRgHIAEoCRIZChFzbmFwc2hvdF9yZXZpc2lvbhgIIAEoBRIsCgdzb3VyY2VzGAkgAygLMhsuY2Fub3B5LnVpLnYxLkJvdFJvb21Tb3VyY2USFwoPbWlzc2luZ19ib3RfaWRzGAogAygJEhYKDm5ld2VyX21hdGVyaWFsGAsgASgIEhQKDHdvcmtzcGFjZV9pZBgMIAEoCSLoAQoRQm90Um9vbUFzc2lnbm1lbnQSCgoCaWQYASABKAkSFQoNZGlzY3Vzc2lvbl9pZBgCIAEoCRIOCgZib3RfaWQYAyABKAkSDAoEcm9sZRgEIAEoCRIOCgZzdGF0dXMYBSABKAkSEAoIZW50cnlfaWQYBiABKAkSDgoGZGV0YWlsGAcgASgJEhkKEXNuYXBzaG90X3JldmlzaW9uGAggASgFEiwKB3NvdXJjZXMYCSADKAsyGy5jYW5vcHkudWkudjEuQm90Um9vbVNvdXJjZRIXCg9taXNzaW5nX2JvdF9pZHMYCiADKAkiuQIKC0JvdFJvb21WaWV3EiMKBHJvb20YASABKAsyFS5jYW5vcHkudWkudjEuQm90Um9vbRIrCgdlbnRyaWVzGAIgAygLMhouY2Fub3B5LnVpLnYxLkJvdFJvb21FbnRyeRI0CgtkaXNjdXNzaW9ucxgDIAMoCzIfLmNhbm9weS51aS52MS5Cb3RSb29tRGlzY3Vzc2lvbhI0Cgthc3NpZ25tZW50cxgEIAMoCzIfLmNhbm9weS51aS52MS5Cb3RSb29tQXNzaWdubWVudBIwCghmaW5kaW5ncxgFIAMoCzIeLmNhbm9weS51aS52MS5Cb3RGaW5pc2hGaW5kaW5nEiEKFG5leHRfYmVmb3JlX3NlcXVlbmNlGAYgASgESACIAQFCFwoVX25leHRfYmVmb3JlX3NlcXVlbmNlIkMKE0xpc3RCb3RSb29tc1JlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIYChBpbmNsdWRlX2FyY2hpdmVkGAIgASgIIlIKFExpc3RCb3RSb29tc1Jlc3BvbnNlEiQKBXJvb21zGAEgAygLMhUuY2Fub3B5LnVpLnYxLkJvdFJvb20SFAoMYWxsX3Byb2plY3RzGAIgASgIInQKEUdldEJvdFJvb21SZXF1ZXN0Eg8KB3Jvb21faWQYASABKAkSHAoPYmVmb3JlX3NlcXVlbmNlGAIgASgESACIAQESEgoFbGltaXQYAyABKA1IAYgBAUISChBfYmVmb3JlX3NlcXVlbmNlQggKBl9saW1pdCKVAQoUQ3JlYXRlQm90Um9vbVJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhYKDm1lbWJlcl9ib3RfaWRzGAMgAygJEhgKC2xlYWRfYm90X2lkGAQgASgJSACIAQESGQoRY2xpZW50X3JlcXVlc3RfaWQYBSABKAlCDgoMX2xlYWRfYm90X2lkIo8BChRVcGRhdGVCb3RSb29tUmVxdWVzdBIPCgdyb29tX2lkGAEgASgJEhYKDmV4cGVjdGVkX2Vwb2NoGAIgASgFEgwKBG5hbWUYAyABKAkSFgoObWVtYmVyX2JvdF9pZHMYBCADKAkSGAoLbGVhZF9ib3RfaWQYBSABKAlIAIgBAUIOCgxfbGVhZF9ib3RfaWQijwMKGVBvc3RCb3RSb29tTWVzc2FnZVJlcXVlc3QSDwoHcm9vbV9pZBgBIAEoCRIWCg5leHBlY3RlZF9lcG9jaBgCIAEoBRIZChFjbGllbnRfcmVxdWVzdF9pZBgDIAEoCRIMCgR0ZXh0GAQgASgJEgwKBG1vZGUYBSABKAkSGQoRcmVjaXBpZW50X2JvdF9pZHMYBiADKAkSGAoLbGVhZF9ib3RfaWQYByABKAlIAIgBARIbCg5xdW90ZV9lbnRyeV9pZBgIIAEoCUgBiAEBEh8KEmNvbGxlY3Rpb25fbWludXRlcxgJIAEoDUgCiAEBEjkKCW1hdGVyaWFscxgKIAMoCzImLmNhbm9weS51aS52MS5Cb3RSb29tTWF0ZXJpYWxTZWxlY3Rpb24SGQoMd29ya3NwYWNlX2lkGAsgASgJSAOIAQFCDgoMX2xlYWRfYm90X2lkQhEKD19xdW90ZV9lbnRyeV9pZEIVChNfY29sbGVjdGlvbl9taW51dGVzQg8KDV93b3Jrc3BhY2VfaWQimwIKFUNvbnRyb2xCb3RSb29tUmVxdWVzdBIPCgdyb29tX2lkGAEgASgJEhYKDmV4cGVjdGVkX2Vwb2NoGAIgASgFEg4KBmFjdGlvbhgDIAEoCRIaCg1kaXNjdXNzaW9uX2lkGAQgASgJSACIAQESGgoNYXNzaWdubWVudF9pZBgFIAEoCUgBiAEBEhgKC2xlYWRfYm90X2lkGAYgASgJSAKIAQESGAoLbWF0ZXJpYWxfaWQYByABKAlIA4gBARIZChFjbGllbnRfcmVxdWVzdF9pZBgIIAEoCUIQCg5fZGlzY3Vzc2lvbl9pZEIQCg5fYXNzaWdubWVudF9pZEIOCgxfbGVhZF9ib3RfaWRCDgoMX21hdGVyaWFsX2lkIoMBCh1QcmV2aWV3Qm90Um9vbU1hdGVyaWFsUmVxdWVzdBIPCgdyb29tX2lkGAEgASgJEhYKDmV4cGVjdGVkX2Vwb2NoGAIgASgFEjkKCXNlbGVjdGlvbhgDIAEoCzImLmNhbm9weS51aS52MS5Cb3RSb29tTWF0ZXJpYWxTZWxlY3Rpb24idAoWQm90Um9vbU1hdGVyaWFsUHJldmlldxIMCgRraW5kGAEgASgJEg0KBWxhYmVsGAIgASgJEhcKD3NvdXJjZV9yZXZpc2lvbhgDIAEoCRIOCgZmaWVsZHMYBCADKAkSFAoMcHJldmlld19qc29uGAUgASgJIlUKDkJvdEZpbmlzaFNjb3BlEhQKCnByb2plY3RfaWQYASABKAlIABIRCgdyb29tX2lkGAIgASgJSAASEAoGYm90X2lkGAMgASgJSABCCAoGdGFyZ2V0IkgKGUdldEJvdEZpbmlzaFBvbGljeVJlcXVlc3QSKwoFc2NvcGUYASABKAsyHC5jYW5vcHkudWkudjEuQm90RmluaXNoU2NvcGUiWQocVXBkYXRlQm90RmluaXNoUG9saWN5UmVxdWVzdBIrCgVzY29wZRgBIAEoCzIcLmNhbm9weS51aS52MS5Cb3RGaW5pc2hTY29wZRIMCgRtb2RlGAIgASgJIjcKD0JvdEZpbmlzaFBvbGljeRIMCgRtb2RlGAEgASgJEhYKDmVmZmVjdGl2ZV9tb2RlGAIgASgJItcBChBCb3RGaW5pc2hGaW5kaW5nEgoKAmlkGAEgASgJEhEKCXNvdXJjZV9pZBgCIAEoCRIQCghhY3Rvcl9pZBgDIAEoCRIPCgd2ZXJkaWN0GAQgASgJEhMKC3JlcXVpcmVtZW50GAUgASgJEgsKA2dhcBgGIAEoCRIQCghkZWNpc2lvbhgHIAEoCRIVCg1jcmVhdGVkX2F0X21zGAggASgDEhkKEW9yaWdpbmFsX2VudHJ5X2lkGAkgASgJEhsKE2NvcnJlY3Rpb25fZW50cnlfaWQYCiABKAkiSwocTGlzdEJvdEZpbmlzaEZpbmRpbmdzUmVxdWVzdBIrCgVzY29wZRgBIAEoCzIcLmNhbm9weS51aS52MS5Cb3RGaW5pc2hTY29wZSJRCh1MaXN0Qm90RmluaXNoRmluZGluZ3NSZXNwb25zZRIwCghmaW5kaW5ncxgBIAMoCzIeLmNhbm9weS51aS52MS5Cb3RGaW5pc2hGaW5kaW5nYgZwcm90bzM");
 
 /**
  * Owner views. Bot deliveries use a separate, epoch-bound worker contract.
@@ -79,6 +79,13 @@ export type BotRoom = Message<"canopy.ui.v1.BotRoom"> & {
    * @generated from field: bool archived = 7;
    */
   archived: boolean;
+
+  /**
+   * Sidebar preview from the current room epoch. Returned by ListBotRooms.
+   *
+   * @generated from field: canopy.ui.v1.BotRoomLastMessage last_message = 8;
+   */
+  lastMessage?: BotRoomLastMessage | undefined;
 };
 
 /**
@@ -87,6 +94,38 @@ export type BotRoom = Message<"canopy.ui.v1.BotRoom"> & {
  */
 export const BotRoomSchema: GenMessage<BotRoom> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_bot_rooms, 1);
+
+/**
+ * @generated from message canopy.ui.v1.BotRoomLastMessage
+ */
+export type BotRoomLastMessage = Message<"canopy.ui.v1.BotRoomLastMessage"> & {
+  /**
+   * @generated from field: string text = 1;
+   */
+  text: string;
+
+  /**
+   * @generated from field: string author_bot_id = 2;
+   */
+  authorBotId: string;
+
+  /**
+   * @generated from field: string created_at = 3;
+   */
+  createdAt: string;
+
+  /**
+   * @generated from field: bool system = 4;
+   */
+  system: boolean;
+};
+
+/**
+ * Describes the message canopy.ui.v1.BotRoomLastMessage.
+ * Use `create(BotRoomLastMessageSchema)` to create a new message.
+ */
+export const BotRoomLastMessageSchema: GenMessage<BotRoomLastMessage> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_bot_rooms, 2);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomMaterialSelection
@@ -118,7 +157,7 @@ export type BotRoomMaterialSelection = Message<"canopy.ui.v1.BotRoomMaterialSele
  * Use `create(BotRoomMaterialSelectionSchema)` to create a new message.
  */
 export const BotRoomMaterialSelectionSchema: GenMessage<BotRoomMaterialSelection> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 2);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 3);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomMaterial
@@ -165,7 +204,7 @@ export type BotRoomMaterial = Message<"canopy.ui.v1.BotRoomMaterial"> & {
  * Use `create(BotRoomMaterialSchema)` to create a new message.
  */
 export const BotRoomMaterialSchema: GenMessage<BotRoomMaterial> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 3);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 4);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomEntry
@@ -242,7 +281,7 @@ export type BotRoomEntry = Message<"canopy.ui.v1.BotRoomEntry"> & {
  * Use `create(BotRoomEntrySchema)` to create a new message.
  */
 export const BotRoomEntrySchema: GenMessage<BotRoomEntry> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 4);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 5);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomSource
@@ -264,7 +303,7 @@ export type BotRoomSource = Message<"canopy.ui.v1.BotRoomSource"> & {
  * Use `create(BotRoomSourceSchema)` to create a new message.
  */
 export const BotRoomSourceSchema: GenMessage<BotRoomSource> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 5);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 6);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomDiscussion
@@ -338,7 +377,7 @@ export type BotRoomDiscussion = Message<"canopy.ui.v1.BotRoomDiscussion"> & {
  * Use `create(BotRoomDiscussionSchema)` to create a new message.
  */
 export const BotRoomDiscussionSchema: GenMessage<BotRoomDiscussion> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 6);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 7);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomAssignment
@@ -400,7 +439,7 @@ export type BotRoomAssignment = Message<"canopy.ui.v1.BotRoomAssignment"> & {
  * Use `create(BotRoomAssignmentSchema)` to create a new message.
  */
 export const BotRoomAssignmentSchema: GenMessage<BotRoomAssignment> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 7);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 8);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomView
@@ -442,13 +481,15 @@ export type BotRoomView = Message<"canopy.ui.v1.BotRoomView"> & {
  * Use `create(BotRoomViewSchema)` to create a new message.
  */
 export const BotRoomViewSchema: GenMessage<BotRoomView> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 8);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 9);
 
 /**
  * @generated from message canopy.ui.v1.ListBotRoomsRequest
  */
 export type ListBotRoomsRequest = Message<"canopy.ui.v1.ListBotRoomsRequest"> & {
   /**
+   * Omit to list rooms across projects owned by the authenticated user.
+   *
    * @generated from field: string project_id = 1;
    */
   projectId: string;
@@ -464,7 +505,7 @@ export type ListBotRoomsRequest = Message<"canopy.ui.v1.ListBotRoomsRequest"> & 
  * Use `create(ListBotRoomsRequestSchema)` to create a new message.
  */
 export const ListBotRoomsRequestSchema: GenMessage<ListBotRoomsRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 9);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 10);
 
 /**
  * @generated from message canopy.ui.v1.ListBotRoomsResponse
@@ -474,6 +515,13 @@ export type ListBotRoomsResponse = Message<"canopy.ui.v1.ListBotRoomsResponse"> 
    * @generated from field: repeated canopy.ui.v1.BotRoom rooms = 1;
    */
   rooms: BotRoom[];
+
+  /**
+   * Set for an unfiltered project scope, including an empty result.
+   *
+   * @generated from field: bool all_projects = 2;
+   */
+  allProjects: boolean;
 };
 
 /**
@@ -481,7 +529,7 @@ export type ListBotRoomsResponse = Message<"canopy.ui.v1.ListBotRoomsResponse"> 
  * Use `create(ListBotRoomsResponseSchema)` to create a new message.
  */
 export const ListBotRoomsResponseSchema: GenMessage<ListBotRoomsResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 10);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 11);
 
 /**
  * @generated from message canopy.ui.v1.GetBotRoomRequest
@@ -508,7 +556,7 @@ export type GetBotRoomRequest = Message<"canopy.ui.v1.GetBotRoomRequest"> & {
  * Use `create(GetBotRoomRequestSchema)` to create a new message.
  */
 export const GetBotRoomRequestSchema: GenMessage<GetBotRoomRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 11);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 12);
 
 /**
  * @generated from message canopy.ui.v1.CreateBotRoomRequest
@@ -545,7 +593,7 @@ export type CreateBotRoomRequest = Message<"canopy.ui.v1.CreateBotRoomRequest"> 
  * Use `create(CreateBotRoomRequestSchema)` to create a new message.
  */
 export const CreateBotRoomRequestSchema: GenMessage<CreateBotRoomRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 12);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 13);
 
 /**
  * The owner submits the complete room configuration.
@@ -584,7 +632,7 @@ export type UpdateBotRoomRequest = Message<"canopy.ui.v1.UpdateBotRoomRequest"> 
  * Use `create(UpdateBotRoomRequestSchema)` to create a new message.
  */
 export const UpdateBotRoomRequestSchema: GenMessage<UpdateBotRoomRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 13);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 14);
 
 /**
  * @generated from message canopy.ui.v1.PostBotRoomMessageRequest
@@ -651,7 +699,7 @@ export type PostBotRoomMessageRequest = Message<"canopy.ui.v1.PostBotRoomMessage
  * Use `create(PostBotRoomMessageRequestSchema)` to create a new message.
  */
 export const PostBotRoomMessageRequestSchema: GenMessage<PostBotRoomMessageRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 14);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 15);
 
 /**
  * @generated from message canopy.ui.v1.ControlBotRoomRequest
@@ -706,7 +754,7 @@ export type ControlBotRoomRequest = Message<"canopy.ui.v1.ControlBotRoomRequest"
  * Use `create(ControlBotRoomRequestSchema)` to create a new message.
  */
 export const ControlBotRoomRequestSchema: GenMessage<ControlBotRoomRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 15);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 16);
 
 /**
  * @generated from message canopy.ui.v1.PreviewBotRoomMaterialRequest
@@ -733,7 +781,7 @@ export type PreviewBotRoomMaterialRequest = Message<"canopy.ui.v1.PreviewBotRoom
  * Use `create(PreviewBotRoomMaterialRequestSchema)` to create a new message.
  */
 export const PreviewBotRoomMaterialRequestSchema: GenMessage<PreviewBotRoomMaterialRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 16);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 17);
 
 /**
  * @generated from message canopy.ui.v1.BotRoomMaterialPreview
@@ -770,7 +818,7 @@ export type BotRoomMaterialPreview = Message<"canopy.ui.v1.BotRoomMaterialPrevie
  * Use `create(BotRoomMaterialPreviewSchema)` to create a new message.
  */
 export const BotRoomMaterialPreviewSchema: GenMessage<BotRoomMaterialPreview> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 17);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 18);
 
 /**
  * @generated from message canopy.ui.v1.BotFinishScope
@@ -805,7 +853,7 @@ export type BotFinishScope = Message<"canopy.ui.v1.BotFinishScope"> & {
  * Use `create(BotFinishScopeSchema)` to create a new message.
  */
 export const BotFinishScopeSchema: GenMessage<BotFinishScope> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 18);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 19);
 
 /**
  * @generated from message canopy.ui.v1.GetBotFinishPolicyRequest
@@ -822,7 +870,7 @@ export type GetBotFinishPolicyRequest = Message<"canopy.ui.v1.GetBotFinishPolicy
  * Use `create(GetBotFinishPolicyRequestSchema)` to create a new message.
  */
 export const GetBotFinishPolicyRequestSchema: GenMessage<GetBotFinishPolicyRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 19);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 20);
 
 /**
  * @generated from message canopy.ui.v1.UpdateBotFinishPolicyRequest
@@ -846,7 +894,7 @@ export type UpdateBotFinishPolicyRequest = Message<"canopy.ui.v1.UpdateBotFinish
  * Use `create(UpdateBotFinishPolicyRequestSchema)` to create a new message.
  */
 export const UpdateBotFinishPolicyRequestSchema: GenMessage<UpdateBotFinishPolicyRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 20);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 21);
 
 /**
  * @generated from message canopy.ui.v1.BotFinishPolicy
@@ -868,7 +916,7 @@ export type BotFinishPolicy = Message<"canopy.ui.v1.BotFinishPolicy"> & {
  * Use `create(BotFinishPolicySchema)` to create a new message.
  */
 export const BotFinishPolicySchema: GenMessage<BotFinishPolicy> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 21);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 22);
 
 /**
  * @generated from message canopy.ui.v1.BotFinishFinding
@@ -930,7 +978,7 @@ export type BotFinishFinding = Message<"canopy.ui.v1.BotFinishFinding"> & {
  * Use `create(BotFinishFindingSchema)` to create a new message.
  */
 export const BotFinishFindingSchema: GenMessage<BotFinishFinding> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 22);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 23);
 
 /**
  * @generated from message canopy.ui.v1.ListBotFinishFindingsRequest
@@ -947,7 +995,7 @@ export type ListBotFinishFindingsRequest = Message<"canopy.ui.v1.ListBotFinishFi
  * Use `create(ListBotFinishFindingsRequestSchema)` to create a new message.
  */
 export const ListBotFinishFindingsRequestSchema: GenMessage<ListBotFinishFindingsRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 23);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 24);
 
 /**
  * @generated from message canopy.ui.v1.ListBotFinishFindingsResponse
@@ -964,5 +1012,5 @@ export type ListBotFinishFindingsResponse = Message<"canopy.ui.v1.ListBotFinishF
  * Use `create(ListBotFinishFindingsResponseSchema)` to create a new message.
  */
 export const ListBotFinishFindingsResponseSchema: GenMessage<ListBotFinishFindingsResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_bot_rooms, 24);
+  messageDesc(file_canopy_ui_v1_bot_rooms, 25);
 

@@ -17,6 +17,15 @@ message BotRoom {
   repeated BotRoomMember members = 5;
   string lead_bot_id = 6;
   bool archived = 7;
+  // Sidebar preview from the current room epoch. Returned by ListBotRooms.
+  BotRoomLastMessage last_message = 8;
+}
+
+message BotRoomLastMessage {
+  string text = 1;
+  string author_bot_id = 2;
+  string created_at = 3;
+  bool system = 4;
 }
 
 message BotRoomMaterialSelection {
@@ -96,11 +105,16 @@ message BotRoomView {
 }
 
 message ListBotRoomsRequest {
+  // Omit to list rooms across projects owned by the authenticated user.
   string project_id = 1;
   bool include_archived = 2;
 }
 
-message ListBotRoomsResponse { repeated BotRoom rooms = 1; }
+message ListBotRoomsResponse {
+  repeated BotRoom rooms = 1;
+  // Set for an unfiltered project scope, including an empty result.
+  bool all_projects = 2;
+}
 
 message GetBotRoomRequest {
   string room_id = 1;

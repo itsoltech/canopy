@@ -1,10 +1,14 @@
 # Pokoje projektowe botów
 
-Status (2026-12-05, kod źródłowy). Właściciel może założyć pokój w projekcie przez web lub Desktop. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
+Status (2026-12-05, kod źródłowy). W web i Desktop lista **Bots** zawiera prywatne czaty oraz pokoje właściciela. W pokoju właściciel i boty piszą na wspólnej osi rozmowy. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
 
 ## Pytanie do pokoju
 
-W zakładce **Rooms** projektu utwórz pokój i wybierz boty z dostępem do projektu. Pokój mieści do 32 członków. Możesz wskazać domyślnego prowadzącego. Przy wysyłaniu wiadomości wybierasz format pracy i adresatów. Wszyscy członkowie bieżącego składu mogą później otrzymać opublikowane wyniki w historii.
+W panelu **Bots** otwórz **New chat → Create room**. Wybierz projekt, nadaj pokojowi nazwę i zaznacz boty z dostępem do projektu. Pokój mieści do 32 botów. Możesz wskazać domyślnego prowadzącego. Pokój można też założyć w zakładce **Rooms** wybranego projektu.
+
+Po zapisaniu pokój pojawia się pod własną nazwą na tej samej liście co boty. Widać na niej awatary uczestników oraz podgląd ostatniej wiadomości. Wyszukiwanie obejmuje nazwę pokoju, nazwy botów i podgląd. Kliknięcie wiersza otwiera czat. Twoje wiadomości pojawiają się po prawej, a wypowiedzi botów po lewej z nazwą autora. Kolejność odpowiada kolejności publikacji, również gdy dwie dyskusje trwają równocześnie.
+
+Wiadomość wpisujesz w polu na dole czatu. Przed wysłaniem możesz zmienić adresatów i format odpowiedzi. W pokoju do czterech botów zwykła wiadomość domyślnie trafia do wszystkich. W większej grupie odpowiada domyślny prowadzący albo wybierasz adresatów. Odpowiedź na konkretną wypowiedź bota wskazuje tego bota. Opublikowane wiadomości są dostępne dla całego bieżącego składu.
 
 | Format | Kto odpowiada |
 |---|---|

@@ -19,15 +19,16 @@
   } = $props();
 </script>
 
-<Disclosure summaryClass="py-1 text-sm font-medium">
+<Disclosure remember={"snapshot-" + label} summaryClass="py-1 text-sm font-medium">
   {#snippet summary()}{label} · version {revision}{/snippet}
   <ul class="grid gap-1 pt-1 pl-5 text-sm" role="list">
     {#each sources as source (source.entryId)}
       {@const entry = entries.get(source.entryId)}
       <li>
-        {#if entry}<a class="rounded focus-ring hover:underline" href={"#entry-" + entry.id}
-            >{author(entry.authorBotId)} · reply version {source.revision}</a
-          >{:else}Earlier reply · version {source.revision}{/if}
+        <a class="rounded focus-ring hover:underline" href={"#entry-" + source.entryId} data-sveltekit-reload
+          >{entry ? (entry.kind === "workspace_report" ? "Canopy" : author(entry.authorBotId)) : "Earlier reply"} · version
+          {source.revision}</a
+        >
       </li>
     {:else}<li>No replies received.</li>{/each}
     {#if missing.length}<li class="wrap-anywhere">Missing replies · {missing.map(author).join(", ")}</li>{/if}

@@ -131,6 +131,8 @@ test("only owner-published file pages reach room work and a queued page is fence
     );
 
     expect(after.entries.some((e) => e.text.includes(body.slice(-36)))).toBe(false);
+    const listed = await gw.api.listBotRooms({});
+    expect(listed.rooms.find((r) => r.id === target.roomId)?.lastMessage?.text).toBe(stale.text);
     expect(
       after.entries.find((e) => e.id === view.entries.find((e) => e.text === stale.text)!.id)!.materials[0]!.revoked,
     ).toBe(true);

@@ -9,13 +9,13 @@
   let {
     conversations,
     hrefOf,
-    currentId,
+    currentHref,
     class: className,
     ...handlers
   }: {
     conversations: readonly ConversationView[];
     hrefOf: (conversation: ConversationView) => string;
-    currentId?: string | undefined;
+    currentHref?: string | undefined;
     class?: ClassValue;
   } & ConversationHandlers = $props();
 
@@ -31,7 +31,7 @@
         <PinnedTile
           {conversation}
           href={hrefOf(conversation)}
-          current={conversation.id === currentId}
+          current={hrefOf(conversation) === currentHref}
           hint="{id}-hint"
           class="w-full"
           {...handlers}

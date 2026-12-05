@@ -32,6 +32,9 @@
   import SidebarSort from "./SidebarSort.svelte";
   import SidebarCopyJobs from "#lib/features/projects/SidebarCopyJobs.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
+  import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
+  import MenuItem from "#lib/shared/ui/MenuItem.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
@@ -74,6 +77,7 @@
   const settings = useSettings();
   const requested = $derived(sectionOf(page.url.pathname) ?? sectionMemory.current);
   const section = $derived(requested && settings.moduleEnabled(requested) ? requested : settings.enabledModules[0]);
+  const searchLabel = $derived(section === "threads" ? "Search threads" : "Search chats");
   const queries = $state<Record<ModuleId, string>>({ threads: "", bots: "" });
 
   $effect(() => {
@@ -178,12 +182,12 @@
           ]}
         >
           <Icon name="magnifying-glass" class="fill-zinc-400 dark:fill-zinc-500" />
-          <span class="sr-only">Search {section === "threads" ? "threads" : "bots"}</span>
+          <span class="sr-only">{searchLabel}</span>
           <input
             type="search"
             name="q"
             bind:value={queries[section]}
-            placeholder={section === "threads" ? "Search threads" : "Search bots"}
+            placeholder={searchLabel}
             autocomplete="off"
             class="min-w-0 flex-1 bg-transparent text-base/6 text-ellipsis text-zinc-950 placeholder:text-zinc-500 focus:outline-none sm:text-sm/6 dark:text-white dark:placeholder:text-zinc-400 [&::-webkit-search-cancel-button]:hidden"
           />
@@ -221,6 +225,16 @@
               <Icon name="pencil-square" />
             </a>
           </div>
+        {:else if settings.moduleEnabled("threads") && capabilities?.methods?.includes("CreateBotRoom")}
+          <DropdownMenu label="New chat" placement="bottom-end">
+            {#snippet trigger(props)}
+              <Button {...props} variant="ghost" icon="plus" class="h-9 shrink-0 sm:h-8 @max-[16rem]:[&_svg]:hidden"
+                >New chat</Button
+              >
+            {/snippet}
+            <MenuItem href="/bots?create=1" icon="chat-bubble-left">Create bot</MenuItem>
+            <MenuItem href="/bots?create=room" icon="user-group">Create room</MenuItem>
+          </DropdownMenu>
         {:else}
           <ButtonLink href="/bots?create=1" variant="ghost" icon="plus" class="h-9 sm:h-8 @max-[16rem]:[&_svg]:hidden"
             >Create bot</ButtonLink
