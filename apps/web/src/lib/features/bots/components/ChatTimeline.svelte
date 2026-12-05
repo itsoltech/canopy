@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { watchFindings } from "#lib/features/bot-rooms/finish-findings.svelte.ts";
+  import FinishFinding from "#lib/features/bot-rooms/FinishFinding.svelte";
   import { untrack, type Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import FeedFold from "#lib/shared/ui/FeedFold.svelte";
@@ -76,6 +78,12 @@
     placeholder: Snippet;
     footer: Snippet;
   } = $props();
+
+  const findings = watchFindings("bot", () =>
+    history && conversation.kind === "direct" && !conversation.nodeId && !conversation.archived
+      ? conversation.id
+      : undefined,
+  );
 
   const watching = $derived(conversation.kind === "watch");
 
@@ -261,6 +269,9 @@
       {@const reactions =
         conversation.kind === "direct" && !conversation.archived && !row.mine ? row.message.reactions : undefined}
       <div class={row.first ? "pt-3" : "pt-0.5"}>
+        {#if findings().some((finding) => finding.correctionEntryId === row.message.id)}
+          <p class="mb-1 text-sm font-medium text-muted">Correction</p>
+        {/if}
         <ChatBubble
           conversationId={conversation.id}
           message={row.message}
@@ -277,6 +288,9 @@
           {onreact}
           onreply={watching ? undefined : onreply}
         />
+        {#each findings().filter((finding) => finding.originalEntryId === row.message.id) as finding (finding.id)}
+          <div class="mt-2"><FinishFinding {finding} /></div>
+        {/each}
       </div>
     {/if}
   {/snippet}

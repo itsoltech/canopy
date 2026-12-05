@@ -1,6 +1,19 @@
 # Pokoje projektowe botów
 
-Status (2026-12-05, kod źródłowy). Gateway z SQLite udostępnia właścicielowi RPC pokoju przez BotService. Zapisuje skład, pytania właściciela, opinie oraz migawki syntezy.
+Status (2026-12-05, kod źródłowy). Właściciel może założyć pokój w projekcie przez web lub Desktop. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
+
+## Pytanie do pokoju
+
+W zakładce **Rooms** projektu utwórz pokój i wybierz boty z dostępem do projektu. Pokój mieści do 32 członków. Możesz wskazać domyślnego prowadzącego. Przy wysyłaniu wiadomości wybierasz format pracy i adresatów. Wszyscy członkowie bieżącego składu mogą później otrzymać opublikowane wyniki w historii.
+
+| Format | Kto odpowiada |
+|---|---|
+| **Note** | Wpis trafia na oś pokoju. Nie wymaga wywołania modelu. |
+| **Independent opinions** | Każdy z maksymalnie czterech wybranych botów dostaje pytanie i historię do tego samego miejsca. Pierwsza opinia QA nie zmienia wejścia bota, który zacznie odpowiadać później. |
+| **Opinions and synthesis** | Po opiniach prowadzący otrzymuje osobne zlecenie podsumowania. Możesz wybrać tego samego bota do obu ról. Panel o trzech opiniujących z syntezą wymaga maksymalnie czterech tur roboczych. |
+| **Shared task** | Prowadzący odpowiada sam lub zadaje pytania najwyżej dwóm różnym konsultantom z wybranej puli. Gateway zbiera odpowiedzi i przekazuje je prowadzącemu do syntezy. Konsultant może zadać właścicielowi pytanie. Odpowiedź na ten konkretny wpis wraca do oczekującej pracy. |
+
+Polecenia przypisane do botów mają osobne stany. W jednym pokoju mogą pracować równocześnie dwa różne boty. Tekst zawierający nazwę lub cytowaną wzmiankę pozostaje wpisem. Nowe zlecenie powstaje po wybraniu adresatów lub przyjęciu przez gateway uprawnionej konsultacji.
 
 ## Termin, zatrzymanie i ponowienie
 

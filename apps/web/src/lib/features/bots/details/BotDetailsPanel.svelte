@@ -15,6 +15,8 @@
   import MascotFace from "../components/MascotFace.svelte";
   import DelegatedThreadsDetails from "./DelegatedThreadsDetails.svelte";
   import BotAutomationSection from "./BotAutomationSection.svelte";
+  import FinishPolicy from "#lib/features/bot-rooms/FinishPolicy.svelte";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import DetailsSection from "./DetailsSection.svelte";
   import RoutineRow from "./RoutineRow.svelte";
   import TriggerRow from "./TriggerRow.svelte";
@@ -52,6 +54,7 @@
   } = $props();
 
   const participant = $derived(botParticipant(bot));
+  const capabilities = useGatewayCapabilities();
   const home = useBotHome(() => bot.nodeId);
   const config = $derived(bot.configuration!);
   const shape = $derived(mascotShapes.find((s) => s.id === config.shape)?.id);
@@ -150,6 +153,11 @@
     </DetailsSection>
   {/if}
   {#if delegatedThreads !== undefined}<DelegatedThreadsDetails counts={delegatedThreads} />{/if}
+  {#if !bot.nodeId && capabilities?.supportsMethod("GetBotFinishPolicy") !== false}
+    <DetailsSection title="Finish check"
+      >{#key bot.id}<FinishPolicy kind="bot" id={bot.id} />{/key}</DetailsSection
+    >
+  {/if}
   <DetailsSection title="Automation">
     <div
       class="divide-y divide-zinc-950/8 rounded-xl border border-zinc-950/8 bg-white dark:divide-white/8 dark:border-white/8 dark:bg-white/4"

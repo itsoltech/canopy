@@ -26,7 +26,7 @@ export class HttpError extends Error {
  * Gives up after `timeoutMs` (40 s; longer for calls that wait on a worker).
  */
 export async function requestJson(
-  method: "GET" | "POST" | "PUT" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: JsonBody,
   timeoutMs = 40_000,

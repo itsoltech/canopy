@@ -36,6 +36,7 @@
     />
   </span>
   <div class="grid min-w-0 flex-1 gap-1">
+    {#if notice.notice.code === "finish_check"}<p class="font-medium">Finish check</p>{/if}
     <p class="wrap-anywhere select-text" title={notice.notice.code ? `Code: ${notice.notice.code}` : undefined}>
       {presentation.message}
       {#if presentation.count > 1}<span class="whitespace-nowrap tabular-nums"> ×{presentation.count}</span>{/if}
