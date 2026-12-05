@@ -82,6 +82,26 @@ message BotRoomDiscussion {
   string workspace_id = 12;
 }
 
+// Current stage of a running assignment, derived from gateway-handled tool calls and the worker's
+// event stream. Carries no reply text, tool arguments or reasoning. Unspecified for other statuses.
+enum BotRoomActivity {
+  BOT_ROOM_ACTIVITY_UNSPECIFIED = 0;
+  // No worker has accepted the assignment, or its worker is not connected.
+  BOT_ROOM_ACTIVITY_WAITING_FOR_WORKER = 1;
+  // The worker runs the assignment; no reply text or newer room action yet.
+  BOT_ROOM_ACTIVITY_THINKING = 2;
+  // The bot last read room history or shared material and no workspace turn is active.
+  // Ends when reply text starts.
+  BOT_ROOM_ACTIVITY_READING_ROOM = 3;
+  // Reply text is streaming.
+  BOT_ROOM_ACTIVITY_WRITING = 4;
+  // The delegated workspace thread turn of this assignment is queued or running. Takes precedence
+  // over an earlier room read; the bot itself may still be working.
+  BOT_ROOM_ACTIVITY_WORKSPACE_THREAD = 5;
+  // The assignment's question to the owner has no linked answer yet.
+  BOT_ROOM_ACTIVITY_WAITING_FOR_YOU = 6;
+}
+
 message BotRoomAssignment {
   string id = 1;
   string discussion_id = 2;
@@ -93,6 +113,7 @@ message BotRoomAssignment {
   int32 snapshot_revision = 8;
   repeated BotRoomSource sources = 9;
   repeated string missing_bot_ids = 10;
+  BotRoomActivity activity = 11;
 }
 
 message BotRoomView {
@@ -213,3 +234,15 @@ message BotFinishFinding {
 }
 message ListBotFinishFindingsRequest { BotFinishScope scope = 1; }
 message ListBotFinishFindingsResponse { repeated BotFinishFinding findings = 1; }
+
+message GetBotRoomActivityRequest {
+  string room_id = 1;
+}
+
+// A lightweight snapshot for the open conversation. No transcript or tool payloads.
+message GetBotRoomActivityResponse {
+  int32 epoch = 1;
+  uint64 last_sequence = 2;
+  // Running assignment IDs in the current room epoch.
+  map<string, BotRoomActivity> running = 3;
+}

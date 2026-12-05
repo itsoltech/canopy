@@ -13,6 +13,7 @@ import {
 import { savedSnapshot, sourceSet } from "./discussion.ts";
 import { readRoomEntryMaterials } from "./room-materials.ts";
 import { listRoomFinishFindings } from "./owner-finish.ts";
+import { roomJobActivities } from "./activity.ts";
 
 export function roomSummary(r: RoomRow, group: readonly MemberRow[]) {
   return create(ui.BotRoomSchema, {
@@ -71,7 +72,17 @@ export function roomView(sql: RoomSql, owner: string, id: string, before?: bigin
       );
     }
 
-    const roots = JSON.stringify([...new Set(entries.flatMap((e) => (e.discussionId ? [e.discussionId] : [])))]);
+    const discussionIds = new Set(entries.flatMap((e) => (e.discussionId ? [e.discussionId] : [])));
+
+    // Live replies belong at the end of the chat even when their request is on an older page.
+    if (before === undefined && !r.archived) {
+      const active = yield* sql<{ discussion_id: string }>`SELECT DISTINCT discussion_id FROM bot_room_jobs
+        WHERE room_id=${id} AND epoch=${r.epoch} AND status IN ('queued','running','checking','waiting')`;
+
+      for (const job of active) discussionIds.add(job.discussion_id);
+    }
+
+    const roots = JSON.stringify([...discussionIds]);
     const discussions: ui.BotRoomDiscussion[] = [];
     const assignments: ui.BotRoomAssignment[] = [];
 
@@ -111,6 +122,13 @@ export function roomView(sql: RoomSql, owner: string, id: string, before?: bigin
     }>`
     SELECT id,discussion_id,bot_id,role,status,entry_id,detail,snapshot_revision FROM bot_room_jobs WHERE room_id=${id} AND discussion_id IN (SELECT value FROM json_each(${roots})) ORDER BY rowid`;
 
+    const activities = yield* roomJobActivities(
+      sql,
+      owner,
+      id,
+      jobs.flatMap((j) => (j.status === "running" ? [j.id] : [])),
+    );
+
     for (const j of jobs) {
       const frozen = j.snapshot_revision ? yield* savedSnapshot(sql, j.discussion_id, j.snapshot_revision) : undefined;
       assignments.push(
@@ -125,6 +143,7 @@ export function roomView(sql: RoomSql, owner: string, id: string, before?: bigin
           snapshotRevision: j.snapshot_revision,
           sources: frozen ? [...frozen.sources] : [],
           missingBotIds: frozen ? [...frozen.missing] : [],
+          activity: activities.get(j.id) ?? ui.BotRoomActivity.UNSPECIFIED,
         }),
       );
     }

@@ -8,6 +8,7 @@ import {
   postBotRoomMessage,
   controlBotRoom,
 } from "../bot-rooms/index.ts";
+import { getBotRoomActivity } from "../bot-rooms/live-view.ts";
 import { previewBotRoomMaterial } from "../bot-rooms/material-preview.ts";
 import { getBotFinishPolicy, updateBotFinishPolicy, listBotFinishFindings } from "../bot-rooms/owner-finish.ts";
 import type { CoreServices, GatewayCore } from "../core/core.ts";
@@ -39,6 +40,7 @@ export function botRoomHandlers(core: GatewayCore) {
   return {
     listBotRooms: handle(listBotRooms),
     getBotRoom: handle(getBotRoom),
+    getBotRoomActivity: handle(getBotRoomActivity),
     createBotRoom: handle(createBotRoom),
     updateBotRoom: roomMutation(updateBotRoom),
     postBotRoomMessage: roomMutation(postBotRoomMessage),

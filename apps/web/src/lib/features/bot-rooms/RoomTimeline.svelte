@@ -5,13 +5,15 @@
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import VirtualFeed from "#lib/shared/ui/virtual/VirtualFeed.svelte";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import DiscussionControls from "./DiscussionControls.svelte";
+  import RoomActivity from "./RoomActivity.svelte";
   import RoomEntry from "./RoomEntry.svelte";
   import { type RoomHistory } from "./room-history.svelte.ts";
   import { roomAuthor } from "./members.ts";
-  import { replyTarget, responseFormat, roomStatus } from "./room-view.ts";
+  import { liveWork, settledWork, type LiveWork } from "./room-activity.ts";
+  import { replyTarget, requestCaption } from "./room-view.ts";
   import type { Control } from "./api.ts";
 
   let {
@@ -30,33 +32,52 @@
     oncontrol: (input: Control) => void;
   } = $props();
 
-  let feed: ReturnType<typeof VirtualFeed<ui.BotRoomEntry>> | undefined = $state();
+  /** A message, or the work still in progress on one request. Work follows the messages: replies land there. */
+  type Row =
+    | { id: string; entry: ui.BotRoomEntry; work?: undefined }
+    | { id: string; entry?: undefined; work: LiveWork };
+
+  let feed: ReturnType<typeof VirtualFeed<Row>> | undefined = $state();
+  const overview = useOverview();
   const view = $derived(history.view);
-  const rows = $derived(view?.entries ?? []);
+  const messages = $derived(view?.entries ?? []);
+  const live = $derived(view ? liveWork(view) : []);
+
+  const rows = $derived<Row[]>([
+    ...messages.map((entry) => ({ id: entry.id, entry })),
+    ...live.map((work) => ({ id: "work-" + work.discussion.id, work })),
+  ]);
+
   const room = $derived(view?.room);
-  const entries = $derived(new Map(rows.map((item) => [item.id, item])));
+  const entries = $derived(new Map(messages.map((item) => [item.id, item])));
   const discussions = $derived(new Map(view?.discussions.map((item) => [item.id, item])));
-
-  const firstInDiscussion = $derived.by(() => {
-    const first = new Map<string, string>();
-
-    for (const entry of rows) {
-      if (entry.discussionId && !first.has(entry.discussionId)) first.set(entry.discussionId, entry.id);
-    }
-
-    return first;
-  });
-
+  const lastInDiscussion = $derived(new Map(messages.map((entry) => [entry.discussionId, entry.id])));
   const directory = $derived(new Map(botList.list.map((bot) => [bot.id, botParticipant(bot)])));
   const author = (id: string) => (room ? roomAuthor(id, room, botList.list) : id);
+  const participant = (id: string): ParticipantView => ({ kind: "bot", id, ...directory.get(id), name: author(id) });
 
   function sender(entry: ui.BotRoomEntry): ParticipantView | undefined {
     if (entry.kind === "workspace_report") return { id: "gateway", kind: "user", name: "Canopy" };
 
-    if (!entry.authorBotId) return undefined;
-
-    return { kind: "bot", id: entry.authorBotId, ...directory.get(entry.authorBotId), name: author(entry.authorBotId) };
+    return entry.authorBotId ? participant(entry.authorBotId) : undefined;
   }
+
+  function caption(discussion: ui.BotRoomDiscussion) {
+    const workspace = overview
+      .project(room?.projectId ?? "")
+      ?.workspaces.find((item) => item.id === discussion.workspaceId);
+
+    return requestCaption(discussion, author, workspace?.label || workspace?.rootPath);
+  }
+
+  // Replies land above the work still in progress and fade in there. Earlier history loaded above does not.
+  let shownThrough = 0n;
+
+  $effect(() => {
+    shownThrough = messages.at(-1)?.sequence ?? 0n;
+  });
+
+  const inserted = (row: Row) => (row.entry && row.entry.sequence > shownThrough ? "unfold" : undefined);
 
   let pending = $state("");
   let searched = $state("");
@@ -117,12 +138,13 @@
     bind:this={feed}
     {rows}
     key={(item) => item.id}
-    group={(item) => item.kind}
+    group={(item) => item.entry?.kind ?? "work"}
     estimate={() => 112}
     label="Room conversation"
     busy={history.loading}
     loading={!view && !history.error}
     {footer}
+    {inserted}
   >
     {#snippet top()}
       {#if view?.nextBeforeSequence !== undefined}
@@ -138,8 +160,20 @@
         <p role="status" class="py-8 text-center text-sm text-muted">{room ? "No messages yet" : "Loading room…"}</p>
       {/if}
     {/snippet}
-    {#snippet row(item: ui.BotRoomEntry, index: number)}
-      {#if room && view}
+    {#snippet row(row: Row, index: number)}
+      {@const item = row.entry}
+      {#if room && view && row.work}
+        <RoomActivity
+          work={row.work}
+          {questions}
+          linked={live.length > 1 || messages.at(-1)?.discussionId !== row.work.discussion.id}
+          request={entries.get(row.work.discussion.id)}
+          {participant}
+          {author}
+          {busy}
+          {oncontrol}
+        />
+      {:else if room && view && item}
         {@const discussion = discussions.get(item.discussionId)}
         {@const jobs = view.assignments.filter((job) => job.discussionId === item.discussionId)}
         {@const job = jobs.find(
@@ -147,37 +181,44 @@
             j.entryId === item.id ||
             (entries.get(j.entryId)?.kind === "correction" && entries.get(j.entryId)?.quoteEntryId === item.id),
         )}
+        {@const settled =
+          discussion && lastInDiscussion.get(discussion.id) === item.id
+            ? settledWork(room, discussion, jobs)
+            : undefined}
         <div class="min-w-0 pt-3">
-          {#if rows[index - 1]?.epoch !== item.epoch && (index > 0 || item.epoch !== room.epoch)}
+          {#if messages[index - 1]?.epoch !== item.epoch && (index > 0 || item.epoch !== room.epoch)}
             <p class="py-3 text-center text-xs text-muted">
               {item.epoch === room.epoch ? "Current membership" : "Previous membership · group " + item.epoch}
             </p>
           {/if}
           <RoomEntry
             entry={item}
-            replyId={replyTarget(item, rows[index - 1])}
+            replyId={replyTarget(item, messages[index - 1])}
             {room}
             {entries}
             sender={sender(item)}
             {author}
             {job}
+            caption={discussion?.id === item.id ? caption(discussion) : ""}
             awaitingAnswer={questions.some((q) => q.id === item.id)}
             findings={view.findings.filter((f) => f.originalEntryId === item.id)}
             {busy}
             {onreply}
             {oncontrol}
           />
-          {#if discussion && firstInDiscussion.get(discussion.id) === item.id}
-            <Disclosure
-              remember="discussion"
-              class={["mt-1 w-fit max-w-full rounded-lg", item.authorBotId ? "ms-9" : "ms-auto"]}
-              summaryClass="px-2 py-1 text-xs text-muted hover:text-ink"
-            >
-              {#snippet summary()}{responseFormat(discussion.mode)} · {roomStatus(discussion.status)[0]}{/snippet}
-              <div class="max-w-sm px-2 py-2">
-                <DiscussionControls {room} {discussion} {questions} {jobs} {entries} {author} {busy} {oncontrol} />
-              </div>
-            </Disclosure>
+          {#if discussion && settled && (settled.missed.length || settled.retry || settled.refresh)}
+            <DiscussionControls
+              {room}
+              {discussion}
+              missed={settled.missed}
+              retry={settled.retry}
+              refresh={settled.refresh}
+              {entries}
+              {participant}
+              {author}
+              {busy}
+              {oncontrol}
+            />
           {/if}
         </div>
       {/if}

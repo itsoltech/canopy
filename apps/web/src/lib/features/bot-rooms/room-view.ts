@@ -1,24 +1,8 @@
 import type { ui } from "@canopy/contracts";
 import { humanizeEnum } from "@canopy/domain/humanize";
-import type { Tone } from "#lib/shared/ui/tone.ts";
 import { formatLocalDateTime } from "#lib/shared/format.ts";
 
 export const pending = (status: string) => ["queued", "running", "checking", "waiting"].includes(status);
-
-const statuses = new Map<string, [string, Tone]>([
-  ["collecting", ["Collecting replies", "sky"]],
-  ["synthesizing", ["Writing synthesis", "sky"]],
-  ["queued", ["Queued", "neutral"]],
-  ["stopped", ["Stopped", "neutral"]],
-  ["cancelled", ["Cancelled", "neutral"]],
-  ["running", ["Working", "sky"]],
-  ["checking", ["Checking reply", "violet"]],
-  ["waiting", ["Waiting for you", "amber"]],
-  ["expired", ["Timed out", "amber"]],
-  ["partial", ["Partially completed", "amber"]],
-  ["completed", ["Completed", "emerald"]],
-  ["failed", ["Failed", "rose"]],
-]);
 
 const modes = new Map([
   ["note", "Note"],
@@ -28,10 +12,6 @@ const modes = new Map([
 ]);
 
 export const responseFormat = (mode: string) => modes.get(mode) ?? humanizeEnum(mode);
-
-export function roomStatus(status: string): [string, Tone] {
-  return statuses.get(status) ?? [humanizeEnum(status), "neutral"];
-}
 
 export function localTime(iso: string) {
   const date = new Date(iso);
@@ -49,6 +29,29 @@ export function replyTarget(entry: ui.BotRoomEntry, previous?: ui.BotRoomEntry) 
   if (entry.id === request || previous?.discussionId === request) return "";
 
   return request;
+}
+
+/** One line that stands for a message where it is linked from. */
+export function entryExcerpt(entry: ui.BotRoomEntry, author: (id: string) => string) {
+  const name = entry.kind === "workspace_report" ? "Canopy" : author(entry.authorBotId);
+
+  return name + " · " + (entry.text || "Shared material");
+}
+
+/** How the owner asked: only for requests whose format, lead or workspace is not the plain group message. */
+export function requestCaption(discussion: ui.BotRoomDiscussion, author: (id: string) => string, workspace = "") {
+  const led = discussion.mode === "synthesis" || discussion.mode === "consultation";
+
+  return [
+    led && responseFormat(discussion.mode),
+    led && discussion.leadBotId && "Lead " + author(discussion.leadBotId),
+    discussion.mode === "consultation" &&
+      discussion.recipientBotIds.length > 0 &&
+      "Consultants " + discussion.recipientBotIds.map(author).join(", "),
+    discussion.workspaceId && "Workspace " + (workspace || "unavailable"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function unansweredQuestions(entries: readonly ui.BotRoomEntry[]) {

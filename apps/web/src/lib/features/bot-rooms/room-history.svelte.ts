@@ -1,7 +1,7 @@
 import { ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import { HttpError } from "#lib/shared/http.ts";
-import { getRoom } from "./api.ts";
+import { getRoom, getRoomActivity } from "./api.ts";
 
 function combine(newest: ui.BotRoomView, older: ui.BotRoomView[]) {
   const oldest = older.at(-1);
@@ -111,13 +111,84 @@ export class RoomHistory {
     }
   }
 
-  follow() {
+  async #refreshActivity(view: ui.BotRoomView) {
+    const generation = this.#generation;
+
+    try {
+      const live = await getRoomActivity(this.id);
+
+      if (generation !== this.#generation || this.view !== view) return;
+
+      if (
+        live.epoch !== view.room?.epoch ||
+        live.lastSequence !== (view.entries.at(-1)?.sequence ?? 0n) ||
+        view.assignments.some((job) => (job.status === "running") !== Object.hasOwn(live.running, job.id))
+      ) {
+        await this.refresh();
+
+        return;
+      }
+
+      let changed = false;
+
+      const assignments = view.assignments.map((job) => {
+        if (job.status !== "running") return job;
+        const activity = live.running[job.id] ?? ui.BotRoomActivity.UNSPECIFIED;
+
+        if (activity === job.activity) return job;
+        changed = true;
+
+        return { ...job, activity };
+      });
+
+      if (changed) this.view = { ...view, assignments };
+    } catch (cause) {
+      if (generation !== this.#generation || this.view !== view) return;
+
+      if (cause instanceof HttpError && [401, 403, 404].includes(cause.status)) {
+        this.view = undefined;
+        this.error = cause.message;
+        await this.refresh();
+      }
+    }
+  }
+
+  follow(supportsActivity: () => boolean) {
+    let nextFullRead = 0;
+    let readingActivity = false;
+
     const refresh = () => {
-      if (!document.hidden) void this.refresh();
+      if (document.hidden || this.loading) return;
+      nextFullRead = Date.now() + 5000;
+      void this.refresh();
+    };
+
+    const poll = async () => {
+      if (document.hidden || this.loading) return;
+
+      if (Date.now() >= nextFullRead) return refresh();
+      const view = this.view;
+
+      if (
+        readingActivity ||
+        this.error ||
+        !view ||
+        !supportsActivity() ||
+        !view.assignments.some((job) => job.status === "running" || job.status === "queued")
+      )
+        return;
+
+      readingActivity = true;
+
+      try {
+        await this.#refreshActivity(view);
+      } finally {
+        readingActivity = false;
+      }
     };
 
     refresh();
-    const timer = setInterval(refresh, 5000);
+    const timer = setInterval(() => void poll(), 1250);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", refresh);
 

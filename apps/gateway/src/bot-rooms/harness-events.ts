@@ -10,6 +10,7 @@ import { enqueueFinishCheck } from "../finish-check/admission.ts";
 import { settleRoomJob } from "./execution.ts";
 import { isDenied, roomJobAuthority } from "./access.ts";
 import { roomMaterialReadsCurrent } from "./room-material-access.ts";
+import { settleRoomAction } from "./activity.ts";
 
 const itemsFromJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
@@ -114,7 +115,11 @@ export function recordRoomEvent(owner: string, worker: string, journal: string, 
           return true;
         }
 
-        if (row.enabled && row.status === "running" && event.body.case !== "notice") updateHarnessItems(items, event);
+        if (row.enabled && row.status === "running" && event.body.case !== "notice") {
+          updateHarnessItems(items, event);
+          settleRoomAction(items);
+        }
+
         const outcome = event.body.case === "turnFinished" ? event.body.value.outcome : null;
 
         if (outcome !== null && row.status === "running") {

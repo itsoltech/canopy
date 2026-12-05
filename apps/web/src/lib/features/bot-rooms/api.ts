@@ -46,6 +46,10 @@ export async function getRoom(id: string, before?: bigint) {
   );
 }
 
+export async function getRoomActivity(id: string) {
+  return decode(ui.GetBotRoomActivityResponseSchema, await requestJson("GET", roomPath(id) + "/activity"));
+}
+
 export async function saveRoom(
   projectId: string,
   roomId: string | undefined,

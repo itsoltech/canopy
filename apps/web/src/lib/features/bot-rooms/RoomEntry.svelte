@@ -4,11 +4,11 @@
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import Button from "#lib/shared/ui/Button.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
-  import Icon from "#lib/shared/ui/Icon.svelte";
   import ChatBubble from "#lib/features/bots/components/ChatBubble.svelte";
   import MaterialFields from "./MaterialFields.svelte";
   import type { Control } from "./api.ts";
-  import { localTime } from "./room-view.ts";
+  import { entryExcerpt, localTime } from "./room-view.ts";
+  import RoomReplyLink from "./RoomReplyLink.svelte";
   import FinishFinding from "./FinishFinding.svelte";
   import SnapshotSources from "./SnapshotSources.svelte";
 
@@ -20,6 +20,7 @@
     entries,
     author,
     job,
+    caption = "",
     awaitingAnswer,
     findings,
     busy,
@@ -33,6 +34,8 @@
     entries: ReadonlyMap<string, ui.BotRoomEntry>;
     author: (id: string) => string;
     job: ui.BotRoomAssignment | undefined;
+    /** How the owner asked, on the request itself. */
+    caption?: string;
     awaitingAnswer: boolean;
     findings: ui.BotFinishFinding[];
     busy: boolean;
@@ -51,7 +54,7 @@
     ["consultation", "Consultation"],
   ]);
 
-  const title = $derived(labels.get(entry.kind) || (job?.role === "synthesis" ? "Synthesis" : ""));
+  const title = $derived(labels.get(entry.kind) || (job?.role === "synthesis" ? "Synthesis" : caption));
   const reply = () => onreply(entry);
   const directReply = $derived(active && !busy && entry.kind !== "question_to_owner");
   const stamp = $derived(new Date(entry.createdAt));
@@ -60,7 +63,7 @@
 
 <div id={"entry-" + entry.id} class="min-w-0">
   {#if title || entry.afterCollectionClosed}
-    <p class={[inset, "mb-1 px-3 text-xs font-medium text-muted"]}>
+    <p class={[inset, "mb-1 px-3 text-xs font-medium wrap-anywhere text-muted"]}>
       {title}{#if title && entry.afterCollectionClosed}
         ·
       {/if}{entry.afterCollectionClosed ? "After collection closed" : ""}
@@ -68,22 +71,11 @@
   {/if}
   {#if replyId}
     <div class={["flex min-w-0", mine ? "justify-end" : "ms-9"]}>
-      <a
-        href={"#entry-" + replyId}
-        data-sveltekit-reload
-        class="mb-1 inline-flex max-w-full items-center gap-1.5 rounded px-3 text-xs text-muted focus-ring hover:underline"
-      >
-        <Icon name="arrow-uturn-left" class="size-3.5 shrink-0" />
-        <span class="truncate"
-          >{quoted
-            ? (quoted.kind === "workspace_report" ? "Canopy" : author(quoted.authorBotId)) +
-              " · " +
-              (quoted.text || "Shared material")
-            : entry.quoteEntryId
-              ? "Earlier message"
-              : "Original request"}</span
-        >
-      </a>
+      <RoomReplyLink
+        entryId={replyId}
+        class="mb-1"
+        label={quoted ? entryExcerpt(quoted, author) : entry.quoteEntryId ? "Earlier message" : "Original request"}
+      />
     </div>
   {/if}
   {#if entry.text}
