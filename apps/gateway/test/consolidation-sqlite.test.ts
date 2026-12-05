@@ -21,7 +21,7 @@ import { generateIdentity } from "@canopy/transport/computer-identity";
 import { encryptSecret, decryptSecret } from "@canopy/db/secrets";
 import { openRelocationDatabase } from "../src/migration/sqlite-relocation.ts";
 import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
-import { consolidationDatabase } from "@canopy/consolidation/catalog";
+import { consolidationCatalog, consolidationDatabase } from "@canopy/consolidation/catalog";
 import {
   exportConsolidationProjection,
   verifyConsolidationProjection,
@@ -162,6 +162,90 @@ async function completedBotCommand(source: Awaited<ReturnType<typeof gateway>>, 
   return command;
 }
 
+function seedRoomWork(source: Awaited<ReturnType<typeof gateway>>, bot: string, historicalCommand: string) {
+  using db = openRelocationDatabase(source.path);
+
+  const room = randomUUID(),
+    member = randomUUID(),
+    discussion = randomUUID(),
+    job = randomUUID(),
+    material = randomUUID();
+
+  const marker = "room-only-" + randomUUID();
+  db.query("INSERT INTO bot_rooms(id,owner_user_id,project_id,name,last_seq) VALUES(?,?,?,'Room',1)").run(
+    room,
+    source.owner,
+    source.project,
+  );
+  db.query("INSERT INTO bot_room_members(id,room_id,epoch,bot_id,name) VALUES(?,?,1,?,'Reader')").run(
+    member,
+    room,
+    bot,
+  );
+  db.query(
+    "INSERT INTO bot_room_discussions(id,room_id,mode,epoch,status,recipient_ids,deadline_ms) VALUES(?,?,'opinions',1,'collecting',?,10000)",
+  ).run(discussion, room, JSON.stringify([bot]));
+  db.query(
+    "INSERT INTO bot_room_entries(id,room_id,seq,epoch,discussion_id,kind,text) VALUES(?,?,1,1,?,'question',?)",
+  ).run(discussion, room, discussion, marker);
+  db.query(
+    "INSERT INTO bot_room_jobs(id,room_id,epoch,discussion_id,membership_id,bot_id,role,prompt,through_seq,status) VALUES(?,?,1,?,?,?,'opinion',?,1,'running')",
+  ).run(job, room, discussion, member, bot, marker);
+  db.query(
+    "INSERT INTO room_materials(id,room_id,epoch,entry_id,kind,source_id,source_revision,fields) SELECT ?,?,1,?,'attachment',id,'revision','[]' FROM attachments WHERE owner_user_id=? LIMIT 1",
+  ).run(material, room, discussion, source.owner);
+  db.query("INSERT INTO room_material_reads(job_id,material_id) VALUES(?,?)").run(job, material);
+
+  const command = create(CommandSchema, {
+    commandId: job,
+    kind: {
+      case: "runBotTurn",
+      value: {
+        botId: bot,
+        turnId: job,
+        historyJson: marker,
+        room: {
+          roomId: room,
+          workId: job,
+          membershipId: member,
+          epoch: 1,
+          projectId: source.project,
+          discussionId: discussion,
+          throughSeq: 1n,
+        },
+      },
+    },
+  });
+
+  db.query(
+    "INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at) SELECT ?,worker_id,'runBotTurn',?,'completed',expires_at FROM worker_commands WHERE id=?",
+  ).run(job, toBinary(CommandSchema, command), historicalCommand);
+  db.query(
+    "INSERT INTO bot_room_harness_runs(job_id,worker_id,command_id) SELECT id,worker_id,id FROM worker_commands WHERE id=?",
+  ).run(job);
+
+  return { room, job, material, marker };
+}
+
+function seedRoomCheck(source: Awaited<ReturnType<typeof gateway>>, bot: string, room: string, job: string) {
+  using db = openRelocationDatabase(source.path);
+
+  const check = randomUUID(),
+    reservation = randomUUID();
+
+  db.query(
+    "INSERT INTO finish_policies(owner_user_id,kind,scope_id,mode,changed_ms) VALUES(?,'room',?,'correct',1)",
+  ).run(source.owner, room);
+  db.query(
+    "INSERT INTO finish_checks(id,owner_user_id,kind,scope_id,source_id,actor_id,mode,created_ms,deadline_ms,state) VALUES(?,?,'room',?,?,?,'correct',1,10000,'checking')",
+  ).run(check, source.owner, room, job, bot);
+  db.query(
+    "INSERT INTO finish_budget_reservations(id,owner_user_id,scope_kind,scope_id,day_ms,tokens) VALUES(?,?,'project',?,0,128)",
+  ).run(reservation, source.owner, source.project);
+
+  return { check, reservation };
+}
+
 test("SQLite join binds the approved file and owner, rekeys selected secrets and resumes after commit", async () => {
   const directory = await mkdtemp(join(tmpdir(), "canopy-join-"));
 
@@ -177,6 +261,8 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     );
 
     const command = await completedBotCommand(source, bot);
+    const roomWork = seedRoomWork(source, bot, command.commandId);
+    const roomCheck = seedRoomCheck(source, bot, roomWork.room, roomWork.job);
     const history = seedHistoricalJoin(source, target, encryptSecret(source.key, "messenger fixture"));
 
     const archive = join(directory, "source"),
@@ -209,6 +295,8 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     const file = await readFile(join(archive, "database.dump"), "utf8");
 
     for (const omitted of [
+      ...Object.values(roomWork),
+      ...Object.values(roomCheck),
       foreign,
       pending,
       "foreign-project-marker",
@@ -313,6 +401,10 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     using db = openRelocationDatabase(target.path);
 
     verifyHistoricalJoin(target, history);
+    expect(db.query("SELECT id FROM bot_rooms").all()).toEqual([]);
+    expect(db.query("SELECT id FROM worker_commands WHERE id=?").get(roomWork.job)).toBeNull();
+    expect(db.query("SELECT id FROM finish_checks").all()).toEqual([]);
+    expect(db.query("SELECT id FROM finish_budget_reservations").all()).toEqual([]);
     // Consolidation transfers a self-contained wire command. The source dictionary IDs are local to its database.
     expect(
       db
@@ -477,6 +569,21 @@ test("the online consolidation review stages rows against one snapshot while the
     );
     using db = openRelocationDatabase(target.path);
     expect(db.query("SELECT name FROM projects").get()).toEqual({ name: "After" });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test("SQLite consolidation refuses an unclassified table sharing the room prefix", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "canopy-join-"));
+
+  try {
+    const source = await gateway(directory, "Source");
+    using db = openRelocationDatabase(source.path);
+    db.exec("CREATE TABLE bot_room_unclassified(id TEXT PRIMARY KEY NOT NULL) STRICT");
+    await expect(
+      Effect.runPromise(SqlClient.SqlClient.use(consolidationCatalog).pipe(Effect.provide(sqliteLayer(source.path)))),
+    ).rejects.toThrow("without a consolidation policy");
   } finally {
     await rm(directory, { force: true, recursive: true });
   }

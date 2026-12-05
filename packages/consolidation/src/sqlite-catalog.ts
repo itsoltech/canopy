@@ -12,6 +12,22 @@ const sqliteCoveredTables = new Set([
   "canopy_postgres_import",
   // Snapshot membership expires with the reset lease. Only completed receipts travel.
   "bot_history_reset_turns",
+  // Room history and execution authority belong to the gateway that admitted their audience.
+  "bot_rooms",
+  "bot_room_members",
+  "bot_room_discussions",
+  "bot_room_entries",
+  "bot_room_jobs",
+  "bot_room_snapshots",
+  "bot_room_requests",
+  "bot_room_harness_runs",
+  "bot_room_thread_delegations",
+  "room_materials",
+  "room_material_reads",
+  // Finish decisions, outstanding reactions and their daily allowance belong to the issuing gateway.
+  "finish_policies",
+  "finish_checks",
+  "finish_budget_reservations",
   // Owner-wide activity belongs to the source backup, outside the selected threads.
   "owner_activity_days",
   "owner_activity_agents",

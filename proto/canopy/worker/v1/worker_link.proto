@@ -1104,12 +1104,20 @@ message ReadWorkspaceOrigin {
   bool include_clone_url = 2;
 }
 
+// Exact read-only checks supported on the committed tree. Requires finish_check_v1.
+enum FinishProjectCheck {
+  FINISH_PROJECT_CHECK_UNSPECIFIED = 0;
+  FINISH_PROJECT_CHECK_COMPARE_HEAD = 1;
+  FINISH_PROJECT_CHECK_DIFF_CHECK = 2;
+  FINISH_PROJECT_CHECK_PACKAGE_JSON = 3;
+}
 message ReadGitPrContext {
   string repo_path = 1;
   bool fresh = 2;
   // Ancestry is checked only against this exact full HEAD; at most ten full OIDs.
   string expected_head = 3;
   repeated string ancestor_oids = 4;
+  FinishProjectCheck finish_check = 5;
 }
 message GitPrRemote {
   string name = 1;
@@ -1126,6 +1134,7 @@ message GitPrContext {
   repeated GitPrRemote remotes = 7;
   repeated string ancestor_oids = 8;
   bool ambiguous = 9;
+  optional bool finish_check_passed = 10;
 }
 
 // A new directory `name` inside the existing absolute `parent_path`, then `git init`.
@@ -1255,6 +1264,8 @@ message GenerateText {
   string model = 3;
   string effort = 4;
   string prompt = 5;
+  // finish_check_v1 only. A durable, single-attempt generation with an absolute admission deadline.
+  optional int64 finish_check_deadline_ms = 6;
 }
 
 message RunBotTurn {
@@ -1287,6 +1298,18 @@ message RunBotTurn {
   // Shared inference across trusted bot conversation sources. conversation_id still scopes files.
   // Older workers rebuild from history_json using the per-turn configuration_key.
   BotConversationSession shared_session = 19;
+  // bot_project_rooms_v1. Room work is isolated from private and messenger sessions.
+  BotRoomSource room = 20;
+}
+
+message BotRoomSource {
+  string room_id = 1;
+  string project_id = 2;
+  int32 epoch = 3;
+  string membership_id = 4;
+  string work_id = 5;
+  string discussion_id = 6;
+  uint64 through_seq = 7;
 }
 
 message BotConversationSession {
