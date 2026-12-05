@@ -102,9 +102,7 @@ async function fixture() {
     },
   });
 
-  cleanups.push(() => {
-    upstream.stop(true);
-  });
+  cleanups.push(() => upstream.stop(true));
 
   const source = new ReleaseSource({
     baseUrl: "https://release.fixture",

@@ -102,7 +102,7 @@ describe("durable bounded thread snapshots", () => {
     expect(cache.views.peek("view-0")).toBeUndefined();
 
     // A refreshed off-screen view can grow beyond the entire retention budget.
-    cache.warming.save(snapshot("view-12", "x".repeat(13 * 1024 * 1024)), false);
+    await cache.warming.save(snapshot("view-12", "x".repeat(13 * 1024 * 1024)), false);
     await eventually(
       async () => cache.views.peek("view-12"),
       (view) => view === undefined,

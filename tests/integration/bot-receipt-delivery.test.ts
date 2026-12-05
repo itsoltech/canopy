@@ -144,7 +144,7 @@ test.each(botTestDatabases)(
       commands.mockRestore();
       await hold?.release();
       await f.close();
-      remote.close();
+      await remote.close();
     }
   },
   30_000,

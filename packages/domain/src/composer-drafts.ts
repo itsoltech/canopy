@@ -263,7 +263,7 @@ export class ComposerLocalStore {
   }
   #save() {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.flush(), 250);
+    this.#timer = setTimeout(() => void this.flush(), 250);
   }
   #prune() {
     const sorted = this.list()

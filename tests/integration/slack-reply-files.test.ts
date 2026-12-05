@@ -58,8 +58,8 @@ const message = {
   files: [{ name: "report.pdf", mimeType: "application/pdf", data: new Uint8Array(1024) }],
 };
 
-afterEach(() => {
-  for (const server of servers.splice(0)) server.stop(true);
+afterEach(async () => {
+  for (const server of servers.splice(0)) await server.stop(true);
 });
 
 test("files are uploaded before anything is visible, then shared in the reply thread after the text", async () => {

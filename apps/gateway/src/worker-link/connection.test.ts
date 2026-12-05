@@ -33,7 +33,7 @@ test("outbox retries preserve command id across connections; concurrent sends sh
       expect(concurrent).toBe(first);
       const sent = await outbound[Symbol.asyncIterator]().next();
       expect(sent.value?.payload.case === "command" ? sent.value.payload.value.commandId : undefined).toBe(commandId);
-      connection.deliver(
+      await connection.deliver(
         create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
       );
       expect((await first).ok).toBe(true);
@@ -66,14 +66,16 @@ test("query progress reaches only the pending query on its authenticated worker 
     });
 
   try {
-    other.deliver(progress(commandId));
-    first.deliver(progress(Bun.randomUUIDv7()));
+    await other.deliver(progress(commandId));
+    await first.deliver(progress(Bun.randomUUIDv7()));
     expect(observed).toEqual([]);
-    first.deliver(progress(commandId));
+    await first.deliver(progress(commandId));
     expect(observed).toEqual(["create_worktree"]);
-    first.deliver(create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }));
+    await first.deliver(
+      create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
+    );
     await query;
-    first.deliver(progress(commandId));
+    await first.deliver(progress(commandId));
     expect(observed).toEqual(["create_worktree"]);
   } finally {
     first.close();
@@ -111,15 +113,15 @@ test("text batches respect inline control frames, raw payload size and journal g
   };
 
   try {
-    send(1n);
+    await send(1n);
     expect(await next()).toEqual([1n]);
-    send(2n);
-    send(3n);
-    connection.deliver(create(WorkerMessageSchema, { payload: { case: "queryProgress", value: {} } }));
-    send(4n);
-    send(5n, 150 * 1024);
-    send(6n, 150 * 1024);
-    send(8n);
+    await send(2n);
+    await send(3n);
+    await connection.deliver(create(WorkerMessageSchema, { payload: { case: "queryProgress", value: {} } }));
+    await send(4n);
+    await send(5n, 150 * 1024);
+    await send(6n, 150 * 1024);
+    await send(8n);
     expect(await next()).toEqual([2n, 3n]);
     expect(await next()).toEqual([4n]);
     expect(await next()).toEqual([5n]);
@@ -258,7 +260,7 @@ test("configured ACP commands require the current worker capability and assigned
 
     const command = (await outbound[Symbol.asyncIterator]().next()).value?.payload;
     expect(command?.case === "command" && command.value.kind.case).toBe("prepareThreadProvider");
-    current.deliver(
+    await current.deliver(
       create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
     );
     expect((await accepted).ok).toBe(true);

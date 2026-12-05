@@ -45,7 +45,7 @@ describe.skipIf(!dockerAvailable)("User-requested PR draft through the thread tr
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   const context = () => gw.api.preparePullRequestDraftContext({ threadId: thread, headSha: fixture.state.head });

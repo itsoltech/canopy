@@ -45,9 +45,7 @@ const stopped = new Promise<void>((resolve) => {
   done = resolve;
 });
 
-process.on("message", async (message: BenchCommand) => {
-  const command = Schema.decodeUnknownSync(BenchCommand)(message);
-
+async function handle(command: BenchCommand) {
   try {
     if (command.action === "begin") {
       cpu = process.cpuUsage();
@@ -84,6 +82,10 @@ process.on("message", async (message: BenchCommand) => {
   } catch {
     process.send?.({ id: command.id, error: true });
   }
+}
+
+process.on("message", (message: BenchCommand) => {
+  void handle(Schema.decodeUnknownSync(BenchCommand)(message));
 });
 
 process.send?.({ id: 0, error: false });

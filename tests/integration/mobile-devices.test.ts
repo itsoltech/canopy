@@ -234,7 +234,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
       expect(saved.account?.status).toBe("connected");
       expect(provider.tokenRedirects).toEqual([DEFAULT_OAUTH_REDIRECT_URL]);
     } finally {
-      provider.close();
+      await provider.close();
       await phone.unpairMobileDevice({});
     }
   });

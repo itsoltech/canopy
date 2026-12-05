@@ -43,7 +43,7 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
 
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("explicit agent grants fence stale edits, shared configuration and lost installations", async () => {

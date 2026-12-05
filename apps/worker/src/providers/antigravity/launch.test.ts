@@ -38,7 +38,7 @@ function instance(): AntigravityInstance {
   };
 }
 
-test("only the device login and reconciled skills enter a process, and each thread retains its own conversation", () => {
+test("only the device login and reconciled skills enter a process, and each thread retains its own conversation", async () => {
   const options = instance();
   const device = options.deviceHome!;
   writeFileSync(join(device, "antigravity-oauth-token"), "synthetic login");
@@ -76,8 +76,11 @@ test("only the device login and reconciled skills enter a process, and each thre
     expect(existsSync(join(sibling.app, "conversations", "test.db"))).toBe(false);
     expect(existsSync(join(sibling.app, "brain", "artifact"))).toBe(false);
   } finally {
-    first.cleanup();
-    sibling.cleanup();
+    try {
+      await first.cleanup();
+    } finally {
+      await sibling.cleanup();
+    }
   }
 
   const resumed = open("first");
@@ -89,7 +92,7 @@ test("only the device login and reconciled skills enter a process, and each thre
     expect(readFileSync(join(resumed.app, "brain", "artifact"), "utf8")).toBe("test artifact");
     expect(readFileSync(join(device, "settings.json"), "utf8")).toBe('{"toolPermission":"always-proceed"}');
   } finally {
-    resumed.cleanup();
+    await resumed.cleanup();
   }
 });
 

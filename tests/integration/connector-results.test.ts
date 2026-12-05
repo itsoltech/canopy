@@ -79,6 +79,6 @@ test("remote MCP results keep bounded screenshots and retain reference metadata 
       content: [{ type: "text", text: expect.stringContaining("too large") }],
     });
   } finally {
-    remote.close();
+    await remote.close();
   }
 });

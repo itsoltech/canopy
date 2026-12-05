@@ -55,7 +55,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     await f.query("UPDATE messenger_accounts SET lease_until=now()+interval '1 day' WHERE id=$1", [accountId]);
   }, 30_000);
   afterAll(async () => {
-    connector.close();
+    await connector.close();
     await f?.close();
   });
 

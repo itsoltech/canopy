@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-05, kod źródłowy). Gdy web, Desktop lub mobile ponownie zapisuje ten sam szkic,
+klient czeka na zakończenie poprzedniego zapisu, łącznie z odzyskaniem szkicu po konflikcie rewizji.
+Dopiero wtedy wysyła kolejne edycje.
+
 Status (2026-12-05, kod źródłowy). Agenci dostają instrukcję podawania zweryfikowanych
 ścieżek do utworzonych plików. Linki `./` otwierają dokładny plik w podglądzie
 wątku w webie, Desktopie, iOS i Androidzie. [Pliki wątku](#pliki-wątku)

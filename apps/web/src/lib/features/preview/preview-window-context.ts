@@ -59,7 +59,7 @@ export function connectPreviewWindow(threadId: string, receive: (context: Previe
     if (lifetime.signal.aborted || document.hidden) return;
 
     if (signal.aborted) {
-      timer = setTimeout(refresh, 0);
+      timer = setTimeout(() => void refresh(), 0);
 
       return;
     }
@@ -68,7 +68,7 @@ export function connectPreviewWindow(threadId: string, receive: (context: Previe
     // Confirm the failure before tearing down a live panel and losing its focus.
     if (result.state === "offline" && state === "ready" && !retrying) {
       retrying = true;
-      timer = setTimeout(refresh, 1000);
+      timer = setTimeout(() => void refresh(), 1000);
 
       return;
     }
@@ -76,7 +76,7 @@ export function connectPreviewWindow(threadId: string, receive: (context: Previe
     state = result.state;
     retrying = false;
     receive(result);
-    timer = setTimeout(refresh, 5000);
+    timer = setTimeout(() => void refresh(), 5000);
   };
 
   const visibility = () => {

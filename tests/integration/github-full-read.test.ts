@@ -28,7 +28,7 @@ describe.skipIf(!dockerAvailable)("paginated GitHub read RPCs", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("reads more than 100 timeline events in either direction with collection filters", async () => {

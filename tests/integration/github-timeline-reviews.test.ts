@@ -32,7 +32,7 @@ describe.skipIf(!dockerAvailable)("GitHub review timeline through gRPC", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("maps review identity on root comments and replies and uses submission dates with a creation fallback", async () => {

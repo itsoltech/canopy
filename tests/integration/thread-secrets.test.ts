@@ -256,28 +256,46 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
     const value = `expires-${crypto.randomUUID()}`;
     await gw.api.answerThreadSecret({ requestId: callId, value });
     const file = result(await waiting).file!;
-    // Advance the durable deadline and re-deliver it; this tests the independent worker timer too.
+    // Deliver the shortened deadline as a new revision before disconnecting.
     await query(
-      "UPDATE thread_secrets SET expires_at = now() + interval '500 milliseconds', applied_revision = 0 WHERE id = $1::uuid",
+      "UPDATE thread_secrets SET expires_at = now() + interval '1 second', revision = revision + 1 WHERE id = $1::uuid",
       callId,
     );
-    // A new revision represents a changed grant; production TTL is fixed when saved.
-    await query("UPDATE thread_secrets SET revision = revision + 1 WHERE id = $1::uuid", callId);
     await gw.core.secrets.sync(gw.workerId);
-    await eventually(
+
+    const receipt = await eventually(
       () => query<{ n: number }>("SELECT applied_revision AS n FROM thread_secrets WHERE id = $1::uuid", callId),
       (r) => r[0]?.n === 2,
     );
+
+    expect(receipt[0]?.n).toBe(2);
     worker.link.close();
-    await eventually(
-      () => Promise.resolve(existsSync(file)),
-      (present) => !present,
-    );
-    await gw.core.secrets.tick();
-    expect(await query("SELECT ciphertext, status FROM thread_secrets WHERE id = $1::uuid", callId)).toEqual([
-      { ciphertext: null, status: "expired" },
-    ]);
-    worker = await gw.connect(gw.workerId, gw.workerCredential, undefined, { secretsDataDir: dataDir });
+
+    try {
+      await worker.link.closed;
+      expect(existsSync(file)).toBe(true);
+      expect(
+        await eventually(
+          async () => existsSync(file),
+          (present) => !present,
+        ),
+      ).toBe(false);
+
+      // The gateway sweeps expired rows independently of the worker's file timer.
+      const expired = await eventually(
+        () =>
+          query<{ status: string; cleared: boolean }>(
+            "SELECT status, ciphertext IS NULL AS cleared FROM thread_secrets WHERE id = $1::uuid",
+            callId,
+          ),
+        ([row]) => row?.status === "expired" && row.cleared,
+      );
+
+      expect(expired).toEqual([{ status: "expired", cleared: true }]);
+    } finally {
+      worker = await gw.connect(gw.workerId, gw.workerCredential, undefined, { secretsDataDir: dataDir });
+    }
+
     await gw.core.secrets.sync(gw.workerId, true);
     expect(existsSync(file)).toBe(false);
     await assertAbsent(value);

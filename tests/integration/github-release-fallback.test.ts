@@ -42,7 +42,7 @@ describe.skipIf(!dockerAvailable)("authenticated release lookup after the static
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("uses the CDN's empty result without a second lookup, including when there is no account", async () => {

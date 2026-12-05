@@ -163,9 +163,11 @@ describe("plugin repository transport", () => {
   test("answers with JSON through adapter-node when a chunked request exceeds the body cap", async () => {
     const { calls, handle } = trackFetch(githubFiles());
 
-    const server = createServer(async (req, res) => {
+    const server = createServer((req, res) => {
       const request = getRequest({ request: req, response: res, base: endpoint.origin });
-      setResponse(res, await handle(request, endpoint));
+      handle(request, endpoint)
+        .then((response) => setResponse(res, response))
+        .catch((cause: unknown) => res.destroy(cause instanceof Error ? cause : new Error(String(cause))));
     });
 
     await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));

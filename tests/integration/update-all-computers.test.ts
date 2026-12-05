@@ -38,9 +38,7 @@ async function gateway(storage?: NonNullable<Parameters<typeof startTestGateway>
     fetch: () => Response.json({ latest: "2.0.0", version: "2.0.0" }),
   });
 
-  cleanups.push(() => {
-    registry.stop(true);
-  });
+  cleanups.push(() => registry.stop(true));
 
   const gateway = await startTestGateway({
     ...(storage && { storage }),

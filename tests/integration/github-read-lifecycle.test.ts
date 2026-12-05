@@ -23,7 +23,7 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   const first = async (revision = "") => {

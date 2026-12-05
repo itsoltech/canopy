@@ -60,6 +60,6 @@ try {
   console.info(JSON.stringify({ method: "process restart, same pairing", requests, bytes }));
 } finally {
   await cache.close();
-  server.stop(true);
+  await server.stop(true);
   await rm(directory, { recursive: true, force: true });
 }

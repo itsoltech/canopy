@@ -82,7 +82,7 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("a failed comparison leaves only the preview out; the next load previews it", async () => {

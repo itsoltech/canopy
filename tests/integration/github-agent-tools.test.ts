@@ -116,7 +116,7 @@ describe.skipIf(!dockerAvailable)("repository-scoped GitHub agent tools", () => 
     try {
       await gw?.close();
     } finally {
-      fixture.close();
+      await fixture.close();
     }
   });
 

@@ -201,7 +201,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, thread)).toEqual(bothNotes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -231,7 +231,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, thread)).toEqual(notes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -266,7 +266,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, thread)).toEqual(notes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -295,7 +295,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, inherited)).toEqual(inheritedNotes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -337,7 +337,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -404,7 +404,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
         ]);
       } finally {
         await gw.close();
-        fixture.close();
+        await fixture.close();
       }
     }, 90_000);
   }
@@ -453,7 +453,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 });

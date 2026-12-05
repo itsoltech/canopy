@@ -41,12 +41,17 @@ export function remoteAppUpdate(
     report: async (state) => {
       await rpc("remote-update-state", { updateState: toJsonString(ui.DesktopUpdateStateSchema, state) });
     },
-    notify: async (requestedBy) => {
-      if (await canShowNotifications())
-        new Notification({
-          title: `${requestedBy || "Your gateway owner"} requested an app update`,
-          body: "Canopy restarts after the current turns end.",
-        }).show();
+    notify: (requestedBy) => {
+      // Notification delivery is optional and must not delay the update.
+      void canShowNotifications()
+        .then((allowed) => {
+          if (allowed)
+            new Notification({
+              title: `${requestedBy || "Your gateway owner"} requested an app update`,
+              body: "Canopy restarts after the current turns end.",
+            }).show();
+        })
+        .catch(() => {});
     },
     prepareRestart: () => updates.prepareRestart(),
     restart: () => updates.restartPrepared("remote"),

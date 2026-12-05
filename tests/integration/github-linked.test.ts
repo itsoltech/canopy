@@ -52,7 +52,7 @@ describe.skipIf(!dockerAvailable)("GitHub auth on a linked home", () => {
     await lb?.close();
     await a?.close();
     await b?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   test("A starts on B, but only B receives encrypted codes and tokens", async () => {

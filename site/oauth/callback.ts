@@ -52,7 +52,7 @@ function fallback() {
 
   manual.hidden = false;
 
-  copy.addEventListener("click", async () => {
+  const copyCode = async () => {
     try {
       await navigator.clipboard.writeText(text);
       copy.textContent = "Copied";
@@ -61,7 +61,9 @@ function fallback() {
       copy.textContent = "Copy code";
       copyFeedback.textContent = "Couldn’t copy the code. Select and copy it manually.";
     }
-  });
+  };
+
+  copy.addEventListener("click", () => void copyCode());
 }
 
 fallback();

@@ -26,7 +26,7 @@ export function restoreWebDrafts(local: ComposerLocalStore, storage: Storage, le
   const legacy = storage.getItem(legacyKey);
 
   if (legacy !== null)
-    local.migrate(legacy, {
+    void local.migrate(legacy, {
       alreadyCopied(key) {
         const stored = prefix + key;
         const current = storage.getItem(stored);

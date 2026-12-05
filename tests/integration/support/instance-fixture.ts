@@ -417,7 +417,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
       link.close();
       await serving;
       await runtime.dispose();
-      proxyServer.stop(true);
+      await proxyServer.stop(true);
       await gw.close();
       restoreEnv();
     },

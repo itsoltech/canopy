@@ -84,7 +84,7 @@ describe.skipIf(!dockerAvailable)("composer references from a GitHub App account
 
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   const exact = () => gw.api.searchIssues({ scope: { threadId }, query: "1386", includePullRequests: true });

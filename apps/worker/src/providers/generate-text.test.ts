@@ -334,7 +334,7 @@ test.skipIf(!Bun.which("codex"))(
       });
       expect(consumed.at(-1)?.reportedCostUsd).toBeUndefined();
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   },
   15000,

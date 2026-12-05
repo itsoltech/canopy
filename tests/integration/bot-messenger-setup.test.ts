@@ -157,7 +157,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     });
   });
   afterAll(async () => {
-    server?.stop(true);
+    await server?.stop(true);
     await gw?.close();
   });
 

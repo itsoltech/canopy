@@ -226,45 +226,47 @@ export class PersistentArchivedCache {
   }
 
   #persist() {
-    if (this.#pending) return this.#pending;
+    return (this.#pending ??= this.#flush());
+  }
 
-    const pending = this.#serial(async () => {
-      if (this.#closed) return;
-      const dirty = new Set(this.#dirty);
-      this.#dirty.clear();
-      const previous = await this.storage.list();
-      const replaced = new Set<string>();
-
-      for (const [index, [key, entry]] of [...this.#entries].reverse().entries()) {
-        if (index >= maxFilters) {
-          this.#entries.delete(key);
-          replaced.add(entry.id);
-          continue;
-        }
-
-        if (!dirty.has(key)) continue;
-        const data = encodeArchive(entry.filter, entry.state);
-
-        if (data.byteLength > maxBytes / maxFilters) this.#entries.delete(key);
-        else await this.storage.write(entry.id, data);
-        replaced.add(entry.id);
-      }
-
-      if (dirty.has("metadata")) {
-        await this.storage.write("metadata", toBinary(ui.GetOverviewResponseSchema, this.metadata));
-        replaced.add("metadata");
-      }
-
-      for (const file of previous) if (replaced.has(file.id)) await this.storage.remove(file.name);
-    }).finally(async () => {
+  async #flush(): Promise<void> {
+    try {
+      await this.#serial(() => this.#writeDirty());
+    } finally {
       this.#pending = undefined;
 
       if (!this.#closed && this.#dirty.size) await this.#persist();
-    });
+    }
+  }
 
-    this.#pending = pending;
+  async #writeDirty() {
+    if (this.#closed) return;
+    const dirty = new Set(this.#dirty);
+    this.#dirty.clear();
+    const previous = await this.storage.list();
+    const replaced = new Set<string>();
 
-    return pending;
+    for (const [index, [key, entry]] of [...this.#entries].reverse().entries()) {
+      if (index >= maxFilters) {
+        this.#entries.delete(key);
+        replaced.add(entry.id);
+        continue;
+      }
+
+      if (!dirty.has(key)) continue;
+      const data = encodeArchive(entry.filter, entry.state);
+
+      if (data.byteLength > maxBytes / maxFilters) this.#entries.delete(key);
+      else await this.storage.write(entry.id, data);
+      replaced.add(entry.id);
+    }
+
+    if (dirty.has("metadata")) {
+      await this.storage.write("metadata", toBinary(ui.GetOverviewResponseSchema, this.metadata));
+      replaced.add("metadata");
+    }
+
+    for (const file of previous) if (replaced.has(file.id)) await this.storage.remove(file.name);
   }
 
   #serial<T>(run: () => Promise<T>): Promise<T> {

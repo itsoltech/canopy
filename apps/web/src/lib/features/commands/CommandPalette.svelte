@@ -2,6 +2,7 @@
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { goto } from "$app/navigation";
   import { tick } from "svelte";
+  import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import { provideDensity } from "#lib/shared/ui/density.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { windowModal } from "#lib/shared/ui/window-modal.ts";
@@ -163,11 +164,17 @@
 
   /** Runs a command after the palette closed (focus is back on the opener, a dialog it opens takes it). */
   async function run(command: Command) {
-    close();
-    await tick();
+    try {
+      if (palette.open) {
+        close();
+        await tick();
+      }
 
-    if (command.run) await command.run();
-    else if (command.href) await goto(command.href);
+      if (command.run) await command.run();
+      else if (command.href) await goto(command.href);
+    } catch {
+      toast("Could not run this command. Try again.", { tone: "error" });
+    }
   }
 
   function choose(entry: PaletteEntry, event?: MouseEvent) {
@@ -285,8 +292,7 @@
       return;
     }
 
-    if (command.run) void command.run();
-    else if (command.href) void goto(command.href);
+    void run(command);
   }
 </script>
 

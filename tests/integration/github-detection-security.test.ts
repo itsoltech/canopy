@@ -47,7 +47,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
   afterAll(async () => {
     await detection?.stop();
     await f?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("unlink wins while discovery is in flight, and another account cannot consume the old cache", async () => {

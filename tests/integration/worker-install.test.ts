@@ -77,7 +77,7 @@ describe.skipIf(!dockerAvailable)("worker installer and BFF mirror boundary", ()
     });
   }, 60_000);
   afterAll(async () => {
-    server?.stop(true);
+    await server?.stop(true);
     await gw?.close();
 
     if (directory) rmSync(directory, { recursive: true, force: true });

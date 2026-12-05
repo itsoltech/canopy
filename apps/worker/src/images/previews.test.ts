@@ -4,7 +4,7 @@ import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { tempDirs } from "@canopy/testing";
-import { EventAckSchema, ItemStatus, WelcomeSchema } from "@canopy/contracts";
+import { EventAckSchema, ItemStatus, type ThreadEvent, WelcomeSchema } from "@canopy/contracts";
 import { Effect, ManagedRuntime } from "effect";
 import type { SessionUpdate } from "@canopy/acp";
 import { PreviewStore, inlineImages } from "./index.ts";
@@ -272,8 +272,10 @@ test("held refs survive restart and replay until every event referencing the has
     },
   };
 
-  const first = await runtime
-    .runPromise(
+  let first: ThreadEvent;
+
+  try {
+    first = await runtime.runPromise(
       Journal.use((journal) =>
         Effect.gen(function* () {
           const event = yield* journal.append("first", init);
@@ -283,8 +285,10 @@ test("held refs survive restart and replay until every event referencing the has
           return event;
         }),
       ),
-    )
-    .finally(() => runtime.dispose());
+    );
+  } finally {
+    await runtime.dispose();
+  }
 
   const reopened = ManagedRuntime.make(Journal.layer(journalPath));
   const host = new WorkerHost({ runtime: reopened, dataDir: root, clientVersion: "test" });

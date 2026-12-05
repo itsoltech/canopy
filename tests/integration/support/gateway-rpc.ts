@@ -123,7 +123,7 @@ export async function startGatewayRpc(
       try {
         await stopCore();
       } finally {
-        cliRegistry?.stop(true);
+        await cliRegistry?.stop(true);
       }
 
       throw error;
@@ -148,7 +148,7 @@ export async function startGatewayRpc(
       try {
         await stopCore(disconnect);
       } finally {
-        cliRegistry?.stop(true);
+        await cliRegistry?.stop(true);
         await grpc.close();
       }
     },

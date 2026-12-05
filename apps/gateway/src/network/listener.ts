@@ -25,6 +25,20 @@ function rejectConnection(socket: Socket, accepts: ((socket: Socket) => boolean)
   return true;
 }
 
+async function serveRequest(handler: Handler, request: http2.Http2ServerRequest, response: http2.Http2ServerResponse) {
+  try {
+    await handler(request, response);
+  } catch {
+    if (response.destroyed || response.writableEnded) return;
+
+    if (response.headersSent) response.destroy();
+    else {
+      response.writeHead(500);
+      response.end();
+    }
+  }
+}
+
 /** One TLS port for phones and linked computers. TLS proves this computer's pinned certificate to
  * both; a linked computer also presents its own certificate, so `route` sends it to the link service,
  * everything else to the device services (or nowhere). HTTP/2 and HTTP/1.1 are both accepted. */
@@ -55,7 +69,7 @@ export async function openListener(options: {
       const socket = request.socket as TLSSocket;
       const handler = options.accepts?.(socket) === false ? undefined : options.route(socket);
 
-      if (handler) return handler(request, response);
+      if (handler) return void serveRequest(handler, request, response);
       response.writeHead(403);
       response.end();
     },

@@ -21,7 +21,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   const begin = () => gw.api.beginGitHubDeviceAuth({ clientRequestId: crypto.randomUUID() }, client);

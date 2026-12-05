@@ -75,7 +75,7 @@ describe.skipIf(!dockerAvailable)("GitHub full review through gRPC", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("LEFT, RIGHT, multiline and cross-side anchors retain their original blob lines and SHA", async () => {

@@ -110,7 +110,7 @@ export class WorkerHost {
     this.#previewCleanup = new WorkerPreviewCleanup(state);
     this.#ctx = new HostContext(state, {
       applyConfig: (message) => this.storage.use(() => this.#applyConfig(message, true)),
-      sendPreviews: (link, event) => this.sendPreviews(link, event),
+      sendPreviews: (link, event) => state.previews.sendEventPreviews(link, event),
       previewLocalSkill: (request) => this.environment.previewLocalSkill(request),
       stopThreadPreviews: (threadId) => this.previews.stopThread(threadId),
     });
@@ -268,7 +268,9 @@ export class WorkerHost {
 
   /** Previews an event points to, sent on `link` before the event (journal resend after Welcome). */
   sendPreviews(link: GatewayLink, event: ThreadEvent, wait = false) {
-    return this.#ctx.state.previews.sendEventPreviews(link, event, wait);
+    const { previews } = this.#ctx.state;
+
+    return wait ? previews.writeEventPreviews(link, event) : previews.sendEventPreviews(link, event);
   }
 
   canSendEvent(event: ThreadEvent): boolean {

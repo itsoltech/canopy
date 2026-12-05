@@ -71,14 +71,12 @@ test.skipIf(process.env["CANOPY_LIVE"] !== "1")(
               CANOPY_TEST_SYSTEM_SCHEME: system,
               CANOPY_TEST_DESKTOP_VERSION: version,
             },
-            stdin: "pipe",
+            stdin: new Blob([token, "\n"]),
             stdout: "inherit",
             stderr: "inherit",
           },
         );
 
-        child.stdin.write(token + "\n");
-        child.stdin.end();
         const timeout = setTimeout(() => child.kill("SIGKILL"), 8_000);
 
         try {

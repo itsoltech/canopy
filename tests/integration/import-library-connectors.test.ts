@@ -96,7 +96,7 @@ describe.skipIf(!dockerAvailable)("CLI import: MCP servers as connected accounts
 
   afterAll(async () => {
     await f?.close();
-    fake.close();
+    await fake.close();
   });
 
   test("lists servers with their header slots and never a value; stdio and URLs with secrets stay out", async () => {

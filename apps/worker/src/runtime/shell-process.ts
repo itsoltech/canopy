@@ -70,7 +70,7 @@ function startShell(command: string, cwd: string): ShellProcess {
 
     return {
       child: shell.child,
-      kill: () => Promise.resolve(shell.terminate()),
+      kill: async () => shell.terminate(),
       release: () => shell.release(),
       shellMissing: (output) => shell.shellMissing(output),
     };
@@ -92,7 +92,7 @@ function startShell(command: string, cwd: string): ShellProcess {
   return { child, kill, release: kill, shellMissing: () => false };
 }
 
-function captureShell(
+async function captureShell(
   command: string,
   cwd: string,
   signal: AbortSignal,
@@ -103,84 +103,79 @@ function captureShell(
   const result = create(ShellResultSchema, { command, cwd, status: "completed" });
 
   if (signal.aborted)
-    return Promise.resolve(
-      create(ShellResultSchema, {
-        ...result,
-        status: "interrupted",
-        reason: signal.reason === "worker_shutdown" ? shutdownReason : SHELL_STOPPED_REASON,
-      }),
-    );
+    return create(ShellResultSchema, {
+      ...result,
+      status: "interrupted",
+      reason: signal.reason === "worker_shutdown" ? shutdownReason : SHELL_STOPPED_REASON,
+    });
 
-  return new Promise((resolve) => {
-    let run: ShellProcess;
+  let run: ShellProcess;
 
+  try {
+    run = startShell(command, cwd);
+  } catch (error) {
+    if (!(error instanceof WindowsShellSetupError)) throw error;
+
+    return create(ShellResultSchema, { ...result, status: "failed", reason: error.message });
+  }
+
+  const { child } = run;
+  const output = new ShellOutput();
+  let killing: Promise<void> | undefined;
+
+  const cleanupFailed = () => {
+    result.status = "failed";
+    result.reason = "Command cleanup failed. Check the worker before retrying.";
+  };
+
+  const stop = (status: string, reason: string) => {
+    if (killing) return;
+    result.status = status;
+    result.reason = reason;
+    killing = run.kill().catch(cleanupFailed);
+  };
+
+  const abort = () => stop("interrupted", signal.reason === "worker_shutdown" ? shutdownReason : SHELL_STOPPED_REASON);
+
+  const timer = setTimeout(() => stop("failed", "Command timed out. Shorten it, then send a new message."), timeoutMs);
+
+  signal.addEventListener("abort", abort, { once: true });
+  child.stdout.on("data", (chunk: Buffer) => output.append(chunk));
+  child.stderr.on("data", (chunk: Buffer) => output.append(chunk));
+
+  if (child.pid) {
     try {
-      run = startShell(command, cwd);
-    } catch (error) {
-      if (!(error instanceof WindowsShellSetupError)) throw error;
-      resolve(create(ShellResultSchema, { ...result, status: "failed", reason: error.message }));
-
-      return;
+      onSpawn(child.pid);
+    } catch {
+      stop("failed", "Command could not be recorded. Send a new message to retry.");
     }
+  }
 
-    const { child } = run;
-    const output = new ShellOutput();
-    let killing: Promise<void> | undefined;
+  child.once("error", () => {
+    result.status = "failed";
+    result.reason = SHELL_MISSING_REASON;
+  });
+  const code = await new Promise<number | null>((resolve) => child.once("close", resolve));
+  clearTimeout(timer);
+  signal.removeEventListener("abort", abort);
 
-    const stop = (status: string, reason: string) => {
-      if (killing) return;
-      result.status = status;
-      result.reason = reason;
-      killing = run.kill();
-    };
+  // A command may leave descendants holding pipes. The deadline stays active until close.
+  await run.release().catch(cleanupFailed);
+  await killing;
+  Object.assign(result, output.result(), { durationMs: BigInt(Date.now() - started) });
 
-    const abort = () =>
-      stop("interrupted", signal.reason === "worker_shutdown" ? shutdownReason : SHELL_STOPPED_REASON);
+  if (run.shellMissing(result.output)) {
+    result.output = "";
 
-    const timer = setTimeout(
-      () => stop("failed", "Command timed out. Shorten it, then send a new message."),
-      timeoutMs,
-    );
-
-    signal.addEventListener("abort", abort, { once: true });
-    child.stdout.on("data", (chunk: Buffer) => output.append(chunk));
-    child.stderr.on("data", (chunk: Buffer) => output.append(chunk));
-
-    if (child.pid) {
-      try {
-        onSpawn(child.pid);
-      } catch {
-        stop("failed", "Command could not be recorded. Send a new message to retry.");
-      }
-    }
-
-    child.once("error", () => {
+    if (result.status === "completed") {
       result.status = "failed";
       result.reason = SHELL_MISSING_REASON;
-    });
-    child.once("close", async (code) => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", abort);
+    }
+  } else if (code !== null) result.exitCode = code;
+  else if (result.status === "completed") {
+    result.status = "failed";
+    result.reason = "Command ended without an exit code. Send a new message to retry.";
+  }
 
-      // A command may leave descendants holding pipes. The deadline stays active until close.
-      await run.release();
-      await killing;
-      Object.assign(result, output.result(), { durationMs: BigInt(Date.now() - started) });
-
-      if (run.shellMissing(result.output)) {
-        result.output = "";
-
-        if (result.status === "completed") {
-          result.status = "failed";
-          result.reason = SHELL_MISSING_REASON;
-        }
-      } else if (code !== null) result.exitCode = code;
-      else if (result.status === "completed") {
-        result.status = "failed";
-        result.reason = "Command ended without an exit code. Send a new message to retry.";
-      }
-
-      resolve(result);
-    });
-  });
+  return result;
 }

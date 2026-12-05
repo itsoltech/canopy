@@ -24,7 +24,7 @@ describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   const request = (action: string, fields: Partial<github.PullRequestMutationRequest> = {}) =>

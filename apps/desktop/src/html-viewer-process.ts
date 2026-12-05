@@ -20,7 +20,7 @@ else {
   void app.whenReady().then(() => {
     const viewer = new HtmlViewer();
     let started = false;
-    process.on("message", async (message) => {
+    process.on("message", (message) => {
       const decoded = Schema.decodeUnknownResult(ViewerRequest)(message);
 
       if (Result.isFailure(decoded)) return;
@@ -35,13 +35,13 @@ else {
       if (started) return;
       started = true;
 
-      try {
-        await viewer.open(input.specJson, input.title, input.theme, input.type === "start" ? input : undefined);
-        process.send?.({ type: "opened" });
-      } catch {
-        process.send?.({ type: "error", message: "Couldn't open this visual." });
-        app.exit(1);
-      }
+      void viewer
+        .open(input.specJson, input.title, input.theme, input.type === "start" ? input : undefined)
+        .then(() => process.send?.({ type: "opened" }))
+        .catch(() => {
+          process.send?.({ type: "error", message: "Couldn't open this visual." });
+          app.exit(1);
+        });
     });
     process.send?.({ type: "ready" });
   });

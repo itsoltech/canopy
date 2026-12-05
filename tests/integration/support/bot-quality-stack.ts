@@ -38,7 +38,7 @@ export async function qualityStack(url: string, key: string, replacementProfile 
   const close = async () => {
     await gw.core.bots.stop();
     await stopWorker();
-    recipient.close();
+    await recipient.close();
     db.close();
     await gw.close();
   };

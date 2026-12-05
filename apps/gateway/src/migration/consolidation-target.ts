@@ -164,17 +164,16 @@ async function prepare(target: JoinTarget, input: CutoverInput, request: Prepare
 
   const { directory } = target;
   const candidate = { directoryId: randomUUID() };
+  let prepared: ReviewedState;
 
   try {
     await input.receiveBundle(joinArchive(directory, candidate), request);
     const review = await withStagedSource(target, candidate, (context) => inspectConsolidation(context));
-    const prepared = { phase: "reviewed", review, candidate } as const;
+    prepared = { phase: "reviewed", review, candidate };
     await writeJoinState(directory, prepared);
 
     // Removing the temporary candidate is best effort after the journal decision.
     if (state) await removeCandidate(directory, state.candidate).catch(() => {});
-
-    return respond(target, prepared);
   } catch (error) {
     // Keep the original preparation error when checking which candidate was recorded.
     const current = await readJoinState(directory).catch(() => undefined);
@@ -185,6 +184,8 @@ async function prepare(target: JoinTarget, input: CutoverInput, request: Prepare
 
     throw error;
   }
+
+  return respond(target, prepared);
 }
 
 async function drainTarget(target: JoinTarget) {
@@ -320,25 +321,26 @@ async function apply(
       throw new CutoverError("The final source archive must contain the matching drained gateway fence.");
 
     await writeJoinState(target.directory, pending);
+    let changed: ReviewedState;
 
     try {
       await drainTarget(target);
       const review = await inspectConsolidation(context);
 
-      if (review.reviewDigest !== request.approval.reviewDigest) {
-        const changed = { ...pending, review };
-        await writeJoinState(target.directory, changed);
-        await resumeTarget(target);
+      if (review.reviewDigest === request.approval.reviewDigest) {
+        const applied = await importConsolidation(context, request.approval, secrets);
 
-        return respond(target, changed);
+        return await recordApplied(target, pending, applied, request.desktopDevice);
       }
 
-      const applied = await importConsolidation(context, request.approval, secrets);
-
-      return await recordApplied(target, pending, applied, request.desktopDevice);
+      changed = { ...pending, review };
+      await writeJoinState(target.directory, changed);
+      await resumeTarget(target);
     } catch (error) {
       await resumeTarget(target);
       throw error;
     }
+
+    return respond(target, changed);
   });
 }

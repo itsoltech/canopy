@@ -58,12 +58,9 @@ try {
     ],
     {
       env: { ...process.env, CANOPY_QUIT_SMOKE_DIR: directory, CANOPY_QUIT_SMOKE_WEB: web },
-      stdio: ["pipe", "inherit", "inherit"],
+      stdio: [new Blob([webToken, "\n"]), "inherit", "inherit"],
     },
   );
-
-  child.stdin.write(webToken + "\n");
-  child.stdin.end();
 
   const timeout = setTimeout(() => child.kill("SIGTERM"), 30_000);
 

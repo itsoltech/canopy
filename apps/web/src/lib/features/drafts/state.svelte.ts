@@ -209,18 +209,23 @@ export class WebComposerDraft {
     if (this.moved && !sameComposerInput(previous, this.#entry)) this.moved = "";
   }
   async publish(retryClear = true): Promise<ui.ComposerDraft> {
+    // Join the entire save, including conflict recovery, before publishing later edits.
+    while (this.#saving) await this.#saving;
+    this.#saving = this.#publish(retryClear);
+
+    try {
+      return await this.#saving;
+    } finally {
+      this.#saving = undefined;
+    }
+  }
+  async #publish(retryClear: boolean): Promise<ui.ComposerDraft> {
     if (this.retired) throw new Error("Draft changed in another tab");
 
     if (this.pendingSend || this.pendingForm)
       throw new Error("Retry the pending message before handing off this draft.");
 
     if (this.local.closed) throw new Error("Gateway changed");
-
-    if (this.#saving) {
-      await this.#saving;
-
-      return this.publish(retryClear);
-    }
 
     this.persist();
     const draft = this.#entry.draft;
@@ -250,12 +255,11 @@ export class WebComposerDraft {
 
     if (this.#published === serialized && draft.revision && !clearSandboxProfile) return outgoing;
     const mutation = this.#mutation;
-    const saving = this.local.checkpoint().then(() => saveDraft(outgoing, mutation, clearSandboxProfile));
-    this.#saving = saving;
     let saved: ui.ComposerDraft;
 
     try {
-      saved = await saving;
+      await this.local.checkpoint();
+      saved = await saveDraft(outgoing, mutation, clearSandboxProfile);
 
       if (this.retired || this.id !== outgoing.id) return saved;
 
@@ -286,9 +290,8 @@ export class WebComposerDraft {
         }
 
         this.fork();
-        this.#saving = undefined;
 
-        return this.publish(retryClear);
+        return this.#publish(retryClear);
       }
 
       if (cause instanceof HttpError && cause.status === 426) {
@@ -298,12 +301,10 @@ export class WebComposerDraft {
 
       this.error = "Could not hand off this draft. Check the connection, then retry.";
       throw new Error(this.error);
-    } finally {
-      if (this.#saving === saving) this.#saving = undefined;
     }
 
     // A replay can acknowledge an earlier save with this mutation ID. Retry the outstanding clear at the new revision.
-    return retryClear && clearSandboxProfile && this.#clearSandboxProfile ? this.publish(false) : saved;
+    return retryClear && clearSandboxProfile && this.#clearSandboxProfile ? this.#publish(false) : saved;
   }
   #restorePreservedSandbox(outgoing: ui.ComposerDraft, saved: ui.ComposerDraft) {
     const sandboxProfile = saved.content?.sandboxProfile;
@@ -379,7 +380,7 @@ export class WebComposerDraft {
     content.clientRequestId = crypto.randomUUID();
     this.#mutation = crypto.randomUUID();
     this.cancelSend();
-    this.local.flush();
+    void this.local.flush();
   }
   async take(incoming: ui.ComposerDraft, replace = false) {
     if (this.locked || this.files.blocker)

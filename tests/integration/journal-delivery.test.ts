@@ -119,10 +119,14 @@ describe("durable delivery from the worker journal", () => {
   });
 
   test("a reinstalled worker starts a new journal: old cursors do not apply", async () => {
-    const id = (path: string) => {
+    const id = async (path: string) => {
       const runtime = ManagedRuntime.make(Journal.layer(path));
 
-      return runtime.runPromise(Effect.map(Journal, (j) => j.journalId)).finally(() => runtime.dispose());
+      try {
+        return await runtime.runPromise(Effect.map(Journal, (j) => j.journalId));
+      } finally {
+        await runtime.dispose();
+      }
     };
 
     expect(await id(join(dir, "a.db"))).not.toBe(await id(join(dir, "b.db")));

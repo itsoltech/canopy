@@ -41,15 +41,17 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
       }),
     ));
 
+  const change = (patch: Partial<ui.ThreadDefaults>) => void save(patch);
+
   return (
     <>
-      <DefaultResets value={value} onChange={save} inherited disabled={resource.busy}>
+      <DefaultResets value={value} onChange={change} inherited disabled={resource.busy}>
         <SettingsGroup title="Thread defaults" description="Use account defaults unless this project overrides them.">
           <SettingChoice
             title="Worker"
             disabled={resource.busy}
             value={value.workspaceId}
-            onChange={(workspaceId) => save({ workspaceId })}
+            onChange={(workspaceId) => change({ workspaceId })}
             options={[
               { value: "", label: "Use my default" },
               ...workerOptions(
@@ -69,7 +71,7 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
                 : value.provider || (value.useLastAgent === false ? "any" : Provider.UNSPECIFIED)
             }
             onChange={(provider) =>
-              save(
+              change(
                 provider === "last"
                   ? { provider: Provider.UNSPECIFIED, providerProfileId: "", useLastAgent: true }
                   : provider === "any"
@@ -110,19 +112,19 @@ export function ProjectDefaults({ project, resource }: { project: ui.Project; re
             visible={permission}
             onClose={() => setPermission(false)}
             value={availablePermission(permissionProvider, value.permissionMode)}
-            onSelect={(permissionMode) => save({ permissionMode })}
+            onSelect={(permissionMode) => change({ permissionMode })}
           />
           <RestoreAccountDefaults project={project} resource={resource} />
         </SettingsGroup>
       </DefaultResets>
       <SettingsGroup title={advisorCopy.label} description={advisorCopy.projectGroupHint}>
-        <ProjectAdvisor project={project} value={value} inherited={inherited} busy={resource.busy} save={save} />
+        <ProjectAdvisor project={project} value={value} inherited={inherited} busy={resource.busy} save={change} />
       </SettingsGroup>
       <PullRequestSettings
         value={value}
         inherited={inherited ?? create(ui.ThreadDefaultsSchema)}
         disabled={resource.busy}
-        onChange={save}
+        onChange={change}
       />
     </>
   );
@@ -174,7 +176,7 @@ function ProjectAdvisor({
   value: ui.ThreadDefaults;
   inherited: ui.ThreadDefaults | undefined;
   busy: boolean;
-  save: (patch: Partial<ui.ThreadDefaults>) => Promise<boolean>;
+  save: (patch: Partial<ui.ThreadDefaults>) => void;
 }) {
   const { workers } = useOverview();
 
@@ -190,7 +192,7 @@ function ProjectAdvisor({
       inheritable
       sections={useAdvisorSections(projectWorkers)}
       disabled={busy}
-      onChange={(advisor) => void save({ advisor })}
+      onChange={(advisor) => save({ advisor })}
     />
   );
 }

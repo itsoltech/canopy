@@ -24,6 +24,8 @@ const gatewayCoreFree = [
 ];
 
 export default defineConfig({
+  categories: { correctness: "error" },
+  plugins: ["typescript", "unicorn", "oxc", "import", "promise"],
   ignorePatterns: [
     // Agent tooling, not application source.
     ".agent/**",
@@ -55,6 +57,26 @@ export default defineConfig({
     { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
   ],
   rules: {
+    "canopy/no-focused-bun-tests": "error",
+    "array-callback-return": "error",
+    eqeqeq: ["error", "always", { null: "ignore" }],
+    "no-implied-eval": "error",
+    "no-return-assign": "error",
+    "oxc/misrefactored-assign-op": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-confusing-non-null-assertion": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/no-confusing-array-with": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "import/no-absolute-path": "error",
+    "import/no-empty-named-blocks": "error",
+    "import/no-named-as-default": "error",
+    "import/no-self-import": "error",
+    // Event adapters (including Electron webRequest) must invoke their callback after asynchronous work.
+    "promise/no-callback-in-promise": "off",
     "oxc/no-accumulating-spread": "error",
     "anti-slop/no-array-filter-map": "error",
     "anti-slop/no-reduce-accumulator-copy": "error",
@@ -183,7 +205,11 @@ export default defineConfig({
     {
       // UI expressions stay readable without Effect Match inside Svelte components.
       files: ["**/*.svelte"],
-      rules: { "anti-slop-effect/prefer-effect-match": "off" },
+      rules: {
+        "anti-slop-effect/prefer-effect-match": "off",
+        // Recursive Svelte components import themselves to render their children.
+        "import/no-self-import": "off",
+      },
     },
     {
       // Tests read top to bottom as scenarios: a suite may be longer, and a `describe`/`test` body is one function.

@@ -316,7 +316,7 @@ function sharedProjects(
     if (pending) return;
     pending = batch;
 
-    setTimeout(async () => {
+    const publish = async () => {
       pending = undefined;
 
       const projects = await detachDatabaseScope(() => ownOverview(core, own, signal)).then(
@@ -331,6 +331,10 @@ function sharedProjects(
 
         if (value) push(value);
       }
+    };
+
+    setTimeout(() => {
+      void publish().catch(coreBackgroundFailure(core, "Could not publish shared projects"));
     }, BURST_MS);
   };
 }

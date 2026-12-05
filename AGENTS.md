@@ -78,7 +78,7 @@ Short rules for agents working in this repository. Details live in `docs/` (most
 
 ## Code quality
 
-- Lint is oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop`, `oxlint.config.ts`); formatting is oxfmt. CI enforces both. Details and rule notes: `docs/code-quality.md`.
+- CI runs `bun run lint` with the vendored anti-slop rules (`tools/oxlint/anti-slop`, `oxlint.config.ts`), `bun run lint:typed` for semantic checks (`oxlint.typed.config.ts`), and oxfmt for formatting. Details and rule notes: `docs/code-quality.md`.
 - Format edited files supported by oxfmt with `bun run format -- <files>`; avoid formatting the whole repository. Markdown is ignored by oxfmt. Fix lint findings properly: parse data at boundaries instead of `typeof` checks and casts, use real types instead of `unknown`, keep assertions only with a `// SAFETY:` comment that states the invariant.
 - Size limits: 400 code lines per file and 120 per function (tests: 800 per file). Split by responsibility; never disable the size rules.
 - `oxlint-disable-next-line <rule> -- <reason>` only when the fix would be wrong, with a precise reason.

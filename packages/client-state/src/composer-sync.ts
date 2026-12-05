@@ -10,7 +10,7 @@ export class ComposerSync {
     if (content === this.#content) return;
     this.#content = content;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.flush(), this.delay);
+    this.#timer = setTimeout(() => void this.flush(), this.delay);
   }
   flush() {
     clearTimeout(this.#timer);

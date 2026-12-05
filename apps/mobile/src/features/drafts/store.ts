@@ -214,16 +214,21 @@ export class MobileComposerState {
     this.persist();
   }
   async publish(api: Client<typeof ui.GatewayService>): Promise<ui.ComposerDraft> {
+    // Join the entire save, including conflict recovery, before publishing later edits.
+    while (this.#saving) await this.#saving;
+    this.#saving = this.#publish(api);
+
+    try {
+      return await this.#saving;
+    } finally {
+      this.#saving = undefined;
+    }
+  }
+  async #publish(api: Client<typeof ui.GatewayService>): Promise<ui.ComposerDraft> {
     if (this.pendingSend || this.pendingCreate)
       throw new Error("Retry the pending message before handing off this draft.");
 
     if (this.local.closed) throw new Error("Pairing changed");
-
-    if (this.#saving) {
-      await this.#saving;
-
-      return this.publish(api);
-    }
 
     this.persist();
     const current = this.#entry.draft;
@@ -254,12 +259,13 @@ export class MobileComposerState {
     );
 
     if (this.#published === serialized && current.revision) return draft;
-    await this.local.checkpoint();
-    this.#saving = api.saveComposerDraft({ draft, expectedRevision: current.revision, mutationId: this.#mutation });
+    const mutationId = this.#mutation;
+
     let saved: ui.ComposerDraft;
 
     try {
-      saved = await this.#saving;
+      await this.local.checkpoint();
+      saved = await api.saveComposerDraft({ draft, expectedRevision: current.revision, mutationId });
 
       if (this.id !== draft.id) return saved;
       this.#entry = create(ui.LocalComposerDraftSchema, {
@@ -289,11 +295,8 @@ export class MobileComposerState {
       }
 
       this.fork();
-      this.#saving = undefined;
 
-      return this.publish(api);
-    } finally {
-      this.#saving = undefined;
+      return this.#publish(api);
     }
 
     return saved;

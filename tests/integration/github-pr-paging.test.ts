@@ -45,7 +45,7 @@ describe.skipIf(!dockerAvailable)("bounded linked pull requests", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   test("500 links page in active/recent order with a hard cap and owner scoping", async () => {

@@ -49,6 +49,8 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
     }
   }
 
+  const change = (advisor: AdvisorConfig) => void save(advisor);
+
   return (
     <View
       style={{ minWidth: 0, paddingHorizontal: 8, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: c.rule }}
@@ -69,8 +71,8 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
         </Text>
         <Icon name="chevron-up-down" />
       </Pressable>
-      {advisorOn(value) && <AdvisorEffortRow value={value} choice={chosen} disabled={inactive} onChange={save} />}
-      {advisorOn(value) && <AdvisorReviewSwitches value={value} disabled={inactive} onChange={save} />}
+      {advisorOn(value) && <AdvisorEffortRow value={value} choice={chosen} disabled={inactive} onChange={change} />}
+      {advisorOn(value) && <AdvisorReviewSwitches value={value} disabled={inactive} onChange={change} />}
       {failed ? <Notice error>Could not save the advisor. Check the connection, then retry.</Notice> : null}
       <ModelPickerSheet
         title={advisorCopy.pick}
@@ -81,8 +83,8 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
         value={chosen?.key}
         choices={[{ key: "off", label: advisorCopy.off, description: advisorCopy.offDetail }]}
         choice={advisorOn(value) ? undefined : "off"}
-        onChoice={() => void save(advisorConfig())}
-        onSelect={(next) => void save(advisorConfig(next, value))}
+        onChoice={() => change(advisorConfig())}
+        onSelect={(next) => change(advisorConfig(next, value))}
       />
     </View>
   );

@@ -1,10 +1,18 @@
 # Jakość kodu: lint, formatter, limity rozmiaru
 
-`bun run lint` (oxlint + anti-slop + limity rozmiaru) i `bun run format:check`
+`bun run lint` (oxlint + anti-slop + limity rozmiaru), `bun run lint:typed` i `bun run format:check`
 (oxfmt) są wymagane przez CI oraz root `check`. Reguły dla nowego kodu opisuje
 także [AGENTS.md](../AGENTS.md).
 Lokalnie stosujemy [kontrole dobrane do zmiany](contributing.md#lokalna-kontrola),
 bez powtarzania pełnej bramki CI.
+
+Status (2026-12-05, kod źródłowy). CI traktuje diagnostyki z kategorii
+`correctness` jako błędy. Odrzuca m.in. jawne `any`, nieuzasadnione dyrektywy
+TypeScript i callbacki metod tablicowych, które pomijają wynik. Porównania
+`value == null` i `value != null` są dozwolone. Kontrola importów dopuszcza
+rekurencyjne komponenty Svelte. Reguły testowe rozpoznają importy z `bun:test`,
+w tym aliasy. Odrzucają skupienie zestawu na wybranym teście przez `.only`
+i podmianę modułu przez `mock.module`.
 
 Status (2026-12-05, kod źródłowy). Oxlint odrzuca `Array.prototype.toSorted`
 w `apps/mobile/src/` oraz w źródłach pakietów `client-state`, `contracts`,
@@ -32,6 +40,7 @@ poza kontekstem dzierżawy producenta.
 | Narzędzie | Pin | Rola |
 | --- | --- | --- |
 | `oxlint` / `@oxlint/plugins` | 1.94.0 / 1.94.0 | linter i API pluginów JS |
+| `oxlint-tsgolint` | 7.0.2007 | analiza typów dla reguł oxlint |
 | [anti-slop](https://github.com/dmmulroy/anti-slop) | `13909c9e07590f5a85d93c62712259fe14a883f7` (v0.1.2) | vendorowane reguły w `tools/oxlint/anti-slop/` |
 | `oxfmt` | 0.79.0 | formatter TS, TSX, Svelte, JSON, CSS, YAML |
 
@@ -40,7 +49,19 @@ oraz `vendor/eslint-stylistic/{LICENSE,UPSTREAM.md}` wewnątrz pluginu.
 Aktualizacje porównujemy trójstronnie z przypiętym upstreamem. Politykę zmieniamy
 w konfiguracji lub regule, zachowując lokalne poprawki.
 
-- `bun run lint` sprawdza cały kod.
+- `bun run lint` stosuje główną konfigurację do całego kodu.
+- `bun run lint:typed` odświeża typy SvelteKit i uruchamia reguły z
+  `oxlint.typed.config.ts`. Wymagają m.in. obsłużenia obietnic i zgodności
+  callbacków z kontraktem `void`. Wewnątrz `try` lub przy zasobie `using`
+  stosujemy `return await`, gdy obsługa błędu lub zwolnienie zasobu zależy
+  od zakończenia operacji. Poza tymi miejscami sposób zapisu pozostaje dowolny.
+  Przy pracy w tle `void` oznacza świadome odłączenie; odrzucenia obsługuje
+  właściciel operacji. W testach czekamy również na zamknięcie serwerów i zapis danych.
+- Analiza typów obejmuje moduły TS/TSX, w tym `.svelte.ts`; skrypty komponentów
+  `.svelte` podlegają kontroli składniowej i `svelte-check`. Reguły hooków
+  i kluczy list React działają w mobilnych plikach TS/TSX. Reguła kompletności
+  `switch` obejmuje domenę i mapowania `range-*` synchronizacji komputerów.
+  Jawny `default` może obsłużyć nieznaną wartość z nowszego protokołu.
 - W `apps/gateway/src/store/` (poza testami) oraz w `apps/gateway/src/sql-values.ts` i `apps/gateway/src/diagnostics/query-context.ts` reguła `canopy/no-store-upward-imports` odrzuca importy, reeksporty, `import()` i `require()` spoza `store/` i tych dwóch plików, także przez `@canopy/gateway`. Zachowanie innych modułów wstrzykuj przez `store/hooks.ts` ([zasady zależności](architecture.md#zasady-zależności)).
 - W `apps/gateway/src/api/` i `apps/gateway/src/core/` (poza testami) reguła `canopy/no-sql-in-core-api` odrzuca importy, reeksporty, `import()`, `require()` i typy z `effect/sql` (także podścieżek), pakietów `@effect/sql…`, `@canopy/db/sql-dialect` oraz `store/storage-sql` (z rozszerzeniem `.ts`, `.js` lub bez, także zapisanego z `\`). Kod przekazuje do `actions.run` lub `runDatabase` efekt repozytorium, które samo pobiera `SqlClient`: ogólne zapytania leżą w `store/`, a zapytania zależne od typów domeny w jej module (np. `bots/store-*.ts`, `drafts/repository.ts`, `config-sync/owner-ids.ts`).
 - Od 2026-12-04 w `apps/gateway/src/worktrees/`, `apps/gateway/src/github/`, `apps/gateway/src/connectors/`, `apps/gateway/src/messengers/`, `apps/gateway/src/bots/`, `apps/gateway/src/diagnostics/`, `apps/gateway/src/config-sync/` i `apps/gateway/src/computers/` (poza testami) reguła `canopy/no-core-imports` odrzuca importy, reeksporty, `import()`, `require()` i typy z `apps/gateway/src/core/`, także przez `@canopy/gateway/core…` i ścieżkę zapisaną z `\`, a także ścieżki wyliczane. Brakującą operację dodaj do portu hosta usługi (`worktrees/ports.ts`, `github/ports.ts`, `connectors/ports.ts`, `messengers/ports.ts`, `bots/ports.ts`, `diagnostics/ports.ts`, `computers/ports.ts` lub `config-sync/host.ts`), a wspólne błędy importuj z `apps/gateway/src/errors.ts` ([usługi domenowe](architecture.md#zasady-zależności)). Kolejna wydzielana domena dopisuje swój katalog do tej reguły w `oxlint.config.ts`.

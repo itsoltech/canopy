@@ -74,7 +74,7 @@ test.skipIf(!supported)(
       expect(harness.signalCode).toBeNull();
 
       // The test deliberately exits the harness after TERM so the survivor stops being its child.
-      harness.stdin.end();
+      await harness.stdin.end();
       expect(await harness.exited).toBe(0);
       expect(await scope.running()).toBe(true);
       await scope.signal("SIGKILL");

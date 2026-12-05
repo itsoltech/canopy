@@ -302,6 +302,7 @@ export class BotTurns {
         Match.exhaustive,
       )
       // A steering notice can fail independently of the terminal event. Keep the harness outcome.
+      // oxlint-disable-next-line typescript/no-misused-promises -- Promise.finally waits for pending steering events before recording the harness outcome.
       .finally(() => steering?.close().catch(() => this.ctx.ops.log("bots: steering cleanup failed")))
       .then(
         async () => {

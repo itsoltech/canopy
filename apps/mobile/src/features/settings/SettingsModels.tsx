@@ -184,7 +184,7 @@ export function DefaultModels({
           { value: "", label: "First available" },
           ...instances.flatMap((i) => (i.id === "native" ? [] : [{ value: i.id, label: i.label || i.id }])),
         ]}
-        onChange={(providerProfileId) => onChange({ providerProfileId })}
+        onChange={(providerProfileId) => void onChange({ providerProfileId })}
       />
       <DefaultModel
         key={value.provider}
@@ -241,7 +241,7 @@ function DefaultModel({
             disabled={disabled}
             label={`Reset ${providerName(provider)} model`}
             changed={!!model}
-            onReset={() => save("")}
+            onReset={() => void save("")}
           />
         ),
       }}

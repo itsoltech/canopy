@@ -57,7 +57,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped GitHub content images", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("resolves signed URLs in the gateway, caches raster bytes and exposes no signed URL", async () => {

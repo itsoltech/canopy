@@ -150,7 +150,7 @@ export class MentionSources implements MentionSourceSet {
     const scope = char === "#" ? this.#issueScope() : undefined;
     this.results = { options: [], loading: true, error: undefined };
     this.#timer = setTimeout(
-      async () => {
+      () => {
         if (char === "#") {
           this.#references(scope, query, run);
 

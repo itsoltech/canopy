@@ -169,6 +169,7 @@ async function openClaudeSession(
     closeTimer: undefined,
     done: Promise.resolve(),
   };
+  // oxlint-disable-next-line typescript/no-misused-promises -- Promise.finally waits for resource cleanup on both outcomes before session.done settles.
   session.done = consume(session).finally(close);
   sessions.set(spec.threadId, session);
 

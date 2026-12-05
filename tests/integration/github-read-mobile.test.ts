@@ -88,7 +88,7 @@ describe.skipIf(!dockerAvailable)("GitHub full read over paired mobile transport
       unmount();
       await network.close();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 });

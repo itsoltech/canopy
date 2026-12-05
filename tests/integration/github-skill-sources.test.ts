@@ -102,7 +102,7 @@ describe.skipIf(!dockerAvailable)("private sources through the selected GitHub a
 
   afterAll(async () => {
     await home?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("imports a skill without a connector and updates a frozen version after restart", async () => {

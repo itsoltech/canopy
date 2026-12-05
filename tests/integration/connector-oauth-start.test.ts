@@ -133,7 +133,7 @@ test.skipIf(!dockerAvailable)(
       expect(contents).not.toContain(privateMarker);
       expect(contents).not.toContain(origin);
     } finally {
-      provider.stop(true);
+      await provider.stop(true);
       await gateway?.close();
     }
   },

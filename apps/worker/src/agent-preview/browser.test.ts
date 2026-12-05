@@ -139,7 +139,7 @@ console.log(JSON.stringify({ success: true, data }));
     runtime,
     updates,
     messages,
-    server,
+    [Symbol.asyncDispose]: () => server.stop(true),
     sockets,
     controller,
     tools: new AgentTools({
@@ -183,7 +183,7 @@ const input = (kind: string, init: Parameters<typeof create<typeof AgentPreviewI
   create(AgentPreviewInputSchema, { ...init, kind });
 
 test("stopThread waits for an already removed browser watch to release its native stream", async () => {
-  const f = fixture(false);
+  await using f = fixture(false);
   const manager = new AgentPreviews({ tools: f.tools, send: () => {} });
   const release = f.holdDisable();
 
@@ -219,12 +219,11 @@ test("stopThread waits for an already removed browser watch to release its nativ
   } finally {
     release();
     await manager.close();
-    f.server.stop(true);
   }
 });
 
 test("browser group replays one bounded frame to late viewers without a repaint and clears it on tab change and close", async () => {
-  const f = fixture(true, true, undefined, false);
+  await using f = fixture(true, true, undefined, false);
   const events: AgentPreviewEvent[] = [];
 
   const manager = new AgentPreviews({
@@ -290,19 +289,18 @@ test("browser group replays one bounded frame to late viewers without a repaint 
       }),
     );
     await until(() => frames("three").length === 1);
-    manager.stopThread("thread");
+    await manager.stopThread("thread");
     await until(() => f.sockets.size === 0);
     start("fresh");
     await until(() => events.some((update) => update.previewId === "fresh" && update.state === "ready"));
     expect(frames("fresh")).toHaveLength(0);
   } finally {
     await manager.close();
-    f.server.stop(true);
   }
 });
 
 test("native browser input shares a stream, maps CSS coordinates, paces frames and releases only its owner's holds", async () => {
-  const f = fixture(false);
+  await using f = fixture(false);
   const first = browserPreview(f.context);
   const second = browserPreview({ ...f.context, emit: () => {} });
 
@@ -378,12 +376,11 @@ test("native browser input shares a stream, maps CSS coordinates, paces frames a
   } finally {
     await first.close();
     await second.close();
-    f.server.stop(true);
   }
 });
 
 test("browser preview lists tabs and switches the selected tab through agent-browser", async () => {
-  const f = fixture(true);
+  await using f = fixture(true);
   const preview = browserPreview(f.context);
   const measuring = Promise.withResolvers<void>();
   const switched = Promise.withResolvers<void>();
@@ -447,12 +444,11 @@ test("browser preview lists tabs and switches the selected tab through agent-bro
     switched.resolve();
     probe.mockRestore();
     await preview.close();
-    f.server.stop(true);
   }
 });
 
 test("browser pointer geometry uses the page viewport when configured stream height includes window chrome", async () => {
-  const f = fixture(true, true, { width: 512, height: 253 });
+  await using f = fixture(true, true, { width: 512, height: 253 });
   const preview = browserPreview(f.context);
 
   const jpeg = await sharp({ create: { width: 1024, height: 506, channels: 3, background: "white" } })
@@ -500,7 +496,6 @@ test("browser pointer geometry uses the page viewport when configured stream hei
     expect(f.calls().filter((args) => args[0] === "eval")).toHaveLength(2);
   } finally {
     await preview.close();
-    f.server.stop(true);
   }
 });
 
@@ -528,7 +523,7 @@ test("browser paste drains its transport queue and cancels a blocked write", asy
 });
 
 test("browser preview preserves agent navigation after a disconnected status", async () => {
-  const f = fixture(false, false);
+  await using f = fixture(false, false);
   const preview = browserPreview(f.context);
   const url = "https://fixture.invalid/agent-target";
   f.openAfterStatus(url);
@@ -544,12 +539,11 @@ test("browser preview preserves agent navigation after a disconnected status", a
     expect(f.currentUrl()).toBe(url);
   } finally {
     await preview.close();
-    f.server.stop(true);
   }
 });
 
 test("disconnected browser previews allow explicit navigation and leave externally owned streams enabled", async () => {
-  const f = fixture(true, false);
+  await using f = fixture(true, false);
   const preview = browserPreview(f.context);
 
   try {
@@ -572,6 +566,5 @@ test("disconnected browser previews allow explicit navigation and leave external
     expect(f.updates.some((update) => update.state === "frame")).toBe(false);
   } finally {
     await preview.close();
-    f.server.stop(true);
   }
 });

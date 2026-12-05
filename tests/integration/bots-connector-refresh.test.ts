@@ -17,7 +17,7 @@ describe.skipIf(!dockerAvailable)("connector access changes preserve bot convers
     f = await harnessBots();
   }, 30_000);
   afterAll(async () => {
-    connector.close();
+    await connector.close();
     await f?.close();
   });
 

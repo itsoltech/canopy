@@ -24,7 +24,7 @@ export async function replayBotPlatform(host: BotPlatformHost, turn: BotTurn, ca
 
     if (!scope) return call.result;
 
-    if (call.tool.readOnly) return botPlatform(host, turn, call);
+    if (call.tool.readOnly) return await botPlatform(host, turn, call);
 
     const target = await resolveBotThreadPlacement(
       host,

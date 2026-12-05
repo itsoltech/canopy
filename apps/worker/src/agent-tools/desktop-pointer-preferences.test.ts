@@ -106,7 +106,7 @@ test("separate workers committing concurrent opt-ins retain each session's compl
       }),
     );
 
-    for (const child of children) child.stdin.end();
+    await Promise.all(children.map((child) => child.stdin.end()));
     expect(await Promise.all(children.map((child) => child.exited))).toEqual([0, 0]);
     expect(sessions.map((session) => f.store.get(session))).toEqual([
       { ...style, size: 1 },
