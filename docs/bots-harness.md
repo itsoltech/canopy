@@ -689,6 +689,8 @@ błąd CI; generowanie tytułów nie ma wyjątku.
 
 Test `tests/integration/bot-operation-recovery.test.ts` prowadzi rozmowę od prywatnej wiadomości z plikiem przez restart workera i utratę sesji do odczytu potwierdzenia. Po cofnięciu grantu sprawdza wejście adaptera, odpowiedź dostarczoną do testowego Telegrama i liczbę wywołań odbiorcy.
 
+Próbę z rzeczywistym modelem uruchamia się z katalogu repozytorium poleceniem `CANOPY_LIVE=1 CANOPY_LIVE_BOT_QUALITY=1 bun test tests/integration/bot-quality.live.test.ts`, z ustawionymi `CANOPY_LIVE_CLIPROXYAPI_URL`, `CANOPY_LIVE_CLIPROXYAPI_KEY` i modelem w `CANOPY_LIVE_CODEX_MODEL`. Bot i wątek korzystają z tego samego modelu oraz kontrolowanego odbiorcy. Niezależny stan odbiorcy pozwala sprawdzić, czy żądanie przyjęto i czy się wykonało. Osobna próba prowadzi bota przez zlecenie pracy w projekcie.
+
 `codex-bot-profile-login.test.ts` sprawdza przez WorkerHost i kontrolowany
 app-server wybór loginu instancji, zwykłą turę i wznowienie bota przy odmowie
 utworzenia dowiązania. `codex-profile-auth.live.test.ts` uruchamia rzeczywisty
