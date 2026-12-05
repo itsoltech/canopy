@@ -20,6 +20,6 @@
       {#if directory.canRewind && !turn.rewindId}<RewindButton threadId={directory.currentId} turnId={turn.id} />{/if}
       <CopyButton text={turn.messageText || turn.inputText} label="Copy message" />
     {/if}
-    {#if turn.queuedAt}<MessageTime at={turn.queuedAt} compactOnHover class={actions && "pl-1.5"} />{/if}
+    {#if turn.queuedAt}<MessageTime at={turn.queuedAt} compactOnHover class={actions ? "pl-1.5" : ""} />{/if}
   </MessageActionRow>
 </div>
