@@ -1,6 +1,6 @@
 # Pokoje projektowe botów
 
-Status (2026-12-05, kod źródłowy). W web i Desktop lista **Bots** zawiera prywatne czaty oraz pokoje właściciela. W pokoju właściciel i boty piszą na wspólnej osi rozmowy. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
+Status (2026-12-05, kod źródłowy). W web i Desktop lista **Bots** zawiera prywatne czaty oraz pokoje właściciela. W zwykłym czacie wiadomość bez oznaczeń kieruje pytanie do wszystkich botów w pokoju. Wzmianki wybrane przez właściciela wskazują konkretne boty, które mają odpowiedzieć. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
 
 ## Pytanie do pokoju
 
@@ -8,16 +8,18 @@ W panelu **Bots** otwórz **New chat → Create room**. Wybierz projekt, nadaj p
 
 Po zapisaniu pokój pojawia się pod własną nazwą na tej samej liście co boty. Widać na niej awatary uczestników oraz podgląd ostatniej wiadomości. Wyszukiwanie obejmuje nazwę pokoju, nazwy botów i podgląd. Kliknięcie wiersza otwiera czat. Twoje wiadomości pojawiają się po prawej, a wypowiedzi botów po lewej z nazwą autora. Kolejność odpowiada kolejności publikacji, również gdy dwie dyskusje trwają równocześnie.
 
-Wiadomość wpisujesz w polu na dole czatu. Przed wysłaniem możesz zmienić adresatów i format odpowiedzi. W pokoju do czterech botów zwykła wiadomość domyślnie trafia do wszystkich. W większej grupie odpowiada domyślny prowadzący albo wybierasz adresatów. Odpowiedź na konkretną wypowiedź bota wskazuje tego bota. Opublikowane wiadomości są dostępne dla całego bieżącego składu.
+Wpisz wiadomość i naciśnij Enter. Wszystkie boty w pokoju dostaną to samo pytanie. Aby poprosić o odpowiedź konkretnego bota, wpisz `@` i wybierz uczestnika z listy. Możesz oznaczyć kilka botów w jednym wpisie. Na przykład w pokoju QA, Docs i Release pytanie z oznaczeniami `@QA` i `@Docs` uruchamia dwie odpowiedzi. Release nadal widzi wpis we wspólnej historii. Kolejną wiadomość adresujesz od nowa.
+
+**Reply** do zwykłego wpisu dodaje cytat. Odbiorców wybierasz wzmiankami we własnej wiadomości. **Answer question** przy pytaniu konsultanta dostarcza odpowiedź do oczekującego zadania. Pod przyciskiem **Message options** możesz zmienić format, np. opublikować notatkę lub zamówić syntezę.
 
 | Format | Kto odpowiada |
 |---|---|
 | **Note** | Wpis trafia na oś pokoju. Nie wymaga wywołania modelu. |
-| **Independent opinions** | Każdy z maksymalnie czterech wybranych botów dostaje pytanie i historię do tego samego miejsca. Pierwsza opinia QA nie zmienia wejścia bota, który zacznie odpowiadać później. |
-| **Opinions and synthesis** | Po opiniach prowadzący otrzymuje osobne zlecenie podsumowania. Możesz wybrać tego samego bota do obu ról. Panel o trzech opiniujących z syntezą wymaga maksymalnie czterech tur roboczych. |
+| **Independent replies** | Każdy z adresatów dostaje pytanie i historię do tego samego miejsca. Pierwsza opinia QA nie zmienia wejścia bota, który zacznie odpowiadać później. |
+| **Opinions and synthesis** | Po zebraniu opinii od maksymalnie czterech botów prowadzący otrzymuje osobne zlecenie podsumowania. Możesz wybrać tego samego bota do obu ról. Panel o trzech opiniujących z syntezą wymaga maksymalnie czterech tur roboczych. |
 | **Shared task** | Prowadzący odpowiada sam lub zadaje pytania najwyżej dwóm różnym konsultantom z wybranej puli. Gateway zbiera odpowiedzi i przekazuje je prowadzącemu do syntezy. Konsultant może zadać właścicielowi pytanie. Odpowiedź na ten konkretny wpis wraca do oczekującej pracy. |
 
-Polecenia przypisane do botów mają osobne stany. W jednym pokoju mogą pracować równocześnie dwa różne boty. Tekst zawierający nazwę lub cytowaną wzmiankę pozostaje wpisem. Nowe zlecenie powstaje po wybraniu adresatów lub przyjęciu przez gateway uprawnionej konsultacji.
+Rozwiń wiersz pod pytaniem, np. **Independent opinions · Completed**, aby zobaczyć stan odpowiedzi każdego bota. W trakcie pracy możesz zatrzymać jedną odpowiedź lub całe zlecenie. W pokoju jednocześnie pracują maksymalnie dwa boty. Kolejni adresaci czekają w kolejce.
 
 ## Termin, zatrzymanie i ponowienie
 

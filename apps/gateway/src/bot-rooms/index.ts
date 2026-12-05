@@ -24,6 +24,8 @@ import { roomView } from "./views.ts";
 
 export { listBotRooms } from "./list.ts";
 
+const maxRoomMembers = 32;
+
 export function getBotRoom(owner: string, req: ui.GetBotRoomRequest) {
   return transaction((sql) => roomView(sql, owner, req.roomId, req.beforeSequence, req.limit));
 }
@@ -39,7 +41,7 @@ function settings(
     const name = input.name.trim();
     const lead = input.leadBotId?.toLowerCase() || null;
 
-    if (!name || name.length > 128 || !ids.length || ids.length > 32 || (lead && !ids.includes(lead)))
+    if (!name || name.length > 128 || !ids.length || ids.length > maxRoomMembers || (lead && !ids.includes(lead)))
       return yield* invalid("Choose a room name and up to 32 members, including the default lead.");
 
     for (const bot of ids) yield* memberGrant(sql, owner, project, bot);
@@ -150,7 +152,7 @@ export function postBotRoomMessage(owner: string, req: ui.PostBotRoomMessageRequ
 
       if (
         !["note", "opinions", "synthesis", "consultation"].includes(mode) ||
-        ids.length > 4 ||
+        ids.length > (mode === "opinions" ? maxRoomMembers : 4) ||
         (mode === "synthesis" || mode === "consultation") !== Boolean(lead) ||
         (mode === "note" && (ids.length || req.workspaceId)) ||
         (mode !== "note" && mode !== "consultation" && !ids.length) ||
