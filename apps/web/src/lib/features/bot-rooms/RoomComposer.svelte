@@ -2,11 +2,16 @@
   import { onDestroy, tick, untrack } from "svelte";
   import type { ui } from "@canopy/contracts";
   import { plural } from "@canopy/domain/humanize";
+  import BotAvatar from "#lib/features/bots/components/BotAvatar.svelte";
   import RoundButton from "#lib/features/bots/components/RoundButton.svelte";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Icon from "#lib/shared/ui/Icon.svelte";
+  import MentionEditor from "#lib/features/mentions/MentionEditor.svelte";
+  import { BOT_MENTION_TRIGGERS } from "#lib/features/bots/mention-sources.svelte.ts";
+  import { copiedValue } from "#lib/features/mentions/chip-edits.ts";
+  import { toHtml, type EditorControls } from "#lib/features/mentions/editor.ts";
+  import { RoomMentionSources } from "./room-mentions.svelte.ts";
   import { memberLabel } from "./members.ts";
   import { postMessage } from "./api.ts";
   import RoomComposerQuote from "./RoomComposerQuote.svelte";
@@ -39,9 +44,11 @@
   let draft = $state(untrack(() => new RoomComposerDraft(room)));
   let scope = untrack(() => room);
   let previousQuote: string | undefined;
-  let editor = $state<HTMLTextAreaElement>();
+  let editor = $state<EditorControls>();
+  let anchor = $state<HTMLDivElement>();
+  const sources = new RoomMentionSources(() => room.members);
   let picker = $state<ReturnType<typeof RoomMaterials>>();
-  let panel = $state<"options" | "materials">();
+  let optionsOpen = $state(false);
   let materialOpen = $state(false);
   let review = $state(false);
   let pending = $state.raw<Post>();
@@ -56,7 +63,7 @@
   const answer = $derived(quote?.kind === "question_to_owner" && quote.epoch === room.epoch);
   const excerpt = $derived(!!quote && quote.epoch !== room.epoch);
   const message = $derived([excerpt && draft.excerpt.trim(), draft.text.trim()].filter(Boolean).join("\n\n"));
-  const recipients = $derived(draft.recipients());
+  const recipients = $derived(draft.recipients(room));
   const audience = $derived(room.members.map((m) => memberLabel(m, room.members)).join(", "));
 
   function name(botId: string) {
@@ -66,10 +73,13 @@
   }
 
   const route = $derived(answer ? `Answer to ${name(quote?.authorBotId ?? "")}` : draft.route(room));
-  const routingIssue = $derived(answer ? "" : draft.routingIssue());
+  const routingIssue = $derived(answer ? "" : draft.routingIssue(room));
+
+  const choosing = $derived(!answer && draft.mode === "opinions" && sources.choosing);
 
   const valid = $derived(
-    !review &&
+    !choosing &&
+      !review &&
       !room.archived &&
       message.length <= 32000 &&
       (answer
@@ -90,14 +100,17 @@
     const origin = quote;
     untrack(() => {
       if (current.id !== scope.id || current.epoch !== scope.epoch) {
-        const retained = current.id === scope.id ? draft.text : "";
+        const previous = current.id === scope.id ? draft : undefined;
+        const retained = previous?.text ?? "";
         review = !!(retained || quote || failed || pending || picker?.incomplete() || draft.materials.length);
         scope = current;
         draft = new RoomComposerDraft(current);
         draft.text = retained;
+        draft.mentions = previous?.mentions ?? [];
         pending = failed = undefined;
         quote = undefined;
-        previousQuote = panel = undefined;
+        previousQuote = undefined;
+        optionsOpen = materialOpen = false;
         error = "";
 
         return;
@@ -107,33 +120,25 @@
       previousQuote = origin?.id;
       draft.excerpt = origin && origin.epoch !== current.epoch ? origin.text : "";
 
-      if (origin) {
-        panel = undefined;
-
-        if (origin.epoch === current.epoch && current.members.some((m) => m.botId === origin.authorBotId)) {
-          draft.mode = "opinions";
-          draft.selected = [origin.authorBotId];
-        }
-      }
+      if (origin) optionsOpen = false;
     });
   });
 
   export function focus() {
-    editor?.focus({ preventScroll: true });
+    editor?.focus();
   }
 
-  async function showPanel(next: "options" | "materials" | undefined) {
-    panel = next;
+  async function showOptions(open: boolean) {
+    optionsOpen = open;
 
-    if (!next) return focus();
+    if (!open) return focus();
 
-    if (next === "materials") materialOpen = true;
     await tick();
 
-    if (panel === next)
+    if (optionsOpen)
       document
-        .getElementById(`${id}-${next}`)
-        ?.querySelector<HTMLElement>('[role="combobox"], summary')
+        .getElementById(`${id}-options`)
+        ?.querySelector<HTMLElement>('[role="combobox"]')
         ?.focus({ preventScroll: true });
   }
 
@@ -163,9 +168,8 @@
 
     draft = new RoomComposerDraft(room);
 
-    if (!quote && post.draft.mode === "opinions") draft.selected = post.draft.recipients();
-    quote = panel = undefined;
-    materialOpen = false;
+    quote = undefined;
+    optionsOpen = materialOpen = false;
     focus();
     void deliver(post);
   }
@@ -199,6 +203,22 @@
     previousQuote = post.quote?.id;
     quote = post.quote;
     focus();
+  }
+
+  function paste(event: ClipboardEvent) {
+    if (event.target !== editor?.root) return;
+    const copied = copiedValue(event.clipboardData);
+
+    if (!copied?.quotes?.length) return;
+
+    // Room messages only link to entries in their room. Keep the visible clipboard text and room mentions.
+    event.preventDefault();
+    const mentions = !answer && draft.mode === "opinions" ? copied.mentions.filter(sources.accepts) : [];
+    document.execCommand(
+      "insertHTML",
+      false,
+      toHtml({ text: copied.text, mentions }, undefined, sources.renderMention),
+    );
   }
 
   function keyboard(event: KeyboardEvent) {
@@ -272,89 +292,103 @@
   {#if !answer}
     <div
       id="{id}-options"
-      hidden={panel !== "options"}
+      hidden={!optionsOpen}
       class="max-h-[min(38dvh,22rem)] overflow-y-auto overscroll-contain rounded-xl border border-divider bg-surface p-3"
     >
       <div class="grid gap-3">
         <RoomComposerOptions {room} {project} {draft} />
-        <div>
-          <Button size="sm" onclick={() => showPanel(undefined)}>Done</Button>
-        </div>
+        {#key draft}{@const owner = draft}<RoomMaterials
+            {room}
+            bind:this={picker}
+            bind:selections={owner.materials}
+            bind:previews={owner.previews}
+            bind:open={materialOpen}
+          />{/key}
+        <div><Button size="sm" onclick={() => showOptions(false)}>Done</Button></div>
       </div>
     </div>
-    <div
-      id="{id}-materials"
-      hidden={panel !== "materials"}
-      class="max-h-[min(38dvh,22rem)] overflow-y-auto overscroll-contain rounded-xl border border-divider bg-surface p-3"
-    >
-      {#key draft}{@const owner = draft}<RoomMaterials
-          {room}
-          bind:this={picker}
-          bind:selections={owner.materials}
-          bind:previews={owner.previews}
-          bind:open={materialOpen}
-        />{/key}
-      <Button size="sm" class="mt-2" onclick={() => showPanel(undefined)}>Done</Button>
-    </div>
   {/if}
-  <div class="flex min-w-0 items-center gap-2 px-2">
-    {#if answer}<span id="{id}-route" class="truncate text-sm text-muted">{route} · Visible to the room</span>
-    {:else}
-      <button
-        id="{id}-route"
-        type="button"
-        class="flex min-w-0 items-center gap-1 rounded-md px-1 py-1 text-sm font-medium text-muted focus-ring hover:text-ink"
-        aria-expanded={panel === "options"}
-        aria-controls="{id}-options"
-        title={route}
-        onclick={() => showPanel(panel === "options" ? undefined : "options")}
-      >
-        <span class="line-clamp-2 text-start wrap-anywhere">{route}</span><Icon
-          name="chevron-down"
-          class={[
-            "shrink-0 transition-transform duration-(--duration-fast) motion-reduce:transition-none",
-            panel === "options" && "rotate-180",
-          ]}
-        />
-      </button>
-      {#if draft.materials.length || picker?.incomplete()}<button
-          type="button"
-          class="shrink-0 rounded px-1 text-xs text-muted underline focus-ring"
-          onclick={() => showPanel("materials")}
-          >{picker?.incomplete() ? "Finish material selection" : plural(draft.materials.length, "material")}</button
-        >{/if}
-    {/if}
-  </div>
+  {#if answer || draft.mode !== "opinions"}
+    <span class="px-2 text-sm text-muted">{route}{answer ? " · Visible to the room" : ""}</span>
+  {/if}
+  {#if message.length > 32000}
+    <p role="status" class="px-2 text-sm text-muted">
+      Shorten the message by {plural(message.length - 32000, "character")}.
+    </p>
+  {/if}
+  {#if !answer && draft.mode === "opinions" && routingIssue}
+    <p role="status" class="px-2 text-sm text-muted">{routingIssue}</p>
+  {/if}
+  {#if !answer && (draft.materials.length || picker?.incomplete())}
+    <button
+      type="button"
+      class="w-fit rounded px-2 text-sm text-muted underline focus-ring"
+      onclick={() => {
+        materialOpen = true;
+        void showOptions(true);
+      }}>{picker?.incomplete() ? "Finish material selection" : plural(draft.materials.length, "material")}</button
+    >
+  {/if}
   <div
+    bind:this={anchor}
+    onkeydowncapture={(event) => {
+      if (event.target === editor?.root && event.key === "Enter" && event.keyCode === 229) event.stopPropagation();
+    }}
     role="group"
     aria-label="Room message composer"
-    class="flex min-w-0 items-end gap-1 rounded-[1.75rem] bg-white p-1.5 shadow-sm ring-1 ring-zinc-950/10 has-focus-visible:ring-zinc-950/20 dark:bg-zinc-900 dark:shadow-none dark:ring-white/10 dark:has-focus-visible:ring-white/20"
+    class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 rounded-[1.75rem] bg-white p-1.5 shadow-sm ring-1 ring-zinc-950/10 has-focus-visible:ring-zinc-950/20 dark:bg-zinc-900 dark:shadow-none dark:ring-white/10 dark:has-focus-visible:ring-white/20"
   >
-    {#if !answer}<RoundButton
-        icon="plus"
-        label="Share material"
-        variant="secondary"
-        onclick={() => showPanel(panel === "materials" ? undefined : "materials")}
-      />{/if}
-    <textarea
-      bind:this={editor}
+    {#if !answer}<div class="col-start-1 row-start-2">
+        <RoundButton
+          icon="plus"
+          label="Message options"
+          variant="secondary"
+          onclick={() => showOptions(!optionsOpen)}
+        />
+      </div>{/if}
+    <MentionEditor
+      id="{id}-message"
+      label={answer ? "Answer question" : "Message"}
       bind:value={draft.text}
-      aria-label={answer ? "Answer question" : "Message"}
-      aria-describedby="{id}-route"
-      placeholder={answer ? "Answer the question…" : draft.mode === "note" ? "Write a note…" : "Message the room…"}
-      rows={1}
-      maxlength={32000}
+      bind:mentions={draft.mentions}
+      bind:editor
+      sources={!answer && draft.mode === "opinions" ? sources : undefined}
+      triggers={BOT_MENTION_TRIGGERS}
+      acceptChip={(m) => !answer && draft.mode === "opinions" && sources.accepts(m)}
+      {anchor}
+      placeholder={answer
+        ? "Answer the question…"
+        : draft.mode === "note"
+          ? "Write a note…"
+          : draft.mode === "opinions"
+            ? "Message all or @bot…"
+            : "Message the room…"}
+      onpaste={paste}
       onkeydown={keyboard}
-      class="field-sizing-content max-h-[min(28dvh,12rem)] min-h-9 min-w-0 flex-1 resize-none self-center overflow-y-auto overscroll-contain bg-transparent px-2 py-1.5 text-base/6 outline-none placeholder:text-muted sm:min-h-8 sm:py-1 sm:text-sm/6"
-    ></textarea>
-    <RoundButton
-      icon="arrow-up"
-      label={sendLabel}
-      tooltip={routingIssue || sendLabel}
-      variant="primary"
-      unavailable={!valid || !!failed}
-      busy={!!pending}
-      onclick={send}
-    />
+      containerClass={[answer ? "col-span-2 col-start-1" : "col-start-2", "row-start-2 self-center"]}
+      suggestionsClass="col-span-3 row-start-1 min-w-0 overflow-hidden rounded-t-2xl"
+      class="max-h-[min(28dvh,12rem)] min-h-9 overflow-y-auto overscroll-contain px-2 py-1.5 text-base/6 sm:min-h-8 sm:py-1 sm:text-sm/6"
+    >
+      {#snippet optionIcon(option)}
+        <BotAvatar participant={sources.participant(option.data.name, option.title)} size="xs" />
+      {/snippet}
+    </MentionEditor>
+    <div
+      class="col-start-3 row-start-2"
+      onpointerdowncapture={(event) => {
+        // Keep the editor focused: a blur would dismiss the picker before the send click.
+        if (choosing) event.preventDefault();
+      }}
+    >
+      <RoundButton
+        icon="arrow-up"
+        label={sendLabel}
+        tooltip={choosing ? "Choose a bot or dismiss the suggestions." : routingIssue || sendLabel}
+        variant="primary"
+        unavailable={!valid || !!failed}
+        busy={!!pending}
+        onclick={send}
+      />
+    </div>
   </div>
 </div>

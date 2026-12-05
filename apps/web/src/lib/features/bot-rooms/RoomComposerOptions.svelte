@@ -14,7 +14,7 @@
     $props();
 
   const modes = [
-    { value: "opinions", label: "Independent replies", description: "Each recipient replies to your message." },
+    { value: "opinions", label: "Group message", description: "Everyone replies unless you mention specific bots." },
     {
       value: "synthesis",
       label: "Opinions and synthesis",
@@ -29,10 +29,10 @@
 
   const turns = $derived(
     draft.mode === "consultation"
-      ? draft.recipients().length
-        ? 2 + Math.min(2, draft.recipients().length)
+      ? draft.recipients(room).length
+        ? 2 + Math.min(2, draft.recipients(room).length)
         : 1
-      : draft.recipients().length + Number(draft.mode === "synthesis"),
+      : draft.recipients(room).length + Number(draft.mode === "synthesis"),
   );
 </script>
 
@@ -47,12 +47,12 @@
   >
 {/if}
 {#if draft.mode !== "note"}
-  {#if pool.length || draft.mode !== "consultation"}
+  {#if draft.leadNeeded && (pool.length || draft.mode !== "consultation")}
     <MemberPicker
       label={draft.mode === "consultation" ? "Allow consultations with" : "Ask for a reply (up to 4)"}
       members={pool}
       limit={4}
-      bind:selected={() => draft.recipients(), (ids) => (draft.selected = ids)}
+      bind:selected={() => draft.recipients(room), (ids) => (draft.selected = ids)}
     />
   {/if}
   <Disclosure summaryClass="py-1 text-sm font-medium">

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDirs } from "@canopy/testing";
@@ -22,7 +22,7 @@ import {
 const directory = tempDirs();
 const id = () => crypto.randomUUID();
 
-function fixture() {
+function fixture(memberCount = 3) {
   const path = join(directory("room-storage-"), "gateway.sqlite");
   using db = new Database(path, { create: true });
   createSqliteSchemaV12(db);
@@ -41,13 +41,15 @@ function fixture() {
     "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,?,'{}','codex','native')",
   );
 
-  for (const bot of [a, b, c]) add.run(bot, owner, bot);
+  const memberIds = [a, b, c, ...Array.from({ length: memberCount - 3 }, id)];
+
+  for (const bot of memberIds) add.run(bot, owner, bot);
   db.query(
     "INSERT INTO bot_turns(id,bot_id,client_request_id,input,status) VALUES(?,?,'prior','Private text','completed')",
   ).run(dm, a);
   upgradeSqliteSchema(db);
 
-  return { owner, project, a, b, c, dm, path };
+  return { owner, project, a, b, c, dm, path, memberIds };
 }
 
 test("upgrading preserves private work, bounds independent opinions and replays a frozen synthesis after restart", async () => {
@@ -280,6 +282,62 @@ test("revoking a spectator's project grant fences in-flight work across grant re
     );
 
     expect(older.entries.map((e) => e.id)).toEqual([first.entries[0]!.id]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("independent opinions enqueue each addressed member once, up to the whole room", async () => {
+  const { owner, project, memberIds, path } = fixture(32);
+  const runtime = ManagedRuntime.make(sqliteLayer(path));
+
+  try {
+    const { room } = await runtime.runPromise(
+      createBotRoom(
+        owner,
+        create(ui.CreateBotRoomRequestSchema, {
+          projectId: project,
+          memberBotIds: memberIds,
+          name: "All reviewers",
+          clientRequestId: id(),
+        }),
+      ),
+    );
+
+    const message = { roomId: room!.id, expectedEpoch: room!.epoch, text: "Which risks do you see?", mode: "opinions" };
+
+    const send = (request: MessageInitShape<typeof ui.PostBotRoomMessageRequestSchema>) =>
+      runtime.runPromise(
+        postBotRoomMessage(
+          owner,
+          create(ui.PostBotRoomMessageRequestSchema, { ...message, clientRequestId: id(), ...request }),
+        ),
+      );
+
+    const subset = memberIds.slice(1, 7);
+    await expect(send({})).rejects.toThrow("Choose valid recipients");
+    await expect(send({ recipientBotIds: [...subset, id()] })).rejects.toThrow("Choose valid recipients");
+
+    for (const mode of ["synthesis", "consultation"]) {
+      await expect(send({ mode, leadBotId: memberIds[0]!, recipientBotIds: subset })).rejects.toThrow(
+        "Choose valid recipients",
+      );
+    }
+
+    const request = { clientRequestId: id(), recipientBotIds: [...subset, subset[0]!.toUpperCase()] };
+    const result = await send(request);
+    expect(result.discussions.map((discussion) => discussion.recipientBotIds)).toEqual([subset]);
+    expect(result.assignments.map((job) => job.botId)).toEqual(subset);
+    const replay = await send(request);
+    expect(replay.entries.map((entry) => entry.id)).toEqual([result.entries[0]!.id]);
+    expect(replay.assignments.map((job) => job.id)).toEqual(result.assignments.map((job) => job.id));
+
+    const full = await send({ recipientBotIds: memberIds });
+    const discussionId = full.entries.at(-1)!.discussionId;
+    expect(full.assignments.filter((job) => job.discussionId === discussionId).map((job) => job.botId)).toEqual(
+      memberIds,
+    );
+    expect(await runtime.runPromise(claimRoomJobs(owner, 32))).toHaveLength(2);
   } finally {
     await runtime.dispose();
   }
