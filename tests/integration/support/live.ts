@@ -6,7 +6,7 @@
  */
 import { DeviceLogin, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
-import { eventually, type TestGateway } from "./gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./gateway.ts";
 
 /** The instance id live threads use (`providerProfileId`). */
 const LIVE_PROFILE = "cliproxyapi";
@@ -24,7 +24,11 @@ export interface LiveProxyOptions {
  * Configures a registered worker for live turns through the proxy. Call before the worker connects (it gets the
  * configuration in its handshake); a second worker of the same gateway gets the existing instances enabled.
  */
-export async function useLiveProxy(gw: TestGateway, workerId: string, options: LiveProxyOptions): Promise<void> {
+export async function useLiveProxy(
+  gw: ScriptedTestGateway,
+  workerId: string,
+  options: LiveProxyOptions,
+): Promise<void> {
   const harnesses = options.harnesses ?? [Provider.CODEX, Provider.CLAUDE];
 
   const harness = (provider: Provider) =>
@@ -67,7 +71,7 @@ export async function useLiveProxy(gw: TestGateway, workerId: string, options: L
 
 /** Waits until the connected worker applied its configuration and reports the proxy instances available (pickable). */
 export async function liveProxyReady(
-  gw: TestGateway,
+  gw: ScriptedTestGateway,
   workerId: string,
   harnesses: readonly Provider[] = [Provider.CODEX, Provider.CLAUDE],
   timeoutMs = 60_000,
