@@ -72,9 +72,7 @@ async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0", 
     fetch: () => Response.json({ latest: "2.0.0", version: "2.0.0" }),
   });
 
-  cleanups.push(() => {
-    registry.stop(true);
-  });
+  cleanups.push(() => registry.stop(true));
   let restarted = false;
   let downloads = 0;
 

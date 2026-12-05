@@ -4,6 +4,9 @@ export function appendRecord(snapshot: ui.ThreadSnapshot, record: ui.ThreadSyncR
   const value = record.value;
 
   switch (value.case) {
+    // Protobuf leaves the oneof unset when a newer peer sends an unknown variant.
+    case undefined:
+      return;
     case "thread":
       snapshot.thread = value.value;
       break;

@@ -129,7 +129,7 @@ test("a rejected CI note waits until the active turn finishes", async () => {
     expect(await attempts()).toEqual([{ status: "failed" }]);
   } finally {
     await gw.close();
-    fixture.close();
+    await fixture.close();
   }
 }, 30_000);
 
@@ -192,7 +192,7 @@ test("finishing a turn with two undelivered CI steers keeps WorkerLink event pro
     for (const reply of replyToSteers) reply();
   } finally {
     await gw.close();
-    fixture.close();
+    await fixture.close();
   }
 }, 30_000);
 
@@ -350,7 +350,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -382,7 +382,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect((await gw.api.listThreadPullRequests({ threadId: thread })).links[0]?.watchedUntil).toBeUndefined();
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -471,7 +471,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
         });
       } finally {
         await gw.close();
-        fixture.close();
+        await fixture.close();
       }
     }, 90_000);
   }
@@ -518,7 +518,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -566,7 +566,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(merged?.text).toContain(`This watch is over (watch_id ${second})`);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -670,7 +670,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(audits).toHaveLength(1);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -736,7 +736,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(fixture.calls).toBeGreaterThan(calls + 1);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -786,7 +786,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(json(linked)).toMatchObject({ linked: true, pull_request: "itsoltech/canopy#42" });
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 });

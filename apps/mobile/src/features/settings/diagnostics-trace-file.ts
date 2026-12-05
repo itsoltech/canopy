@@ -7,7 +7,7 @@ export async function saveDiagnosticTrace(text: string) {
 
   try {
     file.create({ overwrite: true });
-    file.write(text);
+    await file.write(text);
 
     if (Platform.OS === "android") {
       const folder = await Directory.pickDirectoryAsync();

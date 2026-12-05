@@ -89,6 +89,8 @@ export async function createPullRequest(
 
   if (row && row.state !== "prepared") return mutationReceipt(await reconcileCreate(accounts, row));
 
+  let receipt: github.PullRequestMutationReceipt;
+
   try {
     const context = await createContext(
       accounts,
@@ -128,7 +130,7 @@ export async function createPullRequest(
         );
     }
 
-    const receipt = await mutationQueue({ prs, access }, async (renew) => {
+    receipt = await mutationQueue({ prs, access }, async (renew) => {
       row = await read();
 
       if (row && row.state !== "prepared") return mutationReceipt(row);
@@ -185,12 +187,12 @@ export async function createPullRequest(
 
       return sendCreate(accounts, r, claimed, context, access);
     });
-
-    return finishCreate(accounts, r, receipt);
   } catch (cause) {
     await run((s) => s.mutationDenied(owner, client, r.threadId, r.clientRequestId, r.action));
     throw githubFailure(cause);
   }
+
+  return finishCreate(accounts, r, receipt);
 }
 
 async function finishCreate(

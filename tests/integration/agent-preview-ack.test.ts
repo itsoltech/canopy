@@ -255,12 +255,14 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
       gateway.worker.link.send({ case: "agentPreview", value: { previewId, state: "ready", targetId, title } });
 
     const spy = spyOn(source, "deliver").mockImplementation((message) => {
-      deliver(message);
+      const delivery = deliver(message);
 
       if (message.payload.case === "agentPreview") {
         received = message.payload.value.frameId;
         title = message.payload.value.title;
       }
+
+      return delivery;
     });
 
     try {

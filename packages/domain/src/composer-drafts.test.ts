@@ -59,7 +59,7 @@ test("take-over notice input comparison ignores sync metadata and detects text, 
   ).toBe(false);
 });
 
-test("move receipt requests stay bounded and newest first before persistence or cross-tab pruning", () => {
+test("move receipt requests stay bounded and newest first before persistence or cross-tab pruning", async () => {
   const store = new ComposerLocalStore(
     () => {},
     () => crypto.randomUUID(),
@@ -90,10 +90,10 @@ test("move receipt requests stay bounded and newest first before persistence or 
   expect(store.sourceDraftIds()).toEqual(expected);
   expect(store.sourceDraftIds()).toHaveLength(100);
   expect(store.sourceDraftIds()).not.toContain(ids[0]);
-  store.dispose();
+  await store.dispose();
 });
 
-test("drafts survive storage reload with citations, notes, uploads and explicit choices isolated by target", () => {
+test("drafts survive storage reload with citations, notes, uploads and explicit choices isolated by target", async () => {
   const disk = new Map<string, string>();
 
   const store = new ComposerLocalStore(
@@ -131,7 +131,7 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   entry.mutationId = "durable-mutation";
   entry.publishedContent = "published";
   store.put(entry);
-  store.flush();
+  await store.flush();
   const touched = store.get(target)?.touchedAtMs;
   store.put(entry);
   expect(store.get(target)?.touchedAtMs).toBe(touched);
@@ -151,7 +151,7 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   const pending = store.make(other, "phone", "iPhone");
   pending.pendingCreate = new Uint8Array([4, 5]);
   store.put(pending);
-  store.flush();
+  await store.flush();
 
   for (const [key, raw] of disk) restored.receive(key, raw);
   expect(restored.get(other)?.pendingCreate).toEqual(pending.pendingCreate);
@@ -159,7 +159,7 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   const switched = store.make(switchTarget, "phone", "iPhone");
   switched.pendingSwitch = new Uint8Array([6, 7]);
   store.put(switched);
-  store.flush();
+  await store.flush();
 
   for (const [key, raw] of disk) restored.receive(key, raw);
   expect(restored.get(switchTarget)?.pendingSwitch).toEqual(switched.pendingSwitch);
@@ -167,13 +167,13 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   restored.remove(switchTarget);
   restored.remove(other);
   restored.remove(target);
-  restored.flush();
+  await restored.flush();
   expect(restored.list()).toEqual([]);
-  store.dispose();
-  restored.dispose();
+  await store.dispose();
+  await restored.dispose();
 });
 
-test("two tabs persist independent targets and notify only the changed target", () => {
+test("two tabs persist independent targets and notify only the changed target", async () => {
   const disk = new Map<string, string>();
 
   const persist = (key: string, raw: string | null) => {
@@ -202,8 +202,8 @@ test("two tabs persist independent targets and notify only the changed target", 
   if (!incoming.draft?.content) throw new Error("Missing content");
   incoming.draft.content.text = "B";
   b.put(incoming);
-  b.flush();
-  a.flush();
+  await b.flush();
+  await a.flush();
   expect(disk.size).toBe(2);
   expect(membership).toBe(1);
   expect(other).toBe(0);
@@ -212,10 +212,10 @@ test("two tabs persist independent targets and notify only the changed target", 
   expect(a.get(second)?.draft?.content?.text).toBe("B");
   expect(other).toBe(1);
   b.remove(second);
-  b.flush();
+  await b.flush();
   expect(disk.size).toBe(1);
-  a.dispose();
-  b.dispose();
+  await a.dispose();
+  await b.dispose();
 });
 
 test("append preserves both prompts and ranges; incoming explicit choices fill unset local choices", () => {
@@ -262,7 +262,7 @@ test("append preserves both prompts and ranges; incoming explicit choices fill u
   expect(nativeMerge.serviceTier).toBeUndefined();
 });
 
-test("scope disposal fences delayed writes and expiry/count bound the durable store", () => {
+test("scope disposal fences delayed writes and expiry/count bound the durable store", async () => {
   let writes = 0;
 
   const store = new ComposerLocalStore(
@@ -279,11 +279,11 @@ test("scope disposal fences delayed writes and expiry/count bound the durable st
     store.put(entry);
   }
 
-  store.flush();
+  await store.flush();
   expect(store.list()).toHaveLength(100);
-  store.dispose();
+  await store.dispose();
   const previous = writes;
-  store.flush();
+  await store.flush();
   expect(writes).toBe(previous);
 });
 

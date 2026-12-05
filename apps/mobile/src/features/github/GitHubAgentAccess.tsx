@@ -93,7 +93,7 @@ function AgentAccessForm({
   access: github.GitHubAgentAccessResponse;
   removeOnly: boolean;
   busy: boolean;
-  onSave: (grants: Grants) => void;
+  onSave: (grants: Grants) => Promise<void>;
 }) {
   const { projects } = useOverview();
   const bots = useBotList();
@@ -171,7 +171,7 @@ function AgentAccessForm({
         variant="primary"
         busy={busy}
         disabled={!changed}
-        onPress={() => onSave({ projectIds, botIds, allowWrites })}
+        onPress={() => void onSave({ projectIds, botIds, allowWrites })}
       />
     </>
   );

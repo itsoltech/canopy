@@ -111,7 +111,7 @@ export class DesktopUpdates {
       body: "An update is ready. Choose Restart to update in App updates or the application menu.",
     });
 
-    notice.on("click", () => this.restartIfReady());
+    notice.on("click", () => void this.restartIfReady().catch(() => this.log("could not restart for update")));
     notice.show();
   }
   status() {

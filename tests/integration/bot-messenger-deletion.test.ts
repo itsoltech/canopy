@@ -290,7 +290,7 @@ test.skipIf(!dockerAvailable)(
         try {
           await gw?.close();
         } finally {
-          slack.close();
+          await slack.close();
         }
       }
     }

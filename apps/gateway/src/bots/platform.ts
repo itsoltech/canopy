@@ -327,9 +327,9 @@ export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: St
       case "send_bot_message":
         return await action(BotStore.use((s) => s.sendToBot(user, turn, call)));
       case "schedule_wakeup":
-        return action(BotStore.use((s) => s.wakeup(turn, call)));
+        return await action(BotStore.use((s) => s.wakeup(turn, call)));
       case "cancel_schedule":
-        return action(BotStore.use((s) => s.cancelWakeup(turn.bot_id, string("schedule_id"))));
+        return await action(BotStore.use((s) => s.cancelWakeup(turn.bot_id, string("schedule_id"))));
       case "rename_thread":
         return await host.updateBotThread(
           turn,

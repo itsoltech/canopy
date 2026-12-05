@@ -104,6 +104,8 @@ export class JsonRpcPeer {
   async run(): Promise<void> {
     try {
       for await (const line of this.#transport.lines) {
+        if (this.#closed) break;
+
         if (line.trim() === "") continue;
         let message: Incoming;
 
@@ -116,9 +118,9 @@ export class JsonRpcPeer {
         this.#dispatch(message);
       }
 
-      this.#close(new RpcClosedError("codex app-server closed its output"));
+      this.close(new RpcClosedError("codex app-server closed its output"));
     } catch (error) {
-      this.#close(error instanceof Error ? error : new RpcClosedError(String(error)));
+      this.close(error instanceof Error ? error : new RpcClosedError(String(error)));
     }
   }
 
@@ -165,7 +167,7 @@ export class JsonRpcPeer {
     if (!this.#closed) this.#send(message);
   }
 
-  #close(error: Error): void {
+  close(error: Error): void {
     if (this.#closed) return;
     this.#closed = error;
 

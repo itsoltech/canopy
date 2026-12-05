@@ -67,7 +67,7 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
   }, 60_000);
   afterAll(async () => {
     await fixture?.close();
-    github.close();
+    await github.close();
   });
 
   async function link(threadId: string) {

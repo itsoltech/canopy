@@ -97,7 +97,7 @@ describe.skipIf(!dockerAvailable)("GitHub full review security", () => {
     await other?.stopSweep();
     await server?.close();
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("foreign owners, review IDs, threads and comments never reach a write", async () => {

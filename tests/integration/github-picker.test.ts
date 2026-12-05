@@ -44,7 +44,7 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
 
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   async function origin(id: string, value: string) {

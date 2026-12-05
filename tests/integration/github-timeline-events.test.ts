@@ -19,7 +19,7 @@ describe.skipIf(!dockerAvailable)("GitHub timeline event projection", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("hides mention and subscription noise without losing older activity or payload identity", async () => {

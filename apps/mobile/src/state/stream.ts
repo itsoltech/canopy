@@ -130,13 +130,8 @@ export function useStream<T>(
             ? "unavailable"
             : "connecting";
 
-  const diagnosticStart = useStreamDiagnostics(
-    connection,
-    online,
-    active,
-    epoch,
-    threadFailure ? "thread" : "subscription",
-    state.issue,
+  const diagnosticStart = useEffectEvent(
+    useStreamDiagnostics(connection, online, active, epoch, threadFailure ? "thread" : "subscription", state.issue),
   );
 
   return {

@@ -92,7 +92,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
         expect(fixture.requests).toHaveLength(after);
       } finally {
         await gw.close();
-        fixture.close();
+        await fixture.close();
       }
     }, 60_000);
 });

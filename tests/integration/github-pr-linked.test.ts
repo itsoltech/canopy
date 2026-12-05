@@ -80,7 +80,7 @@ describe.skipIf(!dockerAvailable)("linked PR summaries without replicated creden
     await lb?.close();
     await a?.close();
     await b?.close();
-    fixture?.close();
+    await fixture?.close();
   }, 30_000);
 
   test("a linked editor replaces only grants on the account's home", async () => {

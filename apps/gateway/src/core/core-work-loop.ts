@@ -395,7 +395,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
 
     run();
     this[coreState].sweepTimer ??= setInterval(run, intervalMs);
-    this.cli.start();
+    void this.cli.start();
     this.environment.sources.start();
     this.worktrees.cleanup.start();
     this.imports.runner.start();

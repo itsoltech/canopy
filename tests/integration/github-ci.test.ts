@@ -52,7 +52,7 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("failed/all/single-job use only Actions rerun endpoints; a job includes its dependents", async () => {

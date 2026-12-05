@@ -54,7 +54,7 @@ describe.skipIf(!dockerAvailable)("GitHub lifecycle preflight and durable effect
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("ready/draft, close/reopen and every repository merge method", async () => {

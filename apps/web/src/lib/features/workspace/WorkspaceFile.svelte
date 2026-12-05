@@ -216,7 +216,14 @@
   });
 
   contributeCommands(() => [
-    { id: "workspace:locate", title: "Go to line", group: "actions", run: () => (goOpen = true) },
+    {
+      id: "workspace:locate",
+      title: "Go to line",
+      group: "actions",
+      run: () => {
+        goOpen = true;
+      },
+    },
     {
       id: "workspace:save-file",
       title: "Save file",

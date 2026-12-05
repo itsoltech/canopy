@@ -88,7 +88,7 @@ test.skipIf(!dockerAvailable)(
       await core.stopSweep();
       await grpc.close();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   },
   60_000,

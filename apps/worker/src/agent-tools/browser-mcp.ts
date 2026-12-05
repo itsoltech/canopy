@@ -334,6 +334,7 @@ export class BrowserMcp implements Managed {
 
         return this.#explainAuthFailure(result);
       })
+      // oxlint-disable-next-line typescript/no-misused-promises -- Promise.finally waits for the dialog response before releasing the browser session.
       .finally(async () => {
         // Canceling beforeunload can finish the navigation before Chrome replies to the dialog command.
         await dialogs.waitForResponse();

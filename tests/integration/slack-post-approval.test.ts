@@ -59,8 +59,8 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
   }, 60_000);
   afterAll(async () => {
     await f?.close();
-    slack.close();
-    mcp.close();
+    await slack.close();
+    await mcp.close();
   });
 
   async function connectSlackBots() {

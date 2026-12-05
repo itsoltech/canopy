@@ -33,7 +33,7 @@ describe("settings expansion persistence, checks and owner boundaries", () => {
     other = new GatewayCore({ runtime: gw.runtime, userId: otherId, instanceId: "other-settings", cliLatest: latest });
   }, 60_000);
   afterAll(async () => {
-    registry.stop(true);
+    await registry.stop(true);
     other?.secrets.stop();
     await gw?.close();
   });

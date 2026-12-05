@@ -1,4 +1,4 @@
-import { clipboard, Menu, shell, type BrowserWindow } from "electron";
+import { clipboard, dialog, Menu, shell, type BrowserWindow } from "electron";
 import { ComposerMenu } from "./composer-menu.ts";
 import { contextMenuTemplate } from "./context-menu-template.ts";
 
@@ -16,7 +16,10 @@ export function attachContextMenu(
     const template = contextMenuTemplate(
       params,
       {
-        copyLink: (url) => clipboard.writeText(url),
+        copyLink: (url) =>
+          void clipboard.writeText(url).catch(() => {
+            dialog.showErrorBox("Could not copy link", "Check clipboard access, then try again.");
+          }),
         openExternal: (url) => void shell.openExternal(url).catch(() => {}),
         replaceMisspelling: (word) => contents.replaceMisspelling(word),
       },

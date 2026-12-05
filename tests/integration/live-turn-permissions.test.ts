@@ -26,7 +26,7 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
   const query = <A extends object>(statement: string, params: string[] = []) =>
     gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(statement, params)));
 
-  const apply: CommandHandler = (value, reply) => {
+  const apply = ((value, reply) => {
     if (!("threadId" in value && "turnId" in value && "permissionMode" in value))
       throw new Error("Expected live turn permissions");
     gw.worker.emit(value.threadId, value.turnId, {
@@ -34,7 +34,7 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
       value: { permissionMode: value.permissionMode },
     });
     reply(true);
-  };
+  }) satisfies CommandHandler;
 
   beforeAll(async () => {
     connector = fakeConnector();

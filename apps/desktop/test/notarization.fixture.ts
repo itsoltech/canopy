@@ -8,7 +8,8 @@ const delays: number[] = [];
 let staples = 0;
 let validations = 0;
 
-mock.module(require.resolve("@electron/notarize/lib/spawn.js"), () => ({
+// oxlint-disable-next-line anti-slop/no-module-mocking -- The isolated retry test replaces the external Apple command runner inside @electron/notarize.
+await mock.module(require.resolve("@electron/notarize/lib/spawn.js"), () => ({
   spawn: async (command: string, args: string[]) => {
     const operation = command === "xcrun" ? args.slice(0, 2).join(" ") : command;
     commands.push(operation);

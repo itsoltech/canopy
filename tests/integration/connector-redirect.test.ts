@@ -28,7 +28,7 @@ describe.skipIf(!dockerAvailable)("connector OAuth redirect selection", () => {
   afterAll(async () => {
     if (originalRedirect === undefined) delete process.env["CANOPY_OAUTH_REDIRECT_URL"];
     else process.env["CANOPY_OAUTH_REDIRECT_URL"] = originalRedirect;
-    fake?.close();
+    await fake?.close();
     await gw?.close();
   });
 

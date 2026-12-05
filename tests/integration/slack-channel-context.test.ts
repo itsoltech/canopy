@@ -205,7 +205,7 @@ test.skipIf(!dockerAvailable)(
       await f.release("shared");
       await f.release("optout");
       await f.close();
-      slack.close();
+      await slack.close();
     }
   },
   40_000,
@@ -356,7 +356,7 @@ test.skipIf(!dockerAvailable)(
       expect(await replies()).toEqual([]);
     } finally {
       await gw.close();
-      slack.close();
+      await slack.close();
     }
   },
   25_000,

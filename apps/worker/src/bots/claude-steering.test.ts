@@ -139,7 +139,7 @@ test.skipIf(!Bun.which("claude"))(
       await done.catch(() => {});
       await steering.close();
       clearTimeout(timer);
-      server.stop(true);
+      await server.stop(true);
     }
   },
   20_000,

@@ -74,7 +74,7 @@ export class CliTools {
       );
 
     const first = run();
-    this.#timer ??= setInterval(run, Math.min(this.#options.latest?.cacheMs ?? CLI_CACHE_MS, 60_000));
+    this.#timer ??= setInterval(() => void run(), Math.min(this.#options.latest?.cacheMs ?? CLI_CACHE_MS, 60_000));
     this.#timer.unref?.();
 
     return first;

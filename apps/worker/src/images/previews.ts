@@ -159,18 +159,15 @@ export class PreviewStore {
     for (const chunk of this.chunks(link, event)) send(chunk);
   }
 
-  sendEventPreviews(link: GatewayLink, event: ThreadEvent, wait: boolean) {
-    const chunks = this.chunks(link, event);
+  sendEventPreviews(link: GatewayLink, event: ThreadEvent): void {
+    this.sendFor(link, event, (chunk) =>
+      link.send({ case: "blobChunk", value: { ...chunk, threadId: event.threadId } }),
+    );
+  }
 
-    if (wait)
-      return (async () => {
-        for (const chunk of chunks)
-          await writeWorkerFrame(link, { case: "blobChunk", value: { ...chunk, threadId: event.threadId } });
-      })();
-
-    for (const chunk of chunks) link.send({ case: "blobChunk", value: { ...chunk, threadId: event.threadId } });
-
-    return undefined;
+  async writeEventPreviews(link: GatewayLink, event: ThreadEvent): Promise<void> {
+    for (const chunk of this.chunks(link, event))
+      await writeWorkerFrame(link, { case: "blobChunk", value: { ...chunk, threadId: event.threadId } });
   }
 
   private *chunks(link: GatewayLink, event: ThreadEvent) {

@@ -157,7 +157,7 @@ export function loadApprovedConsolidationSecrets(
     using _lease = path ? acquireSqliteLifecycle(path) : undefined;
     const markers = await approvedMarkers(directory, manifest, options.approvedSecretIds);
 
-    return Effect.runPromise(
+    return await Effect.runPromise(
       SqlClient.SqlClient.use((sql) => sql.withTransaction(loadEnvelopes(sql, env, manifest, markers))).pipe(
         Effect.provide(databaseLayer(consolidationDatabase(env), "canopy-projection-secrets")),
       ),

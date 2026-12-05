@@ -61,8 +61,8 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  registry.stop();
-  gitHttp.stop();
+  await registry.stop();
+  await gitHttp.stop();
 
   if (machine) {
     machine.link.close();
@@ -378,7 +378,7 @@ describe("gateway skill source resolution and maintenance", () => {
       expect(requests.every((path) => path.endsWith("/info/refs") || path.endsWith("/HEAD"))).toBe(true);
     } finally {
       await isolated.sources.stop();
-      dumb.stop(true);
+      await dumb.stop(true);
     }
 
     expect((await snapshot()).revision).toBe(before.revision);
@@ -423,7 +423,7 @@ describe("gateway skill source resolution and maintenance", () => {
       expect((await snapshot()).revision).toBe(before.revision);
     } finally {
       response.resolve(new Response("Stopped", { status: 503 }));
-      stalled.stop(true);
+      await stalled.stop(true);
       await environment.sources.stop();
     }
   });

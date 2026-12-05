@@ -88,7 +88,7 @@ export function useWorkspaceStore(client: ReturnType<typeof routedMobileClient> 
       store.connect(file.exists ? file.textSync() : null, (raw) => {
         try {
           if (!file.exists) file.create();
-          file.write(raw);
+          file.writeSync(raw);
         } catch {
           for (const view of store.views.values())
             view.error = "Tab state could not be saved. Check device storage, then retry.";

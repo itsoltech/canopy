@@ -35,7 +35,7 @@ describe.skipIf(!dockerAvailable)("connector OAuth returns", () => {
   }, 60_000);
 
   afterAll(async () => {
-    fake?.close();
+    await fake?.close();
     await gw?.close();
   });
 

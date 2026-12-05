@@ -178,7 +178,7 @@ class WindowCapture implements MacWindowCapture {
   }
 
   async #frame(): Promise<MacWindowFrame> {
-    this.#child.stdin.write(Uint8Array.of(1));
+    await this.#child.stdin.write(Uint8Array.of(1));
     await this.#child.stdin.flush();
     const header = await this.#read(24);
 

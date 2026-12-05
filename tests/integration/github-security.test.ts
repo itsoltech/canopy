@@ -30,7 +30,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   test("two owners use gRPC against the same real store, including attempt and catalogue isolation", async () => {

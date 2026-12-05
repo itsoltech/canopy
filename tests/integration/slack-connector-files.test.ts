@@ -53,7 +53,7 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
 
   afterAll(async () => {
     await f?.close();
-    mcp.close();
+    await mcp.close();
   });
 
   test("a granted bot imports a forwardable image, and a read-only thread can download it with project access", async () => {

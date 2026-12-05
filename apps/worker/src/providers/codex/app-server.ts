@@ -17,7 +17,7 @@ import {
 import type { JsonValue } from "@canopy/domain";
 import { decodeJson } from "../json.ts";
 import type { CodexAppServerLaunch } from "./launch.ts";
-import { JsonRpcPeer, RpcError, readLines } from "./rpc.ts";
+import { JsonRpcPeer, RpcClosedError, RpcError, readLines } from "./rpc.ts";
 
 /**
  * One long-lived `codex app-server` process per worker (docs/execution.md).
@@ -58,6 +58,14 @@ function appServerFailure(method: string, error: Error) {
     ...(rpc && { code: rpc.code }),
     ...(methodUnavailable && { methodUnavailable: true }),
   });
+}
+
+async function closeInput(input: Bun.FileSink): Promise<void> {
+  try {
+    await input.end();
+  } catch {
+    // The app-server may already have closed its pipe.
+  }
 }
 
 /** Requests the adapter uses, with generated bindings where available. */
@@ -172,9 +180,10 @@ export class CodexAppServer extends Context.Service<
         }),
         (proc) =>
           Effect.promise(async () => {
-            proc.stdin.end();
+            // Killing also unblocks a pending flush when the process stopped reading.
+            const ended = closeInput(proc.stdin);
             proc.kill();
-            await proc.exited;
+            await Promise.all([proc.exited, ended]);
           }),
       );
 
@@ -188,11 +197,21 @@ export class CodexAppServer extends Context.Service<
         }),
       );
 
+      const input = new WritableStream<string>({
+        async write(line) {
+          await proc.stdin.write(line);
+          await proc.stdin.flush();
+        },
+      }).getWriter();
+
       const peer = new JsonRpcPeer(
         {
           write: (line) => {
-            proc.stdin.write(line);
-            proc.stdin.flush();
+            void input.write(line).catch(() => {
+              peer.close(new RpcClosedError("codex app-server closed its input"));
+
+              if (!proc.killed) proc.kill();
+            });
           },
           lines: readLines(proc.stdout),
         },

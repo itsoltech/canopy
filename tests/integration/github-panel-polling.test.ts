@@ -51,7 +51,7 @@ test("the thread PR list refreshes pending checks after merge and publishes thei
     );
   } finally {
     await gw.close();
-    fixture.close();
+    await fixture.close();
   }
 }, 15_000);
 
@@ -96,7 +96,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
         expect(fixture.requests).toHaveLength(hiddenAt);
       } finally {
         await gw.close();
-        fixture.close();
+        await fixture.close();
         random.mockRestore();
       }
     }, 60_000);
@@ -138,7 +138,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       await stream.return();
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 
@@ -211,7 +211,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
     } finally {
       controller.abort();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 
@@ -262,7 +262,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
     } finally {
       controller.abort();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 
@@ -289,7 +289,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       expect((await gw.api.listThreadPullRequests({ threadId: thread })).links[0]!.summary?.state).toBe("merged");
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
       random.mockRestore();
     }
   }, 60_000);
@@ -333,7 +333,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
     } finally {
       controller.abort();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 });

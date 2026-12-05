@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../..");
-const plugins = ["canopy.ts", "app-boundaries.ts", "gateway.ts", "import-sources.ts", "ui-boundaries.ts"];
+
+const plugins = [
+  "canopy.ts",
+  "app-boundaries.ts",
+  "gateway.ts",
+  "import-sources.ts",
+  "no-focused-bun-tests.ts",
+  "ui-boundaries.ts",
+];
 
 /**
  * Lints `targets` in a throwaway repository with the real config and Canopy plugins. `files` maps relative paths to

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Connection } from "./stream";
 
 /** Counts real opens separately from presentation changes; no pairing or content is logged. */
@@ -26,7 +26,7 @@ export function useStreamDiagnostics(
     previous.current = connection;
   }, [connection, online, active, issue, epoch, kind]);
 
-  return useEffectEvent(() => {
+  return () => {
     if (!__DEV__) return;
     starts.current++;
 
@@ -37,5 +37,5 @@ export function useStreamDiagnostics(
       epoch,
       reason: starts.current === 1 ? "subscribe" : "resume",
     });
-  });
+  };
 }

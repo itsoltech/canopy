@@ -75,7 +75,7 @@ describe.skipIf(!dockerAvailable)("GitHub mutation security boundaries", () => {
     await other?.stopSweep();
     await server?.close();
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("foreign owner, PR, review thread and comment IDs are refused before writes", async () => {
@@ -255,6 +255,6 @@ test("SQLite resolves mixed-case receipt UUIDs and only claims the exact GitHub 
     expect(fixture.comments.has("OWN")).toBe(false);
   } finally {
     await gateway.close();
-    fixture.close();
+    await fixture.close();
   }
 }, 30_000);

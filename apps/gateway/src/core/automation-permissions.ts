@@ -359,7 +359,7 @@ export async function authorizeLocalAutomation(
 
     current.set(request.callId, lease);
 
-    return execute(core, request, lease).catch(() => refusal(request.callId));
+    return await execute(core, request, lease);
   } catch {
     return refusal(request.callId);
   }

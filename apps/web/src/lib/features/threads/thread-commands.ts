@@ -28,9 +28,9 @@ export interface ThreadCommandContext {
   readonly canGoal: boolean;
   /** An open goal: the goal command replaces it. */
   readonly goalOpen: boolean;
-  readonly stop: () => void;
+  readonly stop: () => void | Promise<void>;
   readonly openSide: () => void;
-  readonly fork: () => void;
+  readonly fork: () => void | Promise<void>;
   readonly openSchedule: () => void;
   readonly openModel: () => void;
   readonly openPermissions: () => void;

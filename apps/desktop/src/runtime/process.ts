@@ -167,7 +167,7 @@ export class Supervisor {
       }, 10_000);
 
       this.timers.add(timer);
-      entry.closed.then(() => {
+      entry.child.once("close", () => {
         clearTimeout(timer);
         this.timers.delete(timer);
       });

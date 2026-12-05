@@ -481,7 +481,11 @@ async function close(presence: string) {
     await closeGatewayStep("diagnostics", () => core.diagnostics.stop());
     await closeGatewayStep("gRPC listener", () => server?.close());
   } finally {
-    await closeGatewayStep("database runtime", () => runtime.dispose().finally(() => relocation.close()));
+    try {
+      await closeGatewayStep("database runtime", () => runtime.dispose());
+    } finally {
+      await closeGatewayStep("relocation", () => relocation.close());
+    }
   }
 }
 

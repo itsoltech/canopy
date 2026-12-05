@@ -68,7 +68,7 @@ export type CommandHandler = (
   value: NonNullable<CommandKind["value"]>,
   reply: (ok: boolean, extra?: CommandReplyExtra) => void,
   commandId?: string,
-) => void;
+) => void | Promise<void>;
 
 /** Result fields a handler adds to its command's reply. */
 export type CommandReplyExtra = Omit<MessageInitShape<typeof CommandResultSchema>, "$typeName" | "commandId" | "ok">;
@@ -436,7 +436,7 @@ export class ScriptedWorker {
       const handler = kind.case ? this.handlers.get(kind.case) : undefined;
 
       if (handler && kind.value) {
-        handler(kind.value, reply, commandId);
+        await handler(kind.value, reply, commandId);
         continue;
       }
 

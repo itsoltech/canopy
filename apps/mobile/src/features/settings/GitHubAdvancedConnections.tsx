@@ -16,7 +16,7 @@ export function GitHubAdvancedConnections({
   local: boolean;
   candidates: github.GitHubPatCandidate[];
   busy: boolean;
-  onUse: (connectorAccountId: string) => void;
+  onUse: (connectorAccountId: string) => Promise<void>;
   onChanged: () => void;
 }) {
   return (
@@ -33,7 +33,7 @@ export function GitHubAdvancedConnections({
                 title={`Use ${pat.name}`}
                 multiline
                 disabled={busy}
-                onPress={() => onUse(pat.connectorAccountId)}
+                onPress={() => void onUse(pat.connectorAccountId)}
               />
             ))}
           </SettingsActions>

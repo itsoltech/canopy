@@ -237,8 +237,11 @@ test("reads committed WAL messages without writing source files and refuses link
     expect(readImportPage(service, command).turns[0]?.prompt).toBe("Committed WAL");
     expect(treeFingerprint(t3)).toBe(before);
   } finally {
-    writer.stdin.end();
-    await writer.exited;
+    try {
+      await writer.stdin.end();
+    } finally {
+      await writer.exited;
+    }
   }
 
   const entry = (await service.scan(["t3"])).threads[0]!;

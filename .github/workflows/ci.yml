@@ -59,6 +59,8 @@ jobs:
         run: bun run typecheck
       - name: Lint
         run: bun run lint
+      - name: Type-aware lint
+        run: bun run lint:typed
       - name: Formatting
         run: bun run format:check
 

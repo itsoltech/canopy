@@ -210,7 +210,7 @@ test("a restarted bot recovers the owner's write once and refuses its receipt af
     expect(writes()).toHaveLength(1);
   } finally {
     await f.close();
-    connector.close();
+    await connector.close();
     await telegram.close();
   }
 }, 30_000);
@@ -298,6 +298,6 @@ test("bot resumes after a write and rebuilds when a previously supplied receipt 
     expect(connector.calls.filter((c) => c.name === "write_marker")).toHaveLength(1);
   } finally {
     await f.close();
-    connector.close();
+    await connector.close();
   }
 }, 30_000);

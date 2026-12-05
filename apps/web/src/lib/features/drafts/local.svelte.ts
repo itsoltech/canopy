@@ -26,7 +26,7 @@ class WebDrafts {
   }
   connect(scope: string) {
     if (this.scope === scope) return;
-    this.local.dispose();
+    void this.local.dispose();
     this.#stopStorage?.();
     this.scope = scope;
     const key = `canopy:composer-drafts:v1:${scope}`;
@@ -137,7 +137,7 @@ class WebDrafts {
       this.local.remove(target);
     }
 
-    this.local.flush();
+    void this.local.flush();
   }
 }
 

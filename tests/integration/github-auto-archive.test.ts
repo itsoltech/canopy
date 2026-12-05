@@ -21,7 +21,7 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
   }, 60_000);
   afterEach(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   const sql = (query: string, values: readonly (string | boolean)[] = []) =>

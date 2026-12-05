@@ -74,6 +74,6 @@ test("a routine reports failed, unconfirmed and accepted connector writes separa
     }
   } finally {
     await f.close();
-    connector.close();
+    await connector.close();
   }
 }, 30_000);

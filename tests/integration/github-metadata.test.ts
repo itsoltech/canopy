@@ -55,7 +55,7 @@ describe.skipIf(!dockerAvailable)("GitHub metadata ownership, conflicts and dura
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("pickers include collaborators, org members and teams, exclude the author, and degrade without Members", async () => {

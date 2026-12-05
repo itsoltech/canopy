@@ -29,7 +29,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   const list = () => gw.api.listThreadPullRequests({ threadId: thread });

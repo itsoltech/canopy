@@ -64,7 +64,7 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
   afterAll(async () => {
     await detection?.stop();
     await f?.close();
-    api.close();
+    await api.close();
   });
 
   test("full HEAD, push, changed refs, open/merged and a stack sharing one head", async () => {

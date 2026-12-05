@@ -93,7 +93,7 @@ test.skipIf(!dockerAvailable)(
       unmount();
       await network.close();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   },
   60_000,

@@ -180,8 +180,8 @@ test.each(botTestDatabases)(
       expect(sessions[1]).not.toBe(sessions[0]);
     } finally {
       await f.close();
-      prior.close();
-      next.close();
+      await prior.close();
+      await next.close();
     }
   },
   30_000,

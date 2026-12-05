@@ -61,8 +61,8 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    slack?.close();
-    mcp?.close();
+    await slack?.close();
+    await mcp?.close();
   });
   beforeEach(async () => {
     mcpTeamId = "T12345";

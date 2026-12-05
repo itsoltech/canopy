@@ -25,7 +25,7 @@ describe.skipIf(!dockerAvailable)("PR panel cache and actor boundaries", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   const requests = () =>

@@ -97,7 +97,7 @@ test.skipIf(!dockerAvailable).each(["pull request", "repository"])(
       expect(current.pullRequestRevision).toBe(linked.revision + 1n);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   },
   60_000,
@@ -166,7 +166,7 @@ test.skipIf(!dockerAvailable)(
       expect(await revision()).toBe(linked.revision + 1n);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   },
   60_000,

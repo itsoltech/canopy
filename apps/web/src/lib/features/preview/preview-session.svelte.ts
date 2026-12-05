@@ -35,14 +35,14 @@ export class PreviewSession {
   mode = $state("");
   targetId = $state("");
   targets = $state.raw<AgentPreviewTarget[]>([]);
-  readonly images = new PreviewImages((event) => this.#acknowledge?.(event));
+  readonly images = new PreviewImages((event) => void this.#acknowledge?.(event));
   get frame(): AgentPreviewEvent | undefined {
     return this.images.frame;
   }
   #queue: PreviewInputQueue | undefined;
   #stop: (() => void) | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  #acknowledge: ((frame: AgentPreviewEvent) => void) | undefined;
+  #acknowledge: ((frame: AgentPreviewEvent) => Promise<void>) | undefined;
   #fail: (() => void) | undefined;
 
   #setNotice(detail: string): void {

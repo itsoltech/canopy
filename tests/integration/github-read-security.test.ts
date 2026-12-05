@@ -81,7 +81,7 @@ describe.skipIf(!dockerAvailable)("GitHub full-read security and composer handof
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("reads jobs and logs for a PR check when GitHub omits the run's PR list", async () => {
