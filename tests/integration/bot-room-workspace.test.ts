@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { PermissionMode } from "@canopy/contracts";
+import { PermissionMode, ui } from "@canopy/contracts";
 import { pauseStream } from "./fixtures/paused-worker-stream.ts";
 import { eventually } from "./support/gateway.ts";
 import { finishGateway, member, roomView, waitForTurn } from "./fixtures/bot-room-finish.ts";
@@ -62,6 +62,11 @@ test("the selected workspace receives the owner's question once and returns only
     const blockedTool = await gw.worker.callTool({ threadId, turnId: target.turnId, tool: "get_goal", args: {} });
     expect(blockedTool.isError).toBe(true);
     expect(blockedTool.content).toContain("room");
+    await roomView(
+      gw,
+      room.id,
+      (v) => v.assignments.find((a) => a.id === assignment.turnId)?.activity === ui.BotRoomActivity.WORKSPACE_THREAD,
+    );
     gw.worker.finish(qa, assignment.turnId, "The workspace request was accepted.");
     await roomView(gw, room.id, (v) => v.entries.some((e) => e.text === "The workspace request was accepted."));
     const secretOutput = `Private execution details ${Bun.randomUUIDv7()}`;

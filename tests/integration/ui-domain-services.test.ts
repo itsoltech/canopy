@@ -294,6 +294,8 @@ describe("domain UI services on the process and Network access listeners", () =>
       members: [{ botId: member }],
     });
     expect(await codeOf(api.getBotRoom({ roomId: otherRoom }))).toBe(Code.NotFound);
+    expect(await codeOf(api.getBotRoomActivity({ roomId: otherRoom }))).toBe(Code.NotFound);
+    expect(await api.getBotRoomActivity({ roomId })).toMatchObject({ epoch: 1, lastSequence: 1n, running: {} });
     expect(await codeOf(api.postBotRoomMessage({ ...post, roomId: otherRoom, clientRequestId: randomUUID() }))).toBe(
       Code.NotFound,
     );

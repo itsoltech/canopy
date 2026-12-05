@@ -215,6 +215,7 @@ export const GATEWAY_RPC_POLICY = {
   unarchiveBot: { ...forwardHome, feedNudge: "delta" },
   listBotRooms: localOnly,
   getBotRoom: localOnly,
+  getBotRoomActivity: localOnly,
   createBotRoom: localOnly,
   updateBotRoom: localOnly,
   postBotRoomMessage: localOnly,

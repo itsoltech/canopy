@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { tick, untrack } from "svelte";
   import type { ui } from "@canopy/contracts";
   import { usePageTitle } from "#lib/page-title.svelte.ts";
@@ -44,7 +45,9 @@
 
   $effect(() => botList.use());
 
-  $effect(() => untrack(() => history.follow()));
+  const capabilities = useGatewayCapabilities();
+
+  $effect(() => untrack(() => history.follow(() => capabilities?.methods?.includes("GetBotRoomActivity") === true)));
 
   function message(origin: ui.BotRoomEntry) {
     quote = origin;

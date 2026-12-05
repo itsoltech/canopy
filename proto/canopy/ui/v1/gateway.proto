@@ -240,6 +240,7 @@ service GatewayService {
   rpc UnarchiveBot(UnarchiveBotRequest) returns (GetBotResponse);
   rpc ListBotRooms(ListBotRoomsRequest) returns (ListBotRoomsResponse);
   rpc GetBotRoom(GetBotRoomRequest) returns (BotRoomView);
+  rpc GetBotRoomActivity(GetBotRoomActivityRequest) returns (GetBotRoomActivityResponse);
   rpc CreateBotRoom(CreateBotRoomRequest) returns (BotRoomView);
   rpc UpdateBotRoom(UpdateBotRoomRequest) returns (BotRoomView);
   rpc PostBotRoomMessage(PostBotRoomMessageRequest) returns (BotRoomView);

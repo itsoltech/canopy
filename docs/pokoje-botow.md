@@ -1,6 +1,6 @@
 # Pokoje projektowe botów
 
-Status (2026-12-05, kod źródłowy). W web i Desktop lista **Bots** zawiera prywatne czaty oraz pokoje właściciela. W zwykłym czacie wiadomość bez oznaczeń kieruje pytanie do wszystkich botów w pokoju. Wzmianki wybrane przez właściciela wskazują konkretne boty, które mają odpowiedzieć. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
+Status (2026-12-05, kod źródłowy). W web i Desktop lista **Bots** zawiera prywatne czaty oraz pokoje właściciela. W zwykłym czacie wiadomość bez oznaczeń kieruje pytanie do wszystkich botów w pokoju. Wzmianki wybrane przez właściciela wskazują konkretne boty, które mają odpowiedzieć. Podczas pracy na osi czatu widać aktywność poszczególnych botów. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
 
 ## Pytanie do pokoju
 
@@ -19,11 +19,15 @@ Wpisz wiadomość i naciśnij Enter. Wszystkie boty w pokoju dostaną to samo py
 | **Opinions and synthesis** | Po zebraniu opinii od maksymalnie czterech botów prowadzący otrzymuje osobne zlecenie podsumowania. Możesz wybrać tego samego bota do obu ról. Panel o trzech opiniujących z syntezą wymaga maksymalnie czterech tur roboczych. |
 | **Shared task** | Prowadzący odpowiada sam lub zadaje pytania najwyżej dwóm różnym konsultantom z wybranej puli. Gateway zbiera odpowiedzi i przekazuje je prowadzącemu do syntezy. Konsultant może zadać właścicielowi pytanie. Odpowiedź na ten konkretny wpis wraca do oczekującej pracy. |
 
-Rozwiń wiersz pod pytaniem, np. **Independent opinions · Completed**, aby zobaczyć stan odpowiedzi każdego bota. W trakcie pracy możesz zatrzymać jedną odpowiedź lub całe zlecenie. W pokoju jednocześnie pracują maksymalnie dwa boty. Kolejni adresaci czekają w kolejce.
+## Kiedy boty pracują
+
+Przy awatarze i nazwie bota widać jego bieżącą czynność. Dwa boty mogą pracować równocześnie. Na przykład przy QA pojawia się **Reading the room…**, gdy odczyta historię lub materiał, a przy Docs **Typing…**, gdy zacznie pisać odpowiedź. Kilka botów czekających na swoją kolej zajmuje jeden wiersz. Po publikacji odpowiedzi znika dymek pracy jej autora. Gdy wszyscy odpowiedzą, na osi zostają pytanie i odpowiedzi.
+
+Otwarty pokój pobiera lekką aktualizację stanu aktywnych zleceń. Gateway przesyła identyfikator zlecenia i nazwany stan. Starszy gateway nadal udostępnia ogólny stan pracy przez zwykły odczyt pokoju.
 
 ## Termin, zatrzymanie i ponowienie
 
-Domyślny czas zbierania wynosi 15 minut. Przy wysyłce można wybrać od minuty do doby. Wcześniejsze zamknięcie zachowuje dostępne opinie i listę brakujących głosów. **Stop** anuluje pracę dla wskazanego adresata lub całej dyskusji, włącznie z oczekującą syntezą.
+Domyślny czas zbierania wynosi 15 minut. Przy wysyłce można wybrać od minuty do doby. Przy dymkach otwórz **Reply actions** (przycisk z trzema kropkami). **Stop reply from…** zatrzymuje jednego bota. **Stop request** zatrzymuje całe zlecenie wraz z oczekującą syntezą. **Close collection** kończy zbieranie wcześniej, zachowując dostępne opinie i listę brakujących głosów.
 
 Gateway zapisuje pytanie i dostawy w jednej transakcji. Powtórzenie tego samego żądania przez klienta po utracie połączenia zwraca przyjęty wpis. Zbieranie nie zajmuje workera prowadzącego. Przy zamknięciu gateway zapisuje identyfikatory i rewizje opinii oraz dopuszczonych raportów. Synteza odwołuje się do tego zestawu. Późniejsze wyniki widać w dyskusji. Odświeżenie syntezy zamawia osobną pracę na zaktualizowanym zestawie. Gdy zawiedzie sam prowadzący, można ponowić syntezę, zachowując pracę opiniujących.
 

@@ -1,9 +1,8 @@
 <script lang="ts">
   import { bots } from "@canopy/contracts";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
-  import { rise } from "#lib/shared/ui/motion.ts";
   import Button from "#lib/shared/ui/Button.svelte";
-  import BotAvatar from "./BotAvatar.svelte";
+  import BotStatusLine from "./BotStatusLine.svelte";
 
   let {
     bot,
@@ -27,17 +26,7 @@
 </script>
 
 <div role="status" aria-atomic="true">
-  {#if text}
-    <div class="flex items-center gap-2 pb-2">
-      <BotAvatar participant={bot} size="sm" alive={false} />
-      <p class="min-w-0 text-base/6 wrap-anywhere text-zinc-600 sm:text-sm/6 dark:text-zinc-400">
-        <span class="sr-only">{bot.name}: </span>
-        {#key text}
-          <span class="inline-block" in:rise>{text}</span>
-        {/key}
-      </p>
-    </div>
-  {/if}
+  {#if text}<BotStatusLine {bot} {text} class="pb-2" />{/if}
 </div>
 {#if activity === bots.BotChatActivity.WAITING_FOR_WORKER && onchangeworker}
   <div class="pb-2 pl-9">

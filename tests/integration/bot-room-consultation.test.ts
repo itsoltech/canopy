@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ui } from "@canopy/contracts";
 import { finishGateway, member, waitForTurn, roomView, dispatched } from "./fixtures/bot-room-finish.ts";
 
 test("a consultant waits for the owner's linked room answer and its report reaches one synthesis", async () => {
@@ -60,7 +61,10 @@ test("a consultant waits for the owner's linked room answer and its report reach
     );
 
     const entry = asked.entries.find((e) => e.text === questionToOwner)!;
-    expect(asked.assignments.find((a) => a.id === consult.turnId)?.status).toBe("running");
+    expect(asked.assignments.find((a) => a.id === consult.turnId)).toMatchObject({
+      status: "running",
+      activity: ui.BotRoomActivity.WAITING_FOR_YOU,
+    });
     await gw.api.postBotRoomMessage({
       ...target,
       mode: "note",
@@ -78,6 +82,8 @@ test("a consultant waits for the owner's linked room answer and its report reach
     const result = await pending;
     expect(result.isError).toBe(false);
     expect(result.content).toContain(answer);
+    const answered = await gw.api.getBotRoom({ roomId: target.roomId });
+    expect(answered.assignments.find((a) => a.id === consult.turnId)?.activity).toBe(ui.BotRoomActivity.THINKING);
     const opinion = "Verified " + answer;
     gw.worker.finish(qa, consult.turnId, opinion);
     const synthesis = await waitForTurn(gw, lead, 1);

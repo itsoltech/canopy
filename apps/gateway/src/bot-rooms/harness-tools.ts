@@ -8,6 +8,7 @@ import { SqlClient } from "effect/sql";
 import { consultRoomJob, postRoomQuestion, readRoomAnswer, readRoomHistoryPage, roomJobContext } from "./execution.ts";
 import { jobById, jobScope, transaction, invalid } from "./access.ts";
 import { roomMaterialReadsCurrent } from "./room-material-access.ts";
+import { noteRoomAction } from "./activity.ts";
 import { roomToolCatalog } from "./harness-command.ts";
 import { delegateRoomThread } from "./thread-delegation.ts";
 import { readRoomMaterial } from "../bots/room-material-tool.ts";
@@ -166,6 +167,7 @@ export async function handleRoomTool(core: GatewayCore, connection: WorkerConnec
   try {
     const value = await roomToolValue(core, connection, call, args);
     const content = JSON.stringify(value);
+    await actions.run(SqlClient.SqlClient.use((sql) => noteRoomAction(sql, owner, call.turnId, call.toolName)));
 
     return create(AgentToolResultSchema, { callId: call.callId, content, resultJson: content });
   } catch {

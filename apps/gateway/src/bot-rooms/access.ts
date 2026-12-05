@@ -75,7 +75,9 @@ export interface JobRow {
 }
 
 export function room(sql: RoomSql, owner: string, id: string) {
-  return sql<RoomRow>`SELECT r.* FROM bot_rooms r JOIN projects p ON p.id=r.project_id AND p.owner_user_id=r.owner_user_id
+  return sql<
+    RoomRow & { sequence: string }
+  >`SELECT r.*,CAST(r.last_seq AS TEXT) AS sequence FROM bot_rooms r JOIN projects p ON p.id=r.project_id AND p.owner_user_id=r.owner_user_id
  WHERE r.id=${id} AND r.owner_user_id=${owner} AND NOT p.config_deleted`.pipe(
     Effect.flatMap((rows) => one(rows, "Room")),
   );
