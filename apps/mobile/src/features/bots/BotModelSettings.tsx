@@ -1,11 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { selectBotModel } from "./bot-creation-models";
+import { useState } from "react";
 import { View } from "react-native";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
-import { Provider, type bots } from "@canopy/contracts";
+import { Provider, type bots, type ui } from "@canopy/contracts";
 import { splitId, nodeRef } from "@canopy/domain/computers";
 import { useOverview } from "../../state/overview";
 import { PickerSheet, SelectField } from "../../ui/Picker";
-import { useModelCatalog, modelSections, type ModelChoice } from "../models/catalog";
+import { useModelCatalog, modelSections, type ModelChoice, type ModelSection } from "../models/catalog";
 import { ModelPickerSheet, EffortPickerSheet } from "../models/ModelPicker";
 import { SpeedIcon, SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { useWorkerOptions } from "../computers/worker-options";
@@ -16,24 +17,41 @@ export function BotModelSettings({
   config,
   onChange,
   disabled,
-  renderFields,
 }: {
   bot: bots.Bot;
   config: bots.BotConfiguration;
   onChange: (c: bots.BotConfiguration) => void;
   disabled: boolean;
-  renderFields?: (fields: { model: ReactNode; runtime: ReactNode }) => ReactNode;
 }) {
   const { workers } = useOverview();
-  const workerOptions = useWorkerOptions();
-  const [picker, setPicker] = useState("");
   const homeWorkers = workers.filter((w) => splitId(w.id).node === (bot.nodeId ? nodeRef(bot.nodeId) : undefined));
   const automaticWorker = homeWorkers.find((w) => w.online);
   const worker = config.workerId ? homeWorkers.find((w) => w.id === config.workerId) : automaticWorker;
 
   const catalog = useModelCatalog(worker?.id);
   const sections = modelSections(worker, catalog).filter((section) => supportsIsolatedRuns(section.provider));
-  const creating = !!renderFields;
+
+  return <BotModelFields {...{ config, onChange, disabled, sections, homeWorkers }} />;
+}
+
+export function BotModelFields({
+  config,
+  onChange,
+  disabled,
+  sections,
+  homeWorkers,
+  creating = false,
+}: {
+  config: bots.BotConfiguration;
+  onChange: (config: bots.BotConfiguration) => void;
+  disabled: boolean;
+  sections: ModelSection[];
+  homeWorkers: ui.Worker[];
+  creating?: boolean;
+}) {
+  const workerOptions = useWorkerOptions();
+  const [picker, setPicker] = useState("");
+  const worker = homeWorkers.find((item) => item.id === config.workerId);
 
   const choice = sections
     .flatMap((s) => s.choices)
@@ -67,24 +85,10 @@ export function BotModelSettings({
   const tuning = <BotTuningFields config={config} choice={choice} disabled={disabled} onPick={setPicker} />;
 
   return (
-    <View style={{ gap: creating ? 16 : 12 }}>
-      {renderFields ? (
-        renderFields({
-          model: modelField,
-          runtime: (
-            <View style={{ gap: 12 }}>
-              {workerField}
-              {tuning}
-            </View>
-          ),
-        })
-      ) : (
-        <>
-          {workerField}
-          {modelField}
-          {tuning}
-        </>
-      )}
+    <View style={{ gap: 12 }}>
+      {workerField}
+      {modelField}
+      {tuning}
       <PickerSheet
         title="Runs on"
         visible={picker === "worker"}
@@ -95,30 +99,14 @@ export function BotModelSettings({
             options: [{ value: "", label: "Automatic", badge: undefined }, ...workerOptions(homeWorkers)],
           },
         ]}
-        onSelect={(workerId) =>
-          onChange(workerConfiguration(config, workerId, creating, (workerId || automaticWorker?.id) === worker?.id))
-        }
+        onSelect={(workerId) => onChange(workerConfiguration(config, workerId, creating))}
       />
       <ModelPickerSheet
         visible={picker === "model"}
         onClose={() => setPicker("")}
         sections={sections}
         value={choice?.key}
-        onSelect={(m) =>
-          onChange({
-            ...config,
-            provider: m.provider,
-            providerInstance: m.profileId || "native",
-            model: m.model,
-            effort: m.defaultEffort,
-            serviceTier:
-              m.provider === config.provider &&
-              (m.profileId || "native") === config.providerInstance &&
-              (config.serviceTier === "default" || m.serviceTiers.includes(config.serviceTier))
-                ? config.serviceTier
-                : "",
-          })
-        }
+        onSelect={(m) => onChange(selectBotModel(config, m))}
       />
       <SpeedPickerSheet
         visible={picker === "speed"}
@@ -138,10 +126,10 @@ export function BotModelSettings({
   );
 }
 
-function workerConfiguration(config: bots.BotConfiguration, workerId: string, creating: boolean, sameWorker: boolean) {
+function workerConfiguration(config: bots.BotConfiguration, workerId: string, creating: boolean) {
   if (!creating) return { ...config, workerId, serviceTier: "" };
 
-  if (sameWorker) return { ...config, workerId };
+  if (config.workerId === workerId) return config;
 
   return {
     ...config,

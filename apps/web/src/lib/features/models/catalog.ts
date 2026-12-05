@@ -123,7 +123,9 @@ export function profileCatalog(
   provider: ProviderKey,
   profileId: string,
 ): ProfileModels | undefined {
-  return catalog?.profiles.find((p) => p.provider === Provider[provider] && profileIdValue(p.profileId) === profileId);
+  return catalog?.profiles.find(
+    (p) => p.provider === Provider[provider] && profileIdValue(p.profileId) === profileIdValue(profileId),
+  );
 }
 
 /** The catalog entry for a model id: by id, else the model an alias resolves to. Hidden ones too. */

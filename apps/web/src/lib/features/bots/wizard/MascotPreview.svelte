@@ -40,18 +40,12 @@
   });
 </script>
 
-<div
-  class={[
-    "grid min-w-0 justify-items-center gap-1",
-    !compact && "rounded-2xl bg-zinc-950/3 px-4 py-3 dark:bg-white/4",
-    className,
-  ]}
->
+<div class={["grid min-w-0 justify-items-center", className]}>
   <button
     type="button"
     class={[
       "t-icon-swap cursor-pointer rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-500",
-      compact ? "size-16" : "size-40",
+      compact ? "size-16" : "size-28 sm:size-32",
     ]}
     data-state={slot}
     aria-label={`Play with ${name.trim() || "your bot"}`}
@@ -65,7 +59,7 @@
         reaction={name}
         event={play}
         playful
-        class={compact ? "size-16" : "size-40"}
+        class="size-full"
       /></span
     >
     <span class="t-icon" data-icon="b"
@@ -76,13 +70,10 @@
         reaction={name}
         event={play}
         playful
-        class={compact ? "size-16" : "size-40"}
+        class="size-full"
       /></span
     >
   </button>
-  {#if !compact}<p class="max-w-full truncate text-base/6 font-medium sm:text-sm/6">
-      {name.trim() || "Your new bot"}
-    </p>{/if}
 </div>
 
 <style>

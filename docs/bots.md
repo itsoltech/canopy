@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-05, kod źródłowy). W webie, na desktopie i telefonie formularz tworzenia bota pokazuje podgląd maskotki, nazwę, kształty i kolory. Przy dostępnym modelu wystarczy wpisać nazwę i zatwierdzić. Profil grupuje rutyny, wyzwalacze i przypomnienia. [Kreator](bots-wizard.md) · [Panel rozmowy](#panel-rozmowy)
+
 Status (2026-12-05, kod źródłowy). Instrukcje dla wątku delegowanego
 z komunikatora wskazują przekazanie zweryfikowanego pliku botowi, jeśli
 rozmowa źródłowa może go otrzymać. [Połączenie z wątkami](#połączenie-z-wątkami)
@@ -1536,15 +1538,16 @@ usuń rutynę i anuluj przypomnienie; tworzenie/edycja treści odbywa się przez
 
 ### Panel rozmowy
 
-Na `/bots/:botId` przycisk **Bot details** w oszronionym nagłówku otwiera prawą kolumnę
+Na `/bots/:botId` kliknięcie nazwy, awatara lub przycisku **Bot details** w nagłówku otwiera prawą kolumnę
 336 px od `lg` (1024 px). Czat dostaje pozostałą szerokość. Preferencja desktopowa jest
 w `localStorage` pod `canopy:bot-details:<owner_user_id>`, wspólna dla botów właściciela;
 brak dostępu do storage nie blokuje UI. Poniżej `lg` przycisk otwiera istniejący `Dialog`
 (dolny panel na telefonie); przy wejściu na telefon modal pozostaje zamknięty. Grupy
 i podgląd wymian bot–bot nie dostają tego przycisku — rutyny należą do jednego bota.
 
-Panel pokazuje dużą żywą maskotkę, nazwę, model/dostawcę, przycisk ustawień, rutyny
-i aktywne przypomnienia jednorazowe. Wiersz rutyny: tytuł, serwerowy opis crona,
+Profil pokazuje maskotkę, nazwę i model bota. **Edit bot** otwiera ustawienia.
+Prośby wymagające odpowiedzi są widoczne od razu. W sekcji **Automation** można rozwinąć
+rutyny, wyzwalacze i aktywne przypomnienia jednorazowe. Każdy wiersz podaje ich liczbę. Wiersz rutyny: tytuł, serwerowy opis crona,
 przełącznik z zestawu UI, menu usunięcia z potwierdzeniem, strefa/następny termin
 i dyskretny ostatni wynik. Brak formularza tworzenia lub edycji: pusty stan podaje
 przykład prośby do bota. Sekcje składa `DetailsSection`; `BotDetailsPanel` ma dodatkowy
@@ -2636,10 +2639,11 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   regiony nazwane pytaniem/akcją, litery opcji jako skróty, cele dotykowe 48 px
   (`TouchTarget`) na urządzeniach dotykowych.
 - **Tworzenie**: „Create bot” po prawej stronie wyszukiwarki sidebara otwiera `CreateBotWizard`;
-  `oncreate` zapisuje `CreateBot` i otwiera rozmowę. Adapter `botWizardInstances`
+  `oncreate` zapisuje `CreateBot` i otwiera rozmowę. Adapter `botCreationInstances`
   (`features/bots/live.ts`) wybiera dostępność według
   katalogu harnessu (klucz `CLAUDE:id` / `CODEX:id` / `GROK:id`). Native i proxy
-  są dostępne; wykonanie wymaga workera. Otwarcie kreatora pobiera
+  są dostępne; wykonanie wymaga workera. Formularz zaczyna się od maskotki i nazwy. Wybrany
+  model i worker są dostępne do zmiany przed utworzeniem bota. Otwarcie kreatora pobiera
   definicje i katalogi ponownie; podczas pobierania pokazuje stan ładowania. Zmiany instancji,
   modeli i wersji konfiguracji odświeżają dane bez przechodzenia do Threads.
   API komponentów: [bots-wizard.md](bots-wizard.md).
@@ -2651,8 +2655,8 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   z reaktywnego `page.url` i tworzyło cykl efektu.
   Tło zaznaczenia wskazuje tylko otwartą rozmowę i pozostaje widoczne na hoverze;
   praca bota nie dodaje tła. Fokus klawiatury ma osobny obrys.
-- **Ustawienia** (`settings/BotSettingsHost`, jeden host w głównym layoucie): kliknięcie
-  awatara/nazwy w nagłówku lub **Edit bot…** w menu nagłówka i sidebara otwiera dialog,
+- **Ustawienia** (`settings/BotSettingsHost`, jeden host w głównym layoucie): **Edit bot** w profilu
+  lub menu nagłówka i sidebara otwiera dialog,
   na telefonie dolny panel. Sekcje: Appearance (wspólne `EditBotAppearance`, własny hex),
   Instructions, Model (instancja, model harnessu, effort, Runs on), Permissions, Connections i Danger zone.
   Zapis `UpdateBot` optymistycznie aktualizuje wspólną listę, nagłówek i awatar; błąd cofa

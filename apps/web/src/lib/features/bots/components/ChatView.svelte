@@ -54,6 +54,7 @@
     onapprove,
     onpolicy,
     onretry,
+    onprofile,
     onchangemodel,
     onchangeworker,
     onreact,
@@ -97,6 +98,7 @@
     onapprove?: ((approvalId: string, answer: ApprovalAnswer) => void) | undefined;
     onpolicy?: ((policy: ApprovalPolicy) => void) | undefined;
     onretry?: (() => void) | undefined;
+    onprofile?: ((button: HTMLButtonElement) => void) | undefined;
     onchangemodel?: (() => void) | undefined;
     onchangeworker?: (() => void) | undefined;
     onreact?: ((messageId: string, emoji: string, active: boolean) => void) | undefined;
@@ -232,7 +234,14 @@
   {@attach intake.zone}
 >
   <div class="relative flex min-h-0 flex-1 flex-col">
-    <ConversationHeader {conversation} {subtitle} state={mascotState} event={messageEvent} class="relative z-10">
+    <ConversationHeader
+      {conversation}
+      {subtitle}
+      {onprofile}
+      state={mascotState}
+      event={messageEvent}
+      class="relative z-10"
+    >
       {#snippet actions()}
         <span
           role="status"

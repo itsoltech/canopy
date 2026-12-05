@@ -76,7 +76,7 @@
 
 <GallerySection
   title="Create and edit bots"
-  description="Live appearance and the composer’s model picker. Canopy Bot, Sync Bot and Orbit are already taken. Saves use gallery data."
+  description="Try a name, shape and color. Canopy Bot, Sync Bot and Orbit are already taken. Saves use gallery data."
   class={className}
 >
   <div class="flex flex-wrap items-center gap-3">

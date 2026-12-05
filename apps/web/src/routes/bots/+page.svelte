@@ -12,7 +12,7 @@
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
-  import { botWizardInstances } from "#lib/features/bots/live.ts";
+  import { botCreationInstances } from "#lib/features/bots/live.ts";
   import { takeLastOpenedBot } from "#lib/features/bots/last-opened.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import CreateBotWizard, { type CreateBotDraft } from "#lib/features/bots/wizard/CreateBotWizard.svelte";
@@ -53,7 +53,7 @@
     ).values(),
   ]);
 
-  const options = $derived(botWizardInstances(availableInstances, [...catalogs.workers.values()]));
+  const options = $derived(botCreationInstances(availableInstances, [...catalogs.workers.values()], overview.workers));
 
   const status = $derived(
     error ? "error" : loading ? "loading" : loaded && options.every((i) => !i.models.length) ? "setup" : undefined,

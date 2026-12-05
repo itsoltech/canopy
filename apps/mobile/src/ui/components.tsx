@@ -24,6 +24,7 @@ export function ScreenHeader({
   title,
   loading = false,
   subtitle,
+  titleControl,
   back = true,
   left,
   right,
@@ -31,6 +32,7 @@ export function ScreenHeader({
   title: string;
   loading?: boolean;
   subtitle?: string;
+  titleControl?: ReactNode;
   back?: boolean;
   /** Replaces the back button (the sidebar toggle on wide windows). */
   left?: ReactNode;
@@ -67,9 +69,11 @@ export function ScreenHeader({
         {loading ? (
           <Skeleton style={{ width: "60%", height: 20 }} />
         ) : (
-          <Text numberOfLines={1} style={[styles.label, { color: c.text }]}>
-            {title}
-          </Text>
+          (titleControl ?? (
+            <Text numberOfLines={1} style={[styles.label, { color: c.text }]}>
+              {title}
+            </Text>
+          ))
         )}
       </View>
       {right}

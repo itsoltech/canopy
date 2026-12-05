@@ -1,12 +1,12 @@
 # Tworzenie bota i edycja wyglądu
 
-Status (2026-12-02, kod źródłowy). Web i desktop używają `ModelControls` z kompozytora wątku przy tworzeniu bota, w ustawieniach i przy zmianie modelu po błędzie odpowiedzi.
+Status (2026-12-05, kod źródłowy). W webie i na desktopie właściciel od razu widzi nazwę, maskotkę, kształty i kolory. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
 
 Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego. Pickery pochodzą z `features/models` i korzystają z kontekstu powłoki aplikacji (m.in. ulubione modele).
 
 Produkcyjna sekcja `/bots` podłącza `CreateBotWizard` do `CreateBot` przez BFF.
-Adapter instancji i modeli jest w `features/bots/live.ts`; szczegóły runtime'u i API:
-[bots.md](bots.md). Adapter zachowuje ID modeli i aliasy harnessu (`default`, `opus`…),
+Adapter instancji i modeli jest w `features/bots/live.ts`. Wykonanie tur opisuje
+[dokumentacja botów](bots.md). Adapter zachowuje ID modeli i aliasy harnessu (`default`, `opus`…),
 oferuje native i proxy dla Claude, Codex i Groka. Wykonanie tury wymaga workera
 z włączoną instancją; bez przypięcia pierwsza tura stosuje regułę domyślnego wyboru.
 
@@ -32,11 +32,11 @@ z włączoną instancją; bez przypięcia pierwsza tura stosuje regułę domyśl
 <CreateBotWizard bind:open {instances} {existingNames} oncreate={create} />
 ```
 
-`BotProviderInstance` ma pola `{ id, models, modelsByWorker?, automaticModels? }`.
+`BotProviderInstance` przekazuje modele instancji, katalogi poszczególnych workerów i listę dla opcji **Automatic**.
 `id` to klucz dostawcy i profilu z opcji modelu, np. `CODEX:native`.
 Kreator zwraca go wraz z modelem w szkicu. Device login i proxy są równoprawne.
 `modelsByWorker` zawęża katalog po wyborze workera, a `automaticModels` dla opcji Automatic.
-Picker pokazuje instancje z dostępnymi modelami.
+Przy tworzeniu `botCreationInstances` uzupełnia katalog o `readyModelsByWorker` i `readyAutomaticModels`. Formularz preferuje model obsługiwany przez wszystkie dostępne lokalne workery danej instancji. Przy rozłącznych katalogach dobiera konkretną parę worker–model. W **Advanced options** można sprawdzić i zmienić ten wybór. Jeśli model jest znany, ale worker jest offline, formularz informuje, że na odpowiedź trzeba poczekać.
 
 Opcjonalne `loading`, `loadError` i `onreload` obsługują ładowanie oraz ponowienie pobrania.
 Podczas ładowania i błędu pobrania wybór providerów jest zastąpiony odpowiednim stanem,
@@ -55,6 +55,7 @@ workera i resynchronizacji strumienia. Dopiero zakończone pobranie może pokaza
   workerId: string;              // "" = automatyczny wybór przy pierwszej turze
   model: string;                 // ModelOption.model, także "" = domyślny model
   effort: string | undefined;    // undefined = domyślny effort modelu
+  serviceTier?: string | undefined; // prędkość wybrana dla modelu
 }
 ```
 
@@ -75,9 +76,9 @@ workera i resynchronizacji strumienia. Dopiero zakończone pobranie może pokaza
 
 Picker modelu ma zakładki instancji dostawców, ulubione i wyszukiwanie. Kliknięcie zakładki zmienia widok listy. Wybranie modelu ustawia też jego instancję. Poziom rozumowania i prędkość mają własne kontrolki, gdy model je obsługuje. Wybór „Runs on” zawęża katalog do wybranego workera. Przy pustym katalogu formularz pokazuje link do Settings → Providers i blokuje utworzenie bota.
 
-Podgląd 64 px sąsiaduje z nazwą. Tworzenie ukrywa 14 kształtów, 11 kolorów i picker HSV/HEX za „Customise appearance”; edycja samego wyglądu pokazuje je od razu, bez pól modelu. Niepoprawny kolor przy zatwierdzeniu rozwija sekcję i kieruje fokus do pola HEX. Siatka kształtów ma pięć kolumn na telefonie i siedem od `sm`. Stopka z akcjami pozostaje przy dolnej krawędzi. Telefon używa istniejącego bottom sheet `Dialog`; własne wrappery kontrolują odstępy bez nadpisywania pozycjonowania/paddingu pickerów.
+Podczas tworzenia większy podgląd maskotki znajduje się nad polem nazwy. Edycja wyglądu ma mniejszy podgląd przy nazwie. W obu widokach kształty i kolory są widoczne od razu. Opcja własnego koloru otwiera picker HSV/HEX. Siatka kształtów ma pięć kolumn na telefonie i siedem od `sm`. Na telefonie formularz otwiera się w dolnym panelu ze stopką z akcjami.
 
-`AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. Sekcje korzystają z kitowego `Disclosure`, jego tokenów ruchu i obsługi reduced motion. `MascotFace` renderuje te same ścieżki SVG w podglądzie i `BotAvatar` (opcjonalny prop `appearance`). Stary hash oraz siedem dotychczasowych kształtów pozostają niezmienione, więc istniejące generowane awatary zachowują tożsamość.
+`AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. `MascotFace` renderuje te same ścieżki SVG w podglądzie i `BotAvatar`.
 
 Podgląd używa crossfade ze skalą według przepisu icon swap z `transitions-dev` i istniejących tokenów ruchu. Kolor przechodzi płynnie; wpisanie nazwy powoduje małe podbicie; oczy mrugają co 5,5 s. `prefers-reduced-motion` wyłącza te animacje. Oczy wybierają biały lub ciemny kolor według kontrastu luminancji sRGB, niezależnie od motywu.
 
