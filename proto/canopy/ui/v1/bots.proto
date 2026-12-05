@@ -215,7 +215,7 @@ message BotTrigger {
   string instructions = 4;
   // Event type from the trigger catalogue, e.g. thread.turn_finished.
   string event = 5;
-  // The validated filter (scope, where, exclude_own, coalesce_seconds, max_turns_per_hour) as JSON.
+  // The validated event trigger filter as JSON.
   string filter_json = 6;
   // Plain-language summary of the filter, made by the gateway.
   string description = 7;

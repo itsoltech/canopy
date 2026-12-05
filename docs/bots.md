@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-05, kod źródłowy). Gdy bot jest wolny, gateway od razu kolejkuje turę dla każdego dopasowania aktywnej reguły, bez limitu godzinowego. Podczas tury bota grupuje kolejne zdarzenia osobno dla każdego wyzwalacza. Reguły wstrzymane przez dawny limit czekają, aż właściciel je wznowi. [Obsługa zdarzeń](#zapis-dopasowanie-i-tura)
+
 Status (2026-12-05, kod źródłowy). Bot może sprawdzić, co stało się z wcześniejszą wysyłką lub zleceniem po odbudowie sesji. Rutyny rozróżniają oczekiwanie na zgodę, przyjęcie żądania, wykonanie, odmowę, błąd i niepotwierdzony wynik. [Historia i potwierdzenia](#odczyt-historii-przez-bota)
 
 Status (2026-12-05, kod źródłowy). W webie, na desktopie i telefonie formularz tworzenia bota pokazuje podgląd maskotki, nazwę, kształty i kolory. Przy dostępnym modelu wystarczy wpisać nazwę i zatwierdzić. Profil grupuje rutyny, wyzwalacze i przypomnienia. [Kreator](bots-wizard.md) · [Panel rozmowy](#panel-rozmowy)
@@ -1576,7 +1578,8 @@ zmieniło. Bot bez wyzwalacza nie dostaje żadnych zdarzeń.
 
 Wyzwalacz jest wierszem `bot_routines` z `kind = 'trigger'` (migracja **0229**):
 bez crona, z typem zdarzenia (`event`), filtrem (`filter`), rewizją z czasem jej
-ostatniej zmiany (`revised_at`), stanem `auto_paused` i licznikiem godzin na limicie. Tury wyzwalacza mają `routine_id`
+ostatniej zmiany (`revised_at`). Pole `auto_paused` zachowuje stan reguł wstrzymanych
+przez dawny limit godzinowy. Tury wyzwalacza mają `routine_id`
 tego wiersza. Dzięki temu pochodzenie, ukryty transkrypt, delegowanie, raporty
 obserwowanych wątków, [parkowanie](#parkowane-pytania-i-zgody-rutyn), zatrzymanie
 i przeniesienie działają jak w rutynach. Listy i narzędzia rutyn pomijają wiersze
@@ -1589,12 +1592,13 @@ Katalog typów i walidacja filtra są w `@canopy/domain/bot-triggers`. Filtr ma:
   konkretnego zasobu, a pusty zakres jest błędem. Najwyżej 20 identyfikatorów.
   Identyfikatory w jednym rodzaju łączy „lub”, różne rodzaje „i”;
 - `where`: warunki `eq`, `in`, `gte`, `lte` na polach typu, bez wolnego tekstu;
-- `exclude_own` (domyślnie włączone), `coalesce_seconds` (30–3600, domyślnie 300)
-  i `max_turns_per_hour` (1–12, domyślnie 4).
+- `exclude_own` (domyślnie włączone).
 
+Opóźnienie wynosi zawsze 0 sekund. Dotyczy to także wcześniej zapisanych reguł,
+niezależnie od dawnych wartości `coalesce_seconds` i `max_turns_per_hour`.
 Gateway sprawdza przy zapisie i włączeniu, że zasoby należą do właściciela i istnieją.
 Opis zwykłym językiem, np. „When a thread turn finishes in project canopy, if status
-is failed; at most 4 runs an hour”, powstaje na serwerze i trafia do `schedule_text`.
+is failed”, powstaje na serwerze i trafia do `schedule_text`.
 
 | Typ | Źródło | Zakres | Pola |
 | --- | --- | --- | --- |
@@ -1635,12 +1639,13 @@ Przy wybranych projektach wejście tury wymienia tylko aktualnie dostępne
 zdarzenia i podaje ich liczbę. Wyzwalacz limitu profilu pozostaje niezależny od
 projektów.
 
-1. Wyzwalacz PostgreSQL tabeli źródłowej (migracja **0230**) wywołuje
-   `bot_trigger_record` w transakcji faktu. Funkcja szuka po indeksie
-   `bot_trigger_scopes`, jednym odczytem na zasób zdarzenia, włączonych wyzwalaczy,
-   których zakres go obejmuje.
-   Tylko wtedy zapisuje `bot_trigger_events` z identyfikatorami, polami typu i listą
-   kandydatów z ich rewizjami. Wiersz nie zawiera treści. Wiersze zakresów istnieją
+1. Wyzwalacz SQLite tabeli źródłowej zapisuje zdarzenie przez widok
+   `canopy_bot_trigger_occurrence` w tej samej transakcji co zmiana źródła.
+   Gateway wyszukuje w `bot_trigger_scopes` włączone wyzwalacze, których zakres
+   obejmuje zasób zdarzenia.
+   Jeśli znajdzie co najmniej jednego kandydata, zapisuje w `bot_trigger_events`
+   identyfikatory zasobów, pola zdarzenia oraz identyfikatory i rewizje wyzwalaczy.
+   Wiersz nie zawiera treści. Wiersze zakresów istnieją
    tylko dla włączonych, niewstrzymanych wyzwalaczy.
 2. Pętla kolejki bota (`bots/trigger-matcher.ts`) bierze porcję zdarzeń właściciela
    pod blokadą modułu; przy wyłączonych Bots je usuwa. Zdarzenie zapisane przed ostatnim
@@ -1652,16 +1657,17 @@ projektów.
    czeka (`held_until`): wycofanie je dopasuje, zatwierdzenie odrzuci.
    Pomija tury obserwowane przez bota (ich raport przychodzi z obserwacji, także po
    dostarczeniu), a przy `exclude_own` także wątki uruchomione przez niego i tury z jego
-   wiadomością (wejście lub steer). Dopasowane zdarzenie trafia do otwartej partii tej
-   rewizji jako projekcja z nazwami zasobów. Partia trzyma licznik i ostatnie 50 projekcji.
-3. Partia zamyka się po oknie ciszy albo po 20 zdarzeniach (`bots/trigger-flush.ts`).
-   Gateway czyta ją ponownie pod blokadami w kolejności moduł, bot, wyzwalacz, partia.
-   Gdy trwa tura tego wyzwalacza, partia czeka 30 sekund (`check_after`). Po wyczerpaniu
-   limitu godzinowego czeka do zwolnienia miejsca i dalej zbiera zdarzenia. Wstrzymane
-   partie nie zajmują miejsca nowszym. Licznik liczy kolejne godziny zegarowe z partią
-   wstrzymaną na limicie; przebiegi pomiędzy nimi go nie zerują. Trzecia z kolei taka
-   godzina wstrzymuje wyzwalacz, usuwa jego zakresy i dodaje do czatu wpis „Paused
-   trigger ‹title›: it fired too often”. Przed utworzeniem tury gateway usuwa z partii
+   wiadomością (wejście lub steer). Partia zawiera identyfikatory dopasowanych zdarzeń i nazwy
+   ich zasobów. Mieści do 50 zdarzeń. Nadmiarowe zdarzenia pozostają w trwałej kolejce
+   źródłowej do obsłużenia w następnej partii.
+3. Gdy bot jest wolny, gateway od razu kolejkuje turę z pierwszym aktualnym zdarzeniem. Przed decyzją ponownie
+   odczytuje partię pod blokadami w kolejności moduł, bot, wyzwalacz, partia.
+   Zdarzenia, które przyszły do wolnego bota, zachowują osobne tury, także przy
+   odczycie kilku zdarzeń w jednym cyklu kolejki. Dopasowania do jednej reguły
+   zebrane w czasie tej samej tury bota trafiają do wspólnej partii. Dotyczy to
+   również tury uruchomionej przez inny wyzwalacz. Po zwolnieniu bota taka partia może uruchomić jedną turę.
+   Wyzwalacz pozostaje aktywny niezależnie od liczby przebiegów w ciągu godziny.
+   Przed utworzeniem tury gateway usuwa z partii
    zdarzenia, których zasób nie jest już właściciela lub nie jest widoczny, z usuniętych,
    przeniesionych lub zarchiwizowanych wątków, rozwiązane prośby, przejrzane nawyki oraz
    zdarzenia typów wątków przy wyłączonym module Threads. Pusta partia nie uruchamia
@@ -1694,13 +1700,15 @@ projektów.
    jako `FAILED` z tym samym kodem, bo taki worker nie może jej już wykonać ani zgłosić wyniku.
    Wynik końcowy zapisany wcześniej zostaje. Zdarzenie limitu musi też pochodzić z bieżącej
    konfiguracji workera, a jego okno nie może być już zresetowane według zegara botów.
-4. Tura ma klucz `trigger:<id>:<partia>`, `hops` równe większej z wartości wyzwalacza
-   i najwyższego `hops` źródła plus jeden oraz wejście z instrukcjami, opisem filtra
-   i listą zdarzeń oznaczoną jako niezaufane dane.
+4. Gateway porównuje `hops` wyzwalacza z najwyższym `hops` źródła powiększonym o jeden.
+   Większą z tych wartości przypisuje turze. Jeśli przekracza ona limit przeskoków
+   szyny agentów, gateway odrzuca partię. Tura ma klucz `trigger:<id>:<partia>`
+   oraz wejście z instrukcjami, opisem filtra i listą zdarzeń oznaczoną jako niezaufane dane.
 
 Zmiana, wyłączenie albo włączenie podnosi rewizję i porzuca otwarte partie. Wyłączenie
-i usunięcie przerywają tury wyzwalacza i odrzucają jego zaparkowane karty. Edycja nie
-wznawia wyzwalacza wstrzymanego automatycznie; robi to tylko jawne włączenie.
+i usunięcie przerywają tury wyzwalacza i odrzucają jego zaparkowane karty. Wyzwalacz
+wstrzymany przez dawny limit pozostaje w pauzie także po edycji. Aby go wznowić,
+właściciel musi go jawnie włączyć.
 Wyłączenie i włączenie modułu Bots usuwa zapisane zdarzenia i porzuca otwarte partie,
 a wyłączenie przerywa też oczekujące tury wyzwalaczy. Niedostarczona partia wygasa po
 24 godzinach, a zamknięte partie są usuwane po 14 dniach, także bez nowej pracy bota,
@@ -1728,16 +1736,18 @@ a pliki z prywatnej rozmowy właściciela są dla tury wyzwalacza niedostępne.
 | `list_triggers` | Własne wyzwalacze z licznikami z 7 dni | R |
 | `delete_trigger` | Usunięcie i przerwanie tur | Bez karty |
 
-Szacunek (`bots/trigger-history.ts`) czyta historię źródła z 7 dni z wykluczeniami
-własnej pracy bota i odtwarza okno ciszy, rozmiar partii i limit godzinowy, z partią
-czekającą na wolne miejsce (`estimateRuns`). Typ bez historii albo źródło bez faktów
+Szacunek (`estimateRuns`) podaje górną granicę liczby tur dla dopasowań z ostatnich
+7 dni, z uwzględnieniem wykluczeń własnej pracy bota. Zakłada, że bot jest wolny
+przy każdym dopasowaniu. Każde zdarzenie liczy jako osobną turę w chwili jego wystąpienia.
+Największa liczba dopasowań w dowolnych kolejnych 24 godzinach decyduje o wymaganej
+zgodzie. Typ bez historii albo źródło bez faktów
 starszych niż 7 dni (np. nowa instalacja) zwraca „No full history…”, nigdy zero.
 Wywołanie ponawiane, gdy jego karta czeka, używa szacunku z pierwszej próby.
 
 UI API: `SetBotTriggerEnabled` i `DeleteBotTrigger`, z trasowaniem do domu bota na
 połączonych komputerach. **Bot details** w web/desktopie (`TriggerRow`) i na telefonie
 (`BotTriggers`) ma sekcję **Event triggers** obok rutyn: tytuł, opis filtra, liczbę
-zdarzeń i przebiegów z 7 dni albo stan pauzy (także **Paused after running too often**),
+zdarzeń i przebiegów z 7 dni albo stan pauzy (również dla reguł wstrzymanych przez dawny limit),
 ostatni przebieg, przełącznik i usunięcie z potwierdzeniem. Pusty stan podaje przykład
 prośby. Tworzenie i edycja odbywają się w rozmowie z botem. BFF web ma trasę
 `/api/bots/:botId/triggers/:triggerId` (PUT, DELETE). `BotConversation.triggers` przenosi wyzwalacze z licznikami.
@@ -1752,8 +1762,8 @@ scalony z istniejącym dostaje zachowane id w zakresach i filtrach wyzwalaczy.
 Testy: `tests/integration/bot-event-trigger-sources.test.ts` (CI, harmonogram i rozmowa
 zewnętrzna, próg limitu z punktem odniesienia i tożsamością profilu, współdzielony worker,
 nawyk), `tests/integration/bot-event-triggers.test.ts` (zakres i walidacja, składanie
-w jedną izolowaną turę, wyścig rewizji, własne i obserwowane tury, wyłączenie, limit
-i pauza w trzech godzinach, ponowny odczyt partii pod blokadą, tura z nieaktualnymi
+w jedną izolowaną turę podczas pracy bota, wyścig rewizji, własne i obserwowane tury,
+wyłączenie wyzwalacza, ponowny odczyt partii pod blokadą, tura z nieaktualnymi
 zdarzeniami, przełączenie modułu, odczyt wątku rozmowy zewnętrznej, karta w Full auto),
 `tests/integration/bot-parked-interactions.test.ts` oraz asercje przeniesienia
 w `computer-moves.test.ts`.

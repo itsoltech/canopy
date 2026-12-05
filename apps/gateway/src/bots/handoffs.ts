@@ -1,6 +1,8 @@
 import { jsonRows, secondsFromNow } from "./storage.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
+import type { JsonValue } from "@canopy/domain";
+import { currentTriggerDescription } from "@canopy/domain/bot-triggers";
 import { Effect, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
 import { moduleDisabledMessage } from "../store/module-access.ts";
@@ -35,8 +37,19 @@ export function handoffStore(sql: SqlClient.SqlClient) {
 
   const state = (botId: string, compact = false) =>
     Effect.gen(function* () {
-      const routines =
-        yield* sql`SELECT kind, title, instructions, cron, timezone, event, schedule_text, enabled, next_run_at, last_outcome FROM bot_routines WHERE bot_id = ${botId} AND deleted_at IS NULL ORDER BY created_at, id`;
+      const rows = yield* sql<{
+        kind: string;
+        schedule_text: string;
+        filter: JsonValue;
+      }>`SELECT kind, title, instructions,
+        cron, timezone, event, schedule_text, filter, (enabled AND NOT auto_paused) AS enabled, next_run_at, last_outcome
+        FROM bot_routines WHERE bot_id = ${botId} AND deleted_at IS NULL ORDER BY created_at, id`.pipe(
+        jsonRows(sql, "filter"),
+      );
+
+      const routines = rows.map(({ filter, ...row }) =>
+        row.kind === "trigger" ? { ...row, schedule_text: currentTriggerDescription(row.schedule_text, filter) } : row,
+      );
 
       const reminders =
         yield* sql`SELECT prompt, run_at FROM bot_wakeups WHERE bot_id = ${botId} AND NOT cancelled AND NOT delivered ORDER BY run_at, id`;

@@ -1,4 +1,4 @@
-import { botTime, headTurnJoin, timeAfter, databaseNow, isSqlite } from "./storage.ts";
+import { botBusy, botTime, headTurnJoin, triggerEventReady, databaseNow, isSqlite } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
@@ -26,10 +26,9 @@ export function botPoll(sql: SqlClient.SqlClient, owner: string, now: Date) {
     OR EXISTS(SELECT 1 FROM bot_approvals a JOIN owned b ON b.id=a.bot_id
       WHERE a.parked AND a.status='pending' AND a.expires_at<=${databaseNow(sql)})
     OR EXISTS(SELECT 1 FROM bot_trigger_events e WHERE e.owner_user_id=${owner}
-      AND (e.held_until IS NULL OR e.held_until<=${databaseNow(sql)}))
+      AND ${triggerEventReady(sql)})
     OR EXISTS(SELECT 1 FROM bot_trigger_batches x JOIN bot_routines r ON r.id=x.trigger_id JOIN owned b ON b.id=r.bot_id
-      WHERE x.status='open' AND (x.check_after IS NULL OR x.check_after<=${botTime(sql, now)}) AND (x.matched>=20
-        OR ${timeAfter(sql, sql`x.opened_at`, sql`CAST(r.filter->>'coalesce_seconds' AS INTEGER)`)} <= ${botTime(sql, now)}))
+      WHERE x.status='open' AND NOT ${botBusy(sql, sql`b.id`)})
     OR EXISTS(SELECT 1 FROM bot_trigger_batches x JOIN bot_routines r ON r.id=x.trigger_id JOIN bots b ON b.id=r.bot_id
       WHERE b.owner_user_id=${owner} AND x.status<>'open' AND x.closed_at < ${botTime(sql, new Date(now.getTime() - 1_209_600_000))}
         AND NOT EXISTS (SELECT 1 FROM bot_turns t WHERE t.id=x.turn_id AND t.status IN ('queued','running','waiting')))

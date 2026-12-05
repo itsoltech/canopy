@@ -35,8 +35,6 @@ const filterSchema = object(
     scope: object(Object.fromEntries(EVENT_TYPES.flatMap((t) => t.scopeKinds).map((kind) => [kind, strings]))),
     where: object(Object.fromEntries(fieldNames.map((name) => [name, condition]))),
     exclude_own: bool,
-    coalesce_seconds: { type: "integer", minimum: 30 },
-    max_turns_per_hour: { type: "integer", minimum: 1 },
   },
   ["scope"],
 );
@@ -180,7 +178,7 @@ const createTrigger: PlatformTool = {
 const updateTrigger: PlatformTool = {
   ...define(
     "update_trigger",
-    `Event triggers: change your own trigger. Omitted fields keep their values; enabled=false pauses it, and only enabled=true resumes it (also after an automatic pause). Pass the revision from list_triggers. ${authority}`,
+    `Event triggers: change your own trigger. Omitted fields keep their values; enabled=false pauses it, and only enabled=true resumes it. Pass the revision from list_triggers. ${authority}`,
     object({ trigger_id: str, revision: { type: "integer", minimum: 1 }, ...fields, enabled: bool }, [
       "trigger_id",
       "revision",

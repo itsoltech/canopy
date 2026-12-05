@@ -146,7 +146,7 @@ export function estimateTrigger(
       .filter((row) => matchesTrigger(filter, row.facts, event))
       .map((row) => new Date(row.at).getTime());
 
-    return { complete: rows.length < SAMPLE, ...estimateRuns(times, filter) } satisfies TriggerEstimate;
+    return { complete: rows.length < SAMPLE, ...estimateRuns(times) } satisfies TriggerEstimate;
   });
 }
 
@@ -156,5 +156,8 @@ export const needsTriggerCard = (estimate: TriggerEstimate) => !estimate.complet
 export function estimateText(estimate: TriggerEstimate) {
   if (!estimate.complete) return "No full history for this event type: how often it runs cannot be estimated.";
 
-  return `Over the last 7 days: ${estimate.matched} matching events, ${estimate.runs} runs, at most ${estimate.busiestDay} in one day.`;
+  const events = estimate.matched === 1 ? "event" : "events";
+  const runs = estimate.busiestDay === 1 ? "run" : "runs";
+
+  return `${estimate.matched.toLocaleString("en")} matching ${events} in the past 7 days. Up to ${estimate.busiestDay.toLocaleString("en")} ${runs} in 24 hours.`;
 }

@@ -1043,7 +1043,7 @@ export type BotTrigger = Message<"canopy.ui.v1.BotTrigger"> & {
   event: string;
 
   /**
-   * The validated filter (scope, where, exclude_own, coalesce_seconds, max_turns_per_hour) as JSON.
+   * The validated event trigger filter as JSON.
    *
    * @generated from field: string filter_json = 6;
    */

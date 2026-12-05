@@ -1,4 +1,13 @@
-import { botTime, jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow, uuidSet } from "./storage.ts";
+import {
+  botTime,
+  jsonRows,
+  isSqlite,
+  rowLock,
+  databaseNow,
+  secondsFromNow,
+  triggerEventReady,
+  uuidSet,
+} from "./storage.ts";
 import { matchesTrigger, type EventFacts, type TriggerFilter } from "@canopy/domain/bot-triggers";
 import type { JsonValue } from "@canopy/domain";
 import { Effect, Predicate, Schema } from "effect";
@@ -16,7 +25,7 @@ interface EventRow {
   occurrence: string;
   facts: EventFacts;
   context: Record<string, string | null>;
-  candidates: { id: string; revision: number }[];
+  candidates: { id: string; revision: number; afterBatch?: string }[];
   hops: number;
   created_at: Date;
 }
@@ -100,23 +109,48 @@ function ownWork(sql: SqlClient.SqlClient, botId: string, context: EventRow["con
   );
 }
 
-/** Adds the projection to the trigger's open batch of this revision; a batch of an older revision is dropped. */
-function addToBatch(
-  sql: SqlClient.SqlClient,
-  trigger: CandidateRow,
-  projection: EventProjection,
-  hops: number,
-  now: Date,
-) {
+/** Returns the open batch to wait for when this occurrence needs a separate delivery. */
+function addToBatch(sql: SqlClient.SqlClient, trigger: CandidateRow, owner: string, event: EventRow, now: Date) {
   return Effect.gen(function* () {
-    const [open] = yield* sql<{ id: string; revision: number; events: unknown; hops: number }>`SELECT id, revision,
-      events, hops FROM bot_trigger_batches WHERE trigger_id = ${trigger.id} AND status = 'open' ${rowLock(sql)}`.pipe(
-      jsonRows(sql, "events"),
-    );
+    // Use the time of the source fact, even when the matcher runs after the bot finished.
+    const [turn] = yield* sql<{
+      id: string;
+    }>`SELECT t.id FROM bot_turns t JOIN bot_trigger_events e ON e.id = ${event.id}
+      WHERE t.bot_id = ${trigger.bot_id} AND t.created_at <= e.created_at
+        AND (t.finished_at > e.created_at OR t.status IN ('queued','running','waiting'))
+      ORDER BY t.created_at, t.id LIMIT 1`;
 
-    if (open && open.revision === trigger.revision) {
-      const events = [...(isList(open.events) ? open.events : []), projection].slice(-BATCH_KEEP);
-      yield* sql`UPDATE bot_trigger_batches SET matched = matched + 1, events = ${JSON.stringify(events)},
+    const [open] = yield* sql<{
+      id: string;
+      revision: number;
+      events: unknown;
+      buffered_during: string | null;
+    }>`SELECT id, revision,
+      events, events->0->>'bufferedDuring' AS buffered_during FROM bot_trigger_batches
+      WHERE trigger_id = ${trigger.id} AND status = 'open' ${rowLock(sql)}`.pipe(jsonRows(sql, "events"));
+
+    const append = open?.revision === trigger.revision;
+    const events = open && isList(open.events) ? open.events : [];
+
+    if (append && (!turn || turn.id !== open.buffered_during || events.length >= BATCH_KEEP)) return open.id;
+
+    if (yield* reported(sql, trigger, event.context, now)) return;
+
+    const stored = {
+      event: event.event,
+      at: new Date(event.created_at).toISOString(),
+      fields: event.facts.fields,
+      resources: yield* resources(sql, owner, event.facts),
+      context: Object.fromEntries(
+        Object.entries(event.context).filter((entry): entry is [string, string] => Predicate.isString(entry[1])),
+      ),
+      ...(turn && { bufferedDuring: turn.id }),
+    } satisfies EventProjection & { bufferedDuring?: string };
+
+    const hops = event.hops;
+
+    if (append) {
+      yield* sql`UPDATE bot_trigger_batches SET matched = matched + 1, events = ${JSON.stringify([...events, stored])},
         hops = CASE WHEN hops>${hops} THEN hops ELSE ${hops} END WHERE id = ${open.id}`;
 
       return;
@@ -126,7 +160,9 @@ function addToBatch(
       yield* sql`UPDATE bot_trigger_batches SET status = 'dropped', reason = 'Trigger changed', closed_at = ${databaseNow(sql)}
         WHERE id = ${open.id}`;
     yield* sql`INSERT INTO bot_trigger_batches(id, trigger_id, revision, opened_at, matched, events, hops)
-      VALUES (${uuid()}, ${trigger.id}, ${trigger.revision}, ${botTime(sql, now)}, 1, ${JSON.stringify([projection])}, ${hops})`;
+      VALUES (${uuid()}, ${trigger.id}, ${trigger.revision}, ${botTime(sql, now)}, 1, ${JSON.stringify([stored])}, ${hops})`;
+
+    return undefined;
   });
 }
 
@@ -163,7 +199,7 @@ function liveTriggers(sql: SqlClient.SqlClient, owner: string, events: readonly 
     ORDER BY r.id ${rowLock(sql, sql`FOR UPDATE OF r`)}`.pipe(jsonRows(sql, "configuration", "filter"));
 }
 
-/** One event against its live candidates; returns the frozen candidates it still waits for. */
+/** Returns candidates still waiting for a move decision or for their preceding batch to close. */
 function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, live: readonly LiveTrigger[], now: Date) {
   return Effect.gen(function* () {
     const waiting: EventRow["candidates"] = [];
@@ -174,7 +210,7 @@ function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, li
       if (trigger.event !== event.event || recorded?.revision !== trigger.revision) continue;
 
       if (trigger.frozen) {
-        waiting.push(recorded);
+        waiting.push({ id: recorded.id, revision: recorded.revision });
         continue;
       }
 
@@ -183,28 +219,13 @@ function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, li
       if (
         !triggerProjectVisible(scope, event.event, event.facts.scope.project ?? null) ||
         !matchesTrigger(trigger.filter, event.facts, event.event, trigger.since) ||
-        (yield* ownWork(sql, trigger.bot_id, event.context, trigger.filter.exclude_own)) ||
-        (yield* reported(sql, trigger, event.context, now))
+        (yield* ownWork(sql, trigger.bot_id, event.context, trigger.filter.exclude_own))
       )
         continue;
 
-      const context = Object.fromEntries(
-        Object.entries(event.context).filter((entry): entry is [string, string] => Predicate.isString(entry[1])),
-      );
+      const afterBatch = yield* addToBatch(sql, trigger, owner, event, now);
 
-      yield* addToBatch(
-        sql,
-        trigger,
-        {
-          event: event.event,
-          at: new Date(event.created_at).toISOString(),
-          fields: event.facts.fields,
-          resources: yield* resources(sql, owner, event.facts),
-          context,
-        },
-        event.hops,
-        now,
-      );
+      if (afterBatch) waiting.push({ ...recorded, afterBatch });
     }
 
     return waiting;
@@ -228,8 +249,8 @@ export function matchTriggerEvents(sql: SqlClient.SqlClient, owner: string, now:
       yield* sql`DELETE FROM bot_trigger_events WHERE owner_user_id = ${owner} AND generation < ${generation}`;
 
       // Only the current generation: an older writer may commit after the delete above.
-      const events = yield* sql<EventRow>`SELECT * FROM bot_trigger_events WHERE owner_user_id = ${owner}
-          AND generation = ${generation} AND (held_until IS NULL OR held_until <= ${databaseNow(sql)})
+      const events = yield* sql<EventRow>`SELECT * FROM bot_trigger_events e WHERE owner_user_id = ${owner}
+          AND generation = ${generation} AND ${triggerEventReady(sql)}
         ORDER BY created_at, id LIMIT 100 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`.pipe(
         jsonRows(sql, "context", "facts", "candidates"),
       );
@@ -250,7 +271,7 @@ export function matchTriggerEvents(sql: SqlClient.SqlClient, owner: string, now:
 
         if (waiting.length)
           yield* sql`UPDATE bot_trigger_events SET candidates = ${JSON.stringify(waiting)},
-            held_until = ${secondsFromNow(sql, 30)} WHERE id = ${event.id}`;
+            held_until = ${waiting.some((c) => !c.afterBatch) ? secondsFromNow(sql, 30) : sql`NULL`} WHERE id = ${event.id}`;
         else yield* sql`DELETE FROM bot_trigger_events WHERE id = ${event.id}`;
       }
 

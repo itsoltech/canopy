@@ -29,7 +29,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
   const read = (id: string) => core.bots.run((s) => s.conversation(gw.userId, id));
 
   const settled = async (id: string) => {
-    await eventually(
+    const pending = await eventually(
       async () => {
         await core.bots.tick();
 
@@ -38,6 +38,8 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
       (r) => r.length === 0,
       10_000,
     );
+
+    expect(pending).toHaveLength(0);
 
     return read(id);
   };
@@ -96,10 +98,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     return { botId: bot.id, trigger: ready.triggers[0]! };
   };
 
-  /** Matches on one tick; the batch closes after its quiet window. */
-  const runsAfterWindow = async (botId: string, triggerId: string) => {
-    await settled(botId);
-    clock = new Date(clock.getTime() + 301_000);
+  const runs = async (botId: string, triggerId: string) => {
     await settled(botId);
 
     return query<{ input: string }>("SELECT input FROM bot_turns WHERE routine_id = $1 ORDER BY created_at", [
@@ -209,9 +208,9 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
       );
 
     await note(0);
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(0);
+    expect(await runs(botId, t.id)).toHaveLength(0);
     await note(2);
-    const [run] = await runsAfterWindow(botId, t.id);
+    const [run] = await runs(botId, t.id);
     expect(run!.input).toContain("pr.checks");
     expect(run!.input).toContain("failed_count=2");
     expect(run!.input).toContain('pull_request "acme/app #7"');
@@ -234,7 +233,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     await query("INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome) VALUES ($1::uuid, now(), 'running')", [
       schedule,
     ]);
-    const [run] = await runsAfterWindow(botId, t.id);
+    const [run] = await runs(botId, t.id);
     expect(run!.input).toContain("phase=skipped");
 
     // The occurrence that ends a schedule still reports after the schedule is marked completed.
@@ -243,7 +242,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
        UPDATE schedules SET status = 'completed', next_run_at = NULL WHERE id = $1::uuid`,
       [schedule],
     );
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(2);
+    expect(await runs(botId, t.id)).toHaveLength(2);
 
     // A schedule working for an external conversation never reports to the owner's triggers.
     await query("UPDATE threads SET memory_audience = $2 WHERE id = $1::uuid", [threadId, `conversation:${botId}:x`]);
@@ -251,7 +250,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
       "INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome) VALUES ($1::uuid, now() + interval '1 minute', 'missed')",
       [schedule],
     );
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(2);
+    expect(await runs(botId, t.id)).toHaveLength(2);
   });
 
   /** Usage of a native profile on a worker: the first row sets the baseline, later ones rise. */
@@ -287,22 +286,22 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     await codex.start(70);
     const { botId, trigger: t } = await trigger("Usage", "provider.limit", limitFilter(gw.workerId));
     await codex.observe(85);
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(0);
+    expect(await runs(botId, t.id)).toHaveLength(0);
 
     await codex.observe(70);
     await codex.observe(85);
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(1);
+    expect(await runs(botId, t.id)).toHaveLength(1);
     await codex.observe(90);
     // The same window and reset again, after a dip: already reported.
     await codex.observe(60);
     await codex.observe(95);
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(1);
+    expect(await runs(botId, t.id)).toHaveLength(1);
 
     // A Claude profile with the same id is another profile.
     const claude = usage(gw.workerId, 1, "usage-native");
     await claude.start(10);
     await claude.observe(99);
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(1);
+    expect(await runs(botId, t.id)).toHaveLength(1);
   });
 
   test("two windows of one report cross on their own; a window that already reset reports nothing", async () => {
@@ -336,18 +335,35 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
 
     // Both windows rise in one report; only the longer one crosses 80%.
     await observe(report(20, 85));
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(1);
+    expect(await runs(botId, t.id)).toHaveLength(1);
 
     // A window whose reset has passed says nothing about the limit any more.
     await observe(report(10, 10, "2020-01-01T00:00:00Z"));
     await observe(report(10, 95, "2020-01-01T00:00:00Z"));
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(1);
+    expect(await runs(botId, t.id)).toHaveLength(1);
 
-    // Matched a minute before its reset, delivered after it (bot clock): nothing left to report.
-    const soon = new Date(clock.getTime() + 60_000).toISOString();
-    await observe(report(10, 10, soon));
-    await observe(report(10, 95, soon));
-    expect(await runsAfterWindow(botId, t.id)).toHaveLength(1);
+    // A window that resets while the bot handles an owner message is rechecked when the bot becomes free.
+    const queued = await core.bots.run((s) => s.enqueue(gw.userId, botId, "Owner message", crypto.randomUUID()));
+    const soon = new Date(clock.getTime() + 60_000);
+    await observe(report(10, 10, soon.toISOString()));
+    await observe(report(10, 95, soon.toISOString()));
+    await core.bots.run((s) => s.deliverRoutines(gw.userId, clock));
+
+    const [batch] = await query<{ id: string }>(
+      "SELECT id FROM bot_trigger_batches WHERE trigger_id = $1 AND status = 'open'",
+      [t.id],
+    );
+
+    expect(batch).toBeDefined();
+
+    const ownerTurn = await core.bots.run((s) => s.claim(gw.userId, clock));
+    expect(ownerTurn?.id).toBe(queued);
+    clock = soon;
+    await core.bots.run((s) => s.finish(ownerTurn!, "completed", "Done"));
+    expect(await runs(botId, t.id)).toHaveLength(1);
+    expect(await query("SELECT status, reason FROM bot_trigger_batches WHERE id = $1", [batch!.id])).toEqual([
+      { status: "dropped", reason: "Nothing left to report" },
+    ]);
   });
 
   test("a rise on a shared worker is an event of every owner subscribed to it", async () => {
@@ -393,7 +409,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
       `INSERT INTO memory_habits(id, owner_user_id, project_id, habit_key, rule, state) VALUES ($1::uuid,$2::uuid,$3::uuid,'k','Rule','pending')`,
       [crypto.randomUUID(), gw.userId, project],
     );
-    const [run] = await runsAfterWindow(botId, t.id);
+    const [run] = await runs(botId, t.id);
     expect(run!.input).toContain("habit.suggested");
     expect(run!.input).toContain('project "Sources project"');
   });
