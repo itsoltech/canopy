@@ -7,8 +7,8 @@
   import { useFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
 
   /**
-   * The thread area and shared Files/Preview panel. The grid eases the panel's column open and shut
-   * (motion.css `t-panel-column`); changing threads restores each thread’s panel instantly.
+   * The thread area and shared Files/Preview panel. Both follow the same grid edge while the panel
+   * moves (motion.css `t-panel-column`). Changing threads restores the panel instantly.
    */
   let {
     state: workspace,
@@ -29,7 +29,9 @@
   $effect.pre(() => {
     const thread = workspace.threadId();
     const width = open ? size : 0;
-    const moving = previousPanel?.thread === thread && previousPanel.width !== width;
+    const { motion, resizing } = document.documentElement.dataset;
+    const moving = motion === "full" && !resizing && previousPanel?.thread === thread && previousPanel.width !== width;
+
     panelMoving = moving;
     previousPanel = { thread, width };
 
@@ -117,7 +119,7 @@
   {@render children()}
   {@render panel(size)}
   {#if open}
-    <div class="absolute inset-y-0 z-20" style:right={`${size}px`}>
+    <div class="absolute inset-y-0 left-0 z-20 col-start-2 col-end-3 row-start-1 row-end-2">
       <ResizeHandle
         label="Resize side panel"
         grows="left"

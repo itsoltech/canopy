@@ -380,7 +380,7 @@
 }
 
 /* --- Panel reveal (07) for the thread's Files panel, like the app sidebar: the workspace grid eases the panel's
- * column (`t-panel-column`, its --panel-width) open on --duration-slow and shut faster on --duration-medium; the
+ * column (`t-panel-column`) open on --duration-slow and shut faster on --duration-medium; the
  * panel inside (`t-panel`) stays mounted, keeps its width on the column's left edge and fades, so its text never
  * re-wraps and the shrinking column clips it instead of letting it cover the thread. A drag resizes instantly. */
 .t-panel-column {
@@ -400,7 +400,12 @@
   --chat-settle: var(--panel-duration);
 }
 .t-panel {
+  left: 0;
+  border-left: 1px solid var(--color-divider);
   transition: opacity var(--duration-slow) var(--ease-smooth-out);
+}
+.workspace-panel-viewport {
+  position: relative;
 }
 [data-collapsed] > .t-panel {
   opacity: 0;
@@ -412,6 +417,37 @@
 [data-panel-restoring] .t-modal,
 [data-panel-restoring] .t-modal::backdrop {
   transition: none;
+}
+
+/* Windows: let the moving grid column clip the panel from the left. The fixed-width inner pane
+ * stays against the window controls while the same grid edge resizes the conversation. */
+html[data-canopy-platform="win32"] {
+  .workspace-panel-viewport {
+    background: linear-gradient(var(--color-chrome) 0 var(--window-titlebar-size), var(--color-surface) 0);
+  }
+  .workspace-panel-viewport::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 1px;
+    pointer-events: none;
+    background: var(--color-divider);
+  }
+  .workspace-panel-viewport > .t-panel {
+    right: 0;
+    left: auto;
+    border-left: 0;
+    opacity: 1;
+    transition: none;
+  }
+  &[data-motion="full"] .workspace-panel-viewport:not([inert]) .workspace-panel-views > :not([inert]) {
+    animation: workspace-panel-mode-in var(--duration-quick) var(--ease-smooth-out);
+  }
+}
+@keyframes workspace-panel-mode-in {
+  from {
+    opacity: 0.65;
+  }
 }
 
 /* --- Thread summary (menu dropdown 05): a mounted surface scales from its top-right corner.

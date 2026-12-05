@@ -1,5 +1,9 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-05, kod źródłowy). Na Windows obszar rozmowy i uchwyt zmiany
+szerokości podążają za krawędzią panelu Files/Diff/Preview podczas otwierania,
+zwijania i przełączania na tryb o innej szerokości. [Ruch](#ruch)
+
 Status (2026-12-05, kod źródłowy). W webie, Desktopie, iOS i Androidzie jawny link
 do pliku zaczynający się od `./` otwiera dokładną ścieżkę w katalogu wątku,
 również na połączonym komputerze. [Pliki wątku](ui-api.md#pliki-wątku)
@@ -520,7 +524,7 @@ Położenie kolumny liczy wyłącznie CSS (`layout.css`, `data-chat-placement`):
 szerokości sidebara (`--sidebar-extent`), szerokości obszaru (`100%`) i miejsca
 podsumowania (`--chat-card-space`). Rezerwa uwzględnia stałą szerokość karty lub
 mini Preview albo zmierzoną szerokość pigułki. Położenie wynika z tych wartości
-w CSS, więc kolumna rusza się w tej samej klatce co sidebar i prawy panel.
+w CSS, więc kolumna rozmowy podąża za krawędzią prawego panelu w czasie ruchu.
 Sidebar i panel zmieniają tylko dostępną przestrzeń. Kolumna pozostaje na środku,
 gdy się tam mieści. Gdy zamknięcie Files przenosi zwiniętą pigułkę z wiersza
 nad osią obok rozmowy, pigułka zachowuje swój wiersz do końca ruchu panelu.
@@ -691,12 +695,15 @@ zapisywane w stanie workspace'u ani transkrypcie. Szczegóły backendów i grant
   i obszarze wątku, więc przeciąganie uchwytu też nie przelicza całej strony.
 - Panel Files/Preview: siatka obszaru zmienia kolumnę panelu (`t-panel-column`):
   otwarcie `--duration-slow`, zamknięcie `--duration-medium`, `--ease-smooth-out`.
-  Kolumna wątku płynnie zmienia szerokość. Treść panelu ma stałą szerokość przy
-  lewej krawędzi kolumny i tylko przenika (`t-panel`); zamykana kolumna ją przycina,
-  więc nigdy nie zasłania rozmowy. Przeciąganie uchwytu wyłącza przejście.
+  Kolumna wątku płynnie zmienia szerokość, a uchwyt podąża za krawędzią siatki.
+  Treść panelu jest układana w docelowej szerokości, a ruchoma kolumna ją przycina.
+  Przeciąganie uchwytu wyłącza przejście.
   Animacje otwierania, zamykania i zmiany szerokości działają tylko w obrębie
   tego samego wątku. Zmiana wątku odtwarza kolumnę, przezroczystość panelu
   i arkusz na wąskim ekranie natychmiast, także w trakcie trwającego przejścia.
+  Na Windows prawa krawędź treści przylega do okna. Przełącznik trybu zachowuje
+  położenie obok kontrolek okna, gdy mieści się z nimi w jednym wierszu. Zawartość
+  karty Files, Diff lub Preview krótko przenika po przełączeniu.
 - Podsumowanie: rozwinięte albo zwinięte naciśnięciem (pigułka, przycisk zwijania,
   Escape, kliknięcie obok) zachowuje się jak zakotwiczony popover: pigułka morfuje
   w kartę i karta z powrotem w pigułkę (`popover-morph.ts`, opis w `ui-scale.md`),
@@ -1257,9 +1264,8 @@ otwarcie nakładki `fast` 250 ms, zamknięcie `quick` 150 ms; panel `slow` / `me
 400 / 350 ms; `smoothOut`. Mobile używa istniejącego `sheetSpring` na wątku UI.
 Nie dodajemy biblioteki animacji ani osobnej skali czasów.
 
-Panel Files/Preview i karta podsumowania animują się według §2 („Ruch”). Kolumna wątku
-zmienia szerokość płynnie razem z kolumną panelu, a treść panelu ma stałą szerokość
-i tylko przenika, więc nie przeskakuje ani nie zasłania rozmowy. Szerokość
+Panel Files/Preview i karta podsumowania animują się według §2 („Ruch”). Treść
+panelu jest układana od razu w docelowej szerokości. Szerokość
 Files jest wspólna dla urządzenia; Preview zachowuje szerokość w pamięci
 strony. Zmiana wątku przywraca jego własny stan otwarcia i aktywny moduł panelu.
 Przy reduced motion wszystkie te przejścia są natychmiastowe. Resize nie uruchamia
