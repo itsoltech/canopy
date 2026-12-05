@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-05, kod źródłowy). W zwykłym wątku data i godzina są widoczne
+pod zapisaną wiadomością użytkownika oraz pod ukończoną wypowiedzią agenta.
+[Czas wiadomości na osi wątku](timeline-folding.md)
+
 Status (2026-12-05, kod źródłowy). Nightly wyłącznie mobilne trafia do Expo
 bez pakowania Desktopu, po przejściu Push CI i rezerwacji tagu.
 [Wydania mobilne](#wydania-mobilne-testflight-i-ota)

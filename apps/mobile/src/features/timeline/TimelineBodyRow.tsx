@@ -57,6 +57,7 @@ function BodyRowContent({ row, steers, ended }: { row: BodyRow; steers: readonly
 
     return (
       <UserMessageView
+        sentAt={steer?.createdAt}
         text={steer?.text ?? content.value.text}
         mentions={steer?.mentions ?? content.value.mentions}
         attachments={steer?.attachments ?? []}

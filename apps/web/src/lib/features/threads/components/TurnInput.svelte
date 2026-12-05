@@ -18,7 +18,6 @@
   import ShellMessage from "./ShellMessage.svelte";
   import MessageAttachments from "#lib/features/attachments/MessageAttachments.svelte";
   import UserMessageDetails from "./UserMessageDetails.svelte";
-  import MessageActionRow from "./MessageActionRow.svelte";
 
   /**
    * The input of a turn with where it came from (the turn's source): you (a plain message), another
@@ -103,9 +102,8 @@
     files={turn.attachments}
     quotes={turn.quotes}
   />
-  {#if !turn.inherited && !turn.withdrawn}
-    {#if turn.startedAt}<UserMessageDetails {turn} />
-    {:else if turn.queuedAt}<MessageActionRow><span></span></MessageActionRow>{/if}
+  {#if !turn.withdrawn && (turn.queuedAt || (turn.startedAt && !turn.inherited))}
+    <UserMessageDetails {turn} />
   {/if}
 {:else}
   <div class="flex flex-col items-end gap-1">

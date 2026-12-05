@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { ItemStatus } from "@canopy/contracts";
+  import { timestampFromMs } from "@bufbuild/protobuf/wkt";
   import { provideMemoryScope } from "#lib/shared/ui/memory.ts";
   import { provideItemAwaiting, useThreadDirectory } from "../../thread-directory.ts";
   import type { ItemNode } from "../../timeline.ts";
@@ -8,6 +10,7 @@
   import { provideLazyContent } from "./lazy-content.ts";
   import { itemContents } from "../../item-content-cache.ts";
   import { providerLabel } from "../../labels.ts";
+  import MessageTime from "../MessageTime.svelte";
 
   /**
    * An item and, nested inside it, the items that name it as parent (subagent work). The wrapper names the item
@@ -50,4 +53,11 @@
     nested={node.children.length > 0 ? nested : undefined}
     turnEnded={directory.turnEnded?.(node.entry.turnId) ?? false}
   />
+  {#if item.content.case === "agentMessage" && item.status === ItemStatus.COMPLETED && node.entry.completedAt !== undefined}
+    <MessageTime
+      at={timestampFromMs(node.entry.completedAt)}
+      completed
+      class="mt-1 hidden [@media(hover:none)]:block"
+    />
+  {/if}
 </div>

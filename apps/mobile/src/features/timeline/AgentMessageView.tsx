@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { Animated, Pressable, Text } from "react-native";
 import type { AgentMessage } from "@canopy/contracts";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { streamingText } from "@canopy/ui/streaming";
 import { Markdown } from "../../ui/markdown";
 import { useReducedMotion } from "../../ui/motion";
@@ -13,16 +14,19 @@ import { MessageImage } from "./MessageImage";
 import { GalleryViewer } from "../attachments/GalleryViewer";
 import { splitReplySuggestions } from "@canopy/domain/reply-suggestions";
 import { ReplyMessageContext } from "./ReplySuggestions";
+import { MessageTime } from "./MessageTime";
 
 /** Agent prose stays primary reading content, inside work folds and in the answer slot (web: AgentMessageView). */
 export function AgentMessageView({
   message,
   streaming,
   itemId,
+  completedAt,
 }: {
   message: AgentMessage;
   streaming: boolean;
   itemId: string;
+  completedAt?: Timestamp | undefined;
 }) {
   const replies = useContext(ReplyMessageContext);
   const final = replies.itemId === itemId;
@@ -58,6 +62,7 @@ export function AgentMessageView({
         ) : null}
         {streaming && <Caret />}
       </Pressable>
+      <MessageTime at={completedAt} completed style={{ marginTop: 4 }} />
       {actions.menu}
       {selected !== undefined ? (
         <GalleryViewer

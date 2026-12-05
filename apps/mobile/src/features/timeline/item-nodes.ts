@@ -1,35 +1,43 @@
-import type { Item } from "@canopy/contracts";
+import type { Item, ui } from "@canopy/contracts";
+
+interface ItemEntry {
+  readonly item: Item;
+  readonly firstSeq: bigint;
+  readonly completedAt: ui.TimelineItem["completedAt"];
+}
 
 /** An item with the items that name it as parent (subagent work), as the timeline builds it. */
-export interface ItemNode {
-  readonly item: Item;
+export interface ItemNode extends ItemEntry {
   readonly children: readonly ItemNode[];
 }
 
 /** Nests items under their parents, keeping order; unknown parents leave an item on top. */
-export function itemNodes(items: readonly Item[]): ItemNode[] {
-  const ids = new Set(items.map((i) => i.itemId));
-  const children = new Map<string, Item[]>();
-  const top: Item[] = [];
+export function itemNodes(entries: readonly ui.TimelineItem[]): ItemNode[] {
+  const items = entries.flatMap(({ item, firstSeq, completedAt }) => (item ? [{ item, firstSeq, completedAt }] : []));
+  const ids = new Set(items.map(({ item }) => item.itemId));
+  const children = new Map<string, ItemEntry[]>();
+  const top: ItemEntry[] = [];
 
-  for (const item of items) {
+  for (const entry of items) {
+    const { item } = entry;
     const parent = item.parentItemId;
 
-    if (!parent || parent === item.itemId || !ids.has(parent)) top.push(item);
+    if (!parent || parent === item.itemId || !ids.has(parent)) top.push(entry);
     else {
       const group = children.get(parent);
 
-      if (group) group.push(item);
-      else children.set(parent, [item]);
+      if (group) group.push(entry);
+      else children.set(parent, [entry]);
     }
   }
 
-  const node = (item: Item, seen: Set<string>): ItemNode => {
-    seen.add(item.itemId);
+  const node = (entry: ItemEntry, seen: Set<string>): ItemNode => {
+    const id = entry.item.itemId;
+    seen.add(id);
 
     return {
-      item,
-      children: (children.get(item.itemId) ?? []).filter((c) => !seen.has(c.itemId)).map((c) => node(c, seen)),
+      ...entry,
+      children: (children.get(id) ?? []).filter((c) => !seen.has(c.item.itemId)).map((c) => node(c, seen)),
     };
   };
 

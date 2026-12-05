@@ -12,6 +12,7 @@
   import TurnStart from "./TurnStart.svelte";
   import ShellMessage from "./ShellMessage.svelte";
   import ThreadPreparation from "./ThreadPreparation.svelte";
+  import MessageTime from "./MessageTime.svelte";
   import { threadCreations } from "../thread-creation.svelte.ts";
 
   /**
@@ -58,6 +59,9 @@
     note={STEERED}
     sender={steer?.sender}
   />
+  {#if steer?.createdAt}
+    <MessageTime at={steer.createdAt} class="mt-1 hidden text-right [@media(hover:none)]:block" />
+  {/if}
 {:else if row.kind === "item"}
   <ItemNodeView node={row.node} />
 {:else if row.kind === "notice"}

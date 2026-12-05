@@ -1,5 +1,14 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-05, kod źródłowy). W natywnych aplikacjach i przeglądarce bez
+najeżdżania kursorem zwykły wątek pokazuje datę i godzinę pod wiadomością.
+Własne wiadomości używają czasu przyjęcia do kolejki, a dopiski do trwającej
+tury czasu ich zgłoszenia. Przy skończonej wypowiedzi agenta, także w rozwiniętej
+sekcji pracy, widnieje czas ukończenia tej wypowiedzi. Dane pochodzą z zapisu
+wiadomości i są wyświetlane w strefie urządzenia z jego ustawieniem **Time format**.
+Gdy brakuje zapisanego czasu, etykieta się nie pojawia. W webie z myszą godzina
+własnej wiadomości nadal odsłania się wraz z akcjami, po najechaniu lub uzyskaniu fokusu.
+
 Status (2026-12-04, kod źródłowy). Nagłówki grup narzędzi na webie, desktopie
 i mobile pokazują rodzaj i liczbę czynności. Błędy widać na wierszach
 konkretnych wywołań po rozwinięciu grupy. Zakończone polecenie pokazuje kod

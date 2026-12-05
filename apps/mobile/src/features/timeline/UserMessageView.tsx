@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { hasPlatformNote } from "@canopy/domain/platform";
 import { withoutIds } from "@canopy/domain/humanize";
 import type { IconName } from "@canopy/ui/icons";
@@ -17,6 +18,7 @@ import { storedAttachmentKind } from "../attachments/attachment-display";
 import { AttachmentViewer } from "../attachments/AttachmentViewer";
 import { MessageQuotes } from "../quotes/MessageQuotes";
 import { useMessageActions } from "./useMessageActions";
+import { MessageTime } from "./MessageTime";
 
 /** A line above a message: what happens to it (queued, steering into the turn, steered) (web: MessageNote). */
 export interface MessageNote {
@@ -35,6 +37,23 @@ export const steeringNote = (steer: ui.Steer): MessageNote =>
     ? { icon: "arrow-turn-down-right", text: "Accepted, joins at the agent's next step" }
     : { icon: "spinner", text: "Steering into the running turn…" };
 
+interface UserMessageProps {
+  text: string;
+  note?: MessageNote | undefined;
+  pending?: boolean;
+  /** Files not placed in the text show as chips above it. */
+  attachments?: readonly ui.Attachment[];
+  quotes?: readonly ui.Quote[];
+  mentions?: readonly Mention[];
+  fromAgent?: boolean;
+  sender?: ui.AgentSender | undefined;
+  sourceThreadId?: string | undefined;
+  /** First task or message, with its origin and hop count in the expanded header. */
+  opening?: { label: string; botId: string };
+  onEdit?: (() => void) | undefined;
+  sentAt?: Timestamp | undefined;
+}
+
 /**
  * A message you (or another agent, over the agent bus) wrote: the input of a turn, or one steered into it (web:
  * UserMessageView). `note` says what happens to it; `pending` dims it until it reaches the agent. An agent's
@@ -52,21 +71,8 @@ export function UserMessageView({
   sourceThreadId,
   opening,
   onEdit,
-}: {
-  text: string;
-  note?: MessageNote | undefined;
-  pending?: boolean;
-  /** Files not placed in the text show as chips above it. */
-  attachments?: readonly ui.Attachment[];
-  quotes?: readonly ui.Quote[];
-  mentions?: readonly Mention[];
-  fromAgent?: boolean;
-  sender?: ui.AgentSender | undefined;
-  sourceThreadId?: string | undefined;
-  /** First task or message, with its origin and hop count in the expanded header. */
-  opening?: { label: string; botId: string };
-  onEdit?: (() => void) | undefined;
-}) {
+  sentAt,
+}: UserMessageProps) {
   const c = useColors();
   const [selected, setSelected] = useState<ui.Attachment>();
   const violet = useTone("violet").text;
@@ -122,6 +128,7 @@ export function UserMessageView({
             </Pressable>
           )}
         </AgentSteer>
+        <MessageTime at={sentAt} style={{ alignSelf: "flex-end", marginTop: 4 }} />
         {overlays}
       </>
     );
@@ -163,6 +170,7 @@ export function UserMessageView({
           <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={c.text} />
         </Pressable>
       ) : null}
+      <MessageTime at={sentAt} />
       {overlays}
     </View>
   );

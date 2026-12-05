@@ -43,7 +43,10 @@ export function QuoteSource({ quote, onClose }: { quote: ui.Quote; onClose: () =
           value={{ ...directory, currentId: sourceId, sourceId: entry.fromThreadId || sourceId, readOnly: true }}
         >
           <ScrollView contentContainerStyle={{ padding: 16 }}>
-            <ItemView node={{ item: entry.item, children: [] }} turnEnded />
+            <ItemView
+              node={{ item: entry.item, firstSeq: entry.firstSeq, completedAt: entry.completedAt, children: [] }}
+              turnEnded
+            />
           </ScrollView>
         </TimelineDirectoryProvider>
       ) : source?.text !== undefined ? (
