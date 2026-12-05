@@ -208,7 +208,11 @@ function projectReply(sql: SqlClient.SqlClient, items: HarnessTurnRow["items"], 
 }
 
 function harnessAssignments(sql: SqlClient.SqlClient, workerId: string, owner: string, turnIds: readonly string[]) {
-  return sql<{ turn_id: string; bot_id: string; source: "bot" | "room" }>`WITH incoming(id) AS (${uuidSet(sql, turnIds)})
+  return sql<{
+    turn_id: string;
+    bot_id: string;
+    source: "bot" | "room";
+  }>`WITH incoming(id) AS (${uuidSet(sql, turnIds)})
       SELECT turn_id, bot_id,'bot' AS source FROM bot_harness_turns WHERE worker_id = ${workerId} AND turn_id IN (SELECT id FROM incoming)
       ${
         isSqlite(sql)
