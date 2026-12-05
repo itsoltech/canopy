@@ -1,3 +1,4 @@
+import { recordBotSession } from "./session-notice.ts";
 import { statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Cause, Deferred, Effect, Exit } from "effect";
@@ -126,7 +127,8 @@ function codexBotProgram(ctx: BotHarnessContext, launch: CodexAppServerLaunch) {
           .request("thread/resume", { threadId: session.id, ...params, excludeTurns: true })
           .pipe(
             Effect.catch((error) =>
-              /no rollout found|not found|session missing/i.test(error.message)
+              error.code !== undefined &&
+              /^thread\/resume: (?:no rollout found|(?:thread|session) (?:not found|missing))\b/i.test(error.message)
                 ? Effect.succeed(undefined)
                 : Effect.fail(error),
             ),
@@ -144,8 +146,11 @@ function codexBotProgram(ctx: BotHarnessContext, launch: CodexAppServerLaunch) {
       }));
 
     const id = started.thread.id;
+
+    if (resumed && id !== session.id) return yield* Effect.fail(new BotHarnessFailure("session_mismatch"));
     native.id = id;
-    session.save(id);
+    session.save(id, Boolean(resumed));
+    yield* Effect.promise(() => recordBotSession(ctx, "codex", Boolean(resumed)));
     const path = started.thread.path || "";
 
     const offset = path

@@ -45,6 +45,10 @@ test("external conversations isolate session history and files from the private 
   expect(other.workspace.list()).toEqual([]);
   expect(botSession(input, options).id).toBe("private-session");
   expect(botSession(externalInput, options).id).toBe("external-session");
+  // Legacy isolated turns have no durable cursor. A crash after exposing this result must
+  // invalidate the transcript even if the worker never called complete().
+  privateSession.usedTool("read_bot_operation", false);
+  expect(botSession(input, options)).toMatchObject({ id: "", reason: "operation_read" });
   const claude = botSession(create(RunBotTurnSchema, { ...externalInput, provider: Provider.CLAUDE }), options);
   expect(claude.id).toBe("");
   expect(claude.home).not.toBe(external.home);
@@ -67,6 +71,7 @@ test("shared bot inference follows the accepted transcript across sources while 
     "read_slack_channel_history",
     "read_messenger_history",
     "read_conversation_history",
+    "read_bot_operation",
   ];
 
   const tools = ["start_thread", "memory_search", ...historyTools].map((name) => ({ name }));
@@ -96,16 +101,16 @@ test("shared bot inference follows the accepted transcript across sources while 
   expect(external.workspace.list()).toEqual([]);
   external.save(external.id);
   external.complete();
-  expect(open("", "owner", "stale").id).toBe("");
+  expect(open("", "owner", "stale")).toMatchObject({ id: "", reason: "history_changed" });
   const recalled = open("", "external", "notes", true);
   expect(recalled.id).toBe("provider-session");
   recalled.save(recalled.id);
   recalled.complete();
-  expect(open(channel, "notes", "another").id).toBe("");
+  expect(open(channel, "notes", "another")).toMatchObject({ id: "", reason: "source_changed" });
   const ordinary = open("", "notes", "same-source");
   expect(ordinary.id).toBe("provider-session");
   ordinary.save(ordinary.id);
-  expect(open("", "same-source", "interrupted").id).toBe("");
+  expect(open("", "same-source", "interrupted")).toMatchObject({ id: "", reason: "incomplete_turn" });
 
   for (const history of historyTools) {
     const reader = open(channel, "initial", "passive-history");
@@ -183,7 +188,10 @@ test("shared sessions keep unused connector changes and reject previously used o
   removedDrive.complete();
 
   expect(open("removed-again", "five", "six", {}, {}).id).toBe("");
-  expect(open("rekeyed", "five", "six", { notes: "revision-two" }, fingerprints).id).toBe("");
+  expect(open("rekeyed", "five", "six", { notes: "revision-two" }, fingerprints)).toMatchObject({
+    id: "",
+    reason: "configuration_changed",
+  });
   expect(
     open("rebound", "five", "six", { notes: "revision-one", other: "revision-one" }, { search_notes: "other/schema" })
       .id,
@@ -192,6 +200,39 @@ test("shared sessions keep unused connector changes and reject previously used o
   const filesDisabled = open("files-disabled", "five", "six", { notes: "revision-one" }, fingerprints, false);
   expect(filesDisabled.id).toBe("");
   expect(filesDisabled.permissionNotice).toContain("File access is now disabled.");
+});
+
+test("resumed sessions retain only the operation states that entered the native transcript", () => {
+  const options = { dataDir: tempDir("canopy-bot-operation-session-"), sourceHome: "", linkLogin: false };
+  const botId = crypto.randomUUID();
+  const original = { operation_id: crypto.randomUUID(), outcome: "accepted" };
+  const later = { operation_id: crypto.randomUUID(), outcome: "parked" };
+
+  const open = (parentCursor: string, cursor: string, operations: (typeof original)[]) =>
+    botSession(
+      create(RunBotTurnSchema, {
+        botId,
+        turnId: crypto.randomUUID(),
+        historyJson: JSON.stringify([{ kind: "bot_operations", role: "tool", text: JSON.stringify(operations) }]),
+        sharedSession: { configurationKey: "settings", parentCursor, cursor },
+      }),
+      options,
+    );
+
+  const first = open("", "one", [original]);
+  first.save("native", false);
+  first.complete();
+  const resumed = open("one", "two", [later, original]);
+  expect(resumed.id).toBe("native");
+  resumed.save(resumed.id, true);
+  resumed.complete();
+
+  // The added record existed only in the candidate rebuild packet. Its withdrawal is safe.
+  expect(open("two", "three", [original]).id).toBe("native");
+  expect(open("two", "three", [{ ...original, outcome: "failed" }])).toMatchObject({
+    id: "",
+    reason: "operation_changed",
+  });
 });
 
 test("external workspace retention skips live conversations and removes expired files", () => {
@@ -248,7 +289,7 @@ test("worker restart rebuilds an uncertain native session, preserves applied not
     expect(writes).toBe(1);
     expect(botSession(input, options).id).toBe("native-session");
     expect(steering.submit(unknownId, "Unknown native write")).toBe("queued");
-    expect(botSession(input, options).id).toBe("");
+    expect(botSession(input, options)).toMatchObject({ id: "", reason: "pending_input" });
     const before = await runtime.runPromise(Journal.use((j) => j.pending(new Map())));
     await runtime.dispose();
     // A new process has only the journal and cache. It does not recreate the transient sender or input queue.
@@ -259,7 +300,7 @@ test("worker restart rebuilds an uncertain native session, preserves applied not
       after.filter((event) => event.body.case === "notice" && event.body.value.code === "bot_steer_applied"),
     ).toHaveLength(1);
     expect(writes).toBe(2);
-    expect(botSession(input, options).id).toBe("");
+    expect(botSession(input, options)).toMatchObject({ id: "", reason: "pending_input" });
   } finally {
     await runtime.dispose();
   }

@@ -125,8 +125,8 @@ export class AcpEventMapper {
 
     return out;
   }
-  finish(status = ItemStatus.COMPLETED): ThreadEventInit[] {
-    const result = this.#messages.finish(status);
+  finish(status = ItemStatus.COMPLETED, markReply = false): ThreadEventInit[] {
+    const result = this.#messages.finish(status, markReply);
 
     for (const item of this.#items.values())
       if (item.status === ItemStatus.IN_PROGRESS) {

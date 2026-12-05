@@ -5,7 +5,7 @@ import { jsonRows, isSqlite, rowLock, databaseNow, secondsFromNow, uuidSet } fro
 import { accountBotUsage } from "../usage/accounting.ts";
 import { fromBinary, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { CommandSchema, ThreadEventSchema, TurnOutcome, type Command, type ThreadEvent } from "@canopy/contracts";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { messengerDispatch } from "../messengers/store-dispatch.ts";
 import { classifyFailure } from "@canopy/domain";
 import type { SqlClient } from "effect/sql";
@@ -25,7 +25,7 @@ export const BOT_WORKER_REMOVED = "BOT_WORKER_REMOVED";
 import { storageEvent } from "../store/event-text.ts";
 import { withEventQuarantine } from "../store/event-quarantine.ts";
 import { settleChatSteer } from "./store-chat-steer.ts";
-import { harnessReplyText, updateHarnessItems } from "./harness-items.ts";
+import { harnessReplyText, needsHarnessItemReplay, updateHarnessItems } from "./harness-items.ts";
 
 export interface HarnessTurnRow {
   turn_id: string;
@@ -188,6 +188,25 @@ function persistHarnessCommand(
   );
 }
 
+function projectReply(sql: SqlClient.SqlClient, items: HarnessTurnRow["items"], event: ThreadEvent) {
+  return Effect.gen(function* () {
+    // Older projections concatenated text and did not retain the order or phase of completed items.
+    if (needsHarnessItemReplay(items)) {
+      const earlier = sql<{ payload: Uint8Array }>`SELECT payload FROM bot_harness_events
+        WHERE turn_id=${event.turnId} AND event_id<>${event.eventId} ORDER BY journal_seq`;
+
+      items = {};
+      yield* Stream.runForEach(earlier.stream, ({ payload }) =>
+        Effect.sync(() => updateHarnessItems(items, fromBinary(ThreadEventSchema, payload))),
+      );
+    }
+
+    updateHarnessItems(items, event);
+
+    return items;
+  });
+}
+
 export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
   return {
     abandonHarnessCall: (user: string, workerId: string, call: AgentToolCall) =>
@@ -304,14 +323,14 @@ export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
 
             yield* settleSteerNotice(sql, event, turn?.conversation_id ? bot?.owner_user_id : undefined);
 
-            updateHarnessItems(row.items, event);
-            const text = harnessReplyText(row.items);
+            const items = yield* projectReply(sql, row.items, event);
+            const text = harnessReplyText(items);
             const end = body.case === "turnFinished" ? body.value : undefined;
 
             if (end)
               yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)}
               WHERE turn_id = ${row.turn_id} AND status = 'pending' AND NOT parked`;
-            yield* sql`UPDATE bot_harness_turns SET items = ${JSON.stringify(row.items)}, text = ${text},
+            yield* sql`UPDATE bot_harness_turns SET items = ${JSON.stringify(items)}, text = ${text},
               started_journal_id = coalesce(${body.case === "turnStarted" ? journalId || null : null}, started_journal_id),
               outcome = ${end?.outcome ?? row.outcome}, finished_at=CASE WHEN ${!!end} THEN ${databaseNow(sql)} ELSE finished_at END,
               source = ${end?.source ?? row.source}, reason = ${end?.reason ?? row.reason}, error_code = ${end?.errorCode ?? row.error_code},

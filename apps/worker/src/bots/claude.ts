@@ -1,3 +1,4 @@
+import { recordBotSession } from "./session-notice.ts";
 import { query, type SpawnOptions, type SDKMessage, type Query } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeEventMapper } from "../providers/claude/mapping.ts";
 import { claudeProfileOptions } from "../providers/claude/profile.ts";
@@ -14,6 +15,7 @@ import { NoticeLevel } from "@canopy/contracts";
 import { claudeLimitError } from "../providers/usage-limits.ts";
 import { claudeFastMode } from "../providers/claude/service-tier.ts";
 import { admitClaudeBotInput, botClaudePrompts, consumedBotInput, nextBotMessage } from "./claude-input.ts";
+import { ClaudeBotReply } from "./claude-reply.ts";
 import { claudeBotTools } from "./claude-tool-results.ts";
 
 async function observeUsage(ctx: BotHarnessContext, usage: ClaudeUsage, message: SDKMessage) {
@@ -26,16 +28,50 @@ async function observeUsage(ctx: BotHarnessContext, usage: ClaudeUsage, message:
     });
 }
 
-async function noteSession(ctx: BotHarnessContext, id: string, resumed: boolean) {
-  const path = resumed ? transcriptPath(ctx.session.home, id) : undefined;
+async function openClaudeSession(ctx: BotHarnessContext) {
+  const { session } = ctx;
+  const path = session.id && transcriptPath(session.home, session.id);
+  const offset = path ? (statSync(path, { throwIfNoEntry: false })?.size ?? 0) : 0;
+  const resumed = offset > 0;
+  const id = resumed ? session.id : crypto.randomUUID();
+  session.save(id, resumed);
 
-  await ctx.noteHarness({
-    harness: "claude",
-    transcript: ctx.session.home,
-    sessionId: id,
-    offset: path ? statSync(path).size : 0,
-    providerTurn: "",
-  });
+  const note = (sessionId: string) =>
+    ctx.noteHarness({ harness: "claude", transcript: session.home, sessionId, offset, providerTurn: "" });
+
+  await note(id);
+  let reported = false;
+
+  return {
+    id,
+    resumed,
+    async observe(message: SDKMessage) {
+      if (reported || message.type !== "system" || message.subtype !== "init") return;
+
+      if (message.session_id !== id) {
+        if (resumed) throw new BotHarnessFailure("session_mismatch");
+        session.save(message.session_id, false);
+        await note(message.session_id);
+      }
+
+      await recordBotSession(ctx, "claude", resumed);
+      reported = true;
+    },
+  };
+}
+
+function botClaudeProfile(ctx: BotHarnessContext) {
+  const profile = claudeProfileOptions(ctx.profile, process.env);
+
+  return {
+    ...profile,
+    env: {
+      ...profile.env,
+      CLAUDE_CONFIG_DIR: ctx.session.home,
+      CLAUDE_SECURESTORAGE_CONFIG_DIR: ctx.session.secureStorageDir,
+      ENABLE_TOOL_SEARCH: "false",
+    },
+  };
 }
 
 function botClaudeProcess() {
@@ -61,13 +97,10 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
   signal.throwIfAborted();
   const requestedServiceTier = input.serviceTier || "default";
   const fast = claudeFastMode(requestedServiceTier);
-  const resumed = Boolean(session.id && transcriptPath(session.home, session.id));
-  const id = resumed ? session.id : crypto.randomUUID();
-  session.save(id);
-  await noteSession(ctx, id, resumed);
+  const native = await openClaudeSession(ctx);
+  const { resumed, id } = native;
   const webTools = input.webAccess ? ["WebSearch", "WebFetch"] : [];
   const allowedTools = [...webTools, ...claudeBotTools(input.tools).map((t) => `mcp__canopy__${t.name}`)];
-  const profile = claudeProfileOptions(ctx.profile, process.env);
   const content = await ctx.content(resumed);
   signal.throwIfAborted();
   const harness = botClaudeProcess();
@@ -83,13 +116,7 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
     q = query({
       prompt: prompts,
       options: {
-        ...profile,
-        env: {
-          ...profile.env,
-          CLAUDE_CONFIG_DIR: session.home,
-          CLAUDE_SECURESTORAGE_CONFIG_DIR: session.secureStorageDir,
-          ENABLE_TOOL_SEARCH: "false",
-        },
+        ...botClaudeProfile(ctx),
         pathToClaudeCodeExecutable: claudeExecutable(ctx.executable),
         cwd: session.cwd,
         model: input.model,
@@ -113,7 +140,7 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
     });
 
     const mapper = new ClaudeEventMapper(input.turnId, resumed, requestedServiceTier);
-    const textItems = new Set<string>();
+    const reply = new ClaudeBotReply(ctx);
 
     admitted.resolve(await admitClaudeBotInput(q, fast, input.model, signal));
 
@@ -134,6 +161,7 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
       const message = next.value;
       nextMessage = messages.next();
       void nextMessage.catch(() => {});
+      await native.observe(message);
       const events = mapper.map(message);
 
       for (const event of events) if (event.body?.case === "usageUpdated") await ctx.record(event);
@@ -151,20 +179,7 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
           message.message.content.map((block) => (block.type === "text" ? block.text : "")).join(""),
         );
 
-      // SDK assistant messages may contain only one block: its array index is not the stream index.
-      // The thread mapper matches completed text to the open streamed block, including after thinking/tools.
-      for (const event of events) {
-        const body = event.body;
-
-        if (body?.case === "itemStarted" && body.value.item?.content?.case === "agentMessage")
-          textItems.add(body.value.item.itemId!);
-
-        if (
-          (body?.case === "itemDelta" && textItems.has(body.value.itemId!)) ||
-          (body?.case === "itemCompleted" && body.value.item?.content?.case === "agentMessage")
-        )
-          await ctx.record(event);
-      }
+      await reply.project(events);
 
       if (message.type === "result") {
         if (message.permission_denials?.some((denial) => allowedTools.includes(denial.tool_name)))
@@ -179,6 +194,8 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
                 : message.subtype,
             message.subtype === "success" ? message.result : message.errors.join("; "),
           );
+
+        await reply.finish(message.result);
 
         if (ctx.steering?.pending) {
           mapper.continueTurn(input.turnId);

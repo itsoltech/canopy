@@ -13,6 +13,7 @@ import { botConfiguration } from "./store-views.ts";
 import { slackDownloadAttachments } from "../connectors/slack-download-tool.ts";
 import { failed } from "../connectors/calls.ts";
 import { connectorResultFields } from "./mcp-result.ts";
+import { classifyBotOperation } from "./operation-outcome.ts";
 import { readBotAttachmentResult } from "./read-attachment.ts";
 
 const decodeArgs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
@@ -140,7 +141,10 @@ export class HarnessTools {
 
         this.waiting(turn.id, false);
 
-        if (!call.connectorAccountId && call.toolName === BOT_READ_ATTACHMENT_TOOL) {
+        // The worker may have received a catalog without account IDs before the gateway upgraded.
+        const tool = tools.find((entry) => entry.name === call.toolName);
+
+        if (tool?.source === "platform" && tool.name === BOT_READ_ATTACHMENT_TOOL) {
           const file = readBotAttachmentResult(result);
 
           if (file) {
@@ -151,18 +155,17 @@ export class HarnessTools {
           }
         }
 
-        const answer =
-          call.connectorAccountId && isJson(result)
-            ? create(AgentToolResultSchema, {
-                callId: call.callId,
-                ...connectorResultFields(result),
-                isError: failed(result),
-              })
-            : reply(JSON.stringify(result ?? null), !call.connectorAccountId && isPlatformError(result));
+        const isError =
+          isPlatformError(result) || (!!tool && classifyBotOperation(tool, "completed", result) === "denied");
 
-        answer.attachments = slackDownloadAttachments(result, call.toolName);
+        if (tool?.source !== "mcp" || !isJson(result)) return reply(JSON.stringify(result ?? null), isError);
 
-        return answer;
+        return create(AgentToolResultSchema, {
+          callId: call.callId,
+          ...connectorResultFields(result),
+          isError: isError || failed(result),
+          attachments: slackDownloadAttachments(result, tool.name),
+        });
       } catch {
         this.waiting(turn.id, false);
 

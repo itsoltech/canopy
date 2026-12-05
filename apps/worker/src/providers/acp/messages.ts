@@ -8,6 +8,7 @@ export class AcpMessages {
   readonly #named = new Map<string, Item>();
   #anonymous: Item | undefined;
   #lastAgentMessage: Item | undefined;
+  #replyItem: Item | undefined;
   #sequence = 0;
 
   constructor(
@@ -40,6 +41,12 @@ export class AcpMessages {
         snapshot = false;
         text = update.content.text;
         break;
+      case "tool_call":
+      case "tool_call_update":
+      case "tool_call_content_chunk":
+        this.#replyItem = undefined;
+
+        return undefined;
       default:
         // The worker already journals the original user input. Echoes can contain its private prompt instructions.
         return undefined;
@@ -73,7 +80,11 @@ export class AcpMessages {
 
     if (item.content.case !== "reasoning" && item.content.case !== "agentMessage") return [{ turnId, rawJson }];
 
-    if (item.content.case === "agentMessage") this.#lastAgentMessage = item;
+    if (item.content.case === "agentMessage") {
+      this.#lastAgentMessage = item;
+
+      if (text !== undefined) this.#replyItem = item;
+    } else this.#replyItem = undefined;
 
     if (snapshot) {
       if (text !== undefined) item.content.value.text = text;
@@ -102,13 +113,32 @@ export class AcpMessages {
     return [{ turnId: this.turnId, body: { case: "itemCompleted", value: { item } } }];
   }
 
-  finish(status: ItemStatus): ThreadEventInit[] {
+  finish(status: ItemStatus, markReply = false): ThreadEventInit[] {
+    // At ACP end_turn the last message update after tool work owns the reply. Named items can finish out of order.
+    if (markReply && this.#replyItem?.content.case === "agentMessage")
+      this.#replyItem.content.value.phase = "final_answer";
+
     const events = this.flush(status);
 
     for (const item of this.#named.values()) {
       item.status = status;
       events.push({ turnId: this.turnId, body: { case: "itemCompleted", value: { item } } });
     }
+
+    if (markReply && !this.#replyItem)
+      events.push({
+        turnId: this.turnId,
+        body: {
+          case: "itemCompleted",
+          value: {
+            item: {
+              itemId: `${this.turnId}:result`,
+              status,
+              content: { case: "agentMessage", value: { text: "", phase: "final_answer" } },
+            },
+          },
+        },
+      });
 
     this.#named.clear();
 

@@ -554,8 +554,17 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
         [turn],
       );
 
+      const [first] = await query<{ payload: Uint8Array }>("SELECT payload FROM bot_harness_events WHERE event_id=$1", [
+        session.originals[0]!.eventId,
+      ]);
+
+      expect(fromBinary(ThreadEventSchema, first!.payload).body).toMatchObject({
+        case: "itemCompleted",
+        value: { item: { content: { case: "agentMessage", value: { text: "bot�output" } } } },
+      });
+
       expect(stored!.text.split("\n").sort()).toEqual(
-        ["bot�output", "Some output could not be saved. Later output will still appear.", "later bot output"].sort(),
+        ["Some output could not be saved. Later output will still appear.", "later bot output"].sort(),
       );
       expect(stored!.reason).toBe("done�reason");
       expect(stored!.outcome).toBe(TurnOutcome.COMPLETED);

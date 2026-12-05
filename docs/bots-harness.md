@@ -1,5 +1,7 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-05, kod źródłowy). Worker zapisuje przyczynę wznowienia lub odbudowy sesji Claude, Codexa i Groka. Gateway oddziela tekst roboczy od odpowiedzi końcowej. [Wznowienie sesji](#wznowienie-sesji)
+
 Status (2026-12-04, kod źródłowy). Dodanie narzędzi konektora może zachować
 natywną sesję bota. W tej samej rozmowie Canopy wskazuje modelowi narzędzia
 dodane i usunięte od poprzedniej tury. [Wznowienie sesji](#wznowienie-sesji)
@@ -319,6 +321,8 @@ Nie kopiujemy pozostałych plików katalogu użytkownika. Proxy przekazuje klucz
 w środowisku zamiast używać loginu plikowego.
 
 ### Wznowienie sesji
+
+Zdarzenie harnessu `bot_session` podaje dostawcę, tryb (`new`, `resumed` lub `rebuilt`) i przyczynę. Przykładowo `transcript_missing` oznacza utratę zapisu u dostawcy. Treść rozmowy i argumenty narzędzi pozostają poza tym zdarzeniem.
 
 Claude zapisuje sesję i wznawia ją przez `resume`, Codex przez `thread/resume`,
 Grok przez `session/load`. Identyfikator sesji jest cache'em. Transkrypt

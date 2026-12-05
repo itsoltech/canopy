@@ -46,6 +46,35 @@ async function turn(
   transcript(params.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text } });
   const input = text.split("\n\nCurrent input:\n").at(-1);
 
+  if (input?.includes("PROBE_ACP_FINAL")) {
+    const updates: JsonObject[] = [
+      { sessionUpdate: "agent_message_chunk", messageId: "a", content: { type: "text", text: "Preparing." } },
+      { sessionUpdate: "agent_message_chunk", messageId: "b", content: { type: "text", text: "Waiting for tool." } },
+      { sessionUpdate: "tool_call", toolCallId: "probe", title: "lookup", status: "completed" },
+    ];
+
+    if (!input.includes("PROBE_SILENT"))
+      updates.push({
+        sessionUpdate: "agent_message",
+        messageId: "a",
+        content: [{ type: "text", text: "Lookup finished." }],
+      });
+
+    for (const update of updates) {
+      transcript(params.sessionId, update);
+
+      if (!input.includes("CRASH_AFTER_TRANSCRIPT"))
+        send({ method: "session/update", params: { sessionId: params.sessionId, update } });
+    }
+
+    transcript(params.sessionId, { sessionUpdate: "turn_completed", stop_reason: "end_turn" });
+
+    if (input.includes("CRASH_AFTER_TRANSCRIPT")) process.exit(1);
+    send({ id, result: { stopReason: "end_turn" } });
+
+    return;
+  }
+
   if (input?.includes("THINK_BEFORE_REPLY")) {
     const update = { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Consider the reply" } };
     transcript(params.sessionId, update);

@@ -12,6 +12,7 @@ const Entry = Schema.Struct({
       sessionUpdate: Schema.String,
       stop_reason: Schema.optionalKey(Schema.String),
       content: Schema.optionalKey(Schema.Json),
+      messageId: Schema.optionalKey(Schema.String),
       toolCallId: Schema.optionalKey(Schema.String),
       title: Schema.optionalKey(Schema.String),
       rawInput: Schema.optionalKey(Schema.Json),
@@ -20,6 +21,7 @@ const Entry = Schema.Struct({
 });
 
 const TextContent = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
+const TextBlocks = Schema.Array(Schema.JsonObject);
 const StopReason = Schema.Literals(["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"]);
 
 /** Only protocol codes may leave the worker; a provider string can contain private payloads. */
@@ -28,12 +30,16 @@ export function grokStopReason(value: string): string {
 }
 
 /** Search only this bot's durable CLI sessions, including Grok's long-cwd hashed groups. */
-export function grokTranscriptPath(root: string, sessionId: string): string | undefined {
+export function grokTranscriptPath(
+  root: string,
+  sessionId: string,
+  filename: "updates.jsonl" | "chat_history.jsonl" = "updates.jsonl",
+): string | undefined {
   if (!/^[a-z0-9-]+$/i.test(sessionId) || !existsSync(root)) return undefined;
 
   for (const group of readdirSync(root, { withFileTypes: true })) {
     if (!group.isDirectory()) continue;
-    const path = join(root, group.name, sessionId, "updates.jsonl");
+    const path = join(root, group.name, sessionId, filename);
 
     if (existsSync(path)) return path;
   }
@@ -88,13 +94,39 @@ export async function readGrokTurn(
       const content = Schema.decodeUnknownOption(TextContent)(update.content);
 
       if (Option.isSome(content))
-        remember(mapper.update({ sessionUpdate: update.sessionUpdate, content: content.value }));
+        remember(
+          mapper.update({
+            sessionUpdate: update.sessionUpdate,
+            content: content.value,
+            ...(update.messageId && { messageId: update.messageId }),
+          }),
+        );
     }
 
-    if ((update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") && update.toolCallId)
+    if ((update.sessionUpdate === "agent_message" || update.sessionUpdate === "agent_thought") && update.messageId) {
+      const blocks = Option.getOrUndefined(Schema.decodeUnknownOption(TextBlocks)(update.content));
+
       remember(
         mapper.update({
           sessionUpdate: update.sessionUpdate,
+          messageId: update.messageId,
+          ...(update.content === null && { content: null }),
+          ...(blocks && {
+            content: blocks.flatMap((block) => Option.toArray(Schema.decodeUnknownOption(TextContent)(block))),
+          }),
+        }),
+      );
+    }
+
+    if (
+      (update.sessionUpdate === "tool_call" ||
+        update.sessionUpdate === "tool_call_update" ||
+        update.sessionUpdate === "tool_call_content_chunk") &&
+      update.toolCallId
+    )
+      remember(
+        mapper.update({
+          sessionUpdate: update.sessionUpdate === "tool_call" ? "tool_call" : "tool_call_update",
           toolCallId: update.toolCallId,
           ...(update.title && { title: update.title }),
           rawInput: update.rawInput,
@@ -102,7 +134,8 @@ export async function readGrokTurn(
       );
   }
 
-  remember(mapper.finish(end?.outcome === TurnOutcome.COMPLETED ? ItemStatus.COMPLETED : ItemStatus.INTERRUPTED));
+  const completed = end?.outcome === TurnOutcome.COMPLETED;
+  remember(mapper.finish(completed ? ItemStatus.COMPLETED : ItemStatus.INTERRUPTED, completed));
 
   return { items: [...items.values()], ...(end && { end }) };
 }
