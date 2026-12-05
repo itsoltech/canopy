@@ -6,6 +6,11 @@ także [AGENTS.md](../AGENTS.md).
 Lokalnie stosujemy [kontrole dobrane do zmiany](contributing.md#lokalna-kontrola),
 bez powtarzania pełnej bramki CI.
 
+Status (2026-12-05, kod źródłowy). Oxlint odrzuca `Array.prototype.toSorted`
+w `apps/mobile/src/` oraz w źródłach pakietów `client-state`, `contracts`,
+`domain`, `syntax` i `ui`, które trafiają do Expo. Użyj `[...items].sort(compare)`,
+żeby zachować tablicę wejściową i zgodność z Hermesem.
+
 Status (2026-12-04, kod źródłowy). Linter chroni granice ośmiu domen wydzielonych z `GatewayCore` oraz współdzielonych modułów. Test grafu importów wykrywa nowe cykliczne zależności. Gateway wykonuje operacje bazy przez
 `actions.run` lub `runDatabase(runtime, effect)`. Oba wywołania zachowują
 połączenie otwartej akcji dla danego runtime’u. Pracę zależną od zapisu
