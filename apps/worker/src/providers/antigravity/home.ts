@@ -13,6 +13,12 @@ export function antigravitySessionRoot(dataDir: string, profileId: string): stri
   return resolve(dataDir, "antigravity", profileId, "sessions");
 }
 
+export function antigravityPrivateHome(dataDir: string, profile: Pick<ResolvedProfile, "id" | "runtime">): string {
+  return resolve(
+    instanceShadowHome(dataDir, "antigravity", profile.id, profile.runtime) ?? join(dataDir, "antigravity-home"),
+  );
+}
+
 // The CLI walks parents up to the enclosing repository, even with the ACP
 // include-default-customizations flag disabled. Scratch must stop at its own cwd.
 export function checkAntigravityScratch(cwd: string): void {
@@ -39,8 +45,7 @@ export function antigravityProcessHome(options: {
 
   if (threadId !== undefined && !id.test(threadId)) throw new Error("Invalid Antigravity thread ID.");
 
-  const privateHome =
-    instanceShadowHome(dataDir, "antigravity", profile.id, profile.runtime) ?? resolve(dataDir, "antigravity-home");
+  const privateHome = antigravityPrivateHome(dataDir, profile);
 
   const problem = antigravityHomeProblem(privateHome, deviceHome);
 

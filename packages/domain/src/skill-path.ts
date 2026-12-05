@@ -1,3 +1,5 @@
+export const skillName = (name: string): boolean => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) && name.length <= 64;
+
 export function checkSkillPath(path: string): void {
   if (
     !path ||

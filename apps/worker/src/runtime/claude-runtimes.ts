@@ -1,7 +1,7 @@
 import { isClaudeSessionHomeBound } from "../providers/claude/session-state.ts";
 import { BackgroundTaskKind, Provider, ProviderConfigurationMode } from "@canopy/contracts";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
-import { prepareClaudeHome } from "../providers/claude/home.ts";
+import { claudeLoginHome, prepareClaudeHome } from "../providers/claude/home.ts";
 import type { ProviderHome } from "../providers/home.ts";
 import { claudeConfigurationHomes, claudeConfigurationHomeProblem } from "../providers/claude/configuration-homes.ts";
 import { claudeExtraArgs, ClaudeThreads } from "../providers/claude/threads.ts";
@@ -57,8 +57,10 @@ export class ClaudeRuntimes {
       this.ctx.state.deviceHomes.claude,
     );
 
-    const loginSource = runtime.homePath || this.ctx.state.deviceHomes.claude;
-    const problem = claudeConfigurationHomeProblem(selected, loginSource, this.ctx.state.deviceHomes.claude);
+    const { claude: deviceHome, claudeSecureStorage } = this.ctx.state.deviceHomes;
+    const secureStorageDir = runtime.homePath || claudeSecureStorage;
+    const loginSource = claudeLoginHome(deviceHome, secureStorageDir);
+    const problem = claudeConfigurationHomeProblem(selected, loginSource, deviceHome);
 
     if (problem) throw new CommandError("PROVIDER_UNAVAILABLE", problem, false);
 
@@ -74,9 +76,7 @@ export class ClaudeRuntimes {
           login: runtime.ownLogin ? "own" : config.claude.linkDeviceLogin ? "linked" : "none",
           secureStorageDir:
             !runtime.ownLogin && config.claude.linkDeviceLogin
-              ? runtime.homePath
-                ? loginSource
-                : (this.ctx.state.deviceHomes.claudeSecureStorage ?? loginSource)
+              ? (secureStorageDir ?? deviceHome)
               : selected.platformHome,
         }
       : prepareClaudeHome({
@@ -84,9 +84,9 @@ export class ClaudeRuntimes {
           path: selected.platformHome,
           ...(runtime.ownLogin && { ownLogin: true }),
           linkDeviceLogin: config.claude.linkDeviceLogin,
-          deviceClaudeHome: loginSource,
-          protectedDeviceHome: this.ctx.state.deviceHomes.claude,
-          ...(!runtime.homePath && { deviceSecureStorage: this.ctx.state.deviceHomes.claudeSecureStorage }),
+          deviceClaudeHome: deviceHome,
+          protectedDeviceHome: deviceHome,
+          ...(secureStorageDir !== undefined && { deviceSecureStorage: secureStorageDir }),
         });
 
     if (home.problem) this.ctx.ops.log(`claude home: ${home.problem}`);

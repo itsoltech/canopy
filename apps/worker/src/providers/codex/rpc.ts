@@ -73,13 +73,25 @@ export class JsonRpcPeer {
     this.#handlers = handlers;
   }
 
-  request(method: string, params: JsonValue): Promise<JsonValue | undefined> {
+  request(method: string, params: JsonValue, signal?: AbortSignal): Promise<JsonValue | undefined> {
     if (this.#closed) return Promise.reject(this.#closed);
     const id = this.#nextId++;
+    let abort: (() => void) | undefined;
 
-    return new Promise((resolve, reject) => {
+    return new Promise<JsonValue | undefined>((resolve, reject) => {
+      signal?.throwIfAborted();
+
+      if (signal) {
+        abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+      }
+
       this.#pending.set(id, { method, resolve, reject });
       this.#send({ id, method, params });
+    }).finally(() => {
+      this.#pending.delete(id);
+
+      if (abort) signal?.removeEventListener("abort", abort);
     });
   }
 

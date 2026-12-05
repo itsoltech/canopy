@@ -1,5 +1,10 @@
 # Środowisko agentów
 
+Aktualizacja (2026-12-05, kod źródłowy). Nowy import wspólnych skilli z
+`~/.agents/skills` obejmuje sesje Canopy z Antigravity. Po synchronizacji
+na danym komputerze skill jest dostępny w pickerze `$` tej instancji.
+[Import z CLI](import.md#skille-i-pluginy) · [Antigravity](antigravity-adapter.md#konfiguracja-i-skille)
+
 Status (2026-11-29). Import z CLI zachowuje w bibliotece instrukcje i skille bez obsługiwanego miejsca instalacji. W Settings → Agent environment mają oznaczenie **Unassigned**. Edytor pozwala wybrać dla instrukcji plik agenta, a dla skilla jednego lub kilku agentów, a następnie przypisać komputery. [Import z CLI](import.md)
 
 Status (2026-11-29). W web i Electronie wykryta zmiana źródła skilla pojawia się w App updates. Ikona oka z podpowiedzią **Review update to…** otwiera zakładkę Skills i przegląd zmian wybranego skilla. **Apply update and sync** zapisuje zatwierdzoną wersję i zleca synchronizację z przypisanymi komputerami.

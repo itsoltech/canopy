@@ -26,6 +26,12 @@ export function claudeRuntime(ctx: ClaudeThreadContext) {
     ...(profile.runtime.claudeSettings && { settings: profile.runtime.claudeSettings }),
   });
 
+  const queryLogin = (profile: ResolvedProfile, runtime: ClaudeInstanceRuntime) => ({
+    spawnClaudeCodeProcess: spawnClaude,
+    ...claudeProfileOptions(profile, { ...options.baseEnv, CLAUDE_CONFIG_DIR: runtime.home }),
+    pathToClaudeCodeExecutable: claudeExecutable(runtime.executable, options.baseEnv),
+  });
+
   const queryRuntime = (
     profile: ResolvedProfile,
     runtime: ClaudeInstanceRuntime,
@@ -33,9 +39,7 @@ export function claudeRuntime(ctx: ClaudeThreadContext) {
     Options,
     "env" | "settingSources" | "pathToClaudeCodeExecutable" | "extraArgs" | "plugins" | "spawnClaudeCodeProcess"
   > => ({
-    spawnClaudeCodeProcess: spawnClaude,
-    ...claudeProfileOptions(profile, { ...options.baseEnv, CLAUDE_CONFIG_DIR: runtime.home }),
-    pathToClaudeCodeExecutable: claudeExecutable(runtime.executable, options.baseEnv),
+    ...queryLogin(profile, runtime),
     ...(runtime.extraArgs && Object.keys(runtime.extraArgs).length > 0 && { extraArgs: runtime.extraArgs }),
     plugins: [
       ...claudeSkillPlugins(runtime.platformHome ?? runtime.home),
@@ -87,5 +91,5 @@ export function claudeRuntime(ctx: ClaudeThreadContext) {
     return { ...current, home };
   };
 
-  return { runtimeOf, sessionRuntime, homes, queryRuntime, inHome, sessionExists };
+  return { runtimeOf, sessionRuntime, homes, queryLogin, queryRuntime, inHome, sessionExists };
 }

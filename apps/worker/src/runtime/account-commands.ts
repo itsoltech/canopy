@@ -9,7 +9,7 @@ import {
 } from "@canopy/contracts";
 import { Context, Effect } from "effect";
 import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
-import { prepareClaudeHome } from "../providers/claude/home.ts";
+import { claudeLoginHome, prepareClaudeHome } from "../providers/claude/home.ts";
 import { directCodexHome, prepareCodexInstanceHome } from "../providers/codex/home.ts";
 import { claudeProfileOptions } from "../providers/claude/profile.ts";
 import { providersOf, resolveProfiles, type ProfileStatus, type ResolvedProfile } from "../providers/profiles.ts";
@@ -22,6 +22,7 @@ import type { AccountQuery } from "../providers/account-status.ts";
 import { accountText } from "@canopy/domain/provider-accounts";
 import { providerOf } from "@canopy/domain/harnesses";
 import { grokAuthPath } from "../providers/grok/home.ts";
+import { reportsPlanUsage } from "./usage-limits.ts";
 
 /** Use the same shadow home and login-link policies as the instance's harness runtime. */
 function environment(
@@ -41,7 +42,7 @@ function environment(
   let cliHome = false;
 
   // agy prepares a disposable configuration directory when the account probe opens its ACP session.
-  if (harness === "antigravity") return { configDir: "", env, loginLinkProblem, cliHome };
+  if (harness === "antigravity") return { configDir: "", loginDir: "", env, loginLinkProblem, cliHome };
 
   if (harness === "claude") {
     const home = prepareClaudeHome({
@@ -91,7 +92,16 @@ function environment(
       });
   }
 
-  return { configDir, env, loginLinkProblem, cliHome };
+  const loginDir =
+    resolved.kind === "native"
+      ? cliHome || runtime.ownLogin || !config[harness].linkDeviceLogin
+        ? configDir
+        : harness === "claude"
+          ? claudeLoginHome(ctx.state.deviceHomes.claude, env["CLAUDE_SECURESTORAGE_CONFIG_DIR"])
+          : runtime.homePath || ctx.state.deviceHomes[harness] || ""
+      : "";
+
+  return { configDir, loginDir, env, loginLinkProblem, cliHome };
 }
 
 async function readEntry(
@@ -128,7 +138,8 @@ async function readEntry(
       });
     }
 
-    const { env, configDir, loginLinkProblem, cliHome } = environment(ctx, config, resolved, harness);
+    const launch = environment(ctx, config, resolved, harness);
+    const { env, configDir, loginLinkProblem, cliHome } = launch;
     const executable = resolved.runtime.executablePath || config[harness].executable || "";
 
     const query: AccountQuery = {
@@ -181,9 +192,14 @@ async function readEntry(
 
     const claude = harness === "claude" ? ctx.state.claude.get(resolved.id) : undefined;
 
-    if (claude && !ctx.state.staleRuntimes.has(`claude/${resolved.id}`))
+    if (
+      claude &&
+      ctx.state.config === config &&
+      !ctx.state.staleRuntimes.has(`claude/${resolved.id}`) &&
+      reportsPlanUsage([resolved], process.env)
+    )
       await ctx.state.options.runtime.runPromise(
-        Context.get(claude.context, ClaudeThreads).readUsage().pipe(Effect.timeout("3 seconds"), Effect.ignore),
+        Context.get(claude.context, ClaudeThreads).readUsage(resolved.id, refresh),
       );
 
     if (harness === "antigravity" && ctx.state.config === config) {
@@ -192,17 +208,7 @@ async function readEntry(
       if (!ctx.state.staleRuntimes.has(key)) await ctx.state.acp.get(key)?.refreshUsage?.(refresh);
     }
 
-    const loginDir =
-      harness === "antigravity"
-        ? (status.loginHomePath ?? "")
-        : resolved.kind === "native"
-          ? cliHome || resolved.runtime.ownLogin || !config[harness].linkDeviceLogin
-            ? configDir
-            : (harness === "claude" && env["CLAUDE_SECURESTORAGE_CONFIG_DIR"]) ||
-              resolved.runtime.homePath ||
-              ctx.state.deviceHomes[harness] ||
-              ""
-          : "";
+    const loginDir = harness === "antigravity" ? (status.loginHomePath ?? "") : launch.loginDir;
 
     // Only a custom shadow home is worth showing; the default lives in the worker's data directory.
     return create(ProviderAccountEntrySchema, {

@@ -43,4 +43,8 @@ if (args === "auth login") {
 
 if (existsSync(join(home, "refuse-runtime"))) process.exit(1);
 
+const expectedLogin = process.env["FIXTURE_EXPECT_CLAUDE_LOGIN"];
+
+if (expectedLogin && (!existsSync(file) || readFileSync(file, "utf8") !== expectedLogin)) process.exit(1);
+
 await import("./instance-claude.ts");

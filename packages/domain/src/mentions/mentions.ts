@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { isEntityId } from "../computers.ts";
 import { issueNotes, validIssueSnapshot } from "./issues.ts";
 import { PROJECT_AGENT_ROLE_SLUG } from "../project-agent-role-slug.ts";
+import { skillName } from "../skill-path.ts";
 import { MentionKind, MentionSchema, Provider, type Mention } from "@canopy/contracts";
 
 /**
@@ -15,6 +16,7 @@ import { MentionKind, MentionSchema, Provider, type Mention } from "@canopy/cont
  *   a platform note (Skill tool, absolute paths, read_thread / get_thread).
  * - Codex: the text stays as written; the worker adds text_elements and native items (skill, mention, localImage)
  *   from the mentions; threads get the platform note.
+ * - Antigravity: a platform note identifies selected skills by name in the session's available skills.
  */
 
 /** Composer triggers. Selected GitHub references keep their familiar owner/repo#number spelling. */
@@ -318,6 +320,15 @@ function mentionNotes(provider: Provider, mentions: readonly Mention[], invoked:
       `[canopy] The user mentioned ${threads.length === 1 ? "another thread" : `${threads.length} other threads`}; read ${threads.length === 1 ? "it" : "them"} with get_thread / read_thread when you need ${threads.length === 1 ? "it" : "them"}:`,
       ...unique(threads).map((m) => `- "${mentionLabel(m)}" (thread_id: ${m.name})`),
     );
+  }
+
+  if (provider === Provider.ANTIGRAVITY) {
+    const skills = unique(mentions.filter((m) => m.kind === MentionKind.SKILL && skillName(m.name)));
+
+    if (skills.length)
+      lines.push(
+        `[canopy] Use the selected skills (${skills.map((m) => m.name).join(", ")}). Read their SKILL.md from the session's available skills list before applying them.`,
+      );
   }
 
   if (provider !== Provider.CLAUDE) return lines;

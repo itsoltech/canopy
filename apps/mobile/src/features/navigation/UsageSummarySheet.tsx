@@ -51,7 +51,7 @@ export function UsageSummarySheet({
             <UsageSummaryRow key={row.provider} row={row} now={now} />
           ))}
           {!rows.length && !notes.length ? (
-            <Text style={[type.meta, { color: c.muted }]}>No limit readings yet.</Text>
+            <Text style={[type.meta, { color: c.muted }]}>No limits reported yet.</Text>
           ) : null}
           {notes.map((note) => (
             <View key={note.proxyId} style={{ gap: 4 }}>

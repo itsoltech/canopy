@@ -191,27 +191,25 @@
       untrack(() => sync(false));
   });
 
-  const catalogTrigger = $derived(trigger?.char === "/" || trigger?.char === "$");
-
   // Keep the visible rows and status through dismissal, even when the source clears its query.
   let list = $state.raw<MentionResults & { label: string; empty: string }>();
 
   $effect.pre(() => {
     if (!trigger || !sources) return;
-    const results = sources.results;
-    const status = catalogTrigger ? sources.catalogState : undefined;
-    const { label, empty } = sources.presentation?.[trigger.char] ?? triggerPresentation[trigger.char];
-    list = { ...results, ...status, label, empty: results.empty ?? empty };
+    const { char, query } = trigger;
+
+    const results =
+      (char === "/" || char === "$" ? sources.catalogResults?.(char, query) : undefined) ?? sources.results;
+
+    const { label, empty } = sources.presentation?.[char] ?? triggerPresentation[char];
+    list = { ...results, label, empty: results.empty ?? empty };
   });
 
   const options = $derived(list?.options ?? []);
 
-  // Catalog lists react to the catalog arriving.
+  // Loading follows the trigger and scope. Rendering the catalog above has no effect on requests.
   $effect(() => {
-    if (trigger && catalogTrigger && sources) {
-      void sources.catalog?.entries;
-      sources.query(trigger.char, trigger.query);
-    }
+    if (trigger?.char === "/" || trigger?.char === "$") sources?.query(trigger.char, trigger.query);
   });
 
   // The new-thread composer can switch projects while the picker is open.

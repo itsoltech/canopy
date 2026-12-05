@@ -79,7 +79,13 @@ export function startSqliteInstanceFixture({
   gatewayOptions = {},
   workerOptions = {},
   bots = false,
-}: { gatewayOptions?: GatewayOptions; workerOptions?: WorkerOptions; bots?: boolean } = {}) {
+  providerAccountStatus = false,
+}: {
+  gatewayOptions?: GatewayOptions;
+  workerOptions?: WorkerOptions;
+  bots?: boolean;
+  providerAccountStatus?: boolean;
+} = {}) {
   return instanceFixture(
     async (dir, previous?: ScriptedTestGateway) => {
       await previous?.close();
@@ -93,6 +99,9 @@ export function startSqliteInstanceFixture({
     },
     bots,
     workerOptions,
+    true,
+    true,
+    providerAccountStatus,
   );
 }
 
@@ -102,6 +111,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
   workerOptions: WorkerOptions,
   shellCapability = true,
   steerAttachments = true,
+  providerAccountStatus = false,
 ) {
   const restoreEnv = isolateProviderEnv();
   const dir = tempDir("canopy-instance-switch-");
@@ -153,6 +163,7 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
 
   const capabilities = [
     ACP_THREADS_CAPABILITY,
+    ...(providerAccountStatus ? ["provider_account_status"] : []),
     ...(workerOptions.acpRegistry ? [ACP_CLI_UPDATES_CAPABILITY, "cli_install", "cli_install_upgrade_only"] : []),
     "thread_lifecycle_v1",
     "thread_provider_switch_v1",

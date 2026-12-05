@@ -15,9 +15,12 @@ export class HostCatalog {
   constructor(readonly ctx: HostContext) {}
   /** Where instances live on this device (shadow homes, the device owner's logins). */
   homes(): DeviceHomes {
+    const { claudeSecureStorage } = this.ctx.state.deviceHomes;
+
     return {
       dataDir: this.ctx.state.options.dataDir,
       claude: this.ctx.state.deviceHomes.claude,
+      ...(claudeSecureStorage !== undefined && { claudeSecureStorage }),
       codex: this.ctx.state.deviceHomes.codex,
       grok: this.ctx.state.deviceHomes.grok ?? join(homedir(), ".grok"),
       ...(this.ctx.state.deviceHomes.grokAuthPath && { grokAuthPath: this.ctx.state.deviceHomes.grokAuthPath }),

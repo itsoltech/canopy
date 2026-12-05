@@ -1,5 +1,10 @@
 # Projekty, wątki i wątki boczne
 
+Status gałęzi rozwojowej (2026-12-05). Nagłówek otwartego aktywnego wątku
+w webie i Desktopie ma bezpośrednią akcję **Archive**. W wąskim widoku ma
+postać przycisku ikonowego. Akcja respektuje ustawienie potwierdzenia
+archiwizacji i udostępnia **Undo**. [Menu i archiwum](#filtr-menu-i-archiwum)
+
 Status gałęzi rozwojowej (2026-12-04). Przycisk **New thread** w sidebarze web i desktop
 wstępnie wybiera projekt otwartego wątku lub strony projektu.
 [Wiersz wątku](#wiersz-wątku)
@@ -612,6 +617,8 @@ respektuje te same potwierdzenia i ograniczenia dostępności co menu, a po powo
 fokus następnemu wierszowi (ostatni — poprzedniemu; pusta lista — wyszukiwaniu).
 Na ekranach bez hovera i z grubym wskaźnikiem skrót jest ukryty; menu pozostaje dostępne.
 W grupowaniu „Project & worktree” skrót „Archive” jest ukryty, aby nie nachodził na menu „…”.
+W tych widokach otwarty wątek można zarchiwizować też bezpośrednio z nagłówka,
+bez rozwijania menu, również gdy sidebar jest zwinięty.
 Archiwizacja z menu i skrótu oferuje toast „Thread archived” z „Undo” przez sześć sekund.
 Cofnięcie przywraca wątek i jego kaskadę przez istniejące API, bez wznawiania pracy.
 

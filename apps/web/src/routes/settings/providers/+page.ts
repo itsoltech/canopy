@@ -1,4 +1,5 @@
 import { loadJson } from "#lib/shared/load-json.ts";
+import { isJsonObject, isString } from "#lib/shared/json.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ fetch }) => {
@@ -7,5 +8,7 @@ export const load: PageLoad = async ({ fetch }) => {
     loadJson(fetch, "/api/models?unfiltered=1"),
   ]);
 
-  return { instances, models };
+  const scope = isJsonObject(instances) ? instances["gatewayScope"] : undefined;
+
+  return { instances, models, gatewayScope: isString(scope) ? scope : "" };
 };

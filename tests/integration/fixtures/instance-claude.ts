@@ -303,6 +303,17 @@ for await (const line of createInterface({ input: process.stdin })) {
             Match.when("initialize", async () => ({ commands: [], models: (await proxy?.models()) ?? [], agents: [] })),
             Match.when("mcp_status", () => ({ mcpServers: inventory.status() })),
             Match.when("mcp_set_servers", () => ({ added: [], removed: [], errors: {} })),
+            Match.when("get_usage", () => {
+              const utilization = process.env["CLAUDE_QUOTA_FIXTURE"];
+
+              if (!utilization) return { rate_limits_available: false };
+              recordProbe("claude", "usage", session);
+
+              return {
+                rate_limits_available: true,
+                rate_limits: { seven_day_sonnet: { utilization: Number(utilization), resets_at: null } },
+              };
+            }),
             Match.orElse(() => ({ commands: [], models: [], agents: [] })),
           ),
         },

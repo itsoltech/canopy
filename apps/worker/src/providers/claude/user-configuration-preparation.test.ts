@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { query, type SDKUserMessage, type Settings } from "@anthropic-ai/claude-agent-sdk";
-import { ProviderConfigurationMode } from "@canopy/contracts";
+import { MentionKind, ProviderConfigurationMode } from "@canopy/contracts";
 import { environmentBlock } from "@canopy/domain/agent-environment";
 import { tempDirs } from "@canopy/testing";
 import { AsyncChannel } from "@canopy/transport";
@@ -21,6 +21,8 @@ import { dirname, join } from "node:path";
 import { startFakeModel } from "../../import/fixtures/fake-model.ts";
 import type { ProfileUserConfiguration } from "../profiles.ts";
 import { decodeJsonObject } from "../json.ts";
+import { DEFAULT_NATIVE_TOOL_POLICY } from "../native-tools.ts";
+import { claudeCatalogEntries, claudeSkillsOnDisk } from "./catalog.ts";
 import { spawnClaude } from "./spawn.ts";
 import { claudeInstructionSettings } from "./instructions.ts";
 import { prepareClaudeUserConfiguration, type ClaudeUserConfiguration } from "./user-configuration.ts";
@@ -149,6 +151,18 @@ test.skipIf(!executable)(
 
       expect(listed.commands.map((command) => command.name)).toContain("canopy-user:configuration-check");
       expect(listed.commands.map((command) => command.name)).toContain("canopy-user:legacy-check");
+
+      const entries = claudeCatalogEntries(
+        listed.commands,
+        claudeSkillsOnDisk(paths.cwd, paths.sessions, plugin!.path),
+        DEFAULT_NATIVE_TOOL_POLICY,
+      );
+
+      expect(entries.find(({ name }) => name === "canopy-user:configuration-check")).toMatchObject({
+        kind: MentionKind.SKILL,
+        label: "configuration-check",
+      });
+      expect(entries.find(({ name }) => name === "canopy-user:legacy-check")?.label).toBeUndefined();
       expect(listed.mcp).toEqual([]);
       expect(existsSync(marker)).toBe(false);
     } finally {

@@ -21,7 +21,7 @@ export function UsageSummaryMeter({
   now,
 }: {
   segments: readonly SummarySegment[];
-  window?: SummaryWindow;
+  window?: SummaryWindow | undefined;
   now: number;
 }) {
   const c = useColors();

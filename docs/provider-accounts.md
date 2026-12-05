@@ -11,9 +11,11 @@ nad edytorem mieści ostrzeżenie w jednej linii. Pokazuje informację o rozlicz
 albo najbardziej wykorzystany limit. Licznik uwzględnia pozostałe ostrzeżenia,
 a dotknięcie wiersza otwiera pełne odczyty i ustawienia instancji.
 
-Aktualizacja (2026-12-03, kod źródłowy). **Provider limits** pokazuje dla
-Antigravity jeden pasek z najniższym pozostałym limitem ze wszystkich workerów.
-`agy usage --json` nie zwraca identyfikatora konta, więc widok pomija liczbę kont.
+Aktualizacja (2026-12-05, kod źródłowy). **Provider limits** pokazuje wszystkie
+aktywne pule procentowe Antigravity przekazane przez CLI. Odczyt konta Claude
+zasila wskaźnik także przed pierwszą turą. Podgląd łączy natywne odczyty
+Codexa z tym samym zweryfikowanym kontem i workspace’em w jedną kolumnę.
+Czytnik ekranu odczytuje okres, pozostały procent i reset danego limitu razem.
 
 Status (2026-11-28). W podglądzie **Provider limits** każde konto zachowuje swoją kolumnę w kolejnych oknach. Podpis nad paskiem podaje okres, reset i pozostały limit. Wiersz 5 h pojawia się tylko u dostawców, u których co najmniej jedno konto ma taki limit.
 
@@ -331,10 +333,13 @@ rozliczeniowych ani nie czyta tokenów logowania.
   `USAGE_LIMIT_ERROR_PREFIXES`, `USAGE_WARNING_PREFIXES`, `USAGE_TRANSITION_PREFIXES`.
   Pojedyncze okna zdarzeń są scalane w obrębie runtime'u. `utilization`
   zdarzenia jest ułamkiem, odczytu `/usage` procentem. Opcjonalny odczyt SDK
-  `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` działa najwyżej raz
-  na 15 min, przy inicjalizacji sesji lub odczycie konta z istniejącą sesją.
-  Nie uruchamiamy modelu tylko do odczytu limitów. Nowsze zdarzenie wygrywa
-  z wcześniejszym odczytem w locie; brak obsługi metody nie blokuje tury.
+  `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` działa przy
+  inicjalizacji sesji i przy odczycie konta. Odczyt konta uruchamia krótki
+  proces SDK z konfiguracją logowania wybranej instancji, bez promptu oraz
+  bez zapisu sesji. Zwykłe odczyty dzieli co najmniej 15 min. Ręczny **Refresh**
+  może odczytać limit wcześniej. Nowsze zdarzenie wygrywa z wcześniejszym
+  odczytem w locie. Odczyt wymaga CLI obsługującego metodę SDK i subskrypcji,
+  która udostępnia limity dla używanego loginu.
 - Antigravity: od CLI **1.5.22** worker wykonuje `agy usage --json` dla
   instancji korzystających z loginu urządzenia. Odczyt działa przy uruchomieniu
   instancji, po turze i podczas odczytu konta. Automatyczne odczyty dzieli co
@@ -384,16 +389,26 @@ wysokości. Wskaźnik w stopce pokazuje dla każdego dostawcy pozostałą częś
 okna ogólnego. Kolor uwzględnia też krótsze okna: od 70% wykorzystania jest ostrzegawczy,
 od 90% alarmowy. Potwierdzone dodatkowe użycie ma fioletowy pasek z przerwą.
 Dostępność kredytów sama nie oznacza ich używania.
-Antigravity pokazuje pulę z najniższym pozostałym procentem ze wszystkich
-odczytów. Szczegóły aktualnych pul dla wybranego workera są w statusie instancji.
+W stopce Antigravity pokazuje pulę z najniższym pozostałym procentem.
+W podglądzie **Provider limits** każda aktywna pula procentowa Antigravity ma
+własny pasek. Dla tej samej puli na kilku workerach podgląd pokazuje najniższy
+odczyt z terminem resetu. `agy usage --json` nie podaje tożsamości konta,
+więc podgląd nie liczy kont Antigravity. Szczegóły dla wybranego workera są w
+statusie instancji.
 
-W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna,
+W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna
 od najkrótszego. Nad paskiem są okres, dostępny czas do resetu i zbiorczy wynik.
+Podgląd Claude pokazuje także dostępne okna modelowe. Gdy raport zawiera tylko
+odczyty modelowe, wskaźnik w stopce pokazuje limit z najmniejszym pozostałym zapasem.
 Dla kont proxy wynik uwzględnia jednostki planów; po zestawieniu go z odczytami
 instancji bezpośrednich dla danego okna zostaje niższa wartość.
 Podział paska jest taki sam dla wszystkich okien dostawcy. Szerokość segmentu wynika
 z jednostek planu w głównym oknie, a jego wypełnienie z procentu pozostałego na koncie.
-Bezpośrednia instancja i nieznany plan liczą się jako 1. Przy kilku kontach pod segmentem
+Bezpośrednie konto i nieznany plan liczą się jako 1. Natywne instancje Codexa
+ze zgodnym skrótem zalogowanego użytkownika i workspace’u zajmują jedną kolumnę.
+Wynik daje najnowszy raport z tych instancji, także gdy worker jest offline.
+Instancje bez zweryfikowanego skrótu mają osobne kolumny. Settings → Providers
+nadal pokazuje odczyty poszczególnych workerów. Przy kilku kontach pod segmentem
 widać jego procent lub stan, jeśli podpis się mieści. Paski są statyczne.
 Czytnik ekranu podaje numer konta, okres i wartość segmentu. Dla Antigravity
 czyta okres i ogólny wynik nad paskiem.
@@ -444,6 +459,12 @@ obciążeniem, jeśli harness dopiero po rozpoczęciu pracy ujawnia limit/przej�
 Nie przedstawiamy dostępnego salda jako dowodu rozliczenia.
 
 ## Testy limitów
+
+`sidebar-provider-usage.test.ts` sprawdza gRPC i SQLite. Prawdziwy SDK
+Claude z testowym CLI dostarcza odczyt przed wysłaniem pierwszego promptu.
+Test Codexa sprawdza zgodne i różne skróty kont, brak potwierdzonej tożsamości
+oraz ponowne połączenie workera. Test Antigravity sprawdza kilka aktywnych pul
+na dwóch workerach.
 
 `provider-usage.test.ts` i `provider-usage-bots.test.ts` używają prawdziwego WorkerHost, gRPC, PostgreSQL oraz
 fake Codex app-server / Claude CLI czytanego przez prawdziwy Agent SDK. Obejmuje

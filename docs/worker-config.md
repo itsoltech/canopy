@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Aktualizacja (2026-12-05, kod źródłowy). Worker rozwija tyldę w katalogu logowania Claude i sprawdza ten sam magazyn poświadczeń, którego używa CLI. [Konfiguracja użytkownika Claude](#konfiguracja-użytkownika-claude)
+
 Aktualizacja (2026-12-04, kod źródłowy). Gdy `sharp` zgłasza brak dekodera HEVC, worker odczytuje HEIC przez `libheif-js` w osobnym wątku. Wątek sprawdza limit pikseli przed alokacją bufora RGBA i zwalnia uchwyty dekodera po odczycie.
 
 Aktualizacja (2026-12-03, kod źródłowy). Rotacja lub odwołanie credentiala przerywa tylko trwający handshake tego workera; równoległe handshake'i innych workerów przechodzą. [Tokeny i zarządzanie dostępem](#tokeny-i-zarządzanie-dostępem)
@@ -744,6 +746,13 @@ nie powoduje odtworzenia pustego magazynu historii.
 `ConfigApplied.profiles` raportuje efektywne `login_home_path`,
 `configuration_home_path`, `session_home_path` i `private_home_path`.
 Ścieżki są danymi właściciela; raport nie zawiera zawartości ustawień ani loginu.
+
+W `home_path` Claude worker rozwija `~`, `~/…` i `~\…` tak jak w `source_path`.
+Zapisany profil zachowuje wartość wpisaną przez właściciela. Oba pola mogą
+wskazywać ten sam katalog CLI, np. `~/.claude_2`. W trybie `LOCAL` sesje
+nadal trafiają do prywatnego katalogu Canopy. Przy pustym `home_path` i włączonym
+logowaniu urządzenia worker sprawdza domyślny magazyn CLI, z uwzględnieniem
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` z chwili startu workera.
 
 ### Środowisko agentów
 

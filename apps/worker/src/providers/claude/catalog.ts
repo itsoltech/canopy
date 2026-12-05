@@ -58,6 +58,7 @@ const SUBAGENT_COMMANDS = new Set(["agents", "list-agents", "batch", "deep-resea
 
 /** Built-in commands that schedule (off: platform schedules replace them). */
 const SCHEDULING_COMMANDS = new Set(["loop"]);
+const USER_SKILL_NAMESPACE = "canopy-user:";
 
 export interface SkillOnDisk {
   readonly path: string;
@@ -150,6 +151,11 @@ export function claudeCatalogEntries(
     const description = origin ? command.description.slice(0, origin.index) : command.description;
     const skill = command.builtin ? undefined : skills.get(command.name);
 
+    const label =
+      skill && command.name.startsWith(USER_SKILL_NAMESPACE)
+        ? command.name.slice(USER_SKILL_NAMESPACE.length)
+        : undefined;
+
     const source = command.builtin
       ? "built-in"
       : (skill?.source ??
@@ -160,6 +166,7 @@ export function claudeCatalogEntries(
     entries.push({
       kind: skill ? MentionKind.SKILL : MentionKind.COMMAND,
       name: command.name,
+      ...(label && { label }),
       description,
       argumentHint: command.argumentHint,
       source,

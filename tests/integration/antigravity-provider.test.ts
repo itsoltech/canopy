@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { join, resolve } from "node:path";
-import { PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { MentionKind, PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { dockerAvailable } from "@canopy/db/testing";
 import { ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { sidebarUsageAccounts } from "@canopy/domain/sidebar-usage";
-import { accountsText, segmentUsageLabel, usageSummary } from "@canopy/domain/usage-summary";
+import { accountsText, segmentUsageLabel, usageSummary, usageSummaryMeters } from "@canopy/domain/usage-summary";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -29,6 +30,7 @@ async function withWorker<T>(
   dataDir: string,
   run: () => Promise<T>,
   version = "1.5.16",
+  capabilities: readonly string[] = [],
 ): Promise<T> {
   const runtime = ManagedRuntime.make(Journal.layer(join(dataDir, "journal.db")));
 
@@ -40,6 +42,7 @@ async function withWorker<T>(
       codex: join(dataDir, "device-codex"),
       claude: join(dataDir, "device-claude"),
       antigravity: join(dataDir, "device-agy"),
+      agents: join(dataDir, ".agents", "skills"),
     },
     probe: {
       which: () => null,
@@ -55,7 +58,14 @@ async function withWorker<T>(
       credential: registration.credential,
       hello: {
         workerId: registration.workerId,
-        capabilities: [ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY, "provider_account_status"],
+        capabilities: [
+          ANTIGRAVITY_ACP_CAPABILITY,
+          THREAD_PROVIDER_SWITCH_CAPABILITY,
+          "provider_account_status",
+          ...capabilities,
+        ],
+        homeDirectory: dataDir,
+        scratchRoot: join(dataDir, "scratch"),
         ...(await runtime.runPromise(journalHello())),
       },
     });
@@ -87,6 +97,123 @@ async function withWorker<T>(
     await runtime.dispose();
   }
 }
+
+test("imported shared skills appear in the Antigravity composer and a selection reaches ACP", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+
+  try {
+    const dataDir = makeTemp("canopy-agy-skills-worker-");
+    const root = makeTemp("canopy-agy-skills-project-");
+    const shadow = join(dataDir, "shadow");
+    const prompt = join(dataDir, "prompt.json");
+
+    const writeSkill = (dir: string, name: string) => {
+      const folder = join(dir, "skills", name);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(
+        join(folder, "SKILL.md"),
+        `---\nname: ${name}\ndescription: Review fixture.\n---\nRun the review.\n`,
+      );
+    };
+
+    writeSkill(join(dataDir, ".agents"), "shared-review");
+    writeSkill(join(dataDir, ".agents"), "unimported-shared");
+    writeSkill(join(dataDir, "device-agy"), "terminal-only");
+    writeSkill(join(dataDir, "antigravity-home"), "default-instance-only");
+    writeSkill(join(root, ".agents"), "project-review");
+    const registration = await gateway.addWorker("Antigravity skills", [root]);
+    const { workerId } = registration;
+
+    await gateway.runtime.runPromise(
+      GatewayStore.use((store) =>
+        store.setWorkerConfig(
+          workerId,
+          { allowedRoots: [root], antigravity: { enabled: true, executablePath: executable } },
+          gateway.userId,
+        ),
+      ),
+    );
+    await gateway.api.saveProviderInstance({
+      harness: Provider.ANTIGRAVITY,
+      id: "native",
+      kind: ProviderProfileKind.NATIVE,
+      runtime: { shadowHomePath: shadow },
+      env: [{ name: "TEST_AGY_PROMPT_FILE", value: prompt }],
+    });
+
+    await withWorker(
+      gateway,
+      registration,
+      dataDir,
+      async () => {
+        const { scanId } = await gateway.api.scanImport({ workerId });
+        const { items } = await gateway.api.listImportLibrary({ scanId });
+        const shared = items.find((item) => item.sharedSkills && item.name === "shared-review")!;
+        const run = await gateway.api.startImport({ scanId, library: [{ key: shared.key }] });
+
+        const finished = await eventually(
+          () => gateway.api.getImportRun({ runId: run.id, items: true }),
+          (state) => state.library[0]?.status === "done",
+        );
+
+        expect(finished.library[0]?.status).toBe("done");
+
+        const path = join(shadow, "skills", "shared-review", "SKILL.md");
+
+        const ready = ({ worker }: Awaited<ReturnType<typeof gateway.api.getWorkerEnvironment>>) =>
+          worker?.report?.skills.some((skill) => skill.path === dirname(path) && skill.status === "applied");
+
+        const applied = await eventually(
+          () => gateway.api.getWorkerEnvironment({ workerId }),
+          (state) => !!ready(state),
+        );
+
+        expect(ready(applied)).toBe(true);
+
+        const projectId = (await gateway.api.createProject({ name: "Antigravity skills" })).project!.id;
+        const workspaceId = (await gateway.api.createWorkspace({ projectId, workerId, rootPath: root })).workspace!.id;
+        const provider = Provider.ANTIGRAVITY;
+        const draft = await gateway.api.listMentionCatalog({ scope: { workspaceId, provider } });
+        expect(draft.catalog?.entries.map((entry) => entry.name)).toEqual(["project-review", "shared-review"]);
+
+        const scratch = (await gateway.api.getOverview({})).projects
+          .find((project) => project.kind === "scratch")
+          ?.workspaces.find((workspace) => workspace.workerId === workerId);
+
+        const noProject = await gateway.api.listMentionCatalog({ scope: { workspaceId: scratch!.id, provider } });
+        expect(noProject.catalog?.entries.map((entry) => entry.name)).toEqual(["shared-review"]);
+
+        const threadId = (await gateway.api.createThread({ projectId, workspaceId, provider, model: "gemini-3.1-pro" }))
+          .thread!.id;
+
+        await stateWhen(gateway, threadId, ({ thread }) => thread?.status === "idle");
+        const { catalog } = await gateway.api.listMentionCatalog({ scope: { threadId } });
+        const skill = catalog!.entries.find((entry) => entry.name === "shared-review")!;
+        expect(skill).toMatchObject({ kind: MentionKind.SKILL, path, description: "Review fixture." });
+        const text = "$shared-review";
+
+        const sent = await gateway.api.sendMessage({
+          threadId,
+          text,
+          mentions: [{ kind: skill.kind, name: skill.name, path: skill.path, start: 0, end: text.length }],
+        });
+
+        await stateWhen(gateway, threadId, (state) =>
+          state.turns.some((t) => t.id === sent.turn?.id && t.status === "completed"),
+        );
+        const blocks = Schema.decodeUnknownSync(Schema.Array(Schema.String))(await Bun.file(prompt).json());
+        expect(blocks.join("\n")).toContain(
+          "Use the selected skills (shared-review). Read their SKILL.md from the session's available skills list",
+        );
+        expect(blocks.join("\n")).not.toContain(path);
+      },
+      "1.5.16",
+      ["cli_import_v1", "cli_import_library_v1", "agent_environment_v1", "agent_skills_v1"],
+    );
+  } finally {
+    await gateway.close();
+  }
+}, 35_000);
 
 test("Antigravity account quotas flow from agy into SQLite and the provider overview", async () => {
   let quotaNow: number | undefined;
@@ -209,9 +336,16 @@ test("Antigravity account quotas flow from agy into SQLite and the provider over
 
             expect(row?.segments.map((segment) => segment.percentLeft)).toEqual([0]);
             expect(row && accountsText(row)).toBe("");
-            expect(row?.segments.map((segment, index) => segmentUsageLabel(segment, index, "Most used limit"))).toEqual(
-              [undefined],
-            );
+            expect(row && usageSummaryMeters(row).map(({ window }) => [window?.name, window?.percentLeft])).toEqual([
+              ["Models · Gemini Flash", 75],
+              ["Models · Gemini Pro", 0],
+            ]);
+            expect(
+              row &&
+                usageSummaryMeters(row).flatMap(({ segments }) =>
+                  segments.map((segment) => segmentUsageLabel(segment, 0, "Quota")),
+                ),
+            ).toEqual([undefined, undefined]);
           },
           "1.5.22",
         );
@@ -370,7 +504,11 @@ test("Antigravity recovers from a quota notice with end_turn when the account co
   }
 }, 35_000);
 
-async function stateWhen(gateway: TestGateway, threadId: string, matches: (state: ui.ThreadSnapshot) => boolean) {
+async function stateWhen(
+  gateway: Pick<TestGateway, "api">,
+  threadId: string,
+  matches: (state: ui.ThreadSnapshot) => boolean,
+) {
   const state = await eventually(() => snapshot(gateway, threadId), matches, 15_000);
 
   if (!matches(state))

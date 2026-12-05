@@ -1,6 +1,15 @@
 import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { instructionDirectory } from "../agent-environment/files.ts";
+
+export function expandHomePath(path: string, userHome = homedir()): string | undefined {
+  if (path === "~") return resolve(userHome);
+
+  if (path.startsWith("~/") || path.startsWith("~\\")) return resolve(userHome, ...path.slice(2).split(/[\\/]/));
+
+  return undefined;
+}
 
 /** Resolve symbolic links while retaining the name of the final directory entry. */
 export function resolveLoginPath(path: string): string {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { accountsText, type UsageSummaryRow } from "@canopy/domain/usage-summary";
+  import { accountsText, usageSummaryMeters, type UsageSummaryRow } from "@canopy/domain/usage-summary";
   import type { UsageTone } from "@canopy/domain/sidebar-usage";
   import { providerKeyOf } from "#lib/features/threads/providers.ts";
   import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
@@ -35,13 +35,9 @@
   </div>
   {#if row.window}
     <div class="grid min-w-0 gap-2">
-      {#if row.fiveHourPlaceholder.length}
-        <UsageSummaryMeter segments={row.fiveHourPlaceholder} />
-      {/if}
-      {#each row.shorter as meter (meter.window.minutes)}
+      {#each usageSummaryMeters(row) as meter (meter.key)}
         <UsageSummaryMeter segments={meter.segments} window={meter.window} />
       {/each}
-      <UsageSummaryMeter segments={row.segments} window={row.window} />
     </div>
   {:else}
     <div class="h-1 w-full rounded-full bg-violet-600 dark:bg-violet-400" aria-hidden="true"></div>

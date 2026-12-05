@@ -326,8 +326,14 @@ for await (const line of createInterface({ input: process.stdin })) {
         rateLimitResetCredits: null,
       },
     });
-  } else if (request.method === "model/list") send({ id, result: { data: [], nextCursor: null } });
-  else if (["thread/start", "thread/resume", "thread/fork"].includes(request.method)) {
+  } else if (request.method === "model/list") {
+    const models =
+      process.env["PROFILE_PROBE"] === "mention-catalog"
+        ? [{ id: "fixture-model", displayName: "Fixture model", isDefault: true, supportedReasoningEfforts: [] }]
+        : [];
+
+    send({ id, result: { data: models, nextCursor: null } });
+  } else if (["thread/start", "thread/resume", "thread/fork"].includes(request.method)) {
     const session = request.method === "thread/resume" ? params.threadId : crypto.randomUUID();
     const file = join(home, "sessions", `${session}.json`);
 
@@ -386,6 +392,27 @@ for await (const line of createInterface({ input: process.stdin })) {
     catalogs.set(session, await httpTools(server));
     recordProbe("codex", request.method, session, params.modelProvider);
     send({ id, result: { thread: { id: session, path: null } } });
+  } else if (request.method === "skills/list" && process.env["PROFILE_PROBE"] === "mention-catalog") {
+    const cwd = params.cwds[0];
+    recordProbe("codex", "skills/list", cwd);
+
+    if (existsSync(join(cwd, "fail-skills"))) {
+      send({ id, error: { code: -32000, message: "Fixture could not list skills." } });
+      continue;
+    }
+
+    const skill = { name: "fixture-skill", path: join(home, "skills", "fixture-skill", "SKILL.md"), enabled: true };
+    send({
+      id,
+      result: { data: [{ cwd, skills: [{ ...skill, scope: "user", description: "Fixture skill" }], errors: [] }] },
+    });
+  } else if (request.method === "plugin/list" && process.env["PROFILE_PROBE"] === "mention-catalog") {
+    recordProbe("codex", "plugin/list", params.cwds[0]);
+    void releaseProbe("HOLD:mention-plugins").then(() => {
+      const plugin = { name: "fixture-plugin", id: "fixture-plugin@market", installed: true, enabled: true };
+      send({ id, result: { marketplaces: [{ name: "market", plugins: [plugin] }] } });
+      recordProbe("codex", "plugin/list completed");
+    });
   } else if (request.method === "mcpServerStatus/list") {
     const attachFailed =
       process.env["PROFILE_PROBE"] === "connector-failure" &&

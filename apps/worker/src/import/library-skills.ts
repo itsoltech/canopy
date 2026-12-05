@@ -31,6 +31,7 @@ export interface SkillRead {
   readonly files: SkillFile[];
   readonly artifact?: SkillArtifact;
   readonly binding?: string;
+  readonly physicalPath?: string;
   readonly problem: string;
   readonly secrets: number;
 }
@@ -50,6 +51,7 @@ export function readSkill(
   let secrets = 0;
   let problem = "";
   let binding = "";
+  let physicalPath = "";
 
   const addText = (path: string, raw: Buffer, executable: boolean) => {
     // Only text Canopy can mask leaves the worker: a file in another encoding or a binary one could carry a
@@ -96,6 +98,7 @@ export function readSkill(
     if (folder?.origin !== origin) throw new Error("The skill directory is no longer available.");
     const used = new Set([folder]);
     const path = join(folder.path, rel.slice(base.length + 1));
+    physicalPath = path;
     const entry = lstatSync(path, { throwIfNoEntry: false });
 
     if (!entry) throw new Error("The skill is no longer available. Scan again.");
@@ -121,6 +124,7 @@ export function readSkill(
           const physical = resolveSkillLink(target, skillDirectories, used);
 
           if (expectedBinding !== undefined) skillFolderBinding(used, expectedBinding);
+          physicalPath = physical;
 
           return physical;
         },
@@ -145,7 +149,7 @@ export function readSkill(
   // A stable order whatever the directory listing gives.
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
-  return { ...validated(files, secrets), binding };
+  return { ...validated(files, secrets), binding, physicalPath };
 }
 
 function validated(files: SkillFile[], secrets: number): SkillRead {

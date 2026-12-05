@@ -4,8 +4,6 @@ import { Effect } from "effect";
 import { pickDefaultEffort } from "../default-effort.ts";
 import { codexModel, codexProxyModels, proxyModels } from "../models.ts";
 import type { TurnSettings } from "../turn-input.ts";
-import type { MentionEntryInit } from "../../mentions/catalog.ts";
-import { codexAppEntries, codexPluginEntries, codexSkillEntries } from "./catalog.ts";
 import { codexTurnPermissions } from "./permissions.ts";
 
 import { CodexThreadError, fail, type CodexThreadContext } from "./thread-types.ts";
@@ -74,36 +72,6 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
           }),
         ),
       );
-    }),
-    listMentionCatalog: Effect.fn("CodexThreads.listMentionCatalog")(function* (cwd: string, refresh: boolean) {
-      const skills = codexSkillEntries(
-        yield* codex
-          .request("skills/list", { cwds: [cwd], forceReload: refresh })
-          .pipe(Effect.mapError(fail("", "skills/list"))),
-      );
-
-      const notes = [
-        ...skills.notes,
-        "commands: Codex runs no slash commands from turn input (its /commands belong to the Codex TUI)",
-      ];
-
-      const plugins = yield* codex.request("plugin/list", { cwds: [cwd] }).pipe(
-        Effect.map(codexPluginEntries),
-        Effect.catch((error) => Effect.sync(() => (notes.push(`plugins: ${error.message}`), []))),
-      );
-
-      let apps: MentionEntryInit[] = [];
-
-      if (options.connectors) {
-        apps = yield* codex.request("app/list", { forceRefetch: refresh }).pipe(
-          Effect.map(codexAppEntries),
-          Effect.catch((error) => Effect.sync(() => (notes.push(`apps: ${error.message}`), []))),
-        );
-      } else {
-        notes.push("apps: account connectors are off on this worker");
-      }
-
-      return { entries: [...skills.entries, ...plugins, ...apps], notes };
     }),
   };
 }

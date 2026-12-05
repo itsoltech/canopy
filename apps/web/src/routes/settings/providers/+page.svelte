@@ -33,10 +33,13 @@
   const catalog = useModelCatalog();
 
   // svelte-ignore state_referenced_locally (seeded once; the page keeps it current itself)
-  const providers = new ProvidersState({
-    instances: decode(ui.ListProviderInstancesResponseSchema, data.instances).instances,
-    catalogs: decode(ui.ListModelsResponseSchema, data.models).workers,
-  });
+  const providers = new ProvidersState(
+    {
+      instances: decode(ui.ListProviderInstancesResponseSchema, data.instances).instances,
+      catalogs: decode(ui.ListModelsResponseSchema, data.models).workers,
+    },
+    data.gatewayScope,
+  );
 
   let scope = $state<string>();
   let selectedKey = $state<string>();

@@ -1,7 +1,13 @@
 import { saveProviderUsage, providerUsageRows, quotaWaitsDue } from "../store/provider-usage.ts";
 import { canonicalTime, timestampText, messageTimestamp } from "../sql-values.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
-import { Provider, ProviderUsageSnapshotSchema, ui, type ProviderUsageReport } from "@canopy/contracts";
+import {
+  CodexQuotaObservationSchema,
+  Provider,
+  ProviderUsageSnapshotSchema,
+  ui,
+  type ProviderUsageReport,
+} from "@canopy/contracts";
 import { sanitizeProviderUsage } from "@canopy/domain/provider-usage";
 import { harnessOf } from "@canopy/domain/harnesses";
 import type { GatewayCore } from "./core.ts";
@@ -66,19 +72,20 @@ export class ProviderUsage {
 
         const quota = snapshot.codexQuota;
 
-        // A worker can replay its last snapshot on reconnect. Keep its display values but never
-        // qualify a cached read from before this link as evidence of a reset.
+        // Keep the verified account for sidebar grouping across links. Reset evidence must come from this link.
         const connected = row.connected_at && messageTimestamp(row.connected_at);
 
-        if (
-          row.provider !== Provider.CODEX ||
+        if (row.provider !== Provider.CODEX) snapshot.codexQuota = undefined;
+        else if (
           !quota?.observedAt ||
           !row.link_epoch ||
           !connected ||
           quota.observedAt.seconds < connected.seconds ||
           (quota.observedAt.seconds === connected.seconds && quota.observedAt.nanos <= connected.nanos)
         )
-          snapshot.codexQuota = undefined;
+          snapshot.codexQuota = quota
+            ? create(CodexQuotaObservationSchema, { accountKey: quota.accountKey })
+            : undefined;
         else quota.linkEpoch = BigInt(row.link_epoch);
 
         return [`${row.worker_id}/${row.provider}/${row.profile_id}`, snapshot];
