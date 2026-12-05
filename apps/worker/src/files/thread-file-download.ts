@@ -6,6 +6,8 @@ import { FileResolution, type FileContentSchema, type FileDownloadRange } from "
 import { THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { CommandError } from "../runtime/host-types.ts";
+import type { FileMutation } from "./file-mutation.ts";
+import { readPinnedRange } from "./thread-files.ts";
 
 const FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const MAX_POSITION = BigInt(Number.MAX_SAFE_INTEGER);
@@ -23,6 +25,42 @@ function revision(path: string, rootIdentity: string, stat: BigIntStats): string
 }
 
 const changed = () => new CommandError("FILE_CHANGED", "The file changed on disk. Download it again.", true);
+
+/** Each range of an exact workspace link reopens a pinned file inside that workspace. */
+export function readExactFileChunk(
+  file: FileMutation,
+  path: string,
+  rootIdentity: string,
+  { offset, expectedRevision, maxBytes }: FileDownloadRange,
+): MessageInitShape<typeof FileContentSchema> {
+  const stat = file.stat();
+  const size = BigInt(stat.size);
+
+  const current = createHash("sha256")
+    .update(JSON.stringify([path, rootIdentity, stat.id, stat.version]))
+    .digest("hex");
+
+  if (
+    !Number.isSafeInteger(stat.size) ||
+    (offset > 0n && offset >= size) ||
+    (expectedRevision && current !== expectedRevision)
+  )
+    throw changed();
+
+  const length = Math.min(
+    Number(size - offset),
+    maxBytes || THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
+    THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
+  );
+
+  return {
+    path,
+    content: readPinnedRange(file, Number(offset), length),
+    size,
+    resolution: FileResolution.FOUND,
+    downloadChunk: { offset, revision: current },
+  };
+}
 
 /** The first range takes a resolved path. Subsequent ranges must reopen that exact file revision. */
 export async function readThreadFileChunk(

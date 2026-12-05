@@ -1,4 +1,4 @@
-import { isAbsoluteFilePath } from "./thread-files.ts";
+import { isAbsoluteFilePath, isExactThreadFilePath, validExactThreadFilePath } from "./thread-files.ts";
 
 const EXTENSIONS = new Set(
   "md markdown mdx txt log csv tsv pdf html htm xml json yaml yml toml ini env png jpg jpeg gif svg webp avif xlsx docx pptx zip c h cc cpp hpp cs css dart diff patch ex exs go gql graphql hs hcl tf java js jsx mjs cjs kt kts lua php pl ps1 py pyi rb rs sh bash sql svelte swift ts tsx vue zig".split(
@@ -9,6 +9,8 @@ const EXTENSIONS = new Set(
 /** Shared web/mobile recognition. A bare name needs a known extension; URLs and shell expressions stay text. */
 export function filePathOf(text: string): string | undefined {
   const path = fileLocation(text).path;
+
+  if (isExactThreadFilePath(path)) return validExactThreadFilePath(path) ? path : undefined;
 
   if (
     !path ||
@@ -76,6 +78,16 @@ export function fileLinkHrefOf(href: string): string | undefined {
 
 export function fileHrefOf(href: string): string | undefined {
   const raw = href.trim();
+
+  if (isExactThreadFilePath(raw)) {
+    try {
+      const path = decodeURIComponent(fileLocation(raw).path);
+
+      return validExactThreadFilePath(path) ? path : undefined;
+    } catch {
+      return undefined;
+    }
+  }
 
   if (raw.toLowerCase().startsWith("file://")) {
     try {

@@ -1,6 +1,6 @@
 import { FileResolution, type ThreadDirectoryPage, type ThreadFilesUpdate, type ui } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { joinThreadPath } from "./thread-files.ts";
+import { isExactThreadFilePath, joinThreadPath } from "./thread-files.ts";
 import type { FilePosition } from "./file-references.ts";
 
 export const FILE_EDIT_BYTES = 400 * 1024;
@@ -85,7 +85,11 @@ export class WorkspaceFile {
 
   /** Reload a retained draft against the same relative file in the new checkout. */
   get reloadPath(): string {
-    return this.#reloadPath ?? this.path;
+    return this.exactPath ? this.target.path : (this.#reloadPath ?? this.path);
+  }
+
+  get exactPath(): boolean {
+    return isExactThreadFilePath(this.target.path);
   }
 
   get dirty(): boolean {
@@ -216,7 +220,7 @@ export class WorkspaceFile {
     this.#refresh = controller;
 
     try {
-      const file = await this.api.read(this.target, this.path, "", controller.signal);
+      const file = await this.api.read(this.target, this.reloadPath, "", controller.signal);
 
       if (controller.signal.aborted || this.file !== base) return;
 

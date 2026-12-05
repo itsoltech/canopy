@@ -134,10 +134,12 @@ export function readThreadFile(
   path: string,
   maxBytes: number,
   preview?: Pick<FileRequest, "includeBinary" | "omitVideoContent">,
+  pinned?: FileMutation,
 ): FileContentInit {
   const limit = Math.min(maxBytes > 0 ? maxBytes : DEFAULT_MAX_BYTES, DEFAULT_MAX_BYTES);
-  const truncated = statSync(path).size > limit;
-  const head = readHead(path, limit);
+  const size = pinned ? pinned.stat().size : statSync(path).size;
+  const truncated = size > limit;
+  const head = pinned ? readPinnedRange(pinned, 0, Math.min(size, limit)) : readHead(path, limit);
   const complete = truncated ? completeUtf8(head) : head;
   const detected = sniff(complete, path);
   const includeBinary = preview?.includeBinary && !(preview.omitVideoContent && detected.kind === "video");
@@ -145,12 +147,13 @@ export function readThreadFile(
   const shown = text ? complete : head;
 
   // A preview never hashes an unbounded file. A truncated read cannot authorize edits or deletion.
-  const stat = statSync(path);
+  const stat = pinned?.stat();
+  const disk = stat ? undefined : statSync(path);
 
   return {
     path,
-    size: BigInt(stat.size),
-    modifiedMs: BigInt(Math.trunc(stat.mtimeMs)),
+    size: BigInt(stat?.size ?? disk?.size ?? 0),
+    modifiedMs: stat?.modified ?? BigInt(Math.trunc(disk?.mtimeMs ?? 0)),
     sha256: truncated ? "" : createHash("sha256").update(head).digest("hex"),
     content: text || includeBinary ? shown : new Uint8Array(),
     mimeType: detected.mimeType,
@@ -158,6 +161,21 @@ export function readThreadFile(
     truncated,
     readOnly: readOnly(path),
   };
+}
+
+export function readPinnedRange(file: FileMutation, position: number, length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+
+  for (let offset = 0; offset < length;) {
+    const read = file.read(bytes.subarray(offset), position + offset);
+
+    if (!read) throw fileChanged();
+    offset += read;
+  }
+
+  file.verify();
+
+  return bytes;
 }
 
 /** Hash of the whole file through the pinned handle, in chunks so a large file is never held in memory. */
@@ -191,7 +209,7 @@ export function writeThreadFile(
   expected: string,
   roots: readonly string[],
 ): FileContentInit {
-  const file = openFileMutation(path, true, roots);
+  const file = openFileMutation(path, "write", roots);
 
   try {
     checkUnchanged(file, expected);
@@ -210,7 +228,7 @@ export function writeThreadFile(
 }
 
 export function deleteThreadFile(path: string, expected: string, roots: readonly string[]): void {
-  const file = openFileMutation(path, false, roots);
+  const file = openFileMutation(path, "delete", roots);
 
   try {
     checkUnchanged(file, expected);

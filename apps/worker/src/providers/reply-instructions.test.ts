@@ -208,6 +208,8 @@ for (const [name, provider, modelId] of [
           const request = model.requests.at(-1)!;
           const instructions = currentInstructions(name, request);
           expect(instructions).toContain("[Create the PR](canopy:reply)");
+          expect(instructions).toContain("[report.sql](./output/report.sql)");
+          expect(instructions).toContain("verify that the exact file still exists");
           expect(instructions.includes(spec.instructions)).toBe(true);
           expect(instructions).toContain("Do all work already authorized");
           expect(instructions).toContain('delivery: \\"steer\\"');

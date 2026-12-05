@@ -64,7 +64,7 @@ async function previewAction(
   }
 
   if (action === "image") {
-    const path = workspaceImagePath(document.path, value);
+    const path = workspaceImagePath(document.reloadPath, value);
 
     if (!path) return;
     const file = await document.api.read(document.target, path, "", signal);

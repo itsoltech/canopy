@@ -1,6 +1,6 @@
 import { dlopen, ptr, type Pointer } from "bun:ffi";
 import { join, parse, relative, sep } from "node:path";
-import { fileChanged, exactLocation, type FileMutation } from "./file-mutation.ts";
+import { fileChanged, exactLocation, type FileMutation, type FileOpenMode } from "./file-mutation.ts";
 
 const GENERIC_READ = 0x80000000;
 const GENERIC_WRITE = 0x40000000;
@@ -116,7 +116,7 @@ function transfer(
  * Every ancestor and the file stay open without delete/rename sharing for the whole operation, so none of them
  * can be replaced by a link or moved. Deleting marks the opened object, not a pathname.
  */
-export function openWindowsMutation(path: string, writing: boolean): FileMutation {
+export function openWindowsMutation(path: string, mode: FileOpenMode): FileMutation {
   if (path.slice(2).includes(":")) throw fileChanged();
   const root = parse(path).root;
   const parents: bigint[] = [];
@@ -141,7 +141,9 @@ export function openWindowsMutation(path: string, writing: boolean): FileMutatio
     }
 
     // Keep the checked directory entry in place until this write or delete finishes.
-    leaf = open(path, writing ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ | DELETE, SHARE_READ_WRITE, false);
+    const additionalAccess = { read: 0, write: GENERIC_WRITE, delete: DELETE };
+    const access = GENERIC_READ | additionalAccess[mode];
+    leaf = open(path, access, SHARE_READ_WRITE, false);
     const handle = leaf;
     const first = stat(handle);
     // SAFETY: the root handle is always pushed first.

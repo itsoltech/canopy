@@ -1,5 +1,9 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-05, kod źródłowy). W webie, Desktopie, iOS i Androidzie jawny link
+do pliku zaczynający się od `./` otwiera dokładną ścieżkę w katalogu wątku,
+również na połączonym komputerze. [Pliki wątku](ui-api.md#pliki-wątku)
+
 Status (2026-12-04, kod źródłowy). Gdy podgląd w karcie `Diff` straci ważność, `Refresh changes` pobiera aktualne zmiany i wraca do wybranego pliku, jeśli nadal jest na liście.
 
 Status (2026-12-04, kod źródłowy). Okno `Review` pokazuje edytowany komentarz obok ponumerowanego fragmentu kodu. Przy wielu komentarzach przełącznik pozwala wybrać jeden z nich, a opcjonalne podsumowanie jest rozwijane.

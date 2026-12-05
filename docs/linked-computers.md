@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status (2026-12-05, kod źródłowy). Odczyt dokładnego linku do pliku `./`
+przez połączenie wymaga obsługi `thread_exact_file_path_v1` w domu wątku.
+[Podglądy plików workspace](#podglądy-plików-workspace)
+
 Status gałęzi rozwojowej (2026-12-04). Widoki grupujące projekty według git origin
 pokazują ikonę z projektu partnera, gdy lokalny projekt nie ma własnej.
 [Tożsamość projektu według git origin](#tożsamość-projektu-według-git-origin)

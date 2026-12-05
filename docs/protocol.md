@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-05, kod źródłowy). Capability `thread_exact_file_path_v1`
+włącza dokładne odczyty ścieżek `./` w katalogu wątku.
+[Folder i pliki wątku](#folder-i-pliki-wątku)
+
 Status (2026-12-04, kod źródłowy). Worker raportuje presję pamięci w `Hello`
 i `Heartbeat`. Gateway zachowuje nowe prace w trwałym outboxie do czasu
 odzyskania zapasu. [Presja pamięci na Windowsie](process-governor.md#presja-pamięci-na-windowsie)
@@ -1554,6 +1558,14 @@ Uprawnienia odczytu egzekwuje system plików konta uruchamiającego worker (`R_O
 Nie jest to osobna tożsamość systemowa właściciela Canopy. Wyszukiwanie po nazwie
 pozostaje ograniczone do workspace; zewnętrzne dopasowania z hints mają pełne ścieżki.
 Zmiana nie dodaje pól proto ani capability; starszy worker zachowuje wcześniejszą odmowę.
+
+Ścieżka względna z prefiksem `./` w `ReadThreadFile` wymaga od workera
+`thread_exact_file_path_v1`. Gateway wybiera właściciela, wątek, worker i katalog
+jak przy zwykłym odczycie. Worker sprawdza dokładną ścieżkę bez podpowiedzi
+i szukania po nazwie, odrzuca przekierowania przez symlinki oraz odczytuje
+zwykły plik przez zweryfikowany uchwyt. W pobieraniu zakresowym każde żądanie
+zachowuje ścieżkę `./` i sprawdza jej oczekiwaną rewizję. Mechanizm używa
+istniejących pól proto i nie zmienia `WORKER_LINK_PROTOCOL`.
 
 Wynik zawiera `resolution` (`FOUND`, `NOT_FOUND`, `DELETED`, `AMBIGUOUS`), `relative_path`, `mime_type`,
 `matches`, `searched_paths` i `search_incomplete`; UI dodaje nazwę komputera domowego. `DELETED` oznacza

@@ -31,6 +31,7 @@ import {
   ACP_THREADS_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
+  THREAD_EXACT_FILE_PATH_CAPABILITY,
   COMPUTER_LINK_PROTOCOL,
   MIN_COMPUTER_LINK_PROTOCOL,
   PROVIDER_SETTINGS_CAPABILITY,
@@ -162,7 +163,12 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
           ? [REMOTE_THREAD_PANEL, REMOTE_BRANCH_STASH, REMOTE_WORKSPACE_BRANCH_SWITCH, REMOTE_GIT_STATUS]
           : []),
         ...(this.options.serve
-          ? ["thread_files_watch_v1", AGENT_PREVIEW_CLIENT_ACK, AGENT_PREVIEW_FOLLOW_CAPABILITY]
+          ? [
+              "thread_files_watch_v1",
+              THREAD_EXACT_FILE_PATH_CAPABILITY,
+              AGENT_PREVIEW_CLIENT_ACK,
+              AGENT_PREVIEW_FOLLOW_CAPABILITY,
+            ]
           : []),
         ...(this.options.gateway?.diagnostics.collector.enabled ? ["diagnostics_v1"] : []),
         ...(this.options.gateway?.diagnostics.logs.enabled ? [DIAGNOSTICS_LOGS] : []),

@@ -1,4 +1,5 @@
 import { FileResolution, type Command, type FileRequest } from "@canopy/contracts";
+import { isExactThreadFilePath } from "@canopy/domain/thread-files";
 import {
   deleteThreadFile,
   readThreadFile,
@@ -12,9 +13,10 @@ import type { HostContext } from "./host-context.ts";
 import { openInDefaultApp, revealFileInFileManager } from "./reveal.ts";
 import { fileImageMetadata } from "../files/file-image.ts";
 import { checkFileRoot } from "../files/file-root.ts";
-import { readThreadFileChunk } from "../files/thread-file-download.ts";
+import { readExactFileChunk, readThreadFileChunk } from "../files/thread-file-download.ts";
 import { isAbsolute } from "node:path";
 import { isWithin } from "../git/worktrees.ts";
+import { openFileMutation } from "../files/file-mutation-open.ts";
 
 type FileCommand = Extract<
   Command["kind"],
@@ -40,8 +42,10 @@ export async function runFileCommand(ctx: HostContext, kind: FileCommand): Promi
   const workspace = target.workspace || target.roots[0] || "";
   const rootIdentity = checkFileRoot(workspace, target.expectedRootIdentity);
   const download = kind.case === "readFile" ? target.downloadRange : undefined;
+  const exact = Boolean(target.workspace) && isExactThreadFilePath(target.path.trim());
 
-  if (download?.expectedRevision) return { file: await readThreadFileChunk(target.path, rootIdentity, download) };
+  if (download?.expectedRevision && !exact)
+    return { file: await readThreadFileChunk(target.path, rootIdentity, download) };
 
   const extraRoots = [ctx.state.files.threadDir(target.threadId)];
 
@@ -67,6 +71,22 @@ export async function runFileCommand(ctx: HostContext, kind: FileCommand): Promi
 
   const path = resolution?.path || resolveThreadFile(target, extraRoots);
   checkFileRoot(workspace, rootIdentity);
+
+  if (exact && kind.case === "readFile") {
+    const pinned = openFileMutation(path, "read", threadFileRoots(target, []));
+
+    try {
+      const file = download
+        ? readExactFileChunk(pinned, path, rootIdentity, download)
+        : { ...readThreadFile(path, target.maxBytes, target, pinned), ...resolution, rootIdentity };
+
+      checkFileRoot(workspace, rootIdentity);
+
+      return { file: download ? file : await fileImageMetadata(file) };
+    } finally {
+      pinned.close();
+    }
+  }
 
   if (download) return { file: await readThreadFileChunk(path, rootIdentity, download) };
 

@@ -10,8 +10,10 @@ import { AsyncChannel } from "@canopy/transport";
 import {
   THREAD_PROVIDER_SWITCH_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
+  THREAD_EXACT_FILE_PATH_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
 } from "@canopy/domain/release/protocol";
+import { isExactThreadFilePath } from "@canopy/domain/thread-files";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Match } from "effect";
 import { linkedMessage, mapIds, methodNamed, movedItems, qualify, unqualify } from "../computers/remote.ts";
@@ -327,6 +329,13 @@ async function* send(
 
   if (method.name === "WatchThreadFiles" && !computers.capabilities(nodeId).includes("thread_files_watch_v1"))
     throw new ConnectError("Update Canopy on the linked computer to watch file changes.", Code.Unimplemented);
+
+  if (
+    method.name === "ReadThreadFile" &&
+    isExactThreadFilePath(linkedMessage(ui.ThreadFileRequestSchema, request).path.trim()) &&
+    !computers.capabilities(nodeId).includes(THREAD_EXACT_FILE_PATH_CAPABILITY)
+  )
+    throw new ConnectError("Update Canopy on the linked computer to open this file link.", Code.Unimplemented);
 
   if (method.name === "CloneProject" && !computers.capabilities(nodeId).includes("git_clone_progress_v1"))
     throw new ConnectError("Update Canopy on the linked computer to see clone progress.", Code.FailedPrecondition);
