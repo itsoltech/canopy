@@ -1,3 +1,4 @@
+import { roomQuestionTimeout } from "./room-session.ts";
 import { recordBotSession } from "./session-notice.ts";
 import { query, type SpawnOptions, type SDKMessage, type Query } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeEventMapper } from "../providers/claude/mapping.ts";
@@ -62,6 +63,7 @@ async function openClaudeSession(ctx: BotHarnessContext) {
 
 function botClaudeProfile(ctx: BotHarnessContext) {
   const profile = claudeProfileOptions(ctx.profile, process.env);
+  const questionWait = roomQuestionTimeout(ctx.input);
 
   return {
     ...profile,
@@ -70,6 +72,7 @@ function botClaudeProfile(ctx: BotHarnessContext) {
       CLAUDE_CONFIG_DIR: ctx.session.home,
       CLAUDE_SECURESTORAGE_CONFIG_DIR: ctx.session.secureStorageDir,
       ENABLE_TOOL_SEARCH: "false",
+      ...(questionWait && { MCP_TOOL_TIMEOUT: String(questionWait) }),
     },
   };
 }

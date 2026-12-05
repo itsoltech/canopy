@@ -1,4 +1,4 @@
-import { turnRows, rowLock, databaseNow } from "./storage.ts";
+import { turnRows, rowLock, isSqlite, databaseNow } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { CommandSchema, TurnOutcome } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -14,6 +14,10 @@ export function interruptBot(sql: SqlClient.SqlClient, core: BotCore, user: stri
   return sql.withTransaction(
     Effect.gen(function* () {
       const { id: botId } = yield* core.owned(user, requestedBotId, true);
+
+      if (isSqlite(sql))
+        yield* sql`UPDATE finish_checks SET state='cancelled',decision='stopped' WHERE owner_user_id=${user}
+          AND kind='bot' AND scope_id=${botId} AND state IN ('queued','checking','reacting')`;
 
       const turn =
         (yield* sql<BotTurn>`SELECT *, CAST(slack_context_epoch AS TEXT) AS slack_context_epoch FROM bot_turns

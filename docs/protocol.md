@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-05, kod źródłowy). Worker zgłasza `bot_project_rooms_v1` dla izolowanych tur pokojowych oraz `finish_check_v1` dla oceny i obsługiwanych sprawdzeń checkoutu. Gateway wiąże komendę z odbiorcą podczas dostawy. [Pokoje](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
+
 Status (2026-12-05, kod źródłowy). Worker przez `bot_operation_recovery_v1` zgłasza obsługę potwierdzeń w historii `RunBotTurn` i narzędzia `read_bot_operation`. Gateway dobiera zakres do możliwości workera. Decyzję o rzeczywistym wznowieniu sesji worker zapisuje w zdarzeniu `Notice` o kodzie `bot_session`. [Wznowienie sesji](bots-harness.md#wznowienie-sesji)
 
 Status (2026-12-05, kod źródłowy). Capability `thread_exact_file_path_v1`

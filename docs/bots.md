@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-05, kod źródłowy). W projekcie można zebrać niezależne opinie kilku botów, zamówić syntezę lub powierzyć zadanie prowadzącemu i konsultantom. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
+
+Status (2026-12-05, kod źródłowy). Właściciel może udostępnić pokojowi projektowemu plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką pokoju. [Materiały pokoju](#materiały-pokoju)
+
 Status (2026-12-05, kod źródłowy). Gdy bot jest wolny, gateway od razu kolejkuje turę dla każdego dopasowania aktywnej reguły, bez limitu godzinowego. Podczas tury bota grupuje kolejne zdarzenia osobno dla każdego wyzwalacza. Reguły wstrzymane przez dawny limit czekają, aż właściciel je wznowi. [Obsługa zdarzeń](#zapis-dopasowanie-i-tura)
 
 Status (2026-12-05, kod źródłowy). Bot może sprawdzić, co stało się z wcześniejszą wysyłką lub zleceniem po odbudowie sesji. Rutyny rozróżniają oczekiwanie na zgodę, przyjęcie żądania, wykonanie, odmowę, błąd i niepotwierdzony wynik. [Historia i potwierdzenia](#odczyt-historii-przez-bota)
@@ -246,6 +250,14 @@ Boty i rutyny mogą sprawdzić w opublikowanych changelogach Canopy wersję wed�
 Usage w web/desktop pokazuje łączne zużycie botów oraz tokeny i koszty poszczególnych
 botów, łącznie z turami ze Slacka i rutynami. Szczegóły: [usage.md](usage.md).
 Dostępność nightly/beta/stable według [release.md](release.md).
+
+## Materiały pokoju
+
+Przed wysłaniem wiadomości właściciel wybiera plik albo konkretne pola potwierdzenia. Wszyscy członkowie bieżącej epoki pokoju są odbiorcami, także gdy właściciel adresuje pytanie do jednego bota. Dla pliku podgląd pokazuje nazwę, typ oraz liczbę bajtów. Dla potwierdzenia pokazuje dokładne wartości wybranych pól. Bot otrzymuje identyfikator publikacji przy wpisie. Narzędzie `read_room_material` czyta plik stronami do 24 KiB lub zwraca przyznane pola potwierdzenia.
+
+Gateway sprawdza aktualny dostęp członków do projektu i źródła. Pliki wymagają włączonej obsługi plików u wszystkich odbiorców. Potwierdzenie konektora wymaga uprawnień do konta u każdego członka. Materiał pochodzący z kanału komunikatora wymaga wspólnej trasy oraz uprawnień do autorów wiadomości źródłowych. Prywatne wiadomości komunikatora i pośrednie wyniki z łańcucha wywołań botów nie mają wspólnej trasy. Wpisanie identyfikatora źródła w tekście wiadomości nie udostępnia jego treści.
+
+Po cofnięciu publikacji, zmianie wersji źródła lub utracie uprawnień gateway blokuje kolejne odczyty i publikację oczekującej odpowiedzi opartej na tym materiale. Sprawdza uprawnienia również przy oddawaniu wyniku narzędzia do strumienia workera. Treść doręczona wcześniej uczestnikom pozostaje ujawniona.
 
 ## Wyłączenie i wznowienie modułu Bots
 

@@ -1,3 +1,4 @@
+import { handleRoomTool } from "../bot-rooms/harness-tools.ts";
 import { freshOperationResult } from "../bots/operation-delivery.ts";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolResultSchema } from "@canopy/contracts";
@@ -46,20 +47,34 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
   state.workerToolCalls++;
 
   try {
-    if (call.toolName === "route_agent_device") {
+    const roomResult = await handleRoomTool(core, connection, call);
+
+    if (!roomResult && !call.botId && call.toolName === "route_agent_device") {
       await getRemoteDevices(core).route(call, connection);
 
       return;
     }
 
-    const result = await callTool(core, connection, call);
+    const result = roomResult ?? (await callTool(core, connection, call));
 
     try {
-      if (call.botId && call.toolName === "read_bot_operation" && !result.isError) {
+      const roomRead =
+        call.toolName === "read_room_material" ||
+        call.toolName === "read_room_history" ||
+        call.toolName === "ask_room_owner";
+
+      if (call.botId && (call.toolName === "read_bot_operation" || roomRead) && !result.isError) {
         let fresh: typeof result;
         await connection.sendAuthorizedResult(call.callId, undefined, {
           authorize: async () => {
-            fresh = await freshOperationResult(core.bots.harnessTools, call, connection.workerId);
+            fresh = roomRead
+              ? ((await handleRoomTool(core, connection, call)) ??
+                create(AgentToolResultSchema, {
+                  callId: call.callId,
+                  isError: true,
+                  content: "This room work is unavailable.",
+                }))
+              : await freshOperationResult(core.bots.harnessTools, call, connection.workerId);
           },
           read: () => fresh,
         });

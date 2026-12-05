@@ -193,6 +193,7 @@ export interface TurnRow {
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    roomDelegatingBotId?: string;
     providerSelection?: { provider: string; profileId: string; bindingId: string };
     /** Highest mode granted to the agent that queued its own continuation. */
     permissionCeiling?: SpawnPermissionMode;

@@ -61,7 +61,12 @@ export const pruneStorage = (sql: SqlClient.SqlClient, owner: string) =>
         WHERE bot_id=${draft.bot_id}`;
     }
 
-    const unreferenced = sql`NOT EXISTS(SELECT 1 FROM composer_draft_attachments d WHERE d.attachment_id=a.id)
+    const roomUpload = isSqlite(sql)
+      ? sql`NOT EXISTS (SELECT 1 FROM room_materials m JOIN bot_rooms r ON r.id=m.room_id
+      WHERE m.kind='attachment' AND m.source_id=a.id AND m.revoked_at IS NULL AND r.epoch=m.epoch AND NOT r.archived)`
+      : sql`true`;
+
+    const unreferenced = sql`${roomUpload} AND NOT EXISTS(SELECT 1 FROM composer_draft_attachments d WHERE d.attachment_id=a.id)
         AND NOT EXISTS(SELECT 1 FROM bot_composer_drafts d WHERE d.owner_user_id=a.owner_user_id
           AND (d.attachment_ids IS NULL OR ${isSqlite(sql) ? sql`a.id IN (SELECT value FROM json_each(d.attachment_ids))` : sql`a.id=ANY(d.attachment_ids)`}))
         AND NOT EXISTS(SELECT 1 FROM thread_rewinds r JOIN threads t ON t.id=r.thread_id

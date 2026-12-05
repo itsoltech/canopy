@@ -98,6 +98,9 @@ const threadWork = new Set<string>([
 
 const botWork = new Set<string>([
   "createBot",
+  "createBotRoom",
+  "postBotRoomMessage",
+  "controlBotRoom",
   "sendBotMessage",
   "summarizeBotConversation",
   "setBotMessageReaction",
@@ -132,6 +135,12 @@ export async function requireModuleWork(core: GatewayCore, userId: string, metho
   if (isMessage(request, ui.SetScheduleStatusRequestSchema) && request.status !== "active") return;
 
   if (isMessage(request, ui.SetGoalRequestSchema) && ["clear", "pause"].includes(request.action)) return;
+
+  if (
+    isMessage(request, ui.ControlBotRoomRequestSchema) &&
+    !["refresh_synthesis", "retry_synthesis", "close_collection"].includes(request.action)
+  )
+    return;
 
   if (isMessage(request, bots.SetBotRoutineEnabledRequestSchema) && !request.enabled) return;
 

@@ -1,3 +1,4 @@
+import { recordRoomEvent } from "../bot-rooms/harness-events.ts";
 import type { ThreadEvent } from "@canopy/contracts";
 import type { IngestObservation } from "../diagnostics/ingest.ts";
 import { sqlErrorCode } from "../store/event-quarantine.ts";
@@ -175,20 +176,29 @@ async function ingestBotEvents(
 
   // Bot harness assignments commit before the worker receives its command. One read avoids
   // reserving the SQLite writer for every regular thread event. Bot persistence still rechecks the assignment.
-  const candidates = turnIds.size ? await host.bots.run((s) => s.harnessEventTurns(workerId, [...turnIds])) : [];
-  const botByTurn = new Map(candidates.map((row) => [row.turn_id, row.bot_id]));
+  const {
+    actions,
+    options: { userId: owner },
+  } = host[coreState];
+
+  const candidates = turnIds.size ? await host.bots.run((s) => s.harnessEventTurns(workerId, owner, [...turnIds])) : [];
+  const byTurn = new Map(candidates.map((row) => [row.turn_id, row]));
   const threads: ThreadEvent[] = [];
   let acknowledged = true;
 
   for (const event of events) {
     const { turnId, threadId } = event;
 
+    const assignment = byTurn.get(turnId.toLowerCase());
+
     // Keep the existing quarantine path for IDs outside the canonical wire format.
     const possibleBot =
-      turnId &&
-      (!isUuid(turnId) || !isUuid(threadId) || botByTurn.get(turnId.toLowerCase()) === threadId.toLowerCase());
+      turnId && (!isUuid(turnId) || !isUuid(threadId) || assignment?.bot_id === threadId.toLowerCase());
 
-    const handled = possibleBot && (await host.bots.run((s) => s.harnessEvent(workerId, journalId, event)));
+    const handled =
+      assignment?.source === "room" && assignment.bot_id === threadId
+        ? await actions.run(recordRoomEvent(owner, workerId, journalId, event))
+        : possibleBot && (await host.bots.run((s) => s.harnessEvent(workerId, journalId, event)));
 
     if (!handled) {
       threads.push(event);

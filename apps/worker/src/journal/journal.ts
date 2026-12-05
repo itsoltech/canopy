@@ -142,6 +142,7 @@ export class Journal extends Context.Service<
         goalId: string,
         commandId: string,
       ): Effect.Effect<void, JournalError>;
+      claimFinishGeneration: ReturnType<typeof commandTracking>["claimFinishGeneration"];
       rememberCommand(result: MessageInitShape<typeof CommandResultSchema>): Effect.Effect<void, JournalError>;
       commandResult(commandId: string): Effect.Effect<CommandResult | undefined, JournalError>;
       /** Forget command results older than maxAgeMs (redelivery happens within minutes, not days). */

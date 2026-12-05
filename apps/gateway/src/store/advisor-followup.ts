@@ -1,3 +1,4 @@
+import { StoreHooks } from "./hooks.ts";
 import { isSqlite } from "./storage-sql.ts";
 import { turnRows } from "./turn-record.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
@@ -229,6 +230,8 @@ export function queueAdvisorFollowup(sql: SqlClient.SqlClient, event: ThreadEven
       current.model !== advisor.model
     )
       return;
+
+    if (!(yield* StoreHooks.use((h) => h.claimAdvisorReaction(sql, turnId)))) return;
 
     const input = JSON.stringify({
       advisorReviewOf: turnId,

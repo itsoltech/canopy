@@ -1,3 +1,5 @@
+import { admitRoomCommand } from "../bot-rooms/harness-command.ts";
+import type { WorkerConnection } from "../worker-link/index.ts";
 import type { Command } from "@canopy/contracts";
 import { BotStore } from "../bots/store.ts";
 import { GatewayStore } from "../store/store.ts";
@@ -26,7 +28,31 @@ async function botTurnDispatchable(hostContext: GatewayCore, command: Command) {
 }
 
 /** The WorkerLink stream calls this after queueing and before yielding the command. */
-export async function admitBotCommandDelivery(core: GatewayCore, command: Command) {
+export async function admitBotCommandDelivery(core: GatewayCore, command: Command, connection: WorkerConnection) {
+  if (command.kind.case === "runBotTurn" && command.kind.value.room) {
+    const { actions, options } = core[coreState];
+
+    if (
+      options.relocation?.draining ||
+      core.updates.draining ||
+      connection.registrationEpoch === undefined ||
+      core.link.connections.get(connection.workerId) !== connection ||
+      !(await actions.run(
+        admitRoomCommand(
+          options.userId,
+          connection.workerId,
+          connection.registrationEpoch,
+          connection.hello.journalId,
+          command.commandId,
+          command.kind.value,
+        ),
+      ))
+    )
+      throw new Error("Room assignment expired");
+
+    return;
+  }
+
   if (
     !(await botTurnDispatchable(core, command)) ||
     !(await core[coreState].actions.run(GatewayStore.use((s) => s.sendPending(command, () => true))))

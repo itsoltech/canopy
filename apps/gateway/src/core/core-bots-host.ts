@@ -1,3 +1,7 @@
+import { tickBotRooms } from "../bot-rooms/runtime.ts";
+import { FinishChecks } from "../finish-check/runtime.ts";
+import { generateFinishCheck } from "./finish-check-generation.ts";
+import { completeThreadFinish } from "./finish-thread-step.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import {
@@ -12,6 +16,7 @@ import { linkedBotThreadApprovals } from "../computers/bot-thread-approvals.ts";
 import { runBotHarness } from "./bot-harness.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { answerBotThreadApproval } from "./bot-thread-approval.ts";
+import { publishStoredEvent } from "./core-work-loop.ts";
 import { coreRedeliver } from "./redeliver.ts";
 import { authorizeBotThreadCall, triggerListableSchedules, triggerThreadReads } from "./bot-thread-audience.ts";
 import { authorizeBotProjectCall, currentBotProjectIds } from "./bot-project-access.ts";
@@ -41,6 +46,28 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     replayPlatform: (turn, call) => replayBotPlatform(host, turn, call),
     describeTool: (tool, args) => describeBotTool(host, tool, args),
     prepareTool: (turn, call) => prepareBotTool(host, turn, call),
+    roomsTick: () => tickBotRooms(core),
+    finishChecks: new FinishChecks({
+      owner: options.userId,
+      run: (effect) => core[coreState].actions.run(effect),
+      generate: (job, source, prompt, admit) =>
+        generateFinishCheck(
+          core,
+          {
+            attemptId: job.id,
+            workerId: source.workerId,
+            provider: source.provider,
+            profileId: source.profileId,
+            model: source.model,
+            prompt,
+            deadlineMs: Math.min(job.deadline_ms, source.deadlineMs ?? Infinity),
+          },
+          admit,
+        ),
+      complete: (job, id, admit) => completeThreadFinish(core, job.owner_user_id, job.source_id, id, admit),
+      publish: (notice) => publishStoredEvent(core, notice.threadId, notice),
+      log: () => options.log?.("Finish check queue tick failed"),
+    }),
     linkedTick: () => core.linkedAgents.tick(),
     answerThreadApproval: (request) => answerBotThreadApproval(core, request),
     linkedThreadApprovals: (botId) => linkedBotThreadApprovals(core.linkedAgents, botId),

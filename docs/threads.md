@@ -1,5 +1,7 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
+
 Status gałęzi rozwojowej (2026-12-05). Nagłówek otwartego aktywnego wątku
 w webie i Desktopie ma bezpośrednią akcję **Archive**. W wąskim widoku ma
 postać przycisku ikonowego. Akcja respektuje ustawienie potwierdzenia

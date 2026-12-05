@@ -363,7 +363,12 @@ export class WorkerHost {
 
     const result = (
       kind.case === "generateText"
-        ? trackGeneration(this.#ctx.state.generationRequests, command.commandId, execute)
+        ? trackGeneration(
+            this.#ctx.state.generationRequests,
+            command.commandId,
+            execute,
+            kind.value.finishCheckDeadlineMs,
+          )
         : execute()
     ).finally(() => this.#commands.delete(command.commandId));
 

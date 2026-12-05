@@ -1,5 +1,7 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-05, kod źródłowy). Wykonanie pokoju ma osobną sesję dla jego epoki, członkostwa bota i instancji dostawcy. Granica historii opinii pochodzi z chwili wysłania pytania. [Kontekst pokoju](pokoje-botow.md#kontekst-i-udostępnianie)
+
 Status (2026-12-05, kod źródłowy). Worker zapisuje przyczynę wznowienia lub odbudowy sesji Claude, Codexa i Groka. Gateway oddziela tekst roboczy od odpowiedzi końcowej. [Wznowienie sesji](#wznowienie-sesji)
 
 Status (2026-12-04, kod źródłowy). Dodanie narzędzi konektora może zachować

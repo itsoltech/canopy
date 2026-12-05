@@ -10,7 +10,10 @@ import {
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
   BOT_OPERATION_RECOVERY_CAPABILITY,
+  BOT_PROJECT_ROOMS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
+  FINISH_CHECK_CAPABILITY,
+  GIT_PR_CONTEXT_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { journalHello, openGatewayLink, resendPending } from "@canopy/worker/gateway-link";
@@ -173,8 +176,11 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
     AGENT_TOOL_ATTACHMENTS_CAPABILITY,
     BOT_CONVERSATION_RECOVERY_CAPABILITY,
     BOT_OPERATION_RECOVERY_CAPABILITY,
+    BOT_PROJECT_ROOMS_CAPABILITY,
     "bot_harness_v1",
     "generate_text",
+    FINISH_CHECK_CAPABILITY,
+    GIT_PR_CONTEXT_CAPABILITY,
     "bot_conversations_v1",
     "bot_steer_v1",
     "bot_web_v1",

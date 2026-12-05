@@ -207,6 +207,17 @@ function projectReply(sql: SqlClient.SqlClient, items: HarnessTurnRow["items"], 
   });
 }
 
+function harnessAssignments(sql: SqlClient.SqlClient, workerId: string, owner: string, turnIds: readonly string[]) {
+  return sql<{ turn_id: string; bot_id: string; source: "bot" | "room" }>`WITH incoming(id) AS (${uuidSet(sql, turnIds)})
+      SELECT turn_id, bot_id,'bot' AS source FROM bot_harness_turns WHERE worker_id = ${workerId} AND turn_id IN (SELECT id FROM incoming)
+      ${
+        isSqlite(sql)
+          ? sql`UNION ALL SELECT j.id,j.bot_id,'room' FROM bot_room_harness_runs h JOIN bot_room_jobs j ON j.id=h.job_id
+      JOIN bot_rooms r ON r.id=j.room_id WHERE h.worker_id=${workerId} AND r.owner_user_id=${owner} AND h.job_id IN (SELECT id FROM incoming)`
+          : sql``
+      }`;
+}
+
 export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
   return {
     abandonHarnessCall: (user: string, workerId: string, call: AgentToolCall) =>
@@ -261,9 +272,8 @@ export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
       }>`SELECT bot_id,CAST(last_seq AS TEXT) AS last_seq FROM bot_harness_cursors WHERE worker_id=${workerId} AND journal_id=${journalId}`.pipe(
         Effect.map((rows) => rows.map((r) => ({ threadId: r.bot_id, lastSeq: BigInt(r.last_seq) }))),
       ),
-    harnessEventTurns: (workerId: string, turnIds: readonly string[]) =>
-      sql<{ turn_id: string; bot_id: string }>`SELECT turn_id, bot_id FROM bot_harness_turns
-      WHERE worker_id = ${workerId} AND turn_id IN (${uuidSet(sql, turnIds)})`,
+    harnessEventTurns: (worker: string, owner: string, ids: readonly string[]) =>
+      harnessAssignments(sql, worker, owner, ids),
     harnessEvent: (workerId: string, journalId: string, event: ThreadEvent) =>
       withEventQuarantine(sql, workerId, journalId, event, (event) =>
         sql.withTransaction(

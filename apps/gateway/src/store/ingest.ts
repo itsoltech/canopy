@@ -3,7 +3,7 @@ import { confirmProviderContext, receivedProviderContext } from "./provider-cont
 import { ingestEventFence } from "./module-ingest.ts";
 import { recordMessageQuestions } from "./message-questions.ts";
 import { queueAdvisorFollowup, reportUnansweredReview } from "./advisor-followup.ts";
-import { UsageScope, type ThreadEvent, type ui } from "@canopy/contracts";
+import { TurnOutcome, UsageScope, type ThreadEvent, type ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { ENDED, applyItemDeltaRun, applySideEffects, applySteer, insertEvent, resolveTurn } from "./ingest-events.ts";
@@ -109,6 +109,9 @@ function appendWorkerEffects(
   return Effect.gen(function* () {
     const { threadId } = event;
     const quotaTurnIds = applied?.quotaTurnIds;
+
+    if (derive && event.body.case === "turnFinished" && event.body.value.outcome === TurnOutcome.COMPLETED)
+      yield* StoreHooks.use((h) => h.enqueueThreadFinish(sql, ownerId, event.turnId));
 
     if (!derive || (event.body.case !== "itemCompleted" && applied?.trigger !== "advisor_review")) {
       stored.push({ threadId, seq, event, quotaTurnIds });
@@ -308,7 +311,8 @@ export class Ingest extends Context.Service<
     Ingest,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { usage } = yield* StoreHooks;
+      const hooks = yield* StoreHooks;
+      const { usage } = hooks;
 
       return Ingest.of(
         queryMethods("ingest.events", {
@@ -376,6 +380,7 @@ export class Ingest extends Context.Service<
                     : Effect.fail(error),
                 ),
                 Effect.catchTag("SqlError", (error) => Effect.sync(() => void failedThreads.push({ threadId, error }))),
+                Effect.provideService(StoreHooks, hooks),
               );
 
               if (result === undefined && failedThreads.some((f) => f.threadId === threadId)) continue;

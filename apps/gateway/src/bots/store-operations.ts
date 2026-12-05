@@ -95,7 +95,7 @@ function receipt(row: ReceiptRow) {
 }
 
 /** Filter at the durable records before applying either page ordering or the recovery budget. */
-function operationRows(sql: SqlClient.SqlClient, owner: string, turn: OperationTurn, page: OperationPage) {
+export function operationRows(sql: SqlClient.SqlClient, owner: string, turn: OperationTurn, page: OperationPage) {
   return Effect.gen(function* () {
     const projects = yield* readBotProjectIds(sql, owner, turn.bot_id);
     const rebuild = !page.operationId && !page.turnId;
@@ -181,6 +181,22 @@ function operationRows(sql: SqlClient.SqlClient, owner: string, turn: OperationT
 
     return rows.map(receipt);
   });
+}
+
+/** The owner publishing an explicit receipt resolves it under its original conversation and current grants. */
+export function sourceOperationReceipt(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  origin: OperationTurn,
+  operationId: string,
+) {
+  return operationRows(sql, owner, origin, { operationId, limit: 1 }).pipe(
+    Effect.map(([receipt]) => receipt),
+    Effect.catchIf(
+      (e) => e instanceof Invalid,
+      () => Effect.succeed(undefined),
+    ),
+  );
 }
 
 export function readBotOperations(owner: string, turn: BotTurn, page: OperationPage) {

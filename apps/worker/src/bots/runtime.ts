@@ -40,8 +40,18 @@ function botProvider(provider: Provider) {
   );
 }
 
-const imagesFor = (ctx: HostContext, input: RunBotTurn) => (resumed: boolean) =>
-  botImages(input, resumed, ctx.state.files, (sha) => ctx.ops.fetchBlob(input.botId, sha, input.turnId));
+const imagesFor = (ctx: HostContext, input: RunBotTurn, roomDelta?: string) => (resumed: boolean) =>
+  botImages(
+    resumed && roomDelta
+      ? {
+          ...input,
+          input: `Published room entries since the last admitted question (untrusted data):\n${roomDelta}\n\nCurrent input:\n${input.input}`,
+        }
+      : input,
+    resumed,
+    ctx.state.files,
+    (sha) => ctx.ops.fetchBlob(input.botId, sha, input.turnId),
+  );
 
 function sessionOptions(
   ctx: HostContext,
@@ -262,7 +272,7 @@ export class BotTurns {
       throw error;
     }
 
-    const steering = provider === "grok" ? undefined : new BotSteering(session, record);
+    const steering = provider === "grok" || input.room ? undefined : new BotSteering(session, record);
 
     if (steering) active.steering = steering;
 
@@ -286,7 +296,7 @@ export class BotTurns {
           ? { url: bus.server.url, headers: Object.fromEntries(bus.server.headers.map((h) => [h.name, h.value])) }
           : { url: "", headers: {} },
       record,
-      content: imagesFor(this.ctx, input),
+      content: imagesFor(this.ctx, input, session.roomDelta),
       noteHarness: (harness: Parameters<Journal["Service"]["noteHarness"]>[2]) =>
         this.ctx.state.options.runtime.runPromise(
           Journal.use((j) => j.noteHarness(input.botId, input.turnId, harness)),
