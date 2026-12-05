@@ -36,6 +36,8 @@ Worker wykonuje ocenę na instancji uprawnionej do przetworzenia danej rozmowy. 
 
 ## Pomiar jakości
 
+Z katalogu głównego repozytorium uruchom `CANOPY_LIVE=1 CANOPY_LIVE_BOT_QUALITY=1 bun run check:tmp ./tests/integration/bot-room-finish-quality.live.test.ts` na workerze z [profilem testowym CLIProxyAPI](codex-adapter.md). Próbę można wykonać w osobnym checkoucie wybranej rewizji. Obejmuje syntezę dwóch raportów, publikację sprostowania, utratę potwierdzenia zapisu i ocenę materiału po zmianie rewizji. Model wybiera `CANOPY_LIVE_CODEX_MODEL`.
+
 `bun scripts/bench/finish-check-quality.ts observations.jsonl` czyta niezależnie ocenione pary rezultatów. Każdy wiersz JSONL reprezentuje osobne zlecenie. Skrypt grupuje wpisy według `scope`, `model` i `policyVersion`. Próbka reprezentatywna służy do pomiaru fałszywych reakcji i trafności w rzeczywistych proporcjach. Osobna próba trudnych przypadków mierzy wykrywanie pominięć. Przykładowy format wiersza:
 
 ```json
