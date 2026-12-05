@@ -352,6 +352,7 @@
       "dependencies": {
         "@canopy/contracts": "workspace:*",
         "@canopy/domain": "workspace:*",
+        "points-on-path": "0.2.1",
       },
       "devDependencies": {
         "tailwindcss": "4.3.5",

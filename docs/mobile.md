@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-05, kod źródłowy). Edycja bota korzysta z tej samej palety co tworzenie. W obu formularzach maskotka kołysze się w spoczynku, a jej kontur płynnie przechodzi w wybrany kształt. Przycisk zapisu jest widoczny podczas przewijania. W czacie bota tekst, spinacz i przycisk wysyłania mieszczą się w jednym wierszu nad klawiaturą.
+
 Status (2026-12-05, kod źródłowy). Ekran tworzenia bota pokazuje podgląd maskotki, pole nazwy i paletę. Przy skonfigurowanym workerze z dostępnym modelem wystarczy podać nazwę. Dotknięcie nazwy lub awatara w rozmowie otwiera profil. W nim można edytować bota i sprawdzać jego rutyny.
 
 Status (2026-12-05, kod źródłowy). W zwykłym wątku data i godzina są widoczne
@@ -2607,9 +2609,8 @@ Dotknięcie przycisku otwiera suwak z poziomami obsługiwanymi przez model.
 Można dotknąć pozycji lub przeciągnąć uchwyt, przywrócić domyślny poziom
 lub przejść do wyboru modelu. Zamknięcie panelu odwraca animację otwarcia.
 Przy włączonym ograniczeniu ruchu panel pojawia się i znika bez zmiany kształtu.
-Tryb shell nadal zastępuje te kontrolki komunikatem. W czacie bota załączanie pozostaje
-po lewej stronie pola, bez pigułek modelu. Okrągły przycisk
-wysyłania ma kolor `action` jak w web; puste pole podczas tury zamienia go w stop. Gdy tura trwa
+Tryb shell zastępuje te kontrolki komunikatem. W czacie bota dłuższy szkic zwiększa wysokość pola do 160 dp, a kolejne wiersze przewijają się wewnątrz. Podczas odpowiedzi obok wysyłania pojawia się przycisk zatrzymania.
+W wątku okrągły przycisk wysyłania ma kolor `action` jak w web. Puste pole podczas tury zamienia go w stop. Gdy tura trwa
 i jest wiadomość, przycisk dzieli się jak webowy `SteerSendButton`: główna część „Steer” albo
 „Queue” (według Settings → Threads → Conversation → Messages) wysyła w preferowany sposób, przytrzymanie
 w drugi, a chevron otwiera arkusz „How to send” z „Steer into this turn” i „Queue for the next
@@ -3038,10 +3039,19 @@ nie subskrybują katalogu.
 Zmiana gatewaya/nazwy telefonu wymaga ponownego parowania. Boty mają
 listę, czat ze streamem, wysyłanie/stop, karty pytań/zgód z odpowiedziami oraz sheet
 szczegółów z włączaniem, pauzowaniem i usuwaniem rutyn oraz anulowaniem przypomnień.
-W profilu przycisk **Edit bot** otwiera ustawienia nazwy, instrukcji, wyglądu, modelu, workera i zgód.
+W profilu przycisk **Edit bot** otwiera edytor z podglądem maskotki i nazwą.
+Pole HEX pojawia się po wybraniu własnego koloru lub przy edycji bota z kolorem spoza palety.
+U starszych botów z generowaną maskotką edytor podpowiada jej kolor i dostępny odpowiednik
+kształtu. Jeśli dawnego kształtu brakuje w palecie, podgląd pokazuje Round.
+Poniżej można rozwinąć ustawienia modelu i workera, instrukcje, uprawnienia, dozwolone akcje,
+połączenia i zarządzanie botem. Link do reguły otwiera od razu **Allowed actions**
+z wybraną regułą na początku listy.
 Sekcja **Automation** pozwala rozwinąć listę rutyn, wyzwalaczy lub przypomnień.
 Przycisk **Create bot** obok wyszukiwarki otwiera formularz z maskotką nad polem nazwy.
-Wybranie kształtu lub koloru od razu aktualizuje podgląd. Opcja własnego koloru pokazuje pole HEX.
+Po zmianie kształtu obrys i oczy dużej maskotki przechodzą do nowego położenia w 400 ms.
+Przy szybkim przełączaniu kolejne przejście zaczyna się od widocznego obrysu. Duża maskotka i wybrana miniatura
+poruszają się w spoczynku. Ograniczenie ruchu lub wyłączenie animacji maskotek daje statyczny podgląd.
+Opcja własnego koloru pokazuje pole HEX.
 **More options** zawiera wybór workera, modelu i jego parametrów, dodatkowe instrukcje i uprawnienia.
 Przycisk **Create** pozostaje pod przewijaną treścią również przy otwartej klawiaturze.
 Tworzenie zachowuje `client_request_id` przy ponowieniu niepotwierdzonego zapisu.

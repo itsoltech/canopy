@@ -59,11 +59,15 @@ export function ComposerInput({
   // Only the overlay resizes. Writing keeps the room given to the input by the folding controls.
   const fold = useAnimatedStyle(() => {
     const t = progress.get();
-    const writes = inline ? 0 : writing.get() * t;
+
+    // A bot's inline field grows at its native line breaks and scrolls inside this cap.
+    if (inline) return { minHeight: 48, maxHeight: interpolate(t, [0, 1], [48, 160]) };
+
+    const writes = writing.get() * t;
     const padTop = interpolate(t, [0, 1], [10, expandedPadding.top]);
     const padBottom = interpolate(t, [0, 1], [10, expandedPadding.bottom]);
     const max = interpolate(t, [0, 1], [compactInputHeight, 160]);
-    const min = inline ? compactInputHeight : interpolate(t, [0, 1], [compactInputHeight, composerGeometry.input]);
+    const min = interpolate(t, [0, 1], [compactInputHeight, composerGeometry.input]);
 
     const natural = Math.min(max, Math.max(min, lines.get() + padTop + padBottom));
 
@@ -72,7 +76,7 @@ export function ComposerInput({
     return {
       minHeight: natural + (writingSize - natural) * writes,
       maxHeight: max + room.get() * writes,
-      paddingRight: inline ? 16 : interpolate(t, [0, 1], [sendInset, 16]),
+      paddingRight: interpolate(t, [0, 1], [sendInset, 16]),
       paddingTop: padTop,
       paddingBottom: padBottom,
     };
@@ -81,16 +85,16 @@ export function ComposerInput({
   return (
     <Animated.View
       onTouchStart={compact ? expand : undefined}
-      style={[{ flex: inline ? 1 : undefined, paddingLeft: 16, flexDirection: "row", gap: 8 }, fold]}
+      style={[{ flexDirection: "row", gap: 8 }, inline ? { flex: 1, paddingHorizontal: 2 } : { paddingLeft: 16 }, fold]}
     >
       {compact && pending.length ? <ComposerPending items={pending} onExpand={expand} /> : null}
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ flex: 1, minWidth: 0, justifyContent: inline ? "center" : undefined }}>
         {/* The field keeps its intrinsic height; the remaining writing room still accepts taps. */}
         <Pressable accessible={false} focusable={false} onPress={expand} style={{ position: "absolute", inset: 0 }} />
         <TextInput
           nativeID={nativeID}
           ref={input}
-          onContentSizeChange={(event) => lines.set(event.nativeEvent.contentSize.height)}
+          onContentSizeChange={inline ? undefined : (event) => lines.set(event.nativeEvent.contentSize.height)}
           accessibilityLabel={label}
           accessibilityElementsHidden={compact}
           importantForAccessibility={compact ? "no-hide-descendants" : "auto"}
@@ -101,15 +105,13 @@ export function ComposerInput({
           }}
           onFocus={() => {
             // A rapid refocus must not capture the extra room from an unfinished blur animation.
-            resting.set(
-              Math.min(
-                160,
-                Math.max(
-                  inline ? compactInputHeight : composerGeometry.input,
-                  lines.get() + expandedPadding.top + expandedPadding.bottom,
+            if (!inline)
+              resting.set(
+                Math.min(
+                  160,
+                  Math.max(composerGeometry.input, lines.get() + expandedPadding.top + expandedPadding.bottom),
                 ),
-              ),
-            );
+              );
             onExpand?.();
             onFocus(true);
           }}
@@ -121,15 +123,16 @@ export function ComposerInput({
           editable={!busy}
           multiline
           maxLength={32000}
-          placeholder={triggers ? undefined : placeholder}
-          accessibilityHint={triggers ? placeholder : undefined}
+          placeholder={triggers || inline ? undefined : placeholder}
+          accessibilityHint={triggers || inline ? placeholder : undefined}
           placeholderTextColor={c.faint}
           style={[
             styles.body,
             {
               // Stretching to fill the writing room can feed that height back through onContentSizeChange.
               flexShrink: 1,
-              padding: 0,
+              paddingHorizontal: 0,
+              paddingVertical: inline ? 6 : 0,
               color: c.text,
               textAlignVertical: "top",
               opacity: compact ? 0 : 1,
@@ -145,9 +148,9 @@ export function ComposerInput({
           ) : null}
         </TextInput>
         {compact ? (
-          <CompactPreview text={text} label={label} placeholder={placeholder} onExpand={expand} />
-        ) : triggers && !text ? (
-          <TriggerPlaceholder placeholder={placeholder} />
+          <CompactPreview inline={inline} text={text} label={label} placeholder={placeholder} onExpand={expand} />
+        ) : (triggers || inline) && !text ? (
+          <ComposerPlaceholder inline={inline} placeholder={placeholder} />
         ) : null}
       </View>
       {editor}
@@ -155,29 +158,33 @@ export function ComposerInput({
   );
 }
 
-function TriggerPlaceholder({ placeholder }: Pick<Props, "placeholder">) {
+function ComposerPlaceholder({ inline, placeholder }: Pick<Props, "inline" | "placeholder">) {
   const c = useColors();
 
   return (
-    <Text
+    <View
       pointerEvents="none"
-      accessible={false}
-      // Two lines keep every trigger visible on a narrow phone; each item stays whole on its line.
-      numberOfLines={2}
-      ellipsizeMode="tail"
-      style={[styles.body, inputTypography, { position: "absolute", top: 0, left: 0, right: 0, color: c.faint }]}
+      style={{ position: "absolute", inset: 0, justifyContent: inline ? "center" : undefined }}
     >
-      {placeholder}
-    </Text>
+      <Text
+        accessible={false}
+        numberOfLines={inline ? 1 : 2}
+        ellipsizeMode="tail"
+        style={[styles.body, inputTypography, { color: c.faint }]}
+      >
+        {placeholder}
+      </Text>
+    </View>
   );
 }
 
 function CompactPreview({
+  inline,
   text,
   label,
   placeholder,
   onExpand,
-}: Pick<Props, "text" | "label" | "placeholder" | "onExpand">) {
+}: Pick<Props, "inline" | "text" | "label" | "placeholder" | "onExpand">) {
   const c = useColors();
 
   return (
@@ -186,7 +193,7 @@ function CompactPreview({
       accessibilityLabel={text ? `${label}: ${text}` : label}
       accessibilityHint="Expand message"
       onPress={onExpand}
-      style={{ position: "absolute", inset: 0 }}
+      style={{ position: "absolute", inset: 0, justifyContent: inline ? "center" : undefined }}
     >
       <Text
         numberOfLines={1}

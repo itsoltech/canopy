@@ -1,4 +1,3 @@
-import { View } from "react-native";
 import { ComposerBox } from "../threads/ComposerBox";
 import type { useBotMessage } from "./useBotMessage";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
@@ -41,19 +40,18 @@ export function BotComposer({
           onChange={draft.setText}
           badges={draft.badges}
           files={quotes.length + draft.files.files.length}
-          attachment={<AttachButton draft={draft.files} disabled={disabled || busy || !message.loaded} />}
+          attachment={<AttachButton draft={draft.files} disabled={disabled || busy || !message.loaded} hitSlop={6} />}
           beforeSend={
-            running ? (
+            running && (
               <IconButton
                 icon="stop"
                 label="Stop reply"
                 size="sm"
+                style={{ width: 36, height: 36, borderRadius: 18 }}
                 disabled={disabled}
                 busy={stopping}
                 onPress={onStop}
               />
-            ) : (
-              <View style={{ width: 32 }} />
             )
           }
           canSend={!draft.files.blocker && message.loaded}

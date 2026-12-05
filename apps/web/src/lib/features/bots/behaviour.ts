@@ -1,6 +1,8 @@
+import { watchTopModal } from "#lib/shared/ui/window-modal.ts";
 import { toStore } from "svelte/store";
 import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
 import { duration } from "#lib/shared/ui/motion.ts";
+import type { MascotMorph } from "./mascot-morph.svelte.ts";
 import type { MascotShape } from "./mascot.ts";
 import {
   advanceMascotMotion,
@@ -19,6 +21,7 @@ export type { MascotState } from "@canopy/ui/mascot-expression";
 
 export interface MascotBehaviour {
   shape: MascotShape;
+  morph?: MascotMorph | undefined;
   alive?: boolean;
   state?: MascotState;
   /** Change this token on a live message, never on a historical row's initial mount. */
@@ -31,6 +34,7 @@ export interface MascotBehaviour {
 
 interface Character {
   node: SVGSVGElement;
+  dialog: HTMLDialogElement | null;
   parts: MascotParts;
   options: MascotBehaviour;
   visible: boolean;
@@ -50,6 +54,7 @@ let sizes: ResizeObserver | undefined;
 let dispose: (() => void) | undefined;
 let frame = 0;
 let lastFrame = 0;
+let topModal: HTMLDialogElement | undefined;
 let geometryDirty = true;
 let reduced = false;
 let enabled = true;
@@ -69,18 +74,25 @@ function readTimings() {
 let timings: ReturnType<typeof readTimings>;
 let timingsDirty = true;
 
+function onScreen(c: Character): boolean {
+  return c.visible && (topModal ? c.dialog === topModal : !c.dialog || c.dialog.open);
+}
+
 function awake(c: Character): boolean {
   return canAnimate({
     alive: c.options.alive ?? true,
     reduced: reduced || !enabled,
     hidden: document.hidden,
-    visible: c.visible,
+    visible: onScreen(c),
     size: Math.min(c.rect.width, c.rect.height),
   });
 }
 
 /** Back to the static drawing that small avatars and reduced motion show. */
 function reset(c: Character): void {
+  c.pending = undefined;
+  c.options.morph?.settle();
+
   if (!c.motion) return;
   c.motion = undefined;
   c.written = [];
@@ -92,7 +104,8 @@ function reset(c: Character): void {
 function schedule(): void {
   if (frame || reduced || !enabled || document.hidden) return;
 
-  if ([...characters.values()].some((c) => c.visible && c.options.alive !== false)) frame = requestAnimationFrame(tick);
+  if ([...characters.values()].some((c) => onScreen(c) && c.options.alive !== false))
+    frame = requestAnimationFrame(tick);
 }
 
 function reconcile(): void {
@@ -109,12 +122,13 @@ function reconcile(): void {
  * A happy hop with closed eyes. Small cheers (hover, a new message) go to one character on screen at a
  * time; finishing a turn always cheers, so every view of a bot that just finished celebrates together.
  */
-function cheer(c: Character, big: boolean, now = performance.now()): void {
+function cheer(c: Character, big: boolean, now = performance.now(), mirrorSelection = false): void {
   if (!awake(c)) return;
 
   c.motion ??= createMascotMotion(now, c.phase);
 
-  if (!big) {
+  // The preview and its selected shape mirror the same input in the appearance editor.
+  if (!big && !mirrorSelection) {
     if (c.motion.cheer?.big || (attentionOwner && attentionOwner !== c)) return;
     attentionOwner = c;
   }
@@ -128,7 +142,7 @@ function measure(): void {
   const composers = new Map<Element, DOMRect>();
 
   for (const c of characters.values())
-    if (c.visible) {
+    if (onScreen(c)) {
       c.rect = c.node.getBoundingClientRect();
 
       if (c.options.state === "waiting") {
@@ -150,7 +164,7 @@ function animate(c: Character, now: number, dt: number): void {
   c.motion ??= createMascotMotion(now, c.phase);
 
   if (c.pending !== undefined) {
-    cheer(c, c.pending, now);
+    cheer(c, c.pending, now, c.options.playful);
     c.pending = undefined;
   }
 
@@ -163,6 +177,7 @@ function animate(c: Character, now: number, dt: number): void {
       state: c.options.state ?? "idle",
       shape: c.options.shape,
       pupils: c.options.pupils,
+      playful: c.options.playful,
       pointerOffset: { x: pointer.x - x, y: pointer.y - y },
       waitingOffset: c.userTarget && { x: c.userTarget.x - x, y: c.userTarget.y - y },
       pointerAge: now - pointer.at,
@@ -176,7 +191,8 @@ function animate(c: Character, now: number, dt: number): void {
 
   if (!c.motion.cheer && attentionOwner === c) attentionOwner = undefined;
 
-  drawPose(c.parts, c.written, pose, gaze, blink, c.options.shape.eyeY);
+  c.options.morph?.advance(now);
+  drawPose(c.parts, c.written, pose, gaze, blink, c.options.morph?.drawing?.eyeY ?? c.options.shape.eyeY);
 }
 
 function tick(now: number): void {
@@ -259,6 +275,12 @@ function connect(): void {
   });
   sizes = new ResizeObserver(invalidate);
 
+  const stopModal = watchTopModal((dialog) => {
+    topModal = dialog;
+    geometryDirty = true;
+    reconcile();
+  });
+
   const preference = watchAnimatedMascots((value) => {
     enabled = value;
     reconcile();
@@ -272,6 +294,7 @@ function connect(): void {
   document.addEventListener("visibilitychange", reconcile);
   dispose = () => {
     preference();
+    stopModal();
     stopMotion();
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerdown", tap);
@@ -292,9 +315,11 @@ function connect(): void {
 /** Svelte action with optional parameters. Updates do not re-register listeners or reset idle clocks. */
 export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
   if (!characters.size) connect();
+  options.morph?.select(options.shape, false);
 
   const c: Character = {
     node,
+    dialog: node.closest("dialog"),
     options,
     parts: queryParts(node),
     visible: false,
@@ -327,15 +352,13 @@ export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
     update(next: MascotBehaviour) {
       const previous = c.options;
       c.options = next;
+      next.morph?.select(next.shape, awake(c));
 
       c.pending = cheerForChange(previous, next) ?? c.pending;
 
       if (next.state !== previous.state) geometryDirty = true;
 
-      if (!awake(c)) {
-        c.pending = undefined;
-        reset(c);
-      }
+      if (!awake(c)) reset(c);
 
       schedule();
     },

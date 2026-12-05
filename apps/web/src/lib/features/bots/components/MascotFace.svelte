@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { MascotMorph } from "../mascot-morph.svelte.ts";
   import type { ClassValue } from "svelte/elements";
   import {
     defaultAppearance,
@@ -21,6 +22,7 @@
     event,
     reaction,
     playful = false,
+    morph,
     legacy,
     class: className,
   }: {
@@ -32,13 +34,15 @@
     event?: unknown;
     reaction?: string;
     playful?: boolean;
+    morph?: MascotMorph;
     /** Internal legacy drawing; preserves hashed shapes, colours, pupils and smiles. */
     legacy?: Mascot;
     label?: string;
     class?: ClassValue;
   } = $props();
 
-  const body = $derived(legacy?.shape ?? mascotShapes.find((s) => s.id === shape) ?? mascotShapes[0]);
+  const shapeDefinition = $derived(legacy?.shape ?? mascotShapes.find((s) => s.id === shape) ?? mascotShapes[0]);
+  const body = $derived(morph?.drawing ?? shapeDefinition);
   const customColor = $derived(normalizeColor(color ?? ""));
   const fill = $derived(customColor ?? defaultAppearance.color);
   const eyeX = [16, 24];
@@ -46,7 +50,16 @@
 </script>
 
 <svg
-  use:mascotBehaviour={{ shape: body, alive, state, event, reaction, playful, pupils: legacy?.eyes === "round" }}
+  use:mascotBehaviour={{
+    shape: shapeDefinition,
+    morph,
+    alive,
+    state,
+    event,
+    reaction,
+    playful,
+    pupils: legacy?.eyes === "round",
+  }}
   data-mascot
   data-state={state}
   viewBox="0 0 40 40"

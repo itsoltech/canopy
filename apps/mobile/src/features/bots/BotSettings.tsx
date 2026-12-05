@@ -1,13 +1,18 @@
+import { View } from "react-native";
 import { useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { useBotList, useKnownBots } from "../../state/bot-list";
 import { Button, Notice, Sheet } from "../../ui/components";
+import { defaultAppearance, mascotFor, mascotShapes } from "@canopy/ui/mascot";
+import { BotAppearanceSettings } from "./BotAppearanceSettings";
+import { BotApprovalRules } from "./BotApprovalRules";
+import { BotFormSection } from "./BotFormSection";
 import { BotSettingsExtras } from "./BotSettingsExtras";
 import { BotSettingsFields } from "./BotSettingsFields";
 import { botProjectScopePatch, sameBotProjectScope } from "@canopy/domain/bot-project-scope";
-import { appearanceError, normalizeColor } from "@canopy/client-state/bot-draft";
+import { nameError, normalizeColor } from "@canopy/client-state/bot-draft";
 import { useComputerHome } from "../computers/presence";
 import type { routedMobileClient } from "../../api/routes";
 
@@ -24,6 +29,19 @@ async function saveExistingBot(
   return !projectScope || sameBotProjectScope(projectScope, saved.bot?.configuration?.projectScope);
 }
 
+function editConfiguration(bot: bots.Bot) {
+  const config = create(bots.BotConfigurationSchema, bot.configuration);
+  const knownShape = mascotShapes.find((shape) => shape.id === config.shape);
+
+  if (config.color) return { ...config, shape: knownShape?.id ?? defaultAppearance.shape };
+
+  // Older bots used a generated appearance. UpdateBot requires an explicit shape and color.
+  const legacy = mascotFor(bot.id, config.shape);
+  const shape = knownShape ?? mascotShapes.find((candidate) => candidate.body === legacy.shape.body);
+
+  return { ...config, shape: shape?.id ?? defaultAppearance.shape, color: legacy.tone.bodyColor };
+}
+
 export function BotSettings({
   bot,
   selectedRule = "",
@@ -37,19 +55,23 @@ export function BotSettings({
   const home = useComputerHome(bot.nodeId);
   const names = useBotList();
   const known = useKnownBots(names.data?.bots);
-  const [config, setConfig] = useState(() => create(bots.BotConfigurationSchema, bot.configuration));
+  const [config, setConfig] = useState<bots.BotConfiguration>(() => editConfiguration(bot));
   const [initialProjectScope] = useState(() => bot.configuration?.projectScope);
   const [busy, setBusy] = useState(false);
+  const [managementAction, setManagementAction] = useState<"archive" | "delete" | undefined>();
+  const blocked = busy || !!managementAction;
   const [error, setError] = useState("");
   const saving = useRef(false);
 
   const existingNames = known.filter((row) => row.nodeId === bot.nodeId).map((row) => row.configuration?.name ?? "");
 
-  const draftError = appearanceError(config, existingNames, bot.configuration?.name);
-  const valid = !home.away && !draftError && !!config.model && !!config.provider;
+  const nameIssue = nameError(config.name, existingNames, bot.configuration?.name);
+  const color = normalizeColor(config.color);
+  const valid = !home.away && !nameIssue && !!color && !!config.model && !!config.provider;
+  const availability = online ? home.reason : "You’re offline. Reconnect to save changes.";
 
   async function save() {
-    if (!client || !online || !valid || saving.current) return;
+    if (!client || !online || !valid || saving.current || managementAction) return;
     saving.current = true;
     setBusy(true);
     setError("");
@@ -58,7 +80,7 @@ export function BotSettings({
       const configuration = create(bots.BotConfigurationSchema, {
         ...config,
         projectScope: undefined,
-        color: normalizeColor(config.color) ?? config.color,
+        color,
         name: config.name.trim(),
       });
 
@@ -72,34 +94,61 @@ export function BotSettings({
     }
   }
 
+  const rules = (
+    <BotFormSection title="Allowed actions" disabled={blocked} initiallyOpen={!!selectedRule}>
+      <BotApprovalRules botId={bot.id} selectedRule={selectedRule} />
+    </BotFormSection>
+  );
+
   return (
     <Sheet
+      scroll="track-visibility"
       title="Bot settings"
       visible
       onClose={() => {
-        if (!busy) onClose();
+        if (!saving.current && !managementAction) onClose();
       }}
+      footer={
+        <>
+          {availability ? <Notice>{availability}</Notice> : null}
+          {error ? <Notice error>{error}</Notice> : null}
+          <Button
+            variant="primary"
+            title="Save changes"
+            busy={busy}
+            disabled={!online || !valid || !!managementAction}
+            onPress={() => void save()}
+          />
+        </>
+      }
     >
-      <BotSettingsFields
-        bot={bot}
-        selectedRule={selectedRule}
+      {selectedRule ? rules : null}
+      <BotAppearanceSettings
+        id={bot.id}
         config={config}
         onChange={setConfig}
-        initialProjectScope={initialProjectScope}
-        projectAccessDisabled={busy || home.away || !online}
-        disabled={busy}
-        modelDisabled={busy || home.away}
-        draftError={draftError}
+        disabled={blocked}
+        nameIssue={nameIssue}
       />
-      {error ? <Notice error>{error}</Notice> : null}
-      <Button
-        variant="primary"
-        title="Save changes"
-        busy={busy}
-        disabled={!online || !valid}
-        onPress={() => void save()}
-      />
-      <BotSettingsExtras bot={bot} onClose={onClose} disabled={busy || home.away || !online} />
+      <View>
+        <BotSettingsFields
+          bot={bot}
+          config={config}
+          onChange={setConfig}
+          initialProjectScope={initialProjectScope}
+          actionsDisabled={blocked || home.away || !online}
+          disabled={blocked}
+          modelDisabled={blocked || home.away}
+        />
+        {!selectedRule && rules}
+        <BotSettingsExtras
+          bot={bot}
+          onClose={onClose}
+          disabled={busy || home.away || !online}
+          managementAction={managementAction}
+          onManagementAction={setManagementAction}
+        />
+      </View>
     </Sheet>
   );
 }

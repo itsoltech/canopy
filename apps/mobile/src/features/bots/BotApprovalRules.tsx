@@ -22,7 +22,10 @@ export function BotApprovalRules({ botId, selectedRule = "" }: { botId: string; 
     void client.api
       .listBotApprovalRules({ botId })
       .then((r) => {
-        if (active) setRules(r.rules);
+        if (active) {
+          const selected = r.rules.find((rule) => rule.id === selectedRule);
+          setRules(selected ? [selected, ...r.rules.filter((rule) => rule.id !== selectedRule)] : r.rules);
+        }
       })
       .catch(() => {
         if (active) setError("Could not load allowed actions. Reopen bot settings to retry.");
@@ -34,7 +37,7 @@ export function BotApprovalRules({ botId, selectedRule = "" }: { botId: string; 
     return () => {
       active = false;
     };
-  }, [client, botId]);
+  }, [client, botId, selectedRule]);
 
   async function remove(id: string) {
     setBusy(id);
@@ -52,7 +55,6 @@ export function BotApprovalRules({ botId, selectedRule = "" }: { botId: string; 
 
   return (
     <View style={{ gap: 12 }}>
-      <Text style={[styles.heading, { color: c.text }]}>Allowed actions</Text>
       {loading ? (
         <Text style={[styles.meta, { color: c.muted }]}>Loading allowed actions…</Text>
       ) : rules.length ? (

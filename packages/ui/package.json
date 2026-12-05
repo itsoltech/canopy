@@ -21,6 +21,7 @@
     "./canopy-tree": "./src/canopy-tree.ts",
     "./sidebar-art": "./src/sidebar-art.ts",
     "./mascot-expression": "./src/mascot-expression.ts",
+    "./mascot-contour": "./src/mascot-contour.ts",
     "./mascot": "./src/mascot.ts",
     "./settings": "./src/settings.ts",
     "./server-migration": "./src/server-migration.ts",
@@ -39,7 +40,8 @@
   },
   "dependencies": {
     "@canopy/contracts": "workspace:*",
-    "@canopy/domain": "workspace:*"
+    "@canopy/domain": "workspace:*",
+    "points-on-path": "0.2.1"
   },
   "devDependencies": {
     "tailwindcss": "4.3.5"

@@ -39,15 +39,19 @@ function PaletteOption({
 export function BotAppearancePalette({
   config,
   onChange,
+  onPickShape,
+  selectedAt,
   disabled,
 }: {
   config: bots.BotConfiguration;
   onChange: (next: bots.BotConfiguration) => void;
+  onPickShape: (shape: string) => void;
+  selectedAt: number | undefined;
   disabled: boolean;
 }) {
   const c = useColors();
-  const [custom, setCustom] = useState(false);
   const selectedColor = normalizeColor(config.color);
+  const [custom, setCustom] = useState(() => !mascotColors.some(({ value }) => value === selectedColor));
 
   return (
     <View style={styles.palettes}>
@@ -58,9 +62,17 @@ export function BotAppearancePalette({
             label={label}
             selected={config.shape === id}
             disabled={disabled}
-            onPress={() => onChange({ ...config, shape: id })}
+            onPress={() => onPickShape(id)}
           >
-            <MascotAvatar id={id} shape={id} color={config.color} size={34} alive={false} />
+            <MascotAvatar
+              id={id}
+              shape={id}
+              color={config.color}
+              size={34}
+              alive={config.shape === id}
+              selectedAt={selectedAt}
+              playful
+            />
           </PaletteOption>
         ))}
       </View>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ScrollView, View, type StyleProp, type ViewStyle } from "react-native";
+import { ViewportScrollView } from "./ViewportScrollView";
 import { Overlay } from "./Overlay";
 import { SheetDragArea } from "./SheetDragArea";
 import { ContentInsets, PaneInsets } from "./ScreenFrame";
@@ -23,18 +24,20 @@ export function SheetSurface({
   label: string;
   header: ReactNode;
   children: ReactNode;
-  scroll?: boolean;
+  scroll?: boolean | "track-visibility";
   footer?: ReactNode;
   snap?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 }) {
+  const Scroller = scroll === "track-visibility" ? ViewportScrollView : ScrollView;
+
   return (
     <Overlay visible={visible} onClose={onClose} label={label} fullHeight snap={snap}>
       <PaneInsets.Provider value={contentInsets}>
         <ContentInsets.Provider value={contentInsets}>
           <SheetDragArea>{header}</SheetDragArea>
           {scroll ? (
-            <ScrollView
+            <Scroller
               style={{ flex: 1, minHeight: 0 }}
               bounces={false}
               overScrollMode="never"
@@ -47,7 +50,7 @@ export function SheetSurface({
               ]}
             >
               {children}
-            </ScrollView>
+            </Scroller>
           ) : (
             <View style={{ flex: 1, minHeight: 0 }}>{children}</View>
           )}

@@ -89,6 +89,8 @@ export function cheerForChange(previous: ExpressionCue, next: ExpressionCue): bo
 interface MascotFrameInput {
   state: MascotState;
   shape: MascotShape;
+  /** Appearance previews rock gently while the owner chooses a shape. */
+  playful?: boolean | undefined;
   pupils?: boolean | undefined;
   /** Distances from the centre of the avatar to the pointer and the composer in px/dp. */
   pointerOffset?: EyeOffset | undefined;
@@ -178,8 +180,16 @@ export function advanceMascotMotion(
   c.gaze.y += (target.y - c.gaze.y) * ease;
   blend(c.mix, input.state, c.cheer !== undefined, dt, timings);
 
+  const expression = pose(c.mix, now, c.phase, c.gaze.x / limit.x, c.cheer, timings);
+
+  if (input.playful && input.state === "idle") {
+    const cycle = (now / timings.breath) * Math.PI * 2 + c.phase;
+    expression.body.rotate += 4 * Math.sin(cycle);
+    expression.body.y -= 0.65 * (1 - Math.cos(cycle));
+  }
+
   return {
-    pose: pose(c.mix, now, c.phase, c.gaze.x / limit.x, c.cheer, timings),
+    pose: expression,
     gaze: c.gaze,
     blink: blinkLid(c, now, timings),
   };
