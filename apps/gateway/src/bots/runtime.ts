@@ -90,6 +90,7 @@ export class BotsRuntime {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
     await this.#tickDone;
+    await this.#options.finishChecks?.drain();
     const active = [...this.#active.values()];
 
     for (const task of active) task.abort.abort();
@@ -110,11 +111,14 @@ export class BotsRuntime {
     this.#tickDone = tickDone.promise;
 
     try {
+      if (!this.#options.draining?.()) this.#options.finishChecks?.tick(this.#shutdown.signal);
       await this.#options.linkedTick?.();
 
       if (!wake && started < this.#pollAt) return;
       const state = await this.run((s) => s.poll(this.#options.userId, this.now()));
       this.#pollAt = state.configured || this.#active.size ? 0 : started + 5000;
+
+      await this.#options.roomsTick?.();
 
       if (!state.ready) return;
       await this.run((s) => s.deliver(this.#options.userId));

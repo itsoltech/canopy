@@ -1,3 +1,4 @@
+import { roomQuestionTimeout } from "./room-session.ts";
 import { recordBotSession } from "./session-notice.ts";
 import { statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -68,6 +69,8 @@ async function botCodexLaunch(ctx: BotHarnessContext): Promise<CodexAppServerLau
 }
 
 function botThreadParams(ctx: BotHarnessContext) {
+  const questionWait = roomQuestionTimeout(ctx.input);
+
   return {
     model: ctx.input.model,
     serviceTier: ctx.input.serviceTier || "default",
@@ -81,7 +84,14 @@ function botThreadParams(ctx: BotHarnessContext) {
       project_doc_max_bytes: 0,
       // Only this authenticated server delegates authorization to the gateway. Keep native tools denied.
       mcp_servers: ctx.input.tools.length
-        ? { canopy: { url: ctx.mcp.url, http_headers: ctx.mcp.headers, default_tools_approval_mode: "approve" } }
+        ? {
+            canopy: {
+              url: ctx.mcp.url,
+              http_headers: ctx.mcp.headers,
+              default_tools_approval_mode: "approve",
+              ...(questionWait && { tool_timeout_sec: questionWait / 1000 }),
+            },
+          }
         : {},
       developer_instructions: "",
       web_search: ctx.input.webAccess ? "live" : "disabled",

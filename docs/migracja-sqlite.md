@@ -1,6 +1,6 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
-Status (2026-12-05, kod źródłowy). Wersja 13 dodaje pokoje projektu, członkostwa, kolejkę uczestników, migawki syntezy, publikacje materiałów i powiązania z wątkami. Wersja 14 dodaje polityki, budżety i wyniki kontroli zakończenia.
+Status (2026-12-05, kod źródłowy). Wersja 13 dodaje pokoje projektu, członkostwa, kolejkę uczestników, migawki syntezy, publikacje materiałów i powiązania z wątkami. Wersja 14 dodaje polityki, budżety i wyniki kontroli zakończenia. [Pokoje](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
 Status (2026-12-05, kod źródłowy). Przy konsolidacji blokada wyłączonego gatewaya
 obejmuje całą transakcję odczytu zatwierdzonych sekretów z SQLite, także gdy odczyt kończy się błędem.

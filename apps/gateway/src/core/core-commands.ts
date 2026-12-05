@@ -1,29 +1,27 @@
+import { compatibleWorkerKind, refuseUnsupportedBot } from "./worker-kind.ts";
+import { roomWorkspaceTurnCurrent } from "../bot-rooms/thread-delegation-store.ts";
 import { admitBotCommandDelivery } from "./bot-command-dispatch.ts";
-import { withoutOperationHistory } from "@canopy/domain/bot-operation-history";
 import { runDetachedDatabaseExit } from "../database-runner.ts";
 import { recordCommandResult } from "./command-result.ts";
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
 import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
 import { hasDeviceSharing } from "./device-sharing.ts";
+import { restrictRoomWorkspaceTools } from "../bot-rooms/thread-delegation-tool.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
 import {
-  BOT_READ_ATTACHMENT_TOOL,
   SHELL_INPUT_CAPABILITY,
   SHELL_INPUT_TIMEOUT_MS,
   startsWorkerWork,
   WORKER_MEMORY_PRESSURE,
 } from "@canopy/domain";
 import {
-  BOT_CONVERSATION_RECOVERY_CAPABILITY,
-  BOT_OPERATION_RECOVERY_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
   THREAD_REWIND_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, SteerStore } from "../store/index.ts";
-import { BotStore } from "../bots/store.ts";
 import { Cause, Effect, Exit } from "effect";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { coreState, SETTLE_TURN_ENDED } from "./core-context.ts";
@@ -149,10 +147,19 @@ function sendWorkerCommand(
       // The worker can defer between heartbeats. Like a lost ACK, this leaves the same command in the outbox.
       const sending =
         workerKind.case === "runBotTurn"
-          ? connection.sendBotCommand(workerKind, timeout, command.commandId, () =>
-              admitBotCommandDelivery(hostContext, command),
+          ? connection.sendAdmittedCommand(workerKind, timeout, command.commandId, () =>
+              admitBotCommandDelivery(hostContext, command, connection),
             )
-          : connection.sendCommand(workerKind, timeout, command.commandId);
+          : workerKind.case === "startTurn" && workerKind.value.input?.authorAgentId
+            ? connection.sendAdmittedCommand(workerKind, timeout, command.commandId, async () => {
+                const { actions, options } = hostContext[coreState];
+
+                const placement = { workerId: connection.workerId, cwd: commandThreadSpec(command)?.cwd ?? "" };
+
+                if (!(await actions.run(roomWorkspaceTurnCurrent(options.userId, workerKind.value.turnId, placement))))
+                  throw new Error("The shared workspace assignment is no longer available.");
+              })
+            : connection.sendCommand(workerKind, timeout, command.commandId);
 
       const ack = sending
         .then((result) =>
@@ -168,45 +175,6 @@ function sendWorkerCommand(
     // Commit the outbox handoff under its module fence. Release the lock before waiting for the ACK.
     return MODULE_COMMANDS.has(kind.case) ? coreRun(hostContext, (s) => s.sendPending(command, send)) : send();
   });
-}
-
-function compatibleWorkerKind(kind: OutboundKind, capabilities: readonly string[]): OutboundKind {
-  // Older outbox entries carry the message's speed. Steering inherits the active turn's settings.
-  if (kind.case === "steerTurn" && kind.value.serviceTier)
-    return { case: kind.case, value: { ...kind.value, serviceTier: "" } };
-
-  // Older workers cannot invalidate their native session after reading scoped history.
-  if (kind.case === "runBotTurn") {
-    const history = capabilities.includes(BOT_CONVERSATION_RECOVERY_CAPABILITY);
-    const operations = capabilities.includes(BOT_OPERATION_RECOVERY_CAPABILITY);
-
-    if (history && operations) return kind;
-    const session = kind.value.sharedSession;
-
-    return {
-      case: kind.case,
-      value: {
-        ...kind.value,
-        ...(!operations &&
-          session && {
-            sharedSession: {
-              ...session,
-              configurationKey: session.configurationKey + "/without-operation-recovery",
-              continuityKey: session.continuityKey && session.continuityKey + "/without-operation-recovery",
-            },
-          }),
-        ...(kind.value.configurationKey.includes("/operations/") &&
-          !operations && { historyJson: withoutOperationHistory(kind.value.historyJson) }),
-        tools: kind.value.tools.filter(
-          ({ name }) =>
-            (history || (name !== BOT_READ_ATTACHMENT_TOOL && name !== "read_conversation_history")) &&
-            (operations || name !== "read_bot_operation"),
-        ),
-      },
-    };
-  }
-
-  return kind;
 }
 
 // A previous connection may already have applied the rewind. Wait for a worker that can return its binding receipt.
@@ -244,17 +212,7 @@ async function deliverCommand(
   )
     return;
 
-  if (!botCommandSupported(command, connection.hello.capabilities)) {
-    // The turn's gateway may not hold this connection: it learns from the command why the turn cannot start.
-    const epoch = connection.registrationEpoch;
-
-    if (command.kind.case === "runBotTurn" && epoch !== undefined)
-      await hostContext[coreState].actions.run(
-        BotStore.use((s) => s.refuseBotCommand(command.commandId, workerId, epoch)),
-      );
-
-    return;
-  }
+  if (await refuseUnsupportedBot(hostContext, connection, command)) return;
 
   let legacyThrough: string | false | undefined;
   let result = capabilityRefusal(connection.hello.capabilities, command);
@@ -407,21 +365,6 @@ function capabilityRefusal(capabilities: readonly string[], command: Command): C
   );
 }
 
-function botCommandSupported(command: Command, capabilities: readonly string[]): boolean {
-  if (command.kind.case !== "runBotTurn") return true;
-  const input = command.kind.value;
-
-  if (!capabilities.includes("bot_harness_v1")) return false;
-
-  if (input.conversationId && !capabilities.includes("bot_conversations_v1")) return false;
-  const attachments = [...input.attachments, ...input.historyAttachments];
-
-  return (
-    !attachments.length ||
-    capabilities.includes(attachments.some((a) => a.kind !== "image") ? "bot_files_v1" : "bot_images_v1")
-  );
-}
-
 function lifecycleCommand(command: Command): boolean {
   return ["prepareThreadProvider", "createThread", "startTurn", "steerTurn", "setGoal", "unloadThread"].includes(
     command.kind.case ?? "",
@@ -439,6 +382,8 @@ async function prepareThreadTools(core: GatewayCore, workerId: string, command: 
 
   if (!spec) return;
   const thread = await coreRun(core, (s) => s.thread(spec.threadId));
+
+  if (restrictRoomWorkspaceTools(command.kind, spec, thread)) return;
   spec.projectSecretsConfigured = thread.project_secrets_configured ?? false;
   spec.connectorTools = await core.connectors.tools(thread.owner_user_id, { projectId: thread.project_id, workerId });
   [spec.localMcpTools, spec.remoteDeviceTools] = await Promise.all([

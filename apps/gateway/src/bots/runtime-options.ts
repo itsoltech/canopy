@@ -29,6 +29,8 @@ export interface BotRuntimeOptions {
   prepareTool?: (turn: BotTurn, call: StoredCall) => Promise<PreparedBotTool | undefined>;
   log?: (message: string) => void;
   draining?: () => boolean;
+  roomsTick?: () => Promise<void>;
+  finishChecks?: { tick(signal: AbortSignal): void; drain(): Promise<void> };
   linkedTick?: () => Promise<void>;
   answerThreadApproval?: (request: bots.AnswerBotApprovalRequest) => Promise<bots.BotApproval | undefined>;
   linkedThreadApprovals?: (botId: string) => Promise<bots.BotApproval[]>;

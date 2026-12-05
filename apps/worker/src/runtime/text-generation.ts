@@ -1,3 +1,4 @@
+import { Journal } from "../journal/index.ts";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { Provider, UsageSchema, type Usage, type Command, type GenerateText } from "@canopy/contracts";
@@ -17,10 +18,22 @@ import type { HostContext } from "./host-context.ts";
 const TEXT_GENERATION_TIMEOUT_MS = 30_000;
 
 /** Register before journal/storage/CLI admission. A queued request must expire with its gateway waiter too. */
-export async function trackGeneration<T>(requests: Map<string, AbortController>, id: string, run: () => Promise<T>) {
+export async function trackGeneration<T>(
+  requests: Map<string, AbortController>,
+  id: string,
+  run: () => Promise<T>,
+  deadlineMs?: bigint,
+) {
   const abort = new AbortController();
   requests.set(id, abort);
-  const timer = setTimeout(() => abort.abort(), TEXT_GENERATION_TIMEOUT_MS);
+
+  const remaining =
+    deadlineMs === undefined
+      ? TEXT_GENERATION_TIMEOUT_MS
+      : Math.min(TEXT_GENERATION_TIMEOUT_MS, Number(deadlineMs) - Date.now());
+
+  if (remaining <= 0) abort.abort();
+  const timer = setTimeout(() => abort.abort(), Math.max(remaining, 0));
 
   try {
     return await run();
@@ -41,7 +54,31 @@ export class TextGeneration {
 
     if (!abort) throw new CommandError("TEXT_GENERATION_CANCELLED", "generation cancelled", false);
 
-    return this.run(kind.value, config, abort);
+    if (kind.value.finishCheckDeadlineMs === undefined) return this.run(kind.value, config, abort);
+
+    if (abort.signal.aborted || Number(kind.value.finishCheckDeadlineMs) <= Date.now())
+      throw new CommandError("FINISH_CHECK_EXPIRED", "Finish check expired", true);
+
+    const key = /^finish-check\/([0-9a-f]{64})\/[0-9a-f]{64}$/u.exec(commandId)?.[1];
+
+    if (!key) throw new CommandError("INVALID_FINISH_CHECK", "Missing finish check identity", true);
+
+    const claimed = await this.ctx.state.options.runtime.runPromise(
+      Journal.use((journal) => journal.claimFinishGeneration("finish-attempt/" + key)),
+    );
+
+    if (!claimed) throw new CommandError("FINISH_CHECK_INTERRUPTED", "Finish check outcome unavailable", false);
+    const output = await this.run(kind.value, config, abort);
+
+    if (abort.signal.aborted || Buffer.byteLength(output.generatedText ?? "") > 16_384)
+      throw new CommandError(
+        "FINISH_CHECK_UNAVAILABLE",
+        "Finish check result unavailable",
+        true,
+        output.consumedUsages,
+      );
+
+    return output;
   }
 
   async run(

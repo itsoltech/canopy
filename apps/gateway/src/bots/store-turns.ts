@@ -1,5 +1,7 @@
 import {
   botTime,
+  isSqlite,
+  roomInterruptUnsent,
   turnRows,
   callRows,
   botRows,
@@ -66,6 +68,14 @@ function nextTurn(sql: SqlClient.SqlClient, user: string) {
       t.status AS next_status FROM bots b ${headTurnJoin(sql)}
     WHERE b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL AND b.owner_user_id = ${user}
       AND t.status IN ('queued','running') AND (t.lease_until IS NULL OR t.lease_until <= ${databaseNow(sql)})
+      ${
+        isSqlite(sql)
+          ? sql`AND NOT ${roomInterruptUnsent(sql, sql`b.id`)} AND NOT EXISTS (SELECT 1 FROM bot_room_jobs r WHERE r.bot_id=b.id AND
+      (r.status='running' OR (r.status='queued' AND t.status='queued' AND NOT EXISTS
+        (SELECT 1 FROM bot_turns older WHERE older.bot_id=b.id AND older.status='queued'
+           AND (older.created_at,older.id)<=(r.created_at,r.id)))))`
+          : sql``
+      }
     ORDER BY b.updated_at, b.id ${rowLock(sql, sql`FOR UPDATE OF b SKIP LOCKED`)} LIMIT 1`;
 }
 

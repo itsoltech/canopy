@@ -42,6 +42,8 @@ export interface ModuleHooks {
 }
 
 export interface StoreHookSet {
+  enqueueThreadFinish(sql: Sql, owner: string, turnId: string): Write;
+  claimAdvisorReaction(sql: Sql, turnId: string): Write<boolean>;
   readonly config: ConfigJournal;
   readonly usage: UsageLedger;
   readonly modules: ModuleHooks;

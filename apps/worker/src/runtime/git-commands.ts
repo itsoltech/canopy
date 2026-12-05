@@ -1,4 +1,5 @@
-import { WorktreeStatusSchema, type Command } from "@canopy/contracts";
+import { finishProjectCheck } from "../git/finish-project-check.ts";
+import { FinishProjectCheck, WorktreeStatusSchema, type Command } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import { Journal } from "../journal/index.ts";
 import { checkedWorktree, scanWorktree } from "../git/worktree-status.ts";
@@ -45,7 +46,12 @@ export class GitCommands {
   async readGitPrContext(kind: Extract<Command["kind"], { case: "readGitPrContext" }>): Promise<CommandOutput> {
     this.ctx.ops.checkCwd(kind.value.repoPath);
 
-    return { gitPrContext: await this.#prContext.read(kind.value) };
+    return {
+      gitPrContext:
+        kind.value.finishCheck === FinishProjectCheck.UNSPECIFIED
+          ? await this.#prContext.read(kind.value)
+          : await finishProjectCheck(kind.value),
+    };
   }
 
   async readWorkspaceOrigin(kind: Extract<Command["kind"], { case: "readWorkspaceOrigin" }>): Promise<CommandOutput> {

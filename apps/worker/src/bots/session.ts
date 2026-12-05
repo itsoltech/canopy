@@ -1,3 +1,4 @@
+import { validateRoomTurn } from "./room-session.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -44,7 +45,21 @@ export function botSession(
   if (!ID.test(input.botId) || !ID.test(input.turnId) || (input.conversationId && !ID.test(input.conversationId)))
     throw new Error("Invalid bot, turn or conversation id");
   const bot = directory(directory(options.dataDir, "bots"), input.botId);
-  const root = input.conversationId ? directory(directory(bot, "conversations"), input.conversationId) : bot;
+  validateRoomTurn(input);
+  const room = input.room;
+
+  const roomScope =
+    room &&
+    createHash("sha256")
+      .update(JSON.stringify([room.projectId, room.roomId, room.epoch, room.membershipId]))
+      .digest("hex");
+
+  const root = roomScope
+    ? directory(directory(bot, "rooms"), roomScope)
+    : input.conversationId
+      ? directory(directory(bot, "conversations"), input.conversationId)
+      : bot;
+
   const instance = botSessionInstanceKey(input.provider, input.profileId);
   const shared = input.sharedSession;
   // Claude indexes transcripts by cwd. All providers use the same empty cwd across
@@ -80,7 +95,7 @@ export function botSession(
       codexSqliteHome = prepareBotCodexSqliteHome(
         options.dataDir,
         home,
-        [input.botId.toLowerCase(), shared ? "shared" : input.conversationId.toLowerCase(), instance],
+        [input.botId.toLowerCase(), roomScope ?? (shared ? "shared" : input.conversationId.toLowerCase()), instance],
         protectedHomes,
         { ...process.env, ...options.codexProfileEnv },
       );
@@ -101,7 +116,7 @@ export function botSession(
 function nativeSession(input: RunBotTurn, sessionPath: string) {
   const shared = input.sharedSession;
 
-  const { saved, key, permissions, operations, reason, compatible } = sessionCache(input, sessionPath);
+  const { saved, key, permissions, operations, room, reason, compatible } = sessionCache(input, sessionPath);
   const pending = new Set<string>();
 
   let currentId = compatible?.id ?? "";
@@ -137,6 +152,7 @@ function nativeSession(input: RunBotTurn, sessionPath: string) {
   return {
     id: currentId,
     reason,
+    roomDelta: room?.delta,
     permissionNotice: saved?.cursor === shared?.parentCursor ? permissionNotice(saved?.permissions, permissions) : "",
     save(id: string, resumed = id === compatible?.id) {
       // Only a new provider transcript receives the gateway history. Extra candidates in a
@@ -150,6 +166,13 @@ function nativeSession(input: RunBotTurn, sessionPath: string) {
       // to protect a subsequent turn if the process exits before complete().
       if (name === "read_bot_operation") {
         invalidated = "operation_read";
+        persist();
+      }
+
+      if (room) {
+        // A material or paginated history read may include entries outside the supplied prefix.
+        // Also fence native sessions that consulted or delegated before a durable public final.
+        invalidated = "history_read";
         persist();
       }
 
@@ -188,9 +211,8 @@ function nativeSession(input: RunBotTurn, sessionPath: string) {
         restrictedSource = input.conversationId;
     },
     complete() {
-      if (!shared || !currentId) return;
-
-      cursor = shared.cursor;
+      if (!currentId || (!shared && !room)) return;
+      cursor = room?.cursor ?? shared?.cursor;
       completedPermissions = permissions;
       persist();
     },

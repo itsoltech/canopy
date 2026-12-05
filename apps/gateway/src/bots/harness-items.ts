@@ -89,6 +89,10 @@ export function updateHarnessItems(items: Items, event: ThreadEvent) {
   }
 }
 
+export function completedHarnessReply(items: Items) {
+  return items[completedKey] ?? "";
+}
+
 export function harnessReplyText(items: Items) {
   const values = Object.entries(items);
   const partial = values.flatMap(([key, text]) => (key.startsWith(replyItemPrefix) && text ? [text] : []));

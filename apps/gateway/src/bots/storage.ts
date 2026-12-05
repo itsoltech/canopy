@@ -90,6 +90,12 @@ export const messageRows = (sql: Client) =>
 
 export const wakeupRows = (sql: Client) => sqliteRows(sql, [], ["delivered", "cancelled"], ["run_at"]);
 
+/** A closed room assignment can still occupy the worker until its durable interrupt enters the outbox. */
+export function roomInterruptUnsent(sql: Client, bot: Statement.Fragment) {
+  return sql`EXISTS (SELECT 1 FROM bot_room_jobs j JOIN bot_room_harness_runs h ON h.job_id=j.id
+    WHERE j.bot_id=${bot} AND j.status!='running' AND h.outcome IS NULL AND NOT h.interrupt_sent)`;
+}
+
 /** One head per bot. A live lease takes precedence over handoffs and ordinary queued inputs. */
 export function headTurnJoin(sql: Client) {
   return sql`JOIN bot_turns t ON t.id=(SELECT q.id FROM bot_turns q

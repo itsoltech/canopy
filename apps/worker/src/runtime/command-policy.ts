@@ -39,7 +39,12 @@ export function failedCommand(command: Command, error: Error, link: GatewayLink 
     errorMessage: failure.message,
   };
 
-  return { result, remember: failure.final && !NOT_REMEMBERED.has(kind.case) };
+  return {
+    result,
+    remember:
+      (kind.case === "generateText" && kind.value.finishCheckDeadlineMs !== undefined) ||
+      (failure.final && !NOT_REMEMBERED.has(kind.case)),
+  };
 }
 
 export function admittedThread({ kind }: Command) {
@@ -130,6 +135,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
 /** Scheduled and agent-requested checkout retries share one request ID, including after a lost acknowledgement. */
 export function rememberSuccess(command: Command): boolean {
   return (
+    (command.kind.case === "generateText" && command.kind.value.finishCheckDeadlineMs !== undefined) ||
     !NOT_REMEMBERED.has(command.kind.case) ||
     (command.kind.case === "createWorktree" &&
       (command.kind.value.agentRequested ||

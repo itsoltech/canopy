@@ -195,8 +195,8 @@ export class WorkerConnection {
     return this.#dispatchCommand(command, timeoutMs, commandId, progress, queryProgress, signal);
   }
 
-  sendBotCommand(
-    command: Extract<CommandInit, { case: "runBotTurn" }>,
+  sendAdmittedCommand(
+    command: Extract<CommandInit, { case: "runBotTurn" | "generateText" | "readGitPrContext" | "startTurn" }>,
     timeout: number,
     id: string,
     admit: () => Promise<void>,

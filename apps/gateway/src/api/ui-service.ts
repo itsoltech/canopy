@@ -9,6 +9,7 @@ import { type GatewayCore } from "../core/core.ts";
 import { gatewayRpcMethods } from "./gateway-rpc-policy.ts";
 import { routed } from "./routed.ts";
 import { attachmentsHandlers } from "./ui-attachments.ts";
+import { botRoomHandlers } from "./ui-bot-rooms.ts";
 import { botChannelHandlers } from "./ui-bot-channels.ts";
 import { botsHandlers, botTriggerHandlers } from "./ui-bots.ts";
 import { computersHandlers } from "./ui-computers.ts";
@@ -120,6 +121,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
       ...botsHandlers(core),
       ...botTriggerHandlers(core),
       ...botChannelHandlers(core),
+      ...botRoomHandlers(core),
       ...projectsHandlers(core),
       ...projectAgentRolesHandlers(core),
       ...settingsHandlers(core),

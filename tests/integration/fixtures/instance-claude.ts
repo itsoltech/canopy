@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /** Claude Code stream-json fixture; the real SDK reads these persisted sessions on resume. */
 import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { JsonObject } from "@canopy/domain";
 import { Match, Schema } from "effect";
@@ -180,7 +180,8 @@ async function turn(text: string): Promise<void> {
     return;
   }
 
-  const answer = await botTool(text, botMcp, instructions);
+  const finishAnswer = basename(dirname(process.cwd())) === "text-generation" && process.env["FIXTURE_FINISH_DECISION"];
+  const answer = finishAnswer || (await botTool(text, botMcp, instructions));
 
   const assistant = {
     type: "assistant",

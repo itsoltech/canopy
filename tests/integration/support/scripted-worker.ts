@@ -203,6 +203,7 @@ export class ScriptedWorker {
   callTool(input: {
     threadId: string;
     turnId?: string;
+    botId?: string;
     tool: string;
     args: JsonValue;
     callId?: string;
@@ -222,6 +223,7 @@ export class ScriptedWorker {
           turnId: input.turnId ?? "",
           itemId: `tool-${callId.slice(-6)}`,
           toolName: input.tool,
+          botId: input.botId ?? "",
           argumentsJson: JSON.stringify(input.args),
           connectorAccountId: input.connectorAccountId ?? "",
           expiresAt: input.expiresAt ? timestampFromDate(input.expiresAt) : undefined,

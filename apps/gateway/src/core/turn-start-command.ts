@@ -16,7 +16,8 @@ function queuedTurnInput(turn: TurnRow, userId: string) {
     shellCommand: turn.input.shellCommand,
     shellInputId: turn.input.shellInputId ?? "",
     shellResult: storedShellResult(turn.input.shellResult),
-    authorUserId: turn.trigger === "recovery" ? "" : userId,
+    authorUserId: turn.trigger === "recovery" || turn.input.roomDelegatingBotId ? "" : userId,
+    authorAgentId: turn.input.roomDelegatingBotId ?? "",
     mentions: mentionsFromJson(turn.input.delivered),
     attachments: (turn.input.attachments ?? []).map((a) => ({
       attachmentId: a.id,

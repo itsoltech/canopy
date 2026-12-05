@@ -1,3 +1,4 @@
+import { roomSessionPrefix } from "./room-session.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { Schema } from "effect";
@@ -153,10 +154,15 @@ function cacheReason(
   key: string,
   current: ReturnType<typeof permissionSnapshot>,
   operations: ReadonlySet<string>,
+  room: ReturnType<typeof roomSessionPrefix>,
 ) {
   if (saved === null) return "invalid_local_session";
 
-  if (!saved) return input.historyJson && input.historyJson !== "[]" ? "no_local_session" : "no_prior_context";
+  if (!saved) {
+    const prior = room?.hasPriorEntries ?? Boolean(input.historyJson && input.historyJson !== "[]");
+
+    return prior ? "no_local_session" : "no_prior_context";
+  }
 
   if (saved.pending?.length) return "pending_input";
 
@@ -165,6 +171,8 @@ function cacheReason(
   if (!saved.id) return "no_local_session";
 
   if (saved.suppliedOperations?.some((fingerprint) => !operations.has(fingerprint))) return "operation_changed";
+
+  if (room && !room.continued) return "history_changed";
   const shared = input.sharedSession;
 
   if (shared) {
@@ -193,7 +201,8 @@ export function sessionCache(input: RunBotTurn, path: string) {
   const key = sessionKey(input);
   const permissions = permissionSnapshot(input);
   const operations = new Set(operationHistoryFingerprints(input.historyJson));
-  const reason = cacheReason(input, saved, key, permissions, operations);
+  const room = roomSessionPrefix(input, saved?.cursor);
+  const reason = cacheReason(input, saved, key, permissions, operations, room);
 
-  return { saved, key, permissions, operations, reason, compatible: reason === "compatible" ? saved : undefined };
+  return { saved, key, permissions, operations, room, reason, compatible: reason === "compatible" ? saved : undefined };
 }

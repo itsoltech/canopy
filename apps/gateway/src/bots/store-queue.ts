@@ -22,6 +22,7 @@ import type { botConfig } from "./store-config.ts";
 import { chatSteerTarget } from "./store-chat-steer.ts";
 import { currentBotInput, ownerRecipient } from "../bot-current-input.ts";
 import { botOperationResultSql, classifyBotOperation, type BotOperationOutcome } from "./operation-outcome.ts";
+import { enqueueFinishCheck } from "../finish-check/admission.ts";
 import { keepParkedNote } from "./parked.ts";
 
 type BotTurnKey = Pick<BotTurn, "id">;
@@ -318,6 +319,25 @@ export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
         yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)} WHERE turn_id = ${turn.id} AND status = 'pending' AND NOT parked`;
         yield* keepParkedNote(sql, turn.id, generatedText);
         yield* sql`UPDATE bots SET status_line = '', revision = revision + 1, updated_at = ${databaseNow(sql)} WHERE id = ${turn.bot_id}`;
+
+        if (
+          status === "completed" &&
+          text.trim() &&
+          !turn.conversation_id &&
+          !turn.routine_id &&
+          !turn.hops &&
+          !turn.handoff_configuration &&
+          !turn.reaction_input &&
+          !turn.reply_to_bot_id &&
+          !turn.exchange_id
+        )
+          yield* enqueueFinishCheck(sql, {
+            kind: "bot",
+            owner: bot.owner_user_id,
+            scopeId: bot.id,
+            actorId: bot.id,
+            sourceId: turn.id,
+          });
 
         if (turn.routine_id) {
           yield* routineActivity(sql, turn, status);

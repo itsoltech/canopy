@@ -1,3 +1,5 @@
+import { enqueueThreadFinish } from "./finish-check/thread-source.ts";
+import { claimAdvisorReaction } from "./finish-check/admission.ts";
 import { Layer } from "effect";
 import { admitBotCommand } from "./bots/harness-admission.ts";
 import { disconnectBotThreads } from "./bots/module-disconnect.ts";
@@ -29,6 +31,8 @@ export const usageLedger: UsageLedger = {
 };
 
 export const storeHooks: StoreHookSet = {
+  enqueueThreadFinish,
+  claimAdvisorReaction,
   config: configJournal,
   usage: usageLedger,
   modules: {

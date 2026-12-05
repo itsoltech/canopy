@@ -1,34 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
-import { AgentToolResultSchema, Provider } from "@canopy/contracts";
-import type { WorkerConnection } from "@canopy/gateway/worker-link";
+import { Provider } from "@canopy/contracts";
+import { pauseStream } from "./fixtures/paused-worker-stream.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { eventually } from "./support/gateway.ts";
 import { botTestDatabases, harnessBotsFor } from "./support/harness-bots.ts";
-
-/** This marker stops the real gateway stream. The worker and independent grant mutations keep running. */
-function pauseStream(send: WorkerConnection["sendAuthorizedResult"]) {
-  const started = Promise.withResolvers<void>();
-  const cancel = new AbortController();
-  const id = crypto.randomUUID();
-
-  const block = send(id, AbortSignal.any([cancel.signal, AbortSignal.timeout(10_000)]), {
-    authorize: () => {
-      started.resolve();
-
-      return new Promise<void>(() => {});
-    },
-    read: () => create(AgentToolResultSchema, { callId: id }),
-  }).catch(started.reject);
-
-  return {
-    started: started.promise,
-    release: async () => {
-      cancel.abort();
-      await block;
-    },
-  };
-}
 
 test.each(botTestDatabases)(
   "[%s] a receipt revoked in the WorkerLink queue leaves neither the rebuilt command nor the tool reply",
@@ -42,7 +17,7 @@ test.each(botTestDatabases)(
     const link = f.gw.core.link.connections.get(f.workerId)!;
     const send = link.sendAuthorizedResult.bind(link);
     let hold: ReturnType<typeof pauseStream> | undefined;
-    const commands = spyOn(link, "sendBotCommand");
+    const commands = spyOn(link, "sendAdmittedCommand");
     const results = spyOn(link, "sendAuthorizedResult");
 
     try {
@@ -88,7 +63,7 @@ test.each(botTestDatabases)(
 
       const receipt = await writeReceipt("first");
 
-      // Wait until the exact durable context containing this receipt has entered sendBotCommand.
+      // Wait until the exact durable context containing this receipt has entered the WorkerLink send queue.
       hold = pauseStream(send);
       await hold.started;
       const second = await f.send(bot.id, "Check the latest receipt");
@@ -96,7 +71,11 @@ test.each(botTestDatabases)(
         await eventually(
           async () =>
             commands.mock.calls.some(
-              ([kind]) => kind.value.turnId === second.turnId && kind.value.historyJson?.includes(receipt),
+              ([kind]) =>
+                kind.case === "runBotTurn" &&
+                kind.value.botId === bot.id &&
+                kind.value.turnId === second.turnId &&
+                kind.value.historyJson?.includes(receipt),
             ),
           Boolean,
         ),

@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { NotFound } from "./errors.ts";
-import { databaseNow, rowLock } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 import { DISPATCHED } from "./turn-select.ts";
 import { WORKER_RESTARTED } from "./worker-oom-recovery.ts";
 
@@ -14,6 +14,10 @@ export function interruptTarget(owner: string, threadId: string) {
       WHERE id = ${threadId} AND owner_user_id = ${owner} AND deleted_at IS NULL ${rowLock(sql)}`)[0];
 
     if (!thread) return yield* Effect.fail(new NotFound("thread not found"));
+
+    if (isSqlite(sql))
+      yield* sql`UPDATE finish_checks SET state='cancelled',decision='stopped'
+      WHERE owner_user_id=${owner} AND kind='thread' AND actor_id=${threadId} AND state IN ('queued','checking','reacting')`;
 
     if (!thread.worker_id) return;
 
