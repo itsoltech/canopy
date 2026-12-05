@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-05, kod źródłowy). Nightly ze zmianami wyłącznie w Mobile
+przechodzi Push CI, rezerwuje wspólny numer i trafia do Expo. Joby Desktopu,
+binarek i obrazów serwera są wtedy pomijane. [Wydania mobilne](#wydania-aplikacji-mobilnej)
+
 Status (2026-12-03, kod źródłowy). Oba etapy publikacji mogą podpisywać manifest kluczem Ed25519 środowiska `release-publication`. Podpisy pojawią się w kanałach po skonfigurowaniu klucza i publikacji wydania. [Podpis wydawcy](#podpis-wydawcy)
 
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
@@ -572,10 +576,11 @@ pominąć zamknięte rezerwacje i zastosować granice wersji przed jej weryfikac
 generowaniem notatek i tagowaniem. Plan i release używają tych samych narzędzi i przypiętej
 zależności z rewizji workflow.
 
-Po checkach semantic-release tworzy tag i notes w lustrze; wrapper atomowo wysyła do origin
-wyłącznie tag wydania i notes, bez force i bez pushu gałęzi. Następnie API GitHuba tworzy
+Po checkach semantic-release tworzy tag i notes w lustrze. Wrapper atomowo wysyła do origin
+wyłącznie tag wydania i notes, bez force i bez pushu gałęzi. Dla pełnego wydania API GitHuba tworzy
 ukryty draft z tym samym tytułem, notatkami i flagą prerelease, wskazujący przypięty SHA.
-Artefakt Actions `release-revision` przekazuje ten SHA i gałąź kanału do promocji oraz osobnego workflow Mobile release;
+Artefakt Actions `release-revision` przekazuje ten SHA, gałąź kanału i zakres wydania do osobnego workflow Mobile release.
+Promocja korzysta z SHA i gałęzi kanału.
 `workflow_run.head_sha` może być inne przy dispatchu starszego commita. Mobile pobiera artefakt
 wyłącznie z zakończonego przebiegu z zielonym jobem `release`, przed swoim checkoutem.
 Promocja rozpoznaje również recovery dispatch uruchomiony z nowszym toolingiem na `dev`
@@ -701,12 +706,12 @@ flowchart LR
 | Job Release | Wynik |
 | --- | --- |
 | `verify` | Sprawdza chroniony ref, pełne SHA i przynależność do historii gałęzi wydania. |
-| `plan` | Wykonuje dry run semantic-release na przypiętym lustrze, wybiera cele desktopu i obrazów. Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
+| `plan` | Wykonuje dry run semantic-release na przypiętym lustrze, określa zakres Nightly i wybiera cele desktopu i obrazów. Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
 | `checks` (Verified CI) | Dla zaplanowanego wydania sprawdza wcześniejszy wynik CI po pushu na chronioną gałąź. |
 | `binaries` | Buduje web i osadza go w binariach gatewaya. Kompiluje binaria gatewaya i workera dla wszystkich celów. |
 | `images-build` | Buduje archiwa OCI dla amd64 i arm64 z SBOM i proweniencją. |
 | `desktop` | Dla każdego celu buduje runtime i pakuje go w dwóch jobach. Podpisy i notaryzacja wymagają udanej bramki CI. Windows sprawdza instalator przed wysłaniem artefaktu. |
-| `release` | Po sukcesie Verified CI rezerwuje wersję, wysyła tag oraz notes i tworzy ukryty draft. |
+| `release` | Po sukcesie Verified CI rezerwuje wersję, wysyła tag oraz notes i tworzy ukryty draft dla pełnego wydania. |
 | `images` | Kopiuje archiwa OCI do GHCR pod niezmiennym tagiem wydania. |
 | `publish-server` | Wgrywa binaria, `checksums.txt` i `manifest.json` na draft. |
 | `publish-desktop` | Dodaje instalatory, scala feedy, aktualizuje manifest i weryfikuje assety. Publikuje kompletny release i przesuwa aliasy obrazów. |
@@ -818,8 +823,8 @@ publiczny release i nie zmienia już jego assetów. Przejściowe błędy odczytu
 z retry z #320; wyczerpanie retry przerywa publikację, zamiast udawać brak release.
 Zapisów nie ponawiamy automatycznie — ich skutek sprawdza ponowiony job.
 `promote.ts` nadal wymaga zielonego Release i liczy burn-in od późniejszego z `published_at`
-oraz `manifest.json.updated_at`. Mobile uruchamia osobny pipeline EAS/TestFlight/OTA dopiero po
-zielonym Release; nie pobiera instalatorów ani feedów desktopu z GitHuba. Opcjonalny krótszy retry
+oraz `manifest.json.updated_at`. Mobile uruchamia osobny pipeline EAS/TestFlight/OTA po
+zielonym Release, który dla Nightly wyłącznie mobilnego kończy się po rezerwacji tagu. Opcjonalny krótszy retry
 desktopu pominięto: nowy przepływ usuwa stan „publiczny release bez feedu”, a zmiana trwałego
 harmonogramu sprawdzeń wymagałaby osobnej polityki.
 
@@ -1323,10 +1328,21 @@ obserwacji. Publikacja stable wymaga dokładnego SHA bety tej samej wersji bazow
 
 ### Wydania aplikacji mobilnej
 
-Po publikacji `Release` workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie
-kanały: `dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`. Wymaga sukcesu
-joba `release` i właściwego tagu na SHA; kolejne przebiegi bez publikacji niczego nie wysyłają.
-Zachowuje filtr zmian ścieżek mobile oraz zależnych workspace'ów. Wersja marketingowa pochodzi
+Po zakończeniu `Release` workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie
+kanały (`dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`). Wymaga sukcesu
+joba `release` i właściwego tagu na SHA. Dla pełnego wydania wymaga też udanego `publish-desktop`.
+
+Jeśli różnica względem najnowszego pełnego Nightly w historii ogranicza się do zmian w `apps/mobile/`
+i ewentualnie `docs/mobile.md`, `Release` po Verified CI rezerwuje tag oraz notes bez tworzenia
+GitHub Release. Mobile publikuje tę wersję w Expo według zwykłych reguł zgodności runtime.
+Instalatory, binaria serwera, obrazy, feedy i indeks pobrań pozostają przy poprzednim pełnym Nightly.
+Pełne wydania są podstawą promocji. Zmiany w pakietach współdzielonych, lockfile albo brak
+pełnego punktu odniesienia uruchamiają pełny Nightly. Aby opublikować pełne wydanie,
+ustaw `SHA_NIGHTLY` na pełne SHA i uruchom
+`gh workflow run release.yml --ref dev -f expected_sha="$SHA_NIGHTLY" -f full_release=true`.
+Jeśli ten SHA ma zarezerwowany tag Nightly, Release wznawia tę samą wersję.
+
+Mobile release filtruje zmiany ścieżek mobile oraz zależnych workspace'ów. Wersja marketingowa pochodzi
 z tagu bez prerelease (`v0.2.0-beta.1` → `0.2.0`), a numer natywny zwiększa EAS.
 Wspólny krok `scripts/mobile-version.sh <tag>` zapisuje równocześnie pełną wersję Canopy
 do modułu JSON bundlowanego z JS (`0.2.0-beta.1`). Settings pokazuje wersję działającego

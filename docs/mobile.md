@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-05, kod źródłowy). Nightly wyłącznie mobilne trafia do Expo
+bez pakowania Desktopu, po przejściu Push CI i rezerwacji tagu.
+[Wydania mobilne](#wydania-mobilne-testflight-i-ota)
+
 Status (2026-12-05, kod źródłowy). Wczytanie limitów dostawców po otwarciu
 listy wątków działa także w Hermes bez `Array.prototype.toSorted`. Skrót
 pokazuje najniższy limit, gdy dostawca zgłasza wyłącznie limity dla osobnych
@@ -1515,10 +1519,12 @@ nawet jeżeli sam obraz AVD jest już zainstalowany.
 
 ## Wydania mobilne: TestFlight i OTA
 
-Workflow `Mobile release` (`.github/workflows/mobile-testflight.yml`) działa po rzeczywistej
-publikacji przez `Release`: `dev` → `nightly`, `next` → `beta`, `main` i stabilne tagi → `stable`.
+Workflow `Mobile release` (`.github/workflows/mobile-testflight.yml`) działa po zakończeniu
+`Release` (`dev` → `nightly`, `next` → `beta`, `main` i stabilne tagi → `stable`).
 Sprawdza sukces joba `release` przez API (`actions: read`) i tag dokładnie na źródłowym SHA.
-Przed checkoutem pobiera SHA z artefaktu `release-revision` tego konkretnego przebiegu.
+Przed checkoutem pobiera SHA i zakres publikacji z artefaktu `release-revision` tego konkretnego przebiegu.
+Dla pełnego wydania wymaga sukcesu `publish-desktop`. Nightly wyłącznie mobilne rusza po rezerwacji
+tagu i ma numer dostępny w Expo. [Zasady zakresu wydań](release.md#wydania-aplikacji-mobilnej)
 Uwzględnia to ręczny `expected_sha` Release, który może różnić się od `workflow_run.head_sha`.
 Cykl Release bez nowej publikacji pomija EAS oraz instalację zależności. Ręczny dispatch wymaga
 wydanego HEAD na gałęzi wydania lub tagu; `force` omija tylko sprawdzenie zmienionych ścieżek,
