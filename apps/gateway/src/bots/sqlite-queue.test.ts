@@ -310,7 +310,7 @@ test("independent SQLite gateways fence reclaimed bot work and preserve remote c
   }
 });
 
-test("SQLite subscriptions capture only eligible owners and queue one run for the recorded change", async () => {
+test("SQLite subscriptions deliver each owned event across batches despite a stored hourly limit", async () => {
   const dir = mkdtempSync(join(tmpdir(), "canopy-bot-trigger-"));
   const file = join(dir, "gateway.sqlite");
   const runtime = open(file);
@@ -344,8 +344,9 @@ test("SQLite subscriptions capture only eligible owners and queue one run for th
             scope: { project: [project] },
             where: {},
             exclude_own: true,
-            coalesce_seconds: 30,
-            max_turns_per_hour: 3,
+            // An existing subscription saved with batching and hourly throttling.
+            coalesce_seconds: 300,
+            max_turns_per_hour: 1,
           }),
         );
         db.query(
@@ -373,13 +374,44 @@ test("SQLite subscriptions capture only eligible owners and queue one run for th
         Effect.gen(function* () {
           const now = new Date();
           yield* store.deliverRoutines(owner, now);
-          yield* store.deliverRoutines(owner, new Date(now.getTime() + 31000));
           expect(yield* store.claim(foreign)).toBeUndefined();
           const turn = yield* store.claim(owner);
           expect(turn?.bot_id).toBe(ids[0]!.bot);
           expect(turn?.routine_id).toBe(ids[0]!.trigger);
           expect(turn?.input).toContain(habit);
+          // More events arrive during this run than fit in one follow-up.
+          const sql = yield* SqlClient.SqlClient;
+          const pending = Array.from({ length: 51 }, () => Bun.randomUUIDv7());
+          yield* sql.withTransaction(
+            Effect.forEach(
+              pending,
+              (id) =>
+                sql`INSERT INTO memory_habits(id,owner_user_id,project_id,habit_key,rule,state)
+                VALUES(${id},${owner},${project},${id},'rule','pending')`,
+            ),
+          );
+          yield* store.deliverRoutines(owner, now);
+          expect((yield* store.poll(owner, now)).ready).toBe(false);
+          // An older gateway delayed this open batch until its next hourly slot.
+          const nextHour = new Date(now.getTime() + 3_600_000);
+
+          const held = yield* sql`UPDATE bot_trigger_batches SET check_after=${nextHour}
+            WHERE trigger_id=${ids[0]!.trigger} AND status='open' RETURNING matched`;
+
+          expect(held).toEqual([{ matched: 50 }]);
           yield* store.finish(turn!, "completed", "");
+          const delivered: string[] = [];
+
+          for (const size of [50, 1]) {
+            expect((yield* store.poll(owner, now)).ready).toBe(true);
+            yield* store.deliverRoutines(owner, now);
+            const next = yield* store.claim(owner);
+            expect(next?.input).toContain(`Matched events: ${size}\n`);
+            delivered.push(...pending.filter((id) => next!.input.includes(id)));
+            yield* store.finish(next!, "completed", "");
+          }
+
+          expect(delivered.sort()).toEqual(pending.sort());
           expect(yield* store.claim(owner)).toBeUndefined();
         }),
       ),

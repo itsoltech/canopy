@@ -2,7 +2,14 @@ import { jsonRows, databaseNow, secondsFromNow } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots } from "@canopy/contracts";
-import { describeTrigger, FilterProblem, parseTriggerFilter, type TriggerFilter } from "@canopy/domain/bot-triggers";
+import {
+  currentTriggerDescription,
+  describeTrigger,
+  FilterProblem,
+  parseTriggerFilter,
+  TRIGGER_BATCH_SECONDS,
+  type TriggerFilter,
+} from "@canopy/domain/bot-triggers";
 import type { JsonValue } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
@@ -54,6 +61,10 @@ interface Hooks {
 
 const at = (date: Date | null) => (date ? timestampFromDate(new Date(date)) : undefined);
 
+function currentFilter({ scope, where, exclude_own }: TriggerFilter): TriggerFilter {
+  return { scope, where, exclude_own, coalesce_seconds: TRIGGER_BATCH_SECONDS };
+}
+
 export const triggerView = (r: TriggerRow) =>
   create(bots.BotTriggerSchema, {
     id: r.id,
@@ -61,8 +72,8 @@ export const triggerView = (r: TriggerRow) =>
     title: r.title,
     instructions: r.instructions,
     event: r.event,
-    filterJson: JSON.stringify(r.filter),
-    description: r.schedule_text,
+    filterJson: JSON.stringify(currentFilter(r.filter)),
+    description: currentTriggerDescription(r.schedule_text, r.filter),
     revision: r.revision,
     enabled: Boolean(r.enabled),
     autoPaused: Boolean(r.auto_paused),
@@ -164,8 +175,8 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
                   title: text(input.title, "title", 120),
                   instructions: text(input.instructions, "instructions", 32_000),
                   event: input.event,
-                  filter: old.filter,
-                  description: old.schedule_text,
+                  filter: currentFilter(old.filter),
+                  description: currentTriggerDescription(old.schedule_text, old.filter),
                 }),
                 catch: (e) => (e instanceof Invalid ? e : new Invalid("invalid trigger")),
               });
@@ -175,7 +186,7 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
 
         yield* sql`UPDATE bot_routines SET title = ${c.title}, instructions = ${c.instructions}, event = ${c.event},
           filter = ${JSON.stringify(c.filter)}, schedule_text = ${c.description}, enabled = ${enabled},
-          auto_paused = auto_paused AND NOT ${resumed}, limit_hits = CASE WHEN ${resumed} THEN 0 ELSE limit_hits END,
+          auto_paused = auto_paused AND NOT ${resumed},
           revision = revision + 1, updated_at = ${databaseNow(sql)} WHERE id = ${id}`;
         yield* dropBatches(id, "Trigger changed");
         yield* writeTriggerScopes(sql, user, {

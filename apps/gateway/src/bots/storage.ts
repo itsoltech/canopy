@@ -99,6 +99,21 @@ export function headTurnJoin(sql: Client) {
       WHEN q.handoff_configuration IS NOT NULL THEN 1 ELSE 2 END, q.created_at,q.id LIMIT 1)`;
 }
 
+/** Both polling and dispatch use the bot's whole queue, including private turns waiting for their owner. */
+export function botBusy(sql: Client, bot: Statement.Fragment) {
+  return sql`EXISTS (SELECT 1 FROM bot_turns t WHERE t.bot_id = ${bot} AND t.status IN ('queued','running','waiting'))`;
+}
+
+/** A candidate deferred behind an open batch wakes as soon as that batch closes. */
+export function triggerEventReady(sql: Client) {
+  const candidates = isSqlite(sql) ? sql`json_each(e.candidates) c` : sql`jsonb_array_elements(e.candidates) c(value)`;
+  const batch = sql`c.value->>'afterBatch'`;
+
+  return sql`(e.held_until IS NULL OR e.held_until <= ${databaseNow(sql)}) AND EXISTS (
+    SELECT 1 FROM ${candidates} WHERE ${batch} IS NULL OR NOT EXISTS (
+      SELECT 1 FROM bot_trigger_batches x WHERE x.id = ${isSqlite(sql) ? batch : sql`CAST(${batch} AS uuid)`} AND x.status = 'open'))`;
+}
+
 export function timeAfter(sql: Client, time: Statement.Fragment, seconds: Statement.Fragment) {
   return isSqlite(sql)
     ? sql`CASE WHEN ${time} IS NOT NULL AND ${seconds} IS NOT NULL THEN canopy_timestamp_add(${time},${seconds}*1000) END`
