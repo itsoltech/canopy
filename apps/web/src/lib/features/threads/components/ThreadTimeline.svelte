@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { provideThreadFindings } from "#lib/features/bot-rooms/finish-findings.svelte.ts";
   import { ItemStatus, type Item, type ui } from "@canopy/contracts";
   import AgentPreviewMini from "#lib/features/preview/AgentPreviewMini.svelte";
   import { AutomaticPreview } from "#lib/features/preview/automatic-preview.svelte.ts";
@@ -116,6 +117,8 @@
     /** The sticky part at the feed's bottom (waiting cards, goal, composer). */
     footerElement?: HTMLElement;
   } = $props();
+
+  provideThreadFindings(() => (thread && !thread.nodeId && !thread.archivedAt ? thread.projectId : undefined));
 
   const fileTab = $derived(workspaceState.current);
   const automaticPreview = new AutomaticPreview(() => view);

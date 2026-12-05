@@ -13,6 +13,7 @@ import { botCache } from "../bots/cache.ts";
 import { queries } from "#lib/shared/queries.svelte.ts";
 
 const sections = {
+  "/bots/rooms": ["GetBotRoom", "PostBotRoomMessage"],
   "/usage": ["GetUsageStats"],
   "/bots": ["ListBots", "GetBot", "SendBotMessage"],
   "/pull-requests": ["GetPullRequest", "LinkThreadPullRequest"],

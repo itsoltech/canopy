@@ -16,7 +16,8 @@
     {#if joining}
       <p class="text-pretty text-muted">
         Canopy waits for active work to finish, then pauses this gateway. Review the final snapshot before sharing its
-        data with devices connected to the server’s Canopy account.
+        data with devices connected to the server’s Canopy account. Project bot rooms, their messages and access to
+        shared materials stay in this gateway’s backup. The backup also keeps finish check settings and findings.
       </p>
     {:else}
       <p class="text-pretty text-muted">

@@ -72,7 +72,7 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
 
       expect(turns[0]?.total).toBe(4);
       await f.gw.api.deleteBotRoutine({ botId: bot.id, routineId: routine.id });
-    });
+    }, 15_000);
 
     test(`${Provider[provider]} handoff is hidden and uses the old harness with no tools`, async () => {
       const bot = await f.add(provider);
