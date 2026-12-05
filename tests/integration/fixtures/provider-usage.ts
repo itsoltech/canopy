@@ -39,7 +39,9 @@ export function completeLedgerCommand(
 export function usageProbe(text: string): string {
   const current = text.split("\n\nCurrent input:\n").at(-1) ?? text;
 
-  return current.match(/^(?:Owner message ID: [\da-f-]+\n\n)?(LIMIT:[^\n]+)/)?.[1] ?? "";
+  const message = current.split("\n\nMessage:\n").at(-1) ?? current;
+
+  return message.match(/^(?:Owner message ID: [\da-f-]+\n\n)?(LIMIT:[^\n]+)/)?.[1] ?? "";
 }
 
 export function codexLimits(percent: number): JsonObject {

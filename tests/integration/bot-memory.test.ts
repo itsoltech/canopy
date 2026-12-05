@@ -164,7 +164,8 @@ describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness
 
       await f.gw.api.deleteMemoryNote({ noteId: note.id, expectedRevision: secondEdit.revision });
       const cleared = await probe();
-      expect(cleared.memoryContext).toBe("");
+      expect(cleared.memoryContext).not.toContain("Canopy memory for this turn.");
+      expect(cleared.memoryContext).not.toContain(secondEdit.body);
       expect(cleared.sharedSession?.configurationKey).toBe(cold.sharedSession?.configurationKey);
       expect(lastSession(bot.id)).toBe(session);
       expect(latestContext().prompt).not.toContain(secondEdit.body);

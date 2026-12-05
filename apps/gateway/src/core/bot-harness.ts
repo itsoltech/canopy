@@ -1,3 +1,4 @@
+import { operationHistoryKey } from "../bots/operation-history.ts";
 import { BotHistoryChanged } from "../bots/harness-admission.ts";
 import { SUPERSEDED, TriggerSuperseded } from "../bots/trigger-current.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
@@ -153,7 +154,14 @@ async function botTurnInput(core: GatewayCore, input: ModelInput, workerId: stri
     );
 
   const messages = await withSlackBotInput(core, input, workerId, turn);
-  const images = await botImageInput(core, turn.bot_id, workerId, messages);
+  const conversation = input.conversation;
+
+  const operationText =
+    input.sharedConversation && input.tools.some((t) => t.name === "read_bot_operation")
+      ? await core.bots.run((s) => s.operationRecoveryText(core[coreState].options.userId, turn))
+      : "";
+
+  const images = await botImageInput(core, turn, workerId, messages, conversation, operationText);
 
   if (
     (images.attachments.length || images.historyAttachments.length) &&
@@ -172,7 +180,9 @@ async function botTurnInput(core: GatewayCore, input: ModelInput, workerId: stri
 
   return {
     images,
+    operationKey: operationHistoryKey(operationText),
     messages,
+    conversation,
     sourceAttachments: turn.conversation_id
       ? messages.findLast((message) => message.role === "user")?.attachments
       : undefined,
@@ -324,10 +334,16 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
   if (!job) {
     await readyToDispatch(core, input, workerId, turn);
     await run((s) => s.assignWorker(core[coreState].options.userId, turn.bot_id, workerId));
-    const { images, messages, sourceAttachments } = await botTurnInput(core, input, workerId, turn);
-    const conversation = await run((s) => s.conversationContext(turn));
+
+    const { images, messages, sourceAttachments, conversation, operationKey } = await botTurnInput(
+      core,
+      input,
+      workerId,
+      turn,
+    );
+
     // The completed cursor must include the imported file references persisted with this command.
-    const session = botConversationSession({ ...input, messages }, turn, conversation);
+    const session = botConversationSession({ ...input, messages }, turn, conversation, operationKey);
 
     const memory =
       input.slackContextKey === turn.id
@@ -353,7 +369,7 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
               serviceTier: input.configuration.serviceTier,
               instructions: input.instructions,
               ...session,
-              memoryContext: memory,
+              memoryContext: [input.handoffContext, memory].filter(Boolean).join("\n\n"),
               // Each relay gets an isolated provider home and workspace, including on older conversation-aware workers.
               conversationId:
                 input.isolatedInput || turn.handoff_configuration ? turn.id : (turn.conversation_id ?? ""),

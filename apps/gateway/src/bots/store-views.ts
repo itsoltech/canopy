@@ -4,7 +4,6 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots, ui } from "@canopy/contracts";
 import { type JsonObject } from "@canopy/domain";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
-import { Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
 import { toUiQuote, type StoredQuote } from "../store/quotes.ts";
@@ -272,14 +271,7 @@ export const approvalView = (row: ApprovalRow) =>
 export const uuid = () => Bun.randomUUIDv7();
 export const MAX_BOTS_PER_USER = 50;
 
-export function requiredString(args: JsonObject, key: string, max = 100_000): string {
-  const value = args[key];
-
-  if (!Predicate.isString(value) || !value.trim() || value.length > max)
-    throw new Invalid(`${key} is required (at most ${max} characters)`);
-
-  return value.trim();
-}
+export { requiredString } from "./json.ts";
 
 export function remoteUrl(raw: string): string {
   let url: URL;

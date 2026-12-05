@@ -45,6 +45,7 @@ const EXTERNAL_WORK_TOOLS = new Set([
   "list_background_tasks",
   "stop_background_task",
   "read_conversation_history",
+  "read_bot_operation",
   "list_attachments",
   BOT_READ_ATTACHMENT_TOOL,
   "list_files",
@@ -73,7 +74,7 @@ const accountPreferenceNames = new Set(accountPreferenceTools.map(({ spec }) => 
 
 const ownerInputTools = new Set(["react_to_message", proposeCanopyTheme.spec.name, PLUGIN_PROPOSAL_TOOL]);
 
-const conversationReadTools = new Set(["read_conversation_history", BOT_READ_ATTACHMENT_TOOL]);
+const conversationReadTools = new Set(["read_conversation_history", "read_bot_operation", BOT_READ_ATTACHMENT_TOOL]);
 
 const messagingTools = new Set([
   readSlackChannelHistory.spec.name,

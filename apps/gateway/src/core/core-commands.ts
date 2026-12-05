@@ -1,3 +1,5 @@
+import { admitBotCommandDelivery } from "./bot-command-dispatch.ts";
+import { withoutOperationHistory } from "@canopy/domain/bot-operation-history";
 import { runDetachedDatabaseExit } from "../database-runner.ts";
 import { recordCommandResult } from "./command-result.ts";
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
@@ -14,6 +16,7 @@ import {
 } from "@canopy/domain";
 import {
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
+  BOT_OPERATION_RECOVERY_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
   THREAD_REWIND_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
@@ -42,7 +45,6 @@ const MODULE_COMMANDS = new Set([
   "steerTurn",
   "setGoal",
   "rewindThread",
-  "runBotTurn",
 ]);
 
 const NEW_THREAD_WORK = new Set(["prepareThreadProvider", "createThread", "startTurn", "setGoal", "rewindThread"]);
@@ -145,8 +147,14 @@ function sendWorkerCommand(
       const workerKind = compatibleWorkerKind(outbound, connection.hello.capabilities);
 
       // The worker can defer between heartbeats. Like a lost ACK, this leaves the same command in the outbox.
-      const ack = connection
-        .sendCommand(workerKind, timeout, command.commandId)
+      const sending =
+        workerKind.case === "runBotTurn"
+          ? connection.sendBotCommand(workerKind, timeout, command.commandId, () =>
+              admitBotCommandDelivery(hostContext, command),
+            )
+          : connection.sendCommand(workerKind, timeout, command.commandId);
+
+      const ack = sending
         .then((result) =>
           !result.ok && result.errorCode === WORKER_MEMORY_PRESSURE && startsWorkerWork(command.kind)
             ? undefined
@@ -168,37 +176,37 @@ function compatibleWorkerKind(kind: OutboundKind, capabilities: readonly string[
     return { case: kind.case, value: { ...kind.value, serviceTier: "" } };
 
   // Older workers cannot invalidate their native session after reading scoped history.
-  if (kind.case === "runBotTurn" && !capabilities.includes(BOT_CONVERSATION_RECOVERY_CAPABILITY))
+  if (kind.case === "runBotTurn") {
+    const history = capabilities.includes(BOT_CONVERSATION_RECOVERY_CAPABILITY);
+    const operations = capabilities.includes(BOT_OPERATION_RECOVERY_CAPABILITY);
+
+    if (history && operations) return kind;
+    const session = kind.value.sharedSession;
+
     return {
       case: kind.case,
       value: {
         ...kind.value,
+        ...(!operations &&
+          session && {
+            sharedSession: {
+              ...session,
+              configurationKey: session.configurationKey + "/without-operation-recovery",
+              continuityKey: session.continuityKey && session.continuityKey + "/without-operation-recovery",
+            },
+          }),
+        ...(kind.value.configurationKey.includes("/operations/") &&
+          !operations && { historyJson: withoutOperationHistory(kind.value.historyJson) }),
         tools: kind.value.tools.filter(
-          ({ name }) => name !== BOT_READ_ATTACHMENT_TOOL && name !== "read_conversation_history",
+          ({ name }) =>
+            (history || (name !== BOT_READ_ATTACHMENT_TOOL && name !== "read_conversation_history")) &&
+            (operations || name !== "read_bot_operation"),
         ),
       },
     };
-
-  return kind;
-}
-
-/** A bot turn command goes only while its turn runs; an unsent trigger command also needs its events current. */
-async function botTurnDispatchable(hostContext: GatewayCore, command: Command) {
-  const { actions, options } = hostContext[coreState];
-  const draining = options.relocation?.draining;
-
-  if (!(await actions.run(BotStore.use((s) => s.harnessDispatchable(command.commandId, draining))))) {
-    if (!draining)
-      await coreRun(hostContext, (s) => s.commandDone(command.commandId, false, { errorCode: "TURN_NOT_RUNNING" }));
-
-    return false;
   }
 
-  // Written for a worker that was offline: the trigger's events may have been settled meanwhile. A refusal is
-  // recorded with the check.
-  const now = hostContext.bots.now();
-
-  return actions.run(BotStore.use((s) => s.triggerDispatchable(command.commandId, now)));
+  return kind;
 }
 
 // A previous connection may already have applied the rewind. Wait for a worker that can return its binding receipt.
@@ -247,8 +255,6 @@ async function deliverCommand(
 
     return;
   }
-
-  if (command.kind.case === "runBotTurn" && !(await botTurnDispatchable(hostContext, command))) return;
 
   let legacyThrough: string | false | undefined;
   let result = capabilityRefusal(connection.hello.capabilities, command);

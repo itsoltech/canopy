@@ -1,3 +1,4 @@
+import { currentBotInput, messengerRecipient } from "../bot-current-input.ts";
 import { databaseNow, arrayValues, isSqlite, rowLock, readStrings } from "./sql.ts";
 import { lockedOwnerModule, ownerModule } from "../store/module-access.ts";
 import { Effect } from "effect";
@@ -161,7 +162,39 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
       yield* resetBufferClock(sql, id, now, !active);
       yield* sql`UPDATE bots SET revision=revision+1 WHERE id=${botId}`;
 
-      return active ? ({ id: inputId, botId, turnId, conversationId: id, text } satisfies SteerInput) : undefined;
+      if (!active) return undefined;
+      const provider = bots[0].provider;
+
+      const source = {
+        provider,
+        sender: "channel",
+        account_id: conversation.account_id,
+        channel_id: conversation.channel_id,
+        thread_id: conversation.thread_id,
+        conversation_id: id,
+      };
+
+      return {
+        id: inputId,
+        botId,
+        turnId,
+        conversationId: id,
+        text: currentBotInput(
+          {
+            turn_id: turnId,
+            source,
+            created_at: now.toISOString(),
+            reply_recipient: messengerRecipient({
+              provider,
+              delivery: conversation.delivery,
+              accountId: conversation.account_id,
+              channelId: conversation.channel_id,
+              threadId: conversation.thread_id,
+            }),
+          },
+          text,
+        ),
+      } satisfies SteerInput;
     }),
   );
 }

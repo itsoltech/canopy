@@ -10,6 +10,7 @@ export interface InboundSlackFile {
   account_id: string;
   provider: MessengerProvider;
   file_id: string;
+  source_message_id: string;
   files_enabled: boolean;
 }
 
@@ -29,7 +30,7 @@ export function inboundSlackTurnFiles(sql: SqlClient.SqlClient, userId: string, 
     SELECT c.id, a.id AS account_id, a.provider, r.user_ids, (${filesEnabled}) AS files_enabled
     ${activeConversationSource(sql, turn.bot_id, turn.conversation_id)} AND b.owner_user_id=${userId}
   ), admitted AS (
-    SELECT s.account_id, s.provider, ref.value AS file_id, s.files_enabled, m.id, ref.key AS ordinal,
+    SELECT s.account_id, s.provider, ref.value AS file_id, s.files_enabled, m.id, m.source_message_id, ref.key AS ordinal,
       row_number() OVER (PARTITION BY ref.value ORDER BY m.id, ref.key) AS position
     FROM source s JOIN bot_turns t ON t.conversation_id=s.id AND t.bot_id=${turn.bot_id}
     JOIN bot_channel_inputs i ON i.turn_id=t.id AND i.conversation_id=s.id AND i.status='applied'
@@ -38,7 +39,7 @@ export function inboundSlackTurnFiles(sql: SqlClient.SqlClient, userId: string, 
     WHERE t.id=${turn.id} AND t.lease_token=${turn.lease_token}
       AND t.status='running' AND t.lease_until>${databaseNow(sql)} AND m.state='consumed' AND NOT m.deleted
       AND m.author_id IN (${arrayValues(sql, sql`s.user_ids`)}) AND (CAST(${fileId ?? null} AS TEXT) IS NULL OR (ref.value=${fileId ?? null} AND s.files_enabled))
-  ) SELECT account_id, provider, file_id, files_enabled FROM admitted WHERE position=1
+  ) SELECT account_id, provider, file_id, source_message_id, files_enabled FROM admitted WHERE position=1
     ORDER BY id, ordinal LIMIT ${MAX_SLACK_MESSAGE_FILES + 1}`.pipe(
     Effect.map((rows) => rows.map((row) => ({ ...row, files_enabled: Boolean(row.files_enabled) }))),
   );

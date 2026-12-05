@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-05, kod źródłowy). Worker przez `bot_operation_recovery_v1` zgłasza obsługę potwierdzeń w historii `RunBotTurn` i narzędzia `read_bot_operation`. Gateway dobiera zakres do możliwości workera. Decyzję o rzeczywistym wznowieniu sesji worker zapisuje w zdarzeniu `Notice` o kodzie `bot_session`. [Wznowienie sesji](bots-harness.md#wznowienie-sesji)
+
 Status (2026-12-05, kod źródłowy). Capability `thread_exact_file_path_v1`
 włącza dokładne odczyty ścieżek `./` w katalogu wątku.
 [Folder i pliki wątku](#folder-i-pliki-wątku)
@@ -837,6 +839,13 @@ Przy odbudowie dostaje dopuszczoną historię wypowiedzi ze źródłami
 w `history_json`.
 Starszy worker, który obsługuje rozmowy botów, ale pomija nowe pole, dostaje
 osobny `configuration_key` na turę i odtwarza kontekst z tej samej historii.
+
+Przy wysyłce `RunBotTurn` gateway odczytuje aktualne uprawnienia, kiedy
+strumień WorkerLink pobiera komendę z kolejki wyjściowej. Cofnięcie dostępu
+podczas oczekiwania może spowodować odbudowę komendy przed pierwszą próbą
+dostawy. Przy wysyłce wyniku `read_bot_operation` gateway ponownie odczytuje
+potwierdzenia dla zapisanego wywołania. Gdy ustało uprawnienie do odczytu
+po ID, worker dostaje błąd bez danych potwierdzenia.
 
 `bot_steer_v1` dodaje nietrwałe `Command.steer_bot_turn = 833`:
 `SteerBotTurn {bot_id=1, turn_id=2, input_id=3, text=4}`. To jednorazowe,

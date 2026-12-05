@@ -1,3 +1,7 @@
+import { freshOperationResult } from "../bots/operation-delivery.ts";
+import { create } from "@bufbuild/protobuf";
+import { AgentToolResultSchema } from "@canopy/contracts";
+import { BOT_OPERATION_RECOVERY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { threadMemoryCall } from "./thread-memory.ts";
 import type { AgentToolCall } from "@canopy/contracts";
@@ -11,6 +15,17 @@ import type { GatewayCore } from "./core.ts";
 
 async function callTool(core: GatewayCore, connection: WorkerConnection, call: AgentToolCall) {
   const { workerId } = connection;
+
+  if (
+    call.botId &&
+    call.toolName === "read_bot_operation" &&
+    !connection.hello.capabilities.includes(BOT_OPERATION_RECOVERY_CAPABILITY)
+  )
+    return create(AgentToolResultSchema, {
+      callId: call.callId,
+      isError: true,
+      content: "Update the worker to read operation receipts.",
+    });
 
   if (call.botId) return core.bots.harnessTools.handle(call, workerId);
 
@@ -40,7 +55,17 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
     const result = await callTool(core, connection, call);
 
     try {
-      await connection.write({ case: "agentToolResult", value: result });
+      if (call.botId && call.toolName === "read_bot_operation" && !result.isError) {
+        let fresh: typeof result;
+        await connection.sendAuthorizedResult(call.callId, undefined, {
+          authorize: async () => {
+            fresh = await freshOperationResult(core.bots.harnessTools, call, connection.workerId);
+          },
+          read: () => fresh,
+        });
+      } else {
+        await connection.write({ case: "agentToolResult", value: result });
+      }
     } catch {
       // A worker whose link closed re-sends the call and gets the stored result.
     }

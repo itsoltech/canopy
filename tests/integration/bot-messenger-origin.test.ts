@@ -330,7 +330,11 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       callback,
     );
 
-    const workerInput = await botImageInput(core, f.botId, gw.workerId, input);
+    const conversation = await bots.run((s) => s.conversationContext(callback));
+    const workerInput = await botImageInput(core, callback, gw.workerId, input, conversation, "");
+    await expect(botImageInput(core, f.turn, gw.workerId, input, conversation, "")).rejects.toThrow(
+      "Bot conversation input is unavailable",
+    );
     expect(workerInput.input).not.toContain("attachments were unavailable");
     expect(workerInput.attachments.map((a) => a.name)).toEqual(["report.txt"]);
     const id = workerInput.attachments[0]!.attachmentId;

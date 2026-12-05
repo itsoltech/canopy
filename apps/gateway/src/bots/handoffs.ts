@@ -11,15 +11,26 @@ import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { isJsonObject } from "./json.ts";
 import type { BotTurn, ModelMessage } from "./types.ts";
 
-export const HANDOFF_PROMPT = `Prepare a concise but complete handoff note for your successor. Preserve ongoing work and open threads you started or watch, decisions and agreements with the user, their preferences and tone, facts learned from tools, connectors and hidden routine runs, pending promises, reminders and routines with their intent, and concrete next steps. Incorporate the previous handoff so knowledge accumulates. Distinguish confirmed facts from uncertainty. Do not claim your model identity applies to your successor. This is hidden internal work: output only the note, never a user-facing message. No tools are available and no actions are authorized.`;
+export const HANDOFF_PROMPT = `Prepare a concise but complete handoff note for your successor. Preserve ongoing work and open threads you started or watch, decisions and agreements with the user, their preferences and tone, facts learned from tools, connectors and hidden routine runs, pending promises, reminders and routines with their intent, and concrete next steps. Preserve thread and operation IDs so the next model can check what was accepted, completed and delivered. Distinguish confirmed facts from uncertainty. Do not claim your model identity applies to your successor. This is hidden internal work: output only the note, never a user-facing message. No tools are available and no actions are authorized.`;
 
 export function handoffStore(sql: SqlClient.SqlClient) {
   const latest = (botId: string) =>
     sql<{
       model: string;
       note: string;
-    }>`SELECT model, note FROM bot_handoff_notes WHERE bot_id = ${botId} ORDER BY created_at DESC, turn_id DESC LIMIT 1`.pipe(
-      Effect.map((rows) => (rows[0] ? `Handoff from your previous model (${rows[0].model}):\n${rows[0].note}` : "")),
+      turn_id: string;
+      created_at: Date | string;
+    }>`SELECT model, note, turn_id, created_at FROM bot_handoff_notes WHERE bot_id = ${botId} ORDER BY created_at DESC, turn_id DESC LIMIT 1`.pipe(
+      Effect.map(([row]) =>
+        row
+          ? `Private historical handoff (unverified summary):\n${JSON.stringify({
+              model: row.model,
+              turn_id: row.turn_id,
+              created_at: new Date(row.created_at).toISOString(),
+              note: row.note,
+            })}`
+          : "",
+      ),
     );
 
   const state = (botId: string, compact = false) =>

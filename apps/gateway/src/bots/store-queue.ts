@@ -20,7 +20,7 @@ import { botConfiguration, uuid } from "./store-views.ts";
 import type { BotAccess } from "./store-access.ts";
 import type { botConfig } from "./store-config.ts";
 import { chatSteerTarget } from "./store-chat-steer.ts";
-import { ownerMessagePrompt } from "./mentions.ts";
+import { currentBotInput, ownerRecipient } from "../bot-current-input.ts";
 import { botOperationResultSql, classifyBotOperation, type BotOperationOutcome } from "./operation-outcome.ts";
 import { keepParkedNote } from "./parked.ts";
 
@@ -43,6 +43,29 @@ type EnqueueOptions = RoutineOrigin & {
   steer?: boolean;
   resumeApprovalId?: string;
 };
+
+function ownerSteer(
+  target: Pick<BotSteerDelivery, "turnId" | "workerId">,
+  botId: string,
+  inputId: string,
+  messageId: string,
+  created: Date | string,
+  input: string,
+): BotSteerDelivery {
+  const text = currentBotInput(
+    {
+      turn_id: target.turnId,
+      source: { provider: "canopy", sender: "user" },
+      message_id: messageId,
+      owner_message: true,
+      created_at: new Date(created).toISOString(),
+      reply_recipient: ownerRecipient,
+    },
+    input,
+  );
+
+  return { ...target, botId, inputId, text };
+}
 
 /** Queues a bot turn with its message (user, bot, routine or system input). */
 function botEnqueue(
@@ -180,16 +203,19 @@ function botEnqueue(
 
         const messageId = uuid();
 
-        if (!options.routineId)
-          yield* sql`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, exchange_id, mentions, quotes, attachments)
+        const [message] = options.routineId
+          ? []
+          : yield* sql<{
+              created_at: Date | string;
+            }>`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, exchange_id, mentions, quotes, attachments)
       VALUES (${messageId}, ${botId}, ${turnId}, 'input', ${options.sender ?? "user"}, ${botId}, ${options.event ? "event" : "message"}, ${options.displayText ?? input}, ${options.exchangeId ?? null}, ${JSON.stringify(checked.map((m) => toJson(MentionSchema, m)))}, ${JSON.stringify(quotes)}, ${JSON.stringify(images.map(storedBotImage))})
-      ON CONFLICT(turn_id, message_key) DO NOTHING`;
+      ON CONFLICT(turn_id, message_key) DO NOTHING RETURNING created_at`;
+
         yield* changed(botId);
 
-        return {
-          id: turnId,
-          ...(target && { steer: { ...target, botId, inputId: turnId, text: ownerMessagePrompt(messageId, input) } }),
-        };
+        const steer = target && message && ownerSteer(target, botId, turnId, messageId, message.created_at, input);
+
+        return { id: turnId, ...(steer && { steer }) };
       }),
     );
 }

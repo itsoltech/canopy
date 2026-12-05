@@ -3,9 +3,8 @@ import { fromJsonString, toJson, type DescMessage, type MessageShape } from "@bu
 import { PermissionMode, type Provider } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { Match, Option, Predicate, Schema } from "effect";
-import { Invalid } from "../../store/store.ts";
-import { requiredString } from "../store.ts";
-import { isJsonArray, isJsonObject } from "../json.ts";
+import { Invalid } from "../../store/errors.ts";
+import { isJsonArray, isJsonObject, requiredString } from "../json.ts";
 import type { BotPlatformHost } from "../ports.ts";
 import type { BotTurn, PreparedBotTool, StoredCall, ToolResult, ToolSpec } from "../types.ts";
 

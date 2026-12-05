@@ -283,7 +283,7 @@ export class ConnectorsRuntime {
     const allowSlackPost =
       !!turn && !turn.conversation_id && !turn.exchange_id && !turn.reply_to_bot_id && !turn.remote_recipient_ref;
 
-    const { tools, repositoryRevisions } = await scopedConnectorCatalog(
+    const { tools, accountRevisions, repositoryRevisions } = await scopedConnectorCatalog(
       this,
       this.#host.runtime,
       this.#host.userId,
@@ -298,6 +298,7 @@ export class ConnectorsRuntime {
       parameters: inputSchema(t.inputSchemaJson),
       source: "mcp",
       serverId: t.accountId,
+      connectorAccessRevision: accountRevisions.get(t.accountId)!,
       serverName: `${connectorLabel(t.connectorType)} · ${t.accountName}`,
       remoteName: t.remoteName,
       ...(repositoryRevisions.has(t.accountId) && { repositoryAccessRevision: repositoryRevisions.get(t.accountId)! }),

@@ -244,6 +244,37 @@ describe("private bot conversation summaries over gRPC and SQLite", () => {
     expect(input).not.toContain("Owner follow-up");
   }, 30_000);
 
+  test("reset removes a reminder's historical receipt while preserving the scheduled reminder", async () => {
+    const { id } = await f.add(Provider.CODEX, f.workerId, "full_auto");
+
+    const { turnId } = await f.tool(id, "schedule_wakeup", {
+      prompt: "Check the independent reminder",
+      run_at: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+
+    await f.settled(id);
+
+    const [reminder] = await f.query<{ id: string }>(
+      "SELECT w.id FROM bot_wakeups w JOIN bot_tool_calls c ON c.id=w.id WHERE w.bot_id=$1 AND c.turn_id=$2",
+      [id, turnId],
+    );
+
+    expect(reminder).toBeDefined();
+
+    const readReceipt = () => f.tool(id, "read_bot_operation", { operation_id: reminder!.id });
+    await readReceipt();
+    expect((await f.settled(id)).messages.at(-1)?.text).toContain("performed");
+    generate = () => "Keep the scheduling preference.";
+    await summarize(id);
+    await send(id, "What context is still visible?");
+    expect(lastInput()).not.toContain(reminder!.id);
+    await readReceipt();
+    expect((await f.settled(id)).messages.at(-1)?.text).toContain("This operation is unavailable");
+    expect(await f.query("SELECT id FROM bot_wakeups WHERE id=$1 AND NOT cancelled", [reminder!.id])).toEqual([
+      reminder!,
+    ]);
+  }, 20_000);
+
   test("a foreign owner's bot cannot be summarized through the owner RPC", async () => {
     const { id } = await f.add(Provider.CODEX);
     await send(id, "Another owner's record");

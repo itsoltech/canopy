@@ -7,24 +7,47 @@ export interface GuardedToolResult {
   read(): AgentToolResult;
 }
 
-interface QueuedResult extends GuardedToolResult {
+interface QueuedFrame {
+  authorize(): Promise<void>;
+  publish(): void;
   resolve: () => void;
   reject: (error: Error) => void;
 }
 
 // A cancelled marker can still reach the front of a backpressured or closing WorkerLink.
-const queued = new WeakMap<GatewayMessage, QueuedResult | null>();
-export const pendingWorkerResult = (message: GatewayMessage) => queued.get(message);
+const queued = new WeakMap<GatewayMessage, QueuedFrame | null>();
+export const pendingWorkerFrame = (message: GatewayMessage) => queued.get(message);
 
 /** Queue only a call ID. The stream reauthorizes and reads the payload when it can actually yield the frame. */
-export async function enqueueAuthorizedResult(
+export function enqueueAuthorizedResult(
   outbound: Pick<AsyncChannel<GatewayMessage>, "write">,
   callId: string,
   signal: AbortSignal,
   result: GuardedToolResult,
 ): Promise<void> {
-  signal.throwIfAborted();
   const marker = gatewayMessage({ case: "agentToolResult", value: { callId } });
+
+  return enqueueGuardedFrame(
+    outbound,
+    marker,
+    signal,
+    () => result.authorize(),
+    () => {
+      marker.payload = { case: "agentToolResult", value: result.read() };
+    },
+  );
+}
+
+/** Command frames retain their full size for outbound queue accounting. Their outbox attempt
+ * begins only when the stream can actually deliver them. */
+export async function enqueueGuardedFrame(
+  outbound: Pick<AsyncChannel<GatewayMessage>, "write">,
+  marker: GatewayMessage,
+  signal: AbortSignal,
+  authorize: () => Promise<void>,
+  publish?: () => void,
+): Promise<void> {
+  signal.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<void>();
 
   const cancel = () => {
@@ -34,11 +57,11 @@ export async function enqueueAuthorizedResult(
 
   queued.set(marker, {
     // Cancellation also frees the stream while the database is still finishing an authorization read.
-    authorize: () => Promise.race([result.authorize(), promise]),
-    read: () => {
+    authorize: () => Promise.race([authorize(), promise]),
+    publish: () => {
       signal.throwIfAborted();
 
-      return result.read();
+      publish?.();
     },
     resolve,
     reject,
@@ -49,7 +72,7 @@ export async function enqueueAuthorizedResult(
     await Promise.all([
       promise,
       outbound.write(marker, signal).then((accepted) => {
-        if (!accepted) throw new Error("WorkerLink closed before tool result delivery");
+        if (!accepted) throw new Error("WorkerLink closed before frame delivery");
       }),
     ]);
   } finally {
