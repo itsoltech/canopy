@@ -192,7 +192,11 @@
       {/if}
     {:else}
       <GrowIn>
-        <McpSettingRow label="Public origin" error={attempted ? originError : ""}>
+        <McpSettingRow
+          label="Public origin"
+          description="For direct local testing, set a manual Local port and include it in your loopback URL."
+          error={attempted ? originError : ""}
+        >
           <Input
             name="origin"
             inputmode="url"
