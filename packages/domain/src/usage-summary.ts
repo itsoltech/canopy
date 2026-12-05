@@ -299,7 +299,8 @@ export function usageSummary(
 
     const sorted = [...windows.values()].sort((a, b) => b.minutes - a.minutes);
     const scopes = [...scoped].sort(([, a], [, b]) => a.name.localeCompare(b.name));
-    const [scopeKey, scopeWindow] = scopes.toSorted(([, a], [, b]) => a.percentLeft - b.percentLeft)[0] ?? [];
+    // Hermes lacks toSorted. Sort a copy to keep the detailed limits in name order.
+    const [scopeKey, scopeWindow] = [...scopes].sort(([, a], [, b]) => a.percentLeft - b.percentLeft)[0] ?? [];
     const main = sorted[0] ?? scopeWindow;
     const mainKey = sorted[0]?.minutes ?? scopeKey;
     const lowest = sorted.slice(1).sort((a, b) => a.percentLeft - b.percentLeft)[0];

@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-05, kod źródłowy). Wczytanie limitów dostawców po otwarciu
+listy wątków działa także w Hermes bez `Array.prototype.toSorted`. Skrót
+pokazuje najniższy limit, gdy dostawca zgłasza wyłącznie limity dla osobnych
+pul, a szczegóły zachowują kolejność według nazwy.
+
 Status (2026-12-04, kod źródłowy). Skróty w stopce mają równe odstępy. Licznik
 workerów znajduje się za ostatnim skrótem. Limity dostawców i stan połączenia
 pozostają przy krawędzi stopki i w razie potrzeby przechodzą do drugiego wiersza.

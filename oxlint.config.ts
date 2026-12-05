@@ -95,6 +95,26 @@ export default defineConfig({
       rules: { "canopy/no-cross-app-imports": "error" },
     },
     {
+      // Expo runs the mobile sources and these shared packages on Hermes.
+      files: [
+        "apps/mobile/src/**",
+        "packages/client-state/src/**",
+        "packages/contracts/src/**",
+        "packages/domain/src/**",
+        "packages/syntax/src/**",
+        "packages/ui/src/**",
+      ],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          {
+            property: "toSorted",
+            message: "Hermes does not support toSorted(). Use [...items].sort(compare) instead.",
+          },
+        ],
+      },
+    },
+    {
       // The store is a leaf layer (docs/architecture.md). Its two shared helpers outside store/ stay leaves as well.
       files: [
         "apps/gateway/src/store/**/*.ts",
