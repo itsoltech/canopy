@@ -54,7 +54,7 @@ const replyResults = (body: readonly BodyRow[], ended: boolean) =>
 const answerEnd = (body: readonly BodyRow[], at: number | undefined) => {
   const row = at === undefined ? undefined : body[at];
 
-  return row?.kind === "item" ? row.completedAt : undefined;
+  return row?.kind === "item" ? timestampMs(row.node.completedAt) : undefined;
 };
 
 function foldState(

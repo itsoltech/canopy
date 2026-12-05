@@ -25,7 +25,6 @@ export type BodyRow =
       readonly node: ItemNode;
       readonly steer: boolean;
       readonly boundary?: WorkBoundary | undefined;
-      readonly completedAt: number | undefined;
     }
   | {
       readonly kind: "notice";
@@ -76,11 +75,7 @@ export function turnBody(
   entries: readonly ui.TimelineItem[],
   notices: readonly (ui.ThreadNotice & NoticeState)[],
 ): BodyRow[] {
-  const items = entries.flatMap((e) => (e.item ? [e.item] : []));
-  const seq = new Map(entries.flatMap((e) => (e.item ? [[e.item.itemId, e.firstSeq] as const] : [])));
-  const done = new Map(entries.flatMap((e) => (e.item ? [[e.item.itemId, ms(e.completedAt)] as const] : [])));
-
-  const rows: (BodyRow & { seq: bigint })[] = itemNodes(items).flatMap((node) => {
+  const rows: BodyRow[] = itemNodes(entries).flatMap((node) => {
     const { item } = node;
     const steer = isSteer(item, turn.id);
 
@@ -93,8 +88,7 @@ export function turnBody(
         node,
         steer,
         boundary: item.content.case === "contextCompaction" ? "compaction" : undefined,
-        completedAt: done.get(item.itemId),
-        seq: seq.get(item.itemId) ?? 0n,
+        seq: node.firstSeq,
       },
     ];
   });

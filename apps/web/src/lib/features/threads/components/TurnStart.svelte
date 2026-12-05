@@ -24,7 +24,7 @@
   const goal = $derived(turn.goalId ? directory.goal(turn.goalId) : undefined);
 
   const ownMessage = $derived(
-    !turn.inherited && turn.trigger === "user" && !turn.withdrawn && turn.shellCommand === undefined && Boolean(at),
+    turn.trigger === "user" && !turn.withdrawn && turn.shellCommand === undefined && Boolean(at),
   );
 
   turnReveal.listen();
