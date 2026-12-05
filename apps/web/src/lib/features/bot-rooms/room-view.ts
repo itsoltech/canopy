@@ -39,18 +39,16 @@ export function localTime(iso: string) {
   return Number.isNaN(date.valueOf()) ? "" : formatLocalDateTime(date);
 }
 
-export function threadEntries(entries: readonly ui.BotRoomEntry[]) {
-  const groups = new Map<string, ui.BotRoomEntry[]>();
+export function replyTarget(entry: ui.BotRoomEntry, previous?: ui.BotRoomEntry) {
+  // Bot output quotes its request automatically. An owner's explicit quote or a correction always keeps its link.
+  const quoted = entry.quoteEntryId;
+  const request = entry.discussionId;
 
-  for (const entry of entries) {
-    const key = entry.discussionId || entry.id;
-    const group = groups.get(key);
+  if (quoted && (quoted !== request || (!entry.authorBotId && entry.kind !== "workspace_report"))) return quoted;
 
-    if (group) group.push(entry);
-    else groups.set(key, [entry]);
-  }
+  if (entry.id === request || previous?.discussionId === request) return "";
 
-  return groups;
+  return request;
 }
 
 export function unansweredQuestions(entries: readonly ui.BotRoomEntry[]) {
@@ -59,4 +57,21 @@ export function unansweredQuestions(entries: readonly ui.BotRoomEntry[]) {
   );
 
   return entries.filter((entry) => entry.kind === "question_to_owner" && !answered.has(entry.id));
+}
+
+export function waitingQuestions(view: ui.BotRoomView) {
+  const collecting = new Set(view.discussions.filter((d) => d.status === "collecting").map((d) => d.id));
+  const questions = unansweredQuestions(view.entries);
+
+  return questions.filter(
+    (entry) =>
+      collecting.has(entry.discussionId) &&
+      view.assignments.some(
+        (job) =>
+          job.discussionId === entry.discussionId &&
+          job.botId === entry.authorBotId &&
+          job.role === "consult" &&
+          job.status === "running",
+      ),
+  );
 }

@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-05, kod źródłowy). W projekcie można zebrać niezależne opinie kilku botów, zamówić syntezę lub powierzyć zadanie prowadzącemu i konsultantom. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
+Status (2026-12-05, kod źródłowy). W panelu **Bots** w web i Desktop możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
 Status (2026-12-05, kod źródłowy). Właściciel może udostępnić pokojowi projektowemu plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką pokoju. [Materiały pokoju](#materiały-pokoju)
 
@@ -155,11 +155,6 @@ Status (2026-11-25): szczegóły zmian ustawień bota w web/desktop pokazują in
 jako jednokolumnowy diff z zawijaniem tekstu oraz nagłówkiem przypiętym podczas przewijania.
 Dostępność w kanałach określa
 [promocja wydań](release.md).
-
-Status (2026-11-25): w sidebarze web/desktop widoczna akcja „Create bot” znajduje się
-po prawej stronie wyszukiwarki, w tym samym miejscu co „New thread”. W najwęższym
-panelu akcja zachowuje etykietę i pomija ikonę plusa, żeby wyszukiwarka miała więcej miejsca.
-Dostępność w kanałach określa [promocja wydań](release.md).
 
 Status (2026-11-24): w prywatnym czacie właściciel i bot mogą reagować na wiadomości drugiej strony.
 Dodanie lub cofnięcie reakcji właściciela trafia do kontekstu bota.

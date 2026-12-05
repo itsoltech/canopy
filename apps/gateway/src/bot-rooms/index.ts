@@ -1,4 +1,4 @@
-import { create, toJsonString } from "@bufbuild/protobuf";
+import { toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import {
@@ -20,20 +20,9 @@ import {
 } from "./access.ts";
 import { addEntry, closeCollection, enqueue, maybeClose, rerunSynthesis, stopDiscussion } from "./discussion.ts";
 import { shareRoomMaterials, revokeRoomMaterial } from "./room-materials.ts";
-import { roomSummary, roomView } from "./views.ts";
+import { roomView } from "./views.ts";
 
-export function listBotRooms(owner: string, req: ui.ListBotRoomsRequest) {
-  return transaction((sql) =>
-    Effect.gen(function* () {
-      const rows =
-        yield* sql<RoomRow>`SELECT r.* FROM bot_rooms r JOIN projects p ON p.id=r.project_id AND p.owner_user_id=r.owner_user_id
-    WHERE r.owner_user_id=${owner} AND p.id=${req.projectId} AND NOT p.config_deleted AND (NOT r.archived OR ${req.includeArchived})
-    ORDER BY r.name COLLATE NOCASE,r.id`;
-
-      return create(ui.ListBotRoomsResponseSchema, { rooms: yield* Effect.forEach(rows, (r) => roomSummary(sql, r)) });
-    }),
-  );
-}
+export { listBotRooms } from "./list.ts";
 
 export function getBotRoom(owner: string, req: ui.GetBotRoomRequest) {
   return transaction((sql) => roomView(sql, owner, req.roomId, req.beforeSequence, req.limit));

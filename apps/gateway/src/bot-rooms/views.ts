@@ -1,24 +1,28 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
-import { room, members, idsFromJson, type RoomSql, type RoomRow, type DiscussionRow } from "./access.ts";
+import {
+  room,
+  members,
+  idsFromJson,
+  type RoomSql,
+  type RoomRow,
+  type MemberRow,
+  type DiscussionRow,
+} from "./access.ts";
 import { savedSnapshot, sourceSet } from "./discussion.ts";
 import { readRoomEntryMaterials } from "./room-materials.ts";
 import { listRoomFinishFindings } from "./owner-finish.ts";
 
-export function roomSummary(sql: RoomSql, r: RoomRow) {
-  return Effect.gen(function* () {
-    const group = yield* members(sql, r);
-
-    return create(ui.BotRoomSchema, {
-      id: r.id,
-      projectId: r.project_id,
-      name: r.name,
-      epoch: r.epoch,
-      archived: Boolean(r.archived),
-      leadBotId: r.lead_bot_id ?? "",
-      members: group.map((m) => ({ id: m.id, botId: m.bot_id, name: m.name })),
-    });
+export function roomSummary(r: RoomRow, group: readonly MemberRow[]) {
+  return create(ui.BotRoomSchema, {
+    id: r.id,
+    projectId: r.project_id,
+    name: r.name,
+    epoch: r.epoch,
+    archived: Boolean(r.archived),
+    leadBotId: r.lead_bot_id ?? "",
+    members: group.map((m) => ({ id: m.id, botId: m.bot_id, name: m.name })),
   });
 }
 
@@ -132,7 +136,7 @@ export function roomView(sql: RoomSql, owner: string, id: string, before?: bigin
       : (yield* listRoomFinishFindings(sql, owner, id)).filter((f) => ids.has(f.sourceId));
 
     const view = create(ui.BotRoomViewSchema, {
-      room: yield* roomSummary(sql, r),
+      room: roomSummary(r, yield* members(sql, r)),
       entries,
       assignments,
       discussions,

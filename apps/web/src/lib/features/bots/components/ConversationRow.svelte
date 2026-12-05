@@ -9,6 +9,7 @@
   import { conversationMenu, type ConversationHandlers } from "../actions.ts";
   import { listTimeLabel } from "../chat-timeline.ts";
   import { contextMenu } from "../context-menu.ts";
+  import { plural } from "@canopy/domain/humanize";
   import { conversationTitle, type ConversationView } from "@canopy/domain/bot-chat";
   import { useBotHome } from "../home.svelte.ts";
   import MarkdownSnippet from "#lib/shared/ui/markdown/MarkdownSnippet.svelte";
@@ -88,6 +89,8 @@
     if (!last || last.failed || (conversation.kind === "direct" && last.senderId === conversation.bots[0]?.id))
       return "";
 
+    if (conversation.kind === "group" && !last.senderId) return "Canopy";
+
     return last.senderId === "me" ? "You" : (conversation.bots.find((b) => b.id === last.senderId)?.name ?? "");
   });
 </script>
@@ -102,7 +105,7 @@
     home.reason && "opacity-60",
     className,
   ]}
-  {@attach contextMenu(() => (menuOpen = items.length > 0))}
+  {@attach items.length ? contextMenu(() => (menuOpen = true)) : undefined}
 >
   <div class="sidebar-row-avatar relative shrink-0">
     {@render avatar(working)}
@@ -120,17 +123,19 @@
         aria-describedby={working ? `${workingId} ${delegatedId}` : delegatedId}
         class="min-w-0 flex-1 truncate text-base/5.5 font-medium text-zinc-900 after:absolute after:inset-0 after:rounded-xl focus:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-brand-500 sm:text-sm/5 dark:text-zinc-100"
       >
-        {title}
+        {#if conversation.kind === "group"}<span class="sr-only">Room: </span>{/if}{title}
         {#if home.reason}<span class="sr-only left-0">Read-only. {home.reason}</span>{/if}
       </a>
-      <span class={["w-16 shrink-0 text-right", items.length > 0 && "sidebar-swap-resting"]}>
-        {#if conversation.lastMessage}<time
-            datetime={conversation.lastMessage.at.toISOString()}
-            class="block truncate text-sm/5 text-zinc-500 tabular-nums sm:text-xs/4.5 dark:text-zinc-400"
-          >
-            {listTimeLabel(conversation.lastMessage.at, clock.now)}
-          </time>{/if}
-      </span>
+      {#if items.length || conversation.lastMessage}<span
+          class={["w-16 shrink-0 text-right", items.length > 0 && "sidebar-swap-resting"]}
+        >
+          {#if conversation.lastMessage}<time
+              datetime={conversation.lastMessage.at.toISOString()}
+              class="block truncate text-sm/5 text-zinc-500 tabular-nums sm:text-xs/4.5 dark:text-zinc-400"
+            >
+              {listTimeLabel(conversation.lastMessage.at, clock.now)}
+            </time>{/if}
+        </span>{/if}
     </p>
     <p class="flex items-center gap-2 @max-[9rem]:gap-1">
       <span class="flex min-w-0 flex-1 items-center">
@@ -141,7 +146,11 @@
             conversation.unread > 0 ? "text-zinc-700 dark:text-zinc-300" : "text-zinc-500 dark:text-zinc-400",
           ]}
         >
-          {#if !conversation.lastMessage}
+          {#if !conversation.lastMessage && conversation.kind === "group"}
+            {plural(conversation.bots.length, "bot")}{conversation.bots.length
+              ? ` · ${conversation.bots.map((bot) => bot.name).join(", ")}`
+              : ""}
+          {:else if !conversation.lastMessage}
             No messages yet
           {:else if conversation.lastMessage.failed}
             <span class="text-rose-600 dark:text-rose-400">Couldn't reply</span>
@@ -151,13 +160,15 @@
         </span>
         <DelegatedThreadsIndicator id={delegatedId} working={conversation.delegatedThreadsWorking} />
       </span>
-      <span class={["flex w-7 shrink-0 justify-end", handlers.onArchive && !home.reason && "sidebar-swap-resting"]}>
-        {#if conversation.unread > 0}<span
-            class="shrink-0 rounded-full bg-action px-1.5 text-xs/4.5 font-medium text-on-accent tabular-nums"
-          >
-            {conversation.unread > 99 ? "99+" : conversation.unread}<span class="sr-only"> unread</span>
-          </span>{/if}
-      </span>
+      {#if handlers.onArchive || conversation.unread > 0}<span
+          class={["flex w-7 shrink-0 justify-end", handlers.onArchive && !home.reason && "sidebar-swap-resting"]}
+        >
+          {#if conversation.unread > 0}<span
+              class="shrink-0 rounded-full bg-action px-1.5 text-xs/4.5 font-medium text-on-accent tabular-nums"
+            >
+              {conversation.unread > 99 ? "99+" : conversation.unread}<span class="sr-only"> unread</span>
+            </span>{/if}
+        </span>{/if}
     </p>
   </div>
 

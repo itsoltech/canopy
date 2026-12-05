@@ -261,6 +261,25 @@ describe("domain UI services on the process and Network access listeners", () =>
     expect(replay.entries.map((entry) => entry.text)).toEqual(["Owner note"]);
     expect(replay.assignments).toHaveLength(0);
 
+    const secondProject = (await gw.api.createProject({ name: "Another room project" })).project!.id;
+
+    const second = await api.createBotRoom({
+      projectId: secondProject,
+      name: "Another room",
+      memberBotIds: [member],
+      clientRequestId: randomUUID(),
+    });
+
+    const sidebar = await api.listBotRooms({});
+    expect(sidebar.allProjects).toBe(true);
+    expect(sidebar.rooms.map((r) => r.id)).toEqual([second.room!.id, roomId]);
+    expect(sidebar.rooms[1]).toMatchObject({
+      members: [{ botId: member, name: "Member" }],
+      lastMessage: { text: "Owner note", authorBotId: "", createdAt: replay.entries[0]!.createdAt },
+    });
+    await gw.api.archiveProject({ projectId: secondProject });
+    expect((await api.listBotRooms({})).rooms.map((r) => r.id)).toEqual([roomId]);
+
     const unauthorizedMembers = { name: "Restricted", memberBotIds: [privateBot] };
 
     expect(await codeOf(api.createBotRoom({ ...unauthorizedMembers, projectId, clientRequestId: randomUUID() }))).toBe(
@@ -295,6 +314,11 @@ describe("domain UI services on the process and Network access listeners", () =>
     expect(await codeOf(api.updateBotFinishPolicy({ scope: foreignScope, mode: "continue" }))).toBe(Code.NotFound);
     expect(await codeOf(api.listBotFinishFindings({ scope: foreignScope }))).toBe(Code.NotFound);
     expect(await codeOf(processDomains(gw.grpcUrl).bots.getBotRoom({ roomId }))).toBe(Code.Unauthenticated);
+
+    await api.controlBotRoom({ action: "reset", roomId, expectedEpoch: 1, clientRequestId: randomUUID() });
+    expect((await api.listBotRooms({})).rooms[0]!.lastMessage).toBeUndefined();
+    await api.controlBotRoom({ action: "archive", roomId, expectedEpoch: 2, clientRequestId: randomUUID() });
+    expect((await api.listBotRooms({})).rooms).toEqual([]);
   });
 
   test("the process listener refuses every domain service without the service token", async () => {

@@ -15,11 +15,27 @@
   import { previewMaterial, type MaterialSelection } from "./api.ts";
   import { memberLabel } from "./members.ts";
 
-  let { room, selections = $bindable([]) }: { room: ui.BotRoom; selections?: MaterialSelection[] } = $props();
+  let {
+    room,
+    selections = $bindable([]),
+    previews = $bindable([]),
+    open = $bindable(false),
+  }: {
+    room: ui.BotRoom;
+    selections?: MaterialSelection[];
+    previews?: ui.BotRoomMaterialPreview[];
+    open?: boolean;
+  } = $props();
+
   const settings = useSettings();
   const files = new AttachmentDraft(() => limitsOf(settings.attachmentLimits));
 
-  onDestroy(() => files.clear());
+  let disposed = false;
+
+  onDestroy(() => {
+    disposed = true;
+    files.clear();
+  });
 
   let kind = $state("file");
   let source = $state("");
@@ -27,7 +43,6 @@
   let fileRevision = $state(0);
   let busy = $state(false);
   let error = $state("");
-  let previews = $state.raw<ui.BotRoomMaterialPreview[]>([]);
 
   const names = [
     "tool",
@@ -67,6 +82,8 @@
     try {
       const preview = await previewMaterial(room, selection);
 
+      if (disposed) return;
+
       if (
         selections.some(
           (item) =>
@@ -91,7 +108,7 @@
   }
 </script>
 
-<Disclosure summaryClass="py-1 text-sm font-medium">
+<Disclosure bind:open summaryClass="py-1 text-sm font-medium">
   {#snippet summary()}Share material{selections.length ? ` (${selections.length})` : ""}{/snippet}
   <div class="grid gap-3 pt-2">
     <Field label="Source"
@@ -161,7 +178,7 @@
 {#if previews.length}
   <div class="grid gap-2 rounded-lg bg-zinc-950/4 p-3 text-sm dark:bg-white/5">
     <p class="wrap-anywhere">Sending shares this material with {audience}.</p>
-    {#each previews as preview, index (preview.sourceRevision)}
+    {#each previews as preview, index (selections[index]?.attachmentId ?? selections[index]?.operationId)}
       <div class="min-w-0 border-t border-divider pt-2">
         <div class="flex items-start justify-between gap-2">
           <strong class="wrap-anywhere">{preview.label}</strong><Button size="xs" onclick={() => remove(index)}

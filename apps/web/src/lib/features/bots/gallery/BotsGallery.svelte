@@ -188,7 +188,7 @@
               <BotsNav
                 conversations={list}
                 hrefOf={(c) => `#${c.id}`}
-                currentId={selectedId}
+                currentHref={`#${selectedId}`}
                 {query}
                 onTogglePin={togglePin}
                 onMarkRead={markRead}

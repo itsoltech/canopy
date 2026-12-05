@@ -15,6 +15,10 @@
   import { botCreationInstances } from "#lib/features/bots/live.ts";
   import { takeLastOpenedBot } from "#lib/features/bots/last-opened.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import RoomEditor from "#lib/features/bot-rooms/RoomEditor.svelte";
+  import { roomHref } from "#lib/features/bot-rooms/api.ts";
+  import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CreateBotWizard, { type CreateBotDraft } from "#lib/features/bots/wizard/CreateBotWizard.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
@@ -31,6 +35,13 @@
   const overview = useOverview();
   const catalogs = useModelCatalog();
   const capabilities = useGatewayCapabilities();
+  const settings = useSettings();
+
+  const canCreateRoom = $derived(
+    settings.loaded && settings.moduleEnabled("threads") && capabilities?.methods?.includes("CreateBotRoom") === true,
+  );
+
+  const creatingRoom = $derived(canCreateRoom && page.url.searchParams.get("create") === "room");
 
   const availableInstances = $derived([
     ...new Map(
@@ -188,11 +199,16 @@
   <TopBar><Crumb>Bots</Crumb></TopBar>
   <CenteredContent class="max-w-md">
     <div class="grid gap-4 text-center">
-      <h1 class="text-xl font-semibold">Your bots</h1>
+      <h1 class="text-xl font-semibold">Bots</h1>
       <p class="max-w-md text-sm text-zinc-500">
-        A conversation with a bot that remembers your messages and can work with your connected services and agents.
+        {canCreateRoom
+          ? "Chat with one bot or bring several bots into a project room."
+          : "Chat with a bot that remembers your messages and works with your connected services and agents."}
       </p>
-      <Button variant="primary" onclick={openWizard}>Create bot</Button>
+      <div class="flex flex-wrap justify-center gap-2">
+        <Button variant="primary" onclick={openWizard}>Create bot</Button>
+        {#if canCreateRoom}<ButtonLink href="/bots?create=room" icon="user-group">Create room</ButtonLink>{/if}
+      </div>
       <!-- All statuses share one cell and reserve their wrapped height, including when it is empty. -->
       <div class="grid text-sm text-zinc-500">
         <p
@@ -226,4 +242,12 @@
   onreload={() => void refresh()}
   existingNames={existing?.bots.map((b) => b.configuration?.name ?? "") ?? []}
   {oncreate}
+/>
+
+<RoomEditor
+  open={creatingRoom}
+  ondismiss={() => void goto("/bots", { replace: true, reset: false, state: { skipBotRestore: true } })}
+  onsaved={(view) => {
+    if (view.room) void goto(roomHref(view.room.id), { replace: true });
+  }}
 />

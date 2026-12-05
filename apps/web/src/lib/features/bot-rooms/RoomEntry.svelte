@@ -1,22 +1,25 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
   import { humanizeEnum } from "@canopy/domain/humanize";
+  import type { ParticipantView } from "@canopy/domain/bot-chat";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
+  import Icon from "#lib/shared/ui/Icon.svelte";
+  import ChatBubble from "#lib/features/bots/components/ChatBubble.svelte";
   import MaterialFields from "./MaterialFields.svelte";
-  import { localTime } from "./room-view.ts";
   import type { Control } from "./api.ts";
+  import { localTime } from "./room-view.ts";
   import FinishFinding from "./FinishFinding.svelte";
+  import SnapshotSources from "./SnapshotSources.svelte";
 
   let {
     entry,
+    replyId,
     room,
-    quoted,
+    sender,
+    entries,
     author,
-    role,
-    format,
-    late,
+    job,
     awaitingAnswer,
     findings,
     busy,
@@ -24,12 +27,12 @@
     oncontrol,
   }: {
     entry: ui.BotRoomEntry;
+    replyId: string;
     room: ui.BotRoom;
-    quoted: ui.BotRoomEntry | undefined;
+    sender: ParticipantView | undefined;
+    entries: ReadonlyMap<string, ui.BotRoomEntry>;
     author: (id: string) => string;
-    role: string | undefined;
-    format: string | undefined;
-    late: boolean;
+    job: ui.BotRoomAssignment | undefined;
     awaitingAnswer: boolean;
     findings: ui.BotFinishFinding[];
     busy: boolean;
@@ -38,45 +41,74 @@
   } = $props();
 
   const active = $derived(!room.archived && entry.epoch === room.epoch);
+  const mine = $derived(!entry.authorBotId && entry.kind !== "workspace_report");
+  const quoted = $derived(entries.get(replyId));
 
   const labels = new Map([
     ["question_to_owner", "Question for you"],
     ["workspace_report", "Workspace report"],
     ["correction", "Correction"],
     ["consultation", "Consultation"],
-    ["note", "Note"],
   ]);
 
-  const title = $derived(format || labels.get(entry.kind) || (role === "synthesis" ? "Synthesis" : ""));
+  const title = $derived(labels.get(entry.kind) || (job?.role === "synthesis" ? "Synthesis" : ""));
+  const reply = () => onreply(entry);
+  const directReply = $derived(active && !busy && entry.kind !== "question_to_owner");
+  const stamp = $derived(new Date(entry.createdAt));
+  const inset = $derived(mine ? "ms-auto text-end" : "ms-9");
 </script>
 
-<article id={"entry-" + entry.id} class="min-w-0 scroll-m-4">
-  <div class="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-    <strong class="text-sm font-semibold wrap-anywhere"
-      >{entry.kind === "workspace_report" ? "Canopy" : author(entry.authorBotId)}</strong
-    >
-    {#if title}<span class="text-sm text-muted">{title}</span>{/if}
-    <time class="text-xs text-muted" datetime={entry.createdAt}>{localTime(entry.createdAt)}</time>
-    {#if late}<span class="text-xs font-medium text-amber-700 dark:text-amber-300">After collection closed</span>{/if}
-  </div>
-  {#if entry.quoteEntryId && entry.quoteEntryId !== entry.discussionId}
-    <blockquote class="mb-2 border-l-2 border-divider pl-3 text-sm text-muted">
-      {#if quoted}<a class="line-clamp-2 rounded-sm focus-ring hover:underline" href={"#entry-" + quoted.id}
-          >{author(quoted.authorBotId)} · {quoted.text}</a
-        >
-      {:else}Reply to an earlier message{/if}
-    </blockquote>
+<div id={"entry-" + entry.id} class="min-w-0">
+  {#if title || entry.afterCollectionClosed}
+    <p class={[inset, "mb-1 px-3 text-xs font-medium text-muted"]}>
+      {title}{#if title && entry.afterCollectionClosed}
+        ·
+      {/if}{entry.afterCollectionClosed ? "After collection closed" : ""}
+    </p>
   {/if}
-  {#if entry.authorBotId}<Markdown text={entry.text} class="min-w-0 wrap-anywhere" />{:else}<p
-      class="wrap-anywhere whitespace-pre-wrap"
-    >
-      {entry.text}
-    </p>{/if}
+  {#if replyId}
+    <div class={["flex min-w-0", mine ? "justify-end" : "ms-9"]}>
+      <a
+        href={"#entry-" + replyId}
+        data-sveltekit-reload
+        class="mb-1 inline-flex max-w-full items-center gap-1.5 rounded px-3 text-xs text-muted focus-ring hover:underline"
+      >
+        <Icon name="arrow-uturn-left" class="size-3.5 shrink-0" />
+        <span class="truncate"
+          >{quoted
+            ? (quoted.kind === "workspace_report" ? "Canopy" : author(quoted.authorBotId)) +
+              " · " +
+              (quoted.text || "Shared material")
+            : entry.quoteEntryId
+              ? "Earlier message"
+              : "Original request"}</span
+        >
+      </a>
+    </div>
+  {/if}
+  {#if entry.text}
+    <ChatBubble
+      message={{
+        id: entry.id,
+        senderId: sender?.id ?? "me",
+        at: Number.isNaN(stamp.valueOf()) ? undefined : stamp,
+        text: entry.text,
+      }}
+      {sender}
+      side={mine ? "end" : "start"}
+      {mine}
+      showName={!mine}
+      onreply={directReply ? reply : undefined}
+    />
+  {/if}
   {#if entry.materials.length}
-    <ul class="mt-2 grid gap-2 text-sm" role="list">
+    <ul
+      class={[inset, "mt-1 grid w-fit max-w-[min(100%,var(--chat-user-bubble-width))] gap-2 text-start text-sm"]}
+      role="list"
+    >
       {#each entry.materials as material (material.id)}
-        <li class="rounded-lg border border-divider px-3 py-2">
-          <Disclosure summaryClass="font-medium wrap-anywhere">
+        <li class="rounded-xl border border-divider px-3 py-2">
+          <Disclosure remember={"material-" + material.id} summaryClass="font-medium wrap-anywhere">
             {#snippet summary()}{material.label}{material.revoked ? " · Access ended" : ""}{/snippet}
             <div class="grid gap-1 pt-2 text-muted">
               {#if !material.revoked}<p class="break-all">Revision {material.sourceRevision}</p>{/if}
@@ -98,12 +130,32 @@
         </li>
       {/each}
     </ul>
+    {#if !entry.text}
+      <p class={[inset, "mt-1 px-3 text-xs text-muted"]}>
+        <span class="sr-only">You · </span><time datetime={entry.createdAt}>{localTime(entry.createdAt)}</time>
+      </p>
+    {/if}
   {/if}
-  {#each findings as finding (finding.id)}<div class="mt-2"><FinishFinding {finding} /></div>{/each}
-  {#if !room.archived && (entry.kind !== "question_to_owner" || awaitingAnswer || !active)}<Button
-      variant="text"
-      size="xs"
-      disabled={busy}
-      onclick={() => onreply(entry)}>{awaitingAnswer ? "Answer question" : active ? "Reply" : "Share excerpt"}</Button
-    >{/if}
-</article>
+  {#if findings.length || (job?.role === "synthesis" && job.snapshotRevision && entry.kind !== "correction")}
+    <div class={[inset, "mt-1 grid gap-2"]}>
+      {#each findings as finding (finding.id)}<FinishFinding {finding} />{/each}
+      {#if job?.role === "synthesis" && job.snapshotRevision && entry.kind !== "correction"}
+        <SnapshotSources
+          label="Sources for this synthesis"
+          revision={job.snapshotRevision}
+          sources={job.sources}
+          missing={job.missingBotIds}
+          {entries}
+          {author}
+        />
+      {/if}
+    </div>
+  {/if}
+  {#if !room.archived && (!active || awaitingAnswer || (!entry.text && directReply))}
+    <div class={inset}>
+      <Button variant="text" size="xs" disabled={busy} onclick={reply}
+        >{!active ? "Share excerpt" : awaitingAnswer ? "Answer question" : "Reply"}</Button
+      >
+    </div>
+  {/if}
+</div>
