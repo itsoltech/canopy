@@ -105,7 +105,13 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
     expect(await findTool(projectScope)).toBeUndefined();
 
     await f.tool(bot.id, tool.name, { file_id: slackFileId });
-    await f.settled(bot.id);
+    const output = (await f.settled(bot.id)).messages.at(-1)!.text;
+    expect(output).toStartWith("TOOL_RESULT:");
+    const downloaded = JSON.parse(output.slice("TOOL_RESULT:".length));
+    expect(downloaded.result).toMatchObject({
+      isError: false,
+      content: expect.arrayContaining([expect.objectContaining({ type: "image", data: expect.any(String) })]),
+    });
 
     const imported = await f.query<{ id: string; name: string; sha256: string }>(
       "SELECT id,name,sha256 FROM attachments WHERE bot_id=$1 AND slack_file_id=$2",

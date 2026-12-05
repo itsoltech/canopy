@@ -166,7 +166,11 @@ describe.skipIf(!dockerAvailable)("Canopy account preferences through private bo
 
     await f.tool(botId, set, args);
     await f.gw.api.answerBotApproval({ approvalId: (await pending()).id, approve: false });
-    expect(result(await f.settled(botId))).toMatchObject({ status: "discarded" });
+    const discarded = await f.settled(botId);
+    expect(JSON.parse(discarded.messages.at(-1)!.text.slice("TOOL_RESULT:".length))).toMatchObject({
+      result: { isError: true },
+    });
+    expect(result(discarded)).toMatchObject({ status: "discarded" });
     expect((await settings()).version).toBe(before.version);
 
     await f.tool(botId, set, args);

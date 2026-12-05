@@ -32,7 +32,8 @@ function messengerInput(text: string): string {
   const decode = Schema.decodeUnknownOption(MessengerMessage);
 
   for (const paragraph of text.split("\n\n")) {
-    const lines = paragraph.split("\n").map((line) => Option.getOrUndefined(decode(line)));
+    const body = paragraph.startsWith("Message:\n") ? paragraph.slice("Message:\n".length) : paragraph;
+    const lines = body.split("\n").map((line) => Option.getOrUndefined(decode(line)));
 
     if (lines.every((line) => line !== undefined)) return lines.map((line) => line.text).join("\n");
   }
@@ -161,7 +162,32 @@ export async function botTool(text: string, server: typeof Mcp.Type | undefined,
 
   if (!response) return "TOOL_TIMEOUT";
 
-  return `TOOL_RESULT:${JSON.stringify(await response.json())}`;
+  const result = await response.json();
+
+  if (text.includes("REPORT_REFUSAL")) {
+    const envelope = Schema.decodeUnknownSync(
+      Schema.Struct({
+        result: Schema.Struct({
+          isError: Schema.Boolean,
+          content: Schema.Array(Schema.Struct({ text: Schema.String })),
+        }),
+      }),
+    )(result);
+
+    if (!envelope.result.isError) return "The tool reported success.";
+
+    const remote = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          content: Schema.Array(Schema.Struct({ text: Schema.String })),
+        }),
+      ),
+    )(envelope.result.content[0]!.text);
+
+    return remote.content.map((block) => block.text).join("\n");
+  }
+
+  return `TOOL_RESULT:${JSON.stringify(result)}`;
 }
 
 /** Provider-native failure fixtures contain deliberately unsafe prose to verify the transport boundary. */

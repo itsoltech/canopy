@@ -1,9 +1,17 @@
-import { ItemDeltaField, type ThreadEvent } from "@canopy/contracts";
+import { ItemDeltaField, ItemStatus, TurnOutcome, type ThreadEvent } from "@canopy/contracts";
 
 export const replyStreamKey = "chat:reply-stream";
 const replyItemPrefix = "chat:reply-item:";
+const completedKey = "chat:completed-reply";
+const finalKey = "chat:final-reply";
+const projectionKey = "chat:reply-projection";
 
-function clearReplyStream(items: Record<string, string | null>) {
+type Items = Record<string, string | null>;
+
+export const needsHarnessItemReplay = (items: Items) =>
+  !Object.hasOwn(items, projectionKey) && Object.keys(items).length > 0;
+
+function clearReplyStream(items: Items) {
   for (const key of Object.keys(items)) {
     if (key.startsWith(replyItemPrefix)) delete items[key];
   }
@@ -11,58 +19,81 @@ function clearReplyStream(items: Record<string, string | null>) {
   delete items[replyStreamKey];
 }
 
-/** Project reply deltas without treating completed text, commentary or quarantine notices as an active reply. */
-export function updateHarnessItems(items: Record<string, string | null>, event: ThreadEvent) {
+/** Completed items carry the response snapshot. Deltas remain visible while typing and on Stop. */
+export function updateHarnessItems(items: Items, event: ThreadEvent) {
+  items[projectionKey] = null;
   const body = event.body;
 
   if (body.case === "notice" && body.value.code === "event_quarantined")
     items[`quarantine:${event.eventId}`] = body.value.message;
 
+  if (body.case === "turnFinished" && body.value.outcome === TurnOutcome.COMPLETED) clearReplyStream(items);
+
   if (body.case === "itemStarted" || body.case === "itemCompleted") {
     const item = body.value.item;
 
     if (!item || item.content.case === undefined) return;
+    const excluded = `chat:excluded:${item.itemId}`;
+    const finalItem = `chat:final-item:${item.itemId}`;
+    const message = item.content.case === "agentMessage" ? item.content.value : undefined;
 
-    const commentaryKey = `chat:commentary:${item.itemId}`;
-
-    if (item.content.case !== "agentMessage") {
-      // Deltas carry only an item ID. Exclude non-message items across batches and reconnects.
-      items[item.itemId] = null;
-
-      if (body.case === "itemStarted") clearReplyStream(items);
-    } else if (body.case === "itemStarted") {
-      if (item.content.value.phase === "commentary") {
-        items[commentaryKey] = null;
-        clearReplyStream(items);
-      }
-    } else {
-      items[item.itemId] = item.content.value.text;
+    if (item.parentItemId || !message || (message.phase && message.phase !== "final_answer")) {
+      const boundary = body.case === "itemStarted" || !Object.hasOwn(items, excluded);
+      items[excluded] = null;
       delete items[replyItemPrefix + item.itemId];
 
-      if (!Object.keys(items).some((key) => key.startsWith(replyItemPrefix))) delete items[replyStreamKey];
+      if (!item.parentItemId && boundary) {
+        clearReplyStream(items);
+
+        if (!Object.hasOwn(items, finalKey)) delete items[completedKey];
+      }
+    } else if (message.phase === "final_answer" || !Object.hasOwn(items, excluded)) {
+      if (message.phase === "final_answer") items[finalItem] = null;
+
+      if (body.case === "itemStarted") {
+        if (!Object.hasOwn(items, finalKey)) delete items[completedKey];
+
+        if (message.text) items[replyItemPrefix + item.itemId] = message.text;
+      } else {
+        const final = Object.hasOwn(items, finalItem);
+
+        if (
+          (item.status === ItemStatus.COMPLETED || item.status === ItemStatus.UNSPECIFIED) &&
+          (final || !Object.hasOwn(items, finalKey))
+        ) {
+          items[completedKey] = message.text;
+
+          if (final) items[finalKey] = null;
+        }
+
+        delete items[replyItemPrefix + item.itemId];
+      }
     }
+
+    if (!Object.keys(items).some((key) => key.startsWith(replyItemPrefix))) delete items[replyStreamKey];
 
     return;
   }
 
   if (body.case === "itemDelta" && body.value.field === ItemDeltaField.TEXT) {
     const { itemId, chunk } = body.value;
-    const previous = items[itemId];
 
-    if (previous === null) return;
+    if (Object.hasOwn(items, `chat:excluded:${itemId}`)) return;
 
-    items[itemId] = (previous ?? "") + chunk;
+    const key = replyItemPrefix + itemId;
+    items[key] = (items[key] ?? "") + chunk;
 
-    if (chunk.trim() && !Object.hasOwn(items, `chat:commentary:${itemId}`)) {
-      // Older gateways ignore null item values when assembling the reply.
-      items[replyStreamKey] = null;
-      items[replyItemPrefix + itemId] = null;
-    }
+    if (!Object.hasOwn(items, finalKey)) delete items[completedKey];
+
+    if (chunk.trim()) items[replyStreamKey] = null;
   }
 }
 
-export function harnessReplyText(items: Record<string, string | null>) {
-  return Object.values(items)
-    .filter((text) => text !== null)
-    .join("\n");
+export function harnessReplyText(items: Items) {
+  const values = Object.entries(items);
+  const partial = values.flatMap(([key, text]) => (key.startsWith(replyItemPrefix) && text ? [text] : []));
+  const reply = items[completedKey] ?? partial.join("\n");
+  const notices = values.flatMap(([key, text]) => (key.startsWith("quarantine:") && text ? [text] : []));
+
+  return [reply, ...notices].filter(Boolean).join("\n");
 }

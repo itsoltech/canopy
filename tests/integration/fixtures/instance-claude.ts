@@ -246,7 +246,7 @@ async function turn(text: string): Promise<void> {
     duration_ms: 1,
     duration_api_ms: 1,
     num_turns: 1,
-    result: answer,
+    result: text.includes("PROBE_EMPTY_RESULT") ? "" : text.includes("PROBE_SDK_RESULT") ? "SDK final text" : answer,
     total_cost_usd: 0,
     usage: { input_tokens: 1, output_tokens: 1 },
     modelUsage: {},

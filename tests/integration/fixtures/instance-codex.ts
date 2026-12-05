@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { isAgentBusTool, type JsonObject } from "@canopy/domain";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { recordInput, recordProbe, releaseProbe, type InputRecord } from "./instance-probe.ts";
+import { codexBotReply } from "./bot-reply.ts";
 import { botFailure, botTool, codexBotConfig } from "./bot-probe.ts";
 import { decodeJsonObject, jsonObject } from "../../../apps/worker/src/providers/json.ts";
 import { HttpMcp, httpTools } from "./instance-mcp.ts";
@@ -219,14 +220,7 @@ async function turn(
       return;
     }
 
-    const answer = await botTool(text, botServers.get(threadId), instructions.get(threadId));
-
-    if (!text.split("\n\nCurrent input:\n").at(-1)?.includes("FIXTURE_SILENT_AFTER_TOOL"))
-      notify("item/completed", {
-        threadId,
-        turnId,
-        item: { id: `answer-${turnId}`, type: "agentMessage", text: answer },
-      });
+    await codexBotReply(text, threadId, turnId, notify, () => botTool(text, server, instructions.get(threadId)));
   } else if (text.includes("TOOL:switch_worktree") || text.includes("REPORT_THREAD_CWD")) {
     const workspace = workspaces.get(threadId);
 

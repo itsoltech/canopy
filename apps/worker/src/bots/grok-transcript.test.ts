@@ -4,17 +4,17 @@ import { Provider, RunBotTurnSchema } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { runGrokBot } from "./grok.ts";
 import { botSession } from "./session.ts";
-import { readGrokTurn } from "../providers/grok/transcript.ts";
+import { grokTranscriptPath, readGrokTurn } from "../providers/grok/transcript.ts";
 import type { TurnHarness } from "../journal/index.ts";
 import { TurnOutcome } from "@canopy/contracts";
 
 const temp = tempDirs();
 
 test.skipIf(!Bun.which("grok"))(
-  "Grok persists resumed bot turns with separate transcript offsets",
+  "Grok persists resumed turns with separate offsets and rebuilds after losing its transcript",
   async () => {
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -49,10 +49,11 @@ test.skipIf(!Bun.which("grok"))(
         : temp("canopy-grok-transcript-");
 
     try {
-      for (let turn = 0; turn < 2; turn += 1) {
+      for (let turn = 0; turn < 3; turn += 1) {
         input.turnId = crypto.randomUUID();
         const session = botSession(input, { dataDir: root, sourceHome: root, linkLogin: false });
         const usage: bigint[] = [];
+        const decisions: string[] = [];
         await runGrokBot({
           input,
           session,
@@ -70,6 +71,9 @@ test.skipIf(!Bun.which("grok"))(
           },
           mcp: { url: "", headers: {} },
           record: async (event) => {
+            if (event.body?.case === "notice" && event.body.value.code === "bot_session" && event.body.value.dataJson)
+              decisions.push(event.body.value.dataJson);
+
             if (event.body?.case === "usageUpdated" && event.body.value.usage?.scope === 1)
               usage.push(event.body.value.usage.inputTokens ?? 0n);
           },
@@ -83,9 +87,17 @@ test.skipIf(!Bun.which("grok"))(
 
         if (!harness) throw new Error("Harness record missing");
 
-        if (turn > 0) {
+        if (turn === 1) {
           expect(harness.sessionId).toBe(previousSession);
           expect(harness.offset).toBeGreaterThan(0);
+        }
+
+        if (turn === 2) {
+          expect(harness.sessionId).not.toBe(previousSession);
+          expect(harness.offset).toBe(0);
+          expect(decisions.map((value) => JSON.parse(value))).toEqual([
+            { provider: "grok", mode: "rebuilt", reason: "transcript_missing" },
+          ]);
         }
 
         previousSession = harness.sessionId;
@@ -96,6 +108,12 @@ test.skipIf(!Bun.which("grok"))(
             .filter((i) => i.content?.case === "agentMessage")
             .map((i) => (i.content?.case === "agentMessage" ? i.content.value.text : "")),
         ).toEqual(["TRANSCRIPT_OK"]);
+
+        if (turn === 1) {
+          const path = grokTranscriptPath(harness.transcript, previousSession, "chat_history.jsonl");
+          expect(path).toBeDefined();
+          rmSync(dirname(path!), { recursive: true });
+        }
       }
     } finally {
       await server.stop(true);

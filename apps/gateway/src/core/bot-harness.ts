@@ -28,6 +28,12 @@ const harnessTools = (tools: ModelInput["tools"]) =>
     name: t.name,
     description: t.description,
     inputSchemaJson: JSON.stringify(t.parameters),
+    ...(t.source === "mcp" && {
+      accountId: t.serverId ?? "",
+      accountName: t.serverName ?? "",
+      remoteName: t.remoteName ?? "",
+      readOnly: t.readOnly === true,
+    }),
   }));
 
 export async function workerJournalWelcome(core: GatewayCore, workerId: string, journalId: string) {

@@ -184,13 +184,14 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
     expect(history.some((m) => m.role === "user" && m.text === turns[0]!.input)).toBe(true);
     expect(harnessTurns().slice(before.length)).toMatchObject([{ session: ownerTurn!.session, home: ownerTurn!.home }]);
 
-    const projected = await fixture.query<{ text: string; items: Record<string, string> }>(
-      "SELECT h.text,h.items FROM bot_harness_turns h JOIN bot_turns t ON t.id=h.turn_id WHERE t.bot_id=$1::uuid ORDER BY t.created_at DESC LIMIT 1",
-      [bot],
+    const answers = await fixture.query<{ projected: string; delivered: string }>(
+      `SELECT h.text AS projected, m.text AS delivered FROM bot_harness_turns h
+       JOIN bot_messages m ON m.turn_id=h.turn_id AND m.sender_id=$2
+       WHERE h.turn_id=$1 AND m.recipient_id='user'`,
+      [turns[0]!.id, bot],
     );
 
-    expect(projected[0]?.text).toBe("FIXTURE_OK");
-    expect(Object.values(projected[0]!.items)).toEqual(["FIXTURE_OK"]);
+    expect(answers).toEqual([{ projected: "FIXTURE_OK", delivered: "FIXTURE_OK" }]);
   }, 30_000);
 
   test("a bot continues a page from a linked thread on its home computer", async () => {
