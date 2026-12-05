@@ -46,10 +46,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "release" and .conclusion == "success") | .id')
-          if [ -n "$released" ]; then echo "published=true" >> "$GITHUB_OUTPUT";
-          else echo "Release skipped publication; nothing to ship."; fi
+          jobs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/jobs?per_page=100")
+          if jq -e 'any(.[].jobs[]; .name == "release" and .conclusion == "success")' <<< "$jobs" > /dev/null; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            desktop=$(jq -r 'any(.[].jobs[]; .name == "publish-desktop" and .conclusion == "success")' <<< "$jobs")
+            echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release skipped version reservation; nothing to ship."
+          fi
       - uses: actions/download-artifact@v5
         if: steps.released.outputs.published == 'true'
         with:
@@ -59,16 +63,28 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Use the exact released commit, including manual expected_sha
         if: steps.released.outputs.published == 'true'
+        env:
+          DESKTOP_PUBLISHED: ${{ steps.released.outputs.desktop }}
         run: |
-          sha=$(cat "$RUNNER_TEMP/release-revision/release-sha")
+          revision="$RUNNER_TEMP/release-revision"
+          sha=$(cat "$revision/release-sha")
           if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then echo 'Invalid released revision'; exit 1; fi
           echo "HEAD_SHA=$sha" >> "$GITHUB_ENV"
+          branch=
           # New runs record the channel branch separately from the workflow ref used for recovery.
-          if [ -f "$RUNNER_TEMP/release-revision/release-branch" ]; then
-            branch=$(cat "$RUNNER_TEMP/release-revision/release-branch")
+          if [ -f "$revision/release-branch" ]; then
+            branch=$(cat "$revision/release-branch")
             case "$branch" in
               dev|next|main|v[0-9]*.[0-9]*.[0-9]*) echo "RELEASE_BRANCH=$branch" >> "$GITHUB_ENV" ;;
               *) echo 'Invalid released branch'; exit 1 ;;
+            esac
+          fi
+          # Historical artifacts predate the scope field and retain their original publication gate.
+          if [ -f "$revision/release-scope" ]; then
+            scope=$(cat "$revision/release-scope")
+            case "$scope:$branch:$DESKTOP_PUBLISHED" in
+              full:*:true|mobile-only:dev:false) ;;
+              *) echo 'The release scope does not match the completed publication jobs.'; exit 1 ;;
             esac
           fi
       - uses: actions/checkout@v5

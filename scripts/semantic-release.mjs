@@ -76,8 +76,16 @@ export async function releasePinned({
   listReleases = listGithubReleases,
 } = {}) {
   const branch = process.env.RELEASE_BRANCH || process.env.GITHUB_REF_NAME;
+  const mobileOnly = process.env.RELEASE_SCOPE === "mobile-only";
 
   if (!["dev", "next", "main"].includes(branch)) throw new Error("Unsupported release branch");
+
+  if (mobileOnly && branch !== "dev") throw new Error("Only Nightly can reserve a version for Mobile alone");
+
+  const stageDraft = async (body) => {
+    if (!mobileOnly) await createDraft(body);
+  };
+
   const releases = listReleases();
   git("fetch", "--prune", "--tags", "origin", "+refs/heads/*:refs/remotes/origin/*", "+refs/notes/*:refs/notes/*");
   verifyAncestry(branch);
@@ -125,7 +133,7 @@ export async function releasePinned({
     repositoryUrl,
     createDraft: async (body) => {
       verifyAncestry(branch);
-      await createDraft(body);
+      await stageDraft(body);
     },
   });
 
@@ -188,7 +196,7 @@ export async function releasePinned({
 
       git("push", "--atomic", "origin", `refs/tags/${gitTag}`, ...noteRefs);
 
-      await createDraft({
+      await stageDraft({
         tag_name: gitTag,
         target_commitish: sha,
         name: gitTag,

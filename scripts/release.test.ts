@@ -145,6 +145,7 @@ async function runPinned(
   dry = true,
   expectedVersion = "",
   workflowBranch = branch,
+  scope = "full",
 ) {
   const child = Bun.spawn(["node", "pinned-release.mjs", "--no-ci", ...(dry ? ["--dry-run"] : [])], {
     cwd,
@@ -157,6 +158,7 @@ async function runPinned(
       GITHUB_REF: `refs/heads/${workflowBranch}`,
       GITHUB_REF_NAME: workflowBranch,
       RELEASE_BRANCH: branch,
+      RELEASE_SCOPE: scope,
       GITHUB_REF_TYPE: "branch",
       GITHUB_SHA: sha,
       EXPECTED_SHA: sha,
@@ -641,6 +643,37 @@ test.each([
   },
   60_000,
 );
+
+test("Mobile-only Nightly reserves a version without a GitHub Release and can later publish that exact tag", async () => {
+  const repo = fixture();
+  const version = "0.2.0-nightly.1";
+  const tag = `v${version}`;
+
+  repo.git("checkout", "dev");
+  repo.git("commit", "--allow-empty", "-m", "feat(mobile): add an expo feature");
+  const mobile = repo.git("rev-parse", "HEAD");
+
+  repo.git("commit", "--allow-empty", "-m", "fix(desktop): fix the updater");
+  const desktop = repo.git("rev-parse", "HEAD");
+
+  repo.git("push", "origin", "dev");
+  repo.git("checkout", "--detach", mobile);
+  await runPinned(repo.cwd, "dev", mobile, false, version, "dev", "mobile-only");
+  expect(repo.git("ls-remote", "origin", `refs/tags/${tag}`)).toBe(`${mobile}\trefs/tags/${tag}`);
+  expect(() => readFileSync(join(repo.cwd, "draft.json"))).toThrow();
+
+  expect(await runPinned(repo.cwd, "dev", mobile, false, version, "dev", "mobile-only")).toContain(`Resuming ${tag}`);
+  expect(() => readFileSync(join(repo.cwd, "draft.json"))).toThrow();
+
+  repo.git("checkout", "--detach", desktop);
+  expect(await runPinned(repo.cwd, "dev", desktop)).toContain("Published release 0.2.0-nightly.2 on");
+
+  repo.git("checkout", "--detach", mobile);
+  expect(await runPinned(repo.cwd, "dev", mobile, false, version)).toContain(`Resuming ${tag}`);
+  const draft = JSON.parse(readFileSync(join(repo.cwd, "draft.json"), "utf8"));
+
+  expect(draft).toMatchObject({ tag_name: tag, target_commitish: mobile, draft: true });
+});
 
 test("Release refuses a pinned SHA removed from the branch by a force push", async () => {
   const repo = fixture();
