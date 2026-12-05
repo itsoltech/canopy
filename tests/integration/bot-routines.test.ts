@@ -322,6 +322,17 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     expect(recovered.bot?.lastMessage?.text).toBe("Recovered private reply");
     expect(activity(recovered)).toEqual(activity(failed));
     expect(recovered.routines[0]?.lastOutcome).toBe("Run failed");
+
+    model = async (input) => {
+      if (input.messages.at(-1)?.role === "tool") throw new Error("Failure after the message committed");
+
+      return tool("message_user", { text: "Important update" });
+    };
+
+    await due(recovered.routines[0]!);
+    const partial = await idle(id);
+    expect(messages(partial).at(-1)?.text).toBe("Important update");
+    expect(partial.routines[0]?.lastOutcome).toBe("Run failed · Sent you a message");
   });
 
   test("disabled/deleted routines cannot run, including an occurrence already queued", async () => {
@@ -518,9 +529,14 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     const bot = (await gw.api.getBot({ botId: id })).bot!;
     await gw.api.updateBot({ botId: id, configuration: { ...bot.configuration!, approvalPolicy: "safe" } });
     const otherName = (await gw.api.getBot({ botId: other })).bot!.configuration!.name;
+    const recipientCanFinish = Promise.withResolvers<void>();
     let followup: ModelInput | undefined;
     model = async (i) => {
-      if (i.configuration.name === otherName) return reply("No important changes");
+      if (i.configuration.name === otherName) {
+        await recipientCanFinish.promise;
+
+        return reply("No important changes");
+      }
 
       if (inputOf(i).includes("Message from")) {
         followup = i;
@@ -534,8 +550,14 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     };
 
     const baseline = (await read(id)).messages.length;
-    await due(r);
-    await idle(id);
+
+    try {
+      await due(r);
+      expect((await idle(id)).routines[0]!.lastOutcome).toBe("Request accepted");
+    } finally {
+      recipientCanFinish.resolve();
+    }
+
     await core.bots.tick();
     await idle(other);
     await core.bots.tick();

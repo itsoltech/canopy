@@ -21,7 +21,9 @@ import { Invalid } from "../store/errors.ts";
 import { slackPostFiles } from "./slack-post-files.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
 
-export const SLACK_POST_ACTION = "canopy.slack.post_message";
+import { SLACK_POST_ACTION, slackPostName } from "./slack-post-action.ts";
+
+export { SLACK_POST_ACTION, slackPostName };
 
 type ToolAccount = Pick<
   AccountRow,
@@ -46,8 +48,6 @@ const SlackPost = Schema.Struct({
 
 const decode = Schema.decodeUnknownSync(SlackPost, { onExcessProperty: "error" });
 const decodeOption = Schema.decodeUnknownOption(SlackPost, { onExcessProperty: "error" });
-
-export const slackPostName = (row: ToolAccount) => `${row.namespace.slice(0, 39)}__canopy_post_slack`;
 
 export function slackPostTool(row: ToolAccount, filesEnabled = false) {
   return create(ConnectorToolSchema, {
