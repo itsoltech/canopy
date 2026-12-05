@@ -1,4 +1,4 @@
-import { turnRows, botRows, isSqlite, rowLock, databaseNow } from "./storage.ts";
+import { turnRows, botRows, rowLock, databaseNow, jsonRows } from "./storage.ts";
 import { create, toBinary, toJson } from "@bufbuild/protobuf";
 import { bots, MentionKind, MentionSchema, type Mention, type ui } from "@canopy/contracts";
 import { ConnectorFailure } from "../connectors/store.ts";
@@ -15,12 +15,13 @@ import { routineActivity } from "./routine-activity.ts";
 import { botQuotes } from "./quotes.ts";
 import { nextHop } from "./policy.ts";
 import { originOf, routineStore, type RoutineOrigin } from "./routines.ts";
-import type { BotRow, BotSteerDelivery, BotTurn } from "./types.ts";
+import type { BotRow, BotSteerDelivery, BotTurn, StoredCall } from "./types.ts";
 import { botConfiguration, uuid } from "./store-views.ts";
 import type { BotAccess } from "./store-access.ts";
 import type { botConfig } from "./store-config.ts";
 import { chatSteerTarget } from "./store-chat-steer.ts";
 import { ownerMessagePrompt } from "./mentions.ts";
+import { botOperationResultSql, classifyBotOperation, type BotOperationOutcome } from "./operation-outcome.ts";
 import { keepParkedNote } from "./parked.ts";
 
 type BotTurnKey = Pick<BotTurn, "id">;
@@ -193,6 +194,62 @@ function botEnqueue(
     );
 }
 
+const outcomeLabels = {
+  parked: "Waiting for approval",
+  denied: "Action declined",
+  failed: "Tool call failed",
+  unknown: "Outcome unconfirmed",
+  accepted: "Request accepted",
+  performed: "Completed background actions",
+} satisfies Record<Exclude<BotOperationOutcome, "read">, string>;
+
+function parkedLabel(status: string | null, question: boolean) {
+  if (status === "discarded") return question ? "Question dismissed" : outcomeLabels.denied;
+
+  if (status === "expired") return "Request expired";
+
+  if (status === "approved") return question ? "Question answered" : "Action approved";
+
+  return question ? "Waiting for your answer" : outcomeLabels.parked;
+}
+
+function routineOutcome(sql: SqlClient.SqlClient, turn: BotTurn, status: "completed" | "failed" | "interrupted") {
+  return Effect.gen(function* () {
+    const labels = new Set<string>(status === "completed" ? [] : [`Run ${status}`]);
+
+    const calls = yield* sql<Pick<StoredCall, "tool" | "status" | "result"> & { approval: string | null }>`
+      SELECT c.tool,c.status,a.status AS approval,${botOperationResultSql(sql)} AS result
+      FROM bot_tool_calls c LEFT JOIN bot_approvals a ON a.id=c.id AND a.parked
+      WHERE c.turn_id=${turn.id} ORDER BY c.id`.pipe(jsonRows(sql, "tool", "result"));
+
+    const sent = yield* sql`SELECT id FROM bot_messages WHERE turn_id=${turn.id} AND message_key LIKE 'user:%' LIMIT 1`;
+
+    if (sent.length) labels.add("Sent you a message");
+
+    const cards = yield* sql<{ kind: string; status: string }>`SELECT DISTINCT a.kind,a.status
+      FROM bot_approvals a JOIN bot_turns original ON original.id=a.turn_id
+      WHERE original.routine_id=${turn.routine_id} AND a.bot_id=${turn.bot_id} AND a.parked
+        AND (a.status='pending' OR (a.status IN ('discarded','expired')
+          AND 'parked:' || CAST(a.id AS TEXT)=${turn.client_request_id}))`;
+
+    for (const card of cards) labels.add(parkedLabel(card.status, card.kind === "question"));
+
+    for (const call of calls) {
+      const outcome = classifyBotOperation(call.tool, call.status, call.result);
+
+      if (outcome === "read") continue;
+
+      if (outcome === "parked") labels.add(parkedLabel(call.approval, call.tool.name === "ask_user"));
+      else if (!(outcome === "performed" && sent.length && call.tool.name === "message_user"))
+        labels.add(outcomeLabels[outcome]);
+    }
+
+    if (labels.size > 1 && labels.delete(outcomeLabels.performed)) labels.add("Some actions completed");
+
+    return labels.size ? [...labels].join(" · ") : "Nothing to report";
+  });
+}
+
 /** The turn queue: enqueue, finish (with replies to other bots) and routines. */
 export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
   const { changed, fenced, owned } = access;
@@ -239,13 +296,8 @@ export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
         if (turn.routine_id) {
           yield* routineActivity(sql, turn, status);
 
-          const sent =
-            yield* sql`SELECT id FROM bot_messages WHERE turn_id = ${turn.id} AND message_key LIKE 'user:%' LIMIT 1`;
-
-          const acted =
-            yield* sql`SELECT id FROM bot_tool_calls WHERE turn_id = ${turn.id} AND status = 'completed' AND ${isSqlite(sql) ? sql`tool->>'readOnly' <> 1 AND json_type(result,'$.error') IS NULL` : sql`tool->>'readOnly' <> 'true' AND NOT (result ? 'error')`} LIMIT 1`;
-
-          yield* sql`UPDATE bot_routines SET last_outcome = ${status === "completed" ? (sent.length ? "Sent you a message" : acted.length ? "Completed background actions" : "Nothing to report") : `Run ${status}`}, updated_at = ${databaseNow(sql)} WHERE id = ${turn.routine_id}`;
+          const outcome = yield* routineOutcome(sql, turn, status);
+          yield* sql`UPDATE bot_routines SET last_outcome = ${outcome}, updated_at = ${databaseNow(sql)} WHERE id = ${turn.routine_id}`;
         }
 
         if (status === "completed" && turn.reply_to_bot_id && text) {

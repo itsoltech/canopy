@@ -203,9 +203,16 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
   test("an approved parked action runs once, in its continuation, and its result reaches the model", async () => {
     const id = await add();
     const runAt = new Date(Date.now() + 3600_000).toISOString();
-    const { card, seen } = await parkWith(id, "schedule_wakeup", { prompt: "Check 2.1", run_at: runAt }, "Proposed");
+
+    const { card, seen, snapshot } = await parkWith(
+      id,
+      "schedule_wakeup",
+      { prompt: "Check 2.1", run_at: runAt },
+      "Proposed",
+    );
 
     expect(card.kind).toBe("approval");
+    expect(snapshot.routines[0]!.lastOutcome).toBe("Waiting for approval");
     const wakeups = () => query("SELECT id FROM bot_wakeups WHERE bot_id = $1", [id]);
     expect(await wakeups()).toHaveLength(0);
     expect(seen.some((i) => inputOf(i).includes("Continuation"))).toBe(false);
@@ -217,8 +224,14 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
       return reply("Continued");
     };
 
+    clock = timestampDate(snapshot.routines[0]!.nextRunAt!);
+    expect((await idle(id)).routines[0]!.lastOutcome).toBe("Waiting for approval");
+    expect(inputOf(after[0]!)).toContain("Previous outcome: Waiting for approval");
+    expect(await wakeups()).toHaveLength(0);
+    after.length = 0;
     await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "" });
-    await idle(id);
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "" });
+    expect((await idle(id)).routines[0]!.lastOutcome).toBe("Completed background actions");
     await core.bots.tick();
 
     expect(await wakeups()).toHaveLength(1);
@@ -235,7 +248,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     const { card } = await parkWith(id, "schedule_wakeup", { prompt: "Check 2.1", run_at: runAt }, "Proposed");
 
     await gw.api.answerBotApproval({ approvalId: card.id, approve: false, answer: "" });
-    await idle(id);
+    expect((await idle(id)).routines[0]!.lastOutcome).toBe("Action declined");
 
     expect(await query("SELECT id FROM bot_wakeups WHERE bot_id = $1", [id])).toHaveLength(0);
     const [next] = await continuations(id);
