@@ -46,6 +46,7 @@
   $effect(() => botList.use());
 
   const capabilities = useGatewayCapabilities();
+
   $effect(() => untrack(() => history.follow(() => capabilities?.methods?.includes("GetBotRoomActivity") === true)));
 
   function message(origin: ui.BotRoomEntry) {
