@@ -94,7 +94,14 @@ async function enableMcp(api: ScriptedTestGateway["api"]) {
   const origin = `http://${host}:${port}`;
   const settings = { enabled: true, origin, port };
   const status = await api.updateExternalMcp(settings);
-  expect(status).toMatchObject({ ...settings, listening: true, endpointUrl: `${origin}/mcp`, error: "" });
+  expect(status).toMatchObject({
+    ...settings,
+    listenHost: host,
+    listening: true,
+    portAutomatic: false,
+    endpointUrl: `${origin}/mcp`,
+    error: "",
+  });
 
   return { settings, resource: new URL(status.endpointUrl) };
 }
@@ -417,6 +424,20 @@ async function exhaustRegistration(endpoint: string) {
 
   throw new Error("Dynamic registration did not reach its request limit");
 }
+
+test("advertises the reverse proxy HTTPS endpoint independently of the local listener port", async () => {
+  await withGateway(sqliteStorage(), async ({ api }) => {
+    const origin = "https://mcp.example.com";
+    const status = await api.updateExternalMcp({ enabled: true, exposure: "proxy", origin, port: 0 });
+    expect(status).toMatchObject({
+      listening: true,
+      listenHost: host,
+      portAutomatic: true,
+      endpointUrl: "https://mcp.example.com/mcp",
+    });
+    expect(status.port).toBeGreaterThan(1023);
+  });
+});
 
 test("authorizes a public MCP client, runs a workflow and refreshes the durable grant after restart", async () => {
   const storage = sqliteStorage();

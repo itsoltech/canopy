@@ -1,9 +1,10 @@
 # Serwer MCP gatewaya
 
-Status gałęzi rozwojowej (2026-12-03). Gateway z SQLite udostępnia **Settings → MCP server**
+Status gałęzi rozwojowej (2026-12-05). Gateway z SQLite udostępnia **Settings → MCP server**
 w webie i Canopy Desktop. Ustawienie należy do wybranego gatewaya i jest domyślnie
 wyłączone. Gateway obsługuje ręcznie skonfigurowane proxy HTTPS lub zarządzany
-Tailscale Serve. Wątki tworzone przez MCP dziedziczą uprawnienia projektu lub konta,
+Tailscale Serve. Pole **Public origin** podpowiada też, jak połączyć się bezpośrednio
+z lokalnym nasłuchem podczas testów. Wątki tworzone przez MCP dziedziczą uprawnienia projektu lub konta,
 a klient może odczytywać pytania i prośby o zgodę na narzędzia. Dostępność w wydaniach sprawdzisz w GitHub Releases. [Kanały wydań](release.md)
 
 ## Podłączenie klienta
@@ -88,10 +89,12 @@ Obsługę webu przez Tailscale konfiguruje się osobno. [Tailscale w Canopy](tai
 
 ### Własne proxy HTTPS
 
-Wybierz **Reverse proxy** i wpisz publiczny origin. Adres nasłuchu możesz
-wybrać z listy lokalnych interfejsów. Zmienna `CANOPY_MCP_HOST` ustala domyślny
-adres nasłuchu na potrzeby wdrożenia. HTTP jako publiczny origin jest dostępne
-dla adresu loopback przy testach lokalnych.
+Wybierz **Reverse proxy** i w polu **Public origin** wpisz adres, pod którym
+aplikacje łączą się z proxy. Canopy dodaje do niego `/mcp` i pokazuje ten URL jako
+**MCP endpoint**. **Listen address** wskazuje lokalny adres i port, na które proxy
+przekazuje żądania. Port proxy może się różnić od portu nasłuchu. Adres nasłuchu
+możesz wybrać z listy lokalnych interfejsów. Zmienna `CANOPY_MCP_HOST` ustala
+domyślny adres nasłuchu na potrzeby wdrożenia.
 
 Przykład Caddy dla gatewaya i proxy na tym samym hoście. W Canopy ustaw origin
 `https://mcp.example.com` i wybierz ręcznie port `24446`. Proxy musi zachować nagłówek `Host`
@@ -121,6 +124,14 @@ Ta sama konfiguracja proxy dotyczy Desktop Local. Komputer z gatewayem
 musi być uruchomiony i osiągalny spod skonfigurowanego adresu. W Desktop Remote
 ustawienia dotyczą podłączonego serwera. Dostęp do panelu Canopy nadal zabezpiecza
 osobna prywatna trasa albo uwierzytelnianie proxy. [Dostęp do panelu](deploy.md#dostęp-do-web-reverse-proxy-i-tailscale)
+
+### Bezpośrednie testy lokalne
+
+Jeśli klient działa na tym samym komputerze co gateway, możesz połączyć go
+bezpośrednio z nasłuchem na adresie loopback. Wybierz **Reverse proxy** i ustaw
+w **Advanced settings → Local port** opcję **Manual**, np. `24446`. Wpisz
+`http://127.0.0.1:24446` w **Public origin**, zapisz ustawienia i skopiuj
+**MCP endpoint**. Jeśli pominiesz port w adresie HTTP, klient użyje portu 80.
 
 ## Kontrakt
 
